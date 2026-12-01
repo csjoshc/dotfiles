@@ -18,6 +18,9 @@ first pushed ref, as PRE_COMMIT_* variables; run as a plain git pre-push hook, i
 Logs are longrun.sh logs in this checkout's .agent-local/logs. A failing log still counts when every
 failure it shows is listed in the pushed tree's tests/known-failures.toml by an entry whose review_by is not
 past, and it shows as many as pytest counted. It never runs the suite.
+
+A commit that changes a file under av/web/src since origin/main also needs a log of the board UI tests,
+`BOARD_UI` below, judged by the same rules, whether or not a test-impact unit or a run.sh log vouches for it.
 """
 
 import fnmatch
@@ -40,6 +43,10 @@ ZERO = "0" * 40
 OPEN = ("refs/heads/main", "refs/heads/master")
 RUN_FAST = "~/dotfiles/skills/shared/scripts/longrun.sh start fast -- tests/run.sh --fast"
 RUN_IMPACT = "~/dotfiles/skills/shared/scripts/longrun.sh start impact -- python3 -B skills/shared/scripts/impact.py run"
+# The board UI is the one surface only these browser tests drive; a change to its source needs their log.
+BOARD_SOURCE = "av/web/src/"
+BOARD_UI = ["uv", "run", "pytest", "-q", "-n", "4", "tests/av/board_ui"]
+RUN_BOARD_UI = "~/dotfiles/skills/shared/scripts/longrun.sh start board-ui -- " + shlex.join(BOARD_UI)
 REBASE = "git rebase origin/main"
 # An offline fetch can stall on DNS; past this the local origin/main stands in.
 FETCH_TIMEOUT = 30
@@ -131,10 +138,20 @@ def job_alive(log: Path) -> bool:
     return started.split() == fields[3].split()
 
 
-def run_logs(root: Path, tree: str, tails: list[list[str]]) -> Iterator[tuple[Path, int | str]]:
-    """Newest first: each log of `tests/run.sh <tail>` run from this checkout on this tree, with its
-    exit code once finished, else RUNNING or DIED. A log from another checkout's run.sh vouches for that
-    checkout, not this tree."""
+Accepts = Callable[[list[str], Path], bool]
+
+
+def run_sh(*tails: list[str]) -> Accepts:
+    """A log of `tests/run.sh <tail>`: a run.sh of another checkout vouches for that checkout, not this tree."""
+    def accepts(argv: list[str], root: Path) -> bool:
+        return argv[1:] in tails and (os.path.realpath(root / os.path.expanduser(argv[0]))
+                                      == os.path.realpath(root / "tests/run.sh"))
+    return accepts
+
+
+def run_logs(root: Path, tree: str, accepts: Accepts) -> Iterator[tuple[Path, int | str]]:
+    """Newest first: each log of a command `accepts` takes, run from this checkout on this tree, with its
+    exit code once finished, else RUNNING or DIED."""
     logs = root / ".agent-local/logs"
     if not logs.is_dir():
         return
@@ -149,8 +166,7 @@ def run_logs(root: Path, tree: str, tails: list[list[str]]) -> Iterator[tuple[Pa
         except ValueError:  # an unrelated command line that does not parse is not a strict run
             continue
         here = Path(match[1])
-        if (argv[1:] not in tails or os.path.realpath(here) != os.path.realpath(root)
-                or os.path.realpath(here / os.path.expanduser(argv[0])) != os.path.realpath(root / "tests/run.sh")):
+        if os.path.realpath(here) != os.path.realpath(root) or not accepts(argv, root):
             continue
         sidecar = log.with_name(log.name + ".exit")
         code = sidecar.read_text().strip() if sidecar.is_file() else ""
@@ -227,57 +243,84 @@ def behind_main(refs: list[tuple[str, str]], fetch: Callable[[], bool], contains
             f"Run:\n  {REBASE}\nthen the tests this gate asks for on the rebased commit, and push again.")
 
 
+def judge(root: Path, tree: str, accepts: Accepts, allowed: list[dict[str, Any]], expired: list[dict[str, Any]],
+          suite: str = "") -> tuple[bool, tuple[Path, list[str], list[str]] | None, dict[str, Path]]:
+    """Whether a finished log of this tree passes or fails only on allowed entries; else the newest failing
+    log with what no entry excuses and the expired entries that alone matched, and the unfinished logs.
+    A log of one pytest run, which prints no suite lines, is read as one `suite` that ends with the run."""
+    unfinished: dict[str, Path] = {}
+    unexplained: tuple[Path, list[str], list[str]] | None = None
+    for log, code in run_logs(root, tree, accepts):
+        if isinstance(code, str):
+            unfinished.setdefault(code, log)
+            continue
+        missing, lapsed_matches = [], []
+        text = log.read_text(errors="replace") + (f"\n{'fail' if code else 'pass'} {suite}\n" if suite else "")
+        for failure in failures(text, code):
+            if listed(failure, allowed):
+                continue
+            lapsed = listed(failure, expired)
+            missing.append(f"{failure[1]}: entry {expired_note(lapsed)}" if lapsed else failure[1])
+            lapsed_matches += [lapsed["match"]] if lapsed else []
+        if not missing:
+            return True, None, unfinished
+        unexplained = unexplained or (log, missing, lapsed_matches)
+    return False, unexplained, unfinished
+
+
+def refusal(ref: str, root: Path, tree: str, label: str, run: str,
+            unexplained: tuple[Path, list[str], list[str]] | None, unfinished: dict[str, Path]) -> str:
+    """Why no log of `label` vouches for this tree, and the command that makes one."""
+    if unexplained:
+        log, missing, _ = unexplained
+        return (f"push-gate: {ref}: the `{label}` log for this tree fails on entries "
+                f"{ALLOWLIST} does not excuse:\n  " + "\n  ".join(missing) + f"\n  ({log})\n"
+                "Fix them, or list each with a reason, follow-up and a review_by date "
+                "(renewing an expired one), then run:\n  " + run)
+    waiting = (f"One is still running: {unfinished[RUNNING]}; wait for it.\n" if RUNNING in unfinished
+               else f"One died without finishing: {unfinished[DIED]}; start a new run.\n" if DIED in unfinished
+               else "")
+    return (f"push-gate: {ref}: no finished `{label}` log for tree {tree} "
+            f"in {root / '.agent-local/logs'}.\n{waiting}Run:\n  {run}\nA passing log for this tree unblocks the push.")
+
+
 def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str],
           allowlist_of: Callable[[str], str],
           stale_of: Callable[[str], dict[str, list[str]] | None] | None = None,
-          today: Callable[[], date] = date.today) -> str:
+          today: Callable[[], date] = date.today,
+          touches_board: Callable[[str], bool] | None = None) -> str:
     """Empty when every ref may be pushed, else why not and what to run.
     `stale_of` gives the test-impact units with no passing run on a sha's content, None without a config.
+    `touches_board` says whether a sha changes BOARD_SOURCE since origin/main; such a sha needs a BOARD_UI log.
     An allowlist entry whose review_by is before `today` excuses nothing: a failure it alone matches is
     refused naming it, and one that matched no failure is a warning on stderr."""
     problems = []
     for ref, sha in dict.fromkeys(refs):
         stale = stale_of(sha) if stale_of else None
-        if stale == {}:
+        board = bool(touches_board and touches_board(sha))
+        if stale == {} and not board:
             continue
-        units = "" if not stale else (
-            f"push-gate: {ref}: {len(stale)} test-impact unit(s) have no passing run on this commit's content:\n  "
-            + "\n  ".join(f"{name}: {', '.join(why[:2]) or 'no passing run recorded'}" for name, why in sorted(stale.items())[:20])
-            + f"\nRun:\n  {RUN_IMPACT}\nOr, by the log rule:\n")
         now = today()
         tree, allowlist = tree_of(sha), entries(allowlist_of(sha), now)
         allowed = [entry for entry in allowlist if entry["review_by"] >= now]
         expired = [entry for entry in allowlist if entry["review_by"] < now]
-        unfinished: dict[str, Path] = {}
-        unexplained: tuple[Path, list[str], list[str]] | None = None
         cited: list[str] = []  # expired entries the refusal names, so they are not warned about twice
-        for log, code in run_logs(root, tree, [STRICT, FAST]):
-            if isinstance(code, str):
-                unfinished.setdefault(code, log)
-                continue
-            missing, lapsed_matches = [], []
-            for failure in failures(log.read_text(errors="replace"), code):
-                if listed(failure, allowed):
-                    continue
-                lapsed = listed(failure, expired)
-                missing.append(f"{failure[1]}: entry {expired_note(lapsed)}" if lapsed else failure[1])
-                lapsed_matches += [lapsed["match"]] if lapsed else []
-            if not missing:
-                break
-            unexplained = unexplained or (log, missing, lapsed_matches)
-        else:
-            if unexplained:
-                log, missing, cited = unexplained
-                problems.append(f"{units}push-gate: {ref}: the --fast log for this tree fails on entries "
-                                f"{ALLOWLIST} does not excuse:\n  " + "\n  ".join(missing) + f"\n  ({log})\n"
-                                "Fix them, or list each with a reason, follow-up and a review_by date "
-                                "(renewing an expired one), then run:\n  " + RUN_FAST)
-            else:
-                waiting = (f"One is still running: {unfinished[RUNNING]}; wait for it.\n" if RUNNING in unfinished
-                           else f"One died without finishing: {unfinished[DIED]}; start a new run.\n" if DIED in unfinished
-                           else "")
-                problems.append(f"{units}push-gate: {ref}: no finished `tests/run.sh --fast` log for tree {tree} "
-                                f"in {root / '.agent-local/logs'}.\n{waiting}Run:\n  {RUN_FAST}\nA passing log for this tree unblocks the push.")
+        if stale != {}:
+            units = "" if not stale else (
+                f"push-gate: {ref}: {len(stale)} test-impact unit(s) have no passing run on this commit's content:\n  "
+                + "\n  ".join(f"{name}: {', '.join(why[:2]) or 'no passing run recorded'}" for name, why in sorted(stale.items())[:20])
+                + f"\nRun:\n  {RUN_IMPACT}\nOr, by the log rule:\n")
+            passed, unexplained, unfinished = judge(root, tree, run_sh(STRICT, FAST), allowed, expired)
+            if not passed:
+                problems.append(units + refusal(ref, root, tree, "tests/run.sh --fast", RUN_FAST, unexplained, unfinished))
+                cited += unexplained[2] if unexplained else []
+        if board:
+            passed, unexplained, unfinished = judge(root, tree, lambda argv, _: argv == BOARD_UI, allowed, expired,
+                                                    suite="board_ui")
+            if not passed:
+                problems.append(f"push-gate: {ref}: it changes {BOARD_SOURCE}, so it needs the board UI tests.\n"
+                                + refusal(ref, root, tree, shlex.join(BOARD_UI), RUN_BOARD_UI, unexplained, unfinished))
+                cited += unexplained[2] if unexplained else []
         for entry in expired:
             if entry["match"] not in cited:
                 print(f"push-gate: warning: {ALLOWLIST}: entry {expired_note(entry)}; it excuses no failure now, "
@@ -306,6 +349,14 @@ def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], boo
             raise ValueError("no origin/main to check the branch against; fetch it, then push again")
         return code == 0
 
+    def touches_board(sha: str) -> bool:
+        # The diff since the merge base with origin/main, the commit behind_main made sure it contains.
+        code = subprocess.run(["git", "-C", str(root), "diff", "--quiet", f"origin/main...{sha}", "--",
+                               BOARD_SOURCE], capture_output=True).returncode
+        if code > 1:
+            raise ValueError(f"cannot diff {sha} against origin/main")
+        return code == 1
+
     def allowlist_of(sha: str) -> str:
         # The pushed tree's own list, so an uncommitted edit cannot excuse a failure.
         shown = subprocess.run(["git", "-C", str(root), "show", f"{sha}:{ALLOWLIST}"], capture_output=True, text=True)
@@ -315,7 +366,7 @@ def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], boo
         refs = pushed(env, stdin, root)
         message = behind_main(refs, lambda: fetch(root), contains) or check(
             refs, root, lambda sha: git(root, "rev-parse", f"{sha}^{{tree}}"), allowlist_of,
-            lambda sha: impact.stale_units(root, sha))
+            lambda sha: impact.stale_units(root, sha), touches_board=touches_board)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         message = f"push-gate: cannot check this push: {error}"
     if message:
