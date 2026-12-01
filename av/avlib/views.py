@@ -101,6 +101,7 @@ def task_view(i: dict, data: dict, repo_key: str) -> dict:
         "short": bead.removeprefix(data["prefix"]).replace(".", "-"),
         "title": i.get("title") or "",
         "state": name,
+        "substate": board.substate(i, data, name),
         "column": column,
         # A claim with no run record: the holder is no agent of this board.
         "label": "Claimed outside the board" if name == "held" else board.label(i, data, name),

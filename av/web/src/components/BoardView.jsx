@@ -7,6 +7,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import * as api from "../api.js";
+import { severalRepos, shortId } from "../state/names.js";
 import { NONE, columns, lanes, related } from "../state/selectors.js";
 import { select, taskOf } from "../state/store.js";
 import { ColumnHeads, Lane, drawnOf } from "./Lane.jsx";
@@ -66,17 +67,6 @@ function useFolds(busy, search) {
     return lane.key === NONE || !(finished || !busy.has(lane.key));
   };
   return { opened, fold };
-}
-
-// The id prefix ("dotfiles-") every task of each repo shares, or "" when they differ, as the server's
-// own `_shared_prefix` finds it for a board.
-function prefixes(tasks) {
-  const heads = new Map();
-  for (const { repo, id = "" } of tasks) {
-    const head = id.includes("-") ? `${id.split("-")[0]}-` : "";
-    heads.set(repo, heads.has(repo) && heads.get(repo) !== head ? "" : head);
-  }
-  return heads;
 }
 
 // A one-line create at the top of a lane's To do: `repo` is the repo the create posts to, `parent` the
@@ -179,16 +169,14 @@ export function BoardView({ state, dispatch, tasks, now, foot = null }) {
   const unread = repos.filter(({ key, error }) => error && (!filters.repo || key === filters.repo));
   const repoNames = useMemo(() => new Map(repos.map((repo) => [repo.key, repo.name])), [repos]);
   // One repo shown: ids drop its prefix, and the bands do not name it.
-  const oneRepo = Boolean(filters.repo) || repos.length <= 1;
+  const oneRepo = !severalRepos({ filters, repos });
   // What each card shows of its id and of what it waits on, one object a task while the board's tasks
   // stay the same, so a memoised card is not drawn again: `id` the id it shows, `blockers` the open
   // tasks it waits on ({id, title}, each id without its repo's prefix).
   const marks = useMemo(() => {
-    const heads = prefixes(all);
     const byUid = new Map(all.map((task) => [task.uid, task]));
-    const bare = (task) => (task.id ?? "").slice((heads.get(task.repo) ?? "").length);
     // A need the board holds no view of (its repo is not shown) is named by its uid's bead id.
-    const unseen = (uid) => ({ repo: uid.split("/")[0], id: uid.slice(uid.indexOf("/") + 1), title: "", column: "" });
+    const unseen = (uid) => ({ repo: uid.split("/")[0], id: uid.slice(uid.indexOf("/") + 1), short: "", title: "", column: "" });
     return new Map(
       all.map((task) => {
         const blockers =
@@ -196,9 +184,9 @@ export function BoardView({ state, dispatch, tasks, now, foot = null }) {
             ? (task.needs ?? [])
                 .map((uid) => byUid.get(uid) ?? unseen(uid))
                 .filter((need) => need.column !== "done")
-                .map((need) => ({ id: bare(need), title: need.title }))
+                .map((need) => ({ id: shortId(need, false), title: need.title }))
             : [];
-        return [task.uid, { id: oneRepo ? bare(task) : task.id, blockers }];
+        return [task.uid, { id: shortId(task, !oneRepo), blockers }];
       }),
     );
   }, [all, oneRepo]);
@@ -231,10 +219,11 @@ export function BoardView({ state, dispatch, tasks, now, foot = null }) {
   // A selection in a folded lane (a key that steps onto it) opens that lane.
   const selectedLane = grouped && selectedTask && !selectedTask.is_epic ? (selectedTask.epic ?? NONE) : null;
   // Before paint, so the key that stepped there finds the card drawn and scrolls to it (keys.js).
+  // Only `selected` triggers the effect: a fold the user makes while that task stays selected must not reopen.
   useLayoutEffect(() => {
     const lane = selectedLane && rows.find((row) => row.key === selectedLane);
     if (lane && !opened(lane)) fold([lane.key], true);
-  }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selected]);
 
   // Each lane's columns and the cards each draws. A column no lane draws a card in is a rail; To do
   // is none while it holds the quick-add field (an ungrouped board, or one with no epic).

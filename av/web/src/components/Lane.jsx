@@ -239,7 +239,7 @@ export function Lane({
   doneOpen,
   onDone,
 }) {
-  const { key, title, done, total, fraction, tasks } = lane;
+  const { key, title, done, total, fraction } = lane;
   // The tail of the lane's ids. An epic's lane takes the short of the epic's own bead, which names
   // one task on the board: two epics' titles can come to one slug, or to none. An epic the store
   // holds no bead of (made since the last snapshot) takes an id React makes for this lane.

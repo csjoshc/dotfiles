@@ -20,6 +20,7 @@ const view = (id, over = {}) => ({
   short: id.replace(/^dotfiles-/, "").replace(".", "-"),
   title: `Task ${id}`,
   state: "ready",
+  substate: "",
   label: "Ready",
   column: "todo",
   epic: null,
@@ -202,7 +203,7 @@ describe("a card's id and what it waits on", () => {
     view("dotfiles-839.2", { title: "Blocker B" }),
     view("dotfiles-839.6", {
       state: "waiting",
-      label: "Waiting on 839.3, 839.2",
+      label: "Waiting on 839.3 +1",
       needs: ["r1/dotfiles-839.3", "r1/dotfiles-839.2", "r1/dotfiles-839.1"],
     }),
     done("dotfiles-839.1", { title: "Closed blocker" }),
@@ -220,6 +221,25 @@ describe("a card's id and what it waits on", () => {
   it("shows the full id when several repos are shown", () => {
     draw(twins, [], { repos: [REPO, { key: "r2", name: "south", error: "", findings: [] }] });
     expect(document.querySelector("#card-839-7 .card-id").textContent).toBe("dotfiles-839.7");
+  });
+
+  it("drops a hyphenated repo prefix using the server's short id", () => {
+    draw([view("web-app-a3f2", { short: "a3f2" })], []);
+    expect(document.querySelector("#card-a3f2 .card-id").textContent).toBe("a3f2");
+  });
+
+  it("keys stopped card chips off substate rather than label wording", () => {
+    draw(
+      [
+        view("dotfiles-1", { state: "stopped", substate: "behind", label: "Custom wording", column: "needs_you" }),
+        view("dotfiles-2", { state: "stopped", substate: "handed", label: "Other wording", column: "working" }),
+        view("dotfiles-3", { state: "stopped", substate: "", label: "Stopped, behind main", column: "needs_you" }),
+      ],
+      [],
+    );
+    expect(document.querySelector("#card-1 .card-sub").textContent).toBe("Behind main");
+    expect(document.querySelector("#card-2 .card-sub").textContent).toBe("In a terminal");
+    expect(document.querySelector("#card-3 .card-sub").textContent).toBe("Stopped");
   });
 
   it("puts ready cards first and names the first open blocker by its short id, with how many more", () => {

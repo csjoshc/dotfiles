@@ -12,20 +12,17 @@ import { Summary, pageStops } from "./Summary.jsx";
 
 const ALONE = { blockers: [] };
 
-// The chip of a state its column holds beside others, from the label the server gives it; "" for a
-// state the column names by itself. A task that waits on others names the first open one by its
-// short id, and how many more.
-function subState(task, blockers) {
+// The chip of a state its column holds beside others, keyed off state and substate (never label
+// wording); "" for a state the column names by itself. Waiting uses the server's label directly.
+function subState(task) {
   switch (task.state) {
     case "failed":
       return "Failed";
     case "stopped":
-      if (task.label === "Stopped, behind main") return "Behind main";
-      return task.label === "Handed to a terminal" ? "In a terminal" : "Stopped";
+      if (task.substate === "behind") return "Behind main";
+      return task.substate === "handed" ? "In a terminal" : "Stopped";
     case "waiting":
-      return blockers.length
-        ? `Waiting on ${blockers[0].id}${blockers.length > 1 ? ` +${blockers.length - 1}` : ""}`
-        : task.label;
+      return task.label;
     case "held":
       return "Claimed outside";
     default:
@@ -36,7 +33,7 @@ function subState(task, blockers) {
 export const Card = memo(function Card({ task, dispatch, tag = "", picked = false, dimmed = false, epic = "", mark = ALONE }) {
   const [open, setOpen] = useState(false);
   const summaryId = `summary-${task.short}`;
-  const sub = subState(task, mark.blockers);
+  const sub = subState(task);
   const openTask = () => {
     dispatch(select(task.uid));
     dispatch(openDrawer(task.uid));
@@ -77,6 +74,9 @@ export const Card = memo(function Card({ task, dispatch, tag = "", picked = fals
           if (next) {
             event.preventDefault();
             next.focus();
+          } else if (!shiftKey && open) {
+            event.preventDefault();
+            setOpen(false);
           }
         }
       }}
