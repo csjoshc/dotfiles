@@ -37,14 +37,12 @@ ALLOWED = {
     ("av/avlib/pages.py", "rgba(0,0,0,.22)"): "the comment box's shadow: black at an alpha, which no role of the palette is",
     ("av/web/src/components/FilterBar.css", "--anchor-width"): "the component library sets the variable at run time",
     ("av/web/src/components/BoardView.css", "--anchor-width"): "the component library sets the variable at run time",
-    # Read with today's palette as the fallback until the shell's palette declares the alert tokens.
-    ("av/web/src/components/Toasts.css", "--error"): "the palette's alert token, read with --err as its fallback",
-    ("av/web/src/components/Toasts.css", "--error-tint"): "the palette's alert tint, read with --bg-raised as its fallback",
 }
 # The scale is on the root of the shell's page, and of no other. These hold the styles drawn there: the module
-# that writes the shell's stylesheet, the scripts its page loads and the web features it mounts. Any other
-# module of av/avlib writes a page of its own (the diff page), which carries the palette alone.
-SHELL = ("av/avlib/pages.py", "av/client/", "av/web/src/")
+# that writes the shell's stylesheet and the doc rules it writes into it (doc_css), the scripts its page loads
+# and the web features it mounts. Any other module of av/avlib writes a page of its own (the diff page), which
+# carries the palette alone.
+SHELL = ("av/avlib/pages.py", "av/avlib/doc_css.py", "av/client/", "av/web/src/")
 # A script of the client that runs in another page than the shell's, with which: no scale reaches it either.
 FRAMED = {
     "av/client/bridge.js": "it runs in the page a frame holds, which reads no stylesheet of the shell",

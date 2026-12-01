@@ -306,7 +306,6 @@
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-/* The tag keeps the card's own ground: on Day's --bg-hi nothing of the palette reaches AA. */
 .card-relation:empty {
   display: none;
 }
@@ -343,6 +342,7 @@
 .card-draft {
   font-family: inherit;
 }
+/* The tag keeps the card's own ground: the accent ink holds 4.5:1 on it in both themes. */
 .card-relation:not(:empty) {
   padding: 0 var(--space-1);
   border: 1px solid var(--line);

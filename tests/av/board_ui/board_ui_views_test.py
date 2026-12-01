@@ -460,19 +460,22 @@ def test_a_nodes_state_and_edges_read_in_words(board_at):
 
 def test_tab_moves_through_the_nodes_in_layout_order(board_at):
     """Tab walks the nodes band by band — the order the layout draws, not the order the task list
-    holds."""
+    holds — then the unlinked nodes under their heading row by row."""
     page, _seed = board_at("view=graph")
     page("set", "viewport", "1100", "700")
     wait_for(lambda: _in_page(page, "graph-svg"), "the graph to draw")
     expected = _js(
         page,
-        "(() => { const nodes = [...document.querySelectorAll('.graph-node')]"
+        "(() => { const head = document.getElementById('graph-loose-head')?.getBoundingClientRect().top ?? Infinity;"
+        " const nodes = [...document.querySelectorAll('.graph-node')]"
         " .map((el) => ({ id: el.id, box: el.getBoundingClientRect() }));"
         " const bands = new Map();"
-        " for (const n of nodes) {"
+        " for (const n of nodes.filter((n) => n.box.top < head)) {"
         " (bands.get(n.box.left) ?? bands.set(n.box.left, []).get(n.box.left)).push(n); }"
+        " const rows = nodes.filter((n) => n.box.top >= head)"
+        " .sort((a, b) => a.box.top - b.box.top || a.box.left - b.box.left);"
         " return [...bands.entries()].sort((a, b) => a[0] - b[0])"
-        " .flatMap(([, list]) => list.sort((a, b) => a.box.top - b.box.top)).map((n) => n.id); })()",
+        " .flatMap(([, list]) => list.sort((a, b) => a.box.top - b.box.top)).concat(rows).map((n) => n.id); })()",
     )
     assert len(expected) > 3
     page("focus", f"#{expected[0]}")

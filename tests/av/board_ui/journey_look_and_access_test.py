@@ -380,9 +380,11 @@ def test_disabled_controls_say_why_to_everyone(board_at, seeded, page, tmp_path,
         drawer = _open(page, ready["uid"], ready["short"])
         says_why(f"{drawer}-action-start", reason)
     with subtests.test("Reply"):
+        # A task that takes no reply draws no field to focus: one line says why, to everyone.
         drawer = _open(page, done["uid"], done["short"])
-        field = _js(page, f"(() => {{ const el = document.querySelector('#{drawer}-reply textarea'); el.id ||= 'avReplyField'; return el.id; }})()")
-        says_why(field, "this task offers no reply")
+        line = wait_for(lambda: _js(page, f"document.querySelector('#{drawer}-reply .reply-none')?.textContent"), "the line")
+        assert "this task offers no reply" in line
+        assert _js(page, f"document.querySelector('#{drawer}-reply textarea')") is None
     with subtests.test("Alerts"):
         _close(page)
         says_why("header-notify", "Notifications are off for this site")

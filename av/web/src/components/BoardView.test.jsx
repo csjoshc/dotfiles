@@ -5,8 +5,8 @@ import userEvent from "@testing-library/user-event";
 import { initialState, reducer, select, snapshot } from "../state/store.js";
 import { BoardView } from "./BoardView.jsx";
 
-const view = (uid) => ({ uid, title: `Task ${uid}`, column: "todo", request: null });
 const rules = { columns: ["todo", "working", "needs_you", "in_review", "done"], done_days: 7, text_cap: 10_000 };
+const view = (uid) => ({ uid, title: `Task ${uid}`, column: "todo", request: null });
 const board = { version: 1, repos: [{ key: "r1", name: "dotfiles", error: "", findings: [] }], tasks: [view("r1/a")], epics: [], rules };
 
 describe("BoardView", () => {
