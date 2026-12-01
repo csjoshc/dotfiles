@@ -371,8 +371,6 @@ def test_a_page_cannot_name_a_place_to_write_or_read(its_page, tmp_path, attempt
     outside = tmp_path / "outside"
     outside.mkdir()
     (outside / "x").write_text("what is outside the note's folder")
-    (tmp_path / "dist" / ".vite").mkdir()
-    (tmp_path / "dist" / ".vite" / "manifest.json").write_text("{}")
     method, route, body = elsewhere(outside)[attempt]
     before = held(its_page.note, its_page.told)
 
