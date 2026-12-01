@@ -21,6 +21,8 @@ const ADD_SAYS = "Add to drafts: keep this message, and Send sends every draft a
 // and not in the bar.
 const PLACEHOLDER = "Ask about the note, or select a passage first";
 const PLACEHOLDER_PASSAGE = "Ask about the passage";
+// A reply's field names the thought the way the chip does.
+const PLACEHOLDER_THOUGHT = (id) => `Reply to thought ${id}`;
 const CHIP_SAYS = "What your message is about. Select words in the note, or press Reply on a card, to change it.";
 const DRAFTS = "Drafts";
 const WHOLE_NOTE = "Back to the whole note";
@@ -296,7 +298,13 @@ export function Bar() {
           aria-label={MESSAGE}
           aria-describedby={ABOUT}
           rows={1}
-          placeholder={state.target.kind === "note" ? PLACEHOLDER : PLACEHOLDER_PASSAGE}
+          placeholder={
+            state.target.kind === "thought"
+              ? PLACEHOLDER_THOUGHT(state.target.id)
+              : state.target.kind === "passage"
+                ? PLACEHOLDER_PASSAGE
+                : PLACEHOLDER
+          }
           defaultValue={keptText}
           onKeyDown={keyed}
           onBlur={() => {
