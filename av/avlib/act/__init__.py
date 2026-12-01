@@ -22,7 +22,7 @@ press the state does not offer is refused with the state named, so a stale page 
 - Copy attach command hands the task's session over to the harness's own TUI in whatever terminal the
   user pastes it in: the server's agent is released before the answer, so one process writes the session
   at a time, and the answer is the command, `(cd '<worktree>' && <the row's resume command>)`, which the
-  panel puts on the clipboard. The hand-off is recorded (board.TERMINAL, "copied", or "cut" when it cut a
+  panel puts on the clipboard. The hand-off is recorded (runs.TERMINAL, "copied", or "cut" when it cut a
   turn, whose command then hands the TUI handoff.CONTINUE_TEXT) and the task shows
   Handed to a terminal until Resume takes it back. A Reply reaches the TUI through the harness's own
   delivery (deliver, harness.py), since no agent of the server holds the session. Where the row has no
@@ -68,13 +68,11 @@ from typing import Any
 from avlib import board
 from avlib.act import autocontinue, behind, hooks, owed, plans, review, sent, takeback
 from avlib.act.cancelling import cancel, cancel_plan, reopen
-from avlib.act.handoff import COPIED, hand_off
+from avlib.act.handoff import hand_off
 from avlib.act.hooks import settle
-from avlib.act.landing import MERGE_TIMEOUT, fast_forward, merge, merge_plan, register_passkey
+from avlib.act.landing import fast_forward, merge, merge_plan, register_passkey
 from avlib.act.lifecycle import (
-    HEARTBEAT,
     RESUME_TEXT,
-    START_WAIT,
     reattach,
     resume,
     start,
@@ -84,8 +82,6 @@ from avlib.act.lifecycle import (
 )
 from avlib.act.messages import DETAILS_CAP, TITLE_CAP, answer, create, create_plan, reply, view_changes
 from avlib.act.press import (
-    FETCH_TIMEOUT,
-    MISMATCH,
     NOT_OPEN,
     SAID_CAP,
     TIMEOUT,
@@ -98,28 +94,20 @@ from avlib.act.press import (
     offered,
     show,
 )
-from avlib.act.teardown import USERS_SHOWN
 
 # What other code reads as `act.<name>`: the public names defined below, and those the modules of this
 # package define, re-exported.
 __all__ = [
     "ACTIONS",
     "Answer",
-    "COPIED",
     "DETAILS_CAP",
-    "FETCH_TIMEOUT",
-    "HEARTBEAT",
-    "MERGE_TIMEOUT",
-    "MISMATCH",
     "NOT_OPEN",
     "REASON",
     "RESUME_TEXT",
     "Refused",
     "SAID_CAP",
-    "START_WAIT",
     "TIMEOUT",
     "TITLE_CAP",
-    "USERS_SHOWN",
     "cancel_plan",
     "create",
     "create_plan",

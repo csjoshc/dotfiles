@@ -29,6 +29,6 @@ def entry() -> dict | None:
 
 
 def file(rel: str) -> Path | None:
-    """The file of the build a route names, or None for what no listener serves (common._file_in): a path
+    """The file of the build a route names, or None for what no listener serves (common.file_in): a path
     that leaves the dist, a dot-file, which the manifest's folder is, a missing file or the dist itself."""
-    return common._file_in(runtime.web_dist(), rel)
+    return common.file_in(runtime.web_dist(), rel)

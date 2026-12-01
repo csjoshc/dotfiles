@@ -31,7 +31,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, board, deliver, diff, kinds, registry, runs
+from avlib import acp, board, deliver, diff, kinds, runs
 from avlib.act import autocontinue, press
 from avlib.act.lifecycle import continue_session
 from avlib.act.press import NOT_OPEN, SAID_CAP, TIMEOUT, Answer, Press, Refused, ask, named, offered, show
@@ -220,12 +220,7 @@ def view_changes(project: Path, bead: Any) -> dict:
         page.write_text(diff.page(files, title, f"{run.branch} against origin/{run.base}, with what is not committed yet"))
     except OSError as e:
         return _nothing(f"the page could not be written: {e.strerror or e}")
-    # Bound here rather than through show's session_id, which notes the session again and drops what its
-    # row holds (its cwd, an omp inbox's socket).
-    session = registry.bound(subject)
-    if session:
-        registry.bind(deliver.thread_key(str(page)), session)
-    url = deliver.show(str(page), None, None, None, None, None)["url"]
+    url, session = deliver.show_bound(page, subject)
     goes = "go to its agent" if session else "wait for an agent: none was bound to it"
     noun = "file" if len(files) == 1 else "files"
     return {"done": True, "said": f"The changes of {bead} ({len(files)} {noun}) open in a new tab; comments on them {goes}.", "url": url}

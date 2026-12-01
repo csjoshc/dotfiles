@@ -318,7 +318,7 @@ def _cleaned(project: Path, issue: dict, head: str) -> tuple[list[str], str]:
     # The task is closed only after the clean-up: a look that came meanwhile would find a live task whose
     # terminal ended, and take its conversation back into the worktree being removed (takeback.py).
     unforgotten = []
-    if board.handed(issue) and (refused := runs.forget(project, issue["id"], [board.TERMINAL])):
+    if board.handed(issue) and (refused := runs.forget(project, issue["id"], [runs.TERMINAL])):
         unforgotten = [f"Its hand-off to a terminal could not be forgotten ({refused.said})."]
     own = plans.branch(project, issue)
     said, ended = _ended(project, issue, run)

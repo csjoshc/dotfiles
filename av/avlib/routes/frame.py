@@ -11,10 +11,10 @@ from typing import Any
 
 from avlib import content, core, registry, subjects, transport
 from avlib.routes import common
-from avlib.routes.common import MIME, _file_in, _Handler
+from avlib.routes.common import MIME, Handler, file_in
 
 
-class Content(_Handler):
+class Content(Handler):
     """The content port: a framed page's content, under that page's own hostname and no other, for a
     frame to load. An HTML file's directory is served by GET only, the file at /<its file name> like
     any file beside it. An app page takes every method: each request goes on to the app. Under either
@@ -41,11 +41,11 @@ class Content(_Handler):
         # The reserved prefix is the client's, whatever the page's directory holds under that name,
         # and whatever its app answers there: the app is not asked.
         if path.startswith(content.PREFIX):
-            target = _file_in(common.CLIENT, path[len(content.PREFIX) :])
+            target = file_in(common.CLIENT, path[len(content.PREFIX) :])
         elif isinstance(subject, subjects.App):
             return self._forward(page_id, spelling, subject)
         else:
-            target = _file_in(Path(subject.path).parent, path[1:])
+            target = file_in(Path(subject.path).parent, path[1:])
         if target is None:
             return self._reject(404, "not found")
         body = target.read_bytes()
