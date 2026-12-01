@@ -25,9 +25,11 @@
   color: var(--fg);
 }
 
+/* Drawn in the chart's own units, which a card of the margin shows a little smaller than they are:
+   0.875rem stays 12 px or more on a window 1024 px wide. */
 .rd-chart text {
   fill: currentColor;
-  font-size: 11px;
+  font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
 }
 
