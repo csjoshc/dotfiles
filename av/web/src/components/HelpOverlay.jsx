@@ -4,12 +4,26 @@
 // on the scrim close it and say so through `onClose`. `HelpOverlay` is the board's: every row of the
 // keys table, and `c` with them, which is av's comment key on every page. Opened by ? or the header's
 // help, closed by Esc, ? or Close; the keyboard goes back to what had it.
-import { useEffect, useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { KEYS } from "../keys.js";
 import { closeDialog } from "../state/store.js";
 
 const DIALOG = "av-help-dialog";
+
+/** Listen for the shell's `av:help` event, cancelling the shell's own help and calling `open`. */
+export function usePageHelp(open) {
+  const latest = useRef(open);
+  latest.current = open;
+  useEffect(() => {
+    const asked = (event) => {
+      event.preventDefault();
+      latest.current();
+    };
+    document.addEventListener("av:help", asked);
+    return () => document.removeEventListener("av:help", asked);
+  }, []);
+}
 
 /** A key table, as the help shows one: each key beside what it does. */
 export function KeyTable({ rows }) {

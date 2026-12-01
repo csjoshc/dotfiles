@@ -2,7 +2,6 @@
 // (avlib/pages.py) and this file's tags. It makes the page's one store, listens for what the shell
 // hands on before it asks for anything, and draws one React tree whose views stand in those regions.
 // The tree is mounted outside the note's region, which the shell rewrites; riddle never does.
-import { Component } from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 
@@ -17,6 +16,7 @@ import { Menu } from "./Menu.jsx";
 import { heldStorage, Page } from "./page.jsx";
 import "./riddle.css";
 import { Setup } from "./Setup.jsx";
+import { Whole } from "./Whole.jsx";
 
 // How long the page waits before it makes a first read that failed again, in milliseconds: each
 // wait longer than the last. With all of them used up, it is made again when a live event comes.
@@ -114,19 +114,6 @@ export function hearing(page, shell = document) {
   });
   // The listeners come first: an event that arrives while the first read is under way is newer than it.
   read = reading(page);
-}
-
-// One view that cannot be drawn says so in its place, and the others still show.
-class Whole extends Component {
-  state = { failed: false };
-
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-
-  render() {
-    return this.state.failed ? <p role="alert" className="av-status">This part of the page could not be drawn. Reload the page.</p> : this.props.children;
-  }
 }
 
 function start() {

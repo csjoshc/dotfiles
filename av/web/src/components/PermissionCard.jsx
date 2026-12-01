@@ -5,7 +5,8 @@
 // one shown is said in words.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { runAction } from "../actions.js";
-import { ANSWERS, Action, useFocusKept } from "./ActionBar.jsx";
+import { ANSWERS, Action } from "./ActionBar.jsx";
+import { useFocusKept } from "./focus.js";
 import { GUARD } from "./guard.js";
 
 // What the two answers say of themselves until then.

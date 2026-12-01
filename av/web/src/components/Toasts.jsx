@@ -3,7 +3,7 @@
 // button is pressed again, which the store takes as the refusal answered. A refusal the pressed
 // view tells beside its button (`inline`, the attention panel's fix) is not repeated here.
 import { dismissNotice, taskOf } from "../state/store.js";
-import { CROSS } from "./ActionBar.jsx";
+import { CROSS } from "./icons.js";
 import "./Toasts.css";
 
 // A refusal has no id of its own: each object gets a key when it is first drawn, so a line that

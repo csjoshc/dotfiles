@@ -31,10 +31,6 @@ export function AlertsTool({ state, dispatch }) {
   }, []);
 
   const on = permission === "granted" && state.alerts;
-  // A switch: its state is set on the button directly, as Tool takes no extra attributes.
-  useEffect(() => {
-    document.getElementById("header-notify")?.setAttribute("aria-pressed", on ? "true" : "false");
-  });
   const press = () => {
     if (permission === "default") {
       Notification.requestPermission().then((answer) => {
@@ -61,6 +57,7 @@ export function AlertsTool({ state, dispatch }) {
                 ? "Turn the desktop alerts on: the browser asks first"
                 : "Turn the desktop alerts on"
       }
+      pressed={on}
       disabled={permission === null || permission === "denied"}
       onPress={press}
     />

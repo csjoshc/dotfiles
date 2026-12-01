@@ -64,4 +64,32 @@ describe("Header", () => {
     expect(tool.dataset.urgent).toBe("1");
     expect(tool.querySelectorAll(".tool-count")).toHaveLength(1);
   });
+
+  it("creates ResizeObserver once and does not recreate it across store re-renders", () => {
+    let created = 0;
+    let disconnected = 0;
+    class FakeResizeObserver {
+      constructor() {
+        created += 1;
+      }
+      observe() {}
+      disconnect() {
+        disconnected += 1;
+      }
+    }
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+
+    const state1 = reducer(initialState(), snapshot(board()));
+    const state2 = reducer(state1, setView("list"));
+    const { rerender, unmount } = render(<Header state={state1} dispatch={vi.fn()} tasks={state1.tasks} now={0} />);
+    expect(created).toBe(1);
+    expect(disconnected).toBe(0);
+
+    rerender(<Header state={state2} dispatch={vi.fn()} tasks={state2.tasks} now={0} />);
+    expect(created).toBe(1);
+    expect(disconnected).toBe(0);
+
+    unmount();
+    expect(disconnected).toBe(1);
+  });
 });

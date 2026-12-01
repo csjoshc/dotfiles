@@ -259,7 +259,8 @@ def test_no_confirm_before_the_effects_show(board_at, seeded, posts, gh):
     assert "gh could not read pull request #31" in _text(page, "confirm-merge-said")
     assert _attr(page, "confirm-merge-said", "role") == "alert"
     assert _js(page, "[...document.querySelectorAll('#confirm-merge button')].map((b) => b.id)") == [
-        "confirm-merge-keep"
+        "confirm-merge-keep",
+        "confirm-merge-retry",
     ]
 
 

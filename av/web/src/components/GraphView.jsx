@@ -14,7 +14,7 @@
 import { useEffect, useRef, useState } from "react";
 import { layout, ROOMY, wide, withoutDone } from "../state/graph.js";
 import { shortId } from "../state/names.js";
-import { openDrawer, select, setGraphDone, setGraphFit } from "../state/store.js";
+import { openDrawer, select, setGraphDone, setGraphFit, setGraphWidth } from "../state/store.js";
 import "./GraphView.css";
 
 const NODE_W = 190;
@@ -166,12 +166,24 @@ export function GraphView({ state, dispatch, tasks: all }) {
   useEffect(() => {
     const element = box.current;
     if (!element) return undefined;
-    const read = () => setSize({ width: element.clientWidth, height: element.clientHeight });
+    let reported = 0;
+    const read = () => {
+      const width = element.clientWidth;
+      const height = element.clientHeight;
+      setSize((was) => (was.width === width && was.height === height ? was : { width, height }));
+      if (width !== reported) {
+        reported = width;
+        dispatch(setGraphWidth(width));
+      }
+    };
     read();
     const observer = new ResizeObserver(read);
     observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
+    return () => {
+      observer.disconnect();
+      if (reported !== 0) dispatch(setGraphWidth(0));
+    };
+  }, [dispatch]);
 
   const selected = state.selected;
   const done = all.filter((task) => task.column === "done").length;

@@ -3,27 +3,37 @@
 // closes and the new card is selected and scrolled into view when its event arrives, and on a
 // refusal or a server that does not answer the dialog stays open with the server's sentence. Text
 // typed is a draft kept for the next open; the page's reload is the draft's end.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Dialog } from "@base-ui/react/dialog";
-import * as api from "../api.js";
+import { createPlan, createTask } from "../actions.js";
 import { closeDialog, select } from "../state/store.js";
 import "./NewTaskDialog.css";
 
-// The text a closed dialog keeps for the next open on this page. The repo and the agent are read
-// again each time: they follow the filter and the plan, never a stale choice.
-const draft = { title: "", details: "", revision: 0 };
+// The draft text and in-flight create belong to the page across reopens; repo and agent are read
+// again each time so they follow the filter and the plan, never a stale choice.
+let held = { title: "", details: "", revision: 0, sending: false };
+const listeners = new Set();
+const snapshot = () => held;
+function update(changes) {
+  held = typeof changes === "function" ? changes(held) : { ...held, ...changes };
+  for (const tell of listeners) tell();
+}
+function subscribe(tell) {
+  listeners.add(tell);
+  return () => listeners.delete(tell);
+}
 
-// A create is out of whichever open of the dialog sent it — the guard belongs to the create, not to
-// the dialog instance, so a reopened dialog reads it as pending and files no second. `told` keeps
-// the open dialog's pending sign in step when the create lands or is refused.
-const out = { create: false, told: new Set() };
+let stopWatching = null;
 
-// Scroll a new card into view once it is drawn: it lands through the board's live event after the
-// dialog has closed, so a mutation observer is the place that sees it. Nothing scrolls if the card
-// never arrives — a create the board loses still leaves the card where it would have been seen.
+// Scroll a new card into view once it is drawn on the board: it lands through the board's live
+// event after the dialog has closed. Scoped to `.board-canvas` so non-board views attach nothing.
 const bringIntoView = (bead) => {
+  stopWatching?.();
+  stopWatching = null;
+  const canvas = document.querySelector(".board-canvas");
+  if (!canvas) return;
   const card = () =>
-    [...document.querySelectorAll(".card")].find(
+    [...canvas.querySelectorAll(".card")].find(
       (el) => el.querySelector(".card-id")?.getAttribute("title") === bead,
     );
   const found = card();
@@ -31,58 +41,64 @@ const bringIntoView = (bead) => {
     found.scrollIntoView({ block: "nearest" });
     return;
   }
+  const stop = () => {
+    watching.disconnect();
+    clearTimeout(timer);
+    if (stopWatching === stop) stopWatching = null;
+  };
   const watching = new MutationObserver(() => {
+    if (!canvas.isConnected) {
+      stop();
+      return;
+    }
     const el = card();
     if (el) {
-      watching.disconnect();
+      stop();
       el.scrollIntoView({ block: "nearest" });
     }
   });
-  watching.observe(document.body, { childList: true, subtree: true });
-  setTimeout(() => watching.disconnect(), 30_000);
+  const timer = setTimeout(stop, 10_000);
+  watching.observe(canvas, { childList: true, subtree: true });
+  stopWatching = stop;
 };
 
 export function NewTaskDialog({ state, dispatch }) {
   const titleRef = useRef(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const { title, details, sending } = useSyncExternalStore(subscribe, snapshot);
   const [repo, setRepo] = useState(() => state.filters.repo || state.repos[0]?.key || "");
-  const [title, setTitle] = useState(draft.title);
-  const [details, setDetails] = useState(draft.details);
   const [plan, setPlan] = useState(null); // what /create-plan answered: harnesses, default, caps
   const [harness, setHarness] = useState("");
   const [titleNote, setTitleNote] = useState("");
   const [said, setSaid] = useState(""); // the server's sentence, on a refusal or no answer
-  const [sending, setSending] = useState(out.create);
-
-  // The pending sign follows the create, which a reopen may not have sent: `out` tells the opens
-  // when a create goes out and when it lands.
-  useEffect(() => {
-    const tell = () => setSending(out.create);
-    out.told.add(tell);
-    return () => out.told.delete(tell);
-  }, []);
 
   // The plan — the agents and the caps — once, as the dialog opens: the repo the ask names is the
   // one the dialog opened on, and its offers do not change while the dialog is open.
   useEffect(() => {
-    let live = true;
-    void api.post("/create-plan", { repo }).then((answer) => {
-      if (!live) return;
+    const controller = new AbortController();
+    void createPlan(repo, { signal: controller.signal }).then((answer) => {
+      if (controller.signal.aborted) return;
       if (Array.isArray(answer.harnesses)) {
         setPlan(answer);
         setHarness((picked) =>
           answer.harnesses.some((row) => row.name === picked) ? picked : answer.default,
         );
-        setTitle((text) => {
-          const capped = text.slice(0, answer.caps?.title ?? text.length);
-          draft.title = capped;
-          return capped;
-        });
+        const cap = answer.caps?.title;
+        if (cap !== undefined && snapshot().title.length > cap) {
+          update((was) => ({ ...was, title: was.title.slice(0, cap) }));
+        }
       } else {
         setSaid(answer.said || "The server did not answer");
       }
     });
     return () => {
-      live = false;
+      controller.abort();
     };
     // `repo` is the ask, and a change of it asks for that repo's plan again: it is a dep.
   }, [repo]);
@@ -102,28 +118,27 @@ export function NewTaskDialog({ state, dispatch }) {
   };
 
   const submit = async () => {
-    const name = title.trim();
+    const current = snapshot();
+    const name = current.title.trim();
     if (!name) {
       setTitleNote("A new task needs a title.");
       titleRef.current?.focus();
       return;
     }
-    if (out.create || overCap) return;
-    out.create = true;
-    out.told.forEach((tell) => tell());
-    const revision = draft.revision;
-    const answer = await api.post("/create", { repo, title: name, details, harness });
-    out.create = false;
-    out.told.forEach((tell) => tell());
+    if (current.sending || overCap) return;
+    const { revision } = current;
+    update({ sending: true });
+    const answer = await createTask({ repo, title: name, details: current.details, harness });
+    update({ sending: false });
     if (!answer.done) {
-      setSaid(answer.said || "Nothing was created");
+      if (mounted.current) setSaid(answer.said || "Nothing was created");
       return;
     }
-    const sameDraft = draft.revision === revision;
-    if (sameDraft) draft.title = draft.details = "";
+    const sameDraft = snapshot().revision === revision;
+    if (sameDraft) update({ title: "", details: "" });
     dispatch(select(`${repo}/${answer.bead}`));
     bringIntoView(answer.bead);
-    if (sameDraft && out.told.size) close();
+    if (sameDraft && listeners.size > 0) close();
   };
 
   // Enter in the title is Create, unless an IME is still composing the half-typed text — a keydown
@@ -148,17 +163,13 @@ export function NewTaskDialog({ state, dispatch }) {
   };
 
   const titleChanged = (event) => {
-    draft.revision++;
     const text = titleCap === undefined ? event.target.value : event.target.value.slice(0, titleCap);
-    draft.title = text;
-    setTitle(text);
+    update((was) => ({ ...was, title: text, revision: was.revision + 1 }));
     setTitleNote("");
     setSaid("");
   };
   const detailsChanged = (event) => {
-    draft.revision++;
-    draft.details = event.target.value;
-    setDetails(event.target.value);
+    update((was) => ({ ...was, details: event.target.value, revision: was.revision + 1 }));
     setSaid("");
   };
 
@@ -188,7 +199,7 @@ export function NewTaskDialog({ state, dispatch }) {
                   className="av-field new-task-select"
                   value={repo}
                   onChange={(event) => {
-                    draft.revision++;
+                    update((was) => ({ ...was, revision: was.revision + 1 }));
                     setRepo(event.target.value);
                   }}
                 >
@@ -263,7 +274,7 @@ export function NewTaskDialog({ state, dispatch }) {
                   value={harness}
                   disabled={!plan}
                   onChange={(event) => {
-                    draft.revision++;
+                    update((was) => ({ ...was, revision: was.revision + 1 }));
                     setHarness(event.target.value);
                   }}
                 >

@@ -8,7 +8,8 @@
 import { memo, useState } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { hover, openDrawer, select } from "../state/store.js";
-import { Summary, pageStops } from "./Summary.jsx";
+import { pageStops } from "./focus.js";
+import { Summary } from "./Summary.jsx";
 
 const ALONE = { blockers: [] };
 
