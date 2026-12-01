@@ -332,8 +332,15 @@ def check_board(profile: Profile, url: str) -> None:
         raise ValueError("the AV board page names no client script")
     fetch(urlsplit(f"http://{page.netloc}{html.unescape(script[1].decode())}"))
     # The board loads nothing from the content port; the docs and tickets it opens frame theirs from it,
-    # and each loads av's bridge there, so that file proves the port for this page's host.
-    fetch(urlsplit(f"http://{page.hostname}:{content_port}{BRIDGE}"))
+    # and each loads av's bridge there, so that file proves the port for this page's host. The tunnel binds
+    # both ports or none (ExitOnForwardFailure), so with the shell answering, the fault is the AV server's.
+    try:
+        fetch(urlsplit(f"http://{page.hostname}:{content_port}{BRIDGE}"))
+    except (OSError, ValueError) as e:
+        raise ValueError(
+            f"the AV board answers on port {shell_port} but its content port {content_port} does not ({e}), so the docs "
+            f"and tickets it opens will not load; restart AV on {profile.host}: `AV_PORT={profile.port} av server stop`, then `av board` there"
+        ) from e
 
 
 def serve(profile: Profile) -> None:

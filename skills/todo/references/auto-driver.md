@@ -23,7 +23,7 @@ Bare `/todo` and `/todo auto` use this loop. `/todo auto <N>` caps tickets;
 | `dag-done` | Invoke spec |
 | `ready` | Select a safe wave, then use the printed dispatch commands |
 | `waiting` | Wait for dependencies; do not dispatch |
-| `gate-pending` | Generate the gate brief with `python3 ~/dotfiles/skills/todo/scripts/todo.py brief <dag> gate <id>`; review it per the ticket contract's gate rule. Pass the returned GATE line to `python3 ~/dotfiles/skills/todo/scripts/todo.py record <dag> '<line>'`. With the plan's last gate, first apply the aggregate PR size/scope checkpoint in Build waves step 7, then start the aggregate review (`pr-create` Phase 0.3, read-only) alongside the gate; its findings block per that phase's follow-up rule |
+| `gate-pending` | Generate the gate brief with `python3 ~/dotfiles/skills/todo/scripts/todo.py brief <dag> gate <id>`; review it per the ticket contract's gate rule. Pass the returned GATE line to `python3 ~/dotfiles/skills/todo/scripts/todo.py record <dag> '<line>'`. With the plan's last gate, first apply the aggregate PR size/scope checkpoint in Build waves step 7, then start the aggregate review (`pr-create` Phase 0.3, read-only, in the feature worktree) alongside the gate; its findings block per that phase's follow-up rule, join a gate FAIL's halt output, and it reruns after the gate passes |
 | `in-flight` | Await the harness result; a builder confirmed gone resumes with `dispatch --gone`, no retry used |
 | `returned-build` | Apply the one-retry rule, then use the generated resume brief |
 | `returned-failed` | Halt and decide whether the builder may resume |
@@ -59,7 +59,8 @@ Bare `/todo` and `/todo auto` use this loop. `/todo auto <N>` caps tickets;
    Ask mode: answer this wave's gate questions before any
    subagent starts ([ask-mode.md](ask-mode.md)).
 3. **Parallel by default.** Put every ready ticket with pairwise disjoint written paths (`Files:` entries other than `VERIFY`) in one wave;
-   only `Risk: high`, mutation hubs, and integration gates run solo.
+   only `Risk: high` tickets and mutation hubs run solo.
+   A gate is never dispatched; it is reviewed at `gate-pending`.
    When tickets overlap only through a test file, split it per the [ticket template](../../spec/references/ticket-template.md) test-file rule, rerun its suite, and commit the split on the feature branch so the wave's worktrees start from it.
    Run `python3 ~/dotfiles/skills/todo/scripts/todo.py dispatch <dag> <id>...` for the wave.
    It refuses the whole wave if any ticket may not start, and prints one brief per ticket
@@ -75,6 +76,7 @@ Bare `/todo` and `/todo auto` use this loop. `/todo auto <N>` caps tickets;
    (the file its brief names; stdin works too)
    at once, so the ticket tells a builder that finished from one that died.
    If it refuses a COMPLETE, record the BUILD line it prints instead.
+   With no `RESULT:` line, record `RESULT: <id> BUILD no result line`.
    Keep builder, reviewer, gate and orchestrator messages separate.
    - *Fallback:* one `Agent` call per ticket, same turn, background.
      The generated brief already includes read-first skill paths for harnesses without a skill tool.
@@ -122,11 +124,9 @@ parallel subagents (Claude Code `Workflow`, OMP `workflowz`). Use it when
 present; otherwise use the fallback. The skill owns the
 pipeline, the harness owns execution.
 
-Neither path uses harness worktree isolation for builders. In a 2026-11-04
-trial (https://github.com/csjoshc/dotfiles/issues/138), Cursor's
-`best-of-n-runner` ran in the primary checkout on main, and Claude Code's
-`isolation: worktree` can only base a subagent worktree on the default branch
-or the session's HEAD. Builders work in the worktrees Build waves step 3 cuts.
+Neither path uses harness worktree isolation for builders; why is in
+[WORKTREES.md](../../onboard/WORKTREES.md) (harness isolation can fail to isolate).
+Builders work in the worktrees Build waves step 3 cuts.
 
 - The run is a throwaway compiled view of the current wave: its ready tickets
   and their `Files:` grouping. Regenerate it on every drive.
@@ -137,14 +137,13 @@ or the session's HEAD. Builders work in the worktrees Build waves step 3 cuts.
   its subagents by role, name a write-capable role for build agents.
 - A subagent's account of its own tools or skill loads is a claim, not
   evidence; the reviewer checks the diff and test output.
-- One run covers one wave, keeping it inside the harness's size guideline and
-  landing a halt between waves.
+- One run covers one wave, so a run stays inside the harness's size guideline and a halt lands between waves.
 - The run ends early with a halt payload (reason, ticket ids) on any halt
   condition; the parent prints the Halt output. Runs do not ask the user.
-- Scripts may be forbidden from reading the clock or random. Any timestamp
-  the reviewer needs comes from an agent inside the run, not the script.
+- Scripts may be forbidden from reading the clock or random. `todo.py record`
+  stamps every recorded time, so the script needs none.
 - If the runner's subagents cannot invoke skills (`tdd`, `verify`, `ui`),
-  use the fallback for that harness and note it on the ticket.
+  use the fallback for that harness and note it in the ticket's `## Notes`.
 
 ## When the plan changes
 
@@ -172,7 +171,7 @@ error-budget | operator-interrupt>
 
 **Progress this run:**
 - Tickets advanced: <count> (<ids>)
-- Checkpoints: <count> (<SHAs>)
+- Landed: <count> (<SHAs>)
 - Subagents: <count>
 
 **State:** <detected>
