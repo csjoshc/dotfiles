@@ -29,7 +29,7 @@ def service(tmp_path, monkeypatch):
             self.end_headers()
 
     httpd = ThreadingHTTPServer((core.HOST, 0), Service)
-    threading.Thread(target=httpd.serve_forever, args=(0.02,), daemon=True).start()
+    threading.Thread(target=httpd.serve_forever, args=(0.002,), daemon=True).start()
     state = tmp_path / "xdg-state"
     (state / "opencode").mkdir(parents=True)
     (state / "opencode/service.json").write_text(
