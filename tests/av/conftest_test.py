@@ -14,10 +14,11 @@ def test_the_conftest_loads_no_av_module():
     assert (done.returncode, done.stdout.split()) == (0, []), done.stderr
 
 
-def _handlers():
+def _handlers() -> set:
+    """Every handler thread alive in the process: an earlier test's that outlived its listeners too."""
     import threading
 
-    return [t for t in threading.enumerate() if t.name.endswith("(process_request_thread)") and t.is_alive()]
+    return {t for t in threading.enumerate() if t.name.endswith("(process_request_thread)") and t.is_alive()}
 
 
 def test_stopping_the_listeners_ends_the_connections_they_answer(listeners, capsys):
@@ -31,13 +32,14 @@ def test_stopping_the_listeners_ends_the_connections_they_answer(listeners, caps
     from browser_support import wait_for
 
     start, stop = listeners
+    before = _handlers()  # a long poll an earlier test left can outlive its listeners' stop()
     start()
     client = socket.create_connection((core.HOST, core.api_port()))
-    wait_for(_handlers, "the server to take the connection")
+    wait_for(lambda: _handlers() - before, "the server to take the connection")
     stop()
-    still = _handlers()
+    still = _handlers() - before
     # The client resets: a handler still reading would raise now, into whoever holds stderr.
     client.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
     client.close()
-    assert still == []
+    assert still == set()
     assert capsys.readouterr().err == ""

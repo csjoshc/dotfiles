@@ -6,6 +6,7 @@ import socket
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -123,8 +124,6 @@ def _ended(answering: Answering, streams: Streams) -> None:
     what a handler prints on its way out lands in this test: a connection reads as the client gone, and an
     event stream is dropped and woken, as publish() drops one whose queue is full. A route still waiting on
     something else (a passkey's long poll) is not woken, and is left after a second."""
-    import time
-
     from avlib import deliver
 
     for request, _ in answering:
