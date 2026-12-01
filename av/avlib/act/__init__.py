@@ -158,13 +158,13 @@ _REQUEST_CAP = 200
 def step(project: Path, verb: Any, bead: Any, harness: Any = None, folder: Any = None,
          changed: Callable[[Path], None] | None = None, request: Any = None) -> Answer:
     """Run `verb` on `bead` in `project`, and answer what came of it. Raises Refused, having run
-    nothing, for a verb that is neither a task's action nor a fix, and for a bead that is not, whole,
-    an id the tracker holds: bd resolves part of an id and reads a leading dash as a flag, so it is
-    handed neither. A task's action is refused too when the task's state does not offer it now
-    (`_action`). `harness` is the one a Start chose (else the task's own), `folder` the one a Trust and
-    start showed, `request` the id of the permission request an Allow or a Deny answers; no other press
-    reads them. `changed` is told the project when an agent's status changes (the server refreshes the
-    board on it).
+    nothing, for a verb that is neither a task's action nor a fix, when the tracker cannot be read, and
+    for a bead that is not, whole, an id the tracker holds: bd resolves part of an id and reads a
+    leading dash as a flag, so it is handed neither. A task's action is refused too when the task's
+    state does not offer it now (`_action`). `harness` is the one a Start chose (else the task's own),
+    `folder` the one a Trust and start showed, `request` the id of the permission request an Allow or a
+    Deny answers; no other press reads them. `changed` is told the project when an agent's status
+    changes (the server refreshes the board on it).
     A bead or a request over its cap (`press.BEAD_CAP`, `_REQUEST_CAP`) is refused as one the tracker
     does not hold or the card did not show. A task's action reads the tracker once before its call, in
     `offered`, which finds the bead and its state together.
