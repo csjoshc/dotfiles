@@ -208,7 +208,7 @@ def test_a_page_that_is_no_notes_has_no_image_and_no_export(its_page, tmp_path):
     for signed in (show(its_page.servers, report)["id"], open_app(its_page.servers, tmp_path)["id"]):
         for name in ("drawing", "export"):
             status, _, answer = asked(signed, name, host=own_host(signed))
-            assert (status, answer) == (400, b"only a note's page has thoughts"), name
+            assert (status, json.loads(answer)["said"]) == (400, "only a note's page has thoughts"), name
     assert held(its_page.note, its_page.told) == before
     assert not list(tmp_path.glob("report.html.riddle.json"))
 
@@ -229,7 +229,7 @@ def test_a_riddle_call_is_filed_by_a_notes_turn_and_by_no_other_post(servers, no
     # The post every page files a comment with, asked to file a riddle call.
     status, _, answer = page("POST", f"/p/{signed}/request", body)
 
-    assert (status, answer) == (400, b"a riddle call is filed by a note's turn")
+    assert (status, json.loads(answer)["said"]) == (400, "a riddle call is filed by a note's turn")
     assert [one.kind for one in threads.Thread(str(file)).requests.values()] == []
     assert not list(tmp_path.glob("*.riddle.json"))
     # The comment beside the call is one the same post files when the call is not there.
@@ -242,7 +242,7 @@ def test_a_riddle_call_is_not_filed_through_the_api_either(servers, note, tmp_pa
     # With the token, as `av` and a script post a request for a file's thread.
     status, answer = call(servers, "/api/request", {"path": str(note), **CALL})
 
-    assert (status, answer) == (400, b"a riddle call is filed by a note's turn")
+    assert (status, json.loads(answer)["said"]) == (400, "a riddle call is filed by a note's turn")
     assert [one.kind for one in threads.Thread(str(note)).requests.values()] == []
     assert not list(tmp_path.glob("*.riddle.json"))
     # A comment is filed there as it was.
@@ -376,7 +376,7 @@ def test_a_page_cannot_name_a_place_to_write_or_read(its_page, tmp_path, attempt
 
     status, _, answer = page(method, f"/p/{its_page.signed}/{route}", body)
 
-    refused = status in (400, 404) or (status == 200 and json.loads(answer).get("ok") is False) if method == "POST" else status in (400, 404)
+    refused = status in (400, 404)
     assert refused or route.startswith("export"), (status, answer)
     assert b"what is outside" not in answer
     assert held(its_page.note, its_page.told) == before

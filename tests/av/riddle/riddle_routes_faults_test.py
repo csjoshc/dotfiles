@@ -22,8 +22,7 @@ from avlib.routes import riddle, riddle_read
 from riddle_acts_support import ASKS, SHOWN
 from riddle_image_routes_test import DRAWN, got
 from riddle_routes_test import FIRST, PRESS, SECOND, TURN, WAITING, asked, shows
-from riddle_thought_api_test import post
-from server_support import show
+from server_support import call, show
 
 pytestmark = pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
 # A mode keeps root from no file, so a test that takes a file's mode away shows nothing when root runs it.
@@ -62,9 +61,15 @@ def rendered(servers: int, signed: str, note: Path) -> dict[str, Any]:
         "turn": asked(signed, "POST", "turn", TURN),
         "press": asked(signed, "POST", "thought", PRESS),
         "thoughts": asked(signed, "GET", "thoughts"),
-        "say": (200, post(servers, note, "say", answer=SAYS)),
-        "show": (200, post(servers, note, "show")),
+        "say": posted(servers, note, "say", answer=SAYS),
+        "show": posted(servers, note, "show"),
     }
+
+
+def posted(servers: int, note: Path, act: str, **more: Any) -> tuple[int, Any]:
+    """(status, answer) of `POST /api/thought` for `act`, read as `asked` reads the page routes'."""
+    status, answer = call(servers, "/api/thought", {"path": str(note), "act": act, **more})
+    return status, json.loads(answer)
 
 
 def refused(servers: int, signed: str, note: Path) -> dict[str, Any]:
@@ -75,7 +80,7 @@ def refused(servers: int, signed: str, note: Path) -> dict[str, Any]:
 
 def in_words(said: str) -> dict[str, Any]:
     """Those answers when each is the refusal of that sentence."""
-    refusal = 200, {"ok": False, "kind": "system", "said": said}
+    refusal = 400, {"done": False, "kind": "system", "said": said}
     return dict.fromkeys(("turn", "press", "thoughts", "say", "show"), refusal) | {"export": (409, said)}
 
 
@@ -120,12 +125,12 @@ def test_a_thoughts_file_the_system_will_not_read_is_refused_in_words(note, its_
 def test_a_thoughts_file_the_system_will_not_write_is_refused_in_words(note, its_page, tmp_path):
     servers, signed, told = its_page
     said = "launch.md.riddle.json cannot be written: Permission denied"
-    refusal = 200, {"ok": False, "kind": "system", "said": said}
+    refusal = 400, {"done": False, "kind": "system", "said": said}
 
     # The note's folder takes no new file: the note reads, and its thoughts cannot be put beside it.
     tmp_path.chmod(0o555)
     try:
-        answers = [asked(signed, "POST", "turn", TURN), (200, post(servers, note, "say", answer=SAYS))]
+        answers = [asked(signed, "POST", "turn", TURN), posted(servers, note, "say", answer=SAYS)]
         read = asked(signed, "GET", "thoughts")
     finally:
         tmp_path.chmod(0o755)
@@ -147,7 +152,7 @@ def test_a_render_the_system_will_not_start_is_said_of_no_file(note, its_page, m
 
     # No file was read or written when it failed, on a read as on a write: the sentence names the note
     # and what the system said, and says of no file that it cannot be read or written.
-    refusal = 200, {"ok": False, "kind": "system", "said": "launch.md: the system said: Too many open files"}
+    refusal = 400, {"done": False, "kind": "system", "said": "launch.md: the system said: Too many open files"}
     assert answers == dict.fromkeys(answers, refusal)
     assert not note.with_name("launch.md.riddle.json").exists()
     assert threads.journal_path(str(note)).read_bytes() == b"" and list(told.queue) == []
@@ -162,7 +167,7 @@ def test_a_system_error_with_no_reason_of_the_systems_is_said_without_its_own_te
     monkeypatch.setattr(render, "render_bytes", bare)
     answers = rendered(servers, signed, note)
 
-    assert answers == dict.fromkeys(answers, (200, {"ok": False, "kind": "system", "said": "launch.md: a system error"}))
+    assert answers == dict.fromkeys(answers, (400, {"done": False, "kind": "system", "said": "launch.md: a system error"}))
     assert str(tmp_path) not in json.dumps(answers)
     assert threads.journal_path(str(note)).read_bytes() == b"" and list(told.queue) == []
 
@@ -180,9 +185,9 @@ def test_an_error_out_of_the_thoughts_files_write_is_said_of_that_file(error, wh
 
     # The store makes the new file beside the note first: the write fails there, with no file named.
     monkeypatch.setattr(tempfile, "mkstemp", fails)
-    answers = [asked(signed, "POST", "turn", TURN), (200, post(servers, note, "say", answer=SAYS))]
+    answers = [asked(signed, "POST", "turn", TURN), posted(servers, note, "say", answer=SAYS)]
 
-    refusal = 200, {"ok": False, "kind": "system", "said": f"launch.md.riddle.json cannot be written: {why}"}
+    refusal = 400, {"done": False, "kind": "system", "said": f"launch.md.riddle.json cannot be written: {why}"}
     assert answers == [refusal, refusal]
     assert not note.with_name("launch.md.riddle.json").exists()
     assert threads.journal_path(str(note)).read_bytes() == b"" and list(told.queue) == []

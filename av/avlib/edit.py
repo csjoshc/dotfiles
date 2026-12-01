@@ -379,25 +379,30 @@ def _name(first: int, count: int) -> str:
 def _write(path: Path, old: bytes, new: bytes, mode: int) -> None:
     """Replace the file's bytes by a rename, so a reader sees the old bytes whole or the new bytes whole. The
     rename replaces the path itself, never what a link names. What refuses the write is raised, after the
-    temporary file and the copy are removed by the names they were made under."""
-    staged = atomic.staged(path, new, mode)
+    temporary file and the copy are removed by the names they were made under. The temporary file is removed
+    in the directory it was made in, held open, so one renamed during the save keeps none."""
+    folder = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        with _copy_kept(path, old):
-            # Recheck after staging and backup creation so intervening external edits are not overwritten.
-            current, current_mode = _load(path)
-            if current != old:
-                raise _ChangedDuringSave
-            if current_mode != mode:
-                os.chmod(staged, current_mode)
-            _copy_metadata(path, staged)
-            os.replace(staged, path)
-    except (FileNotFoundError, NotADirectoryError):
-        atomic.drop(staged)
-        _check(path)
-        raise
-    except BaseException:
-        atomic.drop(staged)
-        raise
+        staged = atomic.staged(path, new, mode)
+        try:
+            with _copy_kept(path, old):
+                # Recheck after staging and backup creation so intervening external edits are not overwritten.
+                current, current_mode = _load(path)
+                if current != old:
+                    raise _ChangedDuringSave
+                if current_mode != mode:
+                    os.chmod(staged, current_mode)
+                _copy_metadata(path, staged)
+                os.replace(staged, path)
+        except (FileNotFoundError, NotADirectoryError):
+            atomic.drop(staged, folder)
+            _check(path)
+            raise
+        except BaseException:
+            atomic.drop(staged, folder)
+            raise
+    finally:
+        os.close(folder)
 
 
 class _ChangedDuringSave(Exception):

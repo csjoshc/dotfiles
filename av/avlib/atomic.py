@@ -38,7 +38,12 @@ def write(path: Path, data: bytes | str, mode: int = 0o600) -> None:
         raise
 
 
-def drop(name: str | Path) -> None:
-    """Remove a temporary file, if it is there. Whatever stops the removal must not hide why the write failed."""
+def drop(name: str | Path, folder: int | None = None) -> None:
+    """Remove a temporary file, if it is there; with `folder`, the directory it was made in held open, the
+    entry of its base name there, so one whose directory was renamed meanwhile is still found. Whatever stops
+    the removal must not hide why the write failed."""
     with contextlib.suppress(OSError):
-        os.unlink(name)
+        if folder is None:
+            os.unlink(name)
+        else:
+            os.unlink(os.path.basename(name), dir_fd=folder)

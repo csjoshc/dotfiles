@@ -28,7 +28,7 @@ def thoughts(row: str) -> dict[str, Any]:
         raw = acts.read_note(note)
         shown = acts.show(note, raw=raw)
     except (checks.Refused, OSError) as refused:
-        return riddle_refusal.refusal(note, refused)
+        raise riddle_refusal.as_refused(note, refused) from refused
     found = setup.read(raw)
     said = None if found is None else {"values": found.values, "editable": found.editable, "why": found.why}
     return {"ok": True, "layout": riddle_sent.layout(raw), **riddle_sent.sent(shown), "setup": said}
@@ -66,7 +66,7 @@ def _export(note: Path, query: str) -> Answer:
     its sentence as text (`_in_words`), and is no download. Any other query is a ValueError."""
     asked = urllib.parse.parse_qs(query).get("thoughts")
     if asked not in (["0"], ["1"]):
-        raise ValueError("an export takes thoughts=0 or thoughts=1")
+        raise checks.Refused("an export takes thoughts=0 or thoughts=1")
     try:
         text = acts.exported(note, asked == ["1"])
     except (checks.Refused, OSError) as refused:

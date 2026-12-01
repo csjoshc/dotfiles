@@ -11,12 +11,14 @@ See .agent-local/plan/av.md for the design and what was deliberately left out of
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -46,12 +48,30 @@ def die(msg: str) -> NoReturn:
     raise SystemExit(1)
 
 
+def _read(e: urllib.error.HTTPError) -> dict:
+    """The refusal an error status carries, {done: false, said}, read as the answer. Any other error status
+    (a 500, a 401) is raised again with its body, for main or `av tb` to tell, so no command takes it for
+    an answer and succeeds."""
+    raw = e.read()
+    try:
+        answer = json.loads(raw)
+    except ValueError:
+        answer = None
+    if isinstance(answer, dict) and answer.get("done") is False:
+        return answer
+    raise urllib.error.HTTPError(e.url, e.code, e.reason, e.headers, io.BytesIO(raw)) from None
+
+
 def api_get(path: str) -> dict:
     req = urllib.request.Request(
         f"http://{core.HOST}:{core.api_port()}{path}", headers={"Authorization": f"Bearer {core.token()}"}
     )
-    with urllib.request.urlopen(req, timeout=5) as r:
-        return json.loads(r.read())
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        # A refusal answers 4xx in the one shape, {done: false, said}: read it as the answer.
+        return _read(e)
 
 
 def api_post(path: str, body: dict, timeout: float = 5) -> dict:
@@ -61,8 +81,18 @@ def api_post(path: str, body: dict, timeout: float = 5) -> dict:
         headers={"Authorization": f"Bearer {core.token()}", "Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read())
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return _read(e)
+
+
+def checked(result: dict) -> dict:
+    """The API's answer, or die with the sentence its refusal, in the one shape, said."""
+    if result.get("done") is False:
+        die(result.get("said") or "the server refused")
+    return result
 
 
 def healthy() -> bool:
@@ -202,7 +232,7 @@ def open_url(url: str) -> bool:
 
 
 def pick_agent(block: str) -> str:
-    data = api_get(f"/api/agents?block={urllib.parse.quote(block)}")
+    data = checked(api_get(f"/api/agents?block={urllib.parse.quote(block)}"))
     sessions = data["sessions"]
     if not sys.stdin.isatty():
         ids = ", ".join(s["id"] for s in sessions)
@@ -228,8 +258,8 @@ def bind(named: dict[str, str], agent: str | None) -> dict:
     if result.get("error") == "ambiguous" and body.get("rex_block"):
         body["agent"] = pick_agent(body["rex_block"])
         result = api_post("/api/show", body)
-    if result.get("error"):
-        die(str(result["error"]))
+    if result.get("done") is False or result.get("error"):
+        die(result.get("said") or str(result["error"]))
     return result
 
 
@@ -419,8 +449,7 @@ def cmd_send(args: argparse.Namespace) -> None:
             body["lines"] = args.lines
     else:
         body["block"] = rex.block() or die("no --file and not running in Rex")
-    result = api_post("/api/send", body)
-    if not result.get("agentConnected"):
+    if not checked(api_post("/api/send", body)).get("agentConnected"):
         print("av: no reachable agent; the request is held", file=sys.stderr)
 
 
@@ -433,12 +462,12 @@ def thread_named(target: str) -> dict[str, str]:
 def cmd_respond(args: argparse.Namespace) -> None:
     text = args.text if args.text is not None else (Path(args.text_file).read_text() if args.text_file else None)
     ensure()
-    api_post("/api/respond", {**thread_named(args.file), "phase": args.phase, "ids": args.ids, "text": text})
+    checked(api_post("/api/respond", {**thread_named(args.file), "phase": args.phase, "ids": args.ids, "text": text}))
 
 
 def cmd_pending(args: argparse.Namespace) -> None:
     ensure()
-    for req in api_get(f"/api/pending?{urllib.parse.urlencode(thread_named(args.file))}")["requests"]:
+    for req in checked(api_get(f"/api/pending?{urllib.parse.urlencode(thread_named(args.file))}"))["requests"]:
         print(json.dumps(req))
 
 
@@ -470,8 +499,8 @@ def cmd_thought(args: argparse.Namespace) -> None:
     if getattr(args, "request", None) is not None:
         body["request"] = args.request
     ensure()
-    answered = api_post("/api/thought", body)
-    if not answered["ok"]:
+    answered = checked(api_post("/api/thought", body))
+    if not answered.get("ok"):
         die(answered["said"])  # a refusal: nothing was written, and its sentence says why
     if args.act == "show":
         print(json.dumps(answered))
@@ -484,7 +513,7 @@ def cmd_thought(args: argparse.Namespace) -> None:
 
 def cmd_threads(_args: argparse.Namespace) -> None:
     ensure()
-    rows = api_get("/api/threads")["threads"]
+    rows = checked(api_get("/api/threads"))["threads"]
     if not rows:
         return
     width = max(len(r["subject"]) for r in rows)

@@ -20,7 +20,7 @@ PULL = ("devin", "freebuff")
 
 def check(name: Any) -> str:
     if name not in NAMES:
-        raise ValueError(f"harness must be one of {NAMES}")
+        raise core.Refused(f"harness must be one of {NAMES}")
     return name
 
 
