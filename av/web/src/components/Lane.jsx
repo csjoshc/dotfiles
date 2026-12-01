@@ -1,10 +1,12 @@
-// A lane of the Board view: under epic grouping a section whose head holds the epic's title as the
-// button that opens the epic's own bead, its done/total and a progress bar, over its five columns;
-// ungrouped, the columns alone. The loose lane's head has no such button.
+// A lane of the Board view: under epic grouping a section whose head holds a fold for the lane, the
+// epic's title as the button that opens the epic's own bead, its done/total and a progress bar, over
+// its five columns; ungrouped, the columns alone. The loose lane's head has no such button, and no
+// head at all on a board with no epic. Each column's head (its name, count and what it holds, said
+// on hover) is drawn once over the columns: ungrouped by each column, grouped by the board for every
+// lane at once (`ColumnHeads`).
 import { useId, useState } from "react";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { Virtuoso } from "react-virtuoso";
-import { doneDays } from "../rules.js";
 import { NONE, columns } from "../state/selectors.js";
 import { openDrawer } from "../state/store.js";
 import { Card } from "./Card.jsx";
@@ -18,7 +20,7 @@ export const COL_ID = {
   done: "col-done",
 };
 const NAMES = { todo: "To do", working: "Working", needs_you: "Needs you", in_review: "In review", done: "Done" };
-// What each column's (i) says of the states it holds.
+// What each column's head says, on hover, of the states it holds.
 const TIPS = {
   todo: "Holds Ready, Waiting and Held tasks.",
   working: "Holds Starting and Working tasks.",
@@ -29,9 +31,44 @@ const TIPS = {
 // A column longer than this renders its cards through Virtuoso.
 const VIRTUAL = 100;
 
-function Column({ column, laneTasks, dispatch, chain, linked, selected, scrollParent, quickAdd, colPrefix, days }) {
+// A column's head: its bar, its name and its count. What it holds is the head's tip, drawn by the
+// library in the page's top layer and kept inside the window, where a box inside the scrolling view
+// was cut at the view's edge; `aria-description` says it to a screen reader.
+function ColumnHead({ colKey, colId, count }) {
+  return (
+    <Tooltip.Root>
+      <Tooltip.Trigger
+        render={<div className="col-head" id={`${colId}-head`} data-col={colKey} aria-description={TIPS[colKey]} />}
+      >
+        <span className="col-bar" aria-hidden="true" />
+        <span className="col-name">{NAMES[colKey]}</span>
+        <span className="col-count">{count}</span>
+      </Tooltip.Trigger>
+      <Tooltip.Portal>
+        <Tooltip.Positioner side="bottom" align="start" sideOffset={6} collisionPadding={8}>
+          <Tooltip.Popup className="col-tip" id={`${colId}-tip`}>
+            {TIPS[colKey]}
+          </Tooltip.Popup>
+        </Tooltip.Positioner>
+      </Tooltip.Portal>
+    </Tooltip.Root>
+  );
+}
+
+// The five column heads over every lane of a grouped board, sticky at the view's top: the counts are
+// the board's, and the ids the bare col-<key>-head of an ungrouped board.
+export function ColumnHeads({ tasks, now, rules }) {
+  return (
+    <div className="lane-cols col-heads">
+      {columns(tasks, now, rules).map(({ key, tasks: shown, older }) => (
+        <ColumnHead key={key} colKey={key} colId={COL_ID[key]} count={shown.length + older} />
+      ))}
+    </div>
+  );
+}
+
+function Column({ col: key, shown, older, laneTasks, dispatch, chain, linked, selected, relating, scrollParent, quickAdd, colPrefix, headed }) {
   const [unfolded, setUnfolded] = useState(false);
-  const { key, tasks: shown, older } = column;
   const colId = `${colPrefix}${COL_ID[key]}`;
   // Done is folded by default: only a selected task's own chain shows through the fold, at any age.
   let list = shown;
@@ -56,47 +93,36 @@ function Column({ column, laneTasks, dispatch, chain, linked, selected, scrollPa
           : chain.dependents.has(task.uid)
             ? "needed by"
             : "",
-    dimmed: Boolean(selected && task.uid !== selected && !linked.has(task.uid)),
+    // Only a selection with a chain dims the rest: a task alone has nothing to set apart.
+    dimmed: Boolean(relating && task.uid !== selected && !linked.has(task.uid)),
   });
+  // Done's one caption, which agrees with its count: how many the fold hides and the press that
+  // shows them, or, unfolded, how many are older than the column keeps and the press that folds it.
+  // A Done with nothing hidden shows no caption: a bare press would unfold nothing.
+  // One paragraph in both, at the column's top, so the button a press was on keeps the focus and
+  // stays in reach of a long unfolded column.
+  const hides = count - list.length;
+  const caption = key === "done" && (unfolded || hides > 0) && (
+    <p className="fold-note">
+      {unfolded ? (hidden > 0 ? `${hidden} older in the List — ` : "") : hides > 0 ? `${hides} done · hidden — ` : ""}
+      <button
+        type="button"
+        className="col-fold"
+        id={`${colId}-fold`}
+        aria-expanded={unfolded}
+        aria-controls={colId}
+        onClick={() => setUnfolded((was) => !was)}
+      >
+        {unfolded ? "Hide done" : "Show done"}
+      </button>
+    </p>
+  );
   return (
     <div className="col-wrap">
-      <div className="col-head" id={`${colId}-head`} data-col={key}>
-        <span className="col-bar" aria-hidden="true" />
-        <span className="col-name">{NAMES[key]}</span>
-        <span className="col-count">{count}</span>
-        {/* The tip is the library's tooltip: drawn in the page's top layer and kept inside the
-            window, where a box inside the scrolling view was cut at the view's edge. */}
-        <Tooltip.Root>
-          {/* A press leaves the tip up: the (i) does nothing else. */}
-          <Tooltip.Trigger
-            render={<span className="col-info" id={`${colId}-info`} aria-label={TIPS[key]} tabIndex={0} />}
-            closeOnClick={false}
-          >
-            i
-          </Tooltip.Trigger>
-          <Tooltip.Portal>
-            <Tooltip.Positioner side="bottom" align="end" sideOffset={6}>
-              <Tooltip.Popup className="col-tip" id={`${colId}-tip`}>
-                {TIPS[key]}
-              </Tooltip.Popup>
-            </Tooltip.Positioner>
-          </Tooltip.Portal>
-        </Tooltip.Root>
-        {key === "done" && (
-          <button
-            type="button"
-            className="col-fold"
-            id={`${colId}-fold`}
-            aria-expanded={unfolded}
-            aria-controls={colId}
-            onClick={() => setUnfolded((was) => !was)}
-          >
-            {unfolded ? "fold" : "show"}
-          </button>
-        )}
-      </div>
+      {headed && <ColumnHead colKey={key} colId={colId} count={count} />}
       <div className={`col${key === "done" && !unfolded ? " folded" : ""}`} id={colId} data-col={key}>
         {quickAdd}
+        {caption}
         {list.length > VIRTUAL ? (
           scrollParent ? (
             <Virtuoso
@@ -115,10 +141,6 @@ function Column({ column, laneTasks, dispatch, chain, linked, selected, scrollPa
         ) : (
           list.map((task) => <Card key={task.uid} task={task} dispatch={dispatch} {...bits(task)} />)
         )}
-        {key === "done" && !unfolded && count > 0 && (
-          <p className="fold-note">{shown.length} done in the last {days} days</p>
-        )}
-        {key === "done" && unfolded && hidden > 0 && <p className="fold-note">and {hidden} older in the List</p>}
       </div>
     </div>
   );
@@ -127,6 +149,7 @@ function Column({ column, laneTasks, dispatch, chain, linked, selected, scrollPa
 export function Lane({
   lane,
   grouped,
+  headless,
   entry,
   epicUid,
   epicShort,
@@ -137,10 +160,12 @@ export function Lane({
   chain,
   linked,
   selected,
+  relating,
   scrollParent,
   quickAdd,
 }) {
   const { key, title, done, total, fraction, tasks } = lane;
+  const [open, setOpen] = useState(true);
   // The tail of the lane's ids. An epic's lane takes the short of the epic's own bead, which names
   // one task on the board: two epics' titles can come to one slug, or to none. An epic the store
   // holds no bead of (made since the last snapshot) takes an id React makes for this lane.
@@ -150,20 +175,23 @@ export function Lane({
   // `aria-controls` names one; ungrouped they keep the bare col-<key> ids.
   const colPrefix = grouped ? `lane-${slug}-` : "";
   const body = (
-    <div className="lane-cols">
-      {columns(tasks, now, rules).map((column) => (
+    <div className="lane-cols" id={grouped ? `lane-${slug}-cols` : undefined} hidden={!open}>
+      {columns(tasks, now, rules).map(({ key: col, tasks: shown, older }) => (
         <Column
-          key={column.key}
-          column={column}
+          key={col}
+          col={col}
+          shown={shown}
+          older={older}
           laneTasks={tasks}
           dispatch={dispatch}
           chain={chain}
           linked={linked}
           selected={selected}
+          relating={relating}
           scrollParent={scrollParent}
-          quickAdd={column.key === "todo" ? quickAdd(slug) : null}
+          quickAdd={col === "todo" ? quickAdd(slug) : null}
           colPrefix={colPrefix}
-          days={doneDays(rules)}
+          headed={!grouped}
         />
       ))}
     </div>
@@ -172,39 +200,55 @@ export function Lane({
   const repos = entry ? entry.repos.map((repo) => repoNames.get(repo) ?? repo).join(", ") : "";
   return (
     <section className="lane" id={`lane-${slug}`}>
-      <header className="lane-head" id={`lane-${slug}-head`}>
-        {entry ? (
-          <>
-            <button
-              type="button"
-              className="lane-open"
-              id={`lane-${slug}-open`}
-              onClick={() => epicUid && dispatch(openDrawer(epicUid))}
-            >
-              {title}
-            </button>
-            <div
-              className="lane-progress"
-              id={`lane-${slug}-progress`}
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(fraction * 100)}
-              title={`${done} of ${total} done`}
-            >
-              <i style={{ width: `${fraction * 100}%` }} />
-            </div>
-            <span className="lane-meta">
-              {done}/{total} done{repos ? ` · ${repos}` : ""}
-            </span>
-          </>
-        ) : (
-          <>
-            <h3 className="lane-title">No epic</h3>
-            <span className="lane-meta">{tasks.length} loose</span>
-          </>
-        )}
-      </header>
+      {!headless && (
+        <header className="lane-head" id={`lane-${slug}-head`}>
+          {/* The lane's fold: its own button before the title, so the title keeps opening the epic. */}
+          <button
+            type="button"
+            className="lane-toggle"
+            id={`lane-${slug}-toggle`}
+            aria-expanded={open}
+            aria-controls={`lane-${slug}-cols`}
+            aria-label={`${entry ? title : "No epic"}: its tasks`}
+            onClick={() => setOpen((was) => !was)}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M6 4l4 4-4 4" />
+            </svg>
+          </button>
+          {entry ? (
+            <>
+              <button
+                type="button"
+                className="lane-open"
+                id={`lane-${slug}-open`}
+                onClick={() => epicUid && dispatch(openDrawer(epicUid))}
+              >
+                {title}
+              </button>
+              <div
+                className="lane-progress"
+                id={`lane-${slug}-progress`}
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(fraction * 100)}
+                title={`${done} of ${total} done`}
+              >
+                <i style={{ width: `${fraction * 100}%` }} />
+              </div>
+              <span className="lane-meta">
+                {done}/{total} done{repos ? ` · ${repos}` : ""}
+              </span>
+            </>
+          ) : (
+            <>
+              <h3 className="lane-title">No epic</h3>
+              <span className="lane-meta">{tasks.length} loose</span>
+            </>
+          )}
+        </header>
+      )}
       {body}
     </section>
   );

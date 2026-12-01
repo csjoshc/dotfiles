@@ -1,5 +1,5 @@
-// One task on the Board view: the state dot, the id and the title, and the tag of its place in a
-// selection's chain, nothing else. A click selects the task and opens its drawer, Enter on a focused
+// One task on the Board view: the state dot, the id and the title (two lines at most; the summary
+// holds the whole of it), and under the title the tag of its place in a selection's chain, nothing else. A click selects the task and opens its drawer, Enter on a focused
 // card does the same; hover or focus opens the card's summary, which holds the primary action.
 import { memo, useState } from "react";
 import { Popover } from "@base-ui/react/popover";
@@ -13,7 +13,7 @@ export const Card = memo(function Card({ task, dispatch, tag = "", picked = fals
     dispatch(select(task.uid));
     dispatch(openDrawer(task.uid));
   };
-  const classes = ["card", picked && "selected", (tag || picked) && "related", dimmed && "dim"]
+  const classes = ["card", picked && "selected", dimmed && "dim"]
     .filter(Boolean)
     .join(" ");
   const body = (

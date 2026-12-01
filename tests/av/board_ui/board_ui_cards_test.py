@@ -199,14 +199,14 @@ def test_selection_highlights_prerequisites_and_dependents(board_at, seeded):
     assert _js(page, f"document.getElementById('card-{done['short']}-relation')?.textContent") == "needs"
     assert _js(page, f"document.getElementById('card-{added['short']}-relation')?.textContent") == "needed by"
     assert "selected" in _js(page, f"document.getElementById({json.dumps(card)}).className")
-    assert _js(page, f"parseFloat(getComputedStyle(document.getElementById('card-{other['short']}')).opacity)") < 1
+    assert "dim" in _js(page, f"document.getElementById('card-{other['short']}').className")
     bar = _js(page, "document.getElementById('selection-bar').textContent")
     assert "1 prerequisite" in bar and "1 dependent" in bar and view["id"] in bar, bar
 
     page("click", "#selection-bar-clear")
     wait_for(lambda: _state(page, "state.selected") is None, "the selection to clear")
     assert _js(page, f"document.getElementById('card-{done['short']}-relation')?.textContent ?? ''") == ""
-    assert _js(page, f"parseFloat(getComputedStyle(document.getElementById('card-{other['short']}')).opacity)") == 1
+    assert "dim" not in _js(page, f"document.getElementById('card-{other['short']}').className")
     # The drawer the click opened stays open.
     assert _state(page, "state.drawer?.uid") == view["uid"]
 
@@ -265,40 +265,21 @@ def test_nothing_is_draggable(board_at):
     assert not _js(page, "[...document.querySelectorAll('.card')].some((el) => el.draggable)")
 
 
-# The page's own tab stops in order, as a script's value: what Tab visits while no summary is open.
-TAB_STOPS = (
-    "[...document.querySelectorAll('a[href],button,input,select,textarea,[tabindex]')].filter((el) =>"
-    " el.tabIndex >= 0 && !el.disabled && el.checkVisibility()"
-    " && !el.closest('[data-base-ui-focus-guard], .card-summary'))"
-)
-
-
-def _open_tip(page, info: str, how: str, end: str = "") -> str:
-    """Open a column's tip with the pointer or with a real key press and answer the tip's id; the
-    view is scrolled sideways to `end` (its start or its end) first when one is named. By keys, the
-    stop after the (i) takes the focus without a scroll, and Shift+Tab moves it back onto the (i)."""
-    tip = f"{info.removesuffix('-info')}-tip"
-    if how == "keys":
-        _js(
-            page,
-            f"(() => {{ const stops = {TAB_STOPS};"
-            f" stops[stops.indexOf(document.getElementById({json.dumps(info)})) + 1]"
-            ".focus({ preventScroll: true }); return 1; })()",
-        )
+def _open_tip(page, head: str, end: str = "") -> str:
+    """Open a column's tip with the pointer on its head and answer the tip's id; the view is
+    scrolled sideways to `end` (its start or its end) first when one is named. The head is no tab
+    stop: a screen reader hears what the tip says as the head's description."""
+    tip = f"{head.removesuffix('-head')}-tip"
     if end:
         left = "0" if end == "start" else "view.scrollWidth"
         _js(page, f"(() => {{ const view = document.querySelector('.board-view'); view.scrollLeft = {left}; return 1; }})()")
-    if how == "keys":
-        page("press", "Shift+Tab")
-        assert _focused(page) == info
-    else:
-        page("hover", f"#{info}")
-    wait_for(lambda: _in_page(page, tip), f"the tip of {info} by {how}")
+    page("hover", f"#{head}")
+    wait_for(lambda: _in_page(page, tip), f"the tip of {head}")
     return tip
 
 
 def _close_tip(page, tip: str) -> None:
-    """Take the pointer and the focus off the (i) and wait for its tip to go."""
+    """Take the pointer and the focus off the head and wait for its tip to go."""
     page("mouse", "move", "1", "1")
     _js(page, "document.activeElement?.blur()")
     wait_for(lambda: not _in_page(page, tip), f"{tip} to close")
@@ -315,10 +296,11 @@ def test_each_column_explains_itself(board_at):
         "col-done": "Done",
     }
     for col, word in says.items():
-        for how in ("pointer", "keys"):
-            tip = _open_tip(page, f"{col}-info", how)
-            assert word in _js(page, f"document.getElementById({json.dumps(tip)}).textContent"), (col, how)
-            _close_tip(page, tip)
+        tip = _open_tip(page, f"{col}-head")
+        said = _js(page, f"document.getElementById({json.dumps(tip)}).textContent")
+        assert word in said, col
+        assert _js(page, f"document.getElementById('{col}-head').getAttribute('aria-description')") == said, col
+        _close_tip(page, tip)
 
 
 def test_an_empty_board_keeps_its_columns(board_at):
@@ -552,10 +534,13 @@ def test_a_lane_head_opens_the_epics_drawer(board_at):
 
 
 def test_by_epic_keeps_the_columns_and_the_quick_add(board_at):
+    """By epic, a board with no epic keeps its columns under the one row of heads, and no "No epic"
+    heading names what no task has."""
     page, seed = board_at("group=epic", repos=1, tasks=0)
     wait_for(lambda: _in_page(page, "lane-none-col-todo"), "the columns")
+    assert not _in_page(page, "lane-none-head")
     for col in COL_ID.values():
-        head = f"lane-none-{col}-head"
+        head = f"{col}-head"
         assert page("is", "visible", f"#{head}")["visible"], head
         assert "0" in _js(page, f"document.getElementById({json.dumps(head)}).textContent")
     assert page("is", "visible", "#col-todo-quickadd-input")["visible"]
@@ -694,9 +679,11 @@ def test_tab_walks_a_card_its_summary_and_the_next_card(board_at):
     page("press", "Shift+Tab")
     wait_for(lambda: _focused(page) == first, "Shift+Tab from the button to the card")
 
-    for _ in range(8):
+    # On to the page's last stop, the second card's button: no press of the way rests on the page.
+    for _ in range(3):
         page("press", "Tab")
         assert _focused(page) != "BODY", "the page itself took the focus"
+    assert _focused(page) == f"{second}-action-start", _focused(page)
 
 
 def _stop(page) -> tuple[str, bool]:
@@ -844,8 +831,8 @@ def _resting_box(page, tip: str) -> dict:
 
 @pytest.mark.parametrize("width", [375, 1280])
 def test_a_columns_tip_is_never_cut(board_at, width):
-    """At a phone's width and a desktop's, each column's tip opened with the pointer and with the
-    keyboard, the view scrolled to each end first: the tip's box lies wholly inside the window, the
+    """At a phone's width and a desktop's, each column's tip opened with the pointer on its head,
+    the view scrolled to each end first: the tip's box lies wholly inside the window, the
     element at its centre is the tip (nothing is drawn over it), and it adds no sideways scroll."""
     page, _ = board_at()
     page("set", "viewport", str(width), "800")
@@ -854,16 +841,15 @@ def test_a_columns_tip_is_never_cut(board_at, width):
     idle = _js(page, scroll)
     for end in ("start", "end"):
         for col in COL_ID.values():
-            for how in ("pointer", "keys"):
-                tip = _open_tip(page, f"{col}-info", how, end)
-                box = _resting_box(page, tip)
-                where = (col, how, end, box)
-                assert box["right"] > box["left"] and box["bottom"] > box["top"], where
-                assert box["left"] >= 0 and box["right"] <= box["wide"], where
-                assert box["top"] >= 0 and box["bottom"] <= box["high"], where
-                assert box["onTop"], where
-                assert _js(page, scroll) == idle, where
-                _close_tip(page, tip)
+            tip = _open_tip(page, f"{col}-head", end)
+            box = _resting_box(page, tip)
+            where = (col, end, box)
+            assert box["right"] > box["left"] and box["bottom"] > box["top"], where
+            assert box["left"] >= 0 and box["right"] <= box["wide"], where
+            assert box["top"] >= 0 and box["bottom"] <= box["high"], where
+            assert box["onTop"], where
+            assert _js(page, scroll) == idle, where
+            _close_tip(page, tip)
 
 
 def test_the_marks_and_the_tag_keep_their_contrast(board_at, seeded):
@@ -906,6 +892,7 @@ def test_the_marks_and_the_tag_keep_their_contrast(board_at, seeded):
     [dependent] = [b["id"] for b in south.tracker.bd.beads.values() if b["title"] == "Backfill the seed's notes"]
     view = next(v for v in _tasks() if v["id"] == dependent)
     done = _view(seed, "done", repo=1)
+    page("scrollintoview", f"#card-{view['short']}")
     page("click", f"#card-{view['short']}")
     wait_for(lambda: _in_page(page, "selection-bar"), "the selection")
     tag = f"card-{done['short']}-relation"

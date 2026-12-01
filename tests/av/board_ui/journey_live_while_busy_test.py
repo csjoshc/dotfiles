@@ -405,14 +405,16 @@ def test_done_stays_unfolded(board_at, seeded):
     board.refresh(repo.project)
     short = _view(finishing)["short"]
     page = _board(board_at)
-    page("click", "#col-done-fold")
-    wait_for(lambda: _attr(page, "col-done-fold", "aria-expanded") == "true", "Done to unfold")
     assert _card(page, short) == ("todo", "ready")
 
     assert repo.tracker.bd.run(["bd", "close", finishing, "--reason", "landed on main"]) == 0
     _looks(repo)
+    # Done shows no fold press until a card is hidden there: press it and the card is drawn.
+    fold = wait_for(lambda: _js(page, "document.querySelector('.col-fold')?.id ?? ''"), "the card hidden in Done")
+    page("click", f"#{fold}")
+    wait_for(lambda: _attr(page, fold, "aria-expanded") == "true", "Done to unfold")
     wait_for(lambda: _card(page, short) == ("done", "done"), "the finished task's card in Done")
-    assert _attr(page, "col-done-fold", "aria-expanded") == "true" and _text(page, "col-done-fold") == "fold"
+    assert _attr(page, fold, "aria-expanded") == "true" and _text(page, fold) == "Hide done"
     assert _counts(page) == {"todo": 1, "working": 0, "needs_you": 0, "in_review": 0, "done": 1}
 
 

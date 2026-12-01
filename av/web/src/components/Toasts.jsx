@@ -4,6 +4,7 @@
 // view tells beside its button (`inline`, the attention panel's fix) is not repeated here.
 import { dismissNotice, taskOf } from "../state/store.js";
 import { CROSS } from "./ActionBar.jsx";
+import "./Toasts.css";
 
 // A refusal has no id of its own: each object gets a key when it is first drawn, so a line that
 // goes takes no other line's place.
