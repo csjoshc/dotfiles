@@ -27,7 +27,6 @@ A board with an attended task is read each minute (live_round), even if its own 
 from __future__ import annotations
 
 import json
-import os
 import socket
 import threading
 import time
@@ -39,6 +38,7 @@ from typing import Any
 from avlib import (
     acp,
     act,
+    atomic,
     board,
     core,
     deliver,
@@ -81,16 +81,27 @@ SWEEP_EVERY = 3600
 
 
 def watch_loop() -> None:
+    """The watch, on one daemon thread: whatever ends it ends doc re-renders, snapshot events, the
+    sweep and restarts while /health still answers. So each page and each part of a round that fails
+    (a cmark that is missing or exits non-zero, a snapshot's settle, the sweep) is said in the log and
+    costs that page or part this round only, as board_posts._refresh_board does for a board."""
     swept = 0.0
     while not _RETIRED.is_set():
         time.sleep(1.0)
-        restart_when_idle(IDLE_WATCH)
+        _logged("the restart check", restart_when_idle, IDLE_WATCH)
         now = time.time()
         if now - swept >= SWEEP_EVERY:
             swept = now
-            sweep_stale(now)
-        _watch_pages()
-        _watch_snapshots()
+            _logged("the sweep", sweep_stale, now)
+        _logged("the pages", _watch_pages)
+        _logged("the snapshots", _watch_snapshots)
+
+
+def _logged[**P](what: str, round_: Callable[P, object], *args: P.args, **kwargs: P.kwargs) -> None:
+    try:
+        round_(*args, **kwargs)
+    except Exception as e:  # whatever it is, the next round tries again
+        print(f"av: the watch round of {what} failed: {e!r}", flush=True)
 
 
 def _watch_pages() -> None:
@@ -98,23 +109,32 @@ def _watch_pages() -> None:
     page's file under several rows) is walked once a round, and each of its pages is told."""
     walked: dict[Path, float] = {}
     for page_id, row in registry.load_pages().items():
-        subject = subjects.read(row)
-        if isinstance(subject, subjects.App):
-            continue  # no file to watch: an app's reloads are its own
-        _watch_page(page_id, Path(subject.path), walked)
+        _logged(f"page {page_id}", _watch_page, page_id, row, walked)
 
 
-def _watch_page(page_id: str, path: Path, walked: dict[Path, float]) -> None:
+def _watch_page(page_id: str, row: str, walked: dict[Path, float]) -> None:
     """One watch round over a page's file: a moved doc mtime re-renders the page, any other moved
     directory reloads it — but never the board page, whose changes arrive as events; every other
     page, a repo's own board included, still reloads until the retirement tickets. `walked` holds
     the directories this round walked already."""
+    subject = subjects.read(row)
+    if isinstance(subject, subjects.App):
+        return  # no file to watch: an app's reloads are its own
+    path = Path(subject.path)
     if not path.exists():
         return
     try:
         if render.kind_of(path) == "doc":
+            seen = _WATCHED.get(page_id)
             if _moved(_WATCHED, page_id, path.stat().st_mtime):
-                doc_edit.publish(page_id, path)
+                try:
+                    doc_edit.publish(page_id, path)
+                except Exception:
+                    # Put the old time back so the next round tries again (a cmark timeout passes);
+                    # popping it would not, as _moved takes a first sight for no change.
+                    if seen is not None:
+                        _WATCHED[page_id] = seen
+                    raise
             return
         if path.parent not in walked:
             walked[path.parent] = _dir_mtime(path.parent)
@@ -200,9 +220,9 @@ def board_loop() -> None:
     while not _RETIRED.wait(min(LIVE_EVERY, BOARDS_EVERY)):
         if time.monotonic() >= boards:
             boards = time.monotonic() + BOARDS_EVERY
-            sweep_boards()
+            _logged("the boards sweep", sweep_boards)
         else:
-            live_round()
+            _logged("the live boards read", live_round)
 
 
 def sweep_interrupted() -> int:
@@ -330,8 +350,7 @@ def leave() -> None:
         return
     path = core.state_dir() / RECORD
     try:
-        path.with_suffix(".tmp").write_text(json.dumps({"at": time.time(), "agents": held}))
-        os.replace(path.with_suffix(".tmp"), path)
+        atomic.write(path, json.dumps({"at": time.time(), "agents": held}))
     except OSError as e:
         print(f"av: the agents were not recorded for the next process: {e}", flush=True)
 

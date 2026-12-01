@@ -74,6 +74,9 @@ def test_every_refusal_has_a_line_saying_what_resolves_it():
         "gate already passed",
         "depends on it",
         "landed",
+        "inside a recorded worker",
+        "Baseline-Log",
+        "feature worktree",
     )
     lines = changes.splitlines()
     for phrase in refusals:
