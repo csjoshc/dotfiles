@@ -6,9 +6,8 @@
 // board closes it with a notice.
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../api.js";
-import { shells } from "../keys.js";
+import { drawn, shells } from "../keys.js";
 import { doneWindow } from "../rules.js";
-import { order } from "../state/selectors.js";
 import { closeDrawer, detail, openDrawer, select, settled, taskOf } from "../state/store.js";
 import { ActionBar } from "./ActionBar.jsx";
 import { ActivityFeed } from "./ActivityFeed.jsx";
@@ -141,7 +140,7 @@ export function Drawer({ state, dispatch, tasks, now }) {
       const step = moving[event.key];
       // A move is the plain key alone: a modified press is the browser's, not the drawer's.
       if (!step || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-      const uids = order(state.view, state.group, tasks, state.epics, now, state.rules);
+      const uids = drawn(state.view, tasks);
       const at = uids.indexOf(uid);
       const next = uids[at + step];
       if (at < 0 || next === undefined) return;
@@ -155,7 +154,7 @@ export function Drawer({ state, dispatch, tasks, now }) {
 
   // The aside is drawn once the board has answered — its task, or the notice it is not on the
   // board. Before that the draw is nothing and there is nothing to focus.
-  const drawn = Boolean(task) || state.repos.length > 0;
+  const on = Boolean(task) || state.repos.length > 0;
 
   // Focus enters the drawer when it opens and returns to what opened it when it closes. The opener
   // is kept while focus stays outside the drawer, so the last place clicked is where focus lands.
@@ -166,7 +165,7 @@ export function Drawer({ state, dispatch, tasks, now }) {
       opener.current = document.activeElement === document.body ? null : document.activeElement;
     }
     box.current.focus();
-  }, [uid, drawn]);
+  }, [uid, on]);
   useEffect(() => {
     if (!box.current?.contains(document.activeElement)) {
       opener.current = document.activeElement === document.body ? null : document.activeElement;
