@@ -180,13 +180,12 @@ describe("Send", () => {
     expect(actions.mock.calls.map(([action]) => action)).toEqual([{ type: "sending", left: false }, unanswered, { type: "sending", left: false }, unanswered]);
   });
 
-  it("is busy and named Sending…, and keeps the keyboard, while its turn is under way, and a second press or Cmd+Enter asks nothing more", async () => {
+  it("is disabled, busy and named Sending… while its turn is under way, and a second press or Cmd+Enter asks nothing more", async () => {
     const server = later();
     const { api, user, field, send } = bar({ state: { drafts: [draft(1)] }, api: { turn: server.asked } });
     await user.click(send());
 
-    // AV's pending button: busy, not disabled, so a keyboard on it stays there.
-    expect(send()).toBeEnabled();
+    expect(send()).toBeDisabled();
     expect(send()).toHaveAttribute("aria-busy", "true");
     expect(send()).toHaveTextContent("Sending…");
     // Not left on a button that takes no press.
