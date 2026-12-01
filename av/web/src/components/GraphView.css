@@ -1,6 +1,6 @@
 /* The Graph view: the canvas the nodes and edges sit on, scrolling when it outgrows the window.
-   A node is a button in its state's colour; a selected node's edges draw lit with their
-   arrowheads, and every other node dims. */
+   A node is a button in its state's colour; every edge ends in an arrowhead at its dependent, a
+   selected node's edges draw lit, and every other node dims. */
 .graph-view {
   height: 100%;
   overflow: auto;
@@ -11,17 +11,32 @@
 .graph-edges {
   display: block;
 }
+/* --fg-soft, not a rule's grey: an edge is what the graph says, and holds 3:1 on the ground. */
 .graph-edge {
-  stroke: var(--line-strong);
+  stroke: var(--fg-soft);
+  stroke-width: 1.5;
   fill: none;
 }
 .graph-edge.edge-on {
   stroke: var(--accent);
   stroke-width: 2;
 }
-#graph-arrow path {
-  stroke: var(--accent);
+#graph-arrow path,
+#graph-arrow-on path {
+  stroke: var(--fg-soft);
+  stroke-width: 1.5;
   fill: none;
+}
+#graph-arrow-on path {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.graph-loose-head {
+  position: absolute;
+  margin: 0;
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+  white-space: nowrap;
 }
 .graph-node {
   position: absolute;
@@ -44,14 +59,24 @@
   outline: 2px solid var(--accent);
 }
 /* Dimming takes the border and the fill down, never the words: a dimmed node's text keeps its
-   contrast. */
+   contrast. A finished or cancelled task is dimmed so for good, its border dashed in its state's
+   colour and its title in the quieter ink, which holds 4.5:1 on the ground. */
 .graph-node.graph-dim {
   border-color: var(--line);
   background: var(--bg);
 }
+.graph-node:is([data-state="done"], [data-state="cancelled"]) {
+  border-style: dashed;
+  background: var(--bg);
+}
+.graph-node:is([data-state="done"], [data-state="cancelled"]) .graph-title {
+  color: var(--fg-soft);
+}
+/* Focus is a 3 px ring in the text's colour, clear of the border by a gap: no state's border is
+   that colour, width or place, nor the selected node's accent ring. */
 .graph-node:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: 3px solid var(--fg);
+  outline-offset: 2px;
 }
 .graph-node[data-state="ready"] { --st: var(--st-ready); }
 .graph-node[data-state="starting"] { --st: var(--st-starting); }
