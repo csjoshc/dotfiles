@@ -65,6 +65,8 @@ def _open_panel(page) -> None:
         lambda: _js(page, "document.getElementById('attention-panel')?.checkVisibility() === true"),
         "the attention panel to open",
     )
+    # The seed's stale claims are more than a fold starts open with: open each, so every row's fix shows.
+    _js(page, "document.querySelectorAll('#attention-panel details.attention-group').forEach((d) => { d.open = true; }); 1")
 
 
 def _tasks() -> list[dict]:
@@ -340,11 +342,11 @@ def test_the_panel_tabs_both_ways(board_at):
 
 
 def _rows_holding(page, rule: str, bead: str) -> int:
-    """How many of the panel's rows for `rule` name `bead`."""
+    """How many of the panel's rows for `rule` name `bead` (by its id's tip: the row shows the short id)."""
     return _js(
         page,
-        f"[...document.querySelectorAll('#attention-panel [data-rule={json.dumps(rule)}]')]"
-        f".filter((row) => row.textContent.includes({json.dumps(bead)})).length",
+        f"[...document.querySelectorAll('#attention-panel .attention-row[data-rule={json.dumps(rule)}]')]"
+        f".filter((row) => row.querySelector('.attention-id')?.title === {json.dumps(bead)}).length",
     )
 
 
@@ -364,6 +366,8 @@ def test_a_task_with_two_findings_loses_only_the_fixed(seeded, board_at):
     before = len(reclaims())
     snapshot = board.snapshot_path(board.page_path(north.project))
     text = snapshot.read_text()
+    # Its rule's fold lists the seed's other stale claims above it: bring it into the panel's view.
+    _js(page, f"document.getElementById('attention-{view['short']}-stale-claim-fix').scrollIntoView({{block: 'center'}}); 1")
     page("click", f"#attention-{view['short']}-stale-claim-fix")
     wait_for(lambda: north.tracker.bd.beads[bead]["status"] == "open", "the claim to be released")
     # The bead's status moves before the press's refresh writes the snapshot the collect keys on:

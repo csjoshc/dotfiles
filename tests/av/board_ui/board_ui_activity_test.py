@@ -231,7 +231,8 @@ def test_an_empty_feed_says_so(board_at, seeded):
         "the empty note",
     )
     empty = _js(page, f"document.querySelector('#{root}-activity .feed-empty').textContent")
-    since = _js(page, f"document.querySelector('#{root}-activity .feed-since').textContent")
+    # The empty feed is one quiet line; where its entries come from is in its tip.
+    since = _js(page, f"document.querySelector('#{root}-activity .feed-empty').title")
     assert "No activity yet" in empty
     assert "since the agent started on this server" in since
 

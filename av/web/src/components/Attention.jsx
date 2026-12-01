@@ -2,13 +2,15 @@
 // the task it is about (a press opens its drawer), what is wrong, and the fix that puts it right or
 // the command to copy when a fix takes a decision. A repo whose tracker cannot be read gets a row
 // that names it and says so. A press on a fix posts its verb once; a refusal is told in the row.
-// Nothing is invented here: the words and the command are the server's, and the verbs it maps are
-// the only fixes run.
+// Findings of one rule fold into one row that counts them and opens to theirs. Nothing is invented
+// here but that row's name of the rule: each finding's words and command are the server's, and the
+// verbs it maps are the only fixes run.
 import { useEffect, useRef, useState } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { Tooltip } from "@base-ui/react/tooltip";
 import * as api from "../api.js";
 import { closeDialog, openDrawer, taskOf } from "../state/store.js";
+import { shortId } from "./Drawer.jsx";
 import { pageStops } from "./Summary.jsx";
 import "./Attention.css";
 
@@ -32,6 +34,41 @@ const COPIED = "M3.5 8.5l3 3 6-6";
 /** How long a copy button keeps its check. */
 const COPIED_MS = 1600;
 
+// What a folded row calls the findings of a rule (sweep.py's rules); one not here goes by its name.
+const RULES = {
+  "missing-ticket": "ticket names no file in the project",
+  "stale-claim": "claimed, with no recent update",
+  merged: "pull request merged, task not closed",
+  landed: "ticket landed, task not closed",
+  "closed-pull": "pull request closed unmerged",
+  "parent-done": "all children closed, task still open",
+};
+
+// A folded row of up to this many findings starts open, its fixes at hand; more start closed.
+const OPEN_UP_TO = 3;
+
+// A path in a finding's sentence: names joined by slashes, ending at a name, not at the comma after.
+const PATH = /([\w.~-]*\/[\w./~-]*\w)/;
+
+/** A path in the panel's narrow room: its start gives way to an ellipsis, its file's name stays, and
+   the whole path is in the tip. */
+function PathText({ path }) {
+  const cut = path.lastIndexOf("/") + 1;
+  return (
+    <span className="attention-path" title={path}>
+      <span className="attention-path-head">{path.slice(0, cut)}</span>
+      <span className="attention-path-tail">{path.slice(cut)}</span>
+    </span>
+  );
+}
+
+/** A finding's sentence, its paths drawn to fit. */
+const What = ({ text }) => (
+  <span className="attention-what">
+    {text.split(PATH).map((piece, at) => (at % 2 ? <PathText key={at} path={piece} /> : piece))}
+  </span>
+);
+
 /** The key a fix's press and refusal are kept under, and a row's id and key are made of: the repo's,
    the finding's task's and the finding's rule's — two findings can share a task. */
 const fixKey = (repo, finding) => `${repo.key}|${finding.uid || finding.rule}|${finding.rule}`;
@@ -39,6 +76,13 @@ const fixKey = (repo, finding) => `${repo.key}|${finding.uid || finding.rule}|${
 /** The bead of a finding, from its uid (`<repo key>/<bead>`; "" when the finding is the tracker's). */
 const beadOf = (repo, finding) =>
   finding.uid.startsWith(`${repo.key}/`) ? finding.uid.slice(repo.key.length + 1) : finding.uid;
+
+/** A repo's findings by rule, each rule where its first finding is: [rule, findings] pairs. */
+const byRule = (findings) => [
+  ...findings
+    .reduce((rules, finding) => rules.set(finding.rule, [...(rules.get(finding.rule) ?? []), finding]), new Map())
+    .entries(),
+];
 
 /** The button that hands a finding's command to the clipboard: briefly a check and a word once it
    is there, and a word and the command itself to select when the write is denied. */
@@ -87,7 +131,7 @@ function Copy({ id, command }) {
  * right. `fix` runs the finding's verb once while its post is out; `said` is a refusal the server
  * gave for it.
  */
-function Row({ repo, finding, task, said, fix, openTask }) {
+function Row({ repo, finding, task, short, said, fix, openTask }) {
   const key = fixKey(repo, finding);
   const side = `${task?.short ?? repo.key}-${finding.rule}`;
   const pending = fix.out.has(key);
@@ -100,11 +144,13 @@ function Row({ repo, finding, task, said, fix, openTask }) {
           className="attention-task"
           onClick={() => openTask(task.uid)}
         >
-          <code className="attention-id">{task.id}</code>
+          <code className="attention-id" title={task.id}>
+            {short}
+          </code>
           <span className="attention-task-title">{task.title}</span>
         </button>
       )}
-      <span className="attention-what">{finding.what}</span>
+      <What text={finding.what} />
       <span className="attention-side">
         {finding.verb ? (
           <Tooltip.Root>
@@ -176,6 +222,23 @@ export function Attention({ state, dispatch }) {
     );
   }, [state, dispatch]);
 
+  // One finding's row, in its repo.
+  const row = (repo) => (finding) => {
+    const task = finding.uid ? taskOf(state, finding.uid) : null;
+    return (
+      <Row
+        key={fixKey(repo, finding)}
+        repo={repo}
+        finding={finding}
+        task={task}
+        short={task && shortId(state, task)}
+        said={said[fixKey(repo, finding)]}
+        fix={fix}
+        openTask={openTask}
+      />
+    );
+  };
+
   // A repo whose tracker cannot be read first: nothing else of it can be trusted until it is. The
   // rest keep the board's order (the sort is stable).
   const repos = shownRepos(state)
@@ -242,17 +305,22 @@ export function Attention({ state, dispatch }) {
                       <span className="attention-what">{repo.error}</span>
                     </li>
                   ) : (
-                    repo.findings.map((finding) => (
-                      <Row
-                        key={fixKey(repo, finding)}
-                        repo={repo}
-                        finding={finding}
-                        task={finding.uid ? taskOf(state, finding.uid) : null}
-                        said={said[fixKey(repo, finding)]}
-                        fix={fix}
-                        openTask={openTask}
-                      />
-                    ))
+                    byRule(repo.findings).map(([rule, findings]) => {
+                      const rows = findings.map(row(repo));
+                      if (findings.length < 2) return rows;
+                      const decides = findings.every((finding) => !finding.command);
+                      return (
+                        <li key={rule} className="attention-fold">
+                          <details className="attention-group" data-rule={rule} open={findings.length <= OPEN_UP_TO}>
+                            <summary className="attention-summary">
+                              {`${findings.length} tasks: ${RULES[rule] ?? rule}`}
+                              {decides && " — Needs a decision"}
+                            </summary>
+                            <ul className="attention-list">{rows}</ul>
+                          </details>
+                        </li>
+                      );
+                    })
                   )}
                 </ul>
               </section>

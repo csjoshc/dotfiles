@@ -1,0 +1,105 @@
+// The drawer drawn alone over a store state: which parts lead, what a related task's line says, and
+// how the head's Copy reads. task.json is never fetched: the test hands the detail to the store.
+import { render } from "@testing-library/react";
+
+import { detail, initialState, openDrawer, reducer, snapshot } from "../state/store.js";
+import { Drawer, shortId } from "./Drawer.jsx";
+
+vi.mock("../api.js", () => ({ task: () => new Promise(() => {}), board: () => new Promise(() => {}), post: vi.fn() }));
+
+const rules = { columns: ["todo", "working", "needs_you", "in_review", "done"], done_days: 7, text_cap: 10_000 };
+const repo = (key) => ({ key, name: key, error: "", findings: [] });
+const view = (n, extra = {}) => ({
+  uid: `r1/north-${n}`,
+  id: `north-${n}`,
+  short: String(n),
+  repo: "r1",
+  title: `Task number ${n}`,
+  column: "todo",
+  state: "ready",
+  label: "Ready",
+  actions: [],
+  needs: [],
+  dependents: [],
+  request: null,
+  ...extra,
+});
+const empty = (task) => ({ id: task.id, description_html: "", notes_html: "", fields: {}, activity: [], history: [] });
+
+function drawn(tasks, open, json, repos = [repo("r1")]) {
+  const board = { version: 1, repos, tasks, epics: [], rules };
+  const steps = [snapshot(board), openDrawer(open.uid)];
+  if (json) steps.push(detail(open.uid, json));
+  const state = steps.reduce(reducer, initialState());
+  return render(<Drawer state={state} dispatch={vi.fn()} tasks={state.tasks} now={0} />);
+}
+
+describe("Drawer", () => {
+  it("folds every empty part into one quiet line after the parts that say something", () => {
+    const task = view(1);
+    const { container } = drawn([task], task, empty(task));
+    const line = container.querySelector(".drawer-empties");
+    expect(line.textContent).toBe("No description · No activity yet · Ready: this task offers no reply. · No history yet");
+    // The empty parts keep their places, by id, for the address and the keys; none has a heading.
+    for (const part of ["description", "activity", "reply", "history"]) {
+      expect(line.querySelector(`#drawer-1-${part}`)).not.toBeNull();
+    }
+    expect([...container.querySelectorAll(".drawer-name")].map((h) => h.textContent)).toEqual(["Fields"]);
+    expect(container.querySelector("#drawer-1-fields").compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("gives a part with content its own heading, ahead of the empty ones", () => {
+    const task = view(1);
+    const json = { ...empty(task), description_html: "<p>What it is.</p>", history: [{ at: "2026-11-20T10:00:00Z", field: "status", from: "open", to: "closed" }] };
+    const { container } = drawn([task], task, json);
+    expect([...container.querySelectorAll(".drawer-name")].map((h) => h.textContent)).toEqual(["Description", "Fields", "History"]);
+    expect(container.querySelector(".drawer-empties").textContent).toBe("No activity yet · Ready: this task offers no reply.");
+  });
+
+  it("keeps each part whole while its detail loads", () => {
+    const task = view(1);
+    const { container } = drawn([task], task, null);
+    expect(container.querySelector("#drawer-1-description").textContent).toContain("Loading the description");
+    expect(container.querySelector(".drawer-empties")).toBeNull();
+  });
+
+  it("names each prerequisite and dependent by short id, title and state, one a line", () => {
+    const done = view(2, { column: "done", state: "done", label: "Done" });
+    const after = view(3, { state: "waiting", label: "Waiting on north-1" });
+    const task = view(1, { needs: [done.uid], dependents: [after.uid] });
+    const { container } = drawn([task, done, after], task, empty(task));
+    const lines = (name) =>
+      [...container.querySelectorAll("#drawer-1-fields dt")]
+        .find((dt) => dt.textContent === name)
+        .nextElementSibling.querySelectorAll(".drawer-rel");
+    const [need] = lines("Needs");
+    expect(need.querySelector(".drawer-rel-id").textContent).toBe("2");
+    expect(need.querySelector(".drawer-rel-title").textContent).toBe("Task number 2");
+    expect(need.querySelector(".drawer-rel-state").textContent).toBe("Done");
+    expect(need.querySelector(".drawer-link").dataset.uid).toBe(done.uid);
+    const [block] = lines("Blocks");
+    expect(block.textContent).toBe("3Task number 3Waiting on north-1");
+  });
+
+  it("copies by an icon button that names itself in its label", () => {
+    const task = view(1);
+    const { container } = drawn([task], task, empty(task));
+    const copy = container.querySelector("#drawer-1-head .drawer-mini");
+    expect(copy.getAttribute("aria-label")).toBe("Copy id north-1");
+    expect(copy.querySelector("svg")).not.toBeNull();
+    expect(copy.textContent).toBe("");
+  });
+});
+
+describe("shortId", () => {
+  const state = (repos, filter = "") => ({ repos: repos.map(repo), filters: { repo: filter } });
+  it("drops the repo's prefix while one repo is shown", () => {
+    expect(shortId(state(["r1"]), view(1))).toBe("1");
+    expect(shortId(state(["r1"]), view("839-6", { id: "dotfiles-839.6" }))).toBe("839.6");
+    expect(shortId(state(["r1", "r2"], "r1"), view(1))).toBe("1");
+  });
+  it("keeps the whole id with two repos shown, or when the short is no tail of it", () => {
+    expect(shortId(state(["r1", "r2"]), view(1))).toBe("north-1");
+    expect(shortId(state(["r1"]), view(1, { short: "r1/north-1" }))).toBe("north-1");
+  });
+});

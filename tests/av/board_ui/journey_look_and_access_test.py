@@ -518,7 +518,8 @@ def test_the_theme_changes_everything_at_once(board_at, seeded):
     )
     before = _js(page, paint)
     scroller = f"(document.getElementById('{drawer}').closest('.board-drawer') ?? document.getElementById('{drawer}'))"
-    _js(page, f"{scroller}.scrollTop = 120; window.avStayed = 'yes'; 1")
+    # A place inside the scroll's range: at its very end a change of the content's height must move it.
+    _js(page, f"{scroller}.scrollTop = Math.min(120, ({scroller}.scrollHeight - {scroller}.clientHeight) / 2); window.avStayed = 'yes'; 1")
     top = _js(page, f"{scroller}.scrollTop")
     page("click", "#header-theme")
     wait_for(lambda: _js(page, "document.documentElement.dataset.avShown") == "light", "the light theme")

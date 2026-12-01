@@ -62,8 +62,53 @@
 }
 .attention-what {
   flex: 1 1 14rem;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
+/* A path in a finding's sentence: on one line, its start giving way to an ellipsis, whole in the tip. */
+.attention-path {
+  display: inline-flex;
+  max-width: 100%;
+  vertical-align: bottom;
+  white-space: nowrap;
+  font-family: ui-monospace, monospace;
+  font-size: 0.9em;
+}
+/* The head gives way first, to its ellipsis; a file name longer than the room is cut at its end. */
+.attention-path-head {
+  flex: 0 1000 auto;
+  min-width: 1.5ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.attention-path-tail {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The findings of one rule, folded into one row that counts them; open, it lists each as its own. */
+.attention-fold {
+  border-top: 1px solid var(--line);
+}
+.attention-summary {
+  min-height: 1.5rem;
+  padding: var(--space-2) 0;
+  cursor: pointer;
+}
+.attention-summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.attention-group > .attention-list {
+  padding-left: var(--space-3);
+}
+/* The folded row already says the rule needs a decision; its rows need not say it again. */
+.attention-group .attention-decision {
+  display: none;
+}
+
 .attention-side {
   margin-left: auto;
   display: inline-flex;
@@ -91,10 +136,11 @@
 /* --bg, not --bg-hi, behind the id: the accent ink on --bg-hi is 3.9:1 in the light theme, under
    the 4.5:1 small text needs. */
 .attention-id {
+  flex: none;
   padding: 0 var(--space-1);
   border-radius: var(--radius-1);
   background: var(--bg);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
   font-family: ui-monospace, monospace;
 }
 .attention-task-title {

@@ -5,15 +5,16 @@
 // through the tasks the view's order shows. It follows the task's live changes; one that leaves the
 // board closes it with a notice.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Tooltip } from "@base-ui/react/tooltip";
 import * as api from "../api.js";
 import { shells } from "../keys.js";
 import { doneWindow } from "../rules.js";
 import { order } from "../state/selectors.js";
 import { closeDrawer, detail, openDrawer, select, settled, taskOf } from "../state/store.js";
 import { ActionBar } from "./ActionBar.jsx";
-import { ActivityFeed } from "./ActivityFeed.jsx";
+import { ActivityFeed, feedEntries } from "./ActivityFeed.jsx";
 import { PermissionCard } from "./PermissionCard.jsx";
-import { ReplyBox } from "./ReplyBox.jsx";
+import { ReplyBox, useQuietReply } from "./ReplyBox.jsx";
 import "./Drawer.css";
 
 // The element a view draws for a task, by view: where focus returns when the drawer closes. Its
@@ -48,6 +49,23 @@ const DRAFT = "The pull request is a draft: GitHub merges no draft, so Merge is 
 const stamp = (value) => String(value).replace("T", " ").slice(0, 16);
 // How long "Copied" stays in the place of a path.
 const COPIED = 1600;
+// A copy icon on a 16 by 16 grid, and the check it becomes once the id is in the clipboard (the
+// attention panel's drawing).
+const COPY_ICON = "M5.5 5.5h8v8h-8zM3.5 10.5h-.3A1.2 1.2 0 0 1 2 9.3V3.2A1.2 1.2 0 0 1 3.2 2h6.1a1.2 1.2 0 0 1 1.2 1.2v.3";
+const COPIED_ICON = "M3.5 8.5l3 3 6-6";
+
+/**
+ * The id a task is shown by where room is short: its bead id without the repo's prefix while one
+ * repo is shown, else the whole id. The view's `short` is that tail with dots as hyphens, and is the
+ * whole id or the uid where two repos' beads share it (views.shorts): then the whole id it is.
+ */
+export function shortId(state, task) {
+  const repos = state.filters?.repo ? 1 : state.repos.length;
+  const short = task.short ?? "";
+  if (repos > 1 || !short || short.length >= task.id.length) return task.id;
+  const tail = task.id.slice(task.id.length - short.length);
+  return tail.replace(/\./g, "-") === short ? tail : task.id;
+}
 
 /**
  * A folder's path on one line, cut in its middle when it is too long: its start and its last two
@@ -235,19 +253,28 @@ export function Drawer({ state, dispatch, tasks, now }) {
       <>
         <dt>{name}</dt>
         <dd>
-          {uids.map((other, at) => {
-            const view = taskOf(state, other);
-            return (
-              <span key={other}>
-                {at > 0 && ", "}
-                <button type="button" className="drawer-link" data-uid={other} onClick={() => dispatch(openDrawer(other))}>
-                  {view?.id ?? other}
-                </button>
-                {/* Every one is named; one that is over blocks nothing, and says so. */}
-                {view?.column === "done" && <span className="drawer-note">{` (${view.label})`}</span>}
-              </span>
-            );
-          })}
+          {/* A line each: the short id and the title open the task, its state says where it is, so a
+              finished one reads as blocking nothing. */}
+          <ul className="drawer-rels">
+            {uids.map((other) => {
+              const view = taskOf(state, other);
+              return (
+                <li key={other} className="drawer-rel">
+                  <button
+                    type="button"
+                    className="drawer-link"
+                    data-uid={other}
+                    title={view ? `${view.id}: ${view.title}` : other}
+                    onClick={() => dispatch(openDrawer(other))}
+                  >
+                    <code className="drawer-rel-id">{view ? shortId(state, view) : other}</code>
+                    {view && <span className="drawer-rel-title">{view.title}</span>}
+                  </button>
+                  {view && <span className="drawer-rel-state">{view.label}</span>}
+                </li>
+              );
+            })}
+          </ul>
         </dd>
       </>
     );
@@ -277,6 +304,15 @@ export function Drawer({ state, dispatch, tasks, now }) {
   const lane = task?.epic && state.epics.find((each) => each.key === task.epic);
   const epic = lane && { title: lane.title, uid: lane.uids?.[lane.repos.indexOf(task.repo)] ?? lane.uids?.[0] };
   const part = { state, dispatch, task };
+  // The parts that have nothing to say once the detail is in: each is one quiet line at the end, so
+  // what the task holds leads. One still loading, or that failed, keeps its place and its heading.
+  const quietReply = useQuietReply(task);
+  const quiet = {
+    description: Boolean(data) && !data.description_html && !data.notes_html,
+    activity: Boolean(data && task) && feedEntries(state, task).length === 0,
+    reply: Boolean(data) && quietReply,
+    history: Boolean(data) && !data.history?.length,
+  };
   // The view says a draft by its pull's state (views._pull, pulls._state).
   const draft = task?.pr?.state === "draft";
 
@@ -331,9 +367,26 @@ export function Drawer({ state, dispatch, tasks, now }) {
           <code className="drawer-id" title={task.id}>
             {task.id}
           </code>
-          <button type="button" className="drawer-mini" onClick={copy}>
-            {copied ? "Copied" : "Copy"}
-          </button>
+          <Tooltip.Root>
+            <Tooltip.Trigger
+              className="drawer-mini"
+              aria-label={`Copy id ${task.id}`}
+              data-copied={copied || undefined}
+              onClick={copy}
+            >
+              <svg className="drawer-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <path d={copied ? COPIED_ICON : COPY_ICON} />
+              </svg>
+            </Tooltip.Trigger>
+            <Tooltip.Portal>
+              <Tooltip.Positioner sideOffset={6}>
+                <Tooltip.Popup className="tool-tip">Copy id</Tooltip.Popup>
+              </Tooltip.Positioner>
+            </Tooltip.Portal>
+          </Tooltip.Root>
+          <span className="drawer-copied" role="status">
+            {copied ? "Copied" : ""}
+          </span>
           <span className="drawer-chip" data-state={task.state}>
             {task.label}
           </span>
@@ -358,27 +411,28 @@ export function Drawer({ state, dispatch, tasks, now }) {
         {/* One card a task: what it says changed is of its own task's request. */}
         {task.request && <PermissionCard key={task.uid} {...part} />}
       </section>
-      <section id={`${root}-description`} className="drawer-part drawer-md">
-        <h3 className="drawer-name">Description</h3>
-        {data ? (
-          <>
-            {data.description_html && <div className="drawer-render" dangerouslySetInnerHTML={{ __html: data.description_html }} />}
-            {data.notes_html && <div className="drawer-render drawer-notes" dangerouslySetInnerHTML={{ __html: data.notes_html }} />}
-            {!data.description_html && !data.notes_html && <p className="drawer-note">No description.</p>}
-          </>
-        ) : failed ? (
-          <p className="drawer-note" role="alert">
-            The task’s details could not be loaded.{" "}
-            <button type="button" className="drawer-btn" onClick={fetchDetail}>
-              Retry
-            </button>
-          </p>
-        ) : (
-          <p className="drawer-note" role="status">
-            Loading the description…
-          </p>
-        )}
-      </section>
+      {!quiet.description && (
+        <section id={`${root}-description`} className="drawer-part drawer-md">
+          <h3 className="drawer-name">Description</h3>
+          {data ? (
+            <>
+              {data.description_html && <div className="drawer-render" dangerouslySetInnerHTML={{ __html: data.description_html }} />}
+              {data.notes_html && <div className="drawer-render drawer-notes" dangerouslySetInnerHTML={{ __html: data.notes_html }} />}
+            </>
+          ) : failed ? (
+            <p className="drawer-note" role="alert">
+              The task’s details could not be loaded.{" "}
+              <button type="button" className="drawer-btn" onClick={fetchDetail}>
+                Retry
+              </button>
+            </p>
+          ) : (
+            <p className="drawer-note" role="status">
+              Loading the description…
+            </p>
+          )}
+        </section>
+      )}
       {(data ? Boolean(data.ticket) : task.ticket) && (
         <section id={`${root}-ticket`} className="drawer-part drawer-md">
           <div className="drawer-ticket-top">
@@ -458,18 +512,22 @@ export function Drawer({ state, dispatch, tasks, now }) {
           </details>
         )}
       </section>
-      <section id={`${root}-activity`} className="drawer-part">
-        <h3 className="drawer-name">Activity</h3>
-        <ActivityFeed {...part} />
-      </section>
-      <section id={`${root}-reply`} className="drawer-part">
-        <h3 className="drawer-name">Reply</h3>
-        <ReplyBox {...part} />
-      </section>
-      <section id={`${root}-history`} className="drawer-part">
-        <h3 className="drawer-name">History</h3>
-        {data ? (
-          data.history?.length ? (
+      {!quiet.activity && (
+        <section id={`${root}-activity`} className="drawer-part">
+          <h3 className="drawer-name">Activity</h3>
+          <ActivityFeed {...part} />
+        </section>
+      )}
+      {!quiet.reply && (
+        <section id={`${root}-reply`} className="drawer-part">
+          <h3 className="drawer-name">Reply</h3>
+          <ReplyBox {...part} />
+        </section>
+      )}
+      {!quiet.history && (
+        <section id={`${root}-history`} className="drawer-part">
+          <h3 className="drawer-name">History</h3>
+          {data?.history?.length ? (
             <ol className="drawer-history">
               {data.history.map((entry, at) => (
                 <li key={at}>
@@ -479,14 +537,41 @@ export function Drawer({ state, dispatch, tasks, now }) {
               ))}
             </ol>
           ) : (
-            <p className="drawer-note">No history yet.</p>
-          )
-        ) : (
-          <p className="drawer-note" role={failed ? "alert" : "status"}>
-            {failed ? "The history could not be loaded." : "Loading the history…"}
-          </p>
-        )}
-      </section>
+            <p className="drawer-note" role={failed ? "alert" : "status"}>
+              {failed ? "The history could not be loaded." : "Loading the history…"}
+            </p>
+          )}
+        </section>
+      )}
+      {Object.values(quiet).some(Boolean) && (
+        // Each empty part keeps its id, where the address and the keys find it, on one shared line.
+        <div className="drawer-empties drawer-note">
+          {[
+            quiet.description && (
+              <section key="description" id={`${root}-description`}>
+                No description
+              </section>
+            ),
+            quiet.activity && (
+              <section key="activity" id={`${root}-activity`}>
+                <ActivityFeed {...part} quiet />
+              </section>
+            ),
+            quiet.reply && (
+              <section key="reply" id={`${root}-reply`}>
+                <ReplyBox {...part} />
+              </section>
+            ),
+            quiet.history && (
+              <section key="history" id={`${root}-history`}>
+                No history yet
+              </section>
+            ),
+          ]
+            .filter(Boolean)
+            .flatMap((one, at) => (at ? [<span key={`gap-${at}`} aria-hidden="true">{" · "}</span>, one] : [one]))}
+        </div>
+      )}
     </aside>
   );
 }
