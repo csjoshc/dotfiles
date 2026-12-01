@@ -6,7 +6,6 @@
 // board closes it with a notice.
 import { Tooltip } from "@base-ui/react/tooltip";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Tooltip } from "@base-ui/react/tooltip";
 import * as api from "../api.js";
 import { shells } from "../keys.js";
 import { doneWindow } from "../rules.js";
