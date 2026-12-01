@@ -420,6 +420,27 @@ def test_a_turn_past_its_cap_is_refused_unsearched(note, searched):
     assert [one["quote"] for one in filed["thoughts"]] == ["faster because"] * 50
 
 
+def test_a_prefix_past_its_cap_is_refused_unsearched(note, searched):
+    # A search compares the prefix at each place the quote stands, so its cost grows with the prefix's
+    # length: one far past what a thought keeps is refused with the quote not looked for.
+    long = "x" * 100_000
+    assert refused(acts.file_turn, note, [call("ask", "r1", "Which one?", quote="FASTER", lines="8", prefix=long)]) == (
+        "invalid", "launch.md: a call's prefix holds at most 60 characters",
+    )
+    assert searched == []
+
+    # As many characters as a prefix holds are looked for.
+    acts.file_turn(note, [call("ask", "r1", "Which one?", quote="FASTER", lines="8", prefix="x" * 60)])
+    assert searched[0] == "FASTER"
+
+
+def test_a_prefix_of_white_space_past_the_cap_is_still_searched(note):
+    # `thoughts` keeps a prefix of white space alone as none, at any length, so the call is filed:
+    # its quote is still looked for, and the thought holds the note's words, not the call's.
+    filed = acts.file_turn(note, [call("ask", "r1", "Which one?", quote="FASTER  because", lines="8", prefix=" \n" * 31)])
+    assert filed["thoughts"][0]["quote"] == "faster because"
+
+
 def test_an_act_letters_the_note_once(note, monkeypatch):
     # red-first: exempt the Base hands the letters on and no test holds it: `_words` answering a plain list is its red
     quotes = ["rewrite", "new search", "faster because", "p50 latency", "latency dropped"]
