@@ -1,9 +1,12 @@
 """The activity feed distinguishes a task's agent from its reviewer."""
 
+import pytest
 from avlib.routes import board_events
 from board_ui_activity_test import _js, _open, _view
 from board_ui_drawer_test import _repo
-from browser_support import wait_for
+from browser_support import AGENT_BROWSER, wait_for
+
+pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
 
 
 def test_reviewer_activity_names_its_author_in_the_drawer(board_at, seeded):

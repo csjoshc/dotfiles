@@ -11,7 +11,9 @@ import threading
 import pytest
 from avlib import board, core, views
 from avlib.routes import board_api, board_events, board_repos, shell
-from browser_support import wait_for
+from browser_support import AGENT_BROWSER, wait_for
+
+pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
 
 
 def _js(page, script):
