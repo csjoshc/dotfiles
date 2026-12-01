@@ -24,7 +24,7 @@ export function AttentionTool({ state, dispatch }) {
       id="header-attention"
       icon={ICON}
       label="Attention"
-      tip="What the trackers need put right"
+      tip="What the trackers need put right, such as a tracker that cannot be read. Needs you, beside it, is the tasks that wait on you"
       count={count}
       onPress={() => dispatch(openDialog("attention"))}
     />

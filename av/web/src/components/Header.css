@@ -1,19 +1,44 @@
-/* The header's one toolbar: the two switch groups, the tools, the text size and New task. It is
-   sticky, so it keeps its place while the view under it scrolls, and it wraps rather than
-   squeezes — under a phone's width the labels move out of sight into the tools' tooltips. */
+/* The board's tools in the shell's header (pages.py): the switch groups, the tools and New task in
+   its page zone, on one row that keeps to the zone's width — the secondary tools fold into "More"
+   when it is too narrow (Header.jsx) — and the text size in the header's cluster. The header itself,
+   sticky at the window's top, is the shell's. */
 
 #app-header {
-  position: sticky;
-  top: 0;
-  z-index: 20;
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
   gap: var(--space-2) var(--space-3);
+  padding: var(--space-1) 0;
+  overflow: hidden;
+}
+/* Drawn without the shell (unit tests), the tools stand at the board's top. */
+.board > #app-header {
   padding: var(--space-2) var(--space-4);
-  background: var(--bg-sunk);
   border-bottom: 1px solid var(--line);
+}
+
+/* Folded furthest, the switches and tools show their icons alone; the tooltip keeps the name. */
+#app-header[data-folded="2"] .tool:not(#header-new-task) > span:not(.tool-count) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The folded secondary tools, one under the other. */
+.header-more {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: var(--space-1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-2);
+  background: var(--bg-raised);
 }
 
 /* What the library carries out of the board — tooltips, menus, popovers, dialogs — lands in a
@@ -69,14 +94,27 @@
   filter: none;
 }
 
-/* A phone's width: the labels give way to the icons, and the tooltip keeps the name. */
+/* Under a desktop's width the row wraps rather than folds (Header.jsx reads the wrap), as it did
+   when the board drew its own header. */
+@media (max-width: 1023.98px) {
+  #app-header {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+}
+
+/* A phone's width: the labels give way to the icons, and the tooltip keeps the name. Every press is
+   a finger's size, as the board's own are (board.css). */
 @media (max-width: 37.5rem) {
   #app-header {
     gap: var(--space-1) var(--space-2);
-    padding: var(--space-1) var(--space-2);
+  }
+  :is(#app-header, #av-text) :is(button, .tool) {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
   }
   /* Not display: none — the name still reaches the accessible tree and the tooltip. */
-  #app-header .tool > span:not(.tool-count) {
+  :is(#app-header, #av-text) .tool > span:not(.tool-count) {
     position: absolute;
     width: 1px;
     height: 1px;

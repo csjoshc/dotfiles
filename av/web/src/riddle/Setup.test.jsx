@@ -1,5 +1,5 @@
 // The setup bar of a riddle note's page, drawn alone: what the note's riddle block sets, who answers,
-// Export and Theme. The help's own button and dialog are Help.jsx's. More of Export, its menu by the
+// and Export. The theme and the help's button are the shell's header's; the help's dialog is Help.jsx's. More of Export, its menu by the
 // keyboard and every way a copy ends, is in Setup2.test.jsx.
 import { act, within } from "@testing-library/react";
 
@@ -10,7 +10,6 @@ import { BASE, renderView } from "./testing.jsx";
 const setup = (values = {}, why = "") => ({ setup: { values, editable: true, why } });
 const ALL = { goal: "Ship the search rewrite", tell: "Be blunt", persona: "A staff engineer", voice: "Plain", eagerness: "eager" };
 const NO_SETUP = "No setup. Add keys under riddle: in the note's front matter.";
-const root = document.documentElement;
 
 // Each value shown, as its label and its text.
 const shown = (container) => [...container.querySelectorAll(".rd-setup-value")].map((value) => [value.querySelector("dt").textContent, value.querySelector("dd").textContent]);
@@ -23,16 +22,6 @@ function keysHeard() {
   document.addEventListener("keydown", hear);
   onTestFinished(() => document.removeEventListener("keydown", hear));
   return heard;
-}
-
-// The shell's own theme button, as the shell's panel holds it: a press of it turns the root's theme.
-function shellButton() {
-  const shell = document.body.appendChild(document.createElement("button"));
-  shell.id = "av-theme";
-  shell.addEventListener("click", () => {
-    root.dataset.avTheme = root.dataset.avTheme === "dark" ? "light" : "dark";
-  });
-  return shell;
 }
 
 describe("the setup bar", () => {
@@ -125,19 +114,6 @@ describe("the setup bar", () => {
     expect(await navigator.clipboard.readText()).toBe("# The note\n");
   });
 
-  it("presses the shell's own theme button, and does nothing on a page without one", async () => {
-    const { user, getByRole } = renderView(Setup, { state: setup(ALL) });
-    const theme = getByRole("button", { name: "Switch theme" });
-    await user.click(theme);
-
-    const shell = document.body.appendChild(document.createElement("button"));
-    shell.id = "av-theme";
-    const pressed = vi.fn();
-    shell.addEventListener("click", pressed);
-    await user.click(theme);
-
-    expect(pressed).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe("the values of the setup bar", () => {
@@ -206,11 +182,11 @@ describe("the values of the setup bar", () => {
     expect(bar).toHaveClass("rd-setup");
     expect([...bar.children].map((half) => half.className)).toEqual(["rd-setup-what", "rd-setup-controls"]);
     expect([...bar.querySelectorAll("dl.rd-setup-values > *")].map((value) => `${value.tagName} ${value.className}`)).toEqual(Array(5).fill("DIV rd-setup-value"));
-    // Who answers stands before the three controls, each a button of the shell's look.
+    // Who answers stands before Export, a button of the shell's look.
     expect(bar.lastElementChild.firstElementChild).toBe(getByRole("status"));
     expect(getByRole("status")).toHaveClass("av-status", "rd-setup-answers");
     expect(within(container).getAllByRole("button").map((control) => [control.textContent, control.className, control.type])).toEqual([
-      ["Export", "av-button rd-setup-control", "button"], ["Theme", "av-button rd-setup-control", "button"], ["?", "av-button rd-setup-control", "button"],
+      ["Export", "av-button rd-setup-control", "button"],
     ]);
     await user.click(getByRole("button", { name: "Export" }));
     const menu = getByRole("menu");
@@ -239,75 +215,10 @@ describe("who answers, in the setup bar", () => {
   });
 });
 
-describe("Theme, in the setup bar", () => {
-  it.each([
-    ["light", "Switch to the dark theme"], ["dark", "Switch to the light theme"],
-    // With no choice on the root, or one the page does not know, a press may go either way.
-    [null, "Switch theme"], ["", "Switch theme"], ["sepia", "Switch theme"],
-  ])("on a root whose theme is %j, is named %s", (theme, name) => {
-    if (theme !== null) root.dataset.avTheme = theme;
-    const { getByRole } = renderView(Setup);
-
-    expect(getByRole("button", { name }).textContent).toBe("Theme");
-  });
-
-  it("is named anew each time the root's theme changes", async () => {
-    const { getByRole, findByRole } = renderView(Setup);
-    const theme = getByRole("button", { name: "Switch theme" });
-
-    root.dataset.avTheme = "dark";
-    expect(await findByRole("button", { name: "Switch to the light theme" })).toBe(theme);
-    root.dataset.avTheme = "light";
-    expect(await findByRole("button", { name: "Switch to the dark theme" })).toBe(theme);
-    root.removeAttribute("data-av-theme");
-    expect(await findByRole("button", { name: "Switch theme" })).toBe(theme);
-  });
-
-  it.each([
-    ["a press", (user, theme) => user.click(theme)],
-    ["Enter", (user) => user.keyboard("{Enter}")],
-    ["Space", (user) => user.keyboard(" ")],
-  ])("at %s presses the shell's button once, and is named by the theme the shell set", async (_, press) => {
-    const pressed = vi.fn();
-    shellButton().addEventListener("click", pressed);
-    const { user, store, getByRole, findByRole } = renderView(Setup);
-    const before = store.get();
-    const theme = getByRole("button", { name: "Switch theme" });
-    act(() => theme.focus());
-
-    await press(user, theme);
-    expect(await findByRole("button", { name: "Switch to the light theme" })).toBe(theme);
-    await press(user, theme);
-    expect(await findByRole("button", { name: "Switch to the dark theme" })).toBe(theme);
-
-    expect(pressed).toHaveBeenCalledTimes(2);
-    // The theme is the shell's alone: the page's store holds nothing of it, and the keyboard stays.
-    expect(store.get()).toBe(before);
-    expect(theme).toHaveFocus();
-  });
-
-  it("on a page without the shell's button fails at nothing and changes nothing: no theme is set, nothing is said", async () => {
-    const { user, store, getByRole } = renderView(Setup, { state: setup(ALL) });
-    const before = store.get();
-    // A press whose handler throws fails no test by itself: the window is told, as a browser's console is.
-    const thrown = [];
-    const hear = ({ error }) => thrown.push(error);
-    window.addEventListener("error", hear);
-    onTestFinished(() => window.removeEventListener("error", hear));
-
-    await user.click(getByRole("button", { name: "Switch theme" }));
-    await user.keyboard("{Enter} ");
-
-    expect(thrown).toEqual([]);
-    expect([root.hasAttribute("data-av-theme"), store.get() === before]).toEqual([false, true]);
-    expect(getByRole("button", { name: "Switch theme" })).toHaveFocus();
-  });
-});
-
 describe("the keyboard on the setup bar's controls", () => {
-  const CONTROLS = ["Export", "Switch theme", "How to use this page"];
+  const CONTROLS = ["Export"];
 
-  it("reaches the three controls with Tab, in their order", async () => {
+  it("reaches its control with Tab", async () => {
     const { user, getByRole } = renderView(Setup, { state: setup(ALL) });
 
     for (const name of CONTROLS) {
@@ -317,8 +228,6 @@ describe("the keyboard on the setup bar's controls", () => {
   });
 
   it.each(CONTROLS.flatMap((name) => [[name, "Enter", "{Enter}"], [name, "Space", " "]]))("keeps %s's %s from the document, and the control acts on it", async (name, _, pressed) => {
-    const shell = vi.fn();
-    shellButton().addEventListener("click", shell);
     const { user, getByRole, queryByRole } = renderView(Setup, { state: setup(ALL) });
     act(() => getByRole("button", { name }).focus());
     const heard = keysHeard();
@@ -326,8 +235,8 @@ describe("the keyboard on the setup bar's controls", () => {
     await user.keyboard(pressed);
 
     expect(heard).toEqual([]);
-    // Export opened its menu, Theme pressed the shell's button, the help opened its dialog: one each.
-    expect([queryByRole("menu") !== null, shell.mock.calls.length === 1, queryByRole("dialog") !== null]).toEqual(CONTROLS.map((control) => control === name));
+    // Export opened its menu.
+    expect(queryByRole("menu") !== null).toBe(true);
   });
 
   it.each(CONTROLS)("lets any other key pressed on %s through to the document", async (name) => {
@@ -353,6 +262,18 @@ describe("how tall the setup bar is", () => {
     unmount();
     expect(root.style.getPropertyValue("--rd-setup")).toBe("");
     expect(root.style.scrollPaddingTop).toBe("");
+  });
+
+  it("tells the height of the shell's header when the region stands in it", () => {
+    const header = document.body.appendChild(document.createElement("header"));
+    header.id = "av-bar";
+    onTestFinished(() => header.remove());
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function measured() {
+      return { height: this === header ? 44 : 30 };
+    });
+
+    renderView(Setup, { region: "rd-setup" });
+    expect(document.documentElement.style.getPropertyValue("--rd-setup")).toBe("44px");
   });
 
   it("tells nothing on a page that has no region for it", () => {
