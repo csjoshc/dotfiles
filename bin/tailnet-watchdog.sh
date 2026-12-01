@@ -29,6 +29,8 @@ answer=$(timeout -k 5 20 tailscale status --json 2> /dev/null |
   jq -r '"\(.BackendState) \(.Self.Online == true)"' 2> /dev/null)
 read -r backend online <<< "$answer"
 
+kind=backend
+peer=${TAILNET_WATCHDOG_PEER:-}
 case $backend in
   Stopped | NeedsLogin | NeedsMachineAuth)
     # Someone ran `tailscale down`, or the node is signed out: the owner's to fix, not a reboot's.
@@ -38,23 +40,30 @@ case $backend in
     ;;
   Running)
     if [[ $online == true ]]; then
-      rm -f -- "$runtime/outage" "$state/reboots"
-      exit 0
+      if [[ -z $peer ]] ||
+        timeout -k 5 20 tailscale ping --tsmp --c=1 --timeout=5s -- "$peer" >/dev/null 2>&1; then
+        rm -f -- "$runtime/outage" "$state/reboots"
+        exit 0
+      fi
+      kind=peer
+      why='peer probe failed while Tailscale reports online'
+    else
+      why='no connection to the control plane'
     fi
-    why='no connection to the control plane'
     ;;
   '' | null) why='tailscaled does not answer' ;;
   *) why="Tailscale is $backend" ;;
 esac
 
 # The record: when the outage was first and last seen, and "yes" once tailscaled was restarted.
-since= seen= restarted=
-[[ -r $runtime/outage ]] && read -r since seen restarted < "$runtime/outage"
+since= seen= restarted= previous_kind=
+[[ -r $runtime/outage ]] && read -r since seen restarted previous_kind < "$runtime/outage"
 # One outage is checks in a row that find the tailnet down. Time no check saw (the timer was stopped)
 # is not outage time, so a gap longer than the restart wait, or a clock that went back, starts it over.
 if ! [[ $since =~ $number && $seen =~ $number ]] ||
+  [[ $kind != "$previous_kind" ]] ||
   ((since > seen || seen > now || now - seen > RESTART_AFTER)); then
-  since=$now restarted=
+  since=$now restarted=no
 fi
 down=$((now - since))
 
@@ -70,7 +79,10 @@ done
 
 action=
 next="reboot at $((wait / 60)) min"
-if ((down >= wait)); then
+if [[ $kind == peer ]]; then
+  next="a peer failure alone cannot trigger a reboot"
+fi
+if [[ $kind == backend ]] && ((down >= wait)); then
   action=reboot next=rebooting
 elif ((down < RESTART_AFTER)); then
   next="tailscaled restarts at $((RESTART_AFTER / 60)) min, $next"
@@ -80,7 +92,7 @@ else
   action=restart restarted=yes next="restarting tailscaled, $next"
 fi
 # Saved before acting, so a restart that fails is still the one restart of this outage.
-if ! echo "$since $now $restarted" > "$runtime/outage"; then
+if ! echo "$since $now $restarted $kind" > "$runtime/outage"; then
   echo "cannot save the outage in $runtime: skipping this check's recovery action"
   exit 0
 fi

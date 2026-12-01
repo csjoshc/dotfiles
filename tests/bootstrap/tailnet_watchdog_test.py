@@ -302,3 +302,17 @@ def test_it_never_acts_without_an_uptime_clock_it_can_read(dog: Dog, uptime: str
     assert (result.returncode, result.stdout, result.stderr) == (
         0, "cannot read the uptime clock: nothing checked\n", "")
     assert not dog.calls.exists()
+
+
+def test_unreachable_peer_with_online_backend_restarts_once_and_never_reboots(dog: Dog) -> None:
+    dog.env["TAILNET_WATCHDOG_PEER"] = "100.64.0.2"
+    dog.stub(
+        "tailscale",
+        f"""case "$*" in
+  'status --json') exec /bin/cat '{dog.status}' ;;
+  'ping --tsmp --c=1 --timeout=5s -- 100.64.0.2') exit 1 ;;
+  *) exit 2 ;;
+esac""",
+    )
+    assert "peer probe failed" in dog.run().printed
+    assert dog.watch(20).ran == [RESTART]

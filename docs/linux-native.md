@@ -183,6 +183,27 @@ The count of reboots is kept in `/var/lib/dotfiles-tailnet-watchdog` and the cur
 A reboot ends every running agent and terminal on the host.
 
 Each check that finds the tailnet down writes one line saying how long and what happens next; read them with `journalctl -u dotfiles-tailnet-watchdog.service`.
+To check the data path as well, use `sudo systemctl edit dotfiles-tailnet-watchdog.service` and add a drop-in for an always-on peer that permits Tailscale pings from this host:
+
+```ini
+[Service]
+Environment=TAILNET_WATCHDOG_PEER=100.x.y.z
+```
+
+Use the peer's actual tailnet IP.
+When the backend reports online, the watchdog sends one Tailscale TSMP ping to that peer.
+Five minutes of consecutive failures trigger one `tailscaled` restart.
+Peer probe failures alone never reboot the host because the other device or its route may be down.
+A successful probe clears the outage, and a change between peer and backend failures starts a new timer.
+
+For a remote access outage, record UTC timestamps from an independent device that checks both Tailscale reachability and the Paseo port.
+Compare those timestamps with the host's `tailscaled`, network manager and Paseo journals.
+On the Pi 400, check the time service journal as well after each power cycle.
+On November 30, Paseo still answered pings locally while Tailscale repeatedly reported Ashburn relay failures.
+The journals do not identify where that path failed.
+After a power cycle the Pi booted with a stale clock, so Tailscale rejected the control server's certificate until time synchronization.
+Use `journalctl -b -o short-monotonic -u tailscaled -u chrony -u systemd-timesyncd` to order boot events across that clock jump.
+
 Before network maintenance, turn it off with `sudo systemctl stop dotfiles-tailnet-watchdog.timer`, and turn it on again with `sudo systemctl start dotfiles-tailnet-watchdog.timer`.
 A stopped timer stays enabled and runs again after the next boot.
 To keep it off across a reboot, run `sudo systemctl disable --now dotfiles-tailnet-watchdog.timer`, and `sudo systemctl enable --now dotfiles-tailnet-watchdog.timer` to turn it on again.
