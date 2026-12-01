@@ -3,7 +3,7 @@
 // waits on, and the relation bar in the slot the page keeps for it.
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 
-import { initialState, reducer, select, setQuery, snapshot } from "../state/store.js";
+import { initialState, reducer, select, setFilter, setQuery, snapshot } from "../state/store.js";
 import { BoardView } from "./BoardView.jsx";
 
 const NOW = Date.parse("2026-11-30T12:00:00Z");
@@ -45,7 +45,13 @@ function draw(tasks, epics, { repos = [REPO], actions = [] } = {}) {
   const dispatch = vi.fn();
   const foot = document.createElement("div");
   document.body.append(foot);
-  const shown = (s) => s.tasks.filter((task) => !s.query || task.title.includes(s.query));
+  // The search stand-in: any of its "|"-parted words in the title.
+  const shown = (s) =>
+    s.tasks.filter(
+      (task) =>
+        (!s.filters.repo || task.repo === s.filters.repo) &&
+        (!s.query || s.query.split("|").some((word) => task.title.includes(word))),
+    );
   const drawn = render(<BoardView state={state} dispatch={dispatch} tasks={shown(state)} now={NOW} foot={foot} />);
   const redo = (...more) => {
     state = more.reduce(reducer, state);
@@ -151,6 +157,31 @@ describe("epic lanes on a long board", () => {
     fireEvent.click(within(lane("idle").querySelector(".lane-head")).getByRole("button", { name: "Show" }));
     expect(cards(document.getElementById("lane-idle-col-done"))).toHaveLength(1);
     expect(document.getElementById("col-done-head").classList.contains("rail")).toBe(false);
+  });
+
+  it("under a search opens every lane that holds a match, idle ones too, and folds them again after", () => {
+    const { redo } = draw(board(), epics);
+    // "busy" is busy only through its Working card, which this search leaves out; "idle" starts folded.
+    redo(setQuery("busy-t1|idle-1"));
+    const shownCards = [...document.querySelectorAll(".lane-cols:not([hidden]) .card")].map((el) => el.id);
+    expect(shownCards).toEqual(["card-busy-t1", "card-idle-1"]);
+    expect(isOpen("busy") && isOpen("idle")).toBe(true);
+    redo(setQuery(""));
+    expect(isOpen("busy")).toBe(true);
+    expect(isOpen("idle")).toBe(false);
+  });
+
+  it("keeps a lane's default fold from its whole set of tasks, not the ones the repo filter leaves", () => {
+    // busy's Working card is in another repo than the one the page shows.
+    const tasks = board().map((task) => (task.uid === "r1/busy-1" ? { ...task, uid: "r2/busy-1", repo: "r2" } : task));
+    const r2 = { key: "r2", name: "south", error: "", findings: [] };
+    draw(tasks, epics, { repos: [REPO, r2], actions: [setFilter("repo", "r1")] });
+    expect(isOpen("busy")).toBe(true);
+  });
+
+  it("says the loose lane's open and done counts as the epic bands do", () => {
+    draw([view("loose-1"), done("loose-2"), done("loose-3"), view("e-1", { epic: "e", state: "working", column: "working" })], [epic("e", "Epic")]);
+    expect(lane("none").querySelector(".lane-meta").textContent).toBe("1 open · 2 done");
   });
 
   it("under a search hides the lanes with no card that matches, the loose lane too", () => {

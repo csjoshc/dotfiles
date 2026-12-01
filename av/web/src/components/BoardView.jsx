@@ -35,12 +35,22 @@ function readFolds() {
 }
 
 // The lanes' folds: `opened(lane)` says whether a lane is open, `fold(keys, open)` sets some. A lane
-// the owner never folded is open unless its epic is finished or idle; the loose lane is open.
-function useFolds() {
+// the owner never folded is open unless its epic is finished or idle, judged on all its tasks (`busy`
+// holds the epics with one at work, whatever the filter shows); the loose lane is open. While a search
+// or filter is on (`search`, the words of it; "" for none) every shown lane is open, and a fold the
+// owner makes then holds for that search alone and is not kept.
+function useFolds(busy, search) {
   const [folds, setFolds] = useState(readFolds);
-  const fold = (keys, open) =>
+  const [searched, setSearched] = useState({ at: "", folds: {} });
+  const during = searched.at === search ? searched.folds : {};
+  const fold = (keys, open) => {
+    const set = Object.fromEntries(keys.map((key) => [key, open]));
+    if (search) {
+      setSearched({ at: search, folds: { ...during, ...set } });
+      return;
+    }
     setFolds((was) => {
-      const next = { ...was, ...Object.fromEntries(keys.map((key) => [key, open])) };
+      const next = { ...was, ...set };
       try {
         localStorage.setItem(FOLDS, JSON.stringify(next));
       } catch {
@@ -48,11 +58,12 @@ function useFolds() {
       }
       return next;
     });
+  };
   const opened = (lane) => {
+    if (search) return during[lane.key] ?? true;
     if (lane.key in folds) return folds[lane.key];
     const finished = lane.total > 0 && lane.done === lane.total;
-    const idle = !lane.tasks.some((task) => BUSY.has(task.column));
-    return lane.key === NONE || !(finished || idle);
+    return lane.key === NONE || !(finished || !busy.has(lane.key));
   };
   return { opened, fold };
 }
@@ -206,7 +217,9 @@ export function BoardView({ state, dispatch, tasks, now, foot = null }) {
   // A board with no epic draws its one lane with no head: "No epic" would name what no task has.
   const headless = grouped && rows.length === 1 && rows[0].key === NONE;
 
-  const { opened, fold } = useFolds();
+  // The epics with a task at work among all the board's tasks: an epic without one is idle.
+  const busy = useMemo(() => new Set(all.filter((task) => BUSY.has(task.column)).map((task) => task.epic)), [all]);
+  const { opened, fold } = useFolds(busy, filtering ? JSON.stringify([query, filters]) : "");
   // The lanes whose Done is unfolded, by lane key ("" the ungrouped board's).
   const [doneOpen, setDoneOpen] = useState(() => new Set());
   const flipDone = (key) =>

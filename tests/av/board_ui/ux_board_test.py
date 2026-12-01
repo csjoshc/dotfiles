@@ -138,3 +138,21 @@ def test_an_idle_epic_starts_folded_to_its_band_and_expand_all_opens_it(board_at
     assert _js(page, f"document.getElementById('{lane}-head').textContent").count("open") == 1
     page("click", "#lanes-fold")
     wait_for(lambda: _js(page, f"document.getElementById('{toggle}').getAttribute('aria-expanded')") == "true", "the lane to open")
+
+
+def test_a_search_draws_its_match_in_an_idle_epic(board_at, seeded):
+    """By epic, a search opens the lanes that hold a match: the seed's idle epic starts folded, and a
+    search for its waiting child draws that card, not a folded band. Clearing the search folds it again."""
+    seed = seeded()
+    page, _ = board_at("group=epic")
+    _desktop(page)
+    child = _view(seed, "waiting")
+    assert child["epic"], child
+    card = f"card-{child['short']}"
+    wait_for(lambda: _in_page(page, card), "the card")
+    assert not _js(page, f"document.getElementById('{card}').checkVisibility()"), "the idle epic did not start folded"
+    page("fill", "#filter-input", child["title"])
+    wait_for(lambda: _js(page, f"document.getElementById('{card}')?.checkVisibility() ?? false"), "the match to be drawn")
+    page("click", "#filter-clear")
+    wait_for(lambda: _js(page, "window.__board.getState().query") == "", "the search to clear")
+    wait_for(lambda: not _js(page, f"document.getElementById('{card}').checkVisibility()"), "the lane to fold again")

@@ -329,7 +329,9 @@ export function Lane({
           ) : (
             <>
               <h3 className="lane-title">No epic</h3>
-              <span className="lane-meta">{tasks.length} loose</span>
+              <span className="lane-meta">
+                {total - done} open · {done} done
+              </span>
             </>
           )}
           <span className="lane-end">
