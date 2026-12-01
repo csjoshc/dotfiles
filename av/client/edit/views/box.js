@@ -34,9 +34,10 @@ const RULES = `
 .be-source { font-family: ui-monospace, monospace; }
 #av-edit-field { display: block; width: 100%; resize: none; field-sizing: content; }
 .be-row { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
-/* The box's message is always a warning: tinted, with an icon a screen reader skips. */
-.block-edit .be-said { margin-top: var(--space-2); background: color-mix(in srgb, var(--err) 8%, var(--bg));
-  border-color: var(--err); }
+/* The box's message is always a warning: tinted, with an icon a screen reader skips. The shared
+   --error-tint holds once the palette names it; until then the mix it replaces stands in. */
+.block-edit .be-said { margin-top: var(--space-2); border-color: var(--err);
+  background: var(--error-tint, color-mix(in srgb, var(--err) 8%, var(--bg))); }
 .block-edit .be-said::before { content: "\\26A0\\FE0E" / ""; margin-right: var(--space-1); color: var(--err); }
 /* A Save held back reads as one: outlined and muted, not a paler primary that looks pressable. */
 #av-edit-save:disabled { opacity: 1; background: transparent; border-color: var(--s1); color: var(--dim); }
