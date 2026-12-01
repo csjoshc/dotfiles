@@ -58,8 +58,11 @@ def subscribe(signed: str) -> queue.Queue:
 
 def unsubscribe(signed: str, q: queue.Queue) -> None:
     with LOCK:
-        if q in SUBSCRIBERS.get(signed, []):
-            SUBSCRIBERS[signed].remove(q)
+        subs = SUBSCRIBERS.get(signed)
+        if subs and q in subs:
+            subs.remove(q)
+            if not subs:
+                del SUBSCRIBERS[signed]
 
 
 def thread_key(row: str) -> str:
