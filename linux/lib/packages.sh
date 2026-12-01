@@ -48,6 +48,12 @@ linux_runtime_path() {
   fi
 }
 
+# Gitleaks release builds run their regex engine as WebAssembly, which an arm64 CPU without LSE
+# atomics (a Pi 400) interprets: 45 s per start. Record: docs/decisions/setup-packs.md.
+linux_cpu_lacks_lse() {
+  [[ ${LINUX_ARCH-} == arm64 ]] && ! grep -Eqs '^Features.* atomics( |$)' "${LINUX_CPUINFO:-/proc/cpuinfo}"
+}
+
 # 0 compatible, 1 missing, 2 incompatible. No installer runs during probes.
 linux_probe() {
   local name=$1 minimum=$2 path=${3:-$1} output version version_arg=--version
@@ -63,6 +69,11 @@ linux_probe() {
      [[ $name == yq && $output != *mikefarah/yq* ]] ||
      [[ $name == node && ${version%%.*} != 22 && ${version%%.*} != 24 ]]; then
     linux_package_error "$name $version at $(command -v "$path") is incompatible; upgrade its existing provider or remove it, then rerun (required minimum $minimum; Node must be LTS 22/24)"
+    return 2
+  fi
+  # Only a build with the wasm engine holds its module path.
+  if [[ $name == gitleaks ]] && linux_cpu_lacks_lse && grep -qF wasilibs/go-re2 -- "$(command -v "$path")"; then
+    linux_package_error "gitleaks at $(command -v "$path") runs its regex engine as WebAssembly, which an arm64 CPU without LSE atomics interprets (tens of seconds per start); remove it, then rerun to build one that uses Go's regexp"
     return 2
   fi
 }
@@ -88,7 +99,20 @@ linux_apt_missing() {
   done < "${LINUX_PACKAGE_DIR:-$REPO/wsl}/packages.apt"
 }
 
+linux_destination_free() {
+  [[ ! -e $HOME/.local/bin/$1 && ! -L $HOME/.local/bin/$1 ]] || {
+    linux_package_error "refusing to replace $HOME/.local/bin/$1; repair/remove it then rerun"; return 1;
+  }
+}
+
 linux_download() { curl --fail --location --silent --show-error --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 300 "$1" -o "$2"; }
+
+# GitHub's record of a repository's newest release, or of the one a tag names.
+linux_release_metadata() {
+  local url=tags/$2
+  [[ $2 != latest ]] || url=latest
+  linux_download "https://api.github.com/repos/$1/releases/$url" "$3"
+}
 
 # All payloads require a SHA256 from their official HTTPS release metadata.
 # Fail closed if the provider removes digest metadata; never run install scripts.
@@ -103,8 +127,7 @@ linux_release_install() (
   if [[ $repo == nodejs ]]; then
     linux_download https://nodejs.org/dist/index.json "$tmp/meta" || return
   else
-    [[ $tag == latest ]] && url=latest || url=tags/$tag
-    linux_download "https://api.github.com/repos/$repo/releases/$url" "$tmp/meta" || return
+    linux_release_metadata "$repo" "$tag" "$tmp/meta" || return
   fi
   python3 - "$tmp/meta" "$repo" "$tag" "$pattern" "$LINUX_RUST" "$LINUX_GO" "$LINUX_NODE" "$LINUX_ARCH" > "$tmp/selected" <<'PY' || return
 import json,re,sys
@@ -160,9 +183,7 @@ PY
   fi
   linux_probe "$name" "$minimum" "$source" || return 1
   mkdir -p "$HOME/.local/bin" || return
-  [[ ! -e $HOME/.local/bin/$name && ! -L $HOME/.local/bin/$name ]] || {
-    linux_package_error "refusing to replace $HOME/.local/bin/$name; repair/remove it then rerun"; return 1;
-  }
+  linux_destination_free "$name" || return
   if [[ $layout == tree ]]; then
     if [[ $name == node ]]; then
       for asset in npm npx; do
@@ -183,6 +204,60 @@ PY
   fi
 )
 
+# The release tag built on Go's regexp where linux_cpu_lacks_lse. The build directory is off /tmp
+# (a tmpfs on a 4 GiB host) and removed whole, so no toolchain or cache stays on the host.
+linux_gitleaks_source_install() (
+  set -euo pipefail
+  local minimum=$1 repo=$2 tag=$3 cache=${XDG_CACHE_HOME:-$HOME/.cache} work staged=
+  local selected=()
+  # Before the build, which takes minutes on such a host.
+  linux_destination_free gitleaks || return
+  mkdir -p "$cache" || return
+  work=$(mktemp -d "$cache/gitleaks-build.XXXXXX") || return
+  # Go's module cache is read-only.
+  trap '[[ -z $staged ]] || rm -f -- "$staged"; chmod -R u+w -- "$work"; rm -rf -- "$work"' EXIT
+  linux_release_metadata "$repo" "$tag" "$work/release" || return
+  linux_download 'https://go.dev/dl/?mode=json' "$work/downloads" || return
+  python3 - "$work/release" "$work/downloads" "$LINUX_GO" > "$work/selected" <<'PY' || return
+import json,re,sys
+tag=json.load(open(sys.argv[1]))['tag_name']
+assert re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+',tag), f'unexpected release tag {tag!r}'
+go=next(r for r in json.load(open(sys.argv[2])) if r['stable'])
+f=next((f for f in go['files'] if (f['os'],f['arch'],f['kind'])==('linux',sys.argv[3],'archive')),None)
+assert f and re.fullmatch('go[0-9A-Za-z.-]+',f['filename']), f"go.dev lists no {go['version']} archive for linux-{sys.argv[3]}"
+assert re.fullmatch('[0-9a-f]{64}',f['sha256']), f"go.dev lists no SHA256 for {f['filename']}"
+print(tag);print(f['filename']);print(f['sha256'])
+PY
+  mapfile -t selected < "$work/selected" || return
+  ((${#selected[@]} == 3)) || { linux_package_error 'invalid metadata for the gitleaks source build'; return 1; }
+  tag=${selected[0]}
+  linux_download "https://go.dev/dl/${selected[1]}" "$work/go.tar.gz" || return
+  printf '%s  %s\n' "${selected[2]}" "$work/go.tar.gz" | sha256sum --check --status || {
+    linux_package_error 'checksum mismatch for the Go toolchain; nothing installed'; return 1;
+  }
+  tar -xzf "$work/go.tar.gz" -C "$work" || return
+  mkdir "$work/tmp" || return
+  printf 'building gitleaks %s from source with %s; this takes minutes on a small host\n' "${tag#v}" "${selected[1]%%.linux-*}"
+  # Go also keeps temporary files and run counters outside its caches: those stay in $work too.
+  # No build tag selects Go's regexp, and no cgo links statically, as the release does.
+  # The caller's Go settings stay out: they could turn off the checksum database or add the release's tag.
+  CGO_ENABLED=0 GOPATH=$work/gopath GOCACHE=$work/gocache GOBIN=$work/bin GOTMPDIR=$work/tmp XDG_CONFIG_HOME=$work/config \
+    GOENV=off GOMODCACHE=$work/gopath/pkg/mod GOROOT= GOFLAGS= GOSUMDB=sum.golang.org GOPROXY=https://proxy.golang.org,direct GONOSUMDB= GOPRIVATE= GONOPROXY= GOINSECURE= \
+    "$work/go/bin/go" install -ldflags "-s -w -X=github.com/zricethezav/gitleaks/v8/version.Version=${tag#v}" \
+    "github.com/zricethezav/gitleaks/v8@$tag" || return
+  linux_probe gitleaks "$minimum" "$work/bin/gitleaks" || return 1
+  # Again: the build took minutes, and another run may have installed one meanwhile.
+  linux_destination_free gitleaks || return
+  mkdir -p "$HOME/.local/bin" || return
+  # Publish atomically so a command installed after the check cannot be overwritten.
+  staged=$(mktemp "$HOME/.local/bin/.gitleaks.XXXXXX") || return
+  install -m 755 "$work/bin/gitleaks" "$staged" || return
+  if ! ln -T -- "$staged" "$HOME/.local/bin/gitleaks"; then
+    linux_destination_free gitleaks
+    return 1
+  fi
+)
+
 linux_package_preflight() {
   linux_runtime_path || return
   local name minimum repo tag asset layout result
@@ -198,7 +273,7 @@ linux_install_packages() {
   linux_platform || return
   export PATH="$HOME/.local/bin:$PATH"
   linux_package_preflight || return
-  local missing=() name minimum repo tag asset layout
+  local missing=() name minimum repo tag asset layout route plan
   mapfile -t missing < <(linux_apt_missing)
   if ((${#missing[@]})); then
     if ((DRY)); then printf 'would apt install: %s\n' "${missing[*]}";
@@ -223,17 +298,18 @@ linux_install_packages() {
   while IFS='|' read -r name minimum repo tag asset layout; do
     [[ -n $name && $name != \#* ]] || continue
     if linux_probe "$name" "$minimum"; then continue; fi
-    if ((DRY)); then printf 'would install %s (%s, minimum %s)\n' "$name" "$repo" "$minimum"; continue; fi
-    case $repo in
+    route=$repo plan="install $name"
+    if [[ $name == gitleaks ]] && linux_cpu_lacks_lse; then route=source plan="build $name from source"; fi
+    if ((DRY)); then printf 'would %s (%s, minimum %s)\n' "$plan" "$repo" "$minimum"; continue; fi
+    case $route in
       uv) uv tool install pre-commit || return ;;
       npm)
         linux_command npm || { linux_package_error 'Linux npm is required; repair your Node installation'; return 1; }
-        [[ ! -e $HOME/.local/bin/$name && ! -L $HOME/.local/bin/$name ]] || {
-          linux_package_error "refusing to replace $HOME/.local/bin/$name; repair/remove it then rerun"; return 1;
-        }
+        linux_destination_free "$name" || return
         NPM_CONFIG_MINIMUM_RELEASE_AGE="${NPM_CONFIG_MINIMUM_RELEASE_AGE:-7}" \
           npm install -g --prefix "$HOME/.local" --no-audit --no-fund --ignore-scripts --loglevel=error "$asset@>=$minimum" || return
         ;;
+      source) linux_gitleaks_source_install "$minimum" "$repo" "$tag" || return ;;
       *) linux_release_install "$name" "$minimum" "$repo" "$tag" "$asset" "$layout" || return ;;
     esac
     hash -r
