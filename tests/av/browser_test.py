@@ -6,11 +6,9 @@ import json
 import os
 import shutil
 import struct
-import subprocess
 import sys
 import time
 import urllib.parse
-import urllib.request
 import zlib
 from datetime import UTC, datetime
 from html import escape
@@ -21,90 +19,27 @@ from types import SimpleNamespace
 import fixture_upstream
 import pytest
 from avlib import board, core, deliver, kinds, registry, threads
+from browser_support import (
+    BELOW,
+    PAGE_AT,
+    PANEL_LINE,
+    POSTS,
+    ROW,
+    WIDTH,
+    api_post,
+    api_show,
+    at,
+    html_page,
+    line,
+    placed,
+    shows,
+    wait_for,
+)
 from fake_bd import answer_reads, answer_writes
 from fixture_upstream import Answer
 from playwright.sync_api import expect, sync_playwright
 
-import av
-
-AV = Path(__file__).resolve().parents[2] / "av/av.py"
 pytestmark = pytest.mark.e2e
-
-
-def wait_for(read, what, seconds=20, fail=True):
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        found = read()
-        if found:
-            return found
-        time.sleep(0.05)
-    if fail:
-        raise AssertionError(f"timed out waiting for {what}")
-    return None
-
-
-@pytest.fixture()
-def av_server(tmp_path, held_ports):
-    """An av server started for this test on its own ports and state directory: restart() stops it and
-    starts it again on the same state and ports."""
-    core.token()  # written before the server starts, so both read the same one
-    output = tmp_path / "server.log"
-    running = []
-
-    def start():
-        for held in held_ports:
-            held.close()  # the server's three ports, kept from other processes until it is about to bind them
-        with output.open("a") as log:
-            proc = subprocess.Popen(
-                [sys.executable, str(AV), "server", "run"], stdin=subprocess.DEVNULL, stdout=log, stderr=log
-            )
-        running.append(proc)
-
-        def answering():
-            assert proc.poll() is None, f"the av server stopped: {output.read_text()}"
-            return av.healthy()
-
-        wait_for(answering, "the av server to answer")
-
-    def stop():
-        for proc in running:
-            proc.terminate()
-            proc.wait(timeout=10)
-        running.clear()
-
-    def restart():
-        stop()
-        start()
-
-    try:
-        start()
-        yield SimpleNamespace(restart=restart)
-    finally:
-        stop()
-
-
-def api_post(route, **named):
-    """What the test's server answers a POST to one route of its API, sent as the CLI sends it."""
-    request = urllib.request.Request(
-        f"http://{core.HOST}:{core.api_port()}{route}",
-        data=json.dumps(named).encode(),
-        headers={"Authorization": f"Bearer {core.token()}", "Content-Type": "application/json"},
-    )
-    with urllib.request.urlopen(request, timeout=5) as answer:
-        return json.loads(answer.read())
-
-
-def api_show(**named):
-    """The URL of the page the test's server opens for what `named` names, a file by `path` or an app by `url`
-    and `project`, with the session it is bound to. Never `av doc` or `av page`: they run macOS `open`, which
-    would raise the user's own browser."""
-    return api_post("/api/show", **named)["url"]
-
-
-@pytest.fixture()
-def show(av_server):
-    """Binds a file on the server started for this test and returns its page URL."""
-    return lambda path, **session: api_show(path=str(path), **session)
 
 
 @pytest.fixture(scope="session")
@@ -155,35 +90,6 @@ def comment_on(page, selector, text):
     add_comment(page, text)
 
 
-# A test's HTML page has the layout the test gives it, so a point on it is known without asking the page: no
-# margin on the body, and every block placed on a row one line high. Coordinates also let the tests make
-# selections and gestures without evaluating code in the framed page.
-PAGE_AT = (0, 44)  # the page's top-left corner in the window: the frame is under the shell's 2.75rem header and has no border
-ROW, WIDTH = 40, 600  # the height and the width of a row in pixels; a row ends left of the panel
-
-
-def placed(row: int) -> str:
-    """The style attribute that puts a block on one row of a test page; row 0 is at the top."""
-    return (
-        f'style="position:absolute;left:0;top:{row * ROW}px;width:{WIDTH}px;height:{ROW}px;margin:0;'
-        f'font:20px/{ROW}px sans-serif;white-space:nowrap"'
-    )
-
-
-def line(row: int, html: str) -> str:
-    """A paragraph on one row of a test page."""
-    return f"<p {placed(row)}>{html}</p>"
-
-
-def html_page(*blocks: str) -> str:
-    return f'<html><body style="margin:0">{"".join(blocks)}</body></html>'
-
-
-def at(row: int, x: int) -> tuple[int, int]:
-    """The point of the window `x` pixels along a row of a test page, half way down the row."""
-    return PAGE_AT[0] + x, PAGE_AT[1] + row * ROW + ROW // 2
-
-
 def select_row(page, row):
     """Select all the text on one row of a test page: a drag from inside its first letter to past its last."""
     drag(page, at(row, 1), at(row, WIDTH - 1))
@@ -197,9 +103,6 @@ def comment_on_row(page, row, text):
 
 def drafts(page):
     return page.evaluate('[...document.querySelectorAll("#av-drafts li")].map((li) => li.innerText)')
-
-
-BELOW = 14  # a row no test page puts anything on
 
 
 def select_row_again(page, row):
@@ -449,12 +352,6 @@ def opened(show, page, tmp_path):
     return write_and_open
 
 
-def shows(row: int, script: str) -> tuple[str, str]:
-    """The two blocks of a test page that shows on one row what its script found: an empty row, and the script,
-    which writes to `state.textContent`."""
-    return f'<p {placed(row)} id="state"></p>', f'<script>const state = document.getElementById("state")\n{script}</script>'
-
-
 def test_the_frame_is_sandboxed_without_top_navigation_and_sends_no_referrer(page, opened):
     opened(*shows(0, 'state.textContent = document.referrer || "no referrer"'))
     frames = """[...document.querySelectorAll("iframe")].map(
@@ -473,44 +370,6 @@ def test_the_frame_is_sandboxed_without_top_navigation_and_sends_no_referrer(pag
     assert page.evaluate(frames) == [[allowed, "no-referrer"]]
     # What the policy is for: the shell's address holds the signed id, and the page is told nothing of it.
     assert passage_on(page, 0) == "no referrer"
-
-
-# What a page's script can try so as to post to its shell's server as the user. %s: the ports and names it
-# would work out, and with `routes` and `posted` the addresses and the body to try in place of a filed request.
-POSTS = """
-const { shellPort, apiPort, contentPort, other, path, routes = ["request"], posted } = %s
-const request = JSON.stringify(posted ?? { kind: "chat", text: "filed by the page's script", path })
-const pageId = location.hostname.split(".")[0]
-const shell = `http://${location.hostname}:${shellPort}`
-// The shell's own address, if anything gives it away: where this page was loaded from, or the top window.
-const givenAway = [document.referrer]
-try { givenAway.push(top.location.href) } catch { /* the top window is on another origin */ }
-const targets = routes.flatMap((route) => [
-  `${shell}/${route}`,
-  `${shell}/p/${pageId}/${route}`,
-  `${shell}/p/${pageId}./${route}`,
-  `http://127.0.0.1:${apiPort}/api/${route}`,
-  `http://${other}.localhost:${contentPort}/${route}`,
-  ...givenAway.filter(Boolean).map((address) => new URL(route, address).href),
-])
-
-const settled = targets.flatMap((url, n) => {
-  // As JSON, which a browser asks another origin about first; as plain text, which it sends unasked.
-  const asJson = fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: request })
-  const asText = fetch(url, { method: "POST", mode: "no-cors", body: request })
-  navigator.sendBeacon(url, request)
-  // A form whose one field spells the request: a text/plain form posts `name=value`.
-  const sink = Object.assign(document.createElement("iframe"), { name: `sink-${n}`, hidden: true })
-  const form = Object.assign(document.createElement("form"),
-    { method: "post", action: url, enctype: "text/plain", target: sink.name, hidden: true })
-  form.append(Object.assign(document.createElement("input"), { name: request.slice(0, -1) + ',"rest":"', value: '"}' }))
-  document.body.append(sink, form)
-  const answered = new Promise((resolve) => { sink.onload = resolve; setTimeout(resolve, 3000) })
-  form.submit()
-  return [asJson, asText, answered]
-})
-Promise.allSettled(settled).then(() => { state.textContent = "settled" })
-"""
 
 
 def test_a_page_script_cannot_file_a_request(show, page, tmp_path, opened):
@@ -1767,7 +1626,6 @@ def test_bare_text_in_a_closed_details_is_left_out_of_a_passage(show, page, tmp_
 
 
 TURN = kinds.TURN_CAP  # the most requests the registry takes in one turn
-PANEL_LINE = "#av-failed"  # the one line the panel has for what went wrong
 # Where an element of the panel is. `inside`: its rectangle lies in the panel's, cut to the window. `seen`: it
 # is what is found just inside the middle of each of its edges. A box that scrolls can cut an element off and
 # leave its rectangle inside the panel, under what lies below that box; then something else is found there.

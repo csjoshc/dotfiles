@@ -1,31 +1,40 @@
 """The dialogs the drawer opens, at a desktop's size, in a real Chrome driven by agent-browser: a merge
 that went through says so in a few lines with the server's whole answer behind Details, each Confirm
 is filled, a path in a dialog holds one line, and the New task dialog dims the drawer too and draws
-its selects as the filter bar's. The Cancel and Merge helpers and fixtures are board_ui_confirm_test's.
+its selects as the filter bar's. The Cancel and Merge helpers live in board_ui_support; fixtures in conftest.
 """
 
 import json
 
-from board_ui_confirm_test import _dialog, _dirty, _owner, _use_passkey, gh, posts  # noqa: F401
+from board_ui_support import (
+    dirty_working as _dirty,
+)
+from board_ui_support import (
+    in_page as _in_page,
+)
+from board_ui_support import (
+    js as _js,
+)
+from board_ui_support import (
+    open_confirm_dialog as _dialog,
+)
+from board_ui_support import (
+    register_owner as _owner,
+)
+from board_ui_support import (
+    use_passkey as _use_passkey,
+)
 from board_waits import armed
 from browser_support import wait_for
 
 WIDE, HIGH = "1280", "800"
 
 
-def _js(page, script: str):
-    return page("eval", script)["result"]
-
-
-def _in_page(page, element_id: str) -> bool:
-    return _js(page, f"document.getElementById({json.dumps(element_id)}) !== null")
-
-
 def _style(page, selector: str, name: str) -> str:
     return _js(page, f"getComputedStyle(document.querySelector({json.dumps(selector)}))[{json.dumps(name)}]")
 
 
-def test_a_merge_that_went_through_says_so_in_a_few_lines(board_at, seeded, posts, gh):  # noqa: F811
+def test_a_merge_that_went_through_says_so_in_a_few_lines(board_at, seeded, posts, gh):
     seed = seeded()
     _owner()
     bead = seed.task("in_review")
@@ -56,7 +65,7 @@ def test_a_merge_that_went_through_says_so_in_a_few_lines(board_at, seeded, post
     wait_for(lambda: _js(page, "document.getElementById('confirm-merge-said').checkVisibility()"), "the details to open")
 
 
-def test_each_confirm_is_filled_and_held_only_while_the_dialog_is_read(board_at, seeded, posts, gh):  # noqa: F811
+def test_each_confirm_is_filled_and_held_only_while_the_dialog_is_read(board_at, seeded, posts, gh):
     seed = seeded()
     _owner()
     for verb, bead in (("cancel", seed.task("working")), ("merge", seed.task("in_review"))):
@@ -74,7 +83,7 @@ def test_each_confirm_is_filled_and_held_only_while_the_dialog_is_read(board_at,
         assert _style(page, go, "opacity") == "1"
 
 
-def test_a_worktree_path_in_the_cancel_dialog_holds_one_line(board_at, seeded, posts):  # noqa: F811
+def test_a_worktree_path_in_the_cancel_dialog_holds_one_line(board_at, seeded, posts):
     seed = seeded()
     bead, worktree = _dirty(seed)
     page, _, _ = _dialog(board_at, bead, "cancel")

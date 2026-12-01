@@ -6,6 +6,7 @@ conftest; agent-browser and the runtime's packages or the file skips."""
 
 import json
 
+from board_ui_support import js as _js
 from browser_support import wait_for
 from ui_shell_shots import start
 
@@ -14,10 +15,6 @@ CLUSTER = ["av-theme", "av-help", "zoom-out", "zoom-reset", "zoom-in", "av-fold"
 # Every control of the header's row: its top and bottom, and whether it is drawn.
 ROW = """[...document.querySelectorAll("#av-bar button")].filter((b) => b.checkVisibility())
   .map((b) => { const r = b.getBoundingClientRect(); return [b.id, Math.round(r.top), Math.round(r.bottom)] })"""
-
-
-def _js(page, script: str):
-    return page("eval", script)["result"]
 
 
 def _ids(page, selector: str) -> list:
@@ -38,7 +35,6 @@ def _one_row(page) -> list:
 
 def test_the_board_tools_stand_in_the_shells_one_header(board_at):
     page, _ = board_at()
-    page("set", "viewport", "1280", "800")
     shot = start(page, "board-header")
     wait_for(lambda: _drawn(page), "the board's tools in the header")
     # One header: the board draws no bar of its own, and there is one theme switch on the page.
@@ -56,7 +52,6 @@ def test_the_board_tools_stand_in_the_shells_one_header(board_at):
 
 def test_the_secondary_tools_fold_into_more_before_new_task_wraps(board_at):
     page, _ = board_at()
-    page("set", "viewport", "1280", "800")
     shot = start(page, "board-header-150")
     wait_for(lambda: _drawn(page), "the board's tools in the header")
     for _ in range(5):
@@ -80,7 +75,6 @@ def test_the_secondary_tools_fold_into_more_before_new_task_wraps(board_at):
 
 def test_the_folded_panel_leaves_no_gutter_and_the_header_brings_it_back(board_at):
     page, _ = board_at()
-    page("set", "viewport", "1280", "800")
     shot = start(page, "board-panel")
     wait_for(lambda: _drawn(page), "the board's tools in the header")
     # Folded, the panel is not drawn at all: the board reaches the window's right edge.

@@ -1,29 +1,18 @@
-"""What the riddle page's browser tests share: the client built once a session from this checkout, a
-server that serves that build, and a riddle note opened in a real Chrome with ways to give it thoughts.
+"""What the riddle page's browser tests share: a riddle note opened in a real Chrome with ways to give
+it thoughts. The server, built client (`web_dist`), and agent-browser `page` fixtures come from
+`tests/av/conftest.py`, and the plain helpers from `tests/av/browser_support.py`.
 
 A test file takes the fixtures by naming this module: `pytest_plugins = ("riddle_browser_support",)`.
-The page is driven by agent-browser, the driver these tests are written for: `browser_test.py` drives
-Playwright with a `page` of its own, so only its server fixtures and plain helpers are taken from it.
 """
 
 import json
-import os
-import pwd
-import shutil
-import subprocess
-import sys
-import uuid
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from browser_test import api_post, api_show, av_server, show, wait_for
-
-AGENT_BROWSER = shutil.which("agent-browser")
+from browser_support import AGENT_BROWSER, api_post, api_show, drag, wait_for
 
 __all__ = [
-    "AGENT_BROWSER", "NOTE", "DRAWING", "api_post", "api_show", "av_server", "built", "drag", "page", "riddle", "show",
-    "wait_for", "web_dist",
+    "AGENT_BROWSER", "NOTE", "DRAWING", "api_post", "api_show", "built", "drag", "riddle", "wait_for",
 ]
 
 NOTE = """---
@@ -50,61 +39,6 @@ DRAWING = (
     '<rect data-step="2" data-caption="Two lists are crossed for two words." x="110" y="10" width="60" height="20" fill="var(--wash)" stroke="var(--ink)"/>'
     "</svg>"
 )
-
-
-@pytest.fixture()
-def page(short_dir):
-    """Runs one agent-browser command in this test's own session and returns its data."""
-    assert AGENT_BROWSER
-    session = f"av-{uuid.uuid4().hex[:12]}"
-    # No AGENT_BROWSER_* setting of the caller (a profile, a browser to attach to) reaches the test.
-    env = {k: v for k, v in os.environ.items() if not k.startswith("AGENT_BROWSER_")}
-    env["AGENT_BROWSER_SOCKET_DIR"] = str(short_dir)
-
-    def run(*args):
-        return subprocess.run(
-            [AGENT_BROWSER, "--session", session, "--json", *args], capture_output=True, text=True, env=env, timeout=90
-        )
-
-    def command(*args):
-        done = run(*args)
-        assert done.returncode == 0, f"agent-browser {' '.join(args)}: {done.stdout}{done.stderr}"
-        return json.loads(done.stdout)["data"]
-
-    launched = run("open", "about:blank")
-    try:
-        if "Auto-launch failed" in launched.stdout:
-            pytest.skip(f"missing: a Chrome agent-browser can drive ({json.loads(launched.stdout)['error']})")
-        assert launched.returncode == 0, f"agent-browser open: {launched.stdout}{launched.stderr}"
-        yield command
-    finally:
-        closed = run("close")
-        assert closed.returncode == 0, f"agent-browser close: {closed.stdout}{closed.stderr}"
-
-
-def drag(page, start, end):
-    """Press the mouse at one (x, y) of the viewport and release it at another."""
-    page("mouse", "move", *map(str, start))
-    page("mouse", "down")
-    page("mouse", "move", *map(str, end))
-    page("mouse", "up")
-
-
-@pytest.fixture(scope="session")
-def web_dist(tmp_path_factory):
-    """The client built once from this checkout. A test's HOME is a fresh folder, so the build runs with
-    the HOME the client's packages were installed into; never the user-wide install's own dist."""
-    home = Path(pwd.getpwuid(os.getuid()).pw_dir)
-    if not (home / ".local/share/av/web/node_modules/vite").is_dir():
-        pytest.skip("missing: the client's packages (dt up av-runtime)")
-    dist = tmp_path_factory.mktemp("web") / "dist"
-    runtime = Path(__file__).resolve().parents[3] / "av" / "runtime.py"
-    build = subprocess.run(
-        [sys.executable, "-B", str(runtime), "--build-web", str(dist)],
-        env={**os.environ, "HOME": str(home)}, capture_output=True, text=True, timeout=150,
-    )
-    assert build.returncode == 0, build.stdout + build.stderr
-    return dist
 
 
 @pytest.fixture()

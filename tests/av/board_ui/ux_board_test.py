@@ -5,35 +5,20 @@ selection with it, and idle epics start folded to their band. The seeded board a
 this directory's conftest.
 """
 
-import json
 
-from avlib import views
-from avlib.board import joined
+from board_ui_support import (
+    box as _box,
+)
+from board_ui_support import (
+    in_page as _in_page,
+)
+from board_ui_support import (
+    js as _js,
+)
+from board_ui_support import (
+    task_view as _view,
+)
 from browser_support import wait_for
-
-
-def _js(page, script: str):
-    return page("eval", script)["result"]
-
-
-def _in_page(page, element_id: str) -> bool:
-    return _js(page, f"document.getElementById({json.dumps(element_id)}) !== null")
-
-
-def _box(page, selector: str) -> dict:
-    box = _js(
-        page,
-        f"(() => {{ const el = document.querySelector({json.dumps(selector)}); if (!el) return null;"
-        " const b = el.getBoundingClientRect();"
-        " return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height }; })()",
-    )
-    assert box is not None, f"{selector} is not drawn"
-    return box
-
-
-def _view(seed, state: str) -> dict:
-    bead = seed.task(state, 0)
-    return next(view for view in views.snapshot(joined.gather())["tasks"] if view["id"] == bead)
 
 
 def _desktop(page) -> None:

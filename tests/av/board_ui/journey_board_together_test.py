@@ -19,6 +19,9 @@ import pytest
 from avlib import acp, act, board, core, passkey, pulls, views
 from avlib.board import joined
 from avlib.routes import board_stream, shell
+from board_ui_support import in_page as _in_page
+from board_ui_support import js as _js
+from board_ui_support import text_of as _text
 from board_waits import armed
 from browser_support import make_fixtures, wait_for
 from fake_acp import FakeAgent
@@ -71,18 +74,6 @@ def posts():
 
 
 # Reading the page.
-
-
-def _js(page, script: str):
-    return page("eval", script)["result"]
-
-
-def _in_page(page, element_id: str) -> bool:
-    return _js(page, f"document.getElementById({json.dumps(element_id)}) !== null")
-
-
-def _text(page, element_id: str) -> str:
-    return _js(page, f"document.getElementById({json.dumps(element_id)})?.textContent ?? ''")
 
 
 def _card(page, short: str) -> tuple | None:

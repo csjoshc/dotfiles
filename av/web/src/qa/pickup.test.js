@@ -6,7 +6,7 @@ import { columns, filterTasks } from "../state/selectors.js";
 import * as store from "../state/store.js";
 
 const NOW = Date.parse("2026-11-20T12:00:00Z");
-// The rules a snapshot carries (routes/board_api.py).
+// The rules a snapshot carries (views.py's `rules`).
 const RULES = { columns: ["todo", "working", "needs_you", "in_review", "done"], done_days: 7, text_cap: 10_000 };
 const REPO = { key: "p1", name: "north", error: "", findings: [] };
 const view = (id, more = {}) => ({

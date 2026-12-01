@@ -48,9 +48,10 @@ def test_the_answers_pill_is_not_drawn_while_empty(riddle):
 
 def test_the_headers_help_opens_the_notes_help_and_hands_the_keyboard_back(riddle):
     opened(riddle)
+    shot = start(riddle.page, "riddle-help")
     riddle.page("click", "#av-help")
     riddle.wait('!!document.querySelector("dialog[open]")', "the help dialog")
-    start(riddle.page, "riddle-help")("help")
+    shot("help")
     assert "How to use this page" in riddle.js('document.querySelector("dialog[open]").textContent')
     riddle.page("press", "Escape")
     riddle.wait('!document.querySelector("dialog[open]")', "the help to close")
@@ -59,6 +60,7 @@ def test_the_headers_help_opens_the_notes_help_and_hands_the_keyboard_back(riddl
 
 def test_the_help_scrolls_to_its_last_line_in_the_window(riddle):
     opened(riddle)
+    shot = start(riddle.page, "riddle-help-end")
     riddle.page("click", "#av-help")
     riddle.wait('document.querySelector("#av-help-dialog").open', "the help dialog")
     box = 'document.querySelector("#av-help-dialog").getBoundingClientRect()'
@@ -70,4 +72,4 @@ def test_the_help_scrolls_to_its_last_line_in_the_window(riddle):
     riddle.wait(f"{last} <= {body}", "the last line in view")
     head = 'document.querySelector("#av-help-dialog .av-help-head").getBoundingClientRect().top'
     assert riddle.js(f"{head} === {box}.top + 1") is True
-    start(riddle.page, "riddle-help-end")("end")
+    shot("end")

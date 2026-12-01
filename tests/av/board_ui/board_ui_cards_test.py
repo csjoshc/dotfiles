@@ -15,6 +15,30 @@ import pytest
 from avlib import act, board, views
 from avlib.board import joined
 from avlib.routes import board_stream, shell
+from board_ui_support import (
+    colour_of as _colour,
+)
+from board_ui_support import (
+    contrast as _contrast,
+)
+from board_ui_support import (
+    in_page as _in_page,
+)
+from board_ui_support import (
+    js as _js,
+)
+from board_ui_support import (
+    rgb as _rgb,
+)
+from board_ui_support import (
+    store_state as _state,
+)
+from board_ui_support import (
+    task_view as _view,
+)
+from board_ui_support import (
+    tasks as _tasks,
+)
 from browser_support import wait_for
 from fake_bd import answer_writes
 
@@ -35,30 +59,6 @@ COL_ID = {
     "done": "col-done",
 }
 HEADS = [f"{col}-head" for col in COL_ID.values()]
-
-
-def _js(page, script: str):
-    return page("eval", script)["result"]
-
-
-def _in_page(page, element_id: str) -> bool:
-    return _js(page, f"document.getElementById({json.dumps(element_id)}) !== null")
-
-
-def _state(page, read: str):
-    """A value of the store's state, read through the hook the address asked for: `state` names it."""
-    return _js(page, f"((state) => {read})(window.__board.getState())")
-
-
-def _tasks() -> list[dict]:
-    """Every task's view in board order, as the board's API answers it now."""
-    return views.snapshot(joined.gather())["tasks"]
-
-
-def _view(seed, state: str, repo: int = 0) -> dict:
-    """The view of the seeded task in `state`."""
-    bead = seed.task(state, repo)
-    return next(view for view in _tasks() if view["id"] == bead)
 
 
 def _epics() -> list[dict]:
@@ -628,31 +628,6 @@ def test_a_shared_epics_head_opens_the_repo_in_view(board_at):
     wait_for(lambda: _state(page, "state.drawer?.uid"), "the second repo's epic drawer")
     at = entry["repos"].index("south")
     assert _state(page, "state.drawer?.uid") == entry["uids"][at]
-
-
-def _rgb(colour: str) -> tuple[int, int, int]:
-    """A computed style's `rgb(...)` as (r, g, b)."""
-    found = re.fullmatch(r"rgb\((\d+), (\d+), (\d+)\)", colour)
-    assert found is not None, colour
-    red, green, blue = found.groups()
-    return (int(red), int(green), int(blue))
-
-
-def _colour(page, script: str) -> tuple[int, int, int]:
-    """The `rgb(...)` the computed-style read answers, as (r, g, b)."""
-    return _rgb(str(_js(page, script)))
-
-
-def _contrast(fg: tuple[int, int, int], bg: tuple[int, int, int]) -> float:
-    """The WCAG contrast ratio of two colours."""
-
-    def lum(rgb) -> float:
-        channels = [c / 255 for c in rgb]
-        channels = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
-        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
-
-    lighter, darker = sorted((lum(fg), lum(bg)), reverse=True)
-    return (lighter + 0.05) / (darker + 0.05)
 
 
 def _focused(page) -> str:

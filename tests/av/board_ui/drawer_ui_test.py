@@ -7,23 +7,28 @@ The seeded board and the page come from this directory's conftest.
 
 import json
 
-from avlib import views
-from avlib.board import joined
+from board_ui_support import (
+    box as _box,
+)
+from board_ui_support import (
+    css_contrast as _ratio,
+)
+from board_ui_support import (
+    in_page as _in_page,
+)
+from board_ui_support import (
+    js as _js,
+)
+from board_ui_support import (
+    tasks as _tasks,
+)
 from browser_support import wait_for
 
 WIDE, HIGH = "1280", "800"
 
 
-def _js(page, script: str):
-    return page("eval", script)["result"]
-
-
-def _in_page(page, element_id: str) -> bool:
-    return _js(page, f"document.getElementById({json.dumps(element_id)}) !== null")
-
-
 def _view(bead: str) -> dict:
-    return next(view for view in views.snapshot(joined.gather())["tasks"] if view["id"] == bead)
+    return next(view for view in _tasks() if view["id"] == bead)
 
 
 def _open(board_at, bead: str):
@@ -34,11 +39,6 @@ def _open(board_at, bead: str):
     drawer = f"drawer-{view['short']}"
     wait_for(lambda: _in_page(page, f"{drawer}-actions"), f"{drawer} to open")
     return page, view, drawer
-
-
-def _box(page, selector: str) -> dict:
-    return _js(page, f"(() => {{ const r = document.querySelector({json.dumps(selector)}).getBoundingClientRect();"
-                     " return {left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height}; })()")
 
 
 # Each button of the bar and the row it sits in, by its top: a row is the buttons that share one.
@@ -173,19 +173,6 @@ OPTION_INKS = """[...document.querySelectorAll('.filter-option')].map((el) => {
   return [el.textContent, el.hasAttribute('data-highlighted'), el.hasAttribute('data-selected'),
           getComputedStyle(el).color, bg, el.getBoundingClientRect().height];
 })"""
-
-
-def _ratio(fg: str, bg: str) -> float:
-    def lum(colour: str) -> float:
-        inside = colour[colour.index("(") + 1 : colour.index(")")].removeprefix("srgb")
-        parts = [float(x) for x in inside.replace(",", " ").replace("/", " ").split()[:3]]
-        if colour.startswith("color(srgb"):
-            parts = [x * 255 for x in parts]
-        lin = [(c / 255 / 12.92) if c / 255 <= 0.03928 else ((c / 255 + 0.055) / 1.055) ** 2.4 for c in parts]
-        return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
-
-    hi, lo = sorted([lum(fg), lum(bg)], reverse=True)
-    return (hi + 0.05) / (lo + 0.05)
 
 
 def _highlighted(page) -> list | None:

@@ -7,12 +7,12 @@ from pathlib import Path
 
 
 def start(page, test: str):
-    """Sets the window to the pictures' size and theme when pictures are asked for, and answers `shot(step)`."""
+    """Sets the window to the pictures' size and theme unconditionally, and answers `shot(step)`
+    (which writes a screenshot only when `UI_SHELL_SHOTS` names a folder)."""
     root = os.environ.get("UI_SHELL_SHOTS", "")
     theme = os.environ.get("UI_SHELL_THEME", "dark")
-    if root:
-        page("set", "viewport", "1280", "800")
-        page("set", "media", theme)
+    page("set", "viewport", "1280", "800")
+    page("set", "media", theme)
 
     def shot(step: str) -> None:
         if not root:

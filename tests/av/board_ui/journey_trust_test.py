@@ -18,6 +18,21 @@ import pytest
 from avlib import acp, act, board, core, passkey, pulls, views
 from avlib.board import joined
 from avlib.routes import board_api, board_stream, shell
+from board_ui_support import (
+    attr_of as _attr,
+)
+from board_ui_support import (
+    in_page as _in_page,
+)
+from board_ui_support import (
+    js as _js,
+)
+from board_ui_support import (
+    store_state as _store,
+)
+from board_ui_support import (
+    text_of as _text,
+)
 from board_waits import armed
 from browser_support import about, box_is_open, make_fixtures, wait_for
 from fake_acp import FakeAgent
@@ -111,27 +126,6 @@ def gh(seeded, monkeypatch):
 
 
 # Reading the page.
-
-
-def _js(page, script: str):
-    return page("eval", script)["result"]
-
-
-def _in_page(page, element_id: str) -> bool:
-    return _js(page, f"document.getElementById({json.dumps(element_id)}) !== null")
-
-
-def _text(page, element_id: str) -> str:
-    return _js(page, f"document.getElementById({json.dumps(element_id)})?.textContent ?? ''")
-
-
-def _attr(page, element_id: str, name: str):
-    return _js(page, f"document.getElementById({json.dumps(element_id)})?.getAttribute({json.dumps(name)}) ?? null")
-
-
-def _store(page, read: str):
-    """`read` evaluated on the page's store, as `state`."""
-    return _js(page, f"(() => {{ const state = window.__board.getState(); return {read}; }})()")
 
 
 def _state_of(page, uid: str) -> str:

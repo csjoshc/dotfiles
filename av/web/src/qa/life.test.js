@@ -189,7 +189,7 @@ const DONE = {
   close_reason: "Merged pull request #31",
 };
 
-// The rules a snapshot carries (routes/board_api.py).
+// The rules a snapshot carries (views.py's `rules`).
 const RULES = { columns: ["todo", "working", "needs_you", "in_review", "done"], done_days: 7, text_cap: 10_000 };
 
 // The life in order: what happened, the event the server sends for it, the column the task is in

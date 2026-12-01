@@ -9,59 +9,47 @@ import re
 import threading
 
 import pytest
-from avlib import board, core, views
-from avlib.board import joined
+from avlib import board, core
 from avlib.routes import board_api, board_stream, shell
+from board_ui_support import (
+    contrast as _contrast,
+)
+from board_ui_support import (
+    dispatch as _dispatch,
+)
+from board_ui_support import (
+    in_page as _there,
+)
+from board_ui_support import (
+    js as _js,
+)
+from board_ui_support import (
+    repo_of as _repo,
+)
+from board_ui_support import (
+    rgb as _rgb,
+)
+from board_ui_support import (
+    store_state as _state,
+)
+from board_ui_support import (
+    task_view as _view,
+)
+from board_ui_support import (
+    tasks as _tasks,
+)
 from board_waits import settled
 from browser_support import AGENT_BROWSER, wait_for
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
 
 
-def _js(page, script):
-    """``script``'s value in the page."""
-    return page("eval", script)["result"]
-
-
-def _there(page, element_id):
-    return _js(page, f"document.getElementById({element_id!r}) !== null")
-
-
 def _text(page, element_id):
     return _js(page, f"document.getElementById({element_id!r})?.innerText ?? ''")
 
 
-def _state(page, read):
-    """A value of the store's state, through the hook the `test` address asked for."""
-    return _js(page, f"((state) => {read})(window.__board.getState())")
-
-
 def _fragment(page):
     return _js(page, "location.hash")
-
-
-def _dispatch(page, action):
-    """Dispatch `action` through the hook the `test` address asked for, as a press would."""
-    _js(page, f"window.__board.dispatch({json.dumps(action)})")
-
-
-def _rgb(text):
-    """The `rgb(...)` a computed-style read answers, as (r, g, b)."""
-    found = re.fullmatch(r"rgb\((\d+), (\d+), (\d+)\)", str(text))
-    assert found is not None, text
-    return tuple(int(channel) for channel in found.groups())
-
-
-def _contrast(fg, bg):
-    """The WCAG contrast ratio of two (r, g, b) colours."""
-
-    def lum(rgb):
-        channels = [c / 255 for c in rgb]
-        channels = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
-        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
-
-    lighter, darker = sorted((lum(fg), lum(bg)), reverse=True)
-    return (lighter + 0.05) / (darker + 0.05)
 
 
 def _ground(page, selector):
@@ -78,21 +66,6 @@ def _ground(page, selector):
     found = _js(page, script)
     assert found is not None, f"no element matches {selector}"
     return _rgb(found[0]), _rgb(found[1])
-
-
-def _tasks():
-    return views.snapshot(joined.gather())["tasks"]
-
-
-def _view(seed, state, repo=0):
-    """The seeded repo's task in `state` among the fetched views."""
-    bead = seed.task(state, repo)
-    return next(view for view in _tasks() if view["id"] == bead)
-
-
-def _repo(seed, view):
-    """The repo whose bead prefix `view`'s task id carries."""
-    return next(repo for repo in seed.repos if view["id"].startswith(f"{repo.name}-"))
 
 
 def _drawer(page, view):

@@ -11,9 +11,26 @@ import http.client
 import json
 
 import pytest
-from avlib import acp, act, core, passkey, pulls, views
-from avlib.board import joined
+from avlib import acp, act, core, passkey
 from avlib.routes import board_stream
+from board_ui_support import (
+    attr_of as _attr,
+)
+from board_ui_support import (
+    in_page as _in_page,
+)
+from board_ui_support import (
+    js as _js,
+)
+from board_ui_support import (
+    store_state as _state,
+)
+from board_ui_support import (
+    tasks as _tasks,
+)
+from board_ui_support import (
+    text_of as _text,
+)
 from board_waits import armed
 from browser_support import make_fixtures, wait_for
 from fake_acp import FakeAgent
@@ -34,48 +51,6 @@ def _activity_feed():
     acp.listen(board_stream.activity)
     yield
     acp.listen(None)
-
-
-@pytest.fixture()
-def gh(seeded, monkeypatch):
-    """gh's view of one pull request, answered from the seed's host in memory: open and mergeable at
-    HEAD, the commit the seed's git leaves the pull's head at."""
-    seed = seeded()
-    said = {"mergeable": "MERGEABLE"}
-
-    def view(project, number):
-        [pull] = [pull for pull in seed.host.pulls if pull["number"] == number]
-        shown = pull | {"title": "The seeded board's page", "baseRefName": "main", "headRefOid": HEAD}
-        return json.dumps(shown | said)
-
-    monkeypatch.setattr(pulls, "_view", view)
-    return said
-
-
-def _js(page, script: str):
-    return page("eval", script)["result"]
-
-
-def _in_page(page, element_id: str) -> bool:
-    return _js(page, f"document.getElementById({json.dumps(element_id)}) !== null")
-
-
-def _text(page, element_id: str) -> str:
-    return _js(page, f"document.getElementById({json.dumps(element_id)})?.textContent ?? ''")
-
-
-def _attr(page, element_id: str, name: str):
-    return _js(page, f"document.getElementById({json.dumps(element_id)})?.getAttribute({json.dumps(name)}) ?? null")
-
-
-def _state(page, read: str):
-    """A value of the store's state, read through the hook the address asked for: `state` names it."""
-    return _js(page, f"((state) => {read})(window.__board.getState())")
-
-
-def _tasks() -> list[dict]:
-    """Every task's view in board order, as the board's API answers it now."""
-    return views.snapshot(joined.gather())["tasks"]
 
 
 def _titled(title: str) -> dict | None:
