@@ -29,6 +29,7 @@ import {
   select,
   setFilter,
   setGroup,
+  setListSort,
   setQuery,
   setView,
   snapshot,
@@ -92,10 +93,12 @@ function write(state, at, stepping) {
  * An address read again, applied with the store's own actions. A part the address does not answer
  * (the grouping, when it names none) stays as the board has it.
  */
-function apply(asked, state, dispatch) {
+export function apply(asked, state, dispatch) {
   if ("view" in asked) dispatch(setView(asked.view));
   if ("group" in asked) dispatch(setGroup(asked.group));
   if ("query" in asked) dispatch(setQuery(asked.query));
+  // The List's sort is the store's: an address that names none puts it back to the default.
+  dispatch(setListSort(asked.listSort ?? null));
   for (const [field, value] of Object.entries(asked.filters ?? {})) dispatch(setFilter(field, value));
   if (!("drawer" in asked)) return;
   const { drawer } = asked;

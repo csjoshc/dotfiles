@@ -25,7 +25,8 @@ STORE = "riddlePage.store.get()"
 FIELD = "#rd-field"
 SEND = '#rd-bar button[data-variant="primary"]'
 MENU_OPEN = 'document.querySelectorAll("#rd-menu [role=toolbar] button").length === 3'
-WAITING = "Waiting for riddle"
+# What a waiting card says while no agent has the note open, as these journeys have it.
+WAITING = "Waiting — no agent connected"
 WORDS_GONE = "These words are no longer in the note"
 # Passages of riddle_browser_support's note, and the buttons of a card on one.
 P50 = "p50 latency dropped from 180 ms to 120 ms"
@@ -37,8 +38,6 @@ ON_A_PASSAGE = ["Show passage", "Reply", "Resolve", "Dismiss"]
 _FILLER = ["\n\n".join(f"Paragraph {n} of the {part} is here to make the note long." for n in range(1, 26)) for part in ("first", "second")]
 LONG_NOTE = NOTE.replace("I can't picture", f"{_FILLER[0]}\n\nI can't picture").replace("We could cache", f"{_FILLER[1]}\n\nWe could cache")
 NO_THOUGHTS = "No thoughts yet. Select a passage, or write below."
-# av's sentence for a turn filed while no agent has the note open, word for word.
-HELD = "Filed {}. No agent has this note open; it is answered when one does."
 
 # The range of some words of the note as it is drawn now, handed to a function of the page with the element
 # the words are in. Measured here, not by the page's own script.
@@ -72,6 +71,13 @@ _CARDS = """[...document.querySelectorAll("#rd-margin .rd-card")].map((card) => 
   top: card.getBoundingClientRect().top,
 }))"""
 
+
+
+def held(count: int) -> str:
+    """av's sentence for a turn of `count` messages sent while no agent has the note open, word for word."""
+    if count == 1:
+        return "Sent. It's answered when an agent opens this note."
+    return f"Sent {count}. They're answered when an agent opens this note."
 
 def start(riddle: Page, width: int = 1280, height: int = 900, session: dict[str, str] | None = None) -> None:
     """Opens the note's page, for the agent session that has it open when one is named, and waits until it
@@ -159,7 +165,9 @@ def send(riddle: Page, filed: int) -> None:
     rows = len(drafts(riddle))
     assert riddle.js(f"document.querySelector({json.dumps(SEND)}).textContent") == (f"Send {rows}" if rows else "Send")
     riddle.page("click", SEND)
-    answered = f'!document.querySelector({json.dumps(SEND)}).disabled && document.querySelector("#rd-bar [role=status]").textContent.includes(" {filed}.")'
+    # "Sent 2." with or without an agent, and "Sent." for one message while no agent has the note open.
+    starts = json.dumps([f"Sent {filed}."] + (["Sent."] if filed == 1 else []))
+    answered = f'!document.querySelector({json.dumps(SEND)}).disabled && {starts}.some((start) => document.querySelector("#rd-bar [role=status]").textContent.startsWith(start))'
     riddle.wait(answered, "the turn to be answered")
 
 

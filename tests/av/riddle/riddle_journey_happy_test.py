@@ -5,7 +5,7 @@ conversation. Each asserts the page, the thoughts file and the note's thread or 
 
 import journey_support as owner
 import pytest
-from journey_support import BINARY, HELD, INDEX, LONG_NOTE, NO_THOUGHTS, ON_A_PASSAGE, P50, WAITING, WORDS_GONE
+from journey_support import BINARY, INDEX, LONG_NOTE, NO_THOUGHTS, ON_A_PASSAGE, P50, WAITING, WORDS_GONE, held
 from riddle_browser_support import AGENT_BROWSER, NOTE, wait_for
 
 pytest_plugins = ("riddle_browser_support",)  # the fixtures: the built client, the server, the note in a browser
@@ -35,7 +35,7 @@ def test_a_first_message_on_a_new_note_waits_as_a_card_and_is_answered_there(rid
     assert (waiting["about"], waiting["states"], waiting["lines"]) == ("About the whole note", [WAITING], [f"You: {first}"])
     assert waiting["buttons"] == ["Reply", "Resolve", "Dismiss"], "a thought on the whole note has no passage to show"
     assert NO_THOUGHTS not in riddle.js(MARGIN_TEXT)
-    assert owner.bar_status(riddle) == HELD.format(1) and owner.typed(riddle) == ""
+    assert owner.bar_status(riddle) == held(1) and owner.typed(riddle) == ""
     assert owner.said(riddle) == [(None, "you", first, "chat", True)]
     assert owner.thread(riddle) == [(first, "chat", "held")]
 
@@ -192,19 +192,20 @@ def test_three_drafts_go_as_one_turn_and_wait_in_the_order_of_their_passages_unt
     assert owner.cards(riddle) == [] and not riddle.kept.exists()
 
     owner.send(riddle, 3)
-    in_order = [f"About “{P50}”", f"About “{INDEX}”", "About the whole note"]
+    # The message on the whole note stands at the top of the margin, then the passages in the note's order.
+    in_order = ["About the whole note", f"About “{P50}”", f"About “{INDEX}”"]
     wait_for(lambda: [one["about"] for one in owner.cards(riddle)] == in_order, "the cards in the order of their passages")
     waiting = owner.cards(riddle)
     assert [one["states"] for one in waiting] == [[WAITING]] * 3
-    assert [one["lines"] for one in waiting] == [["You: Riddle this"], ["You: Draw"], [f"You: {chat}"]]
+    assert [one["lines"] for one in waiting] == [[f"You: {chat}"], ["You: Riddle this"], ["You: Draw"]]
     assert waiting[0]["top"] < waiting[1]["top"] < waiting[2]["top"]
-    assert owner.drafts(riddle) == [] and owner.bar_status(riddle) == HELD.format(3)
+    assert owner.drafts(riddle) == [] and owner.bar_status(riddle) == held(3)
     # The file and the thread keep the order the drafts were made in.
     assert owner.said(riddle) == [(INDEX, "you", "Draw", "draw", True), (P50, "you", "Riddle this", "challenge", True), (None, "you", chat, "chat", True)]
     assert owner.thread(riddle) == [("Draw", "draw", "held"), ("Riddle this", "challenge", "held"), (chat, "chat", "held")]
 
     # riddle answers the earlier passage, has nothing to add on the later one, and leaves the message.
-    on_p50, _, on_note = (one["id"] for one in waiting)
+    on_note, on_p50, _ = (one["id"] for one in waiting)
     riddle.say({"text": answer}, owner.request_of(riddle, "Riddle this"))
     assert riddle.act("none", request=owner.request_of(riddle, "Draw"))["ok"] is True
     shown = owner.card_says(riddle, on_p50, f"riddle: {answer}")
@@ -220,7 +221,7 @@ def test_three_drafts_go_as_one_turn_and_wait_in_the_order_of_their_passages_unt
     riddle.page("reload")
     owner.settle(riddle)
     riddle.wait('document.querySelectorAll("#rd-margin .rd-card").length === 2', "the two cards that are left")
-    assert [(one["id"], one["states"]) for one in owner.cards(riddle)] == [(on_p50, []), (on_note, [WAITING])]
+    assert [(one["id"], one["states"]) for one in owner.cards(riddle)] == [(on_note, [WAITING]), (on_p50, [])]
 
 
 def test_a_call_riddle_declines_says_so_on_its_card_until_the_next_load(riddle):

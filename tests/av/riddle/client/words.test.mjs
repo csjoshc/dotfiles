@@ -40,6 +40,8 @@ describe("the words of the page", () => {
   it("says the states of a card, in order", () => {
     assert.deepEqual(words.states(thought()), []);
     assert.deepEqual(words.states(thought({ waiting: true })), ["Waiting for riddle"]);
+    assert.deepEqual(words.states(thought({ waiting: true }), true), ["Waiting — no agent connected"]);
+    assert.deepEqual(words.states(thought({ state: "resolved" }), true), ["Resolved"]);
     assert.deepEqual(words.states(thought({ state: "resolved" })), ["Resolved"]);
     assert.deepEqual(words.states(thought({ state: "dismissed" })), ["Dismissed"]);
     assert.deepEqual(words.states(thought({ here: false })), ["These words are no longer in the note"]);
@@ -78,8 +80,9 @@ describe("the words of the page", () => {
 
   it("says what was sent, and whether an agent is there to answer", () => {
     assert.equal(words.sent(2, true), "Sent 2. riddle answers at its next turn.");
-    assert.equal(words.sent(2, false), "Filed 2. No agent has this note open; it is answered when one does.");
+    assert.equal(words.sent(2, false), "Sent 2. They're answered when an agent opens this note.");
     assert.equal(words.sent(1, true), "Sent 1. riddle answers at its next turn.");
+    assert.equal(words.sent(1, false), "Sent. It's answered when an agent opens this note.");
     // Not known: it says what it knows.
     assert.equal(words.sent(2, null), "Sent 2.");
   });
@@ -87,7 +90,7 @@ describe("the words of the page", () => {
   it("says of a full turn that was sent that the text in the field was left out", () => {
     const left = "The text in the field was left out: add it now.";
     assert.equal(words.sentWithout(50, true), `Sent 50. riddle answers at its next turn. ${left}`);
-    assert.equal(words.sentWithout(50, false), `Filed 50. No agent has this note open; it is answered when one does. ${left}`);
+    assert.equal(words.sentWithout(50, false), `Sent 50. They're answered when an agent opens this note. ${left}`);
     assert.equal(words.sentWithout(2, null), `Sent 2. ${left}`);
   });
 
@@ -150,7 +153,7 @@ describe("the words of the page", () => {
 
   it("explains the page in sections, the keys among them", () => {
     const sections = words.helpSections();
-    assert.deepEqual(sections.map(({ title }) => title), ["Calls", "Thoughts", "Setup", "Drawings", "Export", "Keys"]);
+    assert.deepEqual(sections.map(({ title }) => title), ["Calls", "Thoughts", "Answers", "Setup", "Drawings", "Export", "Keys"]);
     for (const section of sections) {
       assert.deepEqual(Object.keys(section), ["title", "text"]);
       assert.ok(typeof section.text === "string" && section.text.endsWith("."), section.title);
@@ -168,6 +171,8 @@ describe("the words of the page", () => {
     for (const label of ["Reply", "Resolve", "Reopen", "Dismiss", "Show passage"]) assert.ok(text.Thoughts.includes(label), label);
     // The bar's line for the thoughts answered out of view is named in the words the bar shows.
     assert.ok(text.Thoughts.endsWith("When riddle answers out of view, the bar says “1 new thought”, and its Show goes to it."));
+    // What a card says while no agent has the note open is named, and so is how to connect one.
+    assert.ok(text.Answers.includes(`“${words.UNHEARD}”`) && text.Answers.includes("av doc"));
     for (const label of ["Goal", "Tell", "Persona", "Voice", "Speaks up"]) assert.ok(text.Setup.includes(label), label);
     assert.ok(text.Drawings.includes("Back") && text.Drawings.includes("Next"));
     assert.ok(text.Export.includes("Markdown"));

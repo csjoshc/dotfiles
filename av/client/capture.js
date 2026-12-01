@@ -21,6 +21,8 @@ const blockOf = (text) => {
 // The text is the page's own, but for one space put where two texts are laid out apart (two blocks,
 // two table cells, two SVG labels) and neither has white space there. The pieces of one run of
 // inline text are joined as they are, so a word written as two elements stays one word.
+// An element marked `data-av-chrome` is the shell's own, drawn inside the page's tree (a doc's edit
+// box): its words are never the page's, whatever `neverShown` says.
 export function shownText(root, neverShown, range) {
   // A document has no owner: it makes its own walker.
   const owner = root.ownerDocument || root;
@@ -36,7 +38,8 @@ export function shownText(root, neverShown, range) {
     // An element with no box is not rendered, and neither is anything inside it: rejecting it
     // leaves all of that out. `display: contents` has no box of its own, but what it holds is laid out.
     const rendered = node.checkVisibility() || getComputedStyle(node).display === "contents";
-    return node.matches(neverShown) || !rendered ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+    const page = !node.matches(neverShown) && !node.hasAttribute("data-av-chrome");
+    return !page || !rendered ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
   });
   const space = (character) => /\s/.test(character);
   let text = "", start = -1, end = 0, last = null;
@@ -271,12 +274,16 @@ export function drawMarks(layer, drafted, hovered) {
   const boxes = (target, kind) => {
     // An element is marked whole; a range by each line of its text.
     const rects = target.nodeType ? [target.getBoundingClientRect()] : [...target.getClientRects()];
+    // An element that holds the shell's own controls (a doc's edit box) is outlined and not
+    // tinted: a fill over it would lie over its buttons' words too.
+    const ringed = target.nodeType && target.querySelector("[data-av-chrome]") !== null;
     return rects.filter((rect) => rect.width > 0 && rect.height > 0).map((rect) => {
       const box = layer.ownerDocument.createElement("div");
       box.className = `av-mark av-${kind}`;
       Object.assign(box.style, {
         left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`,
       });
+      if (ringed) box.style.background = "transparent";
       return box;
     });
   };
@@ -284,9 +291,11 @@ export function drawMarks(layer, drafted, hovered) {
 }
 
 // Calls `draw` whenever the marks may no longer be where their targets are: something scrolled,
-// the window was resized, or `root` changed size as its content was laid out again.
+// the window was resized, `root` changed size as its content was laid out again, or something in
+// it says `av:moved`: a doc's edit box that opens over a block of the same height moves no size.
 export function onMoved(root, draw) {
   const view = root.ownerDocument.defaultView;
+  root.addEventListener("av:moved", draw);
   view.addEventListener("scroll", draw, { capture: true, passive: true });
   view.addEventListener("resize", draw);
   new view.ResizeObserver(draw).observe(root);

@@ -6,7 +6,7 @@ file, and the thread or the delivery where there is one."""
 
 import journey_support as owner
 import pytest
-from journey_support import BINARY, CACHE, HELD, INDEX, LONG_NOTE, ON_A_PASSAGE, P50, SEND, WAITING
+from journey_support import BINARY, CACHE, INDEX, LONG_NOTE, ON_A_PASSAGE, P50, SEND, WAITING, held
 from riddle_browser_support import AGENT_BROWSER, NOTE, api_show, wait_for
 
 pytest_plugins = ("riddle_browser_support",)  # the fixtures: the built client, the server, the note in a browser
@@ -139,7 +139,7 @@ def test_the_keyboard_alone_asks_on_a_passage_sends_and_resolves_the_new_card(ri
     [waiting] = owner.cards(riddle)
     assert (waiting["about"], waiting["states"], waiting["lines"]) == (f"About “{paragraph[:80]}…”", [WAITING], [f"You: {question}"])
     # The file keeps the block's words from their first letter to their last, so without its full stop.
-    assert owner.said(riddle) == [(paragraph.rstrip("."), "you", question, "ask", True)] and owner.bar_status(riddle) == HELD.format(1)
+    assert owner.said(riddle) == [(paragraph.rstrip("."), "you", question, "ask", True)] and owner.bar_status(riddle) == held(1)
 
     # Back from the field by Shift+Tab: the card's buttons come just before the bar.
     assert keys_until(riddle, "Shift+Tab", "Resolve") == ["Dismiss", "Resolve"]
@@ -302,7 +302,7 @@ def test_a_turn_sent_with_no_agent_is_held_and_goes_to_the_session_that_opens_th
     owner.start(riddle)
     owner.write(riddle, first)
     owner.send(riddle, 1)
-    assert owner.bar_status(riddle) == HELD.format(1) and owner.answers(riddle) == "Answers: no agent has this note open"
+    assert owner.bar_status(riddle) == held(1) and owner.answers(riddle) == "Answers: no agent has this note open"
     assert owner.thread(riddle) == [(first, "chat", "held")] and received() == []
 
     # An agent session opens the note, as its `av doc` does: it is sent what was held, and the page names it.

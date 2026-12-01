@@ -1,14 +1,26 @@
 // The List view: every task the filter leaves, as a row of a virtualised table — the state mark
-// and label, id, title, repo, epic, agent and the last change. Rows run in column order, then by
-// that stamp, newest first, the same order the drawer's arrows step in. A click on a row selects
-// it and opens its drawer, as a click on a card does, and Enter on a focused row does the same.
+// and label, id, title, repo, epic, agent and the last change. By default rows run by state in the
+// board's column order, then by that stamp, newest first. A press on a column's header sorts the
+// rows by that column, a second press the other way; the header says which with an arrow and
+// aria-sort. The sort is the store's (`listSort`, kept in the address), and the drawer's arrows
+// step in the same order. A click on a row selects it and opens its drawer, as a click on a card
+// does, and Enter on a focused row does the same.
 import { TableVirtuoso } from "react-virtuoso";
-import { order } from "../state/selectors.js";
-import { openDrawer, select } from "../state/store.js";
+import { arranged, LIST_SORT, LIST_SORTS, order } from "../state/selectors.js";
+import { openDrawer, select, setListSort } from "../state/store.js";
 import "./ListView.css";
 
-// The header row's cells, in the columns' order.
-const HEADS = ["State", "Id", "Title", "Repo", "Epic", "Agent", "Last activity"];
+// The header row's cells, in the columns' order: each one's name and the sort it presses
+// (selectors.LIST_SORTS).
+const HEADS = [
+  { name: "State", by: "state" },
+  { name: "Id", by: "id" },
+  { name: "Title", by: "title" },
+  { name: "Repo", by: "repo" },
+  { name: "Epic", by: "epic" },
+  { name: "Agent", by: "agent" },
+  { name: "Last activity", by: "activity" },
+];
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -58,11 +70,22 @@ const Row = ({ item: task, context: { dispatch, selected }, ...props }) => {
 };
 
 export function ListView({ state, dispatch, tasks, now }) {
-  const uids = order("list", state.group, tasks, state.epics, now, state.rules);
+  const by = state.listSort ?? LIST_SORT;
+  // The rows run in the order the drawer's arrows step in: `order` sorts them as the header asks.
+  const uids = order("list", state.group, tasks, state.epics, now, state.rules, arranged(state));
   const byUid = new Map(tasks.map((task) => [task.uid, task]));
-  const rows = uids.map((uid) => byUid.get(uid)).filter(Boolean);
   const repos = new Map(state.repos.map((repo) => [repo.key, repo.name]));
   const epics = new Map(state.epics.map((epic) => [epic.key, epic.title]));
+  const rows = uids.map((uid) => byUid.get(uid)).filter(Boolean);
+  // A press on the sorted column turns its way; on another, sorts by it the way it first sorts.
+  const press = (head) => () =>
+    dispatch(
+      setListSort(
+        by.by === head.by
+          ? { by: head.by, way: by.way === "ascending" ? "descending" : "ascending" }
+          : { by: head.by, way: LIST_SORTS[head.by].first },
+      ),
+    );
   const context = { dispatch, selected: state.selected, repos, epics, now, count: rows.length };
 
   if (!rows.length) {
@@ -80,9 +103,19 @@ export function ListView({ state, dispatch, tasks, now }) {
       components={{ Table, TableRow: Row, Scroller }}
       fixedHeaderContent={() => (
         <tr aria-rowindex={1}>
-          {HEADS.map((name) => (
-            <th key={name}>{name}</th>
-          ))}
+          {HEADS.map((head) => {
+            const on = by.by === head.by;
+            return (
+              <th key={head.name} aria-sort={on ? by.way : undefined}>
+                <button type="button" className="list-sort" onClick={press(head)}>
+                  {head.name}
+                  <span className="list-sort-arrow" aria-hidden="true">
+                    {on ? (by.way === "ascending" ? "▲" : "▼") : ""}
+                  </span>
+                </button>
+              </th>
+            );
+          })}
         </tr>
       )}
       itemContent={(_index, task, { repos: names, epics: titles, now: at }) => (

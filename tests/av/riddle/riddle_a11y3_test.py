@@ -13,7 +13,7 @@ pytest_plugins = ("riddle_browser_support",)  # the fixtures: the built client, 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
 
 UNANSWERED = "No answer came. Your drafts are kept: send again, and nothing is filed twice."
-FILED = "Filed 1. No agent has this note open; it is answered when one does."
+FILED = "Sent. It's answered when an agent opens this note."
 CARD = 'document.querySelector("#rd-margin .rd-card")'
 SEND = '#rd-bar [data-variant="primary"]'
 # Every sentence the margin's polite region is given, in order: a new sentence is a new element there,
@@ -60,7 +60,7 @@ def test_an_answer_is_said_once_in_a_polite_region_and_nothing_else_is(riddle):
     # The owner's own call is no answer: its card shows, and nothing is said.
     call = {"id": CALL, "call": "ask", "text": "How does it answer two words?", "quote": INDEX, "lines": "14", "prefix": "", "suffix": ""}
     assert riddle.js(f"riddlePage.api.turn([{json.dumps(call)}]).then((answer) => answer.ok)") is True
-    riddle.wait(f'{CARD}?.innerText.includes("Waiting for riddle")', "the owner's card")
+    riddle.wait(f'{CARD}?.innerText.includes("Waiting — no agent connected")', "the owner's card")
     assert riddle.js("window.said") == []
 
     about = f"riddle answered: About “{INDEX}”"
