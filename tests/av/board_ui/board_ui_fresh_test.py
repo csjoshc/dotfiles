@@ -88,12 +88,9 @@ def _cards_drawn(page) -> list[str]:
     )
 
 
-def test_a_board_after_another_draws_none_of_its_tasks(board_at, tmp_path, monkeypatch):
-    """A board drawn and kept by the server, then the next test's board on the same repo key, as
-    `seeded` makes it (board_ui/conftest.py): the second draws no card, once its stream's snapshot,
-    the last word, is in the page."""
-    page, _ = board_at(repos=1)
-    _loaded(page, _tasks())
+def _next_board(page, tmp_path, monkeypatch, **seed) -> list[str]:
+    """The next test's board, on the repo key of the board the page drew, opened in the page: the uids
+    of the tasks its stream's snapshot sent, once that snapshot, the last word, is in the page."""
     snapshots = []
     real = board_events.snapshot
 
@@ -103,19 +100,32 @@ def test_a_board_after_another_draws_none_of_its_tasks(board_at, tmp_path, monke
         return got
 
     monkeypatch.setattr(board_events, "snapshot", taken)
+    # What `seeded` does before each test's board (board_ui/conftest.py:36, and :51 after it), done here
+    # by hand: this pins that dropping the kept boards is enough, not that the fixture still drops them.
     board_seed.drop_kept_boards()
     monkeypatch.setattr(board, "refresh", REFRESH)
-    board_seed.build(tmp_path / "next", monkeypatch, repos=1, tasks=0)  # a first-time user's board
+    board_seed.build(tmp_path / "next", monkeypatch, **seed)
     page("reload")
     wait_for(lambda: snapshots, "the stream to take its snapshot")
     sent = sorted(view["uid"] for view in snapshots[-1]["tasks"])
     held = "window.__board?.getState().tasks.map((view) => view.uid).sort()"
     wait_for(lambda: not _in_page(page, "board-loading") and _js(page, held) == sent, "the snapshot in the page")
+    return sent
+
+
+def test_a_board_after_another_draws_none_of_its_tasks(board_at, tmp_path, monkeypatch):
+    """A board drawn and kept by the server, then the next test's board on the same repo key: the
+    second draws no card."""
+    page, _ = board_at(repos=1)
+    _loaded(page, _tasks())
+    sent = _next_board(page, tmp_path, monkeypatch, repos=1, tasks=0)  # a first-time user's board
     assert (sent, _cards_drawn(page)) == ([], [])
 
 
-def test_a_large_board_after_another_is_its_own(board_at):
-    page, _ = board_at(repos=1, tasks=1000)
+def test_a_large_board_after_another_is_its_own(board_at, tmp_path, monkeypatch):
+    page, _ = board_at(repos=1)
+    _loaded(page, _tasks())
+    sent = _next_board(page, tmp_path, monkeypatch, repos=1, tasks=1000)
     tasks = _tasks()
-    assert len(tasks) == 1000
+    assert len(tasks) == len(sent) == 1000
     _loaded(page, tasks)
