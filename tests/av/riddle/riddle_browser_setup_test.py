@@ -247,7 +247,7 @@ def test_the_help_button_says_how_in_a_sentence_and_opens_a_dialog_that_holds_th
         f'[...{DIALOG}.querySelectorAll("section")].map((part) => '
         '[part.querySelector("h3").textContent, part.querySelector("p").textContent.length > 40])'
     )
-    assert sections == [[title, True] for title in ("Calls", "Thoughts", "Setup", "Drawings", "Export", "Keys")]
+    assert sections == [[title, True] for title in ("Calls", "Thoughts", "Answers", "Setup", "Drawings", "Export", "Keys")]
     assert riddle.js(shows(HELP)) is False  # the press closed the tooltip
     for key in ["Tab"] * 6 + ["Shift+Tab"] * 3:
         riddle.page("press", key)

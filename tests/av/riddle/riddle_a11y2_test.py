@@ -216,7 +216,7 @@ def test_while_the_help_is_open_a_reader_is_given_the_dialog_alone(riddle):
     # card, no control, no word of the note. The thoughts' region stays, empty, for what it says aloud.
     held = tree(riddle)
     assert [name for role, name in held if role == "button"] == ["Close"]
-    assert [name for role, name in held if role == "heading"] == ["How to use this page", "Calls", "Thoughts", "Setup", "Drawings", "Export", "Keys"]
+    assert [name for role, name in held if role == "heading"] == ["How to use this page", "Calls", "Thoughts", "Answers", "Setup", "Drawings", "Export", "Keys"]
     behind = [found for found in held if found[0] not in ("button", "heading")]
     assert behind == [("complementary", "Thoughts")]
     assert riddle.js('[...document.querySelectorAll("#rd-setup, .av-doc, #rd-margin .rd-cards, #rd-bar")].map((part) => part.inert || part.getAttribute("aria-hidden"))') == ["true"] * 4

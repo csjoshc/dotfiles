@@ -168,12 +168,12 @@ describe("the focus after a press", () => {
   });
 
   it("goes to the first button of the card that followed a dismissed one, past the buttons of its sketch", async () => {
-    const drawn = draw({ thoughts: [thought(), STEPPED, WHOLE] }, { press: { ok: true, thoughts: [DISMISSED, STEPPED, WHOLE], rev: "r2" } });
+    const drawn = draw({ thoughts: [thought(), STEPPED] }, { press: { ok: true, thoughts: [DISMISSED, STEPPED], rev: "r2" } });
     const [first, second] = cards(drawn.container);
 
     await drawn.user.click(within(first).getByRole("button", { name: "Dismiss" }));
 
-    expect([ids(drawn.container), within(second).getAllByRole("button")[0].textContent]).toEqual([[3, 2], "Back"]);
+    expect([ids(drawn.container), within(second).getAllByRole("button")[0].textContent]).toEqual([[3], "Back"]);
     expect(within(second).getByRole("button", { name: "Show passage" })).toHaveFocus();
   });
 
