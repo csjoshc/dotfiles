@@ -7,12 +7,14 @@
 // filter hides dims nothing. `graph.layout` from state/graph.js says each task's layer and row,
 // and `graph.wide` the roomy columns.
 // The done tasks stay out until "Show done" is pressed (the store's `graphDone`); a task that needs
-// some says how many on its node. A roomy graph opens fitted to its view: drawn smaller, down to
-// MIN_SCALE, until the whole shows at once, and "Fit to view" turns that off and on.
+// some says how many on its node. A roomy graph draws at full size, so every word reads, and opens
+// scrolled to its first column; one that shows whole at AUTO_SCALE or more is drawn that much
+// smaller instead. "Fit to view" (the store's `graphFit`) draws it as small as it takes, down to
+// MIN_SCALE.
 import { useEffect, useRef, useState } from "react";
 import { layout, ROOMY, wide, withoutDone } from "../state/graph.js";
 import { shortId } from "../state/names.js";
-import { openDrawer, select, setGraphDone } from "../state/store.js";
+import { openDrawer, select, setGraphDone, setGraphFit } from "../state/store.js";
 import "./GraphView.css";
 
 const NODE_W = 190;
@@ -23,14 +25,17 @@ const LAYER_GAP_Y = 24; // between layers, running down
 const PAD = 18;
 const HEAD_H = 28; // the unlinked tasks' heading, over their rows
 const SECTION_GAP = 32; // between the linked columns and the unlinked rows
-// The smallest scale a fitted graph draws at: an overview, its words read again with the fit off.
+// The smallest scale a graph is fitted at unasked: under it the small type stops reading well.
+const AUTO_SCALE = 0.8;
+// The smallest scale "Fit to view" draws at: an overview, its words read again with the fit off.
 const MIN_SCALE = 0.35;
 
 /**
  * Each node's box and the canvas that holds them, for the size the view has, with the nodes in
  * the order Tab walks them, and the scale they draw at. Rightward is `roomy`'s, at the largest
- * scale (1 at most, MIN_SCALE at least) that shows the whole when `fit`. Downward: a layer is a band, its nodes centred side by
- * side and never wider than the window gives the whole band, at full size.
+ * scale of 1 down to AUTO_SCALE (MIN_SCALE when `fit`) that shows the whole, else at 1 (at
+ * MIN_SCALE when `fit`). Downward: a layer is a band, its nodes centred side by side and never
+ * wider than the window gives the whole band, at full size.
  */
 function places(placed, width, height, fit) {
   const { nodes, layers, rows } = placed;
@@ -40,9 +45,11 @@ function places(placed, width, height, fit) {
     const at = (scale) => ({ ...roomy(placed, width / scale, height / scale), vertical, scale });
     const fits = ({ whole, scale }) => whole.w + PAD * 2 <= width / scale && whole.h + PAD * 2 <= height / scale;
     let best = at(1);
-    if (!fit || fits(best)) return best;
-    let [low, high] = [MIN_SCALE, 1];
-    best = at(low);
+    if (fits(best)) return best;
+    let [low, high] = [fit ? MIN_SCALE : AUTO_SCALE, 1];
+    const floor = at(low);
+    if (!fits(floor)) return fit ? floor : best;
+    best = floor;
     for (let step = 0; step < 8; step += 1) {
       const mid = (low + high) / 2;
       const drawn = at(mid);
@@ -154,7 +161,6 @@ function bend(a, b, vertical) {
 export function GraphView({ state, dispatch, tasks: all }) {
   const box = useRef(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const [fit, setFit] = useState(true);
   useEffect(() => {
     const element = box.current;
     if (!element) return undefined;
@@ -170,7 +176,19 @@ export function GraphView({ state, dispatch, tasks: all }) {
   const { tasks, folded } = state.graphDone ? { tasks: all, folded: new Map() } : withoutDone(all);
   const several = new Set(all.map((task) => task.repo)).size > 1;
   const placed = layout(tasks);
+  const fit = state.graphFit;
   const { at, canvas, vertical, head, ordered, scale } = places(placed, size.width, size.height, fit);
+  // On entry, and when the switches change what draws, the view scrolls to the first node Tab
+  // reaches — the top of the first column — at its top left.
+  const first = useRef(null);
+  first.current = ordered.length ? at.get(ordered[0].task.uid) : null;
+  const drawn = size.width > 0;
+  useEffect(() => {
+    const where = first.current;
+    if (!drawn || !where || vertical) return;
+    box.current?.scrollTo((where.x - PAD) * scale, (where.y - PAD) * scale);
+    // Not on every draw: a live update or a resize leaves the scroll where the owner put it.
+  }, [drawn, state.graphDone, fit]);
   // The spotlight is the drawer's task while it shows: a selection the filter hides, or one whose
   // drawer has closed, lights and dims nothing.
   const spot = state.drawer && at.has(state.drawer.uid) ? state.drawer.uid : null;
@@ -227,7 +245,12 @@ export function GraphView({ state, dispatch, tasks: all }) {
         )}
         {!vertical && (
           <label className="graph-tool" title="Draw the graph smaller until all of it shows">
-            <input type="checkbox" id="graph-fit" checked={fit} onChange={(event) => setFit(event.target.checked)} />
+            <input
+              type="checkbox"
+              id="graph-fit"
+              checked={fit}
+              onChange={(event) => dispatch(setGraphFit(event.target.checked))}
+            />
             Fit to view
           </label>
         )}

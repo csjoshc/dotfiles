@@ -3,7 +3,7 @@
 // that anyone can type, so decode answers the default for what it does not know. Of the client it
 // imports only the time filter's values and the List's sorts, which the selectors own.
 //
-//   view=list&group=epic&sort=-title&graph-done=1&state=needs_you&repo=<key>&epic=<key>&agent=<harness>&time=created-7d
+//   view=list&group=epic&sort=-title&graph-done=1&graph-fit=1&state=needs_you&repo=<key>&epic=<key>&agent=<harness>&time=created-7d
 //   &q=<text>&task=<uid>&part=permission
 //
 // A default is left out; the first of each list is its default. The grouping is the one exception:
@@ -11,7 +11,7 @@
 // address that names none decodes to no `group` key at all, and the store's default stands. The
 // List's sort is its column's name, after a minus when it runs descending; by state ascending is
 // the default, and a name the List does not sort by is dropped. `graph-done=1` shows the Graph's
-// done tasks, which it hides by default.
+// done tasks, which it hides by default, and `graph-fit=1` fits the Graph to its view.
 
 import { LIST_SORTS, TIMES } from "./selectors.js";
 
@@ -43,6 +43,7 @@ export function encode(state) {
     put("sort", `${sort.way === "descending" ? "-" : ""}${sort.by}`);
   }
   if (state.graphDone) put("graph-done", "1");
+  if (state.graphFit) put("graph-fit", "1");
   for (const field of Object.keys(FILTERS)) put(field, state.filters[field]);
   put("q", state.query);
   put("task", state.drawer?.uid);
@@ -71,6 +72,7 @@ export function decode(hash) {
     ...(GROUPS.includes(group) ? { group } : {}),
     ...(Object.hasOwn(LIST_SORTS, by) ? { listSort: { by, way: sort.startsWith("-") ? "descending" : "ascending" } } : {}),
     ...(text("graph-done") === "1" ? { graphDone: true } : {}),
+    ...(text("graph-fit") === "1" ? { graphFit: true } : {}),
     filters,
     query: text("q"),
     drawer: uid ? { uid, part: known(text("part"), PARTS, null) } : null,

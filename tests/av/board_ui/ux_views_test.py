@@ -1,8 +1,9 @@
 """The List and the Graph at a desktop's 1280x800 on the seeded board: the List fits the window, its
 title cut to one line with the whole on hover, ids without the repo's prefix while one repo is
 shown, rows by workflow, and a waiting row naming its first blocker and a count; the Graph leaves
-the done tasks out until "Show done", folds them into a count on the task that needs them, and opens
-a graph too big for the window fitted to it and centred."""
+the done tasks out until "Show done", folds them into a count on the task that needs them, opens a
+graph too big for the window at full size scrolled to its first column, fitted only when asked, and
+one that nearly fits fitted."""
 
 import json
 
@@ -114,26 +115,57 @@ def test_the_graph_hides_the_done_tasks_until_asked_and_counts_them(board_at):
     wait_for(lambda: "graph-done=1" in _js(page, "location.hash"), "the choice in the address")
 
 
-def test_a_graph_too_big_for_the_window_opens_fitted_and_centred(board_at):
-    page, _seed = _graph(board_at, tasks=100)
-    view = "document.querySelector('.graph-view')"
-    wait_for(lambda: len(_nodes(page)) >= 100, "the nodes")
-    # Nothing to scroll: the whole shows, drawn smaller.
-    assert _js(page, f"{view}.scrollHeight <= {view}.clientHeight + 1 && {view}.scrollWidth <= {view}.clientWidth + 1")
-    scale = _js(page, "new DOMMatrix(getComputedStyle(document.querySelector('.graph-plane')).transform).a")
-    assert 0.35 <= scale < 1, scale
-    boxes = _js(
+def _rect(page, selector: str) -> dict:
+    return _js(
         page,
-        "[...document.querySelectorAll('.graph-node')].map((el) => { const b = el.getBoundingClientRect();"
-        " return [b.left, b.right, b.top, b.bottom]; })",
+        f"((b) => b && {{ left: b.left, right: b.right, top: b.top, bottom: b.bottom }})"
+        f"(document.querySelector({json.dumps(selector)})?.getBoundingClientRect())",
     )
-    frame = _js(page, f"((b) => [b.left, b.right, b.top, b.bottom])({view}.getBoundingClientRect())")
-    left = min(box[0] for box in boxes) - frame[0]
-    right = frame[1] - max(box[1] for box in boxes)
-    top = min(box[2] for box in boxes) - frame[2]
-    bottom = frame[3] - max(box[3] for box in boxes)
-    assert abs(top - bottom) <= 24 and abs(left - right) <= 24, (left, right, top, bottom)
-    # Fit off, it draws at full size and scrolls.
+
+
+def _scale(page) -> float:
+    return _js(page, "new DOMMatrix(getComputedStyle(document.querySelector('.graph-plane')).transform).a")
+
+
+def test_a_graph_too_big_for_the_window_opens_at_full_size_at_its_first_column(board_at):
+    page, seed = board_at("view=board")
+    page("set", "viewport", "1280", "800")
+    wait_for(lambda: _js(page, "document.querySelectorAll('.card').length") > 0, "the cards")
+    ready = next(view for view in _tasks() if view["id"] == seed.task("ready"))
+    # Fifteen tasks wait on the ready one: their column is far taller than the window, and the ready
+    # task's column, centred on it, starts out of a top-left view.
+    for n in range(15):
+        task = {**ready, "uid": f"{ready['repo']}/ux-{n}", "id": f"ux-{n}", "short": f"ux-{n}", "title": f"Waiter {n}",
+                "state": "waiting", "label": "Waiting", "needs": [ready["uid"]], "dependents": [], "layer": 1}
+        _dispatch(page, {"type": "task", "payload": {"task": task}})
+    _dispatch(page, {"type": "setView", "view": "graph"})
+    wait_for(lambda: _in_page(page, "node-ux-14"), "the graph")
+    view = "document.querySelector('.graph-view')"
+    wait_for(lambda: _js(page, f"{view}.scrollTop") > 0, "the view scrolled to the first column")
+    # Full size: every word reads, and the view scrolls to the rest.
+    assert _scale(page) == 1
+    assert _js(page, f"{view}.scrollHeight > {view}.clientHeight + 1")
+    # The first column's top node stands at the view's top, wholly in it (a graph narrower than the
+    # view stays centred across it).
+    frame, node = _rect(page, ".graph-view"), _rect(page, f"#node-{ready['short']}")
+    assert frame["top"] <= node["top"] < frame["top"] + 60 and node["bottom"] <= frame["bottom"], (frame, node)
+    assert frame["left"] <= node["left"] and node["right"] <= frame["right"], (frame, node)
+    assert _js(page, "document.getElementById('graph-fit').checked") is False
+    # Fit to view is the owner's choice: the whole shows, drawn smaller, and the address keeps it.
     page("click", "#graph-fit")
-    wait_for(lambda: _js(page, f"{view}.scrollHeight > {view}.clientHeight + 1"), "the full-size graph to scroll")
-    assert _js(page, "getComputedStyle(document.querySelector('.graph-plane')).transform") == "none"
+    wait_for(lambda: _scale(page) < 0.8, "the fitted graph")
+    assert _js(page, f"{view}.scrollHeight <= {view}.clientHeight + 1 && {view}.scrollWidth <= {view}.clientWidth + 1")
+    wait_for(lambda: "graph-fit=1" in _js(page, "location.hash"), "the choice in the address")
+
+
+def test_a_graph_that_fits_nearly_whole_is_fitted_without_asking(board_at):
+    # The seeded board, done tasks shown, holds at full size or a little under in 1280x800.
+    page, _seed = _graph(board_at, "view=graph&graph-done=1")
+    view = "document.querySelector('.graph-view')"
+    wait_for(lambda: len(_nodes(page)) == len(_tasks()), "every node")
+    assert _scale(page) >= 0.8
+    assert _js(page, f"{view}.scrollHeight <= {view}.clientHeight + 1 && {view}.scrollWidth <= {view}.clientWidth + 1")
+    # The unlinked tasks' heading reads in sentence case, as it is written.
+    head = "document.getElementById('graph-loose-head')"
+    assert _js(page, f"{head}.innerText") == "Not linked to another task"
+    assert _js(page, f"getComputedStyle({head}).textTransform") == "none"

@@ -4,7 +4,7 @@
 import { brief, shortId } from "./names.js";
 import { withoutDone } from "./graph.js";
 import { arranged, order } from "./selectors.js";
-import { initialState, reducer, setGraphDone } from "./store.js";
+import { initialState, reducer, setGraphDone, setGraphFit } from "./store.js";
 import { decode, encode } from "./url.js";
 
 const RULES = { columns: ["todo", "working", "needs_you", "in_review", "done"], done_days: 7, text_cap: 10_000 };
@@ -90,5 +90,15 @@ describe("the Graph without its finished tasks", () => {
     expect(decode(encode(shown)).graphDone).toBe(true);
     expect(decode("view=graph").graphDone).toBeUndefined();
     expect(reducer(shown, setGraphDone(true))).toBe(shown);
+  });
+
+  it("keeps the choice to fit the graph to its view in the address, off by default", () => {
+    const state = { ...initialState(), view: "graph" };
+    expect(state.graphFit).toBe(false);
+    expect(encode(state)).not.toContain("fit");
+    const fitted = reducer(state, setGraphFit(true));
+    expect(encode(fitted)).toContain("graph-fit=1");
+    expect(decode(encode(fitted)).graphFit).toBe(true);
+    expect(decode("view=graph").graphFit).toBeUndefined();
   });
 });
