@@ -22,9 +22,12 @@ _SPAN = re.compile(r"([1-9][0-9]{0,8})(?:-([1-9][0-9]{0,8}))?")
 _REV = re.compile(r"[0-9a-fA-F]{64}")
 
 # The revision of the render each page was last sent, by page id, while this process runs: "" for a render
-# that is of no revision. The lock is held from a draw to its send, so a save's publish and the watcher's are
-# one event for one write, sent in the order drawn.
+# that is of no revision. `_SENDING` guards `_SENT` and per-page sequence numbers alone — never the
+# render itself — so rendering one doc never blocks saving or publishing another, and a slower render
+# that finishes after a newer publish for the same page never overwrites it.
 _SENT: dict[str, str] = {}
+_STARTED: dict[str, int] = {}
+_SENT_SEQ: dict[str, int] = {}
 _SENDING = threading.Lock()
 
 # What each save's id was answered, by file, while this process runs (#538): a post whose answer never
@@ -101,9 +104,7 @@ def save(row: str, body: dict[str, Any]) -> dict[str, Any]:
     try:
         answer = edit.put_block(path, *block)
         try:
-            for page_id, held in registry.load_pages().items():
-                if held == row:
-                    publish(page_id, path)
+            _publish([page_id for page_id, held in registry.load_pages().items() if held == row], path)
         except (OSError, UnicodeDecodeError):
             # A file that is gone, is a folder now or is not UTF-8 has no render. Its pages are sent
             # nothing, and the answer, which says so, still reaches the page that saved.
@@ -166,17 +167,42 @@ def drawn(path: Path) -> tuple[dict[str, Any], str]:
     return {"html": html, **read}, ""
 
 
+def _publish(page_ids: list[str], path: Path) -> None:
+    """Render `path` once outside `_SENDING` and deliver one `doc` event to each page in `page_ids`
+    that has not already been sent this revision (or a newer publish)."""
+    if not page_ids:
+        return
+    if riddle_sent.layout(path.read_bytes()) == "riddle":
+        with _SENDING:
+            for page_id in page_ids:
+                seq = _STARTED.get(page_id, 0) + 1
+                _STARTED[page_id] = _SENT_SEQ[page_id] = seq
+                _SENT.pop(page_id, None)
+        for page_id in page_ids:
+            riddle.tell_doc(core.sign(page_id), path)
+        return
+    with _SENDING:
+        seqs: dict[str, int] = {}
+        for page_id in page_ids:
+            seq = _STARTED.get(page_id, 0) + 1
+            _STARTED[page_id] = seq
+            seqs[page_id] = seq
+    shown, rendered = drawn(path)
+    event = {**shown, "layout": "plain"}
+    with _SENDING:
+        for page_id in page_ids:
+            if seqs[page_id] < _SENT_SEQ.get(page_id, 0):
+                continue
+            if not rendered or _SENT.get(page_id) != rendered:
+                _SENT[page_id] = rendered
+                _SENT_SEQ[page_id] = seqs[page_id]
+                deliver.publish(core.sign(page_id), "doc", event)
+
+
 def publish(page_id: str, path: Path) -> None:
     """Send a page one `doc` event for the doc at `path`, unless it was last sent the render of the revision
     the file has now: a save's route and the watcher both call this for one write, and a file's time can
     change with its bytes as they were. A render that is of no revision is sent at every call: nothing says
     that the page has it, so a doc with no revision is drawn at each change the watcher sees, and a render
     that never settled is made again at the next."""
-    with _SENDING:
-        if riddle_sent.layout(path.read_bytes()) == "riddle":
-            _SENT.pop(page_id, None)
-            return riddle.tell_doc(core.sign(page_id), path)
-        shown, rendered = drawn(path)
-        if not rendered or _SENT.get(page_id) != rendered:
-            _SENT[page_id] = rendered
-            deliver.publish(core.sign(page_id), "doc", {**shown, "layout": "plain"})
+    _publish([page_id], path)

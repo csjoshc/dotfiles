@@ -241,3 +241,154 @@ def test_a_path_outside_the_globs_has_no_line_limit(tmp_path):
     staged_module(tmp_path, "other/a.py", 9)
     result = hook(tmp_path, *LINE_LIMIT)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def js_function(branches, name="run"):
+    body = "".join(f"  if (v === {n}) return {n};\n" for n in range(branches))
+    return f"export function {name}(v) {{\n{body}  return 0;\n}}\n"
+
+
+@pytest.mark.pure
+def test_js_scores_only_functions_over_ten():
+    assert complexity_ratchet.scores("app.js", js_function(9)) == {}
+    assert complexity_ratchet.scores("app.js", js_function(10)) == {("run", 1): 11}
+    assert complexity_ratchet.scores("mod.mjs", js_function(11, "check")) == {("check", 1): 12}
+
+
+@pytest.mark.pure
+def test_js_arrow_expression_and_class_methods_are_scored():
+    branches = " ? 1 : ".join(f"v === {n}" for n in range(10))
+    source = (
+        f"export const arrow = (v) => {branches} ? 1 : 0;\n"
+        "class Widget {\n"
+        "  render(v) {\n"
+        + "".join(f"    if (v === {n}) return {n};\n" for n in range(10))
+        + "    return 0;\n"
+        "  }\n"
+        "}\n"
+    )
+    found = complexity_ratchet.scores("widget.js", source)
+    assert found == {("arrow", 1): 11, ("Widget.render", 1): 11}
+
+
+@pytest.mark.pure
+def test_js_strings_comments_regex_optional_chain_and_dot_catch_do_not_inflate():
+    source = """
+    export function clean(obj, p) {
+      // if (a && b || c ?? d) { for (;;) {} while (x) {} case 1: catch (e) {} x ? y : z }
+      /* if (a && b) ? c : d; for; while; case; catch */
+      const s1 = "if (a && b || c ?? d) ? x : y";
+      const s2 = 'for while case catch && || ?? ?';
+      const s3 = `if && || ?? ? static template`;
+      const re = /foo?bar|baz&&qux/gi;
+      const v = obj?.a?.b?.c();
+      p.catch(() => ({ if: 1, case: 2, for: 3 }));
+      if (v) return s1 + s2 + s3 + re.source;
+      return "";
+    }
+    """
+    assert complexity_ratchet.scores("clean.js", source) == {}
+
+    # Template interpolation expressions ARE counted, while static template text is not.
+    interp = (
+        "export function tpl(a) {\n"
+        "  return `"
+        + "".join(f"if ? && ${{a === {n} ? {n} : 0}} " for n in range(10))
+        + "`;\n}\n"
+    )
+    assert complexity_ratchet.scores("tpl.js", interp) == {("tpl", 1): 11}
+
+
+@pytest.mark.pure
+def test_jsx_expressions_are_counted_and_jsx_text_is_ignored():
+    text_heavy = """
+    export function Help({ a, b }) {
+      const ok = a < b && b > 0;
+      return (
+        <div title="if a && b ? c : d">
+          <p>What's next? Don't stop! if (a && b || c ?? d) for while case catch</p>
+          <span>{ok ? "yes" : "no"}</span>
+        </div>
+      );
+    }
+    """
+    assert complexity_ratchet.scores("Help.jsx", text_heavy) == {}
+
+    expr_heavy = """
+    export function Panel({ a, b, c, d, e, f, g, h, i, j }) {
+      return (
+        <section style={{ color: a ? "red" : "blue" }}>
+          {b && <Tag />}
+          {c ? <One /> : <Two />}
+          {d || <Fallback />}
+          {e ?? <Empty />}
+          {f && <Item label={g ? "x" : "y"} />}
+          {h && <Item />}
+          {i && <Item />}
+          {j ? <End /> : null}
+        </section>
+      );
+    }
+    """
+    # 1 base + 10 JSX expression branches (a?, b&&, c?, d||, e??, f&&, g?, h&&, i&&, j?) = 11
+    assert complexity_ratchet.scores("Panel.jsx", expr_heavy) == {("Panel", 1): 11}
+
+
+@pytest.mark.slow
+def test_js_staged_complexity_ratchets_at_head_and_blocks_growth(tmp_path):
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "config", "user.name", "Test")
+    git(tmp_path, "config", "user.email", "test@example.invalid")
+    source = tmp_path / "app.js"
+    source.write_text(js_function(11))  # complexity 12 at HEAD
+    git(tmp_path, "add", "app.js")
+    git(tmp_path, "-c", "core.hooksPath=/dev/null", "commit", "-qm", "base")
+
+    # Unchanged complexity above 10 passes (ratchet).
+    source.write_text(js_function(11) + "// note\n")
+    git(tmp_path, "add", "app.js")
+    result = hook(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    # Growth from 12 to 13 fails (even if working tree is simpler).
+    source.write_text(js_function(12))
+    git(tmp_path, "add", "app.js")
+    source.write_text(js_function(1))
+    result = hook(tmp_path)
+    assert result.returncode == 1
+    assert "app.js: run complexity increased from 12 to 13 (limit 10)" in result.stdout
+
+
+@pytest.mark.slow
+def test_js_new_functions_respect_limit_of_ten(tmp_path):
+    git(tmp_path, "init", "-q")
+    (tmp_path / "ok.mjs").write_text(js_function(9))
+    git(tmp_path, "add", "ok.mjs")
+    result = hook(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    (tmp_path / "bad.jsx").write_text(
+        "export function View({ x }) {\n  return <div>"
+        + "".join(f"{{x === {n} && <span />}}" for n in range(10))
+        + "</div>;\n}\n"
+    )
+    git(tmp_path, "add", "bad.jsx")
+    result = hook(tmp_path)
+    assert result.returncode == 1
+    assert "bad.jsx: View complexity increased from 10 to 11 (limit 10)" in result.stdout
+
+
+@pytest.mark.slow
+def test_js_function_moved_unchanged_keeps_its_score(tmp_path):
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "config", "user.name", "Test")
+    git(tmp_path, "config", "user.email", "test@example.invalid")
+    (tmp_path / "a.js").write_text(js_function(10))
+    git(tmp_path, "add", "a.js")
+    git(tmp_path, "-c", "core.hooksPath=/dev/null", "commit", "-qm", "base")
+
+    (tmp_path / "a.js").unlink()
+    (tmp_path / "b.js").write_text(js_function(10))
+    git(tmp_path, "add", "-A")
+    result = hook(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr

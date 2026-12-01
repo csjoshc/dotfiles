@@ -62,7 +62,20 @@ def test_a_page_that_takes_no_event_is_dropped_and_keeps_no_more_of_them():
     deliver.SUBSCRIBERS["asleep"] = [waiting]
     for _ in range(deliver.BACKLOG + 5):
         deliver.publish("asleep", "doc", {"html": "<p>x</p>"})
-    assert deliver.SUBSCRIBERS.pop("asleep") == [] and waiting.qsize() == deliver.BACKLOG
+    assert "asleep" not in deliver.SUBSCRIBERS and waiting.qsize() == deliver.BACKLOG
+
+
+def test_unsubscribe_removes_empty_key_from_subscribers():
+    signed = "closed-page"
+    q1 = deliver.subscribe(signed)
+    q2 = deliver.subscribe(signed)
+    deliver.unsubscribe(signed, q1)
+    assert deliver.SUBSCRIBERS[signed] == [q2]
+    deliver.unsubscribe(signed, q2)
+    assert signed not in deliver.SUBSCRIBERS
+    # Unsubscribing an already-removed queue is a safe no-op.
+    deliver.unsubscribe(signed, q2)
+    assert signed not in deliver.SUBSCRIBERS
 
 
 def test_a_board_whose_page_was_reaped_gets_an_address_that_then_holds(servers, tmp_path):

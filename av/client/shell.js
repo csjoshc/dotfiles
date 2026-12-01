@@ -81,12 +81,6 @@ const say = (line) => {
   failedEl.hidden = false;
   unfold();
 };
-const note = (line) => {
-  failedEl.hidden = true;
-  noteEl.textContent = line;
-  noteEl.hidden = false;
-  unfold();
-};
 
 // How long a turn waits for the server's answer. Past it the request is given up, so that no button
 // stays pending on a server that hangs.

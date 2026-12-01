@@ -34,10 +34,6 @@ def _board_project(row: str, body: dict[str, Any]) -> Path | None:
     return board.project_of(Path(subject.path)) if isinstance(subject, subjects.File) else None
 
 
-def _is_board(row: str) -> bool:
-    return _board_project(row, {}) is not None
-
-
 def _step(row: str, body: dict[str, Any]) -> dict[str, Any]:
     """Have act run the step a board's shell posted, in that board's project, and answer what came of it:
     a task's action or a fix. Raises ValueError when the page is no board, and when act refuses the verb,

@@ -51,53 +51,26 @@ from avlib.acp.client import (
     _OPENING,
     _TABLE,
     _TASKS,
-    AUTH_REQUIRED,
     CANCEL_WAIT,
-    CAUSE_CAP,
-    FINISHED,
-    LINE_CAP,
     PROTOCOL,
-    REFUSED,
-    SIGN_IN,
     TERM_WAIT,
     Agent,
     _forget,
     _listen,
     project_key,
 )
-from avlib.acp.harnesses import (
-    HARNESSES,
-    NODE_CACHE,
-    NODE_MAJOR,
-    PLACES,
-    SESSION_MARKERS,
-    UNPROVEN,
-    Harness,
-    trust_root,
-)
-from avlib.acp.permissions import CARD_CAP, card, invisible
+from avlib.acp.harnesses import HARNESSES, UNPROVEN, Harness
+from avlib.acp.permissions import card
 
 # What other code reads as `acp.<name>`: the public names defined below, and those the modules of this
 # package define, re-exported.
 __all__ = [
-    "AUTH_REQUIRED",
     "Agent",
     "CANCEL_WAIT",
-    "CARD_CAP",
-    "CAUSE_CAP",
-    "FINISHED",
     "HARNESSES",
     "Harness",
-    "LINE_CAP",
-    "NODE_CACHE",
-    "NODE_MAJOR",
-    "PLACES",
-    "PROTOCOL",
-    "REFUSED",
     "Refusal",
-    "SESSION_MARKERS",
     "SETUP_WAIT",
-    "SIGN_IN",
     "STATUSES",
     "TERM_WAIT",
     "UNPROVEN",
@@ -109,7 +82,6 @@ __all__ = [
     "holds",
     "host",
     "in_flight",
-    "invisible",
     "last_message",
     "listen",
     "live",
@@ -123,7 +95,6 @@ __all__ = [
     "status",
     "statuses",
     "stop",
-    "trust_root",
 ]
 
 SETUP_WAIT = 120.0  # seconds initialize, session/new, session/load or session/resume are given

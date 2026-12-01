@@ -82,3 +82,22 @@ def test_no_changes_is_one_line_on_stderr_and_no_page(repo, capsys):
     [line] = shown.err.splitlines()
     assert line.startswith("av: no changes for git diff")
     assert not (repo.root / ".agent-local").exists()
+
+
+def test_diff_page_is_written_atomically_with_mode_644(repo, monkeypatch):
+    from avlib import atomic
+
+    calls: list[tuple[Path, int]] = []
+    real_write = atomic.write
+
+    def spy_write(path: Path, data: bytes | str, mode: int = 0o600) -> None:
+        calls.append((path, mode))
+        real_write(path, data, mode)
+
+    monkeypatch.setattr(atomic, "write", spy_write)
+    assert repo.changed_rows() == CHANGED
+    assert len(calls) == 1
+    written_path, mode = calls[0]
+    assert mode == 0o644
+    assert (written_path.stat().st_mode & 0o777) == 0o644
+

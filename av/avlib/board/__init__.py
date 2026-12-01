@@ -10,7 +10,7 @@ moved: the server watches that file, and an open board collects the repo again w
 
 Each task shows one state, worked out on every read and never stored (`task_state`): Ready, Starting,
 Waiting, Held, Working, Needs you, Failed, Stopped, In review, Done or Cancelled. It follows from the
-bead, the run record a start from the board leaves in its metadata (`RUN_KEYS`), its pull request (the
+bead, the run record a start from the board leaves in its metadata (`runs.RUN_KEYS`), its pull request (the
 one its ref names, else the one of its run's branch) and its live agent. A task offers only the
 actions that state allows (`actions`, `ACTIONS`). A press is posted to the av server, which runs the
 action from its verb and the bead, after checking the task's state offers it now (the act package).
@@ -27,13 +27,12 @@ events are routes/board_stream.py.
 
 from __future__ import annotations
 
-from avlib.board.inputs import archive_path, collect, landed, spec_files, tracked_pulls
-from avlib.board.live import IDLE, POLL, attended, ensure_watcher, refresh, watch, watch_running
+from avlib.board.inputs import collect, landed, spec_files, tracked_pulls
+from avlib.board.live import attended, ensure_watcher, refresh, watch, watch_running
 from avlib.board.paths import (
     hub_path,
     is_hub,
     is_page,
-    lock_path,
     page_path,
     project_of,
     snapshot_path,
@@ -46,26 +45,20 @@ from avlib.board.state import (
     ACTIONS,
     CANCEL_REASON,
     DEFAULT_HARNESS,
-    DONE_SHOWN,
-    NEW_BEAD,
-    NEW_TASK,
-    RUN_KEYS,
     TAKE_BACK,
-    TERMINAL,
     actions,
     handed,
     harness,
+    issue_of,
     label,
     layers,
     no_terminal,
     ordered,
-    progress,
     release_refusal,
     run_record,
     shape,
     state_word,
     substate,
-    tabs,
     task_state,
 )
 
@@ -74,16 +67,8 @@ __all__ = [
     "ACTIONS",
     "CANCEL_REASON",
     "DEFAULT_HARNESS",
-    "DONE_SHOWN",
-    "IDLE",
-    "NEW_BEAD",
-    "NEW_TASK",
-    "POLL",
-    "RUN_KEYS",
     "TAKE_BACK",
-    "TERMINAL",
     "actions",
-    "archive_path",
     "attended",
     "collect",
     "ensure_watcher",
@@ -93,15 +78,14 @@ __all__ = [
     "hub_path",
     "is_hub",
     "is_page",
+    "issue_of",
     "label",
     "landed",
     "layers",
-    "lock_path",
     "no_terminal",
     "ordered",
     "page_path",
     "plan_of",
-    "progress",
     "project_of",
     "refresh",
     "registered",
@@ -112,7 +96,6 @@ __all__ = [
     "spec_files",
     "state_word",
     "substate",
-    "tabs",
     "task_kept",
     "task_state",
     "task_subject",

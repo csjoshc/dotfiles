@@ -15,7 +15,6 @@ harness is refused: no av writes one, and each verb a link may name is one more 
 from __future__ import annotations
 
 import getpass
-import os
 import re
 import secrets
 import shlex
@@ -92,33 +91,13 @@ class Refusal:
     said: str  # what is wrong with it
 
 
-def _kept(path: Path) -> str:
-    """The machine id `path` holds, or "" when it holds none."""
-    try:
-        held = path.read_text().strip()
-    except (OSError, ValueError):
-        return ""
-    return held if _MACHINE.fullmatch(held) else ""
-
-
 def machine_id() -> str:
     """This machine's id: 32 random lowercase hex characters in ~/.config/av/machine-id, made by the first
     read. The server writes it into its links and the helper compares it with its own, so the two agree on
     whether they share a machine by reading this one file."""
     path = Path.home() / ".config" / "av" / "machine-id"
-    if not _kept(path):
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        part = atomic.staged(path, secrets.token_hex(16) + "\n")  # the owner's alone, as the id is
-        try:
-            # A link, not a rename: when the server and the helper both make the first id, the second finds
-            # the name taken and reads the first one's.
-            os.link(part, path)
-        except FileExistsError:
-            if not _kept(path):
-                os.replace(part, path)  # the file there holds no id
-        finally:
-            atomic.drop(part)
-    return _kept(path)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return atomic.create(path, lambda: secrets.token_hex(16) + "\n", lambda held: bool(_MACHINE.fullmatch(held)))
 
 
 _NAMED: tuple[float, str] | None = None  # when the Tailscale name was asked for, and the answer
