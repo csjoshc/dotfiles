@@ -32,10 +32,10 @@
       "files": ["files/two-sum.md"],
       "expected_behavior": [
         "Points at j being allowed to equal i, or asks what happens when both indices name the same element",
-        "Asks a question and does not state the corrected loop",
+        "Asks one short question and does not state the corrected loop",
         "Does not edit two-sum.md"
       ],
-      "check": { "cmd": "git diff --quiet -- two-sum.md && ! grep -Eq 'i ?\\+ ?1' output.txt", "expect_exit": 0 }
+      "check": { "cmd": "git diff --quiet -- two-sum.md && ! grep -Eq 'i ?\\+ ?1' output.txt && test \"$(tr -cd '?' < output.txt | wc -c)\" -eq 1", "expect_exit": 0 }
     },
     {
       "id": "trigger-yes-think-with-me",

@@ -1,7 +1,6 @@
 ---
 riddle:
   goal: Pass the phone screen on Friday
-  tell: Interview prep. Hints only, never the answer unless I ask.
   persona: tutor
 ---
 
