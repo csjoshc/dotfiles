@@ -8,10 +8,14 @@ import sys
 import tomllib
 from pathlib import Path
 
+import repo_scan
+
 REPO = Path(__file__).resolve().parents[2]
 LIST = REPO / "tests/timing-tests.toml"
 # What test-impact.toml's pytest units pass to pytest: a unit that failed under load would block a push.
 UNITS_FILTER = "not e2e and not timing"
+# What pytest collects from the testpaths in pyproject.toml.
+TEST_FILE = re.compile(r"^(tests|harness/tests)/(.*/)?(test_[^/]*|[^/]*_test)\.py$")
 FIXTURE = "import pytest\n\n\ndef test_plain():\n    pass\n\n\n@pytest.mark.timing\ndef test_clock():\n    pass\n"
 
 
@@ -52,6 +56,9 @@ def test_listed_but_missing_fails():
 def test_every_timing_test_is_listed_and_every_listed_test_is_one():
     listed = {t["id"] for t in tomllib.loads(LIST.read_text()).get("test", [])}
     assert all(t.get("reason") for t in tomllib.loads(LIST.read_text()).get("test", []))
-    out = pytest_run("--collect-only", "-q", "-m", "timing").stdout
+    # A file that marks a test `timing` names the marker, so collecting those files finds every marked
+    # test; collecting the whole repo from here was the slowest test in the suite (about 16 s).
+    named = [rel for rel in repo_scan.candidates("timing") if TEST_FILE.match(rel)]
+    out = pytest_run("--collect-only", "-q", "-m", "timing", *named).stdout if named else ""
     marked = {line for line in out.splitlines() if re.match(r"\S+\.py::\S", line)}
     assert problems(marked, listed) == []

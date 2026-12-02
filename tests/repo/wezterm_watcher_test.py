@@ -7,8 +7,9 @@ watch blocks: wezterm/wezterm.lua took 2.5 to 18 s instead of 0.1 s, and the Wez
 The live config is not changed: the terminal keeps reloading it.
 """
 import re
-import subprocess
 from pathlib import Path
+
+import repo_scan
 
 REPO = Path(__file__).resolve().parents[2]
 OVERRIDE = "automatically_reload_config=false"
@@ -24,10 +25,8 @@ COMMENT = {".lua": "--", ".js": "//", ".mjs": "//", ".ts": "//"}
 def watched_runs(root: Path = REPO) -> list[str]:
     """Each line outside a comment that names a one-shot subcommand without the override or the helper."""
     found = []
-    names = subprocess.check_output(
-        ["git", "ls-files", "-coz", "--exclude-standard", "--exclude=node_modules/"], cwd=root,
-    ).decode().split("\0")
-    for name in filter(None, names):
+    # Only a file with such a line can report one; git grep names those, so nothing else is read.
+    for name in repo_scan.candidates(RUNS.pattern, root):
         # Per-checkout agent logs and state are not source invocations.
         if Path(name).parts[0] == ".agent-local":
             continue
