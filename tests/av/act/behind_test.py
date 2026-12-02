@@ -20,7 +20,8 @@ pytestmark = pytest.mark.pure
 @pytest.fixture(autouse=True)
 def shared_merge(monkeypatch: pytest.MonkeyPatch, host: Host) -> None:
     """The shared managed merge would run git and gh; the host's merge call stands in for it."""
-    def merge(project: Path, pr: str, base: str | None = None, head: str | None = None) -> object:
+    def merge(project: Path, pr: str, base: str | None = None, head: str | None = None,
+              repo: str | None = None) -> object:
         for pull in host.pulls:
             if pull["number"] == int(pr):
                 pull["state"] = "MERGED"
