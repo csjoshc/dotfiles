@@ -124,7 +124,8 @@ def test_no_word_handed_to_a_launcher_holds_a_control_character(desk, tmp_path, 
         hand_on(unchecked, str(odd))
         assert helper.main(["--window", SESSION_LINK]) == 2
     for folder in (*PARSED, "/tmp/\u202egpj.elif"):
-        assert helper.main(["--window", written(folder)]) == 2
+        missing = tmp_path / folder.lstrip("/")
+        assert helper.main(["--window", written(missing)]) == 2
     assert len(desk.runner.calls) == 5
     assert all(call[:2] == ["notify-send", "av-attach"] and "(cwd)" in call[2]
                for call in desk.runner.calls)
