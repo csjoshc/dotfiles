@@ -6,6 +6,7 @@ packages or the file skips."""
 
 import json
 
+import pytest
 from browser_support import fold_button, wait_for
 
 # A violation of the page's Content-Security-Policy never shows in the console agent-browser reads:
@@ -19,6 +20,12 @@ WATCH_CSP = """(() => {
   take(observer.takeRecords());
   return "watching";
 })()"""
+
+
+@pytest.fixture()
+def seeded(read_only_seeded):
+    """The module's board: this file only reads it, so one build serves every test."""
+    return read_only_seeded
 
 
 def _url_fragment(page) -> str:

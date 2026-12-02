@@ -18,11 +18,15 @@ from board_ui_support import (
     js as _js,
 )
 from board_ui_support import (
+    missing as _missing,
+)
+from board_ui_support import (
     task_view as _view,
 )
 from board_ui_support import (
     tasks as _tasks,
 )
+from board_waits import until
 from browser_support import wait_for
 
 # The header's and the filter bar's ids, there on every view.
@@ -78,7 +82,7 @@ def _press_on_card(page, view: dict, verb: str) -> None:
     """Press a card's own button: the card is hovered first, since a finished card shows it only then."""
     page("hover", f"#card-{view['short']}")
     button = f"card-{view['short']}-action-{verb}"
-    wait_for(lambda: _in_page(page, button), f"{button} to show")
+    until(page, f"document.getElementById({json.dumps(button)}) !== null", f"{button} to show")
     page("click", f"#{button}")
 
 
@@ -86,7 +90,7 @@ def _open_drawer(board_at, page, view: dict) -> str:
     """Open a task's drawer through the address; answers the drawer's element id."""
     board_at(f"task={view['uid']}")
     drawer = f"drawer-{view['short']}"
-    wait_for(lambda: _in_page(page, drawer), f"{drawer} to open")
+    until(page, f"document.getElementById({json.dumps(drawer)}) !== null", f"{drawer} to open")
     return drawer
 
 
@@ -99,13 +103,13 @@ def test_the_frame_draws_every_id_a_feature_test_presses(board_at):
     def opens(press: str, root: str) -> None:
         """A press on one of the frame's ids opens the overlay with that root."""
         page("click", f"#{press}")
-        wait_for(lambda: _in_page(page, root), f"{press} to open {root}")
+        until(page, f"document.getElementById({json.dumps(root)}) !== null", f"{press} to open {root}")
         _dispatch(page, {"type": "closeDialog"})
-        wait_for(lambda: not _in_page(page, root), f"{root} to go")
+        until(page, f"document.getElementById({json.dumps(root)}) === null", f"{root} to go")
 
     # The header and the filter bar, and a card with the button of its primary action.
     wait_for(lambda: _in_page(page, f"card-{ready['short']}"), "the board to load")
-    assert [each for each in ALWAYS if not _in_page(page, each)] == []
+    assert _missing(page, ALWAYS) == []
     assert ready["primary"] == "start"
     page("hover", f"#card-{ready['short']}")
     wait_for(lambda: _in_page(page, f"card-{ready['short']}-action-start"), "the card's primary button")
@@ -114,13 +118,13 @@ def test_the_frame_draws_every_id_a_feature_test_presses(board_at):
     for view, kind in (("list", "row"), ("graph", "node")):
         board_at(f"view={view}")
         wait_for(lambda drawn=f"{kind}-{ready['short']}": _in_page(page, drawn), f"the {view}'s {kind}")
-        assert [each for each in ALWAYS if not _in_page(page, each)] == []
+        assert _missing(page, ALWAYS) == []
 
     # A drawer with its parts and one button for each action of its task. The permission part is
     # there for a task whose agent asks, and the ticket part for the task that has a ticket file.
     drawer = _open_drawer(board_at, page, asking)
     parts = [part for part in PARTS if part != "ticket"]
-    wait_for(lambda: all(_in_page(page, f"{drawer}-{part}") for part in parts), "the drawer's parts")
+    wait_for(lambda: not _missing(page, [f"{drawer}-{part}" for part in parts]), "the drawer's parts")
     order = _js(page, f"[...document.querySelectorAll('[id^=\"{drawer}-\"]')].map((el) => el.id)")
     empty = set(
         _js(page, f"[...document.querySelectorAll('#{drawer} .drawer-empties [id^=\"{drawer}-\"]')].map((el) => el.id)")
@@ -133,7 +137,7 @@ def test_the_frame_draws_every_id_a_feature_test_presses(board_at):
     for action in asking["actions"]:
         assert _in_page(page, f"{drawer}-action-{action['verb']}"), action["verb"]
     drawer = _open_drawer(board_at, page, ticketed)
-    wait_for(lambda: _in_page(page, f"{drawer}-ticket"), "the ticket part")
+    until(page, f"document.getElementById({json.dumps(f'{drawer}-ticket')}) !== null", "the ticket part")
 
     # The five overlay roots, each opened from the id that owns it.
     opens("header-new-task", OVERLAYS["new-task"])
@@ -146,12 +150,18 @@ def test_the_frame_draws_every_id_a_feature_test_presses(board_at):
     # to here, broke the page's policy.
     page("hover", "#header-needs-you")
     tip = "document.querySelector('.tool-tip')?.textContent === document.getElementById('header-needs-you').ariaDescription"
-    wait_for(lambda: _js(page, tip), "the tool's tip")
+    until(page, tip, "the tool's tip")
     assert json.loads(_js(page, CSP_REPORTS)) == []
 
     # A refusal the store holds shows as text in the toasts.
     _dispatch(page, {"type": "settled", "uid": ready["uid"], "verb": "start", "said": "Refused for the test", "done": False})
-    wait_for(lambda: "Refused for the test" in _js(page, "document.getElementById('toasts')?.textContent ?? ''"), "the toast")
+    until(
+        page,
+        "document.getElementById('toasts')?.textContent.includes('Refused for the test')",
+        "the toast",
+    )
+
+
 
 
 # def test_each_dialog_name_mounts_its_overlay(board_at):
@@ -246,3 +256,5 @@ def test_the_frame_draws_every_id_a_feature_test_presses(board_at):
 #     wait_for(lambda: not _shown(page, "card", tasks) & others, "the other repo's cards to go")
 #     shown = _shown(page, "card", tasks)
 #     assert f"card-{review['short']}" in shown and shown <= theirs
+
+
