@@ -102,7 +102,13 @@ not_e2e=()
 workers=auto
 # `-n auto` is 16 workers here, and past 8 they only inflate each test's time (skills: 5.1 s at 4 workers, 4.3 s
 # at 8, 4.7 s at 16): process starts, not cores, are the limit. xdist reads this for `auto`.
-export PYTEST_XDIST_AUTO_NUM_WORKERS=${PYTEST_XDIST_AUTO_NUM_WORKERS:-8}
+# A small host keeps to four: with eight the bootstrap suite used 1.14 GiB of RAM and swap, filled
+# the scope's cap, and the kernel killed a worker.
+if small_host; then
+  export PYTEST_XDIST_AUTO_NUM_WORKERS=${PYTEST_XDIST_AUTO_NUM_WORKERS:-4}
+else
+  export PYTEST_XDIST_AUTO_NUM_WORKERS=${PYTEST_XDIST_AUTO_NUM_WORKERS:-8}
+fi
 # --fast skips the e2e and slow tiers, which the suite files read as the pytest -m filter; a plain run keeps both.
 no_slow=$fast
 ((no_slow)) && not_e2e=(-m "not e2e and not slow")
