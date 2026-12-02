@@ -69,13 +69,15 @@ def committed(repo: Path, rel: str, text: str) -> Path:
     return path
 
 
-def hook(stdin: str) -> str:
+def hook(stdin: str, tool_timeout: float = 60.0) -> str:
     """main() in this process, returning stdout; it must exit 0 whatever the input."""
     out = io.StringIO()
     with pytest.MonkeyPatch.context() as patch, contextlib.redirect_stdout(out):
         patch.setattr(sys, "stdin", io.StringIO(stdin))
-        # A probe timeout skips the file silently, so a loaded machine must not turn findings into "".
+        # A probe timeout skips the file silently, and a tool timeout replaces its findings with one
+        # line, so a loaded machine must not turn either into "". A test that wants a timeout asks here.
         patch.setattr(edit_check, "PROBE_TIMEOUT", 60.0)
+        patch.setattr(edit_check, "TOOL_TIMEOUT", tool_timeout)
         assert edit_check.main() == 0
     return out.getvalue()
 
@@ -293,15 +295,16 @@ def test_missing_ruff_is_silent(repo: Path, git_only_path: Path) -> None:
 
 
 @pytest.mark.slow
-def test_slow_tool_yields_one_line(repo: Path, git_only_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_slow_tool_yields_one_line(repo: Path, git_only_path: Path) -> None:
     # exec, so the timeout kills the process holding the pipes, not a shell parent.
     ruff = git_only_path / "ruff"
     ruff.write_text("#!/bin/sh\nexec /bin/sleep 10\n")
     ruff.chmod(0o755)
-    monkeypatch.setattr(edit_check, "TOOL_TIMEOUT", 0.5)
     path = committed(repo, "slow.py", "x = 1\n")
     path.write_text("x = 1\nprint(missing_name)\n")
-    assert context(edit(path)) == "edit-check: ruff timed out after 0.5 s"
+    payload = json.dumps({"tool_name": "edit", "cwd": str(path.parent),
+                          "tool_input": {"file_path": str(path), "old_string": "a", "new_string": "b"}})
+    assert context(hook(payload, tool_timeout=0.5)) == "edit-check: ruff timed out after 0.5 s"
 
 
 def test_crashing_tool_yields_one_line(repo: Path, git_only_path: Path) -> None:
