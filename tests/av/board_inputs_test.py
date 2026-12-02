@@ -108,6 +108,23 @@ def test_old_beads_are_exported_to_a_file_before_their_prune_is_handed_over(tmp_
     assert found["command"] == "bd export -o .agent-local/archive/beads/2026-11-16-3.jsonl"
 
 
+def test_the_last_export_is_the_last_one_named_not_the_last_one_touched(tmp_path: Path, monkeypatch):
+    # WSL stamps two writes made in the same clock tick with one mtime, so the newest export there was
+    # picked at random. archive_path only ever makes a higher name: the name says which came later.
+    old = _issue("p-1", status="closed", closed_at="2026-01-01T00:00:00Z", comment_count=1)
+    issues = [_issue("p-live"), old]
+    archive = tmp_path / ".agent-local" / "archive" / "beads"
+    archive.mkdir(parents=True)
+    first, second = archive / "2026-11-16.jsonl", archive / "2026-11-16-2.jsonl"
+    first.write_text("".join(json.dumps(i) + "\n" for i in issues))
+    second.write_text("not json\n")
+    # The older name touched later: the newest export is still the one named -2, and it holds nothing.
+    os.utime(second, (1, 1))
+    os.utime(first, (2, 2))
+    found = _old_closed(tmp_path, monkeypatch, issues, takes=1)
+    assert found["command"] == "bd export -o .agent-local/archive/beads/2026-11-16-3.jsonl"
+
+
 def test_from_a_worktree_the_export_goes_to_the_checkout_that_holds_the_tracker(tmp_path: Path, monkeypatch):
     # A linked worktree has no tracker of its own: bd reads the main checkout's. An export kept in the
     # worktree would go when the worktree does, with the beads a prune had deleted since.

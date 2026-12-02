@@ -6,12 +6,6 @@
 # list from the pushed tree.
 [[failure]]
 kind = "test"
-match = "tests/av/board_inputs_test.py::test_old_beads_are_exported_to_a_file_before_their_prune_is_handed_over"
-why = "On current main the test expects a new export after an invalid archive, but the board offers prune because an earlier valid archive covers the bead."
-follow_up = "Reconcile archive selection and the test expectation on main; remove this entry when resolved."
-review_by = 2026-12-15
-[[failure]]
-kind = "test"
 match = "wsl/tests/test_tmux_shortcuts.py::TmuxShortcutTests::test_prefix_shift_w_workspace_switches_creates_reuses_and_cancels"
 why = "tmux UI flake seen once under load: the Workspace> prompt did not draw within the test's 5 s poll (until() in the test); cause not diagnosed"
 follow_up = "diagnose under load; remove this entry in that change"
