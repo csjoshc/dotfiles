@@ -7,7 +7,10 @@ tags: [windows, git, hooks]
 
 A checkout shared by Windows and WSL also shares its Git hooks, including across linked worktrees.
 `pre-commit install` records the installing environment's Python path; installing it in one environment does not make the hook portable to the other.
-For a WSL-installed hook, run commits from WSL with `pre-commit` and the configured hook tools available there.
+`dt hooks` in WSL installs a shared pre-push dispatcher: WSL Git runs the WSL push gate, while Git for Windows keeps the hook it had before installation (or no pre-push hook if it had none).
+The existing Windows hook is kept in the shared hooks directory and is not run by WSL.
+Repeat installs preserve the dispatcher and the existing hook; `dt hooks --dry-run` does not write either.
+Run WSL commits with `pre-commit` and the configured hook tools available there.
 Use the same worktree and staged changes:
 
 ```sh

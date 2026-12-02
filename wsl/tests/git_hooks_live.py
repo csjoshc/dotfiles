@@ -36,11 +36,13 @@ class GitHooksLive(unittest.TestCase):
                 git(root, 'init', '-q', str(repo))
                 git(repo, 'config', 'user.name', 'Test')
                 git(repo, 'config', 'user.email', 'test@example.invalid')
+                (repo / 'linux/lib').mkdir(parents=True)
+                shutil.copyfile(ROOT / 'linux/lib/agents.sh', repo / 'linux/lib/agents.sh')
                 shutil.copyfile(ROOT / '.pre-commit-config.yaml', repo / '.pre-commit-config.yaml')
                 git(repo, 'add', '.pre-commit-config.yaml')
                 git(repo, 'commit', '-qm', 'initial')
             script = ('set -euo pipefail; REPO=$1; DRY=$2; '
-                      'source "$3/utils/lib/common.sh"; source "$3/linux/wsl/agents.sh"; linux_git_hooks')
+                      'source "$3/utils/lib/common.sh"; source "$3/linux/wsl/agents.sh"; linux_git_hooks wsl')
 
             def install(dry):
                 result = subprocess.run(['bash', '-c', script, 'test', str(repos[0]), str(dry), str(ROOT)],
@@ -76,10 +78,9 @@ class GitHooksLive(unittest.TestCase):
                     git(repo, 'commit', '-qm', 'sanitized content')
                     self.assertEqual(git(repo, 'status', '--porcelain').stdout, '')
 
-    def test_dt_hooks_gates_a_push_and_still_runs_the_hook_that_was_there(self):
+    def test_dt_hooks_gates_a_push_and_preserves_the_hook_that_was_there(self):
         release = os.uname().release.lower()
-        if 'microsoft' in release or 'wsl' in release:
-            self.skipTest('dt hooks installs no pre-push hook in WSL: Git for Windows can share the hooks directory')
+        is_wsl = bool(os.environ.get('WSL_INTEROP')) or 'microsoft' in release or 'wsl' in release
         for command in ('pre-commit', 'gitleaks'):
             self.assertIsNotNone(shutil.which(command), 'use the configured Linux or macOS environment')
         with tempfile.TemporaryDirectory(prefix='bootstrap push acceptance ') as temporary:
@@ -131,9 +132,14 @@ class GitHooksLive(unittest.TestCase):
             self.assertEqual(passed.returncode, 0, passed.stdout + passed.stderr)
             self.assertEqual(git(origin, 'rev-parse', 'change').stdout, git(repo, 'rev-parse', 'HEAD').stdout)
 
-            # pre-commit keeps the earlier hook beside its own and runs it first on every push.
-            self.assertEqual((repo / '.git/hooks/pre-push.legacy').read_text(), guard)
-            self.assertEqual((root / 'legacy').read_text(), 'ran\nran\n')
+            if is_wsl:
+                # WSL must preserve the Windows hook without executing it under Linux.
+                self.assertEqual((repo / '.git/hooks/pre-push.legacy.windows').read_text(), guard)
+                self.assertFalse((root / 'legacy').exists())
+            else:
+                # Native Linux still runs the prior hook before the push gate.
+                self.assertEqual((repo / '.git/hooks/pre-push.legacy').read_text(), guard)
+                self.assertEqual((root / 'legacy').read_text(), 'ran\nran\n')
 
 
 if __name__ == '__main__':

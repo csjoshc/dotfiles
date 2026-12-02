@@ -93,7 +93,7 @@ Native Windows guard integrations stay unsupported; see [Windows hooks and guard
 
 ## Git hooks and secrets advice
 
-`dt hooks` (macOS, native Linux and WSL) opts into a read-only `post-merge` and `post-rewrite` report; macOS and native Linux also get the pre-push hooks, WSL not yet.
+`dt hooks` (macOS, native Linux and WSL) opts into a read-only `post-merge` and `post-rewrite` report; all three also run their platform's pre-push checks.
 Run Git in the environment that installed the shared checkout's pre-commit hook.
 `dt` prints the problems `secrets lint` finds, such as loose modes, a plaintext store or a binding whose value is missing, without failing the component and never printing values.
 Status reads literal assignments without sourcing env files; shell expressions are reported as unverified.

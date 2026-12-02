@@ -69,12 +69,15 @@ case $action in
     esac ;;
   hooks)
     need_args 0 $#
-    # The kernel release tells WSL from native Linux, as in native_linux_platform and host_platform.py.
-    case $(uname -s):$(uname -r | tr '[:upper:]' '[:lower:]') in
-      Darwin:*) git_hooks ;;
-      *microsoft*|*wsl*) linux_git_hooks wsl ;;
-      *) linux_git_hooks linux ;;
-    esac ;;
+    hook_system=$(uname -s)
+    hook_kernel=$(uname -r | tr '[:upper:]' '[:lower:]')
+    if [[ $hook_system == Darwin ]]; then
+      git_hooks
+    elif [[ -n ${WSL_INTEROP:-} || $hook_kernel == *microsoft* || $hook_kernel == *wsl* ]]; then
+      linux_git_hooks wsl
+    else
+      linux_git_hooks linux
+    fi ;;
   fix-links)
     need_args 0 $#
     [[ $(uname -s) == Darwin ]] || { echo "fix-links: macOS only; WSL relinks through dt up wsl-base" >&2; exit 2; }
