@@ -96,7 +96,7 @@ class Board:
                     "GIT_COMMITTER_NAME": "av", "GIT_COMMITTER_EMAIL": "av@example.com"}
         self.server: subprocess.Popen | None = None
         self.agents_seen: set[int] = set()
-        self.signed = self.host = self.token = self.hub_signed = self.hub_host = ""
+        self.repo = self.token = self.hub_signed = self.hub_host = ""
 
     # setup and teardown
 
@@ -121,8 +121,7 @@ class Board:
         self.until("the server answers", lambda: self.api("GET", "/health") is not None, SOON)
         shown = self.api("POST", "/api/show", {"path": str(self.page)})
         assert shown and shown.get("id"), shown
-        self.signed = shown["id"]
-        self.host = f"{self.signed.partition('.')[0]}.localhost:{self.port + 1}"
+        self.repo = shown["id"].partition(".")[0]
         # The one board's page, whose board.json the client reads each task's view from.
         hub = self.api("POST", "/api/show", {"path": str(self.hub)})
         assert hub and hub.get("id"), hub
@@ -172,8 +171,9 @@ class Board:
     def post(self, route: str, body: dict[str, Any]) -> dict[str, Any]:
         """Post to a route of the board's shell as its panel does, and answer what it said."""
         c = http.client.HTTPConnection(core.HOST, self.port + 1, timeout=TURN)
-        c.request("POST", f"/p/{self.signed}/{route}", json.dumps(body), {
-            "Host": self.host, "Origin": f"http://{self.host}", "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json"})
+        c.request("POST", f"/p/{self.hub_signed}/{route}", json.dumps({"repo": self.repo, **body}), {
+            "Host": self.hub_host, "Origin": f"http://{self.hub_host}",
+            "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json"})
         answer = c.getresponse()
         said = answer.read().decode(errors="replace")
         if answer.status != 200:

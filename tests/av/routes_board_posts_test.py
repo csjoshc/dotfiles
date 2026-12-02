@@ -8,11 +8,11 @@ import time
 from pathlib import Path
 
 import pytest
-from avlib import act, board, server, threads
+from avlib import act, board, core, server, threads
 from avlib.act import refresher
 from fake_bd import answer_reads, answer_writes
 from opened import open_page
-from server_support import HEAD, board_page, own_host, page
+from server_support import HEAD, board_page, own_host, page, refused
 
 pytestmark = pytest.mark.pure
 
@@ -37,6 +37,22 @@ def test_an_agents_change_refreshes_its_board_once_more_however_often_it_changes
     while tmp_path in refresher._REFRESHING and time.monotonic() < end:
         time.sleep(0.005)
     assert refreshed == [tmp_path, tmp_path]
+
+
+def test_repo_board_redirects_and_refuses_board_posts(servers, tmp_path, monkeypatch):
+    monkeypatch.setattr(act, "create_plan", lambda: {"harnesses": []})
+    signed = open_page(board_page(tmp_path / "proj"))
+    route = f"/p/{signed}"
+    host = own_host(signed)
+
+    assert page("GET", f"{route}/", host=host)[0] == 302
+    body = {"repo": signed.partition(".")[0]}
+    assert refused(page("POST", f"{route}/create-plan", body, host))["said"] == "only a board page creates a task"
+
+    hub = board.hub_page()
+    assert hub is not None
+    hub_signed = core.sign(hub)
+    assert page("POST", f"/p/{hub_signed}/create-plan", body, own_host(hub_signed))[0] == 200
 
 
 # def test_a_step_posted_by_a_boards_shell_runs_in_its_project(servers, tmp_path, monkeypatch):
@@ -333,7 +349,11 @@ class TaskBoard:
         answer_reads(monkeypatch, self.bd.answer)
         answer_writes(monkeypatch, lambda where, argv: (self.bd.run(argv), self.bd.printed))
         monkeypatch.setattr(board.inputs, "fix", lambda where, argv: False)
-        self.signed = open_page(board_page(self.project))
+        self.repo = open_page(board_page(self.project)).partition(".")[0]
+        hub = board.hub_path()
+        hub.parent.mkdir(parents=True, exist_ok=True)
+        hub.write_text("<html><body><p>The one board.</p></body></html>")
+        self.signed = open_page(hub)
         self.at = own_host(self.signed)
 
     def started(self, title: str = "one task", harness: str = "codex") -> str:
@@ -345,7 +365,7 @@ class TaskBoard:
         return list(threads.Thread(board.task_subject(self.project, bead)).requests.values())
 
     def post(self, route: str, body: dict, headers=None, host=None):
-        return page("POST", f"/p/{self.signed}/{route}", body, host or self.at, headers)
+        return page("POST", f"/p/{self.signed}/{route}", {"repo": self.repo, **body}, host or self.at, headers)
 
 
 @pytest.fixture()

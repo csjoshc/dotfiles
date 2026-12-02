@@ -41,8 +41,12 @@ def test_creating_from_one_board_writes_only_to_its_real_tracker(servers, tmp_pa
 
     north, south = tracker("north"), tracker("south")
     north_board, south_board = board_page(north), board_page(south)
-    signed = open_page(north_board)
+    repo = open_page(north_board).partition(".")[0]
     open_page(south_board)
+    hub = board.hub_path()
+    hub.parent.mkdir(parents=True, exist_ok=True)
+    hub.write_text("<html><body><p>The one board.</p></body></html>")
+    signed = open_page(hub)
     title = "Explain the parser errors"
     details = "As a maintainer, I want the board to retain the full story."
     host = own_host(signed)
@@ -50,7 +54,7 @@ def test_creating_from_one_board_writes_only_to_its_real_tracker(servers, tmp_pa
     conn = http.client.HTTPConnection(core.HOST, core.page_port(), timeout=60)
     try:
         conn.request(
-            "POST", f"/p/{signed}/create", json.dumps({"title": title, "details": details}),
+            "POST", f"/p/{signed}/create", json.dumps({"repo": repo, "title": title, "details": details}),
             {"Host": host, **as_the_shell(host)},
         )
         response = conn.getresponse()
@@ -66,7 +70,7 @@ def test_creating_from_one_board_writes_only_to_its_real_tracker(servers, tmp_pa
     assert issues(south) == []
     # The task shows on the one board, under the repo it was made in: a per-repo page holds only the
     # record that registers its row (`board.write_hub`).
-    key = signed.partition(".")[0]
+    key = repo  # the per-repo page id is the repo's key on the one board
     hub = open_page(board.write_hub())
     # The snapshot is the collect of each repo's last refresh, and the change the create makes arrives
     # as the page's event: wait for it as an open page would rather than at the moment of the post.

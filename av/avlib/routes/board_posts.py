@@ -4,10 +4,8 @@ Each POST takes the page's stored row and the post's body and answers a JSON obj
 the shell handler's table of POSTs holds, names them by route: a step (`_step`), what the panel shows before a Start or
 a Cancel (`_plan`) and before a New task (`_create_plan`), the pull request before a merge with its
 passkey step (`_pull`), the merge (`_merge`), the registration of a passkey (`_register`), a Reply
-(`_reply`), View changes (`_changes`) and New task (`_create`). A board is told by the page's subject
-(`_board_project`), never by anything the page says, and each POST raises ValueError for a page that
-is no board. act does the work and checks the bead and the task's state, a merge's passkey step and a
-registration included.
+(`_reply`), View changes (`_changes`) and New task (`_create`). The board page is identified by its stored subject. Its posts
+select a registered repo by key. act checks the bead, the task's state and any passkey requirements.
 
 A step and a Reply hand act `refresher.changed`, the board's refresh after an agent's
 change (act/refresher.py).
@@ -19,19 +17,14 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from avlib import act, board, core, subjects
+from avlib import act, core
 from avlib.act import refresher
 from avlib.routes import board_repos
 
 
 def _board_project(row: str, body: dict[str, Any]) -> Path | None:
-    """The project a post on a board page acts on. On the one board the post's body names it
-    (`board_repos.project`); on a repo's own board page it is the file `av board` writes there, told
-    by the page's subject, never by anything the page says."""
-    if board_repos.is_board(row):
-        return board_repos.project(body)
-    subject = subjects.read(row)
-    return board.project_of(Path(subject.path)) if isinstance(subject, subjects.File) else None
+    """Only the board the browser renders accepts board actions."""
+    return board_repos.project(body) if board_repos.is_board(row) else None
 
 
 def _step(row: str, body: dict[str, Any]) -> dict[str, Any]:
