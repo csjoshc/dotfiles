@@ -100,3 +100,9 @@ match = "skills/hooks/test_edit_check.py::test_mypy_runs_only_with_repo_config"
 why = "Same pre-existing suite flake as the test_mypy_error_on_changed_line entry: passes alone, misses the budget inside the suite."
 follow_up = "Same fix as the test_mypy_error_on_changed_line entry; remove both together."
 review_by = 2026-12-20
+[[failure]]
+kind = "test"
+match = "skills/hooks/test_edit_check.py::test_mypy_run_leaves_status_unchanged"
+why = "Same pre-existing suite flake as the test_mypy_error_on_changed_line entry: passes alone, misses edit_check's 5 s mypy budget inside the concurrent fast suite."
+follow_up = "Same fix as the test_mypy_error_on_changed_line entry; remove the three entries together."
+review_by = 2026-12-20

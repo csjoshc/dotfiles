@@ -18,6 +18,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import impact  # noqa: E402
 
+# Every case sleeps out atime settling (>1 s), so this file sits in the slow tier --fast leaves out.
+pytestmark = pytest.mark.slow
+
 FILES = {
     "test-impact.toml": 'jobs = 2\n[[unit]]\nfiles = ["checks/*.check"]\nrun = "sh {file}"\n'
                         '[[unit]]\nname = "names"\nrun = "git ls-files >/dev/null"\n',

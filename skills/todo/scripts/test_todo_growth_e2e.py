@@ -65,11 +65,6 @@ def exported(primary: Path) -> dict[str, dict[str, Any]]:
     return {row["id"]: row for row in rows if row.get("_type", "issue") == "issue"}
 
 
-def children(primary: Path, epic: str) -> list[dict[str, Any]]:
-    """`bd list --parent <epic> --all --limit 0 --json`: every bead under the epic, closed included."""
-    return json.loads(bd_run(primary, "list", "--parent", epic, "--all", "--limit", "0", "--json"))
-
-
 def parent_of(bead: dict[str, Any]) -> str | None:
     """The bead's parent-child edge, or None."""
     return next((dep["depends_on_id"] for dep in bead.get("dependencies", [])
@@ -188,7 +183,7 @@ def build_drive(tree: Path) -> dict[str, Any]:
     root, home = tree / "world", tree / "home"
     home.mkdir()
     kept: dict[str, Any] = {"stdout": {}, "stderr": {}, "status": {}, "export": {},
-                            "children": {}, "dag": {}, "tickets": {}, "snap": {}, "git": {}}
+                            "dag": {}, "tickets": {}, "snap": {}, "git": {}}
     env = {"HOME": str(home), "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
            "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.invalid",
            "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.invalid"}
@@ -227,16 +222,17 @@ def build_drive(tree: Path) -> dict[str, Any]:
                 argv, rc, out, err)
             return err
 
-        def snap() -> dict[str, Any]:
+        def snap(export: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
             return {"dag": (plan / "task-sequence.md").read_text(),
-                    "tickets": read_all(tickets), "export": exported(primary)}
+                    "tickets": read_all(tickets),
+                    "export": exported(primary) if export is None else export}
 
         kept["stdout"]["dispatch_a"], kept["stderr"]["dispatch_a"] = said(
             ["dispatch", dag, "A", "--out", str(tree / "briefs")])
         kept["status"]["dispatched"], kept["stderr"]["dispatched"] = said(["status", dag])
-        epic = next(bead_id for bead_id, bead in exported(primary).items()
-                    if bead["issue_type"] == "epic")
-        kept["snap"]["before_refused_append"] = snap()
+        dispatched = exported(primary)
+        epic = next(bead_id for bead_id, bead in dispatched.items() if bead["issue_type"] == "epic")
+        kept["snap"]["before_refused_append"] = snap(dispatched)
         kept["stderr"]["append_e"] = refused(
             ["append", dag, str(tickets / "e.md"), "--reason", "another change"])
         kept["snap"]["after_refused_append"] = snap()
@@ -246,7 +242,6 @@ def build_drive(tree: Path) -> dict[str, Any]:
             ["append", dag, str(tickets / "d.md"), "--reason", D_REASON])
         kept["status"]["appended_d"], kept["stderr"]["appended_d"] = said(["status", dag])
         kept["export"]["appended_d"] = exported(primary)
-        kept["children"]["appended_d"] = children(primary, epic)
         kept["dag"]["appended_d"] = (plan / "task-sequence.md").read_text()
         kept["tickets"]["appended_d"] = read_all(tickets)
         kept["stdout"]["append_s"], kept["stderr"]["append_s"] = said(
@@ -264,13 +259,11 @@ def build_drive(tree: Path) -> dict[str, Any]:
         kept["stderr"]["land_s"] = refused(["land", dag, "S"])
         kept["status"]["answered_s"], kept["stderr"]["answered_s"] = said(["status", dag])
         kept["export"]["answered_s"] = exported(primary)
-        kept["children"]["answered_s"] = children(primary, epic)
         kept["tickets"]["answered_s"] = read_all(tickets)
         kept["stdout"]["cancel_c"], kept["stderr"]["cancel_c"] = said(
             ["cancel", dag, "C", "--reason", C_REASON])
         kept["status"]["cancelled_c"], kept["stderr"]["cancelled_c"] = said(["status", dag])
         kept["export"]["cancelled_c"] = exported(primary)
-        kept["children"]["cancelled_c"] = children(primary, epic)
         kept["dag"]["cancelled_c"] = (plan / "task-sequence.md").read_text()
         kept["tickets"]["cancelled_c"] = read_all(tickets)
         # The hand edit a status meets: B's title changes, D's row leaves the table and its id
@@ -285,7 +278,6 @@ def build_drive(tree: Path) -> dict[str, Any]:
         (plan / "task-sequence.md").write_text(dag_text)
         kept["status"]["edited"], kept["stderr"]["edited"] = said(["status", dag])
         kept["export"]["edited"] = exported(primary)
-        kept["children"]["edited"] = children(primary, epic)
         kept["status"]["settled"], kept["stderr"]["settled"] = said(["status", dag])
         kept["export"]["settled"] = exported(primary)
         kept["dag"]["final"] = (plan / "task-sequence.md").read_text()
