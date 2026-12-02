@@ -1,13 +1,14 @@
 // The drawer drawn alone over a store state: which parts lead, what a related task's line says, and
 // how the head's Copy reads. task.json is never fetched: the test hands the detail to the store.
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 
+import * as api from "../api.js";
 import { severalRepos, shortId } from "../state/names.js";
 import { detail, initialState, openDrawer, reducer, snapshot } from "../state/store.js";
 import { RULES as rules, view as makeView } from "../test-views.js";
 import { Drawer } from "./Drawer.jsx";
 
-vi.mock("../api.js", () => ({ task: () => new Promise(() => {}), board: () => new Promise(() => {}), post: vi.fn() }));
+vi.mock("../api.js", () => ({ task: vi.fn(() => new Promise(() => {})), board: () => new Promise(() => {}), post: vi.fn() }));
 
 const repo = (key) => ({ key, name: key, error: "", findings: [] });
 const view = (n, extra = {}) => makeView(`r1/north-${n}`, { short: String(n), title: `Task number ${n}`, ...extra });
@@ -22,6 +23,8 @@ function drawn(tasks, open, json, repos = [repo("r1")]) {
 }
 
 describe("Drawer", () => {
+  afterEach(() => vi.useRealTimers());
+
   it("folds every empty part into one quiet line after the parts that say something", () => {
     const task = view(1);
     const { container } = drawn([task], task, empty(task));
@@ -66,6 +69,32 @@ describe("Drawer", () => {
     expect(need.querySelector(".drawer-link").dataset.uid).toBe(done.uid);
     const [block] = lines("Blocks");
     expect(block.textContent).toBe("3Task number 3Waiting on north-1");
+  });
+
+  it("reads task.json once for a burst of live events and at once on a switch", async () => {
+    vi.useFakeTimers();
+    const boardOf = (tasks) => ({ version: 1, repos: [repo("r1")], tasks, epics: [], rules });
+    const draw = (tasks, open) => {
+      const state = [snapshot(boardOf(tasks)), openDrawer(open.uid)].reduce(reducer, initialState());
+      return <Drawer state={state} dispatch={vi.fn()} tasks={state.tasks} now={0} />;
+    };
+    const first = view(1);
+    const second = view(2);
+    api.task.mockClear();
+
+    const { rerender } = render(draw([first, second], first));
+    expect(api.task).toHaveBeenCalledTimes(1);
+    // Two events for the open task inside the quiet window land as one read.
+    rerender(draw([view(1, { title: "First title" }), second], first));
+    rerender(draw([view(1, { title: "Second title" }), second], first));
+    await act(() => vi.advanceTimersByTime(200));
+    expect(api.task).toHaveBeenCalledTimes(2);
+    await act(() => vi.advanceTimersByTime(1000));
+    expect(api.task).toHaveBeenCalledTimes(2);
+
+    // A task switched to reads at once, not after the window.
+    rerender(draw([view(1, { title: "Second title" }), second], second));
+    expect(api.task).toHaveBeenCalledTimes(3);
   });
 
   it("copies by an icon button that names itself in its label", () => {

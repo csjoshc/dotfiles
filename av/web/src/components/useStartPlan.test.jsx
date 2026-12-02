@@ -6,8 +6,9 @@ import { useStartPlan } from "./useStartPlan.js";
 
 vi.mock("../actions.js", () => ({ startPlan: vi.fn() }));
 
-function Host({ task, enabled, verb }) {
+function Host({ task, enabled, verb, seen }) {
   const plan = useStartPlan(task, enabled, verb);
+  seen?.push({ uid: task.uid, plan });
   return <div data-testid="plan">{plan ? plan.chosen : "none"}</div>;
 }
 
@@ -34,12 +35,31 @@ describe("useStartPlan", () => {
 
     rerender(<Host task={task2} enabled verb="start" />);
     expect(firstSignal.aborted).toBe(true);
-    // Late answer from aborted first request must not overwrite task2's plan.
+    // A late answer from the aborted first request must not overwrite task2's plan.
     resolveFirst({ plan: { chosen: "claude" } });
     await waitFor(() => expect(getByTestId("plan")).toHaveTextContent("codex"));
 
     rerender(<Host task={task2} enabled={false} verb="" />);
     expect(getByTestId("plan")).toHaveTextContent("none");
     unmount();
+  });
+
+  it("draws no plan for a task it switched to, not even for the frame its own read starts in", async () => {
+    let resolveSecond;
+    actions.startPlan.mockResolvedValueOnce({ plan: { chosen: "codex" } });
+    actions.startPlan.mockImplementationOnce(() => new Promise((resolve) => (resolveSecond = resolve)));
+
+    const task1 = { uid: "r/1", repo: "r", id: "1", harness: "claude" };
+    const task2 = { uid: "r/2", repo: "r", id: "2", harness: "claude" };
+    const seen = [];
+    const { getByTestId, rerender } = render(<Host task={task1} enabled verb="start" seen={seen} />);
+    await waitFor(() => expect(getByTestId("plan")).toHaveTextContent("codex"));
+
+    seen.length = 0;
+    rerender(<Host task={task2} enabled verb="start" seen={seen} />);
+    expect(seen[0]).toEqual({ uid: "r/2", plan: null });
+
+    resolveSecond({ plan: { chosen: "claude" } });
+    await waitFor(() => expect(getByTestId("plan")).toHaveTextContent("claude"));
   });
 });

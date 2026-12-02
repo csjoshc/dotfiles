@@ -18,6 +18,11 @@ import { PermissionCard } from "./PermissionCard.jsx";
 import { ReplyBox, useQuietReply } from "./ReplyBox.jsx";
 import "./Drawer.css";
 
+// task.json carries what no live event does (description, ticket, history), and every event for the
+// open task swaps its view. Reading on each one re-POSTs on chatter, so a burst reads once after it
+// settles; a switch to another task reads at once.
+const DETAIL_QUIET = 150;
+
 /** Fetch task.json for the open task, aborting superseded reads and reporting failure for Retry. */
 function useTaskDetail(task, uid, dispatch) {
   const [failed, setFailed] = useState(false);
@@ -38,14 +43,20 @@ function useTaskDetail(task, uid, dispatch) {
       },
     );
   }, [task, uid, dispatch]);
+  const shown = useRef(null);
   useEffect(() => {
     setFailed(false);
-    fetchDetail();
+    const switched = shown.current !== uid;
+    shown.current = uid;
+    const timer = switched ? null : setTimeout(fetchDetail, DETAIL_QUIET);
+    if (switched) fetchDetail();
     return () => {
+      clearTimeout(timer);
+      // The read still out is the view this effect saw; a newer event starts its own.
       run.current++;
       abortDetail.current?.abort();
     };
-  }, [fetchDetail]);
+  }, [fetchDetail, uid]);
   return { failed, fetchDetail };
 }
 

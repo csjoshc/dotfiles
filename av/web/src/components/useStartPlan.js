@@ -10,15 +10,19 @@ import { startPlan } from "../actions.js";
  * @param {string} [key] extra dependency key (such as the active start verb)
  */
 export function useStartPlan(task, enabled, key = "") {
-  const [plan, setPlan] = useState(null);
+  // The plan and the uid it was read for. Clearing in an effect would draw the old task's plan for
+  // one frame after a switch; reading it back by uid never shows a plan that is not this task's.
+  const [held, setHeld] = useState({ uid: null, plan: null });
   useEffect(() => {
-    setPlan(null);
-    if (!enabled) return undefined;
+    if (!enabled) {
+      setHeld({ uid: task.uid, plan: null });
+      return undefined;
+    }
     const controller = new AbortController();
     startPlan(task, { signal: controller.signal }).then((read) => {
-      if (!controller.signal.aborted && read?.plan) setPlan(read.plan);
+      if (!controller.signal.aborted && read?.plan) setHeld({ uid: task.uid, plan: read.plan });
     });
     return () => controller.abort();
   }, [task.uid, task.harness, enabled, key]);
-  return plan;
+  return held.uid === task.uid ? held.plan : null;
 }
