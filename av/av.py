@@ -172,7 +172,7 @@ def harness_process() -> tuple[str, int] | None:
     process of its own, and only the process the session started lasts from turn to turn, so the
     nearest one would name a different session at every call."""
     try:
-        ps = subprocess.run(["ps", "-Ao", "pid=,ppid=,comm="], capture_output=True, text=True, timeout=5)
+        ps = subprocess.run(["ps", "-Ao", "pid=,ppid=,comm="], capture_output=True, text=True, errors="replace", timeout=5)
     except (OSError, subprocess.TimeoutExpired):
         return None
     table = {}
@@ -683,7 +683,7 @@ def _is_av_server(pid: int) -> bool:
     """Whether `pid` is a running `av server run` process, verified via `ps` before signaling it."""
     if pid <= 0:
         return False
-    ps = subprocess.run(["ps", "-o", "args=", "-p", str(pid)], capture_output=True, text=True, timeout=5)
+    ps = subprocess.run(["ps", "-o", "args=", "-p", str(pid)], capture_output=True, text=True, errors="replace", timeout=5)
     if ps.returncode != 0:
         return False
     argv = ps.stdout.split()
@@ -694,6 +694,16 @@ def _is_av_server(pid: int) -> bool:
         program, start = os.path.basename(argv[1]), 1
     # The words follow the program itself, never a later argument that merely spells them.
     return program in ("av", "av.py") and argv[start + 1 : start + 3] == ["server", "run"]
+
+
+def _unlink_pidfile(pidfile: Path, pid: int) -> None:
+    """Remove `pidfile` only when it still names `pid`, so a handover peer's pidfile is preserved."""
+    try:
+        if pidfile.read_text().strip() != str(pid):
+            return
+    except OSError:
+        return
+    pidfile.unlink(missing_ok=True)
 
 
 def _stop_server() -> None:
@@ -708,11 +718,11 @@ def _stop_server() -> None:
     except (OSError, subprocess.TimeoutExpired) as e:
         die(f"stop: could not verify pid {pid}: {e}")
     if not running:
-        pidfile.unlink(missing_ok=True)
+        _unlink_pidfile(pidfile, pid)
         die(f"stop: pid {pid} is not an av server")
     try:
         os.kill(pid, 15)
-        pidfile.unlink(missing_ok=True)
+        _unlink_pidfile(pidfile, pid)
         print("stopped")
     except OSError as e:
         die(f"stop: {e}")
