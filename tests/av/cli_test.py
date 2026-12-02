@@ -7,6 +7,7 @@ from argparse import Namespace
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
+from avlib import core
 
 import av
 
