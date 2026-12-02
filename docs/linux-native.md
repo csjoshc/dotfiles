@@ -98,6 +98,8 @@ If you previously started Paseo by hand, run `paseo daemon stop` before switchin
 Run `dt setup --no-packages --no-sync` as the SSH user to enable and start the service once the configuration exists.
 On later boots, systemd runs Paseo before login and retries failed starts while the Tailscale address comes up.
 systemd starts the daemon again 10 seconds after any exit, clean or not, and keeps it running when the kernel kills one process in the service for memory.
+The unit sets `OOMScoreAdjust=-900`, so the kernel's own killer picks Paseo and the agents it starts last: Paseo is how its clients reach a remote host.
+Every process Paseo starts inherits the score, so this protects those agents too; the user slice's cap still kills the largest of them when the slice fills.
 To stop it on purpose, run `systemctl --user stop paseo.service`; after `paseo daemon stop` the daemon exits cleanly and systemd starts it again.
 A host set up before this policy shows `linux-paseo` as drift until `dt setup --no-packages --no-sync` rewrites the unit.
 Run `dt` to see `linux-paseo` and the `linux-host` row for failed user units and headroom.
@@ -351,11 +353,12 @@ Limits:
   The Pi has one.
 - Everything the user runs shares the cap.
   The kernel kills the process that holds the most memory in the slice, which is usually the runaway one, but an agent doing honest work can be the largest.
+- Paseo's kill-score protection covers the processes it starts, agents included, so inside the slice they all share one score and the kernel still kills the largest of them.
 - System services have no cap.
   One of them running away ends with the kernel's machine-wide killer.
 - `tailscaled` gets no protection from that killer here, on purpose.
   Tailscale SSH shells are children of `tailscaled`, a kill score (`oom_score_adj`) is inherited by every child, and nothing in Tailscale's SSH code resets it (`ssh/tailssh/incubator.go` has no mention of it).
-  A drop-in with `OOMScoreAdjust=-900` would put every shell opened over Tailscale SSH, and every agent started from one, at -900: a runaway process there would be killed last, after Paseo, Rex and the system daemons.
+  A drop-in with `OOMScoreAdjust=-900` would put every shell opened over Tailscale SSH, and every agent started from one, at -900: a runaway process there would be killed last, after Rex and the system daemons, and alongside Paseo, which already runs at -900.
   The score can come back once `cat /proc/self/oom_score_adj` in a Tailscale SSH session on the board is known.
 - No step here restarts `tailscaled`.
 - The percentages are of installed RAM, so the same file fits a host with more memory.
