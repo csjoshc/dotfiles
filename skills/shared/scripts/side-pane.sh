@@ -7,9 +7,9 @@
 #                           argument, under 80 chars: a wrapped block pasted into Warp ran as two
 #                           commands. A `gh pr merge` is refused (exit 3) unless GitHub reports the
 #                           PR MERGEABLE and its head contains the base; fix conflicts or rebase,
-#                           push, then stage again. A staged squash merge passes --body-file with
-#                           the branch's commit messages minus agent trailers: GitHub's default
-#                           squash body concatenates them and main can't be force-pushed to fix it.
+#                           push, then stage again. It is staged as the shared managed merge
+#                           (managed_merge.py), which re-checks the candidate under the merge lock;
+#                           a squash, rebase, auto or admin merge is refused (exit 3).
 #   close <id>              closes a pane an earlier call opened, in the same terminal;
 #                           quiet if it is gone.
 # Prints "side-pane: <terminal> <id> (<mode>)"; exit 1 = nothing opened (the command is printed).
@@ -41,8 +41,20 @@ fi
 # A staged `gh pr merge` must be conflict-free and contain its base, so the merged main is the one
 # the branch's tests ran on. The check lives in side_pane.py with the other parsing backends.
 if [ "$mode" = stage ]; then
+  changed=()
   for arg in "$@"; do
-    if [[ $arg == *"gh pr merge"* ]]; then python3 "$here/side_pane.py" mergeable "$arg" || exit 3; fi
+    if [[ $arg == *"gh pr merge"* ]]; then
+      python3 "$here/side_pane.py" mergeable "$arg" || exit 3
+      arg=$(python3 "$here/side_pane.py" managed "$arg") || exit 3
+    fi
+    changed+=("$arg")
+  done
+  set -- "${changed[@]}"
+  cmd=
+  for arg in "$@"; do
+    step=$arg
+    if [[ $arg == *['&;|']* ]]; then step="{ $arg; }"; fi
+    cmd=${cmd:+$cmd && }$step
   done
 fi
 if [[ -n ${HERDR_SOCKET_PATH:-} && -n ${HERDR_ACTIVE_PANE_ID:-${HERDR_PANE_ID:-}} ]]; then

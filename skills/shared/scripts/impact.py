@@ -2,7 +2,7 @@
 """test-impact: rerun only the tests whose inputs changed, in any git repo and for any language.
 
 A unit is one command: a test file, or a whole suite. When a unit passes, the files it read are recorded with
-their content hashes, and it is skipped for as long as every one of them is unchanged. A read is taken from
+their modes and content hashes, and it is skipped for as long as every one of them is unchanged. A read is taken from
 file access times, not from parsing code: each unit runs in a private clone of the checkout whose access
 times were set back, and a file or directory is an input when its time moved. A unit's inputs can only grow
 through a change to an input it already has, and that change reruns it, so a skipped unit would pass again.
@@ -109,7 +109,7 @@ CONFIG = "test-impact.toml"
 OLD = 946684800  # 2000-01-01: a read moves an access time that is older than the modification time
 NAMES = ":names"  # the input that stands for the list of file names, for a unit that read git's index
 KEPT = 8  # passing records kept per unit, so switching between branches does not rerun what passed there
-TRACE = 2  # raise it when the trace sees a kind of read it missed before: every record made until then is dropped
+TRACE = 3  # raise it when the trace sees a kind of read it missed before: every record made until then is dropped
 BASE = "refs/test-impact/base"  # in a clone: the checkout's commit, under the commit of its uncommitted files
 # On macOS a file that was written, put in place by a rename, or mapped into memory (git maps its index) has
 # its access time moved once more, up to about a second later (measured on APFS: 1.03 s at most), which would
@@ -138,25 +138,27 @@ def listed(root: Path) -> list[str]:
     return sorted({name for name in names if name and regular(root, name)})
 
 
-def blob_id(path: Path) -> str:
-    """The id git gives this file's content, so a record made in a checkout holds for the commit of it."""
+def file_id(path: Path) -> str:
+    """A file's mode and the id git gives its content, so a chmod reruns its readers as a rewrite does."""
     data = os.readlink(path).encode() if path.is_symlink() else path.read_bytes()
-    return hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
+    mode = "120000" if path.is_symlink() else "100755" if os.access(path, os.X_OK) else "100644"
+    return f"{mode}:{hashlib.sha1(b'blob %d\0' % len(data) + data, usedforsecurity=False).hexdigest()}"
 
 
 def blobs(root: Path, tree: str | None = None) -> dict[str, str]:
-    """Each file's blob id: of commit `tree`, or of the checkout as it is on disk."""
+    """Each file's mode and content id: of commit `tree`, or of the checkout as it is on disk."""
     if tree:
         rows = (row.split("\t", 1) for row in git(root, "ls-tree", "-r", "-z", tree).split("\0") if row)
-        return {name: meta.split()[2] for meta, name in rows}
+        return {name: f"{meta.split()[0]}:{meta.split()[2]}" for meta, name in rows
+                if meta.split()[1] == "blob"}  # a gitlink's mode and sha say nothing of a file's content
     rows = (row.split("\t", 1) for row in git(root, "ls-files", "-s", "-z").split("\0") if row)
-    found = {name: meta.split()[1] for meta, name in rows}
+    found = {name: f"{meta.split()[0]}:{meta.split()[1]}" for meta, name in rows if meta.split()[0] != "160000"}
     edited = git(root, "diff-files", "--name-only", "-z").split("\0") + git(root, "ls-files", "-o", "--exclude-standard", "-z").split("\0")
     for name in filter(None, edited):
         if not os.path.lexists(root / name):
             found[name] = ""
         elif regular(root, name):
-            found[name] = blob_id(root / name)
+            found[name] = file_id(root / name)
         else:
             found.pop(name, None)  # a nested checkout is no file of this tree
     return {name: found[name] for name in sorted(found) if found[name]}

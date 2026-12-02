@@ -108,6 +108,14 @@ def test_a_second_run_with_nothing_changed_runs_nothing(repo, capsys):
     assert capsys.readouterr().out == ""
 
 
+def test_a_mode_only_change_invalidates_a_passing_record(seeded, capsys):
+    # Same bytes, a different file: a merge candidate that chmods an input must rerun its readers.
+    assert impact.stale_units(seeded) == {}
+    check = seeded / "checks/greet.check"
+    check.chmod(check.stat().st_mode | 0o111)
+    assert "checks/greet.check" in (impact.stale_units(seeded) or {})
+
+
 def test_an_edit_reruns_only_the_units_that_read_the_file(seeded, capsys):
     ran(capsys)
     (seeded / "src/sum.sh").write_text("total() { echo $(( $1 + $2 + 0 )); }\n")

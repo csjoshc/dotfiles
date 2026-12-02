@@ -35,6 +35,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -42,7 +43,9 @@ from avlib import acp, board, passkey, pulls, runs
 from avlib.act import hooks, lifecycle, plans, press, teardown
 from avlib.act.press import FETCH_TIMEOUT, SAID_CAP, TIMEOUT, Answer, Refused, ask, beads, show
 
-MERGE_TIMEOUT = 60  # seconds gh is given to merge
+# The one merge implementation, shared with staged terminal commands; the import is a read of skills/.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "skills" / "shared" / "scripts"))
+import managed_merge  # link-ok: the shared managed merge is the only merge path
 
 
 def _tracked(project: Path, bead: Any) -> tuple[int, dict]:
@@ -278,22 +281,15 @@ def _unconfirmed(ticket: str, bound: tuple, shown: tuple) -> str:
 
 
 def _merged(project: Path, pull: dict, issue: dict) -> Answer:
-    """Make gh's merge call for `pull` (pulls.one), which `merge` checked and the owner's passkey confirmed, and
-    answer what came of it, the clean-up of the task `issue` and the fast-forward included, then what the
+    """Hand `pull` (pulls.one), checked by `merge` and confirmed by the owner's passkey, to the shared managed
+    merge: it rechecks the candidate under the machine's merge lock, submits the head this passkey authorized,
+    and releases the lock before the clean-up of the task `issue` and the fast-forward, then what the
     listeners of a task's end say (hooks.ENDED): they are told only once gh merged."""
     number = pull["number"]
-    try:
-        call = ["gh", *pulls.MERGE, str(number), "--merge", "--match-head-commit", pull["head"]]
-        status, printed = press.call(project, call, MERGE_TIMEOUT)
-    except subprocess.TimeoutExpired:
-        unknown = f"it is not known whether pull request #{number} merged"
-        return Answer(False, f"gh did not answer within {MERGE_TIMEOUT} seconds, so {unknown}: look at it before trying again.")
-    except OSError as e:
-        return Answer(False, f"Not merged. gh could not be started: {e.strerror or e}")
-    said = printed.strip()[:SAID_CAP]
-    if status:
-        return Answer(False, f"Not merged. gh said: {said or 'nothing'}")
-    said = said or f"Merged pull request #{number}"
+    outcome = managed_merge.merge(project, str(number), base=pull["base"], head=pull["head"])
+    if not outcome.merged:
+        return Answer(False, f"Not merged. {outcome.said}")
+    said = outcome.said or f"Merged pull request #{number}"
     cleaned, kept = _cleaned(project, issue, pull["head"])
     steps = [*cleaned, fast_forward(project, pull["base"])]
     steps += hooks.task_ended(project, issue, "merge", kept)

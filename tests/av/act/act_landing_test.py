@@ -9,11 +9,29 @@ from typing import Any
 import pytest
 from act_support import HEAD, Host, Repo
 from avlib import act, passkey
+from avlib.act import landing as landing_mod
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fixtures" / "webauthn"))
 import make_fixtures
 
 pytestmark = pytest.mark.pure
+
+
+def test_passkey_confirmed_head_is_passed_to_managed_merge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    # The shared engine merges the exact head the passkey authorized; AV hands it over, then cleans up.
+    seen: dict[str, Any] = {}
+
+    def merge(project: Path, pr: str, base: str, head: str) -> Any:
+        seen.update(project=project, pr=pr, base=base, head=head)
+        return type("Result", (), {"merged": True, "said": "Merged pull request #7"})()
+
+    monkeypatch.setattr(landing_mod.managed_merge, "merge", merge)
+    monkeypatch.setattr(landing_mod, "_cleaned", lambda project, issue, head: (["Its agent was stopped."], ""))
+    monkeypatch.setattr(landing_mod, "fast_forward", lambda project, base: "The checkout was fast-forwarded.")
+    monkeypatch.setattr(landing_mod.hooks, "task_ended", lambda project, issue, kind, kept: [])
+    answer = landing_mod._merged(tmp_path, {"number": 7, "base": "main", "head": HEAD}, {})
+    assert answer.done
+    assert seen == {"project": tmp_path, "pr": "7", "base": "main", "head": HEAD}
 
 
 # The calls a confirmed merge of pull 7 into main makes, written out: the fetch of its base and its head

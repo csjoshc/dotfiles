@@ -2,7 +2,7 @@
 # Sourced by the merge-gate entry points (merge-gate.sh, adapters/codex/merge-gate.sh); POSIX sh.
 #
 # merge-gate.py allows a shell call before any rule when the command, with quotes and backslashes
-# dropped, holds neither "git" nor "gh" (GATED_WORD, SHELL_QUOTING). About half of all shell calls
+# dropped, holds none of "git", "gh" or "managed_merge" (GATED_WORD, SHELL_QUOTING). About half of all shell calls
 # are such calls, and each would start an interpreter (~0.1 s) only to be allowed. gate_filter makes
 # the same check on the raw JSON payload, so they start none. It may send the gate more than the
 # gate's own check would (other fields, any \u escape, every mcp or write_to_process call), never
@@ -18,7 +18,7 @@ GATE_LINE='function gated(s) {
   gsub(/\\./, "", s)
   gsub(/"/, "", s)
   gsub(/\047/, "", s)
-  return s ~ /git|gh|mcp|write_to_process/
+  return s ~ /git|gh|managed[_-]merge|mcp|write_to_process/
 }'
 GATE_FILTER="$GATE_LINE"'
 { print; if (gated($0)) hit = 1 }

@@ -14,9 +14,14 @@ import shlex
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 MERGEABLE_WAIT = float(os.environ.get("SIDE_PANE_MERGEABLE_WAIT", "2"))
 RUN_TIMEOUT = 30.0  # seconds one gh or rex call may take
+MANAGED = Path(__file__).with_name("managed_merge.py")
+# A merge method or an auto/admin switch would change or skip the commit the candidate checked.
+ALTERS = {"--squash": "--squash", "-s": "--squash", "--rebase": "--rebase", "-r": "--rebase",
+          "--auto": "--auto", "--admin": "--admin", "--disable-auto": "--disable-auto"}
 
 
 def _run(args: list[str]) -> subprocess.CompletedProcess:
@@ -48,6 +53,25 @@ def selector(cmd: str) -> list[str]:
         else:
             i += 1
     return sel
+
+
+def managed_command(cmd: str) -> str:
+    """The managed merge a staged `gh pr merge` becomes: the same selector, through the shared engine.
+    An option that would land another commit (squash, rebase, auto, admin) is refused, not reinterpreted."""
+    words = shlex.split(cmd.split("gh pr merge", 1)[1])
+    if altered := next((ALTERS[word] for word in words if word.split("=")[0] in ALTERS), None):
+        raise ValueError(f"{altered} would change or skip the commit the candidate checks; stage a plain merge")
+    kept: list[str] = []
+    picked = selector(cmd)
+    i = 0
+    while i < len(picked):
+        if picked[i] in ("-R", "--repo"):
+            kept += ["--repo", picked[i + 1] if i + 1 < len(picked) else ""]
+            i += 2
+        else:
+            kept.append(picked[i])
+            i += 1
+    return shlex.join(["python3", str(MANAGED), "merge", *kept])
 
 
 def contains_base(repo: str, base: str, head: str) -> int:
@@ -133,9 +157,16 @@ def rex(mode: str, cmd: str) -> int:
 def main() -> int:
     if sys.argv[1:2] == ["mergeable"] and len(sys.argv) == 3:
         return mergeable(sys.argv[2])
+    if sys.argv[1:2] == ["managed"] and len(sys.argv) == 3:
+        try:
+            print(managed_command(sys.argv[2]))
+        except ValueError as error:
+            print(f"side-pane: {error}", file=sys.stderr)
+            return 3
+        return 0
     if sys.argv[1:2] == ["rex"] and len(sys.argv) == 4 and sys.argv[2] in ("run", "stage"):
         return rex(sys.argv[2], sys.argv[3])
-    print("usage: side_pane.py mergeable <cmd> | rex run|stage <cmd>", file=sys.stderr)
+    print("usage: side_pane.py mergeable <cmd> | managed <cmd> | rex run|stage <cmd>", file=sys.stderr)
     return 2
 
 
