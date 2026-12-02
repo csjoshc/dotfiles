@@ -125,10 +125,17 @@ def git(root: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True).stdout
 
 
+def regular(root: Path, name: str) -> bool:
+    """Whether `name` in `root` is a file or a symlink and not a directory. An untracked nested checkout
+    is listed by git as one directory entry, and it holds nothing of this checkout."""
+    path = root / name
+    return os.path.lexists(path) and (path.is_symlink() or not path.is_dir())
+
+
 def listed(root: Path) -> list[str]:
     """Every file of the checkout that git tracks or would track, as it is on disk."""
     names = git(root, "ls-files", "-co", "--exclude-standard", "-z").split("\0")
-    return sorted({name for name in names if name and os.path.lexists(root / name)})
+    return sorted({name for name in names if name and regular(root, name)})
 
 
 def blob_id(path: Path) -> str:
@@ -146,7 +153,12 @@ def blobs(root: Path, tree: str | None = None) -> dict[str, str]:
     found = {name: meta.split()[1] for meta, name in rows}
     edited = git(root, "diff-files", "--name-only", "-z").split("\0") + git(root, "ls-files", "-o", "--exclude-standard", "-z").split("\0")
     for name in filter(None, edited):
-        found[name] = blob_id(root / name) if os.path.lexists(root / name) else ""
+        if not os.path.lexists(root / name):
+            found[name] = ""
+        elif regular(root, name):
+            found[name] = blob_id(root / name)
+        else:
+            found.pop(name, None)  # a nested checkout is no file of this tree
     return {name: found[name] for name in sorted(found) if found[name]}
 
 

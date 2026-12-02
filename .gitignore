@@ -17,6 +17,9 @@ wezterm/local.lua
 av/web/node_modules/
 av/web/dist/
 
+# Harness attachment cache
+.codex-remote-attachments/
+
 # Skills repo local files
 skills/__pycache__/
 skills/*.pyc
