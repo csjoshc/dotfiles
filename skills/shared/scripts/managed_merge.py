@@ -50,6 +50,7 @@ import sys
 import tempfile
 import time
 import tomllib
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -288,7 +289,8 @@ def refusals(found: Check, project: Path, directory: Path | None = None) -> list
     """What `check` found, each stale refusal followed by the isolated command that repairs it."""
     if not found.stale:
         return list(found.problems)
-    where = directory or Path(tempfile.mkdtemp(prefix="managed-merge-candidate-"))
+    # A refusal only names a path: creating it here left an empty directory behind on every refusal.
+    where = directory or Path(tempfile.gettempdir(), f"managed-merge-candidate-{uuid.uuid4().hex[:12]}")
     return [problem for problem in found.problems if problem != stale_message(found.stale)] + [
         stale_message(found.stale), "Check the candidate in isolation, without touching a checkout:\n  "
         + isolated(project, found, where).replace("\n", "\n  ")]

@@ -117,15 +117,17 @@ def test_candidate_reuses_passing_inputs_across_base_advance(repo, monkeypatch):
     assert submitted == [("7", "main", repo["head"])]
 
 
-def test_candidate_refuses_changed_test_inputs(repo, monkeypatch):
+def test_candidate_refuses_changed_test_inputs(repo, monkeypatch, tmp_path):
     pass_record(repo["root"], "tests/app_test.py")
     moved = advance_base(repo, "tests/app_test.py")  # the candidate changes what the unit read
     submitted: list = []
     wired(repo, monkeypatch, [moved, repo["head"]], submitted)
+    monkeypatch.setattr(managed.tempfile, "gettempdir", lambda: str(tmp_path))
     outcome = managed.merge(repo["root"], "7")
     assert not outcome.merged
     assert "tests/app_test.py" in outcome.said and "isolation" in outcome.said
     assert submitted == []
+    assert not list(tmp_path.glob("managed-merge-candidate-*"))  # named, not created
 
 
 def test_moved_refs_prevent_merge_submission(repo, monkeypatch):
