@@ -252,11 +252,15 @@ class Store:
             scratch = names.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")  # units end side by side
             scratch.write_text("\0".join(path for path in now if not path.endswith("/") and path != NAMES))
             scratch.replace(names)
-        kept = [{"inputs": inputs, "seconds": round(seconds, 2), "names": now[NAMES]}, *self.records(name, command)][:KEPT]
         target = self.path(name, command)
-        scratch = target.with_suffix(f".{os.getpid()}.tmp")
-        scratch.write_text(json.dumps(kept))
-        scratch.replace(target)
+        # Linked worktrees share records but hold separate locks while running tests.
+        with target.with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            record = {"inputs": inputs, "seconds": round(seconds, 2), "names": now[NAMES]}
+            kept = [record, *self.records(name, command)][:KEPT]
+            scratch = target.with_suffix(f".{os.getpid()}.tmp")
+            scratch.write_text(json.dumps(kept))
+            scratch.replace(target)
 
     def removed(self, record: dict, now: dict[str, str]) -> list[str]:
         """The files there were when this record passed that are gone now."""
@@ -601,7 +605,7 @@ def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dic
             if quiet is None:
                 sync(slot, root, files, keep)
                 quiet = time.monotonic() + SETTLE
-            log = store.dir / "logs" / (store.path(name, command).stem + ".log")
+            log = store.dir / "logs" / f"{slots.name}-{store.path(name, command).stem}.log"
             if prove:
                 inputs = set((held(store.records(name, command), now, store) or {"inputs": {}})["inputs"])
                 scrambled = scramble(slot, root, inputs, files)
