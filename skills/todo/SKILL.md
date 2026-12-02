@@ -57,8 +57,11 @@ See [references/state-detection.md](references/state-detection.md).
 
 Start every drive with `python3 ~/dotfiles/skills/todo/scripts/todo.py status <dag>`.
 The DAG lives in the primary checkout.
+When resuming, read the handoff file for context if it exists.
+`Stage` records the ticket's lifecycle stage, and `Dispatches` records its attempt number.
 Use the helper's `Next:` commands for the selected tickets; a refusal is a boundary to resolve, not a reason to edit fields or repair Git by hand.
 `dispatch` creates or resumes isolated workers and prints their briefs.
+Claim only the tickets you can start now, and prefer a fresh worktree for a retry when the helper can recut the worker.
 `record` saves returned results and verdicts, read with `--file` from the result file each brief names; `brief` generates review and gate prompts.
 `land` prepares a scratch candidate, then validates the agent's external test log before advancing the feature branch.
 The helper never runs agents, suites or waits; wave selection, evidence judgment and escalation stay with the orchestrator.
