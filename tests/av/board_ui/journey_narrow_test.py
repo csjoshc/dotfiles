@@ -18,6 +18,9 @@ from board_ui_support import (
     js as _js,
 )
 from board_ui_support import (
+    task_view as _view,
+)
+from board_ui_support import (
     tasks as _tasks,
 )
 from board_ui_support import (
@@ -174,25 +177,25 @@ def test_nothing_spills_at_375(board_at):
 #     assert small == [], f"controls under {TARGET}px: {small}"
 
 
-# @pytest.mark.board_smoke
-# def test_a_task_is_opened_and_closed_by_touch(board_at):
-#     """A tap on a card opens its drawer, which fills the window; a tap on its close button
-#     closes it. No hover anywhere."""
-#     page, seed = board_at()
-#     page("set", "viewport", "375", "812")
-#     ready = _view(seed, "ready")
-#     _loaded(page, _tasks())
-#     drawer = _open(page, ready["short"])
-#     box = _measured(page, ".board-drawer")
-#     assert box["width"] >= _viewport_w(page) - 2, box
-#     target = _js(
-#         page,
-#         f"(() => {{ const el = document.querySelector({json.dumps('.board-drawer [id$=-close], .board-drawer .drawer-close')});"
-#         " return el ? el.id || el.className : null; })()",
-#     )
-#     assert target, "the drawer's close control"
-#     page("click", f"#{target}" if "-close" in target else f".{target.split()[0]}")
-#     wait_for(lambda: not _in_page(page, drawer), "the drawer to close")
+@pytest.mark.board_smoke
+def test_a_task_is_opened_and_closed_by_touch(board_at):
+    """A tap on a card opens its drawer, which fills the window; a tap on its close button
+    closes it. No hover anywhere."""
+    page, seed = board_at()
+    page("set", "viewport", "375", "812")
+    ready = _view(seed, "ready")
+    _loaded(page, _tasks())
+    drawer = _open(page, ready["short"])
+    box = _measured(page, ".board-drawer")
+    assert box["width"] >= _viewport_w(page) - 2, box
+    target = _js(
+        page,
+        f"(() => {{ const el = document.querySelector({json.dumps('.board-drawer [id$=-close], .board-drawer .drawer-close')});"
+        " return el ? el.id || el.className : null; })()",
+    )
+    assert target, "the drawer's close control"
+    page("click", f"#{target}" if "-close" in target else f".{target.split()[0]}")
+    wait_for(lambda: not _in_page(page, drawer), "the drawer to close")
 
 
 # def test_the_drawers_controls_fit_at_375(board_at):

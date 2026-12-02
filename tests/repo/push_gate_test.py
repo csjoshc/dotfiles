@@ -1,6 +1,7 @@
 """A branch push needs a finished `tests/run.sh` log for the pushed tree (utils/tools/push_gate.py)."""
 
 import os
+import re
 import subprocess
 import sys
 from datetime import date
@@ -94,6 +95,15 @@ def test_push_without_a_log_is_refused_with_the_command(repo, capsys):
     assert code == 1
     assert FAST_RUN in err
     assert "A passing log for this tree unblocks the push." in err
+
+
+def test_the_board_smoke_tier_keeps_a_journey():
+    """The gate runs `-m board_smoke`: with every such marker commented out it selects nothing, and a push
+    changing av/web/src could not show a log the gate accepts."""
+    marker = re.compile(r"^@pytest\.mark\.board_smoke$", re.M)
+    board_ui = ROOT / "tests" / "av" / "board_ui"
+    journeys = [p.name for p in board_ui.glob("*_test.py") if marker.search(p.read_text())]
+    assert journeys, "no board_smoke journey is active: the web push gate would find no test to run"
 
 
 # def test_a_commit_whose_test_impact_units_all_passed_on_its_content_needs_no_log(repo, capsys):
