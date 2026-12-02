@@ -23,6 +23,28 @@ import make_fixtures as make_fixtures  # re-exported: conftest's passkey fixture
 AGENT_BROWSER = shutil.which("agent-browser")
 
 
+def chrome() -> Path | None:
+    """The Chrome agent-browser is to drive: `AV_WEB_CHROME` when the caller names one, else the newest
+    Playwright build under the real HOME. A test's HOME is a fresh directory, where agent-browser finds
+    none, and an installed Playwright browser is what the runtime's own tests already read there."""
+    if given := os.environ.get("AV_WEB_CHROME"):
+        return Path(given)
+    import pwd
+    import re
+
+    home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+    builds = [
+        *home.glob(".cache/ms-playwright/chromium-*/chrome-linux64/chrome"),
+        *home.glob(".cache/ms-playwright/chromium-*/chrome-linux/chrome"),
+        *home.glob("Library/Caches/ms-playwright/chromium-*/chrome-mac*/Chromium.app/Contents/MacOS/Chromium"),
+    ]
+    def revision(path: Path) -> int:
+        found = re.search(r"chromium-(\d+)", str(path))
+        return int(found[1]) if found else 0
+
+    return max(builds, key=revision, default=None)
+
+
 def wait_for(read: Callable, what: str, seconds: float = 20, fail: bool = True) -> Any:
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
