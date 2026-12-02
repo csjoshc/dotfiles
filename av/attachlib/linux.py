@@ -27,7 +27,10 @@ RESERVED = frozenset(" \t\n\"'\\><~|&;$*?#()`")
 
 
 def _entry() -> Path:
-    return Path.home() / ".local" / "share" / "applications" / ENTRY
+    configured = os.environ.get("XDG_DATA_HOME", "")
+    data = (Path(configured) if configured and Path(configured).is_absolute()
+            else Path.home() / ".local" / "share")
+    return data / "applications" / ENTRY
 
 
 def _word(word: str) -> str:
@@ -65,7 +68,28 @@ def _runs(entry: Path) -> str | None:
         return None
     finally:
         os.close(held)
-    return next((line.removeprefix("Exec=") for line in lines if line.startswith("Exec=")), "")
+    section = ""
+    for line in lines:
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1]
+        elif section == "Desktop Entry" and line.startswith("Exec="):
+            return line.removeprefix("Exec=")
+    return ""
+
+
+def _mkdir_private(folder: Path) -> None:
+    """Create missing parents with owner-only modes, without changing folders already present."""
+    missing = []
+    current = folder
+    while not current.exists():
+        missing.append(current)
+        current = current.parent
+    for current in reversed(missing):
+        try:
+            current.mkdir(mode=0o700)
+        except FileExistsError:
+            if not current.is_dir():
+                raise
 
 
 def _shared(folder: Path) -> list[str]:
@@ -126,8 +150,7 @@ def _install() -> None:
     # Each folder made on the way to the entry is its owner's alone, whatever the umask, which only takes
     # bits from a mode. mkdir(parents=True) gives the folders above the last one the umask's own mode, so
     # each is made by itself, from the top. One that is there keeps its mode.
-    for folder in reversed((entry.parent, *entry.parent.parents)):
-        folder.mkdir(mode=0o700, exist_ok=True)
+    _mkdir_private(entry.parent)
     # NoDisplay: it opens links, and is no application for a menu to list.
     keys = ("Type=Application", "Name=av-attach", f"Exec={_command()}", f"MimeType={SCHEME};", "NoDisplay=true")
     # A new file beside the entry, renamed over it. The entry's path is never opened to write: a link there

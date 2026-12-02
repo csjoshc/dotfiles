@@ -113,10 +113,14 @@ def _profile() -> Path | None:
 def _refused() -> str | None:
     """Why no handler is registered for this checkout's helper, None when one can be. The registered command
     is a template: Windows writes the link wherever it says %1, and a percent sign starts the other places
-    it fills in. list2cmdline quotes a word for a Windows command line and leaves a percent sign as it is,
-    so under a checkout named build%1 the link would be written into the helper's own path as well."""
-    if "%" not in machine.HELPER:
+    it fills in. list2cmdline quotes a word for a Windows command line and leaves percent signs as they are,
+    so a percent in the distro or helper path can redirect where Windows substitutes the link."""
+    if "%" not in machine.HELPER and "%" not in _distro():
         return None
+    if "%" in _distro():
+        return (f"DRIFT av-attach link handler cannot be registered for WSL distribution {_distro()}, whose "
+                "name holds a percent sign, which Windows reads in the command as a place to fill in: "
+                "rename the distribution")
     return (f"DRIFT av-attach link handler cannot be registered for {machine.HELPER}, whose path holds a percent "
             "sign, which Windows reads in the command as a place to fill in, as it fills %1 with the link: "
             "move the checkout to a path with no percent sign")
@@ -138,6 +142,9 @@ def _check() -> list[str]:
     if status:
         return [f"MISSING av-attach link handler {KEY}: run dt up av-client"]
     registered = _value(said)
+    status, said = _reg("query", KEY, "/v", "URL Protocol")
+    if status or _value(said):
+        return [f"DRIFT av-attach link handler {KEY} is missing its empty URL Protocol value: run dt up av-client"]
     if registered != _command():
         return [f"DRIFT av-attach links open with {registered}: run dt up av-client"]
     return []
