@@ -249,7 +249,8 @@ def test_looking_runs_nothing(board_at, seeded, posts, gh):
         page,
         f"(() => {{ const r = document.getElementById('card-{ready['short']}').getBoundingClientRect(); return [r.x + 10, r.y + 10]; }})()",
     )
-    page("mouse", "move", str(box[0]), str(box[1]))
+    # A point on the page as whole pixels: agent-browser's mouse takes no fraction of one.
+    page("mouse", "move", str(round(box[0])), str(round(box[1])))
     page("mouse", "down", "right")
     page("mouse", "up", "right")
     target = _js(
@@ -257,7 +258,7 @@ def test_looking_runs_nothing(board_at, seeded, posts, gh):
         "(() => { const r = document.querySelector('.col[data-col=in_review]').getBoundingClientRect(); return [r.x + 20, r.y + 40]; })()",
     )
     page("mouse", "down")
-    page("mouse", "move", str(target[0]), str(target[1]))
+    page("mouse", "move", str(round(target[0])), str(round(target[1])))
     page("mouse", "up")
     _leave(page)
 

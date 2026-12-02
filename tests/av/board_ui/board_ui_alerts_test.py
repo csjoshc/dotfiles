@@ -12,7 +12,7 @@ import urllib.parse
 import urllib.request
 
 import pytest
-from avlib import acp, act
+from avlib import acp, act, core
 from avlib.routes import board_stream
 from board_ui_support import (
     js as _js,
@@ -122,13 +122,16 @@ def _notifications(page, tmp_path, permission: str = "granted", answer: str = "g
 
 def _act(page, body: dict) -> dict:
     """What the board's /act route answers `body`, posted with the headers its own shell sends."""
-    base = page("get", "url")["url"].split("#", 1)[0].rstrip("/")
+    base = urllib.parse.urlsplit(page("get", "url")["url"])
+    # The page's host is `<id>.localhost`, a name only a browser resolves: the test reaches the same
+    # server on loopback and names the page in Host, as the browser's own request does.
     request = urllib.request.Request(
-        f"{base}/act",
+        f"http://{core.HOST}:{base.port}{base.path.rstrip('/')}/act",
         data=json.dumps(body).encode(),
         headers={
+            "Host": base.netloc,
             "Content-Type": "application/json",
-            "Origin": "/".join(base.split("/", 3)[:3]),  # the scheme and netloc: what urllib sends as Host
+            "Origin": f"{base.scheme}://{base.netloc}",
             "Sec-Fetch-Site": "same-origin",
         },
     )

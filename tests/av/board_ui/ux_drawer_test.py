@@ -41,6 +41,9 @@ def _short(page, view: dict) -> str:
 def test_empty_parts_share_one_quiet_line_after_the_rest(board_at, seeded):
     seed = seeded()
     page, _, drawer = _open(board_at, seed.task("ready"))
+    # The line's copy is fixed, so its width is too: at 1280 a wider platform font wraps it where
+    # macOS's fits, and the one-line reading is the point. Read it where every font leaves the room.
+    page("set", "viewport", "1600", "900")
     for theme in ("dark", "light"):
         page("set", "media", theme)
         got = _js(page, f"""(() => {{

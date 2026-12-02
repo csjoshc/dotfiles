@@ -44,10 +44,14 @@ def test_the_board_tools_stand_in_the_shells_one_header(board_at):
     # The cluster on the right, the board's text size in it.
     assert _ids(page, "#av-cluster button") == CLUSTER
     assert _ids(page, "#av-tools button")[:3] == ["view-switch-board", "view-switch-list", "view-switch-graph"]
-    # One row at 1280 px, and nothing folded away while it fits.
+    # One row at 1280 px: a tool folds into More rather than the row wrapping.
     assert _one_row(page) == []
-    assert _ids(page, "#header-more") == []
     shot("board")
+    # Nothing folds away while the row fits, as it does at a wider window whatever font the platform's
+    # browser picks: at 1280 its labels are wider than macOS's, so that width alone proves no such thing.
+    page("set", "viewport", "1600", "900")
+    wait_for(lambda: _ids(page, "#header-more") == [], "the row to unfold")
+    assert _one_row(page) == []
 
 
 # def test_the_secondary_tools_fold_into_more_before_new_task_wraps(board_at):
