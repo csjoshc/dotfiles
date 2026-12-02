@@ -2,18 +2,11 @@
 duration, and --strict turns a missing-prerequisite skip into a failure so a run cannot pass by not running.
 """
 
-import contextlib
-import fnmatch
-import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
-import time
-import tomllib
-import uuid
 from pathlib import Path
 
 import pytest

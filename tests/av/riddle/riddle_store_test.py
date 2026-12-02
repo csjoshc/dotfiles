@@ -2,13 +2,11 @@
 one lock a note. In-process: files under tmp_path and threads."""
 
 import gc
-import math
-import stat
 import threading
 from pathlib import Path
 
 import pytest
-from avlib.riddle import checks, store
+from avlib.riddle import store
 
 pytestmark = pytest.mark.pure
 

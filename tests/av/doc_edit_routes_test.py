@@ -5,21 +5,19 @@ real queue of a page's events; the request helpers are in server_support.py. Not
 publish render the doc, which starts cmark-gfm."""
 
 import hashlib
-import http.client
 import json
 import os
 import queue
 import threading
-import time
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
 import pytest
-from avlib import core, deliver, diff, registry, render, server
+from avlib import core, deliver
 from avlib.routes import doc_edit
-from opened import frame_host, open_page
-from server_support import as_the_shell, board_page, open_app, own_host, page, send
+from opened import open_page
+from server_support import page, send
 
 PLAN = b"# Plan\n\nOne.\n\nTwo.\n"
 WRITTEN = b"# Plan\n\nWritten.\n\nTwo.\n"

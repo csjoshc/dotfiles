@@ -2,19 +2,11 @@
 
 import io
 import json
-import os
-import signal
-import socket
 import threading
-import urllib.parse
 from argparse import Namespace
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
-from avlib import core, registry
-from cli_support import PAGE_URL, record_browser
-from fake_bd import answer_reads
-from server_support import own_host, page
 
 import av
 

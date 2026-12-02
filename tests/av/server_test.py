@@ -3,23 +3,17 @@ stale page swept, and the handover onto changed code, which waits for a step or 
 the three listeners are in routes_*_test.py. In-process servers (the `servers` fixture in conftest.py), no
 subprocess; the request helpers, Bd and Gh are in server_support.py."""
 
-import http.client
-import json
 import os
-import queue
 import sys
 import threading
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, core, deliver, passkey, registry, restart, server, threads
-from opened import open_page
-from server_support import STEP, Bd, Gh, address, board_page, health, own_host, page, show, window
+from avlib import restart, server
+from server_support import own_host, page
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
-import make_fixtures  # noqa: E402
-from fake_bd import answer_writes
 
 pytestmark = pytest.mark.pure
 
