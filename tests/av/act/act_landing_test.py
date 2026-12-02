@@ -21,17 +21,18 @@ def test_passkey_confirmed_head_is_passed_to_managed_merge(tmp_path: Path, monke
     # The shared engine merges the exact head the passkey authorized; AV hands it over, then cleans up.
     seen: dict[str, Any] = {}
 
-    def merge(project: Path, pr: str, base: str, head: str) -> Any:
-        seen.update(project=project, pr=pr, base=base, head=head)
+    def merge(project: Path, pr: str, base: str, head: str, repo: str) -> Any:
+        seen.update(project=project, pr=pr, base=base, head=head, repo=repo)
         return type("Result", (), {"merged": True, "said": "Merged pull request #7"})()
 
     monkeypatch.setattr(landing_mod.managed_merge, "merge", merge)
     monkeypatch.setattr(landing_mod, "_cleaned", lambda project, issue, head: (["Its agent was stopped."], ""))
     monkeypatch.setattr(landing_mod, "fast_forward", lambda project, base: "The checkout was fast-forwarded.")
     monkeypatch.setattr(landing_mod.hooks, "task_ended", lambda project, issue, kind, kept: [])
-    answer = landing_mod._merged(tmp_path, {"number": 7, "base": "main", "head": HEAD}, {})
+    answer = landing_mod._merged(tmp_path, {"number": 7, "repo": "o/r", "base": "main", "head": HEAD}, {})
     assert answer.done
-    assert seen == {"project": tmp_path, "pr": "7", "base": "main", "head": HEAD}
+    # The repo comes from the pull, so the engine need not ask gh for it (and cannot in a test sandbox).
+    assert seen == {"project": tmp_path, "pr": "7", "base": "main", "head": HEAD, "repo": "o/r"}
 
 
 # The calls a confirmed merge of pull 7 into main makes, written out: the fetch of its base and its head

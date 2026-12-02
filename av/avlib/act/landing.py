@@ -286,7 +286,8 @@ def _merged(project: Path, pull: dict, issue: dict) -> Answer:
     and releases the lock before the clean-up of the task `issue` and the fast-forward, then what the
     listeners of a task's end say (hooks.ENDED): they are told only once gh merged."""
     number = pull["number"]
-    outcome = managed_merge.merge(project, str(number), base=pull["base"], head=pull["head"])
+    outcome = managed_merge.merge(project, str(number), base=pull["base"], head=pull["head"],
+                                  repo=pull["repo"])
     if not outcome.merged:
         return Answer(False, f"Not merged. {outcome.said}")
     said = outcome.said or f"Merged pull request #{number}"

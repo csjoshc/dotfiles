@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 from avlib import act, board, passkey, pulls, runs
+from avlib.act import landing
 from fake_bd import FakeBd, answer_reads, answer_writes
 from git_support import commit, git, kept_to
 
@@ -76,8 +77,17 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         made.after_merge()
         return 0, f"Merged pull request #{argv[3]}\n"
 
+    def managed(project: Path, pr: str, base: str | None = None, head: str | None = None,
+                repo: str | None = None) -> SimpleNamespace:
+        # The shared managed merge checks test-impact evidence, which these sandboxes have none of; its one
+        # merge call is what they assert around, so GitHub's side happens here as `run_call` does it.
+        code, said = run_call(project, ["gh", "pr", "merge", str(pr), "--merge"], 60)
+        assert code == 0, said
+        return SimpleNamespace(merged=True, said=f"Merged pull request #{pr}")
+
     monkeypatch.setattr(pulls, "_gh", gh_list)
     monkeypatch.setattr(pulls, "_view", gh_view)
+    monkeypatch.setattr(landing.managed_merge, "merge", managed)
     monkeypatch.setattr(act.press, "call", run_call)
     answer_reads(monkeypatch, bd.answer)
     answer_writes(monkeypatch, lambda _project, argv: (bd.run(argv), ""))
