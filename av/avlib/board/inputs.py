@@ -76,6 +76,7 @@ def tracked_pulls(project: Path, issues: list[dict], records: dict[str, dict], c
 # Where the exports of a tracker are kept, in the checkout that holds the tracker (`_tracker_home`):
 # outside the tracker's own directory, so they outlive it.
 _ARCHIVE = (".agent-local", "archive", "beads")
+_EXPORT = re.compile(r"(\d{4}-\d{2}-\d{2})(?:-(\d+))?\.jsonl")
 
 
 def _tracker_home(project: Path) -> Path:
@@ -99,13 +100,26 @@ def archive_path(home: Path, now: datetime) -> Path:
     return next(folder / name for name in names if not (folder / name).exists())
 
 
+def _last_export(folder: Path) -> Path | None:
+    """The newest export in `folder` by the day and count in its name: WSL stamps writes made in the
+    same clock tick with one mtime, so the time does not say which of two exports came later."""
+    found = [
+        (match[1], int(match[2] or 1), export)
+        for export in folder.glob("*.jsonl")
+        if (match := _EXPORT.fullmatch(export.name))
+    ]
+    return max(found)[2] if found else None
+
+
 def _held(home: Path, beads: list[dict]) -> str:
     """The name of the last export kept in `home` when it holds each of `beads` as the tracker has it
     now, else "": an export from before a bead last changed is not a copy of it."""
+    last = _last_export(home.joinpath(*_ARCHIVE))
+    if last is None:
+        return ""
     try:
-        last = max(home.joinpath(*_ARCHIVE).glob("*.jsonl"), key=lambda export: export.stat().st_mtime)
         rows = [json.loads(line) for line in last.read_text().splitlines() if line.strip()]
-    except (OSError, ValueError):  # no export, one that went away, or one that is not bd's
+    except (OSError, ValueError):  # the export went away, or it is not bd's
         return ""
     kept = {row["id"]: row for row in rows if isinstance(row, dict) and "id" in row}
     return last.name if all(kept.get(i["id"]) == i for i in beads) else ""
