@@ -22,7 +22,7 @@ States, activation and platform limits: [drift detection](docs/dt.md).
   macOS requires admin authorization to install or switch Apple developer tools, so prefer bottles when available.
   The OpenCode CLI uses its upstream per-user installer and does not need Xcode or Homebrew.
 - Windows prerequisites and frontend: [Windows](#windows).
-- Native Ubuntu Server prerequisites and remote sessions: [Headless Ubuntu development host](docs/linux-native.md).
+- Native Ubuntu Server prerequisites and remote sessions: [Pi 400 host](#pi-400-host).
 
 ## Tools
 
@@ -134,6 +134,25 @@ Optional reference-workstation apps, not in the Brewfile: `brew install --cask d
 These extras are not installed by `brew bundle`; install only the apps needed on the machine.
 
 Antigravity is retired; do not install it or create its profiles.
+
+## Pi 400 host
+
+- Ubuntu Server 24.04 or newer, arm64, booting from a USB SSD; check `uname -m` and `findmnt /`.
+  Follow the [headless Ubuntu setup](docs/linux-native.md) and run `bootstrap-linux.sh` on the new host.
+  Check the installed components with `dt`.
+- Tailscale SSH for approved Macs and Android; keep OpenSSH for recovery and verify that an off-tailnet LAN device and an unapproved tailnet device cannot reach port 22.
+  The Pi's grant to the Windows inference host is limited to its Serve port.
+  Disable expiry for the [Pi node key](docs/linux-native.md#3-tailscale-node-key) to keep unattended access working.
+- Install the Rex personal server as the SSH user with `rex server install`; verify `rex server status` and user lingering.
+  Configure the [Paseo service](docs/linux-native.md#paseo-over-tailscale) on the Pi's Tailscale address, port 6767, with a password.
+- Apply the [memory and recovery settings](docs/linux-native.md#2-memory-guard), including zram, the user-slice limit, panic reboot, unattended-update policy and tailnet watchdog.
+  Enable the hardware watchdog at the board during the [recovery drill](docs/linux-native.md#7-the-drill).
+  Recheck the `linux-host`, `linux-watchdog` and `linux-deadman` rows in `dt`.
+- Use Pi-specific agent credentials and sign in to Codex, OpenCode and Freebuff.
+  Connect the inference endpoint with `qwen-38 connect <Windows Serve URL>` and verify with `qwen-38 status`.
+  Follow the [disk failure recovery steps](docs/linux-native.md#rebuild-after-a-disk-failure) if the Pi is lost.
+- On the Mac, configure the Pi with `dt remote`, run `dt remote --check '<board-url>'` for both AV ports and open the Rex **Pi 400** profile.
+  Record the [Pi acceptance checks](docs/linux-pi-host.md#acceptance-on-the-pi), including tool calls, reconnect, power recovery and memory with two agents.
 
 ## Links
 
