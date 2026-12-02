@@ -145,7 +145,10 @@ def test_the_records_key_names_are_the_boards(monkeypatch):
         spec = importlib.util.spec_from_file_location("av_runs", path)
         assert spec is not None and spec.loader is not None
         runs = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(runs)
+        # Dataclasses resolve string annotations through the module registry.
+        with monkeypatch.context() as importing:
+            importing.setitem(sys.modules, spec.name, runs)
+            spec.loader.exec_module(runs)
     finally:
         for name in set(sys.modules) - before:
             if name == "avlib" or name.startswith("avlib."):
