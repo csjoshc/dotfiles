@@ -3,8 +3,9 @@
 Every key sample here is built at runtime, so a literal key added to this file fails the scan too.
 """
 
-import subprocess
 from pathlib import Path
+
+import repo_scan
 
 REPO = Path(__file__).resolve().parents[2]
 SHAPES = (
@@ -18,15 +19,9 @@ SHAPES = (
 
 def test_the_repo_has_no_secret_shaped_strings():
     # red-first: exempt characterization of the retired shell secrets suite
-    listed = subprocess.run(
-        ["git", "-C", str(REPO), "ls-files", "-co", "--exclude-standard"],
-        capture_output=True, text=True, timeout=30, check=True,
-    ).stdout.splitlines()
-    found = subprocess.run(
-        ["xargs", "-0", "grep", "-lEI", SHAPES], input="\0".join(listed),
-        cwd=REPO, capture_output=True, text=True, timeout=60,
-    )
-    assert found.stdout == "", found.stdout
+    # One grep of the tree, over the same files the old listing handed xargs.
+    found = repo_scan.candidates(SHAPES)
+    assert not found, "\n".join(found)
 
 
 DELIMITERS = {"line-start": "", "quote": '"', "equals": "=", "colon": ":"}

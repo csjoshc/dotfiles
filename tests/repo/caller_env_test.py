@@ -6,8 +6,9 @@ location variable the code reads that the list does not drop.
 
 import importlib.util
 import re
-import subprocess
 from pathlib import Path
+
+import repo_scan
 
 REPO = Path(__file__).resolve().parents[2]
 # By path: `import conftest` finds tests/conftest.py first.
@@ -24,6 +25,8 @@ READS = re.compile(
     r"""|process\.env(?:\.|\[\s*["'])([A-Z][A-Z0-9_]*)"""
     r"""|\$\{([A-Z][A-Z0-9_]*):?[-=]"""
     r"""|\$env:([A-Z][A-Z0-9_]*)""")
+# Every way READS can begin a match: one git grep names the files worth reading.
+READS_FILES = r"os\.environ|getenv\(|process\.env|\$env:|\$\{[A-Z]"
 LOCATION = re.compile(r"(_HOME|_DIR|_CONFIG|_PROFILE|_ROOT|_PATH|_FILE)$")
 SKIP = re.compile(r"(^|/)tests?/|_test\.py$|(^|/)test_[^/]*\.py$|(^|/)conftest\.py$|\.md$|^skills/\.vendor/|/evals/")
 # Read by the code but never a place a test could write to or read user state from.
@@ -35,9 +38,8 @@ NOT_A_LOCATION: dict[str, str] = {
 
 
 def code_reads() -> dict[str, str]:
-    files = subprocess.run(["git", "ls-files"], cwd=REPO, capture_output=True, text=True, check=True).stdout
     reads: dict[str, str] = {}
-    for rel in files.splitlines():
+    for rel in repo_scan.candidates(READS_FILES, untracked=False):
         if SKIP.search(rel) or not (REPO / rel).is_file():
             continue
         for match in READS.finditer((REPO / rel).read_text(errors="ignore")):
