@@ -68,6 +68,8 @@ At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms
   Keep a few real-process tests for the entry point, stdin and import cost, and run a mutant of the code under test to prove the in-process path still fails.
 - **Start a Python test double without `site`.** A fake that needs only the stdlib runs as `python3 -I -S`: the fake `omp` went from 54 to 29 ms a call, and a first `bootstrap.sh` run makes 16 calls (`tests/bootstrap/conftest.py`).
 - **Give slow tests a tier.** A test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer, and takes over 1 s, is marked `slow` and runs when its group is selected or in a plain run; a `--fast` gate that skips `slow` and `e2e` holds the loop under 30 s.
+- **Cap the suite, not just its speed.** `tests/suite-budget.toml` ceilings total cases, cases per file, commented-out tests and `--fast` seconds; `tdd fast` and the `suite-budget` push hook enforce it.
+  At a ceiling, add inputs to one table (not a copied test) or remove a covered case (DRY-035).
 - **A test of a decision must not wait on the clock.** The merge gate fails closed when a git probe passes 3 s; under load that flipped allow cases to block.
   The decision tests raise the limit and the limit keeps its own test.
 - **Overlap suites.** Independent suites run at the same time, so a run takes as long as its slowest.

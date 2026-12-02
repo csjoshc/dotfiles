@@ -463,3 +463,23 @@ The ratchet is unchanged: the push check still fails a new loop, and a rise in N
 Lowering NCCD stays welcome when a change removes a real dependency; no change is made only to move the number.
 
 Rejected: a list of hub folders left out of the measure (complexity for a number, not for a defect).
+
+## DRY-035 - The suite has a ceiling enforced like a linter (2026-12-02)
+
+6,413 pytest cases in 398 files became 398 cases in one change, and 3,475 test functions were commented out rather than deleted.
+Nothing stopped the suite from growing back: a coding agent adds a test per edge case cheaply, and review, runtime and refactor cost all scale with the count.
+
+**Decision:** `tests/suite-budget.toml` holds the ceilings: collected cases (2,231 at adoption, the gate's own 15 cases included), cases in one file (50, with seven named exceptions at their current counts), commented-out tests (3,448, may only shrink), and `tests/run.sh --fast` wall time (90 s hard ceiling, 30 s target on a quiet M4 Max).
+`skills/tdd/scripts/tdd.py` (`tdd`) enforces it: `tdd budget` collects the suites and checks the counts, `tdd fast` does that and then runs the fast tier under the time ceiling, and a `suite-budget` pre-push hook runs the count check.
+A ceiling is raised in the change that says why, and lowered as cleanups land; the gate prints the values to lower.
+The disabled count is the anti-cheat: a suite may not fit the budget by commenting a test out instead of deleting or fixing it.
+The counts come from the same two pytest collection runs `tests/run.sh` makes, so a file's number is the number its suite runs.
+
+Patterns taken from production practice: ArchUnit's fitness functions for AI-generated code (one executable rule, a ceiling near today's number, narrow documented exceptions), Shopify's test budget (a time bound CI enforces), test-ratchet (disabled tests may not grow), and Fowler's tests as data (add inputs to one table instead of copying a test).
+
+https://www.archunit.net/blog/fitness-functions-for-ai-generated-code
+http://shopify.engineering/test-budget-time-constrained-ci-feedback
+https://github.com/marketplace/actions/test-ratchet
+https://martinfowler.com/articles/tests-as-data.html
+
+Rejected: a wall-clock check on the push path (DRY-005 showed it flakes under load; only `tdd fast` enforces seconds, and the push hook checks counts); a stored count for all 445 test files (a second list to drift, so only files over the per-file cap are named); a coverage ratchet (coverage rewards more tests, the pressure this reverses); mutation testing in the gate (it finds weak tests but is too slow to block a push here).

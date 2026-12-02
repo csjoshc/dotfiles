@@ -1,0 +1,59 @@
+# Ceilings for the suite (skills/tdd/scripts/tdd.py, run by `tdd fast` and the pre-push hook).
+# Counts, not coverage: a new test per edge case is cheap to add and expensive to keep, so a
+# ceiling makes each addition argue with a removal. A ceiling is raised in the change that says
+# why the suite needs it, and lowered when a cleanup lands; the gate prints what to lower.
+# The counts are pytest cases from the two collection runs tests/run.sh makes: pyproject's
+# testpaths and every tracked skills/**/test_*.py file. Vitest cases are out of scope.
+#
+# Add inputs to one table-driven test instead of copying it, and delete a case another test
+# already covers (skills/tdd/TEST_CRAFT.md, "Fast suites").
+max_cases = 2231
+# A new test file may hold this many cases; a file at the cap splits along its behaviors.
+# No per-function cap: a table-driven test is one function with many cases, and that is the pattern
+# this rewards over a copied function per input.
+max_cases_per_file = 50
+# A suite may not fit the budget by commenting tests out: delete a case deliberately, or fix it.
+# The gate fails when this rises, so a cleanup lowers it in the same change.
+max_disabled_cases = 3448
+# tests/run.sh --fast targets 30 s on an M4 Max. This is the hard ceiling on a loaded host;
+# the gate prints the measured time. Wall time is load-dependent, so the push gate does not
+# read it (docs/decisions/testing.md, DRY-005); only `tdd fast` enforces it.
+max_fast_seconds = 90
+
+# Files already over max_cases_per_file when the budget was adopted. Each keeps its current
+# count as a ceiling, so it may shrink but never grow. Remove an entry when the file is under
+# max_cases_per_file; the gate fails on an entry that names no collected file.
+[[exception]]
+path = "skills/hooks/test_edit_check.py"
+max = 72
+reason = "one case per ruff finding the edit ratchet applies"
+
+[[exception]]
+path = "skills/hooks/test_coupling.py"
+max = 90
+reason = "one case per language and path shape the reader treats as a read"
+
+[[exception]]
+path = "skills/hooks/test_merge_gate.py"
+max = 560
+reason = "a table of gh and git command spellings the gate must block or allow"
+
+[[exception]]
+path = "skills/reviews/test_validate.py"
+max = 97
+reason = "one case per evidence and path shape the review validator accepts or rejects"
+
+[[exception]]
+path = "skills/todo/scripts/test_todo.py"
+max = 83
+reason = "one case per planner and record-field rule"
+
+[[exception]]
+path = "skills/todo/scripts/test_todo_landing.py"
+max = 83
+reason = "one case per landing state and injected fault"
+
+[[exception]]
+path = "skills/todo/scripts/test_todo_worker.py"
+max = 66
+reason = "one case per wave preflight problem and write shape"
