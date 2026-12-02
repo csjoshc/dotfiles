@@ -28,6 +28,7 @@ native_paseo_installed() {
 # OOMPolicy=continue: one agent killed for memory must not stop the daemon and its other terminals.
 # OOMScoreAdjust: Paseo is how its clients reach a remote host, so the kernel must pick it last.
 # Every process it starts inherits the score, agents included; the slice's own cap still kills one.
+# TimeoutStopSec: a stalled daemon never runs its SIGTERM handler, and must not hold up its own restart.
 native_paseo_unit_text() {
   local node_dir
   node_dir=$(command -v node) || return
@@ -46,6 +47,7 @@ Environment="PATH=%h/.local/bin:$node_dir:/usr/local/bin:/usr/bin:/bin"
 ExecStart=%h/.local/bin/paseo daemon run
 Restart=always
 RestartSec=10s
+TimeoutStopSec=20s
 OOMPolicy=continue
 OOMScoreAdjust=-900
 

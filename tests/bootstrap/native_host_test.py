@@ -17,6 +17,7 @@ Environment="PATH=%h/.local/bin:{node_dir}:/usr/local/bin:/usr/bin:/bin"
 ExecStart=%h/.local/bin/paseo daemon run
 Restart=always
 RestartSec=10s
+TimeoutStopSec=20s
 OOMPolicy=continue
 OOMScoreAdjust=-900
 
