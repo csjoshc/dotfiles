@@ -99,7 +99,8 @@ def git(root: Path, *args: str, timeout: float = GIT_TIMEOUT) -> str:
 
 
 def gh(root: Path, *args: str, timeout: float = GH_TIMEOUT) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["gh", "-C", str(root), *args], capture_output=True, text=True, timeout=timeout)
+    # gh reads the repository from its working directory; unlike git, it has no `-C` flag.
+    return subprocess.run(["gh", *args], cwd=str(root), capture_output=True, text=True, timeout=timeout)
 
 
 def slug(project: Path, repo: str | None = None) -> str:

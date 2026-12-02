@@ -1,5 +1,7 @@
 """The shared managed merge: one candidate, checked under a host lock, submitted only while it holds."""
 
+import os
+import shlex
 import subprocess
 import sys
 import threading
@@ -74,6 +76,35 @@ def advance_base(repo: dict, path: str = "README.md") -> str:
     git_in(repo["root"], "add", "-A")
     git_in(repo["root"], "commit", "-q", "-m", "advance")
     return git_in(repo["root"], "rev-parse", "HEAD")
+
+
+def test_gh_runs_in_the_checkout_and_never_passes_the_git_only_flag(repo, monkeypatch, tmp_path):
+    """gh has no `-C`: every read and the merge itself run in the checkout instead."""
+    seen = tmp_path / "gh.log"
+    fake = tmp_path / "bin" / "gh"
+    fake.parent.mkdir()
+    fake.write_text(
+        "#!/bin/sh\n"
+        'case " $* " in *" -C "*) echo "unknown shorthand flag: C in -C" >&2; exit 1;; esac\n'
+        f'echo "$PWD|$*" >> {shlex.quote(str(seen))}\n'
+        'case "$1 $2" in\n'
+        '  "repo view") echo owner/name;;\n'
+        '  "pr view") case " $* " in *" baseRefName "*) echo main;; *) echo OPEN;; esac;;\n'
+        '  "pr merge") echo "Merged pull request #7";;\n'
+        "esac\n"
+    )
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake.parent}{os.pathsep}{os.environ['PATH']}")
+
+    assert managed.slug(repo["root"]) == "owner/name"
+    assert managed.base_of(repo["root"], "7") == "main"
+    assert managed.pull_state(repo["root"], "7") == "OPEN"
+    outcome = managed.submit(repo["root"], "7", "main", repo["head"])
+    assert outcome.merged, outcome.said
+
+    calls = [line.split("|", 1) for line in seen.read_text().splitlines()]
+    assert [Path(where).resolve() for where, _ in calls] == [repo["root"].resolve()] * 4
+    assert calls[-1][1] == f"pr merge 7 --merge --match-head-commit {repo['head']}"
 
 
 def test_candidate_reuses_passing_inputs_across_base_advance(repo, monkeypatch):
