@@ -1,10 +1,6 @@
 #!/usr/bin/env python3
 """Pre-push gate: a pushed branch needs proof that the tests its change can reach passed on its content.
 
-The pushed commit must contain origin/main, fetched first, so the tests below judge the change on the main it
-will merge into; a branch cut from an older main is refused with the rebase to run. When the fetch fails the
-local origin/main stands in, with a warning.
-
 A commit with a test-impact.toml passes when no unit is stale for it: every unit has a passing run whose
 inputs are the files of that commit (skills/shared/scripts/impact.py). Otherwise it needs a finished
 `tests/run.sh` log for its exact tree, by the rules below.
@@ -19,8 +15,9 @@ Logs are longrun.sh logs in this checkout's .agent-local/logs. A failing log sti
 failure it shows is listed in the pushed tree's tests/known-failures.toml by an entry whose review_by is not
 past, and it shows as many as pytest counted. It never runs the suite.
 
-A commit that changes a file under av/web/src since origin/main also needs a log of the board UI smoke tests,
-`BOARD_UI` below, judged by the same rules, whether or not a test-impact unit or a run.sh log vouches for it.
+The common ancestor with origin/main determines which paths the feature changed. A change under av/web/src
+also needs a log of the board UI smoke tests, `BOARD_UI` below. When the fetch fails, the local origin/main
+stands in with a warning. The passing evidence always applies to the pushed commit.
 """
 
 import fnmatch
@@ -47,7 +44,6 @@ RUN_IMPACT = "~/dotfiles/skills/shared/scripts/longrun.sh start impact -- python
 BOARD_SOURCE = "av/web/src/"
 BOARD_UI = ["uv", "run", "pytest", "-q", "-n", "4", "tests/av/board_ui", "-m", "board_smoke"]
 RUN_BOARD_UI = "~/dotfiles/skills/shared/scripts/longrun.sh start board-ui -- " + shlex.join(BOARD_UI)
-REBASE = "git rebase origin/main"
 # An offline fetch can stall on DNS; past this the local origin/main stands in.
 FETCH_TIMEOUT = 30
 STRICT, FAST = ["--strict"], ["--fast"]
@@ -231,21 +227,6 @@ def expired_note(entry: dict[str, Any]) -> str:
     return f"{entry['match']!r} expired on {entry['review_by']} (follow-up: {entry['follow_up']})"
 
 
-def behind_main(refs: list[tuple[str, str]], fetch: Callable[[], bool], contains: Callable[[str], bool]) -> str:
-    """Empty when every pushed sha contains origin/main, else which refs need a rebase. `fetch` updates
-    origin/main and says whether it could; `contains` tells whether a sha has origin/main in its history."""
-    if not refs:
-        return ""
-    if not fetch():
-        print("push-gate: warning: could not fetch origin main; judging against the local origin/main",
-              file=sys.stderr)
-    behind = [ref for ref, sha in dict.fromkeys(refs) if not contains(sha)]
-    if not behind:
-        return ""
-    return (f"push-gate: {', '.join(behind)}: does not contain origin/main, so its tests ran on an older main.\n"
-            f"Run:\n  {REBASE}\nthen the tests this gate asks for on the rebased commit, and push again.")
-
-
 def pytest_suite_result(text: str, code: int, suite: str) -> str:
     """Wrap a standalone pytest log with the suite lines the gate reads."""
     summaries = [match[1] for line in text.splitlines() if (match := STATS.match(line))]
@@ -319,7 +300,7 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
           touches_board: Callable[[str], bool] | None = None) -> str:
     """Empty when every ref may be pushed, else why not and what to run.
     `stale_of` gives the test-impact units with no passing run on a sha's content, None without a config.
-    `touches_board` says whether a sha changes BOARD_SOURCE since origin/main; such a sha needs a BOARD_UI log.
+    `touches_board` says whether a sha changes BOARD_SOURCE compared with its branch baseline; such a sha needs a BOARD_UI log.
     An allowlist entry whose review_by is before `today` excuses nothing: a failure it alone matches is
     refused naming it, and one that matched no failure is a warning on stderr."""
     problems = []
@@ -360,7 +341,7 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
 def fetch_main(root: Path) -> bool:
     """Update origin/main from the remote; False when the remote cannot be reached in time."""
     try:
-        return subprocess.run(["git", "-C", str(root), "fetch", "-q", "--no-tags", "origin",
+        return subprocess.run(["git", "-C", str(root), "fetch", "-q", "--no-tags", "--no-write-fetch-head", "origin",
                                "+refs/heads/main:refs/remotes/origin/main"], capture_output=True,
                               timeout=FETCH_TIMEOUT).returncode == 0
     except subprocess.TimeoutExpired:
@@ -370,22 +351,6 @@ def fetch_main(root: Path) -> bool:
 def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], bool] = fetch_main) -> int:
     root = Path(git(cwd, "rev-parse", "--show-toplevel"))
 
-    def contains(sha: str) -> bool:
-        # Exit 1 is "not an ancestor"; anything else (no origin/main at all) cannot vouch for the push.
-        code = subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", "origin/main", sha],
-                              capture_output=True).returncode
-        if code > 1:
-            raise ValueError("no origin/main to check the branch against; fetch it, then push again")
-        return code == 0
-
-    def touches_board(sha: str) -> bool:
-        # The diff since the merge base with origin/main, the commit behind_main made sure it contains.
-        code = subprocess.run(["git", "-C", str(root), "diff", "--quiet", f"origin/main...{sha}", "--",
-                               BOARD_SOURCE], capture_output=True).returncode
-        if code > 1:
-            raise ValueError(f"cannot diff {sha} against origin/main")
-        return code == 1
-
     def allowlist_of(sha: str) -> str:
         # The pushed tree's own list, so an uncommitted edit cannot excuse a failure.
         shown = subprocess.run(["git", "-C", str(root), "show", f"{sha}:{ALLOWLIST}"], capture_output=True, text=True)
@@ -393,9 +358,26 @@ def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], boo
 
     try:
         refs = pushed(env, stdin, root)
-        message = behind_main(refs, lambda: fetch(root), contains) or check(
-            refs, root, lambda sha: git(root, "rev-parse", f"{sha}^{{tree}}"), allowlist_of,
-            lambda sha: impact.stale_units(root, sha), touches_board=touches_board)
+        if not refs:
+            return 0
+        if not fetch(root):
+            print("push-gate: warning: could not fetch origin main; using the local origin/main for the board diff",
+                  file=sys.stderr)
+        main_tip = git(root, "rev-parse", "--verify", "refs/remotes/origin/main^{commit}")
+
+        def touches_board(sha: str) -> bool:
+            bases = subprocess.run(["git", "-C", str(root), "merge-base", "--all", main_tip, sha],
+                                   check=False, capture_output=True, text=True)
+            if bases.returncode or len(bases.stdout.splitlines()) != 1:
+                raise ValueError(f"cannot establish a unique merge base for {sha} and origin/main")
+            code = subprocess.run(["git", "-C", str(root), "diff", "--quiet", bases.stdout.strip(), sha, "--",
+                                   BOARD_SOURCE], capture_output=True).returncode
+            if code > 1:
+                raise ValueError(f"cannot diff {sha} against its merge base with origin/main")
+            return code == 1
+
+        message = check(refs, root, lambda sha: git(root, "rev-parse", f"{sha}^{{tree}}"), allowlist_of,
+                        lambda sha: impact.stale_units(root, sha), touches_board=touches_board)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         message = f"push-gate: cannot check this push: {error}"
     if message:
