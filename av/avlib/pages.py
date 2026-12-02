@@ -110,11 +110,14 @@ def colour_variables(scope: str = ":root") -> str:
 
 
 # How what the user points at is marked: an outline around the element a click would point at, and a
-# tinted box over the target of each draft. The marks lie in a layer over the window that takes no
-# clicks, so nothing of the page under it is changed. The shell draws them for a doc, and the bridge
-# for a framed page.
+# tinted box over the target of each draft. The marks lie in the browser's top layer and take no
+# clicks, so dialogs cannot cover them and nothing of the page under them is changed.
 _MARKS = """
-.av-marks { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 2147483646; }
+:host { box-sizing: border-box; display: block; position: fixed; inset: 0; width: 100vw; height: 100vh;
+  max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: visible;
+  background: transparent; pointer-events: none; }
+:host::backdrop { background: transparent; pointer-events: none; }
+.av-marks { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .av-mark { position: absolute; box-sizing: border-box; border-radius: 3px; }
 .av-hover { outline: 2px solid var(--accent); }
 .av-draft { background: color-mix(in srgb, var(--hi) 35%, transparent); outline: 2px solid var(--hi); }
