@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "../api.js";
 import { cancelBody, cancelPlanOf, cancelSays } from "../confirm.js";
+import { confirmId } from "../ids.js";
 import { settled } from "../state/store.js";
 import { answered, Frame, plain, refusal, saidBy, useGuard, useMounted, withPaths } from "./dialogFrame.jsx";
 
@@ -58,24 +59,24 @@ export function Cancel({ task, dispatch }) {
       safe={phase === "over" || phase === "failed" ? "Close" : "Keep working"}
       said={said}
       retry={phase === "failed" ? load : null}
-      effects={plan ? "confirm-cancel-effects" : ""}
+      effects={plan ? confirmId("cancel", "effects") : ""}
       confirm={
         (phase === "ready" || phase === "posting") && {
-          id: "confirm-cancel-go",
+          id: confirmId("cancel", "go"),
           label: "Confirm cancel",
           busy: phase === "posting" ? "Cancelling…" : "",
           off: phase === "ready" && guard.held,
           held: phase === "ready" && guard.held,
           danger: true,
-          describedBy: "confirm-cancel-effects",
+          describedBy: confirmId("cancel", "effects"),
           press: confirm,
         }
       }
     >
       {plan && (
-        <ul id="confirm-cancel-effects" className="confirm-effects">
+        <ul id={confirmId("cancel", "effects")} className="confirm-effects">
           {cancelSays(plan).map((line, at) => (
-            <li key={line}>{withPaths(line, `confirm-cancel-effect-${at}`)}</li>
+            <li key={line}>{withPaths(line, confirmId("cancel", `effect-${at}`))}</li>
           ))}
         </ul>
       )}

@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../api.js";
 import { MOVES, shells, stepFrom, typing } from "../keys.js";
 import { elementOf } from "../state/selectors.js";
+import { drawerPart, drawerRoot } from "../ids.js";
 import { closeDrawer, detail, openDrawer, select, settled, taskOf } from "../state/store.js";
 import { ActionBar } from "./ActionBar.jsx";
 import { ActivityFeed, feedEntries } from "./ActivityFeed.jsx";
@@ -130,7 +131,7 @@ function useDrawerFocus(box, state, dispatch, tasks, task, now, uid, root) {
   );
 
   useEffect(() => {
-    const part = state.drawer.part && document.getElementById(`${root}-${state.drawer.part}`);
+    const part = state.drawer.part && document.getElementById(drawerPart(root, state.drawer.part));
     (part ?? box.current)?.scrollIntoView();
   }, [box, root, state.drawer]);
 
@@ -150,7 +151,7 @@ export function Drawer({ state, dispatch, tasks, now }) {
   const data = state.detail;
   const [doc, setDoc] = useState("");
   const box = useRef(null);
-  const root = `drawer-${(task?.short ?? uid.split("/").pop() ?? "task").replace(/[^\w-]/g, "-")}`;
+  const root = drawerRoot(task?.short ?? uid.split("/").pop());
 
   const { failed, fetchDetail } = useTaskDetail(task, uid, dispatch);
   useEffect(() => setDoc(""), [uid, task]);

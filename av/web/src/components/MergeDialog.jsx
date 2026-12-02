@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "../api.js";
 import { confirmBody, mergeOf } from "../confirm.js";
+import { confirmId } from "../ids.js";
 import { settled } from "../state/store.js";
 import { answered, Frame, plain, refusal, saidBy, useGuard, useMounted } from "./dialogFrame.jsx";
 import { usePasskey } from "./passkey.js";
@@ -128,22 +129,22 @@ export function Merge({ task, dispatch }) {
       safe="Close"
       said={unanswered ? plain(`No passkey was given: ${nothing}. Press ${label} to open the window again.`) : said}
       retry={phase === "failed" ? () => load() : null}
-      effects={read && tip ? "confirm-merge-note" : ""}
+      effects={read && tip ? confirmId("merge", "note") : ""}
       confirm={
         ["ready", "again", "posting"].includes(phase) && {
-          id: registers ? "confirm-merge-register" : "confirm-merge-go",
+          id: confirmId("merge", registers ? "register" : "go"),
           label,
           busy: busy[phase] ?? (passkey.phase === "window" ? "Waiting for your passkey…" : ""),
           off: off || (phase === "ready" && held),
           held: !off && phase === "ready" && held,
-          describedBy: off ? "confirm-merge-said" : "confirm-merge-pull",
+          describedBy: confirmId("merge", off ? "said" : "pull"),
           press: confirm,
         }
       }
     >
       {read && (
         <>
-          <dl id="confirm-merge-pull" className="confirm-facts">
+          <dl id={confirmId("merge", "pull")} className="confirm-facts">
             <dt>Pull request</dt>
             <dd>
               {read.pull.repo} #{read.pull.number}
@@ -156,7 +157,7 @@ export function Merge({ task, dispatch }) {
             <dd>{read.pull.state}</dd>
           </dl>
           {tip && (
-            <p id="confirm-merge-note" className="confirm-note">
+            <p id={confirmId("merge", "note")} className="confirm-note">
               {tip}
             </p>
           )}

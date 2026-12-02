@@ -3,6 +3,7 @@
 // what both dialogs say about the server's answer.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog } from "@base-ui/react/dialog";
+import { cardId, confirmId } from "../ids.js";
 import { PathText } from "./Copy.jsx";
 import { GUARD } from "./guard.js";
 
@@ -55,7 +56,7 @@ export function Frame({ name, title, task, dispatch, safe, said, confirm, retry 
   // closed as the dialog took the focus.
   const stands = () => {
     const drawer = document.querySelector(".drawer");
-    const card = task && document.getElementById(`card-${task.short}`);
+    const card = task && document.getElementById(cardId(task.short));
     return (inDrawer.current ? (drawer ?? card) : (card ?? drawer)) ?? true;
   };
   // The Confirm leaves once the server answered it, or gives way to another step's. React detaches
@@ -71,29 +72,29 @@ export function Frame({ name, title, task, dispatch, safe, said, confirm, retry 
       <Dialog.Portal>
         <Dialog.Backdrop className="confirm-backdrop" />
         <Dialog.Popup
-          id={`confirm-${name}`}
+          id={confirmId(name)}
           className="confirm"
           initialFocus={keep}
           // Described by what the press would do, after the task it is about: what a screen reader
           // reads as the dialog opens.
-          aria-describedby={[task && `confirm-${name}-task`, effects].filter(Boolean).join(" ") || undefined}
+          aria-describedby={[task && confirmId(name, "task"), effects].filter(Boolean).join(" ") || undefined}
           // Back to the button that opened the dialog, so the focus is never dropped to the page.
           finalFocus={() => (opener.current?.isConnected ? opener.current : stands())}
         >
           <Dialog.Title className="confirm-title">{title}</Dialog.Title>
           {task && (
-            <Dialog.Description id={`confirm-${name}-task`} className="confirm-task">
+            <Dialog.Description id={confirmId(name, "task")} className="confirm-task">
               {task.title}
               {task.agent && ` · ${task.agent.label}`}
             </Dialog.Description>
           )}
           {children}
           {said.summary && (
-            <ul id={`confirm-${name}-summary`} className="confirm-summary" role="status">
+            <ul id={confirmId(name, "summary")} className="confirm-summary" role="status">
               {said.summary.map(({ line, warns }, at) => (
                 <li key={line} data-warns={warns || undefined}>
                   {warns && <span className="confirm-warn">Warning: </span>}
-                  {withPaths(line, `confirm-${name}-summary-${at}`)}
+                  {withPaths(line, confirmId(name, `summary-${at}`))}
                 </li>
               ))}
             </ul>
@@ -102,14 +103,14 @@ export function Frame({ name, title, task, dispatch, safe, said, confirm, retry 
             // The server's whole answer, a sentence for each step, kept for whoever wants it.
             <details className="confirm-details">
               <summary>Details</summary>
-              <p id={`confirm-${name}-said`} className="av-status confirm-said">
+              <p id={confirmId(name, "said")} className="av-status confirm-said">
                 {said.text}
               </p>
             </details>
           )}
           {said.text && !said.summary && (
             <p
-              id={`confirm-${name}-said`}
+              id={confirmId(name, "said")}
               className="av-status confirm-said"
               role={said.error ? "alert" : "status"}
               data-state={said.error ? "error" : undefined}
@@ -118,11 +119,11 @@ export function Frame({ name, title, task, dispatch, safe, said, confirm, retry 
             </p>
           )}
           <div className="confirm-buttons">
-            <Dialog.Close ref={keep} id={`confirm-${name}-keep`} className="av-button">
+            <Dialog.Close ref={keep} id={confirmId(name, "keep")} className="av-button">
               {safe}
             </Dialog.Close>
             {retry && (
-              <button type="button" id={`confirm-${name}-retry`} className="av-button" onClick={retry}>
+              <button type="button" id={confirmId(name, "retry")} className="av-button" onClick={retry}>
                 Retry
               </button>
             )}

@@ -10,6 +10,7 @@ import { Popover } from "@base-ui/react/popover";
 import { hover, openDrawer, select } from "../state/store.js";
 import { pageStops } from "./focus.js";
 import { Summary } from "./Summary.jsx";
+import { cardId, cardPart } from "../ids.js";
 
 const ALONE = { blockers: [] };
 
@@ -44,7 +45,7 @@ export const Card = memo(function Card({ task, dispatch, tag = "", picked = fals
     .join(" ");
   const body = (
     <div
-      id={`card-${task.short}`}
+      id={cardId(task.short)}
       className={classes}
       data-state={task.state}
       tabIndex={0}
@@ -94,7 +95,7 @@ export const Card = memo(function Card({ task, dispatch, tag = "", picked = fals
           </span>
         )}
         {task.pr && (
-          <span className="card-pr" id={`card-${task.short}-pr`}>
+          <span className="card-pr" id={cardPart(task.short, "pr")}>
             #{task.pr.number}
             {task.pr.state === "draft" && <span className="card-chip card-draft">Draft</span>}
           </span>
@@ -105,7 +106,7 @@ export const Card = memo(function Card({ task, dispatch, tag = "", picked = fals
           </span>
         )}
         {task.agent && <span className="card-chip card-agent">{task.agent.harness}</span>}
-        <span className="card-relation" id={`card-${task.short}-relation`}>
+        <span className="card-relation" id={cardPart(task.short, "relation")}>
           {tag}
         </span>
       </span>
