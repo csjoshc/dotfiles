@@ -75,6 +75,29 @@ BODY_WAIT = 10.0
 # no longer in flight after it, so a restart does not wait on it.
 HEAD_WAIT = 10.0
 _BLOCK = 1 << 16  # bytes of a body asked of the connection at a time
+# Bytes of a body av refuses unread that are read anyway before the refusal goes out, so a client still
+# writing it finishes and reads the answer instead of a reset. A larger body is refused unread.
+_DRAIN_CAP = 16 << 20
+# Seconds that drain may wait for the client to finish sending it.
+_DRAIN_WAIT = 1.0
+
+
+def _drain_body(handler: BaseHTTPRequestHandler, length: int) -> None:
+    """Read up to `length` bytes of a body av will not keep: the client's write completes, so the close
+    after the refusal does not reset it away. A client that stops sending is left to its own timeout."""
+    conn, left = handler.connection, length
+    waited = conn.gettimeout()
+    try:
+        conn.settimeout(_DRAIN_WAIT)
+        while left > 0:
+            got = cast(io.BufferedReader, handler.rfile).read(min(left, _BLOCK))
+            if not got:
+                return
+            left -= len(got)
+    except OSError:
+        pass
+    finally:
+        conn.settimeout(waited)
 
 
 def read_body(handler: BaseHTTPRequestHandler) -> dict[str, Any]:
@@ -89,6 +112,8 @@ def read_body(handler: BaseHTTPRequestHandler) -> dict[str, Any]:
     if not length:
         return {}
     if not 0 < length <= BODY_CAP:
+        # The client is still writing it: closing now resets the answer away. Read what it sent, bounded.
+        _drain_body(handler, min(length, _DRAIN_CAP))
         raise core.Refused(f"a body holds at most {BODY_CAP} bytes")
     sent = _sent(handler, length)
     if len(sent) != length:

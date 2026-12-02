@@ -37,6 +37,22 @@ _SAVED: dict[Path, dict[str, tuple[float, dict[str, Any] | core.Refused]]] = {}
 _IDS = threading.Lock()
 _ID_HELD = 300.0  # seconds a save's answer is remembered
 _ID_KEPT = 128  # per file
+_PAGES_KEPT = 4096  # page ids whose render and sequence are remembered
+_FILES_KEPT = 1024  # paths whose save answers are remembered
+
+
+def _trim(mapping: dict[str, Any], keep: int, served: set[str]) -> None:
+    """Drop the ids of pages av no longer serves, then the oldest, until `keep` are left: a page id
+    outlives its page in a long run, and a dict of them must not."""
+    if len(mapping) <= keep:
+        return
+    for page_id in list(mapping):
+        if len(mapping) <= keep:
+            return
+        if page_id not in served:
+            del mapping[page_id]
+    for page_id in list(mapping)[: len(mapping) - keep]:
+        del mapping[page_id]
 
 
 def _doc(row: str) -> Path:
@@ -149,6 +165,14 @@ def _keep(path: Path, sent: str | None, result: dict[str, Any] | core.Refused) -
         kept[sent] = (now, result)
         while len(kept) > _ID_KEPT:
             del kept[next(iter(kept))]
+        if len(_SAVED) > _FILES_KEPT:
+            for old in [p for p, answers in _SAVED.items() if p != path and not answers]:
+                del _SAVED[old]
+            for old in list(_SAVED):
+                if len(_SAVED) <= _FILES_KEPT:
+                    break
+                if old != path:
+                    del _SAVED[old]
 
 
 def drawn(path: Path) -> tuple[dict[str, Any], str]:
@@ -168,6 +192,7 @@ def drawn(path: Path) -> tuple[dict[str, Any], str]:
 
 
 def _deliver_riddle(page_ids: list[str], seqs: dict[str, int], event: dict[str, Any]) -> None:
+    served = set(registry.load_pages())
     with _SENDING:
         for page_id in page_ids:
             if seqs[page_id] < _SENT_SEQ.get(page_id, 0):
@@ -175,6 +200,8 @@ def _deliver_riddle(page_ids: list[str], seqs: dict[str, int], event: dict[str, 
             _SENT.pop(page_id, None)
             _SENT_SEQ[page_id] = seqs[page_id]
             deliver.publish(core.sign(page_id), "doc", event)
+        _trim(_SENT, _PAGES_KEPT, served)
+        _trim(_SENT_SEQ, _PAGES_KEPT, served)
 
 
 def _publish(page_ids: list[str], path: Path) -> None:
@@ -182,12 +209,14 @@ def _publish(page_ids: list[str], path: Path) -> None:
     that has not already been sent this revision (or a newer publish)."""
     if not page_ids:
         return
+    served = set(registry.load_pages())
     with _SENDING:
         seqs: dict[str, int] = {}
         for page_id in page_ids:
             seq = _STARTED.get(page_id, 0) + 1
             _STARTED[page_id] = seq
             seqs[page_id] = seq
+        _trim(_STARTED, _PAGES_KEPT, served)
     raw = path.read_bytes()
     if riddle_sent.layout(raw) == "riddle" and riddle.tell_doc_event(
         path, lambda event: _deliver_riddle(page_ids, seqs, event), raw=raw
@@ -203,6 +232,8 @@ def _publish(page_ids: list[str], path: Path) -> None:
             if not rendered or _SENT.get(page_id) != rendered:
                 _SENT[page_id] = rendered
                 deliver.publish(core.sign(page_id), "doc", event)
+        _trim(_SENT, _PAGES_KEPT, served)
+        _trim(_SENT_SEQ, _PAGES_KEPT, served)
 
 
 def publish(page_id: str, path: Path) -> None:

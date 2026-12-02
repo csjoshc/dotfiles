@@ -177,7 +177,10 @@ def harness_process() -> tuple[str, int] | None:
         return None
     table = {}
     for line in ps.stdout.splitlines():
-        child, parent, comm = line.split(None, 2)
+        parts = line.split(None, 2)
+        if len(parts) != 3:  # a line ps cut short is no process of the table
+            continue
+        child, parent, comm = parts
         table[int(child)] = (int(parent), os.path.basename(comm))
     pid = os.getppid()
     outermost = None
@@ -243,7 +246,10 @@ def pick_agent(block: str) -> str:
         die(f"several agents in this pane ({ids}); pass --agent <id>")
     for i, s in enumerate(sessions, 1):
         print(f"{i}. {s['id']}  {s.get('cwd') or ''}")
-    choice = input("agent # ")
+    try:
+        choice = input("agent # ")
+    except EOFError:  # the terminal closed its input: no choice, not a traceback
+        die("no such choice")
     try:
         n = int(choice)
     except ValueError:
@@ -669,8 +675,8 @@ def cmd_hook(args: argparse.Namespace) -> None:
             print(json.dumps({"decision": "block", "reason": text}))
         elif text:
             print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}))
-    except Exception:
-        pass  # a hook never breaks the session
+    except Exception as e:  # a hook never breaks the session, but one that fails silently cannot be fixed
+        print(f"av: hook {args.harness} {event or 'event'} failed: {e!r}", file=sys.stderr)
 
 
 def _is_av_server(pid: int) -> bool:
@@ -680,11 +686,14 @@ def _is_av_server(pid: int) -> bool:
     ps = subprocess.run(["ps", "-o", "args=", "-p", str(pid)], capture_output=True, text=True, timeout=5)
     if ps.returncode != 0:
         return False
-    tokens = ps.stdout.split()
-    return any(
-        os.path.basename(tokens[i]) in ("av.py", "av") and tokens[i + 1 : i + 3] == ["server", "run"]
-        for i in range(len(tokens) - 2)
-    )
+    argv = ps.stdout.split()
+    if not argv:
+        return False
+    program, start = os.path.basename(argv[0]), 0
+    if program.startswith("python") and len(argv) > 1:  # `python /repo/av/av.py server run`
+        program, start = os.path.basename(argv[1]), 1
+    # The words follow the program itself, never a later argument that merely spells them.
+    return program in ("av", "av.py") and argv[start + 1 : start + 3] == ["server", "run"]
 
 
 def _stop_server() -> None:

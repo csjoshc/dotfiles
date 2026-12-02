@@ -140,6 +140,40 @@ def test_the_session_is_the_outermost_freebuff_not_the_child_it_runs_a_command_i
     assert av.harness_process() == ("freebuff", 600)
 
 
+def test_harness_process_skips_a_ps_line_it_cannot_read(monkeypatch):
+    """A line ps cut short names no process: reading it must not fail every command's session lookup."""
+    table = "  500    10 node\nbroken\n  600   500 /Users/u/.config/manicode/freebuff\n  800   600 /bin/bash\n"
+    monkeypatch.setattr(av.subprocess, "run", lambda *args, **given: Namespace(stdout=table))
+    monkeypatch.setattr(av.os, "getppid", lambda: 800)
+    assert av.harness_process() == ("freebuff", 600)
+
+
+def test_a_closed_agent_choice_is_said_not_raised(monkeypatch, capsys):
+    monkeypatch.setattr(av, "api_get", lambda path: {"sessions": [{"id": "s1"}]})
+    monkeypatch.setattr(av.sys, "stdin", type("Tty", (), {"isatty": lambda self: True})())
+
+    def closed(prompt=""):
+        raise EOFError
+
+    monkeypatch.setattr("builtins.input", closed)
+    with pytest.raises(SystemExit) as stopped:
+        av.pick_agent("b1")
+    assert stopped.value.code == 1
+    assert "no such choice" in capsys.readouterr().err
+
+
+def test_a_hook_that_fails_is_said_and_does_not_break_the_turn(posted, monkeypatch, capsys):
+    def broke(path, body):
+        raise RuntimeError("server down")
+
+    monkeypatch.setattr(av, "api_post", broke)
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"hook_event_name": "UserPromptSubmit"})))
+    av.cmd_hook(Namespace(harness="claude"))
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert "av: hook claude UserPromptSubmit failed" in err and "server down" in err
+
+
 def test_prompt_hook_adds_the_requests_as_context(posted, monkeypatch, capsys):
     out = run_hook(monkeypatch, capsys, "claude", {"hook_event_name": "UserPromptSubmit", "session_id": "c1"})
     assert out == {
@@ -511,11 +545,20 @@ def test_pick_agent_accepts_valid_one_based_choices(monkeypatch):
         ("4242", Namespace(returncode=0, stdout="/usr/bin/sleep 60\n")),
         ("4242", Namespace(returncode=0, stdout="rex server run\n")),
         ("4242", Namespace(returncode=0, stdout="vim /path/to/av.py\n")),
+        ("4242", Namespace(returncode=0, stdout="/bin/sh -c echo av server run\n")),
         ("4242", Namespace(returncode=1, stdout="")),
         ("0", Namespace(returncode=0, stdout="/usr/bin/python3 /repo/av/av.py server run\n")),
         ("-1", Namespace(returncode=0, stdout="/usr/bin/python3 /repo/av/av.py server run\n")),
     ],
-    ids=["unrelated-process", "other-server-run", "editor-on-av", "missing-process", "zero-pid", "negative-pid"],
+    ids=[
+        "unrelated-process",
+        "other-server-run",
+        "editor-on-av",
+        "words-in-an-argument",
+        "missing-process",
+        "zero-pid",
+        "negative-pid",
+    ],
 )
 def test_server_stop_refuses_to_kill_unrelated_or_stale_pid(monkeypatch, capsys, pid_text, ps_result):
     pidfile = core.state_dir() / "server.pid"
@@ -537,7 +580,13 @@ def test_server_stop_refuses_to_kill_unrelated_or_stale_pid(monkeypatch, capsys,
     assert "not an av server" in capsys.readouterr().err
 
 
-def test_server_stop_signals_genuine_av_server_pid(monkeypatch, capsys):
+@pytest.mark.parametrize(
+    "line",
+    ["/usr/local/bin/av server run --listening 5 6 7\n", "/opt/venv/bin/python /repo/av/av.py server run --listening 5 6 7\n"],
+    ids=["the binary", "av.py"],
+)
+def test_server_stop_signals_genuine_av_server_pid(monkeypatch, capsys, line):
+    # red-first: exempt preservation; both the binary and the interpreter form were the server before.
     pidfile = core.state_dir() / "server.pid"
     pidfile.write_text("54321\n")
     killed: list[tuple[int, int]] = []
@@ -545,7 +594,7 @@ def test_server_stop_signals_genuine_av_server_pid(monkeypatch, capsys):
 
     def fake_run(cmd, **kwargs):
         seen_kwargs.append({"cmd": cmd, **kwargs})
-        return Namespace(returncode=0, stdout="/opt/venv/bin/python /repo/av/av.py server run --listening 5 6 7\n")
+        return Namespace(returncode=0, stdout=line)
 
     monkeypatch.setattr(av.subprocess, "run", fake_run)
     monkeypatch.setattr(av.os, "kill", lambda pid, sig: killed.append((pid, sig)))

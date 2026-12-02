@@ -12,6 +12,7 @@ import json
 import os
 import threading
 import unicodedata
+import weakref
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -19,6 +20,7 @@ from typing import Any
 
 from avlib import atomic
 from avlib.riddle import checks
+
 
 # One lock a thoughts file, by what a volume takes for one file, not by how its path is spelled:
 # the folder's device and inode, and the file's name folded for case and for Unicode form. A volume
@@ -28,7 +30,23 @@ from avlib.riddle import checks
 # It keeps the threads of one process apart, and one process is not every writer: a server whose
 # code changed serves until the next one says it serves (avlib/restart.py), so two av processes
 # may write one note. A write holds the lock on the note's folder too, which they share.
-_LOCKS: dict[tuple[int, int, str], threading.RLock] = {}
+class _NoteLock:
+    """A thoughts file's lock, held weakly by `_LOCKS`: a long run writes many notes, and an idle one leaves
+    the map. A write keeps the holder on its stack while it holds the lock."""
+
+    __slots__ = ("lock", "__weakref__")
+
+    def __init__(self) -> None:
+        self.lock = threading.RLock()
+
+    def __enter__(self) -> None:
+        self.lock.acquire()
+
+    def __exit__(self, *exc: object) -> None:
+        self.lock.release()
+
+
+_LOCKS: weakref.WeakValueDictionary[tuple[int, int, str], _NoteLock] = weakref.WeakValueDictionary()
 _MAKING = threading.Lock()  # held only while a lock is looked up or made
 
 
@@ -38,12 +56,12 @@ def folded(name: str) -> str:
     return unicodedata.normalize("NFD", unicodedata.normalize("NFD", name).casefold())
 
 
-def _locks(file: Path) -> tuple[threading.RLock, _Folder]:
+def _locks(file: Path) -> tuple[_NoteLock, _Folder]:
     folder = os.stat(file.parent)  # with no folder this raises, as taking the folder's lock would
     name = folded(file.name)
     with _MAKING:
         key = folder.st_dev, folder.st_ino
-        return _LOCKS.setdefault((*key, name), threading.RLock()), _FOLDERS.setdefault(key, _Folder())
+        return _LOCKS.setdefault((*key, name), _NoteLock()), _FOLDERS.setdefault(key, _Folder())
 
 
 @contextmanager
@@ -73,7 +91,7 @@ class _Folder:
         self.held = -1  # the folder's descriptor, open while `writes` is not 0
 
 
-_FOLDERS: dict[tuple[int, int], _Folder] = {}
+_FOLDERS: weakref.WeakValueDictionary[tuple[int, int], _Folder] = weakref.WeakValueDictionary()
 
 # The note whose `change` this thread is running, if any: a write from inside one is refused (`write`).
 _CHANGING = threading.local()

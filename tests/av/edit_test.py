@@ -4,6 +4,7 @@ and what it refuses, and the copy kept before a first save. Pure."""
 import contextlib
 import errno
 import functools
+import gc
 import hashlib
 import importlib
 import os
@@ -20,6 +21,17 @@ import pytest
 from avlib import edit
 
 pytestmark = pytest.mark.pure
+
+
+def test_a_paths_lock_leaves_the_map_when_no_save_holds_it(tmp_path: Path):
+    """A long run saves many paths: keeping a lock for each for good is a map that only grows."""
+    held = edit._lock(tmp_path / "a.md")
+    assert edit._lock(tmp_path / "a.md") is held
+    with held:  # the save's own holder keeps the entry while it holds the lock
+        assert edit._lock(tmp_path / "a.md") is held
+    del held
+    gc.collect()
+    assert len(edit._LOCKS) == 0
 
 BOM = b"\xef\xbb\xbf"
 OLD = 1_600_000_000  # a modification time no write of today gives

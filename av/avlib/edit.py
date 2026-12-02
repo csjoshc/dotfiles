@@ -29,6 +29,7 @@ import os
 import re
 import stat
 import threading
+import weakref
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -44,7 +45,25 @@ _COPY = re.compile(r"[0-9a-f]{16}-.+", re.DOTALL)
 # Held for a moment: to find a path's lock, and to change what stands under backups/, so that a sweep
 # cannot delete a copy a save has just put at its name.
 _GUARD = threading.Lock()
-_LOCKS: dict[Path, threading.Lock] = {}
+
+
+class _PathLock:
+    """A path's lock, held weakly by `_LOCKS`: a long run saves many paths, and an idle one leaves the map.
+    A save keeps the holder on its stack while it holds the lock, so the entry cannot go under it."""
+
+    __slots__ = ("lock", "__weakref__")
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+
+    def __enter__(self) -> None:
+        self.lock.acquire()
+
+    def __exit__(self, *exc: object) -> None:
+        self.lock.release()
+
+
+_LOCKS: weakref.WeakValueDictionary[Path, _PathLock] = weakref.WeakValueDictionary()
 # The names of the copies this server run has made and no sweep has deleted since: a new process, or a reload
 # of this module, starts with none. A name and not the doc's path, so the sweep can take one back.
 _COPIED: set[str] = set()
@@ -163,10 +182,13 @@ def _lines(text: str) -> list[bytes]:
     return text.encode().split(b"\n") if text else []
 
 
-def _lock(path: Path) -> threading.Lock:
-    """The one lock of a path, held for a save's read, check and write."""
+def _lock(path: Path) -> _PathLock:
+    """The one lock of a path, held for a save's read, check and write; forgotten once no save holds it."""
     with _GUARD:
-        return _LOCKS.setdefault(path, threading.Lock())
+        found = _LOCKS.get(path)
+        if found is None:
+            found = _LOCKS[path] = _PathLock()
+        return found
 
 
 def _refused(said: str, changed: bool = False) -> dict[str, Any]:
