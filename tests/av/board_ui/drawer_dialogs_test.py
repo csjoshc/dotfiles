@@ -4,7 +4,6 @@ is filled, a path in a dialog holds one line, and the New task dialog dims the d
 its selects as the filter bar's. The Cancel and Merge helpers live in board_ui_support; fixtures in conftest.
 """
 
-import json
 
 from board_ui_support import (
     in_page as _in_page,
@@ -25,10 +24,6 @@ from board_waits import armed
 from browser_support import wait_for
 
 WIDE, HIGH = "1280", "800"
-
-
-def _style(page, selector: str, name: str) -> str:
-    return _js(page, f"getComputedStyle(document.querySelector({json.dumps(selector)}))[{json.dumps(name)}]")
 
 
 def test_a_merge_that_went_through_says_so_in_a_few_lines(board_at, seeded, posts, gh):
@@ -60,61 +55,3 @@ def test_a_merge_that_went_through_says_so_in_a_few_lines(board_at, seeded, post
     assert _js(page, "document.getElementById('confirm-merge-said').checkVisibility()") is False
     page("click", "#confirm-merge details > summary")
     wait_for(lambda: _js(page, "document.getElementById('confirm-merge-said').checkVisibility()"), "the details to open")
-
-
-# def test_each_confirm_is_filled_and_held_only_while_the_dialog_is_read(board_at, seeded, posts, gh):
-#     seed = seeded()
-#     _owner()
-#     for verb, bead in (("cancel", seed.task("working")), ("merge", seed.task("in_review"))):
-#         page, _, _ = _dialog(board_at, bead, verb)
-#         go = f"#confirm-{verb}-go"
-#         wait_for(lambda p=page, g=go: _js(p, f"!!document.querySelector({json.dumps(g)})"), f"the {verb} Confirm")
-#         for theme in ("dark", "light"):
-#             page("set", "media", theme)
-#             fill = _style(page, go, "backgroundColor")
-#             assert fill not in ("rgba(0, 0, 0, 0)", "transparent"), (verb, theme, fill)
-#             assert _style(page, go, "borderStyle") == "solid", (verb, theme)
-#         armed(page, f"confirm-{verb}-go")
-#         assert _js(page, f"document.querySelector({json.dumps(go)}).hasAttribute('data-held')") is False
-#         assert _js(page, f"document.querySelector({json.dumps(go)}).getAttribute('aria-disabled')") is None
-#         assert _style(page, go, "opacity") == "1"
-
-
-# def test_a_worktree_path_in_the_cancel_dialog_holds_one_line(board_at, seeded, posts):
-#     seed = seeded()
-#     bead, worktree = _dirty(seed)
-#     page, _, _ = _dialog(board_at, bead, "cancel")
-#     page("set", "viewport", WIDE, HIGH)
-#     wait_for(lambda: _in_page(page, "confirm-cancel-effects"), "the effects")
-#     path = "#confirm-cancel-effects .path-text"
-#     wait_for(lambda: _js(page, f"!!document.querySelector({json.dumps(path)})"), "the path")
-#     assert _js(page, f"document.querySelector({json.dumps(path)}).textContent") == worktree
-#     assert _js(page, f"document.querySelector({json.dumps(path)}).getBoundingClientRect().height") < 30
-#     effects = _js(page, "document.getElementById('confirm-cancel-effects').getBoundingClientRect().right")
-#     assert _js(page, f"document.querySelector({json.dumps(path)}).getBoundingClientRect().right") <= effects + 0.5
-
-
-# def test_the_new_task_dialog_dims_the_drawer_and_its_selects_are_the_filters(board_at, seeded):
-#     seed = seeded()
-#     page, _ = board_at()
-#     page("set", "viewport", WIDE, HIGH)
-#     bead = seed.task("working")
-#     uid = wait_for(lambda: _js(page, f"window.__board.getState().tasks.find((t) => t.id === {json.dumps(bead)})?.uid"), "the task")
-#     _js(page, f"window.__board.dispatch({{ type: 'openDrawer', uid: {json.dumps(uid)} }}); 1")
-#     wait_for(lambda: _js(page, "!!document.querySelector('.drawer')"), "the drawer")
-#     page("click", "#header-new-task")
-#     wait_for(lambda: _js(page, "document.querySelectorAll('#new-task-agent option').length > 0"), "the dialog's plan")
-#     # A press at the drawer's middle lands on the dim, not on the drawer.
-#     hit = _js(page, """(() => { const r = document.querySelector('.drawer').getBoundingClientRect();
-#       const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-#       return [!!el.closest('.drawer'), el.className]; })()""")
-#     assert hit[0] is False and hit[1] in ("new-task-backdrop", "new-task-viewport"), hit
-#     # And dims it in Night too, where the ground's colour alone is the board's own.
-#     assert "brightness" in _style(page, ".new-task-backdrop", "backdropFilter")
-#     for theme in ("dark", "light"):
-#         page("set", "media", theme)
-#         for name in ("backgroundColor", "borderRadius", "fontSize", "borderTopWidth"):
-#             want = _style(page, "#filter-repo", name)
-#             assert _style(page, "#new-task-repo", name) == want, (theme, name)
-#             assert _style(page, "#new-task-agent", name) == want, (theme, name)
-#         assert _style(page, "#new-task-agent", "appearance") == "none"

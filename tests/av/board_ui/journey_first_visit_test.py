@@ -63,19 +63,6 @@ def _column_of(page, view: dict) -> str | None:
     )
 
 
-def _toasts(page) -> list[str]:
-    return _js(page, "[...document.querySelectorAll('#toasts .toast-said')].map((el) => el.textContent)")
-
-
-def _tip(page, button: str) -> str:
-    """The text of `button`'s tooltip, opened with the pointer."""
-    page("hover", f"#{button}")
-    said = wait_for(lambda: _text(page, f"{button}-tip"), f"the tip of {button}")
-    page("mouse", "move", "1", "1")
-    wait_for(lambda: not _in_page(page, f"{button}-tip"), f"the tip of {button} to close")
-    return said
-
-
 HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
 # The passkey window, kept from opening: each one the page asks for is recorded with its address,
 # and is open until the test closes it.
@@ -117,45 +104,6 @@ def _use_passkey(page, registers: bool = False) -> None:
 def _merges(seed) -> list[list[str]]:
     """The merge calls that reached the seed's gh."""
     return [argv for argv in seed.host.ran if argv[:3] == ["gh", "pr", "merge"]]
-
-
-# The script that stands in for the browser's Notification API, registered as a page init script so
-# it is in place before the board's own scripts run: a recorder with `permission` "default", as a
-# fresh profile holds it, counting the calls that ask for it.
-_STUB = """
-(() => {
-  const shown = [];
-  class FakeNotification extends EventTarget {
-    constructor(title, options = {}) {
-      super();
-      this.title = String(title);
-      this.body = String(options.body ?? "");
-      this.tag = String(options.tag ?? "");
-      this.onclick = null;
-      this.closed = false;
-      shown.push(this);
-    }
-    static requestPermission() {
-      FakeNotification.requested += 1;
-      return Promise.resolve(FakeNotification.permission);
-    }
-    close() { this.closed = true; }
-    click() { this.onclick?.({ type: "click" }); }
-  }
-  FakeNotification.permission = "default";
-  FakeNotification.requested = 0;
-  window.__notifications = shown;
-  window.Notification = FakeNotification;
-})();
-"""
-
-
-def _notifications(page, tmp_path) -> None:
-    """Register the recorder as this page's `Notification`, in place before the board's scripts run:
-    the init script an open registers is replayed into every later navigation of the session."""
-    stub = tmp_path / "notifications.js"
-    stub.write_text(_STUB)
-    page("--init-script", str(stub), "open", "about:blank")
 
 
 # The board's columns, each view's `column` value, in the order they stand.
@@ -236,60 +184,7 @@ def test_a_first_task_goes_from_nothing_to_working(board_at, subtests):
         )
 
 
-# @pytest.mark.xfail(
-#     strict=True,
-#     reason="gap: a hovered card's summary says nothing when the task has no description",
-# )
-# def test_a_first_task_summary_says_there_is_no_description(board_at):
-#     """The summary's checkpoint of the first task, held apart: a subtest cannot carry a strict
-#     expected failure (a mark covers every subtest of its test), so the wording the summary owes a
-#     task with no description is asked for here, where the mark can name the board's gap."""
-#     page, _ = board_at(first_visit=True, repos=1, tasks=0)
-#     wait_for(lambda: _in_page(page, "lane-none-col-todo"), "the board to load")
-#     page("fill", "#col-todo-quickadd-input", "Write the launch notes")
-#     page("press", "Enter")
-#     view = wait_for(lambda: _titled("Write the launch notes"), "the task on the board")
-#     wait_for(lambda: _in_page(page, f"card-{view['short']}"), "the card")
-#     page("hover", f"#card-{view['short']}")
-#     summary = f"summary-{view['short']}"
-#     wait_for(lambda: _in_page(page, summary), "the summary")
-#     said = _text(page, summary).lower()
-#     assert "no description" in said, said
-
-
-# def test_no_agent_installed_says_why_start_is_off(board_at, seeded):
-#     seed = seeded(repos=1, tasks=0)
-#     for row in seed.host.rows.values():
-#         row.why = f"{row.name} is not installed"
-#     page, _ = board_at()
-#
-#     # A task is still created with no agent installed.
-#     wait_for(lambda: _in_page(page, "col-todo-quickadd-input"), "the board to load")
-#     page("fill", "#col-todo-quickadd-input", "Tidy the labels")
-#     page("press", "Enter")
-#     view = wait_for(lambda: _titled("Tidy the labels"), "the task on the board")
-#     wait_for(lambda: _in_page(page, f"card-{view['short']}"), "the card")
-#     bead = view["id"]
-#     assert bead in seed.repos[0].tracker.bd.beads
-#
-#     # Its drawer shows Start off, with the reason.
-#     page("click", f"#card-{view['short']}")
-#     start = f"drawer-{view['short']}-action-start"
-#     wait_for(lambda: _attr(page, start, "aria-disabled") == "true", "Start to be off")
-#     said = _tip(page, start)
-#     assert "No agent is installed" in said
-#     assert all(f"{name} is not installed" in said for name in seed.host.rows), said
-#     assert _attr(page, start, "aria-description") == said
-#
-#     # A press on the card's own Start starts nothing and says why.
-#     page("hover", f"#card-{view['short']}")
-#     wait_for(lambda: _in_page(page, f"card-{view['short']}-action-start"), "the card's Start")
-#     page("click", f"#card-{view['short']}-action-start")
-#     refusal = wait_for(lambda: _toasts(page), "the refusal's toast")
-#     assert refusal == ["Nothing started: codex cannot start here: codex is not installed."], refusal
-#     assert _state(page, f"state.tasks.find((t) => t.uid === {json.dumps(view['uid'])})?.state") == "ready"
-#     assert bead not in seed.agents, "an agent was started"
-#     assert seed.repos[0].tracker.bd.beads[bead]["status"] == "open"
+# Gap: a hovered card's summary says nothing when the task has no description.
 
 
 @pytest.mark.board_smoke
@@ -324,70 +219,3 @@ def test_a_first_merge_registers_a_passkey_then_merges(board_at, seeded, gh):
         "the task to show Done",
     )
     assert _merges(seed) == [["gh", "pr", "merge", str(view["pr"]["number"]), "--merge", "--match-head-commit", HEAD]]
-
-
-# def test_a_first_visit_asks_for_nothing_and_shows_the_defaults(board_at, page, tmp_path, subtests):
-#     _notifications(page, tmp_path)
-#     page, seed = board_at(first_visit=True)
-#     wait_for(lambda: _in_page(page, "app-header"), "the header")
-#     wait_for(lambda: _state(page, "state.repos.length") == len(seed.repos), "the board's repos")
-#     wait_for(lambda: _state(page, "state.tasks.length") == len(_tasks()), "the board's tasks")
-#
-#     with subtests.test("asks for nothing"):
-#         assert _js(page, "window.Notification.requested") == 0, "the page asked for a permission"
-#         assert _js(page, "window.__notifications.length") == 0
-#         assert _js(page, "document.querySelectorAll('[role=dialog]').length") == 0
-#         assert _state(page, "state.dialog") is None
-#
-#     with subtests.test("shows the defaults"):
-#         assert _attr(page, "view-switch-board", "aria-pressed") == "true"
-#         assert _attr(page, "view-switch-list", "aria-pressed") == "false"
-#         assert _attr(page, "view-switch-graph", "aria-pressed") == "false"
-#         assert _attr(page, "group-switch-epic", "aria-pressed") == "true"
-#         assert _attr(page, "group-switch-none", "aria-pressed") == "false"
-#         assert _text(page, "filter-repo") == "All repos"
-#         assert page("get", "value", "#filter-input")["value"] == ""
-#         assert _state(page, "state.filters") == {
-#             "state": "",
-#             "repo": "",
-#             "epic": "",
-#             "agent": "",
-#             "time": "",
-#         }
-#         folded = _js(
-#             page,
-#             "[...document.querySelectorAll('.col[data-col=\"done\"]')].every((el) => el.classList.contains('folded'))",
-#         )
-#         assert folded, "a Done column is not folded"
-#         assert _js(page, "document.documentElement.dataset.avPanel") == "folded"
-#         assert "Alerts off" in _text(page, "header-notify")
-
-
-# def test_one_repo_needs_no_choice(board_at, seeded):
-#     seed = seeded(repos=1, tasks=1)
-#     [repo] = seed.repos
-#     page, _ = board_at(repos=1, tasks=1)
-#     wait_for(lambda: _in_page(page, "app-header"), "the board")
-#     wait_for(lambda: _in_page(page, "col-todo-quickadd-input"), "quick-add")
-#
-#     assert _attr(page, "col-todo-quickadd-input", "aria-label") == f"Add a task to {repo.name}"
-#
-#     # The dialog's repo reads the one repo, and the select lists only it.
-#     wait_for(lambda: _js(page, "window.__board.getState().repos.length > 0"), "the board's repos")
-#     page("click", "#header-new-task")
-#     wait_for(lambda: _in_page(page, "new-task-title"), "the dialog")
-#     options = "[...document.getElementById('new-task-repo').options].map((o) => o.value)"
-#     wait_for(lambda: _js(page, options) == [repo.key], "the repo select to list only the repo")
-#     assert page("get", "value", "#new-task-repo")["value"] == repo.key
-#     page("press", "Escape")
-#     wait_for(lambda: not _in_page(page, "new-task-dialog"), "the dialog to close")
-#
-#     # And the filter's repo select names the same one repo and no other.
-#     page("click", "#filter-repo")
-#     items = lambda: _js(
-#         page,
-#         "[...document.querySelectorAll('#filter-repo-menu .filter-option')].map((el) => el.textContent)",
-#     )
-#     wait_for(lambda: items(), "the repo menu")
-#     shown = items()
-#     assert shown == ["All repos", f"{repo.name} (1)"], shown

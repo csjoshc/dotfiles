@@ -27,7 +27,6 @@ from browser_support import make_fixtures, wait_for
 from fake_acp import FakeAgent
 
 HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
-COLUMNS = ("todo", "working", "needs_you", "in_review", "done")
 WINDOWS = (
     "window.opened = []; window.open = (address) => { const win = { address, closed: false,"
     " focus() {}, close() { this.closed = true; } }; window.opened.push(win); return win; }; 1"
@@ -87,11 +86,6 @@ def _card(page, short: str) -> tuple | None:
 
 def _moves(page, short: str, column: str, state: str) -> None:
     wait_for(lambda: _card(page, short) == (column, state), f"card-{short} to show {state} in {column}")
-
-
-def _counts(page) -> dict[str, int]:
-    count = "(el) => [el.dataset.col, Number(el.querySelector('.col-count').textContent)]"
-    return _js(page, f"Object.fromEntries([...document.querySelectorAll('.col-head')].map({count}))")
 
 
 def _chip(page, drawer: str) -> str:
@@ -238,19 +232,6 @@ def _open(page, short: str) -> str:
     wait_for(lambda: _in_page(page, f"{drawer}-actions"), f"{drawer} to open")
     _leave(page, short)
     return drawer
-
-
-def _started(seed, bead: str, status: str, repo) -> None:
-    project = repo.project
-    shows = board.state._AGENT_STATES[status]
-    assert act.step(project, "start", bead).done
-    seed.until(f"{bead} is {status}", lambda: acp.held(project).get(bead, {}).get("status") == status)
-
-    def shown() -> bool:
-        tasks = views.snapshot(joined.gather())["tasks"]
-        return any(view["id"] == bead and view["state"] == shows for view in tasks)
-
-    wait_for(shown, f"the board to show {bead} as {shows}")
 
 
 def _waits(fake, process, gate: threading.Event) -> bool:

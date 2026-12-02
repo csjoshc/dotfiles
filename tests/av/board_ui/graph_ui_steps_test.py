@@ -38,13 +38,3 @@ def test_the_drawer_steps_down_a_list_sorted_by_a_header(board_at):
     assert _steps(page, f"row-{rows[0]}", 5) == rows[1:6]
 
 
-# def test_the_drawer_steps_through_the_roomy_graph_in_tab_order(board_at):
-#     page, _seed = board_at("view=graph")
-#     page("set", "viewport", "1280", "800")
-#     wait_for(lambda: _in_page(page, "graph-loose-head"), "the unlinked rows")
-#     nodes = _js(page, "[...document.querySelectorAll('.graph-node')].map((el) => el.id.slice(5))")
-#     # From the last linked node into the first unlinked row, and along it.
-#     head = _js(page, "document.getElementById('graph-loose-head').getBoundingClientRect().top")
-#     linked = _js(page, f"[...document.querySelectorAll('.graph-node')].filter((el) => el.getBoundingClientRect().top < {json.dumps(head)}).length")
-#     start = linked - 2
-#     assert _steps(page, f"node-{nodes[start]}", 4) == nodes[start + 1 : start + 5]
