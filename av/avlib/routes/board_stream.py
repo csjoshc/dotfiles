@@ -40,6 +40,10 @@ _FILLING: dict[str, threading.Event] = {}
 _OPENING: set[queue.Queue] = set()
 _LOCK = threading.Lock()
 _FILL_WAIT = 20.0
+# Counts the publishes which changed _LAST: a fallback snapshot gathered while one ran is out of date.
+_REVISION = 0
+# Gathers of a fallback snapshot tried before the last one stands, so churn on the board cannot loop.
+FALLBACK_TRIES = 3
 
 
 def looked(project: Path, data: dict, changed: Callable[[Path], None]) -> None:
@@ -103,25 +107,38 @@ def open_stream(q: queue.Queue) -> None:
         _OPENING.add(q)
     try:
         _fill(found)
+        snap = _opening_snapshot(found)
+        with _LOCK:
+            q.put_nowait(("snapshot", snap))
+            _OPENING.discard(q)
+    finally:
+        with _LOCK:
+            _OPENING.discard(q)
+
+
+def _opening_snapshot(found: dict[Path, str]) -> dict[str, Any]:
+    """The snapshot a stream opens with: the views kept when every repo has them, else a fresh gather.
+    The gather runs outside _LOCK — it reads and shapes every repo's kept snapshot text, long enough to
+    hold back every look's events — and again when a look kept newer views meanwhile, so the snapshot is
+    never older than an event already on the queue. It is put under _LOCK, ahead of the look's next ones."""
+    gathered: dict[str, Any] = {}
+    for _ in range(FALLBACK_TRIES):
         with _LOCK:
             if set(found.values()) <= set(_LAST):
                 tasks = [view for key in found.values() for view in _LAST[key]["tasks"].values()]
-                snap = {
+                return {
                     "version": 1,
                     "repos": [_LAST[key]["repo"] for key in found.values()],
                     "tasks": tasks,
                     "epics": views.epics(tasks),
                     "rules": views.rules(),
                 }
-            else:
-                # The lock is held across this collect on purpose: it keeps the snapshot ahead of a look's
-                # diffs, and it runs only when a repo's collect just failed.
-                snap = {**views.snapshot(joined.gather()), "rules": views.rules()}
-            q.put_nowait(("snapshot", snap))
-            _OPENING.discard(q)
-    finally:
+            revision = _REVISION
+        gathered = {**views.snapshot(joined.gather()), "rules": views.rules()}
         with _LOCK:
-            _OPENING.discard(q)
+            if _REVISION == revision:
+                return gathered
+    return gathered
 
 
 def _fill(found: dict[Path, str]) -> None:
@@ -250,6 +267,7 @@ def _keep(key: str, name: str, data: dict) -> list[tuple[str, dict]]:
     """The events between the views last published of `key` and the snapshot of its `data`, which
     takes their place. The caller holds _LOCK, and publishes the events or not: a collect made for
     a connection's snapshot is told by the snapshot itself."""
+    global _REVISION
     snap = views.snapshot([(key, name, data)])
     entry = snap["repos"][0]
     new = {v["uid"]: v for v in snap["tasks"]}
@@ -258,12 +276,16 @@ def _keep(key: str, name: str, data: dict) -> list[tuple[str, dict]]:
     # A card's element slug is unique across the repos: views.shorts resolves one two repos'
     # views share on both, over the slugs as they were taken — so the stored views' `short` is
     # put back to its raw first, the resolution they would already carry showing no collision.
-    others = [v for k, repo in _LAST.items() if k != key for v in repo["tasks"].values()]
-    told = [v["short"] for v in others]
+    # A copy replaces the stored view: a payload already published must not change under it.
+    before = [v for k, repo in _LAST.items() if k != key for v in repo["tasks"].values()]
+    told = [v["short"] for v in before]
+    others = []
     for k, repo in _LAST.items():
         if k != key:
             for uid, view in repo["tasks"].items():
-                view["short"] = repo["raw"][uid]
+                raw_view = {**view, "short": repo["raw"][uid]}
+                repo["tasks"][uid] = raw_view
+                others.append(raw_view)
     views.shorts([*others, *new.values()])
     events = view_changes.changes(old["tasks"] if old else {}, new)
     # A collision this repo made or ended moves another repo's short too: its card is told again.
@@ -271,4 +293,5 @@ def _keep(key: str, name: str, data: dict) -> list[tuple[str, dict]]:
     if old is None or old["repo"]["error"] != entry["error"] or old["repo"]["findings"] != entry["findings"]:
         events.append(("repo", {"repo": entry}))
     _LAST[key] = {"repo": entry, "tasks": new, "raw": raw}
+    _REVISION += 1
     return events

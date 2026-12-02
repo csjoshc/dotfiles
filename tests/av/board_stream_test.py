@@ -55,6 +55,17 @@ def _shorts(sent: list[tuple[str, dict]]) -> dict[str, str]:
     return {p["task"]["uid"]: p["task"]["short"] for e, p in sent if "task" in p}
 
 
+def test_a_view_already_published_is_not_changed_by_a_later_diff(published):
+    """A payload put on a subscriber's queue is serialized by another thread: a later diff must not
+    rewrite its `short` in place."""
+    root, sent = published
+    board_stream.looked(root / "north", _shape([_issue("aa-1.2")]), lambda project: None)
+    payload = sent[0][1]["task"]
+    assert payload["short"] == "1-2"
+    board_stream.looked(root / "south", _shape([_issue("bb-1.2")]), lambda project: None)
+    assert payload["short"] == "1-2", "a diff changed a view already published"
+
+
 def test_a_short_another_repo_now_shares_is_told_for_both_repos_cards(published):
     root, sent = published
     board_stream.looked(root / "north", _shape([_issue("aa-1.2")]), lambda project: None)
@@ -146,6 +157,23 @@ def test_a_look_while_a_stream_opens_reaches_the_page_after_the_snapshot(opening
     told = [written.event, *(event for event, _ in held[0].queue)]
     assert "task" in told, told
     assert told.index("snapshot") < told.index("task"), told
+
+
+def test_the_fallback_snapshot_is_gathered_outside_the_lock(opening, monkeypatch):
+    """A repo's collect that fails falls back to a gather: it reads every kept snapshot text, long
+    enough to hold back every look's events if it ran under the lock."""
+    monkeypatch.setattr(joined, "collected", lambda project: None)
+    held: list[bool] = []
+
+    def gather():
+        held.append(board_stream._LOCK.locked())
+        return []
+
+    monkeypatch.setattr(joined, "gather", gather)
+    q: queue.Queue = queue.Queue()
+    board_stream.open_stream(q)
+    assert q.get_nowait()[0] == "snapshot"
+    assert held == [False]
 
 
 def test_a_snapshot_that_raises_leaves_no_subscriber(opening, monkeypatch):

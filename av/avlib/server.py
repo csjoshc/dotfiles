@@ -299,6 +299,8 @@ ACCEPT_WAIT = 0.1
 LAST_REQUEST = 0.3
 # Seconds of each look of the watch spent waiting for an idle moment, when a restart is wanted.
 IDLE_WATCH = 0.5
+# Seconds a handover waits for the requests it took to be answered before it leaves anyway.
+DRAIN = 10.0
 
 
 def in_flight() -> int:
@@ -330,9 +332,20 @@ def restart_when_idle(wait: float = 0.0) -> None:
     for httpd in _LISTENING:
         httpd.shutdown()  # the socket stays open: what queues on it is the next process's to accept
     time.sleep(LAST_REQUEST)
-    while common.flying():  # the requests it took; a turn begun since is cut as the agents end with this process
-        time.sleep(0.02)
+    left = drain(time.monotonic() + DRAIN)
+    if left:  # a request that never ends must not keep this process here, nor the next one waiting
+        print(f"av: retiring with {left} request{'' if left == 1 else 's'} unanswered after {DRAIN:.0f}s", flush=True)
     _RETIRED.set()
+
+
+def drain(until: float) -> int:
+    """Wait for the requests this process took to be answered, and stop at `until`: how many were left.
+    A turn begun since is cut as the agents end with this process, so only requests count here."""
+    while common.flying():
+        if time.monotonic() >= until:
+            return common.flying()
+        time.sleep(0.02)
+    return 0
 
 
 # The agents a process that handed over held, in av's state directory: {"at": epoch seconds, "agents": acp.live()}.
