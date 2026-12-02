@@ -26,6 +26,7 @@ Runner = Callable[[list[str]], tuple[bool, str]]
 TIMEOUT = 15
 # The metadata key a touch writes its time to.
 TOUCHED = "todo_touched"
+PR_HEAD = "todo_pr_head"
 # The run record's names are av's, owned by av/avlib/runs.py (RUN_KEYS, DRIVER, TODO_DRIVE). link-ok:
 # skills/ may not import av, so /todo copies the names it writes; test_run_record.py holds the copy
 # equal to its owner.
@@ -142,9 +143,9 @@ def release(run: Runner, bead: str) -> Step:
 BLOCKED_CLOSE = re.compile(r"cannot close blocked issue: .+ is blocked by \[")
 
 
-def close(run: Runner, bead: str, reason: str) -> Step:
+def close(run: Runner, bead: str, reason: str, *, force_blocked: bool = True) -> Step:
     did = _did(bead, run(["close", bead, "--reason", reason]))
-    if not did.happened and BLOCKED_CLOSE.search(did.reason):
+    if force_blocked and not did.happened and BLOCKED_CLOSE.search(did.reason):
         did = _did(bead, run(["close", bead, "--reason", reason, "--force"]))
     return did
 
@@ -154,9 +155,11 @@ def reopen(run: Runner, bead: str) -> Step:
     return _did(bead, run(["reopen", bead]))
 
 
-def link(run: Runner, bead: str, pull: int) -> Step:
-    """The pull request the bead tracks, as the `gh-<n>` the board reads."""
-    return _did(bead, run(["update", bead, "--external-ref", f"gh-{pull}"]))
+def link(run: Runner, bead: str, pull: int, checkpoint: str = "") -> Step:
+    """Link the pull and its local head checkpoint in the same update."""
+    ref = f"gh-{pull}"
+    metadata = ["--set-metadata", f"{PR_HEAD}={ref}:{checkpoint}"] if checkpoint else []
+    return _did(bead, run(["update", bead, "--external-ref", ref, *metadata]))
 
 
 def retitle(run: Runner, bead: str, title: str) -> Step:
@@ -180,8 +183,10 @@ def mark(run: Runner, bead: str, pairs: list[tuple[str, str]]) -> Step:
 
 
 def touch(run: Runner, bead: str, at: str) -> Step:
-    """Moves the bead's update time, which is how a claim shows it is alive. bd moves it only when a
-    field changes (a claim repeated by its holder changes none), so `at` must differ from the last touch."""
+    """Renew the holder's node-local lease and publish the touch time for the board."""
+    renewed = _did(bead, run(["heartbeat", bead]))
+    if not renewed.happened:
+        return renewed
     return _did(bead, run(["update", bead, "--set-metadata", f"{TOUCHED}={at}"]))
 
 

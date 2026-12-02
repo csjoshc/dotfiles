@@ -38,10 +38,10 @@ class FakeBeads:
                 return self._create(title, "task", parent, spec)
             case ["dep", *which]:
                 return self._dep(which)
-            case ["update" | "note" | "unclaim" | "close" | "reopen", bead, *_] if bead not in self.beads:
+            case ["update" | "note" | "unclaim" | "close" | "reopen" | "heartbeat", bead, *_] if bead not in self.beads:
                 return False, f'no issue found matching "{bead}"'
-            case ["update", bead, *change]:
-                return self._update(self.beads[bead], change)
+            case [("update" | "heartbeat") as command, bead, *change]:
+                return self._update(self.beads[bead], ["--heartbeat"] if command == "heartbeat" else change)
             case ["note", bead, text]:
                 return self._note(self.beads[bead], text)
             case ["unclaim", bead]:
@@ -70,8 +70,13 @@ class FakeBeads:
         match change:
             case ["--claim"]:
                 return self._claim(b)
+            case ["--heartbeat"]:
+                return self._heartbeat(b)
             case ["--external-ref", ref]:
                 return self._set(b, external_ref=ref)
+            case ["--external-ref", ref, "--set-metadata", pair]:
+                key, _, value = pair.partition("=")
+                return self._set(b, external_ref=ref, metadata={**b.get("metadata", {}), key: _meta_value(value)})
             case ["--title", title]:
                 return self._set(b, title=title)
             case ["--type", kind]:
@@ -145,6 +150,13 @@ class FakeBeads:
         if b["status"] == "open":
             return self._set(b, status="in_progress", assignee="tester", started_at=self.now.isoformat())
         return self._set(b)
+
+    def _heartbeat(self, b: dict) -> tuple[bool, str]:
+        if b["status"] != "in_progress":
+            return False, f"Error: heartbeat {b['id']}: issue not claimable: {b['id']} status {b['status']}"
+        if b.get("assignee") != "tester":
+            return False, f"Error: heartbeat {b['id']}: issue already claimed by {b.get('assignee')}"
+        return True, ""
 
     def _note(self, b: dict, text: str) -> tuple[bool, str]:
         if not text.strip():

@@ -66,8 +66,8 @@ Claim only the tickets you can start now, and prefer a fresh worktree for a retr
 `record` saves returned results and verdicts, read with `--file` from the result file each brief names; `brief` generates review and gate prompts.
 `land` prepares a scratch candidate, then validates the agent's external test log before advancing the feature branch.
 The helper never runs agents, suites or waits; wave selection, evidence judgment and escalation stay with the orchestrator.
-A drive shows on the beads board by itself; a failed bead step only warns; `status` redoes it.
-`link <dag> <pr>` puts its pull request on the epic.
+`status` retries failed bead updates, renews node-local leases, and checks finished plans for merged PRs.
+`link <dag> <pr>` updates the board after opening the PR or pushing a rebased head.
 `append <dag> <ticket-file> --reason <text> [--after <id>]` adds a written ticket to the plan.
 `cancel <dag> <id> --reason <text> [--with-dependents]` retires a ticket that will not be built.
 `status` prints `Growth: original=<n> added=<n> cancelled=<n>`; `stats` reports the same counts per plan.
