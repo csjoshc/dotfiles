@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-type _Tok = tuple[str, str, int]
+_Tok = tuple[str, str, int]
 
 JS_EXTENSIONS = (".js", ".jsx", ".mjs", ".cjs")
 JS_OPS_3 = frozenset({"===", "!==", ">>>", "**=", "<<=", ">>=", "&&=", "||=", "??=", "..."})

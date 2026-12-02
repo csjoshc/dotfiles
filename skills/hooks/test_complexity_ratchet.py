@@ -1,3 +1,4 @@
+import ast
 import subprocess
 import sys
 from pathlib import Path
@@ -392,3 +393,58 @@ def test_js_function_moved_unchanged_keeps_its_score(tmp_path):
     git(tmp_path, "add", "-A")
     result = hook(tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.pure
+def test_js_complexity_parses_under_python_3_11():
+    for name in ("complexity_ratchet.py", "js_complexity.py"):
+        source = HOOK.with_name(name).read_text(encoding="utf-8")
+        ast.parse(source, filename=name, feature_version=(3, 11))
+
+
+@pytest.mark.pure
+def test_js_scores_for_while_case_catch_and_logical_assignments():
+    # red-first: exempt pins existing JS branch keywords and logical assignment operators
+    source = """
+    export function branches(v, a, b, c) {
+      for (let i = 0; i < v; i++) { a &&= i; }
+      while (v > 0) { b ||= v; v--; }
+      try { c ??= 1; } catch (e) { return -1; }
+      switch (v) {
+        case 1: return 1;
+        case 2: return 2;
+        case 3: return 3;
+        case 4: return 4;
+        default: return a + b + c;
+      }
+    }
+    """
+    # 1 base + for + &&= + while + ||= + ??= + catch + 4 cases = 11
+    assert complexity_ratchet.scores("branches.js", source) == {("branches", 1): 11}
+
+
+@pytest.mark.slow
+def test_js_changed_move_and_untouched_copy_are_held_to_limit(tmp_path):
+    # red-first: exempt pins existing JS fingerprint lending boundaries
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "config", "user.name", "Test")
+    git(tmp_path, "config", "user.email", "test@example.invalid")
+    (tmp_path / "a.js").write_text(js_function(10))
+    git(tmp_path, "add", "a.js")
+    git(tmp_path, "-c", "core.hooksPath=/dev/null", "commit", "-qm", "base")
+
+    # Copy from untouched file must not borrow score.
+    (tmp_path / "copy.js").write_text(js_function(10))
+    git(tmp_path, "add", "copy.js")
+    result = hook(tmp_path)
+    assert result.returncode == 1
+    assert "copy.js: run complexity increased from 10 to 11 (limit 10)" in result.stdout
+
+    # Changed body in a move must not borrow score.
+    (tmp_path / "copy.js").unlink()
+    (tmp_path / "a.js").unlink()
+    (tmp_path / "moved.js").write_text(js_function(11))
+    git(tmp_path, "add", "-A")
+    result = hook(tmp_path)
+    assert result.returncode == 1
+    assert "moved.js: run complexity increased from 10 to 12 (limit 10)" in result.stdout
