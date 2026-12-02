@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any, cast
 
-from avlib import content, core, kinds, proxy, restart
+from avlib import atomic, content, core, kinds, proxy, restart
 
 # The version of the code this process runs: read once, here, as the code is loaded.
 VERSION = restart.version()
@@ -187,7 +187,7 @@ def choose_theme(body: dict[str, Any]) -> dict[str, Any]:
     if chosen == "":
         theme_path().unlink(missing_ok=True)
     elif isinstance(chosen, str) and chosen in THEMES:
-        theme_path().write_text(chosen)
+        atomic.write(theme_path(), chosen)
     else:
         raise core.Refused(f'a theme is one of: {", ".join(THEMES)}, or "" for none')
     return {"theme": chosen}
