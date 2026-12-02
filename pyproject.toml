@@ -48,9 +48,9 @@ markers = [
 line-length = 120
 target-version = "py312"
 # git tidy runs on whichever python3 is on PATH, which can be macOS's 3.9.
-# todo.py runs on the python3 an agent finds, which BOM.md allows to be 3.11. Under py312 the edit
-# ratchet (UP047) asks for a type parameter list; under py311 ruff reports one as invalid syntax.
-per-file-target-version = { "git/tidy.py" = "py39", "skills/todo/scripts/todo.py" = "py311" }
+# todo.py and its sibling scripts run on the python3 an agent finds, which BOM.md allows to be 3.11.
+# Under py312 the edit ratchet (UP047) asks for a type parameter list; under py311 ruff reports one as invalid syntax.
+per-file-target-version = { "git/tidy.py" = "py39", "skills/todo/scripts/*.py" = "py311" }
 
 [tool.ruff.lint]
 # E7 (one statement per line) is off: the WezTerm harness scripts use compact one-liners on purpose.

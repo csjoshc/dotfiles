@@ -196,7 +196,7 @@ def write_seen(name: str, root: Path) -> Any:
 
 
 def write_states(monkeypatch: Any, root: Path) -> Callable[[str], None]:
-    """Answer todo.observe_write with the healthy WRITE_STATES entry, for a verb run on the hand-built
+    """Answer drive_ops.observe_write with the healthy WRITE_STATES entry, for a verb run on the hand-built
     drive; the function returned answers with another entry by name."""
 
     def use(name: str) -> None:

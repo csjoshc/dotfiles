@@ -1,8 +1,10 @@
 import ast
+import fnmatch
 import importlib
 import itertools
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -289,3 +291,19 @@ def test_todo_scripts_have_no_import_cycle():
 
     for mod in sorted(graph):
         visit(mod, [])
+
+
+def test_todo_runtime_scripts_target_python_311():
+    # todo.py and every module it imports run on the agent's python3, which BOM.md allows to be 3.11.
+    repo = SKILLS.parent
+    scripts = Path(__file__).resolve().parent
+    config = tomllib.loads((repo / "pyproject.toml").read_text())
+    targets = config["tool"]["ruff"]["per-file-target-version"]
+    runtime = [path for path in sorted(scripts.glob("*.py"))
+               if not path.name.startswith("test_") and path.stem not in {"fake_beads", "hand_built"}]
+    assert runtime
+    for path in runtime:
+        ast.parse(path.read_text(), filename=str(path), feature_version=(3, 11))
+        rel = path.relative_to(repo).as_posix()
+        matched = [ver for pattern, ver in targets.items() if fnmatch.fnmatchcase(rel, pattern)]
+        assert matched == ["py311"], f"{rel} must target py311 in pyproject.toml per-file-target-version"
