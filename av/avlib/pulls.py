@@ -16,6 +16,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from avlib import atomic
+
 # Seconds an answer from gh is reused: under the server's live round, so an answer one round wrote
 # is not reused by the next.
 KEEP = 55.0
@@ -98,7 +100,7 @@ def read(project: Path, cache: Path, run: Callable[[Path], str | None] | None = 
     if not isinstance(kept, list):
         kept = _shape((run or _gh)(project))
         cache.parent.mkdir(parents=True, exist_ok=True)
-        cache.write_text(json.dumps(kept))
+        atomic.write(cache, json.dumps(kept))
     return {p["number"]: p for p in kept}
 
 
