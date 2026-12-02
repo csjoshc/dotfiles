@@ -20,8 +20,20 @@ style.replaceSync(document.querySelector("script[data-av-marks]").dataset.avMark
 const tree = overlay.attachShadow({ mode: "closed" });
 tree.adoptedStyleSheets = [style];
 tree.append(layer);
+overlay.setAttribute("popover", "manual");
 // Beside the body, not in it: a rule of the page for what its body holds does not lay it out.
 document.documentElement.append(overlay);
+overlay.showPopover();
+
+// A page's dialog or popover can enter the top layer after the marks; move the marks above it.
+document.addEventListener("toggle", (event) => {
+  const target = event.target;
+  const topLayerControl = target instanceof HTMLDialogElement ||
+    (target instanceof HTMLElement && target.hasAttribute("popover"));
+  if (target === overlay || event.newState !== "open" || !topLayerControl) return;
+  overlay.hidePopover();
+  overlay.showPopover();
+}, true);
 
 // What the frame's document holds that is never text the page shows: source the browser runs or
 // keeps aside, and the overlay.
