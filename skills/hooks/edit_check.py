@@ -3,8 +3,8 @@
 
 Mode: report only. It never fixes or formats, always exits 0, and prints nothing for a clean edit;
 otherwise one JSON object whose hookSpecificOutput.additionalContext the harness hands the agent.
-Reads Claude Edit/Write/MultiEdit and Devin edit/write/apply_patch payloads on stdin, plus OMP and
-OpenCode file-tool inputs, whose paths may sit in nested lists and objects.
+Reads Claude, Codex and Devin file-edit payloads on stdin, plus OMP and OpenCode file-tool
+inputs, whose paths may sit in nested lists and objects.
 Each tool runs only when installed, with cwd = the file's git toplevel; files outside git are skipped.
 A file's tools run concurrently, so a Python edit costs max(ruff, mypy).
 Python: ruff uses the repo's config when there is one, else only bug-class rules; F401 is always
@@ -97,7 +97,8 @@ def edited_paths(payload: dict) -> list[Path]:
         return []
     base = Path(str(payload.get("cwd") or os.getcwd()))
     names = [name for name in _named_paths(args) if name]
-    for key in PATCH_KEYS:
+    patch_keys = (*PATCH_KEYS, "command") if payload.get("tool_name") == "apply_patch" else PATCH_KEYS
+    for key in patch_keys:
         if isinstance(value := args.get(key), str):
             names += PATCH_PATH.findall(value)
     return list(dict.fromkeys(base / name for name in names))

@@ -43,7 +43,7 @@ linux_configure_shared() {
   # frontend for it (harness/omp.py gates it to mac and wsl), so it stays off the linux list.
   local parts=(
     claude.gate claude.deny devin.deny codex.gate devin.gate opencode.gate opencode.permissions omp.gate omp.defaults
-    claude.safety codex.safety devin.safety opencode.safety omp.safety claude.lint devin.lint omp.lint opencode.lint
+    claude.safety codex.safety devin.safety opencode.safety omp.safety claude.lint codex.lint devin.lint omp.lint opencode.lint
   )
   [[ $profile == linux ]] || parts+=(omp.herdr)
   python3 "$REPO/harness/apply.py" "${args[@]}" "${parts[@]}" || return
