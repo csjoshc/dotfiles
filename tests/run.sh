@@ -102,10 +102,11 @@ not_e2e=()
 workers=auto
 # `-n auto` is 16 workers here, and past 8 they only inflate each test's time (skills: 5.1 s at 4 workers, 4.3 s
 # at 8, 4.7 s at 16): process starts, not cores, are the limit. xdist reads this for `auto`.
-# A small host keeps to four: with eight the bootstrap suite used 1.14 GiB of RAM and swap, filled
-# the scope's cap, and the kernel killed a worker.
+# A small host keeps to two: eight workers used 1.14 GiB of RAM and swap for the bootstrap suite,
+# four still peaked at 807 MiB and the kernel killed a worker at the scope's cap, and two fit the
+# cap with the agents resident.
 if small_host; then
-  export PYTEST_XDIST_AUTO_NUM_WORKERS=${PYTEST_XDIST_AUTO_NUM_WORKERS:-4}
+  export PYTEST_XDIST_AUTO_NUM_WORKERS=${PYTEST_XDIST_AUTO_NUM_WORKERS:-2}
 else
   export PYTEST_XDIST_AUTO_NUM_WORKERS=${PYTEST_XDIST_AUTO_NUM_WORKERS:-8}
 fi
