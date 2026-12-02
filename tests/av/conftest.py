@@ -313,13 +313,15 @@ def page(short_dir):
     import subprocess
     import uuid
 
-    from browser_support import AGENT_BROWSER
+    from browser_support import AGENT_BROWSER, chrome
 
     assert AGENT_BROWSER
     session = f"av-{uuid.uuid4().hex[:12]}"
     # No AGENT_BROWSER_* setting of the caller (a profile, a browser to attach to) reaches the test.
     env = {k: v for k, v in os.environ.items() if not k.startswith("AGENT_BROWSER_")}
     env["AGENT_BROWSER_SOCKET_DIR"] = str(short_dir)
+    if found := chrome():
+        env["AGENT_BROWSER_EXECUTABLE_PATH"] = str(found)
 
     def run(*args):
         return subprocess.run(
