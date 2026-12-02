@@ -205,6 +205,12 @@ def test_board_candidate_requires_smoke_evidence(repo, monkeypatch):
     log.with_name(log.name + ".exit").write_text("0\n")
     outcome = managed.merge(repo["root"], "7")
     assert outcome.merged, outcome.said
+    # An exit 0 with nothing passed is no proof, even when nothing was skipped.
+    log.write_text(f"state={tree}\nlongrun: board-ui in {repo['root']}: "
+                   "uv run pytest -q -n 4 tests/av/board_ui -m board_smoke\n0 passed, 5 xfailed in 12.00s\n"
+                   )
+    outcome = managed.merge(repo["root"], "7")
+    assert not outcome.merged and "board smoke" in outcome.said
 
 
 def test_validate_prints_an_isolated_checkout_and_writes_nothing(repo, monkeypatch, capsys):

@@ -94,3 +94,15 @@ match = "tests/av/attach_trust_test.py::test_a_known_link_runs_at_once"
 why = "Fails on main after the av-attach hardening (PR #823): same old-launcher assertion as the attach_cli entry."
 follow_up = "Same fix as the attach_cli entry; remove both together."
 review_by = 2026-12-20
+[[failure]]
+kind = "test"
+match = "skills/hooks/test_edit_check.py::test_mypy_error_on_changed_line_is_reported"
+why = "Pre-existing suite flake, unrelated to this diff: mypy misses edit_check's 5 s tool budget inside the skills suite, while the test passes alone in under 5 s and passed in an earlier run of the same suite."
+follow_up = "Find what the suite changes before these run or raise the mypy budget, then remove both entries."
+review_by = 2026-12-20
+[[failure]]
+kind = "test"
+match = "skills/hooks/test_edit_check.py::test_mypy_runs_only_with_repo_config"
+why = "Same pre-existing suite flake as the test_mypy_error_on_changed_line entry: passes alone, misses the budget inside the suite."
+follow_up = "Same fix as the test_mypy_error_on_changed_line entry; remove both together."
+review_by = 2026-12-20

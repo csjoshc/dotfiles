@@ -64,7 +64,7 @@ CONFIG = "test-impact.toml"
 GIT_TIMEOUT = 120
 GH_TIMEOUT = 180
 LONGRUN = re.compile(r"^longrun: \S+ in (.+?): (.*)$")
-PASSED = re.compile(r"\b\d+ passed\b")
+PASSED = re.compile(r"\b[1-9]\d* passed\b")  # a run with none passed proved nothing
 SKIPPED = re.compile(r"\b[1-9]\d* skipped\b")
 
 
