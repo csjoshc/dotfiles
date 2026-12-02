@@ -204,6 +204,8 @@ def label(i: dict, data: dict, name: str) -> str:
     is doing, why the agent failed, or that a merge left a Stopped task behind main (the run's mark
     `runs.BEHIND`). The built-in rules speak first; when none did, each rule of
     `LABELS` is asked in order and the first words one answers are said."""
+    if name not in ("done", "cancelled") and plans.unavailable(i, data):
+        return "Plan files unavailable in this checkout"
     for rule in (_builtin_label, *LABELS):
         if said := rule(i, data, name):
             return said

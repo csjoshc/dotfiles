@@ -6,7 +6,9 @@
 # steps' own output goes to stderr. Exit 0: the ticket is COMPLETE. Exit 1: a step refused, or the
 # check failed and the ticket was ejected. Exit 2: usage.
 # Safe to run again after an interruption: a candidate that exists is kept, a check of the same tree
-# that runs or finished is waited on and not started again, and a COMPLETE ticket is left as it is.
+# that runs or finished is reused, and a check that died without an exit record is started again once.
+# A COMPLETE ticket is left as it is.
+# For a hung check whose leader died, run todo.py reap <dag> <id> in another session.
 # The check is run as the argv given, never through a shell.
 # Runs on macOS /bin/bash 3.2.
 set -u
@@ -30,15 +32,23 @@ dag=$(cd "$(dirname "$dag")" && pwd)/$(basename "$dag")
 reports=$(dirname "$dag")/reports
 
 # The newest log of this ticket's check whose first line names the tree: longrun.sh writes state=<tree> there.
-check_log() { # check_log <tree>
+check_log() { # check_log <tree> [abandoned log to skip]
   local log
   # shellcheck disable=SC2012 # the names are longrun.sh's own: land-<id>-<stamp>.log
   ls -t "$reports"/land-"$id"-*.log 2>/dev/null | while IFS= read -r log; do
-    if [ "$(head -n 1 "$log")" = "state=$1" ] && [ -f "$log.pid" ]; then
+    if [ "$log" != "${2:-}" ] && [ "$(head -n 1 "$log")" = "state=$1" ] && [ -f "$log.pid" ]; then
       echo "$log"
       break
     fi
   done
+}
+
+wait_for_check() {
+  "$longrun" wait "$1" --max 0 >&2
+  case $? in
+    0 | 1) return 0 ;; # land reads the exit record, if the job left one
+    *) echo "land.sh: could not wait on the check: $1" >&2; return 1 ;;
+  esac
 }
 
 out=$(python3 "$todo" land "$dag" "$id") || exit 1
@@ -53,16 +63,17 @@ fi
 mkdir -p "$reports" || exit 1
 tree=$(git -C "$scratch" rev-parse 'HEAD^{tree}') || exit 1
 log=$(check_log "$tree")
-if [ -z "$log" ]; then
-  (cd "$scratch" && "$longrun" start "land-$id" --dir "$reports" -- "$@") >&2 || exit 1
-  log=$(check_log "$tree")
-  [ -n "$log" ] || { echo "land.sh: the check left no log of tree $tree in $reports" >&2; exit 1; }
+if [ -n "$log" ]; then
+  wait_for_check "$log" || exit 1
 fi
-"$longrun" wait "$log" --max 0 >&2
-case $? in
-  0 | 1) ;; # passed or failed: land judges the log either way
-  *) echo "land.sh: the check did not finish: $log" >&2; exit 1 ;;
-esac
+if [ -z "$log" ] || [ ! -s "$log.exit" ]; then
+  [ -z "$log" ] || echo "land.sh: restarting the interrupted check: $log" >&2
+  (cd "$scratch" && "$longrun" start "land-$id" --dir "$reports" -- "$@") >&2 || exit 1
+  log=$(check_log "$tree" "$log")
+  [ -n "$log" ] || { echo "land.sh: the check left no log of tree $tree in $reports" >&2; exit 1; }
+  wait_for_check "$log" || exit 1
+fi
+[ -s "$log.exit" ] || { echo "land.sh: the check left no exit record: $log" >&2; exit 1; }
 
 reaped=$(python3 "$todo" reap "$dag" "$id") || exit 1
 if [ -n "$reaped" ]; then

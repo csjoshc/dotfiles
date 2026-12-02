@@ -59,6 +59,8 @@ def offers(i: dict, data: dict, name: str, so_far: tuple[str, ...]) -> tuple[str
     offers no Reopen either: the plan's next status would close it again."""
     if _child_of_plan(i, data) or plan_cancelled(i):
         return ()
+    if unavailable(i, data):
+        return ("stop",) if "stop" in so_far else ()
     if name != "ready":
         return so_far
     held = _driven_outside(i, data) if plan_of(i, data) else _has_live_child(i, data)
@@ -84,7 +86,7 @@ def _child_of_plan(i: dict, data: dict) -> bool:
     if not parent:
         return False
     epic = data["by_id"].get(parent)
-    return epic is not None and bool(plan_of(epic, data))
+    return epic is not None and bool(_plan_spec(epic))
 
 
 def plan_path(i: dict) -> tuple[str, ...]:
@@ -94,9 +96,18 @@ def plan_path(i: dict) -> tuple[str, ...]:
     return parts if i.get("issue_type") == "epic" and len(parts) > 2 and parts[:2] == PLANS else ()
 
 
-def plan_of(i: dict, data: dict) -> str:
-    """The plan a bead is the epic of, or nothing when it is none: an epic's `spec_id` names its DAG,
-    a path under `.agent-local/plan/` the project holds (`data["specs"]`). A path with `..` in it
-    leaves that directory, and names no plan."""
+def _plan_spec(i: dict) -> str:
     parts = plan_path(i)
-    return i["spec_id"] if parts and ".." not in parts and i["spec_id"] in data["specs"] else ""
+    return i["spec_id"] if parts and ".." not in parts else ""
+
+
+def unavailable(i: dict, data: dict) -> bool:
+    """Whether an epic refers to a plan this checkout does not hold."""
+    spec = _plan_spec(i)
+    return bool(spec and spec not in data["specs"])
+
+
+def plan_of(i: dict, data: dict) -> str:
+    """The plan a bead is the epic of, once this checkout holds its DAG."""
+    spec = _plan_spec(i)
+    return spec if spec in data["specs"] else ""

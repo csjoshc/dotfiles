@@ -60,6 +60,7 @@ The DAG lives in the primary checkout.
 When resuming, read the handoff file for context if it exists.
 `Stage` records the ticket's lifecycle stage, and `Dispatches` records its attempt number.
 Use the helper's `Next:` commands for the selected tickets; a refusal is a boundary to resolve, not a reason to edit fields or repair Git by hand.
+On another machine, restore the drive's files at their recorded paths or scope a new drive from the pushed branch and PR `Resume` line.
 `dispatch` creates or resumes isolated workers and prints their briefs.
 Claim only the tickets you can start now, and prefer a fresh worktree for a retry when the helper can recut the worker.
 `record` saves returned results and verdicts, read with `--file` from the result file each brief names; `brief` generates review and gate prompts.

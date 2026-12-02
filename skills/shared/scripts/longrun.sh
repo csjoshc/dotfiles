@@ -109,9 +109,27 @@ read_job() { # read_job <log>: sets pid, t0, name and lstart from <log>.pid; 1 i
 
 # A job killed before it writes .exit leaves its pid free for reuse, often by another group
 # leader; the start time ps reports tells that stranger from the job.
-started() { ps -o lstart= -p "$1" 2>/dev/null | awk '{ $1 = $1; print }'; }
-alive() { kill -0 "$pid" 2>/dev/null && { [ -z "$lstart" ] || [ "$(started "$pid")" = "$lstart" ]; }; }
-running() { alive && [ ! -s "$1.exit" ]; }
+process_state() { ps -o stat= -o lstart= -p "$1" 2>/dev/null | awk '{ $1 = $1; print }'; }
+started() { local state; state=$(process_state "$1"); echo "${state#* }"; }
+alive() {
+  local state
+  kill -0 "$pid" 2>/dev/null || return 1
+  state=$(process_state "$pid")
+  case $state in '' | Z*) return 1 ;; esac
+  [ -z "$lstart" ] || [ "${state#* }" = "$lstart" ]
+}
+
+# If the leader died, children may still be using the worktree. A reused leader is foreign.
+group_running() {
+  local state
+  kill -0 -- "-$pid" 2>/dev/null || return 1
+  state=$(process_state "$pid")
+  [ -z "$state" ] || [ -z "$lstart" ] || [ "${state#* }" = "$lstart" ] || return 1
+  ps -A -o pgid= -o stat= 2>/dev/null |
+    awk -v group="$pid" '$1 == group && $2 !~ /^Z/ { found = 1; exit } END { exit !found }'
+}
+
+running() { [ ! -s "$1.exit" ] && { alive || group_running; }; }
 
 queued_behind() { # queued_behind <log>: the holder a --serial job still waits for, else empty
   local waiting waited
@@ -181,6 +199,11 @@ cmd_start() {
   # Job control puts the job in its own process group, which stop kills; macOS has no setsid.
   set -m
   (
+    # An interrupted launcher must leave a findable job or start no work.
+    while [ ! -s "$log.pid" ]; do
+      kill -0 "$$" 2>/dev/null || exit 1
+      sleep 0.02
+    done
     "$@"
     rc=$?
     el=$(($(date +%s) - t0))
@@ -195,7 +218,8 @@ cmd_start() {
   pid=$!
   set +m
   # Written whole and renamed, so status never reads a half-written file.
-  echo "$pid $t0 $name $(started "$pid")" >"$log.pid.tmp" && mv "$log.pid.tmp" "$log.pid"
+  echo "$pid $t0 $name $(started "$pid")" >"$log.pid.tmp" && mv "$log.pid.tmp" "$log.pid" ||
+    die "could not publish job identity: $log.pid"
   extra=''
   [ -z "$serial" ] || extra=" in the $serial queue ($slots wide)"
   echo "longrun: started $name pid=$pid log=$(q "$log") eta=$eta_now$extra; next: $(q "$self") wait $(q "$log")"
@@ -217,7 +241,7 @@ cmd_wait() {
   while :; do
     # Liveness before .exit: a gone leader has already written whatever .exit it ever will.
     rc=''
-    alive || rc=died
+    if ! alive && { [ -s "$log.exit" ] || ! group_running; }; then rc=died; fi
     [ -s "$log.exit" ] && rc=$(cat "$log.exit")
     new=$(grep -E '^(pass|fail|skip) [^ ]|^(waiting for|waited [0-9]+s for) the .* queue' "$log" | tail -n +$((seen + 1)))
     if [ -n "$new" ]; then
@@ -276,6 +300,7 @@ cmd_stop() {
     echo "longrun: $name is not running, log=$(q "$log")"
     return 0
   fi
+  alive || die "the leader is gone and the group is still active: stop its processes from the owning workflow"
   # A reused pid is rarely a group leader; refuse rather than kill a stranger's group.
   [ "$(ps -o pgid= -p "$pid" | tr -d ' ')" = "$pid" ] || die "pid $pid does not lead its own process group"
   kill -TERM -- "-$pid" 2>/dev/null

@@ -1152,6 +1152,25 @@ def test_land_sh_keeps_a_candidate_and_a_finished_check_and_fails_with_a_failed_
     assert again[:2] == (1, out) and ran.read_text() == "run\n"
 
 
+def test_land_sh_recovers_a_check_that_left_no_exit_record(world_at, drive):
+    root, dag = world_at("picked")
+    reports = dag.parent / "reports"
+    abandoned = reports / "land-A-20000101-000000.log"
+    abandoned.write_text(f"state={drive.ids['tree']}\n")
+    # A reboot can reuse the PID but cannot preserve its original process start time.
+    Path(f"{abandoned}.pid").write_text(f"{os.getpid()} 1 land-A before reboot\n")
+    ran = root / "ran"
+    check = ["sh", "-c", 'echo run >>"$1"', "check", ran]
+
+    code, out, err = land_sh(root, dag, "A", "--", *check)
+
+    assert (code, out) == (0, f"A: COMPLETE; {drive.ids['candidate']} on feature\n"), err
+    assert ran.read_text() == "run\n"
+    assert abandoned.is_file() and not Path(f"{abandoned}.exit").exists()
+    assert land_sh(root, dag, "A", "--", *check)[:2] == (0, "A: COMPLETE (unchanged)\n")
+    assert ran.read_text() == "run\n"
+
+
 def test_land_sh_refuses_with_the_steps_own_message(world_at):
     root, dag = world_at("dispatched")
     before = snapshot(root)
