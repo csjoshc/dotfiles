@@ -132,6 +132,8 @@ In WSL it installs none, so a WSL push is not gated: Git for Windows can share t
 `tests/run.sh` runs everything (bootstrap, iTerm2, WezTerm, WSL, Windows, skills and adapters suites), all tiers; the adapters suite runs the OMP and OpenCode adapter `.test.ts` files on `omp` and `opencode`.
 Every suite ends `pass`, `fail` or `skip <suite>: <reason>`; `--strict` turns a missing-prerequisite skip (`missing: ...`) into a failure.
 `tests/live.sh` runs the installed-agent tests (`wsl/tests/*_live.py`) one module at a time, skipping a module when a tool it names is not on PATH; it is the only runner that executes them.
+`tests/parked.sh` runs the test bodies parked as comments, one pytest process per file with a timeout, eight at a time in a throwaway worktree of HEAD; it is opt-in and never part of `tests/run.sh` or a test-impact unit.
+`--list` reports the parked corpus and the files that no longer parse when uncommented.
 The `wsl` (`wsl/tests/run.sh`) and `windows` (`windows/tests/run.ps1`) suites run natively on Linux; elsewhere they run in a throwaway Ubuntu container (`tests/container/run.sh`), one at a time across agents through a host-wide lock.
 The container needs a running Docker engine, which `--strict` requires; `--fast` leaves both container suites out.
 Native-only Windows tests and the `wsl.exe` boundary still run by hand on Windows.
