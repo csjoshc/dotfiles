@@ -1,20 +1,17 @@
 // The board's text size: the root's font size as a per cent, 80 to 150 in steps of 10, kept in the
 // board origin's localStorage. Every size of the board is in rem, so they all follow, while av's
-// panel — sized in px — is left alone.
+// panel — sized in px — is left alone. The steps are the shell's too (client/zoom_steps.js).
 import { useLayoutEffect } from "react";
+import { ZOOM_BASE, ZOOM_MAX as MAX, ZOOM_MIN as MIN, knownZoom, zoomStep as step } from "../../client/zoom_steps.js";
 import { keep, kept } from "./state/kept.js";
 
 const KEY = "av-board-zoom";
-export const ZOOM_MIN = 80;
-export const ZOOM_MAX = 150;
-const STEP = 10;
-const BASE = 100;
+export const ZOOM_MIN = MIN;
+export const ZOOM_MAX = MAX;
+const BASE = ZOOM_BASE;
 
 /** The zoom a press on A− or A+ moves to: one step `by` (-1 or 1), never past an end. */
-export const zoomStep = (zoom, by) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom + by * STEP));
-
-/** Whether `value` is a size the board would set itself: a whole step between the ends. */
-const known = (value) => Number.isInteger(value) && value >= ZOOM_MIN && value <= ZOOM_MAX && value % STEP === 0;
+export const zoomStep = step;
 
 /** Read the kept text size from localStorage, falling back to 100%. */
 export const readZoom = () =>
@@ -22,7 +19,7 @@ export const readZoom = () =>
     KEY,
     (raw) => {
       const zoom = Number(raw);
-      return known(zoom) ? zoom : undefined;
+      return knownZoom(zoom) ? zoom : undefined;
     },
     BASE,
   );

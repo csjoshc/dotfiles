@@ -12,6 +12,8 @@ import { NONE, busyEpics, columns, laneOpened, lanes, related, shownRepos } from
 import { saveFolds, select, setFolds, taskOf } from "../state/store.js";
 import { ColumnHeads, Lane, drawnOf } from "./Lane.jsx";
 import "./BoardView.css";
+import "./BoardCards.css";
+import "./BoardChrome.css";
 
 const EMPTY_CHAIN = { needs: new Set(), dependents: new Set() };
 // The loose lane when no task is loose: it is drawn even empty, so the columns and the quick-add
