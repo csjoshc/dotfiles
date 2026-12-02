@@ -1,6 +1,7 @@
 """riddle/store.py: the thoughts file beside a note, read with its revision and written whole under
 one lock a note. In-process: files under tmp_path and threads."""
 
+import gc
 import math
 import stat
 import threading
@@ -10,6 +11,15 @@ import pytest
 from avlib.riddle import checks, store
 
 pytestmark = pytest.mark.pure
+
+
+def test_locks_leave_their_map_when_no_write_holds_them(tmp_path):
+    """A long run writes many notes: a lock and a folder kept for each for good is a map that only grows."""
+    note = tmp_path / "plan.md"
+    note.write_text("# plan\n")
+    store.write(note, lambda stored: {"title": "plan"})
+    gc.collect()
+    assert len(store._LOCKS) == 0 and len(store._FOLDERS) == 0
 
 
 def test_the_file_sits_beside_its_note(tmp_path):

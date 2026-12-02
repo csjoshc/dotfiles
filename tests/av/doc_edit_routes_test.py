@@ -657,3 +657,20 @@ def test_a_file_whose_time_changes_and_whose_bytes_do_not_sends_no_second_event(
     doc.write_text(event_of("Second")["text"])
     doc_edit.publish(page_id, doc)
     assert sent(waiting) == [("doc", event_of("Second"))]
+
+
+def test_page_ids_and_save_answers_are_kept_bounded(monkeypatch):
+    """A page id and a save's id outlive the page in a long run: both maps are kept bounded, and the
+    pages av still serves keep their place first."""
+    monkeypatch.setattr(doc_edit, "_PAGES_KEPT", 2)
+    monkeypatch.setattr(doc_edit, "_FILES_KEPT", 1)
+    page_ids = {"p1": 1, "p2": 2, "gone": 3}
+    doc_edit._trim(page_ids, 2, {"p1", "p2"})  # the page av no longer serves goes first
+    assert page_ids == {"p1": 1, "p2": 2}
+    page_ids = {"a": 1, "b": 2, "c": 3}
+    doc_edit._trim(page_ids, 2, {"a", "b", "c"})  # all served: the oldest goes, so the map stays bounded
+    assert page_ids == {"b": 2, "c": 3}
+    doc_edit._SAVED.clear()
+    doc_edit._keep(Path("/tmp/one.md"), "s1", {"ok": True})
+    doc_edit._keep(Path("/tmp/two.md"), "s2", {"ok": True})
+    assert set(doc_edit._SAVED) == {Path("/tmp/two.md")}
