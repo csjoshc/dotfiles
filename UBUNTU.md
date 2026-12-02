@@ -38,6 +38,9 @@ After work completes, clean up your own disposable build output once no job is u
 - Prefer a larger host when the build cannot fit with headroom for SSH, Tailscale, and Paseo.
   On a 4 GiB host, treat less than 2 GiB available RAM or a root filesystem at 80% as a reason to investigate before starting.
 
+`tests/run.sh` does the same for itself on a Linux host under 6 GiB of RAM: it runs the suites one at a time inside a user scope capped at what the login user's slice has left, less 128 MiB reserved for the agents' own growth, because seven suites at once filled the Pi's slice and the kernel killed an agent, then Paseo.
+A test worker killed at that cap fails the run; the agents keep their memory.
+
 Run the build in the shared queue and a named, memory-limited user scope.
 
 ```sh

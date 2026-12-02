@@ -17,7 +17,8 @@
 # (skipped off Windows with a reason) run on Windows by hand.
 # Usage: tests/run.sh [--strict] [--fast] [--bootstrap | --iterm2 | --wezterm | --wsl | --windows | --skills | --adapters]
 # Suites run at the same time, each one's output held and printed in the order above, so a run takes as long
-# as its slowest suite instead of the sum. A pytest suite gets a private --basetemp: two pytest runs on one
+# as its slowest suite instead of the sum; a host under 6 GiB runs them in turn instead (see small_host).
+# A pytest suite gets a private --basetemp: two pytest runs on one
 # basetemp delete each other's temp dirs.
 # --fast is the edit-loop gate: every suite, without the e2e and slow tiers (pytest `-m "not e2e and not slow"`,
 # and the real-mux and real-tmux sections of the wezterm suite), and without the wsl, windows and adapters suites
@@ -35,6 +36,48 @@
 # Installed-agent tests (wsl/tests/*_live.py) are not part of this run; tests/live.sh runs them
 # per module, gated on the agent binaries rather than the OS.
 set -u
+# Seven pytest suites at once oversubscribed this 4 GiB host's four cores and its slice; the agents
+# need the memory more than the suites need to overlap.
+small_host() {
+  local kb
+  kb=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null) || return 1
+  [[ -n $kb && $kb -lt 6000000 ]]
+}
+# A full run on the Pi put the agents into the kernel's memory killer: seven suites at once filled
+# the login user's slice, and the largest process in it was an agent, then Paseo. A small host runs
+# the suites in their own capped scope, so a test worker is the victim. UBUNTU.md, "Before large
+# builds", has the caps and the sums.
+# What the slice has left, less a reserve for the agents' own growth. A suite that cannot start in
+# the 256 MiB floor fails the run; that is the trade, the agents keep their memory.
+scope_cap() {
+  local dir=${TESTS_SLICE_CGROUP:-/sys/fs/cgroup/user.slice/user-$UID.slice}
+  local max current
+  max=$(cat "$dir/memory.max" 2>/dev/null) || return 1
+  current=$(cat "$dir/memory.current" 2>/dev/null) || return 1
+  [[ $max =~ ^[0-9]+$ && $current =~ ^[0-9]+$ ]] || return 1
+  local mib=$(( (max - current - 134217728) / 1048576 ))
+  (( mib < 256 )) && mib=256
+  printf '%sM\n' "$mib"
+}
+scope_self() {
+  local mode=${TESTS_SCOPE:-auto}
+  [[ $mode == 0 || ${TESTS_SCOPED:-} == 1 ]] && return 0
+  if [[ $mode != 1 ]]; then
+    small_host || return 0
+    [[ $(uname -s) == Linux ]] || return 0
+    [[ -S /run/user/$UID/systemd/private ]] || return 0
+    local controllers=/sys/fs/cgroup/user.slice/user-$UID.slice/user@$UID.service/cgroup.controllers
+    grep -qw memory "$controllers" 2>/dev/null || return 0
+  fi
+  command -v systemd-run >/dev/null 2>&1 || return 0
+  local cap
+  cap=${TESTS_MEMORY_MAX:-$(scope_cap)} || return 0
+  local self=$0
+  [[ $self == */* ]] || self=$(command -v "$self") || return 0
+  exec systemd-run --user --scope --quiet --unit="tests-$UID-$$" -p MemoryMax="$cap" \
+    -- env TESTS_SCOPED=1 "$self" "$@"
+}
+scope_self "$@"
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
 . "$here/host_env.sh"
@@ -59,7 +102,13 @@ not_e2e=()
 workers=auto
 # `-n auto` is 16 workers here, and past 8 they only inflate each test's time (skills: 5.1 s at 4 workers, 4.3 s
 # at 8, 4.7 s at 16): process starts, not cores, are the limit. xdist reads this for `auto`.
-export PYTEST_XDIST_AUTO_NUM_WORKERS=${PYTEST_XDIST_AUTO_NUM_WORKERS:-8}
+# A small host keeps to one: eight workers used 1.14 GiB of RAM and swap for the bootstrap suite,
+# four peaked at 807 MiB, and two hit the 558 MiB cap the agents left; one fits that cap.
+if small_host; then
+  export PYTEST_XDIST_AUTO_NUM_WORKERS=${PYTEST_XDIST_AUTO_NUM_WORKERS:-1}
+else
+  export PYTEST_XDIST_AUTO_NUM_WORKERS=${PYTEST_XDIST_AUTO_NUM_WORKERS:-8}
+fi
 # --fast skips the e2e and slow tiers, which the suite files read as the pytest -m filter; a plain run keeps both.
 no_slow=$fast
 ((no_slow)) && not_e2e=(-m "not e2e and not slow")
@@ -141,10 +190,17 @@ run_one() {
   fi
   echo "$passed $failed $skipped" >"$results/$s.counts"
 }
-for s in "${suites[@]}"; do
-  run_one "$s" >"$results/$s.out" 2>&1 &
-done
-wait
+if small_host; then
+  for s in "${suites[@]}"; do
+    run_one "$s" >"$results/$s.out" 2>&1 &
+    wait
+  done
+else
+  for s in "${suites[@]}"; do
+    run_one "$s" >"$results/$s.out" 2>&1 &
+  done
+  wait
+fi
 for s in "${suites[@]}"; do
   cat "$results/$s.out"
   read -r p f k <"$results/$s.counts" || { echo "fail $s: the suite ended without a result"; f=1 p=0 k=0; }

@@ -60,6 +60,12 @@ follow_up = "run it under two concurrent xdist suites to catch the traceback, th
 review_by = 2026-12-15
 [[failure]]
 kind = "test"
+match = "tests/av/attach_own_places_test.py::test_the_desktop_entry_is_written_and_read_as_itself"
+why = "On a host with umask 002 the test's temp applications directory is created 775, so the check also reports the group-writable drift the test does not expect; green with umask 022."
+follow_up = "Create the fixture directory with mode 755 in the test, then remove this entry."
+review_by = 2026-12-15
+[[failure]]
+kind = "test"
 match = "skills/todo/scripts/test_run_record.py::test_the_records_key_names_are_the_boards"
 why = "Reproduces on main under Python 3.14. The test executes av/avlib/runs.py without registering its module in sys.modules, so dataclass annotation processing raises AttributeError."
 follow_up = "Register the module during the test import and verify on Python 3.14, then remove this entry."
