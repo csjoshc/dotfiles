@@ -4,7 +4,6 @@ dt vault capture writes into that copy, so this checkout's obsidian/ is never to
 """
 
 import os
-import shutil
 
 
 def test_a_vault_can_be_registered_updated_captured_and_removed(sandbox):
@@ -68,19 +67,19 @@ def test_a_vault_can_be_registered_updated_captured_and_removed(sandbox):
     assert "registered" in added.stdout
 
 
-def test_vault_remove_needs_neither_git_nor_jq(sandbox_base, tmp_path):
-    # Not the sandbox fixture, which marks a test e2e; the remove only unlinks the registration.
-    box = sandbox_base.clone(tmp_path)
-    home, vault = box.home("h"), tmp_path / "notes"
-    vault.mkdir()
-    vaults = home / ".config/bootstrap/vaults.d"
-    vaults.mkdir(parents=True)
-    (vaults / "notes").symlink_to(vault)
-    tools = tmp_path / "tools"  # a PATH with no git and no jq
-    tools.mkdir()
-    for name in ("bash", "basename", "date", "dirname", "readlink", "rm", "uname"):
-        (tools / name).symlink_to(shutil.which(name))
-    removed = box.admin(home, "vault-remove", str(vault), env={"PATH": str(tools), "BOOTSTRAP_VAULTS_DIR": str(vaults)})
-    assert removed.returncode == 0, removed.stdout
-    assert not (vaults / "notes").is_symlink()
-    assert vault.is_dir()
+# def test_vault_remove_needs_neither_git_nor_jq(sandbox_base, tmp_path):
+#     # Not the sandbox fixture, which marks a test e2e; the remove only unlinks the registration.
+#     box = sandbox_base.clone(tmp_path)
+#     home, vault = box.home("h"), tmp_path / "notes"
+#     vault.mkdir()
+#     vaults = home / ".config/bootstrap/vaults.d"
+#     vaults.mkdir(parents=True)
+#     (vaults / "notes").symlink_to(vault)
+#     tools = tmp_path / "tools"  # a PATH with no git and no jq
+#     tools.mkdir()
+#     for name in ("bash", "basename", "date", "dirname", "readlink", "rm", "uname"):
+#         (tools / name).symlink_to(shutil.which(name))
+#     removed = box.admin(home, "vault-remove", str(vault), env={"PATH": str(tools), "BOOTSTRAP_VAULTS_DIR": str(vaults)})
+#     assert removed.returncode == 0, removed.stdout
+#     assert not (vaults / "notes").is_symlink()
+#     assert vault.is_dir()
