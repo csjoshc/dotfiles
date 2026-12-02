@@ -23,9 +23,24 @@ What remains is the Rex configuration running on Linux, the `BOM.md` host steps 
 | Reboot | The Rex server returns; running agents are lost | No resume policy yet |
 | Self-recovery | Paseo and Rex restart through their user units; an opt-in root timer restarts `tailscaled`, then the Pi, when the tailnet stays down; the deadman switch resets a hung or panicked Pi, caps the login user's memory and holds the boot chain back from unattended upgrades | A headless Pi that leaves the tailnet has no other way back in. See [Tailnet watchdog](./linux-native.md#tailnet-watchdog) and [Deadman switch](./linux-native.md#deadman-switch) |
 | Disk failure | A [rebuild from a blank disk](./linux-native.md#rebuild-after-a-disk-failure); nothing on the Pi is backed up | Work that matters is pushed, and credentials are reissued, not restored |
-| Tests on the Pi | Single test files and `test-impact run` are expected to work; one `tests/run.sh --fast` is timed and its failures listed | Four older cores and storage are the limit, not memory. Not measured yet |
+| Tests on the Pi | Single test files and `test-impact run` are expected to work; one `tests/run.sh --fast` is timed and its failures listed | Four older cores and storage are the limit, not memory: every suite runs under 400 MiB ([measured](#tests-on-the-board)) |
 
 The Pi never hosts a model; `qwen-38 auto-up` does nothing without model files.
+
+## Tests on the board
+
+Measured 2026-12-02 on the Pi 400 (Ubuntu 26.04, Python 3.14, one pytest worker), each suite alone in its own memory scope with the peak read from that scope's `memory.peak`:
+
+| Suite | Peak | Wall |
+|---|---|---|
+| bootstrap | 380 MiB | 84 s |
+| iterm2 | 32 MiB | 12 s |
+| wezterm | 35 MiB | 3 s |
+| skills | 164 MiB | 150 s |
+
+A small host runs the suites in turn, so a `--fast` run peaks at its largest suite rather than their sum.
+`tests/run.sh` sizes the scope from the slice's committed memory (`anon` in `memory.stat`) and never below 512 MiB.
+Charging reclaimable page cache against the budget had handed the bootstrap suite 256 MiB, and the kernel killed it.
 
 ## Done
 
