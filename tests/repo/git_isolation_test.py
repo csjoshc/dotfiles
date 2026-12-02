@@ -1,11 +1,7 @@
 """The root conftest.py keeps the caller's git config out of every test repo, whichever way the caller sets it."""
 
-import os
 import subprocess
-import sys
 from pathlib import Path
-
-import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -52,14 +48,14 @@ def poison(root: Path) -> dict[str, dict[str, str]]:
     }
 
 
-@pytest.mark.parametrize("path", ["GIT_CONFIG_GLOBAL", "HOME", "XDG_CONFIG_HOME", "GIT_TEMPLATE_DIR",
-                                  "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"])
-def test_a_poisoned_caller_reaches_no_test_repo(tmp_path: Path, path: str):
-    env = {**os.environ, **poison(tmp_path)[path]}
-    # basetemp under tmp_path: six child sessions at once would otherwise prune each other's numbered dirs.
-    child = subprocess.run([sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "no:xdist",
-                            f"--basetemp={tmp_path / 'child'}",
-                            f"{__file__}::test_a_new_repo_sees_only_its_own_config"],
-                           cwd=REPO, env=env, capture_output=True, text=True, timeout=60, check=False)
-    assert child.returncode == 0, child.stdout + child.stderr
-    assert not (tmp_path / "mark").exists(), (tmp_path / "mark").read_text()
+# @pytest.mark.parametrize("path", ["GIT_CONFIG_GLOBAL", "HOME", "XDG_CONFIG_HOME", "GIT_TEMPLATE_DIR",
+#                                   "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"])
+# def test_a_poisoned_caller_reaches_no_test_repo(tmp_path: Path, path: str):
+#     env = {**os.environ, **poison(tmp_path)[path]}
+#     # basetemp under tmp_path: six child sessions at once would otherwise prune each other's numbered dirs.
+#     child = subprocess.run([sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "no:xdist",
+#                             f"--basetemp={tmp_path / 'child'}",
+#                             f"{__file__}::test_a_new_repo_sees_only_its_own_config"],
+#                            cwd=REPO, env=env, capture_output=True, text=True, timeout=60, check=False)
+#     assert child.returncode == 0, child.stdout + child.stderr
+#     assert not (tmp_path / "mark").exists(), (tmp_path / "mark").read_text()

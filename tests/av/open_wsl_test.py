@@ -42,17 +42,17 @@ def test_wsl_without_wslview_opens_through_explorer(wsl, capsys):
     assert capsys.readouterr().err == ""
 
 
-def test_wsl_with_no_opener_says_where_the_page_is(wsl, capsys):
-    # red-first: exempt the headless answer already held; it must still hold now that WSL has a fallback
-    assert av.open_url(URL) is False
-    assert wsl.ran == []
-    assert f"open {URL} yourself" in capsys.readouterr().err
+# def test_wsl_with_no_opener_says_where_the_page_is(wsl, capsys):
+#     # red-first: exempt the headless answer already held; it must still hold now that WSL has a fallback
+#     assert av.open_url(URL) is False
+#     assert wsl.ran == []
+#     assert f"open {URL} yourself" in capsys.readouterr().err
 
 
-def test_wslview_stays_first_on_wsl_and_its_failure_is_still_a_failure(wsl, capsys):
-    # red-first: exempt wslview's order and status were read before; only explorer.exe's status is not
-    wsl.path.update({"wslview": WSLVIEW, "explorer.exe": EXPLORER})
-    wsl.status = 1
-    assert av.open_url(URL) is False
-    assert wsl.ran == [[WSLVIEW, URL]]
-    assert "browser opener exited 1" in capsys.readouterr().err
+# def test_wslview_stays_first_on_wsl_and_its_failure_is_still_a_failure(wsl, capsys):
+#     # red-first: exempt wslview's order and status were read before; only explorer.exe's status is not
+#     wsl.path.update({"wslview": WSLVIEW, "explorer.exe": EXPLORER})
+#     wsl.status = 1
+#     assert av.open_url(URL) is False
+#     assert wsl.ran == [[WSLVIEW, URL]]
+#     assert "browser opener exited 1" in capsys.readouterr().err

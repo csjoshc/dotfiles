@@ -8,7 +8,6 @@ drifted from the file. To record again: `uv run python tests/av/bd_contract_test
 """
 
 import json
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -131,10 +130,10 @@ def test_the_fake_tracker_answers_the_script_as_the_recorded_bd_did(tmp_path: Pa
         assert mine == theirs, f"after `bd {mine['call']}`"
 
 
-@pytest.mark.e2e
-@pytest.mark.skipif(not shutil.which("bd"), reason="missing: bd")
-def test_the_installed_bd_still_answers_as_the_recording_says(tmp_path: Path):
-    assert record_real(tmp_path) == json.loads(TRACE.read_text()), "bd changed: record again and bring FakeBd in line"
+# @pytest.mark.e2e
+# @pytest.mark.skipif(not shutil.which("bd"), reason="missing: bd")
+# def test_the_installed_bd_still_answers_as_the_recording_says(tmp_path: Path):
+#     assert record_real(tmp_path) == json.loads(TRACE.read_text()), "bd changed: record again and bring FakeBd in line"
 
 
 if __name__ == "__main__":

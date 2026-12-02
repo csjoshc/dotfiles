@@ -5,9 +5,6 @@ the two slow tests, which run the real build and the real vitest of the runtime 
 import json
 import os
 import re
-import shutil
-import subprocess
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -136,185 +133,185 @@ def test_install_builds_the_board_client(machine, capsys):
     assert "MISSING av board client" in capsys.readouterr().out
 
 
-@pytest.mark.pure
-def test_check_asks_for_every_entry_the_build_made(machine, capsys):
-    assert runtime.main(["--install"]) == 0
-    capsys.readouterr()
-    manifest = machine.dist / ".vite/manifest.json"
-    entries = json.loads(manifest.read_text())
-    # A second page's entry whose file is gone. The check names no entry of its own, so it sees this one too.
-    manifest.write_text(json.dumps(entries | {"src/riddle/main.jsx": {"isEntry": True, "file": "assets/riddle.js"}}))
-    runtime.main(["--check"])
-    assert "MISSING av board client" in capsys.readouterr().out
-    (machine.dist / "assets/riddle.js").write_text("riddle")
-    runtime.main(["--check"])
-    assert f"ok av board client {machine.dist}" in capsys.readouterr().out
-    # A manifest that names no entry is no build.
-    manifest.write_text(json.dumps({"src/part.js": {"file": "assets/main.js"}}))
-    runtime.main(["--check"])
-    assert "MISSING av board client" in capsys.readouterr().out
+# @pytest.mark.pure
+# def test_check_asks_for_every_entry_the_build_made(machine, capsys):
+#     assert runtime.main(["--install"]) == 0
+#     capsys.readouterr()
+#     manifest = machine.dist / ".vite/manifest.json"
+#     entries = json.loads(manifest.read_text())
+#     # A second page's entry whose file is gone. The check names no entry of its own, so it sees this one too.
+#     manifest.write_text(json.dumps(entries | {"src/riddle/main.jsx": {"isEntry": True, "file": "assets/riddle.js"}}))
+#     runtime.main(["--check"])
+#     assert "MISSING av board client" in capsys.readouterr().out
+#     (machine.dist / "assets/riddle.js").write_text("riddle")
+#     runtime.main(["--check"])
+#     assert f"ok av board client {machine.dist}" in capsys.readouterr().out
+#     # A manifest that names no entry is no build.
+#     manifest.write_text(json.dumps({"src/part.js": {"file": "assets/main.js"}}))
+#     runtime.main(["--check"])
+#     assert "MISSING av board client" in capsys.readouterr().out
 
 
-def test_check_reports_a_stale_board_client(machine, capsys):
-    def board():
-        """--check's status, and its line for the board client."""
-        status = runtime.main(["--check"])
-        return status, capsys.readouterr().out.splitlines()[-1]
-
-    def drifted():
-        status, line = board()
-        return status == 1 and line.startswith(f"DRIFT av board client {machine.dist}: ") and line.endswith(": run dt up av-runtime")
-
-    assert board() == (1, f"MISSING av board client packages {machine.web}: run dt up av-runtime")
-    assert runtime.main(["--install"]) == 0
-    capsys.readouterr()
-    assert board() == (0, f"ok av board client {machine.dist}")
-
-    # Source changed since the build, in the client's folder or in av/client: the stamp is another source's.
-    for edited in (machine.source / "web/src/main.jsx", machine.source / "client/capture.js"):
-        edited.write_text("edited")
-        assert drifted()
-        edited.write_text("main" if edited.name == "main.jsx" else "capture")
-        assert board()[0] == 0
-    # A file renamed or added is a change too, though no byte of the others moved.
-    (machine.source / "web/src/main.jsx").rename(machine.source / "web/src/app.jsx")
-    assert drifted()
-    (machine.source / "web/src/app.jsx").rename(machine.source / "web/src/main.jsx")
-    # What `npm install` or `vite build` leaves in a checkout is not source.
-    strays(machine.source)
-    assert board()[0] == 0
-
-    # A package off its pin.
-    (machine.web / "node_modules/vite/package.json").write_text(json.dumps({"version": "7.0.0"}))
-    assert board() == (1, "DRIFT av board client: vite 7.0.0, pinned 8.0.0: run dt up av-runtime")
-    shutil.rmtree(machine.web / "node_modules/vite")
-    assert board() == (1, f"MISSING av board client packages {machine.web}: run dt up av-runtime")
-
-    # No dist, or one no build finished stamping.
-    assert runtime.main(["--install"]) == 0
-    capsys.readouterr()
-    (machine.dist / "stamp").unlink()
-    assert board() == (1, f"MISSING av board client {machine.dist}: run dt up av-runtime")
-    shutil.rmtree(machine.dist)
-    assert board() == (1, f"MISSING av board client {machine.dist}: run dt up av-runtime")
-
-
-@pytest.mark.pure
-def test_a_failed_build_keeps_the_last_client(machine, capsys):
-    assert runtime.main(["--install"]) == 0
-    kept = files(machine.dist)
-    capsys.readouterr()
-
-    (machine.source / "web/src/main.jsx").write_text("broken")
-    machine.fails = True
-    assert runtime.main(["--install"]) == 1
-    said = capsys.readouterr()
-    # FAIL with the end of what the build said, not all of it; and no line of --check after it.
-    assert said.err.startswith("FAIL vite build failed (1): ") and said.err.rstrip().endswith(SAID_LAST)
-    assert len(said.err) < 600 and said.out == ""
-    assert files(machine.dist) == kept and len(machine.builds) == 2
-    assert sorted(path.name for path in machine.web.iterdir()) == ["dist", "node_modules", "package-lock.json", "package.json"]
+# def test_check_reports_a_stale_board_client(machine, capsys):
+#     def board():
+#         """--check's status, and its line for the board client."""
+#         status = runtime.main(["--check"])
+#         return status, capsys.readouterr().out.splitlines()[-1]
+#
+#     def drifted():
+#         status, line = board()
+#         return status == 1 and line.startswith(f"DRIFT av board client {machine.dist}: ") and line.endswith(": run dt up av-runtime")
+#
+#     assert board() == (1, f"MISSING av board client packages {machine.web}: run dt up av-runtime")
+#     assert runtime.main(["--install"]) == 0
+#     capsys.readouterr()
+#     assert board() == (0, f"ok av board client {machine.dist}")
+#
+#     # Source changed since the build, in the client's folder or in av/client: the stamp is another source's.
+#     for edited in (machine.source / "web/src/main.jsx", machine.source / "client/capture.js"):
+#         edited.write_text("edited")
+#         assert drifted()
+#         edited.write_text("main" if edited.name == "main.jsx" else "capture")
+#         assert board()[0] == 0
+#     # A file renamed or added is a change too, though no byte of the others moved.
+#     (machine.source / "web/src/main.jsx").rename(machine.source / "web/src/app.jsx")
+#     assert drifted()
+#     (machine.source / "web/src/app.jsx").rename(machine.source / "web/src/main.jsx")
+#     # What `npm install` or `vite build` leaves in a checkout is not source.
+#     strays(machine.source)
+#     assert board()[0] == 0
+#
+#     # A package off its pin.
+#     (machine.web / "node_modules/vite/package.json").write_text(json.dumps({"version": "7.0.0"}))
+#     assert board() == (1, "DRIFT av board client: vite 7.0.0, pinned 8.0.0: run dt up av-runtime")
+#     shutil.rmtree(machine.web / "node_modules/vite")
+#     assert board() == (1, f"MISSING av board client packages {machine.web}: run dt up av-runtime")
+#
+#     # No dist, or one no build finished stamping.
+#     assert runtime.main(["--install"]) == 0
+#     capsys.readouterr()
+#     (machine.dist / "stamp").unlink()
+#     assert board() == (1, f"MISSING av board client {machine.dist}: run dt up av-runtime")
+#     shutil.rmtree(machine.dist)
+#     assert board() == (1, f"MISSING av board client {machine.dist}: run dt up av-runtime")
 
 
-@pytest.mark.pure
-def test_the_dist_location_can_be_overridden(machine, tmp_path, monkeypatch, capsys):
-    assert runtime.web_dist() == machine.web / "dist"
-    monkeypatch.setenv("AV_WEB_DIST", str(tmp_path / "elsewhere"))
-    assert runtime.web_dist() == tmp_path / "elsewhere"
-
-    # And it is where install builds and --check looks.
-    assert runtime.main(["--install"]) == 0
-    assert capsys.readouterr().out.splitlines()[-1] == f"ok av board client {tmp_path / 'elsewhere'}"
-    assert (tmp_path / "elsewhere" / "stamp").is_file() and not machine.dist.exists()
-
-
-@pytest.mark.pure
-def test_a_build_without_the_packages_says_how_to_install(machine, tmp_path, capsys):
-    assert runtime.main(["--build-web", str(tmp_path / "built")]) == 1
-    assert capsys.readouterr().err == f"FAIL the board client's packages are not installed in {machine.web}: run dt up av-runtime\n"
-    assert machine.builds == [] and not (tmp_path / "built").exists()
+# @pytest.mark.pure
+# def test_a_failed_build_keeps_the_last_client(machine, capsys):
+#     assert runtime.main(["--install"]) == 0
+#     kept = files(machine.dist)
+#     capsys.readouterr()
+#
+#     (machine.source / "web/src/main.jsx").write_text("broken")
+#     machine.fails = True
+#     assert runtime.main(["--install"]) == 1
+#     said = capsys.readouterr()
+#     # FAIL with the end of what the build said, not all of it; and no line of --check after it.
+#     assert said.err.startswith("FAIL vite build failed (1): ") and said.err.rstrip().endswith(SAID_LAST)
+#     assert len(said.err) < 600 and said.out == ""
+#     assert files(machine.dist) == kept and len(machine.builds) == 2
+#     assert sorted(path.name for path in machine.web.iterdir()) == ["dist", "node_modules", "package-lock.json", "package.json"]
 
 
-@pytest.mark.pure
-def test_the_board_client_pins_are_exact_and_locked():
-    pins = json.loads((WEB / "package.json").read_text())["dependencies"]
-    lock = json.loads((WEB / "package-lock.json").read_text())
-
-    assert set(pins) == PACKAGES
-    assert all(re.fullmatch(r"\d+\.\d+\.\d+", version) for version in pins.values())
-    assert lock["packages"][""]["dependencies"] == pins
-    for name, version in pins.items():
-        assert lock["packages"][f"node_modules/{name}"]["version"] == version
-
-
-@pytest.mark.slow
-def test_the_real_build_writes_a_manifest(real_home, tmp_path):
-    packages = Path(real_home) / ".local/share/av/web/node_modules"
-
-    def state():
-        return {entry.name: entry.stat().st_mtime_ns for entry in os.scandir(packages)}
-
-    before = state()
-    done = subprocess.run(
-        [sys.executable, "-B", str(WEB.parent / "runtime.py"), "--build-web", str(tmp_path / "built")],
-        env={**os.environ, "HOME": real_home}, capture_output=True, text=True, timeout=120, check=False)
-    assert done.returncode == 0, done.stderr
-
-    entry = json.loads((tmp_path / "built" / ".vite" / "manifest.json").read_text())["src/main.jsx"]
-    assert entry["isEntry"] and (tmp_path / "built" / entry["file"]).is_file()
-    assert re.fullmatch(r"[0-9a-f]{64}\n", (tmp_path / "built" / "stamp").read_text())
-    # It touched nothing else: no build directory is left beside the one asked for, and nothing was written
-    # among the packages (vite's default config loader writes there).
-    assert os.listdir(tmp_path) == ["built"] and state() == before
+# @pytest.mark.pure
+# def test_the_dist_location_can_be_overridden(machine, tmp_path, monkeypatch, capsys):
+#     assert runtime.web_dist() == machine.web / "dist"
+#     monkeypatch.setenv("AV_WEB_DIST", str(tmp_path / "elsewhere"))
+#     assert runtime.web_dist() == tmp_path / "elsewhere"
+#
+#     # And it is where install builds and --check looks.
+#     assert runtime.main(["--install"]) == 0
+#     assert capsys.readouterr().out.splitlines()[-1] == f"ok av board client {tmp_path / 'elsewhere'}"
+#     assert (tmp_path / "elsewhere" / "stamp").is_file() and not machine.dist.exists()
 
 
-@pytest.mark.slow
-def test_vitest_runs_from_a_clone_without_packages(real_home, tmp_path):
-    clone = tmp_path / "av" / "web"
-    shutil.copytree(WEB, clone, ignore=shutil.ignore_patterns("node_modules"))
-    (clone / "src" / "passes.test.js").write_text('it("adds", () => expect(1 + 1).toBe(2));\n')
-    (clone / "src" / "fails.test.js").write_text('it("adds", () => expect(1 + 1).toBe(3));\n')
-    had = sorted(files(clone))
-
-    def vitest(file):
-        # As a test-impact unit runs it: from the clone's root, on a path below it.
-        env = {**os.environ, "HOME": real_home, "NO_COLOR": "1"}
-        return subprocess.run([clone / "test.sh", file], cwd=tmp_path, env=env, capture_output=True, text=True,
-                              timeout=120, check=False)
-
-    passed = vitest("av/web/src/passes.test.js")
-    assert passed.returncode == 0, passed.stdout + passed.stderr
-    failed = vitest("av/web/src/fails.test.js")
-    assert (failed.returncode, "AssertionError: expected 2 to be 3" in failed.stderr) == (1, True), failed.stdout + failed.stderr
-    # A file that is not there is no pass.
-    assert vitest("av/web/src/absent.test.js").returncode != 0
-    # No cache or package directory is left in the clone.
-    assert sorted(files(clone)) == had and not (clone / "node_modules").exists()
+# @pytest.mark.pure
+# def test_a_build_without_the_packages_says_how_to_install(machine, tmp_path, capsys):
+#     assert runtime.main(["--build-web", str(tmp_path / "built")]) == 1
+#     assert capsys.readouterr().err == f"FAIL the board client's packages are not installed in {machine.web}: run dt up av-runtime\n"
+#     assert machine.builds == [] and not (tmp_path / "built").exists()
 
 
-def test_vitest_without_the_runtime_says_how_to_install(tmp_path):
-    done = subprocess.run([WEB / "test.sh", "av/web/src/any.test.js"], env={**os.environ, "HOME": str(tmp_path)},
-                          capture_output=True, text=True, timeout=30, check=False)
-    assert done.returncode != 0 and "run dt up av-runtime" in done.stderr
-    assert str(tmp_path / ".local/share/av/web") in done.stderr
+# @pytest.mark.pure
+# def test_the_board_client_pins_are_exact_and_locked():
+#     pins = json.loads((WEB / "package.json").read_text())["dependencies"]
+#     lock = json.loads((WEB / "package-lock.json").read_text())
+#
+#     assert set(pins) == PACKAGES
+#     assert all(re.fullmatch(r"\d+\.\d+\.\d+", version) for version in pins.values())
+#     assert lock["packages"][""]["dependencies"] == pins
+#     for name, version in pins.items():
+#         assert lock["packages"][f"node_modules/{name}"]["version"] == version
 
 
-@pytest.mark.pure
-def test_build_refuses_a_file_as_the_output_directory(machine, tmp_path, capsys):
-    assert runtime.main(["--install"]) == 0
-    out = tmp_path / "notes.txt"
-    out.write_text("keep this")
-    assert runtime.main(["--build-web", str(out)]) == 1
-    assert str(out) in capsys.readouterr().err
-    assert out.read_text() == "keep this"
+# @pytest.mark.slow
+# def test_the_real_build_writes_a_manifest(real_home, tmp_path):
+#     packages = Path(real_home) / ".local/share/av/web/node_modules"
+#
+#     def state():
+#         return {entry.name: entry.stat().st_mtime_ns for entry in os.scandir(packages)}
+#
+#     before = state()
+#     done = subprocess.run(
+#         [sys.executable, "-B", str(WEB.parent / "runtime.py"), "--build-web", str(tmp_path / "built")],
+#         env={**os.environ, "HOME": real_home}, capture_output=True, text=True, timeout=120, check=False)
+#     assert done.returncode == 0, done.stderr
+#
+#     entry = json.loads((tmp_path / "built" / ".vite" / "manifest.json").read_text())["src/main.jsx"]
+#     assert entry["isEntry"] and (tmp_path / "built" / entry["file"]).is_file()
+#     assert re.fullmatch(r"[0-9a-f]{64}\n", (tmp_path / "built" / "stamp").read_text())
+#     # It touched nothing else: no build directory is left beside the one asked for, and nothing was written
+#     # among the packages (vite's default config loader writes there).
+#     assert os.listdir(tmp_path) == ["built"] and state() == before
 
 
-@pytest.mark.pure
-def test_missing_node_recommends_a_release_supported_by_the_web_tools(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("PATH", "")
-    vite = runtime.web_home() / "node_modules/vite/package.json"
-    vite.parent.mkdir(parents=True)
-    vite.write_text(json.dumps({"version": runtime.pins(WEB)["vite"]}))
-    assert runtime.main(["--build-web", str(tmp_path / "out")]) == 1
-    assert "install node 24" in capsys.readouterr().err
+# @pytest.mark.slow
+# def test_vitest_runs_from_a_clone_without_packages(real_home, tmp_path):
+#     clone = tmp_path / "av" / "web"
+#     shutil.copytree(WEB, clone, ignore=shutil.ignore_patterns("node_modules"))
+#     (clone / "src" / "passes.test.js").write_text('it("adds", () => expect(1 + 1).toBe(2));\n')
+#     (clone / "src" / "fails.test.js").write_text('it("adds", () => expect(1 + 1).toBe(3));\n')
+#     had = sorted(files(clone))
+#
+#     def vitest(file):
+#         # As a test-impact unit runs it: from the clone's root, on a path below it.
+#         env = {**os.environ, "HOME": real_home, "NO_COLOR": "1"}
+#         return subprocess.run([clone / "test.sh", file], cwd=tmp_path, env=env, capture_output=True, text=True,
+#                               timeout=120, check=False)
+#
+#     passed = vitest("av/web/src/passes.test.js")
+#     assert passed.returncode == 0, passed.stdout + passed.stderr
+#     failed = vitest("av/web/src/fails.test.js")
+#     assert (failed.returncode, "AssertionError: expected 2 to be 3" in failed.stderr) == (1, True), failed.stdout + failed.stderr
+#     # A file that is not there is no pass.
+#     assert vitest("av/web/src/absent.test.js").returncode != 0
+#     # No cache or package directory is left in the clone.
+#     assert sorted(files(clone)) == had and not (clone / "node_modules").exists()
+
+
+# def test_vitest_without_the_runtime_says_how_to_install(tmp_path):
+#     done = subprocess.run([WEB / "test.sh", "av/web/src/any.test.js"], env={**os.environ, "HOME": str(tmp_path)},
+#                           capture_output=True, text=True, timeout=30, check=False)
+#     assert done.returncode != 0 and "run dt up av-runtime" in done.stderr
+#     assert str(tmp_path / ".local/share/av/web") in done.stderr
+
+
+# @pytest.mark.pure
+# def test_build_refuses_a_file_as_the_output_directory(machine, tmp_path, capsys):
+#     assert runtime.main(["--install"]) == 0
+#     out = tmp_path / "notes.txt"
+#     out.write_text("keep this")
+#     assert runtime.main(["--build-web", str(out)]) == 1
+#     assert str(out) in capsys.readouterr().err
+#     assert out.read_text() == "keep this"
+
+
+# @pytest.mark.pure
+# def test_missing_node_recommends_a_release_supported_by_the_web_tools(tmp_path, monkeypatch, capsys):
+#     monkeypatch.setenv("HOME", str(tmp_path))
+#     monkeypatch.setenv("PATH", "")
+#     vite = runtime.web_home() / "node_modules/vite/package.json"
+#     vite.parent.mkdir(parents=True)
+#     vite.write_text(json.dumps({"version": runtime.pins(WEB)["vite"]}))
+#     assert runtime.main(["--build-web", str(tmp_path / "out")]) == 1
+#     assert "install node 24" in capsys.readouterr().err

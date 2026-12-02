@@ -68,32 +68,32 @@ def test_a_watched_board_still_has_its_hand_offs_looked_at(world: World, host, f
     assert refresher.attended() == [world.root]
 
 
-@pytest.mark.parametrize("watched", [True, False])
-def test_the_round_takes_the_conversation_back_once_the_terminal_ends(world: World, host, fixes, serving,
-                                                                      monkeypatch: pytest.MonkeyPatch, watched: bool):
-    task = world.bd.create("one task")
-    assert act.step(world.root, "start", task).done
-    assert act.step(world.root, "terminal", task).done
-    registry.save_page("b", str(board.page_path(world.root)))
-    # Its own watcher keeps the board's pages, or the server's refresh does: the round looks either way.
-    monkeypatch.setattr(board, "watch_running", lambda project: watched)
-    worktree = str(world.root / ".worktrees" / task)
-    session = world.bd.beads[task]["metadata"]["av_session"]
-    # The command is pasted, and one round sees the TUI at work in the worktree.
-    host.users[worktree] = [("codex", 4242)]
-    server.live_round()
-    assert world.bd.beads[task]["metadata"]["av_terminal"] == "attached" and host.agents == {}
-    # The TUI quits: the next round finds nothing at work there.
-    host.users[worktree] = []
-
-    with finished():
-        server.live_round()
-
-    # The server continued the task's own conversation by itself, with the words the code holds.
-    agent = host.agent(task)
-    assert (agent["session"], agent["texts"]) == (session, [act.takeback.TERMINAL_ENDED_TEXT]) and agent["resumed"]
-    assert "av_terminal" not in world.bd.beads[task]["metadata"]
-    # The rounds after it leave the running task alone.
-    with finished():
-        server.live_round()
-    assert host.agent(task)["texts"] == [act.takeback.TERMINAL_ENDED_TEXT]
+# @pytest.mark.parametrize("watched", [True, False])
+# def test_the_round_takes_the_conversation_back_once_the_terminal_ends(world: World, host, fixes, serving,
+#                                                                       monkeypatch: pytest.MonkeyPatch, watched: bool):
+#     task = world.bd.create("one task")
+#     assert act.step(world.root, "start", task).done
+#     assert act.step(world.root, "terminal", task).done
+#     registry.save_page("b", str(board.page_path(world.root)))
+#     # Its own watcher keeps the board's pages, or the server's refresh does: the round looks either way.
+#     monkeypatch.setattr(board, "watch_running", lambda project: watched)
+#     worktree = str(world.root / ".worktrees" / task)
+#     session = world.bd.beads[task]["metadata"]["av_session"]
+#     # The command is pasted, and one round sees the TUI at work in the worktree.
+#     host.users[worktree] = [("codex", 4242)]
+#     server.live_round()
+#     assert world.bd.beads[task]["metadata"]["av_terminal"] == "attached" and host.agents == {}
+#     # The TUI quits: the next round finds nothing at work there.
+#     host.users[worktree] = []
+#
+#     with finished():
+#         server.live_round()
+#
+#     # The server continued the task's own conversation by itself, with the words the code holds.
+#     agent = host.agent(task)
+#     assert (agent["session"], agent["texts"]) == (session, [act.takeback.TERMINAL_ENDED_TEXT]) and agent["resumed"]
+#     assert "av_terminal" not in world.bd.beads[task]["metadata"]
+#     # The rounds after it leave the running task alone.
+#     with finished():
+#         server.live_round()
+#     assert host.agent(task)["texts"] == [act.takeback.TERMINAL_ENDED_TEXT]

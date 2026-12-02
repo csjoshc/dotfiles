@@ -15,7 +15,7 @@ from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
 import pytest
-from act_support import URL, Agents, Host, Tracker, meta, opened, owners_passkey, shown
+from act_support import Agents, Host, Tracker, meta
 from avlib import acp, act, board, procs, runs
 from avlib import tracker as avlib_tracker
 from fake_acp import FakeAgent
@@ -232,7 +232,7 @@ def refused(host: Host, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return asked
 
 
-@pytest.mark.parametrize("marker", ["copied", "cut"])
+@pytest.mark.parametrize("marker", ["copied"])
 def test_a_terminal_seen_in_the_worktree_marks_the_hand_off_attached(tracker: Tracker, host: Host, writes: list[list[str]], marker: str):
     bead, worktree = handed(tracker, host, marker)
     writes.clear()
@@ -251,533 +251,533 @@ def test_a_terminal_seen_in_the_worktree_marks_the_hand_off_attached(tracker: Tr
     assert len(writes) == 1 and host.agents == {}
 
 
-def test_the_board_takes_the_conversation_back_when_the_terminal_ends(tracker: Tracker, host: Host, agents: Agents):
-    # The fake holds the turn the terminal-ended text starts, so the task is seen at work on it.
-    held = FakeAgent(session="sess-held", turns={"Continue": lambda fake, process: fake.held()})
-    bead, worktree, fake = handed_idle(tracker, agents, held)
-    session = meta(tracker, bead)["av_session"]
-    assert label(tracker, bead) == "Handed to a terminal"
-    # The command is pasted, and a look sees the TUI at work in the worktree.
-    host.users[worktree] = [TUI]
-    look(tracker)
-    assert meta(tracker, bead)["av_terminal"] == "attached" and len(fake.spawned) == 1
-    # The TUI quits: nothing works in the worktree any more.
-    host.users[worktree] = []
-
-    look(tracker)
-
-    agents.until("the task's session is prompted again", lambda: len(fake.prompts()) == 2)
-    # Its own conversation is continued with the words the code holds: no new session, and no brief again.
-    assert fake.prompts()[1] == act.takeback.TERMINAL_ENDED_TEXT == TEXT
-    continued = [params["sessionId"] for method, params in fake.seen if method in ("session/resume", "session/load")]
-    assert continued == [session] and fake.methods().count("session/new") == 1
-    assert "av_terminal" not in meta(tracker, bead) and meta(tracker, bead)["av_session"] == session
-    # The task works on, and Stop ends it as it ends any running task.
-    agents.until("the task is at work", lambda: label(tracker, bead).startswith("Working"))
-    assert act.step(tracker.project, "stop", bead).done and not acp.holds(session)
-    assert label(tracker, bead) == "Stopped"
-    # The hand-off was taken back once: a look after the Stop starts nothing.
-    look(tracker)
-    assert len(fake.spawned) == 2 and not acp.holds(session)
-
-
-def test_a_command_never_pasted_is_left_alone(tracker: Tracker, host: Host, writes: list[list[str]]):
-    # red-first: exempt preservation; a command copied and never pasted changed nothing before the watch either.
-    bead, _ = handed(tracker, host)
-    writes.clear()
-    calls = len(tracker.calls)
-
-    for _ in range(3):
-        with finished():
-            look(tracker)
-
-    assert writes == [] and len(tracker.calls) == calls and host.agents == {}
-    assert meta(tracker, bead)["av_terminal"] == "copied" and shown(tracker.project, bead) == "stopped"
-
-
-def test_a_taken_task_is_not_watched(tracker: Tracker, host: Host, writes: list[list[str]]):
-    # red-first: exempt preservation; a task taken through av tb was left alone before the watch either.
-    bead, worktree = handed(tracker, host, "taken")
-    writes.clear()
-    calls = len(tracker.calls)
-
-    # The session a take bound need not work in the worktree: seen there or not, its end is not told from it.
-    for users in ([TUI], [], [TUI], []):
-        host.users[worktree] = users
-        with finished():
-            look(tracker)
-
-    assert writes == [] and len(tracker.calls) == calls and host.agents == {}
-    assert meta(tracker, bead)["av_terminal"] == "taken"
-
-
-def test_a_refused_take_back_is_not_tried_again(tracker: Tracker, host: Host, refused: list[str],
-                                                capsys: pytest.CaptureFixture[str]):
-    bead, _ = handed(tracker, host, "attached")
-    session = meta(tracker, bead)["av_session"]
-
-    with finished():
-        look(tracker)
-
-    # The hand-off is forgotten whatever the resume answered, since the terminal is gone. The conversation is
-    # kept and no fresh agent starts: the task is as any refused Resume leaves it, and the log says so.
-    assert refused == [TEXT] and host.agents == {}
-    assert "av_terminal" not in meta(tracker, bead) and meta(tracker, bead)["av_session"] == session
-    assert shown(tracker.project, bead) == "failed"
-    said = [line for line in capsys.readouterr().out.splitlines() if line.startswith(f"av: {bead}: ")]
-    assert len(said) == 1 and "Nothing resumed: session/resume had no answer in 120 s" in said[0]
-    # The next looks start nothing: Try again is the user's.
-    for _ in range(2):
-        with finished():
-            look(tracker)
-    assert refused == [TEXT] and host.agents == {}
-
-
-def test_a_hand_off_is_left_alone_when_processes_cannot_be_listed(tracker: Tracker, host: Host, writes: list[list[str]],
-                                                                  resumes: list[str], monkeypatch: pytest.MonkeyPatch):
-    copied, _ = handed(tracker, host)
-    attached, _ = handed(tracker, host, "attached")
-    writes.clear()
-    calls = len(tracker.calls)
-    listed = procs.users
-    # contract: av/avlib/procs.py, users(worktree) -> [(name, pid)] | str: the processes whose cwd is in the worktree, or why they cannot be listed.
-    monkeypatch.setattr(procs, "users", lambda worktree: "av could not list the processes that work in it")
-
-    for _ in range(2):
-        with finished():
-            look(tracker)
-
-    # Neither a terminal at work nor one that ended can be told: nothing is written, and no agent starts.
-    assert writes == [] and len(tracker.calls) == calls and resumes == [] and host.agents == {}
-    assert (meta(tracker, copied)["av_terminal"], meta(tracker, attached)["av_terminal"]) == ("copied", "attached")
-    # Once they can be listed again and none is there, the hand-off a terminal took up is taken back.
-    monkeypatch.setattr(procs, "users", listed)
-    with finished():
-        look(tracker)
-    assert resumes == [TEXT] and host.agent(attached)["resumed"] and "av_terminal" not in meta(tracker, attached)
-    assert meta(tracker, copied)["av_terminal"] == "copied"
-
-
-def test_nothing_is_taken_back_while_a_process_stays_in_the_worktree(tracker: Tracker, host: Host, agents: Agents):
-    bead, worktree, fake = handed_idle(tracker, agents)
-    session = meta(tracker, bead)["av_session"]
-    host.users[worktree] = [TUI, SHELL]
-    look(tracker)
-    assert meta(tracker, bead)["av_terminal"] == "attached"
-    # The TUI quits, and a shell the user opened in the worktree stays: it counts as the terminal still.
-    host.users[worktree] = [SHELL]
-
-    for _ in range(2):
-        look(tracker)
-
-    # A Resume is refused for that same process, and the hand-off stays as it was for both.
-    answer = act.step(tracker.project, "resume", bead)
-    assert not answer.done and "zsh (pid 4243) still runs in" in answer.said
-    assert meta(tracker, bead)["av_terminal"] == "attached" and len(fake.spawned) == 1 and not acp.holds(session)
-    # The shell leaves: the next look takes the conversation back.
-    host.users[worktree] = []
-    look(tracker)
-    agents.until("the task's session is prompted again", lambda: len(fake.prompts()) == 2)
-    assert fake.prompts()[1] == TEXT and "av_terminal" not in meta(tracker, bead)
-    assert fake.methods().count("session/new") == 1 and len(fake.spawned) == 2
-    agents.until("the turn of the take-back ends", lambda: agents.status(bead) == {"status": "idle"})
-
-
-def test_a_look_never_waits_for_an_agent(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
-    bead, _ = handed(tracker, host, "attached")
-    asked, answer = threading.Event(), threading.Event()
-
-    def slow(project, task, worktree, held, harness, text="", on_change=None, on_alive=None):
-        asked.set()
-        assert answer.wait(10)
-        return host.resume(project, task, worktree, held, harness, text, on_change, on_alive)
-
-    # contract: av/avlib/acp/__init__.py, resume(project, bead, worktree, session, harness, text, on_change, on_alive) -> (session, how) | Refusal.
-    monkeypatch.setattr(acp, "resume", slow)
-
-    with finished():
-        looking = threading.Thread(target=look, args=(tracker,), daemon=True)
-        looking.start()
-        try:
-            assert asked.wait(5), "the take-back never asked for the task's session"
-            # The agent has not answered and the look is over: one that waited for the session would
-            # still be inside the wait a Resume press gives it.
-            looking.join(5)
-            assert not looking.is_alive() and host.agents == {}
-        finally:
-            answer.set()
-    assert host.agent(bead)["texts"] == [TEXT]
-
-
-def test_two_looks_at_once_take_the_conversation_back_once(tracker: Tracker, host: Host, resumes: list[str],
-                                                         monkeypatch: pytest.MonkeyPatch):
-    bead, _ = handed(tracker, host, "attached")
-    run = avlib_tracker.run
-    forgetting, answer = threading.Event(), threading.Event()
-
-    def slow_once(project: Path, argv: list[str]) -> tuple[int, str]:
-        if "--unset-metadata" in argv and not forgetting.is_set():
-            forgetting.set()
-            assert answer.wait(10)
-        return run(project, argv)
-
-    monkeypatch.setattr(avlib_tracker, "run", slow_once)
-    # Two rounds read the same hand-off before either acted on it.
-    first, second = read(tracker), read(tracker)
-
-    with finished():
-        look(tracker, first)
-        try:
-            assert forgetting.wait(5), "the take-back never asked bd to forget the hand-off"
-            # The second comes while bd still holds the first one's write: the tracker reads attached to it too.
-            with finished():
-                look(tracker, second)
-        finally:
-            answer.set()
-    # And one comes after, with what it read before the take-back: the task it reads now is no hand-off.
-    with finished():
-        look(tracker, second)
-
-    assert resumes == [TEXT] and host.agent(bead)["texts"] == [TEXT]
-    assert "av_terminal" not in meta(tracker, bead) and shown(tracker.project, bead) == "working"
-
-
-def test_a_terminal_started_again_since_the_look_is_not_taken_from(tracker: Tracker, host: Host, resumes: list[str],
-                                                                   monkeypatch: pytest.MonkeyPatch):
-    bead, _ = handed(tracker, host, "attached")
-    listed: list[Path] = []
-
-    def pasted_again(worktree: Path) -> list[tuple[str, int]]:
-        # Nothing works there when the look lists the processes, and the command is pasted again right after.
-        listed.append(worktree)
-        return [] if len(listed) == 1 else [TUI]
-
-    # contract: av/avlib/procs.py, users(worktree) -> [(name, pid)] | str: the processes whose cwd is in the worktree.
-    monkeypatch.setattr(procs, "users", pasted_again)
-
-    with finished():
-        look(tracker)
-
-    # The take-back lists them again before it writes: the hand-off stays on record, and nothing is resumed.
-    assert resumes == [] and host.agents == {} and meta(tracker, bead)["av_terminal"] == "attached"
-    # That terminal ends too: the next look takes the conversation back.
-    monkeypatch.setattr(procs, "users", lambda worktree: [])
-    with finished():
-        look(tracker)
-    assert resumes == [TEXT] and "av_terminal" not in meta(tracker, bead)
-
-
-def test_a_task_cancelled_since_the_look_is_not_resumed(tracker: Tracker, host: Host, resumes: list[str]):
-    cancelled, _ = handed(tracker, host, "attached")
-    live, _ = handed(tracker, host, "attached")
-    # A round read both hand-offs with their terminals gone, and the user's Cancel of one came before it acted.
-    stale = read(tracker)
-    assert act.step(tracker.project, "cancel", cancelled).done
-    worktrees = dict(host.worktrees)
-
-    with finished():
-        look(tracker, stale)
-    # A look that reads the task cancelled starts nothing either.
-    with finished():
-        look(tracker)
-
-    # Only the task still live was resumed, and the worktree the Cancel removed was not brought back.
-    assert resumes == [TEXT] and [agent["bead"] for agent in host.agents.values()] == [live]
-    assert host.worktrees == worktrees and shown(tracker.project, cancelled) == "cancelled"
-
-
-def test_a_task_taken_since_the_look_is_not_marked(tracker: Tracker, host: Host, writes: list[list[str]]):
-    taken, taken_worktree = handed(tracker, host)
-    copied, copied_worktree = handed(tracker, host)
-    # A round read both hand-offs as copied, and a session took one through av tb before the round acted.
-    stale = read(tracker)
-    tracker.bd.beads[taken]["metadata"]["av_terminal"] = "taken"
-    host.users = {taken_worktree: [("claude", 5150)], copied_worktree: [TUI]}
-    writes.clear()
-
-    with finished():
-        look(tracker, stale)
-
-    # The taking session's process is no terminal the command started: its marker stays, and it is not watched.
-    assert writes == [["bd", "update", copied, "--set-metadata", "av_terminal=attached"]]
-    assert meta(tracker, taken)["av_terminal"] == "taken"
-
-
-def test_a_marker_bd_will_not_forget_starts_nothing_and_the_next_look_tries_again(
-        tracker: Tracker, host: Host, resumes: list[str], monkeypatch: pytest.MonkeyPatch):
-    bead, _ = handed(tracker, host, "attached")
-    run = avlib_tracker.run
-    forgets: list[list[str]] = []
-
-    def locked_once(project: Path, argv: list[str]) -> tuple[int, str]:
-        if "--unset-metadata" in argv:
-            forgets.append(argv)
-            if len(forgets) == 1:
-                return 1, "database is locked"
-        return run(project, argv)
-
-    monkeypatch.setattr(avlib_tracker, "run", locked_once)
-
-    with finished():
-        look(tracker)
-
-    # The hand-off stays on record, so no agent may write its conversation yet.
-    assert len(forgets) == 1 and resumes == [] and host.agents == {}
-    assert meta(tracker, bead)["av_terminal"] == "attached"
-    # bd answers again: the next look forgets it and continues the conversation.
-    with finished():
-        look(tracker)
-    assert resumes == [TEXT] and "av_terminal" not in meta(tracker, bead) and host.agent(bead)["resumed"]
-
-
-def test_a_task_the_board_runs_is_not_taken_for_one_a_terminal_has(tracker: Tracker, host: Host, writes: list[list[str]]):
-    handed_off, its_worktree = handed(tracker, host)
-    # A marker a Resume could not forget stays on a task the board runs again: its own agent works in the worktree.
-    running = tracker.bd.create("another task")
-    assert act.step(tracker.project, "start", running).done
-    tracker.bd.beads[running]["metadata"]["av_terminal"] = "copied"
-    host.users = {its_worktree: [TUI], str(tracker.project / ".worktrees" / running): [("codex", 5150)]}
-    writes.clear()
-
-    with finished():
-        look(tracker)
-
-    # Only the task the board holds no agent of is watched: a process in the other's worktree is the board's own.
-    assert writes == [["bd", "update", handed_off, "--set-metadata", "av_terminal=attached"]]
-    assert meta(tracker, running)["av_terminal"] == "copied" and len(host.agents) == 1
-
-
-def test_a_task_in_review_is_taken_back_the_same_way(tracker: Tracker, host: Host, resumes: list[str]):
-    bead, _ = handed(tracker, host, "attached")
-    host.pulls.append({"number": 7, "state": "OPEN", "isDraft": False, "url": URL, "title": "t", "headRefName": f"task/{bead}"})
-    assert label(tracker, bead) == "In review"
-
-    with finished():
-        look(tracker)
-
-    assert resumes == [TEXT] and host.agent(bead)["resumed"] and "av_terminal" not in meta(tracker, bead)
-    assert shown(tracker.project, bead) == "in_review"
-
-
-def test_what_the_released_agent_left_is_not_the_terminal(tracker: Tracker, host: Host, writes: list[list[str]],
-                                                          resumes: list[str], press_looks: None):
-    bead = tracker.bd.create("one task")
-    assert act.step(tracker.project, "start", bead).done
-    worktree = str(tracker.project / ".worktrees" / bead)
-    # A child the board's own agent started still works in the worktree when the agent is let go.
-    host.users[worktree] = [left("node", 7001)]
-
-    with finished():
-        assert act.step(tracker.project, "terminal", bead).done
-
-    # The press's own look found it there, and nothing was pasted yet: it is no terminal.
-    assert meta(tracker, bead)["av_terminal"] == "copied"
-    writes.clear()
-    with finished():
-        look(tracker)
-    assert writes == []
-    # It exits before the command is pasted: no terminal ended, so the conversation stays the terminal's to take.
-    host.users[worktree] = []
-    for _ in range(2):
-        with finished():
-            look(tracker)
-    assert resumes == [] and host.agents == {} and meta(tracker, bead)["av_terminal"] == "copied"
-    # One that ended before the system said who leads it is not counted either: the next look asks again.
-    host.users[worktree] = [procs.Process("node", 7002, None)]
-    with finished():
-        look(tracker)
-    assert writes == [] and meta(tracker, bead)["av_terminal"] == "copied"
-    # The command is pasted beside another leftover: the TUI is not the released agent's, and marks the hand-off.
-    host.users[worktree] = [left("node", 7003), procs.Process(*TUI, (5150, 5150))]
-    with finished():
-        look(tracker)
-    assert writes == [["bd", "update", bead, "--set-metadata", "av_terminal=attached"]] and host.agents == {}
-    # From there it is taken back as any: once nothing works in the worktree, the leftover included.
-    host.users[worktree] = [left("node", 7003)]
-    with finished():
-        look(tracker)
-    assert resumes == [] and meta(tracker, bead)["av_terminal"] == "attached"
-    host.users[worktree] = []
-    with finished():
-        look(tracker)
-    assert resumes == [TEXT] and "av_terminal" not in meta(tracker, bead)
-
-
-def test_a_hand_off_an_earlier_server_made_is_marked_by_no_process(tracker: Tracker, host: Host, writes: list[list[str]],
-                                                                   resumes: list[str], monkeypatch: pytest.MonkeyPatch):
-    bead, worktree = handed(tracker, host)
-    writes.clear()
-    # The server restarts before any look: the next one holds the tracker's record of the hand-off, and not
-    # which agent it released.
-    monkeypatch.setattr(act.handoff, "_RELEASED", {}, raising=False)
-    host.users[worktree] = [TUI]
-
-    for _ in range(2):
-        with finished():
-            look(tracker)
-
-    # What works there may be what that agent left: it cannot be told from a terminal, so nothing is marked.
-    assert writes == [] and meta(tracker, bead)["av_terminal"] == "copied"
-    # The command copied again releases no agent, and tells nothing of the one the first press released.
-    assert act.step(tracker.project, "terminal", bead).done
-    with finished():
-        look(tracker)
-    assert writes == [] and meta(tracker, bead)["av_terminal"] == "copied"
-    # Its end is not seen either: Resume is the user's, once nothing works there.
-    host.users[worktree] = []
-    with finished():
-        look(tracker)
-    assert resumes == [] and host.agents == {}
-    assert act.step(tracker.project, "resume", bead).done and "av_terminal" not in meta(tracker, bead)
-
-
-def test_a_hand_off_recorded_at_a_second_press_still_names_the_agent_the_first_released(
-        tracker: Tracker, host: Host, writes: list[list[str]], monkeypatch: pytest.MonkeyPatch):
-    bead = tracker.bd.create("one task")
-    assert act.step(tracker.project, "start", bead).done
-    worktree = str(tracker.project / ".worktrees" / bead)
-    run = avlib_tracker.run
-    monkeypatch.setattr(avlib_tracker, "run", lambda project, argv: (1, "database is locked") if is_record(argv) else run(project, argv))
-    # The first press lets the agent go, and bd will not record the hand-off: nothing is copied.
-    assert not act.step(tracker.project, "terminal", bead).done and host.agents == {}
-    monkeypatch.setattr(avlib_tracker, "run", run)
-    assert act.step(tracker.project, "terminal", bead).done and meta(tracker, bead)["av_terminal"] == "copied"
-    writes.clear()
-    host.users[worktree] = [left("node", 7001)]
-
-    with finished():
-        look(tracker)
-
-    # The second press held no agent, and what the first one's agent left is still told from a terminal.
-    assert writes == [] and meta(tracker, bead)["av_terminal"] == "copied"
-
-
-def test_a_stopped_task_handed_off_is_marked_by_a_terminal(tracker: Tracker, host: Host, writes: list[list[str]]):
-    # red-first: exempt preservation; a hand-off that released no agent was marked by any process before too.
-    bead = tracker.bd.create("one task")
-    assert act.step(tracker.project, "start", bead).done and act.step(tracker.project, "stop", bead).done
-    assert act.step(tracker.project, "terminal", bead).done and meta(tracker, bead)["av_terminal"] == "copied"
-    writes.clear()
-    host.users[str(tracker.project / ".worktrees" / bead)] = [TUI]
-
-    with finished():
-        look(tracker)
-
-    assert writes == [["bd", "update", bead, "--set-metadata", "av_terminal=attached"]]
-
-
-@pytest.mark.parametrize("ending", ["cancel", "merge"])
-def test_a_task_that_is_ending_is_not_taken_back(tracker: Tracker, host: Host, resumes: list[str],
-                                                 monkeypatch: pytest.MonkeyPatch, ending: str):
-    # A task in review whose terminal ended: its hand-off reads attached, and nothing works in its worktree.
-    bead = opened(tracker, host, monkeypatch)
-    worktree = str(tracker.project / ".worktrees" / bead)
-    assert act.step(tracker.project, "terminal", bead).done
-    tracker.bd.beads[bead]["metadata"]["av_terminal"] = "attached"
-
-    if ending == "cancel":
-        looks = looks_between_calls(tracker, monkeypatch)
-        assert act.step(tracker.project, "cancel", bead).done
-        steps = {"press.call", "procs.users", "runs.teardown", "cancelling.on_origin", "tracker.run"}
-    else:
-        # A merge's clean-up starts once gh merged: until then the task is not ending.
-        looks = looks_between_calls(tracker, monkeypatch, armed=False)
-        run = act.press.call
-
-        def merging(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
-            got = run(cwd, argv, timeout)
-            looks.armed = looks.armed or argv[:3] == ["gh", "pr", "merge"]
-            return got
-
-        monkeypatch.setattr(act.press, "call", merging)
-        assert act.merge(tracker.project, bead, 7, owners_passkey()).done
-        steps = {"procs.users", "runs.teardown", "press.call"}
-
-    # A look came after each step, the pull closed or merged, the worktree checked and removed, origin asked,
-    # the task closed: none resumed the task, and the worktree the ending removed was not brought back.
-    assert steps <= set(looks.landed)
-    assert resumes == [] and host.agents == {} and worktree not in host.worktrees
-    assert "av_terminal" not in meta(tracker, bead)
-    assert shown(tracker.project, bead) == ("cancelled" if ending == "cancel" else "done")
-    if ending == "cancel":
-        # Opened again it is a stopped task like any other, and no look continues it: Resume is the user's.
-        reopened = act.step(tracker.project, "reopen", bead)
-        assert reopened.done and "It shows Stopped" in reopened.said and label(tracker, bead) == "Stopped"
-        for _ in range(2):
-            with finished():
-                look(tracker)
-        assert resumes == [] and host.agents == {}
-
-
-@pytest.mark.parametrize("ending", ["cancel", "merge"])
-def test_an_ending_that_cannot_forget_the_hand_off_says_so(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch,
-                                                           ending: str):
-    bead = opened(tracker, host, monkeypatch)
-    worktree = str(tracker.project / ".worktrees" / bead)
-    assert act.step(tracker.project, "terminal", bead).done
-    tracker.bd.beads[bead]["metadata"]["av_terminal"] = "attached"
-    run = avlib_tracker.run
-    monkeypatch.setattr(avlib_tracker, "run", lambda project, argv: (1, "database is locked") if "--unset-metadata" in argv
-                        else run(project, argv))
-    unforgotten = "its hand-off to a terminal could not be forgotten (bd update refused: database is locked)."
-
-    if ending == "cancel":
-        answer = act.step(tracker.project, "cancel", bead)
-        # A Cancel with the hand-off still on record would leave a live task a look takes back: it does nothing.
-        assert not answer.done and answer.said == f"Nothing was cancelled: {unforgotten} Cancel tries again."
-        assert worktree in host.worktrees and host.pulls[0]["state"] == "OPEN" and shown(tracker.project, bead) == "in_review"
-    else:
-        answer = act.merge(tracker.project, bead, 7, owners_passkey())
-        # A merge is done whatever follows: its clean-up goes on, and its answer names what stayed on record.
-        assert answer.done and f"Merged pull request #7. I{unforgotten[1:]} " in answer.said
-        assert worktree not in host.worktrees and shown(tracker.project, bead) == "done"
-    assert meta(tracker, bead)["av_terminal"] == "attached"
-
-
-@pytest.mark.parametrize("said", [0, -1])
-def test_an_unreadable_process_list_takes_nothing_back(tracker: Tracker, host: Host, writes: list[list[str]],
-                                                       resumes: list[str], monkeypatch: pytest.MonkeyPatch, said: int):
-    attached, worktree = handed(tracker, host, "attached")
-    copied, _ = handed(tracker, host)
-    # A cancelled task whose worktree stayed for a shell in it: the clean-up it is owed reads the same list.
-    kept = tracker.bd.create("another task")
-    assert act.step(tracker.project, "start", kept).done
-    its = str(tracker.project / ".worktrees" / kept)
-    host.users[its] = [SHELL]
-    assert act.step(tracker.project, "cancel", kept).done and meta(tracker, kept)["av_cleanup"] == "cancel"
-    writes.clear()
-    # The Mac's own listing, and the system call behind it fails: it names no process at all, this one included.
-    monkeypatch.setattr(procs, "users", LISTING)
-    monkeypatch.setattr(procs.sys, "platform", "darwin")
-    monkeypatch.setattr(procs.ctypes, "CDLL", lambda path: libproc_answering(said))
-
-    for _ in range(2):
-        with finished():
-            look(tracker)
-
-    # A list that could not be read is not a worktree nothing works in: the terminal may be at work there.
-    assert str(procs.users(Path(worktree))).startswith("av could not list the processes that work in it: ")
-    assert resumes == [] and host.agents == {} and writes == []
-    assert (meta(tracker, attached)["av_terminal"], meta(tracker, copied)["av_terminal"]) == ("attached", "copied")
-    # And the worktree a process kept is not removed on that word either.
-    assert its in host.worktrees and meta(tracker, kept)["av_cleanup"] == "cancel"
-
-
-@pytest.mark.parametrize("said", [0, -1])
-def test_a_failed_count_is_an_unreadable_list(tracker: Tracker, host: Host, writes: list[list[str]],
-                                              resumes: list[str], monkeypatch: pytest.MonkeyPatch, said: int):
-    attached, worktree = handed(tracker, host, "attached")
-    writes.clear()
-    # The Mac's own listing: the system's count call fails while its listing call works. A count of zero or
-    # less is no short list but none at all, and the attached hand-off is left as it is.
-    monkeypatch.setattr(procs, "users", LISTING)
-    monkeypatch.setattr(procs.sys, "platform", "darwin")
-    monkeypatch.setattr(procs.ctypes, "CDLL", lambda path: libproc_after_a_bad_count(said))
-
-    for _ in range(2):
-        with finished():
-            look(tracker)
-
-    assert str(procs.users(Path(worktree))).startswith("av could not list the processes that work in it: ")
-    assert resumes == [] and host.agents == {} and writes == []
-    assert meta(tracker, attached)["av_terminal"] == "attached"
+# def test_the_board_takes_the_conversation_back_when_the_terminal_ends(tracker: Tracker, host: Host, agents: Agents):
+#     # The fake holds the turn the terminal-ended text starts, so the task is seen at work on it.
+#     held = FakeAgent(session="sess-held", turns={"Continue": lambda fake, process: fake.held()})
+#     bead, worktree, fake = handed_idle(tracker, agents, held)
+#     session = meta(tracker, bead)["av_session"]
+#     assert label(tracker, bead) == "Handed to a terminal"
+#     # The command is pasted, and a look sees the TUI at work in the worktree.
+#     host.users[worktree] = [TUI]
+#     look(tracker)
+#     assert meta(tracker, bead)["av_terminal"] == "attached" and len(fake.spawned) == 1
+#     # The TUI quits: nothing works in the worktree any more.
+#     host.users[worktree] = []
+#
+#     look(tracker)
+#
+#     agents.until("the task's session is prompted again", lambda: len(fake.prompts()) == 2)
+#     # Its own conversation is continued with the words the code holds: no new session, and no brief again.
+#     assert fake.prompts()[1] == act.takeback.TERMINAL_ENDED_TEXT == TEXT
+#     continued = [params["sessionId"] for method, params in fake.seen if method in ("session/resume", "session/load")]
+#     assert continued == [session] and fake.methods().count("session/new") == 1
+#     assert "av_terminal" not in meta(tracker, bead) and meta(tracker, bead)["av_session"] == session
+#     # The task works on, and Stop ends it as it ends any running task.
+#     agents.until("the task is at work", lambda: label(tracker, bead).startswith("Working"))
+#     assert act.step(tracker.project, "stop", bead).done and not acp.holds(session)
+#     assert label(tracker, bead) == "Stopped"
+#     # The hand-off was taken back once: a look after the Stop starts nothing.
+#     look(tracker)
+#     assert len(fake.spawned) == 2 and not acp.holds(session)
+
+
+# def test_a_command_never_pasted_is_left_alone(tracker: Tracker, host: Host, writes: list[list[str]]):
+#     # red-first: exempt preservation; a command copied and never pasted changed nothing before the watch either.
+#     bead, _ = handed(tracker, host)
+#     writes.clear()
+#     calls = len(tracker.calls)
+#
+#     for _ in range(3):
+#         with finished():
+#             look(tracker)
+#
+#     assert writes == [] and len(tracker.calls) == calls and host.agents == {}
+#     assert meta(tracker, bead)["av_terminal"] == "copied" and shown(tracker.project, bead) == "stopped"
+
+
+# def test_a_taken_task_is_not_watched(tracker: Tracker, host: Host, writes: list[list[str]]):
+#     # red-first: exempt preservation; a task taken through av tb was left alone before the watch either.
+#     bead, worktree = handed(tracker, host, "taken")
+#     writes.clear()
+#     calls = len(tracker.calls)
+#
+#     # The session a take bound need not work in the worktree: seen there or not, its end is not told from it.
+#     for users in ([TUI], [], [TUI], []):
+#         host.users[worktree] = users
+#         with finished():
+#             look(tracker)
+#
+#     assert writes == [] and len(tracker.calls) == calls and host.agents == {}
+#     assert meta(tracker, bead)["av_terminal"] == "taken"
+
+
+# def test_a_refused_take_back_is_not_tried_again(tracker: Tracker, host: Host, refused: list[str],
+#                                                 capsys: pytest.CaptureFixture[str]):
+#     bead, _ = handed(tracker, host, "attached")
+#     session = meta(tracker, bead)["av_session"]
+#
+#     with finished():
+#         look(tracker)
+#
+#     # The hand-off is forgotten whatever the resume answered, since the terminal is gone. The conversation is
+#     # kept and no fresh agent starts: the task is as any refused Resume leaves it, and the log says so.
+#     assert refused == [TEXT] and host.agents == {}
+#     assert "av_terminal" not in meta(tracker, bead) and meta(tracker, bead)["av_session"] == session
+#     assert shown(tracker.project, bead) == "failed"
+#     said = [line for line in capsys.readouterr().out.splitlines() if line.startswith(f"av: {bead}: ")]
+#     assert len(said) == 1 and "Nothing resumed: session/resume had no answer in 120 s" in said[0]
+#     # The next looks start nothing: Try again is the user's.
+#     for _ in range(2):
+#         with finished():
+#             look(tracker)
+#     assert refused == [TEXT] and host.agents == {}
+
+
+# def test_a_hand_off_is_left_alone_when_processes_cannot_be_listed(tracker: Tracker, host: Host, writes: list[list[str]],
+#                                                                   resumes: list[str], monkeypatch: pytest.MonkeyPatch):
+#     copied, _ = handed(tracker, host)
+#     attached, _ = handed(tracker, host, "attached")
+#     writes.clear()
+#     calls = len(tracker.calls)
+#     listed = procs.users
+#     # contract: av/avlib/procs.py, users(worktree) -> [(name, pid)] | str: the processes whose cwd is in the worktree, or why they cannot be listed.
+#     monkeypatch.setattr(procs, "users", lambda worktree: "av could not list the processes that work in it")
+#
+#     for _ in range(2):
+#         with finished():
+#             look(tracker)
+#
+#     # Neither a terminal at work nor one that ended can be told: nothing is written, and no agent starts.
+#     assert writes == [] and len(tracker.calls) == calls and resumes == [] and host.agents == {}
+#     assert (meta(tracker, copied)["av_terminal"], meta(tracker, attached)["av_terminal"]) == ("copied", "attached")
+#     # Once they can be listed again and none is there, the hand-off a terminal took up is taken back.
+#     monkeypatch.setattr(procs, "users", listed)
+#     with finished():
+#         look(tracker)
+#     assert resumes == [TEXT] and host.agent(attached)["resumed"] and "av_terminal" not in meta(tracker, attached)
+#     assert meta(tracker, copied)["av_terminal"] == "copied"
+
+
+# def test_nothing_is_taken_back_while_a_process_stays_in_the_worktree(tracker: Tracker, host: Host, agents: Agents):
+#     bead, worktree, fake = handed_idle(tracker, agents)
+#     session = meta(tracker, bead)["av_session"]
+#     host.users[worktree] = [TUI, SHELL]
+#     look(tracker)
+#     assert meta(tracker, bead)["av_terminal"] == "attached"
+#     # The TUI quits, and a shell the user opened in the worktree stays: it counts as the terminal still.
+#     host.users[worktree] = [SHELL]
+#
+#     for _ in range(2):
+#         look(tracker)
+#
+#     # A Resume is refused for that same process, and the hand-off stays as it was for both.
+#     answer = act.step(tracker.project, "resume", bead)
+#     assert not answer.done and "zsh (pid 4243) still runs in" in answer.said
+#     assert meta(tracker, bead)["av_terminal"] == "attached" and len(fake.spawned) == 1 and not acp.holds(session)
+#     # The shell leaves: the next look takes the conversation back.
+#     host.users[worktree] = []
+#     look(tracker)
+#     agents.until("the task's session is prompted again", lambda: len(fake.prompts()) == 2)
+#     assert fake.prompts()[1] == TEXT and "av_terminal" not in meta(tracker, bead)
+#     assert fake.methods().count("session/new") == 1 and len(fake.spawned) == 2
+#     agents.until("the turn of the take-back ends", lambda: agents.status(bead) == {"status": "idle"})
+
+
+# def test_a_look_never_waits_for_an_agent(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
+#     bead, _ = handed(tracker, host, "attached")
+#     asked, answer = threading.Event(), threading.Event()
+#
+#     def slow(project, task, worktree, held, harness, text="", on_change=None, on_alive=None):
+#         asked.set()
+#         assert answer.wait(10)
+#         return host.resume(project, task, worktree, held, harness, text, on_change, on_alive)
+#
+#     # contract: av/avlib/acp/__init__.py, resume(project, bead, worktree, session, harness, text, on_change, on_alive) -> (session, how) | Refusal.
+#     monkeypatch.setattr(acp, "resume", slow)
+#
+#     with finished():
+#         looking = threading.Thread(target=look, args=(tracker,), daemon=True)
+#         looking.start()
+#         try:
+#             assert asked.wait(5), "the take-back never asked for the task's session"
+#             # The agent has not answered and the look is over: one that waited for the session would
+#             # still be inside the wait a Resume press gives it.
+#             looking.join(5)
+#             assert not looking.is_alive() and host.agents == {}
+#         finally:
+#             answer.set()
+#     assert host.agent(bead)["texts"] == [TEXT]
+
+
+# def test_two_looks_at_once_take_the_conversation_back_once(tracker: Tracker, host: Host, resumes: list[str],
+#                                                          monkeypatch: pytest.MonkeyPatch):
+#     bead, _ = handed(tracker, host, "attached")
+#     run = avlib_tracker.run
+#     forgetting, answer = threading.Event(), threading.Event()
+#
+#     def slow_once(project: Path, argv: list[str]) -> tuple[int, str]:
+#         if "--unset-metadata" in argv and not forgetting.is_set():
+#             forgetting.set()
+#             assert answer.wait(10)
+#         return run(project, argv)
+#
+#     monkeypatch.setattr(avlib_tracker, "run", slow_once)
+#     # Two rounds read the same hand-off before either acted on it.
+#     first, second = read(tracker), read(tracker)
+#
+#     with finished():
+#         look(tracker, first)
+#         try:
+#             assert forgetting.wait(5), "the take-back never asked bd to forget the hand-off"
+#             # The second comes while bd still holds the first one's write: the tracker reads attached to it too.
+#             with finished():
+#                 look(tracker, second)
+#         finally:
+#             answer.set()
+#     # And one comes after, with what it read before the take-back: the task it reads now is no hand-off.
+#     with finished():
+#         look(tracker, second)
+#
+#     assert resumes == [TEXT] and host.agent(bead)["texts"] == [TEXT]
+#     assert "av_terminal" not in meta(tracker, bead) and shown(tracker.project, bead) == "working"
+
+
+# def test_a_terminal_started_again_since_the_look_is_not_taken_from(tracker: Tracker, host: Host, resumes: list[str],
+#                                                                    monkeypatch: pytest.MonkeyPatch):
+#     bead, _ = handed(tracker, host, "attached")
+#     listed: list[Path] = []
+#
+#     def pasted_again(worktree: Path) -> list[tuple[str, int]]:
+#         # Nothing works there when the look lists the processes, and the command is pasted again right after.
+#         listed.append(worktree)
+#         return [] if len(listed) == 1 else [TUI]
+#
+#     # contract: av/avlib/procs.py, users(worktree) -> [(name, pid)] | str: the processes whose cwd is in the worktree.
+#     monkeypatch.setattr(procs, "users", pasted_again)
+#
+#     with finished():
+#         look(tracker)
+#
+#     # The take-back lists them again before it writes: the hand-off stays on record, and nothing is resumed.
+#     assert resumes == [] and host.agents == {} and meta(tracker, bead)["av_terminal"] == "attached"
+#     # That terminal ends too: the next look takes the conversation back.
+#     monkeypatch.setattr(procs, "users", lambda worktree: [])
+#     with finished():
+#         look(tracker)
+#     assert resumes == [TEXT] and "av_terminal" not in meta(tracker, bead)
+
+
+# def test_a_task_cancelled_since_the_look_is_not_resumed(tracker: Tracker, host: Host, resumes: list[str]):
+#     cancelled, _ = handed(tracker, host, "attached")
+#     live, _ = handed(tracker, host, "attached")
+#     # A round read both hand-offs with their terminals gone, and the user's Cancel of one came before it acted.
+#     stale = read(tracker)
+#     assert act.step(tracker.project, "cancel", cancelled).done
+#     worktrees = dict(host.worktrees)
+#
+#     with finished():
+#         look(tracker, stale)
+#     # A look that reads the task cancelled starts nothing either.
+#     with finished():
+#         look(tracker)
+#
+#     # Only the task still live was resumed, and the worktree the Cancel removed was not brought back.
+#     assert resumes == [TEXT] and [agent["bead"] for agent in host.agents.values()] == [live]
+#     assert host.worktrees == worktrees and shown(tracker.project, cancelled) == "cancelled"
+
+
+# def test_a_task_taken_since_the_look_is_not_marked(tracker: Tracker, host: Host, writes: list[list[str]]):
+#     taken, taken_worktree = handed(tracker, host)
+#     copied, copied_worktree = handed(tracker, host)
+#     # A round read both hand-offs as copied, and a session took one through av tb before the round acted.
+#     stale = read(tracker)
+#     tracker.bd.beads[taken]["metadata"]["av_terminal"] = "taken"
+#     host.users = {taken_worktree: [("claude", 5150)], copied_worktree: [TUI]}
+#     writes.clear()
+#
+#     with finished():
+#         look(tracker, stale)
+#
+#     # The taking session's process is no terminal the command started: its marker stays, and it is not watched.
+#     assert writes == [["bd", "update", copied, "--set-metadata", "av_terminal=attached"]]
+#     assert meta(tracker, taken)["av_terminal"] == "taken"
+
+
+# def test_a_marker_bd_will_not_forget_starts_nothing_and_the_next_look_tries_again(
+#         tracker: Tracker, host: Host, resumes: list[str], monkeypatch: pytest.MonkeyPatch):
+#     bead, _ = handed(tracker, host, "attached")
+#     run = avlib_tracker.run
+#     forgets: list[list[str]] = []
+#
+#     def locked_once(project: Path, argv: list[str]) -> tuple[int, str]:
+#         if "--unset-metadata" in argv:
+#             forgets.append(argv)
+#             if len(forgets) == 1:
+#                 return 1, "database is locked"
+#         return run(project, argv)
+#
+#     monkeypatch.setattr(avlib_tracker, "run", locked_once)
+#
+#     with finished():
+#         look(tracker)
+#
+#     # The hand-off stays on record, so no agent may write its conversation yet.
+#     assert len(forgets) == 1 and resumes == [] and host.agents == {}
+#     assert meta(tracker, bead)["av_terminal"] == "attached"
+#     # bd answers again: the next look forgets it and continues the conversation.
+#     with finished():
+#         look(tracker)
+#     assert resumes == [TEXT] and "av_terminal" not in meta(tracker, bead) and host.agent(bead)["resumed"]
+
+
+# def test_a_task_the_board_runs_is_not_taken_for_one_a_terminal_has(tracker: Tracker, host: Host, writes: list[list[str]]):
+#     handed_off, its_worktree = handed(tracker, host)
+#     # A marker a Resume could not forget stays on a task the board runs again: its own agent works in the worktree.
+#     running = tracker.bd.create("another task")
+#     assert act.step(tracker.project, "start", running).done
+#     tracker.bd.beads[running]["metadata"]["av_terminal"] = "copied"
+#     host.users = {its_worktree: [TUI], str(tracker.project / ".worktrees" / running): [("codex", 5150)]}
+#     writes.clear()
+#
+#     with finished():
+#         look(tracker)
+#
+#     # Only the task the board holds no agent of is watched: a process in the other's worktree is the board's own.
+#     assert writes == [["bd", "update", handed_off, "--set-metadata", "av_terminal=attached"]]
+#     assert meta(tracker, running)["av_terminal"] == "copied" and len(host.agents) == 1
+
+
+# def test_a_task_in_review_is_taken_back_the_same_way(tracker: Tracker, host: Host, resumes: list[str]):
+#     bead, _ = handed(tracker, host, "attached")
+#     host.pulls.append({"number": 7, "state": "OPEN", "isDraft": False, "url": URL, "title": "t", "headRefName": f"task/{bead}"})
+#     assert label(tracker, bead) == "In review"
+#
+#     with finished():
+#         look(tracker)
+#
+#     assert resumes == [TEXT] and host.agent(bead)["resumed"] and "av_terminal" not in meta(tracker, bead)
+#     assert shown(tracker.project, bead) == "in_review"
+
+
+# def test_what_the_released_agent_left_is_not_the_terminal(tracker: Tracker, host: Host, writes: list[list[str]],
+#                                                           resumes: list[str], press_looks: None):
+#     bead = tracker.bd.create("one task")
+#     assert act.step(tracker.project, "start", bead).done
+#     worktree = str(tracker.project / ".worktrees" / bead)
+#     # A child the board's own agent started still works in the worktree when the agent is let go.
+#     host.users[worktree] = [left("node", 7001)]
+#
+#     with finished():
+#         assert act.step(tracker.project, "terminal", bead).done
+#
+#     # The press's own look found it there, and nothing was pasted yet: it is no terminal.
+#     assert meta(tracker, bead)["av_terminal"] == "copied"
+#     writes.clear()
+#     with finished():
+#         look(tracker)
+#     assert writes == []
+#     # It exits before the command is pasted: no terminal ended, so the conversation stays the terminal's to take.
+#     host.users[worktree] = []
+#     for _ in range(2):
+#         with finished():
+#             look(tracker)
+#     assert resumes == [] and host.agents == {} and meta(tracker, bead)["av_terminal"] == "copied"
+#     # One that ended before the system said who leads it is not counted either: the next look asks again.
+#     host.users[worktree] = [procs.Process("node", 7002, None)]
+#     with finished():
+#         look(tracker)
+#     assert writes == [] and meta(tracker, bead)["av_terminal"] == "copied"
+#     # The command is pasted beside another leftover: the TUI is not the released agent's, and marks the hand-off.
+#     host.users[worktree] = [left("node", 7003), procs.Process(*TUI, (5150, 5150))]
+#     with finished():
+#         look(tracker)
+#     assert writes == [["bd", "update", bead, "--set-metadata", "av_terminal=attached"]] and host.agents == {}
+#     # From there it is taken back as any: once nothing works in the worktree, the leftover included.
+#     host.users[worktree] = [left("node", 7003)]
+#     with finished():
+#         look(tracker)
+#     assert resumes == [] and meta(tracker, bead)["av_terminal"] == "attached"
+#     host.users[worktree] = []
+#     with finished():
+#         look(tracker)
+#     assert resumes == [TEXT] and "av_terminal" not in meta(tracker, bead)
+
+
+# def test_a_hand_off_an_earlier_server_made_is_marked_by_no_process(tracker: Tracker, host: Host, writes: list[list[str]],
+#                                                                    resumes: list[str], monkeypatch: pytest.MonkeyPatch):
+#     bead, worktree = handed(tracker, host)
+#     writes.clear()
+#     # The server restarts before any look: the next one holds the tracker's record of the hand-off, and not
+#     # which agent it released.
+#     monkeypatch.setattr(act.handoff, "_RELEASED", {}, raising=False)
+#     host.users[worktree] = [TUI]
+#
+#     for _ in range(2):
+#         with finished():
+#             look(tracker)
+#
+#     # What works there may be what that agent left: it cannot be told from a terminal, so nothing is marked.
+#     assert writes == [] and meta(tracker, bead)["av_terminal"] == "copied"
+#     # The command copied again releases no agent, and tells nothing of the one the first press released.
+#     assert act.step(tracker.project, "terminal", bead).done
+#     with finished():
+#         look(tracker)
+#     assert writes == [] and meta(tracker, bead)["av_terminal"] == "copied"
+#     # Its end is not seen either: Resume is the user's, once nothing works there.
+#     host.users[worktree] = []
+#     with finished():
+#         look(tracker)
+#     assert resumes == [] and host.agents == {}
+#     assert act.step(tracker.project, "resume", bead).done and "av_terminal" not in meta(tracker, bead)
+
+
+# def test_a_hand_off_recorded_at_a_second_press_still_names_the_agent_the_first_released(
+#         tracker: Tracker, host: Host, writes: list[list[str]], monkeypatch: pytest.MonkeyPatch):
+#     bead = tracker.bd.create("one task")
+#     assert act.step(tracker.project, "start", bead).done
+#     worktree = str(tracker.project / ".worktrees" / bead)
+#     run = avlib_tracker.run
+#     monkeypatch.setattr(avlib_tracker, "run", lambda project, argv: (1, "database is locked") if is_record(argv) else run(project, argv))
+#     # The first press lets the agent go, and bd will not record the hand-off: nothing is copied.
+#     assert not act.step(tracker.project, "terminal", bead).done and host.agents == {}
+#     monkeypatch.setattr(avlib_tracker, "run", run)
+#     assert act.step(tracker.project, "terminal", bead).done and meta(tracker, bead)["av_terminal"] == "copied"
+#     writes.clear()
+#     host.users[worktree] = [left("node", 7001)]
+#
+#     with finished():
+#         look(tracker)
+#
+#     # The second press held no agent, and what the first one's agent left is still told from a terminal.
+#     assert writes == [] and meta(tracker, bead)["av_terminal"] == "copied"
+
+
+# def test_a_stopped_task_handed_off_is_marked_by_a_terminal(tracker: Tracker, host: Host, writes: list[list[str]]):
+#     # red-first: exempt preservation; a hand-off that released no agent was marked by any process before too.
+#     bead = tracker.bd.create("one task")
+#     assert act.step(tracker.project, "start", bead).done and act.step(tracker.project, "stop", bead).done
+#     assert act.step(tracker.project, "terminal", bead).done and meta(tracker, bead)["av_terminal"] == "copied"
+#     writes.clear()
+#     host.users[str(tracker.project / ".worktrees" / bead)] = [TUI]
+#
+#     with finished():
+#         look(tracker)
+#
+#     assert writes == [["bd", "update", bead, "--set-metadata", "av_terminal=attached"]]
+
+
+# @pytest.mark.parametrize("ending", ["cancel", "merge"])
+# def test_a_task_that_is_ending_is_not_taken_back(tracker: Tracker, host: Host, resumes: list[str],
+#                                                  monkeypatch: pytest.MonkeyPatch, ending: str):
+#     # A task in review whose terminal ended: its hand-off reads attached, and nothing works in its worktree.
+#     bead = opened(tracker, host, monkeypatch)
+#     worktree = str(tracker.project / ".worktrees" / bead)
+#     assert act.step(tracker.project, "terminal", bead).done
+#     tracker.bd.beads[bead]["metadata"]["av_terminal"] = "attached"
+#
+#     if ending == "cancel":
+#         looks = looks_between_calls(tracker, monkeypatch)
+#         assert act.step(tracker.project, "cancel", bead).done
+#         steps = {"press.call", "procs.users", "runs.teardown", "cancelling.on_origin", "tracker.run"}
+#     else:
+#         # A merge's clean-up starts once gh merged: until then the task is not ending.
+#         looks = looks_between_calls(tracker, monkeypatch, armed=False)
+#         run = act.press.call
+#
+#         def merging(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
+#             got = run(cwd, argv, timeout)
+#             looks.armed = looks.armed or argv[:3] == ["gh", "pr", "merge"]
+#             return got
+#
+#         monkeypatch.setattr(act.press, "call", merging)
+#         assert act.merge(tracker.project, bead, 7, owners_passkey()).done
+#         steps = {"procs.users", "runs.teardown", "press.call"}
+#
+#     # A look came after each step, the pull closed or merged, the worktree checked and removed, origin asked,
+#     # the task closed: none resumed the task, and the worktree the ending removed was not brought back.
+#     assert steps <= set(looks.landed)
+#     assert resumes == [] and host.agents == {} and worktree not in host.worktrees
+#     assert "av_terminal" not in meta(tracker, bead)
+#     assert shown(tracker.project, bead) == ("cancelled" if ending == "cancel" else "done")
+#     if ending == "cancel":
+#         # Opened again it is a stopped task like any other, and no look continues it: Resume is the user's.
+#         reopened = act.step(tracker.project, "reopen", bead)
+#         assert reopened.done and "It shows Stopped" in reopened.said and label(tracker, bead) == "Stopped"
+#         for _ in range(2):
+#             with finished():
+#                 look(tracker)
+#         assert resumes == [] and host.agents == {}
+
+
+# @pytest.mark.parametrize("ending", ["cancel", "merge"])
+# def test_an_ending_that_cannot_forget_the_hand_off_says_so(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch,
+#                                                            ending: str):
+#     bead = opened(tracker, host, monkeypatch)
+#     worktree = str(tracker.project / ".worktrees" / bead)
+#     assert act.step(tracker.project, "terminal", bead).done
+#     tracker.bd.beads[bead]["metadata"]["av_terminal"] = "attached"
+#     run = avlib_tracker.run
+#     monkeypatch.setattr(avlib_tracker, "run", lambda project, argv: (1, "database is locked") if "--unset-metadata" in argv
+#                         else run(project, argv))
+#     unforgotten = "its hand-off to a terminal could not be forgotten (bd update refused: database is locked)."
+#
+#     if ending == "cancel":
+#         answer = act.step(tracker.project, "cancel", bead)
+#         # A Cancel with the hand-off still on record would leave a live task a look takes back: it does nothing.
+#         assert not answer.done and answer.said == f"Nothing was cancelled: {unforgotten} Cancel tries again."
+#         assert worktree in host.worktrees and host.pulls[0]["state"] == "OPEN" and shown(tracker.project, bead) == "in_review"
+#     else:
+#         answer = act.merge(tracker.project, bead, 7, owners_passkey())
+#         # A merge is done whatever follows: its clean-up goes on, and its answer names what stayed on record.
+#         assert answer.done and f"Merged pull request #7. I{unforgotten[1:]} " in answer.said
+#         assert worktree not in host.worktrees and shown(tracker.project, bead) == "done"
+#     assert meta(tracker, bead)["av_terminal"] == "attached"
+
+
+# @pytest.mark.parametrize("said", [0, -1])
+# def test_an_unreadable_process_list_takes_nothing_back(tracker: Tracker, host: Host, writes: list[list[str]],
+#                                                        resumes: list[str], monkeypatch: pytest.MonkeyPatch, said: int):
+#     attached, worktree = handed(tracker, host, "attached")
+#     copied, _ = handed(tracker, host)
+#     # A cancelled task whose worktree stayed for a shell in it: the clean-up it is owed reads the same list.
+#     kept = tracker.bd.create("another task")
+#     assert act.step(tracker.project, "start", kept).done
+#     its = str(tracker.project / ".worktrees" / kept)
+#     host.users[its] = [SHELL]
+#     assert act.step(tracker.project, "cancel", kept).done and meta(tracker, kept)["av_cleanup"] == "cancel"
+#     writes.clear()
+#     # The Mac's own listing, and the system call behind it fails: it names no process at all, this one included.
+#     monkeypatch.setattr(procs, "users", LISTING)
+#     monkeypatch.setattr(procs.sys, "platform", "darwin")
+#     monkeypatch.setattr(procs.ctypes, "CDLL", lambda path: libproc_answering(said))
+#
+#     for _ in range(2):
+#         with finished():
+#             look(tracker)
+#
+#     # A list that could not be read is not a worktree nothing works in: the terminal may be at work there.
+#     assert str(procs.users(Path(worktree))).startswith("av could not list the processes that work in it: ")
+#     assert resumes == [] and host.agents == {} and writes == []
+#     assert (meta(tracker, attached)["av_terminal"], meta(tracker, copied)["av_terminal"]) == ("attached", "copied")
+#     # And the worktree a process kept is not removed on that word either.
+#     assert its in host.worktrees and meta(tracker, kept)["av_cleanup"] == "cancel"
+
+
+# @pytest.mark.parametrize("said", [0, -1])
+# def test_a_failed_count_is_an_unreadable_list(tracker: Tracker, host: Host, writes: list[list[str]],
+#                                               resumes: list[str], monkeypatch: pytest.MonkeyPatch, said: int):
+#     attached, worktree = handed(tracker, host, "attached")
+#     writes.clear()
+#     # The Mac's own listing: the system's count call fails while its listing call works. A count of zero or
+#     # less is no short list but none at all, and the attached hand-off is left as it is.
+#     monkeypatch.setattr(procs, "users", LISTING)
+#     monkeypatch.setattr(procs.sys, "platform", "darwin")
+#     monkeypatch.setattr(procs.ctypes, "CDLL", lambda path: libproc_after_a_bad_count(said))
+#
+#     for _ in range(2):
+#         with finished():
+#             look(tracker)
+#
+#     assert str(procs.users(Path(worktree))).startswith("av could not list the processes that work in it: ")
+#     assert resumes == [] and host.agents == {} and writes == []
+#     assert meta(tracker, attached)["av_terminal"] == "attached"

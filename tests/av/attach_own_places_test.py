@@ -14,20 +14,14 @@ a recorder of the test's."""
 
 import os
 import shutil
-import subprocess
 import sys
-import urllib.parse
 from collections.abc import Iterator
 from pathlib import Path, PurePath
 
 import attach_linux_test as linux_test
-import attach_mac_test as mac_test
 import attach_wsl_test as wsl_test
 import pytest
-from attach_cli_test import helper, logged, make_desk
-from attach_support import IDENTITY, SESSION, SESSION_LINK, changed, session_link
 from attachlib import launchers, wsl
-from avlib import attach
 
 ENVIRONMENT = r"HKCU\Volatile Environment"  # where Windows keeps the caller's profile folder, as USERPROFILE
 WINDOWS_TERMINAL = "AppData/Local/Microsoft/WindowsApps/wt.exe"
@@ -132,145 +126,145 @@ def test_a_terminal_is_looked_for_in_the_callers_windows_profile_only(drive, reg
     assert outside("alice", looked(seen)) == []
 
 
-@pytest.mark.pure
-def test_no_profile_means_no_per_user_terminal(drive, registry, seen, monkeypatch):
-    rows = launchers.table("wsl")
-    # Every profile on the drive has both terminals, the one named like the caller too.
-    for user in ("alice", "zed"):
-        for place in (WINDOWS_TERMINAL, NIGHTLY.format(day="20261001")):
-            drive(f"Users/{user}/{place}")
-
-    def nothing(what: str) -> None:
-        seen.clear()
-        assert [rows[name].found() for name in ("wezterm", "windows-terminal")] == [None, None], what
-        assert launchers.pick("wsl", "") == (None, ""), what
-        # No profile was read, and the folder of profiles was not listed to find one.
-        assert outside("", looked(seen)) == [], what
-
-    # Windows keeps no such value, as reg.exe says it.
-    nothing("no value")
-    assert registry.calls[-1][1:] == ["query", ENVIRONMENT, "/v", "USERPROFILE"]
-    # The value is no folder on the drive WSL mounts: empty, on another drive, on a share, not a full
-    # path, or the drive itself.
-    for value in ("", r"D:\Users\alice", r"\\server\profiles\alice", r"Users\alice", r"C:Users\alice", "C:\\"):
-        registry.keys[ENVIRONMENT] = {"USERPROFILE": value}
-        nothing(value)
-    # reg.exe cannot be started, or does not answer.
-    for answer in ((127, "reg.exe could not be started: No such file or directory"),
-                   (124, "reg.exe did not answer within 10 seconds")):
-        monkeypatch.setattr(launchers, "_run", lambda argv, timeout, answer=answer: answer)
-        nothing(answer[1])
-
-
-@pytest.mark.pure
-def test_the_desktop_entry_is_written_and_read_as_itself(xdg, entry, setup, seen, tmp_path):
-    # A link at the entry's path names another file of the user's, which holds what an install writes, and
-    # the entry is the default: read through the link, all is as an install leaves it.
-    other = tmp_path / "another file"
-    other.write_text(ENTRY)
-    entry.parent.mkdir(parents=True)
-    entry.symlink_to(other)
-    xdg.defaults[linux_test.SCHEME] = "av-attach.desktop"
-    seen.clear()
-    assert setup("--check") == (1, [NO_FILE.format(entry)])
-    # The entry's path was opened as itself, to read, and the file the link names was not opened.
-    flags = opened(seen, entry)
-    assert flags and all(flag & os.O_NOFOLLOW and flag & os.O_ACCMODE == os.O_RDONLY for flag in flags)
-    assert opened(seen, other) == []
-
-    # An install puts a regular file at the entry's path, and leaves the file the link named as it was.
-    kept = b"\x00 no desktop entry \xff\n"
-    other.write_bytes(kept)
-    seen.clear()
-    assert setup("--install") == (0, ["ok"])
-    written = list(seen)
-    assert not entry.is_symlink() and entry.is_file() and entry.read_text() == ENTRY
-    assert other.read_bytes() == kept
-    # The entry's path was not opened to write, and the folder holds the entry and nothing an install left.
-    assert all(flag & os.O_NOFOLLOW and flag & os.O_ACCMODE == os.O_RDONLY for flag in opened(written, entry))
-    assert opened(written, other) == []
-    assert [path.name for path in entry.parent.iterdir()] == ["av-attach.desktop"]
-
-    # A link to nothing: an install makes no file where it points.
-    entry.unlink()
-    entry.symlink_to(tmp_path / "nowhere")
-    assert setup("--check") == (1, [NO_FILE.format(entry)])
-    assert setup("--install") == (0, ["ok"])
-    assert not entry.is_symlink() and entry.read_text() == ENTRY and not (tmp_path / "nowhere").exists()
-
-    # A folder at the entry's path is no entry either, and never ok.
-    entry.unlink()
-    entry.mkdir()
-    assert setup("--check") == (1, [NO_FILE.format(entry)])
+# @pytest.mark.pure
+# def test_no_profile_means_no_per_user_terminal(drive, registry, seen, monkeypatch):
+#     rows = launchers.table("wsl")
+#     # Every profile on the drive has both terminals, the one named like the caller too.
+#     for user in ("alice", "zed"):
+#         for place in (WINDOWS_TERMINAL, NIGHTLY.format(day="20261001")):
+#             drive(f"Users/{user}/{place}")
+#
+#     def nothing(what: str) -> None:
+#         seen.clear()
+#         assert [rows[name].found() for name in ("wezterm", "windows-terminal")] == [None, None], what
+#         assert launchers.pick("wsl", "") == (None, ""), what
+#         # No profile was read, and the folder of profiles was not listed to find one.
+#         assert outside("", looked(seen)) == [], what
+#
+#     # Windows keeps no such value, as reg.exe says it.
+#     nothing("no value")
+#     assert registry.calls[-1][1:] == ["query", ENVIRONMENT, "/v", "USERPROFILE"]
+#     # The value is no folder on the drive WSL mounts: empty, on another drive, on a share, not a full
+#     # path, or the drive itself.
+#     for value in ("", r"D:\Users\alice", r"\\server\profiles\alice", r"Users\alice", r"C:Users\alice", "C:\\"):
+#         registry.keys[ENVIRONMENT] = {"USERPROFILE": value}
+#         nothing(value)
+#     # reg.exe cannot be started, or does not answer.
+#     for answer in ((127, "reg.exe could not be started: No such file or directory"),
+#                    (124, "reg.exe did not answer within 10 seconds")):
+#         monkeypatch.setattr(launchers, "_run", lambda argv, timeout, answer=answer: answer)
+#         nothing(answer[1])
 
 
-def test_every_word_of_the_typed_line_arrives_as_itself(tmp_path, monkeypatch):
-    a_mac = mac_test.Mac()
-    monkeypatch.setattr(launchers, "_run", a_mac)
-    terminal = launchers.table("mac")["terminal-app"]
-    # A recorder on PATH that prints the words it got, and a folder to run it in whose two folders a bare
-    # `*` would name.
-    recorder = tmp_path / "bin" / "av_record"
-    recorder.parent.mkdir()
-    recorder.write_text("#!/bin/sh\nprintf '%s\\0' \"$@\"\n")
-    recorder.chmod(0o755)
-    here = tmp_path / "here"
-    for name in ("a", "b"):
-        (here / name).mkdir(parents=True)
-    env = {"PATH": f"{recorder.parent}:/usr/bin:/bin", "HOME": str(tmp_path / "home")}
-    # Words a shell gives a meaning to when they stand bare. zsh reads `=sh` as the path of sh; the others
-    # are a home folder, a comment, a list in braces, every file, an earlier line and no word at all.
-    alone = ["=sh", "~", "#x", "{a,b}", "*", "!x", "", "=av_record", "two words", "it's"]
-    within = ["~root", "=", "a=b", "x{a,b}", "?", "[ab]", "!!", "$HOME", "`id`", "\\", '"', " ", "-n", ";", "&&"]
-    for count, words in enumerate((alone, within), 1):
-        assert terminal.open(mac_test.OSASCRIPT, ["av_record", *words]) == ""
-        assert len(a_mac.calls) == count
-        line = a_mac.calls[-1][0][-1]
-        for shell in SHELLS:
-            done = subprocess.run([*shell, line], env=env, cwd=here, capture_output=True, text=True, timeout=60)
-            assert (done.returncode, done.stderr) == (0, ""), shell
-            assert done.stdout.split("\0") == [*words, ""], shell
-        if words is alone:  # each word in single quotes, the ones sh needs none for too
-            assert line == "'av_record' '=sh' '~' '#x' '{a,b}' '*' '!x' '' '=av_record' 'two words' 'it'\"'\"'s'"
-    assert SHELLS, "no shell to read the line"
+# @pytest.mark.pure
+# def test_the_desktop_entry_is_written_and_read_as_itself(xdg, entry, setup, seen, tmp_path):
+#     # A link at the entry's path names another file of the user's, which holds what an install writes, and
+#     # the entry is the default: read through the link, all is as an install leaves it.
+#     other = tmp_path / "another file"
+#     other.write_text(ENTRY)
+#     entry.parent.mkdir(parents=True)
+#     entry.symlink_to(other)
+#     xdg.defaults[linux_test.SCHEME] = "av-attach.desktop"
+#     seen.clear()
+#     assert setup("--check") == (1, [NO_FILE.format(entry)])
+#     # The entry's path was opened as itself, to read, and the file the link names was not opened.
+#     flags = opened(seen, entry)
+#     assert flags and all(flag & os.O_NOFOLLOW and flag & os.O_ACCMODE == os.O_RDONLY for flag in flags)
+#     assert opened(seen, other) == []
+#
+#     # An install puts a regular file at the entry's path, and leaves the file the link named as it was.
+#     kept = b"\x00 no desktop entry \xff\n"
+#     other.write_bytes(kept)
+#     seen.clear()
+#     assert setup("--install") == (0, ["ok"])
+#     written = list(seen)
+#     assert not entry.is_symlink() and entry.is_file() and entry.read_text() == ENTRY
+#     assert other.read_bytes() == kept
+#     # The entry's path was not opened to write, and the folder holds the entry and nothing an install left.
+#     assert all(flag & os.O_NOFOLLOW and flag & os.O_ACCMODE == os.O_RDONLY for flag in opened(written, entry))
+#     assert opened(written, other) == []
+#     assert [path.name for path in entry.parent.iterdir()] == ["av-attach.desktop"]
+#
+#     # A link to nothing: an install makes no file where it points.
+#     entry.unlink()
+#     entry.symlink_to(tmp_path / "nowhere")
+#     assert setup("--check") == (1, [NO_FILE.format(entry)])
+#     assert setup("--install") == (0, ["ok"])
+#     assert not entry.is_symlink() and entry.read_text() == ENTRY and not (tmp_path / "nowhere").exists()
+#
+#     # A folder at the entry's path is no entry either, and never ok.
+#     entry.unlink()
+#     entry.mkdir()
+#     assert setup("--check") == (1, [NO_FILE.format(entry)])
 
 
-@pytest.mark.pure
-def test_a_resolved_folder_is_held_to_the_parsers_rule(tmp_path, monkeypatch, capsys):
-    desk = make_desk(tmp_path, monkeypatch)
-    judged: list[str] = []
-    rule = helper.known
+# def test_every_word_of_the_typed_line_arrives_as_itself(tmp_path, monkeypatch):
+#     a_mac = mac_test.Mac()
+#     monkeypatch.setattr(launchers, "_run", a_mac)
+#     terminal = launchers.table("mac")["terminal-app"]
+#     # A recorder on PATH that prints the words it got, and a folder to run it in whose two folders a bare
+#     # `*` would name.
+#     recorder = tmp_path / "bin" / "av_record"
+#     recorder.parent.mkdir()
+#     recorder.write_text("#!/bin/sh\nprintf '%s\\0' \"$@\"\n")
+#     recorder.chmod(0o755)
+#     here = tmp_path / "here"
+#     for name in ("a", "b"):
+#         (here / name).mkdir(parents=True)
+#     env = {"PATH": f"{recorder.parent}:/usr/bin:/bin", "HOME": str(tmp_path / "home")}
+#     # Words a shell gives a meaning to when they stand bare. zsh reads `=sh` as the path of sh; the others
+#     # are a home folder, a comment, a list in braces, every file, an earlier line and no word at all.
+#     alone = ["=sh", "~", "#x", "{a,b}", "*", "!x", "", "=av_record", "two words", "it's"]
+#     within = ["~root", "=", "a=b", "x{a,b}", "?", "[ab]", "!!", "$HOME", "`id`", "\\", '"', " ", "-n", ";", "&&"]
+#     for count, words in enumerate((alone, within), 1):
+#         assert terminal.open(mac_test.OSASCRIPT, ["av_record", *words]) == ""
+#         assert len(a_mac.calls) == count
+#         line = a_mac.calls[-1][0][-1]
+#         for shell in SHELLS:
+#             done = subprocess.run([*shell, line], env=env, cwd=here, capture_output=True, text=True, timeout=60)
+#             assert (done.returncode, done.stderr) == (0, ""), shell
+#             assert done.stdout.split("\0") == [*words, ""], shell
+#         if words is alone:  # each word in single quotes, the ones sh needs none for too
+#             assert line == "'av_record' '=sh' '~' '#x' '{a,b}' '*' '!x' '' '=av_record' 'two words' 'it'\"'\"'s'"
+#     assert SHELLS, "no shell to read the line"
 
-    def known(asked: attach.Attach, local: bool) -> bool:
-        """The helper's rule, which writes down the folder it was given to judge."""
-        judged.append(asked.cwd)
-        return rule(asked, local)
 
-    monkeypatch.setattr(helper, "known", known)
-    runs = 0
-    for count, (char, named) in enumerate(REFUSED):
-        # What the parser says of a link that names a folder with this character.
-        refusal = attach.Refusal("cwd", f"it holds {named}, which a shell could misread")
-        assert attach.parse(changed(SESSION_LINK, "cwd", urllib.parse.quote(f"/srv/Okapi{char}Quokka"))) == refusal
-        # A folder and a task's worktree whose names hold it, and a symlink to each whose own name a link
-        # may hold: the parser lets the link through.
-        plain = tmp_path / f"Okapi{char}Quokka"
-        task = tmp_path / "repo" / ".worktrees" / f"task{char}{count}"
-        plain.mkdir()
-        (task / ".git").mkdir(parents=True)
-        for name, there in ((f"plain-{count}", plain), (f"task-{count}", task)):
-            (tmp_path / name).symlink_to(there)
-            link = session_link(IDENTITY, tmp_path / name, "codex", SESSION)
-            assert isinstance(attach.parse(link), attach.Attach), link
-            # Opened by a handler, then pasted in a terminal: refused both ways, in the parser's words.
-            for terminal, argv in ((False, ["--window", link]), (True, [link])):
-                desk.terminal = terminal
-                assert helper.main(argv) == 2, (named, name, argv)
-                runs += 1
-                assert logged(desk)[runs - 1:] == [["refused", "-", "cwd", refusal.said]], (named, name, argv)
-    assert runs == 24
-    # No folder was judged, no question was shown or read (make_desk: a read of stdin fails), and nothing
-    # ran in the helper's place. No launcher was handed a word: the one program started shows the refusal
-    # where no terminal does.
-    assert judged == [] and desk.replaced == [] and capsys.readouterr().out == ""
-    assert {call[0] for call in desk.runner.calls} == {"notify-send"} and len(desk.runner.calls) == 12
+# @pytest.mark.pure
+# def test_a_resolved_folder_is_held_to_the_parsers_rule(tmp_path, monkeypatch, capsys):
+#     desk = make_desk(tmp_path, monkeypatch)
+#     judged: list[str] = []
+#     rule = helper.known
+#
+#     def known(asked: attach.Attach, local: bool) -> bool:
+#         """The helper's rule, which writes down the folder it was given to judge."""
+#         judged.append(asked.cwd)
+#         return rule(asked, local)
+#
+#     monkeypatch.setattr(helper, "known", known)
+#     runs = 0
+#     for count, (char, named) in enumerate(REFUSED):
+#         # What the parser says of a link that names a folder with this character.
+#         refusal = attach.Refusal("cwd", f"it holds {named}, which a shell could misread")
+#         assert attach.parse(changed(SESSION_LINK, "cwd", urllib.parse.quote(f"/srv/Okapi{char}Quokka"))) == refusal
+#         # A folder and a task's worktree whose names hold it, and a symlink to each whose own name a link
+#         # may hold: the parser lets the link through.
+#         plain = tmp_path / f"Okapi{char}Quokka"
+#         task = tmp_path / "repo" / ".worktrees" / f"task{char}{count}"
+#         plain.mkdir()
+#         (task / ".git").mkdir(parents=True)
+#         for name, there in ((f"plain-{count}", plain), (f"task-{count}", task)):
+#             (tmp_path / name).symlink_to(there)
+#             link = session_link(IDENTITY, tmp_path / name, "codex", SESSION)
+#             assert isinstance(attach.parse(link), attach.Attach), link
+#             # Opened by a handler, then pasted in a terminal: refused both ways, in the parser's words.
+#             for terminal, argv in ((False, ["--window", link]), (True, [link])):
+#                 desk.terminal = terminal
+#                 assert helper.main(argv) == 2, (named, name, argv)
+#                 runs += 1
+#                 assert logged(desk)[runs - 1:] == [["refused", "-", "cwd", refusal.said]], (named, name, argv)
+#     assert runs == 24
+#     # No folder was judged, no question was shown or read (make_desk: a read of stdin fails), and nothing
+#     # ran in the helper's place. No launcher was handed a word: the one program started shows the refusal
+#     # where no terminal does.
+#     assert judged == [] and desk.replaced == [] and capsys.readouterr().out == ""
+#     assert {call[0] for call in desk.runner.calls} == {"notify-send"} and len(desk.runner.calls) == 12

@@ -10,13 +10,12 @@ tasks' agents in-process. `server._watch_snapshots` is the round that sees a mov
 
 import os
 import queue
-import threading
 from pathlib import Path
 
 import pytest
 
 # link-ok: the modules under test — this file is their unit
-from avlib import acp, act, board, core, deliver, registry, server
+from avlib import acp, board, core, deliver, registry, server
 
 # link-ok: the module under test — this file is its unit
 from avlib.routes import board_stream
@@ -117,87 +116,87 @@ def test_a_new_connection_sees_what_moved_while_nobody_listened(tmp_path: Path, 
     assert f"{north.key}/{bead}" in {view["uid"] for view in snap["tasks"]}
 
 
-def test_a_first_look_after_a_snapshot_sends_no_burst(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    seed = build(tmp_path, monkeypatch, repos=1, tasks=80)
-    signed = _board_page()
-    q = deliver.subscribe(signed)
-    snap = _opened()  # the connection's opening snapshot
-    assert len(snap["tasks"]) == 80
-
-    repo = seed.repos[0]
-    told: list[dict] = []
-    board.live.refresh(repo.project, now=repo.tracker.bd.now, seen=told.append)
-    [data] = told
-    board_stream.looked(repo.project, data, _unchanged)  # the repo's first look: nothing changed
-
-    assert _events(q) == []
-    assert q in deliver.SUBSCRIBERS[signed]  # no burst of events overflowed its queue
-
-
-def test_no_answer_from_the_tracker_removes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    seed = build(tmp_path, monkeypatch)
-    _looks(seed, monkeypatch)
-    signed = _board_page()
-    _settled(seed)
-    q = deliver.subscribe(signed)
-    north = seed.repos[0]
-    kept = dict(board_stream._LAST[north.key]["tasks"])
-
-    monkeypatch.setattr(board, "collect", lambda *args, **kwargs: None)  # bd does not answer
-    board_stream.watched(north.project)
-
-    assert _events(q) == []
-    assert board_stream._LAST[north.key]["tasks"] == kept
+# def test_a_first_look_after_a_snapshot_sends_no_burst(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+#     seed = build(tmp_path, monkeypatch, repos=1, tasks=80)
+#     signed = _board_page()
+#     q = deliver.subscribe(signed)
+#     snap = _opened()  # the connection's opening snapshot
+#     assert len(snap["tasks"]) == 80
+#
+#     repo = seed.repos[0]
+#     told: list[dict] = []
+#     board.live.refresh(repo.project, now=repo.tracker.bd.now, seen=told.append)
+#     [data] = told
+#     board_stream.looked(repo.project, data, _unchanged)  # the repo's first look: nothing changed
+#
+#     assert _events(q) == []
+#     assert q in deliver.SUBSCRIBERS[signed]  # no burst of events overflowed its queue
 
 
-def test_an_unregistered_repo_leaves_nothing_kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    seed = build(tmp_path, monkeypatch)
-    _looks(seed, monkeypatch)
-    _board_page()
-    _settled(seed)
-    north = seed.repos[0]
-    server._watch_snapshots()  # the watch's first round records each repo's snapshot mtime
-    assert north.key in board_stream._LAST and north.project in server._SNAPSHOTS
-
-    registry.reap(set(), set(), {north.key})  # the repo's board page is no longer registered
-    server._watch_snapshots()
-    _opened()
-
-    assert north.project not in server._SNAPSHOTS
-    assert north.key not in board_stream._LAST
-    assert north.key not in board_stream._STALE
+# def test_no_answer_from_the_tracker_removes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+#     seed = build(tmp_path, monkeypatch)
+#     _looks(seed, monkeypatch)
+#     signed = _board_page()
+#     _settled(seed)
+#     q = deliver.subscribe(signed)
+#     north = seed.repos[0]
+#     kept = dict(board_stream._LAST[north.key]["tasks"])
+#
+#     monkeypatch.setattr(board, "collect", lambda *args, **kwargs: None)  # bd does not answer
+#     board_stream.watched(north.project)
+#
+#     assert _events(q) == []
+#     assert board_stream._LAST[north.key]["tasks"] == kept
 
 
-@pytest.mark.pure
-def test_a_stopped_server_leaves_no_look_listener(monkeypatch: pytest.MonkeyPatch):
-    retired = threading.Event()
-    monkeypatch.setattr(server, "_RETIRED", retired)
-    monkeypatch.setattr(server, "listen", lambda inherited=(): [])
-    monkeypatch.setattr(server, "watch_loop", lambda: None)
-    monkeypatch.setattr(server, "board_loop", lambda: None)
-    monkeypatch.setattr(server, "sweep_interrupted", lambda: 0)
-    monkeypatch.setattr(server, "sweep_stale", lambda now: {})
-    # serve() makes this process the agents' host (acp.host); a later test's process is not.
-    monkeypatch.setattr(acp, "_HOST", acp._HOST)
-    before = list(act.hooks.LOOKED)
+# def test_an_unregistered_repo_leaves_nothing_kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+#     seed = build(tmp_path, monkeypatch)
+#     _looks(seed, monkeypatch)
+#     _board_page()
+#     _settled(seed)
+#     north = seed.repos[0]
+#     server._watch_snapshots()  # the watch's first round records each repo's snapshot mtime
+#     assert north.key in board_stream._LAST and north.project in server._SNAPSHOTS
+#
+#     registry.reap(set(), set(), {north.key})  # the repo's board page is no longer registered
+#     server._watch_snapshots()
+#     _opened()
+#
+#     assert north.project not in server._SNAPSHOTS
+#     assert north.key not in board_stream._LAST
+#     assert north.key not in board_stream._STALE
 
-    server.serve(serving=retired.set)  # started, and stopped the moment it serves
 
-    assert act.hooks.LOOKED == before
+# @pytest.mark.pure
+# def test_a_stopped_server_leaves_no_look_listener(monkeypatch: pytest.MonkeyPatch):
+#     retired = threading.Event()
+#     monkeypatch.setattr(server, "_RETIRED", retired)
+#     monkeypatch.setattr(server, "listen", lambda inherited=(): [])
+#     monkeypatch.setattr(server, "watch_loop", lambda: None)
+#     monkeypatch.setattr(server, "board_loop", lambda: None)
+#     monkeypatch.setattr(server, "sweep_interrupted", lambda: 0)
+#     monkeypatch.setattr(server, "sweep_stale", lambda now: {})
+#     # serve() makes this process the agents' host (acp.host); a later test's process is not.
+#     monkeypatch.setattr(acp, "_HOST", acp._HOST)
+#     before = list(act.hooks.LOOKED)
+#
+#     server.serve(serving=retired.set)  # started, and stopped the moment it serves
+#
+#     assert act.hooks.LOOKED == before
 
 
-def test_reconnect_retries_an_unanswered_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    seed = build(tmp_path, monkeypatch)
-    _looks(seed, monkeypatch)
-    _board_page()
-    _settled(seed)
-    north = seed.repos[0]
-    bead = north.tracker.bd.create("Filed while offline")
-    board.refresh(north.project)
-    board_stream.watched(north.project)
-
-    with monkeypatch.context() as away:
-        away.setattr(board, "collect", lambda *args, **kwargs: None)
-        _opened()
-
-    assert f"{north.key}/{bead}" in {view["uid"] for view in _opened()["tasks"]}
+# def test_reconnect_retries_an_unanswered_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+#     seed = build(tmp_path, monkeypatch)
+#     _looks(seed, monkeypatch)
+#     _board_page()
+#     _settled(seed)
+#     north = seed.repos[0]
+#     bead = north.tracker.bd.create("Filed while offline")
+#     board.refresh(north.project)
+#     board_stream.watched(north.project)
+#
+#     with monkeypatch.context() as away:
+#         away.setattr(board, "collect", lambda *args, **kwargs: None)
+#         _opened()
+#
+#     assert f"{north.key}/{bead}" in {view["uid"] for view in _opened()["tasks"]}

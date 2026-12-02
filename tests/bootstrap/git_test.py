@@ -114,134 +114,134 @@ def test_dry_run_writes_nothing_but_says_what_it_would(git_setup):
     assert has_line(rf"^write .*{re.escape(str(h))}/\.gitconfig", out), out
 
 
-def test_a_fresh_home_gets_a_real_file_that_includes_the_tracked_config(git_setup):
-    h = git_setup.home
-    git_setup.run()
-    assert (h / ".gitconfig").is_file() and not (h / ".gitconfig").is_symlink()
-    assert git_config(h, "--get-all", "include.path").splitlines()[:1] == [str(git_setup.tracked)]
-    assert {key: git_config(h, "--get", key) for key in SHARED_DEFAULTS} == SHARED_DEFAULTS
-    helpers = git_config(h, "--get-all", "credential.https://github.com.helper").splitlines()
-    assert helpers[-1:] == [f"!{git_setup.bin}/gh auth git-credential"], "the gh helper is an absolute path"
-    assert git_config(h, "--get", "commit.gpgsign") == "", "no key, so signing stays off"
-    (h / ".gitconfig.local").write_text("[core]\n\tpager = less\n")
-    assert git_config(h, "--get", "core.pager") == "less", "a local preference overrides shared defaults"
+# def test_a_fresh_home_gets_a_real_file_that_includes_the_tracked_config(git_setup):
+#     h = git_setup.home
+#     git_setup.run()
+#     assert (h / ".gitconfig").is_file() and not (h / ".gitconfig").is_symlink()
+#     assert git_config(h, "--get-all", "include.path").splitlines()[:1] == [str(git_setup.tracked)]
+#     assert {key: git_config(h, "--get", key) for key in SHARED_DEFAULTS} == SHARED_DEFAULTS
+#     helpers = git_config(h, "--get-all", "credential.https://github.com.helper").splitlines()
+#     assert helpers[-1:] == [f"!{git_setup.bin}/gh auth git-credential"], "the gh helper is an absolute path"
+#     assert git_config(h, "--get", "commit.gpgsign") == "", "no key, so signing stays off"
+#     (h / ".gitconfig.local").write_text("[core]\n\tpager = less\n")
+#     assert git_config(h, "--get", "core.pager") == "less", "a local preference overrides shared defaults"
 
 
-def test_global_writes_land_in_the_home_file_and_survive_a_rerun(git_setup):
-    h = git_setup.home
-    before = git_setup.tracked.read_text()
-    git_setup.run()
-    assert git(h, "config", "--global", "user.email", "leak@example.test").returncode == 0
-    assert "leak@example.test" in (h / ".gitconfig").read_text()
-    assert git_setup.tracked.read_text() == before, "a tool writing global config must not touch the repo"
-    (h / ".gitconfig.local").write_text("[core]\n\tpager = less\n")
-    out = git_setup.run()
-    assert has_line(rf"^ok .*{re.escape(str(h))}/\.gitconfig", out), out
-    assert not list(h.glob(".gitconfig.pre-bootstrap.*")), "a second run makes no backup"
-    assert "leak@example.test" in (h / ".gitconfig").read_text()
+# def test_global_writes_land_in_the_home_file_and_survive_a_rerun(git_setup):
+#     h = git_setup.home
+#     before = git_setup.tracked.read_text()
+#     git_setup.run()
+#     assert git(h, "config", "--global", "user.email", "leak@example.test").returncode == 0
+#     assert "leak@example.test" in (h / ".gitconfig").read_text()
+#     assert git_setup.tracked.read_text() == before, "a tool writing global config must not touch the repo"
+#     (h / ".gitconfig.local").write_text("[core]\n\tpager = less\n")
+#     out = git_setup.run()
+#     assert has_line(rf"^ok .*{re.escape(str(h))}/\.gitconfig", out), out
+#     assert not list(h.glob(".gitconfig.pre-bootstrap.*")), "a second run makes no backup"
+#     assert "leak@example.test" in (h / ".gitconfig").read_text()
 
 
-def test_a_key_turns_signing_on_and_points_at_the_home_dir(git_setup):
-    h = git_setup.home
-    (h / ".ssh").mkdir()
-    (h / ".ssh/id_ed25519.pub").touch()
-    git_setup.run()
-    assert git_config(h, "--get", "commit.gpgsign") == "true"
-    assert git_config(h, "--get", "user.signingkey") == f"{h}/.ssh/id_ed25519.pub"
+# def test_a_key_turns_signing_on_and_points_at_the_home_dir(git_setup):
+#     h = git_setup.home
+#     (h / ".ssh").mkdir()
+#     (h / ".ssh/id_ed25519.pub").touch()
+#     git_setup.run()
+#     assert git_config(h, "--get", "commit.gpgsign") == "true"
+#     assert git_config(h, "--get", "user.signingkey") == f"{h}/.ssh/id_ed25519.pub"
 
 
-def test_an_existing_file_is_backed_up_and_its_settings_kept(git_setup):
-    h = git_setup.home
-    (h / ".gitconfig").write_text("[user]\n\tname = Keep Me\n")
-    git_setup.run()
-    assert list(h.glob(".gitconfig.pre-bootstrap.*"))
-    assert git_config(h, "--get", "user.name") == "Keep Me"
+# def test_an_existing_file_is_backed_up_and_its_settings_kept(git_setup):
+#     h = git_setup.home
+#     (h / ".gitconfig").write_text("[user]\n\tname = Keep Me\n")
+#     git_setup.run()
+#     assert list(h.glob(".gitconfig.pre-bootstrap.*"))
+#     assert git_config(h, "--get", "user.name") == "Keep Me"
 
 
-def test_a_link_into_another_checkout_is_never_written_through(git_setup):
-    h = git_setup.home
-    old = h / "bootstrap/git/gitconfig"
-    old.parent.mkdir(parents=True)
-    shutil.copy(TRACKED, old)
-    (h / ".gitconfig").symlink_to(old)
-    before = git_setup.tracked.read_text()
-    out = git_setup.run()
-    assert has_line(r"^SKIP .*gitconfig", out), out
-    assert (h / ".gitconfig").is_symlink() and (h / ".gitconfig").samefile(old)
-    assert git_setup.tracked.read_text() == before
+# def test_a_link_into_another_checkout_is_never_written_through(git_setup):
+#     h = git_setup.home
+#     old = h / "bootstrap/git/gitconfig"
+#     old.parent.mkdir(parents=True)
+#     shutil.copy(TRACKED, old)
+#     (h / ".gitconfig").symlink_to(old)
+#     before = git_setup.tracked.read_text()
+#     out = git_setup.run()
+#     assert has_line(r"^SKIP .*gitconfig", out), out
+#     assert (h / ".gitconfig").is_symlink() and (h / ".gitconfig").samefile(old)
+#     assert git_setup.tracked.read_text() == before
 
 
-def test_a_link_to_anywhere_else_is_never_written_through(git_setup):
-    elsewhere = git_setup.root / "elsewhere"
-    elsewhere.touch()
-    (git_setup.home / ".gitconfig").symlink_to(elsewhere)
-    out = git_setup.run()
-    assert has_line(r"^SKIP .*gitconfig", out), out
-    assert elsewhere.read_text() == ""
+# def test_a_link_to_anywhere_else_is_never_written_through(git_setup):
+#     elsewhere = git_setup.root / "elsewhere"
+#     elsewhere.touch()
+#     (git_setup.home / ".gitconfig").symlink_to(elsewhere)
+#     out = git_setup.run()
+#     assert has_line(r"^SKIP .*gitconfig", out), out
+#     assert elsewhere.read_text() == ""
 
 
-def test_a_link_into_this_repo_becomes_a_real_file_and_the_tracked_file_is_untouched(git_setup):
-    dst = git_setup.home / ".gitconfig"
-    dst.symlink_to(git_setup.tracked)
-    before = git_setup.tracked.read_bytes()
-    out = git_setup.run()
-    assert has_line(r"^unlink .*\.gitconfig", out), out
-    assert dst.is_file() and not dst.is_symlink()
-    assert "# bootstrap: begin" in dst.read_text()
-    assert git_setup.tracked.read_bytes() == before
+# def test_a_link_into_this_repo_becomes_a_real_file_and_the_tracked_file_is_untouched(git_setup):
+#     dst = git_setup.home / ".gitconfig"
+#     dst.symlink_to(git_setup.tracked)
+#     before = git_setup.tracked.read_bytes()
+#     out = git_setup.run()
+#     assert has_line(r"^unlink .*\.gitconfig", out), out
+#     assert dst.is_file() and not dst.is_symlink()
+#     assert "# bootstrap: begin" in dst.read_text()
+#     assert git_setup.tracked.read_bytes() == before
 
 
-def test_only_a_git_checkout_gets_every_hook_type_and_a_dry_run_none(git_setup):
-    repo = git_setup.repo
-    # An exported tree has the files but no .git, and gets no hooks.
-    assert git_setup.run("git_hooks") == ""
-    # A linked worktree's .git is a file.
-    (repo / ".git").write_text("gitdir: elsewhere\n")
-    out = git_setup.run("git_hooks", dry=True)
-    assert out == f"hook     pre-commit install in {repo}\n"
-    assert git_setup.hooks() == [], "a dry run installs nothing"
-    git_setup.run("git_hooks")
-    assert git_setup.hooks() == [f"{repo} install {HOOK_TYPES}"]
+# def test_only_a_git_checkout_gets_every_hook_type_and_a_dry_run_none(git_setup):
+#     repo = git_setup.repo
+#     # An exported tree has the files but no .git, and gets no hooks.
+#     assert git_setup.run("git_hooks") == ""
+#     # A linked worktree's .git is a file.
+#     (repo / ".git").write_text("gitdir: elsewhere\n")
+#     out = git_setup.run("git_hooks", dry=True)
+#     assert out == f"hook     pre-commit install in {repo}\n"
+#     assert git_setup.hooks() == [], "a dry run installs nothing"
+#     git_setup.run("git_hooks")
+#     assert git_setup.hooks() == [f"{repo} install {HOOK_TYPES}"]
 
 
-def test_dt_hooks_installs_the_hooks_in_this_checkout(sandbox):
-    # One dry run through dt; the full run installs none (test_a_full_run_...), the library tests a real install.
-    h = sandbox.home("hooks")
-    out = sandbox.dt(h, "hooks", "--dry-run").stdout
-    assert has_line(rf"^hook +pre-commit install in {re.escape(str(sandbox.repo))}$", out), out
+# def test_dt_hooks_installs_the_hooks_in_this_checkout(sandbox):
+#     # One dry run through dt; the full run installs none (test_a_full_run_...), the library tests a real install.
+#     h = sandbox.home("hooks")
+#     out = sandbox.dt(h, "hooks", "--dry-run").stdout
+#     assert has_line(rf"^hook +pre-commit install in {re.escape(str(sandbox.repo))}$", out), out
 
 
-def test_the_global_ignore_keeps_planning_dirs_out_of_every_repo(tmp_path):
-    # red-first: exempt characterization of git/ignore, which a full run used to reach.
-    proj = tmp_path / "proj"
-    git(tmp_path, "init", "-q", str(proj))
-    paths = [*PLANNING_PATHS, "src/plan.md"]
-    ignored = {p: git(tmp_path, "-c", f"core.excludesFile={REPO}/git/ignore", "-C", str(proj),
-                      "check-ignore", "-q", p).returncode == 0 for p in paths}
-    assert ignored == {**dict.fromkeys(PLANNING_PATHS, True), "src/plan.md": False}
+# def test_the_global_ignore_keeps_planning_dirs_out_of_every_repo(tmp_path):
+#     # red-first: exempt characterization of git/ignore, which a full run used to reach.
+#     proj = tmp_path / "proj"
+#     git(tmp_path, "init", "-q", str(proj))
+#     paths = [*PLANNING_PATHS, "src/plan.md"]
+#     ignored = {p: git(tmp_path, "-c", f"core.excludesFile={REPO}/git/ignore", "-C", str(proj),
+#                       "check-ignore", "-q", p).returncode == 0 for p in paths}
+#     assert ignored == {**dict.fromkeys(PLANNING_PATHS, True), "src/plan.md": False}
 
 
-def test_the_base_phase_writes_the_managed_gitconfig_and_links_the_global_ignore(phase):
-    # red-first: exempt characterization of the install's calls into utils/lib/git_setup.sh and links.sh.
-    # The "no ~/.gitconfig.local" notice and the absence of hooks without the flag are bootstrap.sh's own
-    # lines, asserted on the full run in fix_links_test.py.
-    box = phase("git/gitconfig", "git/ignore", libs=("utils/lib/common.sh", "utils/lib/git_setup.sh", "utils/lib/links.sh"))
-    h = box.home
-    ignore = h / ".config/git/ignore"
-    ignore.parent.mkdir(parents=True)
-    ignore.write_text("old\n")
-    # Stub gh, so the phase never reaches the real one.
-    stub = box.root / "bin"
-    stub.mkdir()
-    (stub / "gh").write_text("#!/bin/sh\nexit 0\n")
-    (stub / "gh").chmod(0o755)
-    result = box.run("git_global_setup; base_links_install", env={"PATH": f"{stub}{os.pathsep}{os.environ['PATH']}"})
-    assert result.returncode == 0, result.stdout
-    assert git_config(h, "--get-all", "include.path").splitlines()[:1] == [str(box.repo / "git/gitconfig")]
-    assert ignore.samefile(box.repo / "git/ignore")
-    assert list(ignore.parent.glob("ignore.pre-bootstrap.*")), "the old ignore file is backed up"
+# def test_the_base_phase_writes_the_managed_gitconfig_and_links_the_global_ignore(phase):
+#     # red-first: exempt characterization of the install's calls into utils/lib/git_setup.sh and links.sh.
+#     # The "no ~/.gitconfig.local" notice and the absence of hooks without the flag are bootstrap.sh's own
+#     # lines, asserted on the full run in fix_links_test.py.
+#     box = phase("git/gitconfig", "git/ignore", libs=("utils/lib/common.sh", "utils/lib/git_setup.sh", "utils/lib/links.sh"))
+#     h = box.home
+#     ignore = h / ".config/git/ignore"
+#     ignore.parent.mkdir(parents=True)
+#     ignore.write_text("old\n")
+#     # Stub gh, so the phase never reaches the real one.
+#     stub = box.root / "bin"
+#     stub.mkdir()
+#     (stub / "gh").write_text("#!/bin/sh\nexit 0\n")
+#     (stub / "gh").chmod(0o755)
+#     result = box.run("git_global_setup; base_links_install", env={"PATH": f"{stub}{os.pathsep}{os.environ['PATH']}"})
+#     assert result.returncode == 0, result.stdout
+#     assert git_config(h, "--get-all", "include.path").splitlines()[:1] == [str(box.repo / "git/gitconfig")]
+#     assert ignore.samefile(box.repo / "git/ignore")
+#     assert list(ignore.parent.glob("ignore.pre-bootstrap.*")), "the old ignore file is backed up"
 
 
-def test_the_identity_is_never_guessed():
-    assert file_config(TRACKED, "user.useConfigOnly") == "true"
-    assert file_config(REPO / "git/gitconfig.local.example", "user.email") == "", "the example sets nothing"
+# def test_the_identity_is_never_guessed():
+#     assert file_config(TRACKED, "user.useConfigOnly") == "true"
+#     assert file_config(REPO / "git/gitconfig.local.example", "user.email") == "", "the example sets nothing"

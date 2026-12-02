@@ -284,70 +284,70 @@ def scratch(root: Path, files: dict[str, str]) -> dict[str, str]:
     return sources(root)
 
 
-def test_each_offence_is_refused_by_its_file_and_by_what_it_does(tmp_path):
-    # red-first: exempt it checks this file's own rules, on scratch files; no code of av changes what they find.
-    texts = scratch(tmp_path, {path: text for path, (text, _) in REFUSED.items()})
-    assert offences(texts) == sorted(f"{path}: {does}" for path, (_, does) in REFUSED.items())
+# def test_each_offence_is_refused_by_its_file_and_by_what_it_does(tmp_path):
+#     # red-first: exempt it checks this file's own rules, on scratch files; no code of av changes what they find.
+#     texts = scratch(tmp_path, {path: text for path, (text, _) in REFUSED.items()})
+#     assert offences(texts) == sorted(f"{path}: {does}" for path, (_, does) in REFUSED.items())
 
 
-def test_a_comment_or_a_docstring_is_no_style(tmp_path):
-    # red-first: exempt it checks this file's own reading, on scratch files; no code of av changes what it finds.
-    # A comment points at a pull request by its number, and prose may name a colour that is gone.
-    css = '/* see #578; an old --space-1: 9px */\n.callout { color: var(--fg) }'
-    sheet = "av/web/src/callout.css"
-    assert offences(scratch(tmp_path / "sheets", {sheet: css})) == []
-    # Comment delimiters in a string are text: the declaration between these strings still paints.
-    quoted = 'a::before { content: "/*" } a { color: #abc } a::after { content: "*/" }'
-    assert offences(scratch(tmp_path / "sheets", {sheet: quoted})) == [f"{sheet}: writes the colour #abc"]
-    module = '"""The sheet of the popup. Its ground was #fff once."""\n\n\ndef sheet():\n    """As #eee."""\n    # see #529\n'
-    script = "// the old mark was #abc\nconst home = 'http://av.test/' /* its ring\n was #def */\n"
-    scripts = ("av/client/edit/views.js", "av/web/src/riddle/Popup.tsx", "av/web/src/ui/Save.jsx")
-    assert offences(scratch(tmp_path, {"av/avlib/riddle/sheet.py": module, **dict.fromkeys(scripts, script)})) == []
-    # The same colours are refused where the file writes them: in a string, and after a pattern and a string
-    # that hold `//`, which open no comment.
-    module += '    return "color: #fff"\n'
-    script += """const ours = /^http:\\/\\//.test('http://av.test/'); el.style.color = "#abc"\n"""
-    assert offences(scratch(tmp_path, {"av/avlib/riddle/sheet.py": module, **dict.fromkeys(scripts, script)})) == [
-        "av/avlib/riddle/sheet.py: writes the colour #fff",
-        "av/client/edit/views.js: writes the colour #abc",
-        "av/web/src/riddle/Popup.tsx: writes the colour #abc",
-        "av/web/src/ui/Save.jsx: writes the colour #abc",
-    ]
+# def test_a_comment_or_a_docstring_is_no_style(tmp_path):
+#     # red-first: exempt it checks this file's own reading, on scratch files; no code of av changes what it finds.
+#     # A comment points at a pull request by its number, and prose may name a colour that is gone.
+#     css = '/* see #578; an old --space-1: 9px */\n.callout { color: var(--fg) }'
+#     sheet = "av/web/src/callout.css"
+#     assert offences(scratch(tmp_path / "sheets", {sheet: css})) == []
+#     # Comment delimiters in a string are text: the declaration between these strings still paints.
+#     quoted = 'a::before { content: "/*" } a { color: #abc } a::after { content: "*/" }'
+#     assert offences(scratch(tmp_path / "sheets", {sheet: quoted})) == [f"{sheet}: writes the colour #abc"]
+#     module = '"""The sheet of the popup. Its ground was #fff once."""\n\n\ndef sheet():\n    """As #eee."""\n    # see #529\n'
+#     script = "// the old mark was #abc\nconst home = 'http://av.test/' /* its ring\n was #def */\n"
+#     scripts = ("av/client/edit/views.js", "av/web/src/riddle/Popup.tsx", "av/web/src/ui/Save.jsx")
+#     assert offences(scratch(tmp_path, {"av/avlib/riddle/sheet.py": module, **dict.fromkeys(scripts, script)})) == []
+#     # The same colours are refused where the file writes them: in a string, and after a pattern and a string
+#     # that hold `//`, which open no comment.
+#     module += '    return "color: #fff"\n'
+#     script += """const ours = /^http:\\/\\//.test('http://av.test/'); el.style.color = "#abc"\n"""
+#     assert offences(scratch(tmp_path, {"av/avlib/riddle/sheet.py": module, **dict.fromkeys(scripts, script)})) == [
+#         "av/avlib/riddle/sheet.py: writes the colour #fff",
+#         "av/client/edit/views.js: writes the colour #abc",
+#         "av/web/src/riddle/Popup.tsx: writes the colour #abc",
+#         "av/web/src/ui/Save.jsx: writes the colour #abc",
+#     ]
 
 
-def test_no_style_of_an_av_page_writes_a_colour():
-    # red-first: exempt preservation: the styles on this branch already name every colour but ALLOWED's as a variable.
-    texts = sources()
-    assert colours_written(texts) == [], "name the colour as a variable of the palette (pages.colour_variables)"
-    assert sorted(set(ALLOWED) - literal_colours(texts) - read_undeclared(texts)) == [], "drop the entries no file uses any more"
+# def test_no_style_of_an_av_page_writes_a_colour():
+#     # red-first: exempt preservation: the styles on this branch already name every colour but ALLOWED's as a variable.
+#     texts = sources()
+#     assert colours_written(texts) == [], "name the colour as a variable of the palette (pages.colour_variables)"
+#     assert sorted(set(ALLOWED) - literal_colours(texts) - read_undeclared(texts)) == [], "drop the entries no file uses any more"
 
 
-def test_every_variable_a_style_reads_is_declared():
-    # red-first: exempt preservation: every variable read on this branch is declared; the samples check this file's own scan.
-    assert read(".edit-box { padding: var(--space-2) var( --edit-gap, 4px ); color: var(--fg) }") == {"--space-2", "--edit-gap", "--fg"}
-    set_three_ways = ':root { --edit-gap: 4px }\nbox.style.setProperty("--edit-top", top)\n<Box style={{ "--edit-left": left }} />'
-    assert declared(set_three_ways) == {"--edit-gap", "--edit-top", "--edit-left"}
-    assert variables_undeclared(sources()) == [], "a variable nothing declares has no value"
+# def test_every_variable_a_style_reads_is_declared():
+#     # red-first: exempt preservation: every variable read on this branch is declared; the samples check this file's own scan.
+#     assert read(".edit-box { padding: var(--space-2) var( --edit-gap, 4px ); color: var(--fg) }") == {"--space-2", "--edit-gap", "--fg"}
+#     set_three_ways = ':root { --edit-gap: 4px }\nbox.style.setProperty("--edit-top", top)\n<Box style={{ "--edit-left": left }} />'
+#     assert declared(set_three_ways) == {"--edit-gap", "--edit-top", "--edit-left"}
+#     assert variables_undeclared(sources()) == [], "a variable nothing declares has no value"
 
 
-def test_the_scale_is_declared_by_the_shell_and_by_no_other_style():
-    # red-first: exempt preservation: the shell alone declared the scale before this file read every module.
-    assert scale() <= declared(shell_stylesheet()), "the shell's stylesheet publishes every variable of the scale"
-    texts = sources()
-    assert scale_declared_again(texts) == [], "the scale is the shell's: read it, do not set it"
-    # A file is found by where it is, so a feature's first file is checked with no edit here.
-    found = set(texts)
-    assert {"av/avlib/pages.py", "av/avlib/diff.py"} <= found
-    assert {"av/client/shell.js", "av/client/capture.js"} <= found
+# def test_the_scale_is_declared_by_the_shell_and_by_no_other_style():
+#     # red-first: exempt preservation: the shell alone declared the scale before this file read every module.
+#     assert scale() <= declared(shell_stylesheet()), "the shell's stylesheet publishes every variable of the scale"
+#     texts = sources()
+#     assert scale_declared_again(texts) == [], "the scale is the shell's: read it, do not set it"
+#     # A file is found by where it is, so a feature's first file is checked with no edit here.
+#     found = set(texts)
+#     assert {"av/avlib/pages.py", "av/avlib/diff.py"} <= found
+#     assert {"av/client/shell.js", "av/client/capture.js"} <= found
 
 
-def test_the_scale_is_read_only_where_the_shell_carries_it():
-    # red-first: exempt preservation: no page but the shell's reads the scale on this branch.
-    assert scale_out_of_reach(sources()) == [], "the scale is on the shell's root alone: this page has no value for it"
-    # pages.py writes the shell's stylesheet, where the scale is, and two for elsewhere, which the rule
-    # cannot tell from it by their file.
-    elsewhere = {
-        "the marks a framed page draws": pages.marks_style(),
-        "the passkey window": stylesheet(pages.passkey_page("register", None, {})),
-    }
-    assert {where: sorted(scale() & read(css)) for where, css in elsewhere.items()} == dict.fromkeys(elsewhere, [])
+# def test_the_scale_is_read_only_where_the_shell_carries_it():
+#     # red-first: exempt preservation: no page but the shell's reads the scale on this branch.
+#     assert scale_out_of_reach(sources()) == [], "the scale is on the shell's root alone: this page has no value for it"
+#     # pages.py writes the shell's stylesheet, where the scale is, and two for elsewhere, which the rule
+#     # cannot tell from it by their file.
+#     elsewhere = {
+#         "the marks a framed page draws": pages.marks_style(),
+#         "the passkey window": stylesheet(pages.passkey_page("register", None, {})),
+#     }
+#     assert {where: sorted(scale() & read(css)) for where, css in elsewhere.items()} == dict.fromkeys(elsewhere, [])

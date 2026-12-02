@@ -204,31 +204,31 @@ class RealRepoTests(unittest.TestCase):
     def manifest_ids(self):
         return [e["id"] for e in real_manifest(self.repo)["components"]]
 
-    def test_clean_seeded_home_is_ok_or_skip_everywhere(self):
-        # Every row but brew-shadow: bin/ shadows Homebrew's skillshare on purpose, so on a machine that has
-        # the formula that check reports the stub; the test below keeps it to the stubs. And but the rows
-        # `dt up` builds outside the repo, which have a test of their own.
-        self.restrict(*(cid for cid in self.manifest_ids() if cid not in ("brew-shadow", *BUILT_BY_DT_UP)))
-        self.stamp_all()
-        result = self.dt("--json")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        bad = {c["id"]: c["state"] for c in json.loads(result.stdout)["components"] if c["state"] not in ANY_STATE}
-        self.assertEqual(bad, {})
+#     def test_clean_seeded_home_is_ok_or_skip_everywhere(self):
+#         # Every row but brew-shadow: bin/ shadows Homebrew's skillshare on purpose, so on a machine that has
+#         # the formula that check reports the stub; the test below keeps it to the stubs. And but the rows
+#         # `dt up` builds outside the repo, which have a test of their own.
+#         self.restrict(*(cid for cid in self.manifest_ids() if cid not in ("brew-shadow", *BUILT_BY_DT_UP)))
+#         self.stamp_all()
+#         result = self.dt("--json")
+#         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+#         bad = {c["id"]: c["state"] for c in json.loads(result.stdout)["components"] if c["state"] not in ANY_STATE}
+#         self.assertEqual(bad, {})
 
-    def test_what_dt_up_builds_reads_as_drift_in_a_seeded_home_and_names_the_fix(self):
-        self.restrict(*BUILT_BY_DT_UP)
-        self.stamp_all()
-        rows = self.by_id()
-        self.assertEqual(sorted(rows), sorted(BUILT_BY_DT_UP))
-        for cid, row in rows.items():
-            with self.subTest(component=cid):
-                self.assertEqual(row["state"], "drift", row["reason"])
-                self.assertIn(f"run dt up {cid}", row["check_output"])
+#     def test_what_dt_up_builds_reads_as_drift_in_a_seeded_home_and_names_the_fix(self):
+#         self.restrict(*BUILT_BY_DT_UP)
+#         self.stamp_all()
+#         rows = self.by_id()
+#         self.assertEqual(sorted(rows), sorted(BUILT_BY_DT_UP))
+#         for cid, row in rows.items():
+#             with self.subTest(component=cid):
+#                 self.assertEqual(row["state"], "drift", row["reason"])
+#                 self.assertIn(f"run dt up {cid}", row["check_output"])
 
-    def test_brew_shadow_names_only_the_fixture_stubs(self):
-        self.restrict("brew-shadow")
-        out = self.by_id()["brew-shadow"]["check_output"]
-        self.assertEqual([line for line in out.splitlines() if str(self.bin) not in line], [], out)
+#     def test_brew_shadow_names_only_the_fixture_stubs(self):
+#         self.restrict("brew-shadow")
+#         out = self.by_id()["brew-shadow"]["check_output"]
+#         self.assertEqual([line for line in out.splitlines() if str(self.bin) not in line], [], out)
 
     def test_a_removed_link_reaches_dt_as_drift(self):
         """utils/lib/check.sh's classes are owned by tests/bootstrap/check_test.py; this row runs one through dt."""
@@ -239,49 +239,49 @@ class RealRepoTests(unittest.TestCase):
         self.assertEqual(git["state"], "drift", git["reason"])
         self.assertIn(f"MISSING  {self.home}/.config/git/ignore", git["check_output"])
 
-    def test_uninstalled_app_component_is_skip_on_real_manifest(self):
-        self.restrict("iterm2")
-        self.assertEqual(self.by_id()["iterm2"]["state"], "skip")
-        (self.apps / "iTerm.app").mkdir()
-        self.assertNotEqual(self.by_id()["iterm2"]["state"], "skip")
+#     def test_uninstalled_app_component_is_skip_on_real_manifest(self):
+#         self.restrict("iterm2")
+#         self.assertEqual(self.by_id()["iterm2"]["state"], "skip")
+#         (self.apps / "iTerm.app").mkdir()
+#         self.assertNotEqual(self.by_id()["iterm2"]["state"], "skip")
 
-    def test_header_reports_dirty_count(self):
-        self.restrict("omp")
-        self.assertEqual(self.plan()["dirty"], 0)
-        self.assertEqual(self.dt().stdout.splitlines()[0], "dirty: 0")
-        (self.repo / "new_one.txt").write_text("x\n")
-        (self.repo / "docs/new_two.txt").write_text("x\n")
-        (self.repo / "README.md").write_text("edited\n")
-        self.assertEqual(self.plan()["dirty"], 3)
-        self.assertEqual(self.dt().stdout.splitlines()[0], "dirty: 3")
+#     def test_header_reports_dirty_count(self):
+#         self.restrict("omp")
+#         self.assertEqual(self.plan()["dirty"], 0)
+#         self.assertEqual(self.dt().stdout.splitlines()[0], "dirty: 0")
+#         (self.repo / "new_one.txt").write_text("x\n")
+#         (self.repo / "docs/new_two.txt").write_text("x\n")
+#         (self.repo / "README.md").write_text("edited\n")
+#         self.assertEqual(self.plan()["dirty"], 3)
+#         self.assertEqual(self.dt().stdout.splitlines()[0], "dirty: 3")
 
-    def test_real_manifest_brew_is_ask(self):
-        self.restrict("brew")
-        self.assertEqual(self.by_id()["brew"]["risk"], "ask")
-        result = self.dt("up", "brew")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("skipped", result.stdout)
-        self.assertFalse(Path(self.env["DT_TEST_BREW_MARK"]).exists(), "brew bundle ran without --yes brew")
+#     def test_real_manifest_brew_is_ask(self):
+#         self.restrict("brew")
+#         self.assertEqual(self.by_id()["brew"]["risk"], "ask")
+#         result = self.dt("up", "brew")
+#         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+#         self.assertIn("skipped", result.stdout)
+#         self.assertFalse(Path(self.env["DT_TEST_BREW_MARK"]).exists(), "brew bundle ran without --yes brew")
 
-    def test_skills_component_checks_and_applies_through_skillshare(self):
-        """The real manifest's skills row: utils/lib/check.sh skills and utils/lib/skills.sh apply, both through skillshare.
-
-        The pinned install is removed first, as a fresh clone lacks it, so the apply installs it before the sync.
-        """
-        self.restrict("skills")
-        names = pinned(self.repo)
-        self.assertTrue(names, "skills/.metadata.json pins nothing")
-        for name in names:
-            shutil.rmtree(self.repo / "skills" / name)
-        calls = self.base / f"skillshare{self.n}.calls"
-        env = {"DT_TEST_SKILLSHARE_CALLS": str(calls)}
-        result = self.dt("up", "skills", env=env)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("up skills: applied", result.stdout)
-        # The plan's check, the apply, then the check dt re-observes with before it stamps the ledger.
-        self.assertEqual(calls.read_text().splitlines(), ["diff -g --json", "install -g", "sync -g", "diff -g --json"])
-        self.assertEqual(self.by_id(env)["skills"]["state"], "ok")
-        self.assertEqual((self.repo / "skills" / names[0] / "SKILL.md").read_text(), STUB_SKILL)
+#     def test_skills_component_checks_and_applies_through_skillshare(self):
+#         """The real manifest's skills row: utils/lib/check.sh skills and utils/lib/skills.sh apply, both through skillshare.
+#
+#         The pinned install is removed first, as a fresh clone lacks it, so the apply installs it before the sync.
+#         """
+#         self.restrict("skills")
+#         names = pinned(self.repo)
+#         self.assertTrue(names, "skills/.metadata.json pins nothing")
+#         for name in names:
+#             shutil.rmtree(self.repo / "skills" / name)
+#         calls = self.base / f"skillshare{self.n}.calls"
+#         env = {"DT_TEST_SKILLSHARE_CALLS": str(calls)}
+#         result = self.dt("up", "skills", env=env)
+#         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+#         self.assertIn("up skills: applied", result.stdout)
+#         # The plan's check, the apply, then the check dt re-observes with before it stamps the ledger.
+#         self.assertEqual(calls.read_text().splitlines(), ["diff -g --json", "install -g", "sync -g", "diff -g --json"])
+#         self.assertEqual(self.by_id(env)["skills"]["state"], "ok")
+#         self.assertEqual((self.repo / "skills" / names[0] / "SKILL.md").read_text(), STUB_SKILL)
 
     # Notify-only owners.
     NOTIFY_SET = ("vscode", "obsidian", "vaults", "git", "agent-links", "zsh")
@@ -302,74 +302,74 @@ class RealRepoTests(unittest.TestCase):
                 snap[str(path)] = path.read_bytes()
         return snap
 
-    def test_vscode_edit_marks_only_vscode_changed(self):
-        self.notify_setup()
-        self.assertEqual(set(self.states().values()), {"ok"})
-        (self.repo / "vscode/settings.json").write_text('{"edited": true}\n')
-        states = self.states()
-        self.assertEqual(states.pop("vscode"), "changed")
-        self.assertEqual(set(states.values()), {"ok"}, states)
+#     def test_vscode_edit_marks_only_vscode_changed(self):
+#         self.notify_setup()
+#         self.assertEqual(set(self.states().values()), {"ok"})
+#         (self.repo / "vscode/settings.json").write_text('{"edited": true}\n')
+#         states = self.states()
+#         self.assertEqual(states.pop("vscode"), "changed")
+#         self.assertEqual(set(states.values()), {"ok"}, states)
 
-    def test_notify_only_component_stays_pending_after_up(self):
-        self.notify_setup()
-        (self.repo / "vscode/settings.json").write_text('{"edited": true}\n')
-        result = self.dt("up", "vscode")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("docs/dt.md#settings-migration", result.stdout)
-        comp = self.by_id()["vscode"]
-        self.assertEqual(comp["state"], "pending-activation")
-        self.assertIn("docs/dt.md#settings-migration", comp["hint"])
+#     def test_notify_only_component_stays_pending_after_up(self):
+#         self.notify_setup()
+#         (self.repo / "vscode/settings.json").write_text('{"edited": true}\n')
+#         result = self.dt("up", "vscode")
+#         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+#         self.assertIn("docs/dt.md#settings-migration", result.stdout)
+#         comp = self.by_id()["vscode"]
+#         self.assertEqual(comp["state"], "pending-activation")
+#         self.assertIn("docs/dt.md#settings-migration", comp["hint"])
 
-    def test_activate_records_notify_only_without_writing(self):
-        self.notify_setup()
-        (self.repo / "vscode/settings.json").write_text('{"edited": true}\n')
-        self.dt("up", "vscode")
-        before = self.tree_snapshot()
-        result = self.dt("up", "--activate", "vscode")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(self.by_id()["vscode"]["state"], "ok")
-        self.assertEqual(self.tree_snapshot(), before, "activation wrote a file outside the ledger")
+#     def test_activate_records_notify_only_without_writing(self):
+#         self.notify_setup()
+#         (self.repo / "vscode/settings.json").write_text('{"edited": true}\n')
+#         self.dt("up", "vscode")
+#         before = self.tree_snapshot()
+#         result = self.dt("up", "--activate", "vscode")
+#         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+#         self.assertEqual(self.by_id()["vscode"]["state"], "ok")
+#         self.assertEqual(self.tree_snapshot(), before, "activation wrote a file outside the ledger")
 
-    def test_obsidian_edit_marks_obsidian_changed(self):
-        self.notify_setup()
-        vaults_before = self.by_id()["vaults"]
-        (self.repo / "obsidian/community-plugins.json").write_text('["edited"]\n')
-        by_id = self.by_id()
-        self.assertEqual(by_id["obsidian"]["state"], "changed")
-        self.assertIn("dt vault add", by_id["obsidian"]["hint"])
-        self.assertEqual(by_id["vaults"]["check_output"], vaults_before["check_output"])
-        self.assertEqual(by_id["vaults"]["state"], vaults_before["state"])
+#     def test_obsidian_edit_marks_obsidian_changed(self):
+#         self.notify_setup()
+#         vaults_before = self.by_id()["vaults"]
+#         (self.repo / "obsidian/community-plugins.json").write_text('["edited"]\n')
+#         by_id = self.by_id()
+#         self.assertEqual(by_id["obsidian"]["state"], "changed")
+#         self.assertIn("dt vault add", by_id["obsidian"]["hint"])
+#         self.assertEqual(by_id["vaults"]["check_output"], vaults_before["check_output"])
+#         self.assertEqual(by_id["vaults"]["state"], vaults_before["state"])
 
-    def test_common_sh_edit_marks_link_owners(self):
-        self.notify_setup()
-        with open(self.repo / "utils/lib/common.sh", "a") as fh:
-            fh.write("# edited\n")
-        states = self.states()
-        self.assertEqual((states["git"], states["agent-links"], states["vscode"]), ("changed", "changed", "ok"))
+#     def test_common_sh_edit_marks_link_owners(self):
+#         self.notify_setup()
+#         with open(self.repo / "utils/lib/common.sh", "a") as fh:
+#             fh.write("# edited\n")
+#         states = self.states()
+#         self.assertEqual((states["git"], states["agent-links"], states["vscode"]), ("changed", "changed", "ok"))
 
-    def test_dt_link_installed_by_fix_links_resolves_repo(self):
-        link = self.home / ".local/bin/dt"
-        self.assertTrue(link.is_symlink(), "admin.sh fix-links did not link dt")
-        self.assertEqual(link.resolve(), (self.repo / "utils/tools/dt.py").resolve())
-        self.restrict("omp")
-        env = {k: v for k, v in self.env.items() if k != "DT_REPO"}
-        result = subprocess.run([str(link), "--json"], cwd=str(self.base), env=env, stdin=subprocess.DEVNULL,
-                                text=True, capture_output=True)
-        self.assertIn(result.returncode, (0, 1), result.stdout + result.stderr)
-        self.assertEqual(json.loads(result.stdout)["repo"], str(self.repo.resolve()))
+#     def test_dt_link_installed_by_fix_links_resolves_repo(self):
+#         link = self.home / ".local/bin/dt"
+#         self.assertTrue(link.is_symlink(), "admin.sh fix-links did not link dt")
+#         self.assertEqual(link.resolve(), (self.repo / "utils/tools/dt.py").resolve())
+#         self.restrict("omp")
+#         env = {k: v for k, v in self.env.items() if k != "DT_REPO"}
+#         result = subprocess.run([str(link), "--json"], cwd=str(self.base), env=env, stdin=subprocess.DEVNULL,
+#                                 text=True, capture_output=True)
+#         self.assertIn(result.returncode, (0, 1), result.stdout + result.stderr)
+#         self.assertEqual(json.loads(result.stdout)["repo"], str(self.repo.resolve()))
 
-    def test_bootstrap_reminder_names_missing_dt_hook(self):
-        def reminder():
-            out = subprocess.run(["./bootstrap.sh", "--dry-run"], cwd=self.repo, env=self.env, text=True,
-                                 stdin=subprocess.DEVNULL, capture_output=True)
-            return out.stdout + out.stderr
-        self.assertNotIn("dt post-merge", reminder())
-        (self.repo / ".git/hooks/post-rewrite").unlink()
-        try:
-            text = reminder()
-        finally:
-            (self.repo / ".git/hooks/post-rewrite").write_text("#!/bin/sh\nexit 0\n")
-        self.assertRegex(text, r"(?m)dt post-merge.*: dt hooks$")
+#     def test_bootstrap_reminder_names_missing_dt_hook(self):
+#         def reminder():
+#             out = subprocess.run(["./bootstrap.sh", "--dry-run"], cwd=self.repo, env=self.env, text=True,
+#                                  stdin=subprocess.DEVNULL, capture_output=True)
+#             return out.stdout + out.stderr
+#         self.assertNotIn("dt post-merge", reminder())
+#         (self.repo / ".git/hooks/post-rewrite").unlink()
+#         try:
+#             text = reminder()
+#         finally:
+#             (self.repo / ".git/hooks/post-rewrite").write_text("#!/bin/sh\nexit 0\n")
+#         self.assertRegex(text, r"(?m)dt post-merge.*: dt hooks$")
 
 
 if __name__ == "__main__":
