@@ -1,47 +1,21 @@
 """Every state of a task as the assembled board shows it, in a real Chrome driven by agent-browser:
 what a person reads for each state, from the board's own rules, on the card, in the summary, in the
-drawer and in the action bar — and the moves among states the seeded board already holds: a wait on
-a prerequisite, a failure's cause, a draft's missing Merge, Done told from Cancelled, and a hand-off
-to a terminal.
-The page is driven as a user drives it and read as a user reads it; what the server did is counted
-beside it: the posts by route and the agent's session. The agents are the seed's fakes, and the
-seeded board and the page come from this directory's conftest; agent-browser and the runtime's
+drawer and in the action bar.
+The page is driven as a user drives it and read as a user reads it; the agents are the seed's fakes,
+and the seeded board and the page come from this directory's conftest; agent-browser and the runtime's
 packages or the file skips.
 """
 
 import json
-from collections import Counter
-from types import SimpleNamespace
 
 import pytest
 from avlib import acp, act, board, views
 from avlib.board import joined
-from avlib.routes import board_stream, shell
-from board_ui_support import (
-    attr_of as _attr,
-)
-from board_ui_support import (
-    in_page as _in_page,
-)
-from board_ui_support import (
-    js as _js,
-)
-from board_ui_support import (
-    text_of as _text,
-)
+from avlib.routes import board_stream
+from board_ui_support import read
+from board_waits import until
 from browser_support import wait_for
 from fake_acp import FakeAgent
-
-# The clipboard, kept from asking the browser's leave: what the page copies is held on the window.
-CLIPBOARD = (
-    "window.avCopied = null; Object.defineProperty(navigator.clipboard, 'writeText',"
-    " { value: (text) => { window.avCopied = text; return Promise.resolve(); } }); 1"
-)
-
-
-class Gap(AssertionError):
-    """A check of something the plan names and the board does not do yet. The test that holds one is
-    marked as an expected failure for this error alone, so every other check of it still fails it."""
 
 
 @pytest.fixture(autouse=True)
@@ -54,125 +28,65 @@ def _served(monkeypatch):
     acp.listen(None)
 
 
-@pytest.fixture()
-def posts():
-    """Every post the page makes to a route of the board, in order: `made(route)` is that route's
-    bodies, `verbs()` the verbs posted to /act, and `routes()` how many posts each route took."""
-    seen: list[tuple[str, dict]] = []
-    routes = {route: answer for route, answer in shell._POSTS.items() if route != "/theme"}
-
-    def recorded(route):
-        def answer(row, body):
-            seen.append((route, body))
-            return routes[route](row, body)
-
-        return answer
-
-    # A straight swap with its own restore: monkeypatch's undo would undo the seed's patches too.
-    shell._POSTS.update({route: recorded(route) for route in routes})
-    try:
-        yield SimpleNamespace(
-            made=lambda route: [body for at, body in seen if at == route],
-            verbs=lambda: [body["verb"] for at, body in seen if at == "/act"],
-            routes=lambda: dict(Counter(at for at, _ in seen)),
-        )
-    finally:
-        shell._POSTS.update(routes)
+# Reading the page. An agent-browser call is a process of its own, so a check reads what it needs in
+# one call and waits inside the page rather than polling from here.
 
 
-# Reading the page.
-
-
-def _card(page, short: str) -> tuple | None:
-    """Where the task's card sits and the state it carries, as (column, state); None while the page
-    draws no card for it."""
-    found = _js(
+def _shown(page, short: str) -> dict:
+    """The card's place and state, and its summary, read in one round trip: the summary is None until
+    the pointer opens it."""
+    return read(
         page,
-        f"(() => {{ const el = document.getElementById({json.dumps('card-' + short)});"
+        card=f"(() => {{ const el = document.getElementById({json.dumps('card-' + short)});"
         " return el ? [el.closest('.col')?.dataset.col ?? '', el.dataset.state] : null; })()",
-    )
-    return tuple(found) if found else None
-
-
-def _chip(page, drawer: str) -> str:
-    """The label the drawer's head shows for its task."""
-    return _js(page, f"document.querySelector('#{drawer}-head .drawer-chip')?.textContent ?? ''")
-
-
-def _buttons(page, inside: str) -> list[list]:
-    """The action buttons inside one part of the drawer, in order: each one's words and whether it
-    is the filled one."""
-    return _js(
-        page,
-        f"[...document.querySelectorAll({json.dumps(inside + ' .action-button')})].map((el) =>"
-        " [el.querySelector('.action-label').textContent, el.dataset.variant === 'primary'])",
+        summary=f"(() => {{ const box = document.getElementById({json.dumps('summary-' + short)});"
+        " if (!box) return null;"
+        " const said = (name) => box.querySelector(name)?.textContent ?? '';"
+        " const button = box.querySelector('.summary-action');"
+        " return { label: said('.summary-label'), line: said('.summary-line'), text: box.textContent,"
+        " verb: button ? button.id.split('-action-').pop() : '', words: button?.textContent ?? '' }; })()",
     )
 
 
-def _offers(page, drawer: str) -> list[str]:
-    """The words of the action bar's buttons, in order."""
-    return [words for words, _ in _buttons(page, f"#{drawer}-actions")]
-
-
-def _filled(page, drawer: str) -> list[str]:
-    """The words of the action bar's filled buttons."""
-    return [words for words, filled in _buttons(page, f"#{drawer}-actions") if filled]
-
-
-def _summary(page, short: str) -> dict | None:
-    """What the card's open summary shows: its label, its activity line, its whole text, and the
-    words of its button with the verb the button's id names ("" for both when it has none)."""
-    return _js(
-        page,
-        f"""(() => {{
-          const box = document.getElementById({json.dumps("summary-" + short)});
-          if (!box) return null;
-          const said = (name) => box.querySelector(name)?.textContent ?? "";
-          const button = box.querySelector(".summary-action");
-          return {{ label: said(".summary-label"), line: said(".summary-line"), text: box.textContent,
-                   verb: button ? button.id.split("-action-").pop() : "", words: button?.textContent ?? "" }};
-        }})()""",
-    )
+def _opens(page, short: str, what: str, fail: bool = True):
+    """Wait inside the page for the card's summary to be drawn, one call for the whole wait."""
+    return until(page, f"!!document.getElementById({json.dumps('summary-' + short)})", what, fail=fail)
 
 
 def _hover(page, short: str) -> dict:
     """Point at the task's card, scrolling the board to it first as a person does when the open
-    drawer leaves no room for its column, and answer what its summary shows once it opens."""
+    drawer leaves no room for its column, and answer what its card and open summary show. Pointed at
+    again only while the pointer is not on the card, which is the driver's miss: a card under the
+    pointer that opens no summary is the board's, and fails here."""
     card = f"card-{short}"
-
-    def shown() -> dict | None:
-        found = _summary(page, short)
-        # Pointed at again only while the pointer is not on the card, which is the driver's miss.
-        # A card under the pointer that opens no summary is the board's, and fails here.
-        if not found and not _js(page, f"document.getElementById({json.dumps(card)})?.matches(':hover') ?? false"):
-            page("hover", f"#{card}")
-        return found
-
     page("scrollintoview", f"#{card}")
     page("hover", f"#{card}")
-    return wait_for(shown, f"the summary of {card}, with the pointer on it")
+    what = f"the summary of {card}, with the pointer on it"
+    if _opens(page, short, what, fail=False) is None:
+        if not read(page, on_it=f"document.getElementById({json.dumps(card)})?.matches(':hover') ?? false")["on_it"]:
+            page("hover", f"#{card}")
+        _opens(page, short, what)
+    return _shown(page, short)
 
 
 def _leave(page, short: str) -> None:
     """Take the pointer off the card and wait for its summary to close."""
     page("mouse", "move", "1", "1")
-    wait_for(lambda: not _in_page(page, f"summary-{short}"), f"the summary of card-{short} to close")
+    until(page, f"!document.getElementById({json.dumps('summary-' + short)})", f"the summary of card-{short} to close")
 
 
-def _waits_on(label: str, needed: dict) -> bool:
-    """Whether a label says the task waits on `needed`: its short id when not all digits, else its
-    whole id (so "north-2" is never read "2")."""
-    short = needed["id"].removeprefix(needed["repo"] + "-")
-    return label == f"Waiting on {needed['id'] if short.isdigit() else short}"
-
-
-def _tip(page, button: str) -> str:
-    """The text of a button's tooltip, opened with the pointer."""
-    page("hover", f"#{button}")
-    said = wait_for(lambda: _text(page, f"{button}-tip"), f"the tip of {button}")
-    page("mouse", "move", "1", "1")
-    wait_for(lambda: not _in_page(page, f"{button}-tip"), f"the tip of {button} to close")
-    return said
+def _bar(page, drawer: str) -> dict:
+    """The drawer's chip and the buttons of its action bar and permission card, read in one round
+    trip: each button's words and whether it is the filled one."""
+    return read(
+        page,
+        chip=f"(() => {{ const chip = document.querySelector({json.dumps('#' + drawer + '-head .drawer-chip')});"
+        " return chip ? [chip.textContent, chip.dataset.state] : ['', '']; })()",
+        buttons=f"[...document.querySelectorAll({json.dumps(f'#{drawer}-actions .action-button')})].map((el) =>"
+        " [el.querySelector('.action-label').textContent, el.dataset.variant === 'primary'])",
+        answers=f"[...document.querySelectorAll({json.dumps(f'#{drawer}-permission .action-button')})].map((el) =>"
+        " [el.querySelector('.action-label').textContent, el.dataset.variant === 'primary'])",
+    )
 
 
 # The seed, and what the server holds.
@@ -181,13 +95,6 @@ def _tip(page, button: str) -> str:
 def _view(bead: str) -> dict:
     """The view of `bead` as the board's API answers it now."""
     return next(view for view in views.snapshot(joined.gather())["tasks"] if view["id"] == bead)
-
-
-def _watched(repo) -> None:
-    """One round of the board's watch on a repo: a refresh, as a watcher process leaves it, and the
-    server's notice that its snapshot moved."""
-    board.refresh(repo.project)
-    board_stream.watched(repo.project)
 
 
 def _scripted(seed, title: str, repo: int = 0, **made) -> tuple[str, FakeAgent]:
@@ -217,24 +124,28 @@ def _started(seed, bead: str, status: str, repo: int = 0) -> None:
 # Driving the page.
 
 
-def _board(board_at, fragment: str = ""):
-    """Open the board in a window wide enough for five columns beside a drawer, and unfold Done:
-    a card that reaches Done is then drawn there. Answers the page."""
-    page, _ = board_at(fragment)
-    page("set", "viewport", "1600", "900")
-    fold = wait_for(lambda: _js(page, "document.querySelector('.col-fold')?.id ?? ''"), "the board to load")
+def _board(board_at):
+    """Open the board in the window `board_at` gives it, and unfold Done: a card that reaches Done is
+    then drawn there. Answers the page."""
+    page, _ = board_at()
+    fold = until(page, "document.querySelector('.col-fold')?.id ?? ''", "the board to load")
     page("click", f"#{fold}")
-    wait_for(lambda: _attr(page, fold, "aria-expanded") == "true", "Done to unfold")
+    until(
+        page,
+        f"document.getElementById({json.dumps(fold)}).getAttribute('aria-expanded') === 'true'",
+        "Done to unfold",
+    )
     return page
 
 
 def _open(page, short: str) -> str:
     """Click the task's card, which opens its drawer: the drawer's id, once its actions are drawn."""
-    wait_for(lambda: _in_page(page, f"card-{short}"), f"card-{short}")
-    page("scrollintoview", f"#card-{short}")
-    page("click", f"#card-{short}")
+    card = f"card-{short}"
+    until(page, f"!!document.getElementById({json.dumps(card)})", card)
+    page("scrollintoview", f"#{card}")
+    page("click", f"#{card}")
     drawer = f"drawer-{short}"
-    wait_for(lambda: _in_page(page, f"{drawer}-actions"), f"{drawer} to open")
+    until(page, f"!!document.getElementById({json.dumps(drawer + '-actions')})", f"{drawer} to open")
     _leave(page, short)
     return drawer
 
@@ -265,19 +176,20 @@ def _shows_its_view(page, view: dict, column: str, label: str, hover: str, bar: 
     """The card, its summary, its drawer's chip and its action bar show `view`, which reads as the
     board's rules say for its state."""
     short = view["short"]
-    assert view["column"] == column and _card(page, short) == (column, view["state"])
+    assert view["column"] == column
     shown = _hover(page, short)
     _leave(page, short)
-    assert shown["label"] == view["label"] and shown["label"].startswith(label)
-    assert (shown["verb"], shown["words"]) == (view["primary"], hover)
-    drawer = _open(page, short)
-    chip = f"document.querySelector('#{drawer}-head .drawer-chip')"
-    assert _js(page, f"[{chip}.textContent, {chip}.dataset.state]") == [view["label"], view["state"]]
+    assert shown["card"] == [column, view["state"]]
+    summary = shown["summary"]
+    assert summary is not None, f"card-{short} opened no summary"
+    assert summary["label"] == view["label"] and summary["label"].startswith(label)
+    assert (summary["verb"], summary["words"]) == (view["primary"], hover)
+    drawn = _bar(page, _open(page, short))
+    assert drawn["chip"] == [view["label"], view["state"]]
     in_bar = [each for each in view["actions"] if each["verb"] not in ANSWERS]
-    assert _offers(page, drawer) == bar == [each["label"] for each in in_bar]
-    assert _filled(page, drawer) == [each["label"] for each in in_bar if each["primary"]]
-    answers = [words for words, _ in _buttons(page, f"#{drawer}-permission")]
-    assert answers == (["Allow once", "Deny"] if view["request"] else [])
+    assert [words for words, _ in drawn["buttons"]] == bar == [each["label"] for each in in_bar]
+    assert [words for words, filled in drawn["buttons"] if filled] == [each["label"] for each in in_bar if each["primary"]]
+    assert [words for words, _ in drawn["answers"]] == (["Allow once", "Deny"] if view["request"] else [])
 
 
 def test_each_state_shows_as_its_view_says(board_at, seeded, subtests):

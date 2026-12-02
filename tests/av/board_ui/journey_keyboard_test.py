@@ -13,9 +13,6 @@ import pytest
 from avlib import acp, act
 from avlib.routes import board_stream
 from board_ui_support import (
-    in_page as _in_page,
-)
-from board_ui_support import (
     js as _js,
 )
 from board_ui_support import (
@@ -24,6 +21,7 @@ from board_ui_support import (
 from board_ui_support import (
     tasks as _tasks,
 )
+from board_waits import until
 from browser_support import wait_for
 
 
@@ -75,7 +73,7 @@ def _tab_to(page, element_id: str, limit: int = 150) -> None:
 def _board_up(page) -> None:
     """The board's own DOM drawn before the first press: a press while the page still loads reaches
     nothing and the focus may never enter it."""
-    wait_for(lambda: _in_page(page, "filter-input"), "the board")
+    until(page, "document.getElementById('filter-input') !== null", "the board")
 
 
 def _back_to(page, element_id: str, limit: int = 150) -> None:
@@ -87,17 +85,20 @@ def _back_to(page, element_id: str, limit: int = 150) -> None:
     raise AssertionError(f"Shift+Tab never reached {element_id}; last focused: {_focused(page)}")
 
 
+# Whether an element shows where the focus is: the browser's own `auto` outline, a set outline, or a
+# box shadow. `_ring` asks it of the focused element; the walk below reads it with the stop's id.
+RING = (
+    "((el) => { if (!el || el === document.body) return false; const css = getComputedStyle(el);"
+    " const width = parseFloat(css.outlineWidth) || 0;"
+    " return (css.outlineStyle !== 'none' && (css.outlineStyle === 'auto' || width > 0))"
+    " || (css.boxShadow !== 'none' && css.boxShadow !== ''); })"
+)
+
+
 def _ring(page) -> bool:
     """The focused element shows a focus ring: the browser's own `auto` outline, a set outline, or a
     box shadow — any of the three shows where the focus is."""
-    return _js(
-        page,
-        "((el) => { if (!el || el === document.body) return false; const css = getComputedStyle(el);"
-        " const width = parseFloat(css.outlineWidth) || 0;"
-        " return (css.outlineStyle !== 'none' && (css.outlineStyle === 'auto' || width > 0))"
-        " || (css.boxShadow !== 'none' && css.boxShadow !== ''); })"
-        "(document.activeElement)",
-    )
+    return _js(page, f"{RING}(document.activeElement)")
 
 
 HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
@@ -110,7 +111,7 @@ def test_a_task_is_started_with_tab_and_enter_alone(board_at, seeded, subtests):
     bead = seed.task("ready")
     view = _view(bead)
     card = f"card-{view['short']}"
-    wait_for(lambda: _in_page(page, card), "the card")
+    until(page, f"document.getElementById({json.dumps(card)}) !== null", "the card")
 
     with subtests.test("tab reaches the board in order"):
         # The landmarks of the walk, in the order the journey names them: the views, the tools,
@@ -141,9 +142,14 @@ def test_a_task_is_started_with_tab_and_enter_alone(board_at, seeded, subtests):
         stops, missing = [], []
         while _focused(page) != card:
             page("press", "Tab")
-            stop = _focused(page)
+            # The stop and whether it shows a focus ring, in one round trip.
+            stop, ringed = _js(
+                page,
+                f"[document.activeElement?.id || document.activeElement?.tagName || 'none',"
+                f" {RING}(document.activeElement)]",
+            )
             stops.append(stop)
-            if not _ring(page):
+            if not ringed:
                 missing.append(stop)
             assert len(stops) < 80, stops
         seen = iter(stops)
@@ -154,7 +160,7 @@ def test_a_task_is_started_with_tab_and_enter_alone(board_at, seeded, subtests):
 
     with subtests.test("the summary's button is one Tab away"):
         assert _focus_id(page, card)
-        wait_for(lambda: _in_page(page, f"summary-{view['short']}"), "the summary")
+        until(page, f"document.getElementById({json.dumps(f'summary-{view['short']}')}) !== null", "the summary")
         stop = _press(page, "Tab")
         assert stop == f"{card}-action-{view['primary']}", stop
         assert _ring(page), "the summary's button shows no focus ring"
@@ -163,7 +169,7 @@ def test_a_task_is_started_with_tab_and_enter_alone(board_at, seeded, subtests):
         _back_to(page, card)
         page("press", "Enter")
         drawer = f"drawer-{view['short']}"
-        wait_for(lambda: _in_page(page, drawer), "the drawer")
+        until(page, f"document.getElementById({json.dumps(drawer)}) !== null", "the drawer")
         assert _js(page, "document.querySelector('.drawer')?.contains(document.activeElement)"), _focused(page)
 
     with subtests.test("the action is pressed with Enter"):
@@ -178,7 +184,7 @@ def test_a_task_is_started_with_tab_and_enter_alone(board_at, seeded, subtests):
 
     with subtests.test("Esc closes and focus returns"):
         page("press", "Escape")
-        wait_for(lambda: not _in_page(page, f"drawer-{view['short']}"), "the drawer to close")
+        until(page, f"document.getElementById({json.dumps(f'drawer-{view['short']}')}) === null", "the drawer to close")
         assert _focus_id(page, card), _focused(page)
         # The selection went with the drawer.
         assert _state(page, "state.selected") is None

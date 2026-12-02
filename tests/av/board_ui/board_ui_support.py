@@ -39,9 +39,25 @@ def js(page: Any, script: str) -> Any:
     return page("eval", script)["result"]
 
 
+def read(page: Any, **reads: str) -> dict[str, Any]:
+    """Several DOM reads in one round trip, by name: each `js` call is an agent-browser process, and a
+    check of one state asks for half a dozen reads. Each value is a JS expression."""
+    script = "({" + ", ".join(f"{json.dumps(name)}: {expression}" for name, expression in reads.items()) + "})"
+    return js(page, script)
+
+
 def in_page(page: Any, element_id: str) -> bool:
     """Whether an element with `element_id` exists in the DOM."""
     return bool(js(page, f"document.getElementById({json.dumps(element_id)}) !== null"))
+
+
+def missing(page: Any, element_ids: Sequence[str]) -> list[str]:
+    """Which of `element_ids` are not in the DOM, in one round trip: checking a dozen ids one at a time
+    is a dozen agent-browser processes (about 90ms each)."""
+    script = "[" + ", ".join(
+        f"[{json.dumps(name)}, document.getElementById({json.dumps(name)}) !== null]" for name in element_ids
+    ) + "]"
+    return [name for name, there in js(page, script) if not there]
 
 
 def visible(page: Any, element_id: str) -> bool:

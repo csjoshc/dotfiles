@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { cardId, confirmId } from "../ids.js";
+import { closeDialog } from "../state/store.js";
 import { PathText } from "./Copy.jsx";
 import { GUARD } from "./guard.js";
 
@@ -119,7 +120,14 @@ export function Frame({ name, title, task, dispatch, safe, said, confirm, retry 
             </p>
           )}
           <div className="confirm-buttons">
-            <Dialog.Close ref={keep} id={confirmId(name, "keep")} className="av-button">
+            {/* The frame closes itself: base-ui's own close handler does not run for a real click
+                here, so the button that runs nothing dispatches the close the dialog listens to. */}
+            <Dialog.Close
+              ref={keep}
+              id={confirmId(name, "keep")}
+              className="av-button"
+              onClick={() => dispatch(closeDialog())}
+            >
               {safe}
             </Dialog.Close>
             {retry && (

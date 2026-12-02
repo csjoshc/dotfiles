@@ -24,21 +24,20 @@ More: [shared/TEST_ANTI_PATTERNS.md](../shared/TEST_ANTI_PATTERNS.md).
 Four properties, each checkable in any language:
 
 - **Hermetic, so parallel-safe.** A test writes only inside a temp root it created and reads nothing from the home directory or a global config: no network, no shared ports or sockets, no writes into the checkout.
-  Then any order and any degree of parallelism give the same result.
-  A test that needs a real service is an integration test: give each worker its own instance, or keep it in a separately selected suite.
-  Prove it by running the suite in parallel and in random order; a test that passes only serially has a hidden shared resource.
+  Then any order and any parallelism give the same result.
+  A test that needs a real service is an integration test: give each worker its own instance or a separate suite.
+  Prove it in parallel and in random order; a test that passes only serially has a hidden shared resource.
 - **Checked like production code.** Tests live in a language the repo lints and type-checks, under the same gates, with a runner that reports each test by name.
   A hand-rolled harness that counts exit codes (shell `check` helpers over `grep -q`) turns a typo, an unset variable or a missing tool into a silent pass or one opaque failure.
 - **Selectable.** Each test runs alone by path and name, and its setup lives in fixtures, never in an earlier test, so the loop runs only what a change touches.
   A changed-files mode reruns the tests whose inputs changed; take the inputs from what each test read when it last passed (`test-impact`), not from a hand-kept map of paths to tests, which drifts and goes wide.
   Time the loop on a source edit, not a test-only edit: under such a map a broad `git/*` cover sent a one-file `git/tidy.py` edit to every shell suite and the 166 s skills run (https://github.com/csjoshc/dotfiles/pull/118).
-- **Fast, budgeted in the processes a test starts.** In scripts and runners, wall time goes to starting processes, not to CPU work, so a review counts them.
-  Figures and how to measure: [TEST_CRAFT.md](TEST_CRAFT.md#fast-suites).
+- **Fast, budgeted in the processes a test starts.** Wall time goes to starting processes, not CPU work, so a review counts them.
+  Figures: [TEST_CRAFT.md](TEST_CRAFT.md#fast-suites); levers by test type: [FAST.md](FAST.md).
 
 ## A slow or sprawling suite
 
-Apply the [testing strategy](../standards/ARCHITECTURE.md#testing-strategy) before retiring coverage.
-For measurement, process budgets and cost tiers, use [TEST_CRAFT.md](TEST_CRAFT.md#fast-suites).
+Apply the [testing strategy](../standards/ARCHITECTURE.md#testing-strategy) before retiring coverage, then take levers from [FAST.md](FAST.md) and figures from [TEST_CRAFT.md](TEST_CRAFT.md#fast-suites).
 
 ## Rules of the loop
 
@@ -111,6 +110,7 @@ Read only when the situation matches:
 - [WORKFLOW.md](WORKFLOW.md): phase detail, coherent cycles, discovery halt, bug fixes
 - [TESTS.md](TESTS.md): good/bad examples, red flags, naming, frontend and async/streaming patterns
 - [TEST_CRAFT.md](TEST_CRAFT.md): FIRST, flaky tests, smells, coverage, doubles, integration/e2e, black-box techniques, pyramid
+- [FAST.md](FAST.md): cost levers by test type
 - [INTERFACE_DESIGN.md](INTERFACE_DESIGN.md): testable surfaces, interaction specs, Deps/Params/Payload, fractal companions
 - [MOCKING.md](MOCKING.md) / [MOCK_CONTRACT.md](MOCK_CONTRACT.md): boundary mocks and canonical doubles; MOCK_CONTRACT is required when the red-step test introduces an external boundary mock
 - [MUTATION.md](MUTATION.md): targeted checks when test sensitivity needs evidence

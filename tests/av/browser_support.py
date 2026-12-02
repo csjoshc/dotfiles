@@ -45,7 +45,7 @@ def chrome() -> Path | None:
     return max(builds, key=revision, default=None)
 
 
-def wait_for(read: Callable, what: str, seconds: float = 20, fail: bool = True) -> Any:
+def wait_for(read: Callable, what: str, seconds: float = 10, fail: bool = True) -> Any:
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         found = read()

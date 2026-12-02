@@ -20,9 +20,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from avlib import acp, act, board, registry
+from avlib.act import landing
 from avlib.board import joined
 from avlib.routes import board_stream
 
@@ -154,6 +156,7 @@ def build(
     _route(made, monkeypatch)
     host = Host(made[0].tracker.bd, made[0].project)
     host.install(monkeypatch)
+    _managed_merge(host, monkeypatch)
     agents = Agents(made[0].project)
     for name, real in _ACP.items():
         monkeypatch.setattr(acp, name, real)
@@ -173,6 +176,21 @@ def build(
     if tasks is None:
         _stale_claim(made[0])
     return seed
+
+
+def _managed_merge(host: Host, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stand in for the shared managed merge, as the clean-up tests do: it checks test-impact evidence
+    these seeds have none of, and the one gh call it makes is what a board test asserts around. The
+    host answers the call as GitHub would, and records it in `host.ran`."""
+
+    def merge(project: Path, pr: str, base: str | None = None, head: str | None = None,
+              repo: str | None = None) -> SimpleNamespace:
+        code, said = host.run(
+            project, ["gh", "pr", "merge", str(pr), "--merge", "--match-head-commit", head or ""], 60
+        )
+        return SimpleNamespace(merged=code == 0, said=said.strip())
+
+    monkeypatch.setattr(landing.managed_merge, "merge", merge)
 
 
 def _names(count: int) -> list[str]:

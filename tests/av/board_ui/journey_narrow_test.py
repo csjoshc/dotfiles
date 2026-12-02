@@ -33,6 +33,12 @@ from browser_support import wait_for
 TARGET, GAP, MARK = 44, 8, 24
 
 
+@pytest.fixture()
+def seeded(read_only_seeded):
+    """The module's board: these tests only read it, so one build serves them all."""
+    return read_only_seeded
+
+
 @pytest.fixture(autouse=True)
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under

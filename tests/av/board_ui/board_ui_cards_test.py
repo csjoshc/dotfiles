@@ -14,14 +14,15 @@ from avlib import act, board, views
 from avlib.board import joined
 from avlib.routes import board_stream
 from board_ui_support import (
-    in_page as _in_page,
+    js as _js,
 )
 from board_ui_support import (
-    js as _js,
+    read as _read,
 )
 from board_ui_support import (
     tasks as _tasks,
 )
+from board_waits import until
 from browser_support import wait_for
 
 
@@ -71,37 +72,42 @@ def _close_ago(seed, repo: int, title: str, days: float) -> str:
     return bead
 
 
-def _card_in(page, card: str, column: str) -> bool:
-    return _js(page, f"document.getElementById({json.dumps(card)})?.closest('.col')?.dataset.col") == column
-
-
-def _card_column(page, view: dict, unfolded: bool = True) -> bool:
-    """Whether the task's card sits in its column. Done is folded by default: only while `unfolded`
-    does a close inside the week draw a card, and an older close never does."""
-    if view["column"] == "done" and (not unfolded or not board_seed.recent(view)):
-        return not _in_page(page, f"card-{view['short']}")
-    return _card_in(page, f"card-{view['short']}", view["column"])
+def _cards(page, views: list[dict]) -> dict[str, dict | None]:
+    """Each task's card as the page draws it, in one round trip for the whole board: the column it is
+    in, and the title with the id first of the marks under it; None when no card is drawn. Done is
+    unfolded when this is read: an older close draws none."""
+    reads = {}
+    for view in views:
+        card = json.dumps(f"card-{view['short']}")
+        reads[view["short"]] = (
+            f"(() => {{ const card = document.getElementById({card}); if (!card) return null;"
+            " return { col: card.closest('.col')?.dataset.col ?? null,"
+            " title: card.querySelector('.card-title')?.textContent ?? null,"
+            " mark: card.querySelector('.card-meta .card-id')?.textContent ?? null }; })()"
+        )
+    return _read(page, **reads)
 
 
 def test_five_columns_of_minimal_cards(board_at):
     page, seed = board_at()
-    wait_for(lambda: _in_page(page, "col-todo"), "the board to load")
+    until(page, "document.getElementById('col-todo') !== null", "the board to load")
     page("click", "#col-done-fold")
-    wait_for(
-        lambda: not _js(page, "document.getElementById('col-done').classList.contains('folded')"), "Done to unfold"
-    )
+    until(page, "!document.getElementById('col-done').classList.contains('folded')", "Done to unfold")
     heads = _js(page, "[...document.querySelectorAll('.col-head')].map((el) => el.id)")
     assert heads == HEADS
     assert _js(page, "[...document.querySelectorAll('.col')].map((el) => el.id)") == [*COL_ID.values()]
-    for view in _tasks():
-        card = f"card-{view['short']}"
-        assert _card_column(page, view), view["id"]
+    views = _tasks()
+    drawn = _cards(page, views)
+    for view in views:
+        card = drawn[view["short"]]
         if view["column"] == "done" and not board_seed.recent(view):
+            assert card is None, view["id"]
             continue
+        assert card is not None and card["col"] == view["column"], view["id"]
         # The title on top, the id first of the marks under it.
-        title = _js(page, f"document.querySelector('#{card} .card-title').textContent")
-        mark = _js(page, f"document.querySelector('#{card} .card-meta .card-id').textContent")
-        assert (title, mark) == (view["title"], view["id"])
+        assert (card["title"], card["mark"]) == (view["title"], view["id"])
+
+
 
 
 # def test_ready_working_and_done_have_different_colours(board_at):
@@ -260,7 +266,7 @@ def _open_tip(page, head: str, end: str = "") -> str:
         left = "0" if end == "start" else "view.scrollWidth"
         _js(page, f"(() => {{ const view = document.querySelector('.board-view'); view.scrollLeft = {left}; return 1; }})()")
     page("hover", f"#{head}")
-    wait_for(lambda: _in_page(page, tip), f"the tip of {head}")
+    until(page, f"document.getElementById({json.dumps(tip)}) !== null", f"the tip of {head}")
     return tip
 
 
@@ -268,7 +274,9 @@ def _close_tip(page, tip: str) -> None:
     """Take the pointer and the focus off the head and wait for its tip to go."""
     page("mouse", "move", "1", "1")
     _js(page, "document.activeElement?.blur()")
-    wait_for(lambda: not _in_page(page, tip), f"{tip} to close")
+    until(page, f"document.getElementById({json.dumps(tip)}) === null", f"{tip} to close")
+
+
 
 
 # def test_each_column_explains_itself(board_at):
