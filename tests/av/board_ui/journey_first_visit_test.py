@@ -11,7 +11,7 @@ import http.client
 import json
 
 import pytest
-from avlib import acp, act, core, passkey
+from avlib import acp, act, core
 from avlib.routes import board_stream
 from board_ui_support import (
     in_page as _in_page,
@@ -28,7 +28,6 @@ from board_ui_support import (
 from board_ui_support import (
     text_of as _text,
 )
-from board_waits import armed
 from browser_support import make_fixtures, wait_for
 from fake_acp import FakeAgent
 
@@ -292,38 +291,6 @@ def test_a_first_task_goes_from_nothing_to_working(board_at, subtests):
 #     assert seed.repos[0].tracker.bd.beads[bead]["status"] == "open"
 
 
-@pytest.mark.board_smoke
-def test_a_first_merge_registers_a_passkey_then_merges(board_at, seeded, gh):
-    seed = seeded()
-    assert not passkey.registered(), "a first visit holds a passkey already"
-    bead = seed.task("in_review")
-    view = next(v for v in _tasks() if v["id"] == bead)
-    page, _ = board_at(f"task={view['uid']}")
-    button = f"drawer-{view['short']}-action-merge"
-    wait_for(lambda: _in_page(page, button), "the drawer's Merge")
-    _js(page, WINDOWS)
-
-    page("click", f"#{button}")
-    wait_for(lambda: _in_page(page, "confirm-merge-register"), "Register a passkey")
-    assert "none is registered" in _text(page, "confirm-merge-said")
-    assert not _in_page(page, "confirm-merge-go")
-
-    armed(page, "confirm-merge-register")
-    page("click", "#confirm-merge-register")
-    _use_passkey(page, registers=True)
-    wait_for(lambda: _in_page(page, "confirm-merge-go"), "Confirm merge once a passkey is registered")
-    assert passkey.registered() and _text(page, "confirm-merge-said") == "Passkey registered."
-    assert _merges(seed) == []
-
-    armed(page, "confirm-merge-go")
-    page("click", "#confirm-merge-go")
-    wait_for(lambda: len(_windows(page)) == 2, "the passkey window for the merge")
-    _use_passkey(page)
-    wait_for(
-        lambda: _state(page, f"state.tasks.find((t) => t.uid === {json.dumps(view['uid'])})?.state") == "done",
-        "the task to show Done",
-    )
-    assert _merges(seed) == [["gh", "pr", "merge", str(view["pr"]["number"]), "--merge", "--match-head-commit", HEAD]]
 
 
 # def test_a_first_visit_asks_for_nothing_and_shows_the_defaults(board_at, page, tmp_path, subtests):

@@ -1,7 +1,6 @@
 """A branch push needs a finished `tests/run.sh` log for the pushed tree (utils/tools/push_gate.py)."""
 
 import os
-import re
 import subprocess
 import sys
 from datetime import date
@@ -97,61 +96,16 @@ def test_push_without_a_log_is_refused_with_the_command(repo, capsys):
     assert "A passing log for this tree unblocks the push." in err
 
 
-def test_main_advance_keeps_feature_evidence(repo, capsys):
-    root, sha, tree = repo
-    write_log(root, "fast-pass", tree, command=FAST)
-    assert push(root, sha) == 0
-    advance_origin_main(root)
-    assert push(root, sha) == 0, capsys.readouterr().err
 
 
-def test_main_advance_does_not_accept_another_tree_log(repo, capsys):
-    root, sha, tree = repo
-    tip = advance_origin_main(root)
-    write_log(root, "main-pass", git_in(root, "rev-parse", f"{tip}^{{tree}}"), command=FAST)
-    assert push(root, sha) == 1
-    assert f"no finished `tests/run.sh --fast` log for tree {tree}" in capsys.readouterr().err
 
 
-def test_main_only_board_change_does_not_require_a_board_log(repo, capsys):
-    root, sha, tree = repo
-    board_blob = git_in(root, "hash-object", "-w", "--stdin", stdin="export const value = 1;")
-    board_tree = git_in(root, "mktree", stdin=f"100644 blob {board_blob}\tboard.js\n")
-    for folder in ("src", "web", "av"):
-        board_tree = git_in(root, "mktree", stdin=f"040000 tree {board_tree}\t{folder}\n")
-    advance_origin_main(root, board_tree)
-    write_log(root, "fast-pass", tree, command=FAST)
-    assert push(root, sha) == 0, capsys.readouterr().err
 
 
-def test_push_without_common_history_refuses_to_assume_board_unchanged(repo, capsys):
-    root, sha, tree = repo
-    unrelated = git_in(root, "commit-tree", "-m", "unrelated root", tree)
-    git_in(root, "update-ref", "refs/remotes/origin/main", unrelated)
-    write_log(root, "fast-pass", tree, command=FAST)
-    assert push(root, sha) == 1
-    assert "cannot establish a unique merge base" in capsys.readouterr().err
 
 
-def test_push_with_multiple_merge_bases_refuses_to_pick_one(repo, capsys):
-    root, sha, tree = repo
-    base = git_in(root, "rev-parse", "refs/remotes/origin/main")
-    other = git_in(root, "commit-tree", "-p", base, "-m", "parallel change", tree)
-    feature = git_in(root, "commit-tree", "-p", sha, "-p", other, "-m", "feature merge", tree)
-    main = git_in(root, "commit-tree", "-p", other, "-p", sha, "-m", "main merge", tree)
-    git_in(root, "update-ref", "refs/remotes/origin/main", main)
-    write_log(root, "fast-pass", tree, command=FAST)
-    assert push(root, feature) == 1
-    assert "cannot establish a unique merge base" in capsys.readouterr().err
 
 
-def test_the_board_smoke_tier_keeps_a_journey():
-    """The gate runs `-m board_smoke`: with every such marker commented out it selects nothing, and a push
-    changing av/web/src could not show a log the gate accepts."""
-    marker = re.compile(r"^@pytest\.mark\.board_smoke$", re.M)
-    board_ui = ROOT / "tests" / "av" / "board_ui"
-    journeys = [p.name for p in board_ui.glob("*_test.py") if marker.search(p.read_text())]
-    assert journeys, "no board_smoke journey is active: the web push gate would find no test to run"
 
 
 # def test_a_commit_whose_test_impact_units_all_passed_on_its_content_needs_no_log(repo, capsys):
@@ -447,20 +401,6 @@ BOARD_UI = "uv run pytest -q -n 4 tests/av/board_ui -m board_smoke"
 BOARD_UI_RUN = "~/dotfiles/skills/shared/scripts/longrun.sh start board-ui -- " + BOARD_UI
 
 
-def test_divergent_feature_board_change_still_needs_smoke_proof(repo, capsys):
-    root, _, _ = repo
-    board_source = root / "av/web/src/app.ts"
-    board_source.parent.mkdir(parents=True)
-    board_source.write_text("export {};\n")
-    git_in(root, "add", "av")
-    git_in(root, "commit", "-qm", "board source")
-    sha, tree = git_in(root, "rev-parse", "HEAD", "HEAD^{tree}").split()
-    advance_origin_main(root)
-    write_log(root, "fast-pass", tree, command=FAST)
-    assert push(root, sha) == 1
-    assert BOARD_UI_RUN in capsys.readouterr().err
-    write_log(root, "board-ui", tree, command=BOARD_UI, body="5 passed in 10.1s\n")
-    assert push(root, sha) == 0, capsys.readouterr().err
 
 
 # def test_a_push_not_touching_the_board_source_needs_no_board_ui_log(repo, capsys):

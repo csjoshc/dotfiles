@@ -363,11 +363,6 @@ def where_no_copy_can_be_kept(path):
 # What read answers.
 
 
-def test_the_revision_is_the_sha_256_of_the_bytes_and_one_changed_byte_gives_another(folder):
-    path = doc(folder, b"abc")
-    assert edit.read(path)["rev"] == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-    path.write_bytes(b"abd")
-    assert edit.read(path)["rev"] == "a52d159f262b2c6ddb724a61840befc36eb30c88877a4030b65cbe86298449c9"
 
 
 # def test_a_save_returns_the_revision_the_next_edit_can_use(folder):

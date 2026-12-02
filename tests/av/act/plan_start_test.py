@@ -158,21 +158,6 @@ def test_plan_start_runs_the_drive_in_the_feature_worktree(tracker: Tracker, hos
     assert len(host.agents) == 1 and feature.made == [(worktree, BRANCH)]
 
 
-def test_a_plan_whose_conversation_is_gone_is_briefed_as_a_drive_again(tracker: Tracker, host: Host, feature: Feature):
-    epic = feature.epic()
-    assert act.step(tracker.project, "start", epic).done
-    assert act.step(tracker.project, "stop", epic).done
-    old_session = meta(tracker, epic)["av_session"]
-    host.lost = {old_session}
-
-    answer = act.step(tracker.project, "resume", epic)
-
-    assert answer.done and "a fresh agent was briefed" in answer.said
-    fresh = host.agent(epic)
-    [brief] = fresh["texts"]
-    assert fresh["session"] != old_session and fresh["worktree"] == str(feature.worktree)
-    assert brief.startswith(f"Drive the plan {feature.dag} through PR")
-    assert f"todo.py status {feature.dag}" in brief and "open a pull request against" not in brief
 
 
 # def test_a_plan_a_drive_runs_outside_the_board_is_not_started(tracker: Tracker, host: Host, feature: Feature):

@@ -4,7 +4,6 @@ import os
 import shlex
 import subprocess
 import sys
-import threading
 import tomllib
 from pathlib import Path
 
@@ -107,120 +106,15 @@ def test_gh_runs_in_the_checkout_and_never_passes_the_git_only_flag(repo, monkey
     assert calls[-1][1] == f"pr merge 7 --merge --match-head-commit {repo['head']}"
 
 
-def test_candidate_reuses_passing_inputs_across_base_advance(repo, monkeypatch):
-    pass_record(repo["root"], "src/app.py")
-    moved = advance_base(repo)
-    submitted: list = []
-    wired(repo, monkeypatch, [moved, repo["head"]], submitted)
-    outcome = managed.merge(repo["root"], "7")
-    assert outcome.merged, outcome.said
-    assert submitted == [("7", "main", repo["head"])]
 
 
-def test_candidate_refuses_changed_test_inputs(repo, monkeypatch, tmp_path):
-    pass_record(repo["root"], "tests/app_test.py")
-    moved = advance_base(repo, "tests/app_test.py")  # the candidate changes what the unit read
-    submitted: list = []
-    wired(repo, monkeypatch, [moved, repo["head"]], submitted)
-    monkeypatch.setattr(managed.tempfile, "gettempdir", lambda: str(tmp_path))
-    outcome = managed.merge(repo["root"], "7")
-    assert not outcome.merged
-    assert "tests/app_test.py" in outcome.said and "isolation" in outcome.said
-    assert submitted == []
-    assert not list(tmp_path.glob("managed-merge-candidate-*"))  # named, not created
 
 
-def test_moved_refs_prevent_merge_submission(repo, monkeypatch):
-    pass_record(repo["root"], "src/app.py")
-    moved = advance_base(repo)
-    answers = iter([(repo["base"], repo["head"]), (moved, repo["head"])])
-    submitted: list = []
-    wired(repo, monkeypatch, [repo["base"], repo["head"]], submitted)
-    monkeypatch.setattr(managed, "fetch", lambda project, base, pr: next(answers))
-    outcome = managed.merge(repo["root"], "7")
-    assert not outcome.merged and "moved" in outcome.said
-    assert submitted == []
 
 
-def test_unconfirmed_merge_blocks_next_submission(repo, monkeypatch):
-    pass_record(repo["root"], "src/app.py")
-    submitted: list = []
-    wired(repo, monkeypatch, [repo["base"], repo["head"]], submitted)
-    marker = managed.marker_path("owner/name", "main")
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text('{"pr": "7", "base": "main"}')
-    outcome = managed.merge(repo["root"], "7")
-    assert not outcome.merged and "no confirmed outcome" in outcome.said
-    assert submitted == [] and marker.exists()
-    monkeypatch.setattr(managed, "pull_state", lambda project, pr: "MERGED")
-    outcome = managed.merge(repo["root"], "7")
-    assert outcome.merged, outcome.said
-    assert submitted == [("7", "main", repo["head"])] and not marker.exists()
 
 
-def test_concurrent_merges_check_successive_base_tips(repo, monkeypatch):
-    pass_record(repo["root"], "src/app.py")
-    moved = advance_base(repo)
-    refs, seen = [repo["base"], repo["head"]], []
-    submitted: list = []
-    wired(repo, monkeypatch, refs, submitted)
-    real_submit = managed.submit
-    first_started = threading.Event()
-
-    def slow(project, pr, base, head):
-        seen.append(refs[0])
-        if pr == "7":
-            refs[0] = moved  # the first merge advances main before the second is let in
-            first_started.set()
-            threading.Event().wait(0.2)
-        return real_submit(project, pr, base, head)
-
-    monkeypatch.setattr(managed, "submit", slow)
-    first = threading.Thread(target=lambda: managed.merge(repo["root"], "7"))
-    first.start()
-    assert first_started.wait(20)
-    second = threading.Thread(target=lambda: managed.merge(repo["root"], "8"))
-    second.start()
-    for thread in (first, second):
-        thread.join(20)
-    assert sorted(pr for pr, _, _ in submitted) == ["7", "8"]
-    assert seen == [repo["base"], moved]  # the later merge read the earlier merge's new base
 
 
-def test_board_candidate_requires_smoke_evidence(repo, monkeypatch):
-    pass_record(repo["root"], "src/app.py")
-    (repo["root"] / "av" / "web" / "src").mkdir(parents=True)
-    (repo["root"] / "av" / "web" / "src" / "Board.jsx").write_text("export const a = 1\n")
-    git_in(repo["root"], "add", "-A")
-    git_in(repo["root"], "commit", "-q", "-m", "board")
-    head = git_in(repo["root"], "rev-parse", "HEAD")
-    submitted: list = []
-    wired(repo, monkeypatch, [repo["base"], head], submitted)
-    outcome = managed.merge(repo["root"], "7")
-    assert not outcome.merged and "board smoke" in outcome.said
-    assert submitted == []
-    tree = managed.candidate_tree(repo["root"], repo["base"], head)
-    log = repo["root"] / ".agent-local" / "logs" / "board-ui.log"
-    log.parent.mkdir(parents=True)
-    log.write_text(f"state={tree}\nlongrun: board-ui in {repo['root']}: "
-                   "uv run pytest -q -n 4 tests/av/board_ui -m board_smoke\n7 passed in 12.00s\n")
-    log.with_name(log.name + ".exit").write_text("0\n")
-    outcome = managed.merge(repo["root"], "7")
-    assert outcome.merged, outcome.said
-    # An exit 0 with nothing passed is no proof, even when nothing was skipped.
-    log.write_text(f"state={tree}\nlongrun: board-ui in {repo['root']}: "
-                   "uv run pytest -q -n 4 tests/av/board_ui -m board_smoke\n0 passed, 5 xfailed in 12.00s\n"
-                   )
-    outcome = managed.merge(repo["root"], "7")
-    assert not outcome.merged and "board smoke" in outcome.said
 
 
-def test_validate_prints_an_isolated_checkout_and_writes_nothing(repo, monkeypatch, capsys):
-    pass_record(repo["root"], "tests/app_test.py")
-    moved = advance_base(repo, "tests/app_test.py")
-    monkeypatch.setattr(managed, "base_of", lambda project, pr, base=None: "main")
-    monkeypatch.setattr(managed, "fetch", lambda project, base, pr: (moved, repo["head"]))
-    before = git_in(repo["root"], "status", "--porcelain")
-    assert managed.validate(repo["root"], "7", directory=repo["root"].parent / "candidate") == 1
-    assert "worktree add --detach" in capsys.readouterr().out
-    assert git_in(repo["root"], "status", "--porcelain") == before

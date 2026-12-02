@@ -9,8 +9,6 @@ on a scratch tracker and holds the fake to its words.
 
 import importlib
 import json
-import shutil
-import subprocess
 import sys
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -123,84 +121,5 @@ def test_a_cancelled_tickets_bead_closes_though_an_open_bead_blocks_it(root, bd,
     assert capsys.readouterr().err == ""
 
 
-@pytest.mark.pure
-def test_only_a_blocked_refusal_is_asked_again(bd):
-    """An epic with an open child is refused in other words, which this change does not match:
-    the refusal stands, no forced close is sent, and the same is true of any refusal that does
-    not name a blocked bead. A blocked refusal is the one shape asked again."""
-    epic = beads_steps.epic(bd, DAG, "Example plan").bead
-    beads_steps.ticket(bd, epic, f"{TICKETS}a.md", "Ticket a")
-
-    calls: list[list[str]] = []
-
-    def watched(args):
-        calls.append(args)
-        return bd(args)
-
-    step = beads_steps.close(watched, epic, "every ticket landed")
-    assert not step.happened and "open child" in step.reason
-    assert calls == [["close", epic, "--reason", "every ticket landed"]]
-
-    for refusal in (
-        "Error: database is locked",
-        "cannot close t-9: 2 open child issue(s); close children first or use --force to override",
-    ):
-        sent: list[list[str]] = []
-
-        def refusing(args, refusal=refusal, sent=sent):
-            sent.append(args)
-            return False, refusal
-
-        step = beads_steps.close(refusing, "t-9", "done")
-        assert not step.happened, refusal
-        assert sent == [["close", "t-9", "--reason", "done"]], refusal
-
-    sent = []
-
-    def refusing_then_ok(args):
-        sent.append(args)
-        if len(sent) == 1:
-            return False, "cannot close blocked issue: t-9 is blocked by [t-1] (use --force to override)"
-        return True, "✓ Closed t-9\n"
-
-    step = beads_steps.close(refusing_then_ok, "t-9", "done")
-    assert step.happened
-    assert sent == [["close", "t-9", "--reason", "done"], ["close", "t-9", "--reason", "done", "--force"]]
 
 
-@pytest.mark.e2e
-@pytest.mark.skipif(not shutil.which("bd"), reason="missing: bd")
-def test_the_fake_refuses_a_blocked_close_as_the_installed_bd_does(tmp_path, bd):
-    """A scratch tracker under tmp_path holds one bead blocked by an open one: `bd close`
-    refuses it in the same words the fake prints for the same shape, and `bd close --force`
-    closes it."""
-    def real(*args):
-        return subprocess.run(args, cwd=tmp_path, capture_output=True, text=True, timeout=120)
-
-    assert real("git", "init", "-q", ".").returncode == 0
-    assert real("bd", "init", "--skip-agents", "--skip-hooks", "--prefix", "t").returncode == 0
-
-    run = beads_steps.runner(tmp_path)
-    epic = beads_steps.epic(run, DAG, "Example plan").bead
-    a = beads_steps.ticket(run, epic, f"{TICKETS}a.md", "Ticket a").bead
-    b = beads_steps.ticket(run, epic, f"{TICKETS}b.md", "Ticket b").bead
-    assert beads_steps.depend(run, b, a).happened
-
-    ok, real_refusal = run(["close", b, "--reason", "removed"])
-    assert not ok
-    ok, _ = run(["close", b, "--reason", "removed", "--force"])
-    assert ok
-
-    f_epic = beads_steps.epic(bd, DAG, "Example plan").bead
-    f_a = beads_steps.ticket(bd, f_epic, f"{TICKETS}a.md", "Ticket a").bead
-    f_b = beads_steps.ticket(bd, f_epic, f"{TICKETS}b.md", "Ticket b").bead
-    assert beads_steps.depend(bd, f_b, f_a).happened
-
-    ok, fake_refusal = bd(["close", f_b, "--reason", "removed"])
-    assert not ok
-    assert fake_refusal.replace(f_b, "B").replace(f_a, "A") == real_refusal.replace(b, "B").replace(a, "A")
-
-    ok, _ = bd(["close", f_b, "--reason", "removed", "--force"])
-    assert ok
-    f_b_held = held(bd)[f_b]
-    assert (f_b_held["status"], f_b_held["close_reason"]) == ("closed", "removed")

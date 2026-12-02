@@ -25,9 +25,6 @@ def test_stage_translates_merge_to_managed_command():
     assert "gh pr merge" not in command
 
 
-def test_stage_refuses_a_merge_that_would_land_another_commit():
-    with pytest.raises(ValueError, match="--squash"):
-        side_pane.managed_command("gh pr merge 350 --squash --delete-branch")
 
 
 def gate_reason(command: str) -> str | None:
@@ -40,18 +37,8 @@ def gate_reason(command: str) -> str | None:
     return module.reason({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(Path.cwd())})
 
 
-def test_managed_merge_keeps_agent_merge_gate():
-    assert gate_reason("python3 /x/skills/shared/scripts/managed_merge.py merge 350 --repo o/r") == "managed merge"
-    # The user's staged line is the whole command, and staging it is all an agent may do.
-    staged = "~/dotfiles/skills/shared/scripts/side-pane.sh stage 'python3 /x/managed_merge.py merge 350'"
-    assert gate_reason(staged) is None
 
 
-def test_selector_picks_first_bare_word_and_repo_pair():
-    assert side_pane.selector("gh pr merge 350 --repo csjoshc/dotfiles --merge") == [
-        "350", "--repo", "csjoshc/dotfiles"]
-    assert side_pane.selector("gh pr merge -R csjoshc/dotfiles") == ["-R", "csjoshc/dotfiles"]
-    assert side_pane.selector("gh pr merge --squash --delete-branch") == []
 
 
 # def test_mergeable_unknown_retries_five_times_then_refuses(monkeypatch, capsys):

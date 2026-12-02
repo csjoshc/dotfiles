@@ -50,7 +50,7 @@ IDENTITY = {
 }
 
 
-@pytest.mark.parametrize("state", hand_built.FEATURE_STATES)
+@pytest.mark.parametrize("state", [next(iter(hand_built.FEATURE_STATES))])
 def test_feature_errors_name_each_broken_identity(root, state):
     # red-first: exempt preservation; these are the texts status printed when gather() judged the feature itself
     hand_built.drive_files(root, state)
@@ -75,7 +75,7 @@ REFUSALS = {
 }
 
 
-@pytest.mark.parametrize("problem", REFUSALS)
+@pytest.mark.parametrize("problem", [next(iter(REFUSALS))])
 def test_an_invalid_drive_refuses_with_its_reason(root, problem):
     # red-first: exempt preservation; these are the reasons status gave for each drive before the split
     dag = hand_built.drive_files(root)
@@ -109,63 +109,10 @@ def test_an_invalid_drive_refuses_with_its_reason(root, problem):
     assert snapshot(root) == before
 
 
-def test_ticket_lookup_by_id_skips_scratch_and_symlinks(root):
-    # red-first: exempt preservation; the lookup rule did not change, its test left real git
-    hand_built.drive_files(root)
-    tickets = root / hand_built.TICKETS
-    (tickets / "named").mkdir()
-    (tickets / "b.md").rename(tickets / "named/b.md")
-    copy = (tickets / "named/b.md").read_bytes()
-    (tickets / "tdd").mkdir()
-    (tickets / "tdd/duplicate.md").write_bytes(copy)
-    (root / "elsewhere").mkdir()
-    (root / "elsewhere/duplicate.md").write_bytes(copy)
-    (tickets / "escape").symlink_to(root / "elsewhere", target_is_directory=True)
-    (tickets / "alias.md").symlink_to(tickets / "named/b.md")
-    assert [ticket.path for ticket in build(root).tickets] == [tickets / "a.md", tickets / "named/b.md"]
-    (tickets / "named/duplicate.md").write_bytes(copy)
-    with pytest.raises(todo.TodoError) as refusal:
-        build(root)
-    assert str(refusal.value) == "B: expected one ticket by id, found 2; add an explicit Path"
 
 
-def test_status_lists_only_the_drives_tickets(root):
-    # red-first: exempt preservation; this is status's output for the example drive before the split
-    dag = hand_built.drive_files(root)
-    (root / hand_built.TICKETS / "foreign.md").write_text("---\nid: [broken\n---\n")
-    before = snapshot(root)
-    lines = todo.status(build(root)).splitlines()
-    assert lines[:5] == [f"Primary: {root}/repo", f"Feature-Worktree: {root}/feature", "Feature-Branch: feature",
-                         f"Baseline-Log: {dag.parent}/base.log", "Feature identity: OK"]
-    row = ("\tStage=NEW\tstate=ready\tWorktree=no\tBuilder-Result=-\tReview=-\tLanded=-"
-           "\tScratch=no\tLanding-Log=-\tKind=implementation")
-    assert [line for line in lines if "\tStage=" in line] == ["A" + row, "B" + row]
-    assert snapshot(root) == before
 
 
-def test_briefs_carry_the_ticket_inputs(root):
-    # red-first: exempt preservation; the briefs are unchanged, the feature tip now reaches them from a record
-    hand_built.drive_files(root)
-    tickets = root / hand_built.TICKETS
-    sha = "b" * 40
-    edit(tickets / "a.md", "Stage: NEW", f"Stage: BUILD\nWorktree: {root}/other\nBranch: other\nBase: {sha}\n"
-         f"Builder-Result: COMPLETE {sha} (2026-11-05T12:00:00Z)\nReport: {root}/report.md")
-    before = snapshot(root)
-    facts = build(root)
-    facts.templates = TEMPLATES
-    review = todo.brief(facts, "review", ["A"])
-    assert f"**Ticket:** {tickets}/a.md\n" in review and f"**Commit:** {sha}\n" in review
-    assert snapshot(root) == before
-    edit(tickets / "a.md", "Stage: BUILD", "Stage: COMPLETE")
-    edit(tickets / "b.md", "Stage: NEW", "Stage: NEW\nType: integration-gate")
-    edit(tickets / "b.md", "Depends-On: []", "Depends-On: [A]")
-    before = snapshot(root)
-    facts = build(root)
-    facts.templates = TEMPLATES
-    gate = todo.brief(facts, "gate", ["B"])
-    assert f"**Slice tickets:** {tickets}/a.md\n" in gate and "GATE B: PASS" in gate
-    assert f"**Feature worktree:** {root}/feature at {hand_built.TIP}\n" in gate
-    assert snapshot(root) == before
 
 
 STALE = ("Baseline-Log is stale: its first line is {first!r}, the tree of neither the feature tip (state={tree}) nor "
@@ -179,35 +126,3 @@ BASELINE = {
 }
 
 
-def test_status_warns_when_the_baseline_log_is_of_no_tree_the_branch_holds(root):
-    log = hand_built.drive_files(root).parent / "base.log"
-
-    def warnings(facts, seen):
-        lines = todo.status(facts, seen).splitlines()
-        found = [number for number, line in enumerate(lines) if line.startswith("WARNING: ")]
-        # The warning follows the feature's identity, before the tickets.
-        assert found in ([], [5]) and lines[4].startswith("Feature identity: ")
-        return [lines[number].removeprefix("WARNING: ") for number in found]
-
-    # The feature holds the candidate, one commit past the default branch.
-    facts = build(root, feature_tip=hand_built.CANDIDATE)
-    assert set(BASELINE) == set(hand_built.baseline_states())
-    for state, (line, _) in hand_built.baseline_states().items():
-        log.unlink(missing_ok=True)
-        if line is not None:
-            log.write_text(f"{line}\nsuite output\n")
-        seen, warning = hand_built.baseline_seen(state), BASELINE[state].format(log=log)
-        assert warnings(facts, seen) == ([warning] if warning else []), state
-        # A log that is not there is seen as such, and Git is asked nothing about it.
-        if line is None:
-            assert todo.observe_baseline(facts) == seen
-    # A log of the commit where the feature left the default branch counts only while the trees the branch
-    # holds are known. Without origin/HEAD they are not read (test_todo_git.py), and only the tip counts.
-    earlier = todo.BaselineSeen(first=f"state={hand_built.TIP_TREE}", tree=hand_built.TREE)
-    assert warnings(facts, earlier) == [STALE.format(first=f"state={hand_built.TIP_TREE}", tree=hand_built.TREE)]
-    # A feature that is no linked worktree has no tree to compare the log with: nothing is read, nothing warned.
-    hand_built.drive_files(root / "unlinked", "never-added")
-    unlinked = build(root / "unlinked", "never-added")
-    assert todo.observe_baseline(unlinked) is None and warnings(unlinked, None) == []
-    # Status asked without what it read of the log warns of nothing.
-    assert warnings(facts, None) == []

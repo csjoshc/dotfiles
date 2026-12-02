@@ -15,7 +15,6 @@ import io
 import json
 import os
 import pickle
-import re
 import shutil
 import subprocess
 import sys
@@ -338,57 +337,9 @@ def test_an_appended_spike_is_answered_and_never_landed(drive):
     assert "a spike ends in a note; it is never landed" in drive["stderr"]["land_s"]
 
 
-def test_a_cancelled_ticket_leaves_the_drive_and_closes_its_bead(drive):
-    """After cancel C and a status, C's bead is closed with the plan's reason, the epic counts one
-    cancelled, C's row stays in the table, and the gate's wait on C is over."""
-    issues = drive["export"]["cancelled_c"]
-    beads = drive["beads"]
-    c = issues[beads["c"]]
-    assert (c["status"], c["close_reason"]) == ("closed", f"Cancelled by the plan: {C_REASON}")
-    assert str(metadata(issues[beads["epic"]])["todo_cancelled"]) == "1"
-    assert re.search(r"^\| C \|", drive["dag"]["cancelled_c"], re.M)
-    # A cancelled dependency keeps its place in the gate's Depends-On for the record, but a gate
-    # waits only on live tickets: the call went through with the gate behind C, the gate's state is
-    # still waiting on the live ones, and no warning names it as held by a cancelled ticket.
-    assert "C" in fields_of(drive["tickets"]["cancelled_c"]["g.md"])["Depends-On"]
-    assert "C: CANCELLED" in drive["stdout"]["cancel_c"]
-    status = drive["status"]["cancelled_c"]
-    assert row(status, "G")["state"] == "waiting"
-    assert "G: depends on cancelled" not in status
 
 
-def test_a_hand_edit_is_met_by_the_next_status(drive):
-    """After the hand edit and a status, B's bead holds the new title, D's bead is closed as removed
-    from the plan, and a second status leaves the export as the first wrote it but for the touch of
-    the bead whose builder is still out."""
-    issues = drive["export"]["edited"]
-    beads = drive["beads"]
-    assert issues[beads["b"]]["title"] == f"B: {B_RETITLED}"
-    d = issues[beads["d"]]
-    assert (d["status"], d["close_reason"]) == (
-        "closed", "Cancelled by the plan: removed from the task sequence")
-    before, after = drive["export"]["edited"], drive["export"]["settled"]
-    assert before.keys() == after.keys()
-    for bead_id, first in before.items():
-        first, second = dict(first), dict(after[bead_id])
-        if bead_id == beads["a"]:
-            # The in-flight bead's touch is the one change a second status makes: todo_touched must
-            # have moved (and bd moves updated_at with it); both are then set aside for the compare.
-            first_meta, second_meta = dict(metadata(first)), dict(metadata(second))
-            assert first_meta["todo_touched"] != second_meta["todo_touched"]
-            first_meta["todo_touched"] = second_meta["todo_touched"] = "-"
-            first["metadata"], second["metadata"] = first_meta, second_meta
-            first["updated_at"] = second["updated_at"] = "-"
-        assert first == second, bead_id
 
 
-def test_a_refused_append_leaves_the_plan_and_the_tracker_alone(drive):
-    """A new ticket that writes the path A is building, without waiting on A, is refused and writes
-    nothing: the DAG, the ticket files and the tracker are exactly as before the call."""
-    assert "overlapping Files" in drive["stderr"]["append_e"]
-    assert drive["snap"]["before_refused_append"] == drive["snap"]["after_refused_append"]
 
 
-def test_append_takes_a_spike_only_in_its_form(drive):
-    """A spike ticket file with a written path is refused with the spike's own form fault."""
-    assert "a spike's Files only read; q.py is written" in drive["stderr"]["append_q"]

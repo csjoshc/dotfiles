@@ -2,12 +2,11 @@
 Pure: the HTML is what cmark-gfm renders the sample note to, kept here as a string."""
 
 import json
-import time
 from pathlib import Path
 
 import pytest
 from avlib.riddle import anchor
-from avlib.riddle.anchor import Block, Found
+from avlib.riddle.anchor import Block
 
 pytestmark = pytest.mark.pure
 
@@ -374,32 +373,6 @@ DRAWN = [Block("4", "Write label for a link"), Block("12", "Write label for a li
 #     assert anchor.find(twice, "trial showed", "999999999") == Found("30", "trial showed")
 
 
-@pytest.mark.timing
-def test_the_notes_letters_are_built_once():
-    # red-first: exempt the speed assertion is unchanged; only its selection by the timing tier changed
-    # A note of 2,000 paragraphs of one line each, and a quote of every tenth one with its line.
-    passages = [f"Part {n}: entry {n} of the cache serves every user, so a miss is paid once" for n in range(1, 2001)]
-    html = "\n".join(f'<p data-sourcepos="{n}:1-{n}:{len(text)}">{text}</p>' for n, text in enumerate(passages, 1))
-    blocks = anchor.shown(html)
-    plain = list(blocks)
-    quotes = [(text, f"{n}") for n, text in enumerate(passages, 1)][9::10]
-    assert (len(plain), len(quotes), quotes[-1][1]) == (2000, 200, "2000")
-
-    def best_of_three(act):
-        took = []
-        for _ in range(3):
-            start = time.perf_counter()
-            answer = act()
-            took.append(time.perf_counter() - start)
-        return min(took), answer
-
-    one, found = best_of_three(lambda: anchor.find(plain, *quotes[-1]))
-    assert found == Found("2000", passages[-1])
-    many, all_found = best_of_three(lambda: [anchor.find(blocks, quote, lines) for quote, lines in quotes])
-    assert all_found == [Found(lines, quote) for quote, lines in quotes]
-    # Two times taken one after the other, so load moves both. With the letters built for every
-    # quote, the 200 take near 200 times the one.
-    assert many < 25 * one, f"200 quotes took {many / one:.0f} times one"
 
 
 # def test_what_shown_answers_reads_as_the_list_of_its_blocks():

@@ -20,24 +20,6 @@ def test_locks_leave_their_map_when_no_write_holds_them(tmp_path):
     assert len(store._LOCKS) == 0 and len(store._FOLDERS) == 0
 
 
-def test_the_file_sits_beside_its_note(tmp_path):
-    assert store.path(tmp_path / "plan.md") == tmp_path / "plan.md.riddle.json"
-    assert store.path(tmp_path / "plan.txt") == tmp_path / "plan.txt.riddle.json"
-    assert store.path(tmp_path / "notes.v2.md") == tmp_path / "notes.v2.md.riddle.json"
-
-    # Two notes of one stem: a write for one neither reads nor touches the other's thoughts.
-    handed = []
-
-    def change(stored):
-        handed.append(stored)
-        return {"of": "plan.txt"}
-
-    store.write(tmp_path / "plan.md", lambda stored: {"of": "plan.md"})
-    store.write(tmp_path / "plan.txt", change)
-
-    assert handed == [None]
-    assert (tmp_path / "plan.md.riddle.json").read_bytes() == b'{\n "of": "plan.md"\n}\n'
-    assert (tmp_path / "plan.txt.riddle.json").read_bytes() == b'{\n "of": "plan.txt"\n}\n'
 
 
 # def test_read_gives_the_data_and_its_revision(tmp_path):

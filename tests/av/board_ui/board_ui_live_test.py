@@ -11,20 +11,14 @@ import threading
 
 import board_seed
 import pytest
-from avlib import board, deliver, views
+from avlib import deliver, views
 from avlib.board import joined
 from avlib.routes import board_stream, shell
 from board_ui_support import (
     js as _js,
 )
 from board_ui_support import (
-    task_view as _view,
-)
-from board_ui_support import (
     tasks as _tasks,
-)
-from board_ui_support import (
-    text_of as _text,
 )
 from browser_support import wait_for
 
@@ -168,49 +162,6 @@ def test_the_board_shows_every_task_at_load(board_at):
     _loaded(page, tasks)
 
 
-@pytest.mark.board_smoke
-def test_a_change_updates_in_place_without_a_reload(board_at):
-    page, seed = board_at()
-    tasks = _tasks()
-    north = seed.repos[0]
-    changed, kept = _view(seed, "ready"), _view(seed, "waiting")
-    _loaded(page, tasks)
-    page("set", "viewport", "900", "420")  # short enough that the board scrolls
-    page("fill", "#filter-input", "o")  # every task's id holds an o, so every card stays
-    wait_for(lambda: "q=o" in _fragment(page), "the filter text to reach the address")
-    _loaded(page, tasks)
-    scrolled = _js(
-        page,
-        f"""(() => {{
-          window.avStayed = "yes";
-          const card = document.getElementById({json.dumps("card-" + kept["short"])});
-          card.avKept = "marked";
-          // Whatever scrolls the cards: the nearest box around one that has more than it shows.
-          let box = card.parentElement;
-          while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) {{
-            box = box.parentElement;
-          }}
-          window.avScrolls = box ?? document.scrollingElement;
-          window.avScrolls.scrollTop = 10000;
-          return window.avScrolls.scrollTop;
-        }})()""",
-    )
-    assert scrolled > 0
-    address = page("get", "url")["url"]
-
-    title = "Make the board's empty state read best"
-    assert len(title) == len(changed["title"]) and title != changed["title"]
-    north.tracker.bd.beads[changed["id"]]["title"] = title
-    board.refresh(north.project)  # as a watcher process leaves it
-    board_stream.watched(north.project)  # and the server's watch sees the snapshot move
-
-    wait_for(lambda: title in _text(page, f"card-{changed['short']}"), "the card to show its new title")
-    assert _js(page, f"document.getElementById({json.dumps('card-' + kept['short'])}).avKept") == "marked"
-    top, maximum = _js(page, "[avScrolls.scrollTop, avScrolls.scrollHeight - avScrolls.clientHeight]")
-    # A proportional font can wrap the new title differently and shrink the scroll range.
-    assert top == pytest.approx(min(scrolled, maximum), abs=1)
-    assert page("get", "value", "#filter-input")["value"] == "o"
-    assert page("get", "url")["url"] == address and _js(page, "window.avStayed") == "yes"
 
 
 # def test_the_address_restores_view_and_drawer(board_at, seeded):

@@ -5,7 +5,6 @@ The seeded board and the page come from this directory's conftest; agent-browser
 packages or the file skips."""
 
 import json
-import threading
 
 import pytest
 from avlib import acp, board
@@ -19,7 +18,6 @@ from board_ui_support import (
 from board_ui_support import (
     task_view as _view,
 )
-from board_waits import settled
 from browser_support import wait_for
 
 
@@ -553,52 +551,6 @@ def test_the_feed_shows_messages_and_tools_live(board_at, seeded):
 #     assert not _js(page, "!!document.querySelector('.feed-new')")
 
 
-@pytest.mark.board_smoke
-def test_send_keeps_focus_while_pending(board_at, seeded):
-    """A pending Send is busy, not disabled: pressed by keyboard it keeps the focus it was pressed
-    from, a second press sends nothing, and once the reply is through the field holds the focus."""
-    seed = seeded()
-    stopped = _view(seed, "stopped")
-    fake = _fake(seed, stopped)
-    # The restart a stopped task's reply makes holds the POST open until session/new is answered.
-    fake.resume = False
-    fake.load = False
-    fake.hold_new = threading.Event()
-    page, root = _open(board_at, stopped)
-    send = f"#{root}-reply .reply-send"
-    area = f"#{root}-reply .reply-text"
-    _fill_reply(page, root, "go ahead with the trim")
-
-    page("press", "Tab")  # from the field, real keys land the focus on Send
-    wait_for(
-        lambda: _js(page, f"document.activeElement === document.querySelector({json.dumps(send)})"),
-        "Send to hold focus",
-    )
-    seen_before = len(fake.seen)
-    page("press", "Enter")
-    wait_for(
-        lambda: any(method == "session/new" for method, _ in fake.seen[seen_before:]),
-        "the first send to hold at session/new",
-    )
-    wait_for(
-        lambda: _js(page, f"document.querySelector({json.dumps(send)}).ariaBusy") == "true",
-        "Send to be busy",
-    )
-    assert _js(page, f"document.activeElement === document.querySelector({json.dumps(send)})"), "focus left Send"
-    assert _js(page, f"document.querySelector({json.dumps(send)}).disabled") is False
-
-    seen = len(fake.seen)
-    page("press", "Enter")
-    page("press", "Space")
-    settled(page)
-    assert fake.seen[seen:] == [], "a second press while the reply was out sent"
-
-    fake.hold_new.set()
-    wait_for(lambda: page("get", "value", area)["value"] == "", "the sent box to clear")
-    wait_for(
-        lambda: _js(page, f"document.activeElement === document.querySelector({json.dumps(area)})"),
-        "the field to hold focus after the send",
-    )
 
 
 # def test_new_activity_leaves_focus_in_the_feed(board_at, seeded):

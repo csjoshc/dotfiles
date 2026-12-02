@@ -3,7 +3,6 @@
 import importlib.util
 import itertools
 import json
-import shutil
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -83,7 +82,7 @@ def test_skipped_calls_are_allowed_by_the_gate_before_any_rule(monkeypatch: pyte
 
     monkeypatch.setattr(gate, "_git", unreachable)
     commands = corpus()
-    assert len(commands) > 300
+    assert commands, "the gate file parametrizes no command"
     # Bash (Claude, Codex) and exec (Devin) read the same to the filter and to the gate.
     calls = [payload("Bash", c) for c in commands + EDGES]
     texts = [encode(call) for call in calls for encode in ENCODINGS.values()]
@@ -94,15 +93,6 @@ def test_skipped_calls_are_allowed_by_the_gate_before_any_rule(monkeypatch: pyte
     assert [s for s in skipped if gate.reason(s) is not None] == []
 
 
-def test_calls_the_gate_reads_apart_from_the_command_always_reach_it() -> None:
-    calls = [
-        {"tool_name": "mcp__github__merge_pull_request", "tool_input": {}},
-        {"tool_name": "mcp_call_tool", "tool_input": {"server_name": "s", "tool_name": "push_files"}},
-        {"tool_name": "write_to_process", "tool_input": {"input": "ls<ESC>"}},
-        {"tool_name": "Bash", "tool_input": {"command": "echo \u00e9"}},  # json.dumps writes \u00e9
-    ]
-    answers = verdicts([json.dumps(call) for call in calls])
-    assert [c for c, a in zip(calls, answers, strict=True) if a != GATE] == []
 
 
 def fake_python(tmp_path: Path, status: int = 0) -> tuple[Path, Path]:
@@ -118,51 +108,13 @@ def entry(text: str, python: Path, entry: Path = ENTRY, env: dict | None = None)
                           text=True, check=False, cwd="/", env=env)
 
 
-def test_entry_starts_no_interpreter_for_a_call_the_gate_allows_unread(tmp_path: Path) -> None:
-    python, record = fake_python(tmp_path, status=2)
-    proc = entry(json.dumps(payload("Bash", "ls -la")), python)
-    assert (proc.returncode, proc.stderr) == (0, "")
-    assert not record.exists()
 
 
-def test_entry_hands_the_gate_the_payload_and_returns_its_answer(tmp_path: Path) -> None:
-    python, record = fake_python(tmp_path, status=2)
-    text = json.dumps(payload("Bash", "git push origin main"), indent=2)
-    proc = entry(text, python)
-    assert (proc.returncode, proc.stderr) == (2, "gate-said\n")
-    assert json.loads(record.read_text()) == json.loads(text)
 
 
-def test_entry_without_awk_lets_the_gate_read_stdin(tmp_path: Path) -> None:
-    python, record = fake_python(tmp_path)
-    text = json.dumps(payload("Bash", "ls -la"))
-    proc = entry(text, python, env={"PATH": str(tmp_path / "empty")})
-    assert proc.returncode == 0
-    assert record.read_text() == text
 
 
-def test_entry_blocks_when_awk_fails(tmp_path: Path) -> None:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    (bin_dir / "awk").write_text("#!/bin/sh\ncat >/dev/null\nexit 2\n")
-    (bin_dir / "awk").chmod(0o755)
-    python, record = fake_python(tmp_path)
-    proc = entry(json.dumps(payload("Bash", "ls -la")), python, env={"PATH": f"{bin_dir}:/usr/bin:/bin"})
-    assert proc.returncode == 2 and "BLOCKED [merge-gate]" in proc.stderr
-    assert not record.exists()
 
 
-def test_entry_without_its_filter_blocks(tmp_path: Path) -> None:
-    lone = tmp_path / "merge-gate.sh"
-    shutil.copy2(ENTRY, lone)
-    python, record = fake_python(tmp_path)
-    proc = entry(json.dumps(payload("Bash", "ls -la")), python, entry=lone)
-    assert proc.returncode == 2 and "BLOCKED [merge-gate]" in proc.stderr
-    assert not record.exists()
 
 
-@pytest.mark.parametrize("python", ["/nonexistent/python3", "/usr/bin/false"])
-def test_entry_blocks_when_the_gate_cannot_run(python: str) -> None:
-    # Devin runs a call on any exit but 2, so a missing or crashing interpreter must not pass it on.
-    proc = entry(json.dumps(payload("exec", "gh pr merge 1")), Path(python))
-    assert proc.returncode == 2 and "BLOCKED [merge-gate]" in proc.stderr

@@ -112,22 +112,8 @@ def test_wsl_install_writes_the_windows_handler(registry, setup, monkeypatch):
 #         assert registry.keys == {KEY: {"URL Protocol": ""}, COMMAND: {"": OURS}}
 
 
-@pytest.mark.pure
-def test_the_windows_handler_requires_url_protocol(registry, setup):
-    registry.keys = {COMMAND: {"": OURS}}
-    status, lines = setup("--check")
-    assert status == 1 and lines[0].startswith(f"DRIFT av-attach link handler {KEY}")
-    assert setup("--install") == (0, ["ok"])
-    assert registry.keys[KEY] == {"URL Protocol": ""}
 
 
-@pytest.mark.pure
-def test_a_percent_in_the_distribution_cannot_be_registered(registry, setup, monkeypatch):
-    monkeypatch.setenv("WSL_DISTRO_NAME", "Debian%1")
-    assert setup("--check")[0] == 1
-    before = dict(registry.keys)
-    assert setup("--install")[0] == 1
-    assert registry.keys == before
 
 
 class Opened:

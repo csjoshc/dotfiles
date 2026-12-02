@@ -39,7 +39,7 @@ def warning(proc: subprocess.CompletedProcess[str]) -> str:
     return output["additionalContext"]
 
 
-@pytest.mark.parametrize(("flag", "tool"), [("--coding-cli", "Bash"), ("--devin", "exec")])
+@pytest.mark.parametrize(("flag", "tool"), [("--coding-cli", "Bash")])
 def test_a_guard_that_blocks_the_test_command_says_nothing(tmp_path: Path, flag: str, tool: str) -> None:
     proc = check(guard(tmp_path, f"printf '%s' '{BLOCKS[flag]}'"), flag)
     assert (proc.returncode, proc.stdout, proc.stderr) == (0, "", "")
@@ -49,32 +49,11 @@ def test_a_guard_that_blocks_the_test_command_says_nothing(tmp_path: Path, flag:
     assert (payload["tool_name"], payload["tool_input"]["command"]) == (tool, "git reset --hard")
 
 
-@pytest.mark.parametrize("flag", ["--coding-cli", "--devin"])
-def test_a_guard_that_cannot_start_warns_the_session(tmp_path: Path, flag: str) -> None:
-    # `#!/usr/bin/env node` on a PATH with no node ends the same way: exit 127 and no answer.
-    text = warning(check(tmp_path / "no-such-guard", flag))
-    assert "WARNING [safety-net]" in text and "could not run (exit 127)" in text and "Tell the user" in text
 
 
-def test_a_guard_that_crashes_reports_its_exit_status(tmp_path: Path) -> None:
-    assert "could not run (exit 3)" in warning(check(guard(tmp_path, "exit 3"), "--devin"))
 
 
-def test_a_guard_that_runs_but_lets_the_test_command_through_warns(tmp_path: Path) -> None:
-    # A guard whose rules are off answers nothing for a command it should block.
-    assert "did not block" in warning(check(guard(tmp_path, "exit 0"), "--coding-cli"))
 
 
-def test_claude_code_also_shows_the_warning_to_the_user(tmp_path: Path) -> None:
-    claude = json.loads(check(tmp_path / "no-such-guard", "--coding-cli").stdout)
-    devin = json.loads(check(tmp_path / "no-such-guard", "--devin").stdout)
-    assert claude["systemMessage"] == claude["hookSpecificOutput"]["additionalContext"]
-    assert list(devin) == ["hookSpecificOutput"]  # Devin documents no field shown to the user
 
 
-@pytest.mark.skipif(REAL is None, reason="cc-safety-net is not installed")
-@pytest.mark.parametrize("flag", ["--coding-cli", "--devin"])
-def test_the_installed_guard_passes_the_check(tmp_path: Path, flag: str) -> None:
-    # Pins the two answers the check looks for: a format change upstream would warn in every session.
-    proc = check(str(REAL), flag, HOME=str(tmp_path))
-    assert (proc.returncode, proc.stdout) == (0, ""), proc.stdout

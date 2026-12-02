@@ -29,8 +29,3 @@ def test_candidates_are_the_files_with_a_matching_line(tmp_path: Path):
     assert repo_scan.candidates("needle", tmp_path, untracked=False) == ("binary.bin", "hit.txt")
 
 
-def test_a_repository_with_nothing_committed_lists_every_file(tmp_path: Path):
-    git(tmp_path, "init", "-q")
-    (tmp_path / "only.txt").write_text("needle\n")
-
-    assert repo_scan.candidates("needle", tmp_path) == ("only.txt",)

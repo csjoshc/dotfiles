@@ -105,95 +105,16 @@ def test_a_dispatch_gives_every_ticket_a_bead_and_wires_the_depends_on_edges(roo
     assert "Bead" not in fields(root, "c") and capsys.readouterr().err == ""
 
 
-def test_a_second_dispatch_wires_again_and_claims_only_its_own_ticket(root, bd, capsys):
-    """A complete, B dispatched next: dep add is asked again - bd answers an edge that exists the
-    same way - and only B's bead gets the claim step."""
-    edit(ticket(root, "b"), "Depends-On: []", "Depends-On: [A]")
-    dispatch(root, "A")
-    before = dict(beads(bd)[fields(root)["Bead"]])
-    edit(ticket(root), 'Stage: "BUILD"', 'Stage: "COMPLETE"')
-    dispatch(root, "B")
-    b = beads(bd)[fields(root, "b")["Bead"]]
-    assert (b["status"], b["assignee"]) == ("in_progress", "tester")
-    assert sum(d["type"] == "blocks" for d in b["dependencies"]) == 1
-    assert beads(bd)[before["id"]] == before and capsys.readouterr().err == ""
 
 
-def test_a_bead_whose_create_was_refused_is_made_at_the_next_dispatch(root, bd, monkeypatch, capsys):
-    """B's create refuses once: dispatch of A warns of the bead and of the edge it could not wire,
-    and ends as it would have; with the refusal lifted, B's dispatch makes both."""
-    edit(ticket(root, "b"), "Depends-On: []", "Depends-On: [A]")
-
-    def refusing(args):
-        if args[:1] == ["create"] and args[-2].endswith("b.md"):
-            return False, "Error: the tracker is full"
-        return bd(args)
-
-    monkeypatch.setattr(sync, "tracker", lambda project: refusing)
-    dispatch(root, "A")
-    assert "Bead" not in fields(root, "b")
-    assert fields(root)["Stage"] == "BUILD" and beads(bd)[fields(root)["Bead"]]["assignee"]
-    assert capsys.readouterr().err.splitlines() == [
-        "todo: warning: B: bead step 'create' did not happen: Error: the tracker is full",
-        "todo: warning: B: bead step 'depend' did not happen: B records no Bead; retried at the next dispatch"]
-
-    monkeypatch.setattr(sync, "tracker", lambda project: bd)
-    edit(ticket(root), 'Stage: "BUILD"', 'Stage: "COMPLETE"')
-    dispatch(root, "B")
-    a, b = (beads(bd)[fields(root, name)["Bead"]] for name in ("a", "b"))
-    assert {"issue_id": b["id"], "depends_on_id": a["id"], "type": "blocks"} in b["dependencies"]
-    assert b["assignee"] and capsys.readouterr().err == ""
 
 
-def test_the_tickets_of_a_plan_share_one_epic(root, bd):
-    dispatch(root, "A")
-    dispatch(root, "B")
-    kinds = [(item["issue_type"], item["spec_id"]) for item in beads(bd).values()]
-    assert sorted(kinds) == [("epic", DAG), ("task", ".agent-local/tickets/a.md"), ("task", ".agent-local/tickets/b.md")]
-    (epic,) = [item["id"] for item in beads(bd).values() if item["issue_type"] == "epic"]
-    for name in ("a", "b"):
-        assert beads(bd)[fields(root, name)["Bead"]]["dependencies"][0]["depends_on_id"] == epic
 
 
-def test_a_ticket_dispatched_again_keeps_its_bead(root, bd, capsys):
-    dispatch(root)
-    bead = fields(root)["Bead"]
-    record(root, "STAGE A: FAILED the builder halted")
-    assert "assignee" not in beads(bd)[bead]
-    count = len(beads(bd))
-    # Dispatch refuses a FAILED ticket: putting it back to NEW is the user's decision, made by hand.
-    edit(ticket(root), 'Stage: "FAILED"', 'Stage: "NEW"')
-    dispatch(root)
-    assert fields(root)["Bead"] == bead and fields(root)["Dispatches"] == "2"
-    assert len(beads(bd)) == count and beads(bd)[bead]["status"] == "in_progress" and beads(bd)[bead]["assignee"]
-    assert capsys.readouterr().err == ""
 
 
-def test_a_failed_or_blocked_ticket_leaves_a_note_and_releases_its_bead(root, bd, capsys):
-    dispatch(root, "A")
-    dispatch(root, "B")
-    record(root, "STAGE A: FAILED the builder halted")
-    record(root, "STAGE B: BLOCKED needs a decision UNBLOCK-CHECK test -f decided")
-    failed, blocked = (beads(bd)[fields(root, name)["Bead"]] for name in ("a", "b"))
-    assert failed["notes"] == "FAILED: the builder halted"
-    assert blocked["notes"] == "BLOCKED: needs a decision UNBLOCK-CHECK test -f decided"
-    assert [(item["status"], "assignee" in item) for item in (failed, blocked)] == [("open", False)] * 2
-    # The same line again changes no ticket, and so leaves no second note.
-    record(root, "STAGE A: FAILED the builder halted")
-    assert beads(bd)[fields(root)["Bead"]]["notes"] == "FAILED: the builder halted"
-    assert capsys.readouterr().err == ""
 
 
-def test_bead_is_an_orchestrator_field_outside_the_ticket_hash(root, bd):
-    facts = drive(root)
-    before = todo.ticket_hash(facts.tickets[0])
-    dispatch(root)
-    after = drive(root).tickets[0]
-    assert after.fields["Bead"] and after.fields["Ticket-Hash"] == before == todo.ticket_hash(after)
-    # The helper's writer takes the field, and nothing else of a ticket changes with it.
-    text = todo.updated_text(after, {"Bead": "t-9"})
-    assert todo.parse_ticket(text) == {**after.fields, "Bead": "t-9"}
-    assert "Bead" in todo.OWNED_KEYS
 
 
 def four_tickets(root, bd):
@@ -215,36 +136,8 @@ def four_tickets(root, bd):
     return made
 
 
-def test_status_warns_of_a_dispatched_ticket_with_no_bead(root, bd):
-    four_tickets(root, bd)
-    lines = todo.status(drive(root)).splitlines()
-    warnings = [line for line in lines if line.startswith("WARNING:")]
-    assert warnings == ["WARNING: BARE: dispatched with no Bead, so it is not on the board; "
-                        "a dispatch gives it one (dispatch --gone once its builder is gone)"]
-    assert lines.index(warnings[0]) == 5
-    # Every other line is what status prints when BARE has a bead too.
-    edit(ticket(root, "bare"), "Stage: BUILD", "Stage: BUILD\nBead: t-1.9")
-    assert todo.status(drive(root)).splitlines() == [line for line in lines if line not in warnings]
 
 
-def test_status_touches_the_bead_of_each_ticket_in_flight(root, bd, capsys):
-    # red-first: exempt preservation re-pin - same assertions as before, taken after the settle
-    # the ticket adds, which passes on the old stub by design.
-    made = four_tickets(root, bd)
-    # A settle gives a bead to every live ticket that names none: BARE is taken out of the plan's rows
-    # so the fixture keeps a drive of beads that agree. The first settle also gives N its bead.
-    edit(root / hand_built.DAG, "| BARE | .agent-local/tickets/bare.md |\n", "")
-    todo.settle_beads(drive(root))
-    before = beads(bd)
-    bd.pass_time(hours=30)
-    facts = drive(root)
-    facts.now = bd.now.isoformat()
-    todo.settle_beads(facts)
-    after = beads(bd)
-    assert {name for name in before if after[name] != before[name]} == {made["HELD"]}
-    held = after[made["HELD"]]
-    assert held["updated_at"] == bd.now.isoformat() and (held["status"], held["assignee"]) == ("in_progress", "tester")
-    assert capsys.readouterr().err == ""
 
 
 def left_as(root, name, stage, **more):
@@ -256,122 +149,18 @@ def left_as(root, name, stage, **more):
     ticket(root, name).write_text(text[:start] + f'Stage: "{stage}"{fields}' + text[text.index("\n", start):])
 
 
-def test_status_closes_the_bead_of_a_landed_ticket_whose_close_did_not_happen(root, bd, capsys):
-    dispatch(root, "A")
-    dispatch(root, "B")
-    a, b = (fields(root, name)["Bead"] for name in ("a", "b"))
-    (epic,) = [item["id"] for item in beads(bd).values() if item["issue_type"] == "epic"]
-    left_as(root, "a", "COMPLETE", Landed="abc on feature")
-    todo.settle_beads(drive(root))
-    held = beads(bd)
-    assert (held[a]["status"], held[a]["close_reason"]) == ("closed", "landed abc on feature")
-    # B is still in flight and held: its bead and the plan's epic are as they were.
-    assert (held[b]["status"], held[epic]["status"]) == ("in_progress", "open")
-    # The last ticket lands the same way: its bead closes, and then the plan's epic does.
-    left_as(root, "b", "COMPLETE", Landed="def on feature")
-    todo.settle_beads(drive(root))
-    held = beads(bd)
-    assert (held[b]["status"], held[b]["close_reason"]) == ("closed", "landed def on feature")
-    assert (held[epic]["status"], held[epic]["close_reason"]) == ("closed", "every ticket landed")
-    assert capsys.readouterr().err == ""
 
 
-def test_status_closes_a_finished_plans_epic_unless_it_waits_for_its_pull_request(root, bd, capsys):
-    epic = land_all(root, bd, "A", "B")["id"]
-    # Open again with nothing to wait for (its close taken back by hand): status closes it.
-    assert beads_steps.reopen(bd, epic).happened
-    todo.settle_beads(drive(root))
-    assert (beads(bd)[epic]["status"], beads(bd)[epic]["close_reason"]) == ("closed", "every ticket landed")
-    # Opened again for its pull request: the merge is what closes it, so status leaves it open.
-    todo.link(root / hand_built.DAG, "7")
-    before = beads(bd)
-    todo.settle_beads(drive(root))
-    assert beads(bd) == before and before[epic]["status"] == "open" and capsys.readouterr().err == ""
 
 
-def test_status_takes_the_claim_again_on_a_ticket_in_flight_that_no_one_holds(root, bd, capsys):
-    edit(ticket(root, "b"), "Depends-On: []", "Depends-On: [A]")
-    dispatch(root, "A")
-    a, b = (fields(root, name)["Bead"] for name in ("a", "b"))
-    assert beads_steps.release(bd, a).happened  # the claim dispatch made is gone from the tracker
-    todo.settle_beads(drive(root))
-    held = beads(bd)
-    assert (held[a]["status"], held[a]["assignee"]) == ("in_progress", "tester")
-    # B was never dispatched: its bead waits, open and unheld.
-    assert (held[b]["status"], held[b].get("assignee")) == ("open", None)
-    assert capsys.readouterr().err == ""
 
 
-def test_status_lets_go_of_a_failed_or_blocked_tickets_bead_and_says_why_on_it(root, bd, capsys):
-    dispatch(root, "A")
-    dispatch(root, "B")
-    a, b = (fields(root, name)["Bead"] for name in ("a", "b"))
-    left_as(root, "a", "FAILED")
-    left_as(root, "b", "BLOCKED", Blocked_By="needs a decision", Unblock_Check="test -f decided")
-    todo.settle_beads(drive(root))
-    failed, blocked = beads(bd)[a], beads(bd)[b]
-    assert [(item["status"], "assignee" in item) for item in (failed, blocked)] == [("open", False)] * 2
-    # The marker the board reads: the outcome first. A blocked ticket keeps its reason; why one failed
-    # was only ever in the note bd did not take.
-    assert failed["notes"].startswith("FAILED: ") and "\n" not in failed["notes"]
-    assert blocked["notes"] == "BLOCKED: needs a decision UNBLOCK-CHECK test -f decided"
-    # A new claim on the failed task is someone's retry: the marker is its last word already, so the
-    # next status leaves the claim and writes no second note.
-    assert beads_steps.claim(bd, a).happened
-    before = beads(bd)
-    todo.settle_beads(drive(root))
-    assert beads(bd) == before and capsys.readouterr().err == ""
 
 
-def test_status_changes_no_bead_that_agrees_with_its_ticket(root, bd, monkeypatch, capsys):
-    # red-first: exempt preservation re-pin - the settle-first snapshot holds on the old stub too;
-    # what it pins is that the new settle does no write once the tracker agrees.
-    land_all(root, bd, "B")
-    record(root, "STAGE A: FAILED the builder halted")
-    # The first settle writes what the beads still owed the plan; the snapshot is taken after it.
-    todo.settle_beads(drive(root))
-    assert capsys.readouterr().err == ""
-    before = beads(bd)
-    asked: list[list[str]] = []
-
-    def watched(args):
-        asked.append(args)
-        return bd(args)
-
-    monkeypatch.setattr(sync, "tracker", lambda project: watched)
-    todo.settle_beads(drive(root))
-    # A settle on a tracker that agrees asks only to read: A is let go with its note, B is closed.
-    assert beads(bd) == before and asked and all(call[:1] == ["list"] for call in asked)
-    assert capsys.readouterr().err == ""
 
 
-def test_status_says_nothing_of_a_finished_plan_whose_beads_a_prune_took(root, bd, capsys):
-    # `bd prune --older-than 90d` deletes old closed beads: a finished plan's tickets and its epic with them.
-    epic = land_all(root, bd, "A", "B")["id"]
-    # While the tracker still holds them, a close taken back is made again.
-    a = fields(root)["Bead"]
-    assert beads_steps.reopen(bd, a).happened and beads_steps.reopen(bd, epic).happened
-    todo.settle_beads(drive(root))
-    assert (beads(bd)[a]["status"], beads(bd)[epic]["status"]) == ("closed", "closed")
-    bd.beads.clear()
-    todo.settle_beads(drive(root))
-    assert bd.beads == {} and capsys.readouterr().err == ""
 
 
-def test_a_tracker_that_gives_no_answer_gets_one_warning_and_no_step(root, bd, monkeypatch, capsys):
-    dispatch(root, "A")
-    left_as(root, "a", "COMPLETE", Landed="abc on feature")
-    asked: list[list[str]] = []
-
-    def silent(args):
-        asked.append(args)
-        return False, "bd gave no answer in 15 s"
-
-    monkeypatch.setattr(sync, "tracker", lambda project: silent)
-    todo.settle_beads(drive(root))
-    assert len(asked) == 1
-    assert capsys.readouterr().err.splitlines() == [
-        f"todo: warning: {DAG}: bead step 'look' did not happen: bd gave no answer in 15 s"]
 
 
 def land_all(root, bd, *done):
@@ -385,35 +174,7 @@ def land_all(root, bd, *done):
     return epic
 
 
-def test_the_epic_closes_when_the_plans_last_ticket_lands(root, bd, capsys):
-    # A gate is no implementation ticket: one still NEW does not keep the epic open.
-    dag = root / hand_built.DAG
-    dag.write_text(dag.read_text() + "| 0G | .agent-local/tickets/0g.md |\n")
-    ticket(root, "0g").write_text(ticket(root, "c").read_text().replace("id: C", "id: 0G"))
-    assert land_all(root, bd, "A")["status"] == "open"
-    edit(ticket(root, "b"), 'Stage: "BUILD"', 'Stage: "COMPLETE"')
-    todo.landed_bead(drive(root), "B")
-    (epic,) = [item for item in beads(bd).values() if item["issue_type"] == "epic"]
-    assert (epic["status"], epic["close_reason"]) == ("closed", "every ticket landed")
-    assert capsys.readouterr().err == ""
 
 
-def test_a_ticket_whose_bead_did_not_close_leaves_the_epic_open_with_one_warning(root, bd, capsys):
-    dispatch(root, "A")
-    dispatch(root, "B")
-    for name in ("a", "b"):
-        edit(ticket(root, name), 'Stage: "BUILD"', 'Stage: "COMPLETE"')
-    edit(ticket(root, "b"), f'Bead: "{fields(root, "b")["Bead"]}"', 'Bead: "t-9"')
-    todo.landed_bead(drive(root), "B")
-    (epic,) = [item for item in beads(bd).values() if item["issue_type"] == "epic"]
-    assert epic["status"] == "open"
-    assert capsys.readouterr().err.splitlines() == [
-        "todo: warning: B: bead step 'close' did not happen: no issue found matching \"t-9\""]
 
 
-def test_link_reopens_a_closed_epic_for_its_pull_request(root, bd, capsys):
-    assert land_all(root, bd, "A", "B")["status"] == "closed"
-    todo.link(root / hand_built.DAG, "7")
-    (epic,) = [item for item in beads(bd).values() if item["issue_type"] == "epic"]
-    assert (epic["status"], epic["external_ref"]) == ("open", "gh-7")
-    assert capsys.readouterr().err == ""

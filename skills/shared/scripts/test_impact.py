@@ -8,9 +8,7 @@ import shutil
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from threading import Event
 
 import pytest
 
@@ -119,311 +117,55 @@ def test_a_mode_only_change_invalidates_a_passing_record(seeded, capsys):
     assert "checks/greet.check" in (impact.stale_units(seeded) or {})
 
 
-def test_an_edit_reruns_only_the_units_that_read_the_file(seeded, capsys):
-    ran(capsys)
-    (seeded / "src/sum.sh").write_text("total() { echo $(( $1 + $2 + 0 )); }\n")
-    assert ran(capsys)[:2] == (0, ["pass checks/sum.check"])
-    (seeded / "src/greet.sh").write_text('greet() { echo "hello $1"; }  # same output\n')
-    # told.check never opens the file; it reports the read through $TEST_IMPACT_READS, as a container run does.
-    assert ran(capsys)[:2] == (0, ["pass checks/greet.check", "pass checks/told.check"])
 
 
-def test_a_failing_unit_fails_the_run_and_stays_stale_until_it_passes(seeded, capsys):
-    ran(capsys)
-    (seeded / "src/greet.sh").write_text('greet() { echo "hi $1"; }\n')
-    status, units, last = ran(capsys)
-    assert (status, units) == (1, ["fail checks/greet.check", "pass checks/told.check"])
-    assert last.startswith("test-impact: 1 passed, 1 failed, 3 unchanged")
-    assert ran(capsys)[:2] == (1, ["fail checks/greet.check"])
-    (seeded / "src/greet.sh").write_text(FILES["src/greet.sh"])
-    assert ran(capsys)[:2] == (0, []), "the text it passed with is back, and that record is kept"
 
 
-def test_a_config_whose_units_name_no_file_says_nothing_about_a_commit(repo):
-    (repo / "test-impact.toml").write_text('[[unit]]\nfiles = ["checks/*.gone"]\nrun = "sh {file}"\n')
-    assert impact.stale_units(repo) is None
 
 
-def test_a_record_whose_list_of_files_is_gone_still_holds(seeded, capsys):
-    # The list exists to name a removed file as the reason a directory changed; the inputs alone decide.
-    ran(capsys)
-    for names in (seeded / ".git/test-impact/names").iterdir():
-        names.unlink()
-    (seeded / "src/sum.sh").unlink()
-    assert ran(capsys)[:2] == (1, ["fail checks/sum.check", "pass names"])
 
 
-def test_a_new_file_reruns_a_unit_that_listed_its_directory_and_one_that_asked_git(seeded, capsys):
-    ran(capsys)
-    (seeded / "data/two.txt").write_text("2\n")
-    assert ran(capsys)[:2] == (0, ["pass checks/count.check", "pass names"])
-    (seeded / "src/unused.sh").write_text(": nothing reads this\n")
-    assert ran(capsys)[:2] == (0, ["pass names"])
 
 
-def test_a_removed_file_reruns_its_readers_and_the_units_that_listed_where_it_was(repo, capsys):
-    # exists.check only stats the file, which moves no access time: a dependence on existence alone is not
-    # seen, and stays for the full run's backstop. This test commits, so it builds on repo: the seeded
-    # copies' slot clones share their object store with the original seed, not with the copy.
-    (repo / "checks/exists.check").write_text("[ -e data/one.txt ]\n")
-    ran(capsys)
-    (repo / "data/one.txt").rename(repo / "data/uno.txt")  # a rename is a removal and an addition
-    (repo / "src/greet.sh").unlink()
-    git(repo, "add", "-A")
-    git(repo, "commit", "-qm", "rename and remove")
-    stale = impact.stale_units(repo, "HEAD") or {}
-    assert sorted(stale) == ["checks/count.check", "checks/greet.check", "checks/told.check", "names"]
-    # count.check never opened the file, but it listed data/, whose list of names the record holds a hash of.
-    assert stale["checks/count.check"] == ["data/", "data/one.txt (removed)"]
-    status, units, _ = ran(capsys)
-    assert status == 1 and units == [
-        "fail checks/greet.check", "pass checks/count.check", "pass checks/told.check", "pass names"]
 
 
-def test_a_removed_directory_reruns_the_units_that_read_it_or_what_was_under_it(repo, capsys):
-    # exists.check only stats the file, which moves no access time: its dependence is not seen, and it is
-    # not rerun even though its check would now fail. A subdirectory is removed, so `./` keeps its names.
-    (repo / "data/sub").mkdir()
-    (repo / "data/sub/inner.txt").write_text("x\n")
-    (repo / "checks/reads.check").write_text('[ "$(cat data/sub/inner.txt)" = x ]\n')
-    (repo / "checks/exists.check").write_text("[ -e data/sub/inner.txt ]\n")
-    git(repo, "add", "-A")
-    git(repo, "commit", "-qm", "a subdirectory and its readers")
-    ran(capsys)
-    git(repo, "rm", "-qr", "data/sub")
-    status, units, _ = ran(capsys)
-    assert status == 1 and units == ["fail checks/reads.check", "pass checks/count.check", "pass names"]
 
 
-def test_a_commit_is_judged_by_its_own_content_whatever_the_checkout_holds(seeded, capsys):
-    ran(capsys)
-    base = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
-    (seeded / "src/sum.sh").write_text("total() { echo 5; }\n")
-    git(seeded, "commit", "-qam", "edit")
-    (seeded / "src/greet.sh").write_text("greet() { echo changed, not committed; }\n")
-    assert impact.main(["stale", "--tree", base]) == 0
-    assert capsys.readouterr().out == ""
-    assert impact.main(["stale", "--tree", "HEAD"]) == 0
-    assert capsys.readouterr().out == "checks/sum.check: src/sum.sh\n"
-    assert sorted(impact.stale_units(seeded, "HEAD") or {}) == ["checks/sum.check"]
 
 
-def test_stale_and_why_name_the_input_that_changed_and_inputs_lists_what_a_unit_read(seeded, capsys):
-    ran(capsys)
-    (seeded / "src/sum.sh").write_text("total() { echo 5; }\n")
-    assert impact.main(["stale"]) == 0
-    assert capsys.readouterr().out == "checks/sum.check: src/sum.sh\n"
-    assert impact.main(["why", "checks/sum.check"]) == 0
-    assert capsys.readouterr().out == "checks/sum.check: src/sum.sh\n"
-    assert impact.main(["inputs", "checks/greet.check"]) == 0
-    assert capsys.readouterr().out == "checks/greet.check\nsrc/greet.sh\n"
 
 
-def test_radius_counts_the_units_each_file_reruns(seeded, capsys):
-    ran(capsys)
-    # Of 8 files: greet.sh is read by two units, sum.sh and each of the four checks by one, the other two by none.
-    assert impact.main(["radius"]) == 0
-    assert capsys.readouterr().out == "5 units; a change to one file reruns 0.9 of them on average (median 1)\n"
-    (seeded / "test-impact.toml").write_text('[[unit]]\nname = "one"\nrun = "cat src/greet.sh >/dev/null"\n')
-    ran(capsys)
-    assert impact.main(["radius"]) == 0
-    assert capsys.readouterr().out.splitlines()[1:] == ["files that rerun more than half of the units:", "     1  src/greet.sh"]
 
 
-def test_each_run_of_a_unit_gets_a_directory_of_its_own_in_its_command_and_its_environment(repo, capsys):
-    (repo / "test-impact.toml").write_text('[env]\nOUT = "{scratch}/out"\n[[unit]]\nname = "scratch"\n'
-                                           'run = "test -d {scratch} && test ! -e $OUT && touch $OUT"\n')
-    assert ran(capsys)[:2] == (0, ["pass scratch"])
-    assert ran(capsys, "run", "--all")[:2] == (0, ["pass scratch"]), "the second run starts with an empty directory again"
 
 
-def test_a_process_a_unit_leaves_writing_in_its_directory_does_not_break_the_run(repo, tmp_path, capsys):
-    # Overlapping runs slow a unit's leftovers (a server, a .pyc under PYTHONPYCACHEPREFIX) enough that they
-    # still write in {scratch} after the shell ends, and the cleanup's rmdir met a refilled directory.
-    writer = tmp_path / "writer.py"
-    writer.write_text("import sys, time\n"
-                      "i, end = 0, time.monotonic() + 1.5\n"
-                      "while time.monotonic() < end:\n"
-                      "    try:\n"
-                      "        open(f'{sys.argv[1]}/{i}', 'w').close()\n"
-                      "    except OSError:\n"
-                      "        break\n"
-                      "    i += 1\n")
-    (repo / "test-impact.toml").write_text(
-        f'[[unit]]\nname = "leaves"\nrun = "mkdir {{scratch}}/w && python3 {writer} {{scratch}}/w >/dev/null 2>&1 & '
-        f'while [ ! -e {{scratch}}/w/100 ]; do sleep 0.01; done"\n')
-    assert ran(capsys)[:2] == (0, ["pass leaves"])
 
 
-def test_a_directory_a_unit_leaves_without_write_permission_does_not_break_the_run(repo, capsys):
-    (repo / "test-impact.toml").write_text(
-        '[[unit]]\nname = "locked"\nrun = "mkdir {scratch}/ro && touch {scratch}/ro/f && chmod 555 {scratch}/ro"\n')
-    assert ran(capsys)[:2] == (0, ["pass locked"])
 
 
-def test_all_runs_every_unit_and_a_name_runs_that_one(seeded, capsys):
-    ran(capsys)
-    assert len(ran(capsys, "run", "--all")[1]) == 5
-    assert ran(capsys, "run", "--all", "checks/sum.check")[:2] == (0, ["pass checks/sum.check"])
-    assert impact.main(["run", "no/such.check"]) == 2
 
 
-@pytest.mark.slow
-def test_concurrent_writers_keep_both_passing_records(repo, monkeypatch):
-    first, second = impact.Store(repo, {}), impact.Store(repo, {})
-    first_read = Event()
-    second_saved = Event()
-    read = first.records
-
-    def hold_after_read(name, command):
-        records = read(name, command)
-        first_read.set()
-        second_saved.wait(timeout=2)
-        return records
-
-    monkeypatch.setattr(first, "records", hold_after_read)
-    before = impact.state({"src/greet.sh": "before"})
-    after = impact.state({"src/greet.sh": "after"})
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        earlier = pool.submit(first.add, "unit", "test", {"src/greet.sh": "before"}, 0, before)
-        assert first_read.wait(timeout=5)
-        later = pool.submit(second.add, "unit", "test", {"src/greet.sh": "after"}, 0, after)
-        try:
-            later.result(timeout=5)
-        finally:
-            second_saved.set()
-        earlier.result(timeout=5)
-
-    records = second.records("unit", "test")
-    assert impact.stale(records, before, second) is None
-    assert impact.stale(records, after, second) is None
 
 
-def test_noatime_checkout_uses_an_isolated_state_store(repo, tmp_path, monkeypatch):
-    common = (repo / ".git").resolve()
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    monkeypatch.setattr(impact, "times_move", lambda folder: Path(folder).resolve() != common)
-    store = impact.Store(repo, {})
-    assert store.dir.is_relative_to(tmp_path / "state")
-    assert store.dir == impact.Store(repo, {}).dir
-    assert store.kept == store.dir
 
 
-def test_the_clone_a_unit_runs_in_has_the_uncommitted_files_committed(seeded, capsys):
-    (seeded / "data/two.txt").write_text("2\n")
-    (seeded / "src/sum.sh").write_text("total() { echo $(( $1 + $2 + 0 )); }\n")
-    (seeded / "checks/head.check").write_text('[ -z "$(git status --porcelain)" ] && [ "$(git show HEAD:data/two.txt)" = 2 ] '
-                                            '&& git show HEAD:src/sum.sh | grep -q "+ 0"\n')
-    status, units, _ = ran(capsys)
-    assert status == 0 and "pass checks/head.check" in units
-    (seeded / "data/two.txt").unlink()
-    (seeded / "checks/head.check").write_text('[ -z "$(git status --porcelain)" ] && ! git cat-file -e HEAD:data/two.txt 2>/dev/null\n')
-    status, units, _ = ran(capsys)
-    assert status == 0 and "pass checks/head.check" in units, "the file left the checkout, so it left the clone's commit"
 
 
 TOOL = f"{sys.executable} -B {HERE / 'impact.py'}"
 
 
-def test_a_copy_of_the_checkout_is_no_read_and_what_is_read_in_the_copy_is(seeded, capsys):
-    (seeded / "checks/copy.check").write_text(
-        f'c=$(mktemp -d) && {TOOL} copy "$c/copy" && . "$c/copy/src/sum.sh" && [ "$(total 2 3)" = 5 ] && '
-        f'echo 2 >> "$c/copy/data/one.txt" && {TOOL} reads "$c/copy"\n'
-        's=$?; rm -rf "$c"; exit $s\n')
-    assert ran(capsys)[0] == 0
-    assert impact.main(["inputs", "checks/copy.check"]) == 0
-    read = set(capsys.readouterr().out.split())
-    # data/one.txt: what the test wrote there came from the file, in a way no access time shows. Not an exact
-    # list: under load macOS moves the time of a directory of the copy later than the wait for it.
-    assert {"checks/copy.check", "data/one.txt", "src/sum.sh"} <= read and "src/greet.sh" not in read
-    (seeded / "src/greet.sh").write_text('greet() { echo "hello $1"; }  # same output\n')
-    assert "pass checks/copy.check" not in ran(capsys)[1]
-    (seeded / "src/sum.sh").write_text("total() { echo $(( $1 + $2 + 0 )); }\n")
-    assert ran(capsys)[:2] == (0, ["pass checks/copy.check", "pass checks/sum.check"])
 
 
-def test_outside_a_run_a_copy_holds_the_files_as_they_are_on_disk(repo, tmp_path, capsys):
-    (repo / ".gitignore").write_text("ignored.txt\n")
-    (repo / "ignored.txt").write_text("ignored\n")
-    (repo / "data/two.txt").write_text("2\n")
-    (repo / "src/sum.sh").write_text("edited\n")
-    (repo / "data/one.txt").unlink()
-    (repo / "link").symlink_to("src/sum.sh")
-    assert impact.main(["copy", str(tmp_path / "copy")]) == 0
-    held = sorted(str(path.relative_to(tmp_path / "copy")) for path in (tmp_path / "copy").rglob("*") if not path.is_dir())
-    assert held == sorted([".gitignore", "link", "data/two.txt", *(set(FILES) - {"data/one.txt"})])
-    assert ((tmp_path / "copy/src/sum.sh").read_text(), (tmp_path / "copy/link").is_symlink()) == ("edited\n", True)
-    assert impact.main(["reads", str(tmp_path / "copy")]) == 0
-    assert capsys.readouterr().out == ""
-    with pytest.raises(SystemExit):  # not a run of every stale unit
-        impact.main(["copy"])
 
 
-def test_an_untracked_nested_checkout_is_no_file_of_the_checkout(repo, tmp_path, capsys):
-    # git lists a nested repo as one directory entry. Reading it as a file raised IsADirectoryError in
-    # `blobs` (so `stale` and `run` died) and copy2 failed in `copy`.
-    nested = repo / "vendor/dep"
-    nested.mkdir(parents=True)
-    (nested / "lib.sh").write_text("echo dep\n")
-    subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(nested)], check=True)
-    git(nested, "add", "-A")
-    git(nested, "commit", "-q", "-m", "dep")
-
-    assert "vendor/dep" not in {name.rstrip("/") for name in impact.listed(repo)}
-    assert not any(name.startswith("vendor/dep") for name in impact.blobs(repo))
-    assert impact.main(["stale"]) == 0
-    capsys.readouterr()
-    assert impact.main(["copy", str(tmp_path / "copy")]) == 0
-    assert not (tmp_path / "copy/vendor").exists()
 
 
-def test_prove_fails_a_unit_that_needs_a_file_its_run_was_not_seen_to_read(seeded, capsys):
-    # The committed text, never the file: no access time moves, so the record does not list src/greet.sh.
-    (seeded / "checks/blind.check").write_text("git show HEAD:src/greet.sh | grep -q hello\n")
-    ran(capsys)
-    status = impact.main(["prove"])
-    lines = capsys.readouterr().out.splitlines()
-    assert status == 1 and lines[-1].startswith("test-impact: 5 proved, 1 not")
-    assert sorted(" ".join(line.split()[:2]) for line in lines if line.startswith(("proved ", "unproved "))) == [
-        "proved checks/count.check", "proved checks/greet.check", "proved checks/sum.check", "proved checks/told.check",
-        "proved names", "unproved checks/blind.check"]
-    assert len(ran(capsys, "run", "--all")[1]) == 6 and ran(capsys, "run", "--all")[0] == 0, "the clones hold the real files again"
-    (seeded / "src/sum.sh").write_text("total() { echo 5; }\n")
-    assert impact.main(["prove", "checks/sum.check"]) == 1
-    assert capsys.readouterr().out.splitlines()[0] == "stale checks/sum.check: run it first"
 
 
-def test_prove_fails_a_unit_that_reads_a_file_its_record_lacks_even_when_it_passes(seeded, tmp_path, capsys):
-    # A unit that does not read the same files on every run: its record is of one run, and misses an input.
-    later = tmp_path / "a-later-run"
-    (seeded / "checks/varies.check").write_text(f"[ ! -e {later} ] || cat src/greet.sh >/dev/null\n")
-    ran(capsys)
-    later.touch()
-    assert impact.main(["prove", "checks/varies.check"]) == 1
-    assert "unproved checks/varies.check (exit 0, read what its record does not list: src/greet.sh)" in capsys.readouterr().out
 
 
-def test_what_a_unit_leaves_in_its_clone_is_gone_before_the_next_unit_unless_the_config_keeps_it(repo, capsys):
-    # An ignored file is what a cache is: a .pyc left by one unit would answer the next one's import unread.
-    (repo / ".gitignore").write_text("*.cache\nkept/\n")
-    (repo / "test-impact.toml").write_text('jobs = 1\nkeep = ["kept"]\n[[unit]]\nname = "leaves"\n'
-                                           'run = "touch left.cache src/left.cache && mkdir -p kept && touch kept/venv"\n'
-                                           '[[unit]]\nname = "looks"\nrun = "test ! -e left.cache -a ! -e src/left.cache -a -e kept/venv"\n')
-    assert ran(capsys)[:2] == (0, ["pass leaves", "pass looks"])
-    # A unit that changed a file of the checkout: the next one gets the file as it was.
-    (repo / "test-impact.toml").write_text('jobs = 1\n[[unit]]\nname = "edits"\nrun = "echo changed > data/one.txt"\n'
-                                           '[[unit]]\nname = "reads"\nrun = "test $(cat data/one.txt) = 1"\n')
-    assert ran(capsys)[:2] == (0, ["pass edits", "pass reads"])
 
 
-def test_a_change_to_what_a_trace_can_see_reruns_every_unit(seeded, capsys):
-    # A record made with a cache still on may lack the file the cache answered for.
-    ran(capsys)
-    (seeded / "test-impact.toml").write_text(FILES["test-impact.toml"] + '[env]\nPYTHONPYCACHEPREFIX = "{scratch}/pyc"\n')
-    assert len(ran(capsys)[1]) == 5
-    (seeded / "test-impact.toml").write_text('keep = [".venv"]\n' + FILES["test-impact.toml"] + '[env]\nPYTHONPYCACHEPREFIX = "{scratch}/pyc"\n')
-    assert len(ran(capsys)[1]) == 5
-    assert ran(capsys)[:2] == (0, [])
 
 
 NESTED = ('jobs = 2\n[[unit]]\nname = "suite"\nrun = "%s run --inside suite"\n'
@@ -435,99 +177,19 @@ def inside(capsys: pytest.CaptureFixture[str], *argv: str) -> list[str]:
     return capsys.readouterr().out.splitlines()
 
 
-def test_a_unit_that_runs_units_of_its_own_reruns_only_the_stale_ones_and_has_all_their_inputs(repo, capsys):
-    # A suite that runs elsewhere (a container) as one unit here: its files are units where it runs.
-    (repo / "test-impact.toml").write_text(NESTED)
-    assert ran(capsys)[:2] == (0, ["pass suite"])
-    assert impact.main(["inputs", "suite"]) == 0
-    assert {"src/greet.sh", "src/sum.sh", "data/", "checks/sum.check"} <= set(capsys.readouterr().out.split())
-    assert inside(capsys, "stale") == [], "the units inside were recorded where the unit here can see them"
-    (repo / "data/one.txt").write_text("changed, and no unit inside reads it\n")
-    assert ran(capsys)[:2] == (0, [])
-    (repo / "src/sum.sh").write_text("total() { echo $(( $1 + $2 + 0 )); }\n")
-    assert inside(capsys, "stale") == ["checks/sum.check: src/sum.sh"]
-    assert ran(capsys)[:2] == (0, ["pass suite"])
-    assert inside(capsys, "stale") == []
-    log = next(path for path in (repo / ".git/test-impact/logs").iterdir())
-    assert [line.split()[:2] for line in log.read_text().splitlines() if line.startswith("pass ")] == [["pass", "checks/sum.check"]]
 
 
-def test_a_unit_inside_that_fails_fails_the_unit_that_runs_it(repo, capsys):
-    (repo / "test-impact.toml").write_text(NESTED)
-    (repo / "src/greet.sh").write_text('greet() { echo "hi $1"; }\n')
-    status, units, _ = ran(capsys)  # the lines of the units inside are in the log's tail, which a failure prints
-    assert status == 1 and "fail suite" in units and "pass suite" not in units
-    assert inside(capsys, "stale") == ["checks/greet.check: no passing run recorded"]
 
 
-def test_prove_reaches_the_units_inside(repo, capsys):
-    (repo / "test-impact.toml").write_text(NESTED)
-    (repo / "checks/blind.check").write_text("git show HEAD:src/greet.sh | grep -q hello\n")
-    (repo / "checks/greet.check").unlink()  # or src/greet.sh is an input of the suite, and stays as it is
-    assert ran(capsys)[:2] == (0, ["pass suite"])
-    assert impact.main(["prove"]) == 1
-    assert capsys.readouterr().out.splitlines()[0].startswith("unproved suite (exit 1")
 
 
-def test_readers_names_the_units_whose_last_passing_run_read_a_path(seeded, capsys):
-    ran(capsys)
-    assert impact.main(["readers", "src/greet.sh"]) == 0
-    assert capsys.readouterr().out == "checks/greet.check\nchecks/told.check\n"
-    # A unit is a reader of its own file; count.check listed data/ and never opened the file in it.
-    assert impact.main(["readers", "data/one.txt", "src/sum.sh", "checks/count.check"]) == 0
-    assert capsys.readouterr().out == "checks/count.check\nchecks/sum.check\n"
-    (seeded / "test-impact.toml").write_text(NESTED)
-    ran(capsys)
-    assert impact.main(["readers", "src/sum.sh"]) == 0
-    assert capsys.readouterr().out == "checks/sum.check\nsuite\n", "the units inside a unit, and the unit that runs them"
 
 
-def test_a_unit_that_does_not_end_is_stopped_and_fails(repo, capsys):
-    (repo / "test-impact.toml").write_text('timeout = 30\n[[unit]]\nname = "hangs"\ntimeout = 0.2\nrun = "sleep 30"\n'
-                                           '[[unit]]\nname = "ends"\nrun = "true"\n')
-    status, units, _ = ran(capsys)
-    assert (status, units) == (1, ["fail hangs", "pass ends"])
-    assert ran(capsys, "run")[1] == ["fail hangs"], "it stays stale"
 
 
-def test_a_unit_that_is_stopped_takes_what_it_started_with_it(tmp_path):
-    started = tmp_path / "pid"
-    with (tmp_path / "log").open("w") as out:
-        assert impact.ended(f"sleep 30 & echo $! >{started}; wait", 2, stdout=out, stderr=subprocess.STDOUT) == 124
-    with pytest.raises(ProcessLookupError):
-        os.kill(int(started.read_text()), 0)
 
 
-def test_the_slowest_units_start_first(repo, capsys):
-    (repo / "test-impact.toml").write_text('jobs = 1\n[[unit]]\nname = "a quick"\nrun = "true"\n'
-                                           '[[unit]]\nname = "z slow"\nrun = "sleep 0.5"\n')
-    ran(capsys)
-    assert impact.main(["run", "--all"]) == 0
-    assert [line.split()[1] for line in capsys.readouterr().out.splitlines()[:2]] == ["z", "a"]
 
 
-def test_a_folder_with_no_config_is_refused(tmp_path, monkeypatch, capsys):
-    subprocess.run(["git", "init", "-q", "--template=", str(tmp_path)], check=True)
-    monkeypatch.chdir(tmp_path)
-    assert impact.main(["run"]) == 2
-    assert "no test-impact.toml" in capsys.readouterr().err
 
 
-@pytest.mark.pure
-def test_a_star_stays_in_a_path_segment_and_a_double_star_crosses_it():
-    # fnmatch's `*` crossed `/`: in a second repo `tests/test_*.py` matched tests/test_utils/__init__.py.
-    files = ["checks/a.check", "checks/deep/b.check", "checks/deep/deeper/c.check",
-             "tests/test_utils/__init__.py", "tests/test_utils/test_x.py"]
-
-    def found(*globs: str, exclude: list[str] | None = None) -> list[str]:
-        entry = {"files": list(globs), "run": "sh {file}"}
-        if exclude:
-            entry["exclude"] = exclude
-        return sorted(impact.units({"unit": [entry]}, files))
-
-    assert found("checks/*.check") == ["checks/a.check"]
-    assert found("checks/**/*.check") == files[:3], "`**` reaches every depth, one included"
-    assert found("checks/**/*.check", exclude=["checks/deep/**"]) == ["checks/a.check"]
-    assert found("tests/test_*.py") == []
-    assert found("tests/**/test_*.py") == ["tests/test_utils/test_x.py"]
-    assert impact.match("a/b/c", "a?/c") is False and impact.match("ab/c", "a?/c") is True

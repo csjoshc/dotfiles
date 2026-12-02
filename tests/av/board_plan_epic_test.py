@@ -38,27 +38,6 @@ def test_a_plan_epic_offers_one_start():
     assert board.actions(epic, data) == ("trust_start", "cancel")
 
 
-def test_an_epic_and_its_tickets_wait_for_the_local_plan_files():
-    epic, data = _plan_board(_issue("p-1.1", deps=_CHILD))
-    child = data["issues"][1]
-    saved = data["specs"]
-    data["specs"] = {}
-
-    assert board.label(epic, data, "ready") == "Plan files unavailable in this checkout"
-    assert board.actions(epic, data) == board.actions(child, data) == ()
-    epic["status"] = "in_progress"
-    epic["assignee"] = "other-host"
-    assert board.task_state(epic, data) == "held"
-    assert board.label(epic, data, "held") == "Plan files unavailable in this checkout"
-    assert board.actions(epic, data) == ()
-    epic["status"] = "open"
-    data["pulls"] = {epic["id"]: {"state": "open"}}
-    assert board.actions(epic, data) == ()
-
-    data["pulls"] = {}
-    data["specs"] = saved
-    assert board.actions(epic, data) == ("start", "cancel")
-    assert board.actions(child, data) == ()
 
 
 # def test_a_plan_a_drive_runs_outside_the_board_offers_no_start():

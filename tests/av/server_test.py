@@ -7,7 +7,6 @@ import os
 import sys
 import threading
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from avlib import restart, server
@@ -279,38 +278,8 @@ def held_press(route, body, signed):
 #     assert "broken" in log and "cmark-gfm not found" in log and "gone mid-round" in log
 
 
-def test_a_handover_leaves_when_the_drain_deadline_passes(monkeypatch, capsys):
-    """A request that never ends must not keep the old process here after its deadline, nor hold the
-    next process from serving."""
-    now = [100.0]
-    retired = threading.Event()
-    monkeypatch.setattr(server, "_RETIRED", retired)
-    monkeypatch.setattr(server, "_LISTENING", [SimpleNamespace(socket=None, shutdown=lambda: None)])
-    monkeypatch.setattr(server, "in_flight", lambda: 0)
-    monkeypatch.setattr(server.restart, "on_disk", lambda: "next")
-    monkeypatch.setattr(server.restart, "start", lambda sockets: None)
-    monkeypatch.setattr(server.common, "flying", lambda: 2)
-    monkeypatch.setattr(server.time, "monotonic", lambda: now[0])
-    sleeps = 0
-
-    def slept(seconds: float) -> None:
-        nonlocal sleeps
-        sleeps += 1
-        assert sleeps <= 10, "the handover drained for good"
-        now[0] += 5
-
-    monkeypatch.setattr(server.time, "sleep", slept)
-    server.restart_when_idle()
-    assert retired.is_set()
-    assert "retiring with 2 requests unanswered" in capsys.readouterr().out
 
 
-def test_the_drain_waits_for_the_requests_the_handover_took(monkeypatch):
-    flying = iter([1, 1, 0])
-    monkeypatch.setattr(server.common, "flying", lambda: next(flying, 0))
-    monkeypatch.setattr(server.time, "monotonic", lambda: 0.0)
-    monkeypatch.setattr(server.time, "sleep", lambda seconds: None)
-    assert server.drain(10.0) == 0
 
 
 # def test_a_failing_board_round_is_logged_and_the_loop_goes_on(monkeypatch, capsys):

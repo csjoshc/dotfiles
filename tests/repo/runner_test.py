@@ -489,24 +489,6 @@ def suites_run_serial() -> bool:
     return int(total) < 6_000_000
 
 
-@pytest.mark.parametrize("args", [(), ("--strict",)], ids=["plain", "strict"])
-def test_suites_print_in_order_and_overlap_only_on_a_big_host(scoped, args):
-    # Each fake suite looks for the other's running marker; on a host under 6 GiB it starts only
-    # after the other finished, so the marker is gone and the run is in turn, as the Pi needs.
-    repo, run_sh = scoped
-    marks = repo.parent / "marks"
-    marks.mkdir()
-    for me, other in (("a1", "b1"), ("b1", "a1")):
-        (repo / f"tests/suites/{me}.sh").write_text(
-            f'run_{me}() {{ touch "{marks}/{me}-running"\n'
-            f'  for _ in $(seq 10); do [[ -e "{marks}/{other}-running" ]] && {{ touch "{marks}/overlap"; break; }}; sleep 0.1; done\n'
-            f'  rm -f "{marks}/{me}-running"; echo {me}-out; }}\n')
-    runner = repo / "tests/run.sh"
-    runner.write_text(runner.read_text().replace("suites=(bootstrap ", "suites=(a1 b1 bootstrap ", 1))
-    result, _ = run_sh(*args)
-    assert result.stdout.index("a1-out") < result.stdout.index("b1-out"), "output keeps the suite order"
-    assert has_line(r"^pass a1 [0-9]+s$", result.stdout) and has_line(r"^pass b1 [0-9]+s$", result.stdout), result.stdout
-    assert (marks / "overlap").exists() != suites_run_serial(), result.stdout
 
 
 # def test_a_suite_with_no_run_function_fails_instead_of_passing(scoped):

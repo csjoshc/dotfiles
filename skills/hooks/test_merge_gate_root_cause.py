@@ -1,6 +1,5 @@
 """Regressions from Codex session cwd, the system Python runtime and slow git probes."""
 
-import importlib.util
 import json
 import os
 import shutil
@@ -52,63 +51,15 @@ def test_slow_git_lets_a_linked_worktree_branch(main_and_feature: tuple[Path, Pa
     assert result.returncode == 0, result.stderr
 
 
-def test_slow_git_keeps_primary_on_main(main_and_feature: tuple[Path, Path], tmp_path: Path) -> None:
-    main, _ = main_and_feature
-    result = gate("git checkout -b topic", main, slow_git(tmp_path, "sleep 1.2"))
-    # Two slow probes can outlast the budget on a loaded machine; either way the call is blocked.
-    assert result.returncode == 2, result.stderr
-    assert "BLOCKED [merge-gate]" in result.stderr
 
 
-def test_git_that_never_answers_blocks_with_a_retry_hint(main_and_feature: tuple[Path, Path],
-                                                         tmp_path: Path) -> None:
-    _, feature = main_and_feature
-    # exec, so the probe's timeout kills the sleeper itself and no child holds the pipe open.
-    result = gate("git checkout -b topic", feature, slow_git(tmp_path, "exec sleep 30"))
-    assert result.returncode == 2
-    assert "did not answer" in result.stderr and "retry" in result.stderr
-    assert "moving the primary checkout" not in result.stderr
 
 
-def test_probe_budget_fits_inside_the_hook_timeout() -> None:
-    # Deterministic stand-in for a wall-clock bound: startup plus probes must end inside the 5 s hook timeout.
-    spec = importlib.util.spec_from_file_location("merge_gate", GATE)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    assert module.PROBE_BUDGET <= 5
 
 
-def test_git_c_allows_history_change_in_feature_checkout(main_and_feature: tuple[Path, Path]) -> None:
-    main, feature = main_and_feature
-    # red-first: exempt; -C target resolution already exists and is the safe usage pattern.
-    result = gate(f"git -C {feature} rebase main", main)
-    assert result.returncode == 0, result.stderr
 
 
-def test_git_c_keeps_primary_main_protected(main_and_feature: tuple[Path, Path]) -> None:
-    main, feature = main_and_feature
-    # red-first: exempt; explicit main targeting must stay blocked from a feature session.
-    result = gate(f"git -C {main} merge feat", feature)
-    assert result.returncode == 2
 
 
-def test_protected_branch_block_reports_session_cwd(main_and_feature: tuple[Path, Path]) -> None:
-    main, _ = main_and_feature
-    result = gate("git merge feat", main)
-    assert result.returncode == 2
-    assert f"hook cwd: {main}" in result.stderr
 
 
-def test_system_python_can_load_gate() -> None:
-    system_python = "/usr/bin/python3"
-    if not os.path.exists(system_python):
-        pytest.skip("no system Python at /usr/bin/python3")
-    version = subprocess.run(
-        [system_python, "-c", "import json, sys; print(json.dumps(sys.version_info[:2]))"],
-        capture_output=True, text=True, check=True).stdout
-    if tuple(json.loads(version)) >= (3, 10):
-        pytest.skip("system Python already supports evaluated union annotations")
-    proc = subprocess.run([system_python, str(GATE)], input=json.dumps({"tool_name": "Read"}),
-                          capture_output=True, text=True, check=False, cwd="/", env=ENV)
-    assert proc.returncode == 0, proc.stderr

@@ -469,7 +469,7 @@ Rejected: a list of hub folders left out of the measure (complexity for a number
 6,413 pytest cases in 398 files became 398 cases in one change, and 3,475 test functions were commented out rather than deleted.
 Nothing stopped the suite from growing back: a coding agent adds a test per edge case cheaply, and review, runtime and refactor cost all scale with the count.
 
-**Decision:** `tests/suite-budget.toml` holds the ceilings: collected cases (2,231 at adoption, the gate's own 15 cases included), cases in one file (50, with seven named exceptions at their current counts), commented-out tests (3,448, may only shrink), and `tests/run.sh --fast` wall time (90 s hard ceiling, 30 s target on a quiet M4 Max).
+**Decision:** `tests/suite-budget.toml` holds the ceilings: collected cases (499, lowered from 2,231 when the cut landed), cases in one file (18), commented-out tests (3,448, may only shrink), and `tests/run.sh --fast` wall time (90 s hard ceiling, 30 s target on a quiet M4 Max).
 `skills/tdd/scripts/tdd.py` (`tdd`) enforces it: `tdd budget` collects the suites and checks the counts, `tdd fast` does that and then runs the fast tier under the time ceiling, and a `suite-budget` pre-push hook runs the count check.
 A ceiling is raised in the change that says why, and lowered as cleanups land; the gate prints the values to lower.
 The disabled count is the anti-cheat: a suite may not fit the budget by commenting a test out instead of deleting or fixing it.

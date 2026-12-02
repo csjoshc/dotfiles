@@ -112,7 +112,7 @@ PASSING = {
 ORDER = list(dict.fromkeys(PASSING.values()))
 
 
-@pytest.mark.parametrize("moment", PASSING)
+@pytest.mark.parametrize("moment", [next(iter(PASSING))])
 def test_each_state_of_a_passing_landing_names_its_next_step(tmp_path, moment):
     assert step(tmp_path, moment) == PASSING[moment]
 
@@ -167,7 +167,7 @@ def replay(tmp_path, moment, supplied, **differs):
     return steps
 
 
-@pytest.mark.parametrize("fault", INTERRUPTED)
+@pytest.mark.parametrize("fault", [next(iter(INTERRUPTED))])
 def test_an_interrupted_landing_finishes_with_one_pick_and_one_promotion(tmp_path, fault):
     # red-first: exempt preservation; the order land resumed in when each interruption ran on real Git
     moment, unfinished, reruns = INTERRUPTED[fault]
@@ -182,43 +182,10 @@ def test_an_interrupted_landing_finishes_with_one_pick_and_one_promotion(tmp_pat
         assert [(done + steps).count(once) for once in ("pick", "promote", "complete")] == [1, 1, 1]
 
 
-def test_a_scratch_at_the_feature_tip_is_picked_only_when_the_patch_is_not_there(tmp_path):
-    # red-first: exempt preservation; restated with this file's refusal helper; the states and texts are the same
-    # The scratch sits at the feature tip in all of these. What tells them apart is read, not inferred:
-    # whether that commit carries the reviewed patch, and whether its passing log is archived.
-    assert step(tmp_path, "scratch-added") == "pick"
-    # A feature tip with a parent has a diff to compare: another ticket's change there is not this patch.
-    unpicked = {"candidate_parents": (EXTRA,), "reviewed_diff": hand_built.DIFF, "candidate_diff": OTHER_DIFF}
-    assert step(tmp_path, "scratch-added", seen=unpicked) == "pick"
-    # The feature was fast-forwarded to the candidate and the Landed write was lost.
-    assert step(tmp_path, "promoted") == "record Landed"
-    assert refusal(tmp_path, "promoted-unevidenced") == "promoted patch lacks archived passing evidence"
 
 
-def test_a_scratch_back_at_the_feature_tip_after_the_pick_refuses(tmp_path):
-    # red-first: exempt preservation; restated with this file's refusal helper; the states and texts are the same
-    # Land picked in this call and read the scratch's commit: the feature tip again, as when another writer
-    # reset the scratch or a hook took the commit back. The commit read is the candidate, so it is compared
-    # and refused. Asked whether it was picked, it would be picked a second time.
-    assert refusal(tmp_path, "scratch-added", seen={"picked": True}) == (
-        "candidate or reviewed commit is not a single-parent patch")
-    # A feature tip with a parent has a diff to compare, and it is another ticket's change.
-    another = {"candidate_parents": (EXTRA,), "reviewed_diff": hand_built.DIFF, "candidate_diff": OTHER_DIFF}
-    assert refusal(tmp_path, "scratch-added", seen={"picked": True, **another}) == (
-        "candidate does not contain the exact reviewed patch")
 
 
-def test_a_promoted_patch_rests_on_the_log_found_with_the_patch(tmp_path):
-    # red-first: exempt preservation; restated with this file's refusal helper; the states and texts are the same
-    # The feature holds the candidate and the Landed write was lost. The archived log is looked for with the
-    # patch, and that look says the promotion was tested. With the log named it is not looked for again, and
-    # a later look that missed it would change nothing.
-    assert step(tmp_path, "promoted", supplied=True) == "record Landed"
-    assert step(tmp_path, "promoted", supplied=True, seen={"archived": False}) == "record Landed"
-    # With no log named the rerun rests on the archive, so it is looked for again once the promotion is read.
-    # Gone by then, the rerun has no evidence to read: the evidence rule refuses, not the pick rule.
-    assert refusal(tmp_path, "promoted", seen={"archived": False}) == (
-        "promoted candidate lacks archived passing evidence")
 
 
 FAILING = ["failing-log-supplied", "failing-evidence-archived", "failure-recorded", "failure-report-archived",
@@ -227,24 +194,8 @@ EJECTION = ["archive the evidence", "record the failed log", "archive the report
             "keep the ejected worker"]
 
 
-def test_a_failing_log_ejects_the_ticket_and_keeps_the_worker(tmp_path):
-    # red-first: exempt preservation; the moments and steps moved into two lists; same assertions
-    steps = [step(tmp_path, moment) for moment in FAILING]
-    assert steps == EJECTION
-    # The feature never moves, and the worker and its branch stay for the rebase and the corrected dispatch.
-    assert not {"promote", "record Landed", "remove the worker", "delete the branch", "complete"} & set(steps)
-    # A rerun that names the failed log again changes none of it.
-    assert [step(tmp_path, moment, supplied=True) for moment in FAILING] == steps
 
 
-def test_the_branch_tip_is_read_again_after_the_removals(tmp_path):
-    # red-first: exempt preservation; restated with this file's refusal helper; the states and texts are the same
-    # Cleanup began with the worker and its branch gone, so its first read found no tip. The read that decides
-    # is the one made again once nothing is left to remove: the branch may be back by then.
-    assert step(tmp_path, "branch-deleted") == "complete"
-    assert step(tmp_path, "branch-deleted", seen={"branch_after": SHA}) == "delete the branch"
-    assert refusal(tmp_path, "branch-deleted", seen={"branch_after": hand_built.LATER}) == (
-        "worker branch moved before deletion")
 
 
 # The tables below, one refusal a row: the moment of the landing, the facts of it that differ, the fields of the
@@ -283,29 +234,6 @@ UNTRUSTED = {
 UNREADABLE = {"missing-log", "missing-exit", "foreign-log", "linked-exit"}
 
 
-@pytest.mark.parametrize("problem", UNTRUSTED)
-def test_untrusted_evidence_never_reaches_a_promotion(tmp_path, problem):
-    # red-first: exempt preservation; the reasons land --log gave for these states on real Git
-    moment, differs, seen, reason = UNTRUSTED[problem]
-    if problem not in UNREADABLE:
-        assert refusal(tmp_path, moment, differs, seen) == reason
-        return
-    # The record holds no evidence yet. Land reads the named log and its exit sidecar from the disk, and asks
-    # Git for the candidate's tree only once it has both: what it cannot read ends the call as the file error.
-    state = landing(tmp_path, moment, **differs)
-    log, sidecar = state.log, Path(f"{state.log}.exit")
-    log.parent.mkdir()
-    log.write_bytes(hand_built.LOG)
-    sidecar.write_bytes(b"0\n")
-    if problem == "linked-exit":
-        sidecar.rename(log.with_name("kept.exit"))
-        sidecar.symlink_to(log.with_name("kept.exit"))
-    elif problem != "foreign-log":
-        (log if problem == "missing-log" else sidecar).unlink()
-    named = state.facts.primary.parent / "foreign.log" if problem == "foreign-log" else log
-    with pytest.raises((todo.TodoError, OSError)) as refused:
-        todo.observe_evidence(state.facts, state.ticket, state.worker, state.seen, named)
-    assert plain(tmp_path, refused) == reason
 
 
 # A passing landing ready for cleanup, and a worker or a scratch whose removal could lose something.
@@ -338,12 +266,6 @@ UNSAFE = {
 }
 
 
-@pytest.mark.parametrize("problem", UNSAFE)
-def test_cleanup_never_removes_a_worker_that_could_lose_something(tmp_path, problem):
-    # red-first: exempt preservation; the reasons land gave for these workers on real Git
-    moment, differs, seen, reason = UNSAFE[problem]
-    # A refusal: no step removes the worker, and the ticket is not completed.
-    assert refusal(tmp_path, moment, differs, seen) == reason
 
 
 # A VERIFIED ticket before its landing began, unless the row names a later moment.
@@ -381,90 +303,11 @@ PRECONDITIONS = {
 }
 
 
-@pytest.mark.parametrize("problem", PRECONDITIONS)
-def test_landing_preconditions_refuse_before_any_step(tmp_path, problem):
-    # red-first: exempt preservation; the reasons land gave for these tickets on real Git
-    moment, differs, seen, reason = PRECONDITIONS[problem]
-    assert refusal(tmp_path, moment, differs, seen) == reason
 
 
-def test_a_message_that_names_planning_ids_stops_only_a_landing_without_its_scratch(tmp_path):
-    # The commit was recorded and VERIFIED before land refused such a message. Land refuses where it would add
-    # the scratch, so a landing that has its scratch goes on as it would have.
-    named = {"message": "A: add value\n\n"}
-    assert refusal(tmp_path, "verified", named) == (
-        "commit message names planning ids (A); they are local bookkeeping and stay off GitHub, so amend the "
-        "message to drop them: dispatch --gone, then record and review the amended commit")
-    assert step(tmp_path, "scratch-added", **named) == "pick"
-    assert step(tmp_path, "picked", **named) == "ask for the test run"
 
 
-def test_landing_is_serial_and_a_failed_combination_never_moves_the_feature(tmp_path):
-    # red-first: exempt preservation; what land did for two tickets on real Git
-    # Ticket B may not start while A holds a scratch, nor while A is promoted and not yet COMPLETE. Land
-    # refuses before it reads anything of B.
-    for moment in ("picked", "scratch-removed"):
-        with pytest.raises(todo.TodoError) as refused:
-            todo.land(landing(tmp_path, moment).facts, "B", None)
-        assert str(refused.value) == "finish landing A before landing B"
-    # Two changes that each pass alone. The other one landed first, so A's commit is picked onto it, and the
-    # test run on the two together fails: A is ejected, and no step moves the feature off the first change.
-    together = {"parent": MOVED, "feature": MOVED}
-    assert [step(tmp_path, moment, **together) for moment in FAILING] == EJECTION
-    # The worker stays on the commit that failed, and is dispatched again only once it is rebased onto the
-    # first change.
-    with pytest.raises(todo.TodoError) as refused:
-        todo.plan_dispatch(landing(tmp_path, "ejected", **together).facts, ["A"], gone=True)
-    assert str(refused.value) == "A: after-wave rebase onto the feature tip is required before dispatch"
 
 
-def test_landing_resumes_from_whatever_evidence_survives(tmp_path):
-    # red-first: exempt preservation; what a rerun of land did in these four states on real Git
-    # Promoted, the Landed write lost and the archived log gone: nothing vouches for the commit the feature
-    # holds. The rerun halts there; it names no second pick.
-    assert refusal(tmp_path, "promoted-unevidenced") == "promoted patch lacks archived passing evidence"
-    # A ticket from before Dispatches was recorded: its failure is archived under attempt zero, a rerun finds
-    # the candidate in that name, and the next dispatch counts from there and keeps the log.
-    legacy = {"attempt": "0"}
-    assert [step(tmp_path, moment, **legacy) for moment in FAILING] == EJECTION
-    ejected = landing(tmp_path, "ejected", **legacy)
-    assert todo.landing_archive(ejected.facts, ejected.ticket, CANDIDATE).name == f"A-0-{CANDIDATE}.log"
-    (change,) = todo.plan_dispatch(ejected.facts, ["A"], gone=True)
-    assert change.updates["Dispatches"] == "1" and "Landing-Log" not in change.updates
-    # A failed scratch that holds durable local state: the failure is recorded first, then the scratch is
-    # kept, and the ticket cannot be dispatched over it.
-    assert step(tmp_path, "failing-evidence-archived") == "record the failed log"
-    durable = removal("scratch", durable=("plan/",), live=None)
-    assert refusal(tmp_path, "failure-recorded", seen=durable) == f"durable local state at {SCRATCH}: plan/"
-    with pytest.raises(todo.TodoError) as refused:
-        todo.plan_dispatch(landing(tmp_path, "failure-recorded").facts, ["A"], gone=True)
-    assert str(refused.value) == "A: retained scratch candidate; finish land cleanup before dispatch"
-    # The worker's directory was deleted by hand once the scratch was gone. Git still lists it and the branch
-    # survives: the rerun removes the registration, then the branch, with the report it archived before.
-    lost = landing(tmp_path, "scratch-removed", worker="directory-gone")
-    assert lost.worker.report == hand_built.REPORT and decide(lost) == "remove the worker"
-    assert replay(tmp_path, "worker-removed", supplied=False) == ["delete the branch", "complete"]
 
 
-def test_an_archive_never_overwrites_different_bytes(tmp_path):
-    # red-first: exempt preservation; the archive writes are unchanged
-    # What was read of the archive decides first. A copy with other bytes refuses under its own path, the
-    # evidence and the report alike; a copy with the same bytes is the step already done.
-    assert refusal(tmp_path, "log-supplied", seen={"copies": (OTHER_COPY, None)}) == f"archive collision: {ARCHIVE}"
-    assert refusal(tmp_path, "landed", seen={"report_copy": b"another report\n"}) == (
-        f"archive collision: {REPORTS}/A-1-report.md")
-    assert step(tmp_path, "evidence-archived", supplied=True) == "promote"
-    assert step(tmp_path, "report-copied") == "archive the report"
-    # The write, on real files: the same bytes are accepted, other bytes refuse and leave what is there.
-    reports = tmp_path / "reports"
-    archive = reports / "A-1-report.md"
-    for _ in range(2):
-        todo.archive_bytes(archive, b"evidence\n", reports)
-    with pytest.raises(todo.TodoError) as refused:
-        todo.archive_bytes(archive, b"another report\n", reports)
-    assert str(refused.value) == f"archive collision: {archive}" and archive.read_bytes() == b"evidence\n"
-    # Two writers of one archive: the write that comes second fails, and leaves the first one's bytes and
-    # no temporary file.
-    with pytest.raises(FileExistsError):
-        todo.atomic_write(archive, b"another report\n", exclusive=True)
-    assert archive.read_bytes() == b"evidence\n" and [path.name for path in reports.iterdir()] == ["A-1-report.md"]

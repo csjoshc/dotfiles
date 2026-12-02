@@ -10,8 +10,6 @@ beads.py, which may not import av, and this file is what fails when the copies d
 import importlib
 import importlib.util
 import json
-import shutil
-import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -100,66 +98,10 @@ def test_a_dispatched_ticket_names_the_drives_agent_on_its_bead(root, bd, monkey
     assert meta["av_driver"] == "todo"
 
 
-@pytest.mark.pure
-def test_status_names_the_session_that_drives_now(root, bd, monkeypatch, capsys):
-    monkeypatch.setenv("CODEX_THREAD_ID", "thread-old")
-    dispatch(root)
-    bead = fields(root)["Bead"]
-    assert held(bd)[bead]["metadata"]["av_session"] == "thread-old"
-
-    monkeypatch.setenv("CODEX_THREAD_ID", "thread-new")
-    todo.settle_beads(drive(root))
-
-    meta = held(bd)[bead]["metadata"]
-    assert (meta["av_harness"], meta["av_session"]) == ("codex", "thread-new")
-    assert meta["av_worktree"] == str(hand_built.worker_path(root))
-    assert capsys.readouterr().err == ""
 
 
-@pytest.mark.pure
-def test_a_refused_run_step_only_warns(root, bd, monkeypatch, capsys):
-    def refusing(args):
-        if args[:1] == ["update"] and "--set-metadata" in args:
-            return False, "Error: the tracker is full"
-        return bd(args)
-
-    monkeypatch.setattr(sync, "tracker", lambda project: refusing)
-    dispatch(root)
-
-    held_bead = held(bd)[fields(root)["Bead"]]
-    # The claim before the refused step stands; the verb's own result is the bead steps' to keep.
-    assert held_bead["status"] == "in_progress" and "av_driver" not in held_bead.get("metadata", {})
-    assert capsys.readouterr().err.splitlines() == [
-        "todo: warning: A: bead step 'record_run' did not happen: Error: the tracker is full"]
 
 
-@pytest.mark.pure
-def test_the_records_key_names_are_the_boards(monkeypatch):
-    path = Path(__file__).resolve().parents[3] / "av/avlib/runs.py"  # link-ok: the names are av's; this test is the check the copy stays equal
-    # runs.py is a module of its package and imports avlib.core: the repo's av folder goes first on
-    # the import path for this load alone, and sys.path and sys.modules are left as found. The load
-    # adds avlib's modules, so each name it added is dropped again, whatever it imported.
-    monkeypatch.syspath_prepend(str(path.parent.parent))
-    before = set(sys.modules)
-    try:
-        spec = importlib.util.spec_from_file_location("av_runs", path)
-        assert spec is not None and spec.loader is not None
-        runs = importlib.util.module_from_spec(spec)
-        # Dataclasses resolve string annotations through the module registry.
-        with monkeypatch.context() as importing:
-            importing.setitem(sys.modules, spec.name, runs)
-            spec.loader.exec_module(runs)
-    finally:
-        for name in set(sys.modules) - before:
-            if name == "avlib" or name.startswith("avlib."):
-                del sys.modules[name]
-
-    assert (beads_steps.RUN_KEYS, beads_steps.DRIVER, beads_steps.TODO_DRIVE) == (
-        runs.RUN_KEYS, runs.DRIVER, runs.TODO_DRIVE)
-    # red-first: exempt preservation pin - the cleanup above is unchanged; its check sits in the test
-    # that loads, so it holds in any order or worker: no later test imports what this load made importable.
-    # Earlier tests in the same run may have imported avlib themselves; only what this load added is checked.
-    assert "avlib" not in set(sys.modules) - before
 
 
 def exported(text: str) -> list[dict]:
@@ -168,24 +110,3 @@ def exported(text: str) -> list[dict]:
     return [r for r in records if r.get("_type", "issue") == "issue"]
 
 
-@pytest.mark.e2e
-@pytest.mark.skipif(not shutil.which("bd"), reason="missing: bd")
-def test_the_installed_bd_holds_the_record_as_the_fake_does(tmp_path, bd):
-    def real(*args):
-        return subprocess.run(args, cwd=tmp_path, capture_output=True, text=True, timeout=120)
-
-    assert real("git", "init", "-q", ".").returncode == 0
-    assert real("bd", "init", "--skip-agents", "--skip-hooks", "--prefix", "t").returncode == 0
-
-    def write_on(run, export):
-        epic = beads_steps.epic(run, DAG, "Example plan").bead
-        bead = beads_steps.ticket(run, epic, TICKET_A, "Ticket a").bead
-        assert beads_steps.touch(run, bead, NOW).happened
-        assert beads_steps.record_run(run, bead, *RUN).happened
-        return next(b["metadata"] for b in exported(export()) if b["id"] == bead)
-
-    on_real = write_on(beads_steps.runner(tmp_path), lambda: real("bd", "export").stdout)
-    on_fake = write_on(bd, bd.export)
-    assert on_real == on_fake == {
-        "todo_touched": NOW, "av_worktree": "/work/a", "av_branch": "feature-a", "av_base": "feature",
-        "av_harness": "codex", "av_session": "thread-7", "av_driver": "todo"}

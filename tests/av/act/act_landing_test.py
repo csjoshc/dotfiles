@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 from act_support import HEAD, Host, Repo
-from avlib import act, passkey
+from avlib import passkey
 from avlib.act import landing as landing_mod
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fixtures" / "webauthn"))
@@ -57,23 +57,6 @@ def after_merge(project: Path, primary: Path, branch: str = "main") -> list[tupl
     ]
 
 
-def test_the_pull_a_task_tracks_is_read_from_gh(repo: Repo):
-    plan = act.merge_plan(repo.project, repo.task)
-    step = plan.pop("passkey")
-    assert plan == {"repo": "o/r", "base": "main", "number": 7, "title": "Add the thing", "state": "open"}
-    # The challenge a Confirm's window answers is bound to the pull's repo, number and head.
-    assert passkey.bound(step["ticket"]) == ("merge", ("o/r", 7, HEAD))
-    assert repo.reads == [7] and repo.calls == []
-    # A pull gh cannot read is said, and so is a task that tracks none; neither runs anything.
-    repo.pull = None
-    with pytest.raises(act.Refused, match="gh could not read pull request #7"):
-        act.merge_plan(repo.project, repo.task)
-    plain = repo.bd.create("no pull")
-    with pytest.raises(act.Refused, match="tracks no pull request"):
-        act.merge_plan(repo.project, plain)
-    with pytest.raises(act.Refused, match="holds no such bead"):
-        act.merge_plan(repo.project, repo.task[:-1])
-    assert repo.reads == [7, 7] and repo.calls == []
 
 
 # def test_a_tracker_that_cannot_be_read_is_said_before_any_merge(repo: Repo, monkeypatch: pytest.MonkeyPatch):
