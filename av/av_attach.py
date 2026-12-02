@@ -53,7 +53,8 @@ PROMPT = "Type y and Enter to run it, anything else to leave it: "
 # printf's, written here as a backslash and a t, and the script is one line: a launcher that types its
 # command (attachlib's mac.py) types no tab, which is the completion key, and no line break.
 ASK = (
-    r'''printf '%s\n' "$1" "$2" "$3"; printf '%s' "$4"; read -r answer; '''
+    r'''print_line() { printf '%s\n' "$1" | fold -s -w "${COLUMNS:-80}"; }; '''
+    r'''print_line "$1"; print_line "$2"; print_line "$3"; printf '%s' "$4"; read -r answer; '''
     r'''if [ "$answer" = y ]; then shift 10; exec "$@"; fi; '''
     r'''printf '%s\t%s\t%s\t%s\t%s\n' "$(date "+$5")" "$6" "$7" "$8" "$9" >>"${10}"'''
 )
@@ -144,39 +145,60 @@ def _override() -> str:
     return named if isinstance(named, str) else ""
 
 
-def known(asked: attach.Attach, local: bool) -> bool:
+def known(asked: attach.Attach, local: bool, alias: str | None = None) -> bool:
     """Whether a link's command may run with no question. On this machine, when its folder is a task's
-    worktree: a `.worktrees` directory is among its parents and it holds a `.git` entry. `asked` is the
+    worktree: the folder is directly under `.worktrees` and contains a linked-worktree `.git` file.
+    `asked` is the
     link as `_judged` hands it over, its folder already resolved: nothing is resolved here, so the path
-    judged is the path the command enters, and a symlink is judged by where it points. From another
+    judged is the path the command enters. From another
     machine, when its host is one dt remote set up: the alias avlib.attach.command runs ssh under."""
     if not local:
-        return bool(attach._alias(asked.host))
+        return bool(attach._alias(asked.host) if alias is None else alias)
     folder = Path(asked.cwd)
-    return ".worktrees" in folder.parts[:-1] and (folder / ".git").exists()
+    marker = folder / ".git"
+    try:
+        return folder.parent.name == ".worktrees" and marker.is_file() and marker.read_text().startswith("gitdir:")
+    except OSError:
+        return False
 
 
-def _judged(asked: attach.Attach, local: bool) -> tuple[attach.Attach, bool] | attach.Refusal:
+def _judged(
+    asked: attach.Attach, local: bool, alias: str | None = None
+) -> tuple[attach.Attach, bool, tuple[int, int] | None] | attach.Refusal:
     """The link as it runs, and whether it is known. On this machine its folder is resolved here, once:
     every symlink and `..` followed, so the path that comes back holds neither, and that path is the one
     `known` judges, the command enters and the question shows. A shell's `cd` cancels `name/..` in the text
     before it follows a symlink, so a folder left as the link spelled it could be judged in one place and
-    entered in another. A folder that does not resolve (it is not there, or a part of it cannot be read) is
-    not known and stays as the link spelled it. The folder of a link for another machine is on the server
-    and is not resolved here.
+    entered in another. A folder that does not resolve, is not a directory or cannot be opened is
+    refused. The folder of a link for another machine is on the server and is not resolved here.
 
-    The parser held the folder to its rule as the link spelled it, and a symlink can resolve to a name that
-    rule refuses. So the resolved folder is held to the same rule before it is judged: the answer is then
-    the parser's own Refusal, and nothing is asked or run."""
+    The resolved target is checked under the link's folder rules too. The command then passes that path as an
+    argv word, so it cannot be reinterpreted by a shell between judgment and launch."""
     if not local:
-        return asked, known(asked, local)
+        return asked, known(asked, local, alias), None
     try:
         there = dataclasses.replace(asked, cwd=os.path.realpath(asked.cwd, strict=True))
     except OSError:
-        return asked, False
+        return attach.Refusal("cwd", "it could not be inspected")
     if misread := attach._misread(there.cwd):
         return attach.Refusal("cwd", misread)
-    return there, known(there, local)
+    try:
+        there.cwd.encode("utf-8", errors="strict")
+    except UnicodeEncodeError:
+        return attach.Refusal("cwd", "it is not UTF-8")
+    try:
+        before = os.stat(there.cwd)
+        fd = os.open(there.cwd, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            held = os.fstat(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        return attach.Refusal("cwd", "it could not be inspected")
+    if (before.st_dev, before.st_ino) != (held.st_dev, held.st_ino):
+        return attach.Refusal("cwd", "it changed while being inspected")
+    identity = (held.st_dev, held.st_ino)
+    return there, known(there, local, alias), identity
 
 
 def _plain(text: str) -> str:
@@ -199,12 +221,12 @@ def _typed(command: list[str]) -> str:
 def _question(asked: attach.Attach, command: list[str], local: bool) -> tuple[str, str, str]:
     """The lines shown before a link that is not known runs: why it is asked about, its folder or its host,
     and the exact command."""
-    typed = f"  command  {_plain(_typed(command))}"
+    typed = "  command  " + _plain(_typed(command))
     if local:
         why = "av-attach: a link asks to run a command in a folder that is no worktree under a .worktrees directory."
-        return why, f"  folder   {_plain(asked.cwd)}", typed
+        return why, "  folder   " + _plain(asked.cwd), typed
     why = "av-attach: a link asks to run a command on a host dt remote has not set up."
-    return why, f"  host     {asked.host}", typed
+    return why, "  host     " + asked.host, typed
 
 
 def _agreed(question: tuple[str, str, str]) -> bool:
@@ -266,11 +288,12 @@ def main(argv: list[str]) -> int:
         _say(f"this machine's id could not be read or made: {e}")
         return 1
     local = asked.machine == own
-    judged = _judged(asked, local)
+    alias = None if local else attach._alias(asked.host)
+    judged = _judged(asked, local, alias)
     if isinstance(judged, attach.Refusal):
         return _refused(judged)
-    asked, sure = judged  # every later step reads the folder that was judged
-    command = attach.command(asked, own)
+    asked, sure, folder_identity = judged  # every later step reads the folder that was judged
+    command = attach.command(asked, own, alias, folder_identity)
     if isinstance(command, attach.Refusal):
         return _refused(command)
     where = "local" if local else f"remote {asked.host}"

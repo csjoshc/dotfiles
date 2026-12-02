@@ -2,7 +2,8 @@
 browser is on.
 
 The av-attach helper on the browser's machine reads it (`parse`) and builds what its terminal runs
-(`command`): the command itself on the server's own machine, the same command through `ssh -t` on any other.
+(`command`): a directory-bound command on the server's own machine, or the same command through `ssh -t` on
+any other.
 
     av-attach://open?v=1&machine=<id>&host=<name>&user=<login>&cwd=<path>&harness=<row>&session=<id>[&prompt=continue]
 
@@ -30,6 +31,7 @@ from avlib import acp, atomic
 
 LIB = Path(__file__).resolve().parents[2] / "lib"  # the repo's shared code, beside av/
 NAME_CACHE = 60.0  # seconds the Tailscale name is kept: asking for it starts a process
+MAX_LINK_BYTES = 8192
 # The words a link may carry as `prompt`, each with the sentence it stands for where a row's resume words
 # say `{prompt}`. A link never carries the sentence.
 PROMPTS = {
@@ -48,6 +50,15 @@ _PAIR = r"[a-z]{1,16}=(?:[A-Za-z0-9._~/-]|%[0-9A-Fa-f]{2})*"
 _WRITTEN = re.compile(rf"av-attach://open\?{_PAIR}(?:&{_PAIR})*")
 # An alias of an ssh config that ssh reads as one host: no pattern, and no option.
 _ALIAS = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+_LOCAL_RUN = (
+    "import os,sys; exec(\"path,device,inode,*words=sys.argv[1:]\\n"
+    "fd=os.open(path,os.O_RDONLY|os.O_DIRECTORY)\\n"
+    "held=os.fstat(fd)\\n"
+    "if (held.st_dev,held.st_ino)!=(int(device),int(inode)):\\n"
+    " raise SystemExit('the approved folder changed before launch')\\n"
+    "os.fchdir(fd)\\n"
+    "os.execvp(words[0],words)\")"
+)
 # The characters no folder of a link holds, each by the name a refusal gives its kind. `_quoted` makes any
 # folder one word of a POSIX shell, but the ssh form of a command runs under the server's login shell, and
 # fish reads a backslash before a quote differently: a folder named for that could run commands there. So
@@ -143,6 +154,13 @@ def _parameters(url: str) -> dict[str, str] | Refusal:
     """A link's parameters by name, decoded, or what is wrong with how it is written."""
     if not url.startswith("av-attach:"):
         return Refusal("scheme", "this is not an av-attach link")
+    if len(url) > MAX_LINK_BYTES:
+        return Refusal("link", "it exceeds the link size limit")
+    try:
+        if len(url.encode("utf-8", errors="strict")) > MAX_LINK_BYTES:
+            return Refusal("link", "it exceeds the link size limit")
+    except UnicodeEncodeError:
+        return Refusal("link", "it is not UTF-8")
     if not _WRITTEN.fullmatch(url):
         return Refusal("link", "it is not written as av writes one: av-attach://open? and percent-encoded parameters")
     found: dict[str, str] = {}
@@ -210,30 +228,51 @@ def _words(attach: Attach) -> list[str]:
 
 
 def _alias(host: str) -> str:
-    """The alias dt remote's ssh config has for `host`, or "": under the alias ssh checks the host keys dt
-    remote recorded. No file, or one that cannot be read, is no alias."""
+    """One unambiguous alias for `host`, or "". Multiple HostName values make a stanza unknown."""
     try:
-        lines = (Path.home() / ".ssh" / "dt-remote" / "ssh_config").read_text().splitlines()
+        lines = (Path.home() / ".ssh" / "dt-remote" / "ssh_config").read_text(encoding="utf-8").splitlines()
     except (OSError, ValueError):
         return ""
-    alias = ""
+    blocks: list[tuple[list[str], list[str]]] = []
+    hosts: list[str] = []
+    names: list[str] = []
     for line in lines:
-        key, _, value = line.strip().partition(" ")
+        line = line.partition("#")[0].strip()
+        key, _, value = line.partition(" ")
         if key.lower() == "host":
-            alias = value.strip()
-        elif key.lower() == "hostname" and value.strip() == host and _ALIAS.fullmatch(alias):
-            return alias
-    return ""
+            if hosts:
+                blocks.append((hosts, names))
+            hosts, names = value.split(), []
+        elif key.lower() == "hostname" and hosts:
+            names.append(value.strip())
+    if hosts:
+        blocks.append((hosts, names))
+    matches = [
+        block_hosts[0]
+        for block_hosts, block_names in blocks
+        if len(block_hosts) == len(block_names) == 1
+        and _ALIAS.fullmatch(block_hosts[0])
+        and block_names[0] == host
+    ]
+    return matches[0] if len(matches) == 1 else ""
 
 
-def command(attach: Attach, own_machine: str) -> list[str] | Refusal:
-    """The argv a terminal runs for a link `parse` accepted, on the machine whose id is `own_machine`: the
-    link's words in its folder under sh on the server's own machine, and that same line through `ssh -t`
-    on any other, under dt remote's alias for the server where there is one. A server with no Tailscale
-    name cannot be reached from another machine, and the answer says so."""
-    line = "cd " + _quoted(attach.cwd) + " && " + shlex.join(_words(attach))
+def command(
+    attach: Attach,
+    own_machine: str,
+    alias: str | None = None,
+    folder_identity: tuple[int, int] | None = None,
+) -> list[str] | Refusal:
+    """The argv a terminal runs for a link `parse` accepted. A local command requires the inspected folder's
+    device and inode and refuses without them; a remote command runs through `ssh -t`, under dt remote's
+    alias for the server where there is one. A server with no Tailscale name cannot be reached remotely."""
     if attach.machine == own_machine:
-        return ["sh", "-c", line]
+        if folder_identity is None:
+            return Refusal("cwd", "the folder was not inspected")
+        device, inode = folder_identity
+        return [sys.executable, "-c", _LOCAL_RUN, attach.cwd, str(device), str(inode), *_words(attach)]
+    line = "cd " + _quoted(attach.cwd) + " && " + shlex.join(_words(attach))
     if not attach.host:
         return Refusal("host", "the av server has no Tailscale name, so attach on the server's machine")
-    return ["ssh", "-t", _alias(attach.host) or f"{attach.user}@{attach.host}", line]
+    target = (_alias(attach.host) if alias is None else alias) or f"{attach.user}@{attach.host}"
+    return ["ssh", "-t", target, line]

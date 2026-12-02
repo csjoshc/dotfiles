@@ -3,9 +3,12 @@ av-attach:// link to the helper, and its place as xdg-mime's default for the sch
 the runner is replaced by one that keeps a default as that program does. The real xdg-mime and xdg-open
 are in wsl/tests/test_av_attach_desktop.py. Pure."""
 
+import os
+import stat
+
 import attach_setup
 import pytest
-from attachlib import launchers, machine
+from attachlib import launchers, linux, machine
 
 pytestmark = pytest.mark.pure
 
@@ -125,6 +128,36 @@ def test_linux_install_writes_the_desktop_entry(xdg, entry, setup, tmp_path, mon
 #         "not /home/o/dotfiles/av/attach.py --window %u: run dt up av-client",
 #         "MISSING default handler for av-attach links: xdg-mime did not answer within 10 seconds",
 #     ])
+
+
+def test_linux_uses_xdg_data_home_and_only_the_main_exec(xdg, setup, tmp_path, monkeypatch):
+    data = tmp_path / "custom data"
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))
+    entry = data / "applications" / "av-attach.desktop"
+    assert setup("--install") == (0, ["ok"])
+    assert entry.is_file()
+    entry.write_text("[Other]\nExec=wrong\n[Desktop Entry]\nName=av-attach\nExec=" + linux._command()
+                     + "\n[Other]\nExec=also-wrong\n")
+    assert linux._runs(entry) == linux._command()
+    assert linux._check() == []
+
+
+def test_linux_creates_missing_handler_parents_private(xdg, setup, tmp_path, monkeypatch):
+    data = tmp_path / "not-there" / "share"
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))
+    previous = os.umask(0)
+    try:
+        assert setup("--install") == (0, ["ok"])
+    finally:
+        os.umask(previous)
+    assert stat.S_IMODE((data / "applications").stat().st_mode) == 0o700
+
+
+def test_linux_ignores_an_empty_or_relative_xdg_data_home(xdg, tmp_path, monkeypatch):
+    expected = tmp_path / "home" / ".local" / "share" / "applications" / "av-attach.desktop"
+    for value in ("", "relative/path"):
+        monkeypatch.setenv("XDG_DATA_HOME", value)
+        assert linux._entry() == expected
 
 
 # A helper path and the Exec line that runs it, each written out by hand from the Desktop Entry Specification
