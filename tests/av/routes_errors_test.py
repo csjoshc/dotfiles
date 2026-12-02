@@ -6,7 +6,7 @@ import http.client
 
 import pytest
 from avlib import core, deliver, render
-from avlib.routes import riddle_read, shell
+from avlib.routes import common, riddle_read, shell
 from opened import open_page
 from server_support import call, page
 
@@ -41,6 +41,16 @@ def test_a_missing_field_is_refused_in_words_that_name_it(servers, tmp_path):
     for path, name in (("/api/tasks", "project"), ("/api/tb", "project"), ("/api/pending", "path")):
         status, said = get(servers, path)
         assert status == 400 and name in said and " " in said.strip(), (path, status, said)
+
+
+def test_a_path_past_the_filesystem_limit_names_no_file(tmp_path):
+    # macOS resolves /tmp through a symlink and refuses this before the stat; Linux stats it and gets
+    # ENAMETOOLONG, which used to escape file_in and reach the client as a 500.
+    root = tmp_path / "site"
+    root.mkdir()
+    (root / "ok.txt").write_text("ok\n")
+    assert common.file_in(root, "ok.txt") == root.resolve() / "ok.txt"
+    assert common.file_in(root, "/".join(["a"] * 3000)) is None
 
 
 def _failing(error: Exception):
