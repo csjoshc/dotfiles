@@ -162,6 +162,7 @@ def _notifications(page, tmp_path) -> None:
 COLUMNS = ["todo", "working", "needs_you", "in_review", "done"]
 
 
+@pytest.mark.board_smoke
 def test_a_first_task_goes_from_nothing_to_working(board_at, subtests):
     page, seed = board_at(first_visit=True, repos=1, tasks=0)
     wait_for(lambda: _in_page(page, "lane-none-col-todo"), "the board to load")

@@ -158,6 +158,7 @@ def _stamp_reads(monkeypatch) -> list[str]:
     return reads
 
 
+@pytest.mark.board_smoke
 def test_the_board_shows_every_task_at_load(board_at):
     page, seed = board_at()
     tasks = _tasks()
