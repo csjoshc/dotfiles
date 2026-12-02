@@ -716,6 +716,6 @@ def held_open(notify, sent, timeout):
 #     assert held_open(notify, sent, 10) == record("state=blocked:id=agent-hook:app=omp" + detail)
 
 
-# @pytest.mark.timing
-# def test_notify_gives_a_silent_stdin_under_a_second(notify):
-#     assert held_open(notify, b"", 1) == record("state=blocked:id=agent-hook:app=omp")
+@pytest.mark.timing
+def test_notify_gives_a_silent_stdin_under_a_second(notify):
+    assert held_open(notify, b"", 1) == record("state=blocked:id=agent-hook:app=omp")
