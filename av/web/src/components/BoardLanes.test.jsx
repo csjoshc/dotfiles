@@ -1,13 +1,16 @@
 // The Board view's lanes over a long board: which epics start folded, the per-column cap, the empty
 // columns' rails, the lane's one band (progress, Done's fold, the add), short ids and what a card
 // waits on, and the relation bar in the slot the page keeps for it.
-import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { useReducer } from "react";
 
+import * as api from "../api.js";
 import { useKeys } from "../keys.js";
 import { initialState, reducer, select, setFilter, setQuery, snapshot } from "../state/store.js";
 import { RULES as rules, view as makeView } from "../test-views.js";
 import { BoardView } from "./BoardView.jsx";
+
+vi.mock("../api.js", () => ({ post: vi.fn() }));
 
 const NOW = Date.parse("2026-11-30T12:00:00Z");
 const day = (n) => new Date(NOW - n * 86_400_000).toISOString();
@@ -62,7 +65,10 @@ const lane = (key) => document.getElementById(`lane-${key}`);
 const cards = (el) => el.querySelectorAll(".card");
 const isOpen = (key) => document.getElementById(`lane-${key}-toggle`).getAttribute("aria-expanded") === "true";
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  api.post.mockReset();
+});
 afterEach(() => {
   cleanup();
   document.body.replaceChildren();
@@ -88,6 +94,23 @@ describe("epic lanes on a long board", () => {
     expect(within(head).getByText("Idle epic")).toBeTruthy();
     expect(head.querySelector('[role="progressbar"]')).toBeTruthy();
     expect(head.querySelector(".lane-meta").textContent).toBe("1/2 done · 1 open");
+  });
+
+  it("creates a task added in an epic's lane under that epic, in the lane's repo", async () => {
+    api.post.mockResolvedValue({ done: true, bead: "busy-10" });
+    draw(board(), epics);
+    fireEvent.click(document.getElementById("lane-busy-add"));
+    const field = await waitFor(() => document.getElementById("lane-busy-quickadd-input"));
+    fireEvent.change(field, { target: { value: "Write the lane notes" } });
+    await act(async () => {
+      fireEvent.keyDown(field, { key: "Enter" });
+      await Promise.resolve();
+    });
+
+    const [[route, body]] = api.post.mock.calls;
+    expect(route).toBe("/create");
+    expect(body).toEqual({ repo: "r1", title: "Write the lane notes", parent: "busy" });
+    expect(field.value).toBe("");
   });
 
   it("shows six cards a column, then Show N more and Show fewer", () => {

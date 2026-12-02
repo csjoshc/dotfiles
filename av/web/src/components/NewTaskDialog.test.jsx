@@ -65,6 +65,42 @@ describe("NewTaskDialog", () => {
     expect(dispatch).toHaveBeenCalledWith(closeDialog());
   });
 
+  it("creates nothing from an Enter an input method is composing, and the one after it creates once", async () => {
+    const state = [snapshot(board), openDialog("new-task")].reduce(reducer, initialState());
+    render(<NewTaskDialog state={state} dispatch={vi.fn()} />);
+    await act(async () => { await Promise.resolve(); });
+    const title = screen.getByLabelText("Title");
+    fireEvent.change(title, { target: { value: "Draft task" } });
+
+    const composing = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    Object.defineProperty(composing, "isComposing", { value: true });
+    fireEvent(title, composing);
+    fireEvent.keyDown(title, { key: "Enter", keyCode: 229 });
+    await act(async () => { await Promise.resolve(); });
+    expect(api.post.mock.calls.map(([route]) => route)).toEqual(["/create-plan"]);
+
+    await act(async () => {
+      fireEvent.keyDown(title, { key: "Enter" });
+      await Promise.resolve();
+    });
+    expect(api.post.mock.calls.map(([route]) => route)).toEqual(["/create-plan", "/create"]);
+  });
+
+  it("creates nothing and says why when the title is empty", async () => {
+    const state = [snapshot(board), openDialog("new-task")].reduce(reducer, initialState());
+    render(<NewTaskDialog state={state} dispatch={vi.fn()} />);
+    await act(async () => { await Promise.resolve(); });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      await Promise.resolve();
+    });
+
+    expect(api.post).toHaveBeenCalledTimes(1);  // the plan alone
+    expect(api.post.mock.calls[0][0]).toBe("/create-plan");
+    expect(screen.getByText("A new task needs a title.")).toBeTruthy();
+  });
+
   it("does not observe document.body when no .board-canvas is mounted (e.g. List/Graph view)", async () => {
     const observe = vi.spyOn(MutationObserver.prototype, "observe");
     const state = [snapshot(board), openDialog("new-task")].reduce(reducer, initialState({ view: "list" }));
