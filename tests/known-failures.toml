@@ -66,12 +66,6 @@ follow_up = "Create the fixture directory with mode 755 in the test, then remove
 review_by = 2026-12-15
 [[failure]]
 kind = "test"
-match = "skills/todo/scripts/test_run_record.py::test_the_records_key_names_are_the_boards"
-why = "Reproduces on main under Python 3.14. The test executes av/avlib/runs.py without registering its module in sys.modules, so dataclass annotation processing raises AttributeError."
-follow_up = "Register the module during the test import and verify on Python 3.14, then remove this entry."
-review_by = 2026-12-15
-[[failure]]
-kind = "test"
 match = "tests/av/attach_cli_test.py::test_a_local_link_opens_its_command"
 why = "Fails on main after the av-attach hardening (PR #823): the launcher now runs through a directory-fd wrapper, while this test still asserts the previous argv shape."
 follow_up = "Update the four attach tests to the hardened launch shape (or restore the shape), then remove these entries."
