@@ -12,6 +12,7 @@ from __future__ import annotations
 import errno
 import io
 import json
+import socket
 import threading
 import time
 import traceback
@@ -211,6 +212,28 @@ def _flight(by: int) -> None:
         _FLYING += by
 
 
+# What is read of a request refused with a 414 before the connection closes anyway.
+LONG_LINE_DRAIN = 1 << 22
+
+
+def _drain_after_error(handler: BaseHTTPRequestHandler) -> None:
+    """A request line past the parser's read leaves the client still writing when the 414 goes out:
+    closing then resets the connection, the reset overtakes the answer, and the client reads nothing.
+    Half-close and read what it sent until it closes its own side (a second, for one that does not)."""
+    try:
+        handler.wfile.flush()
+        handler.connection.shutdown(socket.SHUT_WR)
+        handler.connection.settimeout(1.0)
+        seen = 0
+        while seen < LONG_LINE_DRAIN:
+            chunk = cast(io.BufferedReader, handler.rfile).read1(65536)
+            if not chunk:
+                return
+            seen += len(chunk)
+    except OSError:
+        pass
+
+
 class Handler(BaseHTTPRequestHandler):
     """What the three listeners share: no request log, av's marker on every answer, a refusal in
     plain text, the count of requests in flight, and the answer to a route that raised and to a body
@@ -263,6 +286,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.request_version == "HTTP/0.9":
             self.request_version = "HTTP/1.0"
         super().send_error(code, message, explain)
+        if code == 414:  # the parser's own status for a request line it stopped reading
+            _drain_after_error(self)
 
     def _failed(self) -> None:
         """A route raised what it does not catch: it is said once in the log, with its trace, and answered
