@@ -96,16 +96,20 @@ export async function runAction(task, verb, extra = {}) {
   if (out.has(key)) return undefined;
   out.add(key);
   dispatch(pending(slot, verb));
-  let answer;
-  if (STARTS.includes(verb)) answer = await start(task, extra);
-  else if (verb === "terminal") answer = await copy(task);
-  else if (verb === "diff") answer = await changes(task);
-  // Every other verb is a step of the server's, a verb this client has no case for included.
-  else answer = await api.post("/act", { task, verb, ...(extra.request ? { request: extra.request } : {}) });
-  out.delete(key);
-  const done = answer?.done === true;
-  // Success says nothing: the live event moves the card.
-  const said = done ? "" : answer?.said || "The server did not say why";
-  dispatch(settled(slot, verb, said, done, extra.inline === true));
-  return answer;
+  // A post that throws must not keep the slot pressed: the button would never answer again.
+  try {
+    let answer;
+    if (STARTS.includes(verb)) answer = await start(task, extra);
+    else if (verb === "terminal") answer = await copy(task);
+    else if (verb === "diff") answer = await changes(task);
+    // Every other verb is a step of the server's, a verb this client has no case for included.
+    else answer = await api.post("/act", { task, verb, ...(extra.request ? { request: extra.request } : {}) });
+    const done = answer?.done === true;
+    // Success says nothing: the live event moves the card.
+    const said = done ? "" : answer?.said || "The server did not say why";
+    dispatch(settled(slot, verb, said, done, extra.inline === true));
+    return answer;
+  } finally {
+    out.delete(key);
+  }
 }
