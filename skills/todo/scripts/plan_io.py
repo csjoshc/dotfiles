@@ -40,6 +40,12 @@ def identifier(value: str) -> str:
     return value
 
 
+def is_fence(line: str) -> bool:
+    """Whether a line opens or closes a fenced block. A fence may sit indented inside a list, and one
+    missed there swallows the rest of the plan: every read of a plan's tables asks this."""
+    return line.lstrip().startswith("```")
+
+
 # Ticket frontmatter is read with a small, strict YAML subset rather than PyYAML: the script runs on
 # whatever python3 an agent finds, with no packages, and anything outside the subset is refused.
 def scalar(raw: str) -> str:
@@ -229,7 +235,7 @@ def scan_dag(text: str) -> tuple[dict[str, str], list[tuple[str, str | None]]]:
     columns: list[str] = []
     fenced = False
     for line in text.splitlines():
-        if line.startswith("```"):
+        if is_fence(line):
             fenced = not fenced
         if fenced:
             continue

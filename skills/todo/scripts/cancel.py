@@ -137,7 +137,7 @@ def dag_marked(dag_text: str, marks: dict[str, str]) -> str:
     intent = -1
     fenced = False
     for i, line in enumerate(lines):
-        if line.lstrip().startswith("```"):
+        if plan_io.is_fence(line):
             fenced = not fenced
         if fenced or not line.startswith("|"):
             columns = columns if fenced else []
