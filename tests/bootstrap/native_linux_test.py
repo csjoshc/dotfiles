@@ -57,14 +57,15 @@ def test_native_setup_previews_then_links_a_headless_home(native):
     assert not (home / ".tmux.conf").exists()
 
 
-# @pytest.mark.parametrize("kernel,distro,error", [
-#     ("6.6.87.2-microsoft-standard-WSL2", "ubuntu", "use bootstrap-wsl.sh"),
-#     ("6.18.0-raspi", "debian", "Ubuntu 24.04 or newer is required"),
-# ])
-# def test_native_setup_refuses_wrong_host_before_writing(native, kernel, distro, error):
-#     home, release, run, _ = native
-#     release.write_text(f'ID={distro}\nVERSION_ID="26.04"\n')
-#     result = run(TEST_KERNEL=kernel)
-#     assert result.returncode != 0
-#     assert error in result.stdout
-#     assert list(home.iterdir()) == []
+@pytest.mark.slow
+@pytest.mark.parametrize("kernel,distro,error", [
+    ("6.6.87.2-microsoft-standard-WSL2", "ubuntu", "use bootstrap-wsl.sh"),
+    ("6.18.0-raspi", "debian", "Ubuntu 24.04 or newer is required"),
+])
+def test_native_setup_refuses_wrong_host_before_writing(native, kernel, distro, error):
+    home, release, run, _ = native
+    release.write_text(f'ID={distro}\nVERSION_ID="26.04"\n')
+    result = run(TEST_KERNEL=kernel)
+    assert result.returncode != 0
+    assert error in result.stdout
+    assert list(home.iterdir()) == []

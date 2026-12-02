@@ -48,41 +48,46 @@ def test_input_maps_to_herdr_text_keys_and_paste(relay, data, events):
     assert relay.parse(data) == (events, "")
 
 
-# @pytest.mark.parametrize("partial", ["\x1b", "\x1b[", "\x1b[1;5", "\x1b[20", "\x1b[200~half", "\x02"])
-# def test_incomplete_input_waits_for_more(relay, partial):
-#     assert relay.parse("a" + partial) == ([("text", "a")], partial)
+@pytest.mark.slow
+@pytest.mark.parametrize("partial", ["\x1b", "\x1b[", "\x1b[1;5", "\x1b[20", "\x1b[200~half", "\x02"])
+def test_incomplete_input_waits_for_more(relay, partial):
+    assert relay.parse("a" + partial) == ([("text", "a")], partial)
 
 
-# def test_a_lone_escape_is_the_escape_key_once_no_sequence_follows(relay):
-#     assert relay.parse("\x1b", final=True) == ([("keys", ["Esc"])], "")
-#     assert relay.parse("\x1b[1;", final=True) == ([("text", "\x1b[1;")], "")
+@pytest.mark.slow
+def test_a_lone_escape_is_the_escape_key_once_no_sequence_follows(relay):
+    assert relay.parse("\x1b", final=True) == ([("keys", ["Esc"])], "")
+    assert relay.parse("\x1b[1;", final=True) == ([("text", "\x1b[1;")], "")
 
 
-# def test_broadcast_pins_the_launch_tab_and_skips_panes_that_leave_or_change(relay):
-#     client = FakeClient([pane(1), pane(2), pane(3), pane(4, tab="w1:t2")])
-#     pinned = relay.pin(client)
-#     assert sorted(pinned) == ["w1:p1", "w1:p2", "w1:p3"]
-#     client.panes[1] = pane(2, terminal="replaced")
-#     client.panes.append(pane(5))
-#     client.fail["w1:p3"] = "pane_not_found"
-#     relay.forward(client, pinned, [("text", "hi"), ("keys", ["Enter"]), ("paste", "p")])
-#     assert client.sent == [("w1:p1", "pane.send_text", "hi"), ("w1:p1", "pane.send_keys", ["Enter"]),
-#                            ("w1:p1", "pane.send_input", "p")]
-#     assert list(pinned) == ["w1:p1"]
+@pytest.mark.slow
+def test_broadcast_pins_the_launch_tab_and_skips_panes_that_leave_or_change(relay):
+    client = FakeClient([pane(1), pane(2), pane(3), pane(4, tab="w1:t2")])
+    pinned = relay.pin(client)
+    assert sorted(pinned) == ["w1:p1", "w1:p2", "w1:p3"]
+    client.panes[1] = pane(2, terminal="replaced")
+    client.panes.append(pane(5))
+    client.fail["w1:p3"] = "pane_not_found"
+    relay.forward(client, pinned, [("text", "hi"), ("keys", ["Enter"]), ("paste", "p")])
+    assert client.sent == [("w1:p1", "pane.send_text", "hi"), ("w1:p1", "pane.send_keys", ["Enter"]),
+                           ("w1:p1", "pane.send_input", "p")]
+    assert list(pinned) == ["w1:p1"]
 
 
-# def test_a_pane_that_rejects_one_input_stays_pinned(relay):
-#     client = FakeClient([pane(1), pane(2)])
-#     pinned = relay.pin(client)
-#     client.fail["w1:p2"] = "pane_send_failed"
-#     assert relay.forward(client, pinned, [("paste", "x" * 2000)]) == ["w1:p2"]
-#     assert list(pinned) == ["w1:p1", "w1:p2"]
+@pytest.mark.slow
+def test_a_pane_that_rejects_one_input_stays_pinned(relay):
+    client = FakeClient([pane(1), pane(2)])
+    pinned = relay.pin(client)
+    client.fail["w1:p2"] = "pane_send_failed"
+    assert relay.forward(client, pinned, [("paste", "x" * 2000)]) == ["w1:p2"]
+    assert list(pinned) == ["w1:p1", "w1:p2"]
 
 
-# def test_broadcast_refuses_a_tab_that_changed_before_launch(relay):
-#     client = FakeClient([pane(1), pane(2, tab="w1:t2")], tab="w1:t2")
-#     with pytest.raises(ValueError, match="changed"):
-#         relay.pin(client)
+@pytest.mark.slow
+def test_broadcast_refuses_a_tab_that_changed_before_launch(relay):
+    client = FakeClient([pane(1), pane(2, tab="w1:t2")], tab="w1:t2")
+    with pytest.raises(ValueError, match="changed"):
+        relay.pin(client)
 
 
 @pytest.fixture
@@ -117,23 +122,26 @@ def run(relay, client, terminal, data):
     return bytes(shown)
 
 
-# def test_the_relay_forwards_raw_tty_bytes_until_the_chord_and_restores_the_tty(relay, terminal):
-#     client = FakeClient([pane(1), pane(2), pane(3, tab="w1:t2")])
-#     shown = run(relay, client, terminal, b"ls\r\x03\x02B")
-#     assert [(target, method, value) for target, method, value in client.sent if target == "w1:p2"] == [
-#         ("w1:p2", "pane.send_text", "ls"), ("w1:p2", "pane.send_keys", ["Enter", "ctrl+c"])]
-#     assert {target for target, _, _ in client.sent} == {"w1:p1", "w1:p2"}
-#     assert b"2 panes" in shown and b"\x1b[?2004h" in shown and shown.endswith(b"\x1b[?2004l")
+@pytest.mark.slow
+def test_the_relay_forwards_raw_tty_bytes_until_the_chord_and_restores_the_tty(relay, terminal):
+    client = FakeClient([pane(1), pane(2), pane(3, tab="w1:t2")])
+    shown = run(relay, client, terminal, b"ls\r\x03\x02B")
+    assert [(target, method, value) for target, method, value in client.sent if target == "w1:p2"] == [
+        ("w1:p2", "pane.send_text", "ls"), ("w1:p2", "pane.send_keys", ["Enter", "ctrl+c"])]
+    assert {target for target, _, _ in client.sent} == {"w1:p1", "w1:p2"}
+    assert b"2 panes" in shown and b"\x1b[?2004h" in shown and shown.endswith(b"\x1b[?2004l")
 
 
-# def test_the_tty_is_restored_when_herdr_fails_mid_broadcast(relay, terminal):
-#     client = FakeClient([pane(1)])
-#     client.fail["w1:p1"] = "server_gone"
-#     with pytest.raises(ValueError, match="server_gone"):
-#         run(relay, client, terminal, b"x")
+@pytest.mark.slow
+def test_the_tty_is_restored_when_herdr_fails_mid_broadcast(relay, terminal):
+    client = FakeClient([pane(1)])
+    client.fail["w1:p1"] = "server_gone"
+    with pytest.raises(ValueError, match="server_gone"):
+        run(relay, client, terminal, b"x")
 
 
-# def test_the_relay_ends_when_every_pinned_pane_is_gone(relay, terminal):
-#     client = FakeClient([pane(1)])
-#     client.fail["w1:p1"] = "pane_not_found"
-#     assert b"no panes left" in run(relay, client, terminal, b"x")
+@pytest.mark.slow
+def test_the_relay_ends_when_every_pinned_pane_is_gone(relay, terminal):
+    client = FakeClient([pane(1)])
+    client.fail["w1:p1"] = "pane_not_found"
+    assert b"no panes left" in run(relay, client, terminal, b"x")

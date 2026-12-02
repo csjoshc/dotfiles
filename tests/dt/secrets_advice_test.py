@@ -16,7 +16,8 @@ def test_assignment_advice_uses_only_static_values(line, expected):
     assert states(line) == {'TOKEN': expected}
 
 
-# @pytest.mark.pure
-# def test_last_assignment_wins_and_sops_lines_and_comments_are_not_names():
-#     text = 'TOKEN=first\nTOKEN=\n# NOTE=1\nexport OTHER=x\n  SPACED=y\n1BAD=z\nsops_version=3.9.0\nsops_mac=ENC[x]\n'
-#     assert states(text) == {'TOKEN': 'empty', 'OTHER': 'set', 'SPACED': 'set'}
+@pytest.mark.slow
+@pytest.mark.pure
+def test_last_assignment_wins_and_sops_lines_and_comments_are_not_names():
+    text = 'TOKEN=first\nTOKEN=\n# NOTE=1\nexport OTHER=x\n  SPACED=y\n1BAD=z\nsops_version=3.9.0\nsops_mac=ENC[x]\n'
+    assert states(text) == {'TOKEN': 'empty', 'OTHER': 'set', 'SPACED': 'set'}

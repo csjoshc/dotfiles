@@ -16,6 +16,7 @@ from avlib import runs
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import pytest
 from git_support import git  # noqa: E402
 
 
@@ -40,11 +41,12 @@ def test_teardown_keeps_a_branch_that_is_not_the_tasks(repos):
     assert "their-branch" in answer.said and "task/t-1" in answer.said and "not the task's branch" in answer.said
 
 
-# def test_teardown_deletes_the_branch_the_caller_vouches_for(repos):
-#     run = made(repos.work, "t-1")
-#     git(repos.work, "branch", "feature-branch")
-#
-#     answer = runs.teardown(repos.work, replace(run, branch="feature-branch"), delete_branch=True, own="feature-branch")
-#
-#     assert (answer.removed, answer.branch_deleted) == (True, True)
-#     assert not Path(run.worktree).exists() and not has_branch(repos.work, "feature-branch")
+@pytest.mark.slow
+def test_teardown_deletes_the_branch_the_caller_vouches_for(repos):
+    run = made(repos.work, "t-1")
+    git(repos.work, "branch", "feature-branch")
+
+    answer = runs.teardown(repos.work, replace(run, branch="feature-branch"), delete_branch=True, own="feature-branch")
+
+    assert (answer.removed, answer.branch_deleted) == (True, True)
+    assert not Path(run.worktree).exists() and not has_branch(repos.work, "feature-branch")

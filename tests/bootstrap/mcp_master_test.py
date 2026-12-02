@@ -70,42 +70,46 @@ def test_a_dry_run_previews_the_starter_and_writes_nothing(tmp_path, template):
     assert not (tmp_path / "home").exists()
 
 
-# @pytest.mark.pure
-# def test_the_starter_keeps_the_examples_disabled_and_serves_nothing(tmp_path, template):
-#     master = tmp_path / ".secrets/mcp.json"
-#     message = mcp_seed.seed(template, master)
-#     assert message == f"create   {master} from {template} (empty server list; examples saved separately)"
-#     assert starter(master) == STARTER
+@pytest.mark.slow
+@pytest.mark.pure
+def test_the_starter_keeps_the_examples_disabled_and_serves_nothing(tmp_path, template):
+    master = tmp_path / ".secrets/mcp.json"
+    message = mcp_seed.seed(template, master)
+    assert message == f"create   {master} from {template} (empty server list; examples saved separately)"
+    assert starter(master) == STARTER
 
 
-# @pytest.mark.pure
-# def test_the_starter_and_its_directory_are_private(tmp_path, template):
-#     master = tmp_path / ".secrets/mcp.json"
-#     mcp_seed.seed(template, master)
-#     assert (mode(master.parent), mode(master)) == ("0o700", "0o600")
+@pytest.mark.slow
+@pytest.mark.pure
+def test_the_starter_and_its_directory_are_private(tmp_path, template):
+    master = tmp_path / ".secrets/mcp.json"
+    mcp_seed.seed(template, master)
+    assert (mode(master.parent), mode(master)) == ("0o700", "0o600")
 
 
-# @pytest.mark.pure
-# def test_an_existing_config_keeps_its_bytes_and_mode(tmp_path, template):
-#     master = tmp_path / ".secrets/mcp.json"
-#     master.parent.mkdir()
-#     body = '{"mcpServers":{"mine":{"command":"mine","enabled":true}}}\n'
-#     master.write_text(body)
-#     master.chmod(0o640)
-#     assert mcp_seed.seed(template, master) == ""
-#     assert (master.read_text(), mode(master)) == (body, "0o640")
+@pytest.mark.slow
+@pytest.mark.pure
+def test_an_existing_config_keeps_its_bytes_and_mode(tmp_path, template):
+    master = tmp_path / ".secrets/mcp.json"
+    master.parent.mkdir()
+    body = '{"mcpServers":{"mine":{"command":"mine","enabled":true}}}\n'
+    master.write_text(body)
+    master.chmod(0o640)
+    assert mcp_seed.seed(template, master) == ""
+    assert (master.read_text(), mode(master)) == (body, "0o640")
 
 
-# @pytest.mark.pure
-# def test_a_dangling_config_link_is_kept_and_reported(tmp_path, template, capsys):
-#     # main() is what bootstrap.sh runs; its exit status is what marks the run incomplete.
-#     master = tmp_path / ".secrets/mcp.json"
-#     master.parent.mkdir()
-#     master.symlink_to(tmp_path / "missing-config")
-#     assert mcp_seed.main([str(template), str(master)]) == 1
-#     assert capsys.readouterr() == ("", f"{master} is not a regular config file; left untouched\n")
-#     assert master.is_symlink()
-#     assert not (tmp_path / "missing-config").exists()
+@pytest.mark.slow
+@pytest.mark.pure
+def test_a_dangling_config_link_is_kept_and_reported(tmp_path, template, capsys):
+    # main() is what bootstrap.sh runs; its exit status is what marks the run incomplete.
+    master = tmp_path / ".secrets/mcp.json"
+    master.parent.mkdir()
+    master.symlink_to(tmp_path / "missing-config")
+    assert mcp_seed.main([str(template), str(master)]) == 1
+    assert capsys.readouterr() == ("", f"{master} is not a regular config file; left untouched\n")
+    assert master.is_symlink()
+    assert not (tmp_path / "missing-config").exists()
 
 
 def stub_sync(sandbox) -> None:
@@ -117,37 +121,40 @@ def skillshare_calls(home: Path) -> list[str]:
     return (home / "skillshare-calls").read_text().splitlines()
 
 
-# def test_a_run_seeds_the_master_from_the_template_and_installs_skills(sandbox):
-#     stub_sync(sandbox)
-#     home = sandbox.home("fresh")
-#     out = sandbox.run(home)
-#     master = home / ".secrets/mcp.json"
-#     assert f"create   {master} from {sandbox.repo / 'skills/sync/references/mcp.example.json'} " in out, out
-#     assert starter(master) == STARTER
-#     # A fresh machine: the pinned skill is installed, then the roots are synced; native MCP bindings are
-#     # left to reconciliation. The closing dt up --record only reads: its checks call diff.
-#     calls = skillshare_calls(home)
-#     assert calls[:2] == ["install -g", "sync -g"] and set(calls[2:]) <= {"diff -g --json"}, calls
-#     assert not (home / "mcp-call").exists()
+@pytest.mark.slow
+def test_a_run_seeds_the_master_from_the_template_and_installs_skills(sandbox):
+    stub_sync(sandbox)
+    home = sandbox.home("fresh")
+    out = sandbox.run(home)
+    master = home / ".secrets/mcp.json"
+    assert f"create   {master} from {sandbox.repo / 'skills/sync/references/mcp.example.json'} " in out, out
+    assert starter(master) == STARTER
+    # A fresh machine: the pinned skill is installed, then the roots are synced; native MCP bindings are
+    # left to reconciliation. The closing dt up --record only reads: its checks call diff.
+    calls = skillshare_calls(home)
+    assert calls[:2] == ["install -g", "sync -g"] and set(calls[2:]) <= {"diff -g --json"}, calls
+    assert not (home / "mcp-call").exists()
 
 
-# def test_a_dry_run_previews_the_master_and_the_skill_sync(sandbox):
-#     stub_sync(sandbox)
-#     home = sandbox.home("dry")
-#     out = sandbox.run(home, "--dry-run")
-#     assert f"[dry-run] create {home / '.secrets/mcp.json'} " in out, out
-#     assert not (home / ".secrets").exists()
-#     assert skillshare_calls(home) == ["sync -g --dry-run"]
-#     assert not (home / "mcp-call").exists()
+@pytest.mark.slow
+def test_a_dry_run_previews_the_master_and_the_skill_sync(sandbox):
+    stub_sync(sandbox)
+    home = sandbox.home("dry")
+    out = sandbox.run(home, "--dry-run")
+    assert f"[dry-run] create {home / '.secrets/mcp.json'} " in out, out
+    assert not (home / ".secrets").exists()
+    assert skillshare_calls(home) == ["sync -g --dry-run"]
+    assert not (home / "mcp-call").exists()
 
 
-# def test_a_dangling_master_link_marks_the_run_incomplete(sandbox):
-#     stub_sync(sandbox)
-#     home = sandbox.home("dangling")
-#     master = home / ".secrets/mcp.json"
-#     master.parent.mkdir()
-#     master.symlink_to(home / "missing-config")
-#     result = sandbox.result(home)
-#     assert result.returncode == 1, result.stdout
-#     assert f"WARN     sync: {master} is not a regular config file; left untouched" in result.stdout
-#     assert master.is_symlink() and not (home / "missing-config").exists()
+@pytest.mark.slow
+def test_a_dangling_master_link_marks_the_run_incomplete(sandbox):
+    stub_sync(sandbox)
+    home = sandbox.home("dangling")
+    master = home / ".secrets/mcp.json"
+    master.parent.mkdir()
+    master.symlink_to(home / "missing-config")
+    result = sandbox.result(home)
+    assert result.returncode == 1, result.stdout
+    assert f"WARN     sync: {master} is not a regular config file; left untouched" in result.stdout
+    assert master.is_symlink() and not (home / "missing-config").exists()

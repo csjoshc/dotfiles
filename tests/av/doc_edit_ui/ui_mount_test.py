@@ -140,101 +140,104 @@ LOADED = "0" * 64  # the revision the page was served with
 DRAWN = "1" * 64  # the revision of a draw the shell made since
 
 
-# @needs_node
-# def test_each_view_is_mounted_once_with_the_one_store_and_what_the_page_hands_it(tmp_path):
-#     handed = mount(
-#         tmp_path,
-#         """
-#         const [{ store, io }] = mounted;
-#         // A save's ten-second limit is set and cleared through the clock the mount hands over.
-#         io.clock.clearTimeout(io.clock.setTimeout(() => {}, 10000));
-#         console.log(JSON.stringify({
-#           views: mounted.map((made) => made.view).sort(),
-#           same: mounted.every((made) => made.store === store && made.io === io),
-#           store: Object.keys(store).sort(),
-#           io: Object.keys(io).sort(),
-#           page: io.page,
-#           drawn: io.drawn,
-#           document: io.document === globalThis.document,
-#           storage: io.storage === globalThis.sessionStorage,
-#           asked,
-#           timers,
-#         }));
-#         """,
-#         rev=LOADED,
-#     )
-#     assert handed == {
-#         "views": ["box", "read", "toggle"],
-#         "same": True,
-#         "store": ["actions", "dispatch", "getState", "subscribe"],
-#         "io": ["clock", "document", "drawn", "fetch", "id", "page", "storage"],
-#         "page": "s.ig",
-#         "drawn": LOADED,
-#         "document": True,
-#         "storage": True,
-#         # The source is read once, under the page's own id, by the time the mount has run.
-#         "asked": ["/p/s.ig/source"],
-#         "timers": ["set 10000", "clear 7"],
-#     }
+@pytest.mark.slow
+@needs_node
+def test_each_view_is_mounted_once_with_the_one_store_and_what_the_page_hands_it(tmp_path):
+    handed = mount(
+        tmp_path,
+        """
+        const [{ store, io }] = mounted;
+        // A save's ten-second limit is set and cleared through the clock the mount hands over.
+        io.clock.clearTimeout(io.clock.setTimeout(() => {}, 10000));
+        console.log(JSON.stringify({
+          views: mounted.map((made) => made.view).sort(),
+          same: mounted.every((made) => made.store === store && made.io === io),
+          store: Object.keys(store).sort(),
+          io: Object.keys(io).sort(),
+          page: io.page,
+          drawn: io.drawn,
+          document: io.document === globalThis.document,
+          storage: io.storage === globalThis.sessionStorage,
+          asked,
+          timers,
+        }));
+        """,
+        rev=LOADED,
+    )
+    assert handed == {
+        "views": ["box", "read", "toggle"],
+        "same": True,
+        "store": ["actions", "dispatch", "getState", "subscribe"],
+        "io": ["clock", "document", "drawn", "fetch", "id", "page", "storage"],
+        "page": "s.ig",
+        "drawn": LOADED,
+        "document": True,
+        "storage": True,
+        # The source is read once, under the page's own id, by the time the mount has run.
+        "asked": ["/p/s.ig/source"],
+        "timers": ["set 10000", "clear 7"],
+    }
 
 
-# @needs_node
-# def test_a_draw_that_comes_as_the_source_is_read_is_kept_over_the_late_answer_for_the_revision_at_load(tmp_path):
-#     held = mount(
-#         tmp_path,
-#         """
-#         answer(given.late);
-#         await settled();
-#         console.log(JSON.stringify(mounted[0].store.getState().file));
-#         """,
-#         rev=LOADED,
-#         draw={"html": "<h1>Plan</h1>\n<p>Two.</p>\n", "text": "# Plan\n\nTwo.\n", "rev": DRAWN, "editable": True, "why": ""},
-#         late={"path": "/work/plan.md", "text": "# Plan\n\nOne.\n", "rev": LOADED, "editable": True, "why": ""},
-#     )
-#     # The file the shell drew, which the page shows; of the late answer only the path is news.
-#     assert held == {
-#         "path": "/work/plan.md",
-#         "name": "plan.md",
-#         "text": "# Plan\n\nTwo.\n",
-#         "rev": DRAWN,
-#         "drawn": DRAWN,
-#         "editable": True,
-#         "why": "",
-#     }
+@pytest.mark.slow
+@needs_node
+def test_a_draw_that_comes_as_the_source_is_read_is_kept_over_the_late_answer_for_the_revision_at_load(tmp_path):
+    held = mount(
+        tmp_path,
+        """
+        answer(given.late);
+        await settled();
+        console.log(JSON.stringify(mounted[0].store.getState().file));
+        """,
+        rev=LOADED,
+        draw={"html": "<h1>Plan</h1>\n<p>Two.</p>\n", "text": "# Plan\n\nTwo.\n", "rev": DRAWN, "editable": True, "why": ""},
+        late={"path": "/work/plan.md", "text": "# Plan\n\nOne.\n", "rev": LOADED, "editable": True, "why": ""},
+    )
+    # The file the shell drew, which the page shows; of the late answer only the path is news.
+    assert held == {
+        "path": "/work/plan.md",
+        "name": "plan.md",
+        "text": "# Plan\n\nTwo.\n",
+        "rev": DRAWN,
+        "drawn": DRAWN,
+        "editable": True,
+        "why": "",
+    }
 
 
-# @needs_node
-# def test_watch_draws_once_for_each_change_of_what_it_selects_and_not_at_all_for_none():
-#     drawn = node(
-#         """
-#         import { readFileSync } from "node:fs";
-#         import { pathToFileURL } from "node:url";
-#
-#         const given = JSON.parse(readFileSync(0, "utf8"));
-#         const { watch } = await import(pathToFileURL(`${given.client}/edit/views/dom.js`).href);
-#         const { createStore } = await import(pathToFileURL(`${given.client}/edit/state/store.js`).href);
-#         const store = createStore();
-#         const draws = [];
-#         const after = [];
-#         watch(store, (state) => state.mode.name, (name) => draws.push(name));
-#         after.push([...draws]);
-#         for (const [creator, argument] of given.steps) {
-#           store.dispatch(store.actions[creator](argument));
-#           after.push([...draws]);
-#         }
-#         console.log(JSON.stringify(after));
-#         """,
-#         {
-#             "client": str(CLIENT),
-#             "steps": [
-#                 # The state changes and the mode it selects does not.
-#                 ["fileArrived", {"text": "# Plan\n", "rev": DRAWN, "editable": True, "why": "", "drawn": DRAWN}],
-#                 ["modeChosen", True],
-#                 # Edit is on already: nothing changes.
-#                 ["modeChosen", True],
-#                 ["modeChosen", False],
-#             ],
-#         },
-#     )
-#     # What `draw` had been called with after `watch` itself and after each step.
-#     assert drawn == [[], [], ["edit"], ["edit"], ["edit", "none"]]
+@pytest.mark.slow
+@needs_node
+def test_watch_draws_once_for_each_change_of_what_it_selects_and_not_at_all_for_none():
+    drawn = node(
+        """
+        import { readFileSync } from "node:fs";
+        import { pathToFileURL } from "node:url";
+
+        const given = JSON.parse(readFileSync(0, "utf8"));
+        const { watch } = await import(pathToFileURL(`${given.client}/edit/views/dom.js`).href);
+        const { createStore } = await import(pathToFileURL(`${given.client}/edit/state/store.js`).href);
+        const store = createStore();
+        const draws = [];
+        const after = [];
+        watch(store, (state) => state.mode.name, (name) => draws.push(name));
+        after.push([...draws]);
+        for (const [creator, argument] of given.steps) {
+          store.dispatch(store.actions[creator](argument));
+          after.push([...draws]);
+        }
+        console.log(JSON.stringify(after));
+        """,
+        {
+            "client": str(CLIENT),
+            "steps": [
+                # The state changes and the mode it selects does not.
+                ["fileArrived", {"text": "# Plan\n", "rev": DRAWN, "editable": True, "why": "", "drawn": DRAWN}],
+                ["modeChosen", True],
+                # Edit is on already: nothing changes.
+                ["modeChosen", True],
+                ["modeChosen", False],
+            ],
+        },
+    )
+    # What `draw` had been called with after `watch` itself and after each step.
+    assert drawn == [[], [], ["edit"], ["edit"], ["edit", "none"]]

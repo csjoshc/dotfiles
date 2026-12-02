@@ -275,82 +275,91 @@ def test_the_guard_and_the_template_stub_have_an_executable_git_mode() -> None:
     assert {line.split("\t")[1]: line.split()[0] for line in staged.splitlines()} == dict.fromkeys(paths, "100755")
 
 
-# def test_the_guard_blocks_an_agent_co_author_or_signature(subtests: pytest.Subtests) -> None:
-#     # One run per line: the guard blocks a message when any line matches, so a joint run proves only one.
-#     for line, result in each(lambda line: guard(SUBJECT + line), AGENT_LINES):
-#         with subtests.test(former_id(line)):
-#             assert result.returncode == 1 and "BLOCKED [commit-msg]" in result.stderr, result.stderr
+@pytest.mark.slow
+def test_the_guard_blocks_an_agent_co_author_or_signature(subtests: pytest.Subtests) -> None:
+    # One run per line: the guard blocks a message when any line matches, so a joint run proves only one.
+    for line, result in each(lambda line: guard(SUBJECT + line), AGENT_LINES):
+        with subtests.test(former_id(line)):
+            assert result.returncode == 1 and "BLOCKED [commit-msg]" in result.stderr, result.stderr
 
 
-# def test_the_guard_passes_a_human_co_author_or_prose(subtests: pytest.Subtests) -> None:
-#     # The guard judges each line alone, so one message holding every line passes only if each does;
-#     # on a failure, each line runs alone to name the case.
-#     joint = guard(SUBJECT + "\n".join(HUMAN_LINES))
-#     if (joint.returncode, joint.stderr) != (0, ""):
-#         for line, result in each(lambda line: guard(SUBJECT + line), HUMAN_LINES):
-#             with subtests.test(former_id(line)):
-#                 assert (result.returncode, result.stderr) == (0, "")
-#         pytest.fail(f"all lines together: exit {joint.returncode}: {joint.stderr}")
+@pytest.mark.slow
+def test_the_guard_passes_a_human_co_author_or_prose(subtests: pytest.Subtests) -> None:
+    # The guard judges each line alone, so one message holding every line passes only if each does;
+    # on a failure, each line runs alone to name the case.
+    joint = guard(SUBJECT + "\n".join(HUMAN_LINES))
+    if (joint.returncode, joint.stderr) != (0, ""):
+        for line, result in each(lambda line: guard(SUBJECT + line), HUMAN_LINES):
+            with subtests.test(former_id(line)):
+                assert (result.returncode, result.stderr) == (0, "")
+        pytest.fail(f"all lines together: exit {joint.returncode}: {joint.stderr}")
 
 
-# def test_the_template_stub_checks_a_commit_and_an_amend(home: Path, commit_msg_template: Path,
-#                                                         tmp_path: Path) -> None:
-#     repo = init_repo(home, commit_msg_template, tmp_path / "repo")
-#     assert os.access(repo / ".git/hooks/commit-msg", os.X_OK)
-#     base = commit(home, repo, "feat: base\n\nCo-Authored-By: Jane Doe <jane@example.com>")
-#     assert base.returncode == 0, base.stdout
-#     amend = commit(home, repo, "feat: base\n\nCo-Authored-By: Copilot <copilot@github.com>", "--amend")
-#     assert amend.returncode != 0 and "BLOCKED [commit-msg]" in amend.stdout, amend.stdout
+@pytest.mark.slow
+def test_the_template_stub_checks_a_commit_and_an_amend(home: Path, commit_msg_template: Path,
+                                                        tmp_path: Path) -> None:
+    repo = init_repo(home, commit_msg_template, tmp_path / "repo")
+    assert os.access(repo / ".git/hooks/commit-msg", os.X_OK)
+    base = commit(home, repo, "feat: base\n\nCo-Authored-By: Jane Doe <jane@example.com>")
+    assert base.returncode == 0, base.stdout
+    amend = commit(home, repo, "feat: base\n\nCo-Authored-By: Copilot <copilot@github.com>", "--amend")
+    assert amend.returncode != 0 and "BLOCKED [commit-msg]" in amend.stdout, amend.stdout
 
 
-# def test_a_missing_guard_warns_and_lets_the_commit_through(home: Path, commit_msg_template: Path,
-#                                                            tmp_path: Path) -> None:
-#     repo = init_repo(home, commit_msg_template, tmp_path / "repo")
-#     (home / ".config/git/reject-agent-trailer").unlink()
-#     result = commit(home, repo, SUBJECT + "Co-Authored-By: Codebuff <noreply@codebuff.com>")
-#     assert result.returncode == 0 and "WARNING [commit-msg]" in result.stdout, result.stdout
+@pytest.mark.slow
+def test_a_missing_guard_warns_and_lets_the_commit_through(home: Path, commit_msg_template: Path,
+                                                           tmp_path: Path) -> None:
+    repo = init_repo(home, commit_msg_template, tmp_path / "repo")
+    (home / ".config/git/reject-agent-trailer").unlink()
+    result = commit(home, repo, SUBJECT + "Co-Authored-By: Codebuff <noreply@codebuff.com>")
+    assert result.returncode == 0 and "WARNING [commit-msg]" in result.stdout, result.stdout
 
 
-# @pytest.mark.slow
-# def test_gh_text_with_an_agent_signature_never_reaches_gh(gh: GH, subtests: pytest.Subtests) -> None:
-#     for c, result in each(lambda c: gh(c.args, c.stdin), GH_BLOCKED):
-#         with subtests.test(c.id):
-#             out = result.stdout
-#             assert result.returncode != 0 and "BLOCKED [gh-text]" in out and "REAL-GH" not in out, out
+@pytest.mark.slow
+@pytest.mark.slow
+def test_gh_text_with_an_agent_signature_never_reaches_gh(gh: GH, subtests: pytest.Subtests) -> None:
+    for c, result in each(lambda c: gh(c.args, c.stdin), GH_BLOCKED):
+        with subtests.test(c.id):
+            out = result.stdout
+            assert result.returncode != 0 and "BLOCKED [gh-text]" in out and "REAL-GH" not in out, out
 
 
-# def test_clean_gh_text_and_other_commands_reach_gh(gh: GH, subtests: pytest.Subtests) -> None:
-#     for c, result in each(lambda c: gh(c.args, c.stdin), GH_PASSES):
-#         with subtests.test(c.id):
-#             assert result.returncode == 0 and "REAL-GH" in result.stdout, result.stdout
-#             # gh-guard reads a stdin body to check it, so it must hand the real gh a copy.
-#             if c.stdin is not None:
-#                 assert f"STDIN {c.stdin}\n" in result.stdout, result.stdout
+@pytest.mark.slow
+def test_clean_gh_text_and_other_commands_reach_gh(gh: GH, subtests: pytest.Subtests) -> None:
+    for c, result in each(lambda c: gh(c.args, c.stdin), GH_PASSES):
+        with subtests.test(c.id):
+            assert result.returncode == 0 and "REAL-GH" in result.stdout, result.stdout
+            # gh-guard reads a stdin body to check it, so it must hand the real gh a copy.
+            if c.stdin is not None:
+                assert f"STDIN {c.stdin}\n" in result.stdout, result.stdout
 
 
-# def test_gh_text_that_cannot_be_read_is_blocked(gh: GH, subtests: pytest.Subtests) -> None:
-#     for c, result in each(lambda c: gh(c.args, c.stdin), GH_UNREADABLE):
-#         with subtests.test(c.id):
-#             if c.root_skip and os.geteuid() == 0:
-#                 pytest.skip(c.root_skip)
-#             out = result.stdout
-#             assert result.returncode != 0 and "BLOCKED [gh-guard]: cannot read" in out and "REAL-GH" not in out, out
+@pytest.mark.slow
+def test_gh_text_that_cannot_be_read_is_blocked(gh: GH, subtests: pytest.Subtests) -> None:
+    for c, result in each(lambda c: gh(c.args, c.stdin), GH_UNREADABLE):
+        with subtests.test(c.id):
+            if c.root_skip and os.geteuid() == 0:
+                pytest.skip(c.root_skip)
+            out = result.stdout
+            assert result.returncode != 0 and "BLOCKED [gh-guard]: cannot read" in out and "REAL-GH" not in out, out
 
 
-# def test_an_api_merge_with_stdin_input_still_needs_the_terminal_confirmation(gh: GH) -> None:
-#     # The stdin copy must not let a merge skip its confirmation.
-#     result = gh(["api", "-X", "PUT", "repos/o/r/pulls/5/merge", "--input", "-"], "{}")
-#     out = result.stdout
-#     assert result.returncode != 0 and "BLOCKED [gh-guard]: cannot merge" in out and "REAL-GH" not in out, out
+@pytest.mark.slow
+def test_an_api_merge_with_stdin_input_still_needs_the_terminal_confirmation(gh: GH) -> None:
+    # The stdin copy must not let a merge skip its confirmation.
+    result = gh(["api", "-X", "PUT", "repos/o/r/pulls/5/merge", "--input", "-"], "{}")
+    out = result.stdout
+    assert result.returncode != 0 and "BLOCKED [gh-guard]: cannot merge" in out and "REAL-GH" not in out, out
 
 
-# def test_a_missing_guard_warns_and_lets_gh_text_through(home: Path, gh: GH, subtests: pytest.Subtests) -> None:
-#     (home / ".config/git/reject-agent-trailer").unlink()
-#     cases = [
-#         case("pr create --body", "pr", "create", "--body", SIG),
-#         case("api -f body=", "api", "repos/o/r/issues/5/comments", "-f", f"body={SIG}"),
-#     ]
-#     for c, result in each(lambda c: gh(c.args, c.stdin), cases):
-#         with subtests.test(c.id):
-#             out = result.stdout
-#             assert result.returncode == 0 and "WARNING [gh-guard]" in out and "REAL-GH" in out, out
+@pytest.mark.slow
+def test_a_missing_guard_warns_and_lets_gh_text_through(home: Path, gh: GH, subtests: pytest.Subtests) -> None:
+    (home / ".config/git/reject-agent-trailer").unlink()
+    cases = [
+        case("pr create --body", "pr", "create", "--body", SIG),
+        case("api -f body=", "api", "repos/o/r/issues/5/comments", "-f", f"body={SIG}"),
+    ]
+    for c, result in each(lambda c: gh(c.args, c.stdin), cases):
+        with subtests.test(c.id):
+            out = result.stdout
+            assert result.returncode == 0 and "WARNING [gh-guard]" in out and "REAL-GH" in out, out

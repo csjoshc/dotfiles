@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 SPEC = importlib.util.spec_from_file_location('terminal_catalog', ROOT / 'catalog.py')
@@ -17,14 +19,15 @@ SPEC.loader.exec_module(catalog)
 
 
 class GroupRunnerTests(unittest.TestCase):
-#     def test_matrix_expands_only_current_registered_suites(self):
-#         self.assertEqual(catalog.suite_matrix('WezTerm', 'All'), [
-#             dict(frontend='WezTerm', suite=suite) for suite in ('Native', 'Macros', 'Appearance')])
-#         self.assertEqual(catalog.suite_matrix('WezTerm', 'Native'),
-#                          [dict(frontend='WezTerm', suite='Native')])
-#         for frontend, suite in (('Both', 'Macros'), ('Terminal', 'Native'), ('WezTerm', 'Agents')):
-#             with self.subTest(frontend=frontend, suite=suite), self.assertRaises(ValueError):
-#                 catalog.suite_matrix(frontend, suite)
+    @pytest.mark.slow
+    def test_matrix_expands_only_current_registered_suites(self):
+        self.assertEqual(catalog.suite_matrix('WezTerm', 'All'), [
+            dict(frontend='WezTerm', suite=suite) for suite in ('Native', 'Macros', 'Appearance')])
+        self.assertEqual(catalog.suite_matrix('WezTerm', 'Native'),
+                         [dict(frontend='WezTerm', suite='Native')])
+        for frontend, suite in (('Both', 'Macros'), ('Terminal', 'Native'), ('WezTerm', 'Agents')):
+            with self.subTest(frontend=frontend, suite=suite), self.assertRaises(ValueError):
+                catalog.suite_matrix(frontend, suite)
 
     def fake_group(self, root, mode):
         script = root / 'probe.ps1'
@@ -98,33 +101,36 @@ $result | ConvertTo-Json -Depth 5
                       for name in ('report.json', 'review.json', 'case.png')}})
                 self.assertTrue(all(not name.startswith(('/', '..')) for name in archive.namelist()))
 
-#     @unittest.skipUnless(shutil.which('pwsh'), 'requires PowerShell for offline orchestration')
-#     def test_missing_outside_duplicate_and_stale_artifacts_fail_closed(self):
-#         for mode in ('missing', 'outside', 'duplicate', 'stale'):
-#             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temp:
-#                 result = self.fake_group(Path(temp), mode)
-#                 self.assertEqual(result['exit_code'], 1)
-#                 self.assertIsNone(result['archive'])
-#                 self.assertFalse(Path(result['directory'] + '.zip.tmp').exists())
-#                 manifest = json.loads((Path(result['directory']) / 'group.json').read_text(encoding='utf-8-sig'))
-#                 self.assertFalse(manifest['complete'])
-#                 self.assertTrue(manifest['archive_error'])
+    @pytest.mark.slow
+    @unittest.skipUnless(shutil.which('pwsh'), 'requires PowerShell for offline orchestration')
+    def test_missing_outside_duplicate_and_stale_artifacts_fail_closed(self):
+        for mode in ('missing', 'outside', 'duplicate', 'stale'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temp:
+                result = self.fake_group(Path(temp), mode)
+                self.assertEqual(result['exit_code'], 1)
+                self.assertIsNone(result['archive'])
+                self.assertFalse(Path(result['directory'] + '.zip.tmp').exists())
+                manifest = json.loads((Path(result['directory']) / 'group.json').read_text(encoding='utf-8-sig'))
+                self.assertFalse(manifest['complete'])
+                self.assertTrue(manifest['archive_error'])
 
-#     @unittest.skipUnless(shutil.which('pwsh'), 'requires PowerShell for offline orchestration')
-#     def test_successful_children_produce_zero_exit_and_complete_group(self):
-#         with tempfile.TemporaryDirectory() as temp:
-#             result = self.fake_group(Path(temp), 'success')
-#             self.assertEqual(result['exit_code'], 0)
-#             self.assertTrue(Path(result['archive']).is_file())
+    @pytest.mark.slow
+    @unittest.skipUnless(shutil.which('pwsh'), 'requires PowerShell for offline orchestration')
+    def test_successful_children_produce_zero_exit_and_complete_group(self):
+        with tempfile.TemporaryDirectory() as temp:
+            result = self.fake_group(Path(temp), 'success')
+            self.assertEqual(result['exit_code'], 0)
+            self.assertTrue(Path(result['archive']).is_file())
 
 
-#     @unittest.skipUnless(shutil.which('pwsh'), 'requires PowerShell for offline orchestration')
-#     def test_zero_exit_and_forged_saved_review_cannot_override_current_review_failure(self):
-#         with tempfile.TemporaryDirectory() as temp:
-#             result = self.fake_group(Path(temp), 'incomplete')
-#             self.assertEqual(result['exit_code'], 1)
-#             manifest = json.loads((Path(result['directory']) / 'group.json').read_text(encoding='utf-8-sig'))
-#             self.assertEqual([row['exit_code'] for row in manifest['runs']], [0, 0, 0])
-#             self.assertEqual(manifest['review_exit_code'], 1)
-#             self.assertFalse(manifest['complete'])
-#             self.assertIn('not full parity', manifest['scope'])
+    @pytest.mark.slow
+    @unittest.skipUnless(shutil.which('pwsh'), 'requires PowerShell for offline orchestration')
+    def test_zero_exit_and_forged_saved_review_cannot_override_current_review_failure(self):
+        with tempfile.TemporaryDirectory() as temp:
+            result = self.fake_group(Path(temp), 'incomplete')
+            self.assertEqual(result['exit_code'], 1)
+            manifest = json.loads((Path(result['directory']) / 'group.json').read_text(encoding='utf-8-sig'))
+            self.assertEqual([row['exit_code'] for row in manifest['runs']], [0, 0, 0])
+            self.assertEqual(manifest['review_exit_code'], 1)
+            self.assertFalse(manifest['complete'])
+            self.assertIn('not full parity', manifest['scope'])
