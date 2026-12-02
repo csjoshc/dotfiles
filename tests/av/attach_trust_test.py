@@ -8,7 +8,7 @@ import io
 from pathlib import Path
 
 import pytest
-from attach_cli_test import LINE, dt_remote, elsewhere, helper, logged, make_desk, worktree
+from attach_cli_test import LINE, assert_local_resume, dt_remote, elsewhere, helper, logged, make_desk, worktree
 from attach_support import IDENTITY, SESSION, SESSION_LINK, session_link
 
 
@@ -37,12 +37,13 @@ def test_a_known_link_runs_at_once(desk, tmp_path, capsys):
     folder = worktree(tmp_path)
     desk.terminal = True
     assert helper.main([session_link(IDENTITY, folder, "codex", SESSION)]) == 0
-    assert desk.replaced == [["sh", "-c", f"cd '{folder}' && codex resume {SESSION}"]]
+    (command,) = desk.replaced
+    assert_local_resume(command, folder)
     # A link to a worktree is judged by where it points, and the command names the folder that was judged.
     current = tmp_path / "current"
     current.symlink_to(folder)
     assert helper.main([session_link(IDENTITY, current, "codex", SESSION)]) == 0
-    assert desk.replaced == [["sh", "-c", f"cd '{folder}' && codex resume {SESSION}"]] * 2
+    assert desk.replaced == [command, command]
 
     # From another machine, a host dt remote set up: ssh checks its keys under the alias.
     elsewhere(desk)

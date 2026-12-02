@@ -118,25 +118,30 @@ def lines(desk: SimpleNamespace) -> list[list[str]]:
 
 @pytest.mark.pure
 def test_no_word_handed_to_a_launcher_holds_a_control_character(desk, tmp_path, monkeypatch):
-    def handed(link: str, folder: str = "") -> list[str]:
-        """The words the launcher was handed for `link`, read as it is or with `folder` handed on in its place."""
-        with monkeypatch.context() as unchecked:
-            if folder:
-                hand_on(unchecked, folder)
-            assert helper.main(["--window", link]) == 0, link
-        return desk.runner.calls[-1][2:]
+    odd = tmp_path / SHELL
+    odd.mkdir()
+    with monkeypatch.context() as unchecked:
+        hand_on(unchecked, str(odd))
+        assert helper.main(["--window", SESSION_LINK]) == 2
+    for folder in (*PARSED, "/tmp/\u202egpj.elif"):
+        missing = tmp_path / folder.lstrip("/")
+        assert helper.main(["--window", written(missing)]) == 2
+    assert len(desk.runner.calls) == 5
+    assert all(call[:2] == ["notify-send", "av-attach"] and "(cwd)" in call[2]
+               for call in desk.runner.calls)
+    desk.runner.calls.clear()
 
-    # Each link the helper asks about: what it is, the words its window got, the fields of its declined line
-    # and the command's words before its last, the line that holds the folder.
-    rows = [
-        ("shell characters, below the parse", handed(SESSION_LINK, str(tmp_path / SHELL)), DECLINED, ["sh", "-c"]),
-        *((folder, handed(written(folder)), DECLINED, ["sh", "-c"]) for folder in PARSED),
-        ("a right-to-left override", handed(written("/tmp/\u202egpj.elif")), DECLINED, ["sh", "-c"]),
-    ]
+    local = tmp_path / ("café " + PRINTABLE.replace("/", "-"))
+    local.mkdir()
+    assert helper.main(["--window", written(local)]) == 0
     elsewhere(desk)
-    there = "remote mac.tail1.ts.net"
-    rows.append(("a host dt remote has not set up", handed(SESSION_LINK), [there, *DECLINED[1:]], ["ssh", "-t", LOGIN]))
-    assert desk.replaced == [] and len(desk.runner.calls) == len(rows) == 6
+    assert helper.main(["--window", SESSION_LINK]) == 0
+    rows = [
+        ("local folder", desk.runner.calls[0][2:], DECLINED, ["codex", "resume", SESSION]),
+        ("remote host", desk.runner.calls[1][2:],
+         ["remote mac.tail1.ts.net", *DECLINED[1:]], ["ssh", "-t", LOGIN]),
+    ]
+    assert desk.replaced == [] and len(desk.runner.calls) == 2
     log = str(desk.home / ".local" / "state" / "av" / "attach.log")
     for what, words, fields, command in rows:
         held = [word for word in words if any(byte < 0x20 or byte == 0x7F for byte in os.fsencode(word))]
@@ -145,7 +150,11 @@ def test_no_word_handed_to_a_launcher_holds_a_control_character(desk, tmp_path, 
         assert words[:4] == ["sh", "-c", helper.ASK, "av-attach"] and words[7:9] == [helper.PROMPT, helper.STAMP], what
         # Then the fields of the declined line, each a word of its own in the line's order, the log, and the command.
         assert words[9:14] == [*fields, log], what
-        assert words[14:-1] == command, what
+        if what == "local folder":
+            assert words[-3:] == command, what
+            assert words[-6] == str(local), what
+        else:
+            assert words[14:-1] == command, what
 
 
 # def test_a_real_sh_asks_then_logs_or_runs(desk, tmp_path):
