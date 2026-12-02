@@ -5,6 +5,7 @@
 // draws them, with the same button.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { startBody } from "../confirm.js";
+import { drawerPart, drawerRoot } from "../ids.js";
 import { STARTS, runAction, startable } from "../actions.js";
 import { useFlash } from "./Copy.jsx";
 import { useFocusKept } from "./focus.js";
@@ -43,7 +44,7 @@ export function Action({ task, action, label = action.label, says = action.tip, 
   const own = useRef(null);
   const dwell = useRef(0);
   useEffect(() => () => clearTimeout(dwell.current), []);
-  const id = `drawer-${task.short}-action-${action.verb}`;
+  const id = drawerPart(drawerRoot(task.short), `action-${action.verb}`);
   const reason = action.disabled || off;
   const tip = reason || says;
   // The tip is placed against the whole group, so it lies under the group, or over it, and never
@@ -188,7 +189,7 @@ export function ActionBar({ state, task }) {
         {starts && (
           <select
             ref={watch}
-            id={`drawer-${task.short}-harness`}
+            id={drawerPart(drawerRoot(task.short), "harness")}
             className="av-field action-harness"
             aria-label="Agent to start"
             value={harness}
@@ -221,7 +222,7 @@ export function ActionBar({ state, task }) {
         )}
         {/* Why Start is off, whole, where it is read: the tip alone would cut it to its width. */}
         {none && (
-          <p className="action-why" id={`drawer-${task.short}-start-why`}>
+          <p className="action-why" id={drawerPart(drawerRoot(task.short), "start-why")}>
             {none}
           </p>
         )}

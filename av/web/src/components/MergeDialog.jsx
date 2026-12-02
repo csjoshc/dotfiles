@@ -1,0 +1,168 @@
+// What a Merge will do, before it runs: the pull request the server read, the owner's passkey when
+// the merge needs one, and the answer in a few lines once it came. Nothing merges before a Confirm
+// and a passkey.
+import { useEffect, useRef, useState } from "react";
+import * as api from "../api.js";
+import { confirmBody, mergeOf } from "../confirm.js";
+import { confirmId } from "../ids.js";
+import { settled } from "../state/store.js";
+import { answered, Frame, plain, refusal, saidBy, useGuard, useMounted } from "./dialogFrame.jsx";
+import { usePasskey } from "./passkey.js";
+
+// A sentence of a merge's answer that says a step after the merge was left undone or went wrong
+// (act/landing.py): the worktree kept or nothing removed (runs.teardown), a branch not deleted, the
+// checkout left alone, a task untold.
+const UNDONE = /left alone|still runs|was kept|were kept|was not|were not|nothing was|could not|did not|may have moved|not told|refused/i;
+// The answer's sentences: each ends at a full stop that a space and a capital follow. A path or a
+// version inside one has no space after its dots.
+const sentences = (text) => text.split(/(?<=\.)\s+(?=[A-Z])/).filter(Boolean);
+
+/**
+ * What a merge came to in a few lines: what merged, then each step left undone as a warning, or the
+ * sentence that tells which tasks were told to catch up. The whole answer stays behind Details.
+ */
+export function mergedSummary(pull, said) {
+  const told = sentences(said).filter((line) => line.startsWith("Told "));
+  const undone = sentences(said).filter((line) => UNDONE.test(line));
+  const lines = [{ line: `Pull request ${pull.repo} #${pull.number} merged into ${pull.base}.`, warns: false }];
+  lines.push(...undone.slice(0, 1).map((line) => ({ line, warns: true })));
+  if (undone.length > 1) lines.push({ line: `${undone.length - 1} more under Details.`, warns: true });
+  else lines.push(...told.slice(0, 1).map((line) => ({ line, warns: false })));
+  if (!undone.length && / was removed\b/.test(said)) lines.splice(1, 0, { line: "Its worktree and branch were removed.", warns: false });
+  return lines;
+}
+
+const IN_WINDOW = "Use your passkey in the window that opened: nothing merges until you do.";
+
+export function Merge({ task, dispatch }) {
+  const [read, setRead] = useState(null); // the pull request and its passkey step, as /pull answered
+  // reading, failed, ready, again (read once more after a registration), posting (the merge is
+  // out), or over once the server answered it
+  const [phase, setPhase] = useState("reading");
+  const [said, setSaid] = useState(plain("Reading the pull request…"));
+  const guard = useGuard();
+  const mounted = useMounted();
+  const passkey = usePasskey(task);
+  const run = useRef(0);
+  const tip = task.actions.find(({ verb }) => verb === "merge")?.tip;
+
+  // Read the pull request and its passkey step. `after` is what a registration just said, kept on
+  // the line in the place of the dialog's own words.
+  const load = async (after) => {
+    const at = ++run.current;
+    if (!after) {
+      setPhase("reading");
+      setSaid(plain("Reading the pull request…"));
+    }
+    const answer = await api.post("/pull", { task });
+    if (!mounted.current || run.current !== at) return;
+    const pull = mergeOf(task.id, answer);
+    if (!pull) {
+      setSaid(refusal(`The pull request could not be read: ${saidBy(answer)}`));
+      setPhase("failed");
+      return;
+    }
+    const step = pull.passkey;
+    setRead(pull);
+    if (after) setSaid(after);
+    else if (!step || step.ready) setSaid(plain(step?.ready || "The server did not say how a merge is confirmed."));
+    else if (!step.registered) setSaid(plain("A merge needs your passkey, and none is registered yet."));
+    else setSaid(plain("Nothing merges until you press Confirm merge and use your passkey."));
+    guard.arm();
+    setPhase("ready");
+  };
+  useEffect(() => {
+    load();
+  }, []);
+
+  const step = read?.passkey;
+  const off = !step || Boolean(step.ready);
+  const registers = !off && !step.registered;
+  const label = registers ? "Register a passkey" : "Confirm merge";
+  const nothing = registers ? "nothing was registered" : "nothing was merged";
+  // The window may be opened again at once: only a first press waits for the dialog to be read.
+  const held = passkey.phase === "idle" && guard.held;
+
+  const merge = async () => {
+    setPhase("posting");
+    setSaid(plain(""));
+    const answer = await api.post("/merge", { task, ...confirmBody(read) });
+    if (!mounted.current) return void dispatch(settled(task.uid, "merge", saidBy(answer), answer?.done === true));
+    if (answer?.done === true) {
+      // Merged: the pull's state is what gh made it, and the answer is told in a few lines.
+      setRead((was) => ({ ...was, pull: { ...was.pull, state: "merged" } }));
+      setSaid({ ...answered(answer), summary: mergedSummary(read.pull, saidBy(answer)) });
+    } else setSaid(answered(answer));
+    setPhase("over");
+  };
+  // Whatever a registration came to, the pull request is read again: its challenges are spent. So
+  // are those of a passkey window closed until its time ran out, which merges nothing.
+  const again = (after) => {
+    setPhase("again");
+    load(after);
+  };
+  // The window closed and the server could not be asked what it did: the dialog cannot say either.
+  const unasked = (why) => refusal(`The server could not be asked whether your passkey was given (${why}): ${nothing}.`);
+  const registered = (came) => again("unasked" in came ? unasked(came.unasked) : answered(came.answer));
+  const given = (came) => {
+    if ("unasked" in came) return again(unasked(came.unasked));
+    if (came.lapsed) return again(plain("No passkey was given before its time ran out: nothing was merged."));
+    return merge();
+  };
+  const confirm = () => {
+    if (phase !== "ready" || held) return;
+    const opened = registers ? passkey.open(step.register, registered) : passkey.open(step.ticket, given);
+    setSaid(
+      opened
+        ? plain(registers ? "Register your passkey in the window that opened." : IN_WINDOW)
+        : refusal(`The browser opened no passkey window. Allow pop-ups for this page, then press ${label} again.`),
+    );
+  };
+  const unanswered = passkey.phase === "unanswered" && phase === "ready";
+  const busy = { again: "Reading the pull request…", posting: "Merging…" };
+  return (
+    <Frame
+      name="merge"
+      title={said.summary ? `Merged ${task.id}` : `Merge ${task.id}?`}
+      task={task}
+      dispatch={dispatch}
+      safe="Close"
+      said={unanswered ? plain(`No passkey was given: ${nothing}. Press ${label} to open the window again.`) : said}
+      retry={phase === "failed" ? () => load() : null}
+      effects={read && tip ? confirmId("merge", "note") : ""}
+      confirm={
+        ["ready", "again", "posting"].includes(phase) && {
+          id: confirmId("merge", registers ? "register" : "go"),
+          label,
+          busy: busy[phase] ?? (passkey.phase === "window" ? "Waiting for your passkey…" : ""),
+          off: off || (phase === "ready" && held),
+          held: !off && phase === "ready" && held,
+          describedBy: confirmId("merge", off ? "said" : "pull"),
+          press: confirm,
+        }
+      }
+    >
+      {read && (
+        <>
+          <dl id={confirmId("merge", "pull")} className="confirm-facts">
+            <dt>Pull request</dt>
+            <dd>
+              {read.pull.repo} #{read.pull.number}
+            </dd>
+            <dt>Title</dt>
+            <dd>{read.pull.title}</dd>
+            <dt>Into</dt>
+            <dd>{read.pull.base}</dd>
+            <dt>State</dt>
+            <dd>{read.pull.state}</dd>
+          </dl>
+          {tip && (
+            <p id={confirmId("merge", "note")} className="confirm-note">
+              {tip}
+            </p>
+          )}
+        </>
+      )}
+    </Frame>
+  );
+}

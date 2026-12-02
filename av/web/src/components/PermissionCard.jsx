@@ -5,6 +5,7 @@
 // one shown is said in words.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { runAction } from "../actions.js";
+import { drawerPart, drawerRoot } from "../ids.js";
 import { ANSWERS, Action } from "./ActionBar.jsx";
 import { useFocusKept } from "./focus.js";
 import { GUARD } from "./guard.js";
@@ -51,7 +52,7 @@ export function PermissionCard({ state, task }) {
   const first = useRef(request.id); // the request the card was first drawn for
   const [read, setRead] = useState(null); // the request that has been shown long enough to answer
   const watch = useFocusKept(root);
-  const id = `drawer-${task.short}-permission`;
+  const id = drawerPart(drawerRoot(task.short), "permission");
   const running = state.pending[task.uid] ?? [];
   const held = read !== request.id;
 

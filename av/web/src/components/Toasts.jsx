@@ -2,6 +2,7 @@
 // left it): one line each, kept until its close is pressed or, for a refused press, until its
 // button is pressed again, which the store takes as the refusal answered. A refusal the pressed
 // view tells beside its button (`inline`, the attention panel's fix) is not repeated here.
+import { drawerPart, drawerRoot } from "../ids.js";
 import { dismissNotice, taskOf } from "../state/store.js";
 import { CROSS } from "./icons.js";
 import "./Toasts.css";
@@ -17,7 +18,8 @@ export function Toasts({ state, dispatch }) {
     // The focus the closed line's button held goes to the next line's, else to the button that
     // was refused, else to the list: never to the page.
     const next = (line.nextElementSibling ?? line.previousElementSibling)?.querySelector("button");
-    const pressed = document.getElementById(`drawer-${taskOf(state, refusal.uid)?.short}-action-${refusal.verb}`);
+    const short = taskOf(state, refusal.uid)?.short;
+    const pressed = document.getElementById(drawerPart(drawerRoot(short), `action-${refusal.verb}`));
     (next ?? pressed ?? line.parentElement).focus();
     dispatch(dismissNotice(refusal));
   };

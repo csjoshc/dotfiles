@@ -4,6 +4,7 @@
 // Every entry's text is drawn as text, never as markup. The feed holds the bottom while the owner
 // reads there; scrolled up it keeps its place and offers the jump to what came in.
 import { useEffect, useRef, useState } from "react";
+import { drawerPart, drawerRoot } from "../ids.js";
 import "./ActivityFeed.css";
 
 // How close to the bottom, in pixels, the feed still counts as reading what is newest.
@@ -139,7 +140,7 @@ export function ActivityFeed({ state, task, quiet = false }) {
             {entry.kind === "tool" ? (
               <ToolLine entry={entry} />
             ) : entry === brief ? (
-              <BriefLine entry={entry} id={`drawer-${task.short}-brief`} />
+              <BriefLine entry={entry} id={drawerPart(drawerRoot(task.short), "brief")} />
             ) : (
               <span className="feed-text">{entry.text}</span>
             )}

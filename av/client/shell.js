@@ -9,6 +9,7 @@ import {
   bridgeMessage, cutPassage, drawMarks, highlightMessage, initMessage, keepsRoute, linesOf, modeMessage, onMoved,
   pickKey, pickTarget, quoteRequest, readElement, requestFor, shownText, themeMessage,
 } from "./capture.js";
+import { mountTextSize } from "./shell/text_size.js";
 
 // The server serves this file from /p/<signed id>/client/, so its own URL names the page it
 // belongs to. The signed id is the page's whole capability: every call goes under it.
@@ -403,37 +404,11 @@ helpDialog.addEventListener("click", (e) => { if (e.target === helpDialog) helpD
 
 // The header's text size: the root's font size as a per cent, 80 to 150 in steps of 10, kept in the
 // page origin's storage. Every size of a page's text is in rem, so it follows; the panel, in px, is
-// left alone. The board brings its own, with its keys (web/src/zoom.js, the same steps), into the same
-// place; a framed page's text is the frame's, and the server hides the place there.
+// left alone. The board brings its own, with its keys, into the same place; a framed page's text is
+// the frame's, and the server hides the place there. The steps are one module (zoom_steps.js), which
+// the board takes too (web/src/zoom.js).
 const textSlot = document.querySelector("#av-text");
-if (!document.querySelector("#board-root") && !textSlot.hidden) {
-  const TEXT_KEY = "av-text-size";
-  const [LEAST, MOST, STEP_BY] = [80, 150, 10];
-  let size = Number.parseInt(localStorage.getItem(TEXT_KEY), 10);
-  if (!(size >= LEAST && size <= MOST && size % STEP_BY === 0)) size = 100;
-  const button = (id, label, tip) => {
-    const made = document.createElement("button");
-    Object.assign(made, { id, type: "button", className: "av-icon", textContent: label, title: tip });
-    made.setAttribute("aria-label", tip);
-    textSlot.append(made);
-    return made;
-  };
-  const smaller = button("zoom-out", "A−", "Make the text smaller");
-  const reset = button("zoom-reset", "100%", "Back to the text's own size");
-  const larger = button("zoom-in", "A+", "Make the text larger");
-  const showSize = () => {
-    document.documentElement.style.fontSize = size === 100 ? "" : `${size}%`;
-    reset.textContent = `${size}%`;
-    smaller.setAttribute("aria-disabled", String(size <= LEAST));
-    larger.setAttribute("aria-disabled", String(size >= MOST));
-    if (size === 100) localStorage.removeItem(TEXT_KEY); else localStorage.setItem(TEXT_KEY, String(size));
-  };
-  const step = (by) => { size = Math.min(MOST, Math.max(LEAST, size + by * STEP_BY)); showSize(); };
-  smaller.addEventListener("click", () => step(-1));
-  larger.addEventListener("click", () => step(1));
-  reset.addEventListener("click", () => { size = 100; showSize(); });
-  showSize();
-}
+if (!document.querySelector("#board-root") && !textSlot.hidden) mountTextSize(textSlot);
 
 // The panel's edge: dragged, or moved by the arrow keys. The stylesheet holds the limits, so the
 // width asked for is set as it is, and what is kept and said is the width the panel then has.

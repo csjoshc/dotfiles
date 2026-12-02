@@ -10,11 +10,12 @@ import { startBody } from "../confirm.js";
 import { pageStops } from "./focus.js";
 import { Tip } from "./Tool.jsx";
 import { useStartPlan } from "./useStartPlan.js";
+import { cardId as cardName, cardPart } from "../ids.js";
 
 export function Summary({ task, blockers = [], close }) {
   // `answer` is the one primary that is no action of the view: it opens the permission request.
   const action = task.actions.find((each) => each.verb === task.primary);
-  const cardId = `card-${task.short}`;
+  const cardId = cardName(task.short);
   // For a start the button names the verb its press posts, which the harness the plan picks first
   // decides: Trust and start when that one asks to trust a folder, though the task's own does not.
   const starting = STARTS.includes(task.primary);
@@ -23,7 +24,7 @@ export function Summary({ task, blockers = [], close }) {
   const words = posted ? plan.verbs?.[posted.verb] : null;
   // What a press changes, said before it as the action bar says it: the tip of the verb pressed.
   const tip = words?.tip ?? action?.tip ?? "";
-  const buttonId = `card-${task.short}-action-${task.primary}`;
+  const buttonId = cardPart(task.short, `action-${task.primary}`);
   return (
     <Popover.Portal>
       <Popover.Positioner
