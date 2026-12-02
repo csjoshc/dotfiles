@@ -107,13 +107,23 @@ def dt_remote(home: Path, alias: str, host: str) -> None:
     config.write_text(f"Host {alias}\n    HostName {host}\n    User josh\n    StrictHostKeyChecking yes\nHost *\n")
 
 
+def assert_local_resume(command: list[str], folder: Path) -> None:
+    python, flag, _, directory, device, inode, *resume = command
+    identity = folder.stat()
+    assert (python, flag) == (sys.executable, "-c")
+    assert (directory, int(device), int(inode)) == (str(folder), identity.st_dev, identity.st_ino)
+    assert resume == ["codex", "resume", SESSION]
+
+
 @pytest.mark.pure
 def test_a_local_link_opens_its_command(desk, tmp_path):
     folder = worktree(tmp_path)
     link = session_link(IDENTITY, folder, "codex", SESSION)
     assert helper.main(["--window", link]) == 0
     # The launcher's own words, then the link's command, each word an argument of its own.
-    assert desk.runner.calls == [[desk.emulator, "-e", "sh", "-c", f"cd '{folder}' && codex resume {SESSION}"]]
+    (opened,) = desk.runner.calls
+    assert opened[:2] == [desk.emulator, "-e"]
+    assert_local_resume(opened[2:], folder)
     assert desk.replaced == []
 
 

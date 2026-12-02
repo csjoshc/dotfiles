@@ -19,7 +19,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from attach_cli_test import helper, logged, make_desk, worktree
+from attach_cli_test import assert_local_resume, helper, logged, make_desk, worktree
 from attach_support import IDENTITY, SESSION, session_link
 from avlib import attach
 
@@ -65,7 +65,7 @@ def env(tmp_path):
     codex.write_text('#!/bin/sh\n{ pwd -P; printf "%s\\n" "$@"; } >"$OUT"\n')
     codex.chmod(0o755)
     home = tmp_path / "another home"
-    return {"PATH": f"{codex.parent}:/bin:/usr/bin", "OUT": str(tmp_path / "out"), "HOME": str(home)}
+    return {"PATH": f"{codex.parent}:/bin:/usr/bin", "OUT": str(tmp_path / "out"), "HOME": str(home), "COLUMNS": "4096"}
 
 
 def written(folder: str | Path) -> str:
@@ -88,8 +88,6 @@ def run(words: list[str], env: dict[str, str], typed: str = "") -> tuple[str, st
 
 
 def test_a_link_runs_in_the_folder_that_was_judged(desk, disk, env):
-    command = ["sh", "-c", f"cd '{disk.task}' && codex resume {SESSION}"]
-
     # Dots after a symlink that points one level into the worktree. Followed as the disk has them they lead
     # to the worktree, which is known; cancelled in the text, as a shell's `cd` cancels them, they lead to
     # the clone, which is none. The link runs with no question, so it runs in the folder that was judged.
@@ -97,7 +95,8 @@ def test_a_link_runs_in_the_folder_that_was_judged(desk, disk, env):
     assert helper.main(["--window", dotted]) == 0
     handed = desk.runner.calls[-1][2:]
     assert run(handed, env)[1] == str(disk.task)
-    assert handed == command
+    assert_local_resume(handed, disk.task)
+    command = handed
     # Pasted in a terminal, the same command takes the helper's place.
     desk.terminal = True
     assert helper.main([dotted]) == 0
