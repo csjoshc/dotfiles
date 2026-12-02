@@ -42,7 +42,7 @@ press the state does not offer is refused with the state named, so a stale page 
   (plans.cancelling), and its Cancel dialog names them. Reopen opens it again, its worktree brought back when it
   has a run, and a plan's epic the tickets closed with that reason (plans.reopened).
 
-While an agent runs, its task's update time moves once an hour (`HEARTBEAT`), so the sweep's
+While an agent runs, its task's update time moves once an hour (`lifecycle.HEARTBEAT`), so the sweep's
 stale-claim rule never releases a task whose agent is alive.
 
 A fix of Needs attention (`_CALLS`) is one bd call, undone by bd itself, which is why one press runs it.

@@ -35,6 +35,7 @@ no lock.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -304,6 +305,22 @@ def doc_event(path: Path, raw: bytes) -> dict[str, Any]:
     return event
 
 
+def tell_doc_event(path: Path, send: Callable[[dict[str, Any]], None], raw: bytes | None = None) -> bool:
+    """Build a riddle note's `doc` event outside the write lock and call `send(event)` under it,
+    only while the thoughts file is still at the revision seen before the build. Returns False without
+    calling `send` if the file's layout is not (or is no longer) `riddle`."""
+    held = path.read_bytes() if raw is None else raw
+    while riddle_sent.layout(held) == "riddle":
+        before = _revision(path)
+        event = doc_event(path, held)
+        with store.transaction(path):
+            if _revision(path) == before:
+                send(event)
+                return True
+        held = path.read_bytes()
+    return False
+
+
 def tell_doc(signed: str, path: Path) -> None:
     """Sends the page `signed` names the `doc` event of its file, `path`. Raises what the file's
     read raises.
@@ -317,11 +334,5 @@ def tell_doc(signed: str, path: Path) -> None:
     if riddle_sent.layout(raw) != "riddle":
         deliver.publish(signed, "doc", doc_event(path, raw))
         return
-    while True:
-        before = _revision(path)
-        event = doc_event(path, raw)
-        with store.transaction(path):
-            if _revision(path) == before:
-                deliver.publish(signed, "doc", event)
-                return
-        raw = path.read_bytes()
+    if not tell_doc_event(path, lambda event: deliver.publish(signed, "doc", event), raw=raw):
+        deliver.publish(signed, "doc", doc_event(path, path.read_bytes()))

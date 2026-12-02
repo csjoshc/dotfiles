@@ -167,19 +167,20 @@ def drawn(path: Path) -> tuple[dict[str, Any], str]:
     return {"html": html, **read}, ""
 
 
+def _deliver_riddle(page_ids: list[str], seqs: dict[str, int], event: dict[str, Any]) -> None:
+    with _SENDING:
+        for page_id in page_ids:
+            if seqs[page_id] < _SENT_SEQ.get(page_id, 0):
+                continue
+            _SENT.pop(page_id, None)
+            _SENT_SEQ[page_id] = seqs[page_id]
+            deliver.publish(core.sign(page_id), "doc", event)
+
+
 def _publish(page_ids: list[str], path: Path) -> None:
     """Render `path` once outside `_SENDING` and deliver one `doc` event to each page in `page_ids`
     that has not already been sent this revision (or a newer publish)."""
     if not page_ids:
-        return
-    if riddle_sent.layout(path.read_bytes()) == "riddle":
-        with _SENDING:
-            for page_id in page_ids:
-                seq = _STARTED.get(page_id, 0) + 1
-                _STARTED[page_id] = _SENT_SEQ[page_id] = seq
-                _SENT.pop(page_id, None)
-        for page_id in page_ids:
-            riddle.tell_doc(core.sign(page_id), path)
         return
     with _SENDING:
         seqs: dict[str, int] = {}
@@ -187,15 +188,20 @@ def _publish(page_ids: list[str], path: Path) -> None:
             seq = _STARTED.get(page_id, 0) + 1
             _STARTED[page_id] = seq
             seqs[page_id] = seq
+    raw = path.read_bytes()
+    if riddle_sent.layout(raw) == "riddle" and riddle.tell_doc_event(
+        path, lambda event: _deliver_riddle(page_ids, seqs, event), raw=raw
+    ):
+        return
     shown, rendered = drawn(path)
     event = {**shown, "layout": "plain"}
     with _SENDING:
         for page_id in page_ids:
             if seqs[page_id] < _SENT_SEQ.get(page_id, 0):
                 continue
+            _SENT_SEQ[page_id] = seqs[page_id]
             if not rendered or _SENT.get(page_id) != rendered:
                 _SENT[page_id] = rendered
-                _SENT_SEQ[page_id] = seqs[page_id]
                 deliver.publish(core.sign(page_id), "doc", event)
 
 
