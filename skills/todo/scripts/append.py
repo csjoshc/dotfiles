@@ -39,7 +39,7 @@ def table(text: str) -> tuple[list[str], list[tuple[int, str, list[str]]]]:
     rows: list[tuple[int, str, list[str]]] = []
     fenced = False
     for index, line in enumerate(text.splitlines()):
-        if line.startswith("```"):
+        if plan_io.is_fence(line):
             fenced = not fenced
         if fenced:
             continue

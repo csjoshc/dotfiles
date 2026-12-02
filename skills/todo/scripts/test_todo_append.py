@@ -24,6 +24,7 @@ drive_ops = importlib.import_module("drive_ops")
 sync = importlib.import_module("sync")
 hand_built = importlib.import_module("hand_built")
 append = importlib.import_module("append")
+cancel = importlib.import_module("cancel")
 
 edit, ticket, snapshot = hand_built.edit, hand_built.ticket, hand_built.snapshot
 NOW = hand_built.NOW
@@ -136,6 +137,30 @@ def gathered(root, monkeypatch):
         lambda facts: calls.append((facts, (root / hand_built.DAG).read_text())))
     monkeypatch.setattr(append, "datetime", Clock)
     return calls
+
+
+@pytest.mark.pure
+def test_an_indented_fence_hides_its_sample_rows_from_every_dag_read():
+    # A plan documents its table shape with an example fenced inside a list; those rows are not tickets.
+    plan = (
+        "1. Paste this shape:\n"
+        "   ```md\n"
+        "| Ticket | Intent |\n"
+        "|---|---|\n"
+        "| Z | sample |\n"
+        "   ```\n"
+        "\n"
+        "| Ticket | Intent |\n"
+        "|---|---|\n"
+        "| A | One |\n"
+    )
+    _, rows = plan_io.scan_dag(plan)
+    assert [row[0] for row in rows] == ["A"]
+    columns, found = append.table(plan)
+    assert columns == ["ticket", "intent"] and [row[1] for row in found] == ["A"]
+    marked = cancel.dag_marked(plan, {"A": "(cancelled)"})
+    assert "| A | One (cancelled) |" in marked
+    assert "| Z | sample |" in marked
 
 
 @pytest.mark.pure
