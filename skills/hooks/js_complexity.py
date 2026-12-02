@@ -349,6 +349,8 @@ def _record_js_func(
     tokens: list[_Tok], name: str | None, fn_start: int, body_start: int, body_end: int, parent: str, out: list[_JsFunc],
 ) -> None:
     inner_parent = parent
+    # An unnamed function is walked but not scored: its branches are counted in its nearest named
+    # ancestor, which skips only the functions recorded here, so scoring it too would count twice.
     if name:
         inner_parent = _qualified(parent, name)
         out.append(_JsFunc(inner_parent, fn_start, body_start, body_end))

@@ -245,9 +245,15 @@ def test_pr_create_links_the_pull_request_to_its_plan():
     assert shown.value.code == 0
 
 
-def test_verb_and_sync_modules_do_not_import_todo_or_take_helper_injection():
+def test_every_runtime_module_but_the_entry_imports_no_todo_and_takes_no_helper():
+    # red-first: exempt a widened guard; none of these modules imported todo at base either.
     scripts = Path(__file__).resolve().parent
-    for name in ("append.py", "cancel.py", "sync.py"):
+    # todo.py is the one entry; the fixtures it tests with are its callers, not its layers.
+    names = sorted(path.name for path in scripts.glob("*.py")
+                   if path.name != "todo.py" and not path.name.startswith("test_")
+                   and path.stem not in {"fake_beads", "hand_built"})
+    assert {"append.py", "cancel.py", "sync.py", "plan_io.py", "drive_ops.py", "beads.py"} <= set(names)
+    for name in names:
         tree = ast.parse((scripts / name).read_text())
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
