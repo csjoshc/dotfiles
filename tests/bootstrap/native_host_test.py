@@ -18,6 +18,7 @@ ExecStart=%h/.local/bin/paseo daemon run
 Restart=always
 RestartSec=10s
 OOMPolicy=continue
+OOMScoreAdjust=-900
 
 [Install]
 WantedBy=default.target
