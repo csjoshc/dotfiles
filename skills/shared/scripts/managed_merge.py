@@ -1,0 +1,441 @@
+#!/usr/bin/env python3
+"""Merge a pull request only for a candidate whose inputs already passed, serialized on this machine.
+
+The candidate is Git's own merge commit for the current base tip and the pull's current head tip
+(`git merge-tree --write-tree`, so no cached "mergeable" preview is trusted). It is checked against the
+test-impact records: every unit whose inputs the candidate would change needs a passing run on the
+candidate's own content. Evidence is content-based, so an unrelated advance of the base reuses the
+feature's records; a changed or unrecorded input refuses and names the stale units and a command that
+runs them in an isolated checkout.
+
+A candidate that changes `av/web/src/` also needs a passing board smoke log for the candidate tree:
+a longrun log whose command is `[managed_merge] board_smoke` in `test-impact.toml`, with its exit 0,
+at least one test passed and none skipped.
+
+All local merges into one GitHub repository and base share one advisory lock, taken from a state
+directory keyed by both, so linked worktrees and separate checkouts on the host queue behind each other.
+The lock is held only while the refs are refreshed, evidence is checked and the merge is submitted; AV
+releases it before its cleanup, and a staged terminal command holds it only once the user runs it.
+Before submitting, the refs are read again: a base or head that moved since the check invalidates it.
+The merge call pins the head (`--match-head-commit`); GitHub has no expected-base parameter, so a web
+merge or a merge from another machine can still race this one.
+
+A durable marker per repository and base records a submission until its outcome is known. A marker left
+by a lost answer or an interrupted request blocks every later managed merge for that base until gh says
+the pull merged or closed; an open pull is not proof that the request failed. To recover a permanently
+unknown operation, check the pull in GitHub and remove the marker the refusal names.
+
+Usage:
+  managed_merge.py check <pr> [--repo owner/name] [--base main]
+  managed_merge.py merge <pr> [--repo owner/name] [--base main] [--head SHA]
+  managed_merge.py validate <pr> [--repo owner/name] [--base main] [--dir DIR]
+  managed_merge.py resolve <pr> [--repo owner/name]
+
+`merge --head SHA` is what AV passes after its passkey authorized that head; without it the head read
+under the lock is the one merged. Any `gh pr merge` option that would change which commit lands
+(`--squash`, `--rebase`, `--auto`, `--admin`) is refused: they bypass the candidate this checked.
+"""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import impact
+
+BOARD_SOURCE = "av/web/src/"
+DEFAULT_SMOKE = ["uv", "run", "pytest", "-q", "-n", "4", "tests/av/board_ui", "-m", "board_smoke"]
+CONFIG = "test-impact.toml"
+
+GIT_TIMEOUT = 120
+GH_TIMEOUT = 180
+LONGRUN = re.compile(r"^longrun: \S+ in (.+?): (.*)$")
+PASSED = re.compile(r"\b[1-9]\d* passed\b")  # a run with none passed proved nothing
+SKIPPED = re.compile(r"\b[1-9]\d* skipped\b")
+
+
+class Refused(Exception):
+    """The candidate may not merge; the message says why and what to run."""
+
+
+@dataclass
+class Check:
+    """What one candidate looks like: its identities, stale units, board proof and refusals."""
+    base: str
+    head: str
+    tree: str
+    stale: dict[str, list[str]] = field(default_factory=dict)
+    board: bool = False
+    smoke: Path | None = None
+    problems: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Result:
+    """Whether the merge call ran and what came of it."""
+    merged: bool
+    said: str
+
+
+def git(root: Path, *args: str, timeout: float = GIT_TIMEOUT) -> str:
+    proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=timeout)
+    if proc.returncode:
+        raise Refused(f"git {' '.join(args)} failed: {proc.stderr.strip()[:300]}")
+    return proc.stdout.strip()
+
+
+def gh(root: Path, *args: str, timeout: float = GH_TIMEOUT) -> subprocess.CompletedProcess[str]:
+    # gh reads the repository from its working directory; unlike git, it has no `-C` flag.
+    return subprocess.run(["gh", *args], cwd=str(root), capture_output=True, text=True, timeout=timeout)
+
+
+def slug(project: Path, repo: str | None = None) -> str:
+    """The repository's owner/name, from `--repo` or gh, since the lock spans every local checkout."""
+    if repo:
+        return repo
+    proc = gh(project, "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner")
+    if proc.returncode or not proc.stdout.strip():
+        raise Refused(f"cannot name the GitHub repository: {proc.stderr.strip()[:200] or 'gh gave no answer'}")
+    return proc.stdout.strip()
+
+
+def base_of(project: Path, pr: str, base: str | None = None) -> str:
+    """The pull's base branch, from `--base` or gh."""
+    if base:
+        return base
+    proc = gh(project, "pr", "view", pr, "--json", "baseRefName", "--jq", ".baseRefName")
+    if proc.returncode or not proc.stdout.strip():
+        raise Refused(f"cannot read pull request {pr}'s base: {proc.stderr.strip()[:200] or 'gh gave no answer'}")
+    return proc.stdout.strip()
+
+
+def key(repository: str, base: str) -> str:
+    return hashlib.blake2b(f"{repository}\0{base}".encode(), digest_size=16).hexdigest()
+
+
+def state_dir() -> Path:
+    """Where the host keeps the locks and markers; read per call, so a test's XDG_STATE_HOME holds."""
+    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "managed-merge"
+
+
+def lock_path(repository: str, base: str) -> Path:
+    return state_dir() / f"{key(repository, base)}.lock"
+
+
+def marker_path(repository: str, base: str) -> Path:
+    return state_dir() / f"{key(repository, base)}.pending"
+
+
+def _private(path: Path) -> int:
+    """Open a state file for locking; refuse one another user could have planted."""
+    state_dir().mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    st = os.fstat(fd)
+    if st.st_uid != os.getuid() or st.st_nlink != 1:
+        os.close(fd)
+        raise Refused(f"the merge lock {path} is not a private file; remove it and rerun")
+    return fd
+
+
+class Lock:
+    """One repository and base, host-wide; the kernel drops it when its holder exits."""
+
+    def __init__(self, repository: str, base: str, label: str) -> None:
+        self.path, self.label, self.fd = lock_path(repository, base), label, -1
+
+    def __enter__(self) -> Lock:
+        self.fd = _private(self.path)
+        try:
+            fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            held = os.pread(self.fd, 4096, 0).decode(errors="replace").strip() or "another merge"
+            print(f"managed-merge: waiting for {self.label} (held by {held})", file=sys.stderr, flush=True)
+            fcntl.flock(self.fd, fcntl.LOCK_EX)
+        os.ftruncate(self.fd, 0)
+        os.pwrite(self.fd, self.label.encode(), 0)
+        return self
+
+    def __exit__(self, *_: Any) -> None:
+        os.ftruncate(self.fd, 0)
+        fcntl.flock(self.fd, fcntl.LOCK_UN)
+        os.close(self.fd)
+
+
+def fetch(project: Path, base: str, pr: str) -> tuple[str, str]:
+    """(base tip, head tip) read from origin now, into refs no branch of a checkout moves."""
+    git(project, "fetch", "--quiet", "--no-tags", "origin", f"+refs/heads/{base}:refs/remotes/origin/{base}")
+    git(project, "fetch", "--quiet", "--no-tags", "origin", f"+refs/pull/{pr}/head:refs/managed-merge/pr-{pr}")
+    return (git(project, "rev-parse", f"refs/remotes/origin/{base}"),
+            git(project, "rev-parse", f"refs/managed-merge/pr-{pr}"))
+
+
+def candidate_tree(project: Path, base: str, head: str) -> str:
+    """Git's merge tree of the two tips; a conflict refuses with git's own words."""
+    proc = subprocess.run(["git", "-C", str(project), "merge-tree", "--write-tree", "--messages", base, head],
+                          capture_output=True, text=True, timeout=GIT_TIMEOUT)
+    if proc.returncode == 1:
+        conflicts = " ".join(line.split(maxsplit=1)[-1] for line in proc.stdout.splitlines()[1:] if line.strip())
+        raise Refused(f"the candidate has merge conflicts: {conflicts[:400] or 'git named none'}")
+    if proc.returncode:
+        raise Refused(f"git could not build the candidate merge tree: {proc.stderr.strip()[:300]}")
+    return proc.stdout.splitlines()[0].strip()
+
+
+def board_changed(project: Path, base: str, tree: str) -> bool:
+    """Whether the candidate changes the board's source, compared with the base tip."""
+    code = subprocess.run(["git", "-C", str(project), "diff", "--quiet", base, tree, "--", BOARD_SOURCE],
+                          capture_output=True).returncode
+    if code > 1:
+        raise Refused("git could not compare the candidate with its base")
+    return code == 1
+
+
+def smoke_command(project: Path) -> list[str]:
+    """The board smoke command `test-impact.toml` selects for merge candidates."""
+    text = impact.settings(project)
+    if text is None:
+        return DEFAULT_SMOKE
+    configured = tomllib.loads(text).get("managed_merge", {}).get("board_smoke")
+    return [str(word) for word in configured] if configured else DEFAULT_SMOKE
+
+
+def smoke_log(project: Path, tree: str) -> Path | None:
+    """The newest finished log of the board smoke command that ran on `tree`, passed and skipped nothing."""
+    logs = project / ".agent-local/logs"
+    if not logs.is_dir():
+        return None
+    wanted = smoke_command(project)
+    for log in sorted(logs.glob("*.log"), key=lambda path: path.stat().st_mtime, reverse=True):
+        with log.open(errors="replace") as stream:
+            state, command = stream.readline().strip(), stream.readline().rstrip("\n")
+        match = LONGRUN.match(command)
+        if state != f"state={tree}" or not match:
+            continue
+        try:
+            argv = shlex.split(match[2])
+        except ValueError:
+            continue
+        if os.path.realpath(match[1]) != os.path.realpath(project) or argv != wanted:
+            continue
+        sidecar = log.with_name(log.name + ".exit")
+        if not sidecar.is_file() or sidecar.read_text().strip() != "0":
+            continue
+        text = log.read_text(errors="replace")
+        if PASSED.search(text) and not SKIPPED.search(text):
+            return log
+    return None
+
+
+def check(project: Path, pr: str, base_sha: str, head_sha: str) -> Check:
+    """Everything the candidate for these two tips needs, without writing to a checkout."""
+    found = Check(base=base_sha, head=head_sha, tree=candidate_tree(project, base_sha, head_sha))
+    stale = impact.stale_units(project, found.tree)
+    if stale is None:
+        found.problems.append(f"{CONFIG} names no test-impact units, so the candidate has no evidence to check")
+    found.stale = stale or {}
+    if found.stale:
+        found.problems.append(stale_message(found.stale))
+    found.board = board_changed(project, base_sha, found.tree)
+    if found.board:
+        found.smoke = smoke_log(project, found.tree)
+        if found.smoke is None:
+            found.problems.append(smoke_message(project, found.tree))
+    return found
+
+
+def stale_message(stale: dict[str, list[str]]) -> str:
+    named = "\n  ".join(f"{name}: {', '.join(why[:2]) or 'no passing run recorded'}"
+                        for name, why in sorted(stale.items())[:20])
+    return (f"{len(stale)} test-impact unit(s) would change with this candidate and have no passing run "
+            f"on its content:\n  {named}")
+
+
+def smoke_message(project: Path, tree: str) -> str:
+    command = " ".join(shlex.quote(word) for word in smoke_command(project))
+    return (f"the candidate changes {BOARD_SOURCE}, so it needs a passing board smoke log for tree "
+            f"{tree}: none in {project / '.agent-local/logs'} (zero skipped).\nRun:\n"
+            f"  ~/dotfiles/skills/shared/scripts/longrun.sh start board-ui -- {command}")
+
+
+def isolated(project: Path, check_: Check, directory: Path) -> str:
+    """The command that runs the candidate's stale units in a checkout of its own, warming its records."""
+    # A machine with no git identity still gets the candidate commit: it is a name this command owns.
+    commit = git(project, "-c", "user.name=managed-merge", "-c", "user.email=managed-merge@localhost",
+                 "commit-tree", check_.tree, "-p", check_.base, "-p", check_.head,
+                 "-m", f"managed-merge candidate for {check_.head[:12]}")
+    units = " ".join(shlex.quote(name) for name in sorted(check_.stale))
+    impact_script = Path(__file__).resolve().parent / "impact.py"
+    return (f"git -C {shlex.quote(str(project))} worktree add --detach {shlex.quote(str(directory))} {commit}\n"
+            f"cd {shlex.quote(str(directory))} && python3 -B {shlex.quote(str(impact_script))} run {units}\n"
+            f"git -C {shlex.quote(str(project))} worktree remove {shlex.quote(str(directory))}")
+
+
+def refusals(found: Check, project: Path, directory: Path | None = None) -> list[str]:
+    """What `check` found, each stale refusal followed by the isolated command that repairs it."""
+    if not found.stale:
+        return list(found.problems)
+    where = directory or Path(tempfile.mkdtemp(prefix="managed-merge-candidate-"))
+    return [problem for problem in found.problems if problem != stale_message(found.stale)] + [
+        stale_message(found.stale), "Check the candidate in isolation, without touching a checkout:\n  "
+        + isolated(project, found, where).replace("\n", "\n  ")]
+
+
+def submit(project: Path, pr: str, base: str, head: str) -> Result:
+    """The head-pinned merge call itself; a lost or ambiguous answer keeps the marker that blocks."""
+    number = pr.lstrip("#")
+    if not number.isdigit():
+        return Result(False, "a managed merge names the number of the pull request")
+    try:
+        proc = gh(project, "pr", "merge", number, "--merge", "--match-head-commit", head)
+    except subprocess.TimeoutExpired:
+        return Result(False, f"gh did not answer within {GH_TIMEOUT} seconds: it is not known whether "
+                             f"pull request #{number} merged. Check it before trying again")
+    except OSError as e:
+        return Result(False, f"gh could not be started: {e.strerror or e}")
+    said = (proc.stdout.strip() or proc.stderr.strip())[:500]
+    return Result(not proc.returncode, said or f"gh exited {proc.returncode}")
+
+
+def pull_state(project: Path, pr: str) -> str:
+    """gh's state for the pull (OPEN, MERGED, CLOSED), or "" when it cannot be read."""
+    proc = gh(project, "pr", "view", pr, "--json", "state", "--jq", ".state")
+    return proc.stdout.strip() if proc.returncode == 0 else ""
+
+
+def blocked_by_marker(project: Path, pr: str, marker: Path) -> str | None:
+    """Why an earlier submission still blocks this one, or None after gh confirmed its outcome.
+
+    A marker whose pull is still open is not proof that the earlier request failed: GitHub may have
+    accepted it and lost the answer, or the answer may have arrived after the process died."""
+    try:
+        recorded = json.loads(marker.read_text())
+    except (OSError, ValueError):
+        return (f"an earlier managed merge left {marker} and its record cannot be read: check the pull in "
+                "GitHub, then remove that file")
+    state = pull_state(project, str(recorded.get("pr", pr)))
+    if state in {"MERGED", "CLOSED"}:
+        marker.unlink(missing_ok=True)
+        return None
+    return (f"an earlier managed merge of #{recorded.get('pr', pr)} into {recorded.get('base', '')} has no "
+            f"confirmed outcome (gh says {state or 'nothing'}), so nothing is submitted. Check the pull in "
+            f"GitHub; once its outcome is known, remove {marker} or run:\n"
+            f"  managed_merge.py resolve {recorded.get('pr', pr)}")
+
+
+def merge(project: Path, pr: str, base: str | None = None, head: str | None = None,
+          repo: str | None = None) -> Result:
+    """Check and submit one candidate under the repository-and-base lock."""
+    repository, branch = slug(project, repo), base_of(project, pr, base)
+    lock = Lock(repository, branch, f"managed merge of #{pr} into {branch} ({os.getpid()})")
+    with lock:
+        marker = marker_path(repository, branch)
+        if marker.exists() and (blocked := blocked_by_marker(project, pr, marker)):
+            return Result(False, blocked)
+        try:
+            base_sha, head_sha = fetch(project, branch, pr)
+        except (Refused, subprocess.TimeoutExpired) as error:
+            return Result(False, str(error))
+        if head and head_sha != head:
+            return Result(False, f"pull request #{pr}'s head moved to {head_sha[:12]} after it was confirmed "
+                                 f"({head[:12]}); nothing is submitted. Read the pull again.")
+        try:
+            found = check(project, pr, base_sha, head_sha)
+        except (Refused, OSError, subprocess.TimeoutExpired) as error:
+            return Result(False, str(error))
+        if found.problems:
+            return Result(False, "\n".join(refusals(found, project)))
+        # Last look: the check just made is only worth submitting while both tips still hold.
+        try:
+            again = fetch(project, branch, pr)
+        except (Refused, subprocess.TimeoutExpired) as error:
+            return Result(False, str(error))
+        if again != (base_sha, head_sha):
+            return Result(False, "the base or head moved while the candidate was checked, so the evidence "
+                                 "no longer covers it; run the merge again")
+        marker.write_text(json.dumps({"pr": pr, "base": branch, "base_sha": base_sha, "head": head_sha,
+                                      "tree": found.tree, "started": time.time()}))
+        outcome = submit(project, pr, branch, head_sha)
+        if outcome.merged:
+            marker.unlink(missing_ok=True)
+        return outcome
+
+
+def resolve(project: Path, pr: str, base: str | None = None, repo: str | None = None) -> str:
+    """Clear a marker only once gh says the pull merged or closed."""
+    repository, branch = slug(project, repo), base_of(project, pr, base)
+    marker = marker_path(repository, branch)
+    if not marker.exists():
+        return f"no managed merge is pending for #{pr} into {branch}"
+    state = pull_state(project, pr)
+    if state not in {"MERGED", "CLOSED"}:
+        raise Refused(f"gh says #{pr} is {state or 'unknown'}; its outcome is not confirmed and the marker "
+                      f"{marker} stays")
+    marker.unlink()
+    return f"#{pr} is {state.lower()}; the pending marker was removed"
+
+
+def validate(project: Path, pr: str, base: str | None = None, repo: str | None = None,
+             directory: Path | None = None) -> int:
+    """Run the candidate's stale units in a disposable worktree; the user's checkout is not written."""
+    branch = base_of(project, pr, base)
+    base_sha, head_sha = fetch(project, branch, pr)
+    found = check(project, pr, base_sha, head_sha)
+    if not found.stale:
+        print("managed-merge: every unit the candidate reaches already passed on its content")
+        return 0
+    where = directory or Path(tempfile.mkdtemp(prefix="managed-merge-candidate-"))
+    print(isolated(project, found, where))
+    return 1
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="managed_merge.py", description=(__doc__ or "").split("\n", 1)[0])
+    parser.add_argument("action", choices=("check", "merge", "validate", "resolve"))
+    parser.add_argument("pr")
+    parser.add_argument("--repo")
+    parser.add_argument("--base")
+    parser.add_argument("--head")
+    parser.add_argument("--dir", type=Path)
+    args = parser.parse_args(argv)
+    project = Path(git(Path.cwd(), "rev-parse", "--show-toplevel"))
+    match args.action:
+        case "check":
+            branch = base_of(project, args.pr, args.base)
+            base_sha, head_sha = fetch(project, branch, args.pr)
+            found = check(project, args.pr, base_sha, head_sha)
+            print(f"candidate {found.tree} for #{args.pr} on {branch} ({base_sha[:12]} + {head_sha[:12]})")
+            for problem in refusals(found, project, args.dir):
+                print(problem)
+            return 1 if found.problems else 0
+        case "merge":
+            outcome = merge(project, args.pr, args.base, args.head, args.repo)
+            print(outcome.said, file=sys.stdout if outcome.merged else sys.stderr)
+            return 0 if outcome.merged else 1
+        case "validate":
+            return validate(project, args.pr, args.base, args.repo, args.dir)
+        case "resolve":
+            try:
+                print(resolve(project, args.pr, args.base, args.repo))
+            except Refused as error:
+                print(f"managed-merge: {error}", file=sys.stderr)
+                return 1
+            return 0
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

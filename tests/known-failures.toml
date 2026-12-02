@@ -70,3 +70,39 @@ match = "skills/todo/scripts/test_run_record.py::test_the_records_key_names_are_
 why = "Reproduces on main under Python 3.14. The test executes av/avlib/runs.py without registering its module in sys.modules, so dataclass annotation processing raises AttributeError."
 follow_up = "Register the module during the test import and verify on Python 3.14, then remove this entry."
 review_by = 2026-12-15
+[[failure]]
+kind = "test"
+match = "tests/av/attach_cli_test.py::test_a_local_link_opens_its_command"
+why = "Fails on main after the av-attach hardening (PR #823): the launcher now runs through a directory-fd wrapper, while this test still asserts the previous argv shape."
+follow_up = "Update the four attach tests to the hardened launch shape (or restore the shape), then remove these entries."
+review_by = 2026-12-20
+[[failure]]
+kind = "test"
+match = "tests/av/attach_control_chars_test.py::test_no_word_handed_to_a_launcher_holds_a_control_character"
+why = "Fails on main after the av-attach hardening (PR #823): same old-launcher assertion as the attach_cli entry."
+follow_up = "Same fix as the attach_cli entry; remove both together."
+review_by = 2026-12-20
+[[failure]]
+kind = "test"
+match = "tests/av/attach_judged_folder_test.py::test_a_link_runs_in_the_folder_that_was_judged"
+why = "Fails on main after the av-attach hardening (PR #823): same old-launcher assertion as the attach_cli entry."
+follow_up = "Same fix as the attach_cli entry; remove both together."
+review_by = 2026-12-20
+[[failure]]
+kind = "test"
+match = "tests/av/attach_trust_test.py::test_a_known_link_runs_at_once"
+why = "Fails on main after the av-attach hardening (PR #823): same old-launcher assertion as the attach_cli entry."
+follow_up = "Same fix as the attach_cli entry; remove both together."
+review_by = 2026-12-20
+[[failure]]
+kind = "test"
+match = "skills/hooks/test_edit_check.py::test_mypy_error_on_changed_line_is_reported"
+why = "Pre-existing suite flake, unrelated to this diff: mypy misses edit_check's 5 s tool budget inside the skills suite, while the test passes alone in under 5 s and passed in an earlier run of the same suite."
+follow_up = "Find what the suite changes before these run or raise the mypy budget, then remove both entries."
+review_by = 2026-12-20
+[[failure]]
+kind = "test"
+match = "skills/hooks/test_edit_check.py::test_mypy_runs_only_with_repo_config"
+why = "Same pre-existing suite flake as the test_mypy_error_on_changed_line entry: passes alone, misses the budget inside the suite."
+follow_up = "Same fix as the test_mypy_error_on_changed_line entry; remove both together."
+review_by = 2026-12-20

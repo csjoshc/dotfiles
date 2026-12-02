@@ -6,6 +6,7 @@ themselves (GitHub UI or their own terminal); there is deliberately no agent-sid
 
 Blocks, for main/master/dev:
 - gh pr merge/approve, the REST merge, ref and contents routes, GraphQL merge mutations
+- the shared managed merge (managed_merge.py merge), which an agent may only stage for the user
 - GitHub MCP merge_pull_request, enable_auto_merge, APPROVE reviews, and file writes to them
 - git push to them (bare, HEAD, --all/--mirror, globs, deletes)
 - on them: merge, cherry-pick, rebase, am, revert, and a pull that can merge
@@ -62,6 +63,8 @@ PATTERNS = [
     (re.compile(GH + r"api\b[^;&|]*?/git/refs/heads/(?:main|master|dev)\b"), "REST ref update"),
     (re.compile(GH + r"api\b[^;&|]*?/contents/[^;&|]*?(?:branch=|ref=)(?:main|master|dev)\b"),
      "REST commit to a protected branch"),
+    # The shared merge engine is a merge whatever it is called: only its staged text is allowed.
+    (re.compile(r"managed[_-]merge(?:\.py)?\s+merge(?:\s|$)"), "managed merge"),
 ]
 # Quoted text is blanked so `echo 'gh pr merge'` passes, except when it feeds a shell.
 SHELL_WRAPPER = re.compile(
@@ -101,7 +104,7 @@ MCP_KNOWN = MCP_BLOCKED | MCP_BRANCH_WRITERS | {"pull_request_review_write"}
 # runs a word (g'i't is git), so they are dropped before looking. merge-gate-filter.sh and the
 # OMP and OpenCode adapters skip the gate on this same test: a rule without either word must
 # change them too.
-GATED_WORD = re.compile(r"git|gh")
+GATED_WORD = re.compile(r"git|gh|managed[_-]merge")
 SHELL_QUOTING = re.compile(r"\\\n|['\"\\]")
 
 

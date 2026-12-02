@@ -52,9 +52,9 @@ def gate(root: Path, refs: list[tuple[str, str]] = BRANCH, allowlist: str = LIST
     return push_gate.check(refs, root, {SHA: TREE}.__getitem__, lambda sha: allowlist, today=lambda: TODAY)
 
 
-def git_in(root: Path, *args: str) -> str:
+def git_in(root: Path, *args: str, stdin: str | None = None) -> str:
     return subprocess.run(["git", "-C", str(root), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
-                           *args], check=True, capture_output=True, text=True).stdout.strip()
+                           *args], input=stdin, check=True, capture_output=True, text=True).stdout.strip()
 
 
 def fetched(root: Path) -> bool:
@@ -80,10 +80,10 @@ def repo(tmp_path: Path) -> tuple[Path, str, str]:
     return root, sha, tree
 
 
-def advance_origin_main(root: Path) -> str:
+def advance_origin_main(root: Path, tree: str | None = None) -> str:
     """origin/main gains a commit the branch lacks, as a fetch after another PR merged would give."""
     base = git_in(root, "rev-parse", "refs/remotes/origin/main")
-    tip = git_in(root, "commit-tree", "-p", base, "-m", "another PR", f"{base}^{{tree}}")
+    tip = git_in(root, "commit-tree", "-p", base, "-m", "another PR", tree or f"{base}^{{tree}}")
     git_in(root, "update-ref", "refs/remotes/origin/main", tip)
     return tip
 
@@ -95,6 +95,54 @@ def test_push_without_a_log_is_refused_with_the_command(repo, capsys):
     assert code == 1
     assert FAST_RUN in err
     assert "A passing log for this tree unblocks the push." in err
+
+
+def test_main_advance_keeps_feature_evidence(repo, capsys):
+    root, sha, tree = repo
+    write_log(root, "fast-pass", tree, command=FAST)
+    assert push(root, sha) == 0
+    advance_origin_main(root)
+    assert push(root, sha) == 0, capsys.readouterr().err
+
+
+def test_main_advance_does_not_accept_another_tree_log(repo, capsys):
+    root, sha, tree = repo
+    tip = advance_origin_main(root)
+    write_log(root, "main-pass", git_in(root, "rev-parse", f"{tip}^{{tree}}"), command=FAST)
+    assert push(root, sha) == 1
+    assert f"no finished `tests/run.sh --fast` log for tree {tree}" in capsys.readouterr().err
+
+
+def test_main_only_board_change_does_not_require_a_board_log(repo, capsys):
+    root, sha, tree = repo
+    board_blob = git_in(root, "hash-object", "-w", "--stdin", stdin="export const value = 1;")
+    board_tree = git_in(root, "mktree", stdin=f"100644 blob {board_blob}\tboard.js\n")
+    for folder in ("src", "web", "av"):
+        board_tree = git_in(root, "mktree", stdin=f"040000 tree {board_tree}\t{folder}\n")
+    advance_origin_main(root, board_tree)
+    write_log(root, "fast-pass", tree, command=FAST)
+    assert push(root, sha) == 0, capsys.readouterr().err
+
+
+def test_push_without_common_history_refuses_to_assume_board_unchanged(repo, capsys):
+    root, sha, tree = repo
+    unrelated = git_in(root, "commit-tree", "-m", "unrelated root", tree)
+    git_in(root, "update-ref", "refs/remotes/origin/main", unrelated)
+    write_log(root, "fast-pass", tree, command=FAST)
+    assert push(root, sha) == 1
+    assert "cannot establish a unique merge base" in capsys.readouterr().err
+
+
+def test_push_with_multiple_merge_bases_refuses_to_pick_one(repo, capsys):
+    root, sha, tree = repo
+    base = git_in(root, "rev-parse", "refs/remotes/origin/main")
+    other = git_in(root, "commit-tree", "-p", base, "-m", "parallel change", tree)
+    feature = git_in(root, "commit-tree", "-p", sha, "-p", other, "-m", "feature merge", tree)
+    main = git_in(root, "commit-tree", "-p", other, "-p", sha, "-m", "main merge", tree)
+    git_in(root, "update-ref", "refs/remotes/origin/main", main)
+    write_log(root, "fast-pass", tree, command=FAST)
+    assert push(root, feature) == 1
+    assert "cannot establish a unique merge base" in capsys.readouterr().err
 
 
 def test_the_board_smoke_tier_keeps_a_journey():
@@ -133,23 +181,6 @@ def run_units(root: Path) -> None:
                    capture_output=True)
 
 
-# def test_a_branch_behind_origin_main_is_refused(repo, capsys):
-#     # Its tests passed on the main it was cut from; merged, it would land on a main nobody tested it on.
-#     root, _, _ = repo
-#     sha = commit_units(root)
-#     run_units(root)
-#     seen: list[Path] = []
-#
-#     def fetch(where: Path) -> bool:
-#         seen.append(where)
-#         return True
-#     advance_origin_main(root)
-#     assert push(root, sha, fetch) == 1
-#     err = capsys.readouterr().err
-#     assert seen == [root]
-#     assert "refs/heads/feature: does not contain origin/main" in err and "git rebase origin/main" in err
-
-
 # def test_a_rebased_branch_with_no_stale_unit_passes(repo, capsys):
 #     root, _, _ = repo
 #     commit_units(root)
@@ -158,19 +189,6 @@ def run_units(root: Path) -> None:
 #     run_units(root)
 #     assert push(root, git_in(root, "rev-parse", "HEAD")) == 0, capsys.readouterr().err
 #     assert capsys.readouterr().err == ""
-
-
-# def test_an_offline_fetch_judges_the_local_origin_main_with_a_warning(repo, capsys):
-#     root, _, _ = repo
-#     sha = commit_units(root)
-#     run_units(root)
-#     assert push(root, sha, fetch=lambda where: False) == 0
-#     warning = capsys.readouterr().err.splitlines()
-#     assert len(warning) == 1 and "could not fetch origin main" in warning[0] and "local origin/main" in warning[0]
-#     # The local copy still refuses a branch it shows is behind.
-#     advance_origin_main(root)
-#     assert push(root, sha, fetch=lambda where: False) == 1
-#     assert "git rebase origin/main" in capsys.readouterr().err
 
 
 # def test_matching_passing_log_allows_the_push(repo, capsys):
@@ -318,11 +336,6 @@ def run_units(root: Path) -> None:
 #         raise AssertionError("looked up a tree for a pass-through ref")
 #     assert push_gate.check(refs, tmp_path / "missing", never, never) == ""
 #
-#     # Nor do they need to contain origin/main: main is the ref the rule compares against, and no fetch runs.
-#     def no_fetch() -> bool:
-#         raise AssertionError("fetched origin main for a pass-through ref")
-#     assert push_gate.behind_main(refs, no_fetch, never) == ""
-
 
 # @pytest.mark.pure
 # def test_the_repo_allowlist_names_a_reason_and_follow_up_for_each_entry():
@@ -434,27 +447,20 @@ BOARD_UI = "uv run pytest -q -n 4 tests/av/board_ui -m board_smoke"
 BOARD_UI_RUN = "~/dotfiles/skills/shared/scripts/longrun.sh start board-ui -- " + BOARD_UI
 
 
-def commit_board_source(root: Path) -> tuple[str, str]:
-    """A commit past the passing test-impact units that changes a file under av/web/src."""
-    commit_units(root)
-    (root / "av/web/src").mkdir(parents=True)
-    (root / "av/web/src/app.ts").write_text("export {};\n")
-    git_in(root, "add", "-A")
+def test_divergent_feature_board_change_still_needs_smoke_proof(repo, capsys):
+    root, _, _ = repo
+    board_source = root / "av/web/src/app.ts"
+    board_source.parent.mkdir(parents=True)
+    board_source.write_text("export {};\n")
+    git_in(root, "add", "av")
     git_in(root, "commit", "-qm", "board source")
-    run_units(root)
     sha, tree = git_in(root, "rev-parse", "HEAD", "HEAD^{tree}").split()
-    return sha, tree
-
-
-# def test_a_push_touching_the_board_source_needs_a_board_ui_log(repo, capsys):
-#     # The board UI tests are the only ones that drive av/web/src in a browser; no unit vouches for them.
-#     root, _, _ = repo
-#     sha, tree = commit_board_source(root)
-#     assert push(root, sha) == 1
-#     err = capsys.readouterr().err
-#     assert f"no finished `{BOARD_UI}` log for tree {tree}" in err and BOARD_UI_RUN in err
-#     write_log(root, "board-ui", tree, command=BOARD_UI, body="5 passed in 10.1s\n")
-#     assert push(root, sha) == 0, capsys.readouterr().err
+    advance_origin_main(root)
+    write_log(root, "fast-pass", tree, command=FAST)
+    assert push(root, sha) == 1
+    assert BOARD_UI_RUN in capsys.readouterr().err
+    write_log(root, "board-ui", tree, command=BOARD_UI, body="5 passed in 10.1s\n")
+    assert push(root, sha) == 0, capsys.readouterr().err
 
 
 # def test_a_push_not_touching_the_board_source_needs_no_board_ui_log(repo, capsys):

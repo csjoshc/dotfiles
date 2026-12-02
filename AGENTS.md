@@ -123,7 +123,7 @@ That log is of `tests/run.sh --fast` (`longrun.sh start fast -- tests/run.sh --f
 A pushed commit that changes `av/web/src/` since origin/main also needs, whatever the units say, such a log of the board UI smoke tests for its tree (`longrun.sh start board-ui -- uv run pytest -q -n 4 tests/av/board_ui -m board_smoke`); a log in which no test passed does not count.
 For these commits the affected Vitest units must also pass under test-impact, since the fast suite omits Vitest.
 A failing log counts only when every test failure is listed, with a reason, follow-up and a `review_by` date at most 30 days ahead, in `tests/known-failures.toml`; past its date an entry excuses nothing (unused, it only warns), so renew it after a re-check or remove it.
-Staged `gh pr merge` commands also require the PR head to contain its base; merges clicked in the GitHub web UI are not checked.
+A staged `gh pr merge` becomes the shared managed merge (`skills/shared/scripts/managed_merge.py`), which rechecks the candidate's evidence and submits the head it checked, under one lock per repository and base on this machine; merges clicked in the GitHub web UI or started on another machine are not checked.
 Run by pre-commit, the hook is handed only the first ref of a push, so `git push origin a b` checks `a` alone; push one branch at a time.
 A `--fast` log whose suite skipped for a missing prerequisite does not count, and `--strict` turns that skip into a failure.
 `dt hooks` installs the pre-push hooks on macOS and on native Linux (there it needs `pre-commit` and a working `gitleaks`).

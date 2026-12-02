@@ -102,9 +102,11 @@ Bare `/todo` and `/todo auto` use this loop. `/todo auto <N>` caps tickets;
    Once each ticket of the wave has landed or been ejected, rebase each ejected branch externally onto the feature tip,
    then run `todo.py dispatch <dag> <id> --gone`, which prints the resume brief with its landing failure.
    Every ticket's commit lands on the one feature branch and nowhere else.
-7. **Loop.** At each wave boundary, fetch; if `origin/<default>` moved, rebase
-   the feature branch onto it in its worktree, then rerun the project's lint
-   and the suites covering the files the rebase changed.
+7. **Loop.** At each wave boundary, fetch and re-detect state. Do not rebase on a
+   remote advance alone: passing evidence is content-based and an unchanged
+   feature commit keeps it. Rebase in the feature worktree only for real
+   integration (the plan's `Depends-On` crosses another change) or a conflict,
+   then rerun the project's lint and the suites covering the files it changed.
    At slice boundaries and before final completion, apply the
    [change-quality pass](../../shared/CHANGE_QUALITY_PASS.md)
    review budget to the aggregate proposed PR, not only the latest ticket:

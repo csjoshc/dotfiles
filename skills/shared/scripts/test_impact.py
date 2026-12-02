@@ -8,7 +8,9 @@ import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 
 import pytest
 
@@ -104,6 +106,14 @@ def test_a_second_run_with_nothing_changed_runs_nothing(repo, capsys):
     assert (status, len(units)) == (0, 5) and last.startswith("test-impact: 5 passed, 0 failed, 0 unchanged")
     assert ran(capsys)[:2] == (0, [])
     assert capsys.readouterr().out == ""
+
+
+def test_a_mode_only_change_invalidates_a_passing_record(seeded, capsys):
+    # Same bytes, a different file: a merge candidate that chmods an input must rerun its readers.
+    assert impact.stale_units(seeded) == {}
+    check = seeded / "checks/greet.check"
+    check.chmod(check.stat().st_mode | 0o111)
+    assert "checks/greet.check" in (impact.stale_units(seeded) or {})
 
 
 def test_an_edit_reruns_only_the_units_that_read_the_file(seeded, capsys):
@@ -253,6 +263,37 @@ def test_all_runs_every_unit_and_a_name_runs_that_one(seeded, capsys):
     assert len(ran(capsys, "run", "--all")[1]) == 5
     assert ran(capsys, "run", "--all", "checks/sum.check")[:2] == (0, ["pass checks/sum.check"])
     assert impact.main(["run", "no/such.check"]) == 2
+
+
+@pytest.mark.slow
+def test_concurrent_writers_keep_both_passing_records(repo, monkeypatch):
+    first, second = impact.Store(repo, {}), impact.Store(repo, {})
+    first_read = Event()
+    second_saved = Event()
+    read = first.records
+
+    def hold_after_read(name, command):
+        records = read(name, command)
+        first_read.set()
+        second_saved.wait(timeout=2)
+        return records
+
+    monkeypatch.setattr(first, "records", hold_after_read)
+    before = impact.state({"src/greet.sh": "before"})
+    after = impact.state({"src/greet.sh": "after"})
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        earlier = pool.submit(first.add, "unit", "test", {"src/greet.sh": "before"}, 0, before)
+        assert first_read.wait(timeout=5)
+        later = pool.submit(second.add, "unit", "test", {"src/greet.sh": "after"}, 0, after)
+        try:
+            later.result(timeout=5)
+        finally:
+            second_saved.set()
+        earlier.result(timeout=5)
+
+    records = second.records("unit", "test")
+    assert impact.stale(records, before, second) is None
+    assert impact.stale(records, after, second) is None
 
 
 def test_noatime_checkout_uses_an_isolated_state_store(repo, tmp_path, monkeypatch):

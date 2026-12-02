@@ -12,8 +12,21 @@ import make_fixtures
 import pytest
 from act_support import HEAD, URL, Host, Tracker, opened
 from avlib import act, board, codex, passkey, runs, threads
+from avlib.act import landing as landing_mod
 
 pytestmark = pytest.mark.pure
+
+
+@pytest.fixture(autouse=True)
+def shared_merge(monkeypatch: pytest.MonkeyPatch, host: Host) -> None:
+    """The shared managed merge would run git and gh; the host's merge call stands in for it."""
+    def merge(project: Path, pr: str, base: str | None = None, head: str | None = None) -> object:
+        for pull in host.pulls:
+            if pull["number"] == int(pr):
+                pull["state"] = "MERGED"
+        return type("Result", (), {"merged": True, "said": f"Merged pull request #{pr}"})()
+
+    monkeypatch.setattr(landing_mod.managed_merge, "merge", merge)
 
 # The sentence a task is sent after pull request 7 merged into main, word for word.
 TEXT = (
