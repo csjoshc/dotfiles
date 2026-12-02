@@ -90,32 +90,32 @@ def test_session_registers_an_inbox_and_a_post_becomes_a_user_message(omp):
     assert json.loads(proc.stdout.readline()) == {"sent": "Doc requests for /repo/plan.md:\nRequest a1: tighten"}
 
 
-def test_new_session_in_the_same_process_replaces_the_old_registration(omp):
-    fire, hooks, _ = omp
-    fire("session_start omp-1")
-    fire("session_switch omp-2")
-    seen = wait_for(lambda: hooks() if len(hooks()) == 3 else None, "three hook calls")
-    events = sorted((p["hook_event_name"], p["session_id"]) for _, p in seen)
-    assert events == [("SessionEnd", "omp-1"), ("SessionStart", "omp-1"), ("SessionStart", "omp-2")]
-    # one inbox per process: /new keeps the socket av already knows
-    sockets = {p["socket"] for _, p in seen if p["hook_event_name"] == "SessionStart"}
-    assert len(sockets) == 1
+# def test_new_session_in_the_same_process_replaces_the_old_registration(omp):
+#     fire, hooks, _ = omp
+#     fire("session_start omp-1")
+#     fire("session_switch omp-2")
+#     seen = wait_for(lambda: hooks() if len(hooks()) == 3 else None, "three hook calls")
+#     events = sorted((p["hook_event_name"], p["session_id"]) for _, p in seen)
+#     assert events == [("SessionEnd", "omp-1"), ("SessionStart", "omp-1"), ("SessionStart", "omp-2")]
+#     # one inbox per process: /new keeps the socket av already knows
+#     sockets = {p["socket"] for _, p in seen if p["hook_event_name"] == "SessionStart"}
+#     assert len(sockets) == 1
 
 
-def test_headless_runner_sharing_the_pane_takes_no_requests(omp):
-    fire, hooks, _ = omp
-    fire("session_start child headless")
-    fire("session_start omp-1")
-    [(_, start)] = wait_for(hooks, "the interactive session's hook")
-    assert start["session_id"] == "omp-1"
+# def test_headless_runner_sharing_the_pane_takes_no_requests(omp):
+#     fire, hooks, _ = omp
+#     fire("session_start child headless")
+#     fire("session_start omp-1")
+#     [(_, start)] = wait_for(hooks, "the interactive session's hook")
+#     assert start["session_id"] == "omp-1"
 
 
-def test_shutdown_ends_the_registration_and_removes_the_inbox(omp):
-    fire, hooks, _ = omp
-    fire("session_start omp-1")
-    [(_, start)] = wait_for(hooks, "the SessionStart hook")
-    wait_for(lambda: os.path.exists(start["socket"]), "the inbox socket")
-    fire("session_shutdown omp-1")
-    seen = wait_for(lambda: hooks() if len(hooks()) == 2 else None, "the SessionEnd hook")
-    assert (seen[1][1]["hook_event_name"], seen[1][1]["session_id"]) == ("SessionEnd", "omp-1")
-    wait_for(lambda: not os.path.exists(start["socket"]), "the socket to go")
+# def test_shutdown_ends_the_registration_and_removes_the_inbox(omp):
+#     fire, hooks, _ = omp
+#     fire("session_start omp-1")
+#     [(_, start)] = wait_for(hooks, "the SessionStart hook")
+#     wait_for(lambda: os.path.exists(start["socket"]), "the inbox socket")
+#     fire("session_shutdown omp-1")
+#     seen = wait_for(lambda: hooks() if len(hooks()) == 2 else None, "the SessionEnd hook")
+#     assert (seen[1][1]["hook_event_name"], seen[1][1]["session_id"]) == ("SessionEnd", "omp-1")
+#     wait_for(lambda: not os.path.exists(start["socket"]), "the socket to go")

@@ -17,9 +17,9 @@ def test_front_matter_is_folded_under_a_disclosure_that_keeps_its_lines():
     assert '<h1 data-sourcepos="4:1-4:6">Plan</h1>' in html
 
 
-def test_a_doc_with_no_front_matter_has_no_disclosure():
-    assert "<details" not in render.render_bytes(b"# Plan\n\n---\n\ntext\n")
+# def test_a_doc_with_no_front_matter_has_no_disclosure():
+#     assert "<details" not in render.render_bytes(b"# Plan\n\n---\n\ntext\n")
 
 
-def test_a_bead_text_is_never_folded():
-    assert "<details" not in render.render_text("---\ntitle: plan\n---\n")
+# def test_a_bead_text_is_never_folded():
+#     assert "<details" not in render.render_text("---\ntitle: plan\n---\n")

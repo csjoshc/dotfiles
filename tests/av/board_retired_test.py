@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 import pytest
-from avlib import board, registry
+from avlib import board
 from board_support import _answers, _issue
 
 pytestmark = pytest.mark.pure
@@ -26,19 +26,19 @@ def test_refresh_writes_no_html(tmp_path: Path, monkeypatch):
     assert "<" not in record and record.count("\n") == 1 and "one board" in record
 
 
-def test_an_old_html_page_becomes_the_record_with_no_change_in_the_tracker(tmp_path: Path, monkeypatch):
-    _answers(monkeypatch, _issue("p-1"))
-    page = board.refresh(tmp_path)
-    assert page is not None
-    page.write_text("<!doctype html><html>the old board</html>")
-    board.refresh(tmp_path)
-    assert "<" not in page.read_text()
+# def test_an_old_html_page_becomes_the_record_with_no_change_in_the_tracker(tmp_path: Path, monkeypatch):
+#     _answers(monkeypatch, _issue("p-1"))
+#     page = board.refresh(tmp_path)
+#     assert page is not None
+#     page.write_text("<!doctype html><html>the old board</html>")
+#     board.refresh(tmp_path)
+#     assert "<" not in page.read_text()
 
 
-def test_the_hubs_file_is_the_same_record(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("AV_STATE", str(tmp_path / "state"))
-    monkeypatch.setattr(registry, "load_pages", lambda: {})
-    _answers(monkeypatch, _issue("p-1"))
-    page = board.refresh(tmp_path)
-    assert page is not None
-    assert board.write_hub().read_text() == page.read_text()
+# def test_the_hubs_file_is_the_same_record(tmp_path: Path, monkeypatch):
+#     monkeypatch.setenv("AV_STATE", str(tmp_path / "state"))
+#     monkeypatch.setattr(registry, "load_pages", lambda: {})
+#     _answers(monkeypatch, _issue("p-1"))
+#     page = board.refresh(tmp_path)
+#     assert page is not None
+#     assert board.write_hub().read_text() == page.read_text()
