@@ -61,6 +61,55 @@ describe("ReplyBox", () => {
     expect(screen.queryByLabelText("Reply to the agent")).toBeNull();
   });
 
+  it("keeps a draft for its task when the box is closed and opened again", () => {
+    const uid = "r1/draft-1";
+    const task = taskView(uid, true);
+    const state = reducer(initialState(), snapshot({ version: 1, repos: [REPO], tasks: [task], epics: [], rules: RULES }));
+
+    const first = render(<Probe state={state} task={task} />);
+    fireEvent.change(screen.getByLabelText("Reply to the agent"), { target: { value: "finish the trim" } });
+    first.unmount();
+
+    render(<Probe state={state} task={task} />);
+    expect(screen.getByLabelText("Reply to the agent").value).toBe("finish the trim");
+    act(() => pruneReplies(new Set()));
+  });
+
+  it("sends nothing for an empty or blank reply", () => {
+    const uid = "r1/empty-1";
+    const task = taskView(uid, true);
+    const state = reducer(initialState(), snapshot({ version: 1, repos: [REPO], tasks: [task], epics: [], rules: RULES }));
+    render(<Probe state={state} task={task} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    fireEvent.change(screen.getByLabelText("Reply to the agent"), { target: { value: "   " } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("leaves an Enter an input method is composing to the method, and sends the one after it", async () => {
+    const uid = "r1/ime-1";
+    const task = taskView(uid, true);
+    const state = reducer(initialState(), snapshot({ version: 1, repos: [REPO], tasks: [task], epics: [], rules: RULES }));
+    api.post.mockResolvedValue({ done: true });
+    render(<Probe state={state} task={task} />);
+    const area = screen.getByLabelText("Reply to the agent");
+    fireEvent.change(area, { target: { value: "送る" } });
+
+    const composing = new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true, cancelable: true });
+    Object.defineProperty(composing, "isComposing", { value: true });
+    fireEvent(area, composing);
+    fireEvent.keyDown(area, { key: "Enter", metaKey: true, keyCode: 229 });
+    expect(api.post).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(area, { key: "Enter", metaKey: true });
+    await act(async () => { await Promise.resolve(); });
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(api.post.mock.calls[0][0]).toBe("/reply");
+    act(() => pruneReplies(new Set()));
+  });
+
   it("evicts stale refusal entries when a task is removed from the board", async () => {
     const uid = "r1/evict-1";
     const task = taskView(uid, true);
