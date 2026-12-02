@@ -60,7 +60,7 @@ import impact
 BOARD_SOURCE = "av/web/src/"
 DEFAULT_SMOKE = ["uv", "run", "pytest", "-q", "-n", "4", "tests/av/board_ui", "-m", "board_smoke"]
 CONFIG = "test-impact.toml"
-STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "managed-merge"
+
 GIT_TIMEOUT = 120
 GH_TIMEOUT = 180
 LONGRUN = re.compile(r"^longrun: \S+ in (.+?): (.*)$")
@@ -126,17 +126,22 @@ def key(repository: str, base: str) -> str:
     return hashlib.blake2b(f"{repository}\0{base}".encode(), digest_size=16).hexdigest()
 
 
+def state_dir() -> Path:
+    """Where the host keeps the locks and markers; read per call, so a test's XDG_STATE_HOME holds."""
+    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "managed-merge"
+
+
 def lock_path(repository: str, base: str) -> Path:
-    return STATE / f"{key(repository, base)}.lock"
+    return state_dir() / f"{key(repository, base)}.lock"
 
 
 def marker_path(repository: str, base: str) -> Path:
-    return STATE / f"{key(repository, base)}.pending"
+    return state_dir() / f"{key(repository, base)}.pending"
 
 
 def _private(path: Path) -> int:
     """Open a state file for locking; refuse one another user could have planted."""
-    STATE.mkdir(parents=True, exist_ok=True)
+    state_dir().mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     st = os.fstat(fd)
     if st.st_uid != os.getuid() or st.st_nlink != 1:
