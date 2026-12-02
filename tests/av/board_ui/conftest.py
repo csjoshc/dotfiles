@@ -68,10 +68,14 @@ def seeded(listeners, web_dist, tmp_path, monkeypatch):
         def __getattr__(self, name):
             return getattr(self(), name)
 
-    yield Seeded()
-    for seed in built:
-        seed.close()
-    board_seed.drop_kept_boards()
+    try:
+        yield Seeded()
+    finally:
+        try:
+            for seed in built:
+                seed.close()
+        finally:
+            board_seed.drop_kept_boards()
 
 
 @pytest.fixture(scope="module")

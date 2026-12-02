@@ -80,8 +80,9 @@ def _next_board(page, tmp_path, monkeypatch, **seed) -> list[str]:
         snapshots.append(next(data for event, data in list(q.queue) if event == "snapshot"))
 
     monkeypatch.setattr(board_stream, "open_stream", taken)
-    # What `seeded` does before each test's board (board_ui/conftest.py:36, and :51 after it), done here
+    # What `seeded` does before each test's board (board_ui/conftest.py:56, and :70-77 after it), done here
     # by hand: this pins that dropping the kept boards is enough, not that the fixture still drops them.
+    board_seed.close_all()
     board_seed.drop_kept_boards()
     monkeypatch.setattr(board, "refresh", REFRESH)
     board_seed.build(tmp_path / "next", monkeypatch, **seed)

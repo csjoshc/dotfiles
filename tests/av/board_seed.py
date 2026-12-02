@@ -91,12 +91,17 @@ class Seed:
     def close(self, grace: float = 0.5) -> None:
         """End every agent and join every background start thread of this seed while the test's
         monkeypatches are still installed."""
-        acp.end_all(grace)
-        for thread in self._threads:
-            thread.join(timeout=5)
-            assert not thread.is_alive(), f"board_seed thread {thread.name} did not exit"
-        if self in _ACTIVE:
-            _ACTIVE.remove(self)
+        try:
+            acp.end_all(grace)
+            stuck: list[threading.Thread] = []
+            for thread in self._threads:
+                thread.join(timeout=5)
+                if thread.is_alive():
+                    stuck.append(thread)
+        finally:
+            if self in _ACTIVE:
+                _ACTIVE.remove(self)
+        assert not stuck, f"board_seed thread(s) did not exit: {', '.join(t.name for t in stuck)}"
 
     def _task(self, repo: int, state: str, bead: str) -> None:
         self._tasks[repo, state] = bead
@@ -107,8 +112,15 @@ def close_all(grace: float = 0.5) -> None:
     acp.end_all(grace)
     seeds = list(_ACTIVE)
     _ACTIVE.clear()
+    first_error: BaseException | None = None
     for seed in seeds:
-        seed.close(grace)
+        try:
+            seed.close(grace)
+        except BaseException as exc:
+            if first_error is None:
+                first_error = exc
+    if first_error is not None:
+        raise first_error
 
 
 def drop_kept_boards() -> None:
@@ -136,6 +148,8 @@ def build(
     a first-time user's board. Every repo still gets its board page among av's pages.
     Set `starting=False` for fixtures that must stay stable past the ACP startup timeout.
     """
+    if _ACTIVE:
+        close_all()
     made = [_repo(tmp_path, name) for name in _names(repos)]
     _route(made, monkeypatch)
     host = Host(made[0].tracker.bd, made[0].project)
@@ -179,13 +193,15 @@ def _route(repos: list[Repo], monkeypatch: pytest.MonkeyPatch) -> None:
     answer_reads(monkeypatch, lambda project, *args: _tracker(repos, project).read(project, *args))
     answer_writes(monkeypatch, lambda project, argv: _tracker(repos, project).run(project, argv))
     monkeypatch.setattr(board.inputs, "fix", lambda project, argv: _tracker(repos, project).bd.run(argv) == 0)
-    refresh = board.refresh
+    refresh = getattr(board.refresh, "__wrapped__", board.refresh)
     # `seen` is handed to the refresh, as the real one's caller passes it: a look after a press
     # reaches the settle hooks here too.
-    monkeypatch.setattr(
-        board, "refresh",
-        lambda project, seen=None: refresh(project, now=_tracker(repos, project).bd.now, seen=seen),
-    )
+
+    def routed(project: Path, seen: Callable | None = None) -> Path | None:
+        return refresh(project, now=_tracker(repos, project).bd.now, seen=seen)
+
+    routed.__wrapped__ = refresh  # type: ignore[attr-defined]
+    monkeypatch.setattr(board, "refresh", routed)
 
 
 def _tracker(repos: list[Repo], where: Path | str) -> Tracker:
