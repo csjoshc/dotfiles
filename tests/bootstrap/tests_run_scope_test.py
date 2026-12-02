@@ -34,12 +34,13 @@ def run_help(tmp_path: Path, **env: str) -> tuple[subprocess.CompletedProcess[st
     return done, record
 
 
-def cgroup(tmp_path: Path, maximum: int, current: int, name: str = "slice") -> Path:
-    """A stand-in for the login user's slice: only the two files the cap reads."""
+def cgroup(tmp_path: Path, maximum: int, anon: int, current: int | None = None, name: str = "slice") -> Path:
+    """A stand-in for the login user's slice: the files the cap reads, the page cache included."""
     path = tmp_path / name
     path.mkdir()
     (path / "memory.max").write_text(f"{maximum}\n")
-    (path / "memory.current").write_text(f"{current}\n")
+    (path / "memory.current").write_text(f"{current if current is not None else anon}\n")
+    (path / "memory.stat").write_text(f"anon {anon}\nfile {max(0, (current if current is not None else anon) - anon)}\n")
     return path
 
 
@@ -55,19 +56,37 @@ def test_the_run_reexecutes_inside_a_capped_scope(tmp_path: Path) -> None:
 
 
 def test_the_cap_is_the_slice_headroom_less_the_agent_reserve(tmp_path: Path) -> None:
-    slice_dir = cgroup(tmp_path, maximum=1_048_576_000, current=419_430_400)  # 1000 MiB less 400 MiB
+    slice_dir = cgroup(tmp_path, maximum=2_097_152_000, anon=419_430_400)  # 2000 MiB less 400 MiB
     done, record = run_help(tmp_path, TESTS_SCOPE="1", TESTS_SLICE_CGROUP=str(slice_dir))
 
     assert done.returncode == 2, done.stderr
-    assert "MemoryMax=472M" in record.read_text().splitlines()  # 1000 - 400 - 128
+    assert "MemoryMax=1472M" in record.read_text().splitlines()  # 2000 - 400 - 128
+
+
+def test_page_cache_the_kernel_can_reclaim_does_not_shrink_the_cap(tmp_path: Path) -> None:
+    # 1.4 GiB of cache in the Pi's slice left the bootstrap suite 256 MiB and the kernel killed it.
+    slice_dir = cgroup(tmp_path, maximum=2_097_152_000, anon=419_430_400, current=1_992_294_400)
+    done, record = run_help(tmp_path, TESTS_SCOPE="1", TESTS_SLICE_CGROUP=str(slice_dir))
+
+    assert done.returncode == 2, done.stderr
+    assert "MemoryMax=1472M" in record.read_text().splitlines()
 
 
 def test_a_full_slice_leaves_the_floor_a_suite_needs(tmp_path: Path) -> None:
-    slice_dir = cgroup(tmp_path, maximum=524_288_000, current=419_430_400)
+    slice_dir = cgroup(tmp_path, maximum=524_288_000, anon=419_430_400)
     done, record = run_help(tmp_path, TESTS_SCOPE="1", TESTS_SLICE_CGROUP=str(slice_dir))
 
     assert done.returncode == 2, done.stderr
-    assert "MemoryMax=256M" in record.read_text().splitlines()
+    assert "MemoryMax=512M" in record.read_text().splitlines()  # above the largest suite: 380 MiB
+
+
+def test_a_slice_without_memory_stat_runs_unscoped(tmp_path: Path) -> None:
+    slice_dir = cgroup(tmp_path, maximum=1_048_576_000, anon=419_430_400)
+    (slice_dir / "memory.stat").unlink()
+    done, record = run_help(tmp_path, TESTS_SCOPE="1", TESTS_SLICE_CGROUP=str(slice_dir))
+
+    assert done.returncode == 2, done.stderr
+    assert not record.exists()
 
 
 def test_tests_scope_zero_runs_where_it_was_started(tmp_path: Path) -> None:

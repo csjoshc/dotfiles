@@ -47,16 +47,18 @@ small_host() {
 # the login user's slice, and the largest process in it was an agent, then Paseo. A small host runs
 # the suites in their own capped scope, so a test worker is the victim. UBUNTU.md, "Before large
 # builds", has the caps and the sums.
-# What the slice has left, less a reserve for the agents' own growth. A suite that cannot start in
-# the 256 MiB floor fails the run; that is the trade, the agents keep their memory.
+# What the slice has left, less a reserve for the agents' own growth. The budget counts the agents'
+# committed memory (`anon`), not memory.current: that carries the page cache the kernel reclaims under
+# pressure, so 1.4 GiB of it left the bootstrap suite 256 MiB and the kernel killed it (pi400,
+# 2026-12-02). The floor is above the largest suite measured there, 380 MiB (docs/linux-pi-host.md).
 scope_cap() {
   local dir=${TESTS_SLICE_CGROUP:-/sys/fs/cgroup/user.slice/user-$UID.slice}
-  local max current
+  local max anon
   max=$(cat "$dir/memory.max" 2>/dev/null) || return 1
-  current=$(cat "$dir/memory.current" 2>/dev/null) || return 1
-  [[ $max =~ ^[0-9]+$ && $current =~ ^[0-9]+$ ]] || return 1
-  local mib=$(( (max - current - 134217728) / 1048576 ))
-  (( mib < 256 )) && mib=256
+  anon=$(awk '$1 == "anon" {print $2}' "$dir/memory.stat" 2>/dev/null) || return 1
+  [[ $max =~ ^[0-9]+$ && $anon =~ ^[0-9]+$ ]] || return 1
+  local mib=$(( (max - anon - 134217728) / 1048576 ))
+  (( mib < 512 )) && mib=512
   printf '%sM\n' "$mib"
 }
 scope_self() {
