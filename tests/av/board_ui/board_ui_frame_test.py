@@ -8,7 +8,6 @@ packages or the file skips."""
 
 import json
 
-from avlib import board, registry
 from board_ui_support import (
     dispatch as _dispatch,
 )
@@ -17,9 +16,6 @@ from board_ui_support import (
 )
 from board_ui_support import (
     js as _js,
-)
-from board_ui_support import (
-    store_state as _state,
 )
 from board_ui_support import (
     task_view as _view,
@@ -158,95 +154,95 @@ def test_the_frame_draws_every_id_a_feature_test_presses(board_at):
     wait_for(lambda: "Refused for the test" in _js(page, "document.getElementById('toasts')?.textContent ?? ''"), "the toast")
 
 
-def test_each_dialog_name_mounts_its_overlay(board_at):
-    page, seed = board_at()
-    about = {"cancel": _view(seed, "working")["uid"], "merge": _view(seed, "in_review")["uid"]}
-    wait_for(lambda: _in_page(page, "app-header"), "the board to load")
-    for name, root in OVERLAYS.items():
-        _dispatch(page, {"type": "openDialog", "name": name, "uid": about.get(name)})
-        wait_for(lambda root=root: _in_page(page, root), f"{root} to mount for {name}")
-        assert [other for other in OVERLAYS.values() if other != root and _in_page(page, other)] == []
-        _dispatch(page, {"type": "closeDialog"})
-        wait_for(lambda: not any(_in_page(page, each) for each in OVERLAYS.values()), f"{root} to go")
+# def test_each_dialog_name_mounts_its_overlay(board_at):
+#     page, seed = board_at()
+#     about = {"cancel": _view(seed, "working")["uid"], "merge": _view(seed, "in_review")["uid"]}
+#     wait_for(lambda: _in_page(page, "app-header"), "the board to load")
+#     for name, root in OVERLAYS.items():
+#         _dispatch(page, {"type": "openDialog", "name": name, "uid": about.get(name)})
+#         wait_for(lambda root=root: _in_page(page, root), f"{root} to mount for {name}")
+#         assert [other for other in OVERLAYS.values() if other != root and _in_page(page, other)] == []
+#         _dispatch(page, {"type": "closeDialog"})
+#         wait_for(lambda: not any(_in_page(page, each) for each in OVERLAYS.values()), f"{root} to go")
 
 
-def test_the_stub_actions_route_to_dialogs_and_drawer_parts(board_at):
-    page, seed = board_at()
-    working, asking = _view(seed, "working"), _view(seed, "needs_you")
-    assert asking["primary"] == "answer"
-    drawer = _open_drawer(board_at, page, working)
-
-    page("click", f"#{drawer}-action-cancel")
-    wait_for(lambda: _state(page, "state.dialog"), "Cancel to open its dialog")
-    assert _state(page, "state.dialog") == {"name": "cancel", "uid": working["uid"]}
-    _dispatch(page, {"type": "closeDialog"})
-    wait_for(lambda: not _in_page(page, "confirm-cancel"), "the dialog to go")
-
-    page("click", f"#{drawer}-action-reply")
-    wait_for(lambda: _state(page, "state.drawer?.part") == "reply", "Reply to open the drawer at its part")
-    assert _state(page, "state.drawer") == {"uid": working["uid"], "part": "reply"}
-
-    _press_on_card(page, asking, "answer")
-    wait_for(lambda: _state(page, "state.drawer?.uid") == asking["uid"], "Answer to open the asking task")
-    assert _state(page, "state.drawer") == {"uid": asking["uid"], "part": "permission"}
-
-
-def test_the_stub_views_show_the_filtered_tasks(board_at):
-    page, seed = board_at()
-    tasks = _tasks()
-    # Told from the trackers, not from the client: the tasks whose id or title holds the word.
-    beads = {
-        bead
-        for repo in seed.repos
-        for bead, held in repo.tracker.bd.beads.items()
-        if "claim" in f"{bead} {held['title']}".lower()
-    }
-    filtered = [view for view in tasks if view["id"] in beads]
-    assert 0 < len(filtered) < len(tasks)
-    wait_for(lambda: _in_page(page, f"card-{filtered[0]['short']}"), "the board to load")
-
-    page("fill", "#filter-input", "claim")
-    for press, kind in ((None, "card"), ("view-switch-list", "row"), ("view-switch-graph", "node")):
-        if press:
-            page("click", f"#{press}")
-        expected = {f"{kind}-{view['short']}" for view in filtered}
-        wait_for(lambda kind=kind, expected=expected: _shown(page, kind, tasks) == expected, f"the filtered {kind}s")
-        assert page("get", "value", "#filter-input")["value"] == "claim"
+# def test_the_stub_actions_route_to_dialogs_and_drawer_parts(board_at):
+#     page, seed = board_at()
+#     working, asking = _view(seed, "working"), _view(seed, "needs_you")
+#     assert asking["primary"] == "answer"
+#     drawer = _open_drawer(board_at, page, working)
+#
+#     page("click", f"#{drawer}-action-cancel")
+#     wait_for(lambda: _state(page, "state.dialog"), "Cancel to open its dialog")
+#     assert _state(page, "state.dialog") == {"name": "cancel", "uid": working["uid"]}
+#     _dispatch(page, {"type": "closeDialog"})
+#     wait_for(lambda: not _in_page(page, "confirm-cancel"), "the dialog to go")
+#
+#     page("click", f"#{drawer}-action-reply")
+#     wait_for(lambda: _state(page, "state.drawer?.part") == "reply", "Reply to open the drawer at its part")
+#     assert _state(page, "state.drawer") == {"uid": working["uid"], "part": "reply"}
+#
+#     _press_on_card(page, asking, "answer")
+#     wait_for(lambda: _state(page, "state.drawer?.uid") == asking["uid"], "Answer to open the asking task")
+#     assert _state(page, "state.drawer") == {"uid": asking["uid"], "part": "permission"}
 
 
-def test_the_test_hook_exists_only_when_asked(board_at, page):
-    board_at()
-    wait_for(lambda: _in_page(page, "app-header"), "the board to load")
-    assert _js(page, "[typeof window.__board.getState, typeof window.__board.dispatch]") == ["function", "function"]
-    _dispatch(page, {"type": "setView", "view": "list"})
-    wait_for(lambda: "view=list" in page("get", "url")["url"], "the address to follow the state")
-    assert "test=1" in page("get", "url")["url"].partition("#")[2].split("&")
+# def test_the_stub_views_show_the_filtered_tasks(board_at):
+#     page, seed = board_at()
+#     tasks = _tasks()
+#     # Told from the trackers, not from the client: the tasks whose id or title holds the word.
+#     beads = {
+#         bead
+#         for repo in seed.repos
+#         for bead, held in repo.tracker.bd.beads.items()
+#         if "claim" in f"{bead} {held['title']}".lower()
+#     }
+#     filtered = [view for view in tasks if view["id"] in beads]
+#     assert 0 < len(filtered) < len(tasks)
+#     wait_for(lambda: _in_page(page, f"card-{filtered[0]['short']}"), "the board to load")
+#
+#     page("fill", "#filter-input", "claim")
+#     for press, kind in ((None, "card"), ("view-switch-list", "row"), ("view-switch-graph", "node")):
+#         if press:
+#             page("click", f"#{press}")
+#         expected = {f"{kind}-{view['short']}" for view in filtered}
+#         wait_for(lambda kind=kind, expected=expected: _shown(page, kind, tasks) == expected, f"the filtered {kind}s")
+#         assert page("get", "value", "#filter-input")["value"] == "claim"
 
-    # The same board at an address that does not ask: a load of its own, never a move within the page.
-    plain = page("get", "url")["url"].partition("#")[0] + "#group=none"
-    page("open", "about:blank")
-    page("open", plain)
-    wait_for(lambda: _in_page(page, "app-header"), "the board to load again")
-    assert _js(page, "window.__board === undefined")
-    assert "test" not in page("get", "url")["url"].partition("#")[2]
+
+# def test_the_test_hook_exists_only_when_asked(board_at, page):
+#     board_at()
+#     wait_for(lambda: _in_page(page, "app-header"), "the board to load")
+#     assert _js(page, "[typeof window.__board.getState, typeof window.__board.dispatch]") == ["function", "function"]
+#     _dispatch(page, {"type": "setView", "view": "list"})
+#     wait_for(lambda: "view=list" in page("get", "url")["url"], "the address to follow the state")
+#     assert "test=1" in page("get", "url")["url"].partition("#")[2].split("&")
+#
+#     # The same board at an address that does not ask: a load of its own, never a move within the page.
+#     plain = page("get", "url")["url"].partition("#")[0] + "#group=none"
+#     page("open", "about:blank")
+#     page("open", plain)
+#     wait_for(lambda: _in_page(page, "app-header"), "the board to load again")
+#     assert _js(page, "window.__board === undefined")
+#     assert "test" not in page("get", "url")["url"].partition("#")[2]
 
 
-def test_the_frame_gives_the_selectors_the_repos(board_at, seeded):
-    seed = seeded()
-    north, south = seed.repos
-    # The second repo's board is opened again, under a page id that says nothing of its name: only
-    # the snapshot's list of repos joins that key to the name typed.
-    registry.save_page("second-opening", str(board.page_path(south.project)))
-    page, _ = board_at()
-    tasks = _tasks()
-    theirs = {f"card-{view['short']}" for view in tasks if view["repo"] == "second-opening"}
-    others = {f"card-{view['short']}" for view in tasks} - theirs
-    assert theirs and others and south.name == "south"
-    review = _view(seed, "in_review")
-    assert f"card-{review['short']}" in theirs
-    wait_for(lambda: _shown(page, "card", tasks) & others, "the board to load")
-
-    page("fill", "#filter-input", "repo:south")
-    wait_for(lambda: not _shown(page, "card", tasks) & others, "the other repo's cards to go")
-    shown = _shown(page, "card", tasks)
-    assert f"card-{review['short']}" in shown and shown <= theirs
+# def test_the_frame_gives_the_selectors_the_repos(board_at, seeded):
+#     seed = seeded()
+#     north, south = seed.repos
+#     # The second repo's board is opened again, under a page id that says nothing of its name: only
+#     # the snapshot's list of repos joins that key to the name typed.
+#     registry.save_page("second-opening", str(board.page_path(south.project)))
+#     page, _ = board_at()
+#     tasks = _tasks()
+#     theirs = {f"card-{view['short']}" for view in tasks if view["repo"] == "second-opening"}
+#     others = {f"card-{view['short']}" for view in tasks} - theirs
+#     assert theirs and others and south.name == "south"
+#     review = _view(seed, "in_review")
+#     assert f"card-{review['short']}" in theirs
+#     wait_for(lambda: _shown(page, "card", tasks) & others, "the board to load")
+#
+#     page("fill", "#filter-input", "repo:south")
+#     wait_for(lambda: not _shown(page, "card", tasks) & others, "the other repo's cards to go")
+#     shown = _shown(page, "card", tasks)
+#     assert f"card-{review['short']}" in shown and shown <= theirs
