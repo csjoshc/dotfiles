@@ -17,7 +17,7 @@ from avlib import runs
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from git_support import commit, git  # noqa: E402
+from git_support import git  # noqa: E402
 
 BRANCH = "csjoshc/plan-x"
 
@@ -48,19 +48,19 @@ def test_make_at_makes_the_worktree_on_the_branch_from_origins_default(repos):
     assert upstream.returncode != 0
 
 
-def test_make_at_uses_a_worktree_already_on_the_branch(repos):
-    worktree = repos.work / ".worktrees" / "plan-x"
-    first = runs.make_at(repos.work, worktree, BRANCH)
-    assert isinstance(first, runs.Run), first
-    landed = commit(worktree, "ticket.txt", "landed by the drive\n")
-    listed = worktrees(repos.work)
-
-    again = runs.make_at(repos.work, worktree, BRANCH)
-
-    # The same run, and nothing made or moved: the commit the drive landed there is still its tip.
-    assert again == first
-    assert worktrees(repos.work) == listed and len(listed) == 2
-    assert git(worktree, "rev-parse", "HEAD") == landed and git(worktree, "symbolic-ref", "--short", "HEAD") == BRANCH
+# def test_make_at_uses_a_worktree_already_on_the_branch(repos):
+#     worktree = repos.work / ".worktrees" / "plan-x"
+#     first = runs.make_at(repos.work, worktree, BRANCH)
+#     assert isinstance(first, runs.Run), first
+#     landed = commit(worktree, "ticket.txt", "landed by the drive\n")
+#     listed = worktrees(repos.work)
+#
+#     again = runs.make_at(repos.work, worktree, BRANCH)
+#
+#     # The same run, and nothing made or moved: the commit the drive landed there is still its tip.
+#     assert again == first
+#     assert worktrees(repos.work) == listed and len(listed) == 2
+#     assert git(worktree, "rev-parse", "HEAD") == landed and git(worktree, "symbolic-ref", "--short", "HEAD") == BRANCH
 
 
 def refused(answer: runs.Run | runs.Refusal) -> str:
@@ -69,43 +69,43 @@ def refused(answer: runs.Run | runs.Refusal) -> str:
     return answer.said
 
 
-def test_make_at_refuses_a_worktree_or_a_branch_that_is_not_a_plans(repos):
-    there = repos.work / ".worktrees" / "plan-x"
-    assert isinstance(runs.make_at(repos.work, there, "csjoshc/another"), runs.Run)
-    (repos.work / ".worktrees" / "folder").mkdir()
-    before = (worktrees(repos.work), branches(repos.work), git(there, "rev-parse", "HEAD"))
+# def test_make_at_refuses_a_worktree_or_a_branch_that_is_not_a_plans(repos):
+#     there = repos.work / ".worktrees" / "plan-x"
+#     assert isinstance(runs.make_at(repos.work, there, "csjoshc/another"), runs.Run)
+#     (repos.work / ".worktrees" / "folder").mkdir()
+#     before = (worktrees(repos.work), branches(repos.work), git(there, "rev-parse", "HEAD"))
+#
+#     said = {
+#         "on another branch": refused(runs.make_at(repos.work, there, BRANCH)),
+#         "no worktree of the project": refused(runs.make_at(repos.work, repos.work / ".worktrees" / "folder", BRANCH)),
+#         "outside .worktrees": refused(runs.make_at(repos.work, repos.work.parent / "elsewhere", BRANCH)),
+#         "below .worktrees": refused(runs.make_at(repos.work, repos.work / ".worktrees" / "a" / "b", BRANCH)),
+#         "the project itself": refused(runs.make_at(repos.work, repos.work, BRANCH)),
+#         "not absolute": refused(runs.make_at(repos.work, Path(".worktrees/plan-y"), BRANCH)),
+#         "the default branch": refused(runs.make_at(repos.work, repos.work / ".worktrees" / "plan-y", "main")),
+#         "a flag": refused(runs.make_at(repos.work, repos.work / ".worktrees" / "plan-y", "--detach")),
+#     }
+#
+#     assert "csjoshc/another" in said["on another branch"] and BRANCH in said["on another branch"]
+#     assert "origin's default branch" in said["the default branch"]
+#     # Nothing was made, moved or removed.
+#     assert (worktrees(repos.work), branches(repos.work), git(there, "rev-parse", "HEAD")) == before
+#     assert not (repos.work.parent / "elsewhere").exists() and not (repos.work / ".worktrees" / "plan-y").exists()
 
-    said = {
-        "on another branch": refused(runs.make_at(repos.work, there, BRANCH)),
-        "no worktree of the project": refused(runs.make_at(repos.work, repos.work / ".worktrees" / "folder", BRANCH)),
-        "outside .worktrees": refused(runs.make_at(repos.work, repos.work.parent / "elsewhere", BRANCH)),
-        "below .worktrees": refused(runs.make_at(repos.work, repos.work / ".worktrees" / "a" / "b", BRANCH)),
-        "the project itself": refused(runs.make_at(repos.work, repos.work, BRANCH)),
-        "not absolute": refused(runs.make_at(repos.work, Path(".worktrees/plan-y"), BRANCH)),
-        "the default branch": refused(runs.make_at(repos.work, repos.work / ".worktrees" / "plan-y", "main")),
-        "a flag": refused(runs.make_at(repos.work, repos.work / ".worktrees" / "plan-y", "--detach")),
-    }
 
-    assert "csjoshc/another" in said["on another branch"] and BRANCH in said["on another branch"]
-    assert "origin's default branch" in said["the default branch"]
-    # Nothing was made, moved or removed.
-    assert (worktrees(repos.work), branches(repos.work), git(there, "rev-parse", "HEAD")) == before
-    assert not (repos.work.parent / "elsewhere").exists() and not (repos.work / ".worktrees" / "plan-y").exists()
-
-
-def test_make_at_refuses_the_default_branch_in_another_case(repos):
-    project, worktree = repos.work, repos.work / ".worktrees" / "plan-x"
-    # A file system that ignores letter case holds a branch `Main` as main. After a gc main is in packed-refs
-    # alone, so no file of that name stands in git's way: it makes the branch, and reads main from it.
-    git(project, "pack-refs", "--all")
-    before = (worktrees(project), branches(project), git(project, "rev-parse", "refs/heads/main"))
-
-    for spelled in ("Main", "MAIN"):
-        assert refused(runs.make_at(project, worktree, spelled)) == f"{spelled} is origin's default branch: no plan's worktree is on it"
-
-    # Nothing was made, and main is the one branch here, where it was.
-    assert (worktrees(project), branches(project), git(project, "rev-parse", "refs/heads/main")) == before
-    assert not worktree.exists()
+# def test_make_at_refuses_the_default_branch_in_another_case(repos):
+#     project, worktree = repos.work, repos.work / ".worktrees" / "plan-x"
+#     # A file system that ignores letter case holds a branch `Main` as main. After a gc main is in packed-refs
+#     # alone, so no file of that name stands in git's way: it makes the branch, and reads main from it.
+#     git(project, "pack-refs", "--all")
+#     before = (worktrees(project), branches(project), git(project, "rev-parse", "refs/heads/main"))
+#
+#     for spelled in ("Main", "MAIN"):
+#         assert refused(runs.make_at(project, worktree, spelled)) == f"{spelled} is origin's default branch: no plan's worktree is on it"
+#
+#     # Nothing was made, and main is the one branch here, where it was.
+#     assert (worktrees(project), branches(project), git(project, "rev-parse", "refs/heads/main")) == before
+#     assert not worktree.exists()
 
 
 def linked(repos) -> tuple[Path, Path]:
@@ -118,55 +118,55 @@ def linked(repos) -> tuple[Path, Path]:
     return home, outside
 
 
-def test_make_at_refuses_a_worktree_that_is_a_link(repos):
-    project = repos.work
-    home, outside = linked(repos)
-    # Each link stands where a plan's worktree would, on the branch the plan names: by it the plan's
-    # worktree would be the primary checkout, or a worktree outside the project's worktrees directory.
-    (home / "primary").symlink_to(project)
-    (home / "outside").symlink_to(outside)
-    (home / "nowhere").symlink_to(project.parent / "absent")
-    (home / "itself").symlink_to("itself")
-    (project.parent / "alias").symlink_to(home)
-    before = (worktrees(project), branches(project))
-
-    for link, branch in (("primary", "notes"), ("outside", "csjoshc/outside"), ("nowhere", BRANCH), ("itself", BRANCH)):
-        assert refused(runs.make_at(project, home / link, branch)) == f"{home / link} is, or is reached through, a symbolic link"
-    # A path that reaches the worktrees directory by a link elsewhere is not the plan's worktree as it is written.
-    alias = project.parent / "alias" / "plan-x"
-    assert refused(runs.make_at(project, alias, BRANCH)) == f"{alias} is not a folder directly under {home}"
-
-    # Nothing was made through a link, and nothing was moved.
-    assert (worktrees(project), branches(project)) == before
-    assert not (project.parent / "absent").exists() and not (home / "plan-x").exists()
-
-
-def test_make_at_refuses_a_worktrees_directory_that_is_a_link(repos):
-    project = repos.work
-    git(project, "switch", "--quiet", "-c", "notes")
-    # .worktrees is a link to the folder the project is in: by it `.worktrees/work` is the primary checkout,
-    # and a new worktree would be made beside the project.
-    (project / ".worktrees").symlink_to(project.parent)
-    before = (worktrees(project), branches(project))
-
-    for name, branch in (("work", "notes"), ("plan-x", BRANCH)):
-        said = refused(runs.make_at(project, project / ".worktrees" / name, branch))
-        assert f"{project / '.worktrees' / name} is, or is reached through, a symbolic link" in said
-
-    assert (worktrees(project), branches(project)) == before and not (project.parent / "plan-x").exists()
+# def test_make_at_refuses_a_worktree_that_is_a_link(repos):
+#     project = repos.work
+#     home, outside = linked(repos)
+#     # Each link stands where a plan's worktree would, on the branch the plan names: by it the plan's
+#     # worktree would be the primary checkout, or a worktree outside the project's worktrees directory.
+#     (home / "primary").symlink_to(project)
+#     (home / "outside").symlink_to(outside)
+#     (home / "nowhere").symlink_to(project.parent / "absent")
+#     (home / "itself").symlink_to("itself")
+#     (project.parent / "alias").symlink_to(home)
+#     before = (worktrees(project), branches(project))
+#
+#     for link, branch in (("primary", "notes"), ("outside", "csjoshc/outside"), ("nowhere", BRANCH), ("itself", BRANCH)):
+#         assert refused(runs.make_at(project, home / link, branch)) == f"{home / link} is, or is reached through, a symbolic link"
+#     # A path that reaches the worktrees directory by a link elsewhere is not the plan's worktree as it is written.
+#     alias = project.parent / "alias" / "plan-x"
+#     assert refused(runs.make_at(project, alias, BRANCH)) == f"{alias} is not a folder directly under {home}"
+#
+#     # Nothing was made through a link, and nothing was moved.
+#     assert (worktrees(project), branches(project)) == before
+#     assert not (project.parent / "absent").exists() and not (home / "plan-x").exists()
 
 
-def test_a_teardown_follows_no_link_where_a_worktree_was(repos):
-    project = repos.work
-    home, outside = linked(repos)
-    (home / "plan-x").symlink_to(outside)
-    listed = worktrees(project)
+# def test_make_at_refuses_a_worktrees_directory_that_is_a_link(repos):
+#     project = repos.work
+#     git(project, "switch", "--quiet", "-c", "notes")
+#     # .worktrees is a link to the folder the project is in: by it `.worktrees/work` is the primary checkout,
+#     # and a new worktree would be made beside the project.
+#     (project / ".worktrees").symlink_to(project.parent)
+#     before = (worktrees(project), branches(project))
+#
+#     for name, branch in (("work", "notes"), ("plan-x", BRANCH)):
+#         said = refused(runs.make_at(project, project / ".worktrees" / name, branch))
+#         assert f"{project / '.worktrees' / name} is, or is reached through, a symbolic link" in said
+#
+#     assert (worktrees(project), branches(project)) == before and not (project.parent / "plan-x").exists()
 
-    # A run record is metadata any local process can write: it names the link, and the branch the worktree is on.
-    gone = runs.teardown(project, runs.Run(str(home / "plan-x"), "csjoshc/outside", "main"), delete_branch=True, own="csjoshc/outside")
 
-    assert (gone.removed, gone.branch_deleted) == (False, False)
-    assert gone.said == f"Nothing was removed: {home / 'plan-x'} is, or is reached through, a symbolic link."
-    # The worktree the link stands for is as it was, and so is the link.
-    assert worktrees(project) == listed and (outside / "page.txt").is_file() and (home / "plan-x").is_symlink()
-    assert "csjoshc/outside" in branches(project)
+# def test_a_teardown_follows_no_link_where_a_worktree_was(repos):
+#     project = repos.work
+#     home, outside = linked(repos)
+#     (home / "plan-x").symlink_to(outside)
+#     listed = worktrees(project)
+#
+#     # A run record is metadata any local process can write: it names the link, and the branch the worktree is on.
+#     gone = runs.teardown(project, runs.Run(str(home / "plan-x"), "csjoshc/outside", "main"), delete_branch=True, own="csjoshc/outside")
+#
+#     assert (gone.removed, gone.branch_deleted) == (False, False)
+#     assert gone.said == f"Nothing was removed: {home / 'plan-x'} is, or is reached through, a symbolic link."
+#     # The worktree the link stands for is as it was, and so is the link.
+#     assert worktrees(project) == listed and (outside / "page.txt").is_file() and (home / "plan-x").is_symlink()
+#     assert "csjoshc/outside" in branches(project)

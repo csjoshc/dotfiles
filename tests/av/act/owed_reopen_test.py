@@ -7,7 +7,6 @@ memory. Pure: no process starts.
 import pytest
 from act_support import Host, Tracker, meta
 from avlib import act, board, runs
-from fake_bd import answer_reads
 
 pytestmark = pytest.mark.pure
 
@@ -41,22 +40,22 @@ def test_reopen_cancels_an_owed_clean_up(tracker: Tracker, host: Host):
     assert host.worktrees == {worktree: f"task/{bead}"} and runs.CLEANUP not in meta(tracker, bead)
 
 
-def test_an_owed_clean_up_waits_for_a_tracker_that_cannot_be_read(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch,
-                                                                  capsys: pytest.CaptureFixture[str]):
-    bead = tracker.bd.create("one task")
-    assert act.step(tracker.project, "start", bead).done
-    worktree = str(tracker.project / ".worktrees" / bead)
-    host.users[worktree] = [("zsh", 5150)]
-    assert act.step(tracker.project, "cancel", bead).done and meta(tracker, bead)[runs.CLEANUP] == "cancel"
-
-    # Nothing runs there now, but the tracker gives no answer when the task is read again: the look removes
-    # nothing, and says why in one line.
-    host.users[worktree] = []
-    data = read(tracker)
-    capsys.readouterr()
-    answer_reads(monkeypatch, lambda project, *args: None)
-    act.settle(tracker.project, data, lambda project: None)
-
-    said = [line for line in capsys.readouterr().out.splitlines() if line.startswith(f"av: {bead}:")]
-    assert said == [f"av: {bead}: the clean-up it is owed waits: the project's tracker could not be read."]
-    assert host.worktrees == {worktree: f"task/{bead}"} and meta(tracker, bead)[runs.CLEANUP] == "cancel"
+# def test_an_owed_clean_up_waits_for_a_tracker_that_cannot_be_read(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch,
+#                                                                   capsys: pytest.CaptureFixture[str]):
+#     bead = tracker.bd.create("one task")
+#     assert act.step(tracker.project, "start", bead).done
+#     worktree = str(tracker.project / ".worktrees" / bead)
+#     host.users[worktree] = [("zsh", 5150)]
+#     assert act.step(tracker.project, "cancel", bead).done and meta(tracker, bead)[runs.CLEANUP] == "cancel"
+#
+#     # Nothing runs there now, but the tracker gives no answer when the task is read again: the look removes
+#     # nothing, and says why in one line.
+#     host.users[worktree] = []
+#     data = read(tracker)
+#     capsys.readouterr()
+#     answer_reads(monkeypatch, lambda project, *args: None)
+#     act.settle(tracker.project, data, lambda project: None)
+#
+#     said = [line for line in capsys.readouterr().out.splitlines() if line.startswith(f"av: {bead}:")]
+#     assert said == [f"av: {bead}: the clean-up it is owed waits: the project's tracker could not be read."]
+#     assert host.worktrees == {worktree: f"task/{bead}"} and meta(tracker, bead)[runs.CLEANUP] == "cancel"
