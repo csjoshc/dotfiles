@@ -9,6 +9,7 @@ a test replaces it here. It imports no other routes module.
 
 from __future__ import annotations
 
+import errno
 import io
 import json
 import threading
@@ -49,10 +50,17 @@ def file_in(root: Path, rel: str) -> Path | None:
     name = urllib.parse.unquote(rel)
     if "\0" in name:
         return None
-    target = (root / name).resolve()
-    if not str(target).startswith(str(root.resolve()) + "/") or not target.is_file():
+    try:
+        target = (root / name).resolve()
+        base = root.resolve()
+        if not str(target).startswith(str(base) + "/") or not target.is_file():
+            return None
+    except OSError as error:
+        # A path past the filesystem's limit names no file; every other failure keeps the 500 contract.
+        if error.errno != errno.ENAMETOOLONG:
+            raise
         return None
-    if any(part.startswith(".") for part in target.relative_to(root.resolve()).parts):
+    if any(part.startswith(".") for part in target.relative_to(base).parts):
         return None
     return target
 
