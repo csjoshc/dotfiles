@@ -3,7 +3,10 @@
 
 `tdd budget` checks tests/suite-budget.toml: commented-out tests may not grow, so a test is
 deleted deliberately or fixed instead of hidden. `tdd fast` runs the same check, then
-tests/run.sh --fast, and fails it over the wall-time ceiling for this machine.
+tests/run.sh --fast --all, the whole fast tier, and fails it over the wall-time ceiling for this machine.
+
+That is the worst case an edit can wait on: `tests/run.sh --fast` itself runs only the units the
+change reaches, so its time is the change's, not a ceiling's.
 
 Seconds, not case counts: a case costs what it runs, and the fast tier is what an edit waits on.
 A new test per edge case still earns its review, but the gate weighs the time it adds to the loop.
@@ -135,7 +138,7 @@ def check_fast(seconds: float, budget: Budget, board: bool = False) -> list[str]
     limit, where = ceiling(seconds, budget, board)
     if seconds <= limit:
         return []
-    return [f"tests/run.sh --fast took {seconds:.1f}s > {limit:g}s on {where}: tier or remove the slow "
+    return [f"tests/run.sh --fast --all took {seconds:.1f}s > {limit:g}s on {where}: tier or remove the slow "
             "tests, or raise the ceiling in tests/suite-budget.toml"]
 
 
@@ -163,13 +166,13 @@ def run_fast(budget: Budget, run: Callable[[], int], clock: Callable[[], float] 
     code = run()
     seconds = clock() - started
     if code != 0:
-        print(f"tdd fast: tests/run.sh --fast failed (exit {code})", file=sys.stderr)
+        print(f"tdd fast: tests/run.sh --fast --all failed (exit {code})", file=sys.stderr)
         return code or 1
     over = check_fast(seconds, budget, board)
     if over:
         return _fail(over)
     limit, where = ceiling(seconds, budget, board)
-    print(f"tdd fast: tests/run.sh --fast passed in {seconds:.1f}s (ceiling {limit:g}s on {where})")
+    print(f"tdd fast: tests/run.sh --fast --all passed in {seconds:.1f}s (ceiling {limit:g}s on {where})")
     return 0
 
 
@@ -177,7 +180,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tdd", description="Check the suite budget, or run the fast tier under it.")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("budget", help="check tests/suite-budget.toml")
-    sub.add_parser("fast", help="check the budget, then run tests/run.sh --fast under its time ceiling")
+    sub.add_parser("fast", help="check the budget, then run tests/run.sh --fast --all under its time ceiling")
     args = parser.parse_args(argv)
     try:
         repo = repo_root()
@@ -196,7 +199,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     def fast() -> int:
-        return subprocess.run(["tests/run.sh", "--fast"], cwd=repo, check=False).returncode
+        return subprocess.run(["tests/run.sh", "--fast", "--all"], cwd=repo, check=False).returncode
 
     return run_fast(budget, fast, board=on_board())
 

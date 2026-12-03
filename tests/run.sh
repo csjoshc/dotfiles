@@ -20,15 +20,14 @@
 # as its slowest suite instead of the sum; a host under 6 GiB runs them in turn instead (see small_host).
 # A pytest suite gets a private --basetemp: two pytest runs on one
 # basetemp delete each other's temp dirs.
-# --fast is the edit-loop gate: every suite, without the e2e and slow tiers (pytest `-m "not e2e and not slow"`,
-# and the real-mux and real-tmux sections of the wezterm suite), and without the wsl, windows and adapters suites
-# (none has a fast tier, on Linux too) or wezterm's WSL bridge section, so it starts no container.
-# The loop is bounded by time: `tdd fast` fails a run over 60 s on a normal machine (300 s on the Pi 400).
-# When it drifts, `--durations=30` on the pytest runs names the tests to tier: one over 1 s that
-# starts processes is `slow`.
-# The push gate (utils/tools/push_gate.py) takes a --fast log for a commit with a stale test-impact unit.
-# A run of only what a change can reach is `test-impact run` (skills/shared/scripts/impact.py), not a mode
-# of this script; the edit loop is `uv run pytest -q -p no:xdist <file>`.
+# --fast is the edit-loop gate and it is scoped: it runs the test-impact units this checkout's change
+# reaches (skills/shared/scripts/impact.py), and nothing else. A unit records the files its last passing
+# run read, so an untouched suite costs nothing and a touched one runs because the change reached it.
+# That is the same evidence a push needs (utils/tools/push_gate.py takes no other), so the fast run and
+# the gate cannot disagree. It leaves out the e2e tier (the browser journeys) as a unit does.
+# --fast --all runs every suite's fast tier instead, without e2e and slow, which is the worst case an
+# edit can wait on and what `tdd fast` measures against its ceiling; it is not what a push needs.
+# The edit loop itself is `uv run pytest -q -p no:xdist <file>`.
 # Each suite ends with one line: `pass <suite>`, `fail <suite>` or `skip <suite>: <why>`, then its
 # wall time in whole seconds (`pass bootstrap 312s`). A skip is `unsupported` (this OS cannot run
 # it), `left out under --fast` (the wsl, windows and adapters suites) or `missing: <prerequisite>`; --strict fails on
@@ -89,17 +88,33 @@ repo=$(dirname "$here")
 suites=(bootstrap iterm2 wezterm wsl windows skills adapters)
 # shellcheck disable=SC1090 # the suite files, by glob
 for f in "$here"/suites/*.sh; do . "$f"; done
-strict=0 fast=0
-usage() { echo "usage: tests/run.sh [--strict] [--fast] [--bootstrap | --iterm2 | --wezterm | --wsl | --windows | --skills | --adapters]" >&2; exit 2; }
+strict=0 fast=0 all=0 chosen=0
+usage() { echo "usage: tests/run.sh [--strict] [--fast [--all]] [--bootstrap | --iterm2 | --wezterm | --wsl | --windows | --skills | --adapters]" >&2; exit 2; }
 for arg in "$@"; do
   case $arg in
     --fast) fast=1 ;;
+    --all) all=1 ;;
     --strict) strict=1 ;;
-    --*) n=${arg#--}; [[ -f $here/suites/$n.sh ]] || usage; suites=("$n") ;;
+    --*) n=${arg#--}; [[ -f $here/suites/$n.sh ]] || usage; suites=("$n"); chosen=1 ;;
     *) usage ;;
   esac
 done
-# Every suite, pytest over all of pyproject's testpaths; every tier unless --fast.
+# One meaning each: the scoped fast run is a whole change's units, so a suite flag or --strict beside it
+# names two different runs, and --all on its own asks for nothing.
+((all && !fast)) && usage
+((fast && (chosen || strict))) && usage
+# The scoped fast run, before any suite starts: the units this change reaches, and only those.
+if ((fast)) && ((!all)); then
+  echo "== the test-impact units this change reaches"
+  started=$SECONDS
+  if (cd "$repo" && python3 -B skills/shared/scripts/impact.py run); then
+    echo "pass fast $((SECONDS - started))s"
+    exit 0
+  fi
+  echo "fail fast $((SECONDS - started))s"
+  exit 1
+fi
+# Every suite, pytest over all of pyproject's testpaths; every tier unless --fast --all.
 # shellcheck disable=SC2034 # read by the suite files
 not_e2e=()
 workers=auto

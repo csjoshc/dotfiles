@@ -218,15 +218,23 @@ def card_says(riddle: Page, thought: int, line: str) -> dict[str, Any]:
 
 
 def press(riddle: Page, label: str, within: str = "#rd-margin") -> None:
-    """A click with the mouse on the one button of that name in a part of the page, by where it stands."""
-    [middle] = riddle.js(
-        f"[...document.querySelectorAll({json.dumps(within + ' button')})].filter((button) => button.textContent === {json.dumps(label)})"
-        '.map((button) => (button.scrollIntoView({ block: "center" }), button.getBoundingClientRect()))'
-        ".map((box) => [box.left + box.width / 2, box.top + box.height / 2])"
+    """A click with the mouse on the one button of that name in a part of the page.
+
+    By selector, so the press is one command: a move, a down and an up are three, and a live event
+    that redraws between them moves the button out from under the pointer, so no click lands.
+    """
+    found = riddle.js(
+        f"(() => {{ const button = [...document.querySelectorAll({json.dumps(within + ' button')})]"
+        f".find((one) => one.textContent === {json.dumps(label)});"
+        f" if (!button) return false; button.scrollIntoView({{ block: 'center' }});"
+        f" button.setAttribute('data-press', ''); return true; }})()"
     )
-    riddle.page("mouse", "move", *(str(round(at)) for at in middle))
-    riddle.page("mouse", "down")
-    riddle.page("mouse", "up")
+    assert found, f"no {label!r} button in {within}"
+    marked = f"{within} button[data-press]"
+    try:
+        riddle.page("click", marked)
+    finally:
+        riddle.js(f"document.querySelector({json.dumps(marked)})?.removeAttribute('data-press')")
 
 
 def marked(riddle: Page, thought: int, words: str) -> bool:

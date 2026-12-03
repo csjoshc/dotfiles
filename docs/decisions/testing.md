@@ -512,13 +512,36 @@ Rejected: a ratchet to 500 (about 750 behaviours retired for a number); a per-fu
 The total and per-file case ceilings stayed after the 500-case goal was retired, and restoring parked coverage hit them: 15 pull requests needed `max_cases` 1,988 to 2,732 and three new per-file exceptions, in the same entry that says a ceiling may only fall.
 
 **Decision:** `tests/suite-budget.toml` keeps no case count.
-The suite is bounded by time instead: `tests/run.sh --fast` must finish in 60 s on every machine but the board, and in 300 s on the Pi 400's four Cortex-A72 cores.
+The suite is bounded by time instead: `tests/run.sh --fast --all`, the whole fast tier, must finish in 60 s on every machine but the board, and in 300 s on the Pi 400's four Cortex-A72 cores.
 `tdd fast` enforces the ceiling for the host it runs on (`on_board()` reads the board's model or CPU), and `tdd budget` only counts commented-out tests, which may still only fall.
 The count is a grep over the tree, not two pytest collection runs, so the `suite-budget` pre-push hook no longer imports every test module.
 
 Two repo tests that cost 20 s of the bootstrap run's 51 s move to the `slow` tier: the coupling scan over every tracked file, and the timing-marker collection in pytest children.
 `--durations=30` names the next ones when a run drifts over the ceiling.
 
-Cost accepted: a file may grow a large table without the gate objecting; the seconds it adds to the fast tier are what fails, and coverage is argued in review rather than by a count.
+Cost accepted: a file may grow a large table without the gate objecting; the seconds it adds to the whole fast tier are what fails, and coverage is argued in review rather than by a count.
 
 Rejected: raising `max_cases` per restore (argues with coverage that has caught real regressions, and the raised number then only ratchets down); deriving a case ceiling from the time budget (a second number to keep in step with each machine); keeping collection in `tdd budget` to report counts nobody gates on (about 25 s on every push).
+
+## The fast gate is the change's units, and the only evidence a push takes (2026-12-03)
+
+`tests/run.sh --fast` ran every suite's fast tier whatever had changed, while the push gate asked a different
+question: whether every test-impact unit the commit touched had passed. Two answers to one question, and the
+whole-tree log could pass a push the units never proved, or demand 43 s of suites a change could not reach.
+
+**Decision:** `tests/run.sh --fast` runs the test-impact units this checkout's change reaches, and the push
+gate accepts no log in their place. One set of records decides what runs and what a push needs, so the scoped
+run and the gate cannot disagree. The boundaries are the units themselves: every test file is one, a unit's
+inputs are the files its last passing run read, and a suite whose tests are `e2e` is no unit because no push
+may run a browser journey.
+
+`tests/run.sh --fast --all` keeps the whole fast tier, and `tdd fast` measures that against the time ceiling:
+the worst case an edit can wait on is the whole tier, while a scoped run costs what its change reaches.
+
+The board UI smoke log stays for a commit that changes `av/web/src/`: those journeys are `e2e`, so no unit
+covers them, and the client is the one surface only a browser test proves.
+
+Rejected: keeping the fast log as a second path (ambiguity about which evidence a push needed, and two
+definitions of "the tests this change reaches"); scoping the suites by path (suites are coarser than units, so
+a wsl change would still run the Mac suites); a static map from paths to tests (a second list to keep in step
+with the units, which record their own inputs).
