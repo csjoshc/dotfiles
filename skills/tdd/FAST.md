@@ -7,7 +7,9 @@ Grow it: when a suite of a type is measured, add its numbers or correct its sect
 ## The model
 
 - Wall is process starts plus the longest single test, not CPU work.
-- Measure serial and parallel with `--durations=0`, and `skills/tdd/scripts/spawn_profile.py` for the spawn table.
+- Count starts first (`spawn_profile.py`), then wall: a test that spends 5 s inside two subprocesses and one that spends 5 s parsing need different fixes.
+- Measure serial and parallel with `--durations=0`.
+- Measure through the runner, not a bare `pytest` call. `TEST_IMPACT_ROOT` and `TEST_IMPACT_READS` switch a test's copy of the checkout from per-file copies to `git archive`: `wsl/tests/test_layers.py` is 32.1 s bare and 5.3 s inside a unit (2026-12-02, 8 tests).
 - Compare failing test ids, not counts: a suite that fails earlier looks faster.
 - Report a speedup only from one machine, and name what else moved with it.
 
@@ -20,8 +22,15 @@ Grow it: when a suite of a type is measured, add its numbers or correct its sect
 | One service per module, not per test | a start and a port bind per test |
 | Shorter failure timeout | the timeout times failing tests |
 | A small tier per edit | the full suite per edit |
-| One test per case | the longest test's share of the wall |
+| One test per case | the longest test's share of the wall, when setup is cheap |
+| Several asserts over one spent setup | the setup each test pays again |
 | Delete spec bodies that no longer run | reading time |
+
+## Several assertions over one expensive state
+
+- When tests build the same costly state (a checkout, a tracker, a seeded board) and assert different fields of it, one test that asserts them all pays the setup once; a dict of fields reads better than five tests that each rebuild the state.
+- Name the state in the assertion, so a red run still says which field broke and on what.
+- Do not merge a test whose time is inside its own long operation: it can fail alone, run in parallel, and read as one thing.
 
 ## Unit: in process, nothing spawned
 
