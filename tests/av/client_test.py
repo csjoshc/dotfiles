@@ -82,7 +82,6 @@ def test_a_passage_is_cut_with_its_context(cut):
     assert cut(text, start, start + len(passage), CAPS) == {"exact": passage, "prefix": before, "suffix": after}
 
 
-@pytest.mark.slow
 def test_context_stops_at_the_ends_of_the_document(cut):
     # "words" has 8 characters before it and "final" has 7 after it: fewer than the cap. The text is
     # longer than the two caps together, so context read from the other end would not be empty.
@@ -97,7 +96,6 @@ def test_context_stops_at_the_ends_of_the_document(cut):
     assert cut(text, end - 6, end, CAPS)["suffix"] == ""
 
 
-@pytest.mark.slow
 def test_a_passage_over_the_cap_is_cut_and_the_text_after_starts_at_its_end(cut):
     # Three different caps, so a cap applied to the wrong part gives a different length.
     caps = {"selection": 10, "prefix": 4, "suffix": 6}
@@ -106,7 +104,6 @@ def test_a_passage_over_the_cap_is_cut_and_the_text_after_starts_at_its_end(cut)
     assert cut(text, 5, 29, caps) == {"exact": "bbbb cccc ", "prefix": "aaa ", "suffix": " gggg "}
 
 
-@pytest.mark.slow
 def test_a_repeated_passage_is_cut_at_its_own_offsets(cut):
     # red-first: exempt preservation; the cut has gone by offsets since it became a plain function. This pins
     # it while the offsets change where they come from: a cut that looked for the words would answer with
@@ -144,7 +141,6 @@ def chosen(answers):
 PAGE = [element("main"), element("body"), element("html")]  # what is above every element below
 
 
-@pytest.mark.slow
 def test_a_selector_is_chosen_in_order_id_identity_attribute_classes_position(chosen):
     button = element("button", id="save", classes=["primary", "wide"], position=2, data_testid="save-profile")
     chain = [button, element("form", id="profile"), *PAGE]
@@ -189,7 +185,6 @@ def test_a_selector_is_chosen_in_order_id_identity_attribute_classes_position(ch
     assert chosen([long_id, *PAGE], matching()) == "p.note"
 
 
-@pytest.mark.slow
 def test_generated_looking_classes_are_skipped(chosen):
     # A build's names beside two a person wrote: a hash after a prefix, and a digit in the name.
     card = element("div", classes=["css-1q2w3e", "sc-bdVaJa", "card", "Card_root__3xK2a", "summary"], position=4)
@@ -203,7 +198,6 @@ def test_generated_looking_classes_are_skipped(chosen):
         assert chosen([element("div", classes=["css-1q2w3e", name]), *PAGE], matching()) == f"div.{name}"
 
 
-@pytest.mark.slow
 def test_no_selector_is_returned_when_no_candidate_is_unique(chosen):
     button = element("button", id="save", classes=["primary", "wide"], position=2, data_testid="save-profile")
     chain = [button, element("form", id="profile"), *PAGE]
@@ -229,7 +223,6 @@ SAVE = {
 }
 
 
-@pytest.mark.slow
 def test_an_element_is_described_by_its_role_name_path_heading_and_region(answers):
     def described(**changed) -> dict:
         return answers("describeElement", [[SAVE | changed, ELEMENT_CAPS]])[0]
@@ -258,7 +251,6 @@ def test_an_element_is_described_by_its_role_name_path_heading_and_region(answer
     assert described(chain=[element("body"), element("html")])["path"] == "body"
 
 
-@pytest.mark.slow
 def test_an_element_is_described_within_the_caps(answers):
     def numbered(mark: str, count: int) -> str:
         """Text of five-character groups, no two alike: a cut at the wrong end, or one off, does not equal it."""
@@ -330,7 +322,6 @@ def picked(**changed) -> dict:
     return {"type": "picked", **parts}
 
 
-@pytest.mark.slow
 def test_a_bridge_message_of_the_wrong_shape_or_over_a_cap_is_dropped(answers):
     at_the_caps = selected(exact="e" * 500, prefix="p" * 60, suffix="s" * 60)
     element_at_the_caps = picked(**{name: "x" * ELEMENT_CAPS[name] for name in (*TARGET, *DESCRIPTION)})
@@ -429,7 +420,6 @@ def test_a_bridge_message_of_the_wrong_shape_or_over_a_cap_is_dropped(answers):
     assert dict(zip(dropped, checked[len(passed) :], strict=True)) == dict.fromkeys(dropped)
 
 
-@pytest.mark.slow
 def test_a_press_message_is_not_a_bridge_message(answers):
     # A press on a board button, as the bridge once reported it and as any script of a framed page can still post it.
     ask = {"verb": "reclaim", "bead": "p-1", "detail": "bd reclaim --id p-1", "request": ""}
@@ -458,7 +448,6 @@ def test_a_press_message_is_not_a_bridge_message(answers):
     assert exported & {"stepBody", "takesAsk", "sectionOf", "answeredMessage", "MERGE", "askRequest"} == set()
 
 
-@pytest.mark.slow
 def test_a_confirm_carries_the_bead_and_the_number_the_panel_showed(confirmed):
     # red-first: exempt preservation; mergeOf and confirmBody are unchanged: the bead is handed over as it is, where
     # a press report held it before.
@@ -482,7 +471,6 @@ def test_a_confirm_carries_the_bead_and_the_number_the_panel_showed(confirmed):
     assert confirmed("mergeOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
 
 
-@pytest.mark.slow
 def test_the_start_section_posts_the_harness_picked_and_trust_only_with_the_folder_it_showed(confirmed):
     read = {
         "harnesses": [{"name": "codex", "available": ""}, {"name": "g-omp", "available": "omp is not installed"}],
