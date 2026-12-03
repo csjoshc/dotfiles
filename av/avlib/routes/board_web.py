@@ -87,7 +87,7 @@ def _moved(handler: Handler, row: str) -> bool:
     """302 a per-repo board's page to the one board, filtered to the repo's key — the page id this
     page's own row is registered under, which `board.json` names the repo by. With no page of the one
     board yet, this GET makes it first, as `av board --all` does: the hub's file is written, then its
-    page registered. The posts a page already open can file keep answering under its own routes."""
+    page registered. Board actions use that hub page and the repo key."""
     subject = subjects.read(row)
     if not isinstance(subject, subjects.File):
         return False

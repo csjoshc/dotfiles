@@ -7,7 +7,6 @@ answers where it must refuse. A value that starts with `@` names an attribute of
 from __future__ import annotations
 
 import ast
-import dataclasses
 import importlib
 import inspect
 import pkgutil
@@ -127,8 +126,8 @@ class Spec:
     also: tuple[dict[str, Any], ...] = ()
 
 
-# No page but a board runs a board's post, and only the one board has its GETs and opens a ticket.
-_NOT_A_BOARD = {"doc": 400, "report": 400, "app": 400}
+# Only the one board serves its GETs and accepts its POSTs.
+_NOT_A_BOARD = {"doc": 400, "report": 400, "app": 400, "repo": 400}
 _NOT_THE_BOARD = {"doc": 404, "report": 404, "app": 404, "repo": 404}
 
 
@@ -219,7 +218,7 @@ SPECS: dict[str, Spec] = {
     "shell POST /pull": _board(bead="@pull"),
     "shell POST /merge": _board(bead="@pull", number=7, ticket="@confirmed", writes=True, said=("ticket",)),
     "shell POST /register": _board(ticket="@registration", writes=True, said=("ticket",)),
-    "shell POST /ticket": dataclasses.replace(_board(bead="@ticketed", writes=True), others={**_NOT_A_BOARD, "repo": 400}),
+    "shell POST /ticket": _board(bead="@ticketed", writes=True),
     "window GET /passkey/": Spec(rest="@challenge"),
     # Whatever object the window posts is its answer: the panel's post that waits on it checks it.
     "window POST /passkey/": Spec(rest="@challenge", body={"error": "NotAllowedError"}, free=("error",)),
