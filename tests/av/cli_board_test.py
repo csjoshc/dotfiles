@@ -50,39 +50,41 @@ def test_av_board_opens_the_one_board_filtered_to_the_repo(surfaces, monkeypatch
     assert av.board.registered() == {tmp.resolve(): "id-1"}
 
 
-# def test_av_board_all_opens_the_one_board(surfaces, monkeypatch, capsys):
-#     # red-first: exempt; the surfaces stub hands one URL to any subject, and `--all` bound and opened
-#     # the hub's file before too — what the address serves is board_one_test's to pin.
-#     """`av board --all` writes the hub's file over the repos av knows — the same subject, the same
-#     page address `av board` opens — and opens the one board whole: the URL carries no fragment."""
-#     cli, record, tmp = surfaces
-#     monkeypatch.setattr(av.shutil, "which", lambda name: f"/bin/{name}")
-#     exported = json.dumps({"id": "p-1", "title": "One task", "status": "open"}) + "\n"
-#     answer_reads(monkeypatch, lambda project, *args: exported if args == ("export",) else None)
-#     for name in ("alpha", "beta"):
-#         board_file = av.board.page_path(tmp / name)
-#         board_file.parent.mkdir(parents=True)
-#         board_file.write_text("<p>board</p>")
-#         registry.save_page(f"{name}-id", str(board_file))
-#     cli("board", "--all")
-#     assert record["started"] == ["server"]
-#     assert record["bound"] == [str(av.board.hub_path())]
-#     assert record["browser"] == [PAGE_URL]
-#     shown = capsys.readouterr()
-#     assert shown.out == PAGE_URL + "\n"
-#     assert f"av: hub page {av.board.hub_path()}\n" in shown.err
+@pytest.mark.slow
+def test_av_board_all_opens_the_one_board(surfaces, monkeypatch, capsys):
+    # red-first: exempt; the surfaces stub hands one URL to any subject, and `--all` bound and opened
+    # the hub's file before too — what the address serves is board_one_test's to pin.
+    """`av board --all` writes the hub's file over the repos av knows — the same subject, the same
+    page address `av board` opens — and opens the one board whole: the URL carries no fragment."""
+    cli, record, tmp = surfaces
+    monkeypatch.setattr(av.shutil, "which", lambda name: f"/bin/{name}")
+    exported = json.dumps({"id": "p-1", "title": "One task", "status": "open"}) + "\n"
+    answer_reads(monkeypatch, lambda project, *args: exported if args == ("export",) else None)
+    for name in ("alpha", "beta"):
+        board_file = av.board.page_path(tmp / name)
+        board_file.parent.mkdir(parents=True)
+        board_file.write_text("<p>board</p>")
+        registry.save_page(f"{name}-id", str(board_file))
+    cli("board", "--all")
+    assert record["started"] == ["server"]
+    assert record["bound"] == [str(av.board.hub_path())]
+    assert record["browser"] == [PAGE_URL]
+    shown = capsys.readouterr()
+    assert shown.out == PAGE_URL + "\n"
+    assert f"av: hub page {av.board.hub_path()}\n" in shown.err
 
 
-# def test_av_board_all_without_a_repo_says_so(surfaces, monkeypatch, capsys):
-#     # red-first: exempt preservation; the refusal and its message are unchanged.
-#     """With no repo registered, `av board --all` exits non-zero with the message it has always had,
-#     and nothing is started or opened."""
-#     cli, record, _ = surfaces
-#     monkeypatch.setattr(av.shutil, "which", lambda name: f"/bin/{name}")
-#     with pytest.raises(SystemExit) as stopped:
-#         cli("board", "--all")
-#     assert stopped.value.code == 1
-#     shown = capsys.readouterr()
-#     assert shown.out == ""
-#     assert shown.err == "av: no board is registered with av; run av board in a repo first\n"
-#     assert record == {"started": [], "bound": [], "browser": []}
+@pytest.mark.slow
+def test_av_board_all_without_a_repo_says_so(surfaces, monkeypatch, capsys):
+    # red-first: exempt preservation; the refusal and its message are unchanged.
+    """With no repo registered, `av board --all` exits non-zero with the message it has always had,
+    and nothing is started or opened."""
+    cli, record, _ = surfaces
+    monkeypatch.setattr(av.shutil, "which", lambda name: f"/bin/{name}")
+    with pytest.raises(SystemExit) as stopped:
+        cli("board", "--all")
+    assert stopped.value.code == 1
+    shown = capsys.readouterr()
+    assert shown.out == ""
+    assert shown.err == "av: no board is registered with av; run av board in a repo first\n"
+    assert record == {"started": [], "bound": [], "browser": []}
