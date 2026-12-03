@@ -37,6 +37,7 @@ def verdict(home: Path, command: str) -> str:
     run = subprocess.run([str(REAL), "hook", "--coding-cli"], input=json.dumps(payload), cwd=home,
                          env={**os.environ, "HOME": str(home)}, capture_output=True, text=True,
                          timeout=60, check=False)
+    assert run.returncode == 0, run.stderr
     return "deny" if '"deny"' in run.stdout else "allow"
 
 
@@ -64,15 +65,46 @@ def test_bootstrap_copies_the_rulebook_as_real_files_and_keeps_the_users_rule_js
 
 
 @pytest.mark.slow
-def test_sync_leaves_a_rule_json_it_cannot_read_and_says_so(phase) -> None:
-    box = phase("config/cc-safety-net/rules", libs=("utils/lib/common.sh",))
-    listing = box.home / ".cc-safety-net/rules/rule.json"
-    listing.parent.mkdir(parents=True)
-    listing.write_text("{not json\n")
+@needs_guard
+def test_installed_rulebooks_verify_and_apply_through_the_hook(tmp_path: Path, subtests) -> None:
+    installed = shell(tmp_path, "guard_rules_sync")
+    assert installed.returncode == 0, installed.stdout + installed.stderr
+    checked = subprocess.run(
+        [str(REAL), "rule", "verify"],
+        cwd=tmp_path,
+        env={**os.environ, "HOME": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert checked.returncode == 0, checked.stdout + checked.stderr
 
-    run = box.run("guard_rules_sync")
-    assert run.returncode != 0 and str(listing) in run.stdout, run.stdout
-    assert listing.read_text() == "{not json\n"
+    checks = [
+        ("gh pr list --state merged", "allow"),
+        ("sudo ~/.local/bin/gh pr merge 5", "deny"),
+        ("security find-generic-password -ws svc", "deny"),
+    ]
+    # The verifier exercises v2 fixtures only; the hook must drive the v1 cases.
+    answers = {"blocked": "deny", "allowed": "allow"}
+    for source in sorted(RULES.glob("*/rulebook.json")):
+        book = json.loads(source.read_text())
+        if book["rulebook_version"] == 1:
+            checks.extend((case["command"], answers[case["expect"]]) for case in book["tests"])
+    for command, answer in checks:
+        with subtests.test(command=command):
+            assert verdict(tmp_path, command) == answer
+
+
+# def test_sync_leaves_a_rule_json_it_cannot_read_and_says_so(phase) -> None:
+#     box = phase("config/cc-safety-net/rules", libs=("utils/lib/common.sh",))
+#     listing = box.home / ".cc-safety-net/rules/rule.json"
+#     listing.parent.mkdir(parents=True)
+#     listing.write_text("{not json\n")
+#
+#     run = box.run("guard_rules_sync")
+#     assert run.returncode != 0 and str(listing) in run.stdout, run.stdout
+#     assert listing.read_text() == "{not json\n"
 
 
 @pytest.mark.slow

@@ -37,8 +37,17 @@ def test_a_send_that_got_no_answer_takes_the_place_of_an_older_status(riddle):
     riddle.page("find", "role", "button", "click", "--name", "Export", "--exact")
     riddle.wait('document.querySelectorAll("[role=menu] [role=menuitem]").length === 4', "the export menu")
     riddle.page("find", "role", "menuitem", "click", "--name", "Copy as Markdown, with thoughts", "--exact")
-    riddle.wait("riddlePage.store.get().status !== ''", "the copy to say how it went")
-    assert line(riddle, "status") != ""
+    riddle.wait('!!document.querySelector(\'#rd-bar [role="status"]\')?.textContent', "the copy status to render")
+    assert riddle.js(
+        """({
+            status: document.querySelector('#rd-bar [role="status"]').textContent,
+            fetched: performance.getEntriesByType("resource").some((read) => read.name.endsWith("export?thoughts=1")),
+            closed: !document.querySelector("[role=menu]"),
+        })"""
+    ) in [
+        {"status": "Copied.", "fetched": True, "closed": True},
+        {"status": "Could not copy: the browser refused the clipboard.", "fetched": True, "closed": True},
+    ]
 
     add(riddle, "This one meets a server error.")
     riddle.js(NO_ANSWER)

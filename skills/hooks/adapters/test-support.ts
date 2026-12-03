@@ -42,8 +42,8 @@ class Corpus:
             params = getattr(getattr(item, "callspec", None), "params", {})
             if isinstance(params.get("cmd"), str):
                 self.commands.append(params["cmd"])
-            elif {"gh", "args"} <= params.keys():  # test_gh_in_any_spelling_is_blocked joins them
-                self.commands.append(f"{params['gh']} {params['args']}")
+            elif {"gh", "blocked", "allowed"} <= params.keys():
+                self.commands.extend(f"{params['gh']} {params[key]}" for key in ("blocked", "allowed"))
 
 corpus = Corpus()
 code = pytest.main(["--collect-only", "-q", "-p", "no:cacheprovider", "--import-mode=importlib",
