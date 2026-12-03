@@ -112,7 +112,7 @@ def test_a_selection_made_with_the_mouse_opens_the_three_calls_inside_the_window
     assert 0 <= left and right <= riddle.js("document.documentElement.clientWidth")
     assert end[1] < top and bottom <= riddle.js("innerHeight")  # under the words, and in view
     # A press elsewhere in the note drops the selection, and the menu with it.
-    riddle.page("mouse", "move", str(start[0]), str(start[1] + 80))
+    riddle.page("mouse", "move", str(round(start[0])), str(round(start[1] + 80)))
     riddle.page("mouse", "down")
     riddle.page("mouse", "up")
     riddle.wait(f"!({MENU_OPEN})", "the menu to close")
