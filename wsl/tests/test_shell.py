@@ -55,7 +55,7 @@ class BaseTests(unittest.TestCase):
                      "herdr"]:
             shutil.copytree(ROOT / name, self.repo / name)
         # The files the base links take from skills/ and av/, without the rest of those trees.
-        for name in ["skills/hooks/coupling.py", "skills/shared/scripts/impact.py", "av/av.py", "av/av_attach.py"]:  # link-ok: a fixture copy; every link run requires both av files (utils/lib/links.sh)
+        for name in ["skills/hooks/coupling.py", "skills/shared/scripts/impact.py", "skills/tdd/scripts/tdd.py", "av/av.py", "av/av_attach.py"]:  # link-ok: a fixture copy; every link run requires both av files (utils/lib/links.sh)
             (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, self.repo / name)
         self.env = dict(os.environ, HOME=str(self.home), GIT_CONFIG_NOSYSTEM="1",
@@ -336,6 +336,7 @@ class BaseTests(unittest.TestCase):
             ("git/tidy.sh", "~/.local/bin/git-tidy"),
             ("skills/hooks/coupling.py", "~/.local/bin/coupling"),
             ("skills/shared/scripts/impact.py", "~/.local/bin/test-impact"),
+            ("skills/tdd/scripts/tdd.py", "~/.local/bin/tdd"),
             ("utils/tools/dt.py", "~/.local/bin/dt"),
             ("wsl/clone.sh", "~/.local/bin/bootstrap-clone"),
             ("wsl/fanout.sh", "~/.local/bin/bootstrap-fanout"),
