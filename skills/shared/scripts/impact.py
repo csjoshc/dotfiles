@@ -657,6 +657,18 @@ def settings(root: Path, tree: str | None = None) -> str | None:
     return (root / CONFIG).read_text() if (root / CONFIG).is_file() else None
 
 
+# The board smoke command, unless test-impact.toml's [managed_merge] board_smoke names another one.
+BOARD_SMOKE = ["uv", "run", "pytest", "-q", "-n", "4", "tests/av/board_ui", "-m", "board_smoke"]
+
+
+def board_smoke(root: Path, tree: str | None = None) -> list[str]:
+    """The command whose log proves the board: [managed_merge] board_smoke in test-impact.toml, else the
+    default. The push gate and the managed merge both demand it, so a change to the rule lands here once."""
+    text = settings(root, tree)
+    configured = tomllib.loads(text).get("managed_merge", {}).get("board_smoke") if text else None
+    return [str(word) for word in configured] if configured else list(BOARD_SMOKE)
+
+
 def stale_units(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
     """Each stale unit of the checkout, or of commit `tree`, with its changed inputs; None without a config,
     or with one whose units name no file there is: no unit is stale then, and nothing was tested either."""

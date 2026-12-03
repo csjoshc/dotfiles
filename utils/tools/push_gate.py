@@ -16,8 +16,9 @@ failure it shows is listed in the pushed tree's tests/known-failures.toml by an 
 past, and it shows as many as pytest counted. It never runs the suite.
 
 The common ancestor with origin/main determines which paths the feature changed. A change under av/web/src
-also needs a log of the board UI smoke tests, `BOARD_UI` below. When the fetch fails, the local origin/main
-stands in with a warning. The passing evidence always applies to the pushed commit.
+also needs a log of the board UI smoke tests, whose command impact.board_smoke selects from the pushed tree.
+When the fetch fails, the local origin/main stands in with a warning. The passing evidence always applies
+to the pushed commit.
 """
 
 import fnmatch
@@ -41,9 +42,11 @@ OPEN = ("refs/heads/main", "refs/heads/master")
 RUN_FAST = "~/dotfiles/skills/shared/scripts/longrun.sh start fast -- tests/run.sh --fast"
 RUN_IMPACT = "~/dotfiles/skills/shared/scripts/longrun.sh start impact -- python3 -B skills/shared/scripts/impact.py run"
 # The board UI is the one surface only these browser tests drive; a change to its source needs their log.
+# The command is impact.board_smoke's: its default, or the pushed tree's [managed_merge] board_smoke.
 BOARD_SOURCE = "av/web/src/"
-BOARD_UI = ["uv", "run", "pytest", "-q", "-n", "4", "tests/av/board_ui", "-m", "board_smoke"]
-RUN_BOARD_UI = "~/dotfiles/skills/shared/scripts/longrun.sh start board-ui -- " + shlex.join(BOARD_UI)
+BOARD_UI = impact.BOARD_SMOKE
+BOARD_RUN = "~/dotfiles/skills/shared/scripts/longrun.sh start board-ui -- "
+RUN_BOARD_UI = BOARD_RUN + shlex.join(BOARD_UI)
 # An offline fetch can stall on DNS; past this the local origin/main stands in.
 FETCH_TIMEOUT = 30
 STRICT, FAST = ["--strict"], ["--fast"]
@@ -138,6 +141,13 @@ def job_alive(log: Path) -> bool:
 
 
 Accepts = Callable[[list[str], Path], bool]
+
+
+def exactly(wanted: list[str]) -> Accepts:
+    """A log whose argv is exactly this command's."""
+    def accepts(argv: list[str], _: Path) -> bool:
+        return argv == wanted
+    return accepts
 
 
 def run_sh(*tails: list[str]) -> Accepts:
@@ -297,10 +307,12 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
           allowlist_of: Callable[[str], str],
           stale_of: Callable[[str], dict[str, list[str]] | None] | None = None,
           today: Callable[[], date] = date.today,
-          touches_board: Callable[[str], bool] | None = None) -> str:
+          touches_board: Callable[[str], bool] | None = None,
+          smoke_of: Callable[[str], list[str]] | None = None) -> str:
     """Empty when every ref may be pushed, else why not and what to run.
     `stale_of` gives the test-impact units with no passing run on a sha's content, None without a config.
-    `touches_board` says whether a sha changes BOARD_SOURCE compared with its branch baseline; such a sha needs a BOARD_UI log.
+    `touches_board` says whether a sha changes BOARD_SOURCE compared with its branch baseline; such a sha needs a
+    log of the board smoke command, which `smoke_of` gives for a sha (default: the shared one).
     An allowlist entry whose review_by is before `today` excuses nothing: a failure it alone matches is
     refused naming it, and one that matched no failure is a warning on stderr."""
     problems = []
@@ -324,12 +336,13 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
                 problems.append(units + refusal(ref, root, tree, "tests/run.sh --fast", RUN_FAST, unexplained, unfinished))
                 cited += unexplained[2] if unexplained else []
         if board:
+            smoke = smoke_of(sha) if smoke_of else BOARD_UI
             problems.extend(stale_web_problems(ref, stale or {}))
-            passed, unexplained, unfinished = judge(root, tree, lambda argv, _: argv == BOARD_UI, allowed, expired,
-                                                    suite="board_ui")
+            passed, unexplained, unfinished = judge(root, tree, exactly(smoke), allowed, expired, suite="board_ui")
             if not passed:
                 problems.append(f"push-gate: {ref}: it changes {BOARD_SOURCE}, so it needs the board UI smoke tests.\n"
-                                + refusal(ref, root, tree, shlex.join(BOARD_UI), RUN_BOARD_UI, unexplained, unfinished))
+                                + refusal(ref, root, tree, shlex.join(smoke), BOARD_RUN + shlex.join(smoke),
+                                          unexplained, unfinished))
                 cited += unexplained[2] if unexplained else []
         for entry in expired:
             if entry["match"] not in cited:
@@ -377,7 +390,8 @@ def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], boo
             return code == 1
 
         message = check(refs, root, lambda sha: git(root, "rev-parse", f"{sha}^{{tree}}"), allowlist_of,
-                        lambda sha: impact.stale_units(root, sha), touches_board=touches_board)
+                        lambda sha: impact.stale_units(root, sha), touches_board=touches_board,
+                        smoke_of=lambda sha: impact.board_smoke(root, sha))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         message = f"push-gate: cannot check this push: {error}"
     if message:
