@@ -493,7 +493,6 @@ def test_the_start_section_posts_the_harness_picked_and_trust_only_with_the_fold
     assert confirmed("startPlanOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
 
 
-@pytest.mark.slow
 def test_the_cancel_section_says_what_a_cancel_stops_closes_removes_and_keeps(confirmed):
     read = {"agent": True, "pull": {"number": 7, "url": "https://example.test/pull/7"}, "worktree": "/r/.worktrees/p-1", "kept": [],
             "branch": "task/p-1"}
@@ -518,7 +517,6 @@ def test_the_cancel_section_says_what_a_cancel_stops_closes_removes_and_keeps(co
     assert confirmed("cancelPlanOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
 
 
-@pytest.mark.slow
 def test_the_cancel_section_names_the_plan_tickets_a_cancel_closes(confirmed):
     read = {"agent": False, "pull": None, "worktree": "", "kept": [], "branch": "",
             "children": [{"id": "p-1.1", "title": "First ticket"}, {"id": "p-1.2", "title": "Second"}]}
@@ -533,7 +531,6 @@ def test_the_cancel_section_names_the_plan_tickets_a_cancel_closes(confirmed):
     assert confirmed("cancelPlanOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
 
 
-@pytest.mark.slow
 def test_a_checked_message_becomes_the_request_the_comment_box_is_about(answers):
     asked = [SELECTED, PICKED, picked(selector="", name="", heading="", inside="")]
     assert answers("requestFor", [[message] for message in asked]) == [
@@ -547,7 +544,6 @@ def test_a_checked_message_becomes_the_request_the_comment_box_is_about(answers)
     ]
 
 
-@pytest.mark.slow
 def test_the_lines_blocks_span_together_are_named_as_a_comment_carries_them(answers):
     # A block's place in its file is cmark-gfm's `data-sourcepos`: <line>:<column>-<line>:<column>.
     blocks = [
@@ -576,7 +572,6 @@ def test_the_lines_blocks_span_together_are_named_as_a_comment_carries_them(answ
     ]
 
 
-@pytest.mark.slow
 def test_only_a_docs_own_capture_names_the_lines_a_comment_is_about(answers):
     # A doc's shell reads the lines after its message is checked. A framed page has no source lines, and
     # whatever its message says of them is dropped with the rest that is not of its shape.
@@ -594,7 +589,6 @@ def test_only_a_docs_own_capture_names_the_lines_a_comment_is_about(answers):
 ROUTE = "/settings?tab=2#billing"
 
 
-@pytest.mark.slow
 def test_a_route_the_page_reports_becomes_an_argument_of_the_request(answers):
     # A cap of its own for each kind: the route of a passage is held to the comment's, of an element to the element's.
     caps = {**ARGS, "comment": {**ARGS["comment"], "route": 30}, "element": {**ARGS["element"], "route": 40}}
@@ -621,7 +615,6 @@ def test_a_route_the_page_reports_becomes_an_argument_of_the_request(answers):
     ]
 
 
-@pytest.mark.slow
 def test_a_comment_keeps_its_route_on_an_app_and_on_a_file_other_than_the_one_opened(answers):
     opened = "/report.html"  # the path of the file an HTML page was opened for
     asked = {
@@ -647,7 +640,6 @@ def test_a_comment_keeps_its_route_on_an_app_and_on_a_file_other_than_the_one_op
     }
 
 
-@pytest.mark.slow
 def test_a_route_of_the_wrong_shape_or_over_its_cap_drops_the_message(answers):
     caps = {**ARGS, "comment": {**ARGS["comment"], "route": 30}, "element": {**ARGS["element"], "route": 40}}
     not_a_string = {
@@ -689,7 +681,6 @@ TARGETS = [
 ]
 
 
-@pytest.mark.slow
 def test_the_highlight_message_lists_the_targets_of_the_drafts(answers):
     kept = [DRAFTS[0], DRAFTS[2]]  # the drafts once the one on the passage is removed
     all_three, after_a_removal, after_a_send = answers("highlightMessage", [[FRAME, DRAFTS], [FRAME, kept], [FRAME, []]])
@@ -705,7 +696,6 @@ def test_the_highlight_message_lists_the_targets_of_the_drafts(answers):
         assert draft["text"] not in written
 
 
-@pytest.mark.slow
 def test_a_highlighted_target_is_the_one_the_bridge_reported(answers):
     # The bridge keeps what it reported, and finds among it the targets a `highlight` names. A draft is made
     # from a reported message, so the target the shell names for it is the one reported.
@@ -719,7 +709,6 @@ def test_a_highlighted_target_is_the_one_the_bridge_reported(answers):
     assert same == [n == m for n in range(3) for m in range(3)]
 
 
-@pytest.mark.slow
 def test_a_phase_quotes_the_comment_and_where_it_pointed(answers):
     from avlib import kinds
 
@@ -742,7 +731,6 @@ def test_a_phase_quotes_the_comment_and_where_it_pointed(answers):
     }, "text": "go"}) == '"go" — a · /app · h1'
 
 
-@pytest.mark.slow
 def test_messages_to_the_frame_name_its_origin_and_hold_no_address_or_thread_content(answers):
     limits = {"text": 10_000, "requests": 50, "args": ARGS}
     # Every message the shell builds for its frame.
