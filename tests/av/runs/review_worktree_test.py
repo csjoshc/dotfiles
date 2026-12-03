@@ -11,6 +11,7 @@ from avlib import act, runs
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import pytest
 from git_support import commit, git  # noqa: E402
 
 
@@ -48,32 +49,34 @@ def test_the_reviewer_never_writes_to_the_tasks_worktree(repos):
     assert checkout(task) == before
 
 
-# def test_a_dirty_review_worktree_is_kept_and_named(repos):
-#     head = _pull(repos, 7)
-#     worktree = repos.work / ".worktrees" / "review-t-7"
-#     assert act.review.make(repos.work, "t-7", 7) == worktree
-#     # An earlier review left changes behind: the next press starts nothing, and the answer names them.
-#     (worktree / "dirty.txt").write_text("left behind\n")
-#
-#     again = act.review.make(repos.work, "t-7", 7)
-#
-#     assert isinstance(again, runs.Refusal) and "dirty.txt" in again.said
-#     assert (worktree / "dirty.txt").read_text() == "left behind\n" and git(worktree, "rev-parse", "HEAD") == head
-#     # Removed first when clean: the next review gets a fresh worktree at the pull's head.
-#     (worktree / "dirty.txt").unlink()
-#     assert act.review.make(repos.work, "t-7", 7) == worktree and git(worktree, "rev-parse", "HEAD") == head
+@pytest.mark.slow
+def test_a_dirty_review_worktree_is_kept_and_named(repos):
+    head = _pull(repos, 7)
+    worktree = repos.work / ".worktrees" / "review-t-7"
+    assert act.review.make(repos.work, "t-7", 7) == worktree
+    # An earlier review left changes behind: the next press starts nothing, and the answer names them.
+    (worktree / "dirty.txt").write_text("left behind\n")
+
+    again = act.review.make(repos.work, "t-7", 7)
+
+    assert isinstance(again, runs.Refusal) and "dirty.txt" in again.said
+    assert (worktree / "dirty.txt").read_text() == "left behind\n" and git(worktree, "rev-parse", "HEAD") == head
+    # Removed first when clean: the next review gets a fresh worktree at the pull's head.
+    (worktree / "dirty.txt").unlink()
+    assert act.review.make(repos.work, "t-7", 7) == worktree and git(worktree, "rev-parse", "HEAD") == head
 
 
-# def test_another_fetch_does_not_change_which_commit_gets_reviewed(repos, monkeypatch):
-#     head = _pull(repos, 7)
-#     run = act.press.call
-#
-#     def interleaved(cwd, argv, timeout):
-#         result = run(cwd, argv, timeout)
-#         if argv[:2] == ["git", "fetch"]:
-#             git(cwd, "fetch", "origin", "main")
-#         return result
-#
-#     monkeypatch.setattr(act.press, "call", interleaved)
-#     made = act.review.make(repos.work, "t-7", 7)
-#     assert isinstance(made, Path) and git(made, "rev-parse", "HEAD") == head
+@pytest.mark.slow
+def test_another_fetch_does_not_change_which_commit_gets_reviewed(repos, monkeypatch):
+    head = _pull(repos, 7)
+    run = act.press.call
+
+    def interleaved(cwd, argv, timeout):
+        result = run(cwd, argv, timeout)
+        if argv[:2] == ["git", "fetch"]:
+            git(cwd, "fetch", "origin", "main")
+        return result
+
+    monkeypatch.setattr(act.press, "call", interleaved)
+    made = act.review.make(repos.work, "t-7", 7)
+    assert isinstance(made, Path) and git(made, "rev-parse", "HEAD") == head
