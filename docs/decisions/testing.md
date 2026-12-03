@@ -483,3 +483,26 @@ https://github.com/marketplace/actions/test-ratchet
 https://martinfowler.com/articles/tests-as-data.html
 
 Rejected: a wall-clock check on the push path (DRY-005 showed it flakes under load; only `tdd fast` enforces seconds, and the push hook checks counts); a stored count for all 445 test files (a second list to drift, so only files over the per-file cap are named); a coverage ratchet (coverage rewards more tests, the pressure this reverses); mutation testing in the gate (it finds weak tests but is too slow to block a push here).
+
+## The 500-case goal is retired; the ceiling ratchets instead (2026-12-03)
+
+The suite cut began as an emergency measure with a target of 500 collected cases.
+The ceiling from [DRY-035](#dry-035---the-suite-has-a-ceiling-enforced-like-a-linter-2026-12-02) has held since, so growth is already arrested; what remained was the number itself.
+
+**Measured on 2026-12-03:** 1,976 cases in 446 files.
+1,105 of them (56%) are single-case functions: one test per behaviour, with no table to flatten.
+23 functions hold more than 10 cases and 347 between them; 7 files hold more than 50 cases and 796 between them.
+`tests/` and `harness/` are already 462 cases across roughly 400 files, about one case per file.
+
+**The arithmetic:** flattening the 23 tables to 10 rows saves 117 cases, bringing the 7 large files to 50 saves 446, and the two overlap, which lands near 1,400.
+Reaching 500 would leave `skills/` with 38 of its 1,514 cases, so the number was never a cleanup target: it is a statement that skill unit tests are replaced by journeys, which contradicts the unit-per-push tier the same effort asked for.
+
+**Decision:** retire the 500-case total as a goal.
+A ceiling may only fall, so the suite cannot regrow; the per-file cap and the disabled-count anti-cheat stay as the rules that stop new sprawl.
+A case is deleted when it reaches no branch another case reaches, when the behaviour it pins is gone, or when a journey test already covers it, and the deletion says which; no change deletes cases to reach a count.
+The per-function cap is retired too: a table-driven test is one function with many cases, the shape DRY-035 rewards, so a cap per function would undo it.
+
+**Installed:** `dt hooks` now runs this gate on a WSL push through its pre-push dispatcher, and leaves the branch guard with Git for Windows.
+Before that install this checkout had the `suite-budget` hook declared in `.pre-commit-config.yaml` and not wired to a push, because a plain `pre-commit install --hook-type pre-push` keeps an earlier hook as `pre-push.legacy` and never runs it.
+
+Rejected: a ratchet to 500 (about 750 behaviours retired for a number); a per-function cap (fights the table shape); judging the cut by lines removed (the same deletions in different files move that number).
