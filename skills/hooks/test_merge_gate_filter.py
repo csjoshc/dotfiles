@@ -83,7 +83,8 @@ def test_skipped_calls_are_allowed_by_the_gate_before_any_rule(monkeypatch: pyte
 
     monkeypatch.setattr(gate, "_git", unreachable)
     commands = corpus()
-    assert len(commands) > 300
+    # A floor, not a target: reflection yielding nothing would make everything below vacuous.
+    assert len(commands) > 100
     # Bash (Claude, Codex) and exec (Devin) read the same to the filter and to the gate.
     calls = [payload("Bash", c) for c in commands + EDGES]
     texts = [encode(call) for call in calls for encode in ENCODINGS.values()]

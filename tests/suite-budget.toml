@@ -7,7 +7,7 @@
 #
 # Add inputs to one table-driven test instead of copying it, and delete a case another test
 # already covers (skills/tdd/TEST_CRAFT.md, "Fast suites").
-max_cases = 2231
+max_cases = 1976
 # A new test file may hold this many cases; a file at the cap splits along its behaviors.
 # No per-function cap: a table-driven test is one function with many cases, and that is the pattern
 # this rewards over a copied function per input.
@@ -35,7 +35,7 @@ reason = "one case per language and path shape the reader treats as a read"
 
 [[exception]]
 path = "skills/hooks/test_merge_gate.py"
-max = 560
+max = 305
 reason = "a table of gh and git command spellings the gate must block or allow"
 
 [[exception]]

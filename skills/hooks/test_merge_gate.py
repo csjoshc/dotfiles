@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import time
+from itertools import cycle
 from pathlib import Path
 from unittest import mock
 
@@ -189,8 +190,14 @@ GH_READING_ARGS = [
 ]
 
 
-@pytest.mark.parametrize("args", GH_MERGING_ARGS)
-@pytest.mark.parametrize("gh", GH_SPELLINGS)
+# One case per spelling, each with the next argument in turn, so both axes stay covered: the
+# spelling and the argument meet in the same GH pattern, so every pair was the same regex check
+# 165 times and the cross product proved nothing the pairs do not.
+GH_BLOCKED = list(zip(GH_SPELLINGS, cycle(GH_MERGING_ARGS)))
+GH_READ = list(zip(GH_SPELLINGS, cycle(GH_READING_ARGS)))
+
+
+@pytest.mark.parametrize("gh,args", GH_BLOCKED, ids=[f"{gh}-{args}" for gh, args in GH_BLOCKED])
 def test_gh_in_any_spelling_is_blocked(gh: str, args: str) -> None:
     assert shell(f"{gh} {args}") == 2
     assert shell(f"{gh} {args}", tool="Bash") == 2
@@ -225,8 +232,7 @@ def test_path_qualified_gh_is_blocked_in_any_command_shape(cmd: str) -> None:
     assert shell(cmd, tool="Bash") == 2
 
 
-@pytest.mark.parametrize("args", GH_READING_ARGS)
-@pytest.mark.parametrize("gh", GH_SPELLINGS)
+@pytest.mark.parametrize("gh,args", GH_READ, ids=[f"{gh}-{args}" for gh, args in GH_READ])
 def test_gh_reads_pass_in_any_spelling(gh: str, args: str) -> None:
     assert shell(f"{gh} {args}") == 0
     assert shell(f"{gh} {args}", tool="Bash") == 0
