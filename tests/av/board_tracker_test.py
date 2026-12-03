@@ -72,7 +72,14 @@ def test_creating_from_one_board_writes_only_to_its_real_tracker(servers, tmp_pa
     # as the page's event: wait for it as an open page would rather than at the moment of the post.
     deadline = time.monotonic() + 30
     while True:
-        status, _, shown = page("GET", f"/p/{hub}/board.json", host=own_host(hub))
+        try:
+            status, _, shown = page("GET", f"/p/{hub}/board.json", host=own_host(hub))
+        except TimeoutError:
+            # board.json answers from each repo's export, which a busy machine can take longer than one
+            # request's socket timeout; a page would simply keep waiting, and the deadline still ends it.
+            if time.monotonic() > deadline:
+                raise
+            continue
         assert status == 200, shown
         tasks = json.loads(shown)["tasks"]
         mine = [(task["repo"], task["title"]) for task in tasks if task["id"] == made["bead"]]
