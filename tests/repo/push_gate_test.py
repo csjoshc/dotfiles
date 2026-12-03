@@ -52,6 +52,26 @@ def gate(root: Path, refs: list[tuple[str, str]] = BRANCH, allowlist: str = LIST
     return push_gate.check(refs, root, {SHA: TREE}.__getitem__, lambda sha: allowlist, today=lambda: TODAY)
 
 
+@pytest.mark.pure
+@pytest.mark.parametrize(("unit", "suite"), [
+    ("wsl", "wsl"), ("windows", "windows"), ("skills/hooks/adapters/omp/merge-gate.test.ts", "adapters"),
+])
+def test_fast_evidence_cannot_cover_a_stale_unit_in_an_omitted_suite(tmp_path, unit, suite):
+    write_log(tmp_path, "fast", command=FAST, body="pass bootstrap 20s\n")
+
+    def check(stale):
+        return push_gate.check(BRANCH, tmp_path, {SHA: TREE}.__getitem__, lambda _: "", lambda _: stale)
+
+    error = check({unit: []})
+    assert "no finished `tests/run.sh --strict` log" in error
+    assert "impact.py run" in error
+    assert check({"tests/example_test.py": []}) == ""
+    write_log(tmp_path, "incomplete", body="pass bootstrap 20s\n")
+    assert f"suite {suite} did not run" in check({unit: []})
+    write_log(tmp_path, "strict", body=f"pass {suite} 20s\n")
+    assert check({unit: []}) == ""
+
+
 def git_in(root: Path, *args: str, stdin: str | None = None) -> str:
     return subprocess.run(["git", "-C", str(root), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
                            *args], input=stdin, check=True, capture_output=True, text=True).stdout.strip()
