@@ -68,10 +68,10 @@ index 90214d92f..f23d88f45 100644
 +  })
  })
 diff --git a/packages/agent-runtime/src/run-agent-step.ts b/packages/agent-runtime/src/run-agent-step.ts
-index 46462950c..86a8112bf 100644
+index 2369b6fbc..939cf6411 100644
 --- a/packages/agent-runtime/src/run-agent-step.ts
 +++ b/packages/agent-runtime/src/run-agent-step.ts
-@@ -1499,9 +1499,11 @@ export async function loopAgentSteps(
+@@ -1526,9 +1526,11 @@ export async function loopAgentSteps(
    let llmStepNumber = 0
    // Root turns only. A subagent keeps its own step ceiling, and most are
    // read-only by design. A programmatic agent's work happens outside the steps

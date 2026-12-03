@@ -15,12 +15,12 @@
    "check": [
     "bash",
     "freebuff/build-herdr.sh",
-    "--installed"
+    "--check"
    ],
    "activate": {
     "kind": "none",
     "safe": true,
-    "hint": "run dt setup; it rebuilds the pinned Freebuff release"
+    "hint": "run dt setup; it builds the newest Freebuff release that has been out a week"
    }
   }
  ]
