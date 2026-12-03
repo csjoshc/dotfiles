@@ -63,6 +63,7 @@ def uv(tmp_path, monkeypatch):
     return syncs
 
 
+@pytest.mark.slow  # walks both package trees twice (8.6 s); the full suite and test-impact keep it
 def test_the_adapters_are_checked_and_installed_at_their_pins(npm, uv, tmp_path, capsys):
     assert runtime.main(["--check"]) == 1
     assert [line.split()[:2] for line in capsys.readouterr().out.splitlines()][:2] == [["MISSING", name] for name in sorted(ADAPTERS)]
