@@ -100,6 +100,24 @@ On later boots, systemd runs Paseo before login and retries failed starts while 
 systemd starts the daemon again 10 seconds after any exit, clean or not, and keeps it running when the kernel kills one process in the service for memory.
 The unit sets `OOMScoreAdjust=-900`, so the kernel's own killer picks Paseo and the agents it starts last: Paseo is how its clients reach a remote host.
 Every process Paseo starts inherits the score, so this protects those agents too; the user slice's cap still kills the largest of them when the slice fills.
+
+A daemon that stays up and stops answering is the failure `Restart=always` cannot see.
+On 2026-12-02 the Pi's daemon kept its port and its process for over half an hour while its event loop stalled for up to 101 seconds, so the phone timed out on every handshake and was still gone after the stall ended.
+`dotfiles-paseo-health.timer` asks it for one real client request (`paseo ls --json`) every minute and restarts `paseo.service` after three checks in a row get no answer, about three minutes after it stops serving.
+`paseo daemon status` is not the probe: it answers from the supervisor and exits 0 even when the worker behind it times out.
+The service sets `TimeoutStopSec=20s`, because a stalled daemon never runs its SIGTERM handler and would otherwise hold up its own restart.
+A restart ends the agents running under it, as a power cycle would; a daemon that has answered nothing for three minutes has already ended its clients' access.
+A service someone stopped on purpose is left alone, and one that is already starting again is not counted until it is active.
+
+```sh
+ln -sf ~/dotfiles/config/systemd/user/dotfiles-paseo-health.service ~/.config/systemd/user/
+ln -sf ~/dotfiles/config/systemd/user/dotfiles-paseo-health.timer ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now dotfiles-paseo-health.timer
+```
+
+The timer makes its first check five minutes after boot and then every minute; each check that finds no answer writes one line, which `journalctl --user -u dotfiles-paseo-health.service` shows.
+
 To stop it on purpose, run `systemctl --user stop paseo.service`; after `paseo daemon stop` the daemon exits cleanly and systemd starts it again.
 A host set up before this policy shows `linux-paseo` as drift until `dt setup --no-packages --no-sync` rewrites the unit.
 Run `dt` to see `linux-paseo` and the `linux-host` row for failed user units and headroom.
@@ -235,6 +253,7 @@ These are standing settings for an always-on headless host; there is no mode to 
 | Failure | What recovers from it | Slice |
 |---|---|---|
 | Paseo or Rex exits | systemd starts it again | [Paseo](#paseo-over-tailscale), [Rex](#rex-personal-server) |
+| Paseo stays up and stops answering | Its health timer restarts it after three unanswered checks | [Paseo](#paseo-over-tailscale) |
 | The tailnet stays down while the system runs | `tailscaled` is restarted after 5 minutes and the machine after 15 | [Tailnet watchdog](#tailnet-watchdog) |
 | The kernel panics or hits an oops | The kernel reboots after 10 seconds | [1](#1-panic-reboot) |
 | A runaway agent takes all the memory | The kernel kills the largest process inside the login user's slice; system services keep their memory | [2](#2-memory-guard) |
