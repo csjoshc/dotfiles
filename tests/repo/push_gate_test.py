@@ -1,4 +1,4 @@
-"""A branch push needs a finished `tests/run.sh` log for the pushed tree (utils/tools/push_gate.py)."""
+"""A branch push needs every test-impact unit its change reaches to have passed (utils/tools/push_gate.py)."""
 
 import os
 import re
@@ -29,7 +29,6 @@ review_by = 2030-01-10
 # The gate's clock in these tests, so an entry's review date never depends on the calendar.
 TODAY = date(2030, 1, 1)
 FAST = "tests/run.sh --fast"
-FAST_RUN = "~/dotfiles/skills/shared/scripts/longrun.sh start fast -- " + FAST
 
 
 def write_log(root: Path, name: str, tree: str = TREE, command: str = "tests/run.sh --strict",
@@ -49,27 +48,24 @@ def write_log(root: Path, name: str, tree: str = TREE, command: str = "tests/run
 
 
 def gate(root: Path, refs: list[tuple[str, str]] = BRANCH, allowlist: str = LISTED) -> str:
-    return push_gate.check(refs, root, {SHA: TREE}.__getitem__, lambda sha: allowlist, today=lambda: TODAY)
+    return push_gate.check(refs, root, {SHA: TREE}.__getitem__, lambda sha: allowlist, lambda sha: {},
+                           today=lambda: TODAY)
 
 
 @pytest.mark.pure
-@pytest.mark.parametrize(("unit", "suite"), [
-    ("wsl", "wsl"), ("windows", "windows"), ("skills/hooks/adapters/omp/merge-gate.test.ts", "adapters"),
-])
-def test_fast_evidence_cannot_cover_a_stale_unit_in_an_omitted_suite(tmp_path, unit, suite):
+@pytest.mark.parametrize("unit", ["wsl", "windows", "skills/hooks/adapters/omp/merge-gate.test.ts"])
+def test_no_log_covers_a_stale_unit(tmp_path, unit):
     write_log(tmp_path, "fast", command=FAST, body="pass bootstrap 20s\n")
 
     def check(stale):
         return push_gate.check(BRANCH, tmp_path, {SHA: TREE}.__getitem__, lambda _: "", lambda _: stale)
 
     error = check({unit: []})
-    assert "no finished `tests/run.sh --strict` log" in error
-    assert "impact.py run" in error
-    assert check({"tests/example_test.py": []}) == ""
-    write_log(tmp_path, "incomplete", body="pass bootstrap 20s\n")
-    assert f"suite {suite} did not run" in check({unit: []})
-    write_log(tmp_path, "strict", body=f"pass {suite} 20s\n")
-    assert check({unit: []}) == ""
+    assert "impact.py run" in error and unit in error
+    # Nor does a strict log that ran that suite: only the unit's own record counts.
+    write_log(tmp_path, "strict", body=f"pass {unit} 20s\n")
+    assert check({unit: []}) == error
+    assert ".agent-local/logs" not in error
 
 
 def git_in(root: Path, *args: str, stdin: str | None = None) -> str:
@@ -108,59 +104,67 @@ def advance_origin_main(root: Path, tree: str | None = None) -> str:
     return tip
 
 
-def test_push_without_a_log_is_refused_with_the_command(repo, capsys):
-    root, sha, _ = repo
-    code = push(root, sha)
+def test_push_with_a_stale_unit_is_refused_with_the_command(repo, capsys):
+    root, _, _ = repo
+    sha = commit_units(root)
+    assert push(root, sha) == 1
     err = capsys.readouterr().err
-    assert code == 1
-    assert FAST_RUN in err
-    assert "A passing log for this tree unblocks the push." in err
+    assert push_gate.RUN_IMPACT in err
+    assert "content: no passing run recorded" in err
 
 
-def test_main_advance_keeps_feature_evidence(repo, capsys):
-    root, sha, tree = repo
-    write_log(root, "fast-pass", tree, command=FAST)
-    assert push(root, sha) == 0
+def test_a_passing_fast_log_does_not_stand_in_for_a_stale_unit(repo, capsys):
+    """One rule: a log is not evidence of a unit, or the scoped run and the gate could disagree."""
+    root, _, _ = repo
+    sha = commit_units(root)
+    write_log(root, "fast-pass", git_in(root, "rev-parse", f"{sha}^{{tree}}"), command=FAST)
+    assert push(root, sha) == 1
+    assert "no passing run on this commit's content" in capsys.readouterr().err
+
+
+def test_a_unit_that_passed_on_the_content_lets_the_push_through(repo, capsys):
+    root, _, _ = repo
+    sha = commit_units(root)
+    run_units(root)
+    assert push(root, sha) == 0, capsys.readouterr().err
+    # A record is of the content a unit read, not of a tree: a later origin/main does not age it.
     advance_origin_main(root)
     assert push(root, sha) == 0, capsys.readouterr().err
 
 
-def test_main_advance_does_not_accept_another_tree_log(repo, capsys):
-    root, sha, tree = repo
-    tip = advance_origin_main(root)
-    write_log(root, "main-pass", git_in(root, "rev-parse", f"{tip}^{{tree}}"), command=FAST)
-    assert push(root, sha) == 1
-    assert f"no finished `tests/run.sh --fast` log for tree {tree}" in capsys.readouterr().err
-
-
 def test_main_only_board_change_does_not_require_a_board_log(repo, capsys):
-    root, sha, tree = repo
+    root, _, _ = repo
+    sha = commit_units(root)
+    run_units(root)
     board_blob = git_in(root, "hash-object", "-w", "--stdin", stdin="export const value = 1;")
     board_tree = git_in(root, "mktree", stdin=f"100644 blob {board_blob}\tboard.js\n")
     for folder in ("src", "web", "av"):
         board_tree = git_in(root, "mktree", stdin=f"040000 tree {board_tree}\t{folder}\n")
     advance_origin_main(root, board_tree)
-    write_log(root, "fast-pass", tree, command=FAST)
     assert push(root, sha) == 0, capsys.readouterr().err
 
 
 def test_push_without_common_history_refuses_to_assume_board_unchanged(repo, capsys):
-    root, sha, tree = repo
+    root, _, _ = repo
+    sha = commit_units(root)
+    run_units(root)
+    tree = git_in(root, "rev-parse", f"{sha}^{{tree}}")
     unrelated = git_in(root, "commit-tree", "-m", "unrelated root", tree)
     git_in(root, "update-ref", "refs/remotes/origin/main", unrelated)
-    write_log(root, "fast-pass", tree, command=FAST)
     assert push(root, sha) == 1
     assert "cannot establish a unique merge base" in capsys.readouterr().err
 
 
 def test_push_with_multiple_merge_bases_refuses_to_pick_one(repo, capsys):
-    root, sha, tree = repo
+    root, _, _ = repo
+    sha = commit_units(root)
+    run_units(root)
+    tree = git_in(root, "rev-parse", f"{sha}^{{tree}}")
     base = git_in(root, "rev-parse", "refs/remotes/origin/main")
     other = git_in(root, "commit-tree", "-p", base, "-m", "parallel change", tree)
     feature = git_in(root, "commit-tree", "-p", sha, "-p", other, "-m", "feature merge", tree)
     main = git_in(root, "commit-tree", "-p", other, "-p", sha, "-m", "main merge", tree)
     git_in(root, "update-ref", "refs/remotes/origin/main", main)
-    write_log(root, "fast-pass", tree, command=FAST)
     assert push(root, feature) == 1
     assert "cannot establish a unique merge base" in capsys.readouterr().err
 
@@ -474,9 +478,12 @@ def test_divergent_feature_board_change_still_needs_smoke_proof(repo, capsys):
     board_source.write_text("export {};\n")
     git_in(root, "add", "av")
     git_in(root, "commit", "-qm", "board source")
+    (root / "test-impact.toml").write_text('[[unit]]\nname = "content"\nrun = "grep -q content file.txt"\n')
+    git_in(root, "add", "-A")
+    git_in(root, "commit", "-qm", "units")
     sha, tree = git_in(root, "rev-parse", "HEAD", "HEAD^{tree}").split()
+    run_units(root)
     advance_origin_main(root)
-    write_log(root, "fast-pass", tree, command=FAST)
     assert push(root, sha) == 1
     assert BOARD_UI_RUN in capsys.readouterr().err
     write_log(root, "board-ui", tree, command=BOARD_UI, body="5 passed in 10.1s\n")
@@ -490,11 +497,12 @@ def test_the_board_smoke_command_comes_from_the_pushed_tree(repo, capsys):
     board_source.parent.mkdir(parents=True)
     board_source.write_text("export {};\n")
     (root / "test-impact.toml").write_text(
-        '[managed_merge]\nboard_smoke = ["pytest", "-q", "tests/av/board_ui", "-m", "board_smoke"]\n')
+        '[managed_merge]\nboard_smoke = ["pytest", "-q", "tests/av/board_ui", "-m", "board_smoke"]\n'
+        '[[unit]]\nname = "content"\nrun = "grep -q content file.txt"\n')
     git_in(root, "add", "-A")
     git_in(root, "commit", "-qm", "board source")
     sha, tree = git_in(root, "rev-parse", "HEAD", "HEAD^{tree}").split()
-    write_log(root, "fast-pass", tree, command=FAST)
+    run_units(root)
     write_log(root, "default-board-ui", tree, command=BOARD_UI, body="5 passed in 10.1s\n")
     assert push(root, sha) == 1
     assert "longrun.sh start board-ui -- pytest -q tests/av/board_ui -m board_smoke" in capsys.readouterr().err

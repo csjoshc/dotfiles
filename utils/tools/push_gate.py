@@ -1,24 +1,22 @@
 #!/usr/bin/env python3
 """Pre-push gate: a pushed branch needs proof that the tests its change can reach passed on its content.
 
-A commit with a test-impact.toml passes when no unit is stale for it: every unit has a passing run whose
-inputs are the files of that commit (skills/shared/scripts/impact.py). Otherwise it needs a finished
-`tests/run.sh` log for its exact tree, by the rules below.
-
-That log is of `tests/run.sh --fast` or of `--strict`, the full run a user asks for before a merge.
-Stale WSL, Windows, and adapter units need their own passing records or a full log covering those suites.
-A --fast log in which a suite skipped for a missing prerequisite does not count.
+A commit passes when no test-impact unit is stale for it: every unit has a passing run whose inputs are the
+files of that commit (skills/shared/scripts/impact.py). There is no second way in. A whole-tree log does not
+stand in for a unit, so the scoped run and this gate read the same records and cannot disagree;
+`tests/run.sh --fast` runs exactly the units below and nothing else.
 
 pre-commit runs this at the pre-push stage. It reads git's ref list itself and hands the hook only the
 first pushed ref, as PRE_COMMIT_* variables; run as a plain git pre-push hook, it reads every ref on stdin.
-Logs are longrun.sh logs in this checkout's .agent-local/logs. A failing log still counts when every
-failure it shows is listed in the pushed tree's tests/known-failures.toml by an entry whose review_by is not
-past, and it shows as many as pytest counted. It never runs the suite.
+It never runs a unit itself: it names the stale ones and the command that runs them.
 
 The common ancestor with origin/main determines which paths the feature changed. A change under av/web/src
 also needs a log of the board UI smoke tests, whose command impact.board_smoke selects from the pushed tree.
-When the fetch fails, the local origin/main stands in with a warning. The passing evidence always applies
-to the pushed commit.
+Those are e2e browser journeys, which no unit runs and the scoped fast run therefore never covers. Its logs
+are longrun.sh logs in this checkout's .agent-local/logs; one that fails still counts when every failure it
+shows is listed in the pushed tree's tests/known-failures.toml by an entry whose review_by is not past, and it
+shows as many as pytest counted. When the fetch fails, the local origin/main stands in with a warning. The
+passing evidence always applies to the pushed commit.
 """
 
 import fnmatch
@@ -39,8 +37,6 @@ import impact
 ZERO = "0" * 40
 # The merge gate and branch protection own these.
 OPEN = ("refs/heads/main", "refs/heads/master")
-RUN_FAST = "~/dotfiles/skills/shared/scripts/longrun.sh start fast -- tests/run.sh --fast"
-RUN_STRICT = "~/dotfiles/skills/shared/scripts/longrun.sh start strict --serial strict:2 -- tests/run.sh --strict"
 RUN_IMPACT = "~/dotfiles/skills/shared/scripts/longrun.sh start impact -- python3 -B skills/shared/scripts/impact.py run"
 # The board UI is the one surface only these browser tests drive; a change to its source needs their log.
 # The command is impact.board_smoke's: its default, or the pushed tree's [managed_merge] board_smoke.
@@ -50,7 +46,6 @@ BOARD_RUN = "~/dotfiles/skills/shared/scripts/longrun.sh start board-ui -- "
 RUN_BOARD_UI = BOARD_RUN + shlex.join(BOARD_UI)
 # An offline fetch can stall on DNS; past this the local origin/main stands in.
 FETCH_TIMEOUT = 30
-STRICT, FAST = ["--strict"], ["--fast"]
 ALLOWLIST = "tests/known-failures.toml"
 KINDS = ("test",)
 KEYS = {"kind", "match", "why", "follow_up", "review_by"}
@@ -148,14 +143,6 @@ def exactly(wanted: list[str]) -> Accepts:
     """A log whose argv is exactly this command's."""
     def accepts(argv: list[str], _: Path) -> bool:
         return argv == wanted
-    return accepts
-
-
-def run_sh(*tails: list[str]) -> Accepts:
-    """A log of `tests/run.sh <tail>`: a run.sh of another checkout vouches for that checkout, not this tree."""
-    def accepts(argv: list[str], root: Path) -> bool:
-        return argv[1:] in tails and (os.path.realpath(root / os.path.expanduser(argv[0]))
-                                      == os.path.realpath(root / "tests/run.sh"))
     return accepts
 
 
@@ -332,20 +319,15 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
         allowed = [entry for entry in allowlist if entry["review_by"] >= now]
         expired = [entry for entry in allowlist if entry["review_by"] < now]
         cited: list[str] = []  # expired entries the refusal names, so they are not warned about twice
-        if stale != {}:
-            units = "" if not stale else (
-                f"push-gate: {ref}: {len(stale)} test-impact unit(s) have no passing run on this commit's content:\n  "
-                + "\n  ".join(f"{name}: {', '.join(why[:2]) or 'no passing run recorded'}" for name, why in sorted(stale.items())[:20])
-                + f"\nRun:\n  {RUN_IMPACT}\nOr, by the log rule:\n")
-            omitted: set[str] = {name for name in ("wsl", "windows") if name in (stale or {})}
-            if any(name.startswith("skills/hooks/adapters/") and name.endswith(".test.ts") for name in (stale or {})):
-                omitted.add("adapters")
-            accepts, label, run = ((run_sh(STRICT), "tests/run.sh --strict", RUN_STRICT) if omitted
-                                   else (run_sh(STRICT, FAST), "tests/run.sh --fast", RUN_FAST))
-            passed, unexplained, unfinished = judge(root, tree, accepts, allowed, expired, required_suites=frozenset(omitted))
-            if not passed:
-                problems.append(units + refusal(ref, root, tree, label, run, unexplained, unfinished))
-                cited += unexplained[2] if unexplained else []
+        if stale is None:
+            problems.append(f"push-gate: {ref}: no {impact.CONFIG} to say what this change reaches, and no "
+                            "other evidence is taken")
+        elif stale:
+            units = "\n  ".join(f"{name}: {', '.join(why[:2]) or 'no passing run recorded'}"
+                                 for name, why in sorted(stale.items())[:20])
+            more = f"\n  and {len(stale) - 20} more" if len(stale) > 20 else ""
+            problems.append(f"push-gate: {ref}: {len(stale)} test-impact unit(s) have no passing run on this "
+                            f"commit's content:\n  {units}{more}\nRun:\n  {RUN_IMPACT}")
         if board:
             smoke = smoke_of(sha) if smoke_of else BOARD_UI
             problems.extend(stale_web_problems(ref, stale or {}))
