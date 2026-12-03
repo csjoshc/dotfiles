@@ -5,9 +5,9 @@ A commit with a test-impact.toml passes when no unit is stale for it: every unit
 inputs are the files of that commit (skills/shared/scripts/impact.py). Otherwise it needs a finished
 `tests/run.sh` log for its exact tree, by the rules below.
 
-That log is of `tests/run.sh --fast`, every suite without the slow tier, or of `--strict`, the full run a user
-asks for before a merge. A --fast log in which a suite skipped for a missing prerequisite does not count:
---strict fails such a run itself, and --fast exits 0 on it.
+That log is of `tests/run.sh --fast` or of `--strict`, the full run a user asks for before a merge.
+Stale WSL, Windows, and adapter units need their own passing records or a full log covering those suites.
+A --fast log in which a suite skipped for a missing prerequisite does not count.
 
 pre-commit runs this at the pre-push stage. It reads git's ref list itself and hands the hook only the
 first pushed ref, as PRE_COMMIT_* variables; run as a plain git pre-push hook, it reads every ref on stdin.
@@ -40,6 +40,7 @@ ZERO = "0" * 40
 # The merge gate and branch protection own these.
 OPEN = ("refs/heads/main", "refs/heads/master")
 RUN_FAST = "~/dotfiles/skills/shared/scripts/longrun.sh start fast -- tests/run.sh --fast"
+RUN_STRICT = "~/dotfiles/skills/shared/scripts/longrun.sh start strict --serial strict:2 -- tests/run.sh --strict"
 RUN_IMPACT = "~/dotfiles/skills/shared/scripts/longrun.sh start impact -- python3 -B skills/shared/scripts/impact.py run"
 # The board UI is the one surface only these browser tests drive; a change to its source needs their log.
 # The command is impact.board_smoke's: its default, or the pushed tree's [managed_merge] board_smoke.
@@ -250,7 +251,8 @@ def pytest_suite_result(text: str, code: int, suite: str) -> str:
 
 
 def judge(root: Path, tree: str, accepts: Accepts, allowed: list[dict[str, Any]], expired: list[dict[str, Any]],
-          suite: str = "") -> tuple[bool, tuple[Path, list[str], list[str]] | None, dict[str, Path]]:
+          suite: str = "", required_suites: frozenset[str] = frozenset()
+          ) -> tuple[bool, tuple[Path, list[str], list[str]] | None, dict[str, Path]]:
     """Whether a finished log of this tree passes or fails only on allowed entries; else the newest failing
     log with what no entry excuses and the expired entries that alone matched, and the unfinished logs.
     A log of one pytest run, which prints no suite lines, is read as one `suite` that ends with the run;
@@ -261,10 +263,14 @@ def judge(root: Path, tree: str, accepts: Accepts, allowed: list[dict[str, Any]]
         if isinstance(code, str):
             unfinished.setdefault(code, log)
             continue
-        missing, lapsed_matches = [], []
+        missing: list[str] = []
+        lapsed_matches: list[str] = []
         text = log.read_text(errors="replace")
         if suite:
             text += pytest_suite_result(text, code, suite)
+        if required_suites:
+            ran = {match[2] for line in text.splitlines() if (match := SUITE.match(line)) and match[1] != "skip"}
+            missing.extend(f"suite {name} did not run" for name in sorted(required_suites - ran))
         for failure in failures(text, code):
             if listed(failure, allowed):
                 continue
@@ -331,9 +337,14 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
                 f"push-gate: {ref}: {len(stale)} test-impact unit(s) have no passing run on this commit's content:\n  "
                 + "\n  ".join(f"{name}: {', '.join(why[:2]) or 'no passing run recorded'}" for name, why in sorted(stale.items())[:20])
                 + f"\nRun:\n  {RUN_IMPACT}\nOr, by the log rule:\n")
-            passed, unexplained, unfinished = judge(root, tree, run_sh(STRICT, FAST), allowed, expired)
+            omitted: set[str] = {name for name in ("wsl", "windows") if name in (stale or {})}
+            if any(name.startswith("skills/hooks/adapters/") and name.endswith(".test.ts") for name in (stale or {})):
+                omitted.add("adapters")
+            accepts, label, run = ((run_sh(STRICT), "tests/run.sh --strict", RUN_STRICT) if omitted
+                                   else (run_sh(STRICT, FAST), "tests/run.sh --fast", RUN_FAST))
+            passed, unexplained, unfinished = judge(root, tree, accepts, allowed, expired, required_suites=frozenset(omitted))
             if not passed:
-                problems.append(units + refusal(ref, root, tree, "tests/run.sh --fast", RUN_FAST, unexplained, unfinished))
+                problems.append(units + refusal(ref, root, tree, label, run, unexplained, unfinished))
                 cited += unexplained[2] if unexplained else []
         if board:
             smoke = smoke_of(sha) if smoke_of else BOARD_UI

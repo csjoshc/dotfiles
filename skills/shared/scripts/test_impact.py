@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import time
+import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
@@ -15,6 +16,7 @@ from threading import Event
 import pytest
 
 HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 import impact  # noqa: E402
 
@@ -32,6 +34,32 @@ FILES = {
     "checks/count.check": "[ \"$(ls data | wc -l)\" -ge 1 ]\n",
     "checks/told.check": 'echo src/greet.sh > "$TEST_IMPACT_READS"\n',
 }
+
+
+def test_impact_units_cover_the_repo_runner_inventory():
+    config = tomllib.loads((ROOT / impact.CONFIG).read_text())
+    files = impact.listed(ROOT)
+    top = impact.units(config, files)
+    wsl = impact.units(config, files, "wsl")
+    windows = impact.units(config, files, "windows")
+    pytest_config = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["pytest"]["ini_options"]
+    globs = [f"{path}/**/{pattern}" for path in pytest_config["testpaths"] for pattern in pytest_config["python_files"]]
+    globs.extend(("skills/**/test_*.py", "iterm2/tests/*_test.*", "wezterm/tests/*_test.*", "wezterm/omp/e2e_test.py",
+                  "wezterm/opencode/test.mjs", "wezterm/omp/notify_test.mjs", "av/web/src/**/*.test.*",
+                  "skills/hooks/adapters/omp/*.test.ts", "skills/hooks/adapters/opencode/*.test.ts"))
+    wrappers = {"tests/av/riddle/riddle_components_test.py"}
+    assert {name for name in files if any(impact.match(name, glob) for glob in globs)} - top.keys() == wrappers
+    assert set(config.get("inputs", ())) <= top.keys() | wsl.keys() | windows.keys()
+    listed = subprocess.check_output(["bash", "wsl/tests/run.sh", "--list"], cwd=ROOT, text=True, timeout=30)
+    assert set(wsl) == {*listed.splitlines(), "shell syntax"}
+    if pwsh := shutil.which("pwsh"):
+        listed = subprocess.check_output([pwsh, "-NoProfile", "-File", "windows/tests/run.ps1", "-List"],
+                                         cwd=ROOT, text=True, timeout=30)
+        expected = set(listed.splitlines())
+    else:
+        expected = {path.relative_to(ROOT).as_posix() for folder in ("windows/tests", "tests/terminal/unit")
+                    for path in (ROOT / folder).glob("test_*.py")}
+    assert set(windows) == expected | {"powershell syntax"}
 
 
 class Repo(Path):
@@ -92,7 +120,9 @@ def seeded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seeded_repo: Path) -
     # run() names the clones' directory after the checkout path's hash; the copies take this one's.
     slots = root / ".git/test-impact/slots"
     for entry in slots.iterdir():
-        entry.rename(slots / hashlib.blake2b(str(root.resolve()).encode(), digest_size=6).hexdigest())
+        moved = entry.rename(slots / hashlib.blake2b(str(root.resolve()).encode(), digest_size=6).hexdigest())
+        for alternate in moved.glob("*/.git/objects/info/alternates"):
+            alternate.write_text(f"{root / '.git/objects'}\n")
     monkeypatch.chdir(root)
     return root
 
@@ -228,6 +258,85 @@ def test_radius_counts_the_units_each_file_reruns(seeded, capsys):
     ran(capsys)
     assert impact.main(["radius"]) == 0
     assert capsys.readouterr().out.splitlines()[1:] == ["files that rerun more than half of the units:", "     1  src/greet.sh"]
+
+
+@pytest.mark.parametrize("change", ["edit", "add", "remove", "rename", "mode"])
+def test_revision_radius_agrees_with_stale(seeded, capsys, change):
+    target = seeded / "data/one.txt"
+    expected = {"checks/count.check", "names"}
+    if change == "edit":
+        (seeded / "src/greet.sh").write_text('greet() { echo "hello ${1}"; }\n')
+        expected = {"checks/greet.check", "checks/told.check"}
+    elif change == "add":
+        (target.parent / "two.txt").write_text("2\n")
+    elif change == "remove":
+        target.unlink()
+    elif change == "rename":
+        target.rename(target.with_name("two.txt"))
+    else:
+        (seeded / "src/greet.sh").chmod(0o755)
+        expected = {"checks/greet.check", "checks/told.check"}
+    git(seeded, "add", "-A")
+    git(seeded, "commit", "-qm", change)
+    assert impact.main(["radius", "--base", "HEAD^", "--tree", "HEAD"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == f"top-level: {len(expected)} affected, 0 without baseline evidence, 5 total"
+    assert {line.strip().split(":", 1)[0] for line in lines[1:]} == expected
+    assert set(impact.stale_units(seeded, "HEAD") or {}) == expected
+    if change == "remove":
+        targeted, full = ran(capsys), ran(capsys, "run", "--all")
+        assert targeted[0] == full[0] == 1
+        assert [unit for unit in targeted[1] if unit.startswith("fail ")] == [
+            unit for unit in full[1] if unit.startswith("fail ")
+        ] == ["fail checks/count.check"]
+
+
+def test_revision_radius_reports_missing_baseline_evidence(repo, capsys):
+    assert impact.main(["radius", "--base", "HEAD"]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == "top-level: 0 affected, 5 without baseline evidence, 5 total"
+
+
+def test_run_refuses_to_record_worktree_results_for_a_revision(repo, capsys):
+    with pytest.raises(SystemExit, match="2"):
+        impact.main(["run", "--tree", "HEAD"])
+    assert "--tree is only supported by read-only commands" in capsys.readouterr().err
+
+
+def test_a_checkout_that_changes_during_sync_cannot_record_a_pass(repo, capsys, monkeypatch):
+    sync = impact.sync
+
+    def edit_then_sync(slot, root, files, keep, *args):
+        (root / "src/sum.sh").write_text("total() { echo 5; }\n")
+        sync(slot, root, files, keep, *args)
+
+    monkeypatch.setattr(impact, "sync", edit_then_sync)
+    assert impact.main(["run", "checks/sum.check"]) == 2
+    assert "checkout changed while preparing the test clone" in capsys.readouterr().err
+    assert (impact.stale_units(repo) or {})["checks/sum.check"] == []
+
+
+def test_a_reported_path_tracks_missing_files_and_mode_only_changes(repo, capsys):
+    (repo / "test-impact.toml").write_text(
+        '[[unit]]\nname = "mode"\nrun = "echo data/optional >> $TEST_IMPACT_READS; test ! -x data/optional"\n'
+    )
+    assert ran(capsys)[:2] == (0, ["pass mode"])
+    path = repo / "data/optional"
+    path.write_text("data\n")
+    git(repo, "add", "data/optional")
+    git(repo, "commit", "-qm", "optional file")
+    assert ran(capsys)[:2] == (0, ["pass mode"])
+    path.chmod(0o755)
+    assert ran(capsys)[:2] == (1, ["fail mode"])
+    assert ran(capsys, "run", "--all")[:2] == (1, ["fail mode"])
+
+
+def test_a_declared_absent_input_is_rechecked_after_it_is_added(repo, capsys):
+    (repo / "test-impact.toml").write_text(
+        '[inputs]\nprobe = ["data/optional"]\n[[unit]]\nname = "probe"\nrun = "test ! -e data/optional"\n'
+    )
+    assert ran(capsys)[:2] == (0, ["pass probe"])
+    (repo / "data/optional").write_text("unexpected\n")
+    assert ran(capsys)[:2] == (1, ["fail probe"])
 
 
 def test_each_run_of_a_unit_gets_a_directory_of_its_own_in_its_command_and_its_environment(repo, capsys):
@@ -458,6 +567,21 @@ def test_a_unit_inside_that_fails_fails_the_unit_that_runs_it(repo, capsys):
     status, units, _ = ran(capsys)  # the lines of the units inside are in the log's tail, which a failure prints
     assert status == 1 and "fail suite" in units and "pass suite" not in units
     assert inside(capsys, "stale") == ["checks/greet.check: no passing run recorded"]
+
+
+def test_a_missing_nested_record_makes_its_parent_stale(repo, capsys):
+    (repo / "test-impact.toml").write_text(NESTED)
+    git(repo, "commit", "-qam", "nested units")
+    assert ran(capsys)[:2] == (0, ["pass suite"])
+    config = impact.tomllib.loads(NESTED)
+    store = impact.Store(repo, config)
+    check = "checks/count.check"
+    store.path(check, impact.units(config, impact.listed(repo), "suite")[check]).unlink()
+    assert impact.stale_units(repo) == {"suite": [f"nested unit {check}: no passing run recorded"]}
+    assert impact.main(["radius", "--base", "HEAD"]) == 0
+    assert "inside suite: 0 affected, 1 without baseline evidence" in capsys.readouterr().out
+    assert ran(capsys)[:2] == (0, ["pass suite"])
+    assert impact.stale_units(repo) == {}
 
 
 def test_prove_reaches_the_units_inside(repo, capsys):
