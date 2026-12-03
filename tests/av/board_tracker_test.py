@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 
 import pytest
 from avlib import board, core
@@ -67,8 +68,16 @@ def test_creating_from_one_board_writes_only_to_its_real_tracker(servers, tmp_pa
     # record that registers its row (`board.write_hub`).
     key = signed.partition(".")[0]
     hub = open_page(board.write_hub())
-    status, _, shown = page("GET", f"/p/{hub}/board.json", host=own_host(hub))
-    assert status == 200, shown
-    tasks = json.loads(shown)["tasks"]
-    assert [(task["repo"], task["title"]) for task in tasks if task["id"] == made["bead"]] == [(key, title)]
+    # The snapshot is the collect of each repo's last refresh, and the change the create makes arrives
+    # as the page's event: wait for it as an open page would rather than at the moment of the post.
+    deadline = time.monotonic() + 10
+    while True:
+        status, _, shown = page("GET", f"/p/{hub}/board.json", host=own_host(hub))
+        assert status == 200, shown
+        tasks = json.loads(shown)["tasks"]
+        mine = [(task["repo"], task["title"]) for task in tasks if task["id"] == made["bead"]]
+        if mine or time.monotonic() > deadline:
+            break
+        time.sleep(0.05)
+    assert mine == [(key, title)]
     assert [task for task in tasks if task["repo"] != key and task["title"] == title] == []
