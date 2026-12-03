@@ -15,6 +15,8 @@ import subprocess
 import unittest
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 PALETTE = json.loads((ROOT / "theme/palette.json").read_text(encoding="utf-8"))
 STATUS = PALETTE["agent_status"]
@@ -130,29 +132,33 @@ def kind_colours(text: str, anchor: str) -> dict[str, str]:
 
 
 class PaletteTests(unittest.TestCase):
-#     def test_every_file_with_colours_declares_its_roles(self):
-#         self.assertEqual(set(scanned()), set(ROLES), "add new colour files to ROLES, or drop stale entries")
+    @pytest.mark.slow
+    def test_every_file_with_colours_declares_its_roles(self):
+        self.assertEqual(set(scanned()), set(ROLES), "add new colour files to ROLES, or drop stale entries")
 
-#     def test_every_colour_is_in_the_palette_in_a_declared_role(self):
-#         for path, hexes in scanned().items():
-#             with self.subTest(path=path):
-#                 self.assertEqual({h for h in hexes if h not in HEX_ROLES}, set(),
-#                                  f"{path} uses colours outside theme/palette.json")
-#                 declared = ROLES.get(path, set())
-#                 wrong = {h: sorted(HEX_ROLES[h]) for h in hexes if h in HEX_ROLES and not HEX_ROLES[h] & declared}
-#                 self.assertEqual(wrong, {}, f"{path} uses a palette colour in a role ROLES does not declare")
-#                 used = set().union(*(HEX_ROLES.get(h, set()) for h in hexes))
-#                 self.assertEqual(declared - used, set(), f"{path} no longer uses these ROLES entries")
+    @pytest.mark.slow
+    def test_every_colour_is_in_the_palette_in_a_declared_role(self):
+        for path, hexes in scanned().items():
+            with self.subTest(path=path):
+                self.assertEqual({h for h in hexes if h not in HEX_ROLES}, set(),
+                                 f"{path} uses colours outside theme/palette.json")
+                declared = ROLES.get(path, set())
+                wrong = {h: sorted(HEX_ROLES[h]) for h in hexes if h in HEX_ROLES and not HEX_ROLES[h] & declared}
+                self.assertEqual(wrong, {}, f"{path} uses a palette colour in a role ROLES does not declare")
+                used = set().union(*(HEX_ROLES.get(h, set()) for h in hexes))
+                self.assertEqual(declared - used, set(), f"{path} no longer uses these ROLES entries")
 
-#     def test_role_names_exist_in_the_palette(self):
-#         known = set().union(*HEX_ROLES.values())
-#         for path, roles in ROLES.items():
-#             with self.subTest(path=path):
-#                 self.assertEqual(roles - known, set())
+    @pytest.mark.slow
+    def test_role_names_exist_in_the_palette(self):
+        known = set().union(*HEX_ROLES.values())
+        for path, roles in ROLES.items():
+            with self.subTest(path=path):
+                self.assertEqual(roles - known, set())
 
-#     def test_scan_catches_every_native_format(self):
-#         self.assertIn("#1e1e2e", colours("iterm2/lib/iterm_profile.py"))
-#         self.assertIn("#89b4fa", colours("wsl/theme-dark.conf"))
+    @pytest.mark.slow
+    def test_scan_catches_every_native_format(self):
+        self.assertIn("#1e1e2e", colours("iterm2/lib/iterm_profile.py"))
+        self.assertIn("#89b4fa", colours("wsl/theme-dark.conf"))
 
     def test_agent_status_colours_match_on_every_frontend(self):
         tab, tint = STATUS["tab"], STATUS["tint"]
@@ -179,27 +185,30 @@ class PaletteTests(unittest.TestCase):
         badge = dict(re.findall(r"@bar_seg_(\w+) '#\[fg=(#[0-9a-f]{6})", read("wezterm/tmux/tmux.conf")))
         self.assertEqual({k: badge[k] for k in kinds}, {k: tab[k] for k in kinds})
 
-#     def test_rex_themes_fill_each_slot_from_the_palette(self):
-#         role_hex = {role: colour for colour, roles in HEX_ROLES.items() for role in roles}
-#         slots = [f"palette = {n}=" for n in range(16)] + [f"{key} = " for key in REX_KEYS]
-#         for path, names in REX_THEMES.items():
-#             want = [slot + role_hex[name] for slot, name in zip(slots, names.split(), strict=True)]
-#             self.assertEqual(read(path).splitlines(), want, path)
+    @pytest.mark.slow
+    def test_rex_themes_fill_each_slot_from_the_palette(self):
+        role_hex = {role: colour for colour, roles in HEX_ROLES.items() for role in roles}
+        slots = [f"palette = {n}=" for n in range(16)] + [f"{key} = " for key in REX_KEYS]
+        for path, names in REX_THEMES.items():
+            want = [slot + role_hex[name] for slot, name in zip(slots, names.split(), strict=True)]
+            self.assertEqual(read(path).splitlines(), want, path)
 
-#     def test_rex_latte_takes_the_accents_and_cursor_wezterm_sets(self):
-#         look, latte = read("wezterm/lib/look.lua"), read("rex/themes/catppuccin-latte").splitlines()
-#         ink = kind_colours(look, "ink = {")
-#         for slot, name in ((2, "green"), (3, "yellow"), (5, "magenta"), (6, "cyan")):
-#             for n in (slot, slot + 8):
-#                 self.assertEqual(latte[n], f"palette = {n}={ink[name]}")
-#         [(cursor, cursor_text)] = re.findall(r'cursor_fg = "(#[0-9a-f]{6})", "#[0-9a-f]{6}", "(#[0-9a-f]{6})"', look)
-#         self.assertEqual(latte[18:20], [f"cursor-color = {cursor}", f"cursor-text = {cursor_text}"])
+    @pytest.mark.slow
+    def test_rex_latte_takes_the_accents_and_cursor_wezterm_sets(self):
+        look, latte = read("wezterm/lib/look.lua"), read("rex/themes/catppuccin-latte").splitlines()
+        ink = kind_colours(look, "ink = {")
+        for slot, name in ((2, "green"), (3, "yellow"), (5, "magenta"), (6, "cyan")):
+            for n in (slot, slot + 8):
+                self.assertEqual(latte[n], f"palette = {n}={ink[name]}")
+        [(cursor, cursor_text)] = re.findall(r'cursor_fg = "(#[0-9a-f]{6})", "#[0-9a-f]{6}", "(#[0-9a-f]{6})"', look)
+        self.assertEqual(latte[18:20], [f"cursor-color = {cursor}", f"cursor-text = {cursor_text}"])
 
-#     def test_av_reads_tokyo_night_through_variables_alone(self):
-#         self.assertEqual(set(PALETTE["tokyo_night"]), set(PALETTE["tokyo_night_day"]), "a role has a colour in both themes")
-#         # Every av file is scanned, so one holding a colour fails until ROLES declares it, and none may
-#         # be: a literal in a page or in the board client is a second palette where a variable is meant.
-#         self.assertEqual([path for path in ROLES if path.startswith("av/")], [])
+    @pytest.mark.slow
+    def test_av_reads_tokyo_night_through_variables_alone(self):
+        self.assertEqual(set(PALETTE["tokyo_night"]), set(PALETTE["tokyo_night_day"]), "a role has a colour in both themes")
+        # Every av file is scanned, so one holding a colour fails until ROLES declares it, and none may
+        # be: a literal in a page or in the board client is a second palette where a variable is meant.
+        self.assertEqual([path for path in ROLES if path.startswith("av/")], [])
 
 if __name__ == "__main__":
     unittest.main()

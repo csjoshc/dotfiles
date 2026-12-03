@@ -76,47 +76,52 @@ def test_the_formula():
     assert round(contrast("#767676", "#ffffff"), 2) == 4.54
 
 
-# @pytest.mark.parametrize("group", GROUPS)
-# def test_text_roles_reach_aa_on_every_ground(group):
-#     assert set(TEXT_HUES[group]) | FILLS == set(GROUPS[group]), "say whether a new role is text or a fill"
-#     assert below(group, TEXT_HUES[group], GROUNDS, 4.5) == {}
+@pytest.mark.slow
+@pytest.mark.parametrize("group", GROUPS)
+def test_text_roles_reach_aa_on_every_ground(group):
+    assert set(TEXT_HUES[group]) | FILLS == set(GROUPS[group]), "say whether a new role is text or a fill"
+    assert below(group, TEXT_HUES[group], GROUNDS, 4.5) == {}
 
 
-# @pytest.mark.parametrize("group", GROUPS)
-# def test_a_fields_edge_reaches_three_to_one(group):
-#     assert below(group, ["field_edge"], EDGE_GROUNDS, 3.0) == {}
+@pytest.mark.slow
+@pytest.mark.parametrize("group", GROUPS)
+def test_a_fields_edge_reaches_three_to_one(group):
+    assert below(group, ["field_edge"], EDGE_GROUNDS, 3.0) == {}
 
 
-# def test_the_exact_ratios_the_pages_were_tuned_to():
-#     # The tightest pairs, pinned: Night's faint on its hover fill, and Day's roles on its lightened one.
-#     night, day = GROUPS["tokyo_night"], GROUPS["tokyo_night_day"]
-#     assert round(contrast(night["muted"], night["bg_hi"]), 2) == 5.21
-#     assert round(contrast(night["faint"], night["bg_hi"]), 2) == 4.56
-#     assert round(contrast(day["fg"], day["bg_hi"]), 2) == 7.71
-#     assert round(contrast(day["blue"], day["bg_hi"]), 2) == 4.56
-#     assert round(contrast(night["field_edge"], night["bg_raised"]), 2) == 3.07
-#     assert round(contrast(day["field_edge"], day["bg_sunk"]), 2) == 3.07
+@pytest.mark.slow
+def test_the_exact_ratios_the_pages_were_tuned_to():
+    # The tightest pairs, pinned: Night's faint on its hover fill, and Day's roles on its lightened one.
+    night, day = GROUPS["tokyo_night"], GROUPS["tokyo_night_day"]
+    assert round(contrast(night["muted"], night["bg_hi"]), 2) == 5.21
+    assert round(contrast(night["faint"], night["bg_hi"]), 2) == 4.56
+    assert round(contrast(day["fg"], day["bg_hi"]), 2) == 7.71
+    assert round(contrast(day["blue"], day["bg_hi"]), 2) == 4.56
+    assert round(contrast(night["field_edge"], night["bg_raised"]), 2) == 3.07
+    assert round(contrast(day["field_edge"], day["bg_sunk"]), 2) == 3.07
 
 
 def hue(colour: str) -> float:
     return colorsys.rgb_to_hls(*channels(colour))[0] * 360
 
 
-# @pytest.mark.parametrize("group", GROUPS)
-# def test_roles_keep_their_hue(group):
-#     # red-first: exempt preservation: Tokyo Night's own values have these hues, so it passed before.
-#     def apart(one: float, other: float) -> float:
-#         return min(abs(one - other), 360 - abs(one - other))
-#
-#     colours = GROUPS[group]
-#     moved = {
-#         role: round(hue(colours[role]))
-#         for role, was in TEXT_HUES[group].items()
-#         if (group, role) not in NEUTRAL and apart(hue(colours[role]), was) > 10
-#     }
-#     assert moved == {}
+@pytest.mark.slow
+@pytest.mark.parametrize("group", GROUPS)
+def test_roles_keep_their_hue(group):
+    # red-first: exempt preservation: Tokyo Night's own values have these hues, so it passed before.
+    def apart(one: float, other: float) -> float:
+        return min(abs(one - other), 360 - abs(one - other))
+
+    colours = GROUPS[group]
+    moved = {
+        role: round(hue(colours[role]))
+        for role, was in TEXT_HUES[group].items()
+        if (group, role) not in NEUTRAL and apart(hue(colours[role]), was) > 10
+    }
+    assert moved == {}
 
 
-# def test_days_body_text_is_neutral():
-#     for (group, role), most in NEUTRAL.items():
-#         assert colorsys.rgb_to_hls(*channels(GROUPS[group][role]))[2] <= most, f"{group}.{role} reads as a colour"
+@pytest.mark.slow
+def test_days_body_text_is_neutral():
+    for (group, role), most in NEUTRAL.items():
+        assert colorsys.rgb_to_hls(*channels(GROUPS[group][role]))[2] <= most, f"{group}.{role} reads as a colour"

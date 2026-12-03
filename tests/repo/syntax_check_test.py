@@ -23,25 +23,28 @@ def test_an_es_module_that_parses_is_ok(tmp_path, suffix):
     assert syntax_check.check(str(script)) == ""
 
 
-# @needs_node
-# def test_a_script_that_does_not_parse_fails_with_nodes_reason(tmp_path):
-#     script = tmp_path / "client.js"
-#     script.write_text('import { cut } from "./capture.js";\nconst = 1;\n')
-#     reason = syntax_check.check(str(script))
-#     assert reason and "SyntaxError" in reason
+@pytest.mark.slow
+@needs_node
+def test_a_script_that_does_not_parse_fails_with_nodes_reason(tmp_path):
+    script = tmp_path / "client.js"
+    script.write_text('import { cut } from "./capture.js";\nconst = 1;\n')
+    reason = syntax_check.check(str(script))
+    assert reason and "SyntaxError" in reason
 
 
-# @needs_pwsh
-# def test_a_powershell_script_parses(tmp_path):
-#     # `-Command` takes everything after it as script text, so the path reaches the parser another way.
-#     script = tmp_path / "setup.ps1"
-#     script.write_text("param([switch] $Check)\nif ($Check) { Write-Output 'ok' }\n")
-#     assert syntax_check.check(str(script)) == ""
+@pytest.mark.slow
+@needs_pwsh
+def test_a_powershell_script_parses(tmp_path):
+    # `-Command` takes everything after it as script text, so the path reaches the parser another way.
+    script = tmp_path / "setup.ps1"
+    script.write_text("param([switch] $Check)\nif ($Check) { Write-Output 'ok' }\n")
+    assert syntax_check.check(str(script)) == ""
 
 
-# @needs_pwsh
-# def test_a_powershell_script_that_does_not_parse_fails_with_the_parsers_reason(tmp_path):
-#     script = tmp_path / "setup.ps1"
-#     script.write_text("function Broken {\n  if ($true) { 'x'\n")
-#     reason = syntax_check.check(str(script))
-#     assert reason and "Missing closing" in reason
+@pytest.mark.slow
+@needs_pwsh
+def test_a_powershell_script_that_does_not_parse_fails_with_the_parsers_reason(tmp_path):
+    script = tmp_path / "setup.ps1"
+    script.write_text("function Broken {\n  if ($true) { 'x'\n")
+    reason = syntax_check.check(str(script))
+    assert reason and "Missing closing" in reason
