@@ -79,7 +79,10 @@ QUOTED = re.compile(r'"((?:[^"\\]|\\.)*)"|\'([^\']*)\'')
 ANCHORED = re.compile(r"(\$\{?[\w:]+\}?[/\\]+|[})\]][/\\]+|[/\\]+)?([\w.-]+(?:[/\\]+[\w.-]+)*)")
 
 ALLOWED = re.compile(r"link-ok:\s*\S")
-GIT_TIMEOUT = 5.0  # seconds per git call; edit_check.py runs this inside a hook the harness kills at 15 s
+# Seconds per git call. A per-edit run sits in a hook the harness kills at 15 s, so it stays short; the
+# pre-push gate has no such budget and lists a whole-repo diff, which a WSL checkout on /mnt/c took 21 s over.
+GIT_TIMEOUT = 5.0
+GATE_TIMEOUT = 120.0
 
 Graph = Mapping[str, set[str]]
 Finding = tuple[str, int, str, str]  # path, line, code, message
@@ -101,8 +104,11 @@ class Checkout:
 
 def git(root: Path, *args: str) -> str | None:
     """A git command's output in `root`; None when it fails, as `show HEAD:path` does for a new file."""
-    done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, encoding="utf-8", errors="replace",
-                          timeout=GIT_TIMEOUT, check=False)
+    try:
+        done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, encoding="utf-8", errors="replace",
+                              timeout=GIT_TIMEOUT, check=False)
+    except subprocess.TimeoutExpired:
+        return None
     return done.stdout if done.returncode == 0 else None
 
 
@@ -111,15 +117,18 @@ def changes(root: Path, *args: str) -> list[str]:
     as no change, it would pass a commit or a push nothing was checked in."""
     out = git(root, *args)
     if out is None:
-        raise SystemExit(f"coupling: git {' '.join(args)} failed in {root}")
+        raise SystemExit(f"coupling: git {' '.join(args)} failed or timed out in {root}")
     return out.split("\0")
 
 
 def blobs(root: Path, names: list[str]) -> dict[str, str | None]:
     """The text of each object git names (`HEAD:path`, `:path`), None for one there is not, in one git call
     for all of them: a commit of 200 files paid 400 process starts. A call that fails ends the run."""
-    done = subprocess.run(["git", "-C", str(root), "cat-file", "--batch"], input="".join(f"{name}\n" for name in names).encode(),
-                          capture_output=True, timeout=GIT_TIMEOUT, check=False)
+    try:
+        done = subprocess.run(["git", "-C", str(root), "cat-file", "--batch"], input="".join(f"{name}\n" for name in names).encode(),
+                              capture_output=True, timeout=GIT_TIMEOUT, check=False)
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"coupling: git cat-file --batch timed out in {root}") from None
     if done.returncode != 0:
         raise SystemExit(f"coupling: git cat-file --batch failed in {root}")
     found: dict[str, str | None] = {}
@@ -593,11 +602,13 @@ def edited(root: Path, paths: Iterable[str]) -> list[Finding]:
 
 
 def main(argv: list[str]) -> int:
+    global GIT_TIMEOUT
     top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=30, check=False)
     if top.returncode != 0:
         print("coupling: not inside a git checkout", file=sys.stderr)
         return 2
     if argv[:1] == ["--against"] and len(argv) == 2:
+        GIT_TIMEOUT = GATE_TIMEOUT
         base = git(Path(top.stdout.strip()), "merge-base", argv[1], "HEAD")
         if base is None:
             print(f"coupling: no merge-base with {argv[1]}", file=sys.stderr)

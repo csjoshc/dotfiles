@@ -40,5 +40,6 @@ skills/archify/
 .dolt/
 *.db
 .beads-credential-key
-.beads/
+# No trailing slash: beads links the directory in as a symlink, which a `dir/` pattern does not match.
+.beads
 *.gate.lock*

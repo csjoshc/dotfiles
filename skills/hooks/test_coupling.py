@@ -376,9 +376,18 @@ def test_a_staged_link_that_closes_a_loop_fails_the_commit_and_names_the_route(l
 
 def test_a_listing_git_cannot_give_ends_the_check_instead_of_passing_it(layered, monkeypatch, capsys):
     whole = coupling.git
-    monkeypatch.setattr(coupling, "git", lambda root, *args: None if args[0] == "diff" else whole(root, *args))
-    with pytest.raises(SystemExit, match="coupling: git diff --cached"):
-        staged(layered, {"lib/common.sh": '. "$REPO/app/run.sh"\n'}, monkeypatch, capsys)
+    with monkeypatch.context() as patched:
+        patched.setattr(coupling, "git", lambda root, *args: None if args[0] == "diff" else whole(root, *args))
+        with pytest.raises(SystemExit, match="coupling: git diff --cached"):
+            staged(layered, {"lib/common.sh": '. "$REPO/app/run.sh"\n'}, monkeypatch, capsys)
+    # A git that runs past its timeout answers the same way; the edit hook skips it, a gate ends the run.
+    def slow(*_args, **kwargs):
+        raise subprocess.TimeoutExpired("git", kwargs["timeout"])
+
+    monkeypatch.setattr(coupling.subprocess, "run", slow)
+    assert coupling.git(layered, "diff", "--cached") is None
+    with pytest.raises(SystemExit, match="failed or timed out"):
+        coupling.changes(layered, "diff", "--cached")
 
 
 def test_a_staged_python_file_that_does_not_parse_fails_the_commit(layered, monkeypatch, capsys):
@@ -534,12 +543,22 @@ def against(root: Path, edits: dict[str, str], monkeypatch: pytest.MonkeyPatch, 
 
 
 def test_against_a_branch_gives_the_measure_on_both_sides_and_fails_a_new_loop(layered, monkeypatch, capsys):
+    # The gate lists a whole-repo diff, and one on a WSL checkout of a Windows drive took 21 s, so it runs
+    # with its own budget rather than the edit hook's 5 s.
+    seen, plain = [], coupling.git
+
+    def watched(root, *args, **kwargs):
+        seen.append(coupling.GIT_TIMEOUT)
+        return plain(root, *args, **kwargs)
+
+    monkeypatch.setattr(coupling, "git", watched)
     # 7 folders: the root brings app and lib (3), app brings lib (2), the ring of three brings 3 each, lib and leaf 1.
     assert against(layered, {"app/extra.sh": "echo more\n"}, monkeypatch, capsys) == (0, ["CCD 16 -> 16, NCCD 0.94 -> 0.94"])
     status, lines = against(layered, {"lib/common.sh": '. "$REPO/app/run.sh"\n'}, monkeypatch, capsys)
     assert status == 1
     assert lines[0] == "CCD 16 -> 17, NCCD 0.94 -> 1.00"
     assert lines[1].startswith("lib/common.sh:1: loop lib now reads app, and app already reaches lib (app -> lib)")
+    assert seen and set(seen) == {coupling.GATE_TIMEOUT}
 
 
 def test_against_a_branch_fails_a_rise_that_comes_with_a_fourth_folder_and_passes_one_with_a_reason(layered, monkeypatch, capsys):
