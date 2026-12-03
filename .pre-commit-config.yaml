@@ -97,10 +97,9 @@ repos:
         pass_filenames: false
         verbose: true
       - id: suite-budget
-        name: suite budget (collected cases, per-file caps, commented-out tests)
-        # Collects what the suites run and compares with tests/suite-budget.toml, so test sprawl
-        # fails at the push boundary like a lint error. Pre-push, not pre-commit: collection
-        # imports every test module (about 25 s here). `tdd fast` runs the same gate locally.
+        name: suite budget (commented-out tests)
+        # Greps the tracked tests and compares with tests/suite-budget.toml, so a suite cannot fit
+        # by commenting a test out. `tdd fast` runs the same gate and the time ceiling locally.
         entry: python -B skills/tdd/scripts/tdd.py budget
         language: python
         stages: [pre-push]

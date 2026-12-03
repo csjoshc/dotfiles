@@ -51,7 +51,7 @@ SHARED_LINKS=(
   skills/hooks/coupling.py          "$HOME/.local/bin/coupling"
   # Reruns only the test units whose inputs changed, in any repo with a test-impact.toml.
   skills/shared/scripts/impact.py   "$HOME/.local/bin/test-impact"
-  # The suite budget and fast gate: fails when the suite outgrows tests/suite-budget.toml.
+  # The suite budget and fast gate: fails when commented-out tests grow or the fast tier misses its time.
   skills/tdd/scripts/tdd.py         "$HOME/.local/bin/tdd"
   utils/tools/dt.py                       "$HOME/.local/bin/dt"
   zsh/starship.toml                 "$HOME/.config/starship.toml"

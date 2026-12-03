@@ -3,11 +3,14 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "skills/hooks"))
 import coupling  # noqa: E402
 
 
+@pytest.mark.slow  # reads every tracked file (12.5 s); the edit hook and test-impact still run it
 def test_every_crossing_leaves_its_folder_and_a_tests_reads_count():
     repo = coupling.checkout(REPO)
     found = coupling.crossings(repo)

@@ -8,6 +8,7 @@ import sys
 import tomllib
 from pathlib import Path
 
+import pytest
 import repo_scan
 
 REPO = Path(__file__).resolve().parents[2]
@@ -30,6 +31,7 @@ def problems(marked: set[str], listed: set[str]) -> list[str]:
         f"listed but missing or not marked timing: {i}" for i in sorted(listed - marked)]
 
 
+@pytest.mark.slow  # starts two pytest runs (2.4 s); the full suite and test-impact keep it
 def test_a_test_impact_unit_deselects_timing(tmp_path: Path):
     # red-first: exempt pins the kept invariant that test-impact's units deselect timing; the filter moved here, the behavior did not change
     assert f'-m "{UNITS_FILTER}"' in (REPO / "test-impact.toml").read_text()
@@ -53,6 +55,7 @@ def test_listed_but_missing_fails():
         "listed but missing or not marked timing: tests/a_test.py::gone"]
 
 
+@pytest.mark.slow  # collects the marked files in pytest children (8.3 s); the full suite keeps it
 def test_every_timing_test_is_listed_and_every_listed_test_is_one():
     listed = {t["id"] for t in tomllib.loads(LIST.read_text()).get("test", [])}
     assert all(t.get("reason") for t in tomllib.loads(LIST.read_text()).get("test", []))
