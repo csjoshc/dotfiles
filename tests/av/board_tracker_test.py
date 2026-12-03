@@ -7,9 +7,9 @@ import shutil
 import subprocess
 
 import pytest
-from avlib import core
+from avlib import board, core
 from opened import open_page
-from server_support import as_the_shell, board_page, own_host
+from server_support import as_the_shell, board_page, own_host, page
 
 
 @pytest.mark.e2e
@@ -63,5 +63,12 @@ def test_creating_from_one_board_writes_only_to_its_real_tracker(servers, tmp_pa
     [bead] = issues(north)
     assert (bead["id"], bead["title"], bead["description"], bead["status"]) == (made["bead"], title, details, "open")
     assert issues(south) == []
-    assert title in north_board.read_text()
-    assert title not in south_board.read_text()
+    # The task shows on the one board, under the repo it was made in: a per-repo page holds only the
+    # record that registers its row (`board.write_hub`).
+    key = signed.partition(".")[0]
+    hub = open_page(board.write_hub())
+    status, _, shown = page("GET", f"/p/{hub}/board.json", host=own_host(hub))
+    assert status == 200, shown
+    tasks = json.loads(shown)["tasks"]
+    assert [(task["repo"], task["title"]) for task in tasks if task["id"] == made["bead"]] == [(key, title)]
+    assert [task for task in tasks if task["repo"] != key and task["title"] == title] == []
