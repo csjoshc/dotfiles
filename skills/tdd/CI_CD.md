@@ -22,6 +22,7 @@ A commit that changes `av/web/src/` also needs a passing log of the board UI smo
 For these commits the affected Vitest units must also pass under test-impact, since the fast suite omits Vitest.
 The full `tests/run.sh --strict` run happens at most once per PR, before the merge, and only when the user asks for it.
 There is no map from paths to tests to keep; the folder-level target (deep modules, mocks only at the folder interface) is a target, measured by `coupling`.
+The `suite-budget` pre-push hook runs `tdd budget`, which fails a suite over the ceilings in `tests/suite-budget.toml`; `tdd fast` checks the same counts and runs `tests/run.sh --fast` under its time ceiling.
 
 ---
 
