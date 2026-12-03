@@ -77,6 +77,7 @@ def drive(root):
 def test_a_run_is_written_beside_the_touch(root, bd):
     epic = beads_steps.epic(bd, DAG, "Example plan").bead
     bead = beads_steps.ticket(bd, epic, TICKET_A, "A: A").bead
+    assert beads_steps.claim(bd, bead).happened
     assert beads_steps.touch(bd, bead, NOW).happened
 
     did = beads_steps.record_run(bd, bead, *RUN)
@@ -180,6 +181,7 @@ def test_the_installed_bd_holds_the_record_as_the_fake_does(tmp_path, bd):
     def write_on(run, export):
         epic = beads_steps.epic(run, DAG, "Example plan").bead
         bead = beads_steps.ticket(run, epic, TICKET_A, "Ticket a").bead
+        assert beads_steps.claim(run, bead).happened
         assert beads_steps.touch(run, bead, NOW).happened
         assert beads_steps.record_run(run, bead, *RUN).happened
         return next(b["metadata"] for b in exported(export()) if b["id"] == bead)

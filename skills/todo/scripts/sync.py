@@ -3,10 +3,11 @@
 Once a verb's own work is written, these helpers project the plan's tickets onto the primary's
 tracker (beads.py) and settle any drift on status, append, or cancel. A bead step that does not
 happen never undoes a verb's work: it warns once on stderr and is owed again by the next settle.
-Imports only beads.py and plan_io.py.
+Git reads go through drive_ops.py.
 """
 
 import os
+import re
 import sys
 from collections.abc import Callable
 from dataclasses import replace
@@ -15,8 +16,10 @@ from pathlib import Path
 from typing import Any
 
 import beads
+import drive_ops
 import plan_io
 from plan_io import Change, Facts, Record, Result, Stage, Ticket, TodoError
+from pull_gate import landing_digest, pull_merged
 
 # The close reason a bead leaves when its ticket is taken out of the plan's task sequence.
 REMOVED = "removed from the task sequence"
@@ -221,36 +224,91 @@ def close_reason(ticket: Ticket) -> str:
     return f"landed {fields.get('Landed', '')}".strip()
 
 
+def merged_close_reason(facts: Facts, run: Any, epic: dict, number: str) -> str:
+    bead, ref = epic["id"], epic["external_ref"]
+    checkpoint = str((epic.get("metadata") or {}).get(beads.PR_HEAD, ""))
+    prefix, _, evidence = checkpoint.partition(":")
+    head, _, digest = evidence.partition(":")
+    merged = pull_merged(facts, number, head if prefix == ref and digest == landing_digest(facts.tickets) else "")
+    if merged is None:
+        bead_warning(os.path.relpath(facts.dag, facts.primary), "check PR", f"could not verify PR #{number}")
+    if not merged:
+        return ""
+    # The pull lookup can outlive a relink or a close by AV Board.
+    current = beads.look(run, [bead]).beads.get(bead)
+    if not current or current["status"] == "closed" or current.get("external_ref") != ref:
+        return ""
+    return f"PR #{number} merged"
+
+
+def close_finished_epic(facts: Facts, run: Any, epic: dict) -> None:
+    bead = epic["id"]
+    current = beads.look(run, [bead]).beads.get(bead)
+    if not current:
+        return
+    ref = current.get("external_ref")
+    match = re.fullmatch(r"gh-([1-9][0-9]*)", ref) if isinstance(ref, str) else None
+    if ref and not match:
+        return
+    spec = os.path.relpath(facts.dag, facts.primary)
+    reason = "every ticket landed"
+    if current["status"] == "closed":
+        previous = current.get("close_reason") or ""
+        earlier_pull = re.fullmatch(r"PR #([1-9][0-9]*) merged", previous)
+        if not match or (previous != reason and (not earlier_pull or ref == f"gh-{earlier_pull[1]}")):
+            return
+        reopened = beads.reopen(run, bead)
+        if not reopened.happened:
+            bead_warning(spec, "reopen", reopened.reason)
+            return
+    if match:
+        reason = merged_close_reason(facts, run, current, match[1])
+        if not reason:
+            return
+    did = beads.close(run, bead, reason, force_blocked=not ref)
+    if not did.happened:
+        bead_warning(spec, "close", did.reason)
+
+
 @after_the_verb
 def landed_bead(facts: Facts, ticket_id: str) -> None:
     """After land: a ticket it left COMPLETE has its bead closed, naming what landed. A rerun on a
     COMPLETE ticket closes it again, which is how a close that did not happen is made up.
-    Once that close happened and every implementation ticket of the plan is COMPLETE, the epic closes too:
-    link opens it again for the pull request."""
+    Once its implementation tickets are finished, close the epic if its linked pull has merged.
+    An unlinked epic closes as soon as its tickets finish."""
     ticket = next(ticket for ticket in facts.tickets if ticket.id == ticket_id)
     if ticket.fields.get("Stage") != Stage.COMPLETE or not bead_steps(
             facts, ticket, ticket.fields.get("Bead", ""), ("close", close_reason(ticket))):
         return
-    if all(other.fields.get("Stage") in {Stage.COMPLETE, Stage.CANCELLED} for other in facts.tickets if not other.gate):
-        run, spec = tracker(facts.primary), os.path.relpath(facts.dag, facts.primary)
-        epic = plan_epic(run, spec)
-        did = beads.close(run, epic.bead, "every ticket landed") if epic.happened else epic
-        if not did.happened:
-            bead_warning(spec, "close", did.reason)
+    if not any(_live(other) for other in facts.tickets):
+        run = tracker(facts.primary)
+        if epic := spec_epic(facts, run):
+            close_finished_epic(facts, run, epic)
 
 
 @after_the_verb
 def link_epic(dag: Path, primary: Path, pull: int) -> None:
-    """A closed epic is opened again first (reopen leaves an open one as it is): the board offers the
-    merge of an open epic's pull request."""
+    """Attach the pull before reopening a closed epic so it can't be closed as unlinked."""
     run, spec = tracker(primary), os.path.relpath(dag, primary)
     epic = did = plan_epic(run, spec)
     if did.happened:
-        did = beads.reopen(run, epic.bead)
+        did = beads.link(run, epic.bead, pull, linked_head(dag, primary))
     if did.happened:
-        did = beads.link(run, epic.bead, pull)
+        did = beads.reopen(run, epic.bead)
     if not did.happened:
         bead_warning(spec, "link", did.reason)
+
+
+def linked_head(dag: Path, primary: Path) -> str:
+    """Keep the linked feature's current head in case a rebase replaced its landing SHAs."""
+    try:
+        header, entries = plan_io.parse_dag(plan_io.read(dag))
+        # Land advances the ref before recording its ticket.
+        digest = landing_digest(plan_io.load_tickets(primary, entries))
+        head = drive_ops.run(primary, "rev-parse", "--verify", f"refs/heads/{header['Feature-Branch']}").strip()
+        return f"{head}:{digest}" if plan_io.SHA.fullmatch(head) else ""
+    except TodoError:
+        return ""
 
 
 def owed(ticket: Ticket, held: dict[str, Any], facts: Facts) -> tuple[tuple[str, ...], ...]:
@@ -275,14 +333,14 @@ def owed(ticket: Ticket, held: dict[str, Any], facts: Facts) -> tuple[tuple[str,
             return ()
         why = f"{fields.get('Blocked-By', '')} UNBLOCK-CHECK {fields.get('Unblock-Check', '')}" if stage == Stage.BLOCKED else NO_REASON
         return (("note", f"{stage}: {why}"), ("release",))
-    if stage != Stage.BUILD:
+    if stage != Stage.BUILD or status not in ("open", "in_progress"):
         return ()
     harness, session = session_env()
     worktree, branch, base = (fields.get("Worktree", ""), fields.get("Branch", ""),
                               facts.header["Feature-Branch"])
     record = (("record_run", worktree, branch, base, harness, session),) \
         if beads.record_differs(held, worktree, branch, base, harness, session) else ()
-    return (*((("claim",),) if status == "open" else ()), *record, ("touch", facts.now))
+    return (*((("claim",),) if status == "open" else ()), ("touch", facts.now), *record)
 
 
 def owned_epic(facts: Facts, run: Any, seen: Any) -> dict | None:
@@ -349,12 +407,9 @@ def settle_beads(facts: Facts) -> None:
     for bead, ticket in named.items():
         if bead in seen.beads and (steps := owed(ticket, seen.beads[bead], facts)):
             bead_steps(facts, ticket, bead, *steps)
-    if epic["status"] != "closed" and not epic.get("external_ref") and all(
-            ticket.fields.get("Stage") in {Stage.COMPLETE, Stage.CANCELLED} for ticket in facts.tickets if not ticket.gate):
-        did = beads.close(run, epic["id"], "every ticket landed")
-        if not did.happened:
-            bead_warning(os.path.relpath(facts.dag, facts.primary), "close", did.reason)
     settle(facts, run, epic)
+    if not any(_live(ticket) for ticket in facts.tickets):
+        close_finished_epic(facts, run, epic)
 
 
 def settle(facts: Facts, run: Any, held_epic: dict) -> None:

@@ -8,6 +8,7 @@ wiring through main on a real repository.
 
 import importlib
 import json
+import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -41,6 +42,7 @@ def bd(monkeypatch) -> Any:
     """The tracker of the drive's primary checkout, in memory."""
     tracker = fake_beads.FakeBeads(datetime(2026, 11, 5, 12, 0, tzinfo=UTC))
     monkeypatch.setattr(sync, "tracker", lambda project: tracker)
+    monkeypatch.setattr(sync, "linked_head", lambda *_: "")
     return tracker
 
 
@@ -276,7 +278,7 @@ def test_status_closes_the_bead_of_a_landed_ticket_whose_close_did_not_happen(ro
     assert capsys.readouterr().err == ""
 
 
-def test_status_closes_a_finished_plans_epic_unless_it_waits_for_its_pull_request(root, bd, capsys):
+def test_status_closes_a_finished_plans_epic_unless_it_waits_for_its_pull_request(root, bd, capsys, monkeypatch):
     epic = land_all(root, bd, "A", "B")["id"]
     # Open again with nothing to wait for (its close taken back by hand): status closes it.
     assert beads_steps.reopen(bd, epic).happened
@@ -285,8 +287,130 @@ def test_status_closes_a_finished_plans_epic_unless_it_waits_for_its_pull_reques
     # Opened again for its pull request: the merge is what closes it, so status leaves it open.
     todo.link(root / hand_built.DAG, "7")
     before = beads(bd)
+    monkeypatch.setattr(sync, "pull_merged", lambda *_: False)
     todo.settle_beads(drive(root))
     assert beads(bd) == before and before[epic]["status"] == "open" and capsys.readouterr().err == ""
+    monkeypatch.setattr(sync, "pull_merged", lambda *_: None)
+    todo.settle_beads(drive(root))
+    assert beads(bd) == before and "could not verify PR #7" in capsys.readouterr().err
+    monkeypatch.setattr(sync, "pull_merged", lambda *_: True)
+    todo.settle_beads(drive(root))
+    assert (beads(bd)[epic]["status"], beads(bd)[epic]["close_reason"]) == ("closed", "PR #7 merged")
+
+
+def test_land_keeps_a_linked_epic_open_until_its_pull_merges(root, bd, monkeypatch):
+    epic = land_all(root, bd, "A")["id"]
+    todo.link(root / hand_built.DAG, "7")
+    left_as(root, "b", "COMPLETE", Landed="def on feature")
+    monkeypatch.setattr(sync, "pull_merged", lambda *_: False, raising=False)
+    todo.landed_bead(drive(root), "B")
+    assert beads(bd)[fields(root, "b")["Bead"]]["status"] == "closed"
+    assert beads(bd)[epic]["status"] == "open"
+    monkeypatch.setattr(sync, "pull_merged", lambda *_: True)
+    todo.landed_bead(drive(root), "B")
+    assert beads(bd)[epic]["close_reason"] == "PR #7 merged"
+
+
+def test_status_repairs_an_epic_closed_just_as_its_pull_was_linked(root, bd, monkeypatch):
+    epic = land_all(root, bd, "A", "B")
+    assert epic["status"] == "closed" and epic["close_reason"] == "every ticket landed"
+    assert beads_steps.link(bd, epic["id"], 7).happened
+    monkeypatch.setattr(sync, "pull_merged", lambda *_: False)
+
+    todo.settle_beads(drive(root))
+
+    assert beads(bd)[epic["id"]]["status"] == "open"
+
+
+def test_the_linked_head_is_for_work_that_had_landed_when_it_was_linked(root, bd, monkeypatch):
+    land_all(root, bd, "A", "B")
+    head = "b" * 40
+    digest = sync.landing_digest(drive(root).tickets)
+    monkeypatch.setattr(sync, "linked_head", lambda *_: f"{head}:{digest}")
+    todo.link(root / hand_built.DAG, "7")
+    checkpoints = []
+
+    def open_pull(facts, number, checkpoint):
+        checkpoints.append(checkpoint)
+        return False
+
+    monkeypatch.setattr(sync, "pull_merged", open_pull)
+    todo.settle_beads(drive(root))
+    edit(ticket(root, "b"), "abc on feature", "def on feature")
+    todo.settle_beads(drive(root))
+
+    assert checkpoints == [head, ""]
+
+
+def test_status_renews_the_held_lease_and_keeps_the_board_timestamp(root, bd, monkeypatch):
+    dispatch(root)
+    bead = fields(root)["Bead"]
+    asked = []
+
+    def watched(args):
+        asked.append(args)
+        return bd(args)
+
+    monkeypatch.setattr(sync, "tracker", lambda _: watched)
+    facts = drive(root)
+    facts.now = hand_built.NOW
+    todo.settle_beads(facts)
+    assert [call for call in asked if call[0] == "heartbeat"] == [["heartbeat", bead]]
+    assert beads(bd)[bead]["metadata"]["todo_touched"] == hand_built.NOW
+
+
+def test_status_leaves_another_actors_lease_and_run_record_alone(root, bd, monkeypatch, capsys):
+    dispatch(root)
+    bead = fields(root)["Bead"]
+    bd.beads[bead]["assignee"] = "other-worker"
+    before = beads(bd)[bead]
+    monkeypatch.setattr(sync, "session_env", lambda: ("codex", "new-session"))
+
+    todo.settle_beads(drive(root))
+
+    assert beads(bd)[bead] == before
+    assert "already claimed by other-worker" in capsys.readouterr().err
+
+
+A_SHA = "a" * 40
+B_SHA = "b" * 40
+
+
+@pytest.mark.parametrize(("state", "branch", "head", "tip", "closed"), [
+    ("OPEN", "feature", A_SHA, A_SHA, False),
+    ("CLOSED", "feature", A_SHA, A_SHA, False),
+    ("MERGED", "other", A_SHA, A_SHA, False),
+    ("MERGED", "feature", B_SHA, A_SHA, False),
+    ("MERGED", "feature", A_SHA, A_SHA, True),
+    ("MERGED", "feature", A_SHA, "", True),
+    ("MERGED", "feature", B_SHA, "", False),
+])
+def test_the_merge_check_uses_origin_and_checks_the_feature_head(root, monkeypatch, state, branch, head, tip, closed):
+    left_as(root, "a", "COMPLETE", Landed=f"{A_SHA} on feature")
+    facts = drive(root)
+
+    def git(cwd, *args, **kwargs):
+        assert cwd == facts.primary
+        if args == ("remote", "get-url", "origin"):
+            return "git@github-second:owner/project.git\n"
+        if args == ("merge-base", A_SHA, B_SHA):
+            return ""
+        assert args == ("rev-parse", "--verify", "refs/heads/feature")
+        return tip
+
+    def gh(argv, **kwargs):
+        assert kwargs["cwd"] == facts.primary and kwargs["timeout"] == 5
+        if argv == ["ssh", "-G", "github-second"]:
+            return subprocess.CompletedProcess(argv, 0, "host github-second\nhostname github.com\n")
+        assert argv == ["gh", "pr", "view", "7", "--repo", "github.com/owner/project", "--json",
+                        "state,headRefName,headRefOid"]
+        return subprocess.CompletedProcess(argv, 0, json.dumps({"state": state, "headRefName": branch, "headRefOid": head}))
+
+    monkeypatch.setattr(sync.drive_ops, "run", git)
+    monkeypatch.setattr(subprocess, "run", gh)
+    assert sync.pull_merged(facts, "7") is closed
+    if state == "MERGED" and branch == "feature" and not tip:
+        assert sync.pull_merged(facts, "7", head)
 
 
 def test_status_takes_the_claim_again_on_a_ticket_in_flight_that_no_one_holds(root, bd, capsys):

@@ -1309,6 +1309,8 @@ def test_link_puts_the_pull_request_on_the_plans_epic(world_at, monkeypatch, cap
     assert said(["link", str(dag), "7"]) == ""
     (epic,) = [item for item in board(bd).values() if item["issue_type"] == "epic"]
     assert epic["external_ref"] == "gh-7" and len(board(bd)) == 3  # epic, A's bead, B's undispatched one
+    head = setup_git(root / "feature", "rev-parse", "HEAD").strip()
+    assert epic["metadata"]["todo_pr_head"].startswith(f"gh-7:{head}:")
     assert all("external_ref" not in item for item in board(bd).values() if item["id"] != epic["id"])
     assert capsys.readouterr().err == ""
 

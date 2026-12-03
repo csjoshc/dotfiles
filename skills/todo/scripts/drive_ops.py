@@ -45,6 +45,7 @@ GIT_SHAPES: tuple[tuple[GitToken, ...], ...] = (
     ("diff", "--no-ext-diff", "--no-textconv", "--binary", full_sha, full_sha),
     ("merge-base", full_sha, full_sha),
     ("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"),
+    ("remote", "get-url", "origin"),
     ("worktree", "list", "--porcelain", "-z"),
     ("worktree", "add", "-b", any_ref, owned_worktree, full_sha),
     ("worktree", "add", "--detach", owned_worktree, full_sha),
