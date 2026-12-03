@@ -14,7 +14,7 @@ max_cases = 1988
 max_cases_per_file = 50
 # A suite may not fit the budget by commenting tests out: delete a case deliberately, or fix it.
 # The gate fails when this rises, so a cleanup lowers it in the same change.
-max_disabled_cases = 3448
+max_disabled_cases = 2984
 # tests/run.sh --fast targets 30 s on an M4 Max. This is the hard ceiling on a loaded host;
 # the gate prints the measured time. Wall time is load-dependent, so the push gate does not
 # read it (docs/decisions/testing.md, DRY-005); only `tdd fast` enforces it.

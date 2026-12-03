@@ -50,63 +50,6 @@ def test_unlinked_tasks_sit_in_rows_and_the_graph_is_centred(board_at):
     bottom = view["bottom"] - max(box["bottom"] for box in boxes.values())
     assert abs(left - right) <= 24, (left, right)
     assert abs(top - bottom) <= 24, (top, bottom)
-
-
-# def test_every_edge_ends_in_an_arrowhead_and_holds_3_to_1(board_at):
-#     page, _seed = _graph(board_at)
-#     heads = _js(
-#         page,
-#         "[...document.querySelectorAll('.graph-edge')].map((el) => {"
-#         " const id = (el.getAttribute('marker-end') || '').match(/^url\\(#(.+)\\)$/)?.[1];"
-#         " return id && document.getElementById(id)?.tagName; })",
-#     )
-#     assert heads and all(head == "marker" for head in heads), heads
-#     low = []
-#     for theme in THEMES:
-#         page("set", "media", theme)
-#         ground = _ground(page, ".graph-view")
-#         for what, selector in (("edge", ".graph-edge"), ("arrowhead", "#graph-arrow path")):
-#             ink = _rgb(str(_js(page, f"getComputedStyle(document.querySelector({json.dumps(selector)})).stroke")))
-#             if (ratio := _contrast(ink, ground)) < 3:
-#                 low.append(f"{theme} {what} {ratio:.2f}")
-#     assert low == [], low
-
-
-# @pytest.mark.parametrize("state", ["done", "cancelled"])
-# def test_a_finished_or_cancelled_node_is_dimmed_and_still_reads(board_at, state):
-#     page, _seed = _graph(board_at)
-#     node = f'.graph-node[data-state="{state}"]'
-#     assert _in_page(page, _js(page, f"document.querySelector({json.dumps(node)})?.id") or "missing")
-#     look = f"((el) => getComputedStyle(el).borderTopStyle)(document.querySelector({json.dumps(node)}))"
-#     live = "((el) => getComputedStyle(el).borderTopStyle)(document.querySelector('.graph-node[data-state=\"ready\"]'))"
-#     assert _js(page, look) == "dashed" and _js(page, live) == "solid"
-#     low = []
-#     for theme in THEMES:
-#         page("set", "media", theme)
-#         for part in (".graph-title", ".graph-id", ".graph-state"):
-#             ink = _rgb(str(_js(page, f"getComputedStyle(document.querySelector({json.dumps(node + ' ' + part)})).color")))
-#             if (ratio := _contrast(ink, _ground(page, node))) < 4.5:
-#                 low.append(f"{theme} {part} {ratio:.2f}")
-#     assert low == [], low
-
-
-# def test_the_focus_ring_is_unlike_any_state_border(board_at):
-#     page, _seed = _graph(board_at)
-#     for theme in THEMES:
-#         page("set", "media", theme)
-#         first = _js(page, "document.querySelector('.graph-node').id")
-#         _js(page, f"document.getElementById({json.dumps(first)}).focus({{focusVisible: true}})")
-#         ring = _js(
-#             page,
-#             "((s) => [s.outlineStyle, s.outlineWidth, s.outlineOffset, s.outlineColor])(getComputedStyle(document.activeElement))",
-#         )
-#         assert ring[0] == "solid" and ring[1] == "3px" and float(ring[2].removesuffix("px")) >= 2, ring
-#         borders = set(_js(page, "[...document.querySelectorAll('.graph-node')].map((el) => getComputedStyle(el).borderTopColor)"))
-#         accent = _js(page, "getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()")
-#         assert ring[3] not in borders, (theme, ring[3])
-#         assert _rgb(ring[3]) != _rgb(str(_js(page, f"(() => {{ const d = document.createElement('div'); d.style.color = {json.dumps(accent)}; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; }})()"))), theme
-
-
 def _list(board_at):
     page, _seed = board_at("view=list")
     page("set", "viewport", "1600", "1600")  # the List draws only the rows in view
@@ -120,28 +63,3 @@ def _sorts(page) -> dict[str, str]:
 
 def _titles(page) -> list[str]:
     return _js(page, "[...document.querySelectorAll('.list-row .list-title')].map((td) => td.textContent)")
-
-
-# def test_the_list_sorts_by_state_first_and_by_any_header_it_is_given(board_at):
-#     page = _list(board_at)
-#     assert _sorts(page) == {"State": "ascending"}
-#     rows = "[...document.querySelectorAll('.list-row')].map((el) => el.id)"
-#     assert _js(page, rows) == [f"row-{task['short']}" for task in _ordered(_tasks())]
-#     arrow = "(name) => [...document.querySelectorAll('#list-table th')].find((th) => th.textContent.startsWith(name)).querySelector('.list-sort-arrow').textContent"
-#     press = "(name) => [...document.querySelectorAll('#list-table th button')].find((b) => b.textContent.startsWith(name)).click()"
-#
-#     _js(page, f"({press})('Title')")
-#     wait_for(lambda: _sorts(page) == {"Title": "ascending"}, "the title to sort up")
-#     titles = [task["title"] for task in _tasks()]
-#     assert _titles(page) == sorted(titles, key=str.casefold)
-#     assert _js(page, f"({arrow})('Title')") == "▲"
-#     assert _js(page, f"({arrow})('State')") == ""
-#
-#     _js(page, f"({press})('Title')")
-#     wait_for(lambda: _sorts(page) == {"Title": "descending"}, "the title to sort down")
-#     assert _titles(page) == sorted(titles, key=str.casefold, reverse=True)
-#     assert _js(page, f"({arrow})('Title')") == "▼"
-#
-#     # The headers are buttons a keyboard reaches, with a hit area of 24 px at least.
-#     sizes = _js(page, "[...document.querySelectorAll('#list-table th button')].map((b) => b.getBoundingClientRect().height)")
-#     assert len(sizes) == 7 and min(sizes) >= 24, sizes
