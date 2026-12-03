@@ -1,6 +1,7 @@
 """routes/board_posts.py: what a board's shell posts (a step, the plan before a Cancel, the pull request and its
-merge, a Reply, View changes, New task), each taken from the board's own shell alone and on a board page alone,
-and the refresh of a board after an agent's change (act/refresher.py). In-process servers (the `servers` fixture
+merge, a Reply, View changes, New task), each taken from the board's own shell alone and on the one board alone (a
+repo's own board page refuses them and redirects its GET), and the refresh of a board after an agent's change
+(act/refresher.py). In-process servers (the `servers` fixture
 in conftest.py), no subprocess; the request helpers, Bd and Gh are in server_support.py."""
 
 import threading

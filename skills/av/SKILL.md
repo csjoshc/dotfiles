@@ -109,7 +109,7 @@ Handle the comment as any other request, editing the source file, not the page.
 ## Open the beads board
 
 `av board` registers the repo with av and opens the one board, filtered to that repo; `av board --all` opens it whole, over every registered repo.
-The one board is one page at one address: an older per-repo board address redirects to it, and there is no separate hub.
+The one board is one page at one address: an older per-repo board address redirects to it and refuses board actions, and there is no separate hub.
 A watcher reads the tracker every two seconds while the board is in use, and the board updates in place when a task changes.
 The watcher ends half an hour after the last change; from then on, and for a board no one has open, the av server refreshes every board among its pages every 5 minutes.
 
