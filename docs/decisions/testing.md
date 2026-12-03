@@ -506,3 +506,19 @@ The per-function cap is retired too: a table-driven test is one function with ma
 Before that install this checkout had the `suite-budget` hook declared in `.pre-commit-config.yaml` and not wired to a push, because a plain `pre-commit install --hook-type pre-push` keeps an earlier hook as `pre-push.legacy` and never runs it.
 
 Rejected: a ratchet to 500 (about 750 behaviours retired for a number); a per-function cap (fights the table shape); judging the cut by lines removed (the same deletions in different files move that number).
+
+## The case ceilings are retired; the fast tier keeps a time ceiling (2026-12-03)
+
+The total and per-file case ceilings stayed after the 500-case goal was retired, and restoring parked coverage hit them: 15 pull requests needed `max_cases` 1,988 to 2,732 and three new per-file exceptions, in the same entry that says a ceiling may only fall.
+
+**Decision:** `tests/suite-budget.toml` keeps no case count.
+The suite is bounded by time instead: `tests/run.sh --fast` must finish in 60 s on every machine but the board, and in 300 s on the Pi 400's four Cortex-A72 cores.
+`tdd fast` enforces the ceiling for the host it runs on (`on_board()` reads the board's model or CPU), and `tdd budget` only counts commented-out tests, which may still only fall.
+The count is a grep over the tree, not two pytest collection runs, so the `suite-budget` pre-push hook no longer imports every test module.
+
+Two repo tests that cost 20 s of the bootstrap run's 51 s move to the `slow` tier: the coupling scan over every tracked file, and the timing-marker collection in pytest children.
+`--durations=30` names the next ones when a run drifts over the ceiling.
+
+Cost accepted: a file may grow a large table without the gate objecting; the seconds it adds to the fast tier are what fails, and coverage is argued in review rather than by a count.
+
+Rejected: raising `max_cases` per restore (argues with coverage that has caught real regressions, and the raised number then only ratchets down); deriving a case ceiling from the time budget (a second number to keep in step with each machine); keeping collection in `tdd budget` to report counts nobody gates on (about 25 s on every push).

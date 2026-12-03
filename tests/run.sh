@@ -23,8 +23,9 @@
 # --fast is the edit-loop gate: every suite, without the e2e and slow tiers (pytest `-m "not e2e and not slow"`,
 # and the real-mux and real-tmux sections of the wezterm suite), and without the wsl, windows and adapters suites
 # (none has a fast tier, on Linux too) or wezterm's WSL bridge section, so it starts no container.
-# The target is 30 s on a quiet machine; nothing enforces it. When it drifts, `--durations=30` on the
-# pytest runs names the tests to tier: one over 1 s that starts processes is `slow`.
+# The loop is bounded by time: `tdd fast` fails a run over 60 s on a normal machine (300 s on the Pi 400).
+# When it drifts, `--durations=30` on the pytest runs names the tests to tier: one over 1 s that
+# starts processes is `slow`.
 # The push gate (utils/tools/push_gate.py) takes a --fast log for a commit with a stale test-impact unit.
 # A run of only what a change can reach is `test-impact run` (skills/shared/scripts/impact.py), not a mode
 # of this script; the edit loop is `uv run pytest -q -p no:xdist <file>`.
@@ -140,7 +141,7 @@ report() { # report <suite> pass|fail|skip [reason]
   esac
 }
 # --fast leaves the wsl and windows suites out on every OS: neither wsl/tests/run.sh nor windows/tests/run.ps1
-# has a fast tier, and each alone is past the 30 s (a container pass off Linux, the same work natively).
+# has a fast tier, and each alone is past the fast tier's minute (a container pass off Linux, the same work natively).
 # A suite file starts with `fast_skip <suite> && return`: it reports the skip and succeeds only under --fast.
 fast_skip() {
   [[ $TESTS_FAST == 1 ]] || return 1

@@ -8,6 +8,7 @@ import sys
 import tomllib
 from pathlib import Path
 
+import pytest
 import repo_scan
 
 REPO = Path(__file__).resolve().parents[2]
@@ -53,6 +54,7 @@ def test_listed_but_missing_fails():
         "listed but missing or not marked timing: tests/a_test.py::gone"]
 
 
+@pytest.mark.slow  # collects the marked files in pytest children (8.3 s); the full suite keeps it
 def test_every_timing_test_is_listed_and_every_listed_test_is_one():
     listed = {t["id"] for t in tomllib.loads(LIST.read_text()).get("test", [])}
     assert all(t.get("reason") for t in tomllib.loads(LIST.read_text()).get("test", []))
