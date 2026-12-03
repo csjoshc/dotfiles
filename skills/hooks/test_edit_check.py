@@ -108,6 +108,16 @@ def test_undefined_name_on_changed_line_is_reported(repo: Path) -> None:
     assert "undefined.py:2: F821 Undefined name `missing_name`" in text.splitlines()
 
 
+def test_codex_apply_patch_reports_the_edited_file(repo: Path) -> None:
+    path = repo / "codex_patch.py"
+    path.write_text("print(codex_undefined)\n")
+    payload = {"tool_name": "apply_patch", "cwd": str(repo), "tool_input": {
+        "command": "*** Begin Patch\n*** Add File: codex_patch.py\n+print(codex_undefined)\n*** End Patch",
+    }}
+    assert "codex_patch.py:1: F821 Undefined name `codex_undefined`" in context(hook(json.dumps(payload)))
+    assert hook(json.dumps(dict(payload, tool_name="exec_command"))) == ""
+
+
 def test_untouched_findings_are_counted_not_listed(repo: Path) -> None:
     path = committed(repo, "mixed.py", "print(old_name)\nx = 1\n")
     path.write_text("print(old_name)\nx = 1\nprint(new_name)\n")

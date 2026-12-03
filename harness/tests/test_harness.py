@@ -92,6 +92,28 @@ class HarnessCase(unittest.TestCase):
         (dropins / name).write_text(data if isinstance(data, str) else json.dumps(data))
 
 
+class CodexLintTests(HarnessCase):
+    def test_codex_edit_check_is_installed_once(self):
+        profile = self.home / ".codex"
+        profile.mkdir()
+        path = profile / "hooks.json"
+        other = {"hooks": [{"type": "command", "command": "/bin/true"}]}
+        path.write_text(json.dumps({"hooks": {"PostToolUse": [other]}}))
+
+        result = self.apply("codex.lint")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("/hooks", result.stdout)
+        groups = json.loads(path.read_text())["hooks"]["PostToolUse"]
+        self.assertEqual(len(groups), 2)
+        self.assertIn(other, groups)
+        owned = next(group for group in groups if group != other)
+        self.assertEqual(owned["matcher"], "^apply_patch$")
+        self.assertTrue(owned["hooks"][0]["command"].endswith("skills/hooks/edit_check.py"))
+        before = path.read_bytes()
+        self.assertEqual(self.apply("codex.lint").returncode, 0)
+        self.assertEqual(path.read_bytes(), before)
+
+
 # class ClaudeNotifyTests(HarnessCase):
 #     def notify(self, state):
 #         return shlex.quote(str(self.home / ".local/bin/wezterm-notify")) + " " + state
