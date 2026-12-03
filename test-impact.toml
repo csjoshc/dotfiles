@@ -8,8 +8,8 @@ keep = [".venv"]
 [env]
 PYTHONPYCACHEPREFIX = "{scratch}/pyc"
 
-# The browser proof a managed merge candidate with av/web/src changes needs: managed_merge.py requires a
-# passing longrun log of this command for the candidate tree, with nothing skipped.
+# The browser proof a pushed commit or managed merge candidate with av/web/src changes needs. Both gates
+# read it through impact.board_smoke; the merge one requires a passing log for the candidate tree, nothing skipped.
 [managed_merge]
 board_smoke = ["uv", "run", "pytest", "-q", "-n", "4", "tests/av/board_ui", "-m", "board_smoke"]
 

@@ -9,8 +9,8 @@ feature's records; a changed or unrecorded input refuses and names the stale uni
 runs them in an isolated checkout.
 
 A candidate that changes `av/web/src/` also needs a passing board smoke log for the candidate tree:
-a longrun log whose command is `[managed_merge] board_smoke` in `test-impact.toml`, with its exit 0,
-at least one test passed and none skipped.
+a longrun log of the command impact.board_smoke selects from the candidate's `test-impact.toml`, with
+its exit 0, at least one test passed and none skipped.
 
 All local merges into one GitHub repository and base share one advisory lock, taken from a state
 directory keyed by both, so linked worktrees and separate checkouts on the host queue behind each other.
@@ -49,7 +49,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import tomllib
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -59,7 +58,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import impact
 
 BOARD_SOURCE = "av/web/src/"
-DEFAULT_SMOKE = ["uv", "run", "pytest", "-q", "-n", "4", "tests/av/board_ui", "-m", "board_smoke"]
 CONFIG = "test-impact.toml"
 
 GIT_TIMEOUT = 120
@@ -205,21 +203,13 @@ def board_changed(project: Path, base: str, tree: str) -> bool:
     return code == 1
 
 
-def smoke_command(project: Path) -> list[str]:
-    """The board smoke command `test-impact.toml` selects for merge candidates."""
-    text = impact.settings(project)
-    if text is None:
-        return DEFAULT_SMOKE
-    configured = tomllib.loads(text).get("managed_merge", {}).get("board_smoke")
-    return [str(word) for word in configured] if configured else DEFAULT_SMOKE
-
-
 def smoke_log(project: Path, tree: str) -> Path | None:
-    """The newest finished log of the board smoke command that ran on `tree`, passed and skipped nothing."""
+    """The newest finished log of the board smoke command that ran on `tree`, passed and skipped nothing.
+    The command is the candidate's own: impact.board_smoke reads the shared rule from its test-impact.toml."""
     logs = project / ".agent-local/logs"
     if not logs.is_dir():
         return None
-    wanted = smoke_command(project)
+    wanted = impact.board_smoke(project, tree)
     for log in sorted(logs.glob("*.log"), key=lambda path: path.stat().st_mtime, reverse=True):
         with log.open(errors="replace") as stream:
             state, command = stream.readline().strip(), stream.readline().rstrip("\n")
@@ -266,7 +256,7 @@ def stale_message(stale: dict[str, list[str]]) -> str:
 
 
 def smoke_message(project: Path, tree: str) -> str:
-    command = " ".join(shlex.quote(word) for word in smoke_command(project))
+    command = " ".join(shlex.quote(word) for word in impact.board_smoke(project, tree))
     return (f"the candidate changes {BOARD_SOURCE}, so it needs a passing board smoke log for tree "
             f"{tree}: none in {project / '.agent-local/logs'} (zero skipped).\nRun:\n"
             f"  ~/dotfiles/skills/shared/scripts/longrun.sh start board-ui -- {command}")

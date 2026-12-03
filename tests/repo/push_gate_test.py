@@ -463,6 +463,26 @@ def test_divergent_feature_board_change_still_needs_smoke_proof(repo, capsys):
     assert push(root, sha) == 0, capsys.readouterr().err
 
 
+def test_the_board_smoke_command_comes_from_the_pushed_tree(repo, capsys):
+    """A configured command is the one the gate asks for, and a log of the default does not stand in for it."""
+    root, _, _ = repo
+    board_source = root / "av/web/src/app.ts"
+    board_source.parent.mkdir(parents=True)
+    board_source.write_text("export {};\n")
+    (root / "test-impact.toml").write_text(
+        '[managed_merge]\nboard_smoke = ["pytest", "-q", "tests/av/board_ui", "-m", "board_smoke"]\n')
+    git_in(root, "add", "-A")
+    git_in(root, "commit", "-qm", "board source")
+    sha, tree = git_in(root, "rev-parse", "HEAD", "HEAD^{tree}").split()
+    write_log(root, "fast-pass", tree, command=FAST)
+    write_log(root, "default-board-ui", tree, command=BOARD_UI, body="5 passed in 10.1s\n")
+    assert push(root, sha) == 1
+    assert "longrun.sh start board-ui -- pytest -q tests/av/board_ui -m board_smoke" in capsys.readouterr().err
+    write_log(root, "board-ui", tree, command="pytest -q tests/av/board_ui -m board_smoke",
+              body="7 passed in 3.0s\n")
+    assert push(root, sha) == 0, capsys.readouterr().err
+
+
 # def test_a_push_not_touching_the_board_source_needs_no_board_ui_log(repo, capsys):
 #     root, _, _ = repo
 #     sha = commit_units(root)
