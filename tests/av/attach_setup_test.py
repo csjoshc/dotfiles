@@ -67,28 +67,30 @@ def test_check_prints_what_the_handler_reports(on, capsys):
     assert said.out == "" and "--check" in said.err and "--install" in said.err
 
 
-# def test_a_machine_with_no_handler_is_not_applicable(on, capsys):
-#     handler = on("linux", Handler(["not applicable: no xdg-mime on this machine"]))
-#     assert attach_setup.main(["--check"]) == 0
-#     assert capsys.readouterr().out == "not applicable: no xdg-mime on this machine\n"
-#     assert handler.calls == ["check"]
-#
-#     for kind in (*PLATFORMS, ""):
-#         on(kind)
-#         for argv in (["--check"], ["--install"]):
-#             assert attach_setup.main(argv) == 0
-#             (line,) = capsys.readouterr().out.splitlines()
-#             assert line.startswith("not applicable: "), line
+@pytest.mark.slow
+def test_a_machine_with_no_handler_is_not_applicable(on, capsys):
+    handler = on("linux", Handler(["not applicable: no xdg-mime on this machine"]))
+    assert attach_setup.main(["--check"]) == 0
+    assert capsys.readouterr().out == "not applicable: no xdg-mime on this machine\n"
+    assert handler.calls == ["check"]
+
+    for kind in (*PLATFORMS, ""):
+        on(kind)
+        for argv in (["--check"], ["--install"]):
+            assert attach_setup.main(argv) == 0
+            (line,) = capsys.readouterr().out.splitlines()
+            assert line.startswith("not applicable: "), line
 
 
-# def test_install_installs_then_checks(on, capsys):
-#     handler = on("wsl", Handler([MISSING], installed=[]))
-#     assert attach_setup.main(["--install"]) == 0
-#     assert handler.calls == ["install", "check"]
-#     assert capsys.readouterr().out == "ok\n"
-#
-#     # An install that did not take: the check that follows says so, and its lines are the exit status.
-#     handler = on("mac", Handler([MISSING], installed=[DRIFT]))
-#     assert attach_setup.main(["--install"]) == 1
-#     assert handler.calls == ["install", "check"]
-#     assert capsys.readouterr().out == f"{DRIFT}\n"
+@pytest.mark.slow
+def test_install_installs_then_checks(on, capsys):
+    handler = on("wsl", Handler([MISSING], installed=[]))
+    assert attach_setup.main(["--install"]) == 0
+    assert handler.calls == ["install", "check"]
+    assert capsys.readouterr().out == "ok\n"
+
+    # An install that did not take: the check that follows says so, and its lines are the exit status.
+    handler = on("mac", Handler([MISSING], installed=[DRIFT]))
+    assert attach_setup.main(["--install"]) == 1
+    assert handler.calls == ["install", "check"]
+    assert capsys.readouterr().out == f"{DRIFT}\n"

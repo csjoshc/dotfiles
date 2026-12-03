@@ -72,35 +72,39 @@ def test_day_tells_quiet_text_by_size_and_weight():
         assert int(theme["--quiet-weight"]) < int(theme["--text-weight"])
 
 
-# def test_night_tells_quiet_text_as_before():
-#     dark, _, _ = themes(pages.colour_variables())
-#     assert float(dark["--quiet-scale"]) == 1
-#     assert dark["--quiet-weight"] == dark["--text-weight"]
+@pytest.mark.slow
+def test_night_tells_quiet_text_as_before():
+    dark, _, _ = themes(pages.colour_variables())
+    assert float(dark["--quiet-scale"]) == 1
+    assert dark["--quiet-weight"] == dark["--text-weight"]
 
 
-# def test_every_quiet_rule_takes_the_size_and_weight():
-#     found, missing = [], []
-#     for sheet in stylesheets():
-#         found += quiet_rules(sheet)
-#         missing += unmarked(sheet)
-#     assert missing == []
-#     # The scan must find the quiet rules that are really there, not pass on an empty sweep.
-#     assert len(found) >= 10, f"only {len(found)} quiet rules found"
+@pytest.mark.slow
+def test_every_quiet_rule_takes_the_size_and_weight():
+    found, missing = [], []
+    for sheet in stylesheets():
+        found += quiet_rules(sheet)
+        missing += unmarked(sheet)
+    assert missing == []
+    # The scan must find the quiet rules that are really there, not pass on an empty sweep.
+    assert len(found) >= 10, f"only {len(found)} quiet rules found"
 
 
-# def test_a_quiet_rule_without_them_is_named():
-#     # red-first: exempt checks the scanner on a sample rule, so it holds on any tree.
-#     sample = ".label { color: var(--dim); font-size: 12px; }"
-#     assert unmarked(sample) == [".label"]
-#     marked = ".label { color: var(--dim); font-weight: var(--quiet-weight); font-size: calc(12px * var(--quiet-scale)); }"
-#     assert unmarked(marked) == []
+@pytest.mark.slow
+def test_a_quiet_rule_without_them_is_named():
+    # red-first: exempt checks the scanner on a sample rule, so it holds on any tree.
+    sample = ".label { color: var(--dim); font-size: 12px; }"
+    assert unmarked(sample) == [".label"]
+    marked = ".label { color: var(--dim); font-weight: var(--quiet-weight); font-size: calc(12px * var(--quiet-scale)); }"
+    assert unmarked(marked) == []
 
 
-# def test_a_shadow_host_gets_the_type_variables():
-#     names = ("--text-weight", "--quiet-weight", "--quiet-scale")
-#     host, root = (themes(pages.colour_variables(scope)) for scope in (":host", ":root"))
-#     for theme in host:
-#         assert set(names) <= set(theme)
-#     assert [{name: theme[name] for name in names} for theme in host] == [
-#         {name: theme[name] for name in names} for theme in root
-#     ]
+@pytest.mark.slow
+def test_a_shadow_host_gets_the_type_variables():
+    names = ("--text-weight", "--quiet-weight", "--quiet-scale")
+    host, root = (themes(pages.colour_variables(scope)) for scope in (":host", ":root"))
+    for theme in host:
+        assert set(names) <= set(theme)
+    assert [{name: theme[name] for name in names} for theme in host] == [
+        {name: theme[name] for name in names} for theme in root
+    ]
