@@ -95,6 +95,9 @@ def read_page(riddle, width):
     riddle.page("press", "Escape")
     riddle.wait('!document.querySelector("[role=menu]")', "Export's menu to close")
     riddle.js('(document.querySelector(".av-doc").focus(), true)')
+    # The note's first block is its front matter, which offers no passage to act on: the visit starts
+    # at the first block of words, as a reader tabbing to the note and pressing an arrow does.
+    riddle.page("press", "ArrowDown")
     riddle.page("press", "Enter")
     riddle.wait('document.activeElement.closest("#rd-menu [role=toolbar]") !== null', "the calls of a passage")
     note("calls", "#rd-menu")

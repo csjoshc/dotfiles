@@ -373,12 +373,15 @@ def test_a_hand_edit_is_met_by_the_next_status(drive):
         first, second = dict(first), dict(after[bead_id])
         if bead_id == beads["a"]:
             # The in-flight bead's touch is the one change a second status makes: todo_touched must
-            # have moved (and bd moves updated_at with it); both are then set aside for the compare.
+            # have moved, and bd moves updated_at with it. The status also renews the builder's claim
+            # when the lease is due, which moves heartbeat_at and lease_expires_at; whether it was due
+            # is the clock's to say, so all four are set aside for the compare.
             first_meta, second_meta = dict(metadata(first)), dict(metadata(second))
             assert first_meta["todo_touched"] != second_meta["todo_touched"]
             first_meta["todo_touched"] = second_meta["todo_touched"] = "-"
             first["metadata"], second["metadata"] = first_meta, second_meta
-            first["updated_at"] = second["updated_at"] = "-"
+            for stamp in ("updated_at", "heartbeat_at", "lease_expires_at"):
+                first[stamp] = second[stamp] = "-"
         assert first == second, bead_id
 
 

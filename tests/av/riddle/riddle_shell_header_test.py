@@ -32,7 +32,13 @@ def test_the_setup_bar_is_the_page_zone_of_the_one_header(riddle):
     assert riddle.js('[...document.querySelectorAll("#rd-setup button")].map((b) => b.textContent.trim())') == ["Export"]
     # The header stays at the window's top, one row.
     assert riddle.js('Math.round(document.querySelector("#av-bar").getBoundingClientRect().top)') == 0
-    assert riddle.js('document.querySelector("#av-bar").getBoundingClientRect().height') < 60
+    bar, setup = riddle.js(
+        '[...document.querySelectorAll("#av-bar, #rd-setup")].map((el) => el.getBoundingClientRect().height)'
+    )
+    # One row: no taller than the setup bar it holds, but for the header's own border and padding. A
+    # wrapped header would be twice that. The bar's own height carries the font's line box, so it is
+    # not pinned to a pixel count.
+    assert bar <= setup + 8
     shot("riddle")
 
 

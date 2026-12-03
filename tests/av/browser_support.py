@@ -45,7 +45,9 @@ def chrome() -> Path | None:
     return max(builds, key=revision, default=None)
 
 
-def wait_for(read: Callable, what: str, seconds: float = 10, fail: bool = True) -> Any:
+# Every poll of a live page is an agent-browser process, so a loaded host (eight workers and the
+# container suites of a --strict run) reaches a page's own event later than an idle one does.
+def wait_for(read: Callable, what: str, seconds: float = 30, fail: bool = True) -> Any:
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         found = read()
@@ -167,9 +169,12 @@ def passage_on(page: Callable, row: int) -> str | None:
         comment_mode(page, was_on)
 
 
-def click_at(page: Callable, point: tuple[int, int]) -> None:
-    """Click at one (x, y) of the viewport: the way to a link or a button of a framed page."""
-    page("mouse", "move", *map(str, point))
+def click_at(page: Callable, point: tuple[float, float]) -> None:
+    """Click at one (x, y) of the viewport: the way to a link or a button of a framed page.
+
+    Rounded first: a box's edge is a fraction under any text metrics but macOS's, and agent-browser
+    refuses a fractional coordinate as a missing argument rather than clicking nearby."""
+    page("mouse", "move", *(str(round(value)) for value in point))
     page("mouse", "down")
     page("mouse", "up")
 
@@ -190,11 +195,12 @@ def comment_mode(page: Callable, on: bool = True) -> None:
         page("click", "#av-pick")
 
 
-def drag(page: Callable, start: tuple[int, int], end: tuple[int, int]) -> None:
-    """Press the mouse at one (x, y) of the viewport and release it at another."""
-    page("mouse", "move", *map(str, start))
+def drag(page: Callable, start: tuple[float, float], end: tuple[float, float]) -> None:
+    """Press the mouse at one (x, y) of the viewport and release it at another, rounded as `click_at`'s
+    are: agent-browser takes whole pixels and refuses a fractional coordinate."""
+    page("mouse", "move", *(str(round(value)) for value in start))
     page("mouse", "down")
-    page("mouse", "move", *map(str, end))
+    page("mouse", "move", *(str(round(value)) for value in end))
     page("mouse", "up")
 
 

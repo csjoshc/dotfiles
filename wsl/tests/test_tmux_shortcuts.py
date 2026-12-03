@@ -564,6 +564,9 @@ class TmuxShortcutTests(unittest.TestCase):
         os.write(self.master, b'a.py\r')
         self.until(lambda: self.tmux('show-buffer', check=False).stdout.strip() == 'src/a.py:12:3')
         self.assertEqual(self.tmux('display-message', '-p', '-t', self.pane, '#{pane_in_mode}').stdout.strip(), '0')
+        # The pane is on screen again, so the popup has gone: a key sent while it was still closing is
+        # swallowed, and the second prompt then never opens.
+        self.until(lambda: 'src/a.py:12:3' in self.tmux('capture-pane', '-p', '-t', self.pane).stdout)
         self.output = b''
         os.write(self.master, b'\x02Q')
         self.until(lambda: b'Copy token' in self.output)

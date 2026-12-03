@@ -86,7 +86,12 @@ def test_a_card_stands_beside_its_passage_on_a_wide_window(riddle):
     )
     assert lines == [["rd-who", "riddle", "riddle: By how much at p99?"], ["rd-who", "riddle", "riddle: Only on a sorted list."]]
     first, second = boxes(riddle)
-    assert abs(first["top"] - riddle.js(QUOTE_TOP % json.dumps(P50))) <= 12
+    quote = riddle.js(QUOTE_TOP % json.dumps(P50))
+    line = riddle.js('parseFloat(getComputedStyle(document.querySelector(".av-doc p")).lineHeight)')
+    # The card is placed at its passage's line box, so it starts within one rendered line of the words
+    # and covers them. A line, not a pixel count: the box top carries the font's half-leading.
+    assert first["top"] <= quote < first["bottom"]
+    assert quote - first["top"] < line
     assert second["top"] > first["bottom"], "the second card is pushed under the first, not drawn over it"
     assert first["left"] >= riddle.js('document.querySelector(".av-doc").getBoundingClientRect().right')
     assert riddle.js(LIVE) == "", "the thoughts a page loads with are no answer"
