@@ -55,8 +55,9 @@ MARKS = """(() => {
   }).observe(document.getElementById("toasts"), { childList: true, subtree: true });
   return 1;
 })()"""
-# The script that stands in for the browser's Notification API, registered as a page init script so
-# it is in place before the board's own scripts run: a recorder whose permission is granted.
+# The script that stands in for the browser's Notification API: a recorder whose permission is
+# granted. It goes in with an eval once the board is open: agent-browser 0.41 registers an init
+# script on a session only at its first launch, so one handed to a later `open` never runs.
 NOTIFICATIONS = """(() => {
   const shown = (window.__notifications = []);
   window.Notification = class {
@@ -570,6 +571,9 @@ def _is_merged(life) -> None:
     page, drawer, seed = life.page, life.drawer, life.seed
     assert _counts(page)["done"] == 0
     _js(page, WINDOWS)
+    # The bar stands above the feed, which the journey's steps left the drawer scrolled past: the user
+    # scrolls back to the top of the drawer before pressing Merge.
+    _js(page, f"document.getElementById({json.dumps(drawer)}).closest('.board-drawer').scrollTop = 0; 1")
     page("click", f"#{drawer}-action-merge")
     armed(page, "confirm-merge-go")
     # The dialog alone merges nothing: its Confirm and the passkey are still to come.
@@ -597,10 +601,7 @@ def _never_reloaded(life) -> None:
     assert life.posts.verbs() == ["start", "allow"]
 
 
-def test_a_task_goes_from_start_to_merged(board_at, seeded, posts, page, tmp_path, monkeypatch, subtests):
-    stub = tmp_path / "notifications.js"
-    stub.write_text(NOTIFICATIONS)
-    page("--init-script", str(stub), "open", "about:blank")
+def test_a_task_goes_from_start_to_merged(board_at, seeded, posts, page, monkeypatch, subtests):
     seed = seeded(repos=1, tasks=0)
     repo = seed.repos[0]
     _owner()
@@ -612,6 +613,7 @@ def test_a_task_goes_from_start_to_merged(board_at, seeded, posts, page, tmp_pat
     board.refresh(repo.project)
     view = _view(bead)
     page = _board(board_at, unfold=False)
+    page("eval", NOTIFICATIONS)
     drawer = _open(page, view["short"])
     _js(page, MARKS)
     life = SimpleNamespace(
