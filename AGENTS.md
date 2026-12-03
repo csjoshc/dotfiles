@@ -103,12 +103,13 @@ Static analysis: `pre-commit run -a` (gitleaks, ruff, mypy, the `edit-check` rat
 Edit loop: the post-edit hook reports lint and type findings on the lines you just changed; fix them from that output instead of rerunning the linters.
 It also reports an edit that adds a link between top-level folders: a new loop, a link inside a loop that exists, a fourth folder read, or a first read of a file from outside its folder. A new loop fails the commit, and so does a new loop between two files inside one folder (`coupling <folder>` prints that graph); move what both need below them, or give the reason on that line as `link-ok: <reason>`.
 Edit loop: run the test file you changed, `uv run pytest -q -p no:xdist <file>`; `-m pure` narrows it to in-process tests where the file has them; the root `conftest.py` fails a `pure` test that starts a process.
-Fast gate: `tests/run.sh --fast` runs every suite without the `slow` and `e2e` tiers and without the wsl, windows and adapters suites; suites run at the same time, and `tdd fast` fails a run over 60 s here (300 s on the Pi 400) and prints the measured time (`--durations=30` on the pytest runs names what to tier when it drifts).
-Suite budget: `tests/suite-budget.toml` holds the `--fast` time ceilings and the commented-out test count, the anti-cheat that may only fall.
-`tdd fast` checks the count and then runs the fast tier under the time ceiling; the `suite-budget` pre-push hook runs the count check, so a test cannot be hidden to fit.
+Fast gate: `tests/run.sh --fast` runs the test-impact units this checkout's change reaches, and nothing else; that is the same evidence a push needs, so the scoped run and the push gate read one set of records and cannot disagree. It is scoped by content, so an untouched suite costs nothing and a change to a path a unit read runs that unit, slow tests included.
+`--fast --all` runs every suite's fast tier instead, without the `slow` and `e2e` tiers and without the wsl, windows and adapters suites: the worst case an edit can wait on, which is what `tdd fast` times.
+Suite budget: `tests/suite-budget.toml` holds the `--fast --all` time ceilings and the commented-out test count, the anti-cheat that may only fall.
+`tdd fast` checks the count and then runs `--fast --all` under the time ceiling (60 s here, 300 s on the Pi 400); the `suite-budget` pre-push hook runs the count check, so a test cannot be hidden to fit.
 At a ceiling, add inputs to one table-driven test, remove a case another test already covers, or raise the ceiling in the change that says why; never comment a test out to make room (the disabled count fails on growth).
 `slow` marks a test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer run; mark one that takes over 1 s that way.
-A test-impact unit keeps the slow tests of its file, so a change to a path they read still runs them; `--fast` is the explicit way to skip them.
+A test-impact unit keeps the slow tests of its file, so a change to a path they read runs them too: `--fast` is the scope of the change, not a tier.
 Process starts are the cost here (about 7 ms each, and spawn throughput stops scaling at 4 workers), so drive logic in-process (`DtCase.dt` does) and build fixtures once.
 Ticket loop: `test-impact run` reruns the units whose inputs the change touched and leaves out the `e2e` tier (a `bootstrap.sh` run or a real external tool) and `timing` tests; this is what "the suites covering your files" means here.
 `test-impact stale` prints what would run and why in under a second, and `python3 -B tests/scope.py --paths <paths>` the test files that read those paths, which a ticket's `Files` must name.
@@ -122,16 +123,13 @@ A check that only stats a repo path declares it in `test-impact.toml` under `[in
 Use `test-impact radius --base origin/main --tree HEAD` to report a branch's affected units and missing baseline records by suite.
 A test that works in a copy of the checkout takes it with `impact.copy_checkout()` and tells what it read there (`tests/bootstrap/conftest.py`); one that runs in the container goes through `tests/container/run.sh`, which tells what was read there.
 `test-impact prove` runs each unit with every file it is not recorded to read scrambled and fails one that notices; run it after changing how a test reaches its files.
-Push gate: a pre-push hook (`utils/tools/push_gate.py`) fetches origin/main and requires a non-main pushed commit to contain it (offline it warns and uses the local origin/main), then lets it through when no test-impact unit is stale for the pushed commit; otherwise it wants a finished longrun log for the pushed tree in this checkout's `.agent-local/logs`, by the rules that follow.
+Push gate: a pre-push hook (`utils/tools/push_gate.py`) fetches origin/main and requires a non-main pushed commit to contain it (offline it warns and uses the local origin/main), then lets it through when no test-impact unit is stale for the pushed commit; otherwise it names the stale units and the command that runs them. There is no second way in: no log, of the fast or the strict run, stands in for a unit.
 A second pre-push hook prints CCD and NCCD against `origin/main` (`coupling --against origin/main`) and fails a new loop, or a rise in NCCD that comes with a new link carrying no `link-ok:` reason.
-That log is of `tests/run.sh --fast` (`longrun.sh start fast -- tests/run.sh --fast`) or of `--strict`.
-Stale WSL, Windows, and adapter units need their own passing records or a `--strict` log that ran their suites.
 A pushed commit that changes `av/web/src/` since origin/main also needs, whatever the units say, such a log of the board UI smoke tests for its tree (`longrun.sh start board-ui -- uv run pytest -q -n 4 tests/av/board_ui -m board_smoke`); a log in which no test passed does not count.
-For these commits the affected Vitest units must also pass under test-impact, since the fast suite omits Vitest.
+For these commits the affected Vitest units are impact units too, so the scoped run and the push gate cover them.
 A failing log counts only when every test failure is listed, with a reason, follow-up and a `review_by` date at most 30 days ahead, in `tests/known-failures.toml`; past its date an entry excuses nothing (unused, it only warns), so renew it after a re-check or remove it.
 A staged `gh pr merge` becomes the shared managed merge (`skills/shared/scripts/managed_merge.py`), which rechecks the candidate's evidence and submits the head it checked, under one lock per repository and base on this machine; merges clicked in the GitHub web UI or started on another machine are not checked.
 Run by pre-commit, the hook is handed only the first ref of a push, so `git push origin a b` checks `a` alone; push one branch at a time.
-A `--fast` log whose suite skipped for a missing prerequisite does not count, and `--strict` turns that skip into a failure.
 `dt hooks` installs the pre-push hooks on macOS and on native Linux (there it needs `pre-commit` and a working `gitleaks`).
 Its first install keeps a `pre-push` hook already in place as `pre-push.legacy` and runs it first; a hand-written `pre-push` put over pre-commit's later replaces that copy on the next install.
 In WSL it installs none, so a WSL push is not gated: Git for Windows can share the hooks directory, and the hook records its installer's Python (`docs/windows/commits.md`).
@@ -139,7 +137,7 @@ In WSL it installs none, so a WSL push is not gated: Git for Windows can share t
 Every suite ends `pass`, `fail` or `skip <suite>: <reason>`; `--strict` turns a missing-prerequisite skip (`missing: ...`) into a failure.
 `tests/live.sh` runs the installed-agent tests (`wsl/tests/*_live.py`) one module at a time, skipping a module when a tool it names is not on PATH; it is the only runner that executes them.
 The `wsl` (`wsl/tests/run.sh`) and `windows` (`windows/tests/run.ps1`) suites run natively on Linux; elsewhere they run in a throwaway Ubuntu container (`tests/container/run.sh`), one at a time across agents through a host-wide lock.
-The container needs a running Docker engine, which `--strict` requires; `--fast` leaves both container suites out.
+The container needs a running Docker engine, which `--strict` requires; the scoped `--fast` starts it only when the change reaches a wsl or windows unit.
 Native-only Windows tests and the `wsl.exe` boundary still run by hand on Windows.
 Pytest and xdist come from the `dev` group in `pyproject.toml` and run on the system `python3`: `uv run pytest` runs the testpaths there (`tests/`, `harness/tests/`), `-n auto` for parallel, `--lf` to rerun failures.
 New bootstrap tests are `tests/bootstrap/*_test.py` files on the `sandbox` fixture in `tests/bootstrap/conftest.py`, not new `*_test.sh`; `run_bootstrap` collects them with no edit.
@@ -162,7 +160,7 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 - No version pins or download scripts for tools Homebrew ships; declare them in the Brewfile.
 - WezTerm is the only terminal on Windows; don't propose retiring it.
 - Packs (`utils/lib/packs.sh`, `work_template/`) stay; base is generic and packs graft on.
-- No hosted CI. The push gate uses local test records and runner logs. The full `tests/run.sh --strict` runs on request before a merge.
+- No hosted CI; the push gate takes a commit with no stale test-impact unit and nothing else (a commit that changes `av/web/src/` also needs a passing log of the board UI smoke tests), and the full `tests/run.sh --strict` (Linux and PowerShell parts in the container) runs on request before a merge.
 - Test retirement follows [testing strategy](skills/standards/ARCHITECTURE.md#testing-strategy); cost-tiering method is in `skills/tdd/TEST_CRAFT.md#fast-suites`, measured history in `docs/decisions.md`.
 - Folder coupling: `python3 -B skills/hooks/coupling.py` prints CCD, NCCD and the cheapest way out of each cycle; a PR that moves a dependency between top-level folders states both numbers before and after ([decision](docs/decisions/testing.md#dry-026---folder-coupling-is-measured-as-nccd-with-no-stored-baseline-2026-11-15)).
 - tmux flake: `test_tmux_exit` fails about 1 run in 5 on tmux 3.4 (a dead pane's process is never reaped, so no exit status); rerun before debugging.

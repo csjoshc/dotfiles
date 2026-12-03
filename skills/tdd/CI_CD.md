@@ -17,12 +17,12 @@ Reference for running tests locally and in CI pipelines.
 
 Without hosted CI, the pre-push hook is the gate.
 It passes a commit for which no `test-impact` unit is stale: every test unit has a passing run whose inputs, the files that run read, are the files of that commit.
-Otherwise it wants a finished `tests/run.sh --fast` log for the pushed tree: every suite, without the slow tier.
+Otherwise it names the stale units and the command that runs them (`tests/run.sh --fast` is that run); no log stands in for a unit.
 A commit that changes `av/web/src/` also needs a passing log of the board UI smoke tests (`longrun.sh start board-ui -- uv run pytest -q -n 4 tests/av/board_ui -m board_smoke`), whatever the units say.
-For these commits the affected Vitest units must also pass under test-impact, since the fast suite omits Vitest.
+For these commits the affected Vitest units must also pass: they are impact units, so the scoped run covers them.
 The full `tests/run.sh --strict` run happens at most once per PR, before the merge, and only when the user asks for it.
 There is no map from paths to tests to keep; the folder-level target (deep modules, mocks only at the folder interface) is a target, measured by `coupling`.
-The `suite-budget` pre-push hook runs `tdd budget`, which fails a suite whose commented-out tests grew past `tests/suite-budget.toml`; `tdd fast` checks the same count and runs `tests/run.sh --fast` under its time ceiling (60 s, 300 s on the Pi 400).
+The `suite-budget` pre-push hook runs `tdd budget`, which fails a suite whose commented-out tests grew past `tests/suite-budget.toml`; `tdd fast` checks the same count and runs `tests/run.sh --fast --all`, the whole fast tier, under its time ceiling (60 s, 300 s on the Pi 400).
 
 ---
 
