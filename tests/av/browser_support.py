@@ -45,7 +45,9 @@ def chrome() -> Path | None:
     return max(builds, key=revision, default=None)
 
 
-def wait_for(read: Callable, what: str, seconds: float = 10, fail: bool = True) -> Any:
+# Every poll of a live page is an agent-browser process, so a loaded host (eight workers and the
+# container suites of a --strict run) reaches a page's own event later than an idle one does.
+def wait_for(read: Callable, what: str, seconds: float = 30, fail: bool = True) -> Any:
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         found = read()
