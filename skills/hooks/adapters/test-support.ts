@@ -58,7 +58,10 @@ export function corpusCommands(repo: string): string[] {
   const run = spawnSync("uv", ["run", "-q", "--", "python", "-B", "-c", COLLECT, out,
     join(HOOKS, "test_merge_gate.py")], { cwd: REPO, encoding: "utf8" })
   if (run.status !== 0) throw new Error(`corpus collection failed: ${run.error ?? run.stdout + run.stderr}`)
-  return JSON.parse(readFileSync(out, "utf8")).map((cmd: string) => cmd.replaceAll("{repo}", repo))
+  const commands: string[] = JSON.parse(readFileSync(out, "utf8"))
+  // Match the Python filter's sanity floor for reading the corpus.
+  if (commands.length <= 100) throw new Error(`gate corpus collection returned only ${commands.length} commands`)
+  return commands.map((cmd) => cmd.replaceAll("{repo}", repo))
 }
 
 /** The gate's MCP tool names (MCP_KNOWN), read from the gate itself. */
