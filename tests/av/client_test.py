@@ -493,181 +493,181 @@ def test_the_start_section_posts_the_harness_picked_and_trust_only_with_the_fold
     assert confirmed("startPlanOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
 
 
-# @pytest.mark.slow
-# def test_the_cancel_section_says_what_a_cancel_stops_closes_removes_and_keeps(confirmed):
-#     read = {"agent": True, "pull": {"number": 7, "url": "https://example.test/pull/7"}, "worktree": "/r/.worktrees/p-1", "kept": [],
-#             "branch": "task/p-1"}
-#     [cancelling] = confirmed("cancelPlanOf", [["p-1", {**read, "more": "dropped"}]])
-#     assert cancelling == {"bead": "p-1", **read}
-#     assert confirmed("cancelSays", [[cancelling]]) == [[
-#         "Its agent is stopped.",
-#         "Pull request #7 is closed.",
-#         "Its worktree at /r/.worktrees/p-1 is removed.",
-#         "Its branch task/p-1 stays, here and on GitHub.",
-#     ]]
-#     kept = {**cancelling, "agent": False, "pull": None, "kept": ["a.py", ".agent-local/n.md"]}
-#     assert confirmed("cancelSays", [[kept], [{**kept, "worktree": "", "branch": "", "kept": []}]]) == [
-#         ["No agent runs it.", "It has no open pull request.",
-#          "Its worktree at /r/.worktrees/p-1 is kept: it holds files that are not committed: a.py, .agent-local/n.md.",
-#          "Its branch task/p-1 stays, here and on GitHub."],
-#         ["No agent runs it.", "It has no open pull request.", "It has no worktree."],
-#     ]
-#     # Confirm posts the verb and the bead, and nothing the section showed.
-#     assert confirmed("cancelBody", [[cancelling]]) == [{"verb": "cancel", "bead": "p-1"}]
-#     odd = [{**read, "agent": "yes"}, {**read, "pull": {"number": 0, "url": "u"}}, {**read, "kept": [1]}, {**read, "worktree": None}, None]
-#     assert confirmed("cancelPlanOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
+@pytest.mark.slow
+def test_the_cancel_section_says_what_a_cancel_stops_closes_removes_and_keeps(confirmed):
+    read = {"agent": True, "pull": {"number": 7, "url": "https://example.test/pull/7"}, "worktree": "/r/.worktrees/p-1", "kept": [],
+            "branch": "task/p-1"}
+    [cancelling] = confirmed("cancelPlanOf", [["p-1", {**read, "more": "dropped"}]])
+    assert cancelling == {"bead": "p-1", **read}
+    assert confirmed("cancelSays", [[cancelling]]) == [[
+        "Its agent is stopped.",
+        "Pull request #7 is closed.",
+        "Its worktree at /r/.worktrees/p-1 is removed.",
+        "Its branch task/p-1 stays, here and on GitHub.",
+    ]]
+    kept = {**cancelling, "agent": False, "pull": None, "kept": ["a.py", ".agent-local/n.md"]}
+    assert confirmed("cancelSays", [[kept], [{**kept, "worktree": "", "branch": "", "kept": []}]]) == [
+        ["No agent runs it.", "It has no open pull request.",
+         "Its worktree at /r/.worktrees/p-1 is kept: it holds files that are not committed: a.py, .agent-local/n.md.",
+         "Its branch task/p-1 stays, here and on GitHub."],
+        ["No agent runs it.", "It has no open pull request.", "It has no worktree."],
+    ]
+    # Confirm posts the verb and the bead, and nothing the section showed.
+    assert confirmed("cancelBody", [[cancelling]]) == [{"verb": "cancel", "bead": "p-1"}]
+    odd = [{**read, "agent": "yes"}, {**read, "pull": {"number": 0, "url": "u"}}, {**read, "kept": [1]}, {**read, "worktree": None}, None]
+    assert confirmed("cancelPlanOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
 
 
-# @pytest.mark.slow
-# def test_the_cancel_section_names_the_plan_tickets_a_cancel_closes(confirmed):
-#     read = {"agent": False, "pull": None, "worktree": "", "kept": [], "branch": "",
-#             "children": [{"id": "p-1.1", "title": "First ticket"}, {"id": "p-1.2", "title": "Second"}]}
-#     [cancelling] = confirmed("cancelPlanOf", [["p-1", read]])
-#     assert cancelling == {"bead": "p-1", **read}
-#     assert confirmed("cancelSays", [[cancelling], [{**cancelling, "children": []}]]) == [
-#         ["No agent runs it.", "It has no open pull request.", "It has no worktree.",
-#          "Its live plan tickets are cancelled: p-1.1 (First ticket), p-1.2 (Second)."],
-#         ["No agent runs it.", "It has no open pull request.", "It has no worktree."],
-#     ]
-#     odd = [{**read, "children": "p-1.1"}, {**read, "children": [{"id": 1, "title": "t"}]}, {**read, "children": [{"id": "p-1.1"}]}]
-#     assert confirmed("cancelPlanOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
+@pytest.mark.slow
+def test_the_cancel_section_names_the_plan_tickets_a_cancel_closes(confirmed):
+    read = {"agent": False, "pull": None, "worktree": "", "kept": [], "branch": "",
+            "children": [{"id": "p-1.1", "title": "First ticket"}, {"id": "p-1.2", "title": "Second"}]}
+    [cancelling] = confirmed("cancelPlanOf", [["p-1", read]])
+    assert cancelling == {"bead": "p-1", **read}
+    assert confirmed("cancelSays", [[cancelling], [{**cancelling, "children": []}]]) == [
+        ["No agent runs it.", "It has no open pull request.", "It has no worktree.",
+         "Its live plan tickets are cancelled: p-1.1 (First ticket), p-1.2 (Second)."],
+        ["No agent runs it.", "It has no open pull request.", "It has no worktree."],
+    ]
+    odd = [{**read, "children": "p-1.1"}, {**read, "children": [{"id": 1, "title": "t"}]}, {**read, "children": [{"id": "p-1.1"}]}]
+    assert confirmed("cancelPlanOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
 
 
-# @pytest.mark.slow
-# def test_a_checked_message_becomes_the_request_the_comment_box_is_about(answers):
-#     asked = [SELECTED, PICKED, picked(selector="", name="", heading="", inside="")]
-#     assert answers("requestFor", [[message] for message in asked]) == [
-#         {"kind": "comment", "args": {"selection": "the passage", "prefix": "before ", "suffix": " after"}},
-#         {"kind": "element", "args": {**TARGET, **DESCRIPTION}},
-#         # A value the page did not have is no argument: an element no selector finds alone is filed without one.
-#         {
-#             "kind": "element",
-#             "args": {"tag": "button", "text": "Save changes", "role": "button", "path": "main > form#profile > button#save"},
-#         },
-#     ]
+@pytest.mark.slow
+def test_a_checked_message_becomes_the_request_the_comment_box_is_about(answers):
+    asked = [SELECTED, PICKED, picked(selector="", name="", heading="", inside="")]
+    assert answers("requestFor", [[message] for message in asked]) == [
+        {"kind": "comment", "args": {"selection": "the passage", "prefix": "before ", "suffix": " after"}},
+        {"kind": "element", "args": {**TARGET, **DESCRIPTION}},
+        # A value the page did not have is no argument: an element no selector finds alone is filed without one.
+        {
+            "kind": "element",
+            "args": {"tag": "button", "text": "Save changes", "role": "button", "path": "main > form#profile > button#save"},
+        },
+    ]
 
 
-# @pytest.mark.slow
-# def test_the_lines_blocks_span_together_are_named_as_a_comment_carries_them(answers):
-#     # A block's place in its file is cmark-gfm's `data-sourcepos`: <line>:<column>-<line>:<column>.
-#     blocks = [
-#         ["3:1-4:12"],  # one paragraph written on two lines
-#         ["1:1-1:3"],  # a heading
-#         ["3:1-4:12", "9:1-11:3"],  # from a paragraph to the code block after it
-#         ["7:1-8:0"],  # the last item of a list: it ends before line 8 begins
-#         # A footnote is shown at the end of the page and written higher in the file: the lines run from
-#         # the block that starts first to the one that ends last, whatever order the page shows them in.
-#         ["7:1-7:10", "5:7-5:20"],
-#         ["1:1-1:6", "3:1-3:27", "7:1-7:10", "5:7-5:20"],
-#         ["1:1-1:3", None, "not a place"],  # what is no place is left out
-#         [None, "the start", "3:1"],
-#         [],
-#     ]
-#     assert answers("sourceLines", [[given] for given in blocks]) == [
-#         "3-4",
-#         "1",
-#         "3-11",
-#         "7",
-#         "5-7",
-#         "1-7",
-#         "1",
-#         "",
-#         "",
-#     ]
+@pytest.mark.slow
+def test_the_lines_blocks_span_together_are_named_as_a_comment_carries_them(answers):
+    # A block's place in its file is cmark-gfm's `data-sourcepos`: <line>:<column>-<line>:<column>.
+    blocks = [
+        ["3:1-4:12"],  # one paragraph written on two lines
+        ["1:1-1:3"],  # a heading
+        ["3:1-4:12", "9:1-11:3"],  # from a paragraph to the code block after it
+        ["7:1-8:0"],  # the last item of a list: it ends before line 8 begins
+        # A footnote is shown at the end of the page and written higher in the file: the lines run from
+        # the block that starts first to the one that ends last, whatever order the page shows them in.
+        ["7:1-7:10", "5:7-5:20"],
+        ["1:1-1:6", "3:1-3:27", "7:1-7:10", "5:7-5:20"],
+        ["1:1-1:3", None, "not a place"],  # what is no place is left out
+        [None, "the start", "3:1"],
+        [],
+    ]
+    assert answers("sourceLines", [[given] for given in blocks]) == [
+        "3-4",
+        "1",
+        "3-11",
+        "7",
+        "5-7",
+        "1-7",
+        "1",
+        "",
+        "",
+    ]
 
 
-# @pytest.mark.slow
-# def test_only_a_docs_own_capture_names_the_lines_a_comment_is_about(answers):
-#     # A doc's shell reads the lines after its message is checked. A framed page has no source lines, and
-#     # whatever its message says of them is dropped with the rest that is not of its shape.
-#     [from_a_frame] = answers("bridgeMessage", [[{**SELECTED, "lines": "1-9"}, ARGS]])
-#     passage = {"selection": "the passage", "prefix": "before ", "suffix": " after"}
-#     asked = [from_a_frame, {**SELECTED, "lines": "3-4"}, {**SELECTED, "lines": ""}]
-#     assert answers("requestFor", [[message] for message in asked]) == [
-#         {"kind": "comment", "args": passage},
-#         {"kind": "comment", "args": {**passage, "lines": "3-4"}},
-#         {"kind": "comment", "args": passage},
-#     ]
+@pytest.mark.slow
+def test_only_a_docs_own_capture_names_the_lines_a_comment_is_about(answers):
+    # A doc's shell reads the lines after its message is checked. A framed page has no source lines, and
+    # whatever its message says of them is dropped with the rest that is not of its shape.
+    [from_a_frame] = answers("bridgeMessage", [[{**SELECTED, "lines": "1-9"}, ARGS]])
+    passage = {"selection": "the passage", "prefix": "before ", "suffix": " after"}
+    asked = [from_a_frame, {**SELECTED, "lines": "3-4"}, {**SELECTED, "lines": ""}]
+    assert answers("requestFor", [[message] for message in asked]) == [
+        {"kind": "comment", "args": passage},
+        {"kind": "comment", "args": {**passage, "lines": "3-4"}},
+        {"kind": "comment", "args": passage},
+    ]
 
 
 # Where in an app the user pointed: the path, query and fragment of its page, as the bridge reads them.
 ROUTE = "/settings?tab=2#billing"
 
 
-# @pytest.mark.slow
-# def test_a_route_the_page_reports_becomes_an_argument_of_the_request(answers):
-#     # A cap of its own for each kind: the route of a passage is held to the comment's, of an element to the element's.
-#     caps = {**ARGS, "comment": {**ARGS["comment"], "route": 30}, "element": {**ARGS["element"], "route": 40}}
-#     passage_at_its_cap, element_at_its_cap = "/" + "p" * 29, "/" + "e" * 39
-#     reported = [
-#         {**SELECTED, "route": ROUTE},
-#         {**PICKED, "route": ROUTE},
-#         {**SELECTED, "route": passage_at_its_cap},
-#         {**PICKED, "route": element_at_its_cap},
-#         # A markdown doc has no route, and its own capture reports none.
-#         SELECTED,
-#         PICKED,
-#     ]
-#     checked = answers("bridgeMessage", [[message, caps] for message in reported])
-#     assert checked == reported
-#     passage = {"selection": "the passage", "prefix": "before ", "suffix": " after"}
-#     assert answers("requestFor", [[message] for message in checked]) == [
-#         {"kind": "comment", "args": {**passage, "route": ROUTE}},
-#         {"kind": "element", "args": {**TARGET, **DESCRIPTION, "route": ROUTE}},
-#         {"kind": "comment", "args": {**passage, "route": passage_at_its_cap}},
-#         {"kind": "element", "args": {**TARGET, **DESCRIPTION, "route": element_at_its_cap}},
-#         {"kind": "comment", "args": passage},
-#         {"kind": "element", "args": {**TARGET, **DESCRIPTION}},
-#     ]
+@pytest.mark.slow
+def test_a_route_the_page_reports_becomes_an_argument_of_the_request(answers):
+    # A cap of its own for each kind: the route of a passage is held to the comment's, of an element to the element's.
+    caps = {**ARGS, "comment": {**ARGS["comment"], "route": 30}, "element": {**ARGS["element"], "route": 40}}
+    passage_at_its_cap, element_at_its_cap = "/" + "p" * 29, "/" + "e" * 39
+    reported = [
+        {**SELECTED, "route": ROUTE},
+        {**PICKED, "route": ROUTE},
+        {**SELECTED, "route": passage_at_its_cap},
+        {**PICKED, "route": element_at_its_cap},
+        # A markdown doc has no route, and its own capture reports none.
+        SELECTED,
+        PICKED,
+    ]
+    checked = answers("bridgeMessage", [[message, caps] for message in reported])
+    assert checked == reported
+    passage = {"selection": "the passage", "prefix": "before ", "suffix": " after"}
+    assert answers("requestFor", [[message] for message in checked]) == [
+        {"kind": "comment", "args": {**passage, "route": ROUTE}},
+        {"kind": "element", "args": {**TARGET, **DESCRIPTION, "route": ROUTE}},
+        {"kind": "comment", "args": {**passage, "route": passage_at_its_cap}},
+        {"kind": "element", "args": {**TARGET, **DESCRIPTION, "route": element_at_its_cap}},
+        {"kind": "comment", "args": passage},
+        {"kind": "element", "args": {**TARGET, **DESCRIPTION}},
+    ]
 
 
-# @pytest.mark.slow
-# def test_a_comment_keeps_its_route_on_an_app_and_on_a_file_other_than_the_one_opened(answers):
-#     opened = "/report.html"  # the path of the file an HTML page was opened for
-#     asked = {
-#         "an app, on any route": [ROUTE, True, None],
-#         "an app, at its root": ["/", True, None],
-#         "the opened file": ["/report.html", False, opened],
-#         "the opened file, with a query and a fragment of its own": ["/report.html?region=north#q3", False, opened],
-#         "another file of the directory": ["/figures.html", False, opened],
-#         "a file below the directory": ["/2026/report.html", False, opened],
-#         "a file whose name starts as the opened one's": ["/report.html.bak", False, opened],
-#         "a file page's message that names no route": [None, False, opened],
-#     }
-#     kept = answers("keepsRoute", list(asked.values()))
-#     assert dict(zip(asked, kept, strict=True)) == {
-#         "an app, on any route": True,
-#         "an app, at its root": True,
-#         "the opened file": False,
-#         "the opened file, with a query and a fragment of its own": False,
-#         "another file of the directory": True,
-#         "a file below the directory": True,
-#         "a file whose name starts as the opened one's": True,
-#         "a file page's message that names no route": False,
-#     }
+@pytest.mark.slow
+def test_a_comment_keeps_its_route_on_an_app_and_on_a_file_other_than_the_one_opened(answers):
+    opened = "/report.html"  # the path of the file an HTML page was opened for
+    asked = {
+        "an app, on any route": [ROUTE, True, None],
+        "an app, at its root": ["/", True, None],
+        "the opened file": ["/report.html", False, opened],
+        "the opened file, with a query and a fragment of its own": ["/report.html?region=north#q3", False, opened],
+        "another file of the directory": ["/figures.html", False, opened],
+        "a file below the directory": ["/2026/report.html", False, opened],
+        "a file whose name starts as the opened one's": ["/report.html.bak", False, opened],
+        "a file page's message that names no route": [None, False, opened],
+    }
+    kept = answers("keepsRoute", list(asked.values()))
+    assert dict(zip(asked, kept, strict=True)) == {
+        "an app, on any route": True,
+        "an app, at its root": True,
+        "the opened file": False,
+        "the opened file, with a query and a fragment of its own": False,
+        "another file of the directory": True,
+        "a file below the directory": True,
+        "a file whose name starts as the opened one's": True,
+        "a file page's message that names no route": False,
+    }
 
 
-# @pytest.mark.slow
-# def test_a_route_of_the_wrong_shape_or_over_its_cap_drops_the_message(answers):
-#     caps = {**ARGS, "comment": {**ARGS["comment"], "route": 30}, "element": {**ARGS["element"], "route": 40}}
-#     not_a_string = {
-#         "a number": 5,
-#         "null": None,
-#         "true": True,
-#         "a list": [ROUTE],
-#         # It has a length under the cap, and is no string.
-#         "an object with a length": {"length": 3},
-#     }
-#     dropped = {
-#         **{f"a passage whose route is {what}": {**SELECTED, "route": route} for what, route in not_a_string.items()},
-#         **{f"an element whose route is {what}": {**PICKED, "route": route} for what, route in not_a_string.items()},
-#         "a passage whose route is over its cap": {**SELECTED, "route": "/" + "p" * 30},
-#         # Within the element's cap, and over the comment's: each kind is held to its own.
-#         "a passage whose route is within an element's cap": {**SELECTED, "route": "/" + "p" * 39},
-#         "an element whose route is over its cap": {**PICKED, "route": "/" + "e" * 40},
-#     }
-#     checked = answers("bridgeMessage", [[message, caps] for message in dropped.values()])
-#     assert dict(zip(dropped, checked, strict=True)) == dict.fromkeys(dropped)
+@pytest.mark.slow
+def test_a_route_of_the_wrong_shape_or_over_its_cap_drops_the_message(answers):
+    caps = {**ARGS, "comment": {**ARGS["comment"], "route": 30}, "element": {**ARGS["element"], "route": 40}}
+    not_a_string = {
+        "a number": 5,
+        "null": None,
+        "true": True,
+        "a list": [ROUTE],
+        # It has a length under the cap, and is no string.
+        "an object with a length": {"length": 3},
+    }
+    dropped = {
+        **{f"a passage whose route is {what}": {**SELECTED, "route": route} for what, route in not_a_string.items()},
+        **{f"an element whose route is {what}": {**PICKED, "route": route} for what, route in not_a_string.items()},
+        "a passage whose route is over its cap": {**SELECTED, "route": "/" + "p" * 30},
+        # Within the element's cap, and over the comment's: each kind is held to its own.
+        "a passage whose route is within an element's cap": {**SELECTED, "route": "/" + "p" * 39},
+        "an element whose route is over its cap": {**PICKED, "route": "/" + "e" * 40},
+    }
+    checked = answers("bridgeMessage", [[message, caps] for message in dropped.values()])
+    assert dict(zip(dropped, checked, strict=True)) == dict.fromkeys(dropped)
 
 
 PAGE_ID = "5f0e9c2a7b1d4e6f8a3c0b9d"
@@ -689,77 +689,77 @@ TARGETS = [
 ]
 
 
-# @pytest.mark.slow
-# def test_the_highlight_message_lists_the_targets_of_the_drafts(answers):
-#     kept = [DRAFTS[0], DRAFTS[2]]  # the drafts once the one on the passage is removed
-#     all_three, after_a_removal, after_a_send = answers("highlightMessage", [[FRAME, DRAFTS], [FRAME, kept], [FRAME, []]])
-#     assert all_three["message"] == {"type": "highlight", "targets": TARGETS}
-#     assert after_a_removal["message"] == {"type": "highlight", "targets": [TARGETS[0], TARGETS[2]]}
-#     assert after_a_send["message"] == {"type": "highlight", "targets": []}
-#     for sent in (all_three, after_a_removal, after_a_send):
-#         # Posted to the frame's own origin, so never to "*": a frame that has gone elsewhere gets nothing.
-#         assert sent["origin"] == FRAME
-#     # A target is what the page itself reported. What the user wrote about it stays in the shell.
-#     written = json.dumps(all_three["message"])
-#     for draft in DRAFTS:
-#         assert draft["text"] not in written
+@pytest.mark.slow
+def test_the_highlight_message_lists_the_targets_of_the_drafts(answers):
+    kept = [DRAFTS[0], DRAFTS[2]]  # the drafts once the one on the passage is removed
+    all_three, after_a_removal, after_a_send = answers("highlightMessage", [[FRAME, DRAFTS], [FRAME, kept], [FRAME, []]])
+    assert all_three["message"] == {"type": "highlight", "targets": TARGETS}
+    assert after_a_removal["message"] == {"type": "highlight", "targets": [TARGETS[0], TARGETS[2]]}
+    assert after_a_send["message"] == {"type": "highlight", "targets": []}
+    for sent in (all_three, after_a_removal, after_a_send):
+        # Posted to the frame's own origin, so never to "*": a frame that has gone elsewhere gets nothing.
+        assert sent["origin"] == FRAME
+    # A target is what the page itself reported. What the user wrote about it stays in the shell.
+    written = json.dumps(all_three["message"])
+    for draft in DRAFTS:
+        assert draft["text"] not in written
 
 
-# @pytest.mark.slow
-# def test_a_highlighted_target_is_the_one_the_bridge_reported(answers):
-#     # The bridge keeps what it reported, and finds among it the targets a `highlight` names. A draft is made
-#     # from a reported message, so the target the shell names for it is the one reported.
-#     reported = [SELECTED, PICKED, picked(selector="")]
-#     requests = answers("requestFor", [[message] for message in reported])
-#     drafts = [{**request, "text": "a comment"} for request in requests]
-#     named = answers("highlightMessage", [[FRAME, drafts]])[0]["message"]["targets"]
-#     held = [message.get("passage") or message["target"] for message in reported]
-#     pairs = [[one, other] for one in held for other in named]
-#     same = answers("sameTarget", pairs)
-#     assert same == [n == m for n in range(3) for m in range(3)]
+@pytest.mark.slow
+def test_a_highlighted_target_is_the_one_the_bridge_reported(answers):
+    # The bridge keeps what it reported, and finds among it the targets a `highlight` names. A draft is made
+    # from a reported message, so the target the shell names for it is the one reported.
+    reported = [SELECTED, PICKED, picked(selector="")]
+    requests = answers("requestFor", [[message] for message in reported])
+    drafts = [{**request, "text": "a comment"} for request in requests]
+    named = answers("highlightMessage", [[FRAME, drafts]])[0]["message"]["targets"]
+    held = [message.get("passage") or message["target"] for message in reported]
+    pairs = [[one, other] for one in held for other in named]
+    same = answers("sameTarget", pairs)
+    assert same == [n == m for n in range(3) for m in range(3)]
 
 
-# @pytest.mark.slow
-# def test_a_phase_quotes_the_comment_and_where_it_pointed(answers):
-#     from avlib import kinds
-#
-#     quote = lambda request: answers("quoteRequest", [[request, kinds.SUMMARIES]])[0]  # noqa: E731
-#     picked_msg = {**PICKED, "route": "/app"}
-#     element = answers("requestFor", [[picked_msg]])[0]
-#     element["text"] = "make\n\n  it wider"  # newlines collapse into one line of the quote
-#     # The summary names the element's text; inside, the heading and the route still say where it sat.
-#     assert quote(element) == '"make it wider" — Save changes · form "Profile" · Account · /app'
-#     comment = answers("requestFor", [[{**SELECTED, "route": "/app"}]])[0]
-#     assert quote({**comment, "text": "what?"}) == '"what?" — the passage · /app'
-#     assert quote({"kind": "chat", "args": {}, "text": "hi"}) == '"hi"'
-#     # A long comment is cut, and the same place said twice is said once.
-#     long_text = "x" * 300
-#     clipped = quote({**element, "text": long_text})
-#     assert clipped.startswith('"' + "x" * 159 + "…") and clipped.endswith("· /app")
-#     assert quote({"kind": "element", "args": {
-#         "selector": "a", "label": "a", "route": "/app", "inside": "/app",
-#         "heading": "h1", "description": "",
-#     }, "text": "go"}) == '"go" — a · /app · h1'
+@pytest.mark.slow
+def test_a_phase_quotes_the_comment_and_where_it_pointed(answers):
+    from avlib import kinds
+
+    quote = lambda request: answers("quoteRequest", [[request, kinds.SUMMARIES]])[0]  # noqa: E731
+    picked_msg = {**PICKED, "route": "/app"}
+    element = answers("requestFor", [[picked_msg]])[0]
+    element["text"] = "make\n\n  it wider"  # newlines collapse into one line of the quote
+    # The summary names the element's text; inside, the heading and the route still say where it sat.
+    assert quote(element) == '"make it wider" — Save changes · form "Profile" · Account · /app'
+    comment = answers("requestFor", [[{**SELECTED, "route": "/app"}]])[0]
+    assert quote({**comment, "text": "what?"}) == '"what?" — the passage · /app'
+    assert quote({"kind": "chat", "args": {}, "text": "hi"}) == '"hi"'
+    # A long comment is cut, and the same place said twice is said once.
+    long_text = "x" * 300
+    clipped = quote({**element, "text": long_text})
+    assert clipped.startswith('"' + "x" * 159 + "…") and clipped.endswith("· /app")
+    assert quote({"kind": "element", "args": {
+        "selector": "a", "label": "a", "route": "/app", "inside": "/app",
+        "heading": "h1", "description": "",
+    }, "text": "go"}) == '"go" — a · /app · h1'
 
 
-# @pytest.mark.slow
-# def test_messages_to_the_frame_name_its_origin_and_hold_no_address_or_thread_content(answers):
-#     limits = {"text": 10_000, "requests": 50, "args": ARGS}
-#     # Every message the shell builds for its frame.
-#     built = {
-#         "init": answers("initMessage", [[FRAME, limits, "pick"]])[0],
-#         "mode": answers("modeMessage", [[FRAME, "interact"]])[0],
-#         "theme": answers("themeMessage", [[FRAME, "light"]])[0],
-#         "highlight": answers("highlightMessage", [[FRAME, DRAFTS]])[0],
-#     }
-#     for name, sent in built.items():
-#         # Posted to the frame's own origin, so never to "*": a frame that has gone elsewhere gets nothing.
-#         assert sent["origin"] == FRAME, name
-#         written = json.dumps(sent["message"])
-#         for held in ("://", "localhost", PAGE_ID, "/p/"):
-#             assert held not in written, (name, held)
-#     # What the bridge needs to cut what it captures and to know how the page takes clicks, and nothing else:
-#     # no address, no id, nothing of the thread.
-#     assert built["init"]["message"] == {"type": "init", "limits": limits, "mode": "pick"}
-#     assert built["mode"]["message"] == {"type": "mode", "value": "interact"}
-#     assert built["theme"]["message"] == {"type": "theme", "value": "light"}
+@pytest.mark.slow
+def test_messages_to_the_frame_name_its_origin_and_hold_no_address_or_thread_content(answers):
+    limits = {"text": 10_000, "requests": 50, "args": ARGS}
+    # Every message the shell builds for its frame.
+    built = {
+        "init": answers("initMessage", [[FRAME, limits, "pick"]])[0],
+        "mode": answers("modeMessage", [[FRAME, "interact"]])[0],
+        "theme": answers("themeMessage", [[FRAME, "light"]])[0],
+        "highlight": answers("highlightMessage", [[FRAME, DRAFTS]])[0],
+    }
+    for name, sent in built.items():
+        # Posted to the frame's own origin, so never to "*": a frame that has gone elsewhere gets nothing.
+        assert sent["origin"] == FRAME, name
+        written = json.dumps(sent["message"])
+        for held in ("://", "localhost", PAGE_ID, "/p/"):
+            assert held not in written, (name, held)
+    # What the bridge needs to cut what it captures and to know how the page takes clicks, and nothing else:
+    # no address, no id, nothing of the thread.
+    assert built["init"]["message"] == {"type": "init", "limits": limits, "mode": "pick"}
+    assert built["mode"]["message"] == {"type": "mode", "value": "interact"}
+    assert built["theme"]["message"] == {"type": "theme", "value": "light"}
