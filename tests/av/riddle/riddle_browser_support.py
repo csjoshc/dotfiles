@@ -69,6 +69,12 @@ def riddle(built, av_server, show, page, tmp_path):
         page("set", "viewport", str(width), str(height))
         page("open", made.url)
         wait_for(lambda: js('!!document.querySelector("#rd-root")'), "the riddle layout to start")
+        # The shell's live stream opens with a snapshot, which it writes into this pill: until it has, an
+        # act filed now is never heard, and the re-render it brings can take the words from a drag.
+        wait_for(
+            lambda: js('document.querySelector("#av-status").textContent !== "connecting…"'),
+            "the page's live stream to open",
+        )
         return made.url
 
     made.act, made.js, made.open = act, js, open_
