@@ -28,16 +28,21 @@ from board_ui_support import (
 from board_ui_support import (
     js as _js,
 )
+from board_ui_support import read
 from board_ui_support import (
     text_of as _text,
 )
-from board_waits import armed
+from board_waits import armed, until
 from browser_support import make_fixtures, wait_for
 from fake_acp import ASK_TOOL, FakeAgent
 
 HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
 ALLOWED = {"outcome": {"outcome": "selected", "optionId": "yes"}}
 COLUMNS = ("todo", "working", "needs_you", "in_review", "done")
+COLUMN_COUNTS = (
+    "Object.fromEntries([...document.querySelectorAll('.col-head')].map("
+    "(el) => [el.dataset.col, Number(el.querySelector('.col-count').textContent)]))"
+)
 # The passkey window, kept from opening: each one the page asks for is recorded with its address,
 # and is open until the test closes it.
 WINDOWS = (
@@ -109,26 +114,34 @@ def posts():
 # Reading the page.
 
 
+def _card_location(short: str) -> str:
+    return (
+        f"(() => {{ const el = document.getElementById({json.dumps('card-' + short)});"
+        " return el ? [el.closest('.col')?.dataset.col ?? '', el.dataset.state] : null; })()"
+    )
+
+
 def _card(page, short: str) -> tuple | None:
     """Where the task's card sits and the state it carries, as (column, state); None while the page
     draws no card for it."""
-    found = _js(
-        page,
-        f"(() => {{ const el = document.getElementById({json.dumps('card-' + short)});"
-        " return el ? [el.closest('.col')?.dataset.col ?? '', el.dataset.state] : null; })()",
-    )
+    found = _js(page, _card_location(short))
     return tuple(found) if found else None
 
 
 def _moves(page, short: str, column: str, state: str) -> None:
     """Wait for the task's card to sit in `column` carrying `state`."""
-    wait_for(lambda: _card(page, short) == (column, state), f"card-{short} to show {state} in {column}")
+    until(
+        page,
+        f"(card => card?.[0] === {json.dumps(column)} && card[1] === {json.dumps(state)})"
+        f"({_card_location(short)})",
+        f"card-{short} to show {state} in {column}",
+        seconds=30,
+    )
 
 
 def _counts(page) -> dict[str, int]:
     """The count each column's head reads."""
-    count = "(el) => [el.dataset.col, Number(el.querySelector('.col-count').textContent)]"
-    return _js(page, f"Object.fromEntries([...document.querySelectorAll('.col-head')].map({count}))")
+    return _js(page, COLUMN_COUNTS)
 
 
 def _in_view(page, element_id: str) -> bool:
@@ -171,55 +184,74 @@ def _filled(page, drawer: str) -> list[str]:
     return [words for words, filled in _buttons(page, f"#{drawer}-actions") if filled]
 
 
-def _summary(page, short: str) -> dict | None:
+def _summary_contents(short: str) -> str:
     """What the card's open summary shows: its label, its activity line, its whole text, and the
     words of its button with the verb the button's id names ("" for both when it has none)."""
-    return _js(
-        page,
-        f"""(() => {{
+    return f"""(() => {{
           const box = document.getElementById({json.dumps("summary-" + short)});
           if (!box) return null;
           const said = (name) => box.querySelector(name)?.textContent ?? "";
           const button = box.querySelector(".summary-action");
           return {{ label: said(".summary-label"), line: said(".summary-line"), text: box.textContent,
                    verb: button ? button.id.split("-action-").pop() : "", words: button?.textContent ?? "" }};
-        }})()""",
-    )
+        }})()"""
+
+
+def _summary(page, short: str) -> dict | None:
+    return _js(page, _summary_contents(short))
 
 
 def _hover(page, short: str) -> dict:
     """Point at the task's card, scrolling the board to it first as a person does when the open
     drawer leaves no room for its column, and answer what its summary shows once it opens."""
     card = f"card-{short}"
-
-    def shown() -> dict | None:
-        found = _summary(page, short)
-        # Pointed at again only while the pointer is not on the card, which is the driver's miss.
-        # A card under the pointer that opens no summary is the board's, and fails here.
-        if not found and not _js(page, f"document.getElementById({json.dumps(card)})?.matches(':hover') ?? false"):
-            page("hover", f"#{card}")
-        return found
+    hovered = f"document.getElementById({json.dumps(card)})?.matches(':hover')"
+    ready = f"({_summary_contents(short)}) ?? (({hovered}) ? null : 'retry')"
+    what = f"the summary of {card}, with the pointer on it"
 
     page("scrollintoview", f"#{card}")
     page("hover", f"#{card}")
-    return wait_for(shown, f"the summary of {card}, with the pointer on it")
+    deadline = time.monotonic() + 30
+
+    def shown() -> dict | None:
+        # A missed hover needs a real pointer move. A card under the pointer must open on its own.
+        found = until(page, ready, what, seconds=max(0, deadline - time.monotonic()))
+        if found == "retry":
+            page("hover", f"#{card}")
+            return None
+        return found
+
+    return wait_for(shown, what)
 
 
 def _leave(page, short: str) -> None:
     """Take the pointer off the card and wait for its summary to close."""
     page("mouse", "move", "1", "1")
-    wait_for(lambda: not _in_page(page, f"summary-{short}"), f"the summary of card-{short} to close")
+    until(
+        page, f"document.getElementById({json.dumps('summary-' + short)}) === null",
+        f"the summary of card-{short} to close", seconds=30,
+    )
+
+
+def _feed_lines(drawer: str, kind: str) -> str:
+    """The expression that reads one kind of line in the drawer's activity feed."""
+    lines = f'#{drawer}-activity .feed-line[data-kind="{kind}"]'
+    return f"[...document.querySelectorAll({json.dumps(lines)})].map((el) => el.textContent)"
 
 
 def _lines(page, drawer: str, kind: str) -> list[str]:
     """The text of each line of one kind the drawer's activity feed shows."""
-    lines = f'#{drawer}-activity .feed-line[data-kind="{kind}"]'
-    return _js(page, f"[...document.querySelectorAll({json.dumps(lines)})].map((el) => el.textContent)")
+    return _js(page, _feed_lines(drawer, kind))
 
 
 def _in_feed(page, drawer: str, kind: str, text: str) -> None:
     """Wait for the feed to show `text` in a line of `kind`."""
-    wait_for(lambda: any(text in line for line in _lines(page, drawer, kind)), f"the feed to show {text!r}")
+    until(
+        page,
+        f"{_feed_lines(drawer, kind)}.some((line) => line.includes({json.dumps(text)}))",
+        f"the feed to show {text!r}",
+        seconds=30,
+    )
 
 
 def _waits_on(label: str, needed: dict) -> bool:
@@ -314,7 +346,7 @@ def _board(board_at, fragment: str = "", unfold: bool = True):
     unfold=False and call _unfold_done once a card lands. Answers the page."""
     page, _ = board_at(fragment)
     page("set", "viewport", "1600", "900")
-    wait_for(lambda: _js(page, "document.querySelector('.col-head') != null"), "the board to load")
+    until(page, "document.querySelector('.col-head') !== null", "the board to load", seconds=30)
     if unfold:
         _unfold_done(page)
     return page
@@ -323,18 +355,24 @@ def _board(board_at, fragment: str = "", unfold: bool = True):
 def _unfold_done(page) -> None:
     """Press Done's fold once it is drawn — it exists only while a card is hidden there, and
     the open drawer can sit over it, so the press goes through the page."""
-    fold = wait_for(lambda: _js(page, "document.querySelector('.col-fold')?.id ?? ''"), "a card hidden in Done")
+    fold = until(page, "document.querySelector('.col-fold')?.id", "a card hidden in Done", seconds=30)
     _js(page, f"document.getElementById({json.dumps(fold)}).click()")
     wait_for(lambda: _attr(page, fold, "aria-expanded") == "true", "Done to unfold")
 
 
 def _open(page, short: str) -> str:
     """Click the task's card, which opens its drawer: the drawer's id, once its actions are drawn."""
-    wait_for(lambda: _in_page(page, f"card-{short}"), f"card-{short}")
-    page("scrollintoview", f"#card-{short}")
-    page("click", f"#card-{short}")
+    card = f"card-{short}"
+    until(page, f"document.getElementById({json.dumps(card)}) !== null", card, seconds=30)
+    page("scrollintoview", f"#{card}")
+    page("click", f"#{card}")
     drawer = f"drawer-{short}"
-    wait_for(lambda: _in_page(page, f"{drawer}-actions"), f"{drawer} to open")
+    until(
+        page,
+        f"document.getElementById({json.dumps(drawer + '-actions')}) !== null",
+        f"{drawer} to open",
+        seconds=30,
+    )
     _leave(page, short)
     return drawer
 
@@ -343,9 +381,11 @@ def _use_passkey(page) -> None:
     """Answer the challenge of the passkey window the dialog opened last as that window posts it —
     under localhost on the shell port, from its own origin — with the owner's assertion. The window
     then closes, as the real one does."""
-    address = wait_for(
-        lambda: (_js(page, "window.opened.map((win) => win.address)") or [""])[-1],
+    address = until(
+        page,
+        "window.opened.at(-1)?.address",
         "the dialog to open the passkey window",
+        seconds=30,
     )
     host = f"localhost:{core.page_port()}"
     ticket = address.removeprefix(f"http://{host}/passkey/")
@@ -460,7 +500,15 @@ def _lands(life, column: str, state: str) -> None:
     there, and that column's count at 1 with every other at 0."""
     _moves(life.page, life.short, column, state)
     alone = {each: int(each == column) for each in COLUMNS}
-    wait_for(lambda: _counts(life.page) == alone, f"the counts to show one task, in {column}")
+    until(
+        life.page,
+        f"""((counts, expected) =>
+            Object.keys(counts).length === Object.keys(expected).length
+            && Object.entries(expected).every(([key, count]) => counts[key] === count)
+        )({COLUMN_COUNTS}, {json.dumps(alone)})""",
+        f"the counts to show one task, in {column}",
+        seconds=30,
+    )
 
 
 def _starts(life) -> None:
@@ -590,10 +638,17 @@ def _is_merged(life) -> None:
 
 def _never_reloaded(life) -> None:
     page = life.page
-    assert _js(page, "window.avStayed") == "yes", "the page was loaded again"
-    assert _js(page, "document.querySelector('.drawer')?.avKept ?? ''") == "marked", "the drawer closed on the way"
-    assert _in_page(page, life.drawer)
-    assert _js(page, "window.avToasts") == [] and _toasts(page) == []
+    shown = read(
+        page,
+        page_mark="window.avStayed ?? null",
+        drawer_mark="document.querySelector('.drawer')?.avKept ?? ''",
+        drawer_open=f"document.getElementById({json.dumps(life.drawer)}) !== null",
+        recorded_toasts="window.avToasts ?? null",
+    )
+    assert shown["page_mark"] == "yes", "the page was loaded again"
+    assert shown["drawer_mark"] == "marked", "the drawer closed on the way"
+    assert shown["drawer_open"]
+    assert shown["recorded_toasts"] == [] and _toasts(page) == []
     # One post for each press that changes something, and the reads the dialog and the bar make.
     made = life.posts.routes()
     assert made.pop("/start-plan") >= 1
