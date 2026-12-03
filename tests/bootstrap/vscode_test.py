@@ -91,71 +91,77 @@ def test_a_fresh_machine_gets_real_copies_and_every_listed_extension(vscode):
     assert vscode.installs() == ["Publisher.One", "publisher.two"]
 
 
-# def test_edits_survive_a_rerun_and_nothing_is_backed_up(vscode):
-#     vscode.user.mkdir()
-#     (vscode.user / "settings.json").write_text('{"editor.fontSize": 9}\n')
-#     (vscode.user / "keybindings.json").write_text("[]\n")
-#     out = vscode.run()
-#     assert out == ["ok       vscode settings.json exists, left as is",
-#                    "ok       vscode keybindings.json exists, left as is"]
-#     assert (vscode.user / "settings.json").read_text() == '{"editor.fontSize": 9}\n'
-#     assert (vscode.user / "keybindings.json").read_text() == "[]\n"
-#     assert sorted(p.name for p in vscode.user.iterdir()) == ["keybindings.json", "settings.json"]
+@pytest.mark.slow
+def test_edits_survive_a_rerun_and_nothing_is_backed_up(vscode):
+    vscode.user.mkdir()
+    (vscode.user / "settings.json").write_text('{"editor.fontSize": 9}\n')
+    (vscode.user / "keybindings.json").write_text("[]\n")
+    out = vscode.run()
+    assert out == ["ok       vscode settings.json exists, left as is",
+                   "ok       vscode keybindings.json exists, left as is"]
+    assert (vscode.user / "settings.json").read_text() == '{"editor.fontSize": 9}\n'
+    assert (vscode.user / "keybindings.json").read_text() == "[]\n"
+    assert sorted(p.name for p in vscode.user.iterdir()) == ["keybindings.json", "settings.json"]
 
 
-# def test_installed_extensions_are_not_reinstalled_whatever_their_case(vscode):
-#     vscode.have.write_text("PUBLISHER.ONE\nPUBLISHER.TWO\n")
-#     out = vscode.run()
-#     assert vscode.installs() == []
-#     assert out == [f"copy     vscode/settings.json -> {vscode.user}/settings.json",
-#                    f"copy     vscode/keybindings.json -> {vscode.user}/keybindings.json",
-#                    "ok       vscode ext Publisher.One", "ok       vscode ext publisher.two"]
+@pytest.mark.slow
+def test_installed_extensions_are_not_reinstalled_whatever_their_case(vscode):
+    vscode.have.write_text("PUBLISHER.ONE\nPUBLISHER.TWO\n")
+    out = vscode.run()
+    assert vscode.installs() == []
+    assert out == [f"copy     vscode/settings.json -> {vscode.user}/settings.json",
+                   f"copy     vscode/keybindings.json -> {vscode.user}/keybindings.json",
+                   "ok       vscode ext Publisher.One", "ok       vscode ext publisher.two"]
 
 
-# def test_a_dry_run_copies_and_installs_nothing(vscode):
-#     out = vscode.run(dry=True)
-#     user, src = vscode.user, vscode.repo / "vscode"
-#     assert out == [f"copy     vscode/settings.json -> {user}/settings.json",
-#                    f"[dry-run] mkdir -p {user}",
-#                    f"[dry-run] cp {src}/settings.json {user}/settings.json",
-#                    f"copy     vscode/keybindings.json -> {user}/keybindings.json",
-#                    f"[dry-run] mkdir -p {user}",
-#                    f"[dry-run] cp {src}/keybindings.json {user}/keybindings.json"]
-#     assert not user.exists()
-#     assert vscode.installs() == []
+@pytest.mark.slow
+def test_a_dry_run_copies_and_installs_nothing(vscode):
+    out = vscode.run(dry=True)
+    user, src = vscode.user, vscode.repo / "vscode"
+    assert out == [f"copy     vscode/settings.json -> {user}/settings.json",
+                   f"[dry-run] mkdir -p {user}",
+                   f"[dry-run] cp {src}/settings.json {user}/settings.json",
+                   f"copy     vscode/keybindings.json -> {user}/keybindings.json",
+                   f"[dry-run] mkdir -p {user}",
+                   f"[dry-run] cp {src}/keybindings.json {user}/keybindings.json"]
+    assert not user.exists()
+    assert vscode.installs() == []
 
 
-# @pytest.mark.pure
-# def test_the_shipped_settings_use_project_environments_and_explicit_formatting():
-#     settings = settings_of(REPO / "vscode/settings.json")
-#     assert settings["python.defaultInterpreterPath"] == "${workspaceFolder}/.venv"
-#     assert settings["editor.formatOnSave"] is True
-#     assert settings["editor.codeActionsOnSave"] == {"source.fixAll.eslint": "explicit"}
-#     assert settings["prettier.requireConfig"] is True
-#     default = settings["editor.defaultFormatter"]
-#     assert settings.get("[typescript]", {}).get("editor.defaultFormatter", default) == "esbenp.prettier-vscode"
-#     assert settings.get("[typescriptreact]", {}).get("editor.defaultFormatter", default) == "esbenp.prettier-vscode"
-#     assert settings["[python]"]["editor.defaultFormatter"] == "ms-python.black-formatter"
-#     assert settings["workbench.diffEditorAssociations"]["*.md"] == "default"
-#     assert settings["telemetry.telemetryLevel"] == "off"
+@pytest.mark.slow
+@pytest.mark.pure
+def test_the_shipped_settings_use_project_environments_and_explicit_formatting():
+    settings = settings_of(REPO / "vscode/settings.json")
+    assert settings["python.defaultInterpreterPath"] == "${workspaceFolder}/.venv"
+    assert settings["editor.formatOnSave"] is True
+    assert settings["editor.codeActionsOnSave"] == {"source.fixAll.eslint": "explicit"}
+    assert settings["prettier.requireConfig"] is True
+    default = settings["editor.defaultFormatter"]
+    assert settings.get("[typescript]", {}).get("editor.defaultFormatter", default) == "esbenp.prettier-vscode"
+    assert settings.get("[typescriptreact]", {}).get("editor.defaultFormatter", default) == "esbenp.prettier-vscode"
+    assert settings["[python]"]["editor.defaultFormatter"] == "ms-python.black-formatter"
+    assert settings["workbench.diffEditorAssociations"]["*.md"] == "default"
+    assert settings["telemetry.telemetryLevel"] == "off"
 
 
-# @pytest.mark.pure
-# def test_the_extension_list_covers_shell_toml_and_editorconfig_without_format_code_action():
-#     want = listed_extensions()
-#     assert {"timonwong.shellcheck", "tamasfe.even-better-toml", "editorconfig.editorconfig"} <= set(want)
-#     assert "rohit-gohri.format-code-action" not in want
+@pytest.mark.slow
+@pytest.mark.pure
+def test_the_extension_list_covers_shell_toml_and_editorconfig_without_format_code_action():
+    want = listed_extensions()
+    assert {"timonwong.shellcheck", "tamasfe.even-better-toml", "editorconfig.editorconfig"} <= set(want)
+    assert "rohit-gohri.format-code-action" not in want
 
 
-# def test_bootstrap_copies_the_defaults_and_installs_the_extensions(sandbox):
-#     installed = sandbox.root / "installed"
-#     sandbox.stub("code", code_stub(installed, sandbox.root / "have"))
-#     user = sandbox.root / "vs"
-#     home = sandbox.home("fresh")
-#     out = sandbox.run(home, "--no-sync", env={"BOOTSTRAP_VSCODE_USER_DIR": str(user)})
-#     # --no-sync returns before the skills call-out and the MCP starter.
-#     assert "sync: skipped (--no-sync)" in out, out
-#     assert not (home / ".secrets").exists()
-#     for name in ("settings.json", "keybindings.json"):
-#         assert (user / name).read_bytes() == (REPO / "vscode" / name).read_bytes(), name
-#     assert sorted(installed.read_text().splitlines()) == listed_extensions()
+@pytest.mark.slow
+def test_bootstrap_copies_the_defaults_and_installs_the_extensions(sandbox):
+    installed = sandbox.root / "installed"
+    sandbox.stub("code", code_stub(installed, sandbox.root / "have"))
+    user = sandbox.root / "vs"
+    home = sandbox.home("fresh")
+    out = sandbox.run(home, "--no-sync", env={"BOOTSTRAP_VSCODE_USER_DIR": str(user)})
+    # --no-sync returns before the skills call-out and the MCP starter.
+    assert "sync: skipped (--no-sync)" in out, out
+    assert not (home / ".secrets").exists()
+    for name in ("settings.json", "keybindings.json"):
+        assert (user / name).read_bytes() == (REPO / "vscode" / name).read_bytes(), name
+    assert sorted(installed.read_text().splitlines()) == listed_extensions()
