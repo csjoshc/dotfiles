@@ -35,6 +35,8 @@ States, activation and platform limits: [drift detection](docs/dt.md).
 - Tests need a `docker` CLI with a running engine: off Linux, the `wsl` and `windows` suites run in an Ubuntu container (`tests/container/run.sh`), and `tests/run.sh --strict` fails without one.
   On a Mac with no engine, `brew install colima docker` and `colima start`; use Docker Desktop instead where the employer licenses it, never both.
   Neither is in the Brewfile: which engine a machine may run depends on its license.
+  In WSL the engine is Docker Desktop's, so the CLI is Desktop's too: PATH holds its shim until Desktop starts, and starting it (WSL integration on for the distro, Desktop's default) writes `/usr/bin/docker` and the socket `/var/run/docker.sock`.
+  The shim exits 1 with "could not be found in this WSL 2 distro" while Desktop is off, which is what makes a container suite report `missing: docker` on a machine that has it installed.
 - On a Linux host the `windows` suite runs natively, so it needs PowerShell 7 (`pwsh`) on PATH; without it `tests/run.sh --strict` fails with `missing: pwsh`.
 - gh-dash (`gh dash`, alias `ghd`) is a gh extension: `bootstrap.sh` runs `gh extension install dlvhdr/gh-dash` once gh is logged in (Homebrew has no formula).
   Check with `gh extension list`; upgrade with `gh extension upgrade dash`.
