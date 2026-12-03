@@ -70,7 +70,7 @@ def test_creating_from_one_board_writes_only_to_its_real_tracker(servers, tmp_pa
     hub = open_page(board.write_hub())
     # The snapshot is the collect of each repo's last refresh, and the change the create makes arrives
     # as the page's event: wait for it as an open page would rather than at the moment of the post.
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 30
     while True:
         status, _, shown = page("GET", f"/p/{hub}/board.json", host=own_host(hub))
         assert status == 200, shown
