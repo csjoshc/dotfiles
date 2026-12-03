@@ -2,15 +2,15 @@
 # Builds Freebuff with the patches in freebuff/patches (the Herdr and Rex reporters, the sign-in token
 # kept in its file, the no-progress stop for the av root template) and installs it at the npm launcher's
 # binary path, so plain `freebuff` has them.
-# A Freebuff release replaces it; rerun this (BOM.md, WezTerm).
+# The release it builds is the newest npm one that has been out a week, so a broken release is skipped.
+# A release replaces the install; rerun this (BOM.md, WezTerm).
 set -euo pipefail
 
-# Public mirror snapshot and npm release the patches were written for. A newer release needs a
-# new snapshot, rebased patches, and both values bumped together.
-RELEASE=0.2.36
-BASE=5d8bd24
 MIRROR=https://github.com/CodebuffAI/freebuff
 BUN_VERSION=1.3.14
+# How long a release must be out before this build takes it: a release pulled or fixed within a
+# week is skipped, and the patches only ever move to a snapshot that has settled.
+RELEASE_MIN_AGE_DAYS=7
 
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO=$(cd -- "$HERE/.." && pwd)
@@ -32,16 +32,71 @@ PATCH_SHA=$(python3 -c 'import hashlib,sys;print(hashlib.sha256(b"".join(open(p,
 
 # The launcher spawns $BINARY and trusts $METADATA. The stamp catches a changed patch or release,
 # which the installed binary alone cannot show.
+installed_release() { awk 'NR==1{print $1}' "$STAMP" 2>/dev/null; }
+
 installed() {
   [[ -x $BINARY ]] && grep -qa report-agent "$BINARY" && grep -qa "7501;" "$BINARY" || return 1
-  grep -q "\"version\": \"$RELEASE\"" "$METADATA" 2>/dev/null || return 1
-  [[ $(cat "$STAMP" 2>/dev/null) == "$RELEASE $TARGET $PATCH_SHA" ]]
+  local release
+  release=$(installed_release)
+  [[ -n $release ]] || return 1
+  grep -q "\"version\": \"$release\"" "$METADATA" 2>/dev/null || return 1
+  [[ $(cat "$STAMP" 2>/dev/null) == "$release $TARGET $PATCH_SHA" ]]
 }
+
+# The newest release npm has carried for RELEASE_MIN_AGE_DAYS, when it is newer than $1, the installed
+# one. Nothing when npm cannot answer or every release is too young, so a caller keeps what it has.
+target_release() {
+  npm view freebuff time --json --fetch-timeout=10000 --fetch-retries=0 2>/dev/null |
+    python3 -c '
+import datetime, json, sys
+try:
+    times = json.load(sys.stdin)
+except ValueError:
+    sys.exit(0)
+cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=int(sys.argv[1]))
+installed = sys.argv[2]
+def parts(version):
+    try:
+        return tuple(int(p) for p in version.split("."))
+    except ValueError:
+        return None
+best = None
+for version, stamp in times.items():
+    if version in ("created", "modified") or parts(version) is None:
+        continue
+    if datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00")) > cutoff:
+        continue
+    if best is None or parts(version) > parts(best):
+        best = version
+floor = parts(installed) or ()
+print(best if best and parts(best) > floor else "")
+' "$RELEASE_MIN_AGE_DAYS" "${1:-0.0.0}" || true
+}
+
 if [[ ${1:-} == --installed ]]; then
-  if installed; then echo "installed: $BINARY reports to Herdr ($RELEASE)"; exit 0; fi
-  echo "missing: no Freebuff $RELEASE build with the Herdr reporter at $BINARY"
+  if installed; then echo "installed: $BINARY reports to Herdr ($(installed_release))"; exit 0; fi
+  echo "missing: no build with the Herdr reporter at $BINARY"
   exit 1
 fi
+# What dt asks: the build is there, and no release has been out long enough to replace it.
+if [[ ${1:-} == --check ]]; then
+  installed || { echo "missing: no build with the Herdr reporter at $BINARY"; exit 1; }
+  current=$(installed_release)
+  target=$(target_release "$current")
+  if [[ -z $target ]]; then echo "installed: $BINARY reports to Herdr ($current)"; exit 0; fi
+  echo "stale: Freebuff $target has been out $RELEASE_MIN_AGE_DAYS days, the build is $current"
+  exit 1
+fi
+# The release this run builds: the newest one the week rule allows, or the installed one when only a
+# patch changed. FREEBUFF_RELEASE pins a release by hand.
+current=$(installed_release)
+RELEASE=${FREEBUFF_RELEASE:-$(target_release "$current")}
+RELEASE=${RELEASE:-$current}
+if [[ -z $RELEASE ]]; then
+  echo "error: npm named no Freebuff release older than $RELEASE_MIN_AGE_DAYS days" >&2
+  exit 1
+fi
+
 # The launcher and the binary must be the same release: the launcher supplies env the build
 # reads, and a newer launcher would replace this binary on its next run.
 launcher_version=''
@@ -88,10 +143,13 @@ if ! git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
   mkdir -p "$(dirname -- "$SRC")"
   git clone --quiet --no-checkout "$MIRROR" "$SRC"
 fi
-# A snapshot newer than the clone is in the mirror's history by now.
-git -C "$SRC" cat-file -e "$BASE^{commit}" 2>/dev/null || git -C "$SRC" fetch --quiet origin || true
-git -C "$SRC" cat-file -e "$BASE^{commit}" 2>/dev/null || {
-  echo "error: $SRC has no commit $BASE; set FREEBUFF_SRC to a clone of $MIRROR" >&2
+# A snapshot newer than the clone is in the mirror's history by now. The base of a release is the
+# mirror commit that first declares its version.
+git -C "$SRC" fetch --quiet origin || true
+BASE=${FREEBUFF_BASE:-$(git -C "$SRC" log -1 --format=%h -S"\"version\": \"$RELEASE\"" origin/main \
+  -- freebuff/cli/release/package.json || true)}
+[[ -n $BASE ]] || {
+  echo "error: $SRC has no snapshot declaring $RELEASE; set FREEBUFF_SRC to a clone of $MIRROR" >&2
   exit 1
 }
 
@@ -135,4 +193,4 @@ if [[ -f $work/src/cli/bin/tree-sitter.wasm ]]; then
 fi
 printf '{\n  "version": "%s",\n  "target": "%s"\n}\n' "$RELEASE" "$TARGET" > "$METADATA"
 printf '%s %s %s\n' "$RELEASE" "$TARGET" "$PATCH_SHA" > "$STAMP"
-echo "installed $BINARY ($RELEASE, $TARGET); a Freebuff release replaces it, so rerun this after one"
+echo "installed $BINARY ($RELEASE, $TARGET); the next release older than $RELEASE_MIN_AGE_DAYS days replaces it when this runs again"

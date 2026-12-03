@@ -1,6 +1,7 @@
-"""The installer's --installed contract, which bootstrap and dt both trust, and how bootstrap.sh uses it."""
+"""The installer's --installed and --check contract, which bootstrap and dt both trust, and how
+bootstrap.sh uses it."""
+import datetime
 import os
-import re
 import subprocess
 from pathlib import Path
 
@@ -9,12 +10,7 @@ import freebuff_stub
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "freebuff/build-herdr.sh"
 DRY_LINE = "[dry-run] build Freebuff with the Herdr reporter"
-
-
-def release() -> str:
-    match = re.search(r"^RELEASE=(\S+)$", SCRIPT.read_text(), re.M)
-    assert match
-    return match[1]
+RELEASE = freebuff_stub.RELEASE
 
 
 def stub(path: Path, body: str) -> None:
@@ -34,9 +30,13 @@ def installed(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["bash", str(SCRIPT), "--installed"], env=env, capture_output=True, text=True, timeout=60)
 
 
+def check(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["bash", str(SCRIPT), "--check"], env=env, capture_output=True, text=True, timeout=60)
+
+
 def stamp(home: Path, target: str, digest: str | None = None) -> None:
     digest = digest or freebuff_stub.patches_digest()
-    (home / ".config/manicode/freebuff-herdr.stamp").write_text(f"{release()} {target} {digest}\n")
+    (home / ".config/manicode/freebuff-herdr.stamp").write_text(f"{RELEASE} {target} {digest}\n")
 
 
 def test_installed_requires_binary_metadata_and_stamp(tmp_path):
@@ -52,7 +52,7 @@ def test_installed_requires_binary_metadata_and_stamp(tmp_path):
     assert installed(env).returncode == 1
 
     (config / "freebuff-metadata.json").write_text(
-        f'{{\n  "version": "{release()}",\n  "target": "linux-x64"\n}}\n'
+        f'{{\n  "version": "{RELEASE}",\n  "target": "linux-x64"\n}}\n'
     )
     assert installed(env).returncode == 1
 
@@ -64,6 +64,34 @@ def test_installed_requires_binary_metadata_and_stamp(tmp_path):
     # A build from before the Rex reporter has the Herdr one only, and must be rebuilt.
     binary.write_text("#!/bin/sh\n# report-agent\nexit 0\n")
     assert installed(env).returncode == 1
+
+
+def test_a_release_is_taken_only_once_it_has_been_out_a_week(tmp_path):
+    # A release pulled or fixed inside its first week never reaches the build, and --installed stays
+    # network-free, so only dt's --check looks upstream.
+    env = host(tmp_path, "Linux", "x86_64")
+    config = tmp_path / ".config/manicode"
+    config.mkdir(parents=True)
+    stub(config / "freebuff", "# report-agent 7501;\nexit 0")
+    (config / "freebuff-metadata.json").write_text(
+        f'{{\n  "version": "{RELEASE}",\n  "target": "linux-x64"\n}}\n'
+    )
+    stamp(tmp_path, "linux-x64")
+    assert installed(env).returncode == 0
+
+    def upstream(days: int) -> None:
+        when = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)
+        stub(tmp_path / "bin/npm", "cat <<'JSON'\n"
+             f'{{"created": "{when.isoformat()}", "modified": "{when.isoformat()}",'
+             f' "0.0.1": "{when.isoformat()}", "1.0.0": "{when.isoformat()}"}}\nJSON')
+
+    upstream(2)
+    assert check(env).returncode == 0
+
+    upstream(9)
+    result = check(env)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "stale" in result.stdout and "1.0.0" in result.stdout
 
 
 # @pytest.mark.parametrize(("system", "machine", "target", "other"), [

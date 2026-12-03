@@ -68,7 +68,7 @@ index 15ddac2ee..8aa2053d8 100644
        }
      })
 diff --git a/cli/src/hooks/use-message-queue.ts b/cli/src/hooks/use-message-queue.ts
-index f3f930746..0f59b9af2 100644
+index b1f6351e4..98b61f857 100644
 --- a/cli/src/hooks/use-message-queue.ts
 +++ b/cli/src/hooks/use-message-queue.ts
 @@ -1,6 +1,7 @@
@@ -103,7 +103,7 @@ index f3f930746..0f59b9af2 100644
  
    useEffect(() => {
      return () => {
-@@ -382,7 +389,7 @@ export const useMessageQueue = (
+@@ -400,7 +407,7 @@ export const useMessageQueue = (
    const startStreaming = useCallback(() => {
      setStreamStatus('streaming')
      setCanProcessQueue(false)
