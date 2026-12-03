@@ -6,6 +6,8 @@ test's own making that the bodies below write."""
 
 import json
 
+import pytest
+
 # A store of the test's own making (a state it sets, listeners it fires, a dispatch that keeps what
 # it was sent, creators that answer their name and arguments) and a storage that records its calls.
 PRELUDE = """
@@ -102,67 +104,69 @@ return {
     assert out["third"] == [restored]
 
 
-# def test_a_storage_that_holds_anything_else_opens_the_page_fresh(run_node):
-#     out = run_node(
-#         PRELUDE
-#         + """
-# const cases = {
-#   "text that is not JSON": "{not json",
-#   "a string of JSON": "\\"a string\\"",
-#   "a list": "[1, 2]",
-#   "a mode that is no object": "{\\"mode\\":\\"edit\\",\\"block\\":null}",
-#   "a mode name that is no string": "{\\"mode\\":{\\"name\\":1},\\"block\\":null}",
-#   "a missing key": "{\\"mode\\":{\\"name\\":\\"edit\\"}}",
-#   "a block that is no object": "{\\"mode\\":{\\"name\\":\\"edit\\"},\\"block\\":\\"x\\"}",
-# };
-# const sent = {};
-# for (const [what, held] of Object.entries(cases)) {
-#   const page = makePage(stateWith(REV, { name: "none" }, null), makeStorage({ [KEY]: held }));
-#   page.set(stateWith(REV, { name: "none" }, null));
-#   sent[what] = page.sent;
-# }
-# // Another page's state lies under another page's key, so this page does not read it.
-# {
-#   const storage = makeStorage({ "av-edit:OTHER": JSON.stringify({ mode: { name: "edit" }, block: { ...BOX } }) });
-#   const page = makePage(stateWith(null, { name: "none" }, null), storage);
-#   page.set(stateWith(REV, { name: "none" }, null));
-#   sent["another page's state"] = page.sent;
-# }
-# // A getItem that throws is the same as anything else: a new page, nothing thrown.
-# {
-#   const storage = {
-#     calls: [],
-#     getItem() {
-#       throw new Error("denied");
-#     },
-#     setItem(key, value) {
-#       this.calls.push(["set", key, value]);
-#     },
-#   };
-#   const page = makePage(stateWith(REV, { name: "none" }, null), storage);
-#   page.set(stateWith(REV, { name: "edit" }, null));
-#   sent["a getItem that throws"] = page.sent;
-# }
-# return sent;
-# """
-#     )
-#     assert out == {what: [] for what in out}
+@pytest.mark.slow
+def test_a_storage_that_holds_anything_else_opens_the_page_fresh(run_node):
+    out = run_node(
+        PRELUDE
+        + """
+const cases = {
+  "text that is not JSON": "{not json",
+  "a string of JSON": "\\"a string\\"",
+  "a list": "[1, 2]",
+  "a mode that is no object": "{\\"mode\\":\\"edit\\",\\"block\\":null}",
+  "a mode name that is no string": "{\\"mode\\":{\\"name\\":1},\\"block\\":null}",
+  "a missing key": "{\\"mode\\":{\\"name\\":\\"edit\\"}}",
+  "a block that is no object": "{\\"mode\\":{\\"name\\":\\"edit\\"},\\"block\\":\\"x\\"}",
+};
+const sent = {};
+for (const [what, held] of Object.entries(cases)) {
+  const page = makePage(stateWith(REV, { name: "none" }, null), makeStorage({ [KEY]: held }));
+  page.set(stateWith(REV, { name: "none" }, null));
+  sent[what] = page.sent;
+}
+// Another page's state lies under another page's key, so this page does not read it.
+{
+  const storage = makeStorage({ "av-edit:OTHER": JSON.stringify({ mode: { name: "edit" }, block: { ...BOX } }) });
+  const page = makePage(stateWith(null, { name: "none" }, null), storage);
+  page.set(stateWith(REV, { name: "none" }, null));
+  sent["another page's state"] = page.sent;
+}
+// A getItem that throws is the same as anything else: a new page, nothing thrown.
+{
+  const storage = {
+    calls: [],
+    getItem() {
+      throw new Error("denied");
+    },
+    setItem(key, value) {
+      this.calls.push(["set", key, value]);
+    },
+  };
+  const page = makePage(stateWith(REV, { name: "none" }, null), storage);
+  page.set(stateWith(REV, { name: "edit" }, null));
+  sent["a getItem that throws"] = page.sent;
+}
+return sent;
+"""
+    )
+    assert out == {what: [] for what in out}
 
 
-# def test_a_draft_the_storage_refuses_is_told_as_not_kept_across_a_reload(run_node):
-#     out = run_node(
-#         PRELUDE
-#         + """
-# const storage = makeStorage({}, true); // every setItem throws
-# const page = makePage(stateWith(REV, { name: "none" }, null), storage);
-# // A refused write of a state with no box sends nothing.
-# page.set(stateWith(REV, { name: "edit" }, null));
-# // A draft typed: the first refused write of a state that holds a box sends draftNotKept.
-# page.set(stateWith(REV, { name: "edit" }, { ...BOX }));
-# // Later refused writes are tried all the same, and tell the page no more.
-# page.set(stateWith(REV, { name: "edit" }, { ...BOX, draft: "more\\ntext" }));
-# return { sent: page.sent, sets: storage.calls.filter((c) => c[0] === "set").length };
-# """
-#     )
-#     assert out["sent"] == [{"creator": "draftNotKept", "args": []}]
-#     assert out["sets"] == 3
+@pytest.mark.slow
+def test_a_draft_the_storage_refuses_is_told_as_not_kept_across_a_reload(run_node):
+    out = run_node(
+        PRELUDE
+        + """
+const storage = makeStorage({}, true); // every setItem throws
+const page = makePage(stateWith(REV, { name: "none" }, null), storage);
+// A refused write of a state with no box sends nothing.
+page.set(stateWith(REV, { name: "edit" }, null));
+// A draft typed: the first refused write of a state that holds a box sends draftNotKept.
+page.set(stateWith(REV, { name: "edit" }, { ...BOX }));
+// Later refused writes are tried all the same, and tell the page no more.
+page.set(stateWith(REV, { name: "edit" }, { ...BOX, draft: "more\\ntext" }));
+return { sent: page.sent, sets: storage.calls.filter((c) => c[0] === "set").length };
+"""
+    )
+    assert out["sent"] == [{"creator": "draftNotKept", "args": []}]
+    assert out["sets"] == 3
