@@ -3,6 +3,8 @@ server: the sentence the owner reads, that the drafts and the files are as they 
 through once what was in its way is gone, and that a press made twice writes once."""
 
 
+import json
+
 import pytest
 from riddle_browser_support import AGENT_BROWSER, NOTE
 from unhappy_support import (
@@ -38,7 +40,11 @@ PLAIN = NOTE.split("---\n", 2)[2]  # the note with no front matter, so with no r
 def test_a_reply_to_a_thought_dismissed_in_another_window_waits_and_goes_once_it_is_back(riddle):
     made = thought_shown(riddle)
     press(riddle, "Reply")
-    assert riddle.js(ABOUT) == f"Reply to thought {made}: “{BINARY}”"
+    # A press is a mouse click: its handler can run after this call returns, so the bar is read
+    # once it says what the press asked for rather than right away.
+    pointed = f"Reply to thought {made}: “{BINARY}”"
+    riddle.wait(f"{ABOUT} === {json.dumps(pointed)}", "the bar to point at the thought")
+    assert riddle.js(ABOUT) == pointed
     add(riddle, "It is sorted upstream.")
     riddle.page("fill", FIELD, "And deduplicated.")
 

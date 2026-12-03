@@ -224,15 +224,25 @@ def call(riddle: Riddle, name: str) -> None:
 
 
 def press(riddle: Riddle, label: str, within: str = "#rd-margin") -> None:
-    """A real click on the one button of that name in a region, by where it is on the page."""
-    [middle] = riddle.js(
-        f"[...document.querySelectorAll({json.dumps(within + ' button')})].filter((button) => button.textContent === {json.dumps(label)})"
-        '.map((button) => (button.scrollIntoView({block: "center"}), button.getBoundingClientRect()))'
-        ".map((box) => [box.left + box.width / 2, box.top + box.height / 2])"
+    """A real click on the one button of that name in a region.
+
+    By selector, so the press is one command. A move, a down and an up are three, and a live event
+    that redraws the page between them moves the button out from under the pointer: the up then
+    lands on what was behind it and the click never reaches the button. Agent-browser drags the
+    element into view, refuses a covered one, and fails rather than clicking what covers it.
+    """
+    found = riddle.js(
+        f"(() => {{ const button = [...document.querySelectorAll({json.dumps(within + ' button')})]"
+        f".find((one) => one.textContent === {json.dumps(label)});"
+        f" if (!button) return false; button.scrollIntoView({{ block: 'center' }});"
+        f" button.setAttribute('data-press', ''); return true; }})()"
     )
-    riddle.page("mouse", "move", *(str(round(at)) for at in middle))
-    riddle.page("mouse", "down")
-    riddle.page("mouse", "up")
+    assert found, f"no {label!r} button in {within}"
+    marked = f"{within} button[data-press]"
+    try:
+        riddle.page("click", marked)
+    finally:
+        riddle.js(f"document.querySelector({json.dumps(marked)})?.removeAttribute('data-press')")
 
 
 # The two ends of a text an element shows, as points of the window just inside its first and last characters.
