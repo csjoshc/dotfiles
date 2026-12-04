@@ -119,7 +119,8 @@ local_llm_status() {
 # these settings when it starts, except Remote Control, which a running app picks up.
 REX_LINK=$HOME/.config/rex/init.lua
 REX_DOMAIN=com.superlogical.rex
-# Key, type and value of each setting bootstrap.sh writes and rex_status checks.
+# Key, type and value of each setting bootstrap.sh writes and rex_status checks. The app is the Mac
+# client's, so a Linux server keeps neither them nor the themes (BOM.md, Rex).
 REX_SETTINGS=(
   Workspace.terminalCopyOnSelect bool true
   # The Brewfile's family; plain "JetBrains Mono" is only inside WezTerm, and Rex falls back without a word.
@@ -148,11 +149,13 @@ rex_status() {
   rex_installed || return 0
   link_target_matches "$REX_LINK" "$REPO/rex/init.lua" && [[ -e $REX_LINK ]] \
     || { echo "WRONG    $REX_LINK does not link to $REPO/rex/init.lua"; rc=1; }
-  for (( i = 0; i < ${#REX_SETTINGS[@]}; i += 3 )); do
-    rex_setting_is "${REX_SETTINGS[@]:i:3}" && continue
-    echo "DRIFT    defaults $REX_DOMAIN ${REX_SETTINGS[i]} is not ${REX_SETTINGS[i + 2]} (run dt setup --rex)"
-    rc=1
-  done
+  if [[ $(uname -s) == Darwin ]]; then
+    for (( i = 0; i < ${#REX_SETTINGS[@]}; i += 3 )); do
+      rex_setting_is "${REX_SETTINGS[@]:i:3}" && continue
+      echo "DRIFT    defaults $REX_DOMAIN ${REX_SETTINGS[i]} is not ${REX_SETTINGS[i + 2]} (run dt setup --rex)"
+      rc=1
+    done
+  fi
   # 127: the app has not installed its server yet, so nothing can load the file.
   out=$("$REPO/rex/cli.sh" config check 2>&1) || cli=$?
   if (( cli != 0 && cli != 127 )); then echo "DRIFT    rex config check fails: ${out##*$'\n'} (see rex/cli.sh config check)"; rc=1; fi

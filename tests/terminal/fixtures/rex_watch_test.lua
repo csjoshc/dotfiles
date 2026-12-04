@@ -24,6 +24,9 @@ local fake = {
 	end,
 	exec = function(argv, opts)
 		assert(opts.timeout, "a notifier that hangs would hold up every later event")
+		if argv[1] == "uname" then
+			return { ok = true, stdout = world.uname or "Darwin\n" }
+		end
 		-- The question of which app is in front; everything else is a notifier.
 		if argv[1] == "/bin/sh" then
 			world.probes = world.probes + 1
@@ -279,6 +282,13 @@ end)
 case("appearance following can be turned off", function()
 	load({ REX_WATCH_APPEARANCE = "off" })
 	assert(#timers == 0 and handlers["terminal.program_status_changed"])
+end)
+
+-- The server behind a remote client on Linux: that client posts its own notices, and this host's
+-- appearance file says nothing about the app's theme.
+case("a Linux server registers no Mac notice and no appearance timer", function()
+	load({ REX_PLATFORM = "linux" })
+	assert(next(handlers) == nil and #timers == 0)
 end)
 
 os.remove(APPEARANCE)

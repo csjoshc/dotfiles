@@ -36,13 +36,13 @@ def test_init_lua_actions_ask_rex_and_the_helper_for_the_right_things():
     assert result.stdout.startswith("ok ")
 
 
-# @pytest.mark.skipif(not LUA, reason="lua not installed (Brewfile)")
-# def test_watch_lua_notifies_once_per_wait_and_follows_the_shared_appearance(tmp_path):
-#     (tmp_path / "dotfiles").mkdir()
-#     result = subprocess.run([str(LUA), str(ROOT / "tests/terminal/fixtures/rex_watch_test.lua"), str(ROOT / "rex/watch.lua"), str(tmp_path)],
-#                             capture_output=True, text=True, timeout=30)
-#     assert result.returncode == 0, result.stderr
-#     assert result.stdout.startswith("ok ")
+@pytest.mark.skipif(not LUA, reason="lua not installed (Brewfile)")
+def test_watch_lua_notifies_once_per_wait_and_follows_the_shared_appearance(tmp_path):
+    (tmp_path / "dotfiles").mkdir()
+    result = subprocess.run([str(LUA), str(ROOT / "tests/terminal/fixtures/rex_watch_test.lua"), str(ROOT / "rex/watch.lua"), str(tmp_path)],
+                            capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith("ok ")
 
 
 # @pytest.mark.e2e

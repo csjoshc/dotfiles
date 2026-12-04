@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Headless Ubuntu setup. Run as the SSH account; only apt uses sudo.
 set -euo pipefail
-DRY=0 SYNC=1 INCOMPLETE=0 NO_PACKAGES=0
+DRY=0 SYNC=1 INCOMPLETE=0 NO_PACKAGES=0 REX=0
 usage() {
-  printf '%s\n' 'usage: bootstrap-linux.sh [--dry-run] [--no-packages] [--no-sync]' \
+  printf '%s\n' 'usage: bootstrap-linux.sh [--dry-run] [--rex] [--no-packages] [--no-sync]' \
     'After the first run, use dt setup to rerun and dt to check drift.'
 }
 for arg in "$@"; do
   case $arg in
     --dry-run) DRY=1 ;;
+    --rex) REX=1 ;;
     --no-packages) NO_PACKAGES=1 ;;
     --no-sync) SYNC=0 ;;
     --help|-h) usage; exit 0 ;;
@@ -36,6 +37,11 @@ fi
 native_linux_setup
 native_paseo_startup || INCOMPLETE=1
 linux_configure_shared linux
+# Rex is a la carte (BOM.md): its config link is the opt-in, and the Linux server reads it.
+if ((REX)); then
+  . "$REPO/utils/lib/rex.sh"
+  rex_setup
+fi
 native_freebuff_build || INCOMPLETE=1
 dt_record
 ((INCOMPLETE == 0))

@@ -26,13 +26,14 @@ import appearance
 import procinfo
 import program_clone_lease as leases
 import scrollback
-from herdr_backend import copy_text
+from herdr_backend import copy_text, read_text
 from herdr_commands import ROOT, agent_quit_command, choose, label, project_directories, search_bases, worktree_of
 
 Env = dict[str, str]
 SHELLS = frozenset(("sh", "bash", "zsh", "dash", "fish", "ksh"))
 USAGE = ("usage: rex_commands.py plan PID | agent PID | wait-exit PID START SECONDS | rollback | "
-         "scrollback CWD [PID] | appearance | review CWD | shortcuts SESSION BLOCK CLIENT | pick-pane SESSION BLOCK jump|swap | "
+         "scrollback CWD [PID] | appearance | read-clipboard | review CWD | "
+         "shortcuts SESSION BLOCK CLIENT | pick-pane SESSION BLOCK jump|swap | "
          "open-path SESSION BLOCK | quick-select SESSION BLOCK copy|url | workspace SESSION BLOCK CLIENT")
 POPUPS = frozenset(("shortcuts", "pick-pane", "open-path", "quick-select", "workspace"))
 TERMINAL = "com.superlogical.terminal"
@@ -352,6 +353,13 @@ def review(cwd: str, env: Env) -> dict[str, object]:
     return dict(cwd=root, command=[binary, root])
 
 
+def single(mode: str) -> dict[str, object]:
+    """The one-word modes: this host's shared appearance state, or its clipboard."""
+    if mode == "appearance":
+        return dict(mode=appearance.toggle_system())
+    return dict(text=read_text())
+
+
 def run(arguments: list[str], env: Env) -> object:
     match arguments:
         case ["plan", pid]:
@@ -365,8 +373,8 @@ def run(arguments: list[str], env: Env) -> object:
         case ["scrollback", cwd, *pid] if len(pid) < 2:
             os.environ["PATH"] = tool_env(env)["PATH"]
             return save_scrollback(cwd, sys.stdin.buffer.read(), int(pid[0]) if pid else None)
-        case ["appearance"]:
-            return dict(mode=appearance.toggle_system())
+        case ["appearance" | "read-clipboard"]:
+            return single(arguments[0])
         case ["review", cwd]:
             return review(cwd, env)
         case ["shortcuts", session, block, client]:

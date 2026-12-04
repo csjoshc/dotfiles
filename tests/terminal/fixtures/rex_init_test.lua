@@ -159,6 +159,9 @@ fake.exec = setmetatable({
 	__call = function(_, argv, opts)
 		if argv[1] == "realpath" then
 			return { ok = true, stdout = "/repo/rex/init.lua\n" }
+		elseif argv[1] == "uname" then
+			-- Darwin/Linux from `uname -s`, the WSL marker from `uname -r`.
+			return { ok = true, stdout = (argv[2] == "-r" and world.kernel) or world.uname or "Darwin\n" }
 		elseif argv[1] == "pbpaste" then
 			return { ok = true, stdout = "clip" }
 		elseif argv[1] == "sh" then
@@ -655,6 +658,44 @@ case("a check, a trial run or an unreadable parent leaves the watcher alone", fu
 	loaded_by("")
 	loaded_by(nil)
 	same({})
+end)
+
+-- The same file is the server behind a remote client on Linux: the distro interpreter and the
+-- installed CLI, not the Mac app's.
+case("a Linux server runs the distro interpreter and finds the installed rex for the watcher", function()
+	world.uname = "Linux\n"
+	loaded_by("rex\nrex server run --listen unix:///run/server.sock\n501\n")
+	local watched = "watch " .. os.getenv("HOME") .. "/.local/bin/rex|do|/repo/rex/watch.lua|--all"
+	assert(#world.calls == 2 and world.calls[2]:find(watched, 1, true) == 1, world.calls[2])
+	run("shortcut_help", "a")
+	assert(world.calls[3]:find("/usr/bin/python3 %-B /repo/wsl/rex_commands%.py shortcuts s a client"), world.calls[3])
+end)
+
+-- The Windows client has no Cmd: the same file behind it moves the chords to Alt.
+case("a WSL server gives the Windows client the Cmd chords on Alt", function()
+	world.uname = "Linux\n"
+	world.kernel = "5.15.153.1-microsoft-standard-WSL2\n"
+	binds = {}
+	dofile(arg[1])
+	assert(binds["alt+e"].action == "clone" and binds["alt+e"].args.direction == "right")
+	assert(binds["shift+alt+w"].action == "close_tab" and binds["alt+w"].action == "close_pane")
+	assert(binds["ctrl+alt+k"].action == TERMINAL .. ".clear")
+	assert(binds["alt+v"].action == "paste" and binds["alt+b"].action == "broadcast")
+	assert(binds["alt+t"].action == "client.tab.new" and binds["alt+1"].action == "client.tab.goto")
+	assert(binds["alt+d"].action == "pane.split" and binds["alt+shift+d"].args.direction == "down")
+	assert(binds["alt+]"].action == "pane.focus_next" and binds["alt+["].action == "pane.focus_previous")
+	assert(binds["alt+k"].action == "session.switch" and binds["alt+f"].action == "client.find.open")
+	assert(binds["ctrl+alt+shift+left"].action == "pane.focus.left" and binds["ctrl+alt+shift+down"].action == "pane.focus.down")
+	-- Alt is Cmd here, so the tab chords stay Alt and editing moves to Ctrl with it.
+	assert(binds["alt+left"].action == "client.tab.previous" and binds["alt+right"].action == "client.tab.next")
+	assert(press("ctrl+left", "a") == true and press("ctrl+backspace", "a") == true and press("alt+backspace", "a") == true)
+	assert(world.calls[#world.calls - 2] == "write a ^[b" and world.calls[#world.calls - 1] == "write a ^[^?"
+		and world.calls[#world.calls] == "write a ^U")
+	for _, key in ipairs({ "cmd+e", "cmd+w", "cmd+v", "cmd+backspace" }) do
+		assert(binds[key] == nil, key .. " would be Ctrl in the Windows client")
+	end
+	-- Ctrl stays the shell's: only the broadcast mirror holds it, and it passes the key through.
+	assert(type(binds["ctrl+e"].action) == "function" and binds["ctrl+e"].action ~= "clone")
 end)
 
 print("ok " .. count)
