@@ -64,8 +64,14 @@ if CMD == "alt" then
   rex.bind("alt+f", "client.find.open")
   rex.bind("alt+k", "session.switch")
   rex.bind("alt+shift+p", "client.palette.toggle")
-  rex.bind("alt+c", "pane.copy")
-  rex.bind("alt+shift+a", "pane.select_all")
+  	rex.bind("alt+c", "pane.copy")
+	rex.bind("alt+shift+a", "pane.select_all")
+	-- Directional pane focus, which that client binds nowhere; WezTerm's map puts Mac Cmd+Opt on
+	-- Ctrl+Alt+Shift there, since Ctrl+Alt is the resize chord.
+	rex.bind("ctrl+alt+shift+left", "pane.focus.left")
+	rex.bind("ctrl+alt+shift+right", "pane.focus.right")
+	rex.bind("ctrl+alt+shift+up", "pane.focus.up")
+	rex.bind("ctrl+alt+shift+down", "pane.focus.down")
 end
 
 -- The scroll keys the other frontends have; Rex binds none by default.
@@ -759,12 +765,22 @@ for _, key in ipairs({
 	{ "space", " " }, { "shift+space", " " }, { "ctrl+space", "\0" },
 	{ "enter", "\r" }, { "shift+enter", "\27[13;2u", true },
 	{ "tab", "\t" }, { "shift+tab", "\27[Z" },
-	{ "backspace", "\127" }, { "alt+backspace", "\27\127", true }, { "cmd+backspace", "\21", true },
+	{ "backspace", "\127" },
 	{ "esc", "\27" }, { "delete", "\27[3~" },
 	{ "up", "\27[A" }, { "down", "\27[B" }, { "right", "\27[C" }, { "left", "\27[D" },
-	{ "alt+left", "\27b", true }, { "alt+right", "\27f", true },
 	{ "home", "\27[H" }, { "end", "\27[F" }, { "pageup", "\27[5~" }, { "pagedown", "\27[6~" },
 }) do
+	mirror(key[1], key[2], key[3])
+end
+-- Natural text editing moves with Cmd: in the Windows client these are Ctrl+Backspace (a word) and
+-- Alt+Backspace (to the line start), and word motion is Ctrl+Left/Right; Alt+Left/Right are the tab
+-- chords above. The bytes are the same, so the shell and a full-screen program cannot tell.
+local EDITING = CMD == "alt"
+	and { { "ctrl+left", "\27b", true }, { "ctrl+right", "\27f", true },
+		{ "ctrl+backspace", "\27\127", true }, { "alt+backspace", "\21", true } }
+	or { { "alt+left", "\27b", true }, { "alt+right", "\27f", true },
+		{ "alt+backspace", "\27\127", true }, { "cmd+backspace", "\21", true } }
+for _, key in ipairs(EDITING) do
 	mirror(key[1], key[2], key[3])
 end
 

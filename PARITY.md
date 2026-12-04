@@ -391,9 +391,41 @@ Key presses: `tests/terminal/rex_uat.py` sends the real chords through System Ev
 It does not press the session picker, Go to Anything, the palette, previous and next session or fullscreen; those are checked by hand.
 Rex is not a target in the binding reference, so `utils/tools/terminal_bindings.py` does not check it; its `Cmd+/` list is built from `rex keymap`.
 
+### Rex keys
+
+`rex/init.lua` writes one chord list in Mac keys; a WSL server binds them on Alt wherever a Mac has Cmd, because the Windows client reads `cmd` as Ctrl, the shell's own modifier.
+Ctrl therefore stays the shell's, as on a Mac, and the client's Ctrl and Ctrl+Shift defaults for the same actions stay as extras beside the Alt chords.
+Not pressed on a Windows client yet; this is what `rex keymap` resolves there, held by `tests/terminal/fixtures/rex_init_test.lua`.
+
+| Key | Mac | Windows |
+|---|---|---|
+| New tab, tab 1 to 9 | Cmd+T, Cmd+1-9 | Alt+T, Alt+1-9 |
+| Previous/next tab | Cmd+Left/Right, Cmd+Up/Down | Alt+Left/Right, Alt+Up/Down |
+| Move tab, rename tab, close tab | Cmd+Shift+Left/Right, Cmd+Shift+L, Cmd+Shift+W | Alt+Shift+Left/Right, Alt+Shift+L, Alt+Shift+W |
+| Split right, split below | Cmd+D, Cmd+Shift+D | Alt+D, Alt+Shift+D |
+| Next/previous pane | Cmd+], Cmd+[ | Alt+], Alt+[ |
+| Focus pane by direction | Cmd+Opt+arrows | Ctrl+Alt+Shift+arrows |
+| Resize pane | Cmd+Ctrl+arrows | Ctrl+Alt+arrows |
+| Zoom pane, fullscreen | Cmd+Shift+Enter, Cmd+Enter | Alt+Shift+Enter, Alt+Enter |
+| Close pane (an agent exits first) | Cmd+W | Alt+W |
+| New session, pane to a new window | Cmd+N, Cmd+Shift+N | Alt+N, Alt+Shift+N |
+| Previous/next session | Cmd+Shift+Up/Down | Alt+Shift+Up/Down |
+| Session picker, Go to Anything, palette | Cmd+K, Cmd+P, Cmd+Shift+P | Alt+K, Alt+P, Alt+Shift+P |
+| Find | Cmd+F | Alt+F |
+| Copy, paste, select all | Cmd+C, Cmd+V, Cmd+A | Alt+C, Alt+V, Alt+Shift+A |
+| Clone pane, clone below | Cmd+E, Cmd+Shift+E | Alt+E, Alt+Shift+E |
+| Fan out, broadcast | Cmd+Shift+G, Cmd+B | Alt+Shift+G, Alt+B |
+| Pane by letter, swap with a pane | Cmd+J, Cmd+Shift+J | Alt+J, Alt+Shift+J |
+| Save scrollback, light/dark, review pane | Cmd+Shift+S, Cmd+Shift+T, Cmd+Shift+V | Alt+Shift+S, Alt+Shift+T, Alt+Shift+V |
+| Open a path from the screen | Cmd+Shift+O | Alt+Shift+O |
+| Clear scrollback | Ctrl+Cmd+K | Ctrl+Alt+K |
+| Shortcut list | Cmd+/ | Alt+/ |
+| Word back/forward, delete word, delete to line start | Opt+Left/Right, Opt+Backspace, Cmd+Backspace | Ctrl+Left/Right, Ctrl+Backspace, Alt+Backspace |
+| Scroll a page, quick select, newline in OMP | Shift+PageUp/PageDown, Ctrl+Shift+Space, Shift+Enter | the same |
+
 | Behavior | Rex | Evidence |
 |---|---|---|
-| Split, focus, next/previous pane, zoom, new tab, Cmd+1-9, find, word and line editing (Opt+arrows, Cmd+Backspace) | Rex defaults on the same chords, unbound on a Mac; a WSL server binds them on Alt for the Windows client, whose own defaults differ | Rex's default list; keys not pressed |
+| Split, focus, next/previous pane, zoom, new tab, Cmd+1-9, find, word and line editing (Opt+arrows, Cmd+Backspace) | Rex defaults on the same chords, unbound on a Mac; a WSL server binds them on Alt, and the editing ones on Ctrl and Alt as a Mac does, for the Windows client, whose own defaults differ | Rex's default list; keys not pressed |
 | Tabs: previous/next (Cmd+Left/Right, and Cmd+Up/Down for tabs kept in a column beside the panes), move (Cmd+Shift+Left/Right), rename (Cmd+Shift+L), close (Cmd+Shift+W, the `close_tab` action) | `client.tab.*`; `close_tab` is `session.close_window`, then the tab that moved into the closed one's place is made active (`session.focus_window`), the last tab when the closed one was last,, where the user saw the app select the first tab after a close (2026-11-11; the server alone keeps the neighbour) | key test; Cmd+Up and Cmd+Down pressed in a scratch session, each showed the other tab |
 | Pane resize (Cmd+Ctrl+arrows), break out to a tab (Cmd+Shift+B), fullscreen (Cmd+Enter), Opt+Backspace | `pane.resize` with WezTerm's 5 and 3 (Rex's unit is unverified), `pane.move_to_new_tab`, `client.window.fullscreen.toggle`, `pane.send_key` | keymap loads |
 | Previous/next space (Cmd+Shift+Up/Down) | `session.previous`, `session.next`: a Rex session is what a Herdr space was | keymap loads |

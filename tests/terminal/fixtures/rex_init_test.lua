@@ -685,7 +685,13 @@ case("a WSL server gives the Windows client the Cmd chords on Alt", function()
 	assert(binds["alt+d"].action == "pane.split" and binds["alt+shift+d"].args.direction == "down")
 	assert(binds["alt+]"].action == "pane.focus_next" and binds["alt+["].action == "pane.focus_previous")
 	assert(binds["alt+k"].action == "session.switch" and binds["alt+f"].action == "client.find.open")
-	for _, key in ipairs({ "cmd+e", "cmd+w", "cmd+v" }) do
+	assert(binds["ctrl+alt+shift+left"].action == "pane.focus.left" and binds["ctrl+alt+shift+down"].action == "pane.focus.down")
+	-- Alt is Cmd here, so the tab chords stay Alt and editing moves to Ctrl with it.
+	assert(binds["alt+left"].action == "client.tab.previous" and binds["alt+right"].action == "client.tab.next")
+	assert(press("ctrl+left", "a") == true and press("ctrl+backspace", "a") == true and press("alt+backspace", "a") == true)
+	assert(world.calls[#world.calls - 2] == "write a ^[b" and world.calls[#world.calls - 1] == "write a ^[^?"
+		and world.calls[#world.calls] == "write a ^U")
+	for _, key in ipairs({ "cmd+e", "cmd+w", "cmd+v", "cmd+backspace" }) do
 		assert(binds[key] == nil, key .. " would be Ctrl in the Windows client")
 	end
 	-- Ctrl stays the shell's: only the broadcast mirror holds it, and it passes the key through.
