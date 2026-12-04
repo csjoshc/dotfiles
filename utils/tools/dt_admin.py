@@ -1,4 +1,4 @@
-"""`dt pack`, `dt repo`, `dt vault` and `dt hooks`: argument checks, then one utils/lib/admin.sh action.
+"""`dt guard`, `dt pack`, `dt repo`, `dt vault` and `dt hooks`: argument checks, then one utils/lib/admin.sh action.
 
 The shell library owns the work (logic stays in shell: docs/decisions/setup-packs.md); this module turns paths
 absolute, because admin.sh runs from the repo root, and runs the full setup after `pack add`, so the new pack's
@@ -17,12 +17,14 @@ from typing import Any
 import dt_setup
 
 # The bootstrap.ps1 switch that does each verb on native Windows, which has no bash admin.sh.
-WINDOWS_SWITCH = {"pack": "-AddPack or -RemovePack", "repo": "no switch (macOS only)",
+WINDOWS_SWITCH = {"guard": "no switch (the guard and its hooks run in WSL)",
+                  "pack": "-AddPack or -RemovePack", "repo": "no switch (macOS only)",
                   "vault": "-AddVault, -CaptureVault or -RemoveVault", "hooks": "-GitHooks"}
 
 
 def admin_parser(here: str) -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="dt", description="Register packs, repos and vaults, or install git hooks.")
+    parser = argparse.ArgumentParser(
+        prog="dt", description="Update the agent guard, register packs, repos and vaults, or install git hooks.")
     verbs = parser.add_subparsers(dest="verb", required=True)
 
     def action(group: Any, name: str, help_text: str) -> argparse.ArgumentParser:
@@ -55,6 +57,10 @@ def admin_parser(here: str) -> argparse.ArgumentParser:
     hooks = verbs.add_parser("hooks", help="install this repo's pre-commit hooks (gitleaks, dt after a pull)",
                              description="install this repo's pre-commit hooks (gitleaks, dt after a pull)")
     hooks.add_argument("--dry-run", action="store_true", help="show what would change; change nothing")
+
+    guard = verbs.add_parser("guard", help="update the agent command guard (cc-safety-net)")
+    action(guard.add_subparsers(dest="action", required=True), "update",
+           "install or update cc-safety-net, re-sync its rulebooks and prove it still blocks")
     return parser
 
 
@@ -70,6 +76,8 @@ def admin_argv(args: argparse.Namespace) -> list[str]:
     """The admin.sh action and arguments for parsed args; folder arguments become absolute."""
     if args.verb == "hooks":
         return ["hooks"]
+    if args.verb == "guard":
+        return ["guard-update"]
     name = f"{args.verb}-{args.action}"
     if args.verb == "pack" and args.action == "remove":
         return [name, args.name]

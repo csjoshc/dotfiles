@@ -1,4 +1,4 @@
-"""`dt pack`, `dt repo`, `dt vault` and `dt hooks`: each runs one utils/lib/admin.sh action from the primary checkout.
+"""`dt guard`, `dt pack`, `dt repo`, `dt vault` and `dt hooks`: each runs one utils/lib/admin.sh action from the primary checkout.
 
 The fixture repo (dtcase.DtCase) gets a fake admin.sh and fake bootstrap scripts that log their argv, so
 these tests pin the routing; tests/bootstrap runs the real admin.sh against a throwaway home.
@@ -55,6 +55,21 @@ class AdminTests(DtCase):
 #         result = self.run_dt("pack", "add", str(self.folder), "--no-packages", platform="linux")
 #         self.assertEqual(result.returncode, 0, result.stderr)
 #         self.assertEqual(self.calls(), [f"admin.sh|pack-add {self.folder}", "bootstrap-wsl.sh|--no-packages"])
+
+    def test_guard_update_runs_its_admin_action(self):
+        for args, call in ((["guard", "update"], "guard-update"),
+                           (["guard", "update", "--dry-run"], "--dry-run guard-update")):
+            with self.subTest(args=args):
+                self.log.unlink(missing_ok=True)
+                result = self.run_dt(*args)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.calls(), [f"admin.sh|{call}"])
+
+    def test_guard_update_on_native_windows_says_where_it_runs(self):
+        result = self.run_dt("guard", "update", platform="win32")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("run in WSL", result.stderr)
+        self.assertEqual(self.calls(), [])
 
     def test_a_failed_admin_action_returns_its_code_and_runs_no_setup(self):
         result = self.run_dt("pack", "add", str(self.folder), ADMIN_EXIT="1")

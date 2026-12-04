@@ -3,7 +3,7 @@
 
 `dt` and `dt --json` are read-only. `dt up` applies what changed and is the only writer of the ledger.
 `dt setup` reruns this platform's bootstrap script, which ends by recording through `dt up --record`.
-`dt pack`, `dt repo`, `dt vault` and `dt hooks` run one utils/lib/admin.sh action (dt_admin.py).
+`dt guard`, `dt pack`, `dt repo`, `dt vault` and `dt hooks` run one utils/lib/admin.sh action (dt_admin.py).
 
 Adapters live here (git-aware hasher, ledger reader, check runner, render); the rules live in dt_core.
 Never run this file with python3 -I: that drops the script directory from sys.path and dt_core
@@ -569,12 +569,13 @@ def main(argv: list[str]) -> int:
     here = host_platform.current_host()["runtime"]
     if argv[:1] == ["setup"]:
         return dt_setup.main(argv[1:], here, repo_root, is_primary_checkout)
-    if argv[:1] in (["pack"], ["repo"], ["vault"], ["hooks"], ["remote"]):
+    if argv[:1] in (["guard"], ["pack"], ["repo"], ["vault"], ["hooks"], ["remote"]):
         return dt_admin.main(argv, here, repo_root, is_primary_checkout)
     parser = main_parser()
     args = parser.parse_args(argv)
     if args.hook_args and not args.hook:  # only the git hook passes words, so this one is a mistyped command
-        parser.error(f"unexpected '{args.hook_args[0]}': the first word is up, lint, setup, pack, repo, vault, hooks or remote")
+        parser.error(f"unexpected '{args.hook_args[0]}': the first word is up, lint, setup, guard, pack, repo, "
+                     "vault, hooks or remote")
     if args.hook:
         try:
             silent = hook_is_silent(args.hook_args, repo_root())
