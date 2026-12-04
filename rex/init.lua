@@ -39,7 +39,6 @@ rex.bind("ctrl+" .. CMD .. "+left", "pane.resize", { direction = "left", amount 
 rex.bind("ctrl+" .. CMD .. "+right", "pane.resize", { direction = "right", amount = 5 })
 rex.bind("ctrl+" .. CMD .. "+up", "pane.resize", { direction = "up", amount = 3 })
 rex.bind("ctrl+" .. CMD .. "+down", "pane.resize", { direction = "down", amount = 3 })
-rex.bind("shift+" .. CMD .. "+b", "pane.move_to_new_tab")
 
 -- A Rex session is what a Herdr space or a WezTerm workspace was; Rex's defaults here split up and down.
 rex.bind("shift+" .. CMD .. "+up", "session.previous")
@@ -48,6 +47,10 @@ rex.bind("shift+" .. CMD .. "+down", "session.next")
 rex.bind(CMD .. "+p", "pane.go_to")
 -- Rex's default splits along the longer side here.
 rex.bind(CMD .. "+enter", "client.window.fullscreen.toggle")
+-- Break a pane out into a new tab; the Windows client lacks this action (alt+shift+b below).
+if CMD == "cmd" then
+  rex.bind("shift+" .. CMD .. "+b", "pane.move_to_new_tab")
+end
 
 -- The Mac app's defaults, whose chords the Windows client picks for itself (Ctrl+Shift+T for a new
 -- tab where the Mac has Cmd+T). The overlay binds them on Alt as well; the client's stay as extras.
@@ -61,6 +64,8 @@ if CMD == "alt" then
   rex.bind("alt+]", "pane.focus_next")
   rex.bind("alt+[", "pane.focus_previous")
   rex.bind("alt+shift+enter", "pane.zoom")
+  -- The Windows client has no Move Pane to New Tab; its picker is the nearest action it has.
+  rex.bind("alt+shift+b", "pane.move_to_tab")
   rex.bind("alt+f", "client.find.open")
   rex.bind("alt+k", "session.switch")
   rex.bind("alt+shift+p", "client.palette.toggle")
