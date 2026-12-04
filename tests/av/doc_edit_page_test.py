@@ -7,6 +7,7 @@ cmark-gfm."""
 import json
 from html.parser import HTMLParser
 
+import pytest
 from avlib import board, diff
 from opened import open_page
 from server_support import open_app, own_host, page, tags
@@ -92,25 +93,26 @@ def test_only_a_doc_page_loads_the_edit_client(servers, tmp_path, monkeypatch):
     assert 'id="board-root"' in shell and "/client/edit/" not in shell and "data-rev" not in shell
 
 
-# def test_a_served_doc_carries_the_revision_of_the_bytes_it_shows(servers, tmp_path):
-#     doc = tmp_path / "plan.md"
-#     doc.write_bytes(b"# Plan\n\nOne.\n")
-#     signed = open_page(doc)
-#     # The SHA-256 of those bytes, in hex.
-#     one = "40c9f6da7ea56d0ae851a7114f073945adaf8903e44383452f4111abcdb86a5d"
-#     assert doc_root(served(signed)) == ({"class": "av-doc", "data-rev": one}, "Plan One.")
-#
-#     # Of the bytes as they are on disk, CRLF line ends and all, and of the file as it is at each serve.
-#     doc.write_bytes(b"# Plan\r\n\r\nTwo.\r\n")
-#     two = "d941cd36c83bfc5d8944e1507104b20de828d9b80386fe772f132286ab17d05a"
-#     assert doc_root(served(signed)) == ({"class": "av-doc", "data-rev": two}, "Plan Two.")
-#
-#     # A doc av reads no revision of (its path is a link now) is marked with an empty one, and its page
-#     # still loads the client, which is what says why it is not edited.
-#     kept = tmp_path / "kept.md"
-#     kept.write_bytes(b"# Plan\n\nKept.\n")
-#     doc.unlink()
-#     doc.symlink_to(kept)
-#     linked = served(signed)
-#     assert doc_root(linked) == ({"class": "av-doc", "data-rev": ""}, "Plan Kept.")
-#     assert scripts(linked)[-1] == ("module", f"/p/{signed}/client/edit/main.js")
+@pytest.mark.slow
+def test_a_served_doc_carries_the_revision_of_the_bytes_it_shows(servers, tmp_path):
+    doc = tmp_path / "plan.md"
+    doc.write_bytes(b"# Plan\n\nOne.\n")
+    signed = open_page(doc)
+    # The SHA-256 of those bytes, in hex.
+    one = "40c9f6da7ea56d0ae851a7114f073945adaf8903e44383452f4111abcdb86a5d"
+    assert doc_root(served(signed)) == ({"class": "av-doc", "data-rev": one}, "Plan One.")
+
+    # Of the bytes as they are on disk, CRLF line ends and all, and of the file as it is at each serve.
+    doc.write_bytes(b"# Plan\r\n\r\nTwo.\r\n")
+    two = "d941cd36c83bfc5d8944e1507104b20de828d9b80386fe772f132286ab17d05a"
+    assert doc_root(served(signed)) == ({"class": "av-doc", "data-rev": two}, "Plan Two.")
+
+    # A doc av reads no revision of (its path is a link now) is marked with an empty one, and its page
+    # still loads the client, which is what says why it is not edited.
+    kept = tmp_path / "kept.md"
+    kept.write_bytes(b"# Plan\n\nKept.\n")
+    doc.unlink()
+    doc.symlink_to(kept)
+    linked = served(signed)
+    assert doc_root(linked) == ({"class": "av-doc", "data-rev": ""}, "Plan Kept.")
+    assert scripts(linked)[-1] == ("module", f"/p/{signed}/client/edit/main.js")

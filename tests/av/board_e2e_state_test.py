@@ -56,11 +56,12 @@ def test_the_page_chip_is_read_while_board_json_is_not_served(board):
         server.server_close()
 
 
-# @pytest.mark.pure
-# def test_board_json_is_read_once_the_shell_serves_it(board):
-#     server = shell(board.port + 1, {"tasks": [{"id": "e2e-1", "state": "needs_you"}]})
-#     try:
-#         assert board.state("e2e-1") == "needs_you"
-#     finally:
-#         server.shutdown()
-#         server.server_close()
+@pytest.mark.slow
+@pytest.mark.pure
+def test_board_json_is_read_once_the_shell_serves_it(board):
+    server = shell(board.port + 1, {"tasks": [{"id": "e2e-1", "state": "needs_you"}]})
+    try:
+        assert board.state("e2e-1") == "needs_you"
+    finally:
+        server.shutdown()
+        server.server_close()
