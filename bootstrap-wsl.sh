@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Linux-first Ubuntu WSL2 setup behind the native WezTerm frontend.
 set -euo pipefail
-DRY=0 HOOKS=0 SYNC=1 INCOMPLETE=0 LOCAL_LLM=0 NO_PACKAGES=0
-usage() { printf '%s\n' 'usage: bootstrap-wsl.sh [--dry-run] [--no-packages] [--no-sync] [--agent-hooks] [--local-llm]' 'After the first run: dt setup reruns it; dt pack, dt vault and dt hooks do the rest; dt shows status'; }
+DRY=0 HOOKS=0 SYNC=1 INCOMPLETE=0 LOCAL_LLM=0 NO_PACKAGES=0 REX=0
+usage() { printf '%s\n' 'usage: bootstrap-wsl.sh [--dry-run] [--rex] [--no-packages] [--no-sync] [--agent-hooks] [--local-llm]' 'After the first run: dt setup reruns it; dt pack, dt vault and dt hooks do the rest; dt shows status'; }
 bad() { printf '%s\n' "$*" >&2; usage >&2; exit 2; }
 while (($#)); do
   # shellcheck disable=SC2034  # DRY is read by utils/lib/common.sh and linux/wsl/packages.sh
   case $1 in
     --dry-run) DRY=1 ;;
+    --rex) REX=1 ;;
     --no-packages) NO_PACKAGES=1 ;;
     --no-sync) SYNC=0 ;;
     --agent-hooks) HOOKS=1 ;;
@@ -26,6 +27,12 @@ wsl_platform
 [[ -f $REPO/linux/wsl/config.sh ]] || { echo 'WSL configuration module missing; checkout the complete bootstrap repository' >&2; exit 1; }
 . "$REPO/linux/wsl/config.sh"
 wsl_configure
+# Rex is a la carte (BOM.md): its config link is the opt-in, and the Linux server reads it.
+if ((REX)); then
+  . "$REPO/utils/lib/status.sh"
+  . "$REPO/utils/lib/rex.sh"
+  rex_setup
+fi
 # Keep the inference endpoint profile available on every WSL machine; model files remain opt-in.
 link_to "$REPO/llm/local_llm.py" "$HOME/.local/bin/qwen-38" backup
 link_to "$REPO/llm/local_llm.py" "$HOME/.local/bin/qwen-38-llama" backup

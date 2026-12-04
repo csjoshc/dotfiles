@@ -30,7 +30,7 @@ dt pack add (macOS) [-h] [--dry-run] [--order NN] [--wezterm] [--rex] [--orca] [
 register a pack folder, then rerun the full setup to install it
 
 ```text
-dt pack add (WSL) [-h] [--dry-run] [--order NN] [--no-packages] [--no-sync] [--agent-hooks] [--local-llm] dir
+dt pack add (WSL) [-h] [--dry-run] [--order NN] [--rex] [--no-packages] [--no-sync] [--agent-hooks] [--local-llm] dir
 ```
 
 | Flag | Argument | Meaning |
@@ -38,6 +38,7 @@ dt pack add (WSL) [-h] [--dry-run] [--order NN] [--no-packages] [--no-sync] [--a
 | `--dry-run` |  | show what would change; change nothing |
 | `dir` | positional | the pack folder (laid out as in utils/lib/packs.sh) |
 | `--order` | `NN` | two-digit install order (default 50) |
+| `--rex` |  | setup: set up the Rex frontend (opt-in) |
 | `--no-packages` |  | setup: skip apt and tool installs |
 | `--no-sync` |  | setup: skip the skill and MCP sync phase |
 | `--agent-hooks` |  | setup: also apply the agent notify hooks |

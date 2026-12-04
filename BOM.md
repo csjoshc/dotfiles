@@ -382,6 +382,28 @@ Facts that do not fit a step:
 - The diff review (Cmd+Shift+V) runs the reviewr plugin's `herdr-reviewr` from `~/.local/bin` (WezTerm above installs it); without it the action says how to install it.
 - Agent status needs no setup: the hooks below already call `wezterm-notify`, which hands a Rex pane to `rex/notify.sh`.
 
+## Rex (opt-in, Windows client with a WSL server)
+
+The Windows Rex client (alpha) renders the sessions of a Linux Rex server running in WSL; there is no Windows server.
+The server runs the same POSIX code as the Mac (`rex/init.lua`, `wsl/rex_commands.py`, `rex/notify.sh`), and the client reaches it over SSH.
+Use this instead of a native Windows server: clone, fan-out and the agent jumps read Linux PIDs and working directories, which a Windows process cannot see.
+A plain `./bootstrap.sh` in WSL does none of it; `dt setup --rex` does the config link (step 5).
+
+1. In WSL, install the preview as the login account. The release JSON is `https://blob.superlogical.com/api/releases/rex/preview`: download the linux amd64 tarball, check its sha256 and `install -m 0755 rex ~/.local/bin/rex`.
+   `rex config check` names `~/.config/rex/init.lua` as the config it reads, and `rex server status` prints the server revision.
+2. `rex server install` writes `rex.socket` and `rex.service` under `~/.config/systemd/user`, enables the socket and enables linger for the account.
+   Expect `rex.socket` enabled and active, `systemctl --user status rex.service` clean, and `rex --timeout 30s server status` to answer.
+   `dt` reports the unit, the restart policy and linger as `linux-rex`.
+3. Authorize the Windows key for WSL's sshd. On Windows, if `%USERPROFILE%\.ssh` has no key, `ssh-keygen -t ed25519 -f "$env:USERPROFILE\.ssh\id_ed25519" -N '""'` makes one, then `ssh-add` loads it into the Windows ssh-agent (Settings > Remote Hosts uses the System agent, so a key that is only on disk is not offered).
+   Append the public key to `~/.ssh/authorized_keys` in WSL, with the directory at 700 and the file at 600.
+   Add the WSL host key to the Windows `known_hosts`; the client does not ask to accept one.
+4. WSL must use mirrored networking, or Windows cannot reach its sshd on `127.0.0.1:22`: `.wslconfig` holds `networkingMode=mirrored`, then `wsl --shutdown` and start it again.
+   From Windows, `ssh -o BatchMode=yes me@127.0.0.1 true` exits 0 once the key and host key are in place.
+5. In WSL, `dt setup --rex` links `rex/init.lua` to `~/.config/rex/init.lua`, the file the Linux server reads, and checks and reloads it (`rex/cli.sh` finds `rex` on `PATH` there).
+   The app settings and theme import are the Mac app's and are skipped on Linux: in the Windows client, set the font, the tabs in a column beside the panes and copy-on-select by hand (Settings).
+6. In the client, Settings > Remote Hosts > Add Remote Host `ssh://me@127.0.0.1`, open a session and check that it types, splits and reloads the config.
+   The Windows client sends Ctrl where the Mac chords name Cmd; an Alt-chord overlay that keeps Ctrl for the shell is planned, not built, so the shell's own Ctrl bindings win until then (`PARITY.md`, "Rex (opt-in)").
+
 ## Orca (opt-in, Mac)
 
 Orca is a window around the Herdr client: one terminal runs Herdr and a browser tab beside it shows `av` pages (`PARITY.md`, "Orca (opt-in host)").

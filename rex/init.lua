@@ -45,8 +45,20 @@ rex.bind("shift+pagedown", "client.scroll.page_down")
 -- multiline composer) are bound with the broadcast keys at the end: those send their bytes always.
 
 local TERMINAL = "com.superlogical.terminal"
--- python3 on the server's PATH is Apple's 3.9; this is the interpreter wezterm/lib/platform.lua names.
-local PYTHON = os.getenv("HOME") .. "/.local/bin/python3.12"
+-- The same file runs on a Mac and, as the server a remote client attaches to, on Linux. Only the
+-- interpreter, the clipboard tool and the watcher differ between the two.
+local function platform()
+	if os.getenv("REX_PLATFORM") then
+		return os.getenv("REX_PLATFORM")
+	end
+	local result = rex.exec({ "uname", "-s" })
+	local name = (result and result.ok and result.stdout or ""):match("^%s*(%S+)") or ""
+	return name == "Linux" and "linux" or "darwin"
+end
+local PLATFORM = platform()
+-- python3 on a Mac server's PATH is Apple's 3.9; this is the interpreter wezterm/lib/platform.lua
+-- names, and lib/python_runtime.py picks the same two (Linux takes the distro's).
+local PYTHON = PLATFORM == "linux" and "/usr/bin/python3" or os.getenv("HOME") .. "/.local/bin/python3.12"
 -- The checkout this file is linked from, so a worktree's init.lua runs that worktree's helpers.
 local resolved = rex.exec({ "realpath", (debug.getinfo(1, "S").source:gsub("^@", "")) })
 local REPO = resolved and resolved.ok and resolved.stdout:match("^(.*)/rex/[^/]*%s*$")
@@ -659,12 +671,19 @@ rex.action({
 			rex.client.queue("pane.paste")
 			return
 		end
-		local clipboard = rex.exec({ "pbpaste" })
-		if not (clipboard and clipboard.ok) then
-			error("broadcast: cannot read the clipboard", 0)
+		local text
+		if PLATFORM == "linux" then
+			-- The pane is on this server; the clipboard is the Windows one, which the helper reads.
+			text = helper({ "read-clipboard" }).text
+		else
+			local clipboard = rex.exec({ "pbpaste" })
+			if not (clipboard and clipboard.ok) then
+				error("broadcast: cannot read the clipboard", 0)
+			end
+			text = clipboard.stdout
 		end
 		for _, block in ipairs(blocks) do
-			rex.call("block.event", { session_id = ctx.session_id, block_id = block, event = { type = "paste", payload = { text = clipboard.stdout } } })
+			rex.call("block.event", { session_id = ctx.session_id, block_id = block, event = { type = "paste", payload = { text = text } } })
 		end
 	end,
 })
@@ -734,9 +753,14 @@ local function start_watcher()
 		return
 	end
 	-- The server's PATH has no `rex`, and its own executable is the CLI. A server started by bare
-	-- name gets the app's copy; when that is absent the start below fails and nothing runs.
+	-- name gets the app's copy on a Mac, or the installed one on Linux; when that is absent the start
+	-- below fails and nothing runs.
 	if binary:sub(1, 1) ~= "/" then
-		binary = os.getenv("HOME") .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+		if PLATFORM == "linux" then
+			binary = os.getenv("HOME") .. "/.local/bin/rex"
+		else
+			binary = os.getenv("HOME") .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+		end
 	end
 	-- One watcher per user, found by its command line and not a pid file: there is no state to go
 	-- stale and no recycled pid to end by mistake, and a copy left by another checkout goes too.
@@ -746,7 +770,7 @@ local function start_watcher()
 	-- 0.1.0-preview.14; the docs promise it only for `rex events`). REX_AUTOSTART=0 keeps a watcher
 	-- that outlives its server from starting a new one.
 	rex.exec.start({ binary, "do", REPO .. "/rex/watch.lua", "--all" },
-		{ detach = true, stdout = false, stderr = false, env = { REX_AUTOSTART = "0" } })
+		{ detach = true, stdout = false, stderr = false, env = { REX_AUTOSTART = "0", REX_PLATFORM = PLATFORM } })
 end
 start_watcher()
 -- End of the watcher block. -------------------------------------------------------------------

@@ -56,6 +56,17 @@ def copy_text(text):
     subprocess.run(command, input=text, encoding="utf-8", capture_output=True, check=True, timeout=10)
 
 
+def read_text() -> str:
+    """The clipboard's text. A server on another host reads that host's clipboard, not the client's."""
+    if sys.platform == "darwin":
+        command = ["pbpaste"]
+    elif os.environ.get("WSL_DISTRO_NAME"):
+        command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "Get-Clipboard -Raw"]
+    else:
+        raise ValueError("clipboard reads require macOS or Windows/WSL")
+    return subprocess.run(command, encoding="utf-8", capture_output=True, check=True, timeout=10).stdout
+
+
 class Client:
     def __init__(self, env=None):
         self.env = dict(os.environ if env is None else env)

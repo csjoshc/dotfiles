@@ -159,6 +159,8 @@ fake.exec = setmetatable({
 	__call = function(_, argv, opts)
 		if argv[1] == "realpath" then
 			return { ok = true, stdout = "/repo/rex/init.lua\n" }
+		elseif argv[1] == "uname" then
+			return { ok = true, stdout = world.uname or "Darwin\n" }
 		elseif argv[1] == "pbpaste" then
 			return { ok = true, stdout = "clip" }
 		elseif argv[1] == "sh" then
@@ -655,6 +657,16 @@ case("a check, a trial run or an unreadable parent leaves the watcher alone", fu
 	loaded_by("")
 	loaded_by(nil)
 	same({})
+end)
+
+-- The same file is the server behind a remote client on Linux: the distro interpreter and the
+-- installed CLI, not the Mac app's.
+case("a Linux server runs the distro interpreter and finds the installed rex for the watcher", function()
+	world.uname = "Linux\n"
+	loaded_by("rex\nrex server run --listen unix:///run/server.sock\n501\n")
+	assert(#world.calls == 2 and world.calls[2]:find("^watch /home/me/%.local/bin/rex|do|/repo/rex/watch%.lua|%-%-all"), world.calls[2])
+	run("shortcut_help", "a")
+	assert(world.calls[3]:find("/usr/bin/python3 %-B /repo/wsl/rex_commands%.py shortcuts s a client"), world.calls[3])
 end)
 
 print("ok " .. count)
