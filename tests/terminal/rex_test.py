@@ -49,12 +49,12 @@ def test_watch_lua_notifies_once_per_wait_and_follows_the_shared_appearance(tmp_
     assert result.stdout.startswith("ok ")
 
 
-# @pytest.mark.e2e
-# @pytest.mark.skipif(not REX, reason="Rex not installed")
-# def test_rex_accepts_the_config():
-#     result = subprocess.run([str(REX), "config", "check", str(INIT)], capture_output=True, text=True, timeout=30)
-#     assert result.returncode == 0, result.stdout + result.stderr
-#     assert not [line for line in (result.stdout + result.stderr).splitlines() if line.startswith(("error", "warning"))]
+@pytest.mark.e2e
+@pytest.mark.skipif(not REX, reason="Rex not installed")
+def test_rex_accepts_the_config():
+    result = subprocess.run([str(REX), "config", "check", str(INIT)], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not [line for line in (result.stdout + result.stderr).splitlines() if line.startswith(("error", "warning"))]
 
 
 @pytest.mark.pure
