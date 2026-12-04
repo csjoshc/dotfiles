@@ -1,6 +1,6 @@
 """Status checks registrations without starting installed agents or user callbacks."""
 
-from test_harness import HarnessCase
+from harness_case import HarnessCase
 
 
 class TestGuardStatus(HarnessCase):
