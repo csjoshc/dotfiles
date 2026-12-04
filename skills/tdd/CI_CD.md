@@ -22,7 +22,8 @@ A commit that changes `av/web/src/` also needs a passing log of the board UI smo
 For these commits the affected Vitest units must also pass: they are impact units, so the scoped run covers them.
 The full `tests/run.sh --strict` run happens at most once per PR, before the merge, and only when the user asks for it.
 There is no map from paths to tests to keep; the folder-level target (deep modules, mocks only at the folder interface) is a target, measured by `coupling`.
-The `suite-budget` pre-push hook runs `tdd budget`, which fails a suite whose commented-out tests grew past `tests/suite-budget.toml`; `tdd fast` checks the same count and runs `tests/run.sh --fast --all`, the whole fast tier, under its time ceiling (60 s, 300 s on the Pi 400).
+The `suite-budget` pre-push hook runs `tdd budget`, which fails a suite whose commented-out tests grew past `tests/suite-budget.toml`, and refuses a ceiling above the same count on `origin/main`; `tdd fast` checks the same count and runs `tests/run.sh --fast --all`, the whole fast tier, under its time ceiling (60 s, 300 s on the Pi 400).
+The rules behind a gate of this shape are in [TEST_CRAFT.md](TEST_CRAFT.md#suite-gates-and-ratchets).
 
 ---
 

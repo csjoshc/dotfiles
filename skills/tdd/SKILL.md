@@ -28,7 +28,8 @@ Four properties, each checkable in any language:
   A test that needs a real service is an integration test: give each worker its own instance or a separate suite.
   Prove it in parallel and in random order; a test that passes only serially has a hidden shared resource.
 - **Checked like production code.** Tests live in a language the repo lints and type-checks, under the same gates, with a runner that reports each test by name.
-  A hand-rolled harness that counts exit codes (shell `check` helpers over `grep -q`) turns a typo, an unset variable or a missing tool into a silent pass or one opaque failure.
+  A counting gate gets the same proof: [TEST_CRAFT.md](TEST_CRAFT.md#suite-gates-and-ratchets).
+  A hand-rolled harness counting exit codes (`grep -q` helpers) turns a typo, an unset variable or a missing tool into a silent pass or one opaque failure.
 - **Selectable.** Each test runs alone by path and name, and its setup lives in fixtures, never in an earlier test, so the loop runs only what a change touches.
   A changed-files mode reruns the tests whose inputs changed; take the inputs from what each test read when it last passed (`test-impact`), not from a hand-kept map of paths to tests, which drifts and goes wide.
   Time the loop on a source edit, not a test-only edit: under such a map a broad `git/*` cover sent a one-file `git/tidy.py` edit to every shell suite and the 166 s skills run (https://github.com/csjoshc/dotfiles/pull/118).

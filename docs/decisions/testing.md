@@ -545,3 +545,17 @@ Rejected: keeping the fast log as a second path (ambiguity about which evidence 
 definitions of "the tests this change reaches"); scoping the suites by path (suites are coarser than units, so
 a wsl change would still run the Mac suites); a static map from paths to tests (a second list to keep in step
 with the units, which record their own inputs).
+
+## The disabled count has no blind spot, and its ceiling may not rise (2026-12-04)
+
+`tdd budget` counted `tests/**/*.py` and `skills/**/*.py`, and git's pathspec `**/` requires a directory, so a test file sitting directly in `tests/` was never read.
+Ten parked cases hid there in `tests/terminal_bindings_test.py`: the gate read 3,015 while the tree held 3,025.
+The same number could be raised by the change that raised the count, which is what #872 did when it commented out three superseded tests and set the ceiling to 3,015.
+
+**Decision:** the gate counts `tests/*.py` and `skills/*.py` as well, and it compares the ceiling with the same count on `origin/main`: a ceiling above the base count fails, so a change may lower it as cases go live or away, never raise it.
+`tests/suite-budget.toml` moves to the true count, 3,025, in the same change, and the increase is a measurement correction rather than a policy rise.
+A checkout with no `origin/main` counts no base and checks only the working tree, so an offline clone still runs the gate.
+
+The parked-test program ends at `max_disabled_cases = 0`; this entry makes the number the gate reports the number the tree holds, and closes the two ways a change could hide a case.
+
+Rejected: keeping the recursive glob and naming the direct files one by one (a second list to keep in step with the tree); comparing against the base ceiling rather than the base count (a raised ceiling then justifies the next one).
