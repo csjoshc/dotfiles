@@ -53,7 +53,7 @@ def write_log(root: Path, name: str, tree: str = TREE, command: str = "tests/run
     ("wsl", False),
     ("windows", False),
     ("skills/hooks/adapters/omp/merge-gate.test.ts", False),
-    ("av/web/src/App.test.jsx", True),
+    ("av/web/src/fixture-board.test.jsx", True),
 ])
 def test_no_log_covers_a_stale_unit(tmp_path, unit, touches_board):
     write_log(tmp_path, "fast", command=FAST, body="pass bootstrap 20s\n")

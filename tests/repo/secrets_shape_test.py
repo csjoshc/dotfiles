@@ -3,6 +3,7 @@
 Every key sample here is built at runtime, so a literal key added to this file fails the scan too.
 """
 
+import subprocess
 from pathlib import Path
 
 import repo_scan
@@ -27,14 +28,15 @@ def test_the_repo_has_no_secret_shaped_strings():
 DELIMITERS = {"line-start": "", "quote": '"', "equals": "=", "colon": ":"}
 
 
-# @pytest.mark.parametrize("sample, flagged", [
-#     pytest.param(f"x ghp_{'a' * 30}", True, id="ghp_-after-space"),
-#     # A key prefix must start a token; task-* CSS classes contain the substring sk-.
-#     pytest.param(f"task-{'a' * 30}", False, id="css-class"),
-#     *(pytest.param(f"{before}{prefix}{'a' * 30}", True, id=f"{prefix}after-{name}")
-#       for prefix in ("ghp_", "sk-") for name, before in DELIMITERS.items()),
-# ])
-# def test_the_shape_pattern_flags_a_key_only_where_a_token_starts(sample: str, flagged: bool):
-#     # red-first: exempt characterization of the retired shell secrets suite
-#     found = subprocess.run(["grep", "-qE", SHAPES], input=f"{sample}\n", text=True, timeout=30)
-#     assert found.returncode == (0 if flagged else 1)
+def test_the_shape_pattern_flags_a_key_only_where_a_token_starts():
+    # red-first: exempt characterization of the retired shell secrets suite
+    samples = ["x ghp_" + "a" * 30, "task-" + "a" * 30]
+    samples.extend(f"{before}{prefix}{'a' * 30}"
+                   for prefix in ("ghp_", "sk-") for before in DELIMITERS.values())
+    found = subprocess.run(
+        ["grep", "-nE", SHAPES], input="\n".join(samples) + "\n",
+        capture_output=True, text=True, timeout=5, check=True,
+    )
+    assert [int(line.partition(":")[0]) for line in found.stdout.splitlines()] == [
+        1, *range(3, len(samples) + 1),
+    ]
