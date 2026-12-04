@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -154,41 +155,41 @@ class RemoteAlias(unittest.TestCase):
                     delegate.assert_not_called()
 
 
-# class ProcessBoundary(unittest.TestCase):
-#     def test_timeout_terminates_child_and_descendant(self):
-#         with tempfile.TemporaryDirectory(prefix="dt tree ") as temporary, socket.socket() as listener:
-#             listener.bind(("127.0.0.1", 0))
-#             listener.listen()
-#             listener.settimeout(10)
-#             descendant = ("import socket,sys; "
-#                           "s=socket.create_connection(('127.0.0.1',int(sys.argv[1]))); s.settimeout(30); s.recv(1)")
-#             # The parent exits well before the descendant's own 30 s recv timeout, so a kill that
-#             # does nothing leaves the connection open and the assertion below fails.
-#             parent = ("import subprocess,sys,time;subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2]]);"
-#                       "time.sleep(5)")
-#             real_wait = subprocess.Popen.wait
-#             connection = None
+class ProcessBoundary(unittest.TestCase):
+    def test_timeout_terminates_child_and_descendant(self):
+        with tempfile.TemporaryDirectory(prefix="dt tree ") as temporary, socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            listener.settimeout(10)
+            descendant = ("import socket,sys; "
+                          "s=socket.create_connection(('127.0.0.1',int(sys.argv[1]))); s.settimeout(30); s.recv(1)")
+            # The parent exits well before the descendant's own 30 s recv timeout, so a kill that
+            # does nothing leaves the connection open and the assertion below fails.
+            parent = ("import subprocess,sys,time;subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2]]);"
+                      "time.sleep(5)")
+            real_wait = subprocess.Popen.wait
+            connection = None
 #
-#             def wait_after_start(proc, timeout=None):
-#                 nonlocal connection
-#                 # Accept before starting the timeout; EOF later proves the descendant exited.
-#                 if timeout is not None and connection is None:
-#                     connection, _ = listener.accept()
-#                     self.addCleanup(connection.close)
-#                 return real_wait(proc, timeout)
+            def wait_after_start(proc, timeout=None):
+                nonlocal connection
+                # Accept before starting the timeout; EOF later proves the descendant exited.
+                if timeout is not None and connection is None:
+                    connection, _ = listener.accept()
+                    self.addCleanup(connection.close)
+                return real_wait(proc, timeout)
 #
-#             with mock.patch.object(subprocess.Popen, "wait", wait_after_start):
-#                 result = dt.run([sys.executable, "-c", parent, descendant, str(listener.getsockname()[1])],
-#                                 temporary, 0.2)
-#             self.assertIsNotNone(connection, "the descendant did not connect before the timeout")
-#             self.assertFalse(result["ok"])
-#             self.assertTrue(result["timed_out"])
-#             assert connection is not None
-#             connection.settimeout(5)
-#             try:
-#                 self.assertEqual(connection.recv(1), b"", "the descendant survived the timeout")
-#             except ConnectionResetError:
-#                 pass  # Windows taskkill resets the socket instead of sending EOF.
+            with mock.patch.object(subprocess.Popen, "wait", wait_after_start):
+                result = dt.run([sys.executable, "-c", parent, descendant, str(listener.getsockname()[1])],
+                                temporary, 0.2)
+            self.assertIsNotNone(connection, "the descendant did not connect before the timeout")
+            self.assertFalse(result["ok"])
+            self.assertTrue(result["timed_out"])
+            assert connection is not None
+            connection.settimeout(5)
+            try:
+                self.assertEqual(connection.recv(1), b"", "the descendant survived the timeout")
+            except ConnectionResetError:
+                pass  # Windows taskkill resets the socket instead of sending EOF.
 
 
 # @unittest.skipUnless(sys.platform == "linux", "requires Linux; Windows gate uses real wsl.exe")
