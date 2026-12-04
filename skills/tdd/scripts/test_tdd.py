@@ -17,7 +17,8 @@ REPO = HERE.parents[2]
 
 def budget(**overrides: object) -> tdd.Budget:
     values: dict[str, object] = {"max_disabled_cases": 2, "max_fast_seconds": 60.0,
-                                 "max_fast_seconds_board": 300.0}
+                                 "max_fast_seconds_board": 300.0, "max_strict_seconds": 240.0,
+                                 "max_strict_seconds_board": 1200.0}
     values.update(overrides)
     return tdd.Budget(**values)  # type: ignore[arg-type]
 
@@ -25,7 +26,8 @@ def budget(**overrides: object) -> tdd.Budget:
 def test_the_budget_file_loads_every_ceiling():
     loaded = tdd.load_budget(REPO / "tests/suite-budget.toml")
     assert loaded.max_disabled_cases >= 0
-    assert 0 < loaded.max_fast_seconds < loaded.max_fast_seconds_board
+    assert 0 < loaded.max_fast_seconds < loaded.max_strict_seconds < loaded.max_strict_seconds_board
+    assert loaded.max_fast_seconds < loaded.max_fast_seconds_board
 
 
 def test_a_missing_ceiling_fails(tmp_path: Path):
@@ -38,8 +40,16 @@ def test_a_missing_ceiling_fails(tmp_path: Path):
 def test_a_case_count_is_no_longer_a_ceiling(tmp_path: Path):
     path = tmp_path / "budget.toml"
     path.write_text("max_disabled_cases = 0\nmax_fast_seconds = 60\nmax_fast_seconds_board = 300\n"
-                    "max_cases = 10\n")
+                    "max_strict_seconds = 240\nmax_strict_seconds_board = 1200\nmax_cases = 10\n")
     with pytest.raises(tdd.BudgetError, match="unknown keys max_cases"):
+        tdd.load_budget(path)
+
+
+def test_a_loop_ceiling_above_the_merge_ceiling_is_refused(tmp_path: Path):
+    path = tmp_path / "budget.toml"
+    path.write_text("max_disabled_cases = 0\nmax_fast_seconds = 300\nmax_fast_seconds_board = 1200\n"
+                    "max_strict_seconds = 240\nmax_strict_seconds_board = 1200\n")
+    with pytest.raises(tdd.BudgetError, match="max_fast_seconds <= max_strict_seconds"):
         tdd.load_budget(path)
 
 
@@ -88,6 +98,15 @@ def test_the_board_gets_a_longer_ceiling():
     assert over and "300.1s > 300s on the Pi 400" in over[0]
 
 
+def test_the_strict_run_over_its_ceiling_fails():
+    assert tdd.check_strict(240.0, budget()) == []
+    over = tdd.check_strict(240.1, budget())
+    assert over and "tests/run.sh --strict took 240.1s > 240s on this machine" in over[0]
+    assert tdd.check_strict(1199.0, budget(), board=True) == []
+    board = tdd.check_strict(1200.5, budget(), board=True)
+    assert board and "1200.5s > 1200s on the Pi 400" in board[0]
+
+
 def test_a_pi_400_reads_as_the_board(tmp_path: Path):
     model = tmp_path / "model"
     model.write_text("Raspberry Pi 400 Rev 1.0\n")
@@ -122,3 +141,17 @@ def test_a_passing_fast_run_reports_and_passes():
 def test_a_passing_fast_run_over_the_ceiling_fails():
     ticks = iter([0.0, 120.0])
     assert tdd.run_fast(budget(), lambda: 0, lambda: next(ticks)) == 1
+
+
+def test_a_passing_strict_run_reports_and_passes():
+    ticks = iter([0.0, 150.0])
+    assert tdd.run_strict(budget(), lambda: 0, lambda: next(ticks)) == 0
+
+
+def test_a_strict_run_over_its_ceiling_fails():
+    ticks = iter([0.0, 300.0])
+    assert tdd.run_strict(budget(), lambda: 0, lambda: next(ticks)) == 1
+
+
+def test_a_failing_strict_run_returns_its_code():
+    assert tdd.run_strict(budget(), lambda: 2, lambda: 0.0) == 2

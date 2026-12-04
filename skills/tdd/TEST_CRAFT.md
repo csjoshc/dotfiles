@@ -112,13 +112,14 @@ At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms
 
 A test buys its place in the loop the same way whether it is new, moved between files, refactored or restored from a parked block. Settle these before writing it, and report the numbers in the PR that adds or moves it:
 
-1. **Tier.** Pure and in process first; a component test (jsdom) for client state; a contract test at a script, route or CLI boundary; a real browser, terminal or container only when no combination of those three can see the behaviour, with that reason on the test.
+1. **Tier.** Pure and in process first; a component test (jsdom) for client state; a contract test at a script, route or CLI boundary; a real browser, terminal or container only when no combination of those three can see the behaviour, with that reason on the test. A restored block gets this verdict at triage, before it is uncommented, not after a PR has spent the time.
 2. **Setup.** Batch calls into one process, build a fixture once per module or run, and assert several fields of one spent state instead of rebuilding it. Keep one test per case when the setup costs less than the assertion: in `tests/skills_shared/side_pane_test.py` the fixture is two file writes and the launch is the cost, so its cases stay separate.
 3. **Mount.** Fixtures, temp dirs and build output on the native filesystem; a tier timed on a network or Windows mount is the mount's time, and `tests/run.sh` refuses one.
 4. **Blast radius.** The unit reads the module it tests and the artifacts it asserts, not a directory listing or a shared conftest: `test-impact inputs <file>` prints what it reads, and a file added to a directory it read reruns it.
 5. **Shape.** Rows go into a table, not one test per row; the file stays under the length ratchet and out of the god-file range (`cleanup tree` names hubs, leaves and complexity hotspots).
 6. **Marks.** `pure` when it starts no process, `slow` over 1 s or when it needs hooks, a server, a clock or an installer, `timing` for a wall-clock window. An unmarked cheap test never joins the edit loop.
    Check what runs the file first: one a shell suite also runs under bare `python3 -I` (`tests/suites/wezterm.sh` runs `tests/terminal_bindings_test.py` so) may import nothing outside the stdlib and stays unmarked, and marking it breaks that run instead of costing nothing.
+7. **Budget.** A folder PR times its slowest suite before and after, adds at most 2 s there, and stops at the 40 s working target (the gate stays 60 s) so tiering happens before more cases arrive. The merge-time run is capped separately: e2e restorations spend `max_strict_seconds` in `tests/suite-budget.toml`, enforced by `tdd strict`, and a folder PR reports that number too.
 
 ---
 
