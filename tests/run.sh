@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034 # suite files under tests/suites read and set the shared variables
 # Entry point for every test in this repo. Eight suites, in order:
-#   bootstrap  dt lint, then one pytest run (pyproject testpaths): bootstrap.sh,
+#   bootstrap  dt lint, then two pytest runs (pyproject testpaths; the e2e tier apart): bootstrap.sh,
 #              utils/lib/, harness/ and the shared config, against throwaway homes. No terminal emulator
 #              involved; they need bash, git, python3, jq and uv (skipped as missing without uv).
 #   iterm2     iterm2/tests: Dynamic Profile, daemon against a fake API, notify dual-mode, installer.
