@@ -20,6 +20,18 @@ drive_letters = unittest.skipUnless(os.name == 'nt', "feeds a C:\\ path into -Ad
 
 
 class HostTests(unittest.TestCase):
+    def test_wsl_unc_checkout_detection(self):
+        if not shutil.which("pwsh"):
+            self.skipTest("PowerShell is unavailable")
+        script = (f". '{ROOT / 'windows/lib/host.ps1'}'; "
+                  "'\\\\wsl.localhost\\Ubuntu-24.04\\home\\me\\dotfiles', "
+                  "'\\\\wsl$\\Ubuntu-24.04\\home\\me\\dotfiles', "
+                  "'C:\\Users\\Me\\dotfiles' | ForEach-Object { Test-BootstrapWslCheckout $_ }")
+        result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
+                                text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), ["True", "True", "False"])
+
     def test_git_guard_links_use_relative_targets(self):
         if not shutil.which("pwsh"):
             self.skipTest("PowerShell is unavailable")

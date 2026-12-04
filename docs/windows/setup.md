@@ -20,7 +20,10 @@ pwsh -ExecutionPolicy Bypass -File windows\install-wezterm.ps1 -AgentHooks  # wr
 
 It installs WezTerm nightly and Git via winget, creates a directory junction at `%USERPROFILE%\.config\wezterm` pointing to the repo's `wezterm/` directory (no developer mode required), and adds an empty `local.lua`.
 Junctions at `%USERPROFILE%\.config\herdr` and `%USERPROFILE%\.config\wsl` point to the repo's `herdr/` and `wsl/` directories: a junction's `..` is lexical on Windows, so the config reaches those folders only through them.
-If a real directory exists at one of these paths it is moved aside.
+When the source is in WSL, the same junctions point to the runtime assets under `%LOCALAPPDATA%\dotfiles\terminal`.
+The installer preserves `local.lua` and the frontend selection when it refreshes those assets.
+WezTerm runs its Linux helpers from the WSL checkout.
+If a real directory exists at one of the junction paths it is moved aside.
 `-Check` reports agent hooks; `-AgentHooks` installs them.
 
 ## Entry points
