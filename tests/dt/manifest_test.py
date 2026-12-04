@@ -1,10 +1,12 @@
 """The checkout's manifest (every */component.json fragment merged with components.json): it
 validates, owns what it runs and ships, and runs every utils/lib/check.sh name."""
+import os
 import re
 import sys
+from functools import cache
 
 import pytest
-from dtcase import ROOT, real_manifest
+from dtcase import ROOT, load_dt, real_manifest
 
 sys.path.insert(0, str(ROOT / "utils" / "tools"))
 import dt_core  # noqa: E402
@@ -12,10 +14,12 @@ import dt_core  # noqa: E402
 pytestmark = pytest.mark.pure
 
 
+@cache
 def manifest() -> dict:
     return real_manifest()
 
 
+@cache
 def entries() -> list[dict]:
     """Validated entries: a string check or installed is expanded to its check.sh argv."""
     return dt_core.validate_manifest(manifest())
@@ -25,65 +29,65 @@ def test_real_manifest_validates():
     assert len(entries()) >= 20
 
 
-# @pytest.mark.parametrize("platform,supported", [("mac", True), ("linux", True), ("wsl", True), ("windows", False)])
-# def test_av_runtime_can_be_checked_and_repaired_on_its_supported_hosts(monkeypatch, platform, supported):
-#     dt = load_dt()
-#     monkeypatch.setattr(dt.host_platform, "current_host", lambda: {"runtime": platform})
-#     by_id = {entry["id"]: entry for entry in entries()}
-#     for name in ("av", "av-runtime"):
-#         result = dt.observe_entry(by_id[name], str(ROOT), True, lambda: [])
-#         assert ("skip" not in result) == supported
-#     assert by_id["av-runtime"]["apply"] == ["python3", "-B", "av/runtime.py", "--install"]
+@pytest.mark.parametrize("platform,supported", [("mac", True), ("linux", True), ("wsl", True), ("windows", False)])
+def test_av_runtime_can_be_checked_and_repaired_on_its_supported_hosts(monkeypatch, platform, supported):
+    dt = load_dt()
+    monkeypatch.setattr(dt.host_platform, "current_host", lambda: {"runtime": platform})
+    by_id = {entry["id"]: entry for entry in entries()}
+    for name in ("av", "av-runtime"):
+        result = dt.observe_entry(by_id[name], str(ROOT), True, lambda: [])
+        assert ("skip" not in result) == supported
+    assert by_id["av-runtime"]["apply"] == ["python3", "-B", "av/runtime.py", "--install"]
 
 
-# def test_real_manifest_argv_scripts_inside_owns():
-#     checked = 0
-#     for entry in entries():
-#         if not entry["owns"]:
-#             continue
-#         for key in ("check", "apply"):
-#             for arg in entry.get(key) or []:
-#                 rel = os.path.normpath(arg)
-#                 # utils/lib/check.sh is the shared dispatcher, owned by no single component (dt lint exempts it).
-#                 if (ROOT / rel).is_file() and rel != "utils/lib/check.sh":
-#                     checked += 1
-#                     assert dt_core.owned_files([rel], entry["owns"]), f"{entry['id']} {key} runs {rel} outside owns"
-#     assert checked >= 8
+def test_real_manifest_argv_scripts_inside_owns():
+    checked = 0
+    for entry in entries():
+        if not entry["owns"]:
+            continue
+        for key in ("check", "apply"):
+            for arg in entry.get(key) or []:
+                rel = os.path.normpath(arg)
+                # utils/lib/check.sh is the shared dispatcher, owned by no single component (dt lint exempts it).
+                if (ROOT / rel).is_file() and rel != "utils/lib/check.sh":
+                    checked += 1
+                    assert dt_core.owned_files([rel], entry["owns"]), f"{entry['id']} {key} runs {rel} outside owns"
+    assert checked >= 8
 
 
-# def test_runtime_files_a_component_ships_or_runs_are_owned_by_it():
-#     """A file outside owns never marks its component changed: the gap lint cannot see."""
-#     by_id = {e["id"]: e for e in manifest()["components"]}
-#
-#     def assert_owned(cid, rel):
-#         assert (ROOT / rel).exists(), rel
-#         assert dt_core.owned_files([rel], by_id[cid]["owns"]), f"{cid} does not own {rel}"
-#
-#     assert_owned("av-runtime", "av/client/capture.js")
-#     conf = (ROOT / "wezterm/tmux/tmux.conf").read_text()
-#     wsl_run = set(re.findall(r'BOOTSTRAP_WSL/([\w.-]+)', conf))
-#     assert len(wsl_run) >= 5
-#     for name in wsl_run | {"project_label.py", "tmux.conf"}:  # bar.py imports project_label
-#         assert_owned("wezterm-tmux", f"wsl/{name}")
-#     for name in re.findall(r'wsl/([\w.-]+\.py)', (ROOT / "wezterm/lib/panes.lua").read_text()):
-#         assert_owned("wezterm-lib", f"wsl/{name}")
-#     shipped = re.findall(r'\$HERE/\.\./wsl/|lib/([\w]+\.py)', (ROOT / "iterm2/install.sh").read_text())
-#     for name in {n for n in shipped if n and (ROOT / "wsl" / n).exists()}:
-#         assert_owned("iterm2", f"wsl/{name}")
-#     for cid in ("wezterm-herdr", "windows-wezterm", "wsl-base"):
-#         for name in ("attach.py", "config.py", "macros.py"):
-#             assert_owned(cid, f"wezterm/herdr/{name}")
-#         for name in ("bindings.json", "launch.py", "herdr-plugin.toml", "reviewr_plugin.py"):
-#             assert_owned(cid, f"herdr/{name}")
-#     assert_owned("wezterm-herdr", "herdr/herdr_backend.py")
-#     assert_owned("wezterm-herdr", "wsl/herdr_commands.py")
+def test_runtime_files_a_component_ships_or_runs_are_owned_by_it():
+    """A file outside owns never marks its component changed: the gap lint cannot see."""
+    by_id = {e["id"]: e for e in manifest()["components"]}
+
+    def assert_owned(cid, rel):
+        assert (ROOT / rel).exists(), rel
+        assert dt_core.owned_files([rel], by_id[cid]["owns"]), f"{cid} does not own {rel}"
+
+    assert_owned("av-runtime", "av/client/capture.js")
+    conf = (ROOT / "wezterm/tmux/tmux.conf").read_text()
+    wsl_run = set(re.findall(r'BOOTSTRAP_WSL/([\w.-]+)', conf))
+    assert len(wsl_run) >= 5
+    for name in wsl_run | {"project_label.py", "tmux.conf"}:  # bar.py imports project_label
+        assert_owned("wezterm-tmux", f"wsl/{name}")
+    for name in re.findall(r'wsl/([\w.-]+\.py)', (ROOT / "wezterm/lib/panes.lua").read_text()):
+        assert_owned("wezterm-lib", f"wsl/{name}")
+    shipped = re.findall(r'\$HERE/\.\./wsl/|lib/([\w]+\.py)', (ROOT / "iterm2/install.sh").read_text())
+    for name in {n for n in shipped if n and (ROOT / "wsl" / n).exists()}:
+        assert_owned("iterm2", f"wsl/{name}")
+    for cid in ("wezterm-herdr", "windows-wezterm", "wsl-base"):
+        for name in ("attach.py", "config.py", "macros.py"):
+            assert_owned(cid, f"wezterm/herdr/{name}")
+        for name in ("bindings.json", "launch.py", "herdr-plugin.toml", "reviewr_plugin.py"):
+            assert_owned(cid, f"herdr/{name}")
+    assert_owned("wezterm-herdr", "herdr/herdr_backend.py")
+    assert_owned("wezterm-herdr", "wsl/herdr_commands.py")
 
 
-# def test_reviewr_install_stays_a_reported_manual_step():
-#     """The install runs a networked third-party build, so dt up must never run it."""
-#     entry = next(e for e in manifest()["components"] if e["id"] == "herdr-reviewr")
-#     assert (entry["owns"], entry["apply"], entry["platforms"]) == ([], None, ["mac", "wsl"])
-#     assert entry["check"] == ["python3", "-B", "herdr/reviewr_plugin.py"]
+def test_reviewr_install_stays_a_reported_manual_step():
+    """The install runs a networked third-party build, so dt up must never run it."""
+    entry = next(e for e in manifest()["components"] if e["id"] == "herdr-reviewr")
+    assert (entry["owns"], entry["apply"], entry["platforms"]) == ([], None, ["mac", "wsl"])
+    assert entry["check"] == ["python3", "-B", "herdr/reviewr_plugin.py"]
 
 
 def bootstrap_parts(profile: str) -> list[str]:
@@ -100,48 +104,48 @@ def bootstrap_parts(profile: str) -> list[str]:
     return applied
 
 
-# @pytest.mark.parametrize("profile,cid,count", [("wsl", "wsl-harness", 19), ("linux", "linux-harness", 18)])
-# def test_harness_parts_match_bootstrap(profile, cid, count):
-#     """The parts dt checks for a profile are the ones linux_configure_shared applies there."""
-#     part = re.compile(r"\b[a-z]+\.[a-z_]+\b")
-#     entry = next(e for e in manifest()["components"] if e["id"] == cid)
-#     listed = []
-#     for cmd in (entry["check"], entry["apply"]):
-#         found = part.findall(" ".join(cmd))
-#         found.remove("apply.py")
-#         listed.append(found)
-#     applied = bootstrap_parts(profile)
-#     assert len(set(applied)) == count
-#     # Order already differs between check and apply inside components.json, so compare sorted.
-#     assert [sorted(l) for l in listed] == [sorted(applied)] * 2
+@pytest.mark.parametrize("profile", ["wsl", "linux"])
+def test_harness_parts_match_bootstrap(profile):
+    """The parts dt checks for a profile are the ones linux_configure_shared applies there."""
+    part = re.compile(r"\b[a-z]+\.[a-z_]+\b")
+    entry = next(e for e in manifest()["components"] if e["id"] == f"{profile}-harness")
+    listed = []
+    for cmd in (entry["check"], entry["apply"]):
+        found = part.findall(" ".join(cmd))
+        found.remove("apply.py")
+        listed.append(found)
+    applied = bootstrap_parts(profile)
+    assert applied and len(set(applied)) == len(applied)
+    # Order already differs between check and apply inside components.json, so compare sorted.
+    assert [sorted(l) for l in listed] == [sorted(applied)] * 2
 
 
-# def test_every_check_sh_name_is_run_by_a_component():
-#     usage = re.search(r'^names="([^"]*)"', (ROOT / "utils/lib/check.sh").read_text(), re.M)
-#     assert usage
-#     run = set()
-#     for entry in entries():
-#         for key in ("check", "installed"):
-#             argv = entry.get(key) or []
-#             argv = argv[1:] if argv[:1] == ["bash"] else argv
-#             if argv[:1] == ["utils/lib/check.sh"]:
-#                 run.add(argv[1])
-#     assert run == set(usage[1].split()) - {"<bundle>"}
+def test_every_check_sh_name_is_run_by_a_component():
+    usage = re.search(r'^names="([^"]*)"', (ROOT / "utils/lib/check.sh").read_text(), re.M)
+    assert usage
+    run = set()
+    for entry in entries():
+        for key in ("check", "installed"):
+            argv = entry.get(key) or []
+            argv = argv[1:] if argv[:1] == ["bash"] else argv
+            if argv[:1] == ["utils/lib/check.sh"]:
+                run.add(argv[1])
+    assert run == set(usage[1].split()) - {"<bundle>"}
 
 
-# def test_no_hint_or_title_sends_the_user_to_a_bootstrap_script():
-#     """dt setup is the rerun and dt vault the vault refresh, so no hint names a bootstrap script."""
-#     named = [e["id"] for e in manifest()["components"]
-#              for text in (e.get("title", ""), (e.get("activate") or {}).get("hint", ""))
-#              if re.search(r"bootstrap(-wsl)?\.sh|rerun bootstrap", text)]
-#     assert named == []
+def test_no_hint_or_title_sends_the_user_to_a_bootstrap_script():
+    """dt setup is the rerun and dt vault the vault refresh, so no hint names a bootstrap script."""
+    named = [e["id"] for e in manifest()["components"]
+             for text in (e.get("title", ""), (e.get("activate") or {}).get("hint", ""))
+             if re.search(r"bootstrap(-wsl)?\.sh|rerun bootstrap", text)]
+    assert named == []
 
 
-# def test_linux_host_rows_are_read_only():
-#     ids = {"linux-deadman", "linux-host", "linux-paseo", "linux-rex", "linux-tailscale", "linux-watchdog"}
-#     rows = {row["id"]: row for row in manifest()["components"] if row["id"] in ids}
-#     assert rows.keys() == ids
-#     for row in rows.values():
-#         assert row["platforms"] == ["linux"]
-#         assert row["owns"] == []
-#         assert row["apply"] is None
+def test_linux_host_rows_are_read_only():
+    ids = {"linux-deadman", "linux-host", "linux-paseo", "linux-rex", "linux-tailscale", "linux-watchdog"}
+    rows = {row["id"]: row for row in manifest()["components"] if row["id"] in ids}
+    assert rows.keys() == ids
+    for row in rows.values():
+        assert row["platforms"] == ["linux"]
+        assert row["owns"] == []
+        assert row["apply"] is None
