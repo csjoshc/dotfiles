@@ -96,15 +96,16 @@ def test_installed_rulebooks_verify_and_apply_through_the_hook(tmp_path: Path, s
             assert verdict(tmp_path, command) == answer
 
 
-# def test_sync_leaves_a_rule_json_it_cannot_read_and_says_so(phase) -> None:
-#     box = phase("config/cc-safety-net/rules", libs=("utils/lib/common.sh",))
-#     listing = box.home / ".cc-safety-net/rules/rule.json"
-#     listing.parent.mkdir(parents=True)
-#     listing.write_text("{not json\n")
+@pytest.mark.slow
+def test_sync_leaves_a_rule_json_it_cannot_read_and_says_so(phase) -> None:
+    box = phase("config/cc-safety-net/rules", libs=("utils/lib/common.sh",))
+    listing = box.home / ".cc-safety-net/rules/rule.json"
+    listing.parent.mkdir(parents=True)
+    listing.write_text("{not json\n")
 #
-#     run = box.run("guard_rules_sync")
-#     assert run.returncode != 0 and str(listing) in run.stdout, run.stdout
-#     assert listing.read_text() == "{not json\n"
+    run = box.run("guard_rules_sync")
+    assert run.returncode != 0 and str(listing) in run.stdout, run.stdout
+    assert listing.read_text() == "{not json\n"
 
 
 @pytest.mark.slow
