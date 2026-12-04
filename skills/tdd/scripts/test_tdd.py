@@ -43,6 +43,29 @@ def test_a_case_count_is_no_longer_a_ceiling(tmp_path: Path):
         tdd.load_budget(path)
 
 
+def test_a_suite_file_directly_in_a_folder_is_counted():
+    assert "tests/terminal_bindings_test.py" in tdd._tracked(REPO, *tdd.TEST_PATTERNS)
+
+
+def test_the_base_count_uses_the_same_patterns_as_the_working_tree():
+    # A dirty tree is a different count by design; the equality holds on the tree a push takes.
+    if tdd._run(["git", "status", "--porcelain"], REPO).stdout.strip():
+        pytest.skip("working tree differs from HEAD")
+    assert tdd.base_disabled_tests(REPO, "HEAD") == tdd.disabled_tests(REPO)
+
+
+def test_a_checkout_without_the_base_revision_counts_no_base():
+    assert tdd.base_disabled_tests(REPO, "refs/heads/no-such-base") is None
+
+
+def test_a_ceiling_above_the_base_count_is_refused():
+    over = tdd.ceiling_above_base(3, 2)
+    assert over and "max_disabled_cases 3 > 2 commented-out tests on origin/main" in over[0]
+    assert tdd.ceiling_above_base(2, 2) == []
+    assert tdd.ceiling_above_base(1, 2) == []
+    assert tdd.ceiling_above_base(5, None) == []
+
+
 def test_a_commented_out_test_growing_past_its_ceiling_fails():
     assert tdd.violations(3, budget()) == [
         "3 commented-out tests > max_disabled_cases 2: delete the test deliberately, or fix and reinstate it"]

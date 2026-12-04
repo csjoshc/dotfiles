@@ -28,6 +28,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 BUDGET = Path("tests/suite-budget.toml")
+# `tests/*.py` is not matched by `tests/**/*.py`: git's `**/` needs a directory, so a suite file
+# directly in the folder was invisible (10 parked cases, 2026-12-03). `skills/*.py` has the shape.
+TEST_PATTERNS = ("tests/*.py", "tests/**/*.py", "harness/tests/*.py", "skills/*.py", "skills/**/*.py")
+# The pushed base: a ceiling may not rise above the count there, or one change raises both.
+BASE = "origin/main"
 # The cheat PR #810 used: keep the body, comment out the def, and the collected count drops.
 COMMENTED_TEST = re.compile(r"^\s*#\s*def\s+test\w*\s*\(")
 # What a Pi 400 answers where a laptop does not; any Pi gets the generous ceiling, which is safe.
@@ -104,7 +109,7 @@ def _tracked(repo: Path, *patterns: str) -> list[str]:
 
 def disabled_tests(repo: Path) -> int:
     """Commented-out test definitions in the files the suites collect. They are the budget's cheat."""
-    files = _tracked(repo, "tests/**/*.py", "harness/tests/*.py", "skills/**/*.py")
+    files = _tracked(repo, *TEST_PATTERNS)
     count = 0
     for name in files:
         try:
@@ -113,6 +118,25 @@ def disabled_tests(repo: Path) -> int:
             raise BudgetError(f"cannot read {name}: {exc}") from exc
         count += sum(1 for line in text.splitlines() if COMMENTED_TEST.match(line))
     return count
+
+
+def base_disabled_tests(repo: Path, rev: str = BASE) -> int | None:
+    """The same count in the pushed base. None when the checkout has no such revision."""
+    if _run(["git", "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"], repo).returncode != 0:
+        return None
+    # A superset of COMMENTED_TEST: git's ERE has no \s, so the exact match happens below.
+    found = _run(["git", "grep", "-I", "-h", "-E", "#.*def", rev, "--", *TEST_PATTERNS], repo)
+    if found.returncode not in (0, 1):
+        raise BudgetError(f"cannot count commented-out tests in {rev}: {found.stderr.strip()}")
+    return sum(1 for line in found.stdout.splitlines() if COMMENTED_TEST.match(line))
+
+
+def ceiling_above_base(ceiling: int, base: int | None) -> list[str]:
+    """A ceiling raised with the count it allows lets one change park tests and still pass."""
+    if base is None or ceiling <= base:
+        return []
+    return [f"max_disabled_cases {ceiling} > {base} commented-out tests on {BASE}: "
+            "a change may not raise the ceiling, only lower it as cases go live or away"]
 
 
 def violations(disabled: int, budget: Budget) -> list[str]:
@@ -186,11 +210,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         repo = repo_root()
         budget = load_budget(repo / BUDGET)
         disabled = disabled_tests(repo)
+        base = base_disabled_tests(repo)
     except BudgetError as exc:
         print(f"tdd: {exc}", file=sys.stderr)
         return 2
     _report(disabled, budget)
-    problems = violations(disabled, budget)
+    problems = violations(disabled, budget) + ceiling_above_base(budget.max_disabled_cases, base)
     if problems:
         return _fail(problems)
     for hint in hints(disabled, budget):
