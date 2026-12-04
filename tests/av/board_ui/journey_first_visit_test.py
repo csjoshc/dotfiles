@@ -28,7 +28,7 @@ from board_ui_support import (
 from board_ui_support import (
     text_of as _text,
 )
-from board_waits import armed
+from board_waits import armed, gone, shown, until
 from browser_support import make_fixtures, wait_for
 from fake_acp import FakeAgent
 
@@ -55,12 +55,19 @@ def _titled(title: str) -> dict | None:
     return next((view for view in _tasks() if view["title"] == title), None)
 
 
+def _column(view: dict) -> str:
+    """The expression that reads the column the task's card sits in, or null while no card shows."""
+    return f"document.getElementById({json.dumps('card-' + view['short'])})?.closest('.col')?.dataset.col ?? null"
+
+
 def _column_of(page, view: dict) -> str | None:
     """The column the task's card sits in, as the page draws it, or None while no card shows."""
-    return _js(
-        page,
-        f"document.getElementById('card-{view['short']}')?.closest('.col')?.dataset.col ?? null",
-    )
+    return _js(page, _column(view))
+
+
+def _state_is(read: str) -> str:
+    """The expression that reads whether one value of the board store's state matches `read`."""
+    return f"((state) => {read})(window.__board.getState())"
 
 
 def _toasts(page) -> list[str]:
@@ -70,9 +77,14 @@ def _toasts(page) -> list[str]:
 def _tip(page, button: str) -> str:
     """The text of `button`'s tooltip, opened with the pointer."""
     page("hover", f"#{button}")
-    said = wait_for(lambda: _text(page, f"{button}-tip"), f"the tip of {button}")
+    said = until(
+        page,
+        f"document.getElementById({json.dumps(button + "-tip")})?.textContent",
+        f"the tip of {button}",
+        seconds=30,
+    )
     page("mouse", "move", "1", "1")
-    wait_for(lambda: not _in_page(page, f"{button}-tip"), f"the tip of {button} to close")
+    gone(page, button + "-tip", f"the tip of {button} to close")
     return said
 
 
@@ -94,7 +106,7 @@ def _use_passkey(page, registers: bool = False) -> None:
     """Answer the challenge of the passkey window the dialog opened last as that window posts it —
     under localhost on the shell port, from its own origin — with the owner's assertion, or with a
     new passkey for a registration. The window then closes, as the real one does."""
-    address = wait_for(lambda: (_windows(page) or [{}])[-1].get("address"), "the dialog to open the passkey window")
+    address = until(page, "window.opened.at(-1)?.address", "the dialog to open the passkey window", seconds=30)
     host = f"localhost:{core.page_port()}"
     ticket = address.removeprefix(f"http://{host}/passkey/")
     assert len(ticket) == 43, address
@@ -165,7 +177,7 @@ COLUMNS = ["todo", "working", "needs_you", "in_review", "done"]
 @pytest.mark.board_smoke
 def test_a_first_task_goes_from_nothing_to_working(board_at, subtests):
     page, seed = board_at(first_visit=True, repos=1, tasks=0)
-    wait_for(lambda: _in_page(page, "lane-none-col-todo"), "the board to load")
+    shown(page, "lane-none-col-todo", "the board to load")
 
     with subtests.test("an empty board invites a task"):
         heads = _js(
@@ -180,14 +192,14 @@ def test_a_first_task_goes_from_nothing_to_working(board_at, subtests):
         page("fill", "#col-todo-quickadd-input", "Write the launch notes")
         page("press", "Enter")
         view = wait_for(lambda: _titled("Write the launch notes"), "the task on the board")
-        wait_for(lambda: _in_page(page, f"card-{view['short']}"), "the card")
+        shown(page, "card-" + view["short"], "the card")
         assert view["column"] == "todo"
         assert _column_of(page, view) == view["column"]
 
     with subtests.test("its summary offers Start"):
         page("hover", f"#card-{view['short']}")
         summary = f"summary-{view['short']}"
-        wait_for(lambda: _in_page(page, summary), "the summary")
+        shown(page, summary, "the summary")
         said = _text(page, summary)
         assert view["id"] in said, said
         # What the summary says of the task having no description is checked apart, in the marked
@@ -202,7 +214,7 @@ def test_a_first_task_goes_from_nothing_to_working(board_at, subtests):
         # turn, keyed on a word of the title the start's brief carries, keeps it at work.
         seed.agents[view["id"]] = FakeAgent(session=f"sess-{view['id']}", turns={"launch": FakeAgent._wait})
         page("click", f"#card-{view['short']}-action-start")
-        wait_for(lambda: _column_of(page, view) == "working", "the card in Working")
+        until(page, f"{_column(view)} === 'working'", "the card in Working", seconds=30)
         view = wait_for(
             lambda: (found := _titled("Write the launch notes")) and found["agent"] and found,
             "the task's agent on the board",
@@ -210,29 +222,26 @@ def test_a_first_task_goes_from_nothing_to_working(board_at, subtests):
         assert view["agent"]["label"]
         page("mouse", "move", "1", "1")
         page("hover", f"#card-{view['short']}")
-        wait_for(lambda: _in_page(page, f"summary-{view['short']}"), "the summary again")
+        shown(page, "summary-" + view["short"], "the summary again")
         assert view["agent"]["label"] in _text(page, f"summary-{view['short']}")
         assert _state(page, "state.dialog") is None
         page("mouse", "move", "1", "1")
-        wait_for(lambda: not _in_page(page, f"summary-{view['short']}"), "the summary to close")
+        gone(page, "summary-" + view["short"], "the summary to close")
         assert _js(page, "document.querySelectorAll('[role=dialog]').length") == 0
         assert _js(page, "document.documentElement.dataset.avPanel") == "folded"
         assert _js(page, "window.avKept") == "kept", "the page reloaded"
 
     with subtests.test("its drawer shows the agent at work"):
-        wait_for(lambda: _in_page(page, f"card-{view['short']}"), "the card")
+        shown(page, "card-" + view["short"], "the card")
         page("click", f"#card-{view['short']}")
         root = f"drawer-{view['short']}"
-        wait_for(lambda: _in_page(page, f"{root}-activity"), "the drawer")
-        wait_for(
-            lambda: any(
-                "running" in line
-                for line in _js(
-                    page,
-                    f"[...document.querySelectorAll('#{root}-activity .feed-line')].map((el) => el.textContent)",
-                )
-            ),
+        shown(page, root + "-activity", "the drawer")
+        until(
+            page,
+            f"[...document.querySelectorAll('#{root}-activity .feed-line')]"
+            ".some((el) => el.textContent.includes('running'))",
             "the agent's first message",
+            seconds=30,
         )
 
 
@@ -300,28 +309,30 @@ def test_a_first_merge_registers_a_passkey_then_merges(board_at, seeded, gh):
     view = next(v for v in _tasks() if v["id"] == bead)
     page, _ = board_at(f"task={view['uid']}")
     button = f"drawer-{view['short']}-action-merge"
-    wait_for(lambda: _in_page(page, button), "the drawer's Merge")
+    shown(page, button, "the drawer's Merge")
     _js(page, WINDOWS)
 
     page("click", f"#{button}")
-    wait_for(lambda: _in_page(page, "confirm-merge-register"), "Register a passkey")
+    shown(page, "confirm-merge-register", "Register a passkey")
     assert "none is registered" in _text(page, "confirm-merge-said")
     assert not _in_page(page, "confirm-merge-go")
 
     armed(page, "confirm-merge-register")
     page("click", "#confirm-merge-register")
     _use_passkey(page, registers=True)
-    wait_for(lambda: _in_page(page, "confirm-merge-go"), "Confirm merge once a passkey is registered")
+    shown(page, "confirm-merge-go", "Confirm merge once a passkey is registered")
     assert passkey.registered() and _text(page, "confirm-merge-said") == "Passkey registered."
     assert _merges(seed) == []
 
     armed(page, "confirm-merge-go")
     page("click", "#confirm-merge-go")
-    wait_for(lambda: len(_windows(page)) == 2, "the passkey window for the merge")
+    until(page, "window.opened.length === 2", "the passkey window for the merge", seconds=30)
     _use_passkey(page)
-    wait_for(
-        lambda: _state(page, f"state.tasks.find((t) => t.uid === {json.dumps(view['uid'])})?.state") == "done",
+    until(
+        page,
+        _state_is(f"state.tasks.find((t) => t.uid === {json.dumps(view['uid'])})?.state === 'done'"),
         "the task to show Done",
+        seconds=30,
     )
     assert _merges(seed) == [["gh", "pr", "merge", str(view["pr"]["number"]), "--merge", "--match-head-commit", HEAD]]
 

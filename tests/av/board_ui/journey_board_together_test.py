@@ -11,6 +11,7 @@ import http.client
 import json
 import shutil
 import threading
+import time
 from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,10 +20,8 @@ import pytest
 from avlib import acp, act, board, core, passkey, pulls, views
 from avlib.board import joined
 from avlib.routes import board_stream, shell
-from board_ui_support import in_page as _in_page
 from board_ui_support import js as _js
-from board_ui_support import text_of as _text
-from board_waits import armed
+from board_waits import armed, gone, shown, until
 from browser_support import make_fixtures, wait_for
 from fake_acp import FakeAgent
 
@@ -76,17 +75,25 @@ def posts():
 # Reading the page.
 
 
-def _card(page, short: str) -> tuple | None:
-    found = _js(
-        page,
-        f"(() => {{ const el = document.getElementById({json.dumps('card-' + short)});"
-        " return el ? [el.closest('.col')?.dataset.col ?? '', el.dataset.state] : null; })()",
+def _card_location(short: str) -> str:
+    return (
+        f"(() => {{ const el = document.getElementById({json.dumps("card-" + short)});"
+        " return el ? [el.closest('.col')?.dataset.col ?? '', el.dataset.state] : null; })()"
     )
+
+
+def _card(page, short: str) -> tuple | None:
+    found = _js(page, _card_location(short))
     return tuple(found) if found else None
 
 
 def _moves(page, short: str, column: str, state: str) -> None:
-    wait_for(lambda: _card(page, short) == (column, state), f"card-{short} to show {state} in {column}")
+    until(
+        page,
+        f"(card => card?.[0] === {json.dumps(column)} && card[1] === {json.dumps(state)})({_card_location(short)})",
+        f"card-{short} to show {state} in {column}",
+        seconds=30,
+    )
 
 
 def _counts(page) -> dict[str, int]:
@@ -94,65 +101,75 @@ def _counts(page) -> dict[str, int]:
     return _js(page, f"Object.fromEntries([...document.querySelectorAll('.col-head')].map({count}))")
 
 
-def _chip(page, drawer: str) -> str:
-    return _js(page, f"document.querySelector('#{drawer}-head .drawer-chip')?.textContent ?? ''")
+def _chip_is(drawer: str, chip: str) -> str:
+    """The expression that reads whether the drawer's chip says `chip`."""
+    return f"document.querySelector('#{drawer}-head .drawer-chip')?.textContent === {json.dumps(chip)}"
 
 
-def _buttons(page, inside: str) -> list[list]:
-    return _js(
-        page,
-        f"[...document.querySelectorAll({json.dumps(inside + ' .action-button')})].map((el) =>"
-        " [el.querySelector('.action-label').textContent, el.dataset.variant === 'primary'])",
-    )
+def _bar_starts(drawer: str, first: str, filled: list[str]) -> str:
+    """The expression that reads whether the drawer's action bar leads with `first` and fills exactly
+    `filled`, from one read of the buttons."""
+    buttons = f"document.querySelectorAll('#{drawer}-actions .action-button')"
+    return f"""(() => {{
+        const all = [...{buttons}].map((el) => [el.querySelector('.action-label').textContent,
+                                               el.dataset.variant === 'primary']);
+        return all[0]?.[0] === {json.dumps(first)}
+            && JSON.stringify(all.filter(([, on]) => on).map(([words]) => words)) === JSON.stringify({json.dumps(filled)});
+    }})()"""
 
 
-def _offers(page, drawer: str) -> list[str]:
-    return [words for words, _ in _buttons(page, f"#{drawer}-actions")]
-
-
-def _filled(page, drawer: str) -> list[str]:
-    return [words for words, filled in _buttons(page, f"#{drawer}-actions") if filled]
-
-
-def _summary(page, short: str) -> dict | None:
-    return _js(
-        page,
-        f"""(() => {{
+def _summary_contents(short: str) -> str:
+    return f"""(() => {{
           const box = document.getElementById({json.dumps("summary-" + short)});
           if (!box) return null;
           const button = box.querySelector(".summary-action");
           return {{ line: box.querySelector(".summary-line")?.textContent ?? "",
                    verb: button ? button.id.split("-action-").pop() : "", words: button?.textContent ?? "" }};
-        }})()""",
-    )
+        }})()"""
 
 
 def _hover(page, short: str) -> dict:
     card = f"card-{short}"
-
-    def shown() -> dict | None:
-        found = _summary(page, short)
-        if not found and not _js(page, f"document.getElementById({json.dumps(card)})?.matches(':hover') ?? false"):
-            page("hover", f"#{card}")
-        return found
+    hovered = f"document.getElementById({json.dumps(card)})?.matches(':hover')"
+    ready = f"({_summary_contents(short)}) ?? (({hovered}) ? null : 'retry')"
+    what = f"the summary of {card}, with the pointer on it"
 
     page("scrollintoview", f"#{card}")
     page("hover", f"#{card}")
-    return wait_for(shown, f"the summary of {card}, with the pointer on it")
+    deadline = time.monotonic() + 30
+
+    def shown() -> dict | None:
+        # A missed hover needs a real pointer move. A card under the pointer must open on its own.
+        found = until(page, ready, what, seconds=max(0, deadline - time.monotonic()))
+        if found == "retry":
+            page("hover", f"#{card}")
+            return None
+        return found
+
+    return wait_for(shown, what)
 
 
 def _leave(page, short: str) -> None:
     page("mouse", "move", "1", "1")
-    wait_for(lambda: not _in_page(page, f"summary-{short}"), f"the summary of card-{short} to close")
+    gone(page, "summary-" + short, f"the summary of card-{short} to close")
+
+
+def _feed_lines(drawer: str, kind: str) -> str:
+    lines = f'#{drawer}-activity .feed-line[data-kind="{kind}"]'
+    return f"[...document.querySelectorAll({json.dumps(lines)})].map((el) => el.textContent)"
 
 
 def _lines(page, drawer: str, kind: str) -> list[str]:
-    lines = f'#{drawer}-activity .feed-line[data-kind="{kind}"]'
-    return _js(page, f"[...document.querySelectorAll({json.dumps(lines)})].map((el) => el.textContent)")
+    return _js(page, _feed_lines(drawer, kind))
 
 
 def _in_feed(page, drawer: str, kind: str, text: str) -> None:
-    wait_for(lambda: any(text in line for line in _lines(page, drawer, kind)), f"the feed to show {text!r}")
+    until(
+        page,
+        f"{_feed_lines(drawer, kind)}.some((line) => line.includes({json.dumps(text)}))",
+        f"the feed to show {text!r}",
+        seconds=30,
+    )
 
 
 # The seed, and what the server holds.
@@ -185,10 +202,7 @@ def _merges(seed) -> list[list[str]]:
 
 
 def _use_passkey(page) -> None:
-    address = wait_for(
-        lambda: (_js(page, "window.opened.map((win) => win.address)") or [""])[-1],
-        "the dialog to open the passkey window",
-    )
+    address = until(page, "window.opened.at(-1)?.address", "the dialog to open the passkey window", seconds=30)
     host = f"localhost:{core.page_port()}"
     ticket = address.removeprefix(f"http://{host}/passkey/")
     assert len(ticket) == 43, address
@@ -207,35 +221,44 @@ def _use_passkey(page) -> None:
 
 
 def _close_dialog(page, name: str, said: str) -> None:
-    wait_for(lambda: said in _text(page, f"confirm-{name}-said"), f"the {name} dialog to say {said!r}")
+    dialog = "confirm-" + name
+    until(
+        page,
+        f"document.getElementById({json.dumps(dialog + '-said')})?.textContent?.includes({json.dumps(said)})",
+        f"the {name} dialog to say {said!r}",
+        seconds=30,
+    )
     page("click", f"#confirm-{name}-keep")
-    wait_for(lambda: not _in_page(page, f"confirm-{name}"), f"the {name} dialog to close")
+    gone(page, dialog, f"the {name} dialog to close")
 
 
 def _board(board_at):
     page, _ = board_at()
     page("set", "viewport", "1600", "900")
-    wait_for(lambda: _js(page, "document.querySelector('.col-head') != null"), "the board to load")
+    until(page, "document.querySelector('.col-head') !== null", "the board to load", seconds=30)
     return page
 
 
 def _unfold_done(page) -> None:
     """Press Done's fold once it is drawn — it exists only while a card is hidden there, and
     the open drawer can sit over it, so the press goes through the page."""
-    fold = wait_for(lambda: _js(page, "document.querySelector('.col-fold')?.id ?? ''"), "a card hidden in Done")
+    fold = until(page, "document.querySelector('.col-fold')?.id", "a card hidden in Done", seconds=30)
     _js(page, f"document.getElementById({json.dumps(fold)}).click()")
-    wait_for(
-        lambda: _js(page, f"document.getElementById({json.dumps(fold)})?.getAttribute('aria-expanded')") == "true",
+    until(
+        page,
+        f"document.getElementById({json.dumps(fold)})?.getAttribute('aria-expanded') === 'true'",
         "Done to unfold",
+        seconds=30,
     )
 
 
 def _open(page, short: str) -> str:
-    wait_for(lambda: _in_page(page, f"card-{short}"), f"card-{short}")
-    page("scrollintoview", f"#card-{short}")
-    page("click", f"#card-{short}")
+    card = f"card-{short}"
+    shown(page, card, card)
+    page("scrollintoview", f"#{card}")
+    page("click", f"#{card}")
     drawer = f"drawer-{short}"
-    wait_for(lambda: _in_page(page, f"{drawer}-actions"), f"{drawer} to open")
+    shown(page, drawer + "-actions", f"{drawer} to open")
     _leave(page, short)
     return drawer
 
@@ -355,29 +378,29 @@ def test_two_tasks_cross_the_board_together(board_at, seeded, posts, page, monke
         _moves(page, view_a["short"], "working", "working")
         # The second task starts from its card's summary button, as a second thing the owner does
         # mid-flow — a press there opens no drawer, so the first task's stays.
-        shown = _hover(page, view_b["short"])
-        assert (shown["verb"], shown["words"]) == ("start", "Start")
+        summary = _hover(page, view_b["short"])
+        assert (summary["verb"], summary["words"]) == ("start", "Start")
         page("click", f"#card-{view_b['short']}-action-start")
         _leave(page, view_b["short"])
         _moves(page, view_b["short"], "working", "working")
         assert posts_seen.verbs() == ["start", "start"]
 
     with subtests.test("one is handed to a terminal while the other plans"):
-        wait_for(lambda: _in_page(page, f"{drawer_a}-action-terminal"), "Copy attach command to be offered")
+        shown(page, drawer_a + "-action-terminal", "Copy attach command to be offered")
         page("click", f"#{drawer_a}-action-terminal")
-        wait_for(lambda: _chip(page, drawer_a) == "Handed to a terminal", "the hand-off to show")
+        until(page, _chip_is(drawer_a, "Handed to a terminal"), "the hand-off to show", seconds=30)
         _moves(page, view_a["short"], "working", "stopped")
         assert _card(page, view_b["short"]) == ("working", "working")  # the plan is undisturbed
         run = repo.tracker.bd.beads[bead_a]["metadata"]
         assert _js(page, "window.avCopied") == f"(cd '{run['av_worktree']}' && codex resume {run['av_session']})"
 
     with subtests.test("taken back"):
-        wait_for(lambda: _in_page(page, f"{drawer_a}-action-resume"), "Resume to be offered")
+        shown(page, drawer_a + "-action-resume", "Resume to be offered")
         page("click", f"#{drawer_a}-action-resume")
         # The resumed conversation is a new session, idle until its next message: the board reads
         # that as Needs you.
         _moves(page, view_a["short"], "needs_you", "needs_you")
-        wait_for(lambda: _chip(page, drawer_a) == "Needs you", "the chip to read Needs you")
+        until(page, _chip_is(drawer_a, "Needs you"), "the chip to read Needs you", seconds=30)
         assert _card(page, view_b["short"]) == ("working", "working")
         assert posts_seen.verbs()[-1] == "resume"
 
@@ -388,11 +411,8 @@ def test_two_tasks_cross_the_board_together(board_at, seeded, posts, page, monke
         gates["opens a pull request"].set()
         _moves(page, view_a["short"], "in_review", "in_review")
         link = f"document.querySelector('#{drawer_a}-fields a')"
-        wait_for(lambda: _js(page, f"{link}?.href ?? ''") == PULL["url"], "the drawer to link the pull request")
-        wait_for(
-            lambda: _offers(page, drawer_a)[:1] == ["Merge"] and _filled(page, drawer_a) == ["Merge"],
-            "the bar to offer Merge filled",
-        )
+        until(page, f"{link}?.href === {json.dumps(PULL['url'])}", "the drawer to link the pull request", seconds=30)
+        until(page, _bar_starts(drawer_a, "Merge", ["Merge"]), "the bar to offer Merge filled", seconds=30)
         assert _card(page, view_b["short"]) == ("working", "working")
 
     with subtests.test("a review is asked for"):
@@ -402,7 +422,7 @@ def test_two_tasks_cross_the_board_together(board_at, seeded, posts, page, monke
         monkeypatch.setattr(act.press, "call", _git(seed.host, calls))
         reviewer = FakeAgent(session=f"sess-review-{bead_a}", turns={"Review": lambda fake, process: fake.held()})
         seed.agents[f"review-{bead_a}"] = reviewer
-        wait_for(lambda: _in_page(page, f"{drawer_a}-action-review"), "Request review to be offered")
+        shown(page, drawer_a + "-action-review", "Request review to be offered")
         page("click", f"#{drawer_a}-action-review")
         wait_for(lambda: posts_seen.verbs()[-1] == "review", "the review press to post")
         wait_for(lambda: calls, "the press to reach git for the review's worktree", 30)
@@ -412,7 +432,12 @@ def test_two_tasks_cross_the_board_together(board_at, seeded, posts, page, monke
             30,
         )
         _watched(repo)
-        wait_for(lambda: "reviewing" in _chip(page, drawer_a).lower(), "the chip to say reviewing")
+        until(
+            page,
+            f"(document.querySelector('#{drawer_a}-head .drawer-chip')?.textContent ?? '').toLowerCase().includes('reviewing')",
+            "the chip to say reviewing",
+            seconds=30,
+        )
         # The turn ends: the reviewer is ended and the task's agent is told to fix its findings.
         reviewer.release()
         wait_for(
@@ -420,10 +445,10 @@ def test_two_tasks_cross_the_board_together(board_at, seeded, posts, page, monke
             "the finished reviewer to leave the board's agents",
             30,
         )
-        wait_for(lambda: _chip(page, drawer_a) == "In review", "the chip back to In review")
+        until(page, _chip_is(drawer_a, "In review"), "the chip back to In review", seconds=30)
 
     with subtests.test("it is merged"):
-        wait_for(lambda: _in_page(page, f"{drawer_a}-action-merge"), "Merge to be offered")
+        shown(page, drawer_a + "-action-merge", "Merge to be offered")
         page("click", f"#{drawer_a}-action-merge")
         armed(page, "confirm-merge-go")
         page("click", "#confirm-merge-go")

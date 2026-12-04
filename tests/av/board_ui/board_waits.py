@@ -1,6 +1,7 @@
 """What a board browser test waits on in the page instead of a fixed sleep: a button's first-moment
 guard (av/web/src/components/guard.js) and a barrier after which "nothing happened" can be checked."""
 
+import json
 import time
 from typing import Any
 
@@ -37,6 +38,26 @@ def armed(page, element_id: str) -> None:
         f"(document.getElementById({element_id!r}))"
     )
     until(page, read, f"{element_id} to take a press")
+
+
+def shown(page: Any, element_id: str, what: str = "", seconds: float = 30) -> None:
+    """Wait until the page draws the element; `what` names it, or the id does."""
+    until(
+        page,
+        f"document.getElementById({json.dumps(element_id)}) !== null",
+        what or f"{element_id} to be drawn",
+        seconds,
+    )
+
+
+def gone(page: Any, element_id: str, what: str = "", seconds: float = 30) -> None:
+    """Wait until the page stops drawing the element."""
+    until(
+        page,
+        f"document.getElementById({json.dumps(element_id)}) === null",
+        what or f"{element_id} to go",
+        seconds,
+    )
 
 
 def outlast(page) -> None:
