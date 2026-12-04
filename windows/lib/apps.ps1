@@ -1,5 +1,6 @@
 # Desktop apps stay native; Linux owns the development environment.
 . (Join-Path $PSScriptRoot 'obsidian.ps1')
+. (Join-Path $PSScriptRoot 'rex.ps1')
 
 function Write-BootstrapJson {
     param([string]$Path, $Value, [switch]$DryRun)
@@ -133,6 +134,7 @@ function Invoke-BootstrapApps {
     Set-BootstrapNativeGit -RepoRoot $RepoRoot -DryRun:$DryRun -Status:$Status
     Set-BootstrapVSCodeDefaults -RepoRoot $RepoRoot -DryRun:$DryRun -Status:$Status
     Set-BootstrapVSCodeKeybindings -RepoRoot $RepoRoot -DryRun:$DryRun -Status:$Status
+    Set-BootstrapRexKeymap -RepoRoot $RepoRoot -DryRun:$DryRun -Status:$Status
     Install-BootstrapVSCodeExtensions -RepoRoot $RepoRoot -DryRun:$DryRun -Status:$Status
     Invoke-BootstrapObsidianVaults -RepoRoot $RepoRoot -Distro $Distro -DryRun:$DryRun -Status:$Status
 }

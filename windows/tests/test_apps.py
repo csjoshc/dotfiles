@@ -165,7 +165,7 @@ class AppsTests(unittest.TestCase):
     def test_apps_owner_runs_each_native_owner_once_in_dry_run_and_status(self):
         # Stubs keep the run off real apps; each owner has its own tests above.
         owners = ["Set-BootstrapNativeGit", "Set-BootstrapVSCodeDefaults", "Set-BootstrapVSCodeKeybindings",
-                  "Install-BootstrapVSCodeExtensions", "Invoke-BootstrapObsidianVaults"]
+                  "Set-BootstrapRexKeymap", "Install-BootstrapVSCodeExtensions", "Invoke-BootstrapObsidianVaults"]
         stubs = "".join(f"function {name} {{ param($RepoRoot, $Distro, [switch]$DryRun, [switch]$Status) "
                         f"'{name} dry=' + $DryRun + ' status=' + $Status }}; " for name in owners)
         stubs += ("function Get-BootstrapObsidianExecutable { (Get-Process -Id $PID).Path }; "
