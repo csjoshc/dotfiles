@@ -1,6 +1,7 @@
 # Linux shell; keep machine-specific settings in ~/.zshrc.d/*.zsh.
 typeset -U path PATH
-path=("$HOME/.local/bin" "$HOME/.opencode/bin" $path)
+# build-herdr.sh installs bun into ~/.bun on WSL and native Linux; Homebrew's copy is already on PATH.
+path=("$HOME/.local/bin" "$HOME/.opencode/bin" "$HOME/.bun/bin" $path)
 [[ -r $HOME/.cargo/env ]] && source "$HOME/.cargo/env"
 # Resolve the default alias without loading nvm on every new pane. Quoted alias
 # paths also follow nvm's literal lts/* file; bound traversal handles cycles.
@@ -38,6 +39,8 @@ alias ..='cd ..'
 # On the primary checkout of main it claims a worktree first, so the session starts isolated.
 alias fbs='freebuff-worktree'
 autoload -Uz compinit && compinit
+# bun's installer writes its zsh completions here; compinit has to run first.
+[[ -r $HOME/.bun/_bun ]] && source "$HOME/.bun/_bun"
 command -v starship >/dev/null && eval "$(starship init zsh)"
 command -v fzf >/dev/null && source <(fzf --zsh)
 command -v zoxide >/dev/null && eval "$(zoxide init zsh)"

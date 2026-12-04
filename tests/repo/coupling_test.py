@@ -10,10 +10,13 @@ sys.path.insert(0, str(REPO / "skills/hooks"))
 import coupling  # noqa: E402
 
 
-@pytest.mark.slow  # reads every tracked file (12.5 s); the edit hook and test-impact still run it
+@pytest.mark.slow  # reads every tracked file; the edit hook and test-impact still run it
 def test_every_crossing_leaves_its_folder_and_a_tests_reads_count():
     repo = coupling.checkout(REPO)
-    found = coupling.crossings(repo)
+    # One git call, not 1,777 opens: on /mnt/c the filesystem, not the parse, was the 12 s.
+    blobs = coupling.blobs(REPO, [f":{path}" for path in repo.files if coupling.readable(path)])
+    texts = {path: blobs[f":{path}"] for path in repo.files if coupling.readable(path)}
+    found = coupling.crossings(repo, texts)
     assert found, "the reader found nothing"
     assert [src for src, _ in found if coupling.is_test(src)], "a test is a source: testing a folder brings along what its tests read"
     assert [(src, path) for src, path in found if coupling.folder(src) == coupling.folder(path)] == []
