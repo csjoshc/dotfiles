@@ -136,7 +136,7 @@ def test_the_wsl_bridge_check_without_an_engine_is_a_note_that_only_strict_fails
     env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"}
     for strict in ("0", "1"):
         result = subprocess.run([BRIDGE], env={**env, "TESTS_FAST": "0", "WEZTERM_TEST_STRICT": strict},
-                                capture_output=True, text=True, timeout=10, check=False)
+                                capture_output=True, text=True, timeout=60, check=False)
         assert result.returncode == int(strict), result.stdout + result.stderr
         assert result.stdout.count("missing: docker") == 1, result.stdout
         assert has_line(r"^WSL BRIDGE: missing: docker \(", result.stdout), result.stdout
@@ -147,9 +147,10 @@ ITERM2, WEZTERM = (RUN.parents[1] / name / "tests/run.sh" for name in ("iterm2",
 ADAPTERS = RUN.parents[1] / "skills/hooks/adapters/test.sh"
 
 
+# A Pi 400 starts pwsh and these runners far slower than a Mac; 10 s cut real runs short there.
 def one_file(runner: Path, file: str, **env: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run([runner, file], env={**os.environ, "TESTS_FAST": "0", **env}, capture_output=True, text=True,
-                          timeout=10, check=False)
+                          timeout=60, check=False)
 
 
 @pytest.mark.parametrize(("runner", "file", "status", "section"), [
@@ -198,7 +199,7 @@ def test_container_suite_checks_are_units_inside_their_suite(suite, syntax, floo
     else:
         pytest.skip("pwsh is needed to verify the Windows runner's actual -List output")
     # boundary reason: read the suite runner's actual platform-specific listing
-    listed = subprocess.run(command, capture_output=True, text=True, timeout=10, check=True).stdout.split()
+    listed = subprocess.run(command, capture_output=True, text=True, timeout=60, check=True).stdout.split()
     units = [unit for unit in tomllib.loads((ROOT / "test-impact.toml").read_text())["unit"]
              if unit.get("inside") == suite]
     globs = [glob for unit in units for glob in unit.get("files", ())]
@@ -279,7 +280,7 @@ def wsl_runner(scoped):
     def invoke(*args):
         return subprocess.run(["bash", str(tests / "run.sh"), "--strict", *args], cwd=repo.parent,
                               env={**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"},
-                              capture_output=True, text=True, timeout=10, check=False)
+                              capture_output=True, text=True, timeout=60, check=False)
 
     return repo, tools, invoke
 
