@@ -162,8 +162,9 @@ Antigravity is retired; do not install it or create its profiles.
 ## Links
 
 Source in this repo, destination on the machine. A destination that exists and is not this link: ask, then move it aside as `*.pre-bootstrap.<stamp>`.
-The links point into the primary checkout: `~/dotfiles` on macOS/Linux, or `%USERPROFILE%\dotfiles` on Windows.
-When Windows invokes WSL setup, WSL maintains `~/dotfiles` as a relative alias to that same Windows checkout so shell and skill references resolve through one source.
+The links point into the primary checkout at `~/dotfiles` on macOS and Linux, including native WSL checkouts.
+For a Windows-drive checkout, WSL maintains `~/dotfiles` as a relative alias to the Windows source.
+With a WSL checkout, Windows reads the installer through the distro share and deploys the Windows terminal assets locally.
 Keep the primary checkout on the default branch and work on branches in `.worktrees/<slug>/` (gitignored).
 Never run `bootstrap.sh` or `bootstrap.ps1` for real from a worktree: they would relink config into the worktree.
 `dt up` relinks a destination that is a link into this checkout or one of its worktrees (a moved source, or a run from a worktree) and names its old target; a real file, or a link anywhere else (another clone included), it reports and leaves to reconcile here.
@@ -235,7 +236,7 @@ Not links, on purpose:
 - Native PowerShell: the agent adds `agent-memory-context` to the existing all-hosts profile, invoking `bin/memory-context.sh` from the primary checkout through Git Bash.
   The profile also adds `%USERPROFILE%\.local\bin` to its process PATH when missing, so shells launched by an existing app can find the installed tools.
   Claude and Codex SessionStart callbacks invoke that function; reconcile Codex trust through `/hooks` before claiming it runs.
-- WSL (`Ubuntu-24.04`): `~/.zshrc.d/50-wezterm.zsh` -> `<checkout>/wezterm/wsl.zsh` and `~/.local/bin/wezterm-notify` -> `<checkout>/bin/agent-notify.sh`, using the `/mnt/<drive>` path of the Windows checkout.
+- WSL (`Ubuntu-24.04`): `~/.zshrc.d/50-wezterm.zsh` -> `<checkout>/wezterm/wsl.zsh` and `~/.local/bin/wezterm-notify` -> `<checkout>/bin/agent-notify.sh`.
 - WSL Linux Git diffs use `delta`, installed by `bootstrap-wsl.sh` from the release manifest in `wsl/packages.tsv`.
 
 ## Git guards

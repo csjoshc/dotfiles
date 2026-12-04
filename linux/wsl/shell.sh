@@ -18,6 +18,7 @@ wsl_base_links() {
 wsl_dotfiles_alias_setup() {
   local alias=$HOME/dotfiles
   [[ ${BOOTSTRAP_WSL_WINDOWS_HOST:-0} == 1 || $REPO == /mnt/* ]] || return 0
+  [[ -e $alias && $REPO -ef $alias ]] && return 0
   if [[ -L $alias ]] && link_target_matches "$alias" "$REPO"; then return 0; fi
   if [[ -e $alias || -L $alias ]]; then
     echo "dotfiles: $alias exists and is not the Windows checkout; reconcile it by hand" >&2
@@ -30,6 +31,7 @@ wsl_dotfiles_alias_setup() {
 wsl_dotfiles_alias_status() {
   local alias=$HOME/dotfiles
   [[ ${BOOTSTRAP_WSL_WINDOWS_HOST:-0} == 1 || $REPO == /mnt/* ]] || return 0
+  [[ -e $alias && $REPO -ef $alias ]] && return 0
   if [[ -L $alias ]] && link_target_matches "$alias" "$REPO" && [[ -e $alias ]]; then return 0; fi
   echo "DRIFT    $alias (expected a link to the Windows checkout $REPO)"
   return 1
