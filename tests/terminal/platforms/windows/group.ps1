@@ -1,4 +1,7 @@
 # Offline-safe definitions for bounded sequential desktop dispatch and evidence export.
+# Ubuntu has no `python`; the container and a synced checkout keep these scripts' deps in the project venv.
+$venvPython = if ($env:UV_PROJECT_ENVIRONMENT) { Join-Path $env:UV_PROJECT_ENVIRONMENT 'bin/python' } else { Join-Path $PSScriptRoot '../../../../.venv/bin/python' }
+$python = if ($IsWindows) { 'python' } elseif (Test-Path $venvPython) { $venvPython } else { 'python3' }
 function Get-UatContainedPath([string]$Path, [string]$Root) {
     $rootPath=[IO.Path]::GetFullPath($Root).TrimEnd([IO.Path]::DirectorySeparatorChar)
     $full=[IO.Path]::GetFullPath($Path)
@@ -29,7 +32,7 @@ function Invoke-UatChild($Driver, $Distro, $Frontend, $Suite) {
 
 function Invoke-UatGroupReview([string[]]$Reports) {
     $PSNativeCommandUseErrorActionPreference=$false
-    $lines=@(& python (Join-Path $PSScriptRoot '../../coverage.py') --selected-runs --reports $Reports *>&1 |
+    $lines=@(& $python (Join-Path $PSScriptRoot '../../coverage.py') --selected-runs --reports $Reports *>&1 |
         ForEach-Object { $line=$_.ToString(); $line | Out-Host; $line })
     return @{exit_code=$LASTEXITCODE;lines=$lines}
 }
@@ -92,7 +95,7 @@ function Export-UatGroupEvidence($Repo, $Directory, $Manifest) {
 }
 
 function Invoke-UatGroup($Repo, $Driver, $Distro, $Frontend, $Suite) {
-    $matrixJson=& python (Join-Path $PSScriptRoot '../../catalog.py') --matrix --frontend $Frontend --suite $Suite
+    $matrixJson=& $python (Join-Path $PSScriptRoot '../../catalog.py') --matrix --frontend $Frontend --suite $Suite
     if($LASTEXITCODE -ne 0){throw 'Cannot read registered desktop suite matrix'}
     $matrix=@($matrixJson | ConvertFrom-Json -AsHashtable)
     $directory=Join-Path $Repo ('.plan/live/terminal-uat-group-'+[Guid]::NewGuid().ToString('N'))
