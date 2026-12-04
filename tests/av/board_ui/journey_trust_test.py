@@ -18,14 +18,15 @@ from avlib import acp, act, core, passkey, pulls, views
 from avlib.board import joined
 from avlib.routes import board_api, board_stream, shell
 from board_ui_support import (
-    in_page as _in_page,
+    js as _js,
 )
 from board_ui_support import (
-    js as _js,
+    read,
 )
 from board_ui_support import (
     store_state as _store,
 )
+from board_waits import gone, shown, until
 from browser_support import make_fixtures, wait_for
 
 HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
@@ -119,6 +120,11 @@ def gh(seeded, monkeypatch):
 # Reading the page.
 
 
+def _state_expr(uid: str) -> str:
+    read = f"state.tasks.find((task) => task.uid === {json.dumps(uid)})?.state ?? ''"
+    return f"((state) => {read})(window.__board.getState())"
+
+
 def _state_of(page, uid: str) -> str:
     return _store(page, f"state.tasks.find((task) => task.uid === {json.dumps(uid)})?.state ?? ''")
 
@@ -195,7 +201,7 @@ def _board(board_at, fragment: str = ""):
     """Open the board wide enough for its columns beside a drawer: the page, once the board is drawn."""
     page, _ = board_at(fragment)
     page("set", "viewport", "1600", "900")
-    wait_for(lambda: _js(page, "document.querySelector('.card') !== null"), "the board to load")
+    until(page, "document.querySelector('.card') !== null", "the board to load", seconds=30)
     return page
 
 
@@ -205,11 +211,11 @@ def _leave(page) -> None:
 
 def _open(page, short: str) -> str:
     """Click the task's card, which opens its drawer: the drawer's id, once its actions are drawn."""
-    wait_for(lambda: _in_page(page, f"card-{short}"), f"card-{short}")
+    shown(page, f"card-{short}")
     page("scrollintoview", f"#card-{short}")
     page("click", f"#card-{short}")
     drawer = f"drawer-{short}"
-    wait_for(lambda: _in_page(page, f"{drawer}-head"), f"{drawer} to open")
+    shown(page, f"{drawer}-head", f"{drawer} to open")
     _leave(page)
     return drawer
 
@@ -217,15 +223,15 @@ def _open(page, short: str) -> str:
 def _hover(page, short: str) -> None:
     page("scrollintoview", f"#card-{short}")
     page("hover", f"#card-{short}")
-    wait_for(lambda: _in_page(page, f"summary-{short}"), f"the summary of card-{short}")
+    shown(page, f"summary-{short}", f"the summary of card-{short}")
 
 
 def _dialog_closes(page, opener: str, dialog: str, close: str) -> None:
     """Open a dialog with its opener and close it with the button that runs nothing."""
     page("click", f"#{opener}")
-    wait_for(lambda: _in_page(page, close), f"{dialog} to open")
+    shown(page, close, f"{dialog} to open")
     page("click", f"#{close}")
-    wait_for(lambda: not _in_page(page, dialog), f"{dialog} to close")
+    gone(page, dialog, f"{dialog} to close")
 
 
 # Looking runs nothing.
@@ -275,7 +281,7 @@ def test_looking_runs_nothing(board_at, seeded, posts, gh):
     page("fill", "#filter-input", "board")
     page("fill", "#filter-input", "")
     page("click", "#filter-state")
-    wait_for(lambda: _in_page(page, "filter-state-menu"), "the state filter's menu")
+    shown(page, "filter-state-menu", "the state filter's menu")
     page("press", "Escape")
 
     # Each dialog, opened and dismissed with the choice that runs nothing.
@@ -284,18 +290,22 @@ def test_looking_runs_nothing(board_at, seeded, posts, gh):
     _dialog_closes(page, f"{drawer}-action-cancel", "confirm-cancel", "confirm-cancel-keep")
     _dialog_closes(page, "header-new-task", "new-task-dialog", "new-task-cancel")
     page("click", "#av-help")
-    wait_for(lambda: _in_page(page, "help-overlay"), "the help")
+    shown(page, "help-overlay", "the help")
     page("press", "Escape")
-    wait_for(lambda: not _in_page(page, "help-overlay"), "the help to close")
+    gone(page, "help-overlay", "the help to close")
     page("click", "#header-attention")
-    wait_for(
-        lambda: _js(page, "document.getElementById('attention-panel')?.checkVisibility() === true"),
+    until(
+        page,
+        "document.getElementById('attention-panel')?.checkVisibility() === true",
         "the attention panel",
+        seconds=30,
     )
     page("press", "Escape")
-    wait_for(
-        lambda: not _js(page, "document.getElementById('attention-panel')?.checkVisibility() === true"),
+    until(
+        page,
+        "document.getElementById('attention-panel')?.checkVisibility() !== true",
         "the panel to close",
+        seconds=30,
     )
 
     # The last look: the Ready task's drawer reads its start plan, a read that does arrive.
@@ -304,7 +314,8 @@ def test_looking_runs_nothing(board_at, seeded, posts, gh):
     wait_for(lambda: len(posts.made("/start-plan")) > before, "the Ready task's start plan to be read")
     assert posts.changed() == [], posts.routes()
     assert _merges(seed) == []
-    assert [_state_of(page, view["uid"]) for view in (ready, working, review)] == ["ready", "working", "in_review"]
+    states = read(page, **{view["short"]: _state_expr(view["uid"]) for view in (ready, working, review)})
+    assert [states[view["short"]] for view in (ready, working, review)] == ["ready", "working", "in_review"]
 
 
 # def test_an_address_alone_runs_nothing(board_at, seeded, posts):

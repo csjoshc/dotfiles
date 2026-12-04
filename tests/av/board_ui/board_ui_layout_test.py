@@ -11,15 +11,12 @@ from board_ui_support import (
     box as _box,
 )
 from board_ui_support import (
-    in_page as _in_page,
-)
-from board_ui_support import (
     js as _js,
 )
 from board_ui_support import (
     task_view as _view,
 )
-from browser_support import wait_for
+from board_waits import shown, until
 
 COLUMNS = ("col-todo", "col-working", "col-needs-you", "col-in-review", "col-done")
 
@@ -43,14 +40,14 @@ _CONTRAST = """((el) => {
 
 def _desktop(page) -> None:
     page("set", "viewport", "1280", "800")
-    wait_for(lambda: _js(page, "document.querySelector('[id$=\"col-todo\"]') !== null"), "the board")
+    until(page, "document.querySelector('[id$=\"col-todo\"]') !== null", "the board", seconds=30)
 
 
 def _open(page, short: str) -> None:
     """Click the task's card, which selects it and opens its drawer."""
     page("scrollintoview", f"#card-{short}")
     page("click", f"#card-{short}")
-    wait_for(lambda: _in_page(page, f"drawer-{short}"), f"drawer-{short}")
+    shown(page, f"drawer-{short}")
 
 
 def test_a_long_title_wraps_to_two_lines_and_the_tag_sits_under_it(board_at, seeded):
@@ -64,9 +61,14 @@ def test_a_long_title_wraps_to_two_lines_and_the_tag_sits_under_it(board_at, see
     _desktop(page)
     view = _view(seed, "waiting")
     card = f"card-{view['short']}"
-    wait_for(lambda: _in_page(page, card), "the card")
+    shown(page, card, "the card")
     _open(page, _view(seed, "ready")["short"])
-    wait_for(lambda: _js(page, f"document.getElementById('{card}-relation').textContent") != "", "the tag")
+    until(
+        page,
+        f"document.getElementById('{card}-relation').textContent !== ''",
+        "the tag",
+        seconds=30,
+    )
 
     title = _box(page, f"#{card} .card-title")
     line = float(_js(page, f"parseFloat(getComputedStyle(document.querySelector('#{card} .card-title')).lineHeight)"))
@@ -78,7 +80,7 @@ def test_a_long_title_wraps_to_two_lines_and_the_tag_sits_under_it(board_at, see
     # The summary holds what the card cuts. The waiting card sorts after the ready ones.
     page("scrollintoview", f"#{card}")
     page("hover", f"#{card}")
-    wait_for(lambda: _in_page(page, f"summary-{view['short']}"), "the summary")
+    shown(page, f"summary-{view['short']}", "the summary")
     assert _js(page, f"document.querySelector('#summary-{view['short']} .summary-title').textContent") == long
 
 

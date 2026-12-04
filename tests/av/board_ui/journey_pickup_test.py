@@ -17,9 +17,9 @@ from types import SimpleNamespace
 import pytest
 from avlib import acp, act, core
 from avlib.routes import board_stream, shell
-from board_ui_support import in_page as _in_page
 from board_ui_support import js as _js
 from board_ui_support import tasks as _tasks
+from board_waits import gone, shown, until
 from browser_support import make_fixtures, wait_for
 
 HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
@@ -109,8 +109,8 @@ def _summary(page, short: str) -> dict:
     """Point at the card and answer what its summary shows: label, line and its button's words."""
     page("scrollintoview", f"#card-{short}")
     page("hover", f"#card-{short}")
-    wait_for(lambda: _in_page(page, f"summary-{short}"), f"the summary of card-{short}")
-    shown = _js(
+    shown(page, f"summary-{short}", f"the summary of card-{short}")
+    found = _js(
         page,
         f"""(() => {{ const box = document.getElementById('summary-{short}');
           const said = (name) => box.querySelector(name)?.textContent ?? '';
@@ -119,8 +119,8 @@ def _summary(page, short: str) -> dict:
                     verb: button ? button.id.split('-action-').pop() : '', words: button?.textContent ?? '' }}; }})()""",
     )
     page("mouse", "move", "1", "1")
-    wait_for(lambda: not _in_page(page, f"summary-{short}"), "the summary to close")
-    return shown
+    gone(page, f"summary-{short}", "the summary to close")
+    return found
 
 
 def _feed(page, uid: str, **changes) -> dict:
@@ -136,23 +136,19 @@ def _feed(page, uid: str, **changes) -> dict:
 def _board(board_at, fragment: str = ""):
     page, _ = board_at(fragment)
     page("set", "viewport", "1600", "900")
-    wait_for(lambda: _js(page, "document.querySelector('.card') !== null"), "the board to load")
+    until(page, "document.querySelector('.card') !== null", "the board to load", seconds=30)
     return page
 
 
 def _open(page, uid: str, short: str) -> None:
     _js(page, f"window.__board.dispatch({{ type: 'openDrawer', uid: {json.dumps(uid)} }}); 1")
-    wait_for(lambda: _in_page(page, f"drawer-{short}-head"), "the drawer")
+    shown(page, f"drawer-{short}-head", "the drawer")
 
 
 def _alerting(page, tmp_path) -> None:
     stub = tmp_path / "notifications.js"
     stub.write_text(NOTIFICATIONS)
     page("--init-script", str(stub), "open", "about:blank")
-
-
-def _notified(page) -> list[str]:
-    return _js(page, "window.__notifications.map((n) => n.tag)")
 
 
 def _count(page) -> str:
@@ -177,7 +173,12 @@ def _alert_after(page, uid: str, working: dict) -> None:
     """A later change that does raise an alert, waited for: what was not raised before it never will
     be. The task `uid` turns Needs you with the actions of the Working view `working`."""
     _feed(page, uid, **_needs_you(working, "The agent asks which branch to use."))
-    wait_for(lambda: uid in _notified(page), "the later alert")
+    until(
+        page,
+        f"window.__notifications.some((n) => n.tag === {json.dumps(uid)})",
+        "the later alert",
+        seconds=30,
+    )
 
 
 def test_request_review_is_one_more_button(board_at, seeded, posts):
@@ -420,7 +421,7 @@ def test_request_review_is_one_more_button(board_at, seeded, posts):
 
 def _use_passkey(page) -> None:
     """Answer the passkey window's challenge with the owner's assertion, as the window posts it."""
-    address = wait_for(lambda: (_js(page, "window.opened.map((w) => w.address)") or [""])[-1], "the passkey window")
+    address = until(page, "window.opened.at(-1)?.address", "the passkey window", seconds=30)
     host = f"localhost:{core.page_port()}"
     ticket = address.removeprefix(f"http://{host}/passkey/")
     body = json.dumps(make_fixtures.assertion(ticket, origin=f"http://{host}")).encode()

@@ -15,7 +15,8 @@ from typing import Any
 
 from avlib import core, passkey, views
 from avlib.board import joined
-from browser_support import make_fixtures, wait_for
+from board_waits import shown, until
+from browser_support import make_fixtures
 
 # The List's default order by state (selectors.js WORKFLOW).
 WORKFLOW = ("needs_you", "working", "in_review", "ready", "waiting", "done")
@@ -249,7 +250,7 @@ def open_activity_drawer(board_at: Any, view: dict[str, Any], part: str = "") ->
     """Open `view`'s drawer through the address, at `part` when named; answers `(page, root_id)`."""
     page, _ = board_at(f"task={view['uid']}" + (f"&part={part}" if part else ""))
     root = f"drawer-{view['short']}"
-    wait_for(lambda: in_page(page, f"{root}-activity"), f"{root} to open")
+    shown(page, f"{root}-activity", f"{root} to open")
     return page, root
 
 
@@ -259,13 +260,13 @@ def open_confirm_dialog(board_at: Any, bead: str, verb: str) -> tuple[Any, dict[
     view = next(v for v in tasks() if v["id"] == bead)
     page, _ = board_at(f"task={view['uid']}")
     button = f"drawer-{view['short']}-action-{verb}"
-    wait_for(lambda: in_page(page, button), f"{button} to show")
+    shown(page, button, f"{button} to show")
     # A dialog an earlier step of the test left open goes first: the address alone closes none.
     js(page, "window.__board.dispatch({ type: 'closeDialog' }); 1")
-    wait_for(lambda: not js(page, "document.querySelector('[role=dialog]') !== null"), "no dialog to be open")
+    until(page, "document.querySelector('[role=dialog]') === null", "no dialog to be open", seconds=30)
     js(page, WINDOWS)
     page("click", f"#{button}")
-    wait_for(lambda: in_page(page, f"confirm-{verb}"), f"the {verb} dialog")
+    shown(page, f"confirm-{verb}", f"the {verb} dialog")
     return page, view, button
 
 
@@ -292,10 +293,7 @@ def use_passkey(page: Any, registers: bool = False) -> None:
     """Answer the challenge of the passkey window the dialog opened last as that window posts it —
     under localhost on the shell port, from its own origin — with the owner's assertion, or with a
     new passkey for a registration. The window then closes, as the real one does."""
-    address = wait_for(
-        lambda: (passkey_windows(page) or [{}])[-1].get("address"),
-        "the dialog to open the passkey window",
-    )
+    address = until(page, "window.opened.at(-1)?.address", "the dialog to open the passkey window", seconds=30)
     host = f"localhost:{core.page_port()}"
     ticket = address.removeprefix(f"http://{host}/passkey/")
     assert len(ticket) == 43, address

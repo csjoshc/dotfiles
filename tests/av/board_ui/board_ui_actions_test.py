@@ -17,9 +17,6 @@ from board_ui_support import (
     attr_of as _attr,
 )
 from board_ui_support import (
-    in_page as _in_page,
-)
-from board_ui_support import (
     js as _js,
 )
 from board_ui_support import (
@@ -28,6 +25,7 @@ from board_ui_support import (
 from board_ui_support import (
     text_of as _text,
 )
+from board_waits import gone, shown, until
 from browser_support import wait_for
 from fake_acp import FakeAgent
 
@@ -101,7 +99,7 @@ def _open(board_at, bead: str, part: str = ""):
     view = _view(bead)
     page, _ = board_at(f"task={view['uid']}" + (f"&part={part}" if part else ""))
     drawer = f"drawer-{view['short']}"
-    wait_for(lambda: _in_page(page, f"{drawer}-actions"), f"{drawer} to open")
+    shown(page, f"{drawer}-actions", f"{drawer} to open")
     return page, view, drawer
 
 
@@ -131,9 +129,15 @@ def _busy(page, button: str) -> bool:
 def _tip(page, button: str) -> str:
     """The text of `button`'s tooltip, opened with the pointer."""
     page("hover", f"#{button}")
-    said = wait_for(lambda: _text(page, f"{button}-tip"), f"the tip of {button}")
+    until(
+        page,
+        f"document.getElementById({json.dumps(button + '-tip')})?.textContent",
+        f"the tip of {button}",
+        seconds=30,
+    )
+    said = _text(page, f"{button}-tip")
     page("mouse", "move", "1", "1")
-    wait_for(lambda: not _in_page(page, f"{button}-tip"), f"the tip of {button} to close")
+    gone(page, f"{button}-tip", f"the tip of {button} to close")
     return said
 
 
@@ -146,7 +150,7 @@ def _stale_start(seed, board_at):
     bead, repo = seed.task("ready"), seed.repos[0]
     page, view, drawer = _open(board_at, bead)
     start = f"{drawer}-action-start"
-    wait_for(lambda: _in_page(page, start), "Start")
+    shown(page, start, "Start")
     assert repo.tracker.bd.run(["bd", "close", bead, "--reason", "done elsewhere"]) == 0
     return page, view, start
 
@@ -159,18 +163,29 @@ def test_start_takes_one_press(board_at, seeded, posts):
     bead, repo = seed.task("ready"), seed.repos[0]
     page, view, drawer = _open(board_at, bead)
     picker = f"{drawer}-harness"
-    wait_for(lambda: _js(page, f"document.getElementById('{picker}')?.options.length") == 3, "the agents to pick from")
+    until(
+        page,
+        f"document.getElementById({json.dumps(picker)})?.options.length === 3",
+        "the agents to pick from",
+        seconds=30,
+    )
     assert page("get", "value", f"#{picker}")["value"] == "codex"
     page("select", f"#{picker}", "devin")
 
     page("click", f"#{drawer}-action-start")
-    wait_for(lambda: _task(page, view["uid"], "task.state") not in (None, "ready"), "the task to leave Ready")
+    until(
+        page,
+        f"((state) => ((task) => task && task.state !== 'ready')(state.tasks.find("
+        f"(each) => each.uid === {json.dumps(view['uid'])})))(window.__board.getState())",
+        "the task to leave Ready",
+        seconds=30,
+    )
     assert [(body["verb"], body["harness"]) for body in posts.made("/act")] == [("start", "devin")]
     assert repo.tracker.bd.beads[bead]["status"] == "in_progress"
     assert repo.tracker.bd.beads[bead]["metadata"]["av_harness"] == "devin"
     assert bead in seed.agents, "no agent was started"
     # Start left the bar with the task's state; the focus it held stayed in the bar.
-    wait_for(lambda: not _in_page(page, f"{drawer}-action-start"), "Start to leave the bar")
+    gone(page, f"{drawer}-action-start", "Start to leave the bar")
     assert _js(page, "document.activeElement?.className") == "action-bar"
     # Nothing opened on the way: no dialog of the board, and av's panel is still folded.
     assert _js(page, "window.__board.getState().dialog") is None

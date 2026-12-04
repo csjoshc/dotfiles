@@ -13,7 +13,7 @@ import pytest
 from board_ui_support import contrast as _contrast
 from board_ui_support import js as _js
 from board_ui_support import rgb as _rgb
-from browser_support import wait_for
+from board_waits import until
 
 COLUMNS = ["todo", "working", "needs_you", "in_review", "done"]
 
@@ -29,7 +29,12 @@ def _style(page, selector: str, prop: str) -> str:
 
 def _theme(page, theme: str) -> None:
     page("set", "media", theme)
-    wait_for(lambda: _js(page, "getComputedStyle(document.documentElement).colorScheme") == theme, f"the {theme} theme")
+    until(
+        page,
+        f"getComputedStyle(document.documentElement).colorScheme === {json.dumps(theme)}",
+        f"the {theme} theme",
+        seconds=30,
+    )
 
 
 def _drawn(page) -> bool:
@@ -40,7 +45,7 @@ def _drawn(page) -> bool:
 def test_the_pressed_switches_are_raised_and_new_task_is_the_one_solid_button(board_at, theme):
     page, _ = board_at("group=epic")
     page("set", "viewport", "1280", "800")
-    wait_for(lambda: _drawn(page), "the board's tools in the header")
+    until(page, "!!document.querySelector('#app-header #header-new-task')", "the board's tools in the header", seconds=30)
     _theme(page, theme)
     accent = _style(page, "#header-new-task", "backgroundColor")
     for pressed in ("#view-switch-board", "#group-switch-epic"):
@@ -131,10 +136,20 @@ def _number(pattern: str, text: str) -> tuple[int, ...]:
 def _state_options(page) -> dict:
     page("click", "#filter-state")
     menu = "#filter-state-menu"
-    wait_for(lambda: _js(page, f"!!document.querySelector({json.dumps(menu)})?.checkVisibility()"), "the state menu")
+    until(
+        page,
+        f"!!document.querySelector({json.dumps(menu)})?.checkVisibility()",
+        "the state menu",
+        seconds=30,
+    )
     options = _js(page, f"[...document.querySelectorAll('{menu} [data-value]')].map((el) => [el.dataset.value, el.textContent])")
     page("press", "Escape")
-    wait_for(lambda: not _js(page, f"!!document.querySelector({json.dumps(menu)})?.checkVisibility()"), "the menu to close")
+    until(
+        page,
+        f"!document.querySelector({json.dumps(menu)})?.checkVisibility()",
+        "the menu to close",
+        seconds=30,
+    )
     return dict(options)
 
 
