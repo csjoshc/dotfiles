@@ -1,19 +1,23 @@
-"""bin/secrets.py `run` and the entry points around it, through real processes.
+"""bin/secrets.py `run` commands and their process and CLI contracts.
 
 Each case is a kind of caller or a kind of store: shells that expand `$` before secrets starts, wrappers
 that forward "$@", awkward store values, an old interpreter. The fixtures in secrets_box.py build one HOME
 per module and a probe that prints digests, so no output here can hold a value.
 """
+import io
 import json
 import os
 import shutil
 import subprocess
-import sys
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from typing import NamedTuple
+from unittest.mock import patch
 
 import pytest
-from secrets_box import CLI, DESTS, EXPECTED, FAKE, Box, h
+from secrets_box import DESTS, EXPECTED, FAKE, Box, h
 
 INHERITED = {
     "GITHUB_TOKEN": "inherited-github", "NPM_TOKEN": "inherited-npm", "AWS_SECRET_ACCESS_KEY": "inherited-aws",
@@ -21,6 +25,24 @@ INHERITED = {
     "TERM": "xterm",
 }
 needs_sops = pytest.mark.skipif(not (shutil.which("sops") and shutil.which("age-keygen")), reason="needs sops and age")
+
+
+class CliResult(NamedTuple):
+    returncode: int
+    stdout: str
+    stderr: str
+
+
+def call_cli(main: Callable[[list[str]], int], env: dict[str, str], *args: str) -> CliResult:
+    stdout, stderr = io.StringIO(), io.StringIO()
+    # A refusal regression must fail the assertion without replacing the pytest process.
+    with (patch.dict(os.environ, env, clear=True),
+          patch.object(os, "execvpe", side_effect=AssertionError("unexpected consumer execution")),
+          redirect_stdout(stdout), redirect_stderr(stderr)):
+        code = main(list(args))
+    result = CliResult(code, stdout.getvalue(), stderr.getvalue())
+    assert "FAKE" not in result.stdout + result.stderr, "a value reached the output"
+    return result
 
 
 @pytest.fixture(scope="module")
@@ -94,46 +116,45 @@ def test_a_command_with_no_double_dash_keeps_its_dashed_arguments(secrets_box):
 
 # --- failures through the real entry point -------------------------------------------------------
 
-def test_an_unknown_binding_names_the_known_ones(secrets_box):
-    result = secrets_box.run("run", "nope", "--", "probe")
+def test_an_unknown_binding_names_the_known_ones(secrets_box, secrets_cli):
+    result = call_cli(secrets_cli.main, secrets_box.env(), "run", "nope", "--", "probe")
     assert result.returncode == 1 and "known: probe, empty, missing" in result.stderr
 
 
-def test_no_bindings_file_says_where_to_make_one(tmp_path):
+def test_no_bindings_file_says_where_to_make_one(tmp_path, secrets_cli):
     (tmp_path / ".config/secrets").mkdir(parents=True)
-    result = subprocess.run([sys.executable, "-B", str(CLI), "run", "x", "--", "y"], capture_output=True, text=True,
-                            env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}, timeout=60)
+    result = call_cli(secrets_cli.main, {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}, "run", "x", "--", "y")
     assert result.returncode == 1 and "declare one in" in result.stderr and "bindings.toml" in result.stderr
 
 
-def test_an_empty_stored_value_names_the_fix(secrets_box):
-    result = secrets_box.run("run", "empty", "--", "probe")
+def test_an_empty_stored_value_names_the_fix(secrets_box, secrets_cli):
+    result = call_cli(secrets_cli.main, secrets_box.env(), "run", "empty", "--", "probe")
     assert result.returncode == 1 and "fix: secrets edit work" in result.stderr
 
 
-def test_a_name_the_store_lacks_names_the_fix(secrets_box):
-    result = secrets_box.run("run", "missing", "--", "probe")
+def test_a_name_the_store_lacks_names_the_fix(secrets_box, secrets_cli):
+    result = call_cli(secrets_cli.main, secrets_box.env(), "run", "missing", "--", "probe")
     assert result.returncode == 1 and "NOT_IN_STORE" in result.stderr and "fix: secrets edit work" in result.stderr
 
 
-def test_a_binding_never_falls_back_to_the_other_account(secrets_box):
-    result = secrets_box.run("run", "cross", "--", "probe")
+def test_a_binding_never_falls_back_to_the_other_account(secrets_box, secrets_cli):
+    result = call_cli(secrets_cli.main, secrets_box.env(), "run", "cross", "--", "probe")
     assert result.returncode == 1 and "fix: secrets edit personal" in result.stderr
 
 
-def test_a_program_that_is_not_installed_is_not_blamed_on_the_store(secrets_box):
-    result = secrets_box.run("run", "absent-tool", "--", "no-such-tool")
+def test_a_program_that_is_not_installed_is_not_blamed_on_the_store(secrets_box, secrets_cli):
+    result = call_cli(secrets_cli.main, secrets_box.env(), "run", "absent-tool", "--", "no-such-tool")
     assert result.returncode == 1 and "no-such-tool is not in" in result.stderr
     assert "fix:" not in result.stderr
 
 
-def test_a_refused_program_never_reads_the_store(secrets_box):
-    result = secrets_box.run("run", "probe", "--", "sh", "-c", "true")
+def test_a_refused_program_never_reads_the_store(secrets_box, secrets_cli):
+    result = call_cli(secrets_cli.main, secrets_box.env(), "run", "probe", "--", "sh", "-c", "true")
     assert result.returncode == 1 and "runs only probe, not sh" in result.stderr
 
 
-def test_a_brace_reference_is_explained_not_reported_as_an_invalid_descriptor(secrets_box):
-    result = secrets_box.run("run", "probe", "--", "probe", "show", "${PROBE_TOKEN}")
+def test_a_brace_reference_is_explained_not_reported_as_an_invalid_descriptor(secrets_box, secrets_cli):
+    result = call_cli(secrets_cli.main, secrets_box.env(), "run", "probe", "--", "probe", "show", "${PROBE_TOKEN}")
     assert result.returncode == 1 and "credentials in its environment" in result.stderr
     assert "invalid descriptor" not in result.stderr
 
@@ -141,9 +162,12 @@ def test_a_brace_reference_is_explained_not_reported_as_an_invalid_descriptor(se
 # --- describe and lint through the entry point ---------------------------------------------------
 
 @pytest.fixture(scope="module")
-def described(secrets_box: Box) -> tuple[str, dict]:
+def described(secrets_box: Box, secrets_cli) -> tuple[str, dict]:
     """`secrets describe` as text and as JSON over the shared box, run once each."""
-    return secrets_box.run("describe").stdout, json.loads(secrets_box.run("describe", "--json").stdout)
+    text = call_cli(secrets_cli.main, secrets_box.env(), "describe")
+    machine = call_cli(secrets_cli.main, secrets_box.env(), "describe", "--json")
+    assert text.returncode == machine.returncode == 0
+    return text.stdout, json.loads(machine.stdout)
 
 
 def test_describe_prints_the_command_to_run_for_each_binding(described):
@@ -163,9 +187,10 @@ def test_describe_names_a_store_name_with_no_template_entry(described):
     assert work["names"]["UNMAPPED"] == "set" and work["names"]["EMPTY"] == "empty"
 
 
-def test_describe_survives_a_broken_bindings_file_and_lint_reports_it(secrets_fresh):
+def test_describe_survives_a_broken_bindings_file_and_lint_reports_it(secrets_fresh, secrets_cli):
     secrets_fresh.bindings.write_text("[a\n")
-    described, linted = secrets_fresh.run("describe"), secrets_fresh.run("lint")
+    described = call_cli(secrets_cli.main, secrets_fresh.env(), "describe")
+    linted = call_cli(secrets_cli.main, secrets_fresh.env(), "lint")
     assert described.returncode == 0 and "not readable TOML" in described.stderr
     assert linted.returncode == 1 and "not readable TOML" in linted.stdout
 
