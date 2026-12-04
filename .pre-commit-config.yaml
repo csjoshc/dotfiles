@@ -25,7 +25,7 @@ repos:
         types: [python]
       - id: edit-check
         name: edit-check (ratchet on changed lines)
-        # Holds staged changed lines to the stricter ruff rules in pyproject's [tool.edit_check].
+        # Holds changed lines to the Ruff ratchet and requires a tier or reason for direct test launches.
         entry: python -B skills/hooks/edit_check.py --staged
         language: python
         types: [python]
@@ -33,7 +33,13 @@ repos:
         name: cyclomatic complexity (no increase above 10) and module length (no growth past 600 lines)
         # The line limit sits on this entry, not in pyproject.toml: every test unit reads that file,
         # so a change to the limit there would rerun them all.
-        entry: python -B skills/hooks/complexity_ratchet.py --max-lines 600 --lines-path 'av/avlib/*.py' --lines-path 'av/web/src/*.js' --lines-path 'av/web/src/*.jsx' --lines-path 'av/client/*.js'
+        entry: >-
+          python -B skills/hooks/complexity_ratchet.py --max-lines 600
+          --lines-path 'av/avlib/*.py' --lines-path 'av/web/src/*.js'
+          --lines-path 'av/web/src/*.jsx' --lines-path 'av/client/*.js'
+          --lines-path 'tests/*_test.py' --lines-path 'tests/test_*.py'
+          --lines-path 'tests/*/test_*.py'
+          --lines-path 'harness/tests/*.py'
         language: python
         types_or: [python, javascript, jsx]
         require_serial: true

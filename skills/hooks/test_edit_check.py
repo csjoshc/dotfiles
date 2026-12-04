@@ -661,3 +661,23 @@ def test_unexpected_error_still_exits_zero(repo: Path, monkeypatch: pytest.Monke
     path = committed(repo, "broken.py", "x = 1\n")
     path.write_text("x = 2\n")
     assert context(edit(path)) == "edit-check: internal error (RuntimeError)"
+
+
+
+@pytest.mark.slow
+def test_staged_process_boundary_requires_a_reason_or_tier(repo: Path) -> None:
+    path = committed(repo, "boundary_test.py", "import subprocess\nimport pytest\n")
+    path.write_text(
+        "import subprocess\nimport pytest\n"
+        "def test_unmarked():\n    subprocess.run(['example'], check=True)\n"
+        "@pytest.mark.slow\n"
+        "def test_tiered():\n    subprocess.run(['example'], check=True)\n"
+        "def test_explained():\n"
+        "    # boundary reason: exercise the executable entry point\n"
+        "    subprocess.run(['example'], check=True)\n"
+    )
+    git(repo, "add", "boundary_test.py")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert len(output.splitlines()) == 1
+    assert "boundary_test.py:4: TESTPROC" in output
