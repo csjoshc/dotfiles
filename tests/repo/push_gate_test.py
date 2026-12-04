@@ -2,12 +2,14 @@
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 from datetime import date
 from pathlib import Path
 
 import pytest
+from shared_tree import build_once_for
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "utils" / "tools"))
@@ -82,18 +84,42 @@ def push(root: Path, sha: str, fetch=fetched) -> int:
     return push_gate.main({}, f"refs/heads/feature {sha} refs/heads/feature {ZERO}\n", root, fetch)
 
 
-@pytest.fixture
-def repo(tmp_path: Path) -> tuple[Path, str, str]:
+def build_repo(root: Path) -> None:
     """A branch one commit past origin/main; file.txt is a path no group covers."""
-    root = tmp_path / "push gate repo"
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    git_in(root.parent, "init", "-q", "--template=", str(root))
     git_in(root, "commit", "-q", "--allow-empty", "-m", "base")
     git_in(root, "update-ref", "refs/remotes/origin/main", "HEAD")
     (root / "file.txt").write_text("content\n")
     git_in(root, "add", "file.txt")
     git_in(root, "commit", "-qm", "initial")
-    sha, tree = git_in(root, "rev-parse", "HEAD", "HEAD^{tree}").split()
-    return root, sha, tree
+
+
+
+@pytest.fixture(scope="session")
+def repo_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return build_once_for(tmp_path_factory)("push-gate", build_repo)
+
+
+@pytest.fixture(scope="session")
+def passing_template(repo_template: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    def prepare(root: Path) -> None:
+        shutil.copytree(repo_template, root, dirs_exist_ok=True)
+        commit_units(root)
+        run_units(root)
+        # Copies need the passing record, not the scratch checkout that generated it.
+        shutil.rmtree(root / ".git/test-impact/slots", ignore_errors=True)
+
+    return build_once_for(tmp_path_factory)("push-gate-passing", prepare)
+
+
+@pytest.fixture
+def repo(repo_template: Path, tmp_path: Path) -> Path:
+    return shutil.copytree(repo_template, tmp_path / "push gate repo")
+
+
+@pytest.fixture
+def passing_repo(passing_template: Path, tmp_path: Path) -> Path:
+    return shutil.copytree(passing_template, tmp_path / "push gate repo")
 
 
 def advance_origin_main(root: Path, tree: str | None = None) -> str:
@@ -105,7 +131,7 @@ def advance_origin_main(root: Path, tree: str | None = None) -> str:
 
 
 def test_push_with_a_stale_unit_is_refused_with_the_command(repo, capsys):
-    root, _, _ = repo
+    root = repo
     sha = commit_units(root)
     assert push(root, sha) == 1
     err = capsys.readouterr().err
@@ -115,27 +141,25 @@ def test_push_with_a_stale_unit_is_refused_with_the_command(repo, capsys):
 
 def test_a_passing_fast_log_does_not_stand_in_for_a_stale_unit(repo, capsys):
     """One rule: a log is not evidence of a unit, or the scoped run and the gate could disagree."""
-    root, _, _ = repo
+    root = repo
     sha = commit_units(root)
     write_log(root, "fast-pass", git_in(root, "rev-parse", f"{sha}^{{tree}}"), command=FAST)
     assert push(root, sha) == 1
     assert "no passing run on this commit's content" in capsys.readouterr().err
 
 
-def test_a_unit_that_passed_on_the_content_lets_the_push_through(repo, capsys):
-    root, _, _ = repo
-    sha = commit_units(root)
-    run_units(root)
+def test_a_unit_that_passed_on_the_content_lets_the_push_through(passing_repo, capsys):
+    root = passing_repo
+    sha = git_in(root, "rev-parse", "HEAD")
     assert push(root, sha) == 0, capsys.readouterr().err
     # A record is of the content a unit read, not of a tree: a later origin/main does not age it.
     advance_origin_main(root)
     assert push(root, sha) == 0, capsys.readouterr().err
 
 
-def test_main_only_board_change_does_not_require_a_board_log(repo, capsys):
-    root, _, _ = repo
-    sha = commit_units(root)
-    run_units(root)
+def test_main_only_board_change_does_not_require_a_board_log(passing_repo, capsys):
+    root = passing_repo
+    sha = git_in(root, "rev-parse", "HEAD")
     board_blob = git_in(root, "hash-object", "-w", "--stdin", stdin="export const value = 1;")
     board_tree = git_in(root, "mktree", stdin=f"100644 blob {board_blob}\tboard.js\n")
     for folder in ("src", "web", "av"):
@@ -144,10 +168,9 @@ def test_main_only_board_change_does_not_require_a_board_log(repo, capsys):
     assert push(root, sha) == 0, capsys.readouterr().err
 
 
-def test_push_without_common_history_refuses_to_assume_board_unchanged(repo, capsys):
-    root, _, _ = repo
-    sha = commit_units(root)
-    run_units(root)
+def test_push_without_common_history_refuses_to_assume_board_unchanged(passing_repo, capsys):
+    root = passing_repo
+    sha = git_in(root, "rev-parse", "HEAD")
     tree = git_in(root, "rev-parse", f"{sha}^{{tree}}")
     unrelated = git_in(root, "commit-tree", "-m", "unrelated root", tree)
     git_in(root, "update-ref", "refs/remotes/origin/main", unrelated)
@@ -155,10 +178,9 @@ def test_push_without_common_history_refuses_to_assume_board_unchanged(repo, cap
     assert "cannot establish a unique merge base" in capsys.readouterr().err
 
 
-def test_push_with_multiple_merge_bases_refuses_to_pick_one(repo, capsys):
-    root, _, _ = repo
-    sha = commit_units(root)
-    run_units(root)
+def test_push_with_multiple_merge_bases_refuses_to_pick_one(passing_repo, capsys):
+    root = passing_repo
+    sha = git_in(root, "rev-parse", "HEAD")
     tree = git_in(root, "rev-parse", f"{sha}^{{tree}}")
     base = git_in(root, "rev-parse", "refs/remotes/origin/main")
     other = git_in(root, "commit-tree", "-p", base, "-m", "parallel change", tree)
@@ -471,18 +493,14 @@ BOARD_UI = "uv run pytest -q -n 4 tests/av/board_ui -m board_smoke"
 BOARD_UI_RUN = "~/dotfiles/skills/shared/scripts/longrun.sh start board-ui -- " + BOARD_UI
 
 
-def test_divergent_feature_board_change_still_needs_smoke_proof(repo, capsys):
-    root, _, _ = repo
+def test_divergent_feature_board_change_still_needs_smoke_proof(passing_repo, capsys):
+    root = passing_repo
     board_source = root / "av/web/src/app.ts"
     board_source.parent.mkdir(parents=True)
     board_source.write_text("export {};\n")
     git_in(root, "add", "av")
     git_in(root, "commit", "-qm", "board source")
-    (root / "test-impact.toml").write_text('[[unit]]\nname = "content"\nrun = "grep -q content file.txt"\n')
-    git_in(root, "add", "-A")
-    git_in(root, "commit", "-qm", "units")
     sha, tree = git_in(root, "rev-parse", "HEAD", "HEAD^{tree}").split()
-    run_units(root)
     advance_origin_main(root)
     assert push(root, sha) == 1
     assert BOARD_UI_RUN in capsys.readouterr().err
@@ -490,9 +508,9 @@ def test_divergent_feature_board_change_still_needs_smoke_proof(repo, capsys):
     assert push(root, sha) == 0, capsys.readouterr().err
 
 
-def test_the_board_smoke_command_comes_from_the_pushed_tree(repo, capsys):
+def test_the_board_smoke_command_comes_from_the_pushed_tree(passing_repo, capsys):
     """A configured command is the one the gate asks for, and a log of the default does not stand in for it."""
-    root, _, _ = repo
+    root = passing_repo
     board_source = root / "av/web/src/app.ts"
     board_source.parent.mkdir(parents=True)
     board_source.write_text("export {};\n")
@@ -502,7 +520,6 @@ def test_the_board_smoke_command_comes_from_the_pushed_tree(repo, capsys):
     git_in(root, "add", "-A")
     git_in(root, "commit", "-qm", "board source")
     sha, tree = git_in(root, "rev-parse", "HEAD", "HEAD^{tree}").split()
-    run_units(root)
     write_log(root, "default-board-ui", tree, command=BOARD_UI, body="5 passed in 10.1s\n")
     assert push(root, sha) == 1
     assert "longrun.sh start board-ui -- pytest -q tests/av/board_ui -m board_smoke" in capsys.readouterr().err
