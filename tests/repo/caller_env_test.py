@@ -11,7 +11,7 @@ from pathlib import Path
 import repo_scan
 
 REPO = Path(__file__).resolve().parents[2]
-# By path: `import conftest` finds tests/conftest.py first.
+# By path: `import conftest` finds a suite's conftest.py first.
 _spec = importlib.util.spec_from_file_location("root_conftest", REPO / "conftest.py")
 assert _spec and _spec.loader
 _root = importlib.util.module_from_spec(_spec)

@@ -121,12 +121,12 @@ def changes(root: Path, *args: str) -> list[str]:
     return out.split("\0")
 
 
-def blobs(root: Path, names: list[str]) -> dict[str, str | None]:
+def blobs(root: Path, names: list[str], timeout: float = GIT_TIMEOUT) -> dict[str, str | None]:
     """The text of each object git names (`HEAD:path`, `:path`), None for one there is not, in one git call
     for all of them: a commit of 200 files paid 400 process starts. A call that fails ends the run."""
     try:
         done = subprocess.run(["git", "-C", str(root), "cat-file", "--batch"], input="".join(f"{name}\n" for name in names).encode(),
-                              capture_output=True, timeout=GIT_TIMEOUT, check=False)
+                              capture_output=True, timeout=timeout, check=False)
     except subprocess.TimeoutExpired:
         raise SystemExit(f"coupling: git cat-file --batch timed out in {root}") from None
     if done.returncode != 0:
@@ -141,6 +141,33 @@ def blobs(root: Path, names: list[str]) -> dict[str, str | None]:
         size = int(head.rsplit(b" ", 1)[1])
         found[name], rest = rest[:size].decode("utf-8", "replace"), rest[size + 1:]
     return found
+
+
+def link_modes(root: Path, *args: str) -> set[str]:
+    """The paths git lists in `args` with a link's mode: a link's blob is its target, not text to read."""
+    out = git(root, *args)
+    if out is None:
+        raise SystemExit(f"coupling: git {' '.join(args)} failed or timed out in {root}")
+    return {entry.split("\t", 1)[1] for entry in out.split("\0") if entry.split(" ", 1)[0] == "120000"}
+
+
+def tree_texts(root: Path, repo: Checkout, ref: str) -> dict[str, str | None]:
+    """The text of each readable file of `repo`, the tree of commit `ref`, in one git call; None for a link.
+
+    Measuring the graph before a change read every file of it once, which cost 10.8 s of a 13.6 s run over
+    WSL's /mnt/c: the filesystem, not the parsing, was the cost.
+    """
+    links = link_modes(root, "ls-tree", "-r", "-z", ref)
+    names = [path for path in repo.files if readable(path) and path not in links]
+    found = blobs(root, [f"{ref}:{path}" for path in names])
+    return {path: found[f"{ref}:{path}"] for path in names}
+
+
+def index_texts(root: Path, repo: Checkout) -> dict[str, str | None]:
+    """The text of each readable file of `repo`, the index's, in one git call; None for a link, as on disk."""
+    links = link_modes(root, "ls-files", "-s", "-z")
+    names = [path for path in repo.files if readable(path) and path not in links]
+    return blobs(root, [f":{path}" for path in names])
 
 
 def changed(root: Path, fields: Iterable[tuple[str, str]], then: str, now: str | Checkout) -> tuple[dict[str, str | None], dict[str, str | None]]:

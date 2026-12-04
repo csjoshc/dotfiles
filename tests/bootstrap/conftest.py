@@ -18,7 +18,7 @@ import freebuff_stub
 import mwg_stub
 import pytest
 from secrets_box import Box, load_cli
-from shared_tree import clone_renamed
+from shared_tree import build_once_for, clone_renamed
 from skills_stub import install_step, pin_stub_skill
 
 REPO = Path(__file__).resolve().parents[2]
@@ -253,6 +253,12 @@ def phase(tmp_path: Path) -> Callable[..., Phase]:
     def make(*paths: str, libs: tuple[str, ...]) -> Phase:
         return Phase(tmp_path, libs, paths)
     return make
+
+
+@pytest.fixture(scope="session", name="build_once")
+def build_once_fixture(tmp_path_factory: pytest.TempPathFactory) -> Callable[[str, Callable[[Path], object]], Path]:
+    """The sandbox repo copy is built once per run, however many workers ask for it."""
+    return build_once_for(tmp_path_factory)
 
 
 @pytest.fixture(scope="session")

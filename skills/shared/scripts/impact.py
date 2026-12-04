@@ -41,6 +41,9 @@ test-impact.toml at the root of the repo:
   timeout = 600                   # seconds a unit may run before it is stopped and fails; a named unit may set its own
   keep = [".venv"]                # what a unit may leave in its clone for the next one; anything else it leaves is
                                   # removed, since a cache (a .pyc) answers a read without the file being read
+  [stamp]                         # files every unit reads to start (`uv run` reads pyproject and uv.lock): a change
+  files = ["pyproject.toml"]      # to one reruns only the unit named here, which must keep them as inputs
+  unit = "env stamp"              # (a named unit, with [inputs] naming the files too)
   [env]                           # set for every unit; {scratch}, here and in `run`, is a directory made for that one run
   PYTHONPYCACHEPREFIX = "{scratch}/pyc"   # a cached .pyc answers an import without the source being read
   [[unit]]
@@ -103,7 +106,7 @@ import tempfile
 import threading
 import time
 import tomllib
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from functools import cache
 from pathlib import Path
@@ -242,6 +245,12 @@ class Store:
         (self.dir / ".metadata_never_index").touch()  # Spotlight reads what it indexes, which would count as a read
         self.gone: dict[tuple[str, str], list[str]] = {}
         self.inputs: dict[str, list[str]] = config.get("inputs", {})
+        # Files every unit reads just to start: a change is a rebuild, and the stamp unit is the one that reruns.
+        stamp = config.get("stamp", {})
+        self.stamp_files: set[str] = set(stamp.get("files", ()))
+        self.stamp_unit: str | None = stamp.get("unit")
+        # Units that read a stamped file as data keep it: their change must still rerun them.
+        self.stamp_kept: set[str] = set(stamp.get("except", ()))
         # A record holds only for the way it was traced: one made before a cache was turned off under [env],
         # or by an older trace that missed a kind of read, lacks inputs, and would keep its unit skipped.
         self.traced = json.dumps([TRACE, config.get("env", {}), config.get("keep", [])], sort_keys=True)
@@ -619,6 +628,18 @@ def held(records: list[dict], now: dict[str, str], store: Store) -> dict | None:
     return next((record for record in records if not changed(record, now, store)), None)
 
 
+def unit_inputs(store: Store, name: str, read: Iterable[str]) -> set[str]:
+    """What a passing unit records: what it read and declared, less the files it only started on.
+
+    A stamped file is read by every unit's `uv run`, and a change reruns the stamp unit, so recording it here
+    would make every unit stale for a pyproject or uv.lock edit. A unit that reads it as data declares it.
+    """
+    inputs = set(read).union(store.inputs.get(name, ()))
+    if name != store.stamp_unit and name not in store.stamp_kept:
+        inputs -= store.stamp_files
+    return inputs
+
+
 def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dict[str, str], files: list[str],
         prove: bool = False) -> int:
     """Run each unit in a clone and record a pass; or, to prove, run it with every file its record does not
@@ -645,7 +666,8 @@ def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dic
             log = store.dir / "logs" / f"{slots.name}-{store.path(name, command).stem}.log"
             if prove:
                 inputs = set((held(store.records(name, command), now, store) or {"inputs": {}})["inputs"])
-                scrambled = scramble(slot, root, inputs, files)
+                # A stamped file is only read to start the unit: kept, since scrambling it would stop the run itself.
+                scrambled = scramble(slot, root, inputs | store.stamp_files, files)
                 quiet = time.monotonic() + SETTLE
             time.sleep(max(0.0, quiet - time.monotonic()))
             code, read, seconds, wrote = traced(slot, files, command, env, log, limit(config, name))
@@ -668,7 +690,7 @@ def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dic
                 tail = "\n".join(log.read_text(errors="replace").splitlines()[-30:]) if code else ""
                 print(f"unproved {name} (exit {code}, {why}){'; the end of ' + str(log) + ':' if code else ''}\n{tail}".rstrip(), flush=True)
             elif code == 0:
-                inputs = set(read).union(store.inputs.get(name, ()))
+                inputs = unit_inputs(store, name, read)
                 store.add(name, command, {path: now.get(path) for path in sorted(inputs)}, seconds, now)
                 print(f"pass {name} {seconds:.1f}s", flush=True)
             else:

@@ -31,6 +31,9 @@ exclude-newer = "1 week"
 # run.sh passes skills/ by path.
 python_files = ["*_test.py", "test_*.py"]
 testpaths = ["tests", "harness/tests"]
+# tests/ holds the suites' shared modules (shared_tree.py, repo_scan.py); without a tests/conftest.py to put
+# it on the path, pytest does, so each suite reads only its own fixtures.
+pythonpath = ["tests"]
 # A failed test keeps its throwaway HOME under pytest's basetemp for inspection.
 tmp_path_retention_policy = "failed"
 # A pure test runs in-process and starts no process, so `-m pure` is cheap enough for every edit; the root
