@@ -133,3 +133,14 @@ repos:
         pass_filenames: false
         always_run: true
         verbose: true
+      - id: test-impact-catch-up
+        name: test-impact catch-up (records stay current with main, so a push does not meet a wall of units)
+        # Post-merge only, silent when nothing is stale. It starts the queued `impact run` in the background:
+        # a merge that touches a hub file makes every unit reading it stale on every machine, and this pays
+        # that delta while the machine is idle instead of in a pre-push hook. A linked worktree is left alone.
+        entry: python -B skills/shared/scripts/impact.py catch-up
+        language: python
+        stages: [post-merge]
+        pass_filenames: false
+        always_run: true
+        verbose: true

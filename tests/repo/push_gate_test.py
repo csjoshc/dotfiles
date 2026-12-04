@@ -87,7 +87,9 @@ def fetched(root: Path) -> bool:
 
 
 def push(root: Path, sha: str, fetch=fetched) -> int:
-    return push_gate.main({}, f"refs/heads/feature {sha} refs/heads/feature {ZERO}\n", root, fetch)
+    # No repair by default: these cases judge the plan, and a real refresh would start a run in the repo.
+    return push_gate.main({}, f"refs/heads/feature {sha} refs/heads/feature {ZERO}\n", root, fetch,
+                          refresh_tree=lambda root, tree: (False, ""))
 
 
 def build_repo(root: Path) -> None:
@@ -143,6 +145,56 @@ def test_push_with_a_stale_unit_is_refused_with_the_command(repo, capsys):
     err = capsys.readouterr().err
     assert push_gate.RUN_IMPACT in err
     assert "content: no passing run recorded" in err
+
+
+@pytest.mark.pure
+def test_a_stale_push_starts_the_catch_up_and_passes_once_the_records_land(tmp_path):
+    reads = iter([{"wsl": ["file.txt"]}, {}])
+    asked = []
+
+    def repair(sha):
+        asked.append(sha)
+        return True, ""
+
+    assert push_gate.check(BRANCH, tmp_path, {SHA: TREE}.__getitem__, lambda _: "", lambda _: next(reads),
+                           repair=repair) == ""
+    assert asked == [SHA]
+
+
+@pytest.mark.pure
+def test_a_catch_up_still_running_is_named_below_the_refusal(tmp_path):
+    error = push_gate.check(BRANCH, tmp_path, {SHA: TREE}.__getitem__, lambda _: "",
+                            lambda _: {"wsl": ["file.txt"]},
+                            repair=lambda sha: (False, "push-gate: it is still running in the background (log)"))
+    assert "impact.py run" in error and "still running in the background (log)" in error
+
+
+def test_refresh_starts_the_queued_run_and_asks_for_a_reread(tmp_path, monkeypatch):
+    root = tmp_path / "checkout"
+    logs = root / ".agent-local/logs"
+    logs.mkdir(parents=True)
+    calls, tree = tmp_path / "calls", "b" * 40
+    fake = tmp_path / "longrun.sh"
+    fake.write_text("#!/bin/sh\n"
+                    f'echo "$@" >> "{calls}"\n'
+                    'case "$1" in\n'
+                    f'  state) echo "state={tree}" ;;\n'
+                    f'  start) echo "longrun: started impact pid=1 log={logs}/impact-1.log eta=~1m" ;;\n'
+                    '  wait) exit 0 ;;\n'
+                    'esac\n')
+    fake.chmod(0o755)
+    monkeypatch.setattr(push_gate.impact, "LONGRUN", fake)
+    assert push_gate.refresh(root, tree) == (True, "")
+    assert "start impact" in calls.read_text()
+
+
+def test_refresh_refuses_a_checkout_holding_other_content(tmp_path, monkeypatch):
+    fake = tmp_path / "longrun.sh"
+    fake.write_text('#!/bin/sh\necho "state=cccc"\n')
+    fake.chmod(0o755)
+    monkeypatch.setattr(push_gate.impact, "LONGRUN", fake)
+    repaired, note = push_gate.refresh(tmp_path, "b" * 40)
+    assert repaired is False and "content other than this commit" in note
 
 
 def test_a_passing_fast_log_does_not_stand_in_for_a_stale_unit(repo, capsys):
