@@ -5,6 +5,7 @@ are named by the text itself, not the blank lines sent to part it from what is a
 Edit says the file's own reason; a draft the storage did not take is told once. A refused save says
 "Saved" only where the block slice closes the box. A new notice takes the place of the one before.
 Actions of other slices are literals here."""
+import pytest
 
 NOTICE = """
 const { actions, reducer } = await load("state/notice.js");
@@ -141,121 +142,125 @@ def test_the_notice_says_one_thing_for_each_state(run_node):
     ]
 
 
-# def test_a_refused_save_that_stays_open_is_not_called_saved(run_node):
-#     asked = state(block_=open_box("3", "c", "C"))
-#     first_line = state(block_=open_box("3-4", "c\nd", "c"))
-#     answers = run_node(
-#         SETTLED,
-#         [
-#             # No newer text, and the draft is the first of the box's lines: the block slice
-#             # leaves the box stale — "Saved" may not stand over a box that says its lines
-#             # changed.
-#             {"state": first_line, "calls": [["blockSaveAsked"], refused()]},
-#             # The newest text holds the whole draft at the box's lines: the refusal closes
-#             # the box as a save that landed, and the notice is the save's own.
-#             {"state": asked, "calls": [["blockSaveAsked"], arrival("a\nb\nC\nd\ne\n"), refused()]},
-#             # A refusal that leaves the box open, stale or gone says nothing of a save.
-#             {"state": asked, "calls": [["blockSaveAsked"], arrival("X\na\nb\nc\nd\ne\n"), refused()]},
-#             {"state": asked, "calls": [["blockSaveAsked"], arrival("a\nb\nx\nd\ne\n"), refused()]},
-#             {"state": asked, "calls": [["blockSaveAsked"], arrival("a\nb\ne\n"), refused()]},
-#         ],
-#     )
-#     assert [calls[-1] for calls in answers] == [
-#         {"block": {**block("3-4", "c\nd", "c", "stale"), "disk": "c\nd"}, "notice": None},
-#         {"block": None, "notice": {"tone": "ok", "text": "Saved line 3", "lines": "3"}},
-#         {"block": {**block("4", "c", "C", "open"), "said": OUTRUN}, "notice": None},
-#         {"block": {**block("3", "c", "C", "stale"), "disk": "x"}, "notice": None},
-#         {"block": block("3", "c", "C", "gone"), "notice": None},
-#     ]
+@pytest.mark.slow
+def test_a_refused_save_that_stays_open_is_not_called_saved(run_node):
+    asked = state(block_=open_box("3", "c", "C"))
+    first_line = state(block_=open_box("3-4", "c\nd", "c"))
+    answers = run_node(
+        SETTLED,
+        [
+            # No newer text, and the draft is the first of the box's lines: the block slice
+            # leaves the box stale — "Saved" may not stand over a box that says its lines
+            # changed.
+            {"state": first_line, "calls": [["blockSaveAsked"], refused()]},
+            # The newest text holds the whole draft at the box's lines: the refusal closes
+            # the box as a save that landed, and the notice is the save's own.
+            {"state": asked, "calls": [["blockSaveAsked"], arrival("a\nb\nC\nd\ne\n"), refused()]},
+            # A refusal that leaves the box open, stale or gone says nothing of a save.
+            {"state": asked, "calls": [["blockSaveAsked"], arrival("X\na\nb\nc\nd\ne\n"), refused()]},
+            {"state": asked, "calls": [["blockSaveAsked"], arrival("a\nb\nx\nd\ne\n"), refused()]},
+            {"state": asked, "calls": [["blockSaveAsked"], arrival("a\nb\ne\n"), refused()]},
+        ],
+    )
+    assert [calls[-1] for calls in answers] == [
+        {"block": {**block("3-4", "c\nd", "c", "stale"), "disk": "c\nd"}, "notice": None},
+        {"block": None, "notice": {"tone": "ok", "text": "Saved line 3", "lines": "3"}},
+        {"block": {**block("4", "c", "C", "open"), "said": OUTRUN}, "notice": None},
+        {"block": {**block("3", "c", "C", "stale"), "disk": "x"}, "notice": None},
+        {"block": block("3", "c", "C", "gone"), "notice": None},
+    ]
 
 
-# def test_a_refused_save_that_ends_closed_is_told(run_node):
-#     asked = state(block_=open_box("3", "c", "C"))
-#     span = state(block_=open_box("3-4", "c\nd", "C\nD"))
-#     removal = state(block_=open_box("3", "c", ""))
-#     answers = run_node(
-#         SETTLED,
-#         [
-#             # The newest text holds the draft at the box's first line: the refusal closes the
-#             # box as a save that landed, and the notice is the save's own on those lines.
-#             {"state": asked, "calls": [["blockSaveAsked"], arrival("a\nb\nC\nd\ne\n"), refused()]},
-#             {"state": span, "calls": [["blockSaveAsked"], arrival("a\nb\nC\nD\ne\n"), refused()]},
-#             # It does not, so the box is placed there: nothing is said of a save.
-#             {"state": asked, "calls": [["blockSaveAsked"], refused()]},
-#             {"state": asked, "calls": [["blockSaveAsked"], arrival("a\nb\nx\nd\ne\n"), refused()]},
-#             # An empty draft is held by no line.
-#             {"state": removal, "calls": [["blockSaveAsked"], refused()]},
-#             # A box that is not saving answers nothing to a refusal, and nor does no box.
-#             {"state": state(block_=block("3", "c", "C", "open")), "calls": [refused()]},
-#             {"state": state(), "calls": [refused()]},
-#         ],
-#     )
-#     assert [calls[-1] for calls in answers] == [
-#         {"block": None, "notice": {"tone": "ok", "text": "Saved line 3", "lines": "3"}},
-#         {"block": None, "notice": {"tone": "ok", "text": "Saved lines 3-4", "lines": "3-4"}},
-#         {"block": {**block("3", "c", "C", "stale"), "disk": "c"}, "notice": None},
-#         {"block": {**block("3", "c", "C", "stale"), "disk": "x"}, "notice": None},
-#         {"block": {**block("3", "c", "", "stale"), "disk": "c"}, "notice": None},
-#         {"block": block("3", "c", "C", "open"), "notice": None},
-#         {"block": None, "notice": None},
-#     ]
+@pytest.mark.slow
+def test_a_refused_save_that_ends_closed_is_told(run_node):
+    asked = state(block_=open_box("3", "c", "C"))
+    span = state(block_=open_box("3-4", "c\nd", "C\nD"))
+    removal = state(block_=open_box("3", "c", ""))
+    answers = run_node(
+        SETTLED,
+        [
+            # The newest text holds the draft at the box's first line: the refusal closes the
+            # box as a save that landed, and the notice is the save's own on those lines.
+            {"state": asked, "calls": [["blockSaveAsked"], arrival("a\nb\nC\nd\ne\n"), refused()]},
+            {"state": span, "calls": [["blockSaveAsked"], arrival("a\nb\nC\nD\ne\n"), refused()]},
+            # It does not, so the box is placed there: nothing is said of a save.
+            {"state": asked, "calls": [["blockSaveAsked"], refused()]},
+            {"state": asked, "calls": [["blockSaveAsked"], arrival("a\nb\nx\nd\ne\n"), refused()]},
+            # An empty draft is held by no line.
+            {"state": removal, "calls": [["blockSaveAsked"], refused()]},
+            # A box that is not saving answers nothing to a refusal, and nor does no box.
+            {"state": state(block_=block("3", "c", "C", "open")), "calls": [refused()]},
+            {"state": state(), "calls": [refused()]},
+        ],
+    )
+    assert [calls[-1] for calls in answers] == [
+        {"block": None, "notice": {"tone": "ok", "text": "Saved line 3", "lines": "3"}},
+        {"block": None, "notice": {"tone": "ok", "text": "Saved lines 3-4", "lines": "3-4"}},
+        {"block": {**block("3", "c", "C", "stale"), "disk": "c"}, "notice": None},
+        {"block": {**block("3", "c", "C", "stale"), "disk": "x"}, "notice": None},
+        {"block": {**block("3", "c", "", "stale"), "disk": "c"}, "notice": None},
+        {"block": block("3", "c", "C", "open"), "notice": None},
+        {"block": None, "notice": None},
+    ]
 
 
-# def test_a_put_back_notice_counts_the_text(run_node):
-#     # "Put my text back" parts the draft from the text around it with a blank line on each
-#     # side that needs one; the notice names the lines the text itself stands on.
-#     answers = run_node(
-#         SETTLED,
-#         [
-#             # Text on each side: a blank line parts the one line of text from each, and the
-#             # text stands on the middle of the span the save's answer names.
-#             {
-#                 "state": state(file_=file(text="a\nb\nd\ne\n"), block_=block("3", "c", "C", "gone")),
-#                 "calls": [["diskTextReplaced"], saved("3-5")],
-#             },
-#             # A side already blank asks for none; a text of two lines is named together.
-#             {
-#                 "state": state(file_=file(text="a\nb\n\nd\n"), block_=block("3", "", "C\nD", "gone")),
-#                 "calls": [["diskTextReplaced"], saved("3-5")],
-#             },
-#             # So does the file's edge: a text put back at the end is named alone.
-#             {
-#                 "state": state(file_=file(text="a\nb\n"), block_=block("3", "", "C", "gone")),
-#                 "calls": [["diskTextReplaced"], saved("3-4")],
-#             },
-#         ],
-#     )
-#     assert [calls[-1] for calls in answers] == [
-#         {"block": None, "notice": {"tone": "ok", "text": "Saved line 4", "lines": "4"}},
-#         {"block": None, "notice": {"tone": "ok", "text": "Saved lines 4-5", "lines": "4-5"}},
-#         {"block": None, "notice": {"tone": "ok", "text": "Saved line 4", "lines": "4"}},
-#     ]
+@pytest.mark.slow
+def test_a_put_back_notice_counts_the_text(run_node):
+    # "Put my text back" parts the draft from the text around it with a blank line on each
+    # side that needs one; the notice names the lines the text itself stands on.
+    answers = run_node(
+        SETTLED,
+        [
+            # Text on each side: a blank line parts the one line of text from each, and the
+            # text stands on the middle of the span the save's answer names.
+            {
+                "state": state(file_=file(text="a\nb\nd\ne\n"), block_=block("3", "c", "C", "gone")),
+                "calls": [["diskTextReplaced"], saved("3-5")],
+            },
+            # A side already blank asks for none; a text of two lines is named together.
+            {
+                "state": state(file_=file(text="a\nb\n\nd\n"), block_=block("3", "", "C\nD", "gone")),
+                "calls": [["diskTextReplaced"], saved("3-5")],
+            },
+            # So does the file's edge: a text put back at the end is named alone.
+            {
+                "state": state(file_=file(text="a\nb\n"), block_=block("3", "", "C", "gone")),
+                "calls": [["diskTextReplaced"], saved("3-4")],
+            },
+        ],
+    )
+    assert [calls[-1] for calls in answers] == [
+        {"block": None, "notice": {"tone": "ok", "text": "Saved line 4", "lines": "4"}},
+        {"block": None, "notice": {"tone": "ok", "text": "Saved lines 4-5", "lines": "4-5"}},
+        {"block": None, "notice": {"tone": "ok", "text": "Saved line 4", "lines": "4"}},
+    ]
 
 
-# def test_one_notice_shows_at_a_time_and_closes(run_node):
-#     answers = run_node(
-#         NOTICE,
-#         [
-#             # A save's word gives way to the storage's warning, which the close then clears.
-#             {
-#                 "state": state(block_=block("6", "c", "x")),
-#                 "calls": [saved("6"), ["draft"], ["closed"]],
-#             },
-#             # A refusal's word gives way to the next save's.
-#             {
-#                 "state": state(file_=file(editable=False, why="gone from disk"), block_=block("2", "b", "x")),
-#                 "calls": [chosen(True), saved("2")],
-#             },
-#         ],
-#     )
-#     assert answers == [
-#         [
-#             {"same": False, "notice": {"tone": "ok", "text": "Saved line 6", "lines": "6"}},
-#             {"same": False, "notice": {"tone": "warn", "text": "This draft is not kept across a reload", "lines": None}},
-#             {"same": False, "notice": None},
-#         ],
-#         [
-#             {"same": False, "notice": {"tone": "warn", "text": "gone from disk", "lines": None}},
-#             {"same": False, "notice": {"tone": "ok", "text": "Saved line 2", "lines": "2"}},
-#         ],
-#     ]
+@pytest.mark.slow
+def test_one_notice_shows_at_a_time_and_closes(run_node):
+    answers = run_node(
+        NOTICE,
+        [
+            # A save's word gives way to the storage's warning, which the close then clears.
+            {
+                "state": state(block_=block("6", "c", "x")),
+                "calls": [saved("6"), ["draft"], ["closed"]],
+            },
+            # A refusal's word gives way to the next save's.
+            {
+                "state": state(file_=file(editable=False, why="gone from disk"), block_=block("2", "b", "x")),
+                "calls": [chosen(True), saved("2")],
+            },
+        ],
+    )
+    assert answers == [
+        [
+            {"same": False, "notice": {"tone": "ok", "text": "Saved line 6", "lines": "6"}},
+            {"same": False, "notice": {"tone": "warn", "text": "This draft is not kept across a reload", "lines": None}},
+            {"same": False, "notice": None},
+        ],
+        [
+            {"same": False, "notice": {"tone": "warn", "text": "gone from disk", "lines": None}},
+            {"same": False, "notice": {"tone": "ok", "text": "Saved line 2", "lines": "2"}},
+        ],
+    ]
