@@ -397,6 +397,7 @@ Rex is not a target in the binding reference, so `utils/tools/terminal_bindings.
 The Windows client asks its own Windows server for the keymap, so `bootstrap.ps1` writes `%APPDATA%\rex\init.lua` from `rex/client-keys.lua`: the same Alt chords, with the three config actions that have a client action (close pane, close tab, paste) bound to that action instead.
 The 12 config actions the client does not provide (clone, fan-out, review, broadcast, pick pane, swap pane, pane to a tab, open path, save scrollback, appearance, shortcut help) keep no Windows chord; they still run on Alt in a WSL session and on Cmd on the Mac.
 `tests/terminal/fixtures/rex_init_test.lua` holds the WSL server's chords; `windows/tests/test_rex.py` holds the install.
+The client ships no Catppuccin: the palette's Import Theme File (or `rex do` with `client.theme.import`) takes `rex/themes/catppuccin-latte` and `-mocha` and writes `%LOCALAPPDATA%\Superlogical\Rex\palettes`, setting each as a mode's palette.
 
 | Key | Mac | Windows |
 |---|---|---|
@@ -415,6 +416,7 @@ The 12 config actions the client does not provide (clone, fan-out, review, broad
 | Find | Cmd+F | Alt+F |
 | Copy, paste, select all | Cmd+C, Cmd+V, Cmd+Shift+A | Alt+C, Alt+V, Alt+Shift+A |
 | Scroll a page | Cmd+Up/Down | Shift+PageUp/PageDown |
+| Light and dark mode | Cmd+Shift+T | palette only (Switch Appearance Mode takes a mode; the shared state stays the Mac's) |
 | Copy, paste, select all | Cmd+C, Cmd+V, Cmd+A | Alt+C, Alt+V, Alt+Shift+A |
 | Clone pane, clone below | Cmd+E, Cmd+Shift+E | Alt+E, Alt+Shift+E |
 | Fan out, broadcast | Cmd+Shift+G, Cmd+B | Alt+Shift+G, Alt+B |

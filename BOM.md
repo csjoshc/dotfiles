@@ -402,9 +402,10 @@ A plain `./bootstrap.sh` in WSL does none of it; `dt setup --rex` does the confi
 4. WSL must use mirrored networking, or Windows cannot reach its sshd on `127.0.0.1:22`: `.wslconfig` holds `networkingMode=mirrored`, then `wsl --shutdown` and start it again.
    From Windows, `ssh -o BatchMode=yes me@127.0.0.1 true` exits 0 once the key and host key are in place.
 5. In WSL, `dt setup --rex` links `rex/init.lua` to `~/.config/rex/init.lua`, the file the Linux server reads, and checks and reloads it (`rex/cli.sh` finds `rex` on `PATH` there).
-   The app settings and theme import are the Mac app's and are skipped on Linux: in the Windows client, set the font, the tabs in a column beside the panes and copy-on-select by hand (Settings).
+   The app settings are the Mac app's and are skipped on Linux: in the Windows client, set the font (JetBrainsMono Nerd Font at 14), the tabs in a column beside the panes and copy-on-select by hand (Settings), and import `rex/themes/catppuccin-latte` and `-mocha` with the palette's Import Theme File, then pick one per mode in Settings > Themes.
 6. In the client, Settings > Remote Hosts > Add Remote Host `ssh://me@127.0.0.1`, open a session and check that it types, splits and reloads the config.
    The Windows client has no Cmd: its own keymap file binds the Mac chords on Alt and Ctrl stays with the shell (`PARITY.md`, "Rex keys"). `bootstrap.ps1` writes that file once the client is installed; rerun it after a pull that changes `rex/client-keys.lua`.
+   The shared light/dark state and its chord stay on the Mac; the client's palette switches its own appearance (Switch Appearance Mode takes a mode).
 
 ## Orca (opt-in, Mac)
 
