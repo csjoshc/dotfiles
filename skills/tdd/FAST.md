@@ -89,6 +89,16 @@ Measured on `tests/av/board_ui` (46 tests, 2026-12-02, M-series Mac, agent-brows
 
 Driving the page still costs a process per press, hover and scroll, so a test that presses twenty times pays twenty round trips however it reads.
 
+### A browser test names what only a browser can answer
+
+A test that stays in a browser carries `# browser reason: <assertion>` on the test function (`//` in
+JavaScript), naming the one assertion a component test or a route test cannot make: paint, focus order, a
+real key press, a real navigation, a live event arriving while a dialog is open.
+`grep -rn 'browser reason:' tests/` is the census of what still runs in Chrome and why.
+A test whose assertion a component test (one view in a DOM node holds, `test-components.sh`) or a route
+test (one handler through an in-process server) can make is moved there instead of annotated: the two
+curves are cheaper and they fail where the browser test did.
+
 Measured on `tests/av/doc_edit_ui` (17 tests, 2026-12-04, Linux over `/mnt/c`): moving every page poll into the page took 1,274 commands to 777 (-39%) and 90.6 s to 82.6 s serial, but 31.9 s to 30.8 s at four workers.
 Four workers are bounded by the slowest test, so a per-look cut shows serially and as less host load, not as parallel wall.
 Here a warm agent-browser command cost about 16 ms, not the 91 ms above: time the suite before promising a wall saving from a command count.

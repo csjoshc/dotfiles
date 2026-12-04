@@ -1,5 +1,5 @@
-"""What pickup's agent actions show on the board, in a real Chrome driven by agent-browser: Request
-review, a review running or failed, Behind main, a task taken back from a terminal, a turn continued
+"""What pickup's agent actions show on the board, in a real Chrome driven by agent-browser: a review
+running or failed, Behind main, a task taken back from a terminal, a turn continued
 by itself, a silent turn, a failure kept over a restart, a task a /todo drive holds, a plan epic's
 Start and a merge's longer answer. Each arrives as a label or an action of a task's view, and the
 board shows it with no change of the client.
@@ -20,7 +20,7 @@ from avlib.routes import board_stream, shell
 from board_ui_support import js as _js
 from board_ui_support import tasks as _tasks
 from board_waits import gone, shown, until
-from browser_support import make_fixtures, wait_for
+from browser_support import make_fixtures
 
 HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
 # A stand-in for the browser's Notification API, registered as a page init script so it is in place
@@ -179,21 +179,6 @@ def _alert_after(page, uid: str, working: dict) -> None:
         "the later alert",
         seconds=30,
     )
-
-
-def test_request_review_is_one_more_button(board_at, seeded, posts):
-    seed = seeded()
-    view = _view(seed.task("in_review", 1))
-    page = _board(board_at)
-    _open(page, view["uid"], view["short"])
-    bar = _bar(page, view["short"])
-    words = [label for label, _, _ in bar]
-    assert "Request review" in words and words.index("Request review") == words.index("View changes") + 1
-    _, filled, tip = bar[words.index("Request review")]
-    assert not filled and tip and tip != "Request review"
-    page("click", f"#drawer-{view['short']}-action-review")
-    wait_for(lambda: "review" in posts.verbs(), "the review to be posted")
-    assert posts.verbs() == ["review"]
 
 
 # def test_a_running_review_shows_in_the_chip(board_at, seeded):
