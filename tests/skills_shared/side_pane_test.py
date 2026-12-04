@@ -179,7 +179,11 @@ FAKE_REX = f"""#!/bin/bash
 (IFS=$'\\x1f'; echo "$*") >> "$CALLS"
 case $1 in
   split) echo '{{ "anchor_id": "{REX_ORIGIN}", "block_ids": [ "{REX_NEW}" ], "revision": 2 }}' ;;
-  block) echo "Error: block target \\"$5\\" not found" >&2; exit 3 ;;
+  block)
+    if [ "$2" = inspect ] && [ "$3" = "{REX_ORIGIN}" ]; then
+      echo '{{ "session_id": "{REX_SESSION}", "block": {{ "block_id": "{REX_ORIGIN}" }} }}'; exit 0
+    fi
+    echo "Error: block target \\"$5\\" not found" >&2; exit 3 ;;
 esac
 """
 
@@ -251,6 +255,33 @@ class SidePaneRexTests(unittest.TestCase):
         self.assertEqual(result.stdout, f"side-pane: Rex pane {REX_NEW} (run)\n")
         self.launch("close", REX_NEW)
         self.assertEqual([argv[0] for argv in self.argvs()], ["split", "block"])
+
+    def test_a_harness_shell_that_kept_only_the_block_still_opens_and_closes(self):
+        # A harness shell can lose REX_SESSION; rex resolves it from the block id, so no -s goes.
+        del self.env["REX_SESSION"]
+        result = self.launch("run", "echo hi")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        argvs = self.argvs()
+        self.assertEqual(argvs[0][:3], ["block", "inspect", REX_ORIGIN])
+        self.assertEqual(argvs[1][:3], ["split", "-b", REX_ORIGIN])
+        self.launch("close", REX_NEW)
+        self.assertEqual(self.argvs()[2], ["block", "close", REX_NEW])
+
+    def test_a_dead_block_falls_back_to_the_focused_one(self):
+        # The id a launcher exported can name a pane that is gone; rex then has no such anchor.
+        del self.env["REX_SESSION"]
+        self.env["REX_BLOCK"] = "block:01a1cd2a-0000-7000-8000-00000000dead"
+        result = self.launch("run", "echo hi")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.argvs()[1][:2], ["split", "--split=right"])
+
+    def test_a_launcher_that_kept_only_term_program_splits_the_focused_block(self):
+        # bin/agent-notify.sh makes the same allowance when REX_BLOCK is dropped.
+        del self.env["REX_SESSION"], self.env["REX_BLOCK"]
+        self.env["TERM_PROGRAM"] = "rex"
+        result = self.launch("run", "echo hi")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.argvs()[0][:2], ["split", "--split=right"])
 
 
 class SidePaneNoTerminalTests(unittest.TestCase):

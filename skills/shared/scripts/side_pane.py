@@ -114,19 +114,36 @@ def mergeable(cmd: str) -> int:
     return 1
 
 
-def _prompt_drawn(session: str, pane: str) -> bool:
+def _session_args() -> list[str]:
+    """-s only when the environment names it, so a block id can find its own session.
+
+    A harness shell or launcher can keep REX_BLOCK and drop REX_SESSION; rex resolves the
+    session from the block, and only a flag Rex was not given can be wrong.
+    """
+    session = os.environ.get("REX_SESSION")
+    return ["-s", session] if session else []
+
+
+def _prompt_drawn(pane: str) -> bool:
     """Any non-blank line on the new pane. login(1)'s "Last login" lands before the
     prompt draws, so that line alone must not end the wait."""
-    proc = _run(["rex", "capture", "-s", session, "-b", pane, "--trim"])
+    proc = _run(["rex", "capture", *_session_args(), "-b", pane, "--trim"])
     return any(line.strip() for line in proc.stdout.splitlines() if not line.startswith("Last login: "))
 
 
+def _live_block(block: str) -> bool:
+    """A harness shell can hold a block id from a closed pane, and rex refuses a dead anchor."""
+    return _run(["rex", "block", "inspect", block, "--json", "--autostart=false"]).returncode == 0
+
+
 def rex(mode: str, cmd: str) -> int:
-    session = os.environ["REX_SESSION"]
-    block = os.environ["REX_BLOCK"]
+    block = os.environ.get("REX_BLOCK")
+    # Without a session the block is unchecked, so a stale one is dropped for Rex's focused block.
+    if block and not os.environ.get("REX_SESSION") and not _live_block(block):
+        block = None
     shell = os.environ.get("SHELL", "/bin/sh")
     split = [
-        "rex", "split", "-s", session, "-b", block,
+        "rex", "split", *_session_args(), *(["-b", block] if block else []),
         "--split=right", "--ratio", "50", "--focus=false",
         "--cwd", os.getcwd(), "--json",
     ]
@@ -146,10 +163,10 @@ def rex(mode: str, cmd: str) -> int:
         return 1
     if mode == "stage":
         for _ in range(30):
-            if _prompt_drawn(session, pane):
+            if _prompt_drawn(pane):
                 break
             time.sleep(0.1)
-        _run(["rex", "send", "-s", session, "-b", pane, "--", cmd])
+        _run(["rex", "send", *_session_args(), "-b", pane, "--", cmd])
     print(f"side-pane: Rex pane {pane} ({mode})")
     return 0
 

@@ -64,13 +64,21 @@ fi
 # A tmux (or, above, Herdr) session started inside a Rex pane owns the inner pane, so it wins, as in
 # bin/agent-notify.sh. A bare Rex pane goes before WezTerm and iTerm2: a pane id of theirs in a Rex
 # pane was inherited from wherever Rex was started.
+# REX_BLOCK alone is enough: rex finds the session from the block, and a launcher that keeps only
+# TERM_PROGRAM still gets the focused block (bin/agent-notify.sh makes the same allowance).
 in_rex=
-if [[ -n ${REX_BLOCK:-} && -n ${REX_SESSION:-} && -z ${TMUX:-} ]] && command -v rex >/dev/null; then in_rex=1; fi
+if [[ -n ${REX_BLOCK:-} || -n ${REX_SESSION:-} || ${TERM_PROGRAM-} == rex ]] && [[ -z ${TMUX:-} ]] && command -v rex >/dev/null; then in_rex=1; fi
 
 # Every wezterm cli call passes --no-auto-start: with the mux gone, it would wait ~5 s for one.
 if [ "$mode" = close ]; then
   # rex resolves a block argument as a label too, so anything but an id could close another pane.
-  if [ -n "$in_rex" ]; then [[ $cmd =~ ^block:[0-9a-f-]+$ ]] && rex block close -s "$REX_SESSION" "$cmd"
+  # A harness shell can keep the block and lose the session; rex resolves that from the id.
+  if [ -n "$in_rex" ]; then
+    if [[ $cmd =~ ^block:[0-9a-f-]+$ ]]; then
+      if [ -n "${REX_SESSION:-}" ]; then rex block close -s "$REX_SESSION" "$cmd"
+      else rex block close "$cmd"
+      fi
+    fi
   elif [ -n "${WEZTERM_PANE:-}" ]; then wezterm cli --no-auto-start kill-pane --pane-id "$cmd"
   elif [ -n "${TMUX:-}" ]; then tmux kill-pane -t "$cmd"
   elif [ -n "${ITERM_SESSION_ID:-}" ]; then

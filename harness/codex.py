@@ -58,16 +58,28 @@ def merge_gate(data: dict[str, Any]) -> str | None:
                   replace_group(groups, guard, runs_guard)])
 
 
+def _callback_on_other_interpreter(entry: dict[str, Any], script: str) -> bool:
+    """An earlier apply wrote this callback on whatever `python3` meant then; the current form
+    pins the tooling interpreter, and the old entry would run the same hook a second time."""
+    words = str(entry.get("command", "")).split()
+    return len(words) == 2 and words[1] == script and words[0].split("/")[-1] in ("python", "python3")
+
+
 def merge_notify(data: dict[str, Any], profile: str) -> str | None:
     events: dict[str, int] = SPEC["notify_hooks"][profile]
     hook = python_command(str(NOTIFY_CALLBACK[profile]))
+    script = str(NOTIFY_CALLBACK[profile])
     labels = []
     for event, timeout in events.items():
         groups = hook_groups(data, event)
         if any(h.get("command") == hook for group in groups for h in group.get("hooks", [])):
             continue
+        stale = [group for group in groups
+                 if group.get("hooks") and all(_callback_on_other_interpreter(h, script) for h in group["hooks"])]
+        for group in stale:
+            groups.remove(group)
         groups.append({"hooks": [{"type": "command", "command": hook, "timeout": timeout}]})
-        labels.append("MISSING")
+        labels.append("DRIFT" if stale else "MISSING")
     return worst(labels)
 
 
