@@ -106,10 +106,10 @@ fi
 suites=(bootstrap iterm2 wezterm wsl windows skills adapters components)
 # shellcheck disable=SC1090 # the suite files, by glob
 for f in "$here"/suites/*.sh; do . "$f"; done
-strict=0 fast=0 all=0 chosen=0
+strict=0 fast=0 all=0 chosen=0 profile=0
 usage() {
-  echo "usage: tests/run.sh [--strict] [--fast [--all]] [--bootstrap | --iterm2 | --wezterm | --wsl | --windows" \
-    "| --skills | --adapters | --components]" >&2
+  echo "usage: tests/run.sh [--strict] [--fast [--all]] [--profile] [--bootstrap | --iterm2 | --wezterm | --wsl" \
+    "| --windows | --skills | --adapters | --components]" >&2
   exit 2
 }
 for arg in "$@"; do
@@ -117,6 +117,7 @@ for arg in "$@"; do
     --fast) fast=1 ;;
     --all) all=1 ;;
     --strict) strict=1 ;;
+    --profile) profile=1 ;;
     --*) n=${arg#--}; [[ -f $here/suites/$n.sh ]] || usage; suites=("$n"); chosen=1 ;;
     *) usage ;;
   esac
@@ -125,6 +126,8 @@ done
 # names two different runs, and --all on its own asks for nothing.
 ((all && !fast)) && usage
 ((fast && (chosen || strict))) && usage
+# A scoped fast run is the units, not a suite, so there is no pytest run to profile.
+((profile && fast && !all)) && usage
 # The scoped fast run, before any suite starts: the units this change reaches, and only those.
 if ((fast)) && ((!all)); then
   echo "== the test-impact units this change reaches"
@@ -149,6 +152,9 @@ if small_host; then
 else
   export PYTEST_XDIST_AUTO_NUM_WORKERS=${PYTEST_XDIST_AUTO_NUM_WORKERS:-8}
 fi
+# --profile prints spawn_profile's census after the bootstrap pytest run, in process so one report covers
+# the whole run rather than each xdist worker printing its share (skills/tdd/FAST.md, "The model").
+((profile)) && workers=1
 # --fast skips the e2e and slow tiers, which the suite files read as the pytest -m filter; a plain run keeps both.
 no_slow=$fast
 ((no_slow)) && not_e2e=(-m "not e2e and not slow")
@@ -156,6 +162,7 @@ if ((no_slow)); then
   echo "left out: e2e and slow tests (--fast), and the wsl, windows and adapters suites; tests/run.sh without it runs them"
 fi
 export TESTS_FAST=$no_slow  # the shell-driven suites read this
+export TESTS_PROFILE=$profile  # the bootstrap suite adds the spawn census
 
 status=0
 passed=0 failed=0 skipped=0

@@ -18,10 +18,18 @@ run_bootstrap() {
     --ignore=tests/terminal_bindings_test.py # wezterm suite
   )
   # A basetemp of its own: suites run at the same time, and pytest runs on one basetemp delete each other's dirs.
-  local basetemp rc=0
+  local basetemp rc=0 census=() plugin=() parallel=(-n "$workers")
   basetemp=$(mktemp -d)
-  out=$(cd "$repo" && uv run -q -- python -B -m pytest -q -n "$workers" --basetemp "$basetemp" \
-          ${not_e2e[@]+"${not_e2e[@]}"} "${ignore[@]}" 2>&1) || rc=$?
+  # xdist keeps the counts in its worker, whose summary no one prints: the census runs in the controller.
+  if (( TESTS_PROFILE )); then
+    census=(-p spawn_profile -p no:xdist)
+    plugin=(env "PYTHONPATH=$repo/skills/tdd/scripts")
+    parallel=()
+  fi
+  out=$(cd "$repo" && ${plugin[@]+"${plugin[@]}"} uv run -q -- python -B -m pytest -q ${parallel[@]+"${parallel[@]}"} --basetemp "$basetemp" \
+          ${not_e2e[@]+"${not_e2e[@]}"} ${census[@]+"${census[@]}"} "${ignore[@]}" 2>&1) || rc=$?
+  # The census prints before pytest's summary, and both paths print only part of the output: name it here.
+  (( TESTS_PROFILE )) && grep -A 34 '^spawn profile:' <<<"$out"
   # Exit 5 is "nothing collected": under --fast a file that is all slow tests names nothing to run.
   if ((rc == 0 || (rc == 5 && no_slow))); then
     echo "$out" | tail -1
