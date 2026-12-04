@@ -62,6 +62,7 @@ Load on every invocation:
    sequence shared with `pr-review`.
 
 For test scope, duplication or retirement, apply the [testing strategy](../standards/ARCHITECTURE.md#testing-strategy).
+Count a suite's process starts per helper seam before calling it slow: the test count alone says nothing about cost ([FAST.md](../tdd/FAST.md)).
 
 Load on demand:
 
