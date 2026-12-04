@@ -100,6 +100,9 @@ class Skip:
     ignored: frozenset[str] = frozenset()
 
 
+NO_IGNORES = Skip()
+
+
 @dataclass
 class Issue:
     severity: str  # FAIL or WARN
@@ -223,8 +226,11 @@ def exists_exact_case(path: Path, base: Path) -> bool:
     return current.is_file()
 
 
-def audit_skill(skill_path: Path, root: Path | None = None, ignores: Skip = Skip()) -> list[Issue]:
+def audit_skill(skill_path: Path, root: Path | None = None, ignores: Skip = NO_IGNORES,
+                files: list[Path] | None = None) -> list[Issue]:
+    """One skill's rules; `files` is its owned tree, already walked by main(), so three scans share one walk."""
     issues: list[Issue] = []
+    files = owned_files(skill_path.parent, ignores, root=root) if files is None else files
     text = skill_path.read_text(encoding="utf-8")
     frontmatter, fm_lines = parse_frontmatter(text)
 
@@ -318,13 +324,13 @@ def audit_skill(skill_path: Path, root: Path | None = None, ignores: Skip = Skip
         )
 
     # Hidden Unicode can smuggle instructions past a human reviewer
-    for f in owned_files(skill_path.parent, ignores, root=root):
+    for f in files:
         if f.suffix in HIDDEN_SCAN_SUFFIXES:
             if HIDDEN_UNICODE_RE.search(f.read_text(encoding="utf-8", errors="ignore")):
                 issues.append(Issue("FAIL", f, "hidden-unicode", "Contains zero-width, bidi-control, or tag characters."))
 
     # Long companion files need a contents list so partial reads still show scope
-    for ref in owned_files(skill_path.parent, ignores, root=root):
+    for ref in files:
         if ref.suffix != ".md" or ref.name == "SKILL.md":
             continue
         if "evals" in ref.relative_to(skill_path.parent).parts:
@@ -334,7 +340,7 @@ def audit_skill(skill_path: Path, root: Path | None = None, ignores: Skip = Skip
             issues.append(Issue("WARN", ref, "no-contents", "Companion over 100 lines needs a `## Contents` list."))
 
     # Templates and examples link to generated outputs, not source companions.
-    for ref in owned_files(skill_path.parent, ignores, root=root):
+    for ref in files:
         rel = ref.relative_to(skill_path.parent)
         if ref.suffix != ".md" or any(part in {"templates", "examples", "evals"} for part in rel.parts):
             continue
@@ -372,10 +378,12 @@ def audit_names(files: list[Path], root: Path) -> list[Issue]:
     return issues
 
 
-def audit_pool(pool: Path, root: Path | None = None, ignores: Skip = Skip()) -> list[Issue]:
+def audit_pool(pool: Path, root: Path | None = None, ignores: Skip = NO_IGNORES,
+               files: list[Path] | None = None) -> list[Issue]:
     """Shared pools carry no SKILL.md, so audit_skill never reaches their markdown."""
     issues: list[Issue] = []
-    for ref in owned_files(pool, ignores, root=root):
+    files = owned_files(pool, ignores, root=root) if files is None else files
+    for ref in files:
         if ref.suffix != ".md" or "evals" in ref.relative_to(pool).parts:
             continue
         text = ref.read_text(encoding="utf-8", errors="ignore")
@@ -434,7 +442,7 @@ def git_ignored(root: Path) -> frozenset[str]:
     return frozenset(entry.rstrip("/") for entry in os.fsdecode(out).split("\0") if entry)
 
 
-def owned(path: Path, root: Path, ignores: Skip = Skip()) -> bool:
+def owned(path: Path, root: Path, ignores: Skip = NO_IGNORES) -> bool:
     """Upstream, pack-linked and gitignored trees are not ours, so they are not audited.
 
     Dot directories and symlinked skill roots are always skipped; paths git ignores only when the caller
@@ -455,7 +463,7 @@ def owned(path: Path, root: Path, ignores: Skip = Skip()) -> bool:
     return not (root / rel.parts[0]).is_symlink()
 
 
-def owned_files(directory: Path, ignores: Skip = Skip(), *, root: Path | None = None) -> list[Path]:
+def owned_files(directory: Path, ignores: Skip = NO_IGNORES, *, root: Path | None = None) -> list[Path]:
     """Every owned file under directory, with exclusions relative to the audit root.
 
     Nested skills sit below their pack's directory, so discovery has to descend; it must not
@@ -536,9 +544,9 @@ def main() -> int:
 
     all_issues: list[Issue] = list(audit_names(files, root))
     for skill in skills:
-        all_issues.extend(audit_skill(skill, root, ignores))
+        all_issues.extend(audit_skill(skill, root, ignores, [f for f in files if skill.parent in f.parents]))
     for pool in pools:
-        all_issues.extend(audit_pool(pool, root, ignores))
+        all_issues.extend(audit_pool(pool, root, ignores, [f for f in files if pool in f.parents]))
     budget_issues, loads = audit_budgets(root)
     all_issues.extend(budget_issues)
 
