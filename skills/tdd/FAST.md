@@ -41,7 +41,9 @@ Grow it: when a suite of a type is measured, add its numbers or correct its sect
 
 ## Contract: a route, a CLI argument, a serializer
 
-- Call the handler or `main()` in process, keeping a few real-process tests for the entry point ([TEST_CRAFT.md](TEST_CRAFT.md#fast-suites)).
+- Drive the input matrix through the handler or `main()` in process.
+- Keep one real-process test per distinct entry-point contract, covering the exits or streams that only a launch can observe.
+  Name the distinct contract before adding another launch ([TEST_CRAFT.md](TEST_CRAFT.md#the-cost-standard-for-any-test)).
 - One stub of each external command per session on `PATH`, and the app's listeners started once per module with only the state directory reset per test.
 - Assert through the public interface, so a batched read is still one contract check.
 
@@ -67,7 +69,12 @@ Measured on this repo (2026-12-02, 1,759 files, WSL over `/mnt/c`, where the fil
 ## Integration: a database, the filesystem, git, a child process
 
 - Build the repo or database template once per run and copy it per test (`build_once`, `tests/shared_tree.py`), renaming the absolute paths in the copy.
-- One container or server per suite, with each test its own state and no teardown racing its shutdown.
+- Batch requests or reads at the tool boundary and keep each result independently identifiable in assertion failures.
+- Share a container, service or browser process per suite or worker when its state can be isolated.
+  Give each case its own writable directory, database namespace or browser context.
+  A long-lived driver also needs per-case cleanup for listeners, pending work and global state; keep a fresh process where isolation is itself under test.
+- Time more than one worker width on the same native mount before increasing concurrency.
+  Parallel workers can saturate process launches, I/O or service capacity before they saturate CPU.
 - Start a double without `site` (`python3 -I -S`) when it needs only the stdlib.
 
 ## E2E: a real browser or terminal
@@ -123,7 +130,7 @@ A shared wait carries its own default: `wait_for` waits 30 s and the board's `un
 ## Shell and script suites
 
 - Every `$(...)`, `grep -q` and `ps` is a process: count them before trusting a time target.
-- Drive the logic in process (`DtCase.dt`), keep a few real-process tests, and fence on a channel the work writes instead of sleeping.
+- Drive the logic in process (`DtCase.dt`), keep one real-process test per distinct entry-point contract, and fence on a channel the work writes instead of sleeping.
 
 ## Container suites
 
