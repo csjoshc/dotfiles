@@ -63,6 +63,7 @@ Load on every invocation:
 
 For test scope, duplication or retirement, apply the [testing strategy](../standards/ARCHITECTURE.md#testing-strategy).
 Count a suite's process starts per helper seam before calling it slow: the test count alone says nothing about cost ([FAST.md](../tdd/FAST.md)).
+A scan that re-walks or re-stats the same tree for every item is a finding in the code, not the test: hoist one walk and pass it down ([TEST_CRAFT.md](../tdd/TEST_CRAFT.md#fast-suites)).
 
 Load on demand:
 
