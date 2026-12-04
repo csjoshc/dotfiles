@@ -1,4 +1,5 @@
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -44,25 +45,25 @@ def test_to_window_moves_the_pane_into_a_new_space_on_the_same_server(modules):
     assert client.moved == [{"pane_id": "w1:p1", "destination": {"type": "new_workspace"}, "focus": True}]
 
 
-# @pytest.mark.pure
-# def test_to_window_binding_runs_the_space_macro():
-#     bindings = json.loads((ROOT / "herdr/bindings.json").read_text())
-#     assert [b["macro"] for b in bindings if b.get("behavior") == "pane.to_window"] == [["to-space"]]
+@pytest.mark.pure
+def test_to_window_binding_runs_the_space_macro():
+    bindings = json.loads((ROOT / "herdr/bindings.json").read_text())
+    assert [b["macro"] for b in bindings if b.get("behavior") == "pane.to_window"] == [["to-space"]]
 
 
-# @pytest.mark.pure
-# @pytest.mark.parametrize("args,start,executes", [([], True, True), (["--refresh"], False, False)])
-# def test_attach_preserves_normal_and_refresh_entrypoints(modules, monkeypatch, args, start, executes):
-#     _commands, attach = modules
-#     calls, executed = [], []
-#     monkeypatch.setattr(attach.sys, "argv", ["attach.py", *args])
-#
-#     def prepare(env, *, start=True):
-#         calls.append(start)
-#         return ["/owned/herdr", "--session", "dotfiles"], env
-#
-#     monkeypatch.setattr(attach, "prepare", prepare)
-#     monkeypatch.setattr(attach.os, "execvpe", lambda *args: executed.append(args))
-#     attach.main()
-#     assert calls == [start]
-#     assert bool(executed) == executes
+@pytest.mark.pure
+@pytest.mark.parametrize("args,start,executes", [([], True, True), (["--refresh"], False, False)])
+def test_attach_preserves_normal_and_refresh_entrypoints(modules, monkeypatch, args, start, executes):
+    _commands, attach = modules
+    calls, executed = [], []
+    monkeypatch.setattr(attach.sys, "argv", ["attach.py", *args])
+
+    def prepare(env, *, start=True):
+        calls.append(start)
+        return ["/owned/herdr", "--session", "dotfiles"], env
+
+    monkeypatch.setattr(attach, "prepare", prepare)
+    monkeypatch.setattr(attach.os, "execvpe", lambda *args: executed.append(args))
+    attach.main()
+    assert calls == [start]
+    assert bool(executed) == executes

@@ -101,3 +101,10 @@ def test_active_pane_stands_out_against_dimmed_inactive_borders():
     # The current space and focused agent rows in the sidebar need the same visible focus.
     assert dark["theme"]["custom"]["active_row_bg"] == palette["catppuccin_mocha"]["surface1"]
     assert light["theme"]["custom"]["active_row_bg"] == palette["catppuccin_latte"]["surface1"]
+    for rendered, table in ((dark, "catppuccin_mocha"), (light, "catppuccin_latte")):
+        rows = rendered["ui"]["sidebar"]["agents"]["rows"]
+        assert rows[:3] == [
+            ["state_icon", "machine", "workspace", "tab"],
+            ["agent"],
+            [{"token": "$worktree", "fg": palette[table]["mauve"]}],
+        ]
