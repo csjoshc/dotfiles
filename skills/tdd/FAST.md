@@ -54,12 +54,13 @@ Measured on this repo (2026-12-02, 1,759 files, WSL over `/mnt/c`, where the fil
 | `pytest --collect-only` of the whole repo (`timing_marker_test`) | 16.2 s | 7.5 s |
 | `xargs grep` over the file listing (`secrets_shape_test`) | 6.0 s | 2.7 s |
 | Read every tracked source in Python (`caller_env_test`) | 4.2 s | 2.7 s |
+| Read every tracked file in one `git cat-file --batch` (`coupling_test`) | 15-19 s | 8.1 s |
 | The fast tier of `tests/` and `harness/tests`, `-n 8` | 66.0 s | 33.4 s |
 
 1. **Let `git grep` find the files that can match**, then read only those: `repo_scan.candidates` in `tests/repo/`, about 1.4 s over the tree against 4 s for one Python pass. It sees tracked plus untracked files and no ignored ones, and never drops a file (binary matches are reported by name).
 2. **Make the pattern a little wider than the check**, never narrower: a superset costs a file read, a subset loses the rule.
 3. **Collect the files that name the marker**, not the whole repo, when a check needs pytest's view of marks.
-4. **Keep the whole-tree read for the checks that parse every source** (`coupling`, 11.8 s): narrowing those needs a prefilter that cannot drop a reference, and the parse is the cost.
+4. **Keep the whole-tree read for the checks that parse every source** (`coupling`): narrowing those needs a prefilter that cannot drop a reference, and the parse is the work. The read need not be per file: one `git cat-file --batch` over the 1,777 index texts took it from 15-19 s to 8.1 s with the parse unchanged (2026-12-03, WSL over `/mnt/c`, where the filesystem sets the cost).
 
 ## Integration: a database, the filesystem, git, a child process
 
