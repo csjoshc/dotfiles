@@ -14,6 +14,9 @@ import iterm_profile as profile  # noqa: E402
 sys.path.insert(0, str(ROOT / "utils" / "tools"))
 import terminal_bindings as matrix  # noqa: E402
 
+# tests/suites/wezterm.sh also runs this file under bare `python3 -I`, so it imports nothing outside the
+# stdlib and carries no pytest mark; it starts no process either way.
+
 
 class NativeExportTests(unittest.TestCase):
     def test_iterm_export_preserves_native_actions_and_prerequisites(self):
