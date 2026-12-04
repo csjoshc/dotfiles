@@ -2,7 +2,9 @@
 -- Rex key bindings and actions, migrated on 2026-11-11 from the native actions in
 -- wezterm/lib/shortcuts.lua. Chords whose Rex default already matches (splits, pane focus, zoom,
 -- word and line editing, new tab, find, Cmd+1-9) are not bound here. Cmd+K stays Rex's session
--- picker. Set up with dt setup --rex, which links this to ~/.config/rex/init.lua (BOM.md, Rex,
+-- picker. A WSL server is the one a Windows client attaches to, and there `cmd` is Ctrl, so the
+-- chords below move to Alt and the Mac defaults they leave to Rex are bound there too (CMD).
+-- Set up with dt setup --rex, which links this to ~/.config/rex/init.lua (BOM.md, Rex,
 -- has the ordered steps); PARITY.md's Rex section maps every behavior.
 -- Rex runs this as Lua 5.1 inside its server: no \x escapes, no rex.sleep, and a PATH of /usr/bin:/bin.
 
@@ -11,31 +13,60 @@ if rex.host then
   rex.host { label = "Pi 400", endpoint = "ssh://pi-400", id = "host:566fea67-53ec-5d22-b43a-8d00c6752cb2" }
 end
 
+-- The Windows client has no Cmd: it reads `cmd` chords as Ctrl, which is the shell's modifier, and
+-- ships its own Ctrl chords for the defaults. On a WSL server, the only one that client attaches
+-- to, the Cmd chords move to Alt and Ctrl stays with the shell (PARITY.md, Rex).
+local function wsl_kernel()
+	local result = rex.exec({ "uname", "-r" })
+	local release = ((result and result.ok and result.stdout) or ""):lower()
+	return release:find("microsoft", 1, true) ~= nil
+end
+local CMD = wsl_kernel() and "alt" or "cmd"
+
 -- iTerm2's stock Cmd+arrows switch tabs; Rex's defaults here are line start/end and split left/right.
-rex.bind("cmd+left", "client.tab.previous")
-rex.bind("cmd+right", "client.tab.next")
+rex.bind(CMD .. "+left", "client.tab.previous")
+rex.bind(CMD .. "+right", "client.tab.next")
 -- With the tabs in a column beside the panes (the Left Side toolbar layout), up and down are the
 -- way through them; Cmd+Shift+Up/Down below go through the sessions. Rex's defaults here jump to
 -- the previous and next shell prompt, and the other terminals put the agent jumps on these keys.
-rex.bind("cmd+up", "client.tab.previous")
-rex.bind("cmd+down", "client.tab.next")
-rex.bind("shift+cmd+left", "client.tab.move", { direction = "backward" })
-rex.bind("shift+cmd+right", "client.tab.move", { direction = "forward" })
-rex.bind("shift+cmd+l", "client.tab.rename")
+rex.bind(CMD .. "+up", "client.tab.previous")
+rex.bind(CMD .. "+down", "client.tab.next")
+rex.bind("shift+" .. CMD .. "+left", "client.tab.move", { direction = "backward" })
+rex.bind("shift+" .. CMD .. "+right", "client.tab.move", { direction = "forward" })
+rex.bind("shift+" .. CMD .. "+l", "client.tab.rename")
 
-rex.bind("ctrl+cmd+left", "pane.resize", { direction = "left", amount = 5 })
-rex.bind("ctrl+cmd+right", "pane.resize", { direction = "right", amount = 5 })
-rex.bind("ctrl+cmd+up", "pane.resize", { direction = "up", amount = 3 })
-rex.bind("ctrl+cmd+down", "pane.resize", { direction = "down", amount = 3 })
-rex.bind("shift+cmd+b", "pane.move_to_new_tab")
+rex.bind("ctrl+" .. CMD .. "+left", "pane.resize", { direction = "left", amount = 5 })
+rex.bind("ctrl+" .. CMD .. "+right", "pane.resize", { direction = "right", amount = 5 })
+rex.bind("ctrl+" .. CMD .. "+up", "pane.resize", { direction = "up", amount = 3 })
+rex.bind("ctrl+" .. CMD .. "+down", "pane.resize", { direction = "down", amount = 3 })
+rex.bind("shift+" .. CMD .. "+b", "pane.move_to_new_tab")
 
 -- A Rex session is what a Herdr space or a WezTerm workspace was; Rex's defaults here split up and down.
-rex.bind("shift+cmd+up", "session.previous")
-rex.bind("shift+cmd+down", "session.next")
+rex.bind("shift+" .. CMD .. "+up", "session.previous")
+rex.bind("shift+" .. CMD .. "+down", "session.next")
 -- Rex documents Cmd+P as its own default for this, but the key did nothing on 0.1.0 (1925).
-rex.bind("cmd+p", "pane.go_to")
+rex.bind(CMD .. "+p", "pane.go_to")
 -- Rex's default splits along the longer side here.
-rex.bind("cmd+enter", "client.window.fullscreen.toggle")
+rex.bind(CMD .. "+enter", "client.window.fullscreen.toggle")
+
+-- The Mac app's defaults, whose chords the Windows client picks for itself (Ctrl+Shift+T for a new
+-- tab where the Mac has Cmd+T). The overlay binds them on Alt as well; the client's stay as extras.
+if CMD == "alt" then
+  for index = 1, 9 do
+    rex.bind("alt+" .. index, "client.tab.goto", { index = index })
+  end
+  rex.bind("alt+t", "client.tab.new")
+  rex.bind("alt+d", "pane.split", { direction = "right" })
+  rex.bind("alt+shift+d", "pane.split", { direction = "down" })
+  rex.bind("alt+]", "pane.focus_next")
+  rex.bind("alt+[", "pane.focus_previous")
+  rex.bind("alt+shift+enter", "pane.zoom")
+  rex.bind("alt+f", "client.find.open")
+  rex.bind("alt+k", "session.switch")
+  rex.bind("alt+shift+p", "client.palette.toggle")
+  rex.bind("alt+c", "pane.copy")
+  rex.bind("alt+shift+a", "pane.select_all")
+end
 
 -- The scroll keys the other frontends have; Rex binds none by default.
 rex.bind("shift+pageup", "client.scroll.page_up")
@@ -161,8 +192,8 @@ rex.action({
 		end
 	end,
 })
-rex.bind("cmd+e", "clone", { direction = "right" })
-rex.bind("shift+cmd+e", "clone", { direction = "down" })
+rex.bind(CMD .. "+e", "clone", { direction = "right" })
+rex.bind("shift+" .. CMD .. "+e", "clone", { direction = "down" })
 
 -- Smallest pane worth reading, in cells; the same numbers as wezterm/lib/panes.lua.
 local FAN_MIN_COLS, FAN_MIN_ROWS, FAN_MAX_ROWS, FAN_MAX_PANES = 75, 22, 2, 8
@@ -209,7 +240,7 @@ rex.action({
 	end,
 })
 -- Rex's defaults here are Go to Directory and, while find is open, Find Previous.
-rex.bind("shift+cmd+g", "fan_out")
+rex.bind("shift+" .. CMD .. "+g", "fan_out")
 
 -- The tabs of the session, in order.
 local function tab_ids()
@@ -295,7 +326,7 @@ rex.action({
 	end,
 })
 -- Rex's default closes the pane at once, which ends an agent mid-turn.
-rex.bind("cmd+w", "close_pane")
+rex.bind(CMD .. "+w", "close_pane")
 
 -- Rex's default for this chord closes the window; this closes the tab the pane is in.
 rex.action({
@@ -312,7 +343,7 @@ rex.action({
 		settle_tabs(ctx.session_id, before, window.window_id)
 	end,
 })
-rex.bind("shift+cmd+w", "close_tab")
+rex.bind("shift+" .. CMD .. "+w", "close_tab")
 
 rex.action({
 	name = "pane_to_window",
@@ -323,8 +354,8 @@ rex.action({
 	end,
 })
 -- Cmd+N makes a session here, the unit a project lives in; Rex's default for it opens a window.
-rex.bind("cmd+n", "session.new")
-rex.bind("shift+cmd+n", "pane_to_window")
+rex.bind(CMD .. "+n", "session.new")
+rex.bind("shift+" .. CMD .. "+n", "pane_to_window")
 
 rex.action({
 	name = "save_scrollback",
@@ -353,7 +384,7 @@ rex.action({
 	end,
 })
 -- Rex's default toggles the toolbar layout here.
-rex.bind("shift+cmd+s", "save_scrollback")
+rex.bind("shift+" .. CMD .. "+s", "save_scrollback")
 
 rex.action({
 	name = "toggle_appearance",
@@ -364,7 +395,7 @@ rex.action({
 		rex.client.queue("client.appearance.switch_mode", { mode = mode })
 	end,
 })
-rex.bind("shift+cmd+t", "toggle_appearance")
+rex.bind("shift+" .. CMD .. "+t", "toggle_appearance")
 
 -- Rex keeps themes in its settings and ships no Catppuccin; these files hold the palette's colours
 -- in Ghostty's format (tests/repo/palette_test.py pins them). An import also selects the theme, so
@@ -441,7 +472,7 @@ rex.action({
 -- view (Cmd+.) lists the waiting programs of every session.
 
 -- Cmd+K, the clear chord everywhere else, stays Rex's session picker; this one has no Rex default.
-rex.bind("ctrl+cmd+k", TERMINAL .. ".clear")
+rex.bind("ctrl+" .. CMD .. "+k", TERMINAL .. ".clear")
 
 -- Lists: an action cannot wait for a choice (30 s, and Rex has no prompt to ask with), so it opens
 -- a floating pane over the tab that runs fzf (wsl/rex_commands.py, POPUPS). The program acts on
@@ -474,7 +505,7 @@ rex.action({
 	end,
 })
 -- Rex's default toggles the sidebar here; Toggle Sidebar stays in the palette.
-rex.bind("cmd+/", "shortcut_help")
+rex.bind(CMD .. "+/", "shortcut_help")
 
 local function pane_picker(mode)
 	return function(ctx)
@@ -488,8 +519,8 @@ end
 
 rex.action({ name = "pick_pane", title = "Jump to a Pane by Letter", run = pane_picker("jump") })
 rex.action({ name = "swap_pane", title = "Swap with a Pane by Letter", run = pane_picker("swap") })
-rex.bind("cmd+j", "pick_pane")
-rex.bind("shift+cmd+j", "swap_pane")
+rex.bind(CMD .. "+j", "pick_pane")
+rex.bind("shift+" .. CMD .. "+j", "swap_pane")
 
 -- The keyboard form of the other frontends' Cmd+Shift+click on a path: Rex has no mouse bindings.
 rex.action({
@@ -501,7 +532,7 @@ rex.action({
 	end,
 })
 -- No Rex default on this chord.
-rex.bind("shift+cmd+o", "open_path")
+rex.bind("shift+" .. CMD .. "+o", "open_path")
 
 -- Quick select: copy a path, hash or URL off the screen without the mouse. The chord is WezTerm's.
 rex.action({
@@ -604,7 +635,7 @@ rex.action({
 	end,
 })
 -- No Rex default on this chord.
-rex.bind("shift+cmd+v", "review")
+rex.bind("shift+" .. CMD .. "+v", "review")
 
 -- Broadcast (tmux's synchronize-panes): while it is on, what you type also goes to every other pane
 -- of the tab. Rex has no catch-all key handler, so each key to mirror is bound, as
@@ -659,7 +690,7 @@ rex.action({
 		rex.session.set_window_label({ window_id = window.window_id, label = BADGE .. (window.label or "") })
 	end,
 })
-rex.bind("cmd+b", "broadcast")
+rex.bind(CMD .. "+b", "broadcast")
 
 -- Cmd+V stays an action: a function on it, even one that returns false, stops the app's paste.
 rex.action({
@@ -687,7 +718,7 @@ rex.action({
 		end
 	end,
 })
-rex.bind("cmd+v", "paste")
+rex.bind(CMD .. "+v", "paste")
 
 -- `own`: the key has no meaning of its own in a terminal (Rex's default, or this file's, gave it
 -- one), so with broadcast off its bytes still go to the pane it was pressed in.

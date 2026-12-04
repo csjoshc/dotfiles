@@ -402,7 +402,7 @@ A plain `./bootstrap.sh` in WSL does none of it; `dt setup --rex` does the confi
 5. In WSL, `dt setup --rex` links `rex/init.lua` to `~/.config/rex/init.lua`, the file the Linux server reads, and checks and reloads it (`rex/cli.sh` finds `rex` on `PATH` there).
    The app settings and theme import are the Mac app's and are skipped on Linux: in the Windows client, set the font, the tabs in a column beside the panes and copy-on-select by hand (Settings).
 6. In the client, Settings > Remote Hosts > Add Remote Host `ssh://me@127.0.0.1`, open a session and check that it types, splits and reloads the config.
-   The Windows client sends Ctrl where the Mac chords name Cmd; an Alt-chord overlay that keeps Ctrl for the shell is planned, not built, so the shell's own Ctrl bindings win until then (`PARITY.md`, "Rex (opt-in)").
+   The Windows client has no Cmd: on the WSL server the Mac chords are bound on Alt and Ctrl stays with the shell, and the client's own Ctrl chords for Rex's defaults stay as extras (`PARITY.md`, "Rex (opt-in)").
 
 ## Orca (opt-in, Mac)
 
