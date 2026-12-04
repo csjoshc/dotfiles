@@ -24,6 +24,13 @@ except = [
 name = "env stamp"
 run = "uv sync --frozen"
 
+# A pytest unit that marks itself `batch = true` may run several of one directory's stale files in one
+# process: every start pays the imports again, and on the Pi that is most of a full run. A batch records each
+# file with its siblings' own files left out of its reads, so a later edit still reruns only what reads it.
+[batch]
+least = 4   # fewer stale files than this in a directory run one process each, as a targeted run wants
+most = 20   # files per process: a directory's whole module graph in one interpreter is memory on the Pi
+
 [env]
 PYTHONPYCACHEPREFIX = "{scratch}/pyc"
 
@@ -41,6 +48,7 @@ files = ["tests/**/*_test.py", "tests/**/test_*.py", "harness/tests/test_*.py", 
 exclude = [
   "tests/av/riddle/riddle_components_test.py",
 ]
+batch = true
 # A basetemp of its own: pytest runs that share one race on its `pytest-current` link and delete each other's dirs.
 run = 'uv run -q -- python -B -m pytest -q -p no:xdist -p no:cacheprovider --basetemp {scratch}/pytest -m "not e2e and not timing" {file} || [ $? -eq 5 ]'
 

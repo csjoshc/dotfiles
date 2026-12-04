@@ -30,15 +30,24 @@ function Test-PowerShellSyntax {
     }
     return $true
 }
+# The checks are unittest files that import pytest. On a Linux host `python` is the system interpreter and has
+# none, so prefer the checkout's venv; a tree without one keeps plain `python`, which a test may stand in for.
+function Resolve-Python {
+    foreach ($candidate in @((Join-Path $repo '.venv/Scripts/python.exe'), (Join-Path $repo '.venv/bin/python'))) {
+        if (Test-Path $candidate) { return $candidate }
+    }
+    return 'python'
+}
 if ($Syntax) { exit ([int](-not (Test-PowerShellSyntax))) }
+$python = Resolve-Python
 if ($Only) {
     $Only = $Only -replace '\\', '/'
     if ($own -contains $Only) {
-        python -m unittest discover -s $PSScriptRoot -p (Split-Path $Only -Leaf) -v
+        & $python -m unittest discover -s $PSScriptRoot -p (Split-Path $Only -Leaf) -v
         exit $LASTEXITCODE
     }
     if ($shared -contains $Only) {
-        python -m unittest discover -s $terminalDir -p (Split-Path $Only -Leaf) -v
+        & $python -m unittest discover -s $terminalDir -p (Split-Path $Only -Leaf) -v
         exit $LASTEXITCODE
     }
     [Console]::Error.WriteLine("windows/tests/run.ps1: no check runs $Only")
@@ -52,13 +61,13 @@ if ($env:TEST_IMPACT_READS -and $env:TEST_IMPACT_ROOT -and
     exit $LASTEXITCODE
 }
 if (-not (Test-PowerShellSyntax)) { exit 1 }
-python -m unittest discover -s $PSScriptRoot -p 'test_*.py' -v
+& $python -m unittest discover -s $PSScriptRoot -p 'test_*.py' -v
 $failures = [int]($LASTEXITCODE -ne 0)
-python -m unittest discover -s $terminalDir -p 'test_*.py' -v
+& $python -m unittest discover -s $terminalDir -p 'test_*.py' -v
 if ($LASTEXITCODE -ne 0) { $failures++ }
 # Off Windows this would repeat the Linux run wsl/tests/run.sh already does.
 if ($IsWindows) {
-    python -B (Join-Path $PSScriptRoot '../../tests/dt/dt_platform_test.py') -v
+    & $python -B (Join-Path $PSScriptRoot '../../tests/dt/dt_platform_test.py') -v
     if ($LASTEXITCODE -ne 0) { $failures++ }
 }
 if ($AllFrontends) {
@@ -73,7 +82,7 @@ if ($AllFrontends) {
     $savedBridgeDistro = $env:BOOTSTRAP_TEST_DISTRO
     try {
         $env:BOOTSTRAP_TEST_DISTRO = $Distro
-        & python (Join-Path $PSScriptRoot 'wsl_bridge.py') -v
+        & $python (Join-Path $PSScriptRoot 'wsl_bridge.py') -v
         if ($LASTEXITCODE -ne 0) { $failures++ }
     } finally { $env:BOOTSTRAP_TEST_DISTRO = $savedBridgeDistro }
     $linuxRoot = (& wsl.exe --distribution $Distro --exec wslpath -u $repo).Trim()
