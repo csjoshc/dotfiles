@@ -87,6 +87,9 @@ What does save starts here is the repo's own harness, and it is where a new patt
   Name the distinct contract before adding another launch ([TEST_CRAFT.md](TEST_CRAFT.md#the-cost-standard-for-any-test)).
 - One stub of each external command per session on `PATH`, and the app's listeners started once per module with only the state directory reset per test.
 - Assert through the public interface, so a batched read is still one contract check.
+- **Keep a driver process running.** A node driver started per case cost 29 ms a call: `tests/av/client_test.py` and the doc-edit client fixture now write one JSON line to a process kept for the file, 198 starts to 17 and 6.4 s to 1.3 s serial, 2.23 s to 0.98 s at `-n 4` (2026-12-04).
+  A thread reads the answers; a text stream can hold a line Python has not read yet, so the pipe alone is not a readiness signal.
+- **Tier a real interpreter start.** Two PowerShell installer tests cost 1.3 s each and left the `--fast` tier: the fast markers went 45.1 s to 38.9 s serial and 10.64 s to 9.50 s at `-n 8` with the same 1,128 tests (2026-12-04).
 
 ## Invariant: one rule over every file in the checkout
 
