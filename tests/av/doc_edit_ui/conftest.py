@@ -2,7 +2,7 @@
 
 The server (`av_server`, `show`) and the agent-browser page driver (`page`) are the ones of
 `tests/av/conftest.py`, and the plain helpers come from `tests/av/browser_support.py`:
-`browser_test.py` drives Playwright with fixtures of its own. Four fixtures are added:
+`tests/av/browser/` drives Playwright with fixtures of its own. Four fixtures are added:
 
 - `doc`: the path of `plan.md` under the test's `tmp_path`, its page open in the test's browser.
   Its text is front matter on lines 1 to 3, a heading on line 4, a paragraph on lines 6 and 7 and
