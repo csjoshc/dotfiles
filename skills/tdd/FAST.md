@@ -36,6 +36,7 @@ Grow it: when a suite of a type is measured, add its numbers or correct its sect
 
 - `-n auto`, with the pure guard that fails a marked test which starts a process.
 - Share a read-only fixture at module scope, and parametrize rows instead of adding a test per row.
+- An in-process `main()` still reads the developer's saved state: a module that resolves a path from `Path.home()` or the first `XDG_*` it sees passes on your machine and fails on a clean one, so the test's fixture owns those directories (`wsl_host` in `tests/llm`, 2026-12-04).
 - Move logic out of a spawned script into a function the test calls directly.
 
 ## Contract: a route, a CLI argument, a serializer

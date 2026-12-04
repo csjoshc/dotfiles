@@ -17,6 +17,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "git"))
+import tidy  # noqa: E402
 
 OLD = 7200  # seconds before the build: outside any freshness window
 
@@ -252,36 +253,36 @@ def test_git_tidy_from_a_worktree_after_a_merge(world, other_session):
     assert (w / "vault/n.md").read_text() == "note\n"
 
 
-# @pytest.mark.slow
-# def test_a_dangling_origin_head_falls_back_to_origin_main_and_no_base_merges_nothing(built, tools, tmp_path,
-#                                                                                     monkeypatch, capsys):
-#     world = World(tmp_path)
-#     world.primary.mkdir()
-#     reflink = "-c" if sys.platform == "darwin" else "--reflink=auto"
-#     subprocess.run(["cp", reflink, "-R", str(built.primary / ".git"), str(world.primary)], check=True)  # refs only
-#     monkeypatch.chdir(world.primary)
-#     world.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/retired")
-#     assert tidy.resolve_base() == ("origin/main", True)
-#     assert "origin/retired no longer exists, using origin/main" in capsys.readouterr().err
-#     world.git("update-ref", "-d", "refs/remotes/origin/main")
-#     assert tidy.resolve_base() == ("origin/main", False)
-#     assert "origin/main does not exist; nothing counts as merged" in capsys.readouterr().err
+@pytest.mark.slow
+def test_a_dangling_origin_head_falls_back_to_origin_main_and_no_base_merges_nothing(built, tools, tmp_path,
+                                                                                    monkeypatch, capsys):
+    world = World(tmp_path)
+    world.primary.mkdir()
+    reflink = "-c" if sys.platform == "darwin" else "--reflink=auto"
+    subprocess.run(["cp", reflink, "-R", str(built.primary / ".git"), str(world.primary)], check=True)  # refs only
+    monkeypatch.chdir(world.primary)
+    world.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/retired")
+    assert tidy.resolve_base() == ("origin/main", True)
+    assert "origin/retired no longer exists, using origin/main" in capsys.readouterr().err
+    world.git("update-ref", "-d", "refs/remotes/origin/main")
+    assert tidy.resolve_base() == ("origin/main", False)
+    assert "origin/main does not exist; nothing counts as merged" in capsys.readouterr().err
 
 
-# def test_without_a_working_gh_no_pr_counts_as_merged(built, tools, bin_dir, monkeypatch):
-#     multi = built.git("rev-parse", "multi").strip()
-#     assert tidy.in_merged_pr(multi, "main")
-#     # A PR merged into another branch is not in main.
-#     assert not tidy.in_merged_pr(built.git("rev-parse", "open").strip(), "main")
-#     assert not tidy.in_merged_pr(built.git("rev-parse", "wip").strip(), "main")  # GitHub has never seen it
-#     monkeypatch.setenv("PATH", f"{bin_dir / 'noauth'}{os.pathsep}{os.environ['PATH']}")
-#     assert not tidy.in_merged_pr(multi, "main")
-#     monkeypatch.setenv("PATH", str(built.root / "prs"))  # no gh anywhere on it
-#     assert not tidy.in_merged_pr(multi, "main")
+def test_without_a_working_gh_no_pr_counts_as_merged(built, tools, bin_dir, monkeypatch):
+    multi = built.git("rev-parse", "multi").strip()
+    assert tidy.in_merged_pr(multi, "main")
+    # A PR merged into another branch is not in main.
+    assert not tidy.in_merged_pr(built.git("rev-parse", "open").strip(), "main")
+    assert not tidy.in_merged_pr(built.git("rev-parse", "wip").strip(), "main")  # GitHub has never seen it
+    monkeypatch.setenv("PATH", f"{bin_dir / 'noauth'}{os.pathsep}{os.environ['PATH']}")
+    assert not tidy.in_merged_pr(multi, "main")
+    monkeypatch.setenv("PATH", str(built.root / "prs"))  # no gh anywhere on it
+    assert not tidy.in_merged_pr(multi, "main")
 
 
-# @pytest.mark.skipif(not Path("/usr/bin/python3").exists(), reason="no system python3")
-# def test_tidy_loads_on_the_system_python3():
-#     # macOS's is 3.9; ruff's py39 target checks syntax, not what runs at import.
-#     r = subprocess.run(["/usr/bin/python3", "-I", str(REPO / "git/tidy.py"), "-h"], capture_output=True, text=True)
-#     assert (r.returncode, r.stderr) == (2, "usage: git tidy [-n]\n")
+@pytest.mark.skipif(not Path("/usr/bin/python3").exists(), reason="no system python3")
+def test_tidy_loads_on_the_system_python3():
+    # macOS's is 3.9; ruff's py39 target checks syntax, not what runs at import.
+    r = subprocess.run(["/usr/bin/python3", "-I", str(REPO / "git/tidy.py"), "-h"], capture_output=True, text=True)
+    assert (r.returncode, r.stderr) == (2, "usage: git tidy [-n]\n")

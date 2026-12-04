@@ -145,6 +145,7 @@ Lens table, rubric ownership, thresholds and execution details: [PHASE1_LENSES.m
 | "Refactor is out of scope" | Cleanup is the scope. Flag what's in-scope vs deferred. |
 | "Comments are documentation" | Stale comments mislead. Code is the source of truth. |
 | "We'll revisit later" | "Later" doesn't come. Either fix or file a tracked DEBT-NN. |
+| "Uncomment the parked tests, they were passing" | A parked test never ran against today's code: judge each block, reinstate the ones whose behaviour the code still has, and delete the rest naming their replacement. |
 
 ---
 
