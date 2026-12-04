@@ -393,9 +393,10 @@ Rex is not a target in the binding reference, so `utils/tools/terminal_bindings.
 
 ### Rex keys
 
-`rex/init.lua` writes one chord list in Mac keys; a WSL server binds them on Alt wherever a Mac has Cmd, because the Windows client reads `cmd` as Ctrl, the shell's own modifier.
-Ctrl therefore stays the shell's, as on a Mac, and the client's Ctrl and Ctrl+Shift defaults for the same actions stay as extras beside the Alt chords.
-Not pressed on a Windows client yet; this is what `rex keymap` resolves there, held by `tests/terminal/fixtures/rex_init_test.lua`.
+`rex/init.lua` writes one chord list in Mac keys; a WSL server binds them on Alt wherever a Mac has Cmd, because `cmd` would otherwise land on Ctrl, the shell's own modifier.
+The Windows client asks its own Windows server for the keymap, so `bootstrap.ps1` writes `%APPDATA%\rex\init.lua` from `rex/client-keys.lua`: the same Alt chords, with the three config actions that have a client action (close pane, close tab, paste) bound to that action instead.
+The 12 config actions the client does not provide (clone, fan-out, review, broadcast, pick pane, swap pane, pane to a tab, open path, save scrollback, appearance, shortcut help) keep no Windows chord; they still run on Alt in a WSL session and on Cmd on the Mac.
+`tests/terminal/fixtures/rex_init_test.lua` holds the WSL server's chords; `windows/tests/test_rex.py` holds the install.
 
 | Key | Mac | Windows |
 |---|---|---|
@@ -407,11 +408,13 @@ Not pressed on a Windows client yet; this is what `rex keymap` resolves there, h
 | Focus pane by direction | Cmd+Opt+arrows | Ctrl+Alt+Shift+arrows |
 | Resize pane | Cmd+Ctrl+arrows | Ctrl+Alt+arrows |
 | Zoom pane, fullscreen | Cmd+Shift+Enter, Cmd+Enter | Alt+Shift+Enter, Alt+Enter |
-| Close pane (an agent exits first) | Cmd+W | Alt+W |
-| New session, pane to a new window | Cmd+N, Cmd+Shift+N | Alt+N, Alt+Shift+N |
+| Close pane (an agent exits first on a Mac) | Cmd+W | Alt+W |
+| New session | Cmd+N | Alt+N |
 | Previous/next session | Cmd+Shift+Up/Down | Alt+Shift+Up/Down |
 | Session picker, Go to Anything, palette | Cmd+K, Cmd+P, Cmd+Shift+P | Alt+K, Alt+P, Alt+Shift+P |
 | Find | Cmd+F | Alt+F |
+| Copy, paste, select all | Cmd+C, Cmd+V, Cmd+Shift+A | Alt+C, Alt+V, Alt+Shift+A |
+| Scroll a page | Cmd+Up/Down | Shift+PageUp/PageDown |
 | Copy, paste, select all | Cmd+C, Cmd+V, Cmd+A | Alt+C, Alt+V, Alt+Shift+A |
 | Clone pane, clone below | Cmd+E, Cmd+Shift+E | Alt+E, Alt+Shift+E |
 | Fan out, broadcast | Cmd+Shift+G, Cmd+B | Alt+Shift+G, Alt+B |

@@ -194,6 +194,7 @@ Link targets are relative to each destination where the platform supports it.
 | `herdr/herdr_worktree.py` | `~/.local/bin/herdr-worktree` (shows an agent's claimed worktree in Herdr's sidebar) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `wezterm/tmux` | `~/.config/wezterm/tmux` | `bootstrap.sh` |
 | `rex/init.lua` | `~/.config/rex/init.lua` (Mac; Rex key bindings, opt-in frontend in `PARITY.md`) | `dt setup --rex` |
+| `rex/client-keys.lua` | `%APPDATA%\rex\init.lua` (the Windows client's own keymap, opt-in frontend in `PARITY.md`) | `bootstrap.ps1` |
 | `bin/agent-notify.sh` | `~/.local/bin/wezterm-notify` (WSL: `~/.local/bin/bootstrap-notify`; picks the tmux, iTerm2, WezTerm or WSL bridge backend per call) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `wezterm/codex-notify.sh` | `~/.local/bin/wezterm-notify-codex` | `bootstrap.sh` |
 | `wezterm/opencode/wezterm-notify.js` | `~/.config/opencode/plugins/wezterm-notify.js` | `bootstrap.sh` |
@@ -384,10 +385,11 @@ Facts that do not fit a step:
 
 ## Rex (opt-in, Windows client with a WSL server)
 
-The Windows Rex client (alpha) renders the sessions of a Linux Rex server running in WSL; there is no Windows server.
-The server runs the same POSIX code as the Mac (`rex/init.lua`, `wsl/rex_commands.py`, `rex/notify.sh`), and the client reaches it over SSH.
-Use this instead of a native Windows server: clone, fan-out and the agent jumps read Linux PIDs and working directories, which a Windows process cannot see.
-A plain `./bootstrap.sh` in WSL does none of it; `dt setup --rex` does the config link (step 5).
+The Windows Rex client (alpha) renders the sessions of a Linux Rex server running in WSL.
+It also runs its own Windows server for local sessions, whose panes are `wsl.exe`; that server reads `%APPDATA%\rex\init.lua`, which `bootstrap.ps1` writes from `rex/client-keys.lua`.
+The WSL server runs the same POSIX code as the Mac (`rex/init.lua`, `wsl/rex_commands.py`, `rex/notify.sh`), and the client reaches it over SSH.
+Use the remote host instead of a local session: clone, fan-out and the agent jumps read Linux PIDs and working directories, which a Windows process cannot see, so they have no Windows chord (`PARITY.md`, "Rex keys").
+A plain `./bootstrap.sh` in WSL does none of it; `dt setup --rex` does the config link (step 5) and `bootstrap.ps1` the client keymap.
 
 1. In WSL, install the preview as the login account. The release JSON is `https://blob.superlogical.com/api/releases/rex/preview`: download the linux amd64 tarball, check its sha256 and `install -m 0755 rex ~/.local/bin/rex`.
    `rex config check` names `~/.config/rex/init.lua` as the config it reads, and `rex server status` prints the server revision.
@@ -402,7 +404,7 @@ A plain `./bootstrap.sh` in WSL does none of it; `dt setup --rex` does the confi
 5. In WSL, `dt setup --rex` links `rex/init.lua` to `~/.config/rex/init.lua`, the file the Linux server reads, and checks and reloads it (`rex/cli.sh` finds `rex` on `PATH` there).
    The app settings and theme import are the Mac app's and are skipped on Linux: in the Windows client, set the font, the tabs in a column beside the panes and copy-on-select by hand (Settings).
 6. In the client, Settings > Remote Hosts > Add Remote Host `ssh://me@127.0.0.1`, open a session and check that it types, splits and reloads the config.
-   The Windows client has no Cmd: on the WSL server the Mac chords are bound on Alt and Ctrl stays with the shell, and the client's own Ctrl chords for Rex's defaults stay as extras (`PARITY.md`, "Rex (opt-in)").
+   The Windows client has no Cmd: its own keymap file binds the Mac chords on Alt and Ctrl stays with the shell (`PARITY.md`, "Rex keys"). `bootstrap.ps1` writes that file once the client is installed; rerun it after a pull that changes `rex/client-keys.lua`.
 
 ## Orca (opt-in, Mac)
 
