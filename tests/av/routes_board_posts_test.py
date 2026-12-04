@@ -4,13 +4,17 @@ repo's own board page refuses them and redirects its GET), and the refresh of a 
 (act/refresher.py). In-process servers (the `servers` fixture
 in conftest.py), no subprocess; the request helpers, Bd and Gh are in server_support.py."""
 
+import json
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
-from avlib import act, board, core, server, threads
+from avlib import act, board, core, server, threads, views
 from avlib.act import refresher
+from avlib.board import joined
+from board_seed import build, close_all
 from fake_bd import answer_reads, answer_writes
 from opened import open_page
 from server_support import HEAD, board_page, own_host, page, refused
@@ -38,6 +42,48 @@ def test_an_agents_change_refreshes_its_board_once_more_however_often_it_changes
     while tmp_path in refresher._REFRESHING and time.monotonic() < end:
         time.sleep(0.005)
     assert refreshed == [tmp_path, tmp_path]
+
+
+@pytest.fixture()
+def seeded(monkeypatch, tmp_path):
+    """The seeded board, its agents ended before monkeypatch unwinds so their threads join under the fakes."""
+    seed = build(tmp_path, monkeypatch)
+    yield seed
+    close_all(0.5)
+
+
+def _the_board() -> str:
+    """The signed id of the one board's page, opened over the hub file."""
+    path = board.hub_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("<html><body><p>The one board.</p></body></html>")
+    return open_page(path)
+
+
+def test_a_review_press_hands_act_the_verb_the_bead_and_the_repo(servers, seeded, monkeypatch):
+    """A panel's Request review press is one step: the route reads the verb, the bead and the repo's
+    project and hands them to act. What the review action does behind that handoff has its own test."""
+    # red-first: exempt preservation; the browser test this replaces posted the same verb, and no route changed.
+    bead = seeded.task("in_review", 1)
+    view = next(task for task in views.snapshot(joined.gather())["tasks"] if task["id"] == bead)
+    repo = next(repo for repo in seeded.repos if view["id"].startswith(f"{repo.name}-"))
+    asked: list[tuple[Path, str, str]] = []
+
+    def step(project, verb, pressed, harness=None, folder=None, changed=None, request=None):
+        asked.append((project, verb, pressed))
+        return SimpleNamespace(done=True, said="asked a reviewer to start")
+
+    monkeypatch.setattr(act, "step", step)
+    signed = _the_board()
+
+    status, content_type, body = page(
+        "POST", f"/p/{signed}/act", {"repo": repo.key, "verb": "review", "bead": bead}, own_host(signed)
+    )
+
+    assert (status, content_type, json.loads(body)) == (
+        200, "application/json", {"done": True, "said": "asked a reviewer to start"}
+    )
+    assert asked == [(repo.project, "review", bead)]
 
 
 def test_repo_board_redirects_and_refuses_board_posts(servers, tmp_path, monkeypatch):
