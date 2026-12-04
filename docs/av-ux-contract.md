@@ -49,16 +49,16 @@ the rule that a page cannot hand the shell a field its shape does not name.
 
 | Message | Direction | The receiving side enters | Pinned by |
 |---|---|---|---|
-| `ready` | page to shell | the shell matches it to the frame's load, answers `init` and `theme` | `tests/av/browser_test.py` (real frame) |
-| `selected` | page to shell | `requestFor` -> `point` opens the comment box about the passage | `tests/av/client_test.py`, `tests/av/browser_test.py` |
-| `picked` | page to shell | `requestFor` -> `point` opens the comment box about the element | `tests/av/client_test.py`, `tests/av/browser_test.py` |
-| `open` | page to shell | `servedHere` -> `location.href` for a link to another of av's pages | `tests/av/browser_test.py` |
-| `escape` | page to shell | `setPicking(false)`; no comment is discarded | `tests/av/browser_test.py` |
+| `ready` | page to shell | the shell matches it to the frame's load, answers `init` and `theme` | `tests/av/browser/` (real frame) |
+| `selected` | page to shell | `requestFor` -> `point` opens the comment box about the passage | `tests/av/client_test.py`, `tests/av/browser/` |
+| `picked` | page to shell | `requestFor` -> `point` opens the comment box about the element | `tests/av/client_test.py`, `tests/av/browser/` |
+| `open` | page to shell | `servedHere` -> `location.href` for a link to another of av's pages | `tests/av/browser/` |
+| `escape` | page to shell | `setPicking(false)`; no comment is discarded | `tests/av/browser/` |
 | `pick-toggle` | page to shell | `setPicking` | `tests/av/controls_test.py` |
-| `init` | shell to page | the bridge takes the shell's origin, the caps and the mode | `tests/av/browser_test.py` |
-| `mode` | shell to page | `picking` | `tests/av/browser_test.py` |
-| `theme` | shell to page | `data-av-theme` on the page's root and the marks' host | `tests/av/browser_test.py` |
-| `highlight` | shell to page | `drafted`, then `drawMarks` marks the targets the shell named | `tests/av/browser_test.py` |
+| `init` | shell to page | the bridge takes the shell's origin, the caps and the mode | `tests/av/browser/` |
+| `mode` | shell to page | `picking` | `tests/av/browser/` |
+| `theme` | shell to page | `data-av-theme` on the page's root and the marks' host | `tests/av/browser/` |
+| `highlight` | shell to page | `drafted`, then `drawMarks` marks the targets the shell named | `tests/av/browser/` |
 
 A new message type is a row here, a case in `bridgeMessage`, and a row in `client_test.py`.
 
@@ -101,7 +101,7 @@ and only a browser can say a card moved without a reload.
 
 ## Browser tests that stay
 
-A test under `tests/av/board_ui/` or `tests/av/browser_test.py` that survives the triage names the one
+A test under `tests/av/board_ui/` or `tests/av/browser/` that survives the triage names the one
 assertion it makes that a component test or a route test cannot: `# browser reason: <assertion>` on the
 test function. The convention and the grep are in `skills/tdd/FAST.md`.
 

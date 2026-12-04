@@ -117,7 +117,8 @@ _MARKS = """
   max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: visible;
   background: transparent; pointer-events: none; }
 :host::backdrop { background: transparent; pointer-events: none; }
-.av-marks { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+/* Fixed: in the shell the layer has no popover host, and a scroll must move the page, not the marks. */
+.av-marks { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
 .av-mark { position: absolute; box-sizing: border-box; border-radius: 3px; }
 .av-hover { outline: 2px solid var(--accent); }
 .av-draft { background: color-mix(in srgb, var(--hi) 35%, transparent); outline: 2px solid var(--hi); }

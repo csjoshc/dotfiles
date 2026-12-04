@@ -1,6 +1,6 @@
 """What the act tests (tests/av/act/) share: a tracker in memory (Tracker, over fake_bd.py), a project whose task
 tracks a pull request, with gh and git as act reaches them (Repo), runs and acp in memory (Host), and acp itself
-over a fake agent per bead (Agents, _ACP). lifecycle_test.py, server_test.py and browser_test.py take Host, Agents
+over a fake agent per bead (Agents, _ACP). lifecycle_test.py, server_test.py and browser/board_test.py take Host, Agents
 and _ACP from here too.
 
 The fixtures that hand these to an act test are in tests/av/act/conftest.py.

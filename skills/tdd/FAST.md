@@ -8,6 +8,7 @@ Grow it: when a suite of a type is measured, add its numbers or correct its sect
 
 - Pattern menu: the pattern for each test shape, and the in-process frameworks
 - The model, then the levers per test type
+- Architecture that can be tested fast
 - Reapplying this
 
 ## The model
@@ -18,6 +19,35 @@ Grow it: when a suite of a type is measured, add its numbers or correct its sect
 - Measure through the runner, not a bare `pytest` call. `TEST_IMPACT_ROOT` and `TEST_IMPACT_READS` switch a test's copy of the checkout from per-file copies to `git archive`: `wsl/tests/test_layers.py` is 32.1 s bare and 5.3 s inside a unit (2026-12-02, 8 tests).
 - Compare failing test ids, not counts: a suite that fails earlier looks faster.
 - Report a speedup only from one machine, and name what else moved with it.
+
+## Architecture that can be tested fast
+
+A behavior's tier follows its module boundary, not the difficulty of asserting it.
+The seam decides who can call the code, so it decides which suite can see the assertion before any fixture is written.
+[INTERFACE_DESIGN.md](INTERFACE_DESIGN.md) is the design side; this section is the test-cost side.
+
+- **A module that runs at import has one harness: its runtime.**
+  `av/client/shell.js` reads `document`, opens an `EventSource` and wires every listener at module scope, and exports nothing, so only a page can execute it.
+  Its 762 lines are pinned to Chrome although most of what they do is DOM state.
+  `av/client/capture.js` is the same client with pure functions and a node driver (`tests/av/client_test.py`), and `av/web/src` exports its components for happy-dom to mount.
+  Lifting the boot line out (read the config, construct the stream, call `mountShell(root, env)`) moves the state assertions down two tiers; the browser keeps paint, focus, real events and origin.
+- **Split by subject, not by size.**
+  `tests/av/browser_test.py` was 2,188 lines and 72 tests in one module: one import error or one shared fixture failure took the whole file, and a panel change and a frame change reran each other's cases.
+  Seven subject files with a local `conftest.py` share one browser per worker, and the panel's cases can move to components without dragging the frame's.
+  The filename then says which behavior failed, which a line number in a 2,000-line file does not.
+- **Put the assertion on the narrowest boundary that still fails.**
+  A route handler's decision is a value: assert it through the in-process handler, not through the HTML it renders or a click that reaches it.
+  A validator gets a row table; a frame's `sandbox` attribute is a served string and belongs in a route test, while the referrer it withholds needs the browser.
+  A test that can only fail in the slowest tier is a statement about the seam, not about the assertion.
+- **Testability is measurable as which tier pays for a change.**
+  Count the units that read the changed file and the tier they run in: a change to `shell.js` is read by tests that assert the served page and the contract's text, and none of them executes it outside the e2e tier.
+  A module that no fast unit can drive is a slow module by construction, and no fixture or marker fixes that.
+- **Fast and efficient are the same property at different widths.**
+  A component test adds a worker to a 9.3 s vitest run of 821 tests; a browser test adds a Chrome start and a page command for every action.
+  Moving an assertion down a tier changes who pays for it as well as what it costs: the edit loop runs it on every change, the strict run only when asked, and an assertion that lives only in e2e is unchecked while the change is being made.
+
+When a restored block has a choice of seam, take the cheapest one that still fails and name its tier in the marker or the `# browser reason:` line.
+The pattern menu is the list of seams; this section is how to move a behavior to a cheaper one.
 
 ## Pattern menu
 
