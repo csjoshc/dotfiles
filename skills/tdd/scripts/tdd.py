@@ -4,6 +4,7 @@
 `tdd budget` checks tests/suite-budget.toml: commented-out tests may not grow, so a test is
 deleted deliberately or fixed instead of hidden. `tdd fast` runs the same check, then
 tests/run.sh --fast --all, the whole fast tier, and fails it over the wall-time ceiling for this machine.
+`tdd strict` times the merge-time run, e2e and slow tiers included, against its own larger ceiling.
 
 That is the worst case an edit can wait on: `tests/run.sh --fast` itself runs only the units the
 change reaches, so its time is the change's, not a ceiling's.
@@ -39,7 +40,8 @@ COMMENTED_TEST = re.compile(r"^\s*#\s*def\s+test\w*\s*\(")
 BOARD = re.compile(r"Raspberry Pi|Cortex-A72|BCM2711|BCM2835")
 MODEL = Path("/sys/firmware/devicetree/base/model")
 CPUINFO = Path("/proc/cpuinfo")
-REQUIRED = {"max_disabled_cases", "max_fast_seconds", "max_fast_seconds_board"}
+REQUIRED = {"max_disabled_cases", "max_fast_seconds", "max_fast_seconds_board",
+            "max_strict_seconds", "max_strict_seconds_board"}
 
 
 class BudgetError(Exception):
@@ -51,6 +53,8 @@ class Budget:
     max_disabled_cases: int
     max_fast_seconds: float
     max_fast_seconds_board: float
+    max_strict_seconds: float
+    max_strict_seconds_board: float
 
 
 def _number(where: str, value: object, *, whole: bool = True, minimum: float = 1) -> float:
@@ -74,11 +78,20 @@ def load_budget(path: Path) -> Budget:
         raise BudgetError(f"{path}: missing {', '.join(sorted(missing))}")
     if unknown:
         raise BudgetError(f"{path}: unknown keys {', '.join(sorted(unknown))}")
+    fast = _number(f"{path}: max_fast_seconds", data["max_fast_seconds"], whole=False)
+    fast_board = _number(f"{path}: max_fast_seconds_board", data["max_fast_seconds_board"], whole=False)
+    strict = _number(f"{path}: max_strict_seconds", data["max_strict_seconds"], whole=False)
+    strict_board = _number(f"{path}: max_strict_seconds_board", data["max_strict_seconds_board"], whole=False)
+    # A loop ceiling above a merge-time one would let the cheap tier promise more than the run that proves it.
+    if not fast <= strict < strict_board or fast > fast_board:
+        raise BudgetError(f"{path}: need max_fast_seconds <= max_strict_seconds < max_strict_seconds_board, "
+                          "and max_fast_seconds <= max_fast_seconds_board")
     return Budget(
         max_disabled_cases=int(_number(f"{path}: max_disabled_cases", data["max_disabled_cases"], minimum=0)),
-        max_fast_seconds=_number(f"{path}: max_fast_seconds", data["max_fast_seconds"], whole=False),
-        max_fast_seconds_board=_number(f"{path}: max_fast_seconds_board", data["max_fast_seconds_board"],
-                                       whole=False),
+        max_fast_seconds=fast,
+        max_fast_seconds_board=fast_board,
+        max_strict_seconds=strict,
+        max_strict_seconds_board=strict_board,
     )
 
 
@@ -152,18 +165,32 @@ def hints(disabled: int, budget: Budget) -> list[str]:
     return []
 
 
-def ceiling(seconds: float, budget: Budget, board: bool) -> tuple[float, str]:
+def fast_ceiling(budget: Budget, board: bool) -> tuple[float, str]:
     if board:
         return budget.max_fast_seconds_board, "the Pi 400"
     return budget.max_fast_seconds, "this machine"
 
 
+def strict_ceiling(budget: Budget, board: bool) -> tuple[float, str]:
+    if board:
+        return budget.max_strict_seconds_board, "the Pi 400"
+    return budget.max_strict_seconds, "this machine"
+
+
 def check_fast(seconds: float, budget: Budget, board: bool = False) -> list[str]:
-    limit, where = ceiling(seconds, budget, board)
+    limit, where = fast_ceiling(budget, board)
     if seconds <= limit:
         return []
     return [f"tests/run.sh --fast --all took {seconds:.1f}s > {limit:g}s on {where}: tier or remove the slow "
             "tests, or raise the ceiling in tests/suite-budget.toml"]
+
+
+def check_strict(seconds: float, budget: Budget, board: bool = False) -> list[str]:
+    limit, where = strict_ceiling(budget, board)
+    if seconds <= limit:
+        return []
+    return [f"tests/run.sh --strict took {seconds:.1f}s > {limit:g}s on {where}: move a case down a tier, delete "
+            "the one another covers, or raise the ceiling in tests/suite-budget.toml"]
 
 
 def repo_root() -> Path:
@@ -175,7 +202,8 @@ def repo_root() -> Path:
 
 def _report(disabled: int, budget: Budget) -> None:
     print(f"suite budget: {disabled}/{budget.max_disabled_cases} commented-out tests, "
-          f"fast tier under {budget.max_fast_seconds:g}s ({budget.max_fast_seconds_board:g}s on the Pi 400)")
+          f"fast tier under {budget.max_fast_seconds:g}s ({budget.max_fast_seconds_board:g}s on the Pi 400), "
+          f"strict under {budget.max_strict_seconds:g}s ({budget.max_strict_seconds_board:g}s on the Pi 400)")
 
 
 def _fail(problems: Iterable[str]) -> int:
@@ -184,20 +212,31 @@ def _fail(problems: Iterable[str]) -> int:
     return 1
 
 
-def run_fast(budget: Budget, run: Callable[[], int], clock: Callable[[], float] = time.monotonic,
-             board: bool = False) -> int:
+def run_tier(run: Callable[[], int], clock: Callable[[], float], limit: float, where: str,
+             command: str) -> int:
     started = clock()
     code = run()
     seconds = clock() - started
     if code != 0:
-        print(f"tdd fast: tests/run.sh --fast --all failed (exit {code})", file=sys.stderr)
+        print(f"tdd: {command} failed (exit {code})", file=sys.stderr)
         return code or 1
-    over = check_fast(seconds, budget, board)
-    if over:
-        return _fail(over)
-    limit, where = ceiling(seconds, budget, board)
-    print(f"tdd fast: tests/run.sh --fast --all passed in {seconds:.1f}s (ceiling {limit:g}s on {where})")
+    if seconds > limit:
+        return _fail([f"{command} took {seconds:.1f}s > {limit:g}s on {where}: move a case down a tier, "
+                      "delete the one another covers, or raise the ceiling in tests/suite-budget.toml"])
+    print(f"tdd: {command} passed in {seconds:.1f}s (ceiling {limit:g}s on {where})")
     return 0
+
+
+def run_fast(budget: Budget, run: Callable[[], int], clock: Callable[[], float] = time.monotonic,
+             board: bool = False) -> int:
+    limit, where = fast_ceiling(budget, board)
+    return run_tier(run, clock, limit, where, "tests/run.sh --fast --all")
+
+
+def run_strict(budget: Budget, run: Callable[[], int], clock: Callable[[], float] = time.monotonic,
+               board: bool = False) -> int:
+    limit, where = strict_ceiling(budget, board)
+    return run_tier(run, clock, limit, where, "tests/run.sh --strict")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -205,6 +244,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("budget", help="check tests/suite-budget.toml")
     sub.add_parser("fast", help="check the budget, then run tests/run.sh --fast --all under its time ceiling")
+    sub.add_parser("strict", help="check the budget, then run tests/run.sh --strict under its time ceiling")
     args = parser.parse_args(argv)
     try:
         repo = repo_root()
@@ -225,6 +265,12 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     def fast() -> int:
         return subprocess.run(["tests/run.sh", "--fast", "--all"], cwd=repo, check=False).returncode
+
+    if args.command == "strict":
+        def strict() -> int:
+            return subprocess.run(["tests/run.sh", "--strict"], cwd=repo, check=False).returncode
+
+        return run_strict(budget, strict, board=on_board())
 
     return run_fast(budget, fast, board=on_board())
 
