@@ -72,6 +72,10 @@ At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms
 - **Bound the loop by seconds, not case counts.** `tests/suite-budget.toml` holds the `--fast --all` time ceiling (60 s, 300 s on the Pi 400) and the commented-out count as the anti-cheat; `tdd fast` enforces both and the `suite-budget` push hook the count.
   A restore argues with the seconds it adds to the loop; total-case ceilings were retired in favour of this (2026-12-03).
   Tier what the loop cannot afford, and delete a case only when another covers it.
+- **A parked count needs a verdict per block, not one mass restore.** A ceiling says how many cases are off, never whether they should be.
+  Judge each block against the code as it is now: reinstate it at the cheapest seam that still fails, fold repeated cases into one table, move it to a contract or component test, or delete it and name the test that now covers the behaviour.
+  A block uncommented without being read is not judged: a parked test cannot fail, so nothing kept its assertions true; read each one against the function it calls before trusting it.
+  A restore also spends tier seconds, so argue it against the slowest suite's time, not against the ceiling.
 - **A test of a decision must not wait on the clock.** The merge gate fails closed when a git probe passes 3 s; under load that flipped allow cases to block.
   The decision tests raise the limit and the limit keeps its own test.
 - **Overlap suites.** Independent suites run at the same time, so a run takes as long as its slowest.
