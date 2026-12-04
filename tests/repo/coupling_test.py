@@ -1,6 +1,8 @@
 """skills/hooks/coupling.py reads every tracked source of this checkout, and its report counts every folder."""
 
+import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -23,14 +25,21 @@ def test_every_crossing_leaves_its_folder_and_a_tests_reads_count():
     assert [path for _, path in found if path.rstrip("/") not in repo.files | repo.dirs] == []
 
 
-# def test_the_report_counts_every_top_level_folder(monkeypatch, capsys):
-#     monkeypatch.chdir(REPO)
-#     assert coupling.main([]) == 0
-#     out = capsys.readouterr().out
-#     assert out.startswith(f"folders {len({coupling.folder(p) for p in coupling.checkout(REPO).files})}, ")
-#     assert "\nCCD " in out and " NCCD " in out
+def test_the_report_counts_every_top_level_folder(tmp_path, monkeypatch, capsys):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True, timeout=5)
+    for folder in ("app", "lib", "isolated"):
+        source = tmp_path / folder / "source.py"
+        source.parent.mkdir()
+        source.write_text("value = 1\n")
+    subprocess.run(["git", "-C", str(tmp_path), "add", "."], check=True, timeout=5)
+    monkeypatch.chdir(tmp_path)
+    assert coupling.main([]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "folders 3, links 0 (a tree has 2)"
+    assert lines[1].startswith("CCD 3, ") and ", NCCD " in lines[1]
 
 
-# def test_this_repo_runs_the_check_after_an_edit_and_at_commit():
-#     assert tomllib.loads((REPO / "pyproject.toml").read_text())["tool"]["edit_check"]["coupling"] is True
-#     assert "entry: python -B skills/hooks/coupling.py --staged\n" in (REPO / ".pre-commit-config.yaml").read_text()
+@pytest.mark.pure
+def test_this_repo_runs_the_check_after_an_edit_and_at_commit():
+    assert tomllib.loads((REPO / "pyproject.toml").read_text())["tool"]["edit_check"]["coupling"] is True
+    assert "entry: python -B skills/hooks/coupling.py --staged\n" in (REPO / ".pre-commit-config.yaml").read_text()
