@@ -7,9 +7,6 @@ its selects as the filter bar's. The Cancel and Merge helpers live in board_ui_s
 import json
 
 from board_ui_support import (
-    in_page as _in_page,
-)
-from board_ui_support import (
     js as _js,
 )
 from board_ui_support import (
@@ -21,8 +18,7 @@ from board_ui_support import (
 from board_ui_support import (
     use_passkey as _use_passkey,
 )
-from board_waits import armed
-from browser_support import wait_for
+from board_waits import armed, shown, until
 
 WIDE, HIGH = "1280", "800"
 
@@ -40,7 +36,7 @@ def test_a_merge_that_went_through_says_so_in_a_few_lines(board_at, seeded, post
     armed(page, "confirm-merge-go")
     page("click", "#confirm-merge-go")
     _use_passkey(page)
-    wait_for(lambda: _in_page(page, "confirm-merge-summary"), "the merge's answer")
+    shown(page, "confirm-merge-summary", "the merge's answer")
     assert _js(page, "document.querySelector('#confirm-merge [class=confirm-title]').textContent") == f"Merged {bead}"
     facts = _js(page, "Object.fromEntries([...document.querySelectorAll('#confirm-merge-pull dt')]"
                       ".map((dt) => [dt.textContent, dt.nextElementSibling.textContent]))")
@@ -59,7 +55,12 @@ def test_a_merge_that_went_through_says_so_in_a_few_lines(board_at, seeded, post
     assert _js(page, "document.querySelector('#confirm-merge details').open") is False
     assert _js(page, "document.getElementById('confirm-merge-said').checkVisibility()") is False
     page("click", "#confirm-merge details > summary")
-    wait_for(lambda: _js(page, "document.getElementById('confirm-merge-said').checkVisibility()"), "the details to open")
+    until(
+        page,
+        "document.getElementById('confirm-merge-said').checkVisibility()",
+        "the details to open",
+        seconds=30,
+    )
 
 
 # def test_each_confirm_is_filled_and_held_only_while_the_dialog_is_read(board_at, seeded, posts, gh):

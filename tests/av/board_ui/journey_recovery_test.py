@@ -22,12 +22,9 @@ from board_ui_support import (
     task_view as _view,
 )
 from board_ui_support import (
-    text_of as _text,
-)
-from board_ui_support import (
     visible as _there,
 )
-from browser_support import wait_for
+from board_waits import shown, until
 
 
 @pytest.fixture(autouse=True)
@@ -60,19 +57,24 @@ def _board(board_at, fragment: str = ""):
     """Open the board in a window wide enough for five columns beside a drawer, and unfold Done."""
     page, seed = board_at(fragment)
     page("set", "viewport", "1600", "900")
-    fold = wait_for(lambda: _js(page, "document.querySelector('.col-fold')?.id ?? ''"), "the board to load")
+    fold = until(page, "document.querySelector('.col-fold')?.id ?? ''", "the board to load", seconds=30)
     page("click", f"#{fold}")
-    wait_for(lambda: _js(page, f"document.getElementById({json.dumps(fold)})?.getAttribute('aria-expanded')") == "true", "Done to unfold")
+    until(
+        page,
+        f"document.getElementById({json.dumps(fold)})?.getAttribute('aria-expanded') === 'true'",
+        "Done to unfold",
+        seconds=30,
+    )
     return page, seed
 
 
 def _open(page, short: str) -> str:
     """Click the task's card, which opens its drawer: the drawer's id, once its actions are drawn."""
-    wait_for(lambda: _there(page, f"card-{short}"), f"card-{short}")
+    shown(page, f"card-{short}")
     page("scrollintoview", f"#card-{short}")
     page("click", f"#card-{short}")
     drawer = f"drawer-{short}"
-    wait_for(lambda: _in_page(page, f"{drawer}-actions"), f"{drawer} to open")
+    shown(page, f"{drawer}-actions", f"{drawer} to open")
     return drawer
 
 
@@ -127,35 +129,45 @@ def test_a_restart_is_ridden_out(board_at, listeners, streams, subtests):
     page, seed = _board(board_at)
     # The Working task's drawer is open with a reply half written: its box is offered, a Ready
     # task's is read-only.
-    shown = _view(seed, "working")
-    drawer = _open(page, shown["short"])
+    working = _view(seed, "working")
+    drawer = _open(page, working["short"])
     typed = "Hold this line through the restart"
     area = f"#{drawer}-reply .reply-text"
-    wait_for(lambda: _js(page, f"!!document.querySelector({json.dumps(area)})"), "the reply box")
+    until(page, f"!!document.querySelector({json.dumps(area)})", "the reply box", seconds=30)
     page("fill", area, typed)
     _js(page, "window.avStayed = 'yes'")
 
     _down(listeners, streams)
     with subtests.test("says it is reconnecting"):
-        wait_for(lambda: _conn(page), "the page to say it is reconnecting", 15)
+        until(page, "!!document.getElementById('conn-status')?.checkVisibility()", "the page to say it is reconnecting", seconds=15)
         # What it showed stays: the cards, the drawer and the typed text.
-        assert _card(page, shown["short"]) is not None and _in_page(page, drawer)
+        assert _card(page, working["short"]) is not None and _in_page(page, drawer)
         assert page("get", "value", area)["value"] == typed
 
     # While it is down the task changes; the server comes back on another process.
     north = seed.repos[0]
     title = "Renamed while the server was away"
-    north.tracker.bd.beads[shown["id"]]["title"] = title
+    north.tracker.bd.beads[working["id"]]["title"] = title
     board.refresh(north.project)
     _up(listeners)
 
     with subtests.test("catches up"):
-        wait_for(lambda: title in _text(page, f"card-{shown['short']}"), "the change to arrive", 40)
-        wait_for(lambda: not _conn(page), "the page to say it is back")
+        until(
+            page,
+            f"document.getElementById({json.dumps('card-' + working['short'])})?.textContent.includes({json.dumps(title)})",
+            "the change to arrive",
+            seconds=40,
+        )
+        until(
+            page,
+            "!document.getElementById('conn-status')?.checkVisibility()",
+            "the page to say it is back",
+            seconds=30,
+        )
         assert _js(page, "window.avStayed") == "yes"
 
     with subtests.test("the drawer is whole again"):
-        wait_for(lambda: _in_page(page, f"{drawer}-activity"), "the drawer's feed to load again")
+        shown(page, f"{drawer}-activity", "the drawer's feed to load again")
         feed = _js(page, f"document.getElementById({json.dumps(drawer + '-activity')}).textContent")
         assert feed
 

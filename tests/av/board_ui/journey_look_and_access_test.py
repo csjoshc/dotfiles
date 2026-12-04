@@ -17,15 +17,12 @@ from board_ui_support import (
     attr_of as _attr,
 )
 from board_ui_support import (
-    in_page as _in_page,
-)
-from board_ui_support import (
     js as _js,
 )
 from board_ui_support import (
     tasks as _tasks,
 )
-from browser_support import wait_for
+from board_waits import shown, until
 
 # The page's own helpers, installed on the window: `avRatio(element)`, its text's contrast against
 # what is behind it; `avRing(element)`, its focus ring's contrast against what is behind the element,
@@ -152,7 +149,7 @@ def _board(board_at, fragment: str = "", theme: str = ""):
     if theme:
         page("set", "media", theme)
     page("set", "viewport", "1600", "900")
-    wait_for(lambda: _js(page, "document.querySelector('.card, .list-row, .graph-node') !== null"), "the board to load")
+    until(page, "document.querySelector('.card, .list-row, .graph-node') !== null", "the board to load", seconds=30)
     _js(page, HELPERS)
     if _attr(page, "col-done-fold", "aria-expanded") == "false":
         page("click", "#col-done-fold")
@@ -162,7 +159,7 @@ def _board(board_at, fragment: str = "", theme: str = ""):
 def _open(page, uid: str, short: str, part: str = "") -> str:
     _js(page, f"window.__board.dispatch({{ type: 'openDrawer', uid: {json.dumps(uid)}, part: {json.dumps(part or None)} }}); 1")
     drawer = f"drawer-{short}"
-    wait_for(lambda: _in_page(page, f"{drawer}-head"), f"{drawer} to open")
+    shown(page, f"{drawer}-head", f"{drawer} to open")
     return drawer
 
 
@@ -183,7 +180,7 @@ def _feed(page, uid: str, **changes) -> None:
 def _refusal(page, uid: str, said: str) -> None:
     """A refusal as the board keeps one: the toast the server's words make."""
     _js(page, f"window.__board.dispatch({{ type: 'settled', uid: {json.dumps(uid)}, verb: 'stop', said: {json.dumps(said)}, done: false }}); 1")
-    wait_for(lambda: _js(page, "document.querySelector('#toasts .toast') !== null"), "the toast")
+    until(page, "document.querySelector('#toasts .toast') !== null", "the toast", seconds=30)
 
 
 def _nameless(page) -> list[str]:
@@ -199,9 +196,9 @@ def _nameless(page) -> list[str]:
 
 def test_every_control_has_a_role_and_a_name(board_at, seeded, subtests):
     seed = seeded()
-    shown = _views(seed)
+    views_by_state = _views(seed)
     page = _board(board_at)
-    review = shown["in_review"]
+    review = views_by_state["in_review"]
 
     def scanned(where: str) -> None:
         with subtests.test(where):
@@ -209,14 +206,19 @@ def test_every_control_has_a_role_and_a_name(board_at, seeded, subtests):
 
     scanned("the header, the filter bar and the board")
     page("click", "#view-switch-list")
-    wait_for(lambda: _js(page, "document.getElementById('list-table') !== null"), "the list")
+    shown(page, "list-table", "the list")
     scanned("the list")
     page("click", "#view-switch-graph")
-    wait_for(lambda: _js(page, "document.querySelector('.graph-node') !== null"), "the graph")
+    until(page, "document.querySelector('.graph-node') !== null", "the graph", seconds=30)
     scanned("the graph")
     page("click", "#view-switch-board")
     drawer = _open(page, review["uid"], review["short"])
-    wait_for(lambda: _js(page, f"!document.getElementById('{drawer}-description').textContent.includes('Loading')"), "the drawer")
+    until(
+        page,
+        f"!document.getElementById('{drawer}-description').textContent.includes('Loading')",
+        "the drawer",
+        seconds=30,
+    )
     scanned("the drawer")
     for opener, dialog, name in (
         (f"{drawer}-action-cancel", "confirm-cancel", "the cancel dialog"),
@@ -227,10 +229,15 @@ def test_every_control_has_a_role_and_a_name(board_at, seeded, subtests):
         ("filter-state", "filter-state-menu", "a filter's menu"),
     ):
         page("click", f"#{opener}")
-        wait_for(lambda dialog=dialog: _js(page, f"document.getElementById('{dialog}')?.checkVisibility() === true"), name)
+        until(page, f"document.getElementById('{dialog}')?.checkVisibility() === true", name, seconds=30)
         scanned(name)
         page("press", "Escape")
-        wait_for(lambda dialog=dialog: not _js(page, f"document.getElementById('{dialog}')?.checkVisibility() === true"), f"{name} to close")
+        until(
+            page,
+            f"document.getElementById('{dialog}')?.checkVisibility() !== true",
+            f"{name} to close",
+            seconds=30,
+        )
 
 
 # def test_the_page_has_landmarks_and_headings(board_at, seeded):
@@ -466,13 +473,14 @@ def _texts_reach_aa(board_at, seed, theme: str) -> list[str]:
     _open(page, working["uid"], working["short"])
     _refusal(page, working["uid"], "the tracker refused the stop")
     page("hover", "#header-needs-you")
-    wait_for(lambda: _js(page, "document.querySelector('.tool-tip') !== null"), "a tool's tip")
-    low = []
-    for what, selector in TEXTS.items():
-        ratio = _js(page, f"(() => {{ const el = document.querySelector({json.dumps(selector)}); return el ? window.avRatio(el) : -1; }})()")
-        if ratio < 4.5:
-            low.append(f"{what}: {ratio:.2f}")
-    return low
+    until(page, "document.querySelector('.tool-tip') !== null", "a tool's tip", seconds=30)
+    pairs = json.dumps([[what, selector] for what, selector in TEXTS.items()])
+    ratios = _js(
+        page,
+        f"Object.fromEntries({pairs}.map(([what, selector]) => {{ const el = document.querySelector(selector);"
+        " return [what, el ? window.avRatio(el) : -1]; }))",
+    )
+    return [f"{what}: {ratio:.2f}" for what, ratio in ratios.items() if ratio < 4.5]
 
 
 # def test_board_text_reaches_aa_in_dark(board_at, seeded):

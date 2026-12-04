@@ -15,7 +15,7 @@ from board_ui_support import (
 from board_ui_support import (
     tasks as _tasks,
 )
-from browser_support import wait_for
+from board_waits import until
 
 # Every control of the header, in the order it is drawn: each a labelled icon with a tooltip.
 CONTROLS = (
@@ -70,16 +70,18 @@ def _loaded(page, tasks: list[dict]) -> None:
         if counts[view["column"]] > 100:
             firsts.setdefault(view["column"], f"card-{view['short']}")
 
-    def ready() -> bool:
-        for fold in _js(
-            page,
-            "[...document.querySelectorAll('.col-fold[aria-expanded=\"false\"]')].map((el) => el.id)",
-        ):
-            _js(page, f"document.getElementById({json.dumps(fold)}).click()")
-        shown = set(_shown(page, "card", tasks))
-        return all(card in shown for card in [*want, *firsts.values()])
-
-    wait_for(ready, "a card for every task")
+    for fold in _js(
+        page,
+        "[...document.querySelectorAll('.col-fold[aria-expanded=\"false\"]')].map((el) => el.id)",
+    ):
+        _js(page, f"document.getElementById({json.dumps(fold)}).click()")
+    wanted = json.dumps(sorted([*want, *firsts.values()]))
+    until(
+        page,
+        f"{wanted}.every((id) => document.getElementById(id)?.checkVisibility())",
+        "a card for every task",
+        seconds=30,
+    )
 
 
 def _choose(page, field: str, value: str) -> None:
@@ -87,15 +89,19 @@ def _choose(page, field: str, value: str) -> None:
     menu = f"#filter-{field}-menu"
     page("click", f"#filter-{field}")
     option = f"{menu} [data-value={json.dumps(value)}]"
-    wait_for(
-        lambda: _js(page, f"!!document.querySelector({json.dumps(option)})?.checkVisibility()"),
+    until(
+        page,
+        f"!!document.querySelector({json.dumps(option)})?.checkVisibility()",
         f"the {field} option {value or 'Any'}",
+        seconds=30,
     )
     page("click", option)
     # A closed menu may still be mounted: what matters is that it is out of view.
-    wait_for(
-        lambda: not _js(page, f"!!document.querySelector({json.dumps(menu)})?.checkVisibility()"),
+    until(
+        page,
+        f"!document.querySelector({json.dumps(menu)})?.checkVisibility()",
         "the menu to close",
+        seconds=30,
     )
 
 
@@ -103,9 +109,11 @@ def _options(page, field: str) -> list[dict]:
     """`[{value, text}]` of every option facet `field`'s select lists, in the order it lists them."""
     menu = f"#filter-{field}-menu"
     page("click", f"#filter-{field}")
-    wait_for(
-        lambda: _js(page, f"!!document.querySelector({json.dumps(menu)})?.checkVisibility()"),
+    until(
+        page,
+        f"!!document.querySelector({json.dumps(menu)})?.checkVisibility()",
         f"the {field} menu",
+        seconds=30,
     )
     options = _js(
         page,
@@ -113,9 +121,11 @@ def _options(page, field: str) -> list[dict]:
         ".map((el) => ({value: el.getAttribute('data-value'), text: el.textContent}))",
     )
     page("press", "Escape")
-    wait_for(
-        lambda: not _js(page, f"!!document.querySelector({json.dumps(menu)})?.checkVisibility()"),
+    until(
+        page,
+        f"!document.querySelector({json.dumps(menu)})?.checkVisibility()",
         "the menu to close",
+        seconds=30,
     )
     return options
 
@@ -142,7 +152,7 @@ def _reopen(page, fragment: str) -> None:
     base = page("get", "url")["url"].partition("#")[0]
     page("open", "about:blank")
     page("open", f"{base}#{fragment}" if fragment else base)
-    wait_for(lambda: _js(page, "!!window.__board"), "the board to load")
+    until(page, "!!window.__board", "the board to load", seconds=30)
 
 
 def _root_font(page) -> float:
@@ -159,7 +169,14 @@ def test_choosing_a_repo_narrows_the_other_facets(board_at):
     _loaded(page, tasks)
 
     _choose(page, "repo", south.key)
-    wait_for(lambda: _shown(page, "card", tasks) == sorted(theirs), "the second repo's cards")
+    until(
+        page,
+        f"((known) => JSON.stringify([...document.querySelectorAll('[id^=\"card-\"]')]"
+        ".filter((el) => known.includes(el.id) && el.checkVisibility()).map((el) => el.id).sort()))"
+        f"({json.dumps(sorted(theirs))}) === JSON.stringify({json.dumps(sorted(theirs))})",
+        "the second repo's cards",
+        seconds=30,
+    )
     # Of that repo's tasks alone: the epics the select now lists, each with its count.
     expected: dict[str, int] = {}
     for view in tasks:

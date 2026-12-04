@@ -19,7 +19,7 @@ from board_ui_support import (
 from board_ui_support import (
     task_view as _view,
 )
-from board_waits import settled
+from board_waits import settled, until
 from browser_support import wait_for
 
 
@@ -48,6 +48,12 @@ def _in_feed(page, root: str, text: str) -> bool:
     return any(text in line for line in _lines(page, root))
 
 
+def _feed_shows(root: str, text: str) -> str:
+    """The expression that reads whether the feed shows `text`."""
+    sel = f"#{root}-activity .feed-line"
+    return f"[...document.querySelectorAll({json.dumps(sel)})].some((el) => el.textContent.includes({json.dumps(text)}))"
+
+
 def _fake(seed, view: dict):
     """The fake agent of `view`'s task."""
     return seed.agents[view["id"]]
@@ -62,7 +68,7 @@ def _said_by_agent(page, root: str, fake, updates: list[dict], what: str) -> Non
     """Emit the agent's updates and wait for the page to show what they add to the feed."""
     for update in updates:
         fake.update(fake.process, update)
-    wait_for(lambda: _in_feed(page, root, what), f"the feed to show {what}")
+    until(page, _feed_shows(root, what), f"the feed to show {what}", seconds=30)
 
 
 def _message(text: str) -> dict:
@@ -73,7 +79,7 @@ def _message(text: str) -> dict:
 def _fill_reply(page, root: str, text: str) -> str:
     """Fill the reply box of `root`'s drawer; answers its textarea's selector."""
     area = f"#{root}-reply .reply-text"
-    wait_for(lambda: _js(page, f"!!document.querySelector({json.dumps(area)})"), "the reply box")
+    until(page, f"!!document.querySelector({json.dumps(area)})", "the reply box", seconds=30)
     page("fill", area, text)
     return area
 
@@ -97,7 +103,7 @@ def _scroll_feed_to_top(page, root: str) -> None:
           box.scrollTop = 0;
         }})()""",
     )
-    wait_for(lambda: _js(page, "window.avFeedScrolled"), "the scroll up to land")
+    until(page, "window.avFeedScrolled", "the scroll up to land", seconds=30)
 
 
 def test_the_feed_shows_messages_and_tools_live(board_at, seeded):
@@ -106,7 +112,7 @@ def test_the_feed_shows_messages_and_tools_live(board_at, seeded):
     fake = _fake(seed, working)
     page, root = _open(board_at, working)
     # The turn the seed left mid-run is already in the feed the first task.json gave.
-    wait_for(lambda: _in_feed(page, root, "running"), "the seeded entries to show")
+    until(page, _feed_shows(root, "running"), "the seeded entries to show", seconds=30)
 
     _said_by_agent(
         page,
@@ -116,7 +122,12 @@ def test_the_feed_shows_messages_and_tools_live(board_at, seeded):
         "checking the parser output",
     )
     assert _in_feed(page, root, "Read the parser log")
-    wait_for(lambda: len(_lines(page, root, "tool")) == 2, "the feed's two tool lines")
+    until(
+        page,
+        f"document.querySelectorAll('#{root}-activity .feed-line[data-kind=\"tool\"]').length === 2",
+        "the feed's two tool lines",
+        seconds=30,
+    )
     marked = _js(
         page,
         f"""(() => {{
@@ -129,7 +140,7 @@ def test_the_feed_shows_messages_and_tools_live(board_at, seeded):
     assert "in progress" in marked
 
     fake.update(fake.process, {"sessionUpdate": "tool_call_update", "toolCallId": "t9", "status": "completed"})
-    wait_for(lambda: _in_feed(page, root, "completed"), "the call to end")
+    until(page, _feed_shows(root, "completed"), "the call to end", seconds=30)
     kept = _js(
         page,
         f"""(() => {{
@@ -570,9 +581,11 @@ def test_send_keeps_focus_while_pending(board_at, seeded):
     _fill_reply(page, root, "go ahead with the trim")
 
     page("press", "Tab")  # from the field, real keys land the focus on Send
-    wait_for(
-        lambda: _js(page, f"document.activeElement === document.querySelector({json.dumps(send)})"),
+    until(
+        page,
+        f"document.activeElement === document.querySelector({json.dumps(send)})",
         "Send to hold focus",
+        seconds=30,
     )
     seen_before = len(fake.seen)
     page("press", "Enter")
@@ -580,9 +593,11 @@ def test_send_keeps_focus_while_pending(board_at, seeded):
         lambda: any(method == "session/new" for method, _ in fake.seen[seen_before:]),
         "the first send to hold at session/new",
     )
-    wait_for(
-        lambda: _js(page, f"document.querySelector({json.dumps(send)}).ariaBusy") == "true",
+    until(
+        page,
+        f"document.querySelector({json.dumps(send)}).ariaBusy === 'true'",
         "Send to be busy",
+        seconds=30,
     )
     assert _js(page, f"document.activeElement === document.querySelector({json.dumps(send)})"), "focus left Send"
     assert _js(page, f"document.querySelector({json.dumps(send)}).disabled") is False
@@ -595,9 +610,11 @@ def test_send_keeps_focus_while_pending(board_at, seeded):
 
     fake.hold_new.set()
     wait_for(lambda: page("get", "value", area)["value"] == "", "the sent box to clear")
-    wait_for(
-        lambda: _js(page, f"document.activeElement === document.querySelector({json.dumps(area)})"),
+    until(
+        page,
+        f"document.activeElement === document.querySelector({json.dumps(area)})",
         "the field to hold focus after the send",
+        seconds=30,
     )
 
 
