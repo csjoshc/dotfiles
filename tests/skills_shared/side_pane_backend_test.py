@@ -131,6 +131,52 @@ def test_rex_stage_waits_for_the_prompt_then_sends_one_argument(monkeypatch, tmp
     assert capsys.readouterr().out == f"side-pane: Rex pane {REX_NEW} (stage)\n"
 
 
+def test_rex_leaves_out_a_session_the_shell_did_not_keep(monkeypatch, tmp_path, capsys):
+    # A harness shell can keep REX_BLOCK and lose REX_SESSION; rex finds it from the block.
+    calls = rex_calls(monkeypatch, tmp_path, lambda _a: split_reply())
+    monkeypatch.delenv("REX_SESSION")
+    assert side_pane.rex("run", "echo hi") == 0
+    assert calls[0][:3] == ["rex", "block", "inspect"]
+    assert calls[1][:4] == ["rex", "split", "-b", REX_ORIGIN]
+    assert capsys.readouterr().out == f"side-pane: Rex pane {REX_NEW} (run)\n"
+
+
+def test_a_dead_block_is_not_used_as_the_anchor(monkeypatch, tmp_path):
+    calls = rex_calls(monkeypatch, tmp_path, lambda _a: split_reply())
+    monkeypatch.delenv("REX_SESSION")
+
+    def answer(args):
+        if args[1] == "block":
+            return subprocess.CompletedProcess(args, 3, "", "block target not found\n")
+        return split_reply()
+
+    monkeypatch.setattr(side_pane, "_run", lambda args: calls.append(args) or answer(args))
+    assert side_pane.rex("run", "echo hi") == 0
+    assert calls[0][:3] == ["rex", "block", "inspect"]
+    assert "-b" not in calls[1]
+
+
+def test_rex_stage_without_a_session_polls_and_sends_by_block(monkeypatch, tmp_path):
+    def answer(args):
+        return split_reply() if args[1] == "split" else ok("$ \n" if args[1] == "capture" else "")
+
+    calls = rex_calls(monkeypatch, tmp_path, answer)
+    monkeypatch.delenv("REX_SESSION")
+    assert side_pane.rex("stage", "echo hi") == 0
+    assert calls[2] == ["rex", "capture", "-b", REX_NEW, "--trim"]
+    assert calls[-1] == ["rex", "send", "-b", REX_NEW, "--", "echo hi"]
+
+
+def test_rex_splits_the_focused_block_when_no_target_is_known(monkeypatch, tmp_path):
+    # TERM_PROGRAM=rex with neither variable: rex's own focus decides, as it does for a bare `rex split`.
+    calls = rex_calls(monkeypatch, tmp_path, lambda _a: split_reply())
+    monkeypatch.delenv("REX_SESSION")
+    monkeypatch.delenv("REX_BLOCK")
+    assert side_pane.rex("run", "echo hi") == 0
+    assert calls[0][:2] == ["rex", "split"]
+    assert "-b" not in calls[0] and "-s" not in calls[0]
+
+
 def test_a_failed_rex_split_prints_the_command(monkeypatch, tmp_path, capsys):
     calls = rex_calls(monkeypatch, tmp_path,
                       lambda args: subprocess.CompletedProcess(args, 3, "", "Error: block target not found\n"))

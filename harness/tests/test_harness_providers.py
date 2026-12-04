@@ -33,6 +33,20 @@ class CodexNotifyTests(HarnessCase):
         backup = self.codex / "hooks.json.pre-bootstrap.test"
         self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
 
+    def test_a_legacy_interpreter_hook_is_replaced_not_duplicated(self):
+        # An earlier apply wrote the callback on bare `python3`; keeping both runs it twice.
+        script = str(REPO / "wsl/codex_notify.py")
+        legacy = {"hooks": [{"type": "command", "command": f"python3 {script}", "timeout": 5}]}
+        self.hooks.write_text(json.dumps({"hooks": {"UserPromptSubmit": [legacy]}}))
+        result = self.apply("codex.notify", profile="wsl")
+        self.assertIn("changed  codex.notify", result.stdout)
+        commands = [h["command"] for group in json.loads(self.hooks.read_text())["hooks"]["UserPromptSubmit"]
+                    for h in group["hooks"]]
+        self.assertEqual(len(commands), 1, commands)
+        self.assertTrue(commands[0].endswith(script), commands)
+        self.assertNotEqual(commands[0], f"python3 {script}")
+        self.assertEqual(self.apply("--check", "codex.notify", profile="wsl").returncode, 0)
+
     def test_inline_config_hooks_are_preserved_and_no_json_source_is_added(self):
         (self.codex / "config.toml").write_text("[hooks]\nStop = []\n")
         result = self.apply("codex", profile="wsl")
