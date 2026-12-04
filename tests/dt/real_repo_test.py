@@ -6,13 +6,14 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 
 import freebuff_stub
 import mwg_stub
 import pytest
 from dtcase import ROOT, real_manifest
-from shared_tree import clone_renamed
+from shared_tree import build_once_for, clone_renamed
 from skills_stub import STUB_SKILL, install_step, pin_stub_skill, pinned
 
 # The class setup runs utils/lib/admin.sh fix-links on a copy of this checkout.
@@ -117,6 +118,12 @@ def build_seed(base: Path) -> None:
     # Once for the seed; each test's home is a clone of it (the harness reads no per-test variable).
     subprocess.run(["python3", "harness/apply.py", "--profile", "mac"], cwd=repo, env=build, check=True,
                    capture_output=True, stdin=subprocess.DEVNULL)
+
+
+@pytest.fixture(scope="session", name="build_once")
+def build_once_fixture(tmp_path_factory: pytest.TempPathFactory) -> Callable[[str, Callable[[Path], object]], Path]:
+    """The seed is built once per run, however many workers ask for it."""
+    return build_once_for(tmp_path_factory)
 
 
 @unittest.skipUnless(sys.platform == "darwin", "the seeded HOME and stubs model a Mac; Linux and WSL: "

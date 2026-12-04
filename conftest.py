@@ -5,11 +5,15 @@ variable in tests/caller_env.txt reaches them: a bare `pytest` skips tests/host_
 
 A `pure` test must start no process, or `-m pure` stops being the sub-second edit loop. Its setup and call
 run with every way of starting one replaced by a failure that names the marker.
+
+The project's venv is not a caller location: `uv run` sets VIRTUAL_ENV and puts its `bin` on PATH, and a
+test that ran `python3` would find the wrong one, so both are taken away from every test as well.
 """
 
 import contextlib
 import os
 import subprocess
+import sys
 from collections.abc import Callable, Generator, Iterator
 from pathlib import Path
 
@@ -49,6 +53,11 @@ def git_reads_no_caller_config(tmp_path_factory: pytest.TempPathFactory) -> Iter
                 patch.delenv(name)
         for name in caller_env(list(os.environ)):
             patch.delenv(name)
+        # `uv run` puts the project's venv on PATH: every test sees what the shell tests see.
+        patch.delenv("VIRTUAL_ENV", raising=False)
+        if sys.prefix != sys.base_prefix:
+            venv_bin = str(Path(sys.prefix) / "bin")
+            patch.setenv("PATH", os.pathsep.join(p for p in os.environ["PATH"].split(os.pathsep) if p != venv_bin))
         patch.setenv("GIT_CONFIG_NOSYSTEM", "1")
         home = tmp_path_factory.mktemp("home")
         patch.setenv("HOME", str(home))

@@ -169,6 +169,41 @@ def test_a_failing_unit_fails_the_run_and_stays_stale_until_it_passes(seeded, ca
     assert ran(capsys)[:2] == (0, []), "the text it passed with is back, and that record is kept"
 
 
+def test_a_stamped_file_reruns_only_the_stamp_unit(repo, capsys):
+    # Every `uv run` reads pyproject.toml to start; recording that in every unit would rerun them all.
+    (repo / "pyproject.toml").write_text("")
+    (repo / "test-impact.toml").write_text(
+        '[stamp]\nfiles = ["pyproject.toml"]\nunit = "stamp"\n'
+        '[[unit]]\nname = "stamp"\nrun = "cat pyproject.toml"\n'
+        '[[unit]]\nfiles = ["checks/*.check"]\nrun = "sh {file}"\n')
+    assert ran(capsys)[0] == 0
+    (repo / "pyproject.toml").write_text("[tool.pytest]\n")
+    assert impact.stale_units(repo) == {"stamp": ["pyproject.toml"]}
+
+
+def test_a_unit_declared_to_read_a_stamped_file_keeps_it(repo, capsys):
+    (repo / "pyproject.toml").write_text("")
+    (repo / "checks/stamp.check").write_text("cat pyproject.toml >/dev/null\n")
+    (repo / "test-impact.toml").write_text(
+        '[stamp]\nfiles = ["pyproject.toml"]\nunit = "stamp"\nexcept = ["checks/stamp.check"]\n'
+        '[[unit]]\nname = "stamp"\nrun = "cat pyproject.toml"\n'
+        '[[unit]]\nfiles = ["checks/*.check"]\nrun = "sh {file}"\n')
+    assert ran(capsys)[0] == 0
+    (repo / "pyproject.toml").write_text("[tool.pytest]\n")
+    assert sorted(impact.stale_units(repo) or {}) == ["checks/stamp.check", "stamp"]
+
+
+def test_a_stamped_file_is_kept_from_scrambling_in_prove(repo, capsys):
+    # prove scrambles every file a record does not list; a stamped file is read to start, so it stays as it is.
+    (repo / "pyproject.toml").write_text("")
+    (repo / "test-impact.toml").write_text(
+        '[stamp]\nfiles = ["pyproject.toml"]\nunit = "stamp"\n'
+        '[[unit]]\nname = "stamp"\nrun = "cat pyproject.toml"\n'
+        '[[unit]]\nfiles = ["checks/*.check"]\nrun = "sh {file}"\n')
+    assert ran(capsys)[0] == 0
+    assert impact.main(["prove"]) == 0
+
+
 def test_a_config_whose_units_name_no_file_says_nothing_about_a_commit(repo):
     (repo / "test-impact.toml").write_text('[[unit]]\nfiles = ["checks/*.gone"]\nrun = "sh {file}"\n')
     assert impact.stale_units(repo) is None
