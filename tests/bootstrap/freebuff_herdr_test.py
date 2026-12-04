@@ -1,7 +1,6 @@
 """The installer's --installed and --check contract, which bootstrap and dt both trust, and how
 bootstrap.sh uses it."""
 import datetime
-import hashlib
 import os
 import subprocess
 import sys
@@ -122,9 +121,7 @@ def test_a_build_made_before_a_patch_was_added_is_not_installed(tmp_path):
     config = tmp_path / ".config/manicode"
     stub(config / "freebuff", "# report-agent 7501;\nexit 0")
     (config / "freebuff-metadata.json").write_text(f'{{\n  "version": "{RELEASE}",\n  "target": "darwin-arm64"\n}}\n')
-    reporters = hashlib.sha256((REPO / "freebuff/patches/herdr-agent-state.patch").read_bytes()).hexdigest()
-#
-    stamp(tmp_path, "darwin-arm64", reporters)
+    stamp(tmp_path, "darwin-arm64", "0" * 64)
     assert installed(env).returncode == 1
 
 
