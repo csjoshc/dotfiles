@@ -76,6 +76,8 @@ At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms
   Judge each block against the code as it is now: reinstate it at the cheapest seam that still fails, fold repeated cases into one table, move it to a contract or component test, or delete it and name the test that now covers the behaviour.
   A block uncommented without being read is not judged: a parked test cannot fail, so nothing kept its assertions true; read each one against the function it calls before trusting it.
   A restore also spends tier seconds, so argue it against the slowest suite's time, not against the ceiling.
+- **Restore against a seam the suite can reach.** A block whose live path needs an app, another OS or a network passes nowhere the suite runs: assert the artifact that path produces (a committed, fingerprinted reference is the cheapest), and leave the live run to the suite that has the tool.
+  Branching on a capability inside the test is not a seam: where the check is false the block can never pass, which is how `build_matrix()` hid behind `headless_check()` on WSL (2026-12-04).
 - **A test of a decision must not wait on the clock.** The merge gate fails closed when a git probe passes 3 s; under load that flipped allow cases to block.
   The decision tests raise the limit and the limit keeps its own test.
 - **Overlap suites.** Independent suites run at the same time, so a run takes as long as its slowest.
