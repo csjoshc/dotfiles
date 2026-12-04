@@ -85,6 +85,21 @@ scope_self() {
 scope_self "$@"
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
+# A checkout on a Windows drive measures the mount, not the suite: WSL's drvfs crosses the VM boundary per
+# file, so `--fast --all` took 62.7 s there against 20.2 s on ext4, and a 1,778-file copy 42.7 s against 0.51.
+# Refuse it where every suite and `tdd fast` arrives, rather than print a number that means nothing.
+windows_mount() {
+  local fs
+  # GNU stat; macOS has no -c, so it answers non-zero and nothing is refused there.
+  fs=$(stat -f -c %T -- "$repo" 2>/dev/null) || return 1
+  [[ $fs == v9fs || $fs == drvfs ]] || return 1
+  echo "$fs"
+}
+if fs=$(windows_mount); then
+  echo "refused: $repo is on a Windows drive ($fs); a time here is the mount's, not the suite's." >&2
+  echo "Run from the checkout on the Linux filesystem: ~/dotfiles (worktrees too)." >&2
+  exit 2
+fi
 . "$here/host_env.sh"
 . "$here/failure_names.sh"
 # Each suite is tests/suites/<name>.sh defining run_<name>; a new file needs no edit here.
