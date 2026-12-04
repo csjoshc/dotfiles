@@ -44,12 +44,16 @@ test-impact.toml at the root of the repo:
   [stamp]                         # files every unit reads to start (`uv run` reads pyproject and uv.lock): a change
   files = ["pyproject.toml"]      # to one reruns only the unit named here, which must keep them as inputs
   unit = "env stamp"              # (a named unit, with [inputs] naming the files too)
+  [batch]                         # a `[[unit]]` with `batch = true` runs one directory's stale files together
+  least = 4                       # ... once at least this many of that directory are stale (else one process each)
+  most = 20                       # ... at most this many files in one process, since they share an interpreter
   [env]                           # set for every unit; {scratch}, here and in `run`, is a directory made for that one run
   PYTHONPYCACHEPREFIX = "{scratch}/pyc"   # a cached .pyc answers an import without the source being read
   [[unit]]
   files = ["tests/*_test.py"]     # one unit per tracked file that matches; `*` stays within a path
                                   # segment, `**` crosses `/` (tests/**/*_test.py reaches every depth)
   exclude = ["tests/slow/*"]      # but not these
+  batch = true                    # its `run` names the file once, so the directory's files share one start
   run = "python3 -m pytest -q {file}"
   [[unit]]
   name = "lint"
@@ -110,7 +114,7 @@ from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 CONFIG = "test-impact.toml"
 OLD = 946684800  # 2000-01-01: a read moves an access time that is older than the modification time
@@ -640,6 +644,92 @@ def unit_inputs(store: Store, name: str, read: Iterable[str]) -> set[str]:
     return inputs
 
 
+# Not a dataclass: tests/bootstrap/conftest.py loads this file by spec without putting it in sys.modules,
+# and dataclass looks itself up there. A NamedTuple has what a job needs (equality, fields) without that.
+class Job(NamedTuple):
+    """One process: a single unit, or the units of one directory sharing its command."""
+
+    names: tuple[str, ...]
+    command: str
+
+
+def batch_templates(config: dict, files: list[str], inside: str | None = None) -> dict[str, tuple[str, str]]:
+    """Each unit that may share a process with its directory's siblings: name -> (before the file, after it).
+
+    A unit opts in with `batch = true` and names its file once, as `{file}`. Everything else runs one unit per
+    process, which is what keeps a targeted record exact. `prove` does not batch: it scrambles per unit.
+    """
+    found: dict[str, tuple[str, str]] = {}
+    for entry in config.get("unit", []):
+        if entry.get("inside") != inside or not entry.get("batch") or "files" not in entry:
+            continue
+        before, sep, after = entry["run"].partition("{file}")
+        if not sep:
+            continue
+        for name in files:
+            if (any(match(name, glob) for glob in entry["files"])
+                    and not any(match(name, glob) for glob in entry.get("exclude", ()))):
+                found[name] = (before, after)
+    return found
+
+
+def scheduled(wanted: dict[str, str], templates: dict[str, tuple[str, str]], config: dict) -> list[Job]:
+    """The processes a run starts: one per unit, unless enough batchable units of one directory share a command."""
+    policy = config.get("batch", {})
+    least, most = int(policy.get("least", 4)), int(policy.get("most", 20))
+    jobs: list[Job] = []
+    groups: dict[tuple[str, str, str], list[str]] = {}
+    for name, command in wanted.items():
+        if name in templates:
+            before, after = templates[name]
+            groups.setdefault((str(Path(name).parent), before, after), []).append(name)
+        else:
+            jobs.append(Job((name,), command))
+    for group in groups.values():
+        group.sort()
+        for start in range(0, len(group), most) if len(group) >= least else ():
+            chunk = group[start:start + most]
+            if len(chunk) < 2:
+                jobs.extend(Job((name,), wanted[name]) for name in chunk)
+                continue
+            before, after = templates[chunk[0]]
+            jobs.append(Job(tuple(chunk), before + " ".join(shlex.quote(name) for name in chunk) + after))
+        if len(group) < least:
+            jobs.extend(Job((name,), wanted[name]) for name in group)
+    return jobs
+
+
+def plan(config: dict, wanted: dict[str, str], store: Store, files: list[str], prove: bool) -> list[Job]:
+    """The processes a run starts, slowest first; `prove` judges one unit's reads, so it never batches them."""
+    templates = {} if prove else batch_templates(config, files)
+
+    def slowest(job: Job) -> float:
+        """The longest its members have taken; a job with a unit never timed goes first."""
+        return max((next(iter(store.records(name, wanted[name])), {}).get("seconds", float("inf"))
+                    for name in job.names), default=float("inf"))
+
+    return sorted(scheduled(wanted, templates, config), key=lambda job: (-slowest(job), job.names[0]))
+
+
+def record(store: Store, wanted: dict[str, str], job: Job, read: Iterable[str], seconds: float,
+           now: dict[str, str]) -> None:
+    """One record per member of a passing job, its siblings' own files left out of its reads.
+
+    A batch imports its siblings, so their files are not this unit's reads: keeping them would make every
+    sibling edit rerun the batch. `prove` catches one that is both a sibling and a file the unit opens.
+    """
+    siblings = set(job.names)
+    for member in job.names:
+        inputs = unit_inputs(store, member, set(read) - (siblings - {member}))
+        store.add(member, wanted[member], {path: now.get(path) for path in sorted(inputs)}, seconds, now)
+        print(f"pass {member} {seconds:.1f}s", flush=True)
+
+
+def sharing(job: Job) -> str:
+    """How many more units a failed batch's log covers."""
+    return f" (and {len(job.names) - 1} more in one process)" if len(job.names) > 1 else ""
+
+
 def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dict[str, str], files: list[str],
         prove: bool = False) -> int:
     """Run each unit in a clone and record a pass; or, to prove, run it with every file its record does not
@@ -651,26 +741,28 @@ def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dic
     env = {**{key: str(value) for key, value in config.get("env", {}).items()},
            "TEST_IMPACT_STORE": str(store.kept), "TEST_IMPACT_PROVE": "1" if prove else ""}
     keep, names = list(config.get("keep", [])), set(files)
-    # The slowest first, so the last worker to finish is not one that started a long unit late; a unit never timed is first.
-    took = {name: next(iter(store.records(name, command)), {}).get("seconds", float("inf")) for name, command in wanted.items()}
-    queue = iter(sorted(wanted.items(), key=lambda unit: (-took[unit[0]], unit[0])))
+    # The slowest first, so the last worker to finish is not one that started a long job late. One iterator,
+    # shared by the workers: each takes the next job, and next() on an iterator is atomic.
+    planned = plan(config, wanted, store, files, prove)
+    queue = iter(planned)
     failed: list[str] = []
 
     def worker(number: int) -> None:
         slot = slots / str(number)
         quiet = None  # when the clone is as the checkout: the time by which no access time in it moves by itself
-        for name, command in queue:  # each worker takes the next unit; next() on an iterator is atomic
+        for job in queue:
+            name = job.names[0]
             if quiet is None:
                 sync(slot, root, files, keep, now)
                 quiet = time.monotonic() + SETTLE
-            log = store.dir / "logs" / f"{slots.name}-{store.path(name, command).stem}.log"
+            log = store.dir / "logs" / f"{slots.name}-{store.path(name, job.command).stem}.log"
             if prove:
-                inputs = set((held(store.records(name, command), now, store) or {"inputs": {}})["inputs"])
+                inputs = set((held(store.records(name, wanted[name]), now, store) or {"inputs": {}})["inputs"])
                 # A stamped file is only read to start the unit: kept, since scrambling it would stop the run itself.
                 scrambled = scramble(slot, root, inputs | store.stamp_files, files)
                 quiet = time.monotonic() + SETTLE
             time.sleep(max(0.0, quiet - time.monotonic()))
-            code, read, seconds, wrote = traced(slot, files, command, env, log, limit(config, name))
+            code, read, seconds, wrote = traced(slot, files, job.command, env, log, max(limit(config, n) for n in job.names))
             if any(not path.endswith("/") for path in wrote):
                 quiet = None  # the next unit gets the files back as they were
             else:
@@ -690,17 +782,15 @@ def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dic
                 tail = "\n".join(log.read_text(errors="replace").splitlines()[-30:]) if code else ""
                 print(f"unproved {name} (exit {code}, {why}){'; the end of ' + str(log) + ':' if code else ''}\n{tail}".rstrip(), flush=True)
             elif code == 0:
-                inputs = unit_inputs(store, name, read)
-                store.add(name, command, {path: now.get(path) for path in sorted(inputs)}, seconds, now)
-                print(f"pass {name} {seconds:.1f}s", flush=True)
+                record(store, wanted, job, read, seconds, now)
             else:
-                failed.append(name)
+                failed.extend(job.names)
                 tail = "\n".join(log.read_text(errors="replace").splitlines()[-30:])
-                print(f"fail {name} {seconds:.1f}s (exit {code}); the end of {log}:\n{tail}", flush=True)
+                print(f"fail {name} {seconds:.1f}s{sharing(job)} (exit {code}); the end of {log}:\n{tail}", flush=True)
 
     with (slots / "lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # one run per checkout: its clones are not shared
-        jobs = min(int(config.get("jobs", 4)), len(wanted))
+        jobs = min(int(config.get("jobs", 4)), max(len(planned), 1))
         with ThreadPoolExecutor(max_workers=max(jobs, 1)) as pool:
             for outcome in [pool.submit(worker, number) for number in range(jobs)]:
                 outcome.result()

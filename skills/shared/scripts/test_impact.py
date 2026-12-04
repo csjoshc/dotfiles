@@ -204,6 +204,42 @@ def test_a_stamped_file_is_kept_from_scrambling_in_prove(repo, capsys):
     assert impact.main(["prove"]) == 0
 
 
+def test_a_batchable_directory_schedules_one_process_and_keeps_each_record_narrow(repo, capsys):
+    # One pytest start per directory, still one record per file: the siblings a batch imports are not its reads.
+    # told.check writes to $TEST_IMPACT_READS, which a batch does not set; the three that run are enough here.
+    (repo / "checks/told.check").unlink()
+    (repo / "test-impact.toml").write_text(
+        '[batch]\nleast = 3\n[[unit]]\nfiles = ["checks/*.check"]\nbatch = true\n'
+        'run = "sh -c \'for f do sh \\"$f\\"; done\' sh {file}"\n'
+        '[[unit]]\nname = "names"\nrun = "git ls-files >/dev/null"\n')
+    config = tomllib.loads((repo / "test-impact.toml").read_text())
+    files = impact.listed(repo)
+    wanted = impact.units(config, files)
+    jobs = impact.scheduled(wanted, impact.batch_templates(config, files), config)
+    assert sorted(job.names for job in jobs) == [
+        ("checks/count.check", "checks/greet.check", "checks/sum.check"), ("names",)]
+    assert ran(capsys)[0] == 0
+    (repo / "checks/sum.check").write_text("true\n")
+    assert ran(capsys)[1] == ["pass checks/sum.check"]
+
+
+def test_a_batch_stops_at_most_and_starts_at_least():
+    config = tomllib.loads('[batch]\nleast = 3\nmost = 4\n[[unit]]\nfiles = ["checks/*.check"]\n'
+                           'batch = true\nrun = "sh {file}"\n[[unit]]\nname = "names"\nrun = "git ls-files"\n'
+                           '[[unit]]\nfiles = ["one/*.check"]\nrun = "sh {file}"\n')
+    names = [f"checks/{n}.check" for n in "abcde"] + ["one/lone.check", "one/two.check"]
+    jobs = impact.scheduled(impact.units(config, names), impact.batch_templates(config, names), config)
+    # Five checks in one directory split at `most`; the second chunk is one file, so it runs alone.
+    assert sorted((job.names for job in jobs), key=lambda names: (len(names), names)) == [
+        ("checks/e.check",), ("names",), ("one/lone.check",), ("one/two.check",),
+        ("checks/a.check", "checks/b.check", "checks/c.check", "checks/d.check")]
+    # Two files in a directory are below `least`: they keep a process each, so a targeted run stays exact.
+    assert impact.scheduled(impact.units(config, ["one/lone.check", "one/two.check"]),
+                            impact.batch_templates(config, ["one/lone.check", "one/two.check"]), config) == [
+        impact.Job(("names",), "git ls-files"),
+        impact.Job(("one/lone.check",), "sh one/lone.check"), impact.Job(("one/two.check",), "sh one/two.check")]
+
+
 def test_a_config_whose_units_name_no_file_says_nothing_about_a_commit(repo):
     (repo / "test-impact.toml").write_text('[[unit]]\nfiles = ["checks/*.gone"]\nrun = "sh {file}"\n')
     assert impact.stale_units(repo) is None
