@@ -4,6 +4,12 @@
 This file says which lever fits which kind of test, and what each bought here.
 Grow it: when a suite of a type is measured, add its numbers or correct its section.
 
+## Contents
+
+- Pattern menu: the pattern for each test shape, and the in-process frameworks
+- The model, then the levers per test type
+- Reapplying this
+
 ## The model
 
 - Wall is process starts plus the longest single test, not CPU work.
@@ -12,6 +18,41 @@ Grow it: when a suite of a type is measured, add its numbers or correct its sect
 - Measure through the runner, not a bare `pytest` call. `TEST_IMPACT_ROOT` and `TEST_IMPACT_READS` switch a test's copy of the checkout from per-file copies to `git archive`: `wsl/tests/test_layers.py` is 32.1 s bare and 5.3 s inside a unit (2026-12-02, 8 tests).
 - Compare failing test ids, not counts: a suite that fails earlier looks faster.
 - Report a speedup only from one machine, and name what else moved with it.
+
+## Pattern menu
+
+Choose the pattern before writing a fixture, a helper or a new harness.
+Each pattern already has a working instance in this repo, so copy the instance rather than the boilerplate.
+[TEST_CRAFT.md](TEST_CRAFT.md#the-cost-standard-for-any-test) is the checklist that forces the choice at planning time; this table says which pattern fits which test.
+
+| The test... | Pattern | What supplies it | Instance here |
+|---|---|---|---|
+| runs a CLI, a handler or a route | drive it in process | the entry function called with `argv`, env, cwd, stdin and stdio patched (`mock.patch.dict`, `monkeypatch`, `io.StringIO`, `redirect_stdout`); `click.testing.CliRunner` when the CLI is click | `DtCase.dt` (`tests/dt/dtcase.py`), `surfaces` (`tests/av/conftest.py`) |
+| runs one operation over many inputs | a row table | `pytest.mark.parametrize`, or `unittest.subTest` inside one test; a failure names the row | `tests/bootstrap/commit_msg_guard_test.py`, `_FINDINGS` in `tests/av/sweep_test.py` |
+| rebuilds an expensive tree per test | build once per run, clone per test | `build_once` and `clone_renamed` (`tests/shared_tree.py`), APFS `clonefile`, `--reflink=auto` elsewhere, with absolute paths renamed in the copy | `tests/bootstrap/conftest.py`, `tests/dt/real_repo_test.py` |
+| starts a server, listener or browser per test | one per module or worker, fresh state per test | a module- or session-scoped fixture, the xdist worker's own copy, and a per-test state directory or namespace | `module_listeners` (`tests/av/conftest.py`), the stub `bd`/`gh` on `PATH` |
+| makes many calls to one boundary | batch them | one child invocation, `git cat-file --batch`, one `eval` returning an object, a `git grep` prefilter | `tests/repo/coupling_test.py`, `read` in `board_ui_support.py`, `repo_scan.candidates` |
+| starts a Python double | run it without `site` | `python3 -I -S` when it needs only the stdlib | the fake `omp` in `tests/bootstrap/conftest.py` |
+| sleeps or polls for something | fence on the channel the work writes | watch the file, socket or line the work produces, and bound only the hung case with a timeout; wait inside the page with one promise | `tests/dt/dt_platform_test.py`, `wezterm/tests/script_test.py`, `until` in `board_waits.py` |
+| pays one expensive setup, then asserts several fields | several asserts over one spent state | name the state in each assertion so a red run still says which field broke | `RemoteAlias` in `tests/dt/dt_platform_test.py` |
+| has a cheap setup and several cases | one test per case | xdist cannot split one test, so a long one sets the wall | `tests/skills_shared/side_pane_test.py` |
+| needs a real tool, hook, server or clock | tier it | `pure` / unmarked / `slow` / `e2e`, `timing` for a wall-clock window, and `test-impact` selection | `tests/suite-budget.toml`, every suite |
+| asserts something only a browser can show | a browser test, annotated | `# browser reason: <assertion>` on the test; otherwise move it to a component (jsdom/vitest) or a route test | `tests/av/board_ui/`, `av/web/test-components.sh` |
+| is restored from a parked block | one verdict per block | the cheapest seam that still fails, then fold rows into a table or delete it and name the covering test | `tests/suite-budget.toml`, `max_disabled_cases` |
+
+A change that touches a suite applies the menu in the same PR: the cost standard's tier, setup, mount, blast radius, shape, marks and budget are the verdict.
+A new framework or a new shared helper needs the suite it unblocks and the numbers in the PR.
+
+### In-process frameworks: what is installed, what to add
+
+pytest and pytest-xdist are the framework, and they are already here: fixtures, `parametrize`, markers, `tmp_path`, `monkeypatch`, `capsys`, `caplog`.
+`unittest` supplies `subTest`, `addCleanup` and `mock` from the stdlib.
+In process is the default tier, not an alternative harness, so most of what a helper module would wrap is one call to `main()` away.
+
+The repo's CLIs are argparse, not click, so `main(argv)` is the in-process seam and `CliRunner` would buy a dependency to call the same function.
+Not installed, and each one needs the suite it unblocks named in the PR before it arrives: `pytest-subtests` (`subTest` already names the failing row, and a subtest cannot be selected or run alone), `pytest-timeout` (each call carries its own bound today, and a global one would override the test that needs a different one), `pytest-randomly`, `pytest-socket`, `responses`, `freezegun` (isolation is already the root conftest's empty HOME plus the `pure` guard, and each is a new global with its own failure mode), and `hypothesis` (generated cases fight the case ratchet and the `--fast` seconds budget).
+
+What does save starts here is the repo's own harness, and it is where a new pattern instance belongs: `tests/shared_tree.py` for build-once clones, `tests/dt/dtcase.py` for an in-process `dt`, `tests/av/browser_support.py` for one batched page read and one in-page wait, and vitest's single run for every component test.
 
 ## Every type
 
@@ -41,9 +82,14 @@ Grow it: when a suite of a type is measured, add its numbers or correct its sect
 
 ## Contract: a route, a CLI argument, a serializer
 
-- Call the handler or `main()` in process, keeping a few real-process tests for the entry point ([TEST_CRAFT.md](TEST_CRAFT.md#fast-suites)).
+- Drive the input matrix through the handler or `main()` in process.
+- Keep one real-process test per distinct entry-point contract, covering the exits or streams that only a launch can observe.
+  Name the distinct contract before adding another launch ([TEST_CRAFT.md](TEST_CRAFT.md#the-cost-standard-for-any-test)).
 - One stub of each external command per session on `PATH`, and the app's listeners started once per module with only the state directory reset per test.
 - Assert through the public interface, so a batched read is still one contract check.
+- **Keep a driver process running.** A node driver started per case cost 29 ms a call: `tests/av/client_test.py` and the doc-edit client fixture now write one JSON line to a process kept for the file, 198 starts to 17 and 6.4 s to 1.3 s serial, 2.23 s to 0.98 s at `-n 4` (2026-12-04).
+  A thread reads the answers; a text stream can hold a line Python has not read yet, so the pipe alone is not a readiness signal.
+- **Tier a real interpreter start.** Two PowerShell installer tests cost 1.3 s each and left the `--fast` tier: the fast markers went 45.1 s to 38.9 s serial and 10.64 s to 9.50 s at `-n 8` with the same 1,128 tests (2026-12-04).
 
 ## Invariant: one rule over every file in the checkout
 
@@ -67,7 +113,12 @@ Measured on this repo (2026-12-02, 1,759 files, WSL over `/mnt/c`, where the fil
 ## Integration: a database, the filesystem, git, a child process
 
 - Build the repo or database template once per run and copy it per test (`build_once`, `tests/shared_tree.py`), renaming the absolute paths in the copy.
-- One container or server per suite, with each test its own state and no teardown racing its shutdown.
+- Batch requests or reads at the tool boundary and keep each result independently identifiable in assertion failures.
+- Share a container, service or browser process per suite or worker when its state can be isolated.
+  Give each case its own writable directory, database namespace or browser context.
+  A long-lived driver also needs per-case cleanup for listeners, pending work and global state; keep a fresh process where isolation is itself under test.
+- Time more than one worker width on the same native mount before increasing concurrency.
+  Parallel workers can saturate process launches, I/O or service capacity before they saturate CPU.
 - Start a double without `site` (`python3 -I -S`) when it needs only the stdlib.
 
 ## E2E: a real browser or terminal
@@ -123,7 +174,7 @@ A shared wait carries its own default: `wait_for` waits 30 s and the board's `un
 ## Shell and script suites
 
 - Every `$(...)`, `grep -q` and `ps` is a process: count them before trusting a time target.
-- Drive the logic in process (`DtCase.dt`), keep a few real-process tests, and fence on a channel the work writes instead of sleeping.
+- Drive the logic in process (`DtCase.dt`), keep one real-process test per distinct entry-point contract, and fence on a channel the work writes instead of sleeping.
 
 ## Container suites
 

@@ -39,6 +39,9 @@ to look first), or alone when the question is only "what depends on what here".
    the test files, `test-impact radius` for the files whose change reruns most.
    Elsewhere, the repo's coverage or impact map if it has one. A hub with no
    recorded reader is HIGH: its change runs nothing.
+   For a test-file hub, inspect `test-impact inputs <unit>` and trace broad reads to shared setup, aggregate imports or directory scans.
+   Compare a representative leaf edit before and after narrowing setup: directly related units must still run and unrelated units should drop out.
+   Preserve broad scope for checks that assert a whole-tree invariant.
 
 5. **Emit** one `REVIEW-PHASE-0` block — loops and uncovered hubs as their own
    rows — followed by a prose summary of at most ten lines: the shape

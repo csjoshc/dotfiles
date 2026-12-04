@@ -20,3 +20,11 @@ reason = "asserts the hook returns within 1 s of a stdin that stays open"
 [[test]]
 id = "tests/av/act/autocontinue_test.py::test_a_slow_tracker_read_holds_up_no_other_task"
 reason = "asserts another task's status is told within 0.5 s while a 1 s tracker read holds the continue"
+
+[[test]]
+id = "tests/dt/run_test.py::RunTests::test_detached_descendant_holding_stdout_does_not_block_run"
+reason = "requires dt to return within four seconds while the detached child holds stdout open"
+
+[[test]]
+id = "tests/dt/run_test.py::RunTests::test_timeout_with_detached_descendant_returns_and_reports_timeout"
+reason = "requires dt to report the timeout before the detached child closes stdout"

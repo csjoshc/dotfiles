@@ -1,22 +1,15 @@
-"""A task's life on the board, walked in-process: the board over a tracker in memory (fake_bd.py).
-
-The board reads the tracker, its run records, the pulls and the live agents, and shows each task's state
-and the actions it allows; for a finding it hands over the `bd` call that fixes it. These tests change
-the tracker, or run that call on it, and look at the board again, the way a state machine is tested. No
-`bd`, no `gh`, no process: the `pure` marker fails a test that starts one. What the fake does is held to
-a recording of the real bd (bd_contract_test.py).
-
-The world they walk is the class World (rounds_support.py); the fixtures that hand it over are in
-conftest.py.
+"""Walk board states against the in-memory tracker and run the commands the board offers.
+The pure marker guards against child processes. bd_contract_test.py checks the fake against real bd.
 """
 
 import copy
 import sys
+from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from avlib import board, views
+from avlib import acp, board, passkey, pulls, views
 from rounds_support import World
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fixtures" / "webauthn"))
@@ -54,11 +47,17 @@ def _drift(names: dict[str, str]) -> dict[str, Callable[[World], object]]:
     return drift
 
 
-def test_every_command_the_board_hands_over_is_one_bd_takes_in_every_state_the_thread_reaches(world: World):
+def test_every_command_the_board_hands_over_is_one_bd_takes_in_every_state_the_thread_reaches(
+    world: World, monkeypatch: pytest.MonkeyPatch,
+):
+    # Each branch has its own pull state; trust and passkeys are fixed for this walk.
+    monkeypatch.setattr(pulls, "read", lambda project, _cache: pulls.now(project) or {})
+    monkeypatch.setattr(acp, "offers", lambda _project: {})
+    monkeypatch.setattr(passkey, "available", lambda: "")
     drift = _drift(_thread(world))
-    seen, queue, refused = {world.key()}, [(world.bd, dict(world.gh), "the scaffold")], []
+    seen, queue, refused = {world.key()}, deque([(world.bd, dict(world.gh), "the scaffold")]), []
     while queue:
-        tracker, listed, path = queue.pop(0)
+        tracker, listed, path = queue.popleft()
         world.bd, world.gh = tracker, listed
         moves = [
             (f"{o['label']} on {o['bead'] or 'the tracker'}", o["command"], o["label"] != "sweep")
@@ -75,8 +74,8 @@ def test_every_command_the_board_hands_over_is_one_bd_takes_in_every_state_the_t
             elif step:
                 # A step that changes nothing is no step: every one the board offers moves the bead.
                 assert world.bd.beads != tracker.beads, f"{path} -> {what}: `{command}` changed nothing"
-            if world.key() not in seen and path.count("->") < 6:
-                seen.add(world.key())
+            if path.count("->") < 6 and (key := world.key()) not in seen:
+                seen.add(key)
                 queue.append((world.bd, dict(world.gh), f"{path} -> {what}"))
     assert len(seen) > 20, "the walk should reach the thread's states, not stop at the first"
     assert refused == [], "\n".join(sorted({r.split(": ", 1)[1] for r in refused})) + f"\nfirst reached by: {refused[0]}"

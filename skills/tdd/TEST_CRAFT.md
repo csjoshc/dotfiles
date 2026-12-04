@@ -74,6 +74,7 @@ At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms
   Tier what the loop cannot afford, and delete a case only when another covers it.
 - **A parked count needs a verdict per block, not one mass restore.** A ceiling says how many cases are off, never whether they should be.
   Judge each block against the code as it is now: reinstate it at the cheapest seam that still fails, fold repeated cases into one table, move it to a contract or component test, or delete it and name the test that now covers the behaviour.
+  Name the seam from the [pattern menu](FAST.md#pattern-menu).
   A block uncommented without being read is not judged: a parked test cannot fail, so nothing kept its assertions true; read each one against the function it calls before trusting it.
   A restore also spends tier seconds, so argue it against the slowest suite's time, not against the ceiling.
 - **Restore against a seam the suite can reach.** A block whose live path needs an app, another OS or a network passes nowhere the suite runs: assert the artifact that path produces (a committed, fingerprinted reference is the cheapest), and leave the live run to the suite that has the tool.
@@ -114,6 +115,10 @@ A test buys its place in the loop the same way whether it is new, moved between 
 
 1. **Tier.** Pure and in process first; a component test (jsdom) for client state; a contract test at a script, route or CLI boundary; a real browser, terminal or container only when no combination of those three can see the behaviour, with that reason on the test. A restored block gets this verdict at triage, before it is uncommented, not after a PR has spent the time.
 2. **Setup.** Batch calls into one process, build a fixture once per module or run, and assert several fields of one spent state instead of rebuilding it. Keep one test per case when the setup costs less than the assertion: in `tests/skills_shared/side_pane_test.py` the fixture is two file writes and the launch is the cost, so its cases stay separate.
+   Batch at the expensive boundary: one child invocation, driver call or bulk read can return several results, each with its own assertion.
+   Drive case matrices in process and keep one real-process contract test per distinct entry-point contract (such as argument decoding, exit status or stream routing); justify extra launches by naming the distinct behavior they prove.
+   Share immutable setup per module or worker, and reset mutable state or give each case its own directory, browser context, or database namespace.
+   Measure worker widths on the same host and mount before tuning parallelism: higher width can contend for process starts, I/O or ports, and a serial-only pass points to an isolation problem.
 3. **Mount.** Fixtures, temp dirs and build output on the native filesystem; a tier timed on a network or Windows mount is the mount's time, and `tests/run.sh` refuses one.
 4. **Blast radius.** The unit reads the module it tests and the artifacts it asserts, not a directory listing or a shared conftest: `test-impact inputs <file>` prints what it reads, and a file added to a directory it read reruns it.
 5. **Shape.** Rows go into a table, not one test per row; the file stays under the length ratchet and out of the god-file range (`cleanup tree` names hubs, leaves and complexity hotspots).

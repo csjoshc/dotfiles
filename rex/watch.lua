@@ -6,6 +6,21 @@
 --
 -- Seams for tests and trial runs: REX_WATCH_NOTIFIER names a program to run with the title and the
 -- body in place of osascript, for every notice, and REX_WATCH_APPEARANCE=off stops the appearance follow.
+-- REX_PLATFORM is what init.lua passes to the copy it starts; a copy run by hand asks uname.
+
+-- The Mac client gets the desktop notice and follows the shared appearance file. A Linux server
+-- serves a client on another machine: that client posts its own notices, and this host's appearance
+-- file says nothing about the app's theme, so neither runs here.
+local function on_mac()
+	if os.getenv("REX_PLATFORM") then
+		return os.getenv("REX_PLATFORM") ~= "linux"
+	end
+	local result = rex.exec({ "uname", "-s" }, { timeout = 5 })
+	return not (result and result.ok) or (result.stdout or ""):gsub("%s+$", "") ~= "Linux"
+end
+if not on_mac() then
+	return
+end
 
 local NOTIFIER = os.getenv("REX_WATCH_NOTIFIER")
 local APP = "com.superlogical.rex"

@@ -3,9 +3,11 @@ bootstrap.sh uses it."""
 import datetime
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import freebuff_stub
+import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "freebuff/build-herdr.sh"
@@ -94,54 +96,55 @@ def test_a_release_is_taken_only_once_it_has_been_out_a_week(tmp_path):
     assert "stale" in result.stdout and "1.0.0" in result.stdout
 
 
-# @pytest.mark.parametrize(("system", "machine", "target", "other"), [
-#     ("Linux", "x86_64", "linux-x64", "darwin-x64"),
-#     ("Linux", "aarch64", "linux-arm64", "darwin-arm64"),
-#     ("Darwin", "x86_64", "darwin-x64", "linux-x64"),
-#     ("Darwin", "arm64", "darwin-arm64", "linux-arm64"),
-# ])
-# def test_a_host_accepts_only_the_build_for_its_own_target(tmp_path, system, machine, target, other):
-#     env = host(tmp_path, system, machine)
-#     config = tmp_path / ".config/manicode"
-#     stub(config / "freebuff", "# report-agent 7501;\nexit 0")
-#     (config / "freebuff-metadata.json").write_text(f'{{\n  "version": "{release()}",\n  "target": "{target}"\n}}\n')
+@pytest.mark.parametrize(("system", "machine", "target", "other"), [
+    ("Linux", "x86_64", "linux-x64", "darwin-x64"),
+    ("Linux", "aarch64", "linux-arm64", "darwin-arm64"),
+    ("Darwin", "x86_64", "darwin-x64", "linux-x64"),
+    ("Darwin", "arm64", "darwin-arm64", "linux-arm64"),
+])
+def test_a_host_accepts_only_the_build_for_its_own_target(tmp_path, system, machine, target, other):
+    env = host(tmp_path, system, machine)
+    config = tmp_path / ".config/manicode"
+    stub(config / "freebuff", "# report-agent 7501;\nexit 0")
+    (config / "freebuff-metadata.json").write_text(f'{{\n  "version": "{RELEASE}",\n  "target": "{target}"\n}}\n')
 #
-#     stamp(tmp_path, other)
-#     assert installed(env).returncode == 1
+    stamp(tmp_path, other)
+    assert installed(env).returncode == 1
 #
-#     stamp(tmp_path, target)
-#     result = installed(env)
-#     assert result.returncode == 0, result.stdout + result.stderr
+    stamp(tmp_path, target)
+    result = installed(env)
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
-# def test_a_build_made_before_a_patch_was_added_is_not_installed(tmp_path):
-#     env = host(tmp_path, "Darwin", "arm64")
-#     config = tmp_path / ".config/manicode"
-#     stub(config / "freebuff", "# report-agent 7501;\nexit 0")
-#     (config / "freebuff-metadata.json").write_text(f'{{\n  "version": "{release()}",\n  "target": "darwin-arm64"\n}}\n')
-#     reporters = hashlib.sha256((REPO / "freebuff/patches/herdr-agent-state.patch").read_bytes()).hexdigest()
-#
-#     stamp(tmp_path, "darwin-arm64", reporters)
-#     assert installed(env).returncode == 1
+def test_a_build_made_before_a_patch_was_added_is_not_installed(tmp_path):
+    env = host(tmp_path, "Darwin", "arm64")
+    config = tmp_path / ".config/manicode"
+    stub(config / "freebuff", "# report-agent 7501;\nexit 0")
+    (config / "freebuff-metadata.json").write_text(f'{{\n  "version": "{RELEASE}",\n  "target": "darwin-arm64"\n}}\n')
+    stamp(tmp_path, "darwin-arm64", "0" * 64)
+    assert installed(env).returncode == 1
 
 
-# def test_an_unsupported_host_is_named(tmp_path):
-#     result = installed(host(tmp_path, "FreeBSD", "amd64"))
-#     assert result.returncode == 1
-#     assert "unsupported" in result.stderr and "FreeBSD" in result.stderr, result.stderr
+def test_an_unsupported_host_is_named(tmp_path):
+    result = installed(host(tmp_path, "FreeBSD", "amd64"))
+    assert result.returncode == 1
+    assert "unsupported" in result.stderr and "FreeBSD" in result.stderr, result.stderr
 
 
-# def test_a_mac_without_bun_is_sent_to_the_brewfile_and_downloads_nothing(tmp_path):
-#     # No Homebrew bin on PATH, so no bun is found; npm, curl and git are stubs, so nothing reaches the network.
-#     env = host(tmp_path, "Darwin", "arm64", path="/usr/bin:/bin")
-#     (tmp_path / "bin/python3").symlink_to(sys.executable)
-#     stub(tmp_path / "bin/npm", "exit 0")
-#     stub(tmp_path / "bin/curl", f"touch '{tmp_path}/downloaded'")
-#     stub(tmp_path / "bin/git", "exit 1")
-#     result = subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=60)
-#     assert result.returncode == 1, result.stdout + result.stderr
-#     assert "bun is missing" in result.stderr and "Brewfile" in result.stderr, result.stderr
-#     assert not (tmp_path / "downloaded").exists() and not (tmp_path / ".bun").exists()
+def test_a_mac_without_bun_is_sent_to_the_brewfile_and_downloads_nothing(tmp_path):
+    # No Homebrew bin on PATH, so no bun is found; npm, curl and git are stubs, so nothing reaches the network.
+    env = host(tmp_path, "Darwin", "arm64", path="/usr/bin:/bin")
+    (tmp_path / "bin/python3").symlink_to(sys.executable)
+    (tmp_path / ".config/manicode").mkdir(parents=True)
+    stamp(tmp_path, "darwin-arm64")
+    stub(tmp_path / "bin/npm", "exit 0")
+    stub(tmp_path / "bin/curl", f"touch '{tmp_path}/downloaded'")
+    stub(tmp_path / "bin/git", "exit 1")
+    # boundary reason: verify the installer refuses before trying a download
+    result = subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=60)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "bun is missing" in result.stderr and "Brewfile" in result.stderr, result.stderr
+    assert not (tmp_path / "downloaded").exists() and not (tmp_path / ".bun").exists()
 
 
 # def test_bootstrap_builds_only_when_the_reporter_is_missing(sandbox):

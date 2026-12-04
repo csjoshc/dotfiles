@@ -197,6 +197,7 @@ Link targets are relative to each destination where the platform supports it.
 | `herdr/herdr_worktree.py` | `~/.local/bin/herdr-worktree` (shows an agent's claimed worktree in Herdr's sidebar) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `wezterm/tmux` | `~/.config/wezterm/tmux` | `bootstrap.sh` |
 | `rex/init.lua` | `~/.config/rex/init.lua` (Mac; Rex key bindings, opt-in frontend in `PARITY.md`) | `dt setup --rex` |
+| `rex/client-keys.lua` | `%APPDATA%\rex\init.lua` (the Windows client's own keymap, opt-in frontend in `PARITY.md`) | `bootstrap.ps1` |
 | `bin/agent-notify.sh` | `~/.local/bin/wezterm-notify` (WSL: `~/.local/bin/bootstrap-notify`; picks the tmux, iTerm2, WezTerm or WSL bridge backend per call) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `wezterm/codex-notify.sh` | `~/.local/bin/wezterm-notify-codex` | `bootstrap.sh` |
 | `wezterm/opencode/wezterm-notify.js` | `~/.config/opencode/plugins/wezterm-notify.js` | `bootstrap.sh` |
@@ -384,6 +385,29 @@ Facts that do not fit a step:
 - Open a Path (Cmd+Shift+O) and Switch Project Workspace run in a pane, so they find fresh, fzf and zoxide through the login shell's PATH.
 - The diff review (Cmd+Shift+V) runs the reviewr plugin's `herdr-reviewr` from `~/.local/bin` (WezTerm above installs it); without it the action says how to install it.
 - Agent status needs no setup: the hooks below already call `wezterm-notify`, which hands a Rex pane to `rex/notify.sh`.
+
+## Rex (opt-in, Windows client with a WSL server)
+
+The Windows Rex client (alpha) renders the sessions of a Linux Rex server running in WSL.
+It also runs its own Windows server for local sessions, whose panes are `wsl.exe`; that server reads `%APPDATA%\rex\init.lua`, which `bootstrap.ps1` writes from `rex/client-keys.lua`.
+The WSL server runs the same POSIX code as the Mac (`rex/init.lua`, `wsl/rex_commands.py`, `rex/notify.sh`), and the client reaches it over SSH.
+Use the remote host instead of a local session: clone, fan-out and the agent jumps read Linux PIDs and working directories, which a Windows process cannot see, so they have no Windows chord (`PARITY.md`, "Rex keys").
+A plain `./bootstrap.sh` in WSL does none of it; `dt setup --rex` does the config link (step 5) and `bootstrap.ps1` the client keymap.
+
+1. In WSL, install the preview as the login account. The release JSON is `https://blob.superlogical.com/api/releases/rex/preview`: download the linux amd64 tarball, check its sha256 and `install -m 0755 rex ~/.local/bin/rex`.
+   `rex config check` names `~/.config/rex/init.lua` as the config it reads, and `rex server status` prints the server revision.
+2. `rex server install` writes `rex.socket` and `rex.service` under `~/.config/systemd/user`, enables the socket and enables linger for the account.
+   Expect `rex.socket` enabled and active, `systemctl --user status rex.service` clean, and `rex --timeout 30s server status` to answer.
+   `dt` reports the unit, the restart policy and linger as `linux-rex`.
+3. Authorize the Windows key for WSL's sshd. On Windows, if `%USERPROFILE%\.ssh` has no key, `ssh-keygen -t ed25519 -f "$env:USERPROFILE\.ssh\id_ed25519" -N '""'` makes one, then `ssh-add` loads it into the Windows ssh-agent (Settings > Remote Hosts uses the System agent, so a key that is only on disk is not offered).
+   Append the public key to `~/.ssh/authorized_keys` in WSL, with the directory at 700 and the file at 600.
+   Add the WSL host key to the Windows `known_hosts`; the client does not ask to accept one.
+4. WSL must use mirrored networking, or Windows cannot reach its sshd on `127.0.0.1:22`: `.wslconfig` holds `networkingMode=mirrored`, then `wsl --shutdown` and start it again.
+   From Windows, `ssh -o BatchMode=yes me@127.0.0.1 true` exits 0 once the key and host key are in place.
+5. In WSL, `dt setup --rex` links `rex/init.lua` to `~/.config/rex/init.lua`, the file the Linux server reads, and checks and reloads it (`rex/cli.sh` finds `rex` on `PATH` there).
+   The app settings and theme import are the Mac app's and are skipped on Linux: in the Windows client, set the font, the tabs in a column beside the panes and copy-on-select by hand (Settings).
+6. In the client, Settings > Remote Hosts > Add Remote Host `ssh://me@127.0.0.1`, open a session and check that it types, splits and reloads the config.
+   The Windows client has no Cmd: its own keymap file binds the Mac chords on Alt and Ctrl stays with the shell (`PARITY.md`, "Rex keys"). `bootstrap.ps1` writes that file once the client is installed; rerun it after a pull that changes `rex/client-keys.lua`.
 
 ## Orca (opt-in, Mac)
 
