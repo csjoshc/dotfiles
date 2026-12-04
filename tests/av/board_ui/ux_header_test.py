@@ -61,19 +61,20 @@ def test_the_pressed_switches_are_raised_and_new_task_is_the_one_solid_button(bo
     assert filled == ["header-new-task"]
 
 
-# def test_grouping_is_off_in_the_list_and_the_graph(board_at):
-#     page, _ = board_at()
-#     wait_for(lambda: _drawn(page), "the board's tools in the header")
-#     off = "['none', 'epic'].map((g) => document.getElementById(`group-switch-${g}`).getAttribute('aria-disabled'))"
-#     tips = "['none', 'epic'].map((g) => document.getElementById(`group-switch-${g}`).getAttribute('aria-description'))"
-#     for view in ("list", "graph"):
-#         page("click", f"#view-switch-{view}")
-#         wait_for(lambda: _js(page, off) == ["true", "true"], f"grouping off in the {view}")
-#         assert _js(page, tips) == ["Grouping applies to the board"] * 2
-#         page("click", "#group-switch-epic")
-#         assert _js(page, "window.__board.getState().group") == "none"
-#     page("click", "#view-switch-board")
-#     wait_for(lambda: _js(page, off) == [None, None], "grouping back on the board")
+@pytest.mark.slow
+def test_grouping_is_off_in_the_list_and_the_graph(board_at):
+    page, _ = board_at()
+    wait_for(lambda: _drawn(page), "the board's tools in the header")
+    off = "['none', 'epic'].map((g) => document.getElementById(`group-switch-${g}`).getAttribute('aria-disabled'))"
+    tips = "['none', 'epic'].map((g) => document.getElementById(`group-switch-${g}`).getAttribute('aria-description'))"
+    for view in ("list", "graph"):
+        page("click", f"#view-switch-{view}")
+        wait_for(lambda: _js(page, off) == ["true", "true"], f"grouping off in the {view}")
+        assert _js(page, tips) == ["Grouping applies to the board"] * 2
+        page("click", "#group-switch-epic")
+        assert _js(page, "window.__board.getState().group") == "none"
+    page("click", "#view-switch-board")
+    wait_for(lambda: _js(page, off) == [None, None], "grouping back on the board")
 
 
 def _repo_event(key: str, name: str, findings: list[dict], error: str = "") -> dict:
@@ -84,42 +85,43 @@ def _finding(uid: str, rule: str) -> dict:
     return {"uid": uid, "rule": rule, "what": f"{rule}.", "command": "", "verb": ""}
 
 
-# @pytest.mark.parametrize("theme", ["dark", "light"])
-# def test_the_attention_count_is_marked_only_for_what_needs_you_now(board_at, theme):
-#     page, seed = board_at()
-#     wait_for(lambda: _drawn(page), "the board's tools in the header")
-#     _theme(page, theme)
-#     keys = [repo.key for repo in seed.repos]
-#     pills = "[...document.querySelectorAll('#header-attention .tool-count')].map((p) => [p.textContent, getComputedStyle(p).backgroundColor, p.dataset.quiet ?? ''])"
-#     urgent = "document.getElementById('header-attention')?.dataset.urgent ?? ''"
-#
-#     def hold(findings: list[dict], want: str) -> None:
-#         """The repos' findings set to these, again while the server's own refresh may replace them."""
-#
-#         def set_and_read() -> bool:
-#             events = [_repo_event(keys[0], keys[0], findings)] + [_repo_event(key, key, []) for key in keys[1:]]
-#             page("eval", f"{json.dumps(events)}.forEach((e) => window.__board.dispatch(e)); 1")
-#             return _js(page, urgent) == want
-#
-#         wait_for(set_and_read, f"{want} urgent findings")
-#
-#     # Housekeeping alone: one count, unmarked.
-#     housekeeping = [_finding(f"{keys[0]}/x", "missing-ticket"), _finding("", "old-closed")]
-#     hold(housekeeping, "0")
-#     [(text, ground, quiet)] = _js(page, pills)
-#     assert (text, quiet) == ("2", "true")
-#     # Unfilled, it lies on its group's ground.
-#     assert _rgb(ground) == (0, 0, 0) and ground.startswith("rgba")
-#     ratio = _contrast(_rgb(_style(page, "#header-attention .tool-count", "color")), _rgb(_style(page, ".seg", "backgroundColor")))
-#     assert ratio >= 4.5, f"the quiet count: {ratio:.2f}"
-#
-#     # A stale claim needs the owner now: it alone is counted, and the count is filled.
-#     hold([*housekeeping, _finding(f"{keys[0]}/y", "stale-claim")], "1")
-#     [marked] = _js(page, pills)
-#     assert (marked[0], marked[2]) == ("1", "")
-#     assert marked[1] != ground
-#     ratio = _contrast(_rgb(_style(page, "#header-attention .tool-count:not([data-quiet])", "color")), _rgb(marked[1]))
-#     assert ratio >= 4.5, f"the marked count: {ratio:.2f}"
+@pytest.mark.slow
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_the_attention_count_is_marked_only_for_what_needs_you_now(board_at, theme):
+    page, seed = board_at()
+    wait_for(lambda: _drawn(page), "the board's tools in the header")
+    _theme(page, theme)
+    keys = [repo.key for repo in seed.repos]
+    pills = "[...document.querySelectorAll('#header-attention .tool-count')].map((p) => [p.textContent, getComputedStyle(p).backgroundColor, p.dataset.quiet ?? ''])"
+    urgent = "document.getElementById('header-attention')?.dataset.urgent ?? ''"
+
+    def hold(findings: list[dict], want: str) -> None:
+        """The repos' findings set to these, again while the server's own refresh may replace them."""
+
+        def set_and_read() -> bool:
+            events = [_repo_event(keys[0], keys[0], findings)] + [_repo_event(key, key, []) for key in keys[1:]]
+            page("eval", f"{json.dumps(events)}.forEach((e) => window.__board.dispatch(e)); 1")
+            return _js(page, urgent) == want
+
+        wait_for(set_and_read, f"{want} urgent findings")
+
+    # Housekeeping alone: one count, unmarked.
+    housekeeping = [_finding(f"{keys[0]}/x", "missing-ticket"), _finding("", "old-closed")]
+    hold(housekeeping, "0")
+    [(text, ground, quiet)] = _js(page, pills)
+    assert (text, quiet) == ("2", "true")
+    # Unfilled, it lies on its group's ground.
+    assert _rgb(ground) == (0, 0, 0) and ground.startswith("rgba")
+    ratio = _contrast(_rgb(_style(page, "#header-attention .tool-count", "color")), _rgb(_style(page, ".seg", "backgroundColor")))
+    assert ratio >= 4.5, f"the quiet count: {ratio:.2f}"
+
+    # A stale claim needs the owner now: it alone is counted, and the count is filled.
+    hold([*housekeeping, _finding(f"{keys[0]}/y", "stale-claim")], "1")
+    [marked] = _js(page, pills)
+    assert (marked[0], marked[2]) == ("1", "")
+    assert marked[1] != ground
+    ratio = _contrast(_rgb(_style(page, "#header-attention .tool-count:not([data-quiet])", "color")), _rgb(marked[1]))
+    assert ratio >= 4.5, f"the marked count: {ratio:.2f}"
 
 
 def _number(pattern: str, text: str) -> tuple[int, ...]:
@@ -147,33 +149,34 @@ def _heads(page) -> dict:
     )
 
 
-# @pytest.mark.parametrize("group", ["epic", "none"])
-# def test_the_state_facet_lists_the_five_columns_with_the_column_heads_counts(board_at, group):
-#     page, _ = board_at(f"group={group}")
-#     page("set", "viewport", "1280", "800")
-#     wait_for(lambda: _js(page, "document.querySelectorAll('.col-head').length") >= 5, "the columns")
-#     # Nothing filtered: no Clear.
-#     assert not _js(page, "!!document.getElementById('filter-clear')")
-#     options = _state_options(page)
-#     assert list(options) == ["", *COLUMNS]
-#     assert [re.sub(r" \(\d+\)$", "", options[key]) for key in COLUMNS] == ["To do", "Working", "Needs you", "In review", "Done"]
-#     counts = {key: _number(r"\((\d+)\)$", options[key])[0] for key in COLUMNS}
-#     heads = _heads(page)
-#     for key in COLUMNS:
-#         if key == "needs_you":
-#             # A task whose request stands open is in Needs you's filter as well as its own column.
-#             assert counts[key] >= heads.get(key, 0)
-#         else:
-#             assert counts[key] == heads.get(key, 0), key
-#     shown, total = _number(r"^(\d+) of (\d+) tasks$", _js(page, "document.getElementById('filter-totals').textContent"))
-#     assert shown == total == sum(heads.values())
-#
-#     page("click", "#filter-state")
-#     todo = "#filter-state-menu [data-value='todo']"
-#     wait_for(lambda: _js(page, f"!!document.querySelector({json.dumps(todo)})?.checkVisibility()"), "the state menu")
-#     page("click", todo)
-#     wait_for(lambda: _js(page, "!!document.getElementById('filter-clear')"), "Clear while a filter is set")
-#     totals = _js(page, "document.getElementById('filter-totals').textContent")
-#     assert totals == f"{counts['todo']} of {total} tasks"
-#     page("click", "#filter-clear")
-#     wait_for(lambda: not _js(page, "!!document.getElementById('filter-clear')"), "Clear gone with the filter")
+@pytest.mark.slow
+@pytest.mark.parametrize("group", ["epic", "none"])
+def test_the_state_facet_lists_the_five_columns_with_the_column_heads_counts(board_at, group):
+    page, _ = board_at(f"group={group}")
+    page("set", "viewport", "1280", "800")
+    wait_for(lambda: _js(page, "document.querySelectorAll('.col-head').length") >= 5, "the columns")
+    # Nothing filtered: no Clear.
+    assert not _js(page, "!!document.getElementById('filter-clear')")
+    options = _state_options(page)
+    assert list(options) == ["", *COLUMNS]
+    assert [re.sub(r" \(\d+\)$", "", options[key]) for key in COLUMNS] == ["To do", "Working", "Needs you", "In review", "Done"]
+    counts = {key: _number(r"\((\d+)\)$", options[key])[0] for key in COLUMNS}
+    heads = _heads(page)
+    for key in COLUMNS:
+        if key == "needs_you":
+            # A task whose request stands open is in Needs you's filter as well as its own column.
+            assert counts[key] >= heads.get(key, 0)
+        else:
+            assert counts[key] == heads.get(key, 0), key
+    shown, total = _number(r"^(\d+) of (\d+) tasks$", _js(page, "document.getElementById('filter-totals').textContent"))
+    assert shown == total == sum(heads.values())
+
+    page("click", "#filter-state")
+    todo = "#filter-state-menu [data-value='todo']"
+    wait_for(lambda: _js(page, f"!!document.querySelector({json.dumps(todo)})?.checkVisibility()"), "the state menu")
+    page("click", todo)
+    wait_for(lambda: _js(page, "!!document.getElementById('filter-clear')"), "Clear while a filter is set")
+    totals = _js(page, "document.getElementById('filter-totals').textContent")
+    assert totals == f"{counts['todo']} of {total} tasks"
+    page("click", "#filter-clear")
+    wait_for(lambda: not _js(page, "!!document.getElementById('filter-clear')"), "Clear gone with the filter")
