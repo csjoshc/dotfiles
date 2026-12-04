@@ -315,7 +315,7 @@ Every install block ends with `sync`: on the emulated machine described below a 
 The `linux-deadman` row in `dt` appears once any one of these files is installed, so a host with half of them shows what is left, in install order.
 For each file it reports a missing copy, a copy that differs from the repo, is a link, has a non-root owner or allows group or other writes, and a setting that is not in effect, each with the command that repairs it.
 
-None of this has run on the Pi.
+The files in slices 1, 2 and 4 are installed on the board, and the drill steps that do not need someone at the board were run on it on 2026-12-04, apart from the two that were dropped; the hardware watchdog is not installed ([results](#7-the-drill)).
 Real systemd in a container (Ubuntu 26.04 and 24.04 userland on a Linux 7.0 kernel that is not Ubuntu's) showed the memory cap, a new login at the cap, the apt configuration and the watchdog interval PID 1 reports.
 What needs a kernel of its own ran on an emulated arm64 machine: the Ubuntu Server 26.04 cloud image with 3.8 GiB of RAM.
 Its kernel is Ubuntu's generic one (7.0.0-43-generic), not the Pi's `raspi` kernel, and its watchdog is an emulated `i6300esb`, not the Pi's chip, so every result from it below says "emulated machine" and proves the settings, not the Pi's hardware.
@@ -334,6 +334,8 @@ sync
 Ubuntu's kernels are built to halt on a panic until someone pulls the plug and to carry on after an oops (`CONFIG_PANIC_TIMEOUT=0` and no `CONFIG_PANIC_ON_OOPS` in the `raspi` kernel configurations of 24.04 and 26.04).
 `sysctl --system` applies every sysctl file at once; at boot `systemd-sysctl` does the same.
 On the emulated machine (generic kernel, not the Pi's) a `sysrq` crash rebooted the machine 17 seconds after the command, and both values were back after that boot and the next.
+On the board a `sysrq` crash on 2026-12-04 started the new kernel 21 seconds after the unit that wrote it, and both values were back after that boot.
+A panic flushes no journal, so the proof is the boot before it: that boot ends mid-traffic with no shutdown unit, and `journalctl --list-boots` shows a new boot id after it.
 The row reports a `kernel.panic` of 0 or a `kernel.panic_on_oops` that is off.
 
 Limits:
@@ -405,10 +407,10 @@ Raspberry Pi specifics, none verified on the board:
 
 - The `zram` module is in `linux-modules-<version>-raspi`, which the kernel image depends on, by the package indexes of 24.04 (6.8.0-1068-raspi) and 26.04 (7.0.0-1023-raspi); neither release has a `linux-modules-extra` package for the `raspi` kernel.
   On a generic arm64 kernel the module is in `linux-modules-extra-<version>-generic` in 24.04 and in `linux-modules-<version>-generic` in 26.04.
-  That it loads on the board is not verified.
+  On the board it loads: `/dev/zram0` is active swap at 1.8 GiB with the drop-in installed.
 - The memory controller must be enabled for the cap to exist.
   Raspberry Pi's own kernels have booted with it off; whether Ubuntu's `raspi` kernel in 26.04 enables it is not checked.
-  `cat /sys/fs/cgroup/cgroup.controllers` on the board must list `memory`, as it does on the emulated machine's generic 26.04 kernel.
+  It does on the board: `cat /sys/fs/cgroup/cgroup.controllers` lists `memory`, and the login user's slice reads `memory.max` 2971004928 (2834 MiB, 75% of 3.7 GiB) and `memory.swap.max` 419430400 (400 MiB).
 
 Limits:
 
@@ -422,7 +424,8 @@ Limits:
 - `tailscaled` gets no protection from that killer here, on purpose.
   Tailscale SSH shells are children of `tailscaled`, a kill score (`oom_score_adj`) is inherited by every child, and nothing in Tailscale's SSH code resets it (`ssh/tailssh/incubator.go` has no mention of it).
   A drop-in with `OOMScoreAdjust=-900` would put every shell opened over Tailscale SSH, and every agent started from one, at -900: a runaway process there would be killed last, after Rex and the system daemons, and alongside Paseo, which already runs at -900.
-  The score can come back once `cat /proc/self/oom_score_adj` in a Tailscale SSH session on the board is known.
+  On the board, `tailscaled` and a session opened through it both read 0 in `/proc/<pid>/oom_score_adj`, which is the baseline and cannot show whether a score set on `tailscaled` is inherited or reset by its SSH code.
+  Settling that means restarting `tailscaled` at a non-zero score and opening a session through it, which ends every agent on the host, so the drop-in stays out.
 - No step here restarts `tailscaled`.
 - The percentages are of installed RAM, so the same file fits a host with more memory.
 
@@ -439,6 +442,7 @@ tailscale status --json | jq '.Self.KeyExpiry'
 ```
 
 Expect a date in quotes while the key can expire and `null` once expiry is disabled.
+On the board it printed `null` on 2026-12-04, and the `linux-tailscale` row is clean.
 
 Limits:
 
@@ -462,7 +466,7 @@ Ubuntu Server runs unattended upgrades by default.
 - What writes or loads the boot files: `flash-kernel`, `piboot-try`, `u-boot-`, `grub`, `shim`, `initramfs-tools` and `dracut`.
 
 Every name exists in the Ubuntu 26.04 arm64 package index; the 24.04 index has all of them except `piboot-try`.
-That the `raspi` names are the ones installed on the board is not verified: `dpkg -l 'linux-*' flash-kernel rpi-eeprom` there shows them.
+On the board those names are the installed ones: `linux-image-raspi` with `linux-image-7.0.0-1023-raspi` and `linux-modules-7.0.0-1023-raspi`, plus `rpi-eeprom` and `rpi-eeprom-firmware`; `flash-kernel` and `linux-headers-` are not installed there.
 The file takes effect when it is installed: apt reads it on the next run, and the name sorts after `50unattended-upgrades`.
 The row reads `apt-config dump` and reports an `Automatic-Reboot` that is not `false` or a held name that is missing, either of which means another apt file overrides this one.
 `sudo unattended-upgrade --dry-run -d` lists what the next run would upgrade and what it skips.
@@ -519,7 +523,7 @@ PID 1 blocks without pinging in two places: at boot, where the watchdog is armed
 There is no backoff.
 A boot whose generators and unit load take longer than the margin, for example on a USB SSD that is failing, is reset and tried again forever, where without the watchdog it would have come up slowly.
 This is the one way this change can make the machine less reachable than doing nothing.
-The emulated machine (generic kernel, not the Pi's), which runs several times slower than a real one, needed 15 seconds for one `daemon-reload` while idle; the board's own figure is what [the drill](#7-the-drill) measures before the watchdog goes in.
+The emulated machine (generic kernel, not the Pi's), which runs several times slower than a real one, needed 15 seconds for one `daemon-reload` while idle; on the board, with two CPU-bound loads running, three of them took 1.24, 1.06 and 1.06 seconds ([the drill](#7-the-drill), step 7), inside the 7.5 second margin.
 
 Do not change the 15 seconds without a test on the board.
 The Pi's chip counts 20 bits of 1/65536 second, just under 16 seconds.
@@ -529,7 +533,7 @@ So 16, 32, 48 or 64 seconds would write zero, and 20 seconds would write 4.
 Raspberry Pi specifics, none verified on the board:
 
 - The watchdog device comes from the Pi's own driver, `bcm2835_wdt`, which is built into Ubuntu's `raspi` kernels (`CONFIG_BCM2835_WDT=y` in 6.8.0-1068-raspi of 24.04 and 7.0.0-1023-raspi of 26.04), so the blacklist above does not apply to it.
-  That `/dev/watchdog0` exists on the board, and that the chip resets it, is not verified.
+  On the board `/dev/watchdog0` exists with the identity `Broadcom BCM2835 Watchdog timer` and the state `inactive`, with no interval on PID 1; that the chip resets the board is what drill step 9 proves, and it has not run.
 
 Limits:
 
@@ -559,40 +563,49 @@ Before step 8, `linux-deadman` should report only the missing hardware watchdog 
 Start with `linux-watchdog`, `linux-tailscale`, `linux-paseo` and `linux-rex` clean, then run `sync`.
 A file written less than a minute before a reset can come back empty: on the emulated machine (generic kernel, not the Pi's) that happened to the two files installed last, and `dt` reported them as copies that differ.
 After each step wait for the host to answer `ssh pi-400 uptime` from another machine before the next one.
-No step has been run on the board yet; the times are what the settings say, not measurements.
+Run on the board on 2026-12-04: steps 1, 4, 5, 6 and 7, with their measured results on them; steps 8 and 9 have not been run.
+Steps 2 and 3 were dropped that day, for the reasons on them.
 Steps 1 to 6 run before the hardware watchdog is installed.
 
-1. **Power cut.** Not yet run on the board.
+1. **Power cut.** Run on the board on 2026-12-04.
    Switch the smart plug off, wait 10 seconds, switch it on.
    The Pi must boot with no key pressed and answer Tailscale SSH within a few minutes.
    Confirm with `uptime` (up for minutes), `systemctl --user is-active paseo.service rex.socket`, and `dt` still reporting only the missing hardware watchdog file.
-2. **`tailscaled` killed.** Not yet run on the board.
+   Result: the plug was off for 10 seconds, the new kernel started 64 seconds after the old boot's last journal line with a new boot id and no shutdown unit in the old boot, and the board answered Tailscale SSH with all four services active at `NRestarts` 0 and the disk `clean` with no `ext4` error in the new journal.
+2. **`tailscaled` killed.** Dropped on 2026-12-04.
    Run `sudo systemctl kill -s KILL tailscaled`.
    The SSH session drops; systemd is expected to start `tailscaled` again and a new session to open within a minute.
    Confirm with `systemctl show tailscaled -p NRestarts` (one more than before).
-   In the new session run `cat /proc/self/oom_score_adj` and write the number down: it decides whether `tailscaled` can get a kill score later.
-3. **The tailnet down for 15 minutes.** Not yet run on the board.
+   In the new session run `cat /proc/self/oom_score_adj` and write the number down.
+   Dropped because that reading cannot settle inheritance ([section 2's limits](#2-memory-guard)), and the restart is the distribution unit's own `Restart=on-failure`.
+3. **The tailnet down for 15 minutes.** Dropped on 2026-12-04.
    At the console, since the session over the tailnet ends with it, run `sudo systemctl mask --runtime --now tailscaled`, which stops it and keeps the watchdog's restart from bringing it back; the mask is gone after a reboot.
    `systemctl is-enabled tailscaled` must then print `masked-runtime`; anything else means the mask did not take, and `sudo systemctl unmask --runtime tailscaled` followed by `sudo systemctl start tailscaled` undoes it.
    The tailnet watchdog must reboot the Pi 15 to 16 minutes later, and the Pi must answer Tailscale SSH again after that boot.
    Confirm with `journalctl -b -1 -u dotfiles-tailnet-watchdog.service | tail -n 3` (the last line ends in `rebooting`).
-4. **Paseo killed.** Not yet run on the board.
+   Dropped because `tests/bootstrap/tailnet_watchdog_test.py` covers the escalation against a mocked `systemctl` (restart at 5 minutes, reboot at 15, the doubling, an untrusted record), and a clean run of `dotfiles-tailnet-watchdog.service` on the board parsed the real command's output.
+   Accepted gap: the reboot arm has never fired on the board.
+4. **Paseo killed.** Run on the board on 2026-12-04.
    Run `systemctl --user kill -s KILL paseo.service`.
    systemd must start it again 10 seconds later.
    Confirm with `systemctl --user show paseo.service -p ActiveState -p NRestarts` and by reconnecting from the phone.
-5. **Memory exhausted inside the user slice.** Not yet run on the board.
+   Result: `paseo.service` was active again 10 seconds after the kill, with `NRestarts=1`.
+5. **Memory exhausted inside the user slice.** Run on the board on 2026-12-04.
    First confirm the cap exists: `cat /sys/fs/cgroup/cgroup.controllers` lists `memory`, and `cat /sys/fs/cgroup/user.slice/user-$(id -u).slice/memory.max` prints a number.
    Run `systemd-run --user --unit=deadman-hog python3 -c 'import os, itertools; held = [os.urandom(8 << 20) for _ in itertools.count()]'`, which holds memory that does not compress.
    While it runs, open a second SSH session from another machine: it must give a shell, and `free -m` must run in it.
    The kernel must kill the hog within two minutes, and Paseo, Rex and `tailscaled` must still run.
    Confirm with `systemctl --user show deadman-hog.service -p Result` (`oom-kill`), `systemctl is-active tailscaled`, and `systemctl --user reset-failed deadman-hog.service` to clear it.
-6. **Kernel panic.** Not yet run on the board.
+   Result: the hog was killed at the slice cap with `Result=oom-kill`, and `tailscaled`, Paseo and Rex were all still active.
+6. **Kernel panic.** Run on the board on 2026-12-04.
    Run `echo c | sudo tee /proc/sysrq-trigger`.
    The session freezes, the kernel reboots 10 seconds later (17 seconds from the command on the emulated machine, generic kernel), and the host must answer Tailscale SSH after the boot.
    Confirm with `uptime` and `journalctl --list-boots | tail -n 2` (a new boot that the old one did not shut down for).
-7. **Before the hardware watchdog: how long PID 1 blocks.** Not yet run on the board.
+   Result: the new kernel started 21 seconds after the crash unit, the old boot's journal ended on that unit with no shutdown, and the host answered Tailscale SSH with all four services back at `NRestarts` 0.
+7. **Before the hardware watchdog: how long PID 1 blocks.** Run on the board on 2026-12-04.
    With two agents working, run `time sudo systemctl daemon-reload` three times.
    Each must take well under 7 seconds; if one does not, do not install the watchdog.
+   Result: with two CPU-bound loads running, 1.24, 1.06 and 1.06 seconds.
 8. **Install the hardware watchdog and reboot once.** Not yet run on the board.
    Run the [install block](#6-hardware-watchdog), then `sudo reboot`, and stay at the board.
    The Pi must come back and stay up.
