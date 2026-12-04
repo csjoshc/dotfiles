@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034 # suite files under tests/suites read and set the shared variables
-# Entry point for every test in this repo. Seven suites, in order:
+# Entry point for every test in this repo. Eight suites, in order:
 #   bootstrap  dt lint, then one pytest run (pyproject testpaths): bootstrap.sh,
 #              utils/lib/, harness/ and the shared config, against throwaway homes. No terminal emulator
 #              involved; they need bash, git, python3, jq and uv (skipped as missing without uv).
@@ -12,10 +12,13 @@
 #   skills     every tracked skills/**/test_*.py (merge gate, skillsmith, sync, tdd, reviews) via uv,
 #              under xdist, in test repos that read no caller git config (the root conftest.py).
 #   adapters   skills/hooks/adapters/test.sh: the OMP and OpenCode adapter .test.ts files, on omp and opencode.
+#   components av/web/test-components.sh: the board client's component tests, one vitest run for all of them.
+#              --fast keeps it: a browser test split into a component test moves its cost here.
 # wsl and windows run natively on Linux and elsewhere in a throwaway Ubuntu container
 # (tests/container/run.sh), which needs a running Docker engine. The native-only Windows tests
 # (skipped off Windows with a reason) run on Windows by hand.
-# Usage: tests/run.sh [--strict] [--fast] [--bootstrap | --iterm2 | --wezterm | --wsl | --windows | --skills | --adapters]
+# Usage: tests/run.sh [--strict] [--fast] [--bootstrap | --iterm2 | --wezterm | --wsl | --windows | --skills
+#                      | --adapters | --components]
 # Suites run at the same time, each one's output held and printed in the order above, so a run takes as long
 # as its slowest suite instead of the sum; a host under 6 GiB runs them in turn instead (see small_host).
 # A pytest suite gets a private --basetemp: two pytest runs on one
@@ -85,11 +88,15 @@ repo=$(dirname "$here")
 . "$here/host_env.sh"
 . "$here/failure_names.sh"
 # Each suite is tests/suites/<name>.sh defining run_<name>; a new file needs no edit here.
-suites=(bootstrap iterm2 wezterm wsl windows skills adapters)
+suites=(bootstrap iterm2 wezterm wsl windows skills adapters components)
 # shellcheck disable=SC1090 # the suite files, by glob
 for f in "$here"/suites/*.sh; do . "$f"; done
 strict=0 fast=0 all=0 chosen=0
-usage() { echo "usage: tests/run.sh [--strict] [--fast [--all]] [--bootstrap | --iterm2 | --wezterm | --wsl | --windows | --skills | --adapters]" >&2; exit 2; }
+usage() {
+  echo "usage: tests/run.sh [--strict] [--fast [--all]] [--bootstrap | --iterm2 | --wezterm | --wsl | --windows" \
+    "| --skills | --adapters | --components]" >&2
+  exit 2
+}
 for arg in "$@"; do
   case $arg in
     --fast) fast=1 ;;

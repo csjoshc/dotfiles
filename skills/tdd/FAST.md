@@ -112,6 +112,10 @@ A shared wait carries its own default: `wait_for` waits 30 s and the board's `un
 
 - The cost is module transform, not a browser: keep one environment per worker and share the module graph.
 - Mount once per file and reset the store per case; use fake timers rather than a real interval.
+- The fast tier counts them: `tests/run.sh`'s components suite is one vitest run over every
+  `av/web/src/**/*.test.{js,jsx}` (60 files, 821 tests, 9.3 s here, 2026-12-03, Linux over `/mnt/c`). A file
+  starts its own worker, so a run per file, which is how a push measures them, spends a minute on starts
+  where one run spends nine seconds; a browser test split into a component test adds one worker, not a browser.
 
 ## Shell and script suites
 
