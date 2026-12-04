@@ -7,8 +7,6 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-import pytest
-
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "iterm2" / "lib"))
 import iterm_profile as profile  # noqa: E402
@@ -16,8 +14,8 @@ import iterm_profile as profile  # noqa: E402
 sys.path.insert(0, str(ROOT / "utils" / "tools"))
 import terminal_bindings as matrix  # noqa: E402
 
-# Reads the committed reference and the pages rendered from it; starts no process.
-pytestmark = pytest.mark.pure
+# tests/suites/wezterm.sh also runs this file under bare `python3 -I`, so it imports nothing outside the
+# stdlib and carries no pytest mark; it starts no process either way.
 
 
 class NativeExportTests(unittest.TestCase):

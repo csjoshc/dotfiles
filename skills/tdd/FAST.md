@@ -62,7 +62,7 @@ Measured on this repo (2026-12-02, 1,759 files, WSL over `/mnt/c`, where the fil
 2. **Make the pattern a little wider than the check**, never narrower: a superset costs a file read, a subset loses the rule.
 3. **Collect the files that name the marker**, not the whole repo, when a check needs pytest's view of marks.
 4. **Keep the whole-tree read for the checks that parse every source** (`coupling`): narrowing those needs a prefilter that cannot drop a reference, and the parse is the work. The read need not be per file: one `git cat-file --batch` over the 1,777 index texts took it from 15-19 s to 8.1 s with the parse unchanged (2026-12-03, WSL over `/mnt/c`, where the filesystem sets the cost).
-5. **A checkout on a Windows drive has no tier time to report.** `tests/run.sh` refuses a v9fs or drvfs checkout (#902: the mount's time is not the suite's, 62.7 s against 20.2 s for one tier), so there report the changed file's pytest seconds and the impact run; the push gate takes the impact units alone (2026-12-04).
+5. **A checkout on a Windows drive measures the mount, not the suite.** `tests/run.sh` refuses v9fs and drvfs for that reason (one tier took 62.7 s there against 20.2 s on ext4), and `tdd fast` arrives through it. Time the tier from a checkout on the Linux filesystem: in WSL that is a `treehouse get --lease` slot, whose pool sits in `~/.treehouse`. Only where no such checkout exists does a change report its file's own pytest seconds and the impact run, which the push gate takes alone (2026-12-04).
 
 ## Integration: a database, the filesystem, git, a child process
 
