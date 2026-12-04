@@ -210,6 +210,7 @@ case("bindings", function()
 	assert(binds["cmd+e"].action == "clone" and binds["cmd+e"].args.direction == "right")
 	assert(binds["shift+cmd+e"].args.direction == "down")
 	assert(binds["cmd+b"].action == "broadcast" and binds["cmd+v"].action == "paste")
+	assert(binds["shift+cmd+b"].action == "pane.move_to_new_tab")
 	assert(binds["cmd+k"] == nil, "Cmd+K stays Rex's session picker")
 	local mirrored = 0
 	for key, bound in pairs(binds) do
@@ -686,6 +687,8 @@ case("a WSL server gives the Windows client the Cmd chords on Alt", function()
 	assert(binds["alt+]"].action == "pane.focus_next" and binds["alt+["].action == "pane.focus_previous")
 	assert(binds["alt+k"].action == "session.switch" and binds["alt+f"].action == "client.find.open")
 	assert(binds["ctrl+alt+shift+left"].action == "pane.focus.left" and binds["ctrl+alt+shift+down"].action == "pane.focus.down")
+	-- The Windows client has no new-tab action, so the break-out chord opens its tab picker.
+	assert(binds["alt+shift+b"].action == "pane.move_to_tab")
 	-- Alt is Cmd here, so the tab chords stay Alt and editing moves to Ctrl with it.
 	assert(binds["alt+left"].action == "client.tab.previous" and binds["alt+right"].action == "client.tab.next")
 	assert(press("ctrl+left", "a") == true and press("ctrl+backspace", "a") == true and press("alt+backspace", "a") == true)

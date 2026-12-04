@@ -2,7 +2,8 @@
 -- The Windows Rex client's keymap. bootstrap.ps1 copies this to %APPDATA%\rex\init.lua.
 -- The client asks its own Windows server for the keymap and ignores the one the WSL server serves,
 -- so rex/init.lua never reaches it, and only actions the client provides can be bound here: a chord
--- bound to a config action (clone, fan_out, review, ...) is silently dead. Those stay on the WSL
+-- bound to one it lacks (clone, fan_out, review, ...) is dead, and the client warns "unknown action"
+-- when it loads this file. Those stay on the WSL
 -- server, where rex/init.lua runs (PARITY.md, "Rex keys"). No Cmd exists on Windows, so every chord
 -- rex/init.lua moves to Alt is Alt here too; three of its config actions have a client equivalent
 -- (close pane, close tab, paste) and are bound to that instead.
@@ -33,7 +34,8 @@ rex.bind("ctrl+alt+right", "pane.resize", { direction = "right", amount = 5 })
 rex.bind("ctrl+alt+up", "pane.resize", { direction = "up", amount = 3 })
 rex.bind("ctrl+alt+down", "pane.resize", { direction = "down", amount = 3 })
 rex.bind("alt+shift+enter", "pane.zoom")
-rex.bind("alt+shift+b", "pane.move_to_new_tab")
+-- No Move Pane to New Tab in this client; the picker is the nearest action it provides.
+rex.bind("alt+shift+b", "pane.move_to_tab")
 rex.bind("alt+w", "pane.close")
 
 rex.bind("alt+n", "session.new")
