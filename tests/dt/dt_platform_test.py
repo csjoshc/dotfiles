@@ -1,8 +1,16 @@
 """dt's process and checkout boundaries, exercised with real native commands."""
 import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
-from dtcase import ROOT, load_dt
+from dtcase import ROOT, load_dt, real_manifest
 
 dt = load_dt()
 
@@ -32,150 +40,118 @@ class HostIdentity(unittest.TestCase):
                 self.assertEqual(dt.host_platform.classify_host(runtime, release),
                                  {"host": host, "runtime": expected_runtime})
 
-#     def test_live_detection_reads_the_linux_kernel(self):
-#         # red-first: exempt fixes the Windows mock; host detection behavior is unchanged
-#         with mock.patch.object(dt.host_platform.sys, "platform", "linux"), mock.patch.object(
-#             dt.host_platform.os, "uname", return_value=SimpleNamespace(release="6.6.0-microsoft-standard-WSL2"), create=True
-#         ):
-#             self.assertEqual(dt.host_platform.current_host(), {"host": "windows-wsl", "runtime": "wsl"})
+    def test_live_detection_reads_the_linux_kernel(self):
+        # red-first: exempt fixes the Windows mock; host detection behavior is unchanged
+        with mock.patch.object(dt.host_platform.sys, "platform", "linux"), mock.patch.object(
+            dt.host_platform.os, "uname", return_value=SimpleNamespace(release="6.6.0-microsoft-standard-WSL2"), create=True
+        ):
+            self.assertEqual(dt.host_platform.current_host(), {"host": "windows-wsl", "runtime": "wsl"})
 
-#     def test_windows_detection_does_not_require_uname(self):
-#         with mock.patch.object(dt.host_platform.sys, "platform", "win32"), mock.patch.object(
-#             dt.host_platform.os, "uname", side_effect=AssertionError("uname unavailable on Windows"), create=True
-#         ):
-#             self.assertEqual(dt.host_platform.current_host(), {"host": "windows-wsl", "runtime": "windows"})
+    def test_windows_detection_does_not_require_uname(self):
+        with mock.patch.object(dt.host_platform.sys, "platform", "win32"), mock.patch.object(
+            dt.host_platform.os, "uname", side_effect=AssertionError("uname unavailable on Windows"), create=True
+        ):
+            self.assertEqual(dt.host_platform.current_host(), {"host": "windows-wsl", "runtime": "windows"})
 
-#     def test_plan_reports_host_without_changing_component_selection(self):
-#         missing: dict[str, object] = {"status": "missing", "detail": "no ledger on this machine", "repo": None, "components": {}}
-#         identity = {"host": "windows-wsl", "runtime": "wsl"}
-#         with mock.patch.object(dt, "repo_root", return_value="/fixture"), mock.patch.object(
-#             dt, "load_manifest", return_value=[]
-#         ), mock.patch.object(dt, "read_ledger", return_value=missing), mock.patch.object(
-#             dt, "observe", return_value={}
-#         ), mock.patch.object(dt.host_platform, "current_host", return_value=identity):
-#             result = dt.build_plan(fast=True)
-#         self.assertEqual(result["host"], identity)
-#         self.assertEqual(result["components"], [])
-
-
-# class NativeLinuxRouting(unittest.TestCase):
-#     def test_wsl_components_skip_on_native_linux(self):
-#         entries = {e["id"]: e for e in dt.dt_core.validate_manifest(real_manifest())}
-#         with mock.patch.object(dt.host_platform, "current_host", return_value={"host": "linux", "runtime": "linux"}):
-#             for name in ("wsl-base", "herdr-runtime"):
-#                 with self.subTest(name=name):
-#                     result = dt.observe_entry(entries[name], ".", True, lambda: [])
-#                     self.assertIn("platform linux", result["skip"])
-#
-#     def test_shared_components_remain_available_on_native_linux(self):
-#         entries = {e["id"]: e for e in dt.dt_core.validate_manifest(real_manifest())}
-#         for name in ("skills", "gh-guard", "secrets", "vaults"):
-#             with self.subTest(name=name):
-#                 self.assertIn("linux", entries[name]["platforms"])
-
-# class ManifestConsistency(unittest.TestCase):
-#     def bootstrap_parts(self, profile: str) -> list[str]:
-#         """The harness parts linux_configure_shared applies for one profile."""
-#         config = (ROOT / "linux/lib/config.sh").read_text(encoding="utf-8")
-#         part = re.compile(r"\b[a-z]+\.[a-z_]+\b")
-#         base = re.search(r"local parts=\(([^)]*)\)", config, re.DOTALL)
-#         self.assertIsNotNone(base, "bootstrap harness part list not found")
-#         assert base is not None
-#         parts = part.findall(base[1])
-#         for excluded, names in re.findall(r"\[\[ \$profile == (\w+) \]\] \|\| parts\+=\(([^)]*)\)", config):
-#             if profile != excluded:
-#                 parts += part.findall(names)
-#         self.assertTrue(parts)
-#         self.assertEqual(len(parts), len(set(parts)), "bootstrap repeats a harness part")
-#         return parts
-#
-#     def check_harness_component(self, cid: str, profile: str) -> None:
-#         registry = real_manifest()
-#         harness = next(c for c in registry["components"] if c["id"] == cid)
-#         parts = self.bootstrap_parts(profile)
-#         for action, prefix in (("check", ["python3", "-B", "harness/apply.py", "--check", "--profile", profile]),
-#                                ("apply", ["python3", "harness/apply.py", "--profile", profile])):
-#             with self.subTest(action=action):
-#                 self.assertEqual(harness[action][:len(prefix)], prefix)
-#                 self.assertCountEqual(harness[action][len(prefix):], parts)
-#
-#     def test_wsl_harness_check_and_apply_match_bootstrap_parts(self):
-#         self.check_harness_component("wsl-harness", "wsl")
-#
-#     def test_linux_harness_check_and_apply_match_bootstrap_parts(self):
-#         self.check_harness_component("linux-harness", "linux")
+    def test_plan_reports_host_without_changing_component_selection(self):
+        missing: dict[str, object] = {"status": "missing", "detail": "no ledger on this machine", "repo": None, "components": {}}
+        identity = {"host": "windows-wsl", "runtime": "wsl"}
+        with mock.patch.object(dt, "repo_root", return_value="/fixture"), mock.patch.object(
+            dt, "load_manifest", return_value=[]
+        ), mock.patch.object(dt, "read_ledger", return_value=missing), mock.patch.object(
+            dt, "observe", return_value={}
+        ), mock.patch.object(dt.host_platform, "current_host", return_value=identity):
+            result = dt.build_plan(fast=True)
+        self.assertEqual(result["host"], identity)
+        self.assertEqual(result["components"], [])
 
 
-# class CheckoutBoundary(unittest.TestCase):
-#     def test_ledger_naming_linked_worktree_cannot_authorize_apply(self):
-#         with tempfile.TemporaryDirectory(prefix="dt checkout ") as temporary:
-#             root = Path(temporary)
-#             primary, linked = root / "primary", root / "linked"
-#             state, manifest = root / "applied.json", root / "manifest.json"
-#             env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
-#                    "DT_REPO": str(linked), "DT_STATE": str(state), "DT_MANIFEST": str(manifest)}
-#             subprocess.run(["git", "init", "-q", str(primary)], check=True, env=env)
-#             subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "-C", str(primary),
-#                             "commit", "-qm", "fixture", "--allow-empty"], check=True, env=env)
-#             subprocess.run(["git", "-C", str(primary), "worktree", "add", "-q", "--detach", str(linked)],
-#                            check=True, env=env)
-#             manifest.write_text('{"components": []}', encoding="utf-8")
-#             state.write_text(json.dumps({"schema": 1, "repo": str(linked), "components": {}}), encoding="utf-8")
-#             result = subprocess.run([sys.executable, "-B", str(ROOT / "utils/tools/dt.py"), "up"],
-#                                     env=env, capture_output=True, text=True, timeout=15)
-#             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-#             self.assertIn("linked worktree", result.stderr)
+class NativeLinuxRouting(unittest.TestCase):
+    def test_wsl_components_skip_on_native_linux(self):
+        entries = {e["id"]: e for e in dt.dt_core.validate_manifest(real_manifest())}
+        with mock.patch.object(dt.host_platform, "current_host", return_value={"host": "linux", "runtime": "linux"}):
+            for name in ("wsl-base", "herdr-runtime"):
+                with self.subTest(name=name):
+                    result = dt.observe_entry(entries[name], ".", True, lambda: [])
+                    self.assertIn("platform linux", result["skip"])
+
+    def test_shared_components_remain_available_on_native_linux(self):
+        entries = {e["id"]: e for e in dt.dt_core.validate_manifest(real_manifest())}
+        for name in ("skills", "gh-guard", "secrets", "vaults"):
+            with self.subTest(name=name):
+                self.assertIn("linux", entries[name]["platforms"])
+
+class CheckoutBoundary(unittest.TestCase):
+    def test_ledger_naming_linked_worktree_cannot_authorize_apply(self):
+        with tempfile.TemporaryDirectory(prefix="dt checkout ") as temporary:
+            root = Path(temporary)
+            primary, linked = root / "primary", root / "linked"
+            state, manifest = root / "applied.json", root / "manifest.json"
+            env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+                   "DT_REPO": str(linked), "DT_STATE": str(state), "DT_MANIFEST": str(manifest)}
+            subprocess.run(["git", "init", "-q", str(primary)], check=True, env=env)
+            subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "-C", str(primary),
+                            "commit", "-qm", "fixture", "--allow-empty"], check=True, env=env)
+            subprocess.run(["git", "-C", str(primary), "worktree", "add", "-q", "--detach", str(linked)],
+                           check=True, env=env)
+            manifest.write_text('{"components": []}', encoding="utf-8")
+            state.write_text(json.dumps({"schema": 1, "repo": str(linked), "components": {}}), encoding="utf-8")
+            # boundary reason: the real entry point must refuse to apply from a linked worktree
+            result = subprocess.run([sys.executable, "-B", str(ROOT / "utils/tools/dt.py"), "up"],
+                                    env=env, capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn("linked worktree", result.stderr)
 
 
-# class GuardPlatformReport(unittest.TestCase):
-#     def test_native_windows_guard_checks_use_the_generic_platform_reason(self):
-#         for name in ("cc-safety-net", "harness", "wsl-harness", "linux-harness"):
-#             with self.subTest(name=name), mock.patch.object(dt.sys, "platform", "win32"):
-#                 entry = {"id": name, "platforms": ["mac", "linux"]}
-#                 report = dt.observe_entry(entry, ".", False, lambda: [])
-#                 self.assertEqual(report["skip"], "platform windows is not in ['mac', 'linux']")
+class GuardPlatformReport(unittest.TestCase):
+    def test_native_windows_guard_checks_use_the_generic_platform_reason(self):
+        for name in ("cc-safety-net", "harness", "wsl-harness", "linux-harness"):
+            with self.subTest(name=name), mock.patch.object(dt.sys, "platform", "win32"):
+                entry = {"id": name, "platforms": ["mac", "linux"]}
+                report = dt.observe_entry(entry, ".", False, lambda: [])
+                self.assertEqual(report["skip"], "platform windows is not in ['mac', 'linux']")
 
 
-# class RemoteAlias(unittest.TestCase):
-#     def test_dt_remote_installs_pi_400_even_with_a_ready_tunnel(self):
-#         with mock.patch.object(sys, "path", [str(ROOT / "utils/tools"), *sys.path]):
-#             remote = importlib.import_module("dt_remote")
-#         profile = remote.Profile("pi-400", "pi", 28030)
-#         tailnet = {"Peer": {"pi": {"DNSName": "pi400.example.ts.net.", "sshHostKeys": ["ssh-ed25519 AAAA"]}}}
-#         for runtime, include in (
-#             ("mac", "Include ~/.ssh/dt-remote/ssh_config"),
-#             ("linux", "Include ~/.ssh/dt-remote/ssh_config"),
-#             ("windows", "Include dt-remote/ssh_config"),
-#             ("wsl", "Include ~/.ssh/dt-remote/ssh_config"),
-#         ):
-#             with self.subTest(runtime=runtime), tempfile.TemporaryDirectory() as temp:
-#                 home = Path(temp)
-#                 state = home / ".ssh" / "dt-remote"
-#                 state.mkdir(parents=True)
-#                 (state / "ssh_config").write_text("Host pi-av\n", encoding="utf-8")
-#                 config = state.parent / "config"
-#                 user_config = "Host elsewhere\n    User user\n"
-#                 config.write_text(user_config, encoding="utf-8")
-#
-#                 with mock.patch.object(remote.Profile, "read", return_value=profile), mock.patch.object(
-#                     remote.Path, "home", return_value=home
-#                 ), mock.patch.object(remote.tailscale, "status", return_value=tailnet) as status, mock.patch.object(
-#                     remote, "reset_windows_acl"
-#                 ), mock.patch.object(
-#                     remote, "running", return_value=True
-#                 ), mock.patch.object(remote, "ready", return_value=True), mock.patch.object(
-#                     remote.subprocess, "check_output", return_value="C:/Repo/dt_remote.py\n"
-#                 ), mock.patch.object(remote.subprocess, "call", return_value=0) as delegate:
-#                     self.assertEqual(remote.main([], runtime), 0)
-#
-#                 self.assertEqual(config.read_text(encoding="utf-8"), include + "\n" + user_config)
-#                 self.assertTrue((state / "ssh_config").read_text(encoding="utf-8").startswith("Host pi-400\n"))
-#                 self.assertEqual((state / "known_hosts").read_text(encoding="utf-8"), "pi400.example.ts.net ssh-ed25519 AAAA\n")
-#                 status.assert_called_once_with()
-#                 if runtime == "wsl":
-#                     delegate.assert_called_once_with(["python.exe", "-B", "C:/Repo/dt_remote.py"])
-#                 else:
-#                     delegate.assert_not_called()
+class RemoteAlias(unittest.TestCase):
+    def test_dt_remote_installs_pi_400_even_with_a_ready_tunnel(self):
+        with mock.patch.object(sys, "path", [str(ROOT / "utils/tools"), *sys.path]):
+            remote = importlib.import_module("dt_remote")
+        profile = remote.Profile("pi-400", "pi", 28030)
+        tailnet = {"Peer": {"pi": {"DNSName": "pi400.example.ts.net.", "sshHostKeys": ["ssh-ed25519 AAAA"]}}}
+        for runtime, include in (
+            ("mac", "Include ~/.ssh/dt-remote/ssh_config"),
+            ("linux", "Include ~/.ssh/dt-remote/ssh_config"),
+            ("windows", "Include dt-remote/ssh_config"),
+            ("wsl", "Include ~/.ssh/dt-remote/ssh_config"),
+        ):
+            with self.subTest(runtime=runtime), tempfile.TemporaryDirectory() as temp:
+                home = Path(temp)
+                state = home / ".ssh" / "dt-remote"
+                state.mkdir(parents=True)
+                (state / "ssh_config").write_text("Host pi-av\n", encoding="utf-8")
+                config = state.parent / "config"
+                user_config = "Host elsewhere\n    User user\n"
+                config.write_text(user_config, encoding="utf-8")
+
+                with mock.patch.object(remote.Profile, "read", return_value=profile), mock.patch.object(
+                    remote.Path, "home", return_value=home
+                ), mock.patch.object(remote.tailscale, "status", return_value=tailnet) as status, mock.patch.object(
+                    remote, "reset_windows_acl"
+                ), mock.patch.object(
+                    remote, "running", return_value=True
+                ), mock.patch.object(remote, "ready", return_value=True), mock.patch.object(
+                    remote.subprocess, "check_output", return_value="C:/Repo/dt_remote.py\n"
+                ), mock.patch.object(remote.subprocess, "call", return_value=0) as delegate:
+                    self.assertEqual(remote.main([], runtime), 0)
+
+                self.assertEqual(config.read_text(encoding="utf-8"), include + "\n" + user_config)
+                self.assertTrue((state / "ssh_config").read_text(encoding="utf-8").startswith("Host pi-400\n"))
+                self.assertEqual((state / "known_hosts").read_text(encoding="utf-8"), "pi400.example.ts.net ssh-ed25519 AAAA\n")
+                status.assert_called_once_with()
+                if runtime == "wsl":
+                    delegate.assert_called_once_with(["python.exe", "-B", "C:/Repo/dt_remote.py"])
+                else:
+                    delegate.assert_not_called()
 
 
 # class ProcessBoundary(unittest.TestCase):

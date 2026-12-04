@@ -107,18 +107,17 @@ def bootstrap_parts(profile: str) -> list[str]:
 @pytest.mark.parametrize("profile", ["wsl", "linux"])
 def test_harness_parts_match_bootstrap(profile):
     """The parts dt checks for a profile are the ones linux_configure_shared applies there."""
-    part = re.compile(r"\b[a-z]+\.[a-z_]+\b")
     entry = next(e for e in manifest()["components"] if e["id"] == f"{profile}-harness")
-    listed = []
-    for cmd in (entry["check"], entry["apply"]):
-        found = part.findall(" ".join(cmd))
-        found.remove("apply.py")
-        listed.append(found)
-    applied = bootstrap_parts(profile)
-    assert applied and len(set(applied)) == len(applied)
-    # Order already differs between check and apply inside components.json, so compare sorted.
-    assert [sorted(l) for l in listed] == [sorted(applied)] * 2
-
+    parts = bootstrap_parts(profile)
+    assert parts and len(set(parts)) == len(parts)
+    prefixes = {
+        "check": ["python3", "-B", "harness/apply.py", "--check", "--profile", profile],
+        "apply": ["python3", "harness/apply.py", "--profile", profile],
+    }
+    for action, prefix in prefixes.items():
+        argv = entry[action]
+        assert argv[:len(prefix)] == prefix, action
+        assert sorted(argv[len(prefix):]) == sorted(parts), action
 
 def test_every_check_sh_name_is_run_by_a_component():
     usage = re.search(r'^names="([^"]*)"', (ROOT / "utils/lib/check.sh").read_text(), re.M)
