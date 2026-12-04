@@ -1,5 +1,6 @@
 """The throwaway home, the in-process apply() and the scripted CLI every harness test builds on."""
 import contextlib
+import functools
 import io
 import json
 import os
@@ -18,6 +19,13 @@ import apply  # noqa: E402
 import python_runtime  # noqa: E402  (harnesslib put lib/ on sys.path)
 
 
+@functools.lru_cache(maxsize=None)
+def clean_path(path: str) -> str:
+    """PATH without the directories that hold a real agent CLI; the same string for every test."""
+    hidden = (*AGENTS, "cc-safety-net")  # a real global guard would be found instead of the test's
+    return os.pathsep.join(d for d in path.split(os.pathsep) if not any((Path(d) / a).exists() for a in hidden))
+
+
 class HarnessCase(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory(prefix="harness home ")
@@ -26,10 +34,9 @@ class HarnessCase(unittest.TestCase):
         self.env = dict(os.environ)  # the root conftest.py already dropped tests/caller_env.txt
         self.env["HOME"] = str(self.home)
         self.env.pop("XDG_CONFIG_HOME", None)
-        # A real agent CLI on PATH counts as installed and would create its root in the throwaway home.
-        path = self.env.get("PATH", "").split(os.pathsep)
-        hidden = (*AGENTS, "cc-safety-net")  # a real global guard would be found instead of the test's
-        self.env["PATH"] = os.pathsep.join(d for d in path if not any((Path(d) / a).exists() for a in hidden))
+        # A real agent CLI on PATH counts as installed and would create its root in the throwaway home,
+        # so the filter runs once per test run rather than once per test.
+        self.env["PATH"] = clean_path(self.env.get("PATH", ""))
         # Hooks render the tooling interpreter under HOME (lib/python_runtime.py); the tests run them.
         self.python = Path(python_runtime.tooling_python(home=self.home))
         if self.python.is_relative_to(self.home):
