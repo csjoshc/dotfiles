@@ -54,10 +54,17 @@ exclude = [
   "tests/repo/secrets_shape_test.py",
   "tests/repo/timing_marker_test.py",
   "tests/repo/wezterm_watcher_test.py",
+  "skills/shared/scripts/test_impact.py",
 ]
 batch = true
 # A basetemp of its own: pytest runs that share one race on its `pytest-current` link and delete each other's dirs.
 run = 'uv run -q -- python -B -m pytest -q -p no:xdist -p no:cacheprovider --basetemp {scratch}/pytest -m "not e2e and not timing" {file} || [ $? -eq 5 ]'
+
+# 52 cases, each waiting out a filesystem settle: serial they are the fast tier's long pole. They share no
+# port, server or cwd, so they run at four workers (83 s to 25 s here, 2026-12-04).
+[[unit]]
+files = ["skills/shared/scripts/test_impact.py"]
+run = 'uv run -q -- python -B -m pytest -q -n 4 -p no:cacheprovider --basetemp {scratch}/pytest -m "not e2e and not timing" {file} || [ $? -eq 5 ]'
 
 # Whole-tree checks keep their reads out of the other pytest units' records.
 [[unit]]

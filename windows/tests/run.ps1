@@ -64,10 +64,22 @@ if ($env:TEST_IMPACT_READS -and $env:TEST_IMPACT_ROOT -and
     exit $LASTEXITCODE
 }
 if (-not (Test-PowerShellSyntax)) { exit 1 }
-& $python -m unittest discover -s $PSScriptRoot -p 'test_*.py' -v
-$failures = [int]($LASTEXITCODE -ne 0)
-& $python -m unittest discover -s $terminalDir -p 'test_*.py' -v
-if ($LASTEXITCODE -ne 0) { $failures++ }
+# Each file in its own process, four at a time: one discover per directory paid every file's module import
+# and every PowerShell start serially (192 s of file time on ext4, 2026-12-04). Files share no port or
+# directory, and a failure keeps its file name in the order the log lists them.
+$results = @($own + $shared) | ForEach-Object -ThrottleLimit 4 -Parallel {
+    $file = $_
+    $dir = if ($file.StartsWith('windows/')) { Join-Path $using:repo 'windows/tests' } else { Join-Path $using:repo 'tests/terminal/unit' }
+    $ran = & $using:python -m unittest discover -s $dir -p (Split-Path $file -Leaf) 2>&1
+    [pscustomobject]@{ File = $file; Status = $LASTEXITCODE; Output = ($ran -join "`n") }
+}
+$failures = 0
+foreach ($result in $results) {
+    if ($result.Status -eq 0) { Write-Host "pass $($result.File)"; continue }
+    $failures++
+    Write-Host "FAIL $($result.File)"
+    Write-Host $result.Output
+}
 # Off Windows this would repeat the Linux run wsl/tests/run.sh already does.
 if ($IsWindows) {
     & $python -B (Join-Path $PSScriptRoot '../../tests/dt/dt_platform_test.py') -v
