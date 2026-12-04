@@ -7,10 +7,13 @@ import re
 import shlex
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
 ENTRY = re.compile(r'\s*"[^"\\]*",?\s*')
 
 
+@pytest.mark.pure
 def test_components_lists_are_one_entry_per_line_and_sorted():
     # The manifest is split: the root components.json plus one component.json per folder.
     paths = sorted(REPO.glob("*/component.json")) + [REPO / "components.json"]
@@ -46,44 +49,25 @@ def link_table(name: str) -> list[list[str]]:
     return [p for line in block[1].splitlines() if (p := shlex.split(line, comments=True))]
 
 
-# def test_base_links_are_sorted():
-#     for name in LINK_TABLES:
-#         pairs = link_table(name)
-#         assert all(len(p) == 2 for p in pairs), f"each {name} line is one source and one target"
-#         assert pairs == sorted(pairs), f"{name} is not sorted by source, then target"
+@pytest.mark.pure
+def test_base_links_are_sorted_and_platform_rows_are_partitioned():
+    tables = {name: link_table(name) for name in LINK_TABLES}
+    for name, rows in tables.items():
+        assert all(len(row) == 2 for row in rows), f"each {name} line is one source and one target"
+        assert rows == sorted(rows), f"{name} is not sorted by source, then target"
+    shared_platform_rows = set(map(tuple, tables["MAC_LINKS"])) & set(map(tuple, tables["WSL_LINKS"]))
+    assert not shared_platform_rows, f"rows in both platform tables belong in SHARED_LINKS: {shared_platform_rows}"
 
 
-# def test_link_tables_partition_rows():
-#     shared, mac, wsl = (link_table(name) for name in LINK_TABLES)
-#     assert [p for p in mac if p in wsl] == [], "a row in MAC_LINKS and WSL_LINKS belongs in SHARED_LINKS"
-#     # Both installs build their lists from the tables: the Mac's BASE_LINKS and WSL's wsl_base_links.
-#     script = ('REPO=$1; . "$REPO/utils/lib/common.sh"; . "$REPO/linux/wsl/shell.sh"; wsl_base_links\n'
-#               'for ((i=0; i<${#BASE_LINKS[@]}; i+=2)); do abs_src "${BASE_LINKS[i]}"; printf "mac\\0%s\\0%s\\0" "$REPLY" "${BASE_LINKS[i+1]}"; done\n'
-#               'printf "wsl\\0%s\\0%s\\0" "${WSL_BASE_LINKS[@]}"\n')
-#     out = subprocess.run(["bash", "-c", script, "test", str(REPO)], env={**os.environ, "HOME": "/home/u"},
-#                          capture_output=True, text=True, check=True).stdout.split("\0")[:-1]
-#     built: dict[str, list[tuple[str, str]]] = {"mac": [], "wsl": []}
-#     for i in range(0, len(out), 3):
-#         built[out[i]].append((out[i + 1], out[i + 2]))
-#
-#     def absolute(rows: list[list[str]]) -> list[tuple[str, str]]:
-#         def one(path: str) -> str:
-#             path = path.replace("$HOME", "/home/u")
-#             return path if path.startswith("/") else f"{REPO}/{path}"
-#         return sorted((one(s), one(d)) for s, d in rows)
-#
-#     assert sorted(built["mac"]) == absolute(shared + mac)
-#     assert sorted(built["wsl"]) == absolute(shared + wsl)
-
-
-# def test_run_sh_discovers_pytest_files_and_runs_each_once():
-#     text = (REPO / "tests/run.sh").read_text()
-#     code = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
-#     listed = [line for line in code if re.search(r"\bpytest\b", line) and re.search(r"\w+_test\.py\b", line)]
-#     assert not listed, f"a pytest line names its files; let pyproject.toml testpaths find them: {listed}"
-#     # A file another suite runs by name is ignored by discovery, or it runs twice; an ignored file
-#     # nobody runs by name runs nowhere.
-#     ignored = set(re.findall(r"--ignore=tests/(\w+_test\.py)", text))
-#     by_name = set(re.findall(r"\$(?:here|repo/tests)/(\w+_test\.py)", "\n".join(code)))
-#     assert by_name == ignored, f"run by name: {sorted(by_name)}; ignored by discovery: {sorted(ignored)}"
-#     assert all((REPO / "tests" / f).is_file() for f in ignored), "an ignored file no longer exists"
+@pytest.mark.pure
+def test_pytest_discovery_excludes_files_run_directly_by_other_suites():
+    suites = REPO / "tests/suites"
+    bootstrap = (suites / "bootstrap.sh").read_text()
+    direct = [
+        name
+        for script in sorted(suites.glob("*.sh"))
+        for name in re.findall(r"^\s*named (tests/\S+_test\.py) ", script.read_text(), re.M)
+    ]
+    ignored = re.findall(r"^\s*--ignore=(tests/\S+_test\.py)\b", bootstrap, re.M)
+    assert sorted(direct) == sorted(set(ignored)), f"run directly: {direct}; ignored by pytest: {ignored}"
+    assert all((REPO / name).is_file() for name in ignored), "an ignored file no longer exists"
