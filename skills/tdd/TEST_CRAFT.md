@@ -108,6 +108,17 @@ At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms
 - **Run `main()` in process only when the test reads what Python writes.** `redirect_stdout` catches Python's writes, not a child's on fd 1 and 2, and an `exec` would replace the test runner.
   `skills/skillsmith/test_skill_audit.py` moved in process (49 processes to 2, which keep the exit code covered); `skills/shared/test_credential_exec.py` execs and checks what reaches the fds, and a test that reaches a child with inherited fds stays a real process too.
 
+### Restoring a parked test
+
+A restore is a new test and buys its place in the loop like any other. Settle these before writing it, and report the numbers in the folder's PR:
+
+1. **Tier.** Pure and in process first; a component test (jsdom) for client state; a contract test at a script, route or CLI boundary; a real browser, terminal or container only when no combination of those three can see the behaviour, with that reason on the test.
+2. **Setup.** Batch calls into one process, build a fixture once per module or run, and assert several fields of one spent state instead of rebuilding it. Keep one test per case when the setup costs less than the assertion: in `tests/skills_shared/side_pane_test.py` the fixture is two file writes and the launch is the cost, so its cases stay separate.
+3. **Mount.** Fixtures, temp dirs and build output on the native filesystem; a tier timed on a network or Windows mount is the mount's time, and `tests/run.sh` refuses one.
+4. **Blast radius.** The unit reads the module it tests and the artifacts it asserts, not a directory listing or a shared conftest: `test-impact inputs <file>` prints what it reads, and a file added to a directory it read reruns it.
+5. **Shape.** Rows go into a table, not one test per row; the file stays under the length ratchet and out of the god-file range (`cleanup tree` names hubs, leaves and complexity hotspots).
+6. **Marks.** `pure` when it starts no process, `slow` over 1 s or when it needs hooks, a server, a clock or an installer, `timing` for a wall-clock window. An unmarked cheap test never joins the edit loop.
+
 ---
 
 ## Suite gates and ratchets
