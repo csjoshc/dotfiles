@@ -80,8 +80,9 @@ if($manifest.runs.Count -ne 3 -or $manifest.runs[1].exit_code -ne 0){throw 'lost
 $result | ConvertTo-Json -Depth 5
 """.replace('__GROUP__', str(ROOT / 'platforms/windows/group.ps1').replace("'", "''"))
             .replace('__REPO__', str(root).replace("'", "''")).replace('__MODE__', mode), encoding='utf-8')
+        # pwsh alone takes ~17 s to start on an ARM64 Pi 400; 30 s left the probe no room to finish.
         run = subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-File', str(script)],
-                             capture_output=True, text=True, timeout=30)
+                             capture_output=True, text=True, timeout=120)
         self.assertEqual(run.returncode, 0, run.stderr)
         return json.loads(run.stdout)
 
