@@ -70,17 +70,78 @@ def with_front_matter(riddle, block):
     riddle.note.write_text(f"---\n{block}---\n{BODY}")
 
 
-def test_the_header_shows_each_value_the_note_sets_and_edits_none(riddle):
-    opened(riddle)
-    values = riddle.js(
-        '[...document.querySelectorAll("#rd-setup dt")].map((dt) => [dt.textContent, dt.nextElementSibling.textContent])'
-    )
-    assert values == [["Goal", GOAL], ["Persona", "engineer"], ["Speaks up", "when it matters"]]
-    assert riddle.js('document.querySelectorAll("#rd-setup :is(input, select, textarea)").length') == 0
-    # The values are read, never pressed: the bar's only button is Export. The theme and the help are the
-    # header's cluster's, as on every page.
-    buttons = riddle.js('[...document.querySelectorAll("#rd-setup button")].map((b) => b.textContent.trim())')
-    assert buttons == ["Export"]
+def test_the_setup_header_reads_the_note_and_fits_when_opened(riddle):
+    opened(riddle, 375, 800, "dark")
+    assert riddle.js(
+        """(() => {
+            const setup = document.querySelector("#rd-setup");
+            return {
+                values: [...setup.querySelectorAll("dt")].map((dt) => [dt.textContent, dt.nextElementSibling.textContent]),
+                fields: setup.querySelectorAll("input, select, textarea").length,
+                buttons: [...setup.querySelectorAll("button")].map((b) => b.textContent.trim()),
+            };
+        })()"""
+    ) == {
+        "values": [["Goal", GOAL], ["Persona", "engineer"], ["Speaks up", "when it matters"]],
+        "fields": 0,
+        "buttons": ["Export"],
+    }
+
+    riddle.wait("riddlePage.store.get().agentConnected !== null", "the shell to report the connection")
+    riddle.js('riddlePage.store.send({type: "thread", agentConnected: false})')
+    riddle.wait(f"{STATUS} === {quoted(NO_AGENT)}", "the header to say no agent has the note open")
+    for width in (375, 1280):
+        riddle.page("set", "viewport", str(width), "800")
+        for media in ("dark", "light"):
+            riddle.page("set", "media", media)
+            layout = riddle.js(
+                f"""(() => {{
+                    const setup = document.querySelector("#rd-setup");
+                    const controls = [...setup.querySelectorAll("button")].map((b) => b.getBoundingClientRect());
+                    const values = setup.querySelector("dl").getBoundingClientRect();
+                    const exportAt = {button('Export')}.getBoundingClientRect();
+                    return {{
+                        width: innerWidth,
+                        theme: getComputedStyle(document.documentElement).colorScheme,
+                        pageFits: document.documentElement.scrollWidth <= innerWidth,
+                        boxesFit: [...setup.querySelectorAll("*")].{INSIDE},
+                        controlsFit: controls.every((at) => at.width >= 24 && at.height >= 24),
+                        oneRow: new Set(controls.map((at) => Math.round(at.top))).size === 1,
+                        valuesFit: innerWidth === 1280
+                            ? values.right <= exportAt.left && values.top < exportAt.bottom
+                            : values.top >= exportAt.bottom,
+                    }};
+                }})()"""
+            )
+            assert layout == {
+                "width": width, "theme": media, "pageFits": True, "boxesFit": True,
+                "controlsFit": True, "oneRow": True, "valuesFit": True,
+            }, f"{width} px, {media}"
+            open_menu(riddle)
+            assert riddle.js(
+                f"""(() => {{
+                    const menu = {MENU};
+                    const items = [...menu.querySelectorAll("[role=menuitem]")];
+                    return [ [menu, ...items].{INSIDE},
+                        items.every((item) => item.getBoundingClientRect().height >= 24),
+                        document.documentElement.scrollWidth <= innerWidth ];
+                }})()"""
+            ) == [True, True, True], f"Export menu at {width} px, {media}"
+            riddle.page("press", "Escape")
+            riddle.wait(f"!{MENU}", "Escape to close Export")
+
+    riddle.page("set", "viewport", "375", "800")
+    riddle.page("click", "#av-help")
+    riddle.wait(f"!!{DIALOG}", "the help dialog to open")
+    assert riddle.js(
+        f"""(() => {{
+            const dialog = {DIALOG};
+            const close = dialog.querySelector("button");
+            return [[dialog, close].{INSIDE}, close.getBoundingClientRect().top < innerHeight / 2];
+        }})()"""
+    ) == [True, True]
+    press(riddle, "button", "Close")
+    riddle.wait(f'!{DIALOG} && document.activeElement.id === "av-help"', "Close to return focus to Help")
 
 
 @pytest.mark.slow

@@ -193,14 +193,15 @@ GH_READING_ARGS = [
 # One case per spelling, each with the next argument in turn, so both axes stay covered: the
 # spelling and the argument meet in the same GH pattern, so every pair was the same regex check
 # 165 times and the cross product proved nothing the pairs do not.
-GH_BLOCKED = list(zip(GH_SPELLINGS, cycle(GH_MERGING_ARGS)))
-GH_READ = list(zip(GH_SPELLINGS, cycle(GH_READING_ARGS)))
+GH_COMMANDS = list(zip(GH_SPELLINGS, cycle(GH_MERGING_ARGS), cycle(GH_READING_ARGS)))
 
 
-@pytest.mark.parametrize("gh,args", GH_BLOCKED, ids=[f"{gh}-{args}" for gh, args in GH_BLOCKED])
-def test_gh_in_any_spelling_is_blocked(gh: str, args: str) -> None:
-    assert shell(f"{gh} {args}") == 2
-    assert shell(f"{gh} {args}", tool="Bash") == 2
+@pytest.mark.parametrize("gh,blocked,allowed", GH_COMMANDS, ids=GH_SPELLINGS)
+def test_gh_in_any_spelling_distinguishes_blocked_and_allowed_calls(gh: str, blocked: str, allowed: str, subtests) -> None:
+    for args, expected in ((blocked, 2), (allowed, 0)):
+        for tool in ("exec", "Bash"):
+            with subtests.test(args=args, tool=tool):
+                assert shell(f"{gh} {args}", tool=tool) == expected
 
 
 @pytest.mark.parametrize("cmd", [
@@ -230,12 +231,6 @@ def test_gh_in_any_spelling_is_blocked(gh: str, args: str) -> None:
 def test_path_qualified_gh_is_blocked_in_any_command_shape(cmd: str) -> None:
     assert shell(cmd) == 2
     assert shell(cmd, tool="Bash") == 2
-
-
-@pytest.mark.parametrize("gh,args", GH_READ, ids=[f"{gh}-{args}" for gh, args in GH_READ])
-def test_gh_reads_pass_in_any_spelling(gh: str, args: str) -> None:
-    assert shell(f"{gh} {args}") == 0
-    assert shell(f"{gh} {args}", tool="Bash") == 0
 
 
 @pytest.mark.parametrize("cmd", [

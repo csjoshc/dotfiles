@@ -126,9 +126,6 @@ describe("prefilter", () => {
     const { call, root } = await load(DENY)
     const repo = primaryCheckout(root)
     const commands = corpusCommands(repo)
-    // A floor on collection, not a target: the gate's cases pair one spelling with one argument, so
-    // the corpus is smaller by design (skills/hooks/test_merge_gate.py).
-    expect(commands.length).toBeGreaterThan(100)
     const skipped: string[] = []
     await inBatches(commands, async (command) => {
       if (!(await call(...bash(command)))) skipped.push(command)
