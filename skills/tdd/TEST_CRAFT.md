@@ -4,6 +4,7 @@
 
 - FIRST principles and flaky tests
 - Fast suites: process starts, long poles, timing, the order to fix a slow suite
+- Suite gates and ratchets: count what the runner collects, tie a ceiling to a base, prove the refusal
 - Test smells, asserts per test
 - Coverage and testability
 - Mocks: test double taxonomy and drawbacks
@@ -93,6 +94,24 @@ At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms
 - **Compare speed only against itself, in one window.** Other load swung the `tests/git` suite from 1.7 s to 6.3 s within half an hour; alternate old and new runs, print the load, and report the spread.
 - **Run `main()` in process only when the test reads what Python writes.** `redirect_stdout` catches Python's writes, not a child's on fd 1 and 2, and an `exec` would replace the test runner.
   `skills/skillsmith/test_skill_audit.py` moved in process (49 processes to 2, which keep the exit code covered); `skills/shared/test_credential_exec.py` execs and checks what reaches the fds, and a test that reaches a child with inherited fds stays a real process too.
+
+---
+
+## Suite gates and ratchets
+
+A gate is a test of the suite, so it gets the same treatment as any test: one source of truth, red before green, and a shown failure.
+
+- **Count what the runner collects, not what a glob looks like.** `tests/**/*.py` reads as "every test file", but git's pathspec `**/` needs a directory, so a suite file directly in `tests/` was invisible: the gate read 3,015 while the tree held 3,025 (2026-12-03).
+  Prove the file set with a canary in each directory shape the check claims to cover, or take the set from the runner's own collection.
+- **A ratchet needs a base, not a literal.** A ceiling written in the file the change edits can be raised by the change that raises the count, which is what #872 did.
+  Measure the number on the pushed base too (`git grep ... origin/main`) and fail a ceiling above it, so the number can only fall as cases go live or away.
+- **Separate a measurement correction from a policy rise.** When a count jumps because the gate was blind, say so in the change and move the ceiling to the true number once; the base rule holds it there afterwards.
+  A ceiling that rises without that sentence is a policy change hiding as bookkeeping.
+- **Prove the failing direction.** Run the gate against a tree that must be refused and check the exit status and the message that names the overshoot.
+  Tests of the pass case alone do not show the guard exists.
+- **Test the entry point the gate runs on.** `uv run tdd` resolved to an installed copy from another checkout and printed a stale count, while the hook runs `python -B skills/tdd/scripts/tdd.py budget` in the tree.
+  A test that shells out starts from the copy under test, or it grades the wrong code.
+- **Keep the gate's own tests in the cheap tier.** Counts and messages over short in-memory texts, with no suite collection and no process start, so the gate's test never needs the tier it guards.
 
 ---
 
