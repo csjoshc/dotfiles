@@ -164,7 +164,6 @@ def chosen(answers):
 PAGE = [element("main"), element("body"), element("html")]  # what is above every element below
 
 
-@pytest.mark.slow
 def test_a_capture_uses_the_first_unique_usable_selector(answers, subtests):
     button = element("button", id="save", classes=["primary", "wide"], position=2, data_testid="save-profile")
     chain = [button, element("form", id="profile"), *PAGE]
@@ -213,52 +212,6 @@ def test_a_capture_uses_the_first_unique_usable_selector(answers, subtests):
     for (name, _, _, expected), result in zip(cases, results, strict=True):
         with subtests.test(case=name):
             assert result == expected
-
-
-# def test_a_selector_is_chosen_in_order_id_identity_attribute_classes_position(chosen):
-#     button = element("button", id="save", classes=["primary", "wide"], position=2, data_testid="save-profile")
-#     chain = [button, element("form", id="profile"), *PAGE]
-#     # Each row rules out one more candidate: the page holds two elements it matches.
-#     in_order = [
-#         "#save",
-#         'button[data-testid="save-profile"]',
-#         "button.primary",
-#         "button.primary.wide",
-#         "#profile > button:nth-of-type(2)",
-#         # No ancestor names itself: the path starts at the page's root.
-#         "html > body > main > form > button:nth-of-type(2)",
-#     ]
-#     ruled_out: dict[str, int] = {}
-#     for selector in in_order:
-#         assert chosen(chain, matching(ruled_out)) == selector, f"with two elements for each of {list(ruled_out)}"
-#         ruled_out[selector] = 2
-#     # An ancestor whose own name is not its alone starts no path: the form's id is on two elements.
-#     shared = dict.fromkeys([*in_order[:4], "#profile"], 2)
-#     assert chosen(chain, matching(shared)) == in_order[-1]
-#
-#     # The nearest ancestor that names itself starts the path, by its identity attribute or its classes too.
-#     cell = [element("td", position=3), element("tr", position=2), element("tbody")]
-#     by_attribute = [*cell, element("table", data_testid="totals"), element("section", id="sales"), *PAGE]
-#     assert chosen(by_attribute, matching()) == 'table[data-testid="totals"] > tbody > tr:nth-of-type(2) > td:nth-of-type(3)'
-#     by_class = [*cell, element("table", classes=["totals"]), element("section", id="sales"), *PAGE]
-#     assert chosen(by_class, matching()) == "table.totals > tbody > tr:nth-of-type(2) > td:nth-of-type(3)"
-#
-#     # An identity attribute is one the page names an element by: for its tests first, then for itself.
-#     field = element("input", name="email", data_cy="email-field", title="Your address", type="email")
-#     assert chosen([field, *PAGE], matching()) == 'input[data-cy="email-field"]'
-#     assert chosen([field, *PAGE], matching({'input[data-cy="email-field"]': 2})) == 'input[name="email"]'
-#     by_name_too = {'input[data-cy="email-field"]': 2, 'input[name="email"]': 2}
-#     assert chosen([field, *PAGE], matching(by_name_too)) == "html > body > main > input"
-#
-#     # A selector is written so that it parses: a name that is no CSS identifier is escaped.
-#     assert chosen([element("h2", id="2024.q1 totals"), *PAGE], matching()) == r"#\32 024\.q1\ totals"
-#     quoted = element("a", data_testid='say "hi"\\now')
-#     assert chosen([quoted, *PAGE], matching()) == r'a[data-testid="say \"hi\"\\now"]'
-#     # One over the cap is passed over: half a selector would find nothing.
-#     long_id = element("p", id="x" * 1024, classes=["note"])
-#     assert chosen([long_id, *PAGE], matching()) == "p.note"
-
-
 def test_generated_looking_classes_are_skipped(chosen):
     # A build's names beside two a person wrote: a hash after a prefix, and a digit in the name.
     card = element("div", classes=["css-1q2w3e", "sc-bdVaJa", "card", "Card_root__3xK2a", "summary"], position=4)
@@ -297,7 +250,6 @@ SAVE = {
 }
 
 
-@pytest.mark.slow
 def test_a_capture_describes_the_element_within_the_page_caps(answers, subtests):
     def numbered(mark: str, count: int) -> str:
         return "".join(f"{mark}{n:03}." for n in range(count))
@@ -336,36 +288,6 @@ def test_a_capture_describes_the_element_within_the_page_caps(answers, subtests)
                 assert result == expected
             else:
                 assert {part: result[part] for part in expected} == expected
-
-
-# def test_an_element_is_described_by_its_role_name_path_heading_and_region(answers):
-#     def described(**changed) -> dict:
-#         return answers("describeElement", [[SAVE | changed, ELEMENT_CAPS]])[0]
-#
-#     # White space is a page's layout, not its text: a run of it is one space, and none at the ends.
-#     assert described() == {
-#         "tag": "button",
-#         "text": "Save changes",
-#         "role": "button",
-#         "name": "Save the profile",
-#         "path": "main > form#profile > button.primary",
-#         "heading": "Account",
-#         "inside": 'form "Profile"',
-#     }
-#     # The role the page gives wins over the one the tag has; a tag with none, and no role given, has no role.
-#     assert described(role="switch")["role"] == "switch"
-#     plain = [element("div"), *PAGE]
-#     assert described(chain=plain)["role"] == ""
-#     assert described(chain=[element("input"), *PAGE], type="checkbox")["role"] == "checkbox"
-#     assert described(chain=[element("input"), *PAGE], type="email")["role"] == "textbox"
-#     # Nothing names it, and no region is around it.
-#     bare = described(names=["", " \n"], inside=None)
-#     assert (bare["name"], bare["inside"]) == ("", "")
-#     assert described(inside={"tag": "nav", "names": []})["inside"] == "nav"
-#     # The page's two outermost boxes are in no path but their own.
-#     assert described(chain=[element("body"), element("html")])["path"] == "body"
-
-
 def test_an_element_is_described_within_the_caps(answers):
     def numbered(mark: str, count: int) -> str:
         """Text of five-character groups, no two alike: a cut at the wrong end, or one off, does not equal it."""
