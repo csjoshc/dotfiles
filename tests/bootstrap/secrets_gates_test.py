@@ -28,6 +28,8 @@ BLOCKED = [
     # A real dotenv variant: the one switch that would silence the false blocks below turns this off too.
     "cat .env.production",
 ]
+# Keep the parked rows available without launching checks that have no assertion.
+ACTIVE_BLOCKED = BLOCKED[:1]
 ALLOWED = [
     "secrets run npm -- npm install @c3-e/c3design", "secrets describe --json", "secrets lint", "secrets edit work",
 ]
@@ -66,7 +68,7 @@ def verdicts(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
     for rel in ("dotfiles/.worktrees/w", "other"):
         (home / rel).mkdir(parents=True, exist_ok=True)
     jobs: list[tuple[str, str, Path | None]] = [
-        *((command, command, None) for command in [*BLOCKED, *ALLOWED, *WORKAROUNDS]),
+        *((command, command, None) for command in [*ACTIVE_BLOCKED, *ALLOWED, *WORKAROUNDS]),
         *((str(p.values[0]), str(p.values[0]), None) for p in [*GAPS, *FALSE_BLOCKS]),
         *((case_id, command, home / rel) for case_id, rel, command, _ in KEY_ALLOW_CASES),
     ]
@@ -85,7 +87,7 @@ def verdicts(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
 
 
 @needs_safety_net
-@pytest.mark.parametrize("command", BLOCKED[:1])
+@pytest.mark.parametrize("command", ACTIVE_BLOCKED)
 def test_a_command_that_names_a_store_key_or_bindings_file_is_blocked(verdicts, command):
     # red-first: exempt characterization of the shipped deny policy, which this change leaves as it was
     assert verdicts[command] == "BLOCKED"
