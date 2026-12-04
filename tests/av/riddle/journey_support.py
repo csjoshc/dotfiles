@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from avlib import deliver, threads
+from browser_support import until
 from riddle_browser_support import AGENT_BROWSER, NOTE, api_show, drag, wait_for
 
 # The `riddle` fixture of riddle_browser_support: the note, its thoughts file, the browser and the agent's acts.
@@ -322,7 +323,7 @@ def second_browser(riddle: Page, short_dir: Path) -> Iterator[Page]:
     launched = run("open", "about:blank")
     try:
         assert launched.returncode == 0, f"agent-browser open: {launched.stdout}{launched.stderr}"
-        other = SimpleNamespace(**{**vars(riddle), "page": command, "js": js, "wait": lambda expression, what: wait_for(lambda: js(expression), what)})
+        other = SimpleNamespace(**{**vars(riddle), "page": command, "js": js, "wait": lambda expression, what: until(command, expression, what, seconds=30)})
         width, height = riddle.js("[innerWidth, innerHeight]")
         command("set", "viewport", str(width), str(height))
         command("open", riddle.url)

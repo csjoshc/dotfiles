@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from browser_support import until
 from riddle_browser_support import AGENT_BROWSER, DRAWING, NOTE, wait_for
 
 pytest_plugins = ("riddle_browser_support",)  # the fixtures: the built client, the server, the browser
@@ -39,8 +40,8 @@ def test_a_bound_agent_is_sent_the_call_and_answers_it_with_av_thought(built, av
 
     page("set", "viewport", "1280", "900")
     page("open", show(note, **session))
-    wait_for(lambda: js('!!document.querySelector("#rd-root")'), "the riddle layout")
-    wait_for(lambda: js("riddlePage.store.get().agentConnected === true"), "the page to know an agent is bound")
+    until(page, '!!document.querySelector("#rd-root")', "the riddle layout", seconds=30)
+    until(page, "riddlePage.store.get().agentConnected === true", "the page to know an agent is bound", seconds=30)
     assert "next turn" in js('document.querySelector("#rd-setup").innerText')
 
     # The owner selects a passage, asks, and sends.
@@ -59,11 +60,16 @@ def test_a_bound_agent_is_sent_the_call_and_answers_it_with_av_thought(built, av
       }}
       return false
     }})()""")
-    wait_for(lambda: js('document.querySelectorAll("#rd-menu [role=toolbar] button").length === 3'), "the menu")
+    until(page, 'document.querySelectorAll("#rd-menu [role=toolbar] button").length === 3', "the menu", seconds=30)
     page("click", "#rd-menu [role=toolbar] button:nth-of-type(2)")  # Ask
     page("type", "#rd-field", "How does it answer two words at once?")
     page("click", '#rd-bar button[data-variant="primary"]')
-    wait_for(lambda: js('document.querySelector(".rd-card")?.innerText.includes("Waiting for riddle")'), "the waiting card")
+    until(
+        page,
+        'document.querySelector(".rd-card")?.innerText.includes("Waiting for riddle")',
+        "the waiting card",
+        seconds=30,
+    )
     assert "riddle answers at its next turn" in js('document.querySelector("#rd-bar").innerText')
 
     # The session is sent one delivery. The stand-in reads it as the skill says: the note line, the request's
@@ -87,10 +93,20 @@ def test_a_bound_agent_is_sent_the_call_and_answers_it_with_av_thought(built, av
     assert (said.returncode, said.stdout.strip()) == (0, "stored in thought 1"), said.stdout + said.stderr
 
     # The page shows the answer and the drawing with no reload, and nothing waits.
-    wait_for(lambda: js('document.querySelector(".rd-card").innerText.includes("keeps the notes on both lists")'), "the answer on the page")
+    until(
+        page,
+        'document.querySelector(".rd-card").innerText.includes("keeps the notes on both lists")',
+        "the answer on the page",
+        seconds=30,
+    )
     card = js('document.querySelector(".rd-card").innerText')
     assert "Waiting for riddle" not in card and "Each word has a list of notes." in card
-    wait_for(lambda: js('[...document.querySelectorAll(".rd-card img")].some((img) => img.naturalWidth > 0)'), "the drawing")
+    until(
+        page,
+        '[...document.querySelectorAll(".rd-card img")].some((img) => img.naturalWidth > 0)',
+        "the drawing",
+        seconds=30,
+    )
     stored = json.loads(note.with_name("search.md.riddle.json").read_text())["thoughts"][0]["messages"]
     assert [(m["by"], m.get("agent"), bool(m.get("waiting"))) for m in stored] == [("you", None, False), ("riddle", "claude", False)]
 
