@@ -171,6 +171,10 @@ Measured on `tests/av/board_ui` (46 tests, 2026-12-02, M-series Mac, agent-brows
 5. **Shorten the failure timeout.** A red run pays it per failing wait: 20 s to 10 s halved the six failing tests' cost here.
 6. **Keep a smoke tier** (`-m board_smoke`, 7 tests, about 12 s at `-n 4`) and parallelize it in the gate.
 
+Run the e2e tier in a pass of its own, not in the pool with the CPU-bound tests.
+On the 2,675-test bootstrap suite (2026-12-04, 16-core ext4 checkout) one pool at eight workers took 136 s; a 2,419-test non-e2e pass (32 s) and a 256-test e2e pass (63 s) took 97 s.
+E2e alone at four workers took 91 s and at two 150 s: each test's server and Chrome start sets the cost, so share those per worker before changing the width.
+
 Driving the page still costs a process per press, hover and scroll, so a test that presses twenty times pays twenty round trips however it reads.
 
 ### A browser test names what only a browser can answer

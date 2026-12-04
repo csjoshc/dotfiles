@@ -386,7 +386,12 @@ def scoped(scoped_template, tmp_path):
                                      "TESTS_SCOPE": "0", **extra_env},
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120, check=False)
         calls = log.read_text().splitlines() if log.exists() else []
-        return result, {("skills" if "--import-mode=importlib" in c else "bootstrap"): c for c in calls}
+        # A suite may run pytest more than once (bootstrap keeps the e2e tier in its own pass); keep every
+        # call, one per line, so a test of the plain run can see that nothing was filtered out.
+        grouped: dict[str, list[str]] = {}
+        for call in calls:
+            grouped.setdefault("skills" if "--import-mode=importlib" in call else "bootstrap", []).append(call)
+        return result, {suite: "\n".join(rows) for suite, rows in grouped.items()}
 
     return repo, run_sh
 
@@ -420,8 +425,17 @@ def test_fast_all_runs_only_fast_tiers_without_starting_container_or_adapter_hos
     for suite in ("bootstrap", "skills"):
         result, uv_calls = run_sh(f"--{suite}")
         assert result.returncode == 0, result.stdout
-        assert "e2e" not in uv_calls[suite] and "slow" not in uv_calls[suite], uv_calls
-        assert "left out" not in result.stdout and " -n auto " in uv_calls[suite], result.stdout
+        calls = uv_calls[suite].splitlines()
+        # A plain run keeps every tier: the fast filter names neither marker, and bootstrap's two passes
+        # cover everything (not e2e, then e2e).
+        assert all("not e2e and not slow" not in call for call in calls), uv_calls
+        assert all(" -n auto " in call for call in calls), result.stdout
+        assert "left out" not in result.stdout, result.stdout
+        if suite == "bootstrap":
+            assert any(" -m not e2e " in call for call in calls), uv_calls
+            assert any(" -m e2e " in call for call in calls), uv_calls
+        else:
+            assert "e2e" not in uv_calls[suite] and "slow" not in uv_calls[suite], uv_calls
 
 
 def copy_wezterm_runner(repo: Path) -> Path:
