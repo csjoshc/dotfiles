@@ -10,7 +10,7 @@ Each page lists a command's usage and flags as its `--help` prints them.
 - [dt](./dt.md)
 - [dt remote](./dt-remote.md)
 - [dt pack](./dt-pack.md)
-- [dt repo, vault and hooks](./dt-repo-vault-hooks.md)
+- [dt guard, repo, vault and hooks](./dt-repo-vault-hooks.md)
 - [dt setup](./dt-setup.md)
 - [harness/apply.py](./harness-apply.md)
 - [utils/tools/harness_probe.py](./harness-probe.md)

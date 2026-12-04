@@ -29,6 +29,7 @@ CLIS = (
         ("dt vault capture", "action_parser", "mac", "vault", "capture"),
         ("dt vault remove", "action_parser", "mac", "vault", "remove"),
         ("dt hooks", "action_parser", "mac", "hooks"),
+        ("dt guard update", "action_parser", "mac", "guard", "update"),
     ]),
     ("dt-setup", "utils/tools/dt_setup.py", [
         ("dt setup", "setup_parser", "mac"),
@@ -107,7 +108,7 @@ def index(pages: list[tuple[str, str]]) -> str:
 
 
 # A page that holds several commands; any other page takes its first heading as its title.
-TITLES = {"dt-pack": "dt pack", "dt-repo-vault-hooks": "dt repo, vault and hooks"}
+TITLES = {"dt-pack": "dt pack", "dt-repo-vault-hooks": "dt guard, repo, vault and hooks"}
 
 
 def render() -> dict[str, str]:

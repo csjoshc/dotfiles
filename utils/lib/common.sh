@@ -170,15 +170,34 @@ dt_record() {
 }
 
 # cc-safety-net, the command guard every agent hook points at (harness/ writes the hooks). One
-# npm install under ~/.local, so a Node switch does not lose it; update with
-# `npm update -g --prefix ~/.local cc-safety-net`.
-guard_install() {
-  PATH="$HOME/.local/bin:$PATH" command -v cc-safety-net >/dev/null && return 0
+# npm install under ~/.local, so a Node switch does not lose it. Pinning nothing means npm's
+# `latest` is the target, so this call installs it when missing and moves it on when present.
+guard_npm_install() {
   (( DRY )) || command -v npm >/dev/null || {
     echo "cc-safety-net: npm not found; install Node, then rerun"; return 1;
   }
-  echo "install  cc-safety-net into $HOME/.local"
   run npm install -g --prefix "$HOME/.local" --no-fund --no-audit --loglevel=error cc-safety-net
+}
+
+guard_install() {
+  PATH="$HOME/.local/bin:$PATH" command -v cc-safety-net >/dev/null && return 0
+  echo "install  cc-safety-net into $HOME/.local"
+  guard_npm_install
+}
+
+# A guard release decides which commands agents may run, and it follows npm's `latest`, so it moves
+# only when asked: `dt guard update`. That also copies the rulebooks in again, which a release may
+# read differently, and proves the guard still blocks, so an update that breaks it fails here.
+guard_update() {
+  local before after
+  before=$(PATH="$HOME/.local/bin:$PATH" cc-safety-net --version 2>/dev/null) || before=missing
+  echo "update   cc-safety-net in $HOME/.local (was $before)"
+  guard_npm_install || return 1
+  (( DRY )) && return 0
+  guard_rules_sync || return 1
+  guard_status || return 1
+  after=$(PATH="$HOME/.local/bin:$PATH" cc-safety-net --version 2>/dev/null) || after="not runnable"
+  echo "updated  cc-safety-net $after in $HOME/.local"
 }
 
 # modern-web-guidance, the web platform guide CLI the ui skill names (BOM.md). Pinned because

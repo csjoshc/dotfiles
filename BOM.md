@@ -9,7 +9,7 @@ Mac unless a line names another platform.
 
 `dt` is the read-only report for this machine (native Windows: `python -B utils/tools/dt.py`).
 Use `dt up` to apply changes and record them in the machine's ledger.
-The bootstrap script runs once, on a new machine; after that `dt setup` reruns the full setup, and `dt pack`, `dt repo`, `dt vault` and `dt hooks` are the admin actions.
+The bootstrap script runs once, on a new machine; after that `dt setup` reruns the full setup, and `dt guard update`, `dt pack`, `dt repo`, `dt vault` and `dt hooks` are the admin actions.
 A full bootstrap run ends with `dt up --record`, which stamps each component whose check passes, so `dt` after setup shows only what still needs work.
 States, activation and platform limits: [drift detection](docs/dt.md).
 
@@ -517,7 +517,7 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
 
 
 - cc-safety-net (https://github.com/kenryu42/cc-safety-net) blocks destructive git and filesystem commands and secret reads in every agent, beside the merge gate.
-  It is one npm install under `~/.local` (`guard_install` in `utils/lib/common.sh`, run by `bootstrap.sh` and the WSL setup); it updates only when you run `npm update -g --prefix ~/.local cc-safety-net`.
+  It is one npm install under `~/.local` (`guard_install` in `utils/lib/common.sh`, run by `bootstrap.sh` and the WSL setup); it follows npm's `latest` tag, so a release is taken only by `dt guard update`, which re-syncs the rulebooks and proves the guard still blocks.
   The `safety` parts write a hook running `~/.local/bin/cc-safety-net hook --<agent>` for Claude, Codex and Devin, and link its package entry into the OpenCode plugins and OMP extensions folders; its own installer and `doctor` are not used.
   Claude and Devin run a tool call whose guard hook failed to start, so their `safety` part also registers `skills/hooks/safety-check.sh` on SessionStart: it runs the guard once on a command it must block and, when it does not, tells the session to warn you (a warning by choice, not a block).
   Codex has no such check, because it skips a hook it has not been shown in `/hooks`.

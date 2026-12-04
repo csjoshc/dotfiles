@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# The admin actions behind dt pack, dt repo, dt vault and dt hooks, and the fix-links apply step of the git
-# and agent-links components. One action per run, on this platform's libraries; nothing here installs software.
+# The admin actions behind dt guard, dt pack, dt repo, dt vault and dt hooks, and the fix-links apply step of
+# the git and agent-links components. One action per run, on this platform's libraries; the one install here is
+# the agent guard's own update (guard-update).
 # Usage: utils/lib/admin.sh [--dry-run] <action> [args]
-#   pack-add <dir> [order]   pack-remove <name>   repo-add <dir>   repo-remove <dir>
+#   guard-update   pack-add <dir> [order]   pack-remove <name>   repo-add <dir>   repo-remove <dir>
 #   vault-add <dir> [update]   vault-capture <dir>   vault-remove <dir>   hooks   fix-links
 set -euo pipefail
 
@@ -38,6 +39,9 @@ need_args() { # need_args <count> <given>: the action's own usage error, before 
 }
 
 case $action in
+  guard-update)
+    need_args 0 $#
+    guard_update ;;
   pack-add)
     (($# == 1 || $# == 2)) || { echo "admin.sh: pack-add takes a folder and an optional order" >&2; exit 2; }
     pack_add "$1" "${2:-$PACK_DEFAULT_ORDER}" ;;

@@ -6,7 +6,7 @@
 #   4 sync    skill links and MCP definitions; native bindings are agent-reconciled
 # Usage: ./bootstrap.sh [--dry-run] [--no-sync] [--wezterm] [--rex] [--orca] [--local-llm]
 #   After the first run, `dt setup` reruns this with the same options, and dt owns the admin actions:
-#   dt pack, dt repo, dt vault and dt hooks (utils/lib/admin.sh). It ends with dt up --record.
+#   dt guard update, dt pack, dt repo, dt vault and dt hooks (utils/lib/admin.sh). It ends with dt up --record.
 #   --dry-run      show every step; change nothing.
 #   --no-sync      skip phase 4.
 #   --wezterm      also install WezTerm nightly (iTerm2 is the default terminal).
@@ -30,7 +30,7 @@ ORCA=0
 LOCAL_LLM=0
 SYNC=1
 INCOMPLETE=0
-usage="accepts --dry-run, --no-sync, --wezterm, --rex, --orca and --local-llm; dt pack, dt repo, dt vault and dt hooks do the rest, and dt shows status"
+usage="accepts --dry-run, --no-sync, --wezterm, --rex, --orca and --local-llm; dt guard update, dt pack, dt repo, dt vault and dt hooks do the rest, and dt shows status"
 while (( $# )); do
   case $1 in
     --dry-run) DRY=1 ;;

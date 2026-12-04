@@ -26,8 +26,8 @@ Every flag is listed in [dt flags](./cli/dt.md).
 `dt setup` reruns the full setup from the primary checkout using `bootstrap.sh` on macOS, `bootstrap-wsl.sh` on WSL or `bootstrap-linux.sh` on native Ubuntu.
 Native Windows uses `bootstrap.ps1`. See [headless Ubuntu setup](./linux-native.md) for the Linux package and remote-session requirements.
 Its flags are in [dt setup flags](./cli/dt-setup.md).
-`dt pack add|remove`, `dt repo add|remove` (macOS), `dt vault add|capture|remove` and `dt hooks` replace the bootstrap admin flags; `dt pack add` registers the pack, then reruns the full setup.
-Their flags are in [dt pack](./cli/dt-pack.md) and [dt repo, vault and hooks](./cli/dt-repo-vault-hooks.md); on native Windows, `bootstrap.ps1 -AddPack`, `-RemovePack`, `-AddVault`, `-CaptureVault`, `-RemoveVault` and `-GitHooks` run them in WSL.
+`dt guard update`, `dt pack add|remove`, `dt repo add|remove` (macOS), `dt vault add|capture|remove` and `dt hooks` replace the bootstrap admin flags; `dt pack add` registers the pack, then reruns the full setup.
+Their flags are in [dt pack](./cli/dt-pack.md) and [dt guard, repo, vault and hooks](./cli/dt-repo-vault-hooks.md); on native Windows, `bootstrap.ps1 -AddPack`, `-RemovePack`, `-AddVault`, `-CaptureVault`, `-RemoveVault` and `-GitHooks` run them in WSL.
 `dt up --record` stamps the same way without running apply or activation; a full bootstrap runs it last, except as a `dt up` apply step.
 Restarting a live service is never automatic: `up` leaves it `pending-activation` with a hint.
 Run apply operations from the primary checkout.
