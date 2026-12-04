@@ -74,6 +74,7 @@ At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms
   Tier what the loop cannot afford, and delete a case only when another covers it.
 - **A parked count needs a verdict per block, not one mass restore.** A ceiling says how many cases are off, never whether they should be.
   Judge each block against the code as it is now: reinstate it at the cheapest seam that still fails, fold repeated cases into one table, move it to a contract or component test, or delete it and name the test that now covers the behaviour.
+  Name the seam from the [pattern menu](FAST.md#pattern-menu).
   A block uncommented without being read is not judged: a parked test cannot fail, so nothing kept its assertions true; read each one against the function it calls before trusting it.
   A restore also spends tier seconds, so argue it against the slowest suite's time, not against the ceiling.
 - **Restore against a seam the suite can reach.** A block whose live path needs an app, another OS or a network passes nowhere the suite runs: assert the artifact that path produces (a committed, fingerprinted reference is the cheapest), and leave the live run to the suite that has the tool.

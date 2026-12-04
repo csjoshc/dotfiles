@@ -111,7 +111,7 @@ Read only when the situation matches:
 - [WORKFLOW.md](WORKFLOW.md): phase detail, coherent cycles, discovery halt, bug fixes
 - [TESTS.md](TESTS.md): good/bad examples, red flags, naming, frontend and async/streaming patterns
 - [TEST_CRAFT.md](TEST_CRAFT.md): FIRST, flaky tests, smells, coverage, doubles, integration/e2e, black-box techniques, pyramid
-- [FAST.md](FAST.md): cost levers by test type
+- [FAST.md](FAST.md): the pattern menu, then cost levers by test type
 - [INTERFACE_DESIGN.md](INTERFACE_DESIGN.md): testable surfaces, interaction specs, Deps/Params/Payload, fractal companions
 - [MOCKING.md](MOCKING.md) / [MOCK_CONTRACT.md](MOCK_CONTRACT.md): boundary mocks and canonical doubles; MOCK_CONTRACT is required when the red-step test introduces an external boundary mock
 - [MUTATION.md](MUTATION.md): targeted checks when test sensitivity needs evidence
