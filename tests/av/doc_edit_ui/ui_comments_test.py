@@ -10,14 +10,13 @@ import shutil
 import pytest
 from browser_support import (
     about,
-    box_is_open,
     click_at,
     comment_mode,
     comment_on,
-    drafts,
     drag,
     stays_closed,
-    wait_for,
+    until,
+    visible,
 )
 
 pytestmark = [
@@ -46,18 +45,28 @@ OLD = "Ship the `alpha` step first,\nthen the rest."
 
 
 def test_a_selection_inside_the_open_box_drafts_no_comment_and_one_outside_does(doc, page):
-    wait_for(lambda: page("get", "count", "#av-edit")["count"] == 1, "the Edit toggle to mount")
+    until(page, "document.querySelector('#av-edit') !== null", "the Edit toggle to mount", seconds=30)
     page("click", "#av-edit")
-    wait_for(lambda: page("get", "attr", "#av-edit", "aria-pressed")["value"] == "true", "Edit to turn on")
+    until(
+        page,
+        "document.querySelector('#av-edit')?.getAttribute('aria-pressed') === 'true'",
+        "Edit to turn on",
+        seconds=30,
+    )
     selector, word = json.dumps("[data-sourcepos='6:1-7:14']"), json.dumps("Ship")
     point = page("eval", f"{WORD_AT}({selector}, {word})")["result"]
     assert point, "the word Ship was not found in the paragraph of lines 6 and 7"
     click_at(page, point)
-    wait_for(lambda: page("is", "visible", "#av-edit-box")["visible"], "the box to open")
+    visible(page, "#av-edit-box", "the box to open")
 
     # Comment on: Edit turns off with it, and the open box stays.
     comment_mode(page)
-    wait_for(lambda: page("get", "attr", "#av-edit", "aria-pressed")["value"] == "false", "Edit to turn off")
+    until(
+        page,
+        "document.querySelector('#av-edit')?.getAttribute('aria-pressed') === 'false'",
+        "Edit to turn off",
+        seconds=30,
+    )
     assert page("is", "visible", "#av-edit-box")["visible"]
 
     # A drag across the words of the box's head: they are text of the doc's own tree, so the
@@ -77,7 +86,7 @@ def test_a_selection_inside_the_open_box_drafts_no_comment_and_one_outside_does(
     strong = page("get", "box", ".av-doc strong")
     across = strong["y"] + strong["height"] / 2
     drag(page, (strong["x"], across), (strong["x"] + strong["width"], across))
-    wait_for(lambda: box_is_open(page), "the comment box to open")
+    visible(page, "#av-comment", "the comment box to open")
     assert about(page) == "beta"
 
     # The box is still open, its text untouched.
@@ -105,7 +114,6 @@ def test_a_selection_inside_the_open_box_drafts_no_comment_and_one_outside_does(
 #     drag(page, (strong["x"], strong["y"] + strong["height"] / 2), (strong["x"] + strong["width"], strong["y"] + strong["height"] / 2))
 #     wait_for(lambda: box_is_open(page), "the comment box to open")
 #     assert about(page) == "beta"
-
 
 
 # The marks the shell draws over the doc that show, each as its box in the window.
@@ -142,8 +150,8 @@ def draft_on_the_first_paragraph(page):
     """Draft a comment on the word in code of the paragraph of lines 6 and 7, and see its mark."""
     comment_mode(page)
     comment_on(page, ".av-doc p code", "which step?")
-    wait_for(lambda: len(drafts(page)) == 1, "the comment to be drafted")
-    wait_for(lambda: len(page("eval", MARKS)["result"]) == 1, "the draft's mark to show")
+    until(page, "document.querySelectorAll('#av-drafts li').length === 1", "the comment to be drafted", seconds=30)
+    until(page, f"({MARKS}).length === 1", "the draft's mark to show", seconds=30)
 
 
 # def test_a_comment_on_a_block_stays_drafted_through_a_box_on_that_block_and_its_save(doc, page, on_disk, wait_for_rev):

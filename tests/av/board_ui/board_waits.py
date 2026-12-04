@@ -5,29 +5,10 @@ import json
 import time
 from typing import Any
 
+from browser_support import until
+
 # Two frames: what a press set off has been drawn, and the effects that draw ran.
 _FRAMES = "new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)))"
-
-
-def until(page: Any, ready: str, what: str, seconds: float = 10, fail: bool = True) -> Any:
-    """Wait for the JS expression `ready` to turn true inside the page. One agent-browser process for
-    the whole wait, where polling from here pays one per look (about 90ms each)."""
-    script = (
-        "new Promise((done) => {"
-        f" const deadline = Date.now() + {int(seconds * 1000)};"
-        " const look = () => {"
-        f" let found = null; try {{ found = ({ready}); }} catch (error) {{ found = null; }}"
-        " if (found) return done({ found });"
-        " if (Date.now() > deadline) return done({ found: null });"
-        " setTimeout(look, 25); };"
-        " look(); })"
-    )
-    found = page("eval", script)["result"]["found"]
-    if found is None:
-        if fail:
-            raise AssertionError(f"timed out waiting for {what}")
-        return None
-    return found
 
 
 def armed(page, element_id: str) -> None:
@@ -71,4 +52,7 @@ def settled(page) -> None:
     """A barrier before a check that a press did nothing: the page has drawn since, a round trip to
     its server started after that has come back, and the page has drawn again. A post the press
     started has reached the server by then, and what its answer draws is drawn."""
-    page("eval", f"{_FRAMES}.then(() => fetch(location.href, {{ cache: 'no-store' }})).then(() => {_FRAMES}).then(() => 1)")
+    page(
+        "eval",
+        f"{_FRAMES}.then(() => fetch(location.href, {{ cache: 'no-store' }})).then(() => {_FRAMES}).then(() => 1)",
+    )

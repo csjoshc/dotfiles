@@ -38,6 +38,7 @@ def chrome() -> Path | None:
         *home.glob(".cache/ms-playwright/chromium-*/chrome-linux/chrome"),
         *home.glob("Library/Caches/ms-playwright/chromium-*/chrome-mac*/Chromium.app/Contents/MacOS/Chromium"),
     ]
+
     def revision(path: Path) -> int:
         found = re.search(r"chromium-(\d+)", str(path))
         return int(found[1]) if found else 0
@@ -57,6 +58,37 @@ def wait_for(read: Callable, what: str, seconds: float = 30, fail: bool = True) 
     if fail:
         raise AssertionError(f"timed out waiting for {what}")
     return None
+
+
+def until(page: Callable, ready: str, what: str, seconds: float = 10, fail: bool = True) -> Any:
+    """Wait for the JS expression `ready` to turn true inside the page. One agent-browser process for
+    the whole wait, where polling from here pays one per look (about 90ms each)."""
+    script = (
+        "new Promise((done) => {"
+        f" const deadline = Date.now() + {int(seconds * 1000)};"
+        " const look = () => {"
+        f" let found = null; try {{ found = ({ready}); }} catch (error) {{ found = null; }}"
+        " if (found) return done({ found });"
+        " if (Date.now() > deadline) return done({ found: null });"
+        " setTimeout(look, 25); };"
+        " look(); })"
+    )
+    found = page("eval", script)["result"]["found"]
+    if found is None:
+        if fail:
+            raise AssertionError(f"timed out waiting for {what}")
+        return None
+    return found
+
+
+def visible(page: Callable, selector: str, what: str, seconds: float = 30) -> None:
+    """Wait until the page draws the element `selector` names; `what` names it for a failure."""
+    until(
+        page,
+        f"((e) => e !== null && e.checkVisibility())(document.querySelector({json.dumps(selector)}))",
+        what,
+        seconds,
+    )
 
 
 def api_post(route: str, **named) -> dict:
@@ -104,7 +136,10 @@ def comment_on(page: Callable, selector: str, text: str) -> None:
 # A test's HTML page has the layout the test gives it, so a point on it is known without asking the page: no
 # margin on the body, and every block placed on a row one line high. Never a selector or a script of the test:
 # the page is in a frame on another origin, where neither reaches it.
-PAGE_AT = (0, 44)  # the page's top-left corner in the window: the frame is under the shell's 2.75rem header and has no border
+PAGE_AT = (
+    0,
+    44,
+)  # the page's top-left corner in the window: the frame is under the shell's 2.75rem header and has no border
 ROW, WIDTH = 40, 600  # the height and the width of a row in pixels; a row ends left of the panel
 
 
@@ -207,7 +242,10 @@ def drag(page: Callable, start: tuple[float, float], end: tuple[float, float]) -
 def shows(row: int, script: str) -> tuple[str, str]:
     """The two blocks of a test page that shows on one row what its script found: an empty row, and the script,
     which writes to `state.textContent`."""
-    return f'<p {placed(row)} id="state"></p>', f'<script>const state = document.getElementById("state")\n{script}</script>'
+    return (
+        f'<p {placed(row)} id="state"></p>',
+        f'<script>const state = document.getElementById("state")\n{script}</script>',
+    )
 
 
 # What a page's script can try so as to post to its shell's server as the user. %s: the ports and names it
@@ -313,15 +351,23 @@ def clipboard_text(page) -> str:
     address = urllib.parse.urlparse(page("get", "cdp-url")["cdpUrl"])
     with socket.create_connection((address.hostname, address.port), timeout=5) as conn:
         key = base64.b64encode(os.urandom(16)).decode()
-        conn.sendall((f"GET {address.path} HTTP/1.1\r\nHost: {address.netloc}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                      f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+        conn.sendall(
+            (
+                f"GET {address.path} HTTP/1.1\r\nHost: {address.netloc}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+            ).encode()
+        )
         stream = conn.makefile("rb")
         assert stream.readline().startswith(b"HTTP/1.1 101")
         while stream.readline() not in (b"\r\n", b""):
             pass
         grant = {"permissions": ["clipboardReadWrite"], "origin": page("eval", "location.origin")["result"]}
-        conn.sendall(fixture_upstream.frame(json.dumps({"id": 1, "method": "Browser.grantPermissions", "params": grant}).encode(),
-                                            mask=os.urandom(4)))
+        conn.sendall(
+            fixture_upstream.frame(
+                json.dumps({"id": 1, "method": "Browser.grantPermissions", "params": grant}).encode(),
+                mask=os.urandom(4),
+            )
+        )
         while got := fixture_upstream.read_frame(stream):
             answer = json.loads(got[1])
             if answer.get("id") == 1:

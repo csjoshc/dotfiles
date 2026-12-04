@@ -7,7 +7,7 @@ import json
 import shutil
 
 import pytest
-from browser_support import click_at, wait_for
+from browser_support import click_at, until, visible
 
 pytestmark = [
     pytest.mark.e2e,
@@ -40,21 +40,26 @@ def test_a_reload_brings_back_the_open_box_with_its_draft_and_the_mode(doc, page
     written = on_disk()
     # Edit on, and a click on "Ship" in the paragraph of lines 6 and 7: the box opens there with
     # the caret on the word, which stands once in the block's text, so typing goes at its start.
-    wait_for(lambda: page("get", "count", "#av-edit")["count"] == 1, "the Edit toggle to mount")
+    until(page, "document.querySelector('#av-edit') !== null", "the Edit toggle to mount", seconds=30)
     page("click", "#av-edit")
-    wait_for(lambda: page("get", "attr", "#av-edit", "aria-pressed")["value"] == "true", "Edit to turn on")
+    until(
+        page,
+        "document.querySelector('#av-edit')?.getAttribute('aria-pressed') === 'true'",
+        "Edit to turn on",
+        seconds=30,
+    )
     selector, word = json.dumps("[data-sourcepos='6:1-7:14']"), json.dumps("Ship")
     point = page("eval", f"{WORD_AT}({selector}, {word})")["result"]
     assert point, "the word Ship was not found in the paragraph of lines 6 and 7"
     click_at(page, point)
-    wait_for(lambda: page("is", "visible", "#av-edit-box")["visible"], "the box to open")
+    visible(page, "#av-edit-box", "the box to open")
     page("keyboard", "type", "Now ")
     assert page("get", "value", "#av-edit-field")["value"] == DRAFT
 
     page("reload")
     wait_for_rev()
-    wait_for(lambda: page("get", "count", "#av-edit-box")["count"] == 1, "the box to return after the reload")
-    wait_for(lambda: page("is", "visible", "#av-edit-box")["visible"], "the box to show")
+    until(page, "document.querySelector('#av-edit-box') !== null", "the box to return after the reload", seconds=30)
+    visible(page, "#av-edit-box", "the box to show")
 
     assert page("get", "attr", "#av-edit", "aria-pressed")["value"] == "true"
     assert page("get", "attr", "#av-edit-field", "aria-label")["value"] == "Source of lines 6-7 of plan.md"
@@ -67,7 +72,7 @@ def reopened_after(page, write):
     has drawn the change or after, and the box must come back the same either way."""
     write()
     page("reload")
-    wait_for(lambda: page("get", "count", "#av-edit-box")["count"] == 1, "the box to return after the reload")
+    until(page, "document.querySelector('#av-edit-box') !== null", "the box to return after the reload", seconds=30)
 
 
 # def test_a_reload_after_an_agent_moved_my_lines_brings_the_box_back_on_their_new_place(

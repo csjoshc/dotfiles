@@ -6,7 +6,7 @@ user's, on the two real toggles. In node, where a page with no doc can be made: 
 import shutil
 
 import pytest
-from browser_support import comment_mode, picking, wait_for
+from browser_support import comment_mode, until
 
 pytestmark = [
     pytest.mark.e2e,
@@ -23,23 +23,52 @@ def editing(page) -> bool:
 def test_the_edit_and_comment_toggles_switch_each_other_off(doc, page):
     # The client is a module script, so its toggle is in the page a moment after the doc, and it takes a
     # press once the client holds the file.
-    wait_for(lambda: page("get", "count", "#av-edit")["count"] == 1, "the Edit toggle to stand in the panel's head")
-    wait_for(
-        lambda: page("get", "attr", "#av-edit", "aria-disabled")["value"] != "true",
+    until(
+        page, "document.querySelector('#av-edit') !== null", "the Edit toggle to stand in the panel's head", seconds=30
+    )
+    until(
+        page,
+        "document.querySelector('#av-edit')?.getAttribute('aria-disabled') !== 'true'",
         "the Edit toggle to take a press",
+        seconds=30,
     )
     assert not editing(page)
 
     comment_mode(page)
-    wait_for(lambda: picking(page), "Comment to turn on")
+    until(
+        page,
+        "document.querySelector('#av-pick')?.getAttribute('aria-pressed') === 'true'",
+        "Comment to turn on",
+        seconds=30,
+    )
 
     page("click", "#av-edit")
-    wait_for(lambda: editing(page), "Edit to turn on")
-    wait_for(lambda: not picking(page), "Comment to turn off as Edit turns on")
+    until(
+        page,
+        "document.querySelector('#av-edit')?.getAttribute('aria-pressed') === 'true'",
+        "Edit to turn on",
+        seconds=30,
+    )
+    until(
+        page,
+        "document.querySelector('#av-pick')?.getAttribute('aria-pressed') !== 'true'",
+        "Comment to turn off as Edit turns on",
+        seconds=30,
+    )
 
     page("click", "#av-pick")
-    wait_for(lambda: picking(page), "Comment to turn on again")
-    wait_for(lambda: not editing(page), "Edit to turn off as Comment turns on")
+    until(
+        page,
+        "document.querySelector('#av-pick')?.getAttribute('aria-pressed') === 'true'",
+        "Comment to turn on again",
+        seconds=30,
+    )
+    until(
+        page,
+        "document.querySelector('#av-edit')?.getAttribute('aria-pressed') !== 'true'",
+        "Edit to turn off as Comment turns on",
+        seconds=30,
+    )
 
 
 # def test_the_head_fits_both_toggles(doc, page, show, tmp_path):

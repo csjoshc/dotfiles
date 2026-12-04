@@ -6,7 +6,7 @@ their own lines, and a tab whose lines the other saved over shows that text besi
 import shutil
 
 import pytest
-from browser_support import wait_for
+from browser_support import until, wait_for
 from ui_live_test import LAST, MINE, change_the_first_paragraph, edit_on, plan, seen
 
 pytestmark = [
@@ -29,7 +29,7 @@ def second_tab(page):
     url = page("get", "url")["url"]
     [first] = tabs(page)
     page("tab", "new", url)
-    wait_for(lambda: page("get", "count", "#av-edit")["count"] == 1, "the doc to open in the second tab")
+    until(page, "document.querySelector('#av-edit') !== null", "the doc to open in the second tab", seconds=30)
     return first
 
 
@@ -45,7 +45,12 @@ def test_a_tab_closed_with_a_box_open_leaves_the_file_as_it_was_and_the_doc_open
     assert len(tabs(page)) == 1
     wait_for_rev()
     # The draft went with its tab: here Edit is off, no box stands, and nothing reached the file.
-    wait_for(lambda: page("get", "attr", "#av-edit", "aria-disabled")["value"] != "true", "Edit to take a press")
+    until(
+        page,
+        "document.querySelector('#av-edit')?.getAttribute('aria-disabled') !== 'true'",
+        "Edit to take a press",
+        seconds=30,
+    )
     assert page("get", "attr", "#av-edit", "aria-pressed")["value"] == "false"
     assert seen(page) == {"notice": None, "box": None}
     assert on_disk() == written

@@ -3,11 +3,12 @@ turns Edit on, Tab reaches a block, Enter opens its box, Ctrl+Enter saves it, Es
 question that follows is answered by keys. The keyboard comes back to the block each time the box
 closes. The page asks for nothing under `/web/`: a doc's editor is the page's own modules."""
 
+import json
 import shutil
 
 import pytest
-from browser_support import wait_for
-from ui_live_test import LAST, OLD, plan, seen
+from browser_support import until, wait_for
+from ui_live_test import LAST, OLD, SEEN, plan
 
 pytestmark = [
     pytest.mark.e2e,
@@ -35,15 +36,32 @@ def tab_to(page, sourcepos):
 
 def edit_by_keys(page):
     """`e` for Edit, Tab to the first paragraph, Enter for its box."""
-    wait_for(lambda: page("get", "attr", "#av-edit", "aria-disabled")["value"] != "true", "Edit to take a key")
+    until(
+        page,
+        "document.querySelector('#av-edit')?.getAttribute('aria-disabled') !== 'true'",
+        "Edit to take a key",
+        seconds=30,
+    )
     page("press", "e")
-    wait_for(lambda: page("get", "attr", "#av-edit", "aria-pressed")["value"] == "true", "Edit to turn on")
+    until(
+        page,
+        "document.querySelector('#av-edit')?.getAttribute('aria-pressed') === 'true'",
+        "Edit to turn on",
+        seconds=30,
+    )
     tab_to(page, FIRST)
     page("press", "Enter")
-    wait_for(lambda: focused(page)[0] == "av-edit-field", "the box to open with the keyboard in its field")
+    until(
+        page,
+        "document.activeElement.id === 'av-edit-field'",
+        "the box to open with the keyboard in its field",
+        seconds=30,
+    )
 
 
-def test_a_block_is_opened_edited_and_saved_by_keys_alone_and_nothing_is_asked_under_web(doc, page, on_disk, wait_for_rev):
+def test_a_block_is_opened_edited_and_saved_by_keys_alone_and_nothing_is_asked_under_web(
+    doc, page, on_disk, wait_for_rev
+):
     page("network", "requests", "--clear")
     edit_by_keys(page)
     # The box opens with the caret at the start of its text.
@@ -53,8 +71,15 @@ def test_a_block_is_opened_edited_and_saved_by_keys_alone_and_nothing_is_asked_u
     saved = plan("Now " + OLD, LAST)
     wait_for(lambda: on_disk() == saved.encode(), "the save to reach the file")
     wait_for_rev()
-    wait_for(lambda: seen(page) == {"notice": "Saved lines 6-7", "box": None}, "the box to close as saved")
-    wait_for(lambda: focused(page)[1] == FIRST, "the keyboard to come back to the saved block")
+    until(
+        page, f"({SEEN}).notice === 'Saved lines 6-7' && ({SEEN}).box === null", "the box to close as saved", seconds=30
+    )
+    until(
+        page,
+        f"document.activeElement.getAttribute('data-sourcepos') === {json.dumps(FIRST)}",
+        "the keyboard to come back to the saved block",
+        seconds=30,
+    )
 
     asked = [request["url"] for request in page("network", "requests")["requests"]]
     assert any(url.endswith("/save") for url in asked), asked

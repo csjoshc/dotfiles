@@ -5,7 +5,7 @@ the doc's."""
 import shutil
 
 import pytest
-from browser_support import add_comment, comment_mode, drag, wait_for
+from browser_support import add_comment, comment_mode, drag, until
 from ui_live_test import change_the_first_paragraph, edit_on
 
 pytestmark = [
@@ -32,7 +32,7 @@ def test_a_comment_beside_an_open_box_quotes_only_the_docs_text(doc, page):
     across = strong["y"] + strong["height"] / 2
     drag(page, (strong["x"], across), (strong["x"] + strong["width"], across))
     add_comment(page, "who reviews?")
-    wait_for(lambda: len(page("eval", DRAFTED)["result"]) == 1, "the comment to be drafted")
+    until(page, f"({DRAFTED}).length === 1", "the comment to be drafted", seconds=30)
     [args] = page("eval", DRAFTED)["result"]
     assert args["selection"] == "beta"
     quoted = args["prefix"] + args["selection"] + args["suffix"]

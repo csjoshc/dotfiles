@@ -11,7 +11,7 @@ import urllib.parse
 
 import pytest
 from avlib import deliver
-from browser_support import wait_for
+from browser_support import until, visible
 
 pytestmark = [
     pytest.mark.e2e,
@@ -195,9 +195,11 @@ def edit_on(page, wait_for_rev, rev=None):
     page("eval", f"sessionStorage.setItem({json.dumps(key)}, {json.dumps(stored)})")
     page("reload")
     wait_for_rev(rev)
-    wait_for(
-        lambda: "can-edit" in (page("get", "attr", ".av-doc", "class")["value"] or ""),
+    until(
+        page,
+        "document.querySelector('.av-doc')?.classList.contains('can-edit') === true",
         "the doc to carry the class that says Edit is on",
+        seconds=30,
     )
     return key
 
@@ -233,7 +235,7 @@ def own_store(page, wait_for_rev, doc):
           return true
         }})()""",
     )
-    wait_for(lambda: result(page, "window.mounted") is True, "the view to mount on the test's store")
+    until(page, "window.mounted === true", "the view to mount on the test's store", seconds=30)
 
 
 def send(page, *actions):
@@ -264,10 +266,21 @@ def click_word(page, selector, word):
     click_at(page, *result(page, f"{WORD_AT}({json.dumps(selector)}, {json.dumps(word)})"))
 
 
+# The link's box lies at the block's top right: past its right edge, level with its top.
+AT_TOP_RIGHT = """((selector) => {
+  const link = document.querySelector("#av-edit-link").getBoundingClientRect()
+  const block = document.querySelector(selector).getBoundingClientRect()
+  const past = link.left - block.right
+  return 0 <= past && past <= 12 && Math.abs(link.top - block.top) <= 2
+})"""
+
+
+def at_top_right(block):
+    return f"{AT_TOP_RIGHT}({json.dumps(block)})"
+
+
 def link_at_top_right(page, block):
-    """The link's box lies at the block's top right: past its right edge, level with its top."""
-    link, block_box = page("get", "box", "#av-edit-link"), page("get", "box", block)
-    return 0 <= link["x"] - (block_box["x"] + block_box["width"]) <= 12 and abs(link["y"] - block_box["y"]) <= 2
+    return result(page, at_top_right(block))
 
 
 def test_with_edit_on_a_block_shows_a_link_to_its_first_line_in_vs_code(doc, wait_for_rev, page):
@@ -276,18 +289,20 @@ def test_with_edit_on_a_block_shows_a_link_to_its_first_line_in_vs_code(doc, wai
     # The paragraph on lines 6 and 7, and the one on line 9 of the doc's file.
     first, second = ".av-doc p", ".av-doc p + p"
     page("hover", first)
-    wait_for(lambda: page("is", "visible", "#av-edit-link")["visible"], "the block's link to show")
+    visible(page, "#av-edit-link", "the block's link to show")
     href = page("get", "attr", "#av-edit-link", "href")["value"]
     assert href == f"vscode://file{deliver.canonical(str(doc))}:6"
 
-    wait_for(lambda: link_at_top_right(page, first), "the link to lie at the block's top right")
+    until(page, at_top_right(first), "the link to lie at the block's top right", seconds=30)
 
     page("focus", second)
-    wait_for(
-        lambda: page("get", "attr", "#av-edit-link", "href")["value"].endswith(":9"),
+    until(
+        page,
+        "document.querySelector('#av-edit-link')?.getAttribute('href')?.endsWith(':9') === true",
         "the link to name the focused block's first line",
+        seconds=30,
     )
-    wait_for(lambda: link_at_top_right(page, second), "the link to lie at the focused block's top right")
+    until(page, at_top_right(second), "the link to lie at the focused block's top right", seconds=30)
 
 
 # def test_the_link_of_a_block_lies_over_no_line_of_text_in_a_narrow_and_a_wide_window(

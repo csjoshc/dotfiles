@@ -21,15 +21,19 @@ opens it with `show` and `page`.
 """
 
 import hashlib
+import json
 import os
+import threading
 from pathlib import Path
 
 import pytest
-from browser_support import wait_for
+from browser_support import until
 
 # The text of the doc on disk: the file of the comments-on-a-doc tests, so a test points at a
 # block on lines 6 and 7 or one on line 9 without writing a file of its own.
-TEXT = "---\ntitle: plan\n---\n# Plan\n\nShip the `alpha` step first,\nthen the rest.\n\nThen review the **beta** step.\n"
+TEXT = (
+    "---\ntitle: plan\n---\n# Plan\n\nShip the `alpha` step first,\nthen the rest.\n\nThen review the **beta** step.\n"
+)
 
 
 def _rev(path: Path) -> str:
@@ -48,18 +52,30 @@ def doc(show, page, tmp_path):
     path.write_text(TEXT)
     page("open", show(path))
     # The page carries `data-rev` from its load, so only a draw tells that the watcher has started.
-    page("eval", """(() => {
+    page(
+        "eval",
+        """(() => {
       window.docFollowed = false
       document.addEventListener("av:doc", () => { window.docFollowed = true }, { once: true })
       return true
-    })()""")
+    })()""",
+    )
 
-    def followed():
-        # One more mtime: no event is sent until the watcher's first pass has seen the file.
+    # One more mtime per look: no event is sent until the watcher's first pass has seen the file.
+    stop = threading.Event()
+
+    def touch():
         os.utime(path, None)
-        return page("eval", "window.docFollowed")["result"]
+        while not stop.wait(0.2):
+            os.utime(path, None)
 
-    wait_for(followed, "the shell to tell of its first draw of the doc")
+    touching = threading.Thread(target=touch, daemon=True)
+    touching.start()
+    try:
+        until(page, "window.docFollowed === true", "the shell to tell of its first draw of the doc", seconds=30)
+    finally:
+        stop.set()
+        touching.join()
     return path
 
 
@@ -88,9 +104,11 @@ def wait_for_rev(doc, page):
 
     def wait(rev=None):
         wanted = rev or _rev(doc)
-        wait_for(
-            lambda: page("get", "attr", ".av-doc", "data-rev")["value"] == wanted,
+        until(
+            page,
+            f"document.querySelector('.av-doc')?.getAttribute('data-rev') === {json.dumps(wanted)}",
             f"the doc's root to carry revision {wanted[:12]}",
+            seconds=30,
         )
         return wanted
 
