@@ -19,6 +19,8 @@ releases it before its cleanup, and a staged terminal command holds it only once
 Before submitting, the refs are read again: a base or head that moved since the check invalidates it.
 The merge call pins the head (`--match-head-commit`); GitHub has no expected-base parameter, so a web
 merge or a merge from another machine can still race this one.
+Started from a terminal, it hands that terminal to gh, so `git/gh-guard.sh` can ask for the pull's number
+and the answer is read back from the pull; captured, the guard would refuse the submission.
 
 A durable marker per repository and base records a submission until its outcome is known. A marker left
 by a lost answer or an interrupted request blocks every later managed merge for that base until gh says
@@ -286,20 +288,40 @@ def refusals(found: Check, project: Path, directory: Path | None = None) -> list
         + isolated(project, found, where).replace("\n", "\n  ")]
 
 
+def on_terminal() -> bool:
+    """Whether gh-guard's typed merge confirmation can be answered on this process's own terminal."""
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
 def submit(project: Path, pr: str, base: str, head: str) -> Result:
     """The head-pinned merge call itself; a lost or ambiguous answer keeps the marker that blocks."""
     number = pr.lstrip("#")
     if not number.isdigit():
         return Result(False, "a managed merge names the number of the pull request")
+    args = ["pr", "merge", number, "--merge", "--match-head-commit", head]
+    terminal = on_terminal()
     try:
-        proc = gh(project, "pr", "merge", number, "--merge", "--match-head-commit", head)
+        if terminal:
+            # gh-guard.sh confirms a merge only on a terminal it can prompt on: gh keeps this one, so
+            # the typed answer works, and the outcome is read from the pull, not a captured stdout.
+            code = subprocess.run(["gh", *args], cwd=str(project), timeout=GH_TIMEOUT).returncode
+            said = ""
+        else:
+            proc = gh(project, *args)
+            code, said = proc.returncode, (proc.stdout.strip() or proc.stderr.strip())[:500]
     except subprocess.TimeoutExpired:
         return Result(False, f"gh did not answer within {GH_TIMEOUT} seconds: it is not known whether "
                              f"pull request #{number} merged. Check it before trying again")
     except OSError as e:
         return Result(False, f"gh could not be started: {e.strerror or e}")
-    said = (proc.stdout.strip() or proc.stderr.strip())[:500]
-    return Result(not proc.returncode, said or f"gh exited {proc.returncode}")
+    if code == 0:
+        return Result(True, said or f"merged pull request #{number}")
+    if not terminal:
+        return Result(False, said or f"gh exited {code}")
+    state = pull_state(project, pr)
+    if state == "MERGED":
+        return Result(True, f"pull request #{number} is merged")
+    return Result(False, f"gh exited {code} and pull request #{number} is {state or 'in an unknown state'}")
 
 
 def pull_state(project: Path, pr: str) -> str:

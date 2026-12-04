@@ -107,6 +107,46 @@ def test_gh_runs_in_the_checkout_and_never_passes_the_git_only_flag(repo, monkey
     assert calls[-1][1] == f"pr merge 7 --merge --match-head-commit {repo['head']}"
 
 
+def fake_merge(repo: dict, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, state: str) -> list[dict]:
+    """A gh that answers `pr view` with `state` and fails the merge, as a lost answer would."""
+    fake = tmp_path / "bin" / "gh"
+    fake.parent.mkdir()
+    fake.write_text(
+        "#!/bin/sh\n"
+        'case "$1 $2" in\n'
+        f'  "pr view") echo {state};;\n'
+        '  "pr merge") echo "answer lost" >&2; exit 1;;\n'
+        "esac\n"
+    )
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake.parent}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(managed, "on_terminal", lambda: True)
+    calls: list[dict] = []
+    real_run = subprocess.run
+
+    def recording(*args, **kwargs):
+        if list(args[0][:3]) == ["gh", "pr", "merge"]:
+            calls.append(kwargs)
+        return real_run(*args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", recording)
+    return calls
+
+
+def test_terminal_merge_lets_gh_keep_the_terminal_and_reads_the_pull(repo, monkeypatch, tmp_path):
+    """gh-guard asks for the number on a terminal: from one, gh keeps this terminal and the pull answers."""
+    calls = fake_merge(repo, monkeypatch, tmp_path, "MERGED")
+    outcome = managed.submit(repo["root"], "7", "main", repo["head"])
+    assert outcome.merged, outcome.said
+    assert len(calls) == 1 and not calls[0].get("capture_output") and "stdout" not in calls[0]
+
+
+def test_terminal_merge_reports_a_pull_that_did_not_merge(repo, monkeypatch, tmp_path):
+    """A refused or failed terminal merge stays unmerged, and says which state the pull is in."""
+    fake_merge(repo, monkeypatch, tmp_path, "OPEN")
+    outcome = managed.submit(repo["root"], "7", "main", repo["head"])
+    assert not outcome.merged and "OPEN" in outcome.said
+
 def test_candidate_reuses_passing_inputs_across_base_advance(repo, monkeypatch):
     pass_record(repo["root"], "src/app.py")
     moved = advance_base(repo)
