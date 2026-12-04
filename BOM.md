@@ -155,6 +155,9 @@ Antigravity is retired; do not install it or create its profiles.
   Follow the [disk failure recovery steps](docs/linux-native.md#rebuild-after-a-disk-failure) if the Pi is lost.
 - On the Mac, configure the Pi with `dt remote`, run `dt remote --check '<board-url>'` for both AV ports and open the Rex **Pi 400** profile.
   Record the [Pi acceptance checks](docs/linux-pi-host.md#acceptance-on-the-pi), including tool calls, reconnect, power recovery and memory with two agents.
+- Optional: a 2.1 GHz CPU overclock, verified on this board ([procedure](docs/linux-native.md#overclock-optional)).
+  `arm_freq=2100` and `over_voltage_delta=25000` at the end of `/boot/firmware/config.txt`, with `over_voltage=0` and `force_turbo=0` so automatic voltage scaling stays on and the warranty bit stays clear.
+  Back the file up first; the firmware reads it at boot, and a host with no `arm_freq` there is stock, which is also valid.
 
 ## Links
 
