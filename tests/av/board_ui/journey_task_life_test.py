@@ -20,9 +20,6 @@ from avlib import acp, act, board, core, passkey, pulls, views
 from avlib.board import joined
 from avlib.routes import board_stream, shell
 from board_ui_support import (
-    attr_of as _attr,
-)
-from board_ui_support import (
     in_page as _in_page,
 )
 from board_ui_support import (
@@ -154,29 +151,49 @@ def _in_view(page, element_id: str) -> bool:
     )
 
 
+def _badge_expr() -> str:
+    """The expression that reads the header's Needs you count, "" while it shows none."""
+    return "document.querySelector('#header-needs-you .tool-count')?.textContent ?? ''"
+
+
 def _badge(page) -> str:
     """What the header's Needs you count reads, "" while it shows none."""
-    return _js(page, "document.querySelector('#header-needs-you .tool-count')?.textContent ?? ''")
+    return _js(page, _badge_expr())
+
+
+def _chip_expr(drawer: str) -> str:
+    """The expression that reads the label the drawer's head shows for its task."""
+    return f"document.querySelector('#{drawer}-head .drawer-chip')?.textContent ?? ''"
 
 
 def _chip(page, drawer: str) -> str:
     """The label the drawer's head shows for its task."""
-    return _js(page, f"document.querySelector('#{drawer}-head .drawer-chip')?.textContent ?? ''")
+    return _js(page, _chip_expr(drawer))
+
+
+def _buttons_expr(inside: str) -> str:
+    """The expression that reads the action buttons inside one part of the drawer, in order: each
+    one's words and whether it is the filled one."""
+    return (
+        f"[...document.querySelectorAll({json.dumps(inside + ' .action-button')})].map((el) =>"
+        " [el.querySelector('.action-label').textContent, el.dataset.variant === 'primary'])"
+    )
 
 
 def _buttons(page, inside: str) -> list[list]:
     """The action buttons inside one part of the drawer, in order: each one's words and whether it
     is the filled one."""
-    return _js(
-        page,
-        f"[...document.querySelectorAll({json.dumps(inside + ' .action-button')})].map((el) =>"
-        " [el.querySelector('.action-label').textContent, el.dataset.variant === 'primary'])",
-    )
+    return _js(page, _buttons_expr(inside))
+
+
+def _offers_expr(drawer: str) -> str:
+    """The expression that reads the words of the action bar's buttons, in order."""
+    return f"{_buttons_expr(f'#{drawer}-actions')}.map(([words]) => words)"
 
 
 def _offers(page, drawer: str) -> list[str]:
     """The words of the action bar's buttons, in order."""
-    return [words for words, _ in _buttons(page, f"#{drawer}-actions")]
+    return _js(page, _offers_expr(drawer))
 
 
 def _filled(page, drawer: str) -> list[str]:
@@ -357,7 +374,12 @@ def _unfold_done(page) -> None:
     the open drawer can sit over it, so the press goes through the page."""
     fold = until(page, "document.querySelector('.col-fold')?.id", "a card hidden in Done", seconds=30)
     _js(page, f"document.getElementById({json.dumps(fold)}).click()")
-    wait_for(lambda: _attr(page, fold, "aria-expanded") == "true", "Done to unfold")
+    until(
+        page,
+        f"document.getElementById({json.dumps(fold)})?.getAttribute('aria-expanded') === 'true'",
+        "Done to unfold",
+        seconds=30,
+    )
 
 
 def _open(page, short: str) -> str:
@@ -416,9 +438,20 @@ def _merge(page, drawer: str) -> None:
 
 def _close_dialog(page, name: str, said: str) -> None:
     """Wait for the dialog to say what the server answered, then close it with its one button."""
-    wait_for(lambda: said in _text(page, f"confirm-{name}-said"), f"the {name} dialog to say {said!r}")
+    until(
+        page,
+        f"(document.getElementById({json.dumps(f'confirm-{name}-said')})?.textContent ?? '')"
+        f".includes({json.dumps(said)})",
+        f"the {name} dialog to say {said!r}",
+        seconds=30,
+    )
     page("click", f"#confirm-{name}-keep")
-    wait_for(lambda: not _in_page(page, f"confirm-{name}"), f"the {name} dialog to close")
+    until(
+        page,
+        f"document.getElementById({json.dumps(f'confirm-{name}')}) === null",
+        f"the {name} dialog to close",
+        seconds=30,
+    )
 
 
 # One task from Ready to Done, with its drawer open the whole way.
@@ -522,12 +555,17 @@ def _starts(life) -> None:
     life.seed.until("the agent is starting", lambda: life.status() == "starting")
     # Its agent is slow to open a session: the board's next look shows the task Starting.
     _watched(life.repo)
-    wait_for(lambda: _chip(page, drawer) == "Starting", "the chip to read Starting")
+    until(page, f"{_chip_expr(drawer)} === 'Starting'", "the chip to read Starting", seconds=30)
     _lands(life, "working", "starting")
     life.session.set()
-    wait_for(lambda: _chip(page, drawer) == "Working", "the chip to read Working")
+    until(page, f"{_chip_expr(drawer)} === 'Working'", "the chip to read Working", seconds=30)
     _lands(life, "working", "working")
-    wait_for(lambda: {"Reply", "Stop"} <= set(_offers(page, drawer)), "the bar to offer Reply and Stop")
+    until(
+        page,
+        f"['Reply', 'Stop'].every((word) => {_offers_expr(drawer)}.includes(word))",
+        "the bar to offer Reply and Stop",
+        seconds=30,
+    )
     assert [(body["verb"], body["harness"]) for body in life.posts.made("/act")] == [("start", "codex")]
     assert life.repo.tracker.bd.beads[life.bead]["status"] == "in_progress"
     assert life.fake.prompts()[0].startswith(f"Task {life.bead}: {TITLE}")
@@ -537,7 +575,12 @@ def _shows_its_tool_call(life) -> None:
     page = life.page
     life.gates["runs a command"].set()
     _hover(page, life.short)
-    wait_for(lambda: (_summary(page, life.short) or {}).get("line") == "Running a command", "the summary's line")
+    until(
+        page,
+        f"({_summary_contents(life.short)})?.line === 'Running a command'",
+        "the summary's line",
+        seconds=30,
+    )
     _leave(page, life.short)
     _in_feed(page, life.drawer, "tool", f"execute · {COMMAND} · in progress")
     assert len(_lines(page, life.drawer, "tool")) == 1
@@ -550,13 +593,18 @@ def _asks_a_permission(life) -> None:
 
     life.gates["asks a permission"].set()
     _lands(life, "needs_you", "needs_you")
-    wait_for(lambda: _badge(page) == "1", "the header's count to read 1")
+    until(page, f"{_badge_expr()} === '1'", "the header's count to read 1", seconds=30)
     assert _js(page, "document.title") == "(1) Board"
-    wait_for(lambda: _in_page(page, f"{drawer}-action-allow"), "the permission card in the open drawer")
+    until(
+        page,
+        f"document.getElementById({json.dumps(drawer + '-action-allow')}) !== null",
+        "the permission card in the open drawer",
+        seconds=30,
+    )
     assert _in_view(page, f"{drawer}-permission-shown") and _in_view(page, f"{drawer}-action-allow")
     assert ASKED in _text(page, f"{drawer}-permission-shown")
     assert [words for words, _ in _buttons(page, f"#{drawer}-permission")] == ["Allow once", "Deny"]
-    wait_for(lambda: _notified(page), "the notification")
+    until(page, "(window.__notifications ?? []).length > 0", "the notification", seconds=30)
     assert _notified(page) == [{"tag": life.uid, "closed": False}]
 
 
@@ -566,9 +614,14 @@ def _is_allowed_once(life) -> None:
     armed(page, f"{drawer}-action-allow")
     page("click", f"#{drawer}-action-allow")
     _lands(life, "working", "working")
-    wait_for(lambda: not _in_page(page, f"{drawer}-permission-shown"), "the permission card to go")
+    until(
+        page,
+        f"document.getElementById({json.dumps(drawer + '-permission-shown')}) === null",
+        "the permission card to go",
+        seconds=30,
+    )
     assert not _in_page(page, f"{drawer}-action-allow") and not _in_page(page, f"{drawer}-action-deny")
-    wait_for(lambda: _badge(page) == "", "the header's count to go")
+    until(page, f"{_badge_expr()} === ''", "the header's count to go", seconds=30)
     assert _js(page, "document.title") == "Board"
     _in_feed(page, drawer, "permission", "allowed")
     assert life.fake.answer_to(asked) == ALLOWED
@@ -609,7 +662,12 @@ def _opens_a_pull_request(life) -> None:
     life.gates["opens a pull request"].set()
     _lands(life, "in_review", "in_review")
     link = f"document.querySelector('#{drawer}-fields a')"
-    wait_for(lambda: _js(page, f"{link}?.href ?? ''") == PULL["url"], "the drawer to link the pull request")
+    until(
+        page,
+        f"{link}?.href === {json.dumps(PULL['url'])}",
+        "the drawer to link the pull request",
+        seconds=30,
+    )
     assert _js(page, f"{link}.textContent") == f"#{PULL['number']}"
     assert _chip(page, drawer) == "In review"
     assert _offers(page, drawer)[0] == "Merge" and _filled(page, drawer) == ["Merge"]
