@@ -479,6 +479,34 @@ def scoped(scoped_template, tmp_path):
 #         assert has_line(r"^usage: tests/run\.sh ", result.stdout) and "--changed" not in result.stdout, result.stdout
 
 
+def fs_answer(repo: Path, fs: str) -> None:
+    """What run.sh reads for the repo root: `stat -f -c %T`, answered as fs."""
+    stat = repo.parent / "bin" / "stat"
+    stat.write_text(f"#!/bin/sh\necho {fs}\n")
+    stat.chmod(0o755)
+
+
+@pytest.mark.parametrize("fs", ["v9fs", "drvfs"], ids=["wsl2", "wsl1"])
+def test_a_checkout_on_a_windows_drive_is_refused_before_any_suite(scoped, fs):
+    # drvfs crosses the VM boundary per file: the same fast tier took 62.7 s there and 20.2 s on ext4, so a time
+    # measured there is the mount's, not the suite's.
+    repo, run_sh = scoped
+    fs_answer(repo, fs)
+    result, uv_calls = run_sh("--bootstrap")
+    assert result.returncode == 2, result.stdout
+    assert uv_calls == {}, "a refused run started a suite"
+    assert f"refused: {repo} is on a Windows drive ({fs})" in result.stdout, result.stdout
+    assert "~/dotfiles" in result.stdout
+
+
+def test_a_checkout_on_the_linux_filesystem_runs(scoped):
+    repo, run_sh = scoped
+    fs_answer(repo, "ext2/ext3")
+    result, uv_calls = run_sh("--bootstrap")
+    assert has_line(r"^pass bootstrap [0-9]+s$", result.stdout), result.stdout
+    assert list(uv_calls) == ["bootstrap"], result.stdout
+
+
 def suites_run_serial() -> bool:
     """What tests/run.sh decides from /proc/meminfo: under 6 GiB the suites run in turn."""
     try:
