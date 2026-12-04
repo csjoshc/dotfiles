@@ -16,7 +16,7 @@ import urllib.parse
 
 import fixture_upstream
 import pytest
-from browser_support import wait_for
+from browser_support import until, visible
 from controls_support import each_view, readable
 
 pytestmark = [
@@ -38,12 +38,20 @@ def open_box(page, wait_for_rev, lines, was):
     signed = urllib.parse.urlsplit(page("get", "url")["url"]).path.split("/")[2]
     box = {"lines": lines, "was": was, "draft": was, "phase": "open", "from": None, "said": None, "disk": None}
     kept = json.dumps({"mode": {"name": "edit"}, "block": box})
-    page("eval", f"(() => {{ sessionStorage.setItem({json.dumps('av-edit:' + signed)}, {json.dumps(kept)}); return true }})()")
+    page(
+        "eval",
+        f"(() => {{ sessionStorage.setItem({json.dumps('av-edit:' + signed)}, {json.dumps(kept)}); return true }})()",
+    )
     page("reload")
     wait_for_rev()
-    wait_for(lambda: page("get", "count", "#av-edit-box")["count"] == 1, "the box to return after the reload")
-    wait_for(lambda: page("is", "visible", "#av-edit-box")["visible"], "the box to show")
-    wait_for(lambda: page("get", "value", "#av-edit-field")["value"] == was, f"the box's field to hold lines {lines}")
+    until(page, "document.querySelector('#av-edit-box') !== null", "the box to return after the reload", seconds=30)
+    visible(page, "#av-edit-box", "the box to show")
+    until(
+        page,
+        f"document.querySelector('#av-edit-field')?.value === {json.dumps(was)}",
+        f"the box's field to hold lines {lines}",
+        seconds=30,
+    )
 
 
 def test_the_editor_link_is_readable_on_its_own_background(doc, page, wait_for_rev):
@@ -145,8 +153,12 @@ def chord(page, command):
     url = page("get", "url")["url"]
     with socket.create_connection((address.hostname, address.port), timeout=20) as conn:
         hello = base64.b64encode(os.urandom(16)).decode()
-        conn.sendall((f"GET {address.path} HTTP/1.1\r\nHost: {address.netloc}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                      f"Sec-WebSocket-Key: {hello}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+        conn.sendall(
+            (
+                f"GET {address.path} HTTP/1.1\r\nHost: {address.netloc}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                f"Sec-WebSocket-Key: {hello}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+            ).encode()
+        )
         stream = conn.makefile("rb")
         assert stream.readline().startswith(b"HTTP/1.1 101")
         while stream.readline() not in (b"\r\n", b""):
@@ -167,7 +179,9 @@ def chord(page, command):
 
         [tab] = [t for t in call("Target.getTargets", {})["targetInfos"] if t["type"] == "page" and t["url"] == url]
         session = call("Target.attachToTarget", {"targetId": tab["targetId"], "flatten": True})["sessionId"]
-        call("Input.dispatchKeyEvent", {"type": "rawKeyDown", **key, **({"commands": [command]} if mac else {})}, session)
+        call(
+            "Input.dispatchKeyEvent", {"type": "rawKeyDown", **key, **({"commands": [command]} if mac else {})}, session
+        )
         call("Input.dispatchKeyEvent", {"type": "keyUp", **key}, session)
 
 

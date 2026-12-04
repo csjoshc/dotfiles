@@ -6,8 +6,8 @@ keyboard's ring and reading at WCAG AA, in both themes at 375 and 1280 px."""
 import shutil
 
 import pytest
-from browser_support import wait_for
-from ui_live_test import LAST, MINE, box, change_the_first_paragraph, edit_on, plan
+from browser_support import until, wait_for
+from ui_live_test import LAST, MINE, SEEN, change_the_first_paragraph, edit_on, plan
 
 pytestmark = [
     pytest.mark.e2e,
@@ -38,7 +38,12 @@ def narrow(page, panel=False):
     """A window 375 px wide, where the panel opens folded; `panel` opens it as a user opens it there."""
     page("set", "viewport", "375", "800")
     page("eval", "new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(() => drawn(true))))")
-    wait_for(lambda: page("get", "attr", "#av-fold", "aria-expanded")["value"] == "false", "the panel to fold")
+    until(
+        page,
+        "document.querySelector('#av-fold')?.getAttribute('aria-expanded') === 'false'",
+        "the panel to fold",
+        seconds=30,
+    )
     if panel:
         page("click", "#av-fold")
 
@@ -53,9 +58,14 @@ def test_at_375_px_a_block_is_edited_and_saved_and_the_box_fits_the_window(doc, 
     page("click", "#av-edit-save")
     wait_for(lambda: on_disk() == plan(MINE, LAST).encode(), "the save to reach the file")
     wait_for_rev()
-    wait_for(lambda: box(page) == {}, "the box to close")
+    until(page, f"({SEEN}).box === null", "the box to close", seconds=30)
     # The status line is in the folded panel; the saved block's tint says it in the doc.
-    wait_for(lambda: page("get", "count", ".av-doc .saved[data-sourcepos^='6:']")["count"] == 1, "the saved block's tint")
+    until(
+        page,
+        "document.querySelectorAll(\".av-doc .saved[data-sourcepos^='6:']\").length === 1",
+        "the saved block's tint",
+        seconds=30,
+    )
 
 
 # def test_at_375_px_a_box_whose_lines_changed_on_disk_shows_both_texts_and_its_choices_in_the_window(

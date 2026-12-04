@@ -13,7 +13,7 @@ import json
 import shutil
 
 import pytest
-from browser_support import wait_for
+from browser_support import until, wait_for
 
 pytestmark = [
     pytest.mark.e2e,
@@ -123,24 +123,41 @@ def edit_on(page, press=("click", "#av-edit")):
     """Turn Edit on as the user does: a press on the toggle, or the key."""
     # The client is a module script, so its toggle is in the page a moment after the doc, and it
     # takes a press once the client holds the file.
-    wait_for(lambda: page("get", "count", "#av-edit")["count"] == 1, "the Edit toggle to stand in the panel's head")
-    wait_for(
-        lambda: page("get", "attr", "#av-edit", "aria-disabled")["value"] != "true", "the Edit toggle to take a press"
+    until(
+        page, "document.querySelector('#av-edit') !== null", "the Edit toggle to stand in the panel's head", seconds=30
+    )
+    until(
+        page,
+        "document.querySelector('#av-edit')?.getAttribute('aria-disabled') !== 'true'",
+        "the Edit toggle to take a press",
+        seconds=30,
     )
     page(*press)
-    wait_for(lambda: page("get", "attr", "#av-edit", "aria-pressed")["value"] == "true", "Edit to turn on")
+    until(
+        page,
+        "document.querySelector('#av-edit')?.getAttribute('aria-pressed') === 'true'",
+        "Edit to turn on",
+        seconds=30,
+    )
 
 
 def change_the_first_paragraph(page):
     """Open the paragraph of lines 6 and 7 with a click on its word `alpha`, and type before that
     word: the box then holds a change of mine."""
     page("click", ".av-doc p code")
-    wait_for(
-        lambda: page("eval", "document.activeElement.id")["result"] == "av-edit-field",
+    until(
+        page,
+        "document.activeElement.id === 'av-edit-field'",
         "the box to open with the keyboard in its field",
+        seconds=30,
     )
     page("keyboard", "type", "new ")
-    wait_for(lambda: page("get", "value", "#av-edit-field")["value"] == MINE, "the field to hold what I typed")
+    until(
+        page,
+        f"document.querySelector('#av-edit-field')?.value === {json.dumps(MINE)}",
+        "the field to hold what I typed",
+        seconds=30,
+    )
 
 
 def test_a_box_whose_lines_change_on_disk_shows_both_texts_and_writes_nothing_until_i_choose(
@@ -153,7 +170,7 @@ def test_a_box_whose_lines_change_on_disk_shows_both_texts_and_writes_nothing_un
     # An agent rewrites lines 6 and 7, and leaves every other line as it was.
     written = plan(THEIRS, LAST)
     wait_for_rev(agent_writes(written))
-    wait_for(lambda: box(page).get("disk") == THEIRS, "the box to show the text on disk")
+    until(page, f"({SEEN}).box?.disk === {json.dumps(THEIRS)}", "the box to show the text on disk", seconds=30)
 
     # The box says so, shows the text on disk beside mine and offers the two choices; Save waits
     # for my choice, and nothing says the lines were saved.

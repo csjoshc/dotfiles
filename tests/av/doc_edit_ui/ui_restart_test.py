@@ -7,8 +7,8 @@ presses the page's own controls and asserts what the box and the status line say
 import shutil
 
 import pytest
-from browser_support import wait_for
-from ui_live_test import LAST, MINE, box, change_the_first_paragraph, edit_on, plan, seen
+from browser_support import until, visible, wait_for
+from ui_live_test import LAST, MINE, SEEN, box, change_the_first_paragraph, edit_on, plan
 
 pytestmark = [
     pytest.mark.e2e,
@@ -38,8 +38,8 @@ def reloaded(page, act):
 
 def box_back(page):
     """Wait for the box to stand in the page again, after a load of the page."""
-    wait_for(lambda: page("get", "count", "#av-edit-box")["count"] == 1, "the box to come back")
-    wait_for(lambda: page("is", "visible", "#av-edit-box")["visible"], "the box to show")
+    until(page, "document.querySelector('#av-edit-box') !== null", "the box to come back", seconds=30)
+    visible(page, "#av-edit-box", "the box to show")
 
 
 def test_a_server_restart_brings_back_the_box_with_my_text_and_a_save_after_it_lands(
@@ -59,7 +59,9 @@ def test_a_server_restart_brings_back_the_box_with_my_text_and_a_save_after_it_l
 
     page("click", "#av-edit-save")
     wait_for(lambda: on_disk() == plan(MINE, LAST).encode(), "the save to reach the file")
-    wait_for(lambda: seen(page) == {"notice": "Saved lines 6-7", "box": None}, "the box to close as saved")
+    until(
+        page, f"({SEEN}).notice === 'Saved lines 6-7' && ({SEEN}).box === null", "the box to close as saved", seconds=30
+    )
 
 
 # def test_lines_an_agent_changed_while_the_server_was_down_are_shown_beside_my_text_when_it_returns(
