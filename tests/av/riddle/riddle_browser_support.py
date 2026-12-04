@@ -9,7 +9,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from browser_support import AGENT_BROWSER, api_post, api_show, drag, wait_for
+from browser_support import AGENT_BROWSER, api_post, api_show, drag, until, wait_for
 
 __all__ = [
     "AGENT_BROWSER", "NOTE", "DRAWING", "api_post", "api_show", "built", "drag", "riddle", "wait_for",
@@ -68,12 +68,14 @@ def riddle(built, av_server, show, page, tmp_path):
         made.url = show(note)
         page("set", "viewport", str(width), str(height))
         page("open", made.url)
-        wait_for(lambda: js('!!document.querySelector("#rd-root")'), "the riddle layout to start")
+        until(page, '!!document.querySelector("#rd-root")', "the riddle layout to start", seconds=30)
         # The shell's live stream opens with a snapshot, which it writes into this pill: until it has, an
         # act filed now is never heard, and the re-render it brings can take the words from a drag.
-        wait_for(
-            lambda: js('document.querySelector("#av-status").textContent !== "connecting…"'),
+        until(
+            page,
+            'document.querySelector("#av-status").textContent !== "connecting…"',
             "the page's live stream to open",
+            seconds=30,
         )
         return made.url
 
@@ -82,5 +84,5 @@ def riddle(built, av_server, show, page, tmp_path):
     made.reply = lambda thought, answer, request="": act("reply", thought=thought, answer=answer, **({"request": request} if request else {}))
     made.resolve = lambda thought: act("resolve", thought=thought)
     made.stored = lambda: json.loads(kept.read_text()) if kept.exists() else {"thoughts": []}
-    made.wait = lambda expression, what: wait_for(lambda: js(expression), what)
+    made.wait = lambda expression, what: until(page, expression, what, seconds=30)
     return made
