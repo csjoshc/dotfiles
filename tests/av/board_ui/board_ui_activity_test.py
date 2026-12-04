@@ -609,7 +609,7 @@ def test_send_keeps_focus_while_pending(board_at, seeded):
     assert fake.seen[seen:] == [], "a second press while the reply was out sent"
 
     fake.hold_new.set()
-    wait_for(lambda: page("get", "value", area)["value"] == "", "the sent box to clear")
+    until(page, f"document.querySelector({json.dumps(area)}).value === ''", "the sent box to clear", seconds=30)
     until(
         page,
         f"document.activeElement === document.querySelector({json.dumps(area)})",
