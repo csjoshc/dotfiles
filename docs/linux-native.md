@@ -16,6 +16,50 @@ Ubuntu mounts `/boot/firmware` by UUID, so a successful mount alone does not con
 After changing the boot disk, cold boot with the card removed.
 Confirm both `/` and `/boot/firmware` are on the SSD, then reconnect over Tailscale SSH, Rex, and Paseo.
 
+## Overclock (optional)
+
+A Pi 400 runs at 1.8 GHz with `arm_boost=1`, and at 1.5 GHz without it.
+2.1 GHz is measured stable on this board and costs about 10 C at peak under a 150 s load.
+Stock is a valid host, so apply this only when long CPU-bound jobs on the board matter.
+Expect little from it on IO-bound or process-bound work: the SSD, the network and process starts do not get faster.
+
+Back up `/boot/firmware/config.txt`, then add these two lines to the last `[all]` block:
+
+```ini
+arm_freq=2100
+over_voltage_delta=25000
+```
+
+- `over_voltage_delta` adds microvolts to the voltage the firmware's DVFS table already picks, so automatic voltage scaling stays on.
+  Setting `over_voltage` instead turns AVS off.
+- Keep `over_voltage=0` and `force_turbo=0`.
+  `force_turbo=1` with either voltage setting burns an OTP bit that voids the warranty, and the firmware refuses `over_voltage` above 6 without it.
+- The clock only changes at boot: this kernel has no OPP nodes in its device tree and builds the cpufreq table from the firmware's minimum and maximum in 100 MHz steps, so a new value appears in `scaling_available_frequencies` on the next boot and not before.
+  Writing `scaling_max_freq` on the running system does not raise the ceiling.
+- The edit is a boot-chain change on a headless host, and the reboot ends every agent session ([no reboot into an untested boot chain](#4-no-reboot-into-an-untested-boot-chain)).
+  A clock the board rejects leaves it unbootable until `config.txt` is edited from another machine, which is what the backup is for.
+
+Verify it after the reboot, under a load the board actually sees:
+
+```sh
+cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq   # kHz; 2100000 under load
+sudo vcgencmd measure_temp                                  # the device node is root-only on this board
+sudo vcgencmd get_throttled                                 # 0x0; the bits latch from boot
+cat /sys/class/hwmon/hwmon1/in0_lcrit_alarm                 # 0 is no undervoltage event; the hwmon number can differ
+```
+
+Measured 2026-12-04 on this board: four CPU loops and a 4 GB `dd conv=fdatasync` for 150 s, sampled every 5 s after a 20 s settle.
+
+| Config | Peak | Samples at the clock | Throttled |
+|---|---|---|---|
+| stock, 1.8 GHz | 54.5 C | 30/30 | 0x0 |
+| 2.0 GHz, no extra voltage | 58.9 C | 30/30 | 0x0 |
+| 2.1 GHz, `over_voltage_delta=25000` | 64.3 C | 30/30 | 0x0 |
+
+Throttling starts at 80 C, so 2.1 GHz leaves 16 C here, and the temperature had levelled off by the end of the window.
+The second step pays best: +11 % clock for 4.4 C against +5 % for 5.4 C on the third, because a flat voltage delta raises the idle voltage too.
+150 s is a proxy load, not a soak: read the table as a comparison between configs, not a promise.
+
 ## Bootstrap
 
 Use the existing SSH login over the tailnet and fast-forward the primary checkout after the bootstrap PR merges:
