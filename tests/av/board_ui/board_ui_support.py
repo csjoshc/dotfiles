@@ -14,11 +14,12 @@ from datetime import datetime, timedelta
 from typing import Any
 
 import board_seed
-from avlib import board, core, passkey, views
+from avlib import acp, act, board, core, passkey, views
 from avlib.board import joined
 from avlib.routes import board_stream
-from board_waits import shown, until
-from browser_support import make_fixtures
+from board_waits import gone, shown, until
+from browser_support import make_fixtures, wait_for
+from fake_acp import FakeAgent
 
 # The List's default order by state (selectors.js WORKFLOW).
 WORKFLOW = ("needs_you", "working", "in_review", "ready", "waiting", "done")
@@ -342,3 +343,92 @@ def close_ago(seed: Any, repo: int, title: str, days: float) -> str:
     assert bd.run(["bd", "close", bead, "--reason", "closed for the test"]) == 0
     stamp_close(seed, repo, bead, days)
     return bead
+
+
+# --- Drawer actions & permission card helpers ---
+
+
+def store_task(page: Any, uid: str, read: str = "task") -> Any:
+    """The store's view of the task `uid`, or a value read of it: `task` names the view."""
+    find = f"state.tasks.find((each) => each.uid === {json.dumps(uid)})"
+    return js(page, f"((state) => ((task) => task && {read})({find}))(window.__board.getState())")
+
+
+def view_of(bead: str) -> dict:
+    """The view of `bead` as the board's API answers it now."""
+    return next(view for view in tasks() if view["id"] == bead)
+
+
+def refresh_repo(repo: Any) -> None:
+    board.refresh(repo.project)
+    board_stream.watched(repo.project)
+
+
+def open_task(board_at: Any, bead: str, part: str = "") -> tuple[Any, dict[str, Any], str]:
+    """Open `bead`'s drawer through the address: the page, the task's view and the drawer's id."""
+    view = view_of(bead)
+    page, _ = board_at(f"task={view['uid']}" + (f"&part={part}" if part else ""))
+    drawer = f"drawer-{view['short']}"
+    shown(page, f"{drawer}-actions", f"{drawer} to open")
+    return page, view, drawer
+
+
+def asking(seed: Any, title: str = "ABANDON the archive prune", **made: Any) -> str:
+    """A task of the first repo whose agent asks a permission and holds its turn: its bead, once the
+    agent waits. `made` makes the fake agent (its `tool`, its `options`)."""
+    repo = seed.repos[0]
+    bead = repo.tracker.bd.create(title)
+    if made:
+        seed.agents[bead] = FakeAgent(session=f"sess-{bead}", first_request=7001, **made)
+    assert act.step(repo.project, "start", bead).done
+    seed.until(f"{bead} asks", lambda: acp.held(repo.project).get(bead, {}).get("status") == "waiting")
+    # The agent's change of status refreshes the board on its own thread: a second refresh here
+    # would write the same file beside it.
+    wait_for(lambda: view_of(bead)["request"], f"the board to show what {bead} asks")
+    return bead
+
+
+def toasts(page: Any) -> list[str]:
+    return js(page, "[...document.querySelectorAll('#toasts .toast-said')].map((el) => el.textContent)")
+
+
+def busy(page: Any, button: str) -> bool:
+    return attr_of(page, button, "aria-busy") == "true"
+
+
+def tip_of(page: Any, button: str) -> str:
+    """The text of `button`'s tooltip, opened with the pointer."""
+    page("hover", f"#{button}")
+    until(
+        page,
+        f"document.getElementById({json.dumps(button + '-tip')})?.textContent",
+        f"the tip of {button}",
+        seconds=30,
+    )
+    said = text_of(page, f"{button}-tip")
+    page("mouse", "move", "1", "1")
+    gone(page, f"{button}-tip", f"the tip of {button} to close")
+    return said
+
+
+def focused(page: Any) -> str:
+    return js(page, "document.activeElement?.id || document.activeElement?.tagName || 'none'")
+
+
+SECOND_TOOL = {
+    "toolCallId": "t3",
+    "title": "Prune the archive",
+    "kind": "execute",
+    "rawInput": {"command": "git gc --prune=now"},
+}
+
+
+def second_request(seed: Any, bead: str) -> int:
+    """A second request of the asking agent, open beside its first: its id."""
+    fake, repo = seed.agents[bead], seed.repos[0]
+    fake.tool = SECOND_TOOL
+    second = fake._request(fake.process)
+    seed.until(
+        "the second request is open", lambda: second in acp._TASKS[(acp.project_key(repo.project), bead)].requests
+    )
+    return second

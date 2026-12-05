@@ -200,12 +200,14 @@ class Agent:
             earlier = self.calls.get(call, {}) if isinstance(call, str) else {}
             merged = {**earlier, **{k: v for k, v in update.items() if v is not None}}
             shown = card(message["id"], merged, options)
+            title = merged.get("title")
+            entry = self._note("permission", title if isinstance(title, str) else "")
             if isinstance(shown, dict) and self.turn:
+                shown["asked_at"] = entry["at"]
                 self.requests[message["id"]] = {"card": shown, "options": options}
             elif isinstance(shown, dict):
                 shown = "it came with no turn running"
-        title = merged.get("title")
-        self._tell(self._note("permission", title if isinstance(title, str) else ""))
+        self._tell(entry)
         if isinstance(shown, str):
             print(f"av: {self.bead}: a permission request was denied unshown: {shown}", flush=True)
             deny = _option(options, "reject_once", "reject_always")

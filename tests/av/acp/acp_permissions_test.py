@@ -6,6 +6,7 @@ import json
 import pytest
 from acp_support import start, status, until
 from avlib import acp, board, views
+from avlib.acp import client
 from fake_acp import FakeAgent
 
 pytestmark = pytest.mark.pure
@@ -32,16 +33,67 @@ def test_a_permission_request_puts_the_task_in_needs_you_with_the_request(fake, 
     start(task, "ASK before deleting")
 
     until("the permission shows", lambda: (status(task) or {}).get("status") == "waiting")
+    [asked] = [entry for entry in acp.activity(task["project"], "p-1") if entry["kind"] == "permission"]
     assert status(task) == {"status": "waiting", "request": {
         "id": 1001, "kind": "execute", "title": "Delete the build folder", "shown": "```\nrm -rf build\n```",
-        "allow": "yes", "deny": "no",
+        "allow": "yes", "deny": "no", "asked_at": asked["at"],
     }}
     state, view = detail(task)
     assert state == view["state"] == "needs_you"
     card = view["request"]
     assert card["wants"] == "The agent wants to run a command" and card["shown"] == "```\nrm -rf build\n```"
+    assert card["asked_at"] == asked["at"]
     assert card["id"] == 1001 and {"allow", "deny"} <= set(verbs(view))
     assert answers(fake) == []
+
+
+def test_the_card_shows_the_command_and_the_rest_of_its_input_in_one_fence():
+    """The detail is the command, a blank line, then the rest of its input as JSON, in a fence longer
+    than any backtick run inside it: the card never cuts the command it asks to run."""
+    command = "echo ```three``` && echo `one`\ngit status"
+    options = [
+        {"optionId": "yes", "name": "Allow once", "kind": "allow_once"},
+        {"optionId": "no", "name": "Reject", "kind": "reject_once"},
+    ]
+    card = acp.card(1001, {
+        "toolCallId": "t7", "title": "Echo the marks", "kind": "execute",
+        "rawInput": {"command": command, "cwd": "/tmp"},
+    }, options)
+    detail = command + "\n\n" + json.dumps({"cwd": "/tmp"}, indent=2)
+    assert isinstance(card, dict)
+    assert card["shown"] == f"````\n{detail}\n````"
+    assert card["allow"] == "yes" and card["deny"] == "no"
+
+
+
+def test_queued_permissions_keep_their_own_time_and_refuse_a_stale_answer(fake, task, monkeypatch):
+    first_at, second_at = "2026-12-05T13:00:00+00:00", "2026-12-05T13:01:00+00:00"
+    stamps = iter((first_at, second_at))
+    entry = client._entry
+
+    def stamped(kind, text=""):
+        event = entry(kind, text)
+        if kind == "permission" and text == fake.tool["title"]:
+            event["at"] = next(stamps)
+        return event
+
+    monkeypatch.setattr(client, "_entry", stamped)
+    session = start(task, "ABANDON the request")
+    until("the first permission shows", lambda: (status(task) or {}).get("status") == "waiting")
+    first = status(task)["request"]["id"]
+    second = fake._request(fake.process)
+    until(
+        "the second question is logged",
+        lambda: any(event["at"] == second_at for event in acp.activity(task["project"], "p-1")),
+    )
+    card = detail(task)[1]["request"]
+    assert (card["id"], card["asked_at"]) == (first, first_at)
+
+    assert acp.answer(session, first, "no") is None
+    card = detail(task)[1]["request"]
+    assert (card["id"], card["asked_at"]) == (second, second_at)
+    assert isinstance(acp.answer(session, first, "yes"), acp.Refusal)
+    assert fake.answer_to(second) is None
 
 
 OPTIONS = {
