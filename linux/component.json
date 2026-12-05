@@ -138,5 +138,8 @@
     "hint": "install Herdr inside WSL using its upstream instructions in BOM.md; no Windows executable or automatic fallback"
    }
   }
+ ],
+ "unowned": [
+  "linux/tests/**"
  ]
 }

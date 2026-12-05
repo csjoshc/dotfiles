@@ -3,10 +3,11 @@
 # --strict fails (instead of skipping) when node is missing; tests/run.sh --strict passes it.
 # --no-shared leaves out the Linux runs of tests other suites own (the Ubuntu checks below, tmux_wsl_test.py
 # aside); tests/run.sh passes it on native Linux, where its bootstrap suite runs those files already.
-# One test file (wsl/tests/test_config.py), or --syntax for the shell syntax gate, runs that check alone, and
+# One test file (wsl/tests/test_appearance.py), or --syntax for the shell syntax gate, runs that check alone, and
 # --list prints the files. test-impact.toml makes each a unit inside the `wsl` unit: started in that unit's
 # clone with no file, this script hands over to `test-impact run --inside wsl`, which runs only the checks
-# whose inputs changed (and so the shared ones too, whatever --no-shared says).
+# whose inputs changed (and so the shared ones too, whatever --no-shared says). The linux layer tests live
+# in linux/tests (their own runner, run below on a bare run and as inside units of this same container).
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 . "$REPO/lib/host_env.sh"
@@ -56,7 +57,7 @@ done
 syntax() {
   local script
   shopt -s globstar
-  for script in "$REPO"/*.sh "$REPO"/utils/lib/*.sh "$REPO"/wsl/*.sh "$REPO"/herdr/*.sh "$REPO"/linux/lib/*.sh "$REPO"/linux/wsl/*.sh "$REPO"/wsl/tests/*.sh "$REPO"/iterm2/**/*.sh; do
+  for script in "$REPO"/*.sh "$REPO"/utils/lib/*.sh "$REPO"/wsl/*.sh "$REPO"/herdr/*.sh "$REPO"/linux/lib/*.sh "$REPO"/linux/wsl/*.sh "$REPO"/wsl/tests/*.sh "$REPO"/linux/tests/*.sh "$REPO"/iterm2/**/*.sh; do
     bash -n "$script" || { echo "syntax error: $script" >&2; return 1; }
   done
 }
@@ -79,6 +80,10 @@ cd "$REPO"
 # Every check runs even after one fails, so one run reports all of them.
 failed=0
 WSL_TEST_STRICT=$STRICT pytest -n auto --maxprocesses 8 "${own[@]}" || failed=1
+# The linux layer tests moved to linux/tests: their runner, so a bare run still covers them (the
+# hand-over above runs them as inside units of this container instead).
+flag=(); ((STRICT)) && flag=(--strict)
+"$REPO/linux/tests/run.sh" ${flag[@]+"${flag[@]}"} || failed=1
 named "$overlay" python3 -B -I "$overlay" || failed=1
 if ((SHARED)); then
   named "$conf" python3 -B -I "$conf" || failed=1
