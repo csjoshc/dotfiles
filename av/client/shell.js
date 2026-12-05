@@ -204,7 +204,7 @@ es.addEventListener("thoughts", (ev) => {
 // Not the board's page: its client rides a drop out, catches up from the stream's snapshot and
 // offers a newer build itself; the thread's replay brings the panel up to date.
 let lost = false;
-es.addEventListener("error", () => { lost = true; });
+es.addEventListener("error", () => { lost = true; if (statusEl.textContent.startsWith("connecting")) statusEl.textContent = "not connected"; });
 es.addEventListener("open", () => { if (lost && !document.querySelector("#board-root")) location.reload(); });
 
 // Send is pending while its request is out: `aria-busy`, the hook .av-button's style reads (pages.py), and

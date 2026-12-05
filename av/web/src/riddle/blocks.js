@@ -23,7 +23,9 @@ export function blocks(root = note()) {
   const worded = new Set();
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   while (walk.nextNode()) if (walk.currentNode.data.trim()) worded.add(blockOf(walk.currentNode));
-  return [...root.querySelectorAll(NAMED)].filter((el) => worded.has(el) || !el.querySelector(NAMED));
+  return [...root.querySelectorAll(NAMED)].filter(
+    (el) => !el.closest("details:not([open])") && (worded.has(el) || !el.querySelector(NAMED)),
+  );
 }
 
 /**

@@ -282,39 +282,42 @@ def test_a_random_conversation_keeps_every_invariant(seed, world):
     assert len(machine.moves) >= 30
 
 
-# def test_a_broken_invariant_is_told_with_its_seed_and_its_moves(world):
-#     moves = [("turn", (("challenge", 0), ("chat", None))), ("answer", 0, "twice"), ("press", 1, "resolve")]
-#     machine = replayed(world, moves, seed=7)
-#     assert len(machine.accepted) == 1 and machine.world.stored()[0]["state"] == "resolved"
-#
-#     # Something other than the owner writes the note: the next move's check fails, and says how it got there.
-#     world.note.write_bytes(world.note.read_bytes() + b"\nA line nobody saved.\n")
-#     with pytest.raises(AssertionError) as failed:
-#         machine.step(("speak", None))
-#
-#     assert str(failed.value) == (
-#         "the note is not as the owner saved it\nseed 7, after these 4 moves:\n[\n"
-#         "    ('turn', (('challenge', 0), ('chat', None))),\n    ('answer', 0, 'twice'),\n"
-#         "    ('press', 1, 'resolve'),\n    ('speak', None),\n]"
-#     )
+def test_a_broken_invariant_is_told_with_its_seed_and_its_moves(world):
+    moves = [("turn", (("challenge", 0), ("chat", None))), ("answer", 0, "twice"), ("press", 1, "resolve")]
+    machine = replayed(world, moves, seed=7)
+    assert len(machine.accepted) == 1 and machine.world.stored()[0]["state"] == "resolved"
+
+    # Something other than the owner writes the note: the next move's check fails, and says how it got there.
+    world.note.write_bytes(world.note.read_bytes() + b"\nA line nobody saved.\n")
+    with pytest.raises(AssertionError) as failed:
+        machine.step(("speak", None))
+
+    assert str(failed.value) == (
+        "the note is not as the owner saved it\nseed 7, after these 4 moves:\n[\n"
+        "    ('turn', (('challenge', 0), ('chat', None))),\n    ('answer', 0, 'twice'),\n"
+        "    ('press', 1, 'resolve'),\n    ('speak', None),\n]"
+    )
+
 
 
 # The count is of what riddle starts: only a thought riddle says of its own makes room, and a call of
 # the owner's is never refused or made to close another thought for it.
-# def test_a_call_of_the_owners_is_taken_though_five_of_riddles_own_are_open(world):
-#     five_of_riddles_own = [("speak", at) for at in range(5)]
-#
-#     machine = replayed(world, [*five_of_riddles_own, ("turn", (("challenge", 5),))])
-#
-#     assert len(open_under_quotes(world.stored())) == thoughts.OPEN + 1, machine.story("the owner's call did not stay open beside riddle's five")
+def test_a_call_of_the_owners_is_taken_though_five_of_riddles_own_are_open(world):
+    five_of_riddles_own = [("speak", at) for at in range(5)]
+
+    machine = replayed(world, [*five_of_riddles_own, ("turn", (("challenge", 5),))])
+
+    assert len(open_under_quotes(world.stored())) == thoughts.OPEN + 1, machine.story("the owner's call did not stay open beside riddle's five")
+
 
 
 # The shortest moves to it: the session is away, a call is held, the agent finds it by asking what waits
 # (the skill's "Resume a note") and answers it, and the session starts again.
-# def test_a_call_answered_while_it_was_held_is_not_delivered_later(world):
-#     machine = replayed(world, [("session", "leaves"), ("turn", (("chat", None),)), ("resume",), ("answer", 0, "text")])
-#     assert world.statuses() == {f"{1:024x}": "done"} and world.deliveries == []
-#
-#     machine.step(("session", "returns"))
-#
-#     assert world.deliveries == []
+def test_a_call_answered_while_it_was_held_is_not_delivered_later(world):
+    machine = replayed(world, [("session", "leaves"), ("turn", (("chat", None),)), ("resume",), ("answer", 0, "text")])
+    assert world.statuses() == {f"{1:024x}": "done"} and world.deliveries == []
+
+    machine.step(("session", "returns"))
+
+    assert world.deliveries == []
+

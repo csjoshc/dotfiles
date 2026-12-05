@@ -8,7 +8,7 @@ itself opened in turn; a test then asks one question of what was read."""
 import json
 
 import pytest
-from quality_support import INDEX, every_kind, tree
+from quality_support import BINARY, INDEX, P50, SKETCHES, every_kind, tree
 from riddle_browser_support import AGENT_BROWSER
 
 pytest_plugins = ("riddle_browser_support",)  # the fixtures: the built client, the server, the note in a browser
@@ -150,115 +150,127 @@ def test_every_control_has_a_name_a_reader_is_told(page_at, width):
     assert ("textbox", "Message") in read["tree"]["page"] and ("main", NOTE_REGION) in read["tree"]["page"]
 
 
-# @pytest.mark.parametrize("width", WIDTHS)
-# def test_every_image_says_in_words_what_it_shows(page_at, width):
-#     held = page_at(width)["structure"]
-#     assert held["images"] == ["Each word has a list of notes."]  # the drawing's step, by its caption
-#     charts = {chart["name"]: chart for chart in held["charts"]}
-#     assert list(charts) == ["Bar chart: p50 latency", "Line chart", "Pie chart", "Dot chart"]
-#     assert {chart["role"] for chart in charts.values()} == {"img"}
+@pytest.mark.parametrize("width", WIDTHS)
+def test_every_image_says_in_words_what_it_shows(page_at, width):
+    held = page_at(width)["structure"]
+    assert held["images"] == ["Each word has a list of notes."]  # the drawing's step, by its caption
+    charts = {chart["name"]: chart for chart in held["charts"]}
+    assert list(charts) == ["Bar chart: p50 latency", "Line chart", "Pie chart", "Dot chart"]
+    assert {chart["role"] for chart in charts.values()} == {"img"}
 
 
-# @pytest.mark.parametrize("width", WIDTHS)
-# def test_every_number_of_a_chart_is_in_the_table_under_it(page_at, width):
-#     charts = page_at(width)["structure"]["charts"]
-#     sent = [sketch for sketch in SKETCHES if sketch["kind"] == "chart"]
-#     assert len(charts) == len(sent) == 4
-#     for chart, sketch in zip(charts, sent, strict=True):
-#         assert [row[0] for row in chart["rows"]] == [point["label"] for point in sketch["points"]], chart["name"]
-#         amounts = " ".join(row[1] for row in chart["rows"])
-#         assert chart["drawn"] and all(number in amounts for number in chart["drawn"]), (chart["name"], chart["drawn"], amounts)
+
+@pytest.mark.parametrize("width", WIDTHS)
+def test_every_number_of_a_chart_is_in_the_table_under_it(page_at, width):
+    charts = page_at(width)["structure"]["charts"]
+    sent = [sketch for sketch in SKETCHES if sketch["kind"] == "chart"]
+    assert len(charts) == len(sent) == 4
+    for chart, sketch in zip(charts, sent, strict=True):
+        assert [row[0] for row in chart["rows"]] == [point["label"] for point in sketch["points"]], chart["name"]
+        amounts = " ".join(row[1] for row in chart["rows"])
+        assert chart["drawn"] and all(number in amounts for number in chart["drawn"]), (chart["name"], chart["drawn"], amounts)
 
 
-# @pytest.mark.parametrize("width", WIDTHS)
-# def test_the_marks_tell_a_reader_nothing(page_at, width):
-#     marks = page_at(width)["structure"]["marks"]
-#     assert marks["count"] >= 2  # the two open thoughts on a passage are marked
-#     assert marks == {"hidden": "true", "count": marks["count"], "words": "", "named": 0}
+
+@pytest.mark.parametrize("width", WIDTHS)
+def test_the_marks_tell_a_reader_nothing(page_at, width):
+    marks = page_at(width)["structure"]["marks"]
+    assert marks["count"] >= 2  # the two open thoughts on a passage are marked
+    assert marks == {"hidden": "true", "count": marks["count"], "words": "", "named": 0}
 
 
-# @pytest.mark.parametrize("width", WIDTHS)
-# def test_the_setup_the_note_the_thoughts_and_the_bar_are_named_regions(page_at, width):
-#     regions = [found for found in page_at(width)["tree"]["page"] if found[0] in ("banner", "main", "complementary", "contentinfo")]
-#     # The banner is the shell's one header, which holds the setup bar: it takes no press, so it is read
-#     # from the tree as the browser writes it out.
-#     assert regions == [("main", NOTE_REGION), ("complementary", "Thoughts"), ("contentinfo", "Message")]
-#     assert '- banner "Page header"' in page_at(width)["outline"]["page"]
+
+@pytest.mark.parametrize("width", WIDTHS)
+def test_the_setup_the_note_the_thoughts_and_the_bar_are_named_regions(page_at, width):
+    regions = [found for found in page_at(width)["tree"]["page"] if found[0] in ("banner", "main", "complementary", "contentinfo")]
+    # The banner is the shell's one header, which holds the setup bar: it takes no press, so it is read
+    # from the tree as the browser writes it out.
+    assert regions == [("main", NOTE_REGION), ("complementary", "Thoughts"), ("contentinfo", "Message")]
+    assert '- banner "Page header"' in page_at(width)["outline"]["page"]
 
 
-# @pytest.mark.parametrize("width", WIDTHS)
-# def test_each_card_is_an_article_named_for_its_passage(page_at, width):
-#     read = page_at(width)
-#     cards = read["structure"]["cards"]
-#     # Beside the note, the card on the whole note is at the top of the margin; under it, it comes last.
-#     quotes = [P50, BINARY, INDEX]
-#     quotes = [None, *quotes] if width >= 1000 else [*quotes, None]
-#     assert [card["quote"] for card in cards] == quotes
-#     assert [card["name"] for card in cards] == [f"About “{quote}”" if quote else "About the whole note" for quote in quotes]
-#     for card in cards:
-#         assert card["tag"] == "ARTICLE" and card["headings"] == [["H2", card["name"]]]
-#     assert [name for role, name in read["tree"]["page"] if role == "article"] == [card["name"] for card in cards]
+
+@pytest.mark.parametrize("width", WIDTHS)
+def test_each_card_is_an_article_named_for_its_passage(page_at, width):
+    read = page_at(width)
+    cards = read["structure"]["cards"]
+    # Beside the note, the card on the whole note is at the top of the margin; under it, it comes last.
+    quotes = [P50, BINARY, INDEX]
+    quotes = [None, *quotes] if width >= 1000 else [*quotes, None]
+    assert [card["quote"] for card in cards] == quotes
+    assert [card["name"] for card in cards] == [f"About “{quote}”" if quote else "About the whole note" for quote in quotes]
+    for card in cards:
+        assert card["tag"] == "ARTICLE" and card["headings"] == [["H2", card["name"]]]
+    assert [name for role, name in read["tree"]["page"] if role == "article"] == [card["name"] for card in cards]
 
 
-# @pytest.mark.parametrize("width", WIDTHS)
-# def test_the_headings_go_down_one_level_at_a_time(page_at, width):
-#     headings = page_at(width)["headings"]
-#     assert headings["page"] == [1, 2, 2, 2, 2]  # the note's title, then a card each
-#     assert headings["dialog"] == [2, 3, 3, 3, 3, 3, 3, 3]  # the help's title, then its sections
-#     for state, levels in headings.items():
-#         assert all(below - above <= 1 for above, below in zip(levels, levels[1:], strict=False)), (state, levels)
+
+@pytest.mark.parametrize("width", WIDTHS)
+def test_the_headings_go_down_one_level_at_a_time(page_at, width):
+    headings = page_at(width)["headings"]
+    assert headings["page"] == [1, 2, 2, 2, 2]  # the note's title, then a card each
+    assert headings["dialog"] == [2, 3, 3, 3, 3, 3, 3, 3]  # the help's title, then its sections
+    for state, levels in headings.items():
+        assert all(below - above <= 1 for above, below in zip(levels, levels[1:], strict=False)), (state, levels)
 
 
-# @pytest.mark.parametrize("width", WIDTHS)
-# def test_who_spoke_a_line_is_a_word_of_the_line(page_at, width):
-#     lines = page_at(width)["structure"]["lines"]
-#     # The owner's last line is on the whole note, whose card is first beside the note and last under it.
-#     assert [line["who"] for line in lines] == (["You"] + ["riddle"] * 8 + ["You"] if width >= 1000 else ["riddle"] * 8 + ["You", "You"])
-#     for line in lines:
-#         # The word is the line's own first text, and no stylesheet writes anything before or after it.
-#         assert line["first"] and line["line"].startswith(f"{line['who']}: "), line
-#         assert line["made"] == ["none", "none", "none"], line
+
+@pytest.mark.parametrize("width", WIDTHS)
+def test_who_spoke_a_line_is_a_word_of_the_line(page_at, width):
+    lines = page_at(width)["structure"]["lines"]
+    # The owner's last line is on the whole note, whose card is first beside the note and last under it.
+    assert [line["who"] for line in lines] == (["You"] + ["riddle"] * 8 + ["You"] if width >= 1000 else ["riddle"] * 8 + ["You", "You"])
+    for line in lines:
+        # The word is the line's own first text, and no stylesheet writes anything before or after it.
+        assert line["first"] and line["line"].startswith(f"{line['who']}: "), line
+        assert line["made"] == ["none", "none", "none"], line
 
 
-# @pytest.mark.parametrize("media", ["light", "dark"])
-# @pytest.mark.parametrize("width", WIDTHS)
-# def test_the_pages_words_stand_out_from_what_is_behind_them(page_at, width, media):
-#     faint = too_faint(page_at(width), media, shared=False)
-#     assert not faint, "\n".join(faint)
+
+@pytest.mark.parametrize("media", ["light", "dark"])
+@pytest.mark.parametrize("width", WIDTHS)
+def test_the_pages_words_stand_out_from_what_is_behind_them(page_at, width, media):
+    faint = too_faint(page_at(width), media, shared=False)
+    assert not faint, "\n".join(faint)
 
 
-# @pytest.mark.parametrize("media", THEMES)
-# @pytest.mark.parametrize("width", WIDTHS)
-# def test_the_controls_av_has_not_styled_yet_stand_out_too(page_at, width, media):
-#     read = page_at(width)
-#     assert any(one["shared"] for one in read["contrast"]["page"][media])
-#     faint = too_faint(read, media, shared=True)
-#     assert not faint, "\n".join(faint)
+
+@pytest.mark.parametrize("media", THEMES)
+@pytest.mark.parametrize("width", WIDTHS)
+def test_the_controls_av_has_not_styled_yet_stand_out_too(page_at, width, media):
+    read = page_at(width)
+    assert any(one["shared"] for one in read["contrast"]["page"][media])
+    faint = too_faint(read, media, shared=True)
+    assert not faint, "\n".join(faint)
 
 
-# @pytest.mark.parametrize("width", WIDTHS)
-# def test_every_control_is_24_px_wide_and_high_at_least(page_at, width):
-#     found = [one for state in page_at(width)["controls"].values() for one in state]
-#     small = sorted({f"{one['what']} is {round(one['width'])} by {round(one['height'])}" for one in found if min(one["width"], one["height"]) < 24})
-#     assert not small, "\n".join(small)
+
+@pytest.mark.parametrize("width", WIDTHS)
+def test_every_control_is_24_px_wide_and_high_at_least(page_at, width):
+    found = [one for state in page_at(width)["controls"].values() for one in state]
+    small = sorted({f"{one['what']} is {round(one['width'])} by {round(one['height'])}" for one in found if min(one["width"], one["height"]) < 24})
+    assert not small, "\n".join(small)
 
 
-# def test_a_drawing_with_no_steps_says_in_words_that_it_is_there(riddle):
-#     drawing = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 80"><title>Two lists crossed</title><rect x="10" y="10" width="60" height="20" fill="var(--wash)"/></svg>'
-#     riddle.say({"text": "As a picture.", "quote": INDEX, "sketch": {"kind": "drawing", "svg": drawing}})
-#     riddle.open(1280, 900)
-#     riddle.wait('document.querySelector("#rd-margin .rd-card img")?.naturalWidth > 0', "the drawing's image")
-#     alt, words = riddle.js('[document.querySelector("#rd-margin img").getAttribute("alt"), document.querySelector("#rd-margin .rd-sketch").innerText.trim()]')
-#     assert (alt or "").strip() or words, "the image has no alt and no words beside it"
-#     # An image has no number in the snapshot's list of what can be acted on, so the tree's own text is read.
-#     assert f'image "{alt}"' in riddle.page("snapshot")["snapshot"]
+
+def test_a_drawing_with_no_steps_says_in_words_that_it_is_there(riddle):
+    drawing = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 80"><title>Two lists crossed</title><rect x="10" y="10" width="60" height="20" fill="var(--wash)"/></svg>'
+    riddle.say({"text": "As a picture.", "quote": INDEX, "sketch": {"kind": "drawing", "svg": drawing}})
+    riddle.open(1280, 900)
+    riddle.wait('document.querySelector("#rd-margin .rd-card img")?.naturalWidth > 0', "the drawing's image")
+    alt, words = riddle.js('[document.querySelector("#rd-margin img").getAttribute("alt"), document.querySelector("#rd-margin .rd-sketch").innerText.trim()]')
+    assert (alt or "").strip() or words, "the image has no alt and no words beside it"
+    # An image has no number in the snapshot's list of what can be acted on, so the tree's own text is read.
+    assert f'image "{alt}"' in riddle.page("snapshot")["snapshot"]
 
 
-# def test_two_amounts_of_a_chart_that_differ_are_written_differently(riddle):
-#     close = {"kind": "chart", "type": "bar", "title": "Share of slow queries", "points": [{"label": "before", "value": 0.11}, {"label": "after", "value": 0.14}]}
-#     riddle.say({"text": "It got worse.", "quote": P50, "sketch": close})
-#     riddle.open(1280, 900)
-#     riddle.wait('!!document.querySelector("#rd-margin .rd-card table")', "the chart's table")
-#     amounts = riddle.js('[...document.querySelectorAll("#rd-margin .rd-card table td")].map((cell) => cell.textContent)')
-#     assert len(amounts) == 2 and amounts[0] != amounts[1], amounts
-#     assert amounts == ["0.11", "0.14"]
+
+def test_two_amounts_of_a_chart_that_differ_are_written_differently(riddle):
+    close = {"kind": "chart", "type": "bar", "title": "Share of slow queries", "points": [{"label": "before", "value": 0.11}, {"label": "after", "value": 0.14}]}
+    riddle.say({"text": "It got worse.", "quote": P50, "sketch": close})
+    riddle.open(1280, 900)
+    riddle.wait('!!document.querySelector("#rd-margin .rd-card table")', "the chart's table")
+    amounts = riddle.js('[...document.querySelectorAll("#rd-margin .rd-card table td")].map((cell) => cell.textContent)')
+    assert len(amounts) == 2 and amounts[0] != amounts[1], amounts
+    assert amounts == ["0.11", "0.14"]
+
