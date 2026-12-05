@@ -20,7 +20,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from avlib import acp, act, board, core, passkey, pulls, runs, threads, views
+from avlib import acp, act, board, core, passkey, pickup, pulls, runs, threads, views
 from avlib.board import joined
 from avlib.routes import board_stream
 from board_ui_support import in_page as _in_page
@@ -282,153 +282,159 @@ def test_the_plan_and_a_task_are_started_then_left_alone(board_at, owner, monkey
         assert len(seed.agents[ready].prompts()) == 1
 
 
-# def test_request_review_reaches_the_tasks_agent_once(board_at, owner, subtests):
-#     seed = owner
-#     south = seed.repos[1]
-#     bead = seed.task("in_review", 1)
-#     head = dict(seed.host.pulls[0])
-#     reviewer = seed.agents[f"review-{bead}"] = FakeAgent(
-#         session=f"sess-review-{bead}", turns={"REVIEW": lambda fake, process: fake.held()}
-#     )
-#     page = _board(board_at)
-#     with subtests.test("the review runs"):
-#         _press(page, f"south/{bead}", "review")
-#         seed.until("the reviewer's brief", lambda: bool(reviewer.prompts()))
-#         assert "pull request #31" in reviewer.prompts()[0]
-#     with subtests.test("the review ends and its task's agent is told once"):
-#         reviewer.release()
-#         task_agent = seed.agents[bead]
-#         seed.until("the task's agent is told", lambda: any(REVIEWED in p for p in task_agent.prompts()))
-#         assert [p for p in task_agent.prompts() if REVIEWED in p][0].count(REVIEWED) == 1
-#         assert len([text for text in _filed(south.project, bead) if REVIEWED in text]) == 1
-#         wait_for(lambda: _shown(page, f"south/{bead}").get("column") == "in_review", "the task still In review")
-#     with subtests.test("the pull request's head is as it was"):
-#         assert seed.host.pulls[0] == head
+def test_request_review_reaches_the_tasks_agent_once(board_at, owner, subtests):
+    seed = owner
+    south = seed.repos[1]
+    bead = seed.task("in_review", 1)
+    head = dict(seed.host.pulls[0])
+    reviewer = seed.agents[f"review-{bead}"] = FakeAgent(
+        session=f"sess-review-{bead}", turns={"REVIEW": lambda fake, process: fake.held()}
+    )
+    page = _board(board_at)
+    with subtests.test("the review runs"):
+        _press(page, f"south/{bead}", "review")
+        seed.until("the reviewer's brief", lambda: bool(reviewer.prompts()))
+        assert "pull request #31" in reviewer.prompts()[0]
+    with subtests.test("the review ends and its task's agent is told once"):
+        reviewer.release()
+        task_agent = seed.agents[bead]
+        seed.until("the task's agent is told", lambda: any(REVIEWED in p for p in task_agent.prompts()))
+        assert [p for p in task_agent.prompts() if REVIEWED in p][0].count(REVIEWED) == 1
+        assert len([text for text in _filed(south.project, bead) if REVIEWED in text]) == 1
+        wait_for(lambda: _shown(page, f"south/{bead}").get("column") == "in_review", "the task still In review")
+    with subtests.test("the pull request's head is as it was"):
+        assert seed.host.pulls[0] == head
 
 
-# def test_a_terminal_hand_off_is_taken_back_when_the_tui_quits(board_at, owner, subtests):
-#     seed = owner
-#     south = seed.repos[1]
-#     bead = _started(seed, 1, "Tidy the changelog")
-#     seed.until(f"{bead} idles", lambda: _held(south.project, bead) == "idle")
-#     page = _board(board_at)
-#     _js(page, "Object.defineProperty(navigator.clipboard, 'writeText', { value: () => Promise.resolve() }); 1")
-#     worktree = str(south.project / ".worktrees" / bead)
-#     with subtests.test("Copy attach command hands it off"):
-#         _press(page, f"south/{bead}", "terminal")
-#         wait_for(lambda: _shown(page, f"south/{bead}").get("label") == "Handed to a terminal", "the hand-off")
-#     with subtests.test("the TUI starts in the worktree, then quits"):
-#         seed.host.users[worktree] = [TUI]
-#         _look(south.project)
-#         assert _record(seed, 1, bead).get("av_terminal") == "attached"
-#         seed.host.users[worktree] = []
-#         _look(south.project)
-#     with subtests.test("the board takes the conversation back"):
-#         fake = seed.agents[bead]
-#         seed.until("the session is continued", lambda: act.takeback.TERMINAL_ENDED_TEXT in fake.prompts()[-1])
-#         wait_for(
-#             lambda: _shown(page, f"south/{bead}").get("label") != "Handed to a terminal", "the board to take it back"
-#         )
-#         assert "av_terminal" not in _record(seed, 1, bead)
+
+def test_a_terminal_hand_off_is_taken_back_when_the_tui_quits(board_at, owner, subtests):
+    seed = owner
+    south = seed.repos[1]
+    bead = _started(seed, 1, "Tidy the changelog")
+    seed.until(f"{bead} idles", lambda: _held(south.project, bead) == "idle")
+    page = _board(board_at)
+    _js(page, "Object.defineProperty(navigator.clipboard, 'writeText', { value: () => Promise.resolve() }); 1")
+    worktree = str(south.project / ".worktrees" / bead)
+    with subtests.test("Copy attach command hands it off"):
+        _press(page, f"south/{bead}", "terminal")
+        wait_for(lambda: _shown(page, f"south/{bead}").get("label") == "Handed to a terminal", "the hand-off")
+    with subtests.test("the TUI starts in the worktree, then quits"):
+        seed.host.users[worktree] = [TUI]
+        _look(south.project)
+        assert _record(seed, 1, bead).get("av_terminal") == "attached"
+        seed.host.users[worktree] = []
+        _look(south.project)
+    with subtests.test("the board takes the conversation back"):
+        fake = seed.agents[bead]
+        seed.until("the session is continued", lambda: act.takeback.TERMINAL_ENDED_TEXT in fake.prompts()[-1])
+        wait_for(
+            lambda: _shown(page, f"south/{bead}").get("label") != "Handed to a terminal", "the board to take it back"
+        )
+        assert "av_terminal" not in _record(seed, 1, bead)
 
 
-# def test_a_merge_tells_the_running_tasks_and_marks_the_stopped_one(board_at, owner, monkeypatch, subtests):
-#     seed = owner
-#     south = seed.repos[1]
-#     epic, _ = _plan(seed, 1, monkeypatch)
-#     assert act.step(south.project, "start", epic).done
-#     running = _started(seed, 1, "WAIT on the docs build")
-#     seed.until("the task works", lambda: _held(south.project, running) == "working")
-#     stopped, merged = seed.task("stopped", 1), seed.task("in_review", 1)
-#     page = _board(board_at)
-#     said = _merge(page, f"south/{merged}")
-#     with subtests.test("the merge says what it told"):
-#         assert "Told 2 running tasks to update their branch" in said, said
-#     with subtests.test("each running task is told once"):
-#         for bead in (running, epic):
-#             assert len([text for text in _filed(south.project, bead) if text.startswith(UPDATE)]) == 1, bead
-#     with subtests.test("the stopped task shows Behind main"):
-#         wait_for(lambda: _shown(page, f"south/{stopped}").get("label") == "Stopped, behind main", "Behind main")
-#         assert _filed(south.project, stopped) == []
-#     with subtests.test("the merged task is Done"):
-#         wait_for(lambda: _shown(page, f"south/{merged}").get("state") == "done", "the merged task Done")
+
+def test_a_merge_tells_the_running_tasks_and_marks_the_stopped_one(board_at, owner, monkeypatch, subtests):
+    seed = owner
+    south = seed.repos[1]
+    epic, _ = _plan(seed, 1, monkeypatch)
+    assert act.step(south.project, "start", epic).done
+    running = _started(seed, 1, "WAIT on the docs build")
+    seed.until("the task works", lambda: _held(south.project, running) == "working")
+    stopped, merged = seed.task("stopped", 1), seed.task("in_review", 1)
+    page = _board(board_at)
+    said = _merge(page, f"south/{merged}")
+    with subtests.test("the merge says what it told"):
+        assert "Told 2 running tasks to update their branch" in said, said
+    with subtests.test("each running task is told once"):
+        for bead in (running, epic):
+            assert len([text for text in _filed(south.project, bead) if text.startswith(UPDATE)]) == 1, bead
+    with subtests.test("the stopped task shows Behind main"):
+        wait_for(lambda: _shown(page, f"south/{stopped}").get("label") == "Stopped, behind main", "Behind main")
+        assert _filed(south.project, stopped) == []
+    with subtests.test("the merged task is Done"):
+        wait_for(lambda: _shown(page, f"south/{merged}").get("state") == "done", "the merged task Done")
 
 
-# def test_av_tb_takes_the_stopped_task_and_refuses_a_second_take(board_at, owner, monkeypatch, subtests):
-#     seed = owner
-#     south = seed.repos[1]
-#     bead = seed.task("stopped", 1)
-#     run = core.run
-#
-#     def answered(argv, timeout, cwd=None):
-#         # `av tb` asks the system which processes are its own, the caller's tree being this one, and
-#         # writes its note through bd, which reaches the repo's tracker.
-#         if argv[:2] == ["ps", "-Ao"]:
-#             return 0, "    1      0\n  100      1\n  200      1\n"
-#         if argv[:1] == ["bd"]:
-#             return south.tracker.bd.run(argv), ""
-#         return run(argv, timeout, cwd)
-#
-#     monkeypatch.setattr(core, "run", answered)
-#     page = _board(board_at)
-#     with subtests.test("av tb lists it"):
-#         listed = pickup.tasks(south.project)
-#         assert listed["ok"] and bead in [row["id"] for row in listed["tasks"]]
-#     with subtests.test("the first take binds it"):
-#         answer = pickup.take(south.project, bead, "codex", "s-new", 100)
-#         assert answer["ok"], answer
-#         board.refresh(south.project)
-#         board_stream.watched(south.project)
-#         wait_for(
-#             lambda: _shown(page, f"south/{bead}").get("label") == "Handed to a terminal", "the board to show it taken"
-#         )
-#     with subtests.test("a second take is refused"):
-#         # The first session's agent works in the worktree; a second session, another tree, asks.
-#         worktree = _record(seed, 1, bead)["av_worktree"]
-#         seed.host.users[worktree] = [("codex", 100)]
-#         again = pickup.take(south.project, bead, "codex", "s-other", 200)
-#         assert again["ok"] is False and "codex" in again["error"], again
-#         assert _record(seed, 1, bead)["av_session"] == "s-new"
+
+def test_av_tb_takes_the_stopped_task_and_refuses_a_second_take(board_at, owner, monkeypatch, subtests):
+    seed = owner
+    south = seed.repos[1]
+    bead = seed.task("stopped", 1)
+    run = core.run
+
+    def answered(argv, timeout, cwd=None):
+        # `av tb` asks the system which processes are its own, the caller's tree being this one, and
+        # writes its note through bd, which reaches the repo's tracker.
+        if argv[:2] == ["ps", "-Ao"]:
+            return 0, "    1      0\n  100      1\n  200      1\n"
+        if argv[:1] == ["bd"]:
+            return south.tracker.bd.run(argv), ""
+        return run(argv, timeout, cwd)
+
+    monkeypatch.setattr(core, "run", answered)
+    page = _board(board_at)
+    with subtests.test("av tb lists it"):
+        listed = pickup.tasks(south.project)
+        assert listed["ok"] and bead in [row["id"] for row in listed["tasks"]]
+    with subtests.test("the first take binds it"):
+        answer = pickup.take(south.project, bead, "codex", "s-new", 100)
+        assert answer["ok"], answer
+        board.refresh(south.project)
+        board_stream.watched(south.project)
+        wait_for(
+            lambda: _shown(page, f"south/{bead}").get("label") == "Handed to a terminal", "the board to show it taken"
+        )
+    with subtests.test("a second take is refused"):
+        # The first session's agent works in the worktree; a second session, another tree, asks.
+        worktree = _record(seed, 1, bead)["av_worktree"]
+        seed.host.users[worktree] = [("codex", 100)]
+        again = pickup.take(south.project, bead, "codex", "s-other", 200)
+        assert again["ok"] is False and "codex" in again["error"], again
+        assert _record(seed, 1, bead)["av_session"] == "s-new"
 
 
-# def test_a_task_left_alone_is_continued_three_times_then_needs_you(board_at, owner, monkeypatch):
-#     seed = owner
-#     south = seed.repos[1]
-#     monkeypatch.setattr(act.autocontinue, "AUTO_CONTINUES", 3)
-#     page = _board(board_at)
-#     bead = south.tracker.bd.create("REPORT the release notes")
-#     fake = seed.agents[bead] = FakeAgent(session=f"sess-{bead}", turns={"REPORT": _quiet})
-#     board.refresh(south.project)
-#     board_stream.watched(south.project)
-#     _press(page, f"south/{bead}", "start")
-#     # Between two turns the task needs no one yet: the brief and three continues are its prompts.
-#     wait_for(lambda: len(fake.prompts()) == 4, "three continues", seconds=30)
-#     seed.until("the third continue's turn ends", lambda: _held(south.project, bead) == "idle")
-#     wait_for(lambda: _shown(page, f"south/{bead}").get("state") == "needs_you", "the task to need you")
-#     # A fourth continue the cap failed to stop would have come by the time the board showed Needs you.
-#     assert len(fake.prompts()) == 4
-#     assert all(act.autocontinue.AUTO_CONTINUE_TEXT in prompt for prompt in fake.prompts()[1:])
+
+def test_a_task_left_alone_is_continued_three_times_then_needs_you(board_at, owner, monkeypatch):
+    seed = owner
+    south = seed.repos[1]
+    monkeypatch.setattr(act.autocontinue, "AUTO_CONTINUES", 3)
+    page = _board(board_at)
+    bead = south.tracker.bd.create("REPORT the release notes")
+    fake = seed.agents[bead] = FakeAgent(session=f"sess-{bead}", turns={"REPORT": _quiet})
+    board.refresh(south.project)
+    board_stream.watched(south.project)
+    _press(page, f"south/{bead}", "start")
+    # Between two turns the task needs no one yet: the brief and three continues are its prompts.
+    wait_for(lambda: len(fake.prompts()) == 4, "three continues", seconds=30)
+    seed.until("the third continue's turn ends", lambda: _held(south.project, bead) == "idle")
+    wait_for(lambda: _shown(page, f"south/{bead}").get("state") == "needs_you", "the task to need you")
+    # A fourth continue the cap failed to stop would have come by the time the board showed Needs you.
+    assert len(fake.prompts()) == 4
+    assert all(act.autocontinue.AUTO_CONTINUE_TEXT in prompt for prompt in fake.prompts()[1:])
 
 
-# def test_a_merged_plan_leaves_nothing_behind(board_at, owner, monkeypatch, subtests):
-#     seed = owner
-#     south = seed.repos[1]
-#     epic, worktree = _plan(seed, 1, monkeypatch)
-#     assert act.step(south.project, "start", epic).done
-#     # The drive landed its one ticket and opened the plan's pull request.
-#     [ticket] = [b for b, held in south.tracker.bd.beads.items() if held["title"] == "ticket one"]
-#     assert south.tracker.bd.run(["bd", "close", ticket, "--reason", "landed on the feature branch"]) == 0
-#     _opened_pull(seed, 1, epic, 7, BRANCH)
-#     page = _board(board_at)
-#     wait_for(lambda: _shown(page, f"south/{epic}").get("column") == "in_review", "the plan In review")
-#     said = _merge(page, f"south/{epic}")
-#     with subtests.test("the merge says what it removed"):
-#         assert f"The worktree at {worktree} was removed and its branch {BRANCH} deleted." in said, said
-#         assert f"The branch {BRANCH} was deleted on origin." in said, said
-#     with subtests.test("nothing of the plan is left"):
-#         assert str(worktree) not in seed.host.worktrees
-#         assert BRANCH not in seed.host.branches and BRANCH not in seed.host.origin
-#         assert _held(south.project, epic) == ""
-#     with subtests.test("the board shows it Done"):
-#         done = wait_for(lambda: _shown(page, f"south/{epic}").get("state") == "done", "the plan Done", fail=False)
-#         assert done, (_shown(page, f"south/{epic}"), seed.repos[1].tracker.bd.beads[epic]["status"])
+
+def test_a_merged_plan_leaves_nothing_behind(board_at, owner, monkeypatch, subtests):
+    seed = owner
+    south = seed.repos[1]
+    epic, worktree = _plan(seed, 1, monkeypatch)
+    assert act.step(south.project, "start", epic).done
+    # The drive landed its one ticket and opened the plan's pull request.
+    [ticket] = [b for b, held in south.tracker.bd.beads.items() if held["title"] == "ticket one"]
+    assert south.tracker.bd.run(["bd", "close", ticket, "--reason", "landed on the feature branch"]) == 0
+    _opened_pull(seed, 1, epic, 7, BRANCH)
+    page = _board(board_at)
+    wait_for(lambda: _shown(page, f"south/{epic}").get("column") == "in_review", "the plan In review")
+    said = _merge(page, f"south/{epic}")
+    with subtests.test("the merge says what it removed"):
+        assert f"The worktree at {worktree} was removed and its branch {BRANCH} deleted." in said, said
+        assert f"The branch {BRANCH} was deleted on origin." in said, said
+    with subtests.test("nothing of the plan is left"):
+        assert str(worktree) not in seed.host.worktrees
+        assert BRANCH not in seed.host.branches and BRANCH not in seed.host.origin
+        assert _held(south.project, epic) == ""
+    with subtests.test("the board shows it Done"):
+        done = wait_for(lambda: _shown(page, f"south/{epic}").get("state") == "done", "the plan Done", fail=False)
+        assert done, (_shown(page, f"south/{epic}"), seed.repos[1].tracker.bd.beads[epic]["status"])
+

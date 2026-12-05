@@ -432,3 +432,95 @@ def second_request(seed: Any, bead: str) -> int:
         "the second request is open", lambda: second in acp._TASKS[(acp.project_key(repo.project), bead)].requests
     )
     return second
+
+def fragment(page: Any) -> list[str]:
+    """The pairs of the address's fragment."""
+    return page("get", "url")["url"].partition("#")[2].split("&")
+
+
+# --- Feed, focus and element reads ---
+
+
+def feed_lines(page: Any, root: str, kind: str = "") -> list[str]:
+    """The text of every line the feed of `root`'s activity part shows, of `kind` when named."""
+    sel = f"#{root}-activity .feed-line" + (f'[data-kind="{kind}"]' if kind else "")
+    return js(page, f"[...document.querySelectorAll({json.dumps(sel)})].map((el) => el.textContent)")
+
+
+def in_feed(page: Any, root: str, text: str) -> bool:
+    return any(text in line for line in feed_lines(page, root))
+
+
+def feed_shows(root: str, text: str) -> str:
+    """The expression that reads whether the feed shows `text`."""
+    sel = f"#{root}-activity .feed-line"
+    return f"[...document.querySelectorAll({json.dumps(sel)})].some((el) => el.textContent.includes({json.dumps(text)}))"
+
+
+def focused_late(page: Any) -> str:
+    """Where the focus rests two frames on: the library hands it on from the guards at a dialog's ends."""
+    return js(
+        page,
+        "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() =>"
+        " done(document.activeElement?.id || document.activeElement?.tagName || 'none'))))",
+    )
+
+
+def ground_pair(page: Any, selector: str) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
+    """The computed colour of `selector`'s text and of the first painted ancestor under it."""
+    script = (
+        "(() => { const el = document.querySelector(" + json.dumps(selector) + ");"
+        " if (!el) return null;"
+        " const fg = getComputedStyle(el).color;"
+        " let node = el.parentElement, bg = '';"
+        " while (node && (!(bg = getComputedStyle(node).backgroundColor) || bg === 'rgba(0, 0, 0, 0)'))"
+        "   node = node.parentElement;"
+        " return bg ? [fg, bg] : [fg, getComputedStyle(document.body).backgroundColor]; })()"
+    )
+    found = js(page, script)
+    assert found is not None, f"no element matches {selector}"
+    return rgb(found[0]), rgb(found[1])
+
+
+def root_font(page: Any) -> float:
+    """The root's computed font size in px: what the zoom scales and every rem size follows."""
+    return float(js(page, "getComputedStyle(document.documentElement).fontSize").removesuffix("px"))
+
+
+def pointed_at(page: Any, selector: str) -> bool:
+    """Whether the topmost element at the selector's centre is it or one inside it: what a pointer's
+    click there would hit. A popup can be mounted and placed and still be covered — this reads that."""
+    return js(
+        page,
+        "(() => { const el = document.querySelector(" + json.dumps(selector) + ");"
+        " if (!el) return false;"
+        " const r = el.getBoundingClientRect();"
+        " const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);"
+        " return at !== null && (at === el || el.contains(at)); })()",
+    )
+
+
+def element_seen(page: Any, selector: str) -> bool:
+    """Whether the element is in the page and drawn."""
+    return js(page, f"document.querySelector({json.dumps(selector)})?.checkVisibility() === true")
+
+
+def mark_element(page: Any, selector: str) -> None:
+    """Leave a mark on the element as it is drawn now: an element drawn anew in its place has none."""
+    js(page, f"document.querySelector({json.dumps(selector)}).avKept = 'marked'; 1")
+
+
+def element_marked(page: Any, selector: str) -> bool:
+    return js(page, f"document.querySelector({json.dumps(selector)})?.avKept === 'marked'")
+
+
+def times_shown(page: Any, words: str) -> int:
+    """How many elements of the page show `words` as their own text: the innermost holding them."""
+    return js(
+        page,
+        f"""(() => {{
+          const words = {json.dumps(words)};
+          const holds = [...document.querySelectorAll('body *')].filter((el) => el.textContent.includes(words));
+          return holds.filter((el) => ![...el.children].some((child) => child.textContent.includes(words))).length;
+        }})()""",
+    )

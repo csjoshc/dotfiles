@@ -11,6 +11,7 @@ from avlib.routes import board_stream
 from board_ui_support import in_page as _in_page
 from board_ui_support import js as _js
 from browser_support import wait_for
+from fake_bd import FakeBd, answer_writes
 
 
 @pytest.fixture(autouse=True)
@@ -87,53 +88,56 @@ def test_every_lane_has_a_quick_add(board_at):
     assert _js(page, "document.querySelectorAll('.quick-add input').length") == 2
 
 
-# def test_a_task_added_in_a_lane_joins_its_epic(board_at):
-#     page, seed = board_at("group=epic")
-#     entry = _shared_epic()
-#     lane = _lane(entry)
-#     first = entry["repos"][0]
-#     _adding(page, lane, f"{lane}-quickadd-input")
-#
-#     _add(page, lane, "Write the lane notes")
-#
-#     wait_for(lambda: _in_lane_todo(page, lane, "Write the lane notes"), "the new card in the epic's lane")
-#     bead = _made(seed, first, "Write the lane notes")
-#     assert bead is not None and FakeBd._parent(bead) == _bead_of(entry, first)
-#     [view] = [view for view in _snapshot()["tasks"] if view["title"] == "Write the lane notes"]
-#     assert view["epic"] == entry["key"]
-#     assert page("get", "value", f"#{lane}-quickadd-input")["value"] == ""
-#     assert _js(page, "document.activeElement?.id") == f"{lane}-quickadd-input"
+def test_a_task_added_in_a_lane_joins_its_epic(board_at):
+    page, seed = board_at("group=epic")
+    entry = _shared_epic()
+    lane = _lane(entry)
+    first = entry["repos"][0]
+    _adding(page, lane, f"{lane}-quickadd-input")
+
+    _add(page, lane, "Write the lane notes")
+
+    wait_for(lambda: _in_lane_todo(page, lane, "Write the lane notes"), "the new card in the epic's lane")
+    bead = _made(seed, first, "Write the lane notes")
+    assert bead is not None and FakeBd._parent(bead) == _bead_of(entry, first)
+    [view] = [view for view in _snapshot()["tasks"] if view["title"] == "Write the lane notes"]
+    assert view["epic"] == entry["key"]
+    assert page("get", "value", f"#{lane}-quickadd-input")["value"] == ""
+    assert _js(page, "document.activeElement?.id") == f"{lane}-quickadd-input"
 
 
-# def test_a_shared_epics_lane_adds_to_the_repo_in_view(board_at):
-#     page, seed = board_at("group=epic&repo=south")
-#     entry = _shared_epic()
-#     lane = _lane(entry)
-#     _adding(page, lane, f"{lane}-quickadd-input")
-#     assert "in south" in _js(page, f"document.getElementById('{lane}-quickadd-input').placeholder")
-#
-#     _add(page, lane, "Tidy the south labels")
-#
-#     wait_for(lambda: _made(seed, "south", "Tidy the south labels") is not None, "the task in the second repo")
-#     bead = _made(seed, "south", "Tidy the south labels")
-#     assert bead is not None and FakeBd._parent(bead) == _bead_of(entry, "south")
-#     assert _made(seed, entry["repos"][0], "Tidy the south labels") is None
+
+def test_a_shared_epics_lane_adds_to_the_repo_in_view(board_at):
+    page, seed = board_at("group=epic&repo=south")
+    entry = _shared_epic()
+    lane = _lane(entry)
+    _adding(page, lane, f"{lane}-quickadd-input")
+    assert "in south" in _js(page, f"document.getElementById('{lane}-quickadd-input').placeholder")
+
+    _add(page, lane, "Tidy the south labels")
+
+    wait_for(lambda: _made(seed, "south", "Tidy the south labels") is not None, "the task in the second repo")
+    bead = _made(seed, "south", "Tidy the south labels")
+    assert bead is not None and FakeBd._parent(bead) == _bead_of(entry, "south")
+    assert _made(seed, entry["repos"][0], "Tidy the south labels") is None
 
 
-# def test_a_refused_lane_add_keeps_the_text(board_at, seeded, monkeypatch):
-#     seeded()
-#     answer_writes(monkeypatch, lambda project, argv: (1, "the tracker refuses the create"))
-#     page, _ = board_at("group=epic")
-#     lane = _lane(_shared_epic())
-#     _adding(page, lane, f"{lane}-quickadd-input")
-#     _adding(page, "lane-none", "col-todo-quickadd-input")
-#     page("fill", "#col-todo-quickadd-input", "Left alone")
-#
-#     _add(page, lane, "Never lands")
-#
-#     wait_for(lambda: _in_page(page, f"{lane}-quickadd-error"), "the reason to show")
-#     assert "the tracker refuses the create" in _js(page, f"document.getElementById('{lane}-quickadd-error').textContent")
-#     assert page("get", "value", f"#{lane}-quickadd-input")["value"] == "Never lands"
-#     # No other lane's input changes.
-#     assert page("get", "value", "#col-todo-quickadd-input")["value"] == "Left alone"
-#     assert not _in_page(page, "col-todo-quickadd-error")
+
+def test_a_refused_lane_add_keeps_the_text(board_at, seeded, monkeypatch):
+    seeded()
+    answer_writes(monkeypatch, lambda project, argv: (1, "the tracker refuses the create"))
+    page, _ = board_at("group=epic")
+    lane = _lane(_shared_epic())
+    _adding(page, lane, f"{lane}-quickadd-input")
+    _adding(page, "lane-none", "col-todo-quickadd-input")
+    page("fill", "#col-todo-quickadd-input", "Left alone")
+
+    _add(page, lane, "Never lands")
+
+    wait_for(lambda: _in_page(page, f"{lane}-quickadd-error"), "the reason to show")
+    assert "the tracker refuses the create" in _js(page, f"document.getElementById('{lane}-quickadd-error').textContent")
+    assert page("get", "value", f"#{lane}-quickadd-input")["value"] == "Never lands"
+    # No other lane's input changes.
+    assert page("get", "value", "#col-todo-quickadd-input")["value"] == "Left alone"
+    assert not _in_page(page, "col-todo-quickadd-error")
+
