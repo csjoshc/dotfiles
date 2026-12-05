@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 class HelperExecutableTests(unittest.TestCase):
     def test_public_helpers_execute_from_the_git_index(self):
         expected = [('wsl/fanout.sh', 'run inside tmux', 1),
-                    ('wsl/scrollback.py', 'run inside a tmux or Herdr pane', 1),
+                    ('herdr/scrollback.py', 'run inside a tmux or Herdr pane', 1),
                     ('wsl/jump-agent.py', 'usage:', 1),
                     ('bin/notes-store-check.sh', 'is missing', 1)]
         for source, diagnostic, code in expected:

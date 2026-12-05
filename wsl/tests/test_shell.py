@@ -360,7 +360,7 @@ class BaseTests(unittest.TestCase):
             ("wsl/open-image.py", "~/.local/bin/bootstrap-open-image"),
             ("wsl/opencode/bootstrap-notify.js", "~/.config/opencode/plugins/bootstrap-notify.js"),
             ("wsl/quick-select.py", "~/.local/bin/bootstrap-quick-select"),
-            ("wsl/scrollback.py", "~/.local/bin/bootstrap-save-scrollback"),
+            ("herdr/scrollback.py", "~/.local/bin/bootstrap-save-scrollback"),
             ("wsl/select-pane.py", "~/.local/bin/bootstrap-select-pane"),
             ("wsl/tmux.conf", "~/.tmux.conf"),
             ("wsl/workspace.py", "~/.local/bin/bootstrap-workspace"),

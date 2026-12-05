@@ -62,7 +62,7 @@ class TmuxShortcutTests(unittest.TestCase):
         bindir.mkdir(parents=True)
         for name in ('clone', 'fanout'):
             (bindir / f'bootstrap-{name}').symlink_to(ROOT / f'wsl/{name}.sh')
-        (bindir / 'bootstrap-save-scrollback').symlink_to(ROOT / 'wsl/scrollback.py')
+        (bindir / 'bootstrap-save-scrollback').symlink_to(ROOT / 'herdr/scrollback.py')
         (bindir / 'bootstrap-jump-agent').symlink_to(ROOT / 'wsl/jump-agent.py')
         (bindir / 'bootstrap-select-pane').symlink_to(ROOT / 'wsl/select-pane.py')
         (bindir / 'bootstrap-quick-select').symlink_to(ROOT / 'wsl/quick-select.py')
@@ -885,7 +885,7 @@ class ScrollbackFeedbackTests(unittest.TestCase):
     def test_scrollback_feedback_requests_an_eight_second_display(self):
         # The duration lives in the exporter, not the binding: assert the command
         # it runs instead of holding the suite open for 8 s.
-        feedback = [line for line in (ROOT / 'wsl/scrollback.py').read_text().splitlines()
+        feedback = [line for line in (ROOT / 'herdr/scrollback.py').read_text().splitlines()
                     if "'display-message', '-l'" in line]
         self.assertEqual(len(feedback), 1)
         self.assertIn("'-d', '8000'", feedback[0])

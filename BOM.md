@@ -354,7 +354,7 @@ Do the steps in order. Steps 2 and 6 are the only ones a script does.
 
 1. Base first: a plain `./bootstrap.sh` run. The Rex actions need what it installs: the tooling interpreter (Python above), `treehouse`, `fzf`, `zoxide`, fresh, the JetBrains Mono Nerd Font cask and the `wezterm-notify` link the agent hooks call.
 2. `dt setup --rex` (`utils/lib/rex.sh`). It is safe before the app exists and safe to rerun:
-   - links `rex/init.lua` to `~/.config/rex/init.lua`. The link must point into a dotfiles checkout: `init.lua` resolves it to find `wsl/rex_commands.py`. It is also the opt-in `dt` looks for.
+   - links `rex/init.lua` to `~/.config/rex/init.lua`. The link must point into a dotfiles checkout: `init.lua` resolves it to find `rex/rex_commands.py`. It is also the opt-in `dt` looks for.
    - writes the app settings (`REX_SETTINGS` in `utils/lib/status.sh`): Copy on selection, font JetBrainsMono Nerd Font at 14, the tabs in a column beside the panes, Remote Control. The app reads them when it starts, Remote Control at once. The font name must be an installed family: plain "JetBrains Mono" exists only inside WezTerm, and Rex falls back to its own font without a word.
    - with the app's server present: `rex config check`, `rex config reload`, and the theme import when the app has no Catppuccin themes (Rex files Latte as the light theme and Mocha as the dark one; the import step has run only from the palette, not from this script).
 3. Install the app by hand (it is not a Brewfile entry; https://www.superlogical.com/rex/docs) and open it once. It installs its server and CLI under `~/Library/Application Support/com.superlogical.rex/`.
@@ -381,7 +381,7 @@ Facts that do not fit a step:
 
 The Windows Rex client (alpha) renders the sessions of a Linux Rex server running in WSL.
 It also runs its own Windows server for local sessions, whose panes are `wsl.exe`; that server reads `%APPDATA%\rex\init.lua`, which `bootstrap.ps1` writes from `rex/client-keys.lua`.
-The WSL server runs the same POSIX code as the Mac (`rex/init.lua`, `wsl/rex_commands.py`, `bin/notify-rex.sh`), and the client reaches it over SSH.
+The WSL server runs the same POSIX code as the Mac (`rex/init.lua`, `rex/rex_commands.py`, `bin/notify-rex.sh`), and the client reaches it over SSH.
 Use the remote host instead of a local session: clone, fan-out and the agent jumps read Linux PIDs and working directories, which a Windows process cannot see, so they have no Windows chord (`PARITY.md`, "Rex keys").
 A plain `./bootstrap.sh` in WSL does none of it; `dt setup --rex` does the config link (step 5) and `bootstrap.ps1` the client keymap.
 

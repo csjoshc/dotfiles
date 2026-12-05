@@ -24,6 +24,7 @@ from opencode_session_owner import explicit_session
 # What modules outside herdr/ and wsl/ may import (wezterm/wsl_bridge.py, wezterm/codex_hook.py,
 # iterm2/agent.py); herdr/ and wsl/ modules may use the rest. The command line is build_parser().
 __all__ = [
+    'TOOL_DIRS',
     'allocate',
     'new_holder',
     'process',

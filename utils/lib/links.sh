@@ -80,6 +80,7 @@ MAC_LINKS=(
 # shellcheck disable=SC2034  # read by linux/wsl/shell.sh
 WSL_LINKS=(
   bin/agent-notify.sh               "$HOME/.local/bin/bootstrap-notify"
+  herdr/scrollback.py               "$HOME/.local/bin/bootstrap-save-scrollback"
   wsl/clone.sh                      "$HOME/.local/bin/bootstrap-clone"
   wsl/fanout.sh                     "$HOME/.local/bin/bootstrap-fanout"
   wsl/inline-image.py               "$HOME/.local/bin/bootstrap-inline-image"
@@ -89,7 +90,6 @@ WSL_LINKS=(
   wsl/open-image.py                 "$HOME/.local/bin/bootstrap-open-image"
   wsl/opencode/bootstrap-notify.js  "$HOME/.config/opencode/plugins/bootstrap-notify.js"
   wsl/quick-select.py               "$HOME/.local/bin/bootstrap-quick-select"
-  wsl/scrollback.py                 "$HOME/.local/bin/bootstrap-save-scrollback"
   wsl/select-pane.py                "$HOME/.local/bin/bootstrap-select-pane"
   wsl/tmux.conf                     "$HOME/.tmux.conf"
   wsl/workspace.py                  "$HOME/.local/bin/bootstrap-workspace"

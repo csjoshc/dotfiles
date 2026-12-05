@@ -28,7 +28,7 @@ REX = os.environ.get("REX_TEST_BIN") or shutil.which("rex") or (str(INSTALLED[-1
 
 @pytest.fixture
 def commands(monkeypatch):
-    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    monkeypatch.syspath_prepend(str(ROOT / "rex"))
     return importlib.import_module("rex_commands")
 
 

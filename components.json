@@ -25,8 +25,7 @@
    "installed": "rex-installed",
    "owns": [
     "rex/**",
-    "utils/lib/rex.sh",
-    "wsl/rex_commands.py"
+    "utils/lib/rex.sh"
    ],
    "check": "rex",
    "apply": null,

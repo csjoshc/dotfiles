@@ -16,7 +16,7 @@ esac
 # plugin under its shared service, which is no process of the pane's and reads the tty from Rex.
 # The walk also names the agent, the nearest ancestor that is one: the harnesses of
 # harness/managed.json (tests/terminal/rex_test.py keeps the two lists in step), found the way
-# agent_quit_command (wsl/herdr_commands.py) finds one, by the script when node or bun runs it.
+# agent_quit_command (herdr/herdr_commands.py) finds one, by the script when node or bun runs it.
 tty=${REX_NOTIFY_TTY-} pane='' app=''
 pid=$$
 for ((i = 0; i < 32 && pid > 1 && (${#tty} == 0 || ${#app} == 0); i++)); do
