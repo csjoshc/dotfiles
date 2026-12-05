@@ -2,7 +2,8 @@
 New task section, tells its client of a step or says its frame holds a board: the board's own client runs
 those flows. What the shell's checks kept out, the server refuses alone: a step whose verb, bead or
 request is over its cap, and a board's post made on a page that is no board. In-process servers (the
-`servers` fixture in conftest.py), no subprocess; the request helpers are in server_support.py."""
+`servers` fixture in conftest.py), no subprocess; the request helpers are in server_support.py, and Bd, Gh
+and board_page are in server_doubles_support.py."""
 
 import json
 from typing import Any
@@ -13,7 +14,8 @@ from avlib.routes import board_api, shell
 from fake_bd import answer_reads
 from opened import open_page
 from routes_board_posts_test import _the_board
-from server_support import Bd, board_page, carried, comment, own_host, page, refused, tags
+from server_doubles_support import Bd, board_page
+from server_support import carried, comment, own_host, page, refused, tags
 
 pytestmark = pytest.mark.pure
 

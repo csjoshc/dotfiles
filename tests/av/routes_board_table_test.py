@@ -3,7 +3,8 @@ routes/board_web.py) and what they share (routes/board_repos.py): the board page
 route function, no other page does, `gather` lists each registered repo, a post on the board page is
 refused while no repo can be named, a route of `board_api.POSTS` is taken as one of `_POSTS` is, and
 a page the board answered is not drawn again. In-process servers (the `servers` fixture in
-conftest.py), no subprocess; the request helpers are in server_support.py."""
+conftest.py), no subprocess; the request helpers are in server_support.py, and Bd, Gh and board_page are in
+server_doubles_support.py."""
 
 import json
 from pathlib import Path
@@ -14,7 +15,8 @@ from avlib.board import joined
 from avlib.routes import board_api, board_web, shell
 from fake_bd import answer_reads
 from opened import open_page
-from server_support import STEP, Bd, board_page, own_host, page, refused
+from server_doubles_support import STEP, Bd, board_page
+from server_support import own_host, page, refused
 
 pytestmark = pytest.mark.pure
 

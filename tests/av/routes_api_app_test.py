@@ -11,18 +11,8 @@ import urllib.parse
 import pytest
 from avlib import board, core, deliver, registry, subjects, threads
 from fake_bd import answer_reads
-from server_support import (
-    APP,
-    address,
-    board_page,
-    call,
-    comment,
-    element,
-    open_app,
-    own_host,
-    page,
-    show,
-)
+from server_doubles_support import board_page
+from server_support import APP, address, call, comment, element, open_app, own_host, page, show
 
 pytestmark = pytest.mark.pure
 # The first line of a message for the app at APP, whichever spelling of its host opened it.

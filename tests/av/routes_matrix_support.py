@@ -30,7 +30,8 @@ from fake_bd import FakeBd, answer_reads, answer_writes
 from fixture_upstream import Answer, Upstream
 from opened import open_page
 from routes_matrix_specs import Route, spec_of
-from server_support import as_the_shell, board_page, open_app
+from server_doubles_support import board_page
+from server_support import as_the_shell, open_app
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
 import make_fixtures

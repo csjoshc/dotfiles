@@ -7,7 +7,8 @@ import make_fixtures
 import pytest
 from avlib import board, core, passkey
 from opened import open_page
-from server_support import Gh, board_page, own_host, page, send, window
+from server_doubles_support import Gh, board_page
+from server_support import own_host, page, send, window
 
 pytestmark = pytest.mark.pure
 
