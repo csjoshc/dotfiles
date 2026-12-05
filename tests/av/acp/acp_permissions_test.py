@@ -47,6 +47,24 @@ def test_a_permission_request_puts_the_task_in_needs_you_with_the_request(fake, 
     assert answers(fake) == []
 
 
+def test_the_card_shows_the_command_and_the_rest_of_its_input_in_one_fence():
+    """The detail is the command, a blank line, then the rest of its input as JSON, in a fence longer
+    than any backtick run inside it: the card never cuts the command it asks to run."""
+    command = "echo ```three``` && echo `one`\ngit status"
+    options = [
+        {"optionId": "yes", "name": "Allow once", "kind": "allow_once"},
+        {"optionId": "no", "name": "Reject", "kind": "reject_once"},
+    ]
+    card = acp.card(1001, {
+        "toolCallId": "t7", "title": "Echo the marks", "kind": "execute",
+        "rawInput": {"command": command, "cwd": "/tmp"},
+    }, options)
+    detail = command + "\n\n" + json.dumps({"cwd": "/tmp"}, indent=2)
+    assert isinstance(card, dict)
+    assert card["shown"] == f"````\n{detail}\n````"
+    assert card["allow"] == "yes" and card["deny"] == "no"
+
+
 
 def test_queued_permissions_keep_their_own_time_and_refuse_a_stale_answer(fake, task, monkeypatch):
     first_at, second_at = "2026-12-05T13:00:00+00:00", "2026-12-05T13:01:00+00:00"
