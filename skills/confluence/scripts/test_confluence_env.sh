@@ -52,7 +52,7 @@ printf 'CONFLUENCE_URL=http://127.0.0.1:%s\nCONFLUENCE_USERNAME=u\nCONFLUENCE_AP
   "$PORT" > "$T/work.env"
 chmod 600 "$T/work.env"
 out="$(env -i HOME="$T" PATH="$PATH" INHERITED_TOKEN=unused \
-  python3 -I "$HERE/../../shared/credential_exec.py" --file "$T/work.env" \
+  python3 -I "$HERE/../../../lib/credential_exec.py" --file "$T/work.env" \
   --var CONFLUENCE_URL --var CONFLUENCE_USERNAME --var CONFLUENCE_API_TOKEN -- \
   bash --noprofile --norc -c \
   "test -z \"\${UNRELATED_TOKEN-}\${INHERITED_TOKEN-}\" && . '$HERE/confluence_env.sh' && confluence_put_storage 42 '$T/body.html'" 2>&1)"

@@ -3,9 +3,9 @@ name: Scoped credential boundaries
 on:
   push:
     branches: [main]
-    paths: ['sync/**', 'confluence/**', 'shared/credential_exec.py', 'shared/test_credential_exec.py', '.github/workflows/mcp-contracts.yml']
+    paths: ['sync/**', 'confluence/**', 'lib/credential_exec.py', 'tests/repo/credential_exec_test.py', '.github/workflows/mcp-contracts.yml']
   pull_request:
-    paths: ['sync/**', 'confluence/**', 'shared/credential_exec.py', 'shared/test_credential_exec.py', '.github/workflows/mcp-contracts.yml']
+    paths: ['sync/**', 'confluence/**', 'lib/credential_exec.py', 'tests/repo/credential_exec_test.py', '.github/workflows/mcp-contracts.yml']
 
 permissions:
   contents: read
@@ -19,7 +19,7 @@ jobs:
         with:
           python-version: '3.13'
       - name: Scoped credential process boundary
-        run: python -B -I shared/test_credential_exec.py
+        run: python -B -I tests/repo/credential_exec_test.py
       - name: Confluence scoped REST operation
         run: bash confluence/scripts/test_confluence_env.sh
       - name: Shared and native skill ownership

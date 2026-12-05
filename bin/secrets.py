@@ -2,7 +2,7 @@
 """Describe, check and encrypt the credential stores that agents and MCP servers read. Names only, never a value.
 
 A store is ~/.config/secrets/<work|personal>.env, encrypted in place with sops and an age key on this
-machine, so nothing prompts on a read. skills/shared/credential_exec.py is the one reader: it decrypts
+machine, so nothing prompts on a read. lib/credential_exec.py is the one reader: it decrypts
 in memory and hands a consumer only the variables it names.
 """
 from __future__ import annotations
@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TypedDict
 
 REPO = Path(__file__).resolve().parents[1]
-LAUNCHER = REPO / "skills/shared/credential_exec.py"
+LAUNCHER = REPO / "lib/credential_exec.py"
 sys.path[:0] = [str(LAUNCHER.parent), str(REPO / "bin")]
 import credential_exec  # noqa: E402 - the reader owns where sops and the key are found
 import secrets_advice  # noqa: E402

@@ -52,7 +52,7 @@ Every later `dt setup` re-installs the registered shared drop-ins and reports pr
 - It never prints a secret value.
   Keep values outside the pack; existing file-backed readers use `~/.config/secrets/work.env` or `~/.config/secrets/personal.env`, mode 600.
   Existing value lines stay intact; onboarding reports misplaced names for the owner to reconcile privately, verify, then remove from the old file by hand.
-  Consumers load only named variables via `~/dotfiles/skills/shared/credential_exec.py`, as in `shell/example.zsh`; never source either file into a global shell.
+  Consumers load only named variables via `~/dotfiles/lib/credential_exec.py`, as in `shell/example.zsh`; never source either file into a global shell.
   There is no fallback between sources.
 - Keep the pack's own repo private.
   Names of services, hosts and accounts belong here and never in `~/dotfiles`.
