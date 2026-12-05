@@ -247,7 +247,7 @@ def _bound(project: Path, run: runs.Run, bead: str, session: str | None) -> acp.
         acp.stop(session)
         print(f"av: {bead}: its agent was stopped, since its session {session} could not be recorded: {refused.said}", flush=True)
         return _Unrecorded(refused.said)
-    registry.note_session(session, acp.HARNESSES[run.harness].binary, cwd=run.worktree)
+    registry.note_session(registry.SessionIdentity(session, acp.HARNESSES[run.harness].binary, cwd=run.worktree))
     registry.bind(board.task_subject(project, bead), session)
     return None
 

@@ -106,7 +106,8 @@ class World:
 
     def _shown(self, session: str | None) -> str:
         """Opens a page for the note as /api/show does, from that Claude session or from none: its signed id."""
-        return deliver.show(self.subject, "claude" if session else None, session, None, None, None)["id"]
+        identity = registry.SessionIdentity(session, "claude") if session else None
+        return deliver.show(self.subject, identity)["id"]
 
     def binds(self, session: str = "") -> ScriptedAgent:
         """A Claude session opens the note, as `av doc` run from an agent's session does, and the thread is
@@ -128,7 +129,7 @@ class World:
         """The world's session is there again, and says so as a session's start hook does: av hands it
         what it held for the notes bound to it."""
         self._inboxes[self.session] = self.deliveries
-        deliver.handle_hook("SessionStart", "claude", self.session, None, None, None, None, None)
+        deliver.handle_hook("SessionStart", registry.SessionIdentity(self.session, "claude"))
 
     def sent(self) -> list[tuple[str, dict[str, Any]]]:
         """What the page was sent since the last call, in the order it was sent: each event's name and data."""

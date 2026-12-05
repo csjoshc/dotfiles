@@ -43,7 +43,7 @@ def service(tmp_path, monkeypatch):
 def file_request(subject, text):
     """File a request on a page an opencode session opened; (agent connected, request status)."""
     subject.write_text("x")
-    deliver.show(str(subject), "opencode", "ses_1", None, None, None)
+    deliver.show(str(subject), registry.SessionIdentity("ses_1", "opencode"))
     result = deliver.submit_request(str(subject), "chat", text)
     return result["agentConnected"], threads.Thread(str(subject)).requests[result["request"]["id"]].status
 

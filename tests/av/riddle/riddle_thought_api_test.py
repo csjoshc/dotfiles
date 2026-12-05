@@ -247,7 +247,7 @@ def test_show_answers_the_agent_the_text_that_stood_before_a_thoughts_words(serv
 def test_the_answering_harness_is_stored_as_the_agent(servers, note):
     post(servers, note, "say", answer={"text": "Before any session has the note."})
     # The note's thread is bound to a session, as opening its page from that session binds it.
-    registry.note_session("session-1", "codex")
+    registry.note_session(registry.SessionIdentity("session-1", "codex"))
     registry.bind(str(note), "session-1")
     post(servers, note, "say", answer={"text": ASKS, "quote": SHOWN})
     post(servers, note, "reply", thought=1, answer={"text": "And the tail?"})

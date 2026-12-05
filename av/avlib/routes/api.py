@@ -103,13 +103,15 @@ class Api(Handler):
             return self._ok(
                 deliver.show(
                     deliver.row_of(body),
-                    body.get("harness"),
-                    body.get("session_id"),
-                    body.get("rex_block"),
-                    body.get("pid"),
-                    body.get("agent"),
-                    body.get("config_dir"),
+                    registry.SessionIdentity(
+                        body.get("session_id") or "",
+                        body.get("harness") or "",
+                        body.get("rex_block"),
+                        pid=body.get("pid"),
+                        config_dir=body.get("config_dir"),
+                    ),
                     deliver.route_of(body["url"]) if "url" in body else "/",
+                    agent=body.get("agent"),
                 )
             )
         if parsed.path == "/api/request":
@@ -124,13 +126,15 @@ class Api(Handler):
             _of_a_session(body, "event", "session_id", "rex_block", "cwd", "pid", "socket")
             notices = deliver.handle_hook(
                 body.get("event", ""),
-                harness.check(body.get("harness")),
-                body.get("session_id") or "",  # a hook that names no session sends null
-                body.get("rex_block"),
-                body.get("cwd"),
-                body.get("pid"),
-                body.get("socket"),
-                body.get("config_dir"),
+                registry.SessionIdentity(
+                    body.get("session_id") or "",  # a hook that names no session sends null
+                    harness.check(body.get("harness")),
+                    body.get("rex_block"),
+                    body.get("cwd"),
+                    body.get("pid"),
+                    body.get("socket"),
+                    body.get("config_dir"),
+                ),
             )
             return self._ok({"notices": notices})
         calls = {"/api/tb/take": self._take, "/api/send": self._send, "/api/thought": riddle.thought}

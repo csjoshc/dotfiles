@@ -31,7 +31,7 @@ def posted(subject, monkeypatch) -> list[str]:
     texts: list[str] = []
     monkeypatch.setattr(claude, "socket_for", lambda sid: "/tmp/claude.sock" if sid == SESSION else None)
     monkeypatch.setattr(claude, "post", lambda sock, text: texts.append(text))
-    registry.note_session(SESSION, "claude")
+    registry.note_session(registry.SessionIdentity(SESSION, "claude"))
     registry.bind(subject, SESSION)
     return texts
 
