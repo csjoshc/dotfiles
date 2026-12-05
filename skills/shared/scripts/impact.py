@@ -101,6 +101,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -833,6 +834,91 @@ def stale_units(root: Path, tree: str | None = None) -> dict[str, list[str]] | N
     return pending(config, all_units, Store(root, config), state(found), files) if all_units else None
 
 
+# The runner that keeps a long job out of the terminal, and the line it writes for one. A catch-up is a job
+# of its own, so two pushes never run the same units twice.
+LONGRUN = Path(__file__).resolve().with_name("longrun.sh")
+STARTED = re.compile(r"^longrun: impact in (.+?): .*impact\.py\b.* run\b")
+
+
+def log_dir(root: Path) -> Path:
+    """This checkout's longrun log directory, resolved as longrun.sh does: $LONGRUN_DIR, else the toplevel."""
+    return Path(os.environ.get("LONGRUN_DIR") or root / ".agent-local/logs")
+
+
+def job_alive(log: Path) -> bool:
+    """longrun.sh's own test, so a job it would report dead is dead here too: <log>.pid holds the pid and
+    the start time ps gave it; a killed job never writes .exit, and its pid may be reused since."""
+    pid_file = log.with_name(log.name + ".pid")
+    fields = pid_file.read_text(errors="replace").split(maxsplit=3) if pid_file.is_file() else []
+    if len(fields) < 3 or not fields[0].isdigit():
+        return False
+    try:
+        os.kill(int(fields[0]), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    if len(fields) < 4:
+        return True
+    started = subprocess.run(["ps", "-o", "lstart=", "-p", fields[0]], capture_output=True, text=True).stdout
+    return started.split() == fields[3].split()
+
+
+def running(root: Path) -> tuple[Path, str] | None:
+    """The newest `impact run` longrun started in this checkout and is still running, with its state line;
+    None when the newest one there ended, so a caller can start a fresh run."""
+    logs = log_dir(root)
+    if not logs.is_dir():
+        return None
+    for log in sorted(logs.glob("impact-*.log"), key=lambda path: path.stat().st_mtime, reverse=True):
+        try:
+            state_line, command = log.read_text(errors="replace").splitlines()[:2]
+        except (OSError, ValueError):
+            continue
+        match = STARTED.match(command)
+        if not match or os.path.realpath(match[1]) != os.path.realpath(root):
+            continue
+        if log.with_name(log.name + ".exit").is_file() or not job_alive(log):
+            return None
+        return log, state_line
+    return None
+
+
+def start(root: Path) -> Path | None:
+    """Start `impact run` through longrun and give its log; None when longrun would not start one."""
+    done = subprocess.run([str(LONGRUN), "start", "impact", "--", sys.executable, "-B",
+                           str(Path(__file__).resolve()), "run"],
+                          cwd=root, capture_output=True, text=True, check=False)
+    found = re.search(r"log=(\S+)", done.stdout)
+    return Path(found[1]) if found else None
+
+
+def primary(root: Path) -> bool:
+    """False in a linked worktree, whose branch content is its own business; dt's hook uses the same rule."""
+    out = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-dir",
+                          "--git-common-dir"], capture_output=True, text=True)
+    dirs = out.stdout.splitlines()
+    return out.returncode != 0 or len(dirs) != 2 or os.path.realpath(dirs[0]) == os.path.realpath(dirs[1])
+
+
+def catch_up(root: Path) -> int:
+    """Start the queued run when this checkout has stale units, so a later push meets records and not a wall
+    of units another merge invalidated. Silent when there is nothing to do, and one job at a time."""
+    if not primary(root):
+        return 0
+    stale = stale_units(root)
+    if not stale:
+        return 0
+    job = running(root)
+    if job:
+        print(f"test-impact: {len(stale)} unit(s) stale; the catch-up started earlier is still running ({job[0]})")
+        return 0
+    log = start(root)
+    print(f"test-impact: {len(stale)} unit(s) stale; started the catch-up ({log})" if log else
+          f"test-impact: {len(stale)} unit(s) stale; longrun could not start the catch-up")
+    return 0
+
+
 def reasons(all_units: dict[str, str], store: Store, now: dict[str, str]) -> Iterator[tuple[str, list[str]]]:
     for name, command in sorted(all_units.items()):
         why = stale(store.records(name, command), now, store)
@@ -945,7 +1031,8 @@ def revision_radius(root: Path, base: str, config: dict, store: Store, now: dict
 
 def arguments(argv: list[str]) -> tuple[argparse.ArgumentParser, argparse.Namespace]:
     parser = argparse.ArgumentParser(prog="test-impact", description=(__doc__ or "").split("\n", 1)[0])
-    parser.add_argument("action", choices=("run", "stale", "why", "inputs", "radius", "readers", "prove", "copy", "reads"))
+    parser.add_argument("action", choices=("run", "stale", "why", "inputs", "radius", "readers", "prove", "copy",
+                                           "reads", "catch-up"))
     parser.add_argument("names", nargs="*", metavar="UNIT")
     parser.add_argument("--all", action="store_true", help="run: every unit, stale or not")
     parser.add_argument("--tree", metavar="REV", help="stale: judge this commit, not the checkout")
@@ -969,6 +1056,29 @@ def resolve_revisions(root: Path, parser: argparse.ArgumentParser, args: argpars
                 parser.error(f"--{option}: cannot resolve {revision!r} to a Git tree")
 
 
+def report(args: argparse.Namespace, root: Path, config: dict, store: Store, now: dict[str, str],
+           files: list[str], all_units: dict[str, str]) -> int | None:
+    """The actions that print a report and finish before a unit runs; None means a unit is picked."""
+    if args.action == "readers":
+        print("".join(f"{name}\n" for name in readers(config, store, files, args.names)), end="")
+        return 0
+    unknown = sorted(set(args.names) - set(all_units))
+    if unknown:
+        print(f"test-impact: no unit named {', '.join(unknown)}", file=sys.stderr)
+        return 2
+    if args.action == "radius":
+        print(revision_radius(root, args.base, config, store, now, files, args.inside) if args.base
+              else radius(all_units, store, files))
+        return 0
+    if args.action == "inputs":
+        picked = {name: all_units[name] for name in args.names} if args.names else all_units
+        for name, command in picked.items():
+            record: dict[str, Any] = next(iter(store.records(name, command)), {"inputs": {}})
+            print("".join(f"{path}\n" for path in sorted(record["inputs"])), end="")
+        return 0
+    return None
+
+
 def main(argv: list[str]) -> int:
     parser, args = arguments(argv)
     top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False)
@@ -982,6 +1092,11 @@ def main(argv: list[str]) -> int:
             copy_checkout(root, Path(args.names[0]))
             mark_unread(root, Path(args.names[0]))
         return 0
+    if args.action == "catch-up":
+        if top.returncode != 0:
+            print(f"test-impact: no {CONFIG} at the root of a git checkout here", file=sys.stderr)
+            return 2
+        return catch_up(root)
     if top.returncode == 0:
         resolve_revisions(root, parser, args)
     text = settings(root, args.tree) if top.returncode == 0 else None
@@ -994,21 +1109,10 @@ def main(argv: list[str]) -> int:
     found = blobs(root, "HEAD" if nested else args.tree)
     files = sorted(found)
     all_units, store, now = units(config, files, args.inside), Store(root, config), state(found)
-    if args.action == "readers":
-        print("".join(f"{name}\n" for name in readers(config, store, files, args.names)), end="")
-        return 0
-    unknown = sorted(set(args.names) - set(all_units))
-    if unknown:
-        print(f"test-impact: no unit named {', '.join(unknown)}", file=sys.stderr)
-        return 2
+    done = report(args, root, config, store, now, files, all_units)
+    if done is not None:
+        return done
     picked = {name: all_units[name] for name in args.names} if args.names else all_units
-    if args.action == "radius":
-        print(revision_radius(root, args.base, config, store, now, files, args.inside) if args.base else radius(all_units, store, files))
-        return 0
-    if args.action == "inputs":
-        for name, command in picked.items():
-            print("".join(f"{path}\n" for path in sorted(next(iter(store.records(name, command)), {"inputs": {}})["inputs"])), end="")
-        return 0
     why = pending(config, picked, store, now, files, args.inside)
     if args.action in ("stale", "why"):
         for name, paths in why.items():

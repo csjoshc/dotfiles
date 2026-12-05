@@ -134,6 +134,40 @@ def ran(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, list[str],
     return status, sorted(" ".join(line.split()[:2]) for line in lines if line.startswith(("pass ", "fail "))), lines[-1] if lines else ""
 
 
+def write_impact_log(root: Path, state: str, alive: bool) -> Path:
+    logs = root / ".agent-local/logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    log = logs / "impact-20260101-000000.log"
+    log.write_text(f"state={state}\nlongrun: impact in {root}: {sys.executable} -B {HERE / 'impact.py'} run \n")
+    sidecar = log.with_name(log.name + (".pid" if alive else ".exit"))
+    sidecar.write_text(f"{os.getpid()} 0 impact\n" if alive else "0\n")
+    return log
+
+
+def test_running_finds_a_live_catch_up_and_stops_at_a_finished_one(repo):
+    log = write_impact_log(repo, "abc", alive=True)
+    assert impact.running(repo) == (log, "state=abc")
+    log.with_name(log.name + ".pid").unlink()
+    log.with_name(log.name + ".exit").write_text("0\n")
+    assert impact.running(repo) is None
+
+
+def test_catch_up_starts_one_queued_run_for_a_checkout_with_stale_units(repo, tmp_path, capsys, monkeypatch):
+    calls = tmp_path / "calls"
+    fake = tmp_path / "longrun.sh"
+    fake.write_text("#!/bin/sh\n"
+                    f'echo "$@" >> "{calls}"\n'
+                    'case "$1" in\n'
+                    '  state) echo "state=abc" ;;\n'
+                    '  start) echo "longrun: started impact pid=1 log=/tmp/impact.log eta=~1m" ;;\n'
+                    'esac\n')
+    fake.chmod(0o755)
+    monkeypatch.setattr(impact, "LONGRUN", fake)
+    assert impact.main(["catch-up"]) == 0
+    assert "started the catch-up" in capsys.readouterr().out
+    assert "start impact" in calls.read_text()
+
+
 def test_a_second_run_with_nothing_changed_runs_nothing(repo, capsys):
     status, units, last = ran(capsys)
     assert (status, len(units)) == (0, 5) and last.startswith("test-impact: 5 passed, 0 failed, 0 unchanged")

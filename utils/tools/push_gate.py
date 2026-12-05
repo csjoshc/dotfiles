@@ -8,7 +8,10 @@ stand in for a unit, so the scoped run and this gate read the same records and c
 
 pre-commit runs this at the pre-push stage. It reads git's ref list itself and hands the hook only the
 first pushed ref, as PRE_COMMIT_* variables; run as a plain git pre-push hook, it reads every ref on stdin.
-It never runs a unit itself: it names the stale ones and the command that runs them.
+It never runs a unit itself: when units are stale it starts the queued `impact run` for this tree, waits a
+bounded REPAIR_WAIT, and passes the push when the records land; past that it names the running log to retry
+against. A checkout holding content other than the pushed commit cannot be repaired that way, and keeps the
+old refusal with the command.
 
 The common ancestor with origin/main determines which paths the feature changed. A change under av/web/src
 also needs a log of the board UI smoke tests, whose command impact.board_smoke selects from the pushed tree.
@@ -46,6 +49,9 @@ BOARD_RUN = "~/dotfiles/skills/shared/scripts/longrun.sh start board-ui -- "
 RUN_BOARD_UI = BOARD_RUN + shlex.join(BOARD_UI)
 # An offline fetch can stall on DNS; past this the local origin/main stands in.
 FETCH_TIMEOUT = 30
+# How long a push waits for the queued run it started, before it asks for a retry instead. The median merge
+# reruns 23 units, seconds rather than minutes; a machine that has lagged main for days needs the retry.
+REPAIR_WAIT = 300
 ALLOWLIST = "tests/known-failures.toml"
 KINDS = ("test",)
 KEYS = {"kind", "match", "why", "follow_up", "review_by"}
@@ -117,23 +123,29 @@ def entries(text: str, today: date) -> list[dict[str, Any]]:
     return listed
 
 
-def job_alive(log: Path) -> bool:
-    """longrun.sh's own test, so a job it would report dead is dead here too: <log>.pid holds the pid and
-    the start time ps gave it; a killed job never writes .exit, and its pid may be reused since."""
-    pid_file = log.with_name(log.name + ".pid")
-    fields = pid_file.read_text(errors="replace").split(maxsplit=3) if pid_file.is_file() else []
-    if len(fields) < 3 or not fields[0].isdigit():
-        return False
-    try:
-        os.kill(int(fields[0]), 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        pass
-    if len(fields) < 4:
-        return True
-    started = subprocess.run(["ps", "-o", "lstart=", "-p", fields[0]], capture_output=True, text=True).stdout
-    return started.split() == fields[3].split()
+def refresh(root: Path, tree: str) -> tuple[bool, str]:
+    """Make this tree's records current before a push is refused: start the queued run when the checkout
+    holds exactly that tree, wait REPAIR_WAIT for it, and say whether to re-read the records. The second
+    value is a note for the refusal, naming a run still going or a checkout that holds other content."""
+    state = subprocess.run([str(impact.LONGRUN), "state"], cwd=root, capture_output=True, text=True).stdout.strip()
+    if state != f"state={tree}":
+        return False, ("push-gate: the checkout holds content other than this commit, so a run here would record "
+                       "that instead; commit or stash it, then run the command above.")
+    job = impact.running(root)
+    if job and job[1] != state:
+        return False, ("push-gate: another test-impact run is still going in this checkout; retry the push "
+                       "when it finishes.")
+    log = job[0] if job else impact.start(root)
+    if log is None:
+        return False, ""
+    code = subprocess.run([str(impact.LONGRUN), "wait", str(log), "--max", str(REPAIR_WAIT)],
+                          capture_output=True, text=True, check=False).returncode
+    if code == 75:
+        return False, (f"push-gate: started the test-impact catch-up and waited {REPAIR_WAIT}s; it is still "
+                       f"running in the background ({log}). Retry the push when it finishes.")
+    if code:
+        return True, f"push-gate: the catch-up run finished at {log} with failing units; read it, then retry."
+    return True, ""
 
 
 Accepts = Callable[[list[str], Path], bool]
@@ -170,7 +182,7 @@ def run_logs(root: Path, tree: str, accepts: Accepts) -> Iterator[tuple[Path, in
         if re.fullmatch(r"-?\d+", code):
             yield log, int(code)
         else:
-            yield log, RUNNING if job_alive(log) else DIED
+            yield log, RUNNING if impact.job_alive(log) else DIED
 
 
 def failures(text: str, code: int) -> list[tuple[str, str]]:
@@ -286,6 +298,32 @@ def refusal(ref: str, root: Path, tree: str, label: str, run: str,
             f"in {root / '.agent-local/logs'}.\n{waiting}Run:\n  {run}\nA passing log for this tree unblocks the push.")
 
 
+def clear(sha: str, stale: dict[str, list[str]], stale_of: Callable[[str], dict[str, list[str]] | None] | None,
+          repair: Callable[[str], tuple[bool, str]] | None) -> tuple[dict[str, list[str]], str]:
+    """The stale units a refusal names after `repair` tried to clear them, and the note to print under it."""
+    if not repair or not stale_of:
+        return stale, ""
+    done, note = repair(sha)
+    return ((stale_of(sha) or {}) if done else stale), note
+
+
+def stale_problem(ref: str, stale: dict[str, list[str]], note: str = "") -> str:
+    """The refusal: each stale unit with why it is stale, the command that runs them, and `note`."""
+    units = "\n  ".join(f"{name}: {', '.join(why[:2]) or 'no passing run recorded'}"
+                         for name, why in sorted(stale.items())[:20])
+    more = f"\n  and {len(stale) - 20} more" if len(stale) > 20 else ""
+    return (f"push-gate: {ref}: {len(stale)} test-impact unit(s) have no passing run on this commit's "
+            f"content:\n  {units}{more}\nRun:\n  {RUN_IMPACT}" + (f"\n{note}" if note else ""))
+
+
+def warn_expired(expired: list[dict[str, Any]], cited: list[str]) -> None:
+    """Tell the person about an entry past its review date that no refusal already names."""
+    for entry in expired:
+        if entry["match"] not in cited:
+            print(f"push-gate: warning: {ALLOWLIST}: entry {expired_note(entry)}; it excuses no failure now, "
+                  "renew or remove it", file=sys.stderr)
+
+
 def stale_web_problems(ref: str, stale: dict[str, list[str]]) -> list[str]:
     """The fast fallback leaves out Vitest, so web pushes need these impact records."""
     units = sorted(name for name in stale if name.startswith(BOARD_SOURCE)
@@ -301,11 +339,14 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
           stale_of: Callable[[str], dict[str, list[str]] | None] | None = None,
           today: Callable[[], date] = date.today,
           touches_board: Callable[[str], bool] | None = None,
-          smoke_of: Callable[[str], list[str]] | None = None) -> str:
+          smoke_of: Callable[[str], list[str]] | None = None,
+          repair: Callable[[str], tuple[bool, str]] | None = None) -> str:
     """Empty when every ref may be pushed, else why not and what to run.
     `stale_of` gives the test-impact units with no passing run on a sha's content, None without a config.
     `touches_board` says whether a sha changes BOARD_SOURCE compared with its branch baseline; such a sha needs a
     log of the board smoke command, which `smoke_of` gives for a sha (default: the shared one).
+    `repair` tries to clear a sha's stale units before they are refused: (True, note) says re-read them, and
+    a note is printed under the refusal either way.
     An allowlist entry whose review_by is before `today` excuses nothing: a failure it alone matches is
     refused naming it, and one that matched no failure is a warning on stderr."""
     problems = []
@@ -323,11 +364,9 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
             problems.append(f"push-gate: {ref}: no {impact.CONFIG} to say what this change reaches, and no "
                             "other evidence is taken")
         elif stale:
-            units = "\n  ".join(f"{name}: {', '.join(why[:2]) or 'no passing run recorded'}"
-                                 for name, why in sorted(stale.items())[:20])
-            more = f"\n  and {len(stale) - 20} more" if len(stale) > 20 else ""
-            problems.append(f"push-gate: {ref}: {len(stale)} test-impact unit(s) have no passing run on this "
-                            f"commit's content:\n  {units}{more}\nRun:\n  {RUN_IMPACT}")
+            stale, note = clear(sha, stale, stale_of, repair)
+            if stale:
+                problems.append(stale_problem(ref, stale, note))
         if board:
             smoke = smoke_of(sha) if smoke_of else BOARD_UI
             problems.extend(stale_web_problems(ref, stale or {}))
@@ -337,10 +376,7 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
                                 + refusal(ref, root, tree, shlex.join(smoke), BOARD_RUN + shlex.join(smoke),
                                           unexplained, unfinished))
                 cited += unexplained[2] if unexplained else []
-        for entry in expired:
-            if entry["match"] not in cited:
-                print(f"push-gate: warning: {ALLOWLIST}: entry {expired_note(entry)}; it excuses no failure now, "
-                      "renew or remove it", file=sys.stderr)
+        warn_expired(expired, cited)
     return "\n".join(problems)
 
 
@@ -354,7 +390,8 @@ def fetch_main(root: Path) -> bool:
         return False
 
 
-def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], bool] = fetch_main) -> int:
+def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], bool] = fetch_main,
+         refresh_tree: Callable[[Path, str], tuple[bool, str]] = refresh) -> int:
     root = Path(git(cwd, "rev-parse", "--show-toplevel"))
 
     def allowlist_of(sha: str) -> str:
@@ -384,7 +421,8 @@ def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], boo
 
         message = check(refs, root, lambda sha: git(root, "rev-parse", f"{sha}^{{tree}}"), allowlist_of,
                         lambda sha: impact.stale_units(root, sha), touches_board=touches_board,
-                        smoke_of=lambda sha: impact.board_smoke(root, sha))
+                        smoke_of=lambda sha: impact.board_smoke(root, sha),
+                        repair=lambda sha: refresh_tree(root, git(root, "rev-parse", f"{sha}^{{tree}}")))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         message = f"push-gate: cannot check this push: {error}"
     if message:
