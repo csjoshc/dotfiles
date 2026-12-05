@@ -20,10 +20,8 @@ pytestmark = pytest.mark.pure
 
 @pytest.fixture()
 def serving(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The look listeners as a serving process has them: the package's own, then the server's, which keeps
-    what each look read, over a fresh table. A _RETIRED of this test's own for the round that reads it."""
-    monkeypatch.setattr(refresher, "_SEEN", {})
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, refresher.looked])
+    """A _RETIRED of this test's own for the round that reads it. No look listener keeps what a look
+    read any more: attendance is derived from what a refresh persists."""
     monkeypatch.setattr(server, "_RETIRED", threading.Event())
 
 
@@ -37,6 +35,23 @@ def finished() -> Iterator[None]:
     while set(threading.enumerate()) - before:
         assert time.monotonic() < end, "not within 5 s: the threads the round started end"
         time.sleep(0.005)
+
+
+def test_attended_derived_from_persisted_marks(world: World, host, fixes, serving, monkeypatch: pytest.MonkeyPatch):
+    """Attendance survives a restart: a fresh process keeps no look, and the bead's mark plus the
+    snapshot a refresh wrote still name the board."""
+    task = world.bd.create("one task")
+    assert act.step(world.root, "start", task).done
+    assert act.step(world.root, "terminal", task).done
+    registry.save_page("b", str(board.page_path(world.root)))
+    # No look of this process is kept: the bead's mark and its run are what attendance is derived from.
+    assert not hasattr(refresher, "_SEEN")
+
+    assert refresher.attended() == [world.root]
+
+    # The hand-off is taken back: the marks say a task with a run and neither an agent nor a hand-off.
+    assert world.bd.run(["bd", "update", task, "--unset-metadata", "av_terminal"]) == 0
+    assert refresher.attended() == []
 
 
 def test_a_watched_board_still_has_its_hand_offs_looked_at(world: World, host, fixes, serving, monkeypatch: pytest.MonkeyPatch):

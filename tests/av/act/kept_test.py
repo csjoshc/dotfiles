@@ -37,6 +37,30 @@ def _kept(project: Path, bead: str) -> dict:
     return json.loads(board.task_kept(project, bead).read_text())
 
 
+def test_kept_merged_schema_coexists_with_old(tmp_path: Path):
+    """An old file holds only `text` and `failed`: the merged writer keeps both while it adds the
+    bounded activity tail, and a later `keep` leaves them as they were."""
+    path = board.task_kept(tmp_path, "t-1")
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"text": "the brief", "failed": "the model is overloaded"}))
+
+    act.sent.note(tmp_path, "t-1", {"at": "2026-12-05T10:00:00Z", "kind": "turn", "text": "one"})
+    kept = _kept(tmp_path, "t-1")
+    assert (kept["text"], kept["failed"]) == ("the brief", "the model is overloaded")
+    assert [entry["text"] for entry in kept["activity"]] == ["one"]
+
+    act.sent.keep(tmp_path, "t-1", "the retried brief")
+    kept = _kept(tmp_path, "t-1")
+    assert (kept["text"], kept["failed"]) == ("the retried brief", "the model is overloaded")
+    assert [entry["text"] for entry in act.sent.tail(tmp_path, "t-1")] == ["one"]
+
+    # The tail is bounded: the last TAIL entries are what the file holds.
+    for n in range(act.sent.TAIL + 5):
+        act.sent.note(tmp_path, "t-1", {"at": f"2026-12-05T10:00:{n:02d}Z", "kind": "turn", "text": f"entry {n}"})
+    tail = act.sent.tail(tmp_path, "t-1")
+    assert len(tail) == act.sent.TAIL and tail[-1]["text"] == f"entry {act.sent.TAIL + 4}"
+
+
 @contextlib.contextmanager
 def _failure_told(agents: Agents):
     """Leaves once a `failed` told in its block reached a listener that is told after sent.status:
@@ -84,6 +108,7 @@ def test_try_again_after_a_restart_sends_the_message_that_failed(tracker: Tracke
     assert agents.status(bead) == {} and _kept(tracker.project, bead) == {
         "text": brief,
         "failed": "the model is overloaded",
+        "activity": [],
     }
     board.refresh(tracker.project)
     assert shown(tracker.project, bead) == "failed"

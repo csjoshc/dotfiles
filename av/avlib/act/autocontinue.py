@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import threading
 from pathlib import Path
+from typing import Any
 
 from avlib import acp, board, deliver, pulls, runs, sweep
 from avlib.act import behind, press
@@ -45,14 +46,20 @@ _COUNT: dict[tuple[str, str], int] = {}
 # (project, bead) whose last end asked a question: the end of a turn the update began after it is not
 # continued. The flag is spent at the end that is judged after it, and the user's send clears it.
 _ASKED: set[tuple[str, str]] = set()
+# (project, bead) the user sent something since this process read the count: the kept count is not a
+# floor for its next end, whatever an earlier process left on the bead.
+_RESET: set[tuple[str, str]] = set()
 
 
 def reset(project: Path, bead: str) -> None:
     """The user sent the task something: its next quiet end is the first of AUTO_CONTINUES again, and
-    a question it had open is answered."""
+    a question it had open is answered. Memory alone, so the status teller thread never waits on bd;
+    the count kept on the bead stops being a floor here (`_RESET`)."""
+    key = (str(project), bead)
     with _LOCK:
-        _COUNT.pop((str(project), bead), None)
-        _ASKED.discard((str(project), bead))
+        _COUNT.pop(key, None)
+        _ASKED.discard(key)
+        _RESET.add(key)
 
 
 def status(project: Path, key: str, status: dict | None) -> None:
@@ -65,6 +72,8 @@ def status(project: Path, key: str, status: dict | None) -> None:
         reset(project, key)
         with _LOCK:
             _ASKED.add((str(project), key))
+        if refused := runs.set_asked(project, key):
+            print(f"av: {key}: its question was not kept ({refused.said})", flush=True)
         return
     if "reason" in status:
         return  # a turn that ended another way than its own end is never continued
@@ -76,11 +85,12 @@ def _quiet(status: dict | None) -> bool:
     return isinstance(status, dict) and status.get("status") == "idle" and not status.get("asks") and "reason" not in status
 
 
-def _held_by_question(key: tuple[str, str], log: list[dict], ended: str) -> bool:
-    """The end before this one asked (`_ASKED`): its flag is spent now that this end is judged. True when
-    the turn that began `ended` is the update's (`behind.is_update` on its `you` note) — its message is no
-    answer to the question, so the question stands and the end is continued never."""
-    if key not in _ASKED:
+def _held_by_question(key: tuple[str, str], log: list[dict], ended: str, asked: bool) -> bool:
+    """The end before this one asked (`asked`, in memory or kept on the bead): its flag is spent now that
+    this end is judged. True when the turn that began `ended` is the update's (`behind.is_update` on its
+    `you` note) — its message is no answer to the question, so the question stands and the end is
+    continued never."""
+    if not asked:
         return False
     _ASKED.discard(key)
     place = next((i for i in range(len(log) - 1, -1, -1) if log[i]["id"] == ended), -1)
@@ -98,6 +108,32 @@ def _pull(issue: dict, run: runs.Run | None, known: dict[int, dict]) -> dict | N
         heads = [p for p in known.values() if run is not None and p.get("branch") == run.branch]
         found = max(heads, key=lambda p: (p["state"] in ("open", "draft"), p["number"])) if heads else None
     return found if found is not None and found["state"] in ("open", "draft") else None
+
+
+def _kept_state(project: Path, bead: str, issue: dict) -> tuple[bool, int]:
+    """(whether the end before this one asked, the continues kept before this process). A kept question
+    is spent here, and a task the user sent something since this process read its count starts at 0."""
+    asked = runs.asked(issue)
+    if asked:
+        runs.clear_ops(project, bead, [runs.ASKED])
+    return asked, 0 if (str(project), bead) in _RESET else runs.continues(issue)
+
+
+def _counted(project: Path, bead: str, count: int) -> None:
+    """Keep the continues sent in a row, so a restarted server carries the run on."""
+    if refused := runs.count_continue(project, bead, count):
+        print(f"av: {bead}: its continue count was not kept ({refused.said})", flush=True)
+
+
+def _sends(project: Path, bead: str, key: tuple[str, str], ended: str, now: dict | None,
+           log: list[dict], agent: Any, asked: bool, count: int) -> bool:
+    """Whether the end judged is still the one to continue: the task's last end, the status still the
+    idle one judged, the agent holding it with an empty queue, no end already continued, the cap not
+    reached, and no question-end before it when this end's turn is the update's."""
+    last = next((e["id"] for e in reversed(log) if e.get("kind") == "turn"), None)
+    return (last == ended and acp.statuses(project).get(bead) == now and agent is not None
+            and not agent.turn and agent.texts.empty() and _ENDED.get(key) != ended
+            and count < AUTO_CONTINUES and not _held_by_question(key, log, ended, asked or key in _ASKED))
 
 
 def _continue(project: Path, bead: str) -> None:
@@ -129,6 +165,10 @@ def _continue(project: Path, bead: str) -> None:
         return
     if still.get("status") not in sweep.LIVE:
         return
+    # What an earlier process kept: a restart continues the run of continues where it stopped, and a
+    # question it left open is asked once, here, then spent.
+    key = (str(project), bead)
+    asked, sent_before = _kept_state(project, bead, still)
     # The agent itself is last: a turn that took up, or a text still queued for it, is the user's.
     agent = acp.holding(run.session) if run is not None and run.session else None
     if agent is None or agent.turn or not agent.texts.empty():
@@ -138,14 +178,13 @@ def _continue(project: Path, bead: str) -> None:
     # a Reply, a newer turn or a question that came meanwhile stops it, as do an end continued
     # already, the cap reached, and a question-end before it when this end's turn is the update's.
     with _LOCK:
-        key = (str(project), bead)
         log = acp.activity(project, bead)
-        last = next((e["id"] for e in reversed(log) if e.get("kind") == "turn"), None)
         agent = acp.holding(run.session) if run is not None and run.session else None
-        if (last != ended or acp.statuses(project).get(bead) != now or agent is None
-                or agent.turn or not agent.texts.empty() or _ENDED.get(key) == ended
-                or _COUNT.get(key, 0) >= AUTO_CONTINUES or _held_by_question(key, log, ended)):
+        count = max(_COUNT.get(key, 0), sent_before)
+        if not _sends(project, bead, key, ended, now, log, agent, asked, count):
             return
         _ENDED[key] = ended
-        _COUNT[key] = _COUNT.get(key, 0) + 1
+        _COUNT[key] = count + 1
+        _RESET.discard(key)
+        _counted(project, bead, count + 1)
     deliver.submit_request(board.task_subject(project, bead), "chat", AUTO_CONTINUE_TEXT)

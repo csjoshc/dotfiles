@@ -8,6 +8,7 @@ repository above the temp directory, so no test reaches a real checkout. The fix
 """
 
 import errno
+import json
 import shutil
 import subprocess
 import sys
@@ -52,6 +53,43 @@ def tracker(monkeypatch: pytest.MonkeyPatch) -> fake_bd.FakeBd:
     assert bd.run(["bd", "update", "t-1", "--set-metadata", f"todo_touched={TODO}"]) == 0
     fake_bd.answer_writes(monkeypatch, lambda _project, argv: (bd.run(argv), ""))
     return bd
+
+
+@pytest.mark.pure
+def test_ops_state_survives_restart(tracker):
+    """The continue count, a reattach failure and the hand-off time are kept on the bead, so a fresh
+    service instance reads them back with no memory of the one that wrote them."""
+    project = Path("/repo")
+    assert runs.count_continue(project, "t-1", 2) is None
+    assert runs.fail_reattach(project, "t-1", "its worktree is gone") is None
+    assert runs.hand_off(project, "t-1", TODO) is None
+    assert runs.arm_retry(project, "t-1") is None
+    assert runs.set_asked(project, "t-1") is None
+
+    # The restart: nothing but the exported row is read.
+    row = next(i for i in (json.loads(line) for line in tracker.export().splitlines()) if i.get("id") == "t-1")
+    assert (runs.continues(row), runs.reattach_reason(row), runs.asked(row), runs.retry_armed(row)) == (
+        2, "its worktree is gone", True, True)
+    assert runs.marker(row) == "" and runs.ops(row)[runs.HANDOFF_AT] == TODO
+
+    # Clearing one keeps the others, and a second restart sees only what is left.
+    assert runs.clear_ops(project, "t-1", [runs.CONTINUES, runs.ASKED]) is None
+    row = next(i for i in (json.loads(line) for line in tracker.export().splitlines()) if i.get("id") == "t-1")
+    assert (runs.continues(row), runs.asked(row), runs.retry_armed(row)) == (0, False, True)
+
+
+@pytest.mark.pure
+def test_released_pgid_not_trusted_after_reboot(tracker, monkeypatch):
+    """A release records the pid a hand-off let go of in this process only (`_RELEASED`); no bare pgid
+    is written to the bead, so after a reboot one names whatever process now has that number."""
+    project = Path("/repo")
+    bead = "t-1"
+    assert runs.hand_off(project, bead, TODO) is None
+    # The hand-off writes when it happened and the marker, never the pid it released: that identity
+    # lives in the process alone (act/handoff.py), so a reused pgid cannot classify a new process.
+    row = next(i for i in (json.loads(line) for line in tracker.export().splitlines()) if i.get("id") == bead)
+    meta = row.get("metadata") or {}
+    assert not any("pid" in key or "pgid" in key for key in meta) and "4242" not in json.dumps(meta)
 
 
 @pytest.mark.pure

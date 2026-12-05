@@ -73,7 +73,17 @@ TODO_DRIVE = run_record.TODO_DRIVE
 BEHIND = "av_behind"  # the number of the pull request that moved main
 CLEANUP = "av_cleanup"  # how the task ended, one of CLEANUPS
 CLEANUPS = ("merge", "cancel")
-MARKS = (TERMINAL, DRIVER, BEHIND, CLEANUP)  # the keys `marks` reads
+# What a restarted server must still know about a task's agent: when its conversation was handed to a
+# terminal, how many turns it was continued in a row, whether the last end asked a question, that a
+# Try again send is taken, and why a handover could not continue the conversation. Each is written
+# one key at a time, so a key an older av does not know is ignored, not overwritten.
+HANDOFF_AT = "av_handoff_at"
+CONTINUES = "av_continues"
+ASKED = "av_asked"
+RETRY = "av_retry"
+REATTACH_FAILED = "av_reattach_failed"
+OPS = (HANDOFF_AT, CONTINUES, ASKED, RETRY, REATTACH_FAILED)
+MARKS = (TERMINAL, DRIVER, BEHIND, CLEANUP) + OPS  # the keys `marks` reads
 
 
 @dataclass(frozen=True)
@@ -211,6 +221,63 @@ def marks(issue: dict) -> dict[str, str]:
 def marker(issue: dict) -> str:
     """The hand-off marker (`TERMINAL`) of a bead row of `bd export`, "" when it has none."""
     return marks(issue).get(TERMINAL, "")
+
+
+def ops(issue: dict) -> dict[str, str]:
+    """The keys `OPS` that are set on a bead row of `bd export`, each as the text it was written as."""
+    kept = marks(issue)
+    return {key: kept[key] for key in OPS if key in kept}
+
+
+def continues(issue: dict) -> int:
+    """The continues an agent was sent in a row, 0 when none was kept."""
+    kept = ops(issue).get(CONTINUES, "")
+    return int(kept) if kept.isdigit() else 0
+
+
+def asked(issue: dict) -> bool:
+    """Whether the last end kept as a question (`ASKED`) is set."""
+    return ASKED in ops(issue)
+
+
+def retry_armed(issue: dict) -> bool:
+    """Whether a Try again send is kept as taken (`RETRY`)."""
+    return RETRY in ops(issue)
+
+
+def reattach_reason(issue: dict) -> str:
+    """Why a handover could not continue the conversation (`REATTACH_FAILED`), "" when none was kept."""
+    return ops(issue).get(REATTACH_FAILED, "")
+
+
+def hand_off(project: Path, bead: str, at: str) -> Refusal | None:
+    """Record that the conversation of `bead` was handed to a terminal at `at`."""
+    return mark(project, bead, HANDOFF_AT, at)
+
+
+def count_continue(project: Path, bead: str, count: int) -> Refusal | None:
+    """Record that the agent of `bead` was continued `count` times in a row."""
+    return mark(project, bead, CONTINUES, str(count))
+
+
+def set_asked(project: Path, bead: str) -> Refusal | None:
+    """Record that the last end of `bead` asked a question."""
+    return mark(project, bead, ASKED, "1")
+
+
+def arm_retry(project: Path, bead: str) -> Refusal | None:
+    """Record that a Try again send for `bead` is taken; its text is the kept file's (`act.sent`)."""
+    return mark(project, bead, RETRY, "1")
+
+
+def fail_reattach(project: Path, bead: str, reason: str) -> Refusal | None:
+    """Record why a handover could not continue the conversation of `bead`."""
+    return mark(project, bead, REATTACH_FAILED, reason or "the conversation could not be continued")
+
+
+def clear_ops(project: Path, bead: str, keys: tuple[str, ...] | list[str]) -> Refusal | None:
+    """Forget `keys` of `OPS` on `bead`, and nothing else."""
+    return forget(project, bead, [key for key in keys if key in OPS])
 
 
 # The worktree.

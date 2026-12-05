@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 import shlex
+from datetime import UTC, datetime
 from pathlib import Path
 
 from avlib import acp, board, procs, runs
@@ -78,6 +79,13 @@ def _release(project: Path, issue: dict, session: str) -> acp.Refusal | None:
     return None
 
 
+def _recorded(project: Path, bead: str) -> None:
+    """The marker outlives a restart: when it was written is kept beside it, so an aged hand-off can
+    be named. A failure here changes nothing the press did."""
+    if late := runs.hand_off(project, bead, datetime.now(UTC).isoformat()):
+        print(f"av: {bead}: when it was handed off was not kept ({late.said})", flush=True)
+
+
 def hand_off(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     """Copy attach command: release the server's agent, record the hand-off, and answer the command alone,
     which the panel puts on the clipboard. A task handed off already gets the same command again, read from
@@ -110,4 +118,5 @@ def hand_off(project: Path, issue: dict, data: dict, press: Press) -> Answer:
         if refused:
             # An unrecorded hand-off would leave the task Stopped while a TUI may write the session: a Resume would add a second writer.
             return Answer(False, f"The hand-off could not be recorded ({refused.said}), so nothing was copied; Resume continues it.")
+        _recorded(project, bead)
     return Answer(True, command)
