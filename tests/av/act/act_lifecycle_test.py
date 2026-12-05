@@ -13,7 +13,7 @@ import pytest
 from act_support import URL, Host, Tracker, meta, opened, owners_passkey, shown, shown_view
 from avlib import acp, act, board, procs
 from fake_bd import answer_writes, is_record
-from git_support import git
+from git_support import git, kept_to
 
 
 def test_start_runs_the_chosen_harness_and_refuses_an_unknown_or_missing_one(tracker: Tracker, host: Host):
@@ -244,7 +244,8 @@ def test_resume_takes_a_handed_off_task_back(tracker: Tracker, host: Host):
 
 
 
-def test_the_origin_check_asks_the_projects_real_origin(tmp_path: Path):
+def test_the_origin_check_asks_the_projects_real_origin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    kept_to(tmp_path, monkeypatch)  # a fresh HOME leaves git no author to commit with
     project, bare = tmp_path / "project", tmp_path / "origin.git"
     project.mkdir()
     git(project, "init", "--quiet", "-b", "main")

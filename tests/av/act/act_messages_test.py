@@ -13,7 +13,7 @@ from act_support import URL, Agents, Host, Tracker, meta, shown
 from avlib import acp, act, board, core, deliver, registry, threads
 from avlib import tracker as avlib_tracker
 from fake_bd import answer_writes
-from git_support import git
+from git_support import git, kept_to
 
 
 def test_allow_and_deny_answer_the_open_request(tracker: Tracker, agents: Agents):
@@ -161,6 +161,7 @@ def test_view_changes_shows_the_live_diff_bound_to_the_tasks_agent(tracker: Trac
     bead = tracker.bd.create("one task")
     assert act.step(tracker.project, "start", bead).done
     worktree = Path(meta(tracker, bead)["av_worktree"])
+    kept_to(worktree, monkeypatch)  # a fresh HOME leaves git no author to commit with
     # The task's worktree as runs makes one, on its branch cut from origin's main: one change committed, one not.
     git(worktree, "init", "--quiet", "-b", f"task/{bead}")
     (worktree / "parser.py").write_text("def parse():\n    return 'old parser'\n")
