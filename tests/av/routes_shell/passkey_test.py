@@ -2,9 +2,15 @@
 script, and the passkey a board registers through it. In-process servers, no subprocess."""
 
 import json
+import sys
+from pathlib import Path
 
-import make_fixtures
 import pytest
+
+# This file names the webauthn fixtures itself: run alone (not in a batch whose earlier files put
+# the path here), importing make_fixtures first would fail before server_support gets its turn.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fixtures" / "webauthn"))
+import make_fixtures
 from avlib import board, core, passkey
 from opened import open_page
 from server_doubles_support import Gh, board_page
