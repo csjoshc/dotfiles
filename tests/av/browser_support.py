@@ -35,6 +35,7 @@ def chrome() -> Path | None:
     home = Path(pwd.getpwuid(os.getuid()).pw_dir)
     builds = [
         *home.glob(".cache/ms-playwright/chromium-*/chrome-linux64/chrome"),
+        *home.glob(".cache/ms-playwright/chromium-*/chrome-linux-arm64/chrome"),
         *home.glob(".cache/ms-playwright/chromium-*/chrome-linux/chrome"),
         *home.glob("Library/Caches/ms-playwright/chromium-*/chrome-mac*/Chromium.app/Contents/MacOS/Chromium"),
     ]
