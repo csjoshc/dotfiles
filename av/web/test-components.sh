@@ -21,12 +21,20 @@ done
 # vitest takes a file by its physical path, and a relative one would be read against the config's root.
 # Every other argument is one of vitest's options and reaches it unchanged, in its place.
 args=()
+files=()
 for arg in "$@"; do
   if [[ -f $arg ]]; then
     arg="$(cd "$(dirname "$arg")" && pwd -P)/$(basename "$arg")"
+    files+=("$arg")
   fi
   args+=("$arg")
 done
+# One file named: the config's include is that file alone, so vitest does not crawl the whole
+# web/src tree (listing every directory) to find it. A directory listing is a recorded test-impact
+# input of the unit, so the crawl made every component directory an input of every unit here.
+if [[ ${#files[@]} -eq 1 ]]; then
+  export AV_WEB_INCLUDE="${files[0]}"
+fi
 
 # The native loader imports the config as it is: the default one writes a bundle of it beside it first.
 # Vitest cleans its reports directory before running, including for dotted coverage options.

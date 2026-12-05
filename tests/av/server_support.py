@@ -16,7 +16,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import act, board, core, passkey, pulls, runs
+
+# Only core at top level: this module is imported by most routes/board units, and an aggregate
+# import here (act, board, pulls, passkey, runs) makes every such unit record the whole server
+# stack as its input. The helpers that need those modules import them where they run, as
+# conftest.py's fixtures do.
+from avlib import core
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
 import make_fixtures
@@ -121,6 +126,8 @@ def tags(html: str, name: str) -> list[dict]:
 
 def board_page(project: Path) -> Path:
     """The file a project's board is written to, holding a page: `av board` writes it there."""
+    from avlib import board
+
     path = board.page_path(project)
     path.parent.mkdir(parents=True)
     path.write_text("<html><body><p>The board.</p></body></html>")
@@ -159,6 +166,8 @@ class Gh:
     on its run's branch, and the git calls of its worktree's teardown reach the same runner."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, run: dict | None = None) -> None:
+        from avlib import act, passkey, pulls, runs
+
         self.calls: list[tuple[Path, list[str]]] = []
         self.reads: list[int] = []
         self.pull = {
@@ -208,6 +217,8 @@ class Gh:
         named = {"repo": repo} if repo else {}
         ticket = json.loads(page("POST", f"/p/{signed}/pull", {"bead": "p-1", **named}, own_host(signed))[2])["passkey"]["ticket"]
         if answer == "owner":
+            from avlib import passkey
+
             self.count += 1
             answer = make_fixtures.assertion(ticket, origin=passkey.origin(), count=self.count)
         if answer is not None:

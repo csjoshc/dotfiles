@@ -38,7 +38,9 @@ export default {
   // clone it runs a unit in. Nothing is denied: no server listens in a test run.
   server: { fs: { deny: [] } },
   test: {
-    include: ["web/src/**/*.test.{js,jsx}"],
+    // av/web/test-components.sh names AV_WEB_INCLUDE when it is handed one file, so a single-file
+    // run does not crawl web/src (and record every directory in it as that unit's input).
+    include: process.env.AV_WEB_INCLUDE ? [process.env.AV_WEB_INCLUDE] : ["web/src/**/*.test.{js,jsx}"],
     environment: "happy-dom",
     globals: true,
     setupFiles: [join(web, "src/riddle/test-setup.js")],
