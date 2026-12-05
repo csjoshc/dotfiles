@@ -511,6 +511,7 @@ def mark_element(page: Any, selector: str) -> None:
 
 
 def element_marked(page: Any, selector: str) -> bool:
+    """Whether the element still carries the mark `mark_element` left."""
     return js(page, f"document.querySelector({json.dumps(selector)})?.avKept === 'marked'")
 
 
