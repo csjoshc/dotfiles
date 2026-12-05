@@ -1,4 +1,4 @@
-"""Which tests read a path, for a ticket's Files: skills/todo/scripts/todo.py asks before it dispatches.
+"""Which tests read a path, for a ticket's Files.
 
   python3 tests/scope.py --paths PATH ...
 

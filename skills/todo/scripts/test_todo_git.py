@@ -567,10 +567,8 @@ def drive_wide_conclusions_match(root, facts, monkeypatch):
         monkeypatch.chdir(seen.caller)
         assert todo.drive_write_errors(facts, drive_ops.observe_write(facts)) == todo.drive_write_errors(facts, seen), write
     ticket = facts.tickets[0]
+    # The feature holds no test-impact.toml, so no covering check is asked of it.
     assert todo.observe_scope(facts, ticket) is None
-    for answer in hand_built.SCOPE.values():
-        hand_built.scope_file(root, answer)
-        assert todo.observe_scope(facts, ticket) == answer
 
 
 def a_failed_landing_and_its_rebase_match(drive, again, world_at, monkeypatch):

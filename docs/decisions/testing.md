@@ -329,6 +329,7 @@ With the suites split into units ([DRY-029](#dry-029---each-test-file-of-the-ite
 `tests/run.sh` has no `--changed` and no `--e2e`; it runs every suite, with `--fast` or `--strict`.
 The push gate passes a commit with no stale test-impact unit, or one with a `--fast` or `--strict` log for its tree; the `--changed` log rule is gone.
 `tests/scope.py` stays as 40 lines, because `skills/todo/scripts/todo.py` asks it which tests a ticket's `Files` must name: it now answers from test-impact's records (`test-impact readers PATH...`), and leaves out a test that reads over 100 files, which is a check on the whole repo.
+Superseded: `todo.py` no longer asks it; it reads the feature's `test-impact.toml` through `impact.readers` directly, with the same leave-out over 100 tracked files, and `tests/scope.py` stays as the human CLI (2026-12-05).
 
 The change removes 1,921 lines and adds 193; 828 of the removed lines are the map itself.
 

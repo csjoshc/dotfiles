@@ -27,7 +27,7 @@ A unit's command finds the clone in $TEST_IMPACT_ROOT, and the file to say it in
   copy can come from git (`git archive HEAD`), which reads none of them; what is then read in the copy has to
   be told. `test-impact copy DIR` makes such a copy and `test-impact reads DIR` tells, before the copy is
   removed; in Python, copy_checkout(), mark_unread() and report_reads() here.
-The push gate and tests/scope.py import this file too: stale_units(), and readers() with Store and CONFIG.
+The push gate, tests/scope.py and todo.py import this file too: stale_units(), and readers() with Store and CONFIG.
 `test-impact prove` checks all of this: it runs each unit with every file its record does not list replaced
 by text no test can use, and the unit must pass without reading one of them.
 
