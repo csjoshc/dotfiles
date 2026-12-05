@@ -203,6 +203,7 @@ def _card(agent: dict | None) -> dict | None:
     )
     return {
         "id": card["id"],
+        "asked_at": card.get("asked_at"),
         "wants": wants,
         "shown": card["shown"],
         "allow": card["allow"],

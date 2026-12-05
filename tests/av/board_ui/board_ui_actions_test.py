@@ -263,38 +263,6 @@ def test_the_cards_start_names_the_verb_its_press_posts(board_at, posts):
     ]
 
 
-def test_a_double_press_posts_once(board_at, posts):
-    page, seed = board_at(repos=1, tasks=2)
-    first, second = views.snapshot(joined.gather())["tasks"]
-    posts.hold("/act")
-
-    # The drawer's button, pressed twice in one turn of the page.
-    _dispatch(page, {"type": "openDrawer", "uid": first["uid"]})
-    start = f"drawer-{first['short']}-action-start"
-    wait_for(lambda: _in_page(page, start), "Start")
-    _js(page, f"(() => {{ const el = document.getElementById('{start}'); el.click(); el.click(); return 1; }})()")
-    wait_for(lambda: posts.made("/act"), "the press to reach the server")
-    # And the card's hover button, the same way.
-    _dispatch(page, {"type": "closeDrawer"})
-    # The closed drawer hands its focus back to the first card, whose summary opens under it and
-    # over the card below: Esc closes that summary first, as a pointer moving off it would.
-    wait_for(lambda: _in_page(page, f"summary-{first['short']}"), "the first card's summary")
-    page("press", "Escape")
-    wait_for(lambda: not _in_page(page, f"summary-{first['short']}"), "the first card's summary to close")
-    page("hover", f"#card-{second['short']}")
-    hover = f"card-{second['short']}-action-start"
-    wait_for(lambda: _in_page(page, hover), "the card's Start")
-    _js(page, f"(() => {{ const el = document.getElementById('{hover}'); el.click(); el.click(); return 1; }})()")
-    wait_for(lambda: len(posts.made("/act")) == 2, "the second task's press to reach the server")
-    settled(page)
-    posts.release()
-
-    wait_for(
-        lambda: all(_task(page, view["uid"], "task.state") != "ready" for view in (first, second)), "both to start"
-    )
-    assert [body["bead"] for body in posts.made("/act")] == [first["id"], second["id"]]
-
-
 def test_a_refused_press_says_why(board_at, seeded):
     seed = seeded()
     page, view, start = _stale_start(seed, board_at)

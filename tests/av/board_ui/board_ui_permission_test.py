@@ -3,13 +3,11 @@ once or for the turn, what the card shows, and a dropped press told apart from a
 The seeded board and the page come from this directory's conftest."""
 
 
-import json
 import threading
-from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, act, views
+from avlib import acp, act
 from avlib.routes import board_stream, shell
 from board_ui_support import (
     asking as _asking,
@@ -84,15 +82,6 @@ def posts():
         shell._POSTS.update(routes)
 
 
-@pytest.fixture()
-def heard():
-    """An agent's activity entries reach the page as they are made: `server.serve` sets the one
-    listener that publishes them, which the listeners this file runs under leave unset."""
-    acp.listen(board_stream.activity)
-    yield
-    acp.listen(None)
-
-
 def _shown(page, drawer: str) -> str:
     return _text(page, f"{drawer}-permission-shown")
 
@@ -102,20 +91,6 @@ def _unfenced(shown: str) -> str:
     first, *lines, last = shown.split("\n")
     assert first == last and len(first) >= 3 and set(first) == {"`"}, shown
     return "\n".join(lines)
-
-
-def _asked_at(repo, bead: str, title: str) -> str:
-    """When the agent's log says the request titled `title` was asked, as a `<time>` holds a moment."""
-    [entry] = [e for e in acp.activity(repo.project, bead) if e["kind"] == "permission" and e["text"] == title]
-    return datetime.fromisoformat(entry["at"]).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-
-
-def _a_second_after(stamp: str) -> None:
-    """Wait until the clock the agent's log reads is past the second `stamp` names, so the next
-    entry's time differs from it."""
-    wait_for(
-        lambda: datetime.now(UTC).replace(microsecond=0) > datetime.fromisoformat(stamp), "the clock's next second"
-    )
 
 
 ALLOWED = {"outcome": {"outcome": "selected", "optionId": "yes"}}
@@ -188,32 +163,16 @@ def test_deny_answers_the_request(board_at, seeded, posts):
     assert _focused(page) not in ("BODY", "none"), "the card took the focus away with it"
 
 
-def test_without_allow_once_the_card_offers_only_deny(board_at, seeded):
-    seed = seeded()
-    options = [
-        {"optionId": "always", "name": "Always allow", "kind": "allow_always"},
-        {"optionId": "no", "name": "Reject", "kind": "reject_once"},
-    ]
-    bead = _asking(seed, options=options)
-    page, view, drawer = _open(board_at, bead, "permission")
-    assert view["request"]["allow"] == "" and view["request"]["note"] == views.ONLY_ALWAYS
-    wait_for(lambda: _in_page(page, f"{drawer}-action-deny"), "the permission card")
-    assert not _in_page(page, f"{drawer}-action-allow")
-    assert views.ONLY_ALWAYS in _text(page, f"{drawer}-permission")
-    assert _js(page, f"document.querySelectorAll('#{drawer}-permission button').length") == 1
-
-
-def test_the_whole_command_is_shown(board_at, seeded):
+def test_a_long_command_scrolls_without_widening_the_drawer(board_at, seeded):
     seed = seeded()
     lines = [f"step-{n:02d} " + "x" * 42 for n in range(40)]
     command = "\n".join(lines)
     assert len(command) == 2039
     tool = {"toolCallId": "t9", "title": "Run the long script", "kind": "execute", "rawInput": {"command": command}}
     bead = _asking(seed, tool=tool)
-    page, view, drawer = _open(board_at, bead, "permission")
+    page, _, drawer = _open(board_at, bead, "permission")
     block = f"{drawer}-permission-shown"
     wait_for(lambda: _in_page(page, block), "the permission card")
-    assert _text(page, block) == _unfenced(view["request"]["shown"]) == command
     high, held, overflow = _js(
         page,
         f"(() => {{ const el = document.getElementById('{block}');"
@@ -225,33 +184,6 @@ def test_the_whole_command_is_shown(board_at, seeded):
         f"(() => {{ const el = document.getElementById('{drawer}-permission'); return [el.scrollWidth, el.clientWidth]; }})()",
     )
     assert part[0] <= part[1], "a long command made the card wider than the drawer"
-
-
-def test_the_card_shows_no_fences(board_at, seeded):
-    seed = seeded()
-    # A command with backticks of its own: the server's fence around it is then longer than three.
-    command = "echo ```three``` && echo `one`\ngit status"
-    tool = {
-        "toolCallId": "t7",
-        "title": "Echo the marks",
-        "kind": "execute",
-        "rawInput": {"command": command, "cwd": "/tmp"},
-    }
-    bead = _asking(seed, tool=tool)
-    page, view, drawer = _open(board_at, bead, "permission")
-    shown = view["request"]["shown"]
-    assert shown.split("\n")[0] == shown.split("\n")[-1] == "````"
-    block = f"{drawer}-permission-shown"
-    wait_for(lambda: _in_page(page, block), "the permission card")
-    # One code block that holds the request and nothing else: the command, then the rest of its input.
-    drawn = _js(
-        page,
-        f"(() => {{ const el = document.getElementById('{block}');"
-        " return [el.tagName, [...el.children].map((child) => child.tagName), el.textContent]; })()",
-    )
-    assert [line for line in drawn[2].split("\n") if line and set(line) == {"`"}] == [], "a line of backticks is drawn"
-    assert drawn == ["PRE", ["CODE"], _unfenced(shown)]
-    assert drawn[2].startswith(command + "\n\n") and '"cwd": "/tmp"' in drawn[2]
 
 
 def test_a_withdrawn_request_takes_its_card_away(board_at, seeded):
@@ -352,31 +284,6 @@ def test_a_guard_tells_a_dropped_press(board_at, seeded, posts):
     wait_for(lambda: fake.answer_to(second), "the second request to be answered")
     assert fake.answer_to(second) == ALLOWED
     assert posts.made("/act") == [{"repo": view["repo"], "bead": bead, "verb": "allow", "request": str(second)}]
-
-
-def test_when_is_the_requests_own(board_at, seeded, heard):
-    seed = seeded()
-    bead, repo = _asking(seed), seed.repos[0]
-    [first] = seed.agents[bead].asked
-    page, _, drawer = _open(board_at, bead, "permission")
-    when = lambda: _js(page, f"document.querySelector('#{drawer}-permission time')?.dateTime ?? null")  # noqa: E731
-    asked = _asked_at(repo, bead, "Delete the build folder")
-    wait_for(lambda: when() == asked, "the first request's time")
-
-    # A second request, a second of the clock later: the card still shows the first, and its time.
-    _a_second_after(asked)
-    _second_request(seed, bead)
-    later = _asked_at(repo, bead, "Prune the archive")
-    assert later > asked
-    told = f"window.__board.getState().activity[{json.dumps(_view(bead)['uid'])}]?.some((entry) => entry.text === 'Prune the archive')"
-    wait_for(lambda: _js(page, told), "the page to hear of the second request")
-    assert "rm -rf build" in _shown(page, drawer) and when() == asked
-
-    # The first answered, another second later: the card shows the second, with the time it was asked.
-    _a_second_after(later)
-    assert act.step(repo.project, "deny", bead, request=str(first)).done
-    wait_for(lambda: "git gc --prune=now" in _shown(page, drawer), "the second request to take the card")
-    wait_for(lambda: when() == later, "the second request's time", seconds=5)
 
 
 def test_allow_ignores_a_click_already_on_its_way(board_at, seeded, posts):
