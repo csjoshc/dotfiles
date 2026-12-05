@@ -10,11 +10,13 @@ import http.client
 import json
 import re
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
-from avlib import core, passkey, views
+import board_seed
+from avlib import board, core, passkey, views
 from avlib.board import joined
+from avlib.routes import board_stream
 from board_waits import shown, until
 from browser_support import make_fixtures
 
@@ -311,3 +313,32 @@ def use_passkey(page: Any, registers: bool = False) -> None:
     assert conn.getresponse().status == 200
     conn.close()
     js(page, "window.opened.at(-1).close(); 1")
+
+
+# --- Card placement & seed stamping helpers ---
+
+
+def card_column(page: Any, view: dict) -> bool:
+    """The view's card sits in its own column."""
+    return js(page, f"document.getElementById('card-{view['short']}')?.closest('.col')?.dataset.col ?? null") == view["column"]
+
+
+def card_in(page: Any, card_id: str, column: str) -> bool:
+    """The named card sits in the named column."""
+    return js(page, f"document.getElementById('{card_id}')?.closest('.col')?.dataset.col ?? null") == column
+
+
+def stamp_close(seed: Any, repo: int, bead: str, days: float) -> None:
+    """Move a closed bead's close to `days` before the time the page reads."""
+    seed.repos[repo].tracker.bd.beads[bead]["closed_at"] = (board_seed.NOW - timedelta(days=days)).isoformat()
+    board.refresh(seed.repos[repo].project)  # as a watcher process leaves it
+    board_stream.watched(seed.repos[repo].project)
+
+
+def close_ago(seed: Any, repo: int, title: str, days: float) -> str:
+    """A closed bead in the repo's tracker, its close stamped `days` before now."""
+    bd = seed.repos[repo].tracker.bd
+    bead = bd.create(title)
+    assert bd.run(["bd", "close", bead, "--reason", "closed for the test"]) == 0
+    stamp_close(seed, repo, bead, days)
+    return bead
