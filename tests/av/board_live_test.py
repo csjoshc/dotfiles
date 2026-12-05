@@ -170,7 +170,7 @@ def test_the_watcher_reads_agent_status_from_the_server(tmp_path: Path, monkeypa
         return board.task_state(seen[0]["issues"][0], seen[0])
 
     try:
-        acp.start(tmp_path, "p-1", tmp_path, "WAIT on the tests", "devin")
+        acp.start(acp.AgentSpec(tmp_path, "p-1", tmp_path, "devin"), "WAIT on the tests")
         end = time.monotonic() + 5
         while acp.held(tmp_path).get("p-1", {}).get("status") != "working" and time.monotonic() < end:
             time.sleep(0.005)

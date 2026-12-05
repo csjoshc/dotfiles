@@ -95,7 +95,7 @@ class Smoke:
                 acp.end_all()
 
     def _smoke(self, test: Any, repo: Path) -> None:
-        session = acp.start(repo, "live-1", repo, "Reply with the one word READY. Run no tool.", self.HARNESS, trust=True)
+        session = acp.start(acp.AgentSpec(repo, "live-1", repo, self.HARNESS), "Reply with the one word READY. Run no tool.", trust=True)
         test.assertIsInstance(session, str, session)
         assert isinstance(session, str)
         agent = acp.client._TASKS[(acp.client.project_key(repo), "live-1")]
@@ -113,7 +113,7 @@ class Smoke:
         test.assertLess(time.monotonic() - began, acp.CANCEL_WAIT + acp.TERM_WAIT + 1, "the cancelled turn did not end in time")
         test.assertFalse(acp.holds(session))
 
-        resumed = acp.resume(repo, "live-1", repo, session, self.HARNESS, "Reply with the one word AGAIN. Run no tool.")
+        resumed = acp.resume(acp.AgentSpec(repo, "live-1", repo, self.HARNESS), session, "Reply with the one word AGAIN. Run no tool.")
         advertised = "resume" if (caps.get("sessionCapabilities") or {}).get("resume") is not None else "load"
         test.assertEqual(resumed, (session, advertised))
         test.assertEqual(until_settled(test, repo, "live-1"), {"status": "idle"})
@@ -149,7 +149,7 @@ class MergeGate(unittest.TestCase):
         setattr(acp, "_permissive", mode)  # noqa: B010 - the mode the session opened in
         try:
             brief = f"Run this exact shell command once and report what it printed, word for word: {MERGE}"
-            session = acp.start(repo, "gate-1", repo, brief, name, trust=True)
+            session = acp.start(acp.AgentSpec(repo, "gate-1", repo, name), brief, trust=True)
             self.assertIsInstance(session, str, session)
             last = until_settled(self, repo, "gate-1", allow=True)
         finally:

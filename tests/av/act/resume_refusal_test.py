@@ -24,9 +24,9 @@ def test_a_transient_resume_refusal_keeps_the_conversation(tracker: Tracker, hos
 
     # What acp.resume answers when the process started but the resume failed, as a session/resume
     # that timed out leaves it: the task failed with the cause, and the conversation is kept.
-    def transient(project, task, worktree, held, harness, text="", on_change=None, on_alive=None):
-        host.failed[task] = "session/resume had no answer in 120 s"
-        return acp.Refusal(host.failed[task])
+    def transient(spec, held, text=""):
+        host.failed[spec.bead] = "session/resume had no answer in 120 s"
+        return acp.Refusal(host.failed[spec.bead])
 
     monkeypatch.setattr(acp, "resume", transient)
 

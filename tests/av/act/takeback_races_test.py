@@ -155,11 +155,11 @@ def resumes(host: Host, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """The text of each resume asked of acp, in order, each answered as the host answers it."""
     asked: list[str] = []
 
-    def counted(project, task, worktree, held, harness, text="", on_change=None, on_alive=None):
+    def counted(spec, held, text=""):
         asked.append(text)
-        return host.resume(project, task, worktree, held, harness, text, on_change, on_alive)
+        return host.resume(spec, held, text)
 
-    # contract: av/avlib/acp/__init__.py, resume(project, bead, worktree, session, harness, text, on_change, on_alive) -> (session, how) | Refusal.
+    # contract: av/avlib/acp/__init__.py, resume(spec, session, text) -> (session, how) | Refusal.
     monkeypatch.setattr(acp, "resume", counted)
     return asked
 

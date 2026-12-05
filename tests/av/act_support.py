@@ -304,9 +304,8 @@ class Host:
 
     # acp
 
-    def start(self, project: Path, bead: str, worktree: Path, brief: str, harness: str, trust: bool = False,
-              on_change: Callable[[str], None] | None = None,
-              on_alive: Callable[[str], None] | None = None) -> str | acp.Refusal:
+    def start(self, spec: acp.AgentSpec, brief: str, trust: bool = False) -> str | acp.Refusal:
+        bead, harness, worktree = spec.bead, spec.harness, spec.worktree
         if self.rows[harness].offer and not trust:
             return acp.Refusal(f"{harness} does not trust it yet")
         if self.fails:
@@ -315,19 +314,18 @@ class Host:
         self.failed.pop(bead, None)
         session = f"s-{next(self._sessions)}"
         self.agents[session] = {"bead": bead, "harness": harness, "worktree": str(worktree), "texts": [brief], "trust": trust,
-                                "alive": on_alive}
+                                "alive": spec.callbacks.on_alive}
         return session
 
-    def resume(self, project: Path, bead: str, worktree: Path, session: str, harness: str, text: str = "",
-               on_change: Callable[[str], None] | None = None,
-               on_alive: Callable[[str], None] | None = None) -> tuple[str, str] | acp.Refusal:
+    def resume(self, spec: acp.AgentSpec, session: str, text: str = "") -> tuple[str, str] | acp.Refusal:
+        bead, harness, worktree = spec.bead, spec.harness, spec.worktree
         if not self.resumable:
             return acp.Refusal(f"{harness} cannot continue a conversation: Resume starts a fresh agent", gone=True)
         if session in self.lost:
             self.failed[bead] = "Session not found"
             return acp.Refusal("Session not found", gone=True)
         self.agents[session] = {"bead": bead, "harness": harness, "worktree": str(worktree), "texts": [text], "resumed": True,
-                                "alive": on_alive}
+                                "alive": spec.callbacks.on_alive}
         return session, "load"
 
     def stop(self, session: str) -> acp.Refusal | None:

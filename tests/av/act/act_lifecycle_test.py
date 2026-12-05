@@ -337,7 +337,7 @@ def test_a_cancel_of_a_start_that_then_fails_stops_no_later_agent(tracker: Track
     begun, over = threading.Event(), threading.Event()
     start, statuses = host.start, host.statuses
 
-    def slow_then_refused(project, task, worktree, brief, harness, trust=False, on_change=None, on_alive=None):
+    def slow_then_refused(spec, brief, trust=False):
         begun.set()
         over.wait(5)
         return acp.Refusal("Sign in to codex in a terminal, then press Try again.")
@@ -381,7 +381,8 @@ def test_a_reattached_agent_keeps_its_heartbeat(tracker: Tracker, host: Host, mo
     host.end_all()  # the server hands over: every agent it held ends
     changed: list[Path] = []
 
-    got = act.reattach(tracker.project, bead, held["harness"], held["session"], Path(held["worktree"]), changed.append)
+    got = act.reattach(acp.AgentSpec(tracker.project, bead, Path(held["worktree"]), held["harness"]),
+                       held["session"], changed.append)
 
     assert got == "load"
     back = host.agent(bead)

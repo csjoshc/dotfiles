@@ -50,7 +50,7 @@ def test_task_statuses_need_the_api_token(servers, tmp_path, monkeypatch):
         return r.status, r.read().decode()
 
     try:
-        acp.start(tmp_path, "p-1", tmp_path, "WAIT here", "devin")
+        acp.start(acp.AgentSpec(tmp_path, "p-1", tmp_path, "devin"), "WAIT here")
         for token in (None, "wrong"):
             status, body = get(token)
             assert status == 401 and "sess-secret" not in body and "p-1" not in body

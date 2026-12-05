@@ -148,7 +148,7 @@ def test_a_running_turn_holds_a_restart_back(tmp_path, monkeypatch):
 
     monkeypatch.setattr(server.restart, "start", start)
     try:
-        acp.start(tmp_path, "p-1", tmp_path, "WAIT on the tests", "devin")
+        acp.start(acp.AgentSpec(tmp_path, "p-1", tmp_path, "devin"), "WAIT on the tests")
         until("the turn runs", lambda: acp.in_flight() == 1)
         server.restart_when_idle(0.1)
         assert started == []
@@ -413,7 +413,7 @@ class Tasks:
         worktree = self.project / ".worktrees" / bead
         worktree.mkdir(parents=True)
         self.fakes[bead], self.worktrees[bead], self._by_cwd[str(worktree)] = fake, worktree, fake
-        acp.start(self.project, bead, worktree, f"brief {bead}", "devin")
+        acp.start(acp.AgentSpec(self.project, bead, worktree, "devin"), f"brief {bead}")
         until(f"{bead} is idle", lambda: self.statuses().get(bead) == IDLE)
 
     def statuses(self) -> dict:
