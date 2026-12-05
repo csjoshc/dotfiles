@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 import pytest
-from avlib import core, deliver, threads
+from avlib import core, deliver, opencode, registry, threads
 
 pytestmark = pytest.mark.pure
 
@@ -56,13 +56,15 @@ def test_request_reaches_the_session_through_the_service(service, tmp_path):
     assert "shorten this" in body["text"] and set(body) == {"text"}
 
 
-# def test_request_the_service_refuses_stays_held(service, tmp_path):
-#     service["status"] = 404  # the session is gone
-#     assert file_request(tmp_path / "doc.md", "shorten this") == (False, "held")
+def test_request_the_service_refuses_stays_held(service, tmp_path):
+    service["status"] = 404  # the session is gone
+    assert file_request(tmp_path / "doc.md", "shorten this") == (False, "held")
 
 
-# def test_no_service_means_no_agent(tmp_path, monkeypatch):
-#     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "empty"))
-#     assert opencode.service() is None
-#     assert file_request(tmp_path / "doc.md", "shorten this") == (False, "held")
-#     assert registry.bound(str(tmp_path / "doc.md")) == "ses_1"
+
+def test_no_service_means_no_agent(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "empty"))
+    assert opencode.service() is None
+    assert file_request(tmp_path / "doc.md", "shorten this") == (False, "held")
+    assert registry.bound(str(tmp_path / "doc.md")) == "ses_1"
+

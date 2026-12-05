@@ -7,7 +7,7 @@ second guard, and attach_test.py holds it to the same characters. No test here s
 import urllib.parse
 
 import pytest
-from attach_support import SESSION_LINK, changed
+from attach_support import ELSEWHERE, IDENTITY, SESSION, SESSION_LINK, changed, session_link
 from avlib import attach
 
 # A character no folder of a link holds: what it is, the character, and the words a refusal names its kind by.
@@ -53,16 +53,20 @@ def test_a_folder_a_shell_could_misread_is_refused(char, named):
     assert len(set(answers)) == 1, answers  # one answer for the kind of character, whatever else the folder holds
 
 
-# @pytest.mark.pure
-# @pytest.mark.parametrize("folder", [
-#     "/Users/josh/My Projects/dotfiles.wt/av-everywhere w-11",
-#     "/home/josé/café au lait/日本 語/tâche-2.b",
-#     # Every printable ASCII character the rule leaves alone: it refuses the five above and no other.
-#     "/" + "".join(chr(code) for code in range(0x20, 0x7F) if chr(code) not in "'\"\\$`"),
-# ], ids=["spaces, dots and dashes", "letters outside ASCII", "all other printable ASCII"])
-# def test_ordinary_folder_names_still_parse(folder):
-#     # red-first: exempt preservation; these folders parsed before the rule, and the rule must not take them
-#     asked = attach.parse(session_link(IDENTITY, folder, "codex", SESSION))
-#     assert isinstance(asked, attach.Attach) and asked.cwd == folder, asked
-#     # No quote is in the folder, so the word a shell reads is the folder between two.
-#     assert attach.command(asked, IDENTITY.machine) == ["sh", "-c", f"cd '{folder}' && codex resume {SESSION}"]
+@pytest.mark.pure
+@pytest.mark.parametrize("folder", [
+    "/Users/josh/My Projects/dotfiles.wt/av-everywhere w-11",
+    "/home/josé/café au lait/日本 語/tâche-2.b",
+    # Every printable ASCII character the rule leaves alone: it refuses the five above and no other.
+    "/" + "".join(chr(code) for code in range(0x20, 0x7F) if chr(code) not in "'\"\\$`"),
+], ids=["spaces, dots and dashes", "letters outside ASCII", "all other printable ASCII"])
+def test_ordinary_folder_names_still_parse(folder):
+    # red-first: exempt preservation; these folders parsed before the rule, and the rule must not take them
+    asked = attach.parse(session_link(IDENTITY, folder, "codex", SESSION))
+    assert isinstance(asked, attach.Attach) and asked.cwd == folder, asked
+    # No quote is in the folder, so the word a shell reads is the folder between two: the remote form
+    # quotes it so, and the local form refuses until the folder has been inspected (attach.command).
+    assert attach.command(asked, ELSEWHERE) == ["ssh", "-t", "josh@mac.tail1.ts.net", f"cd '{folder}' && codex resume {SESSION}"]
+    refused = attach.command(asked, IDENTITY.machine)
+    assert isinstance(refused, attach.Refusal) and refused.field == "cwd", refused
+

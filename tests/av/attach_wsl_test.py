@@ -3,7 +3,11 @@ Windows open an av-attach:// link with the WSL helper. No test starts a Windows 
 registry key: reg.exe is a registry the test keeps, and the runner is replaced wherever a launcher is opened.
 One test starts what a Windows Terminal tab would run, on this machine's own Python."""
 
+import json
 import os
+import re
+import subprocess
+import sys
 from pathlib import Path
 
 import attach_setup
@@ -93,23 +97,24 @@ def test_wsl_install_writes_the_windows_handler(registry, setup, monkeypatch):
     assert registry.keys[COMMAND] == {"": 'wsl.exe -d Debian -e "/home/josh/my dotfiles/av/attach.py" --window "%1"'}
 
 
-# @pytest.mark.pure
-# def test_a_foreign_windows_handler_is_drift(registry, setup):
-#     others = (
-#         r'"C:\Program Files\Other\other.exe" "%1"',  # another program
-#         OURS.replace("/home/josh/dotfiles", "/home/josh/old checkout"),  # the helper of another checkout
-#         OURS.replace("Ubuntu-24.04", "Debian"),  # the helper of another distro
-#         OURS.replace(" --window", ""),  # ours as a run in place: wsl.exe gives it a console to run in
-#     )
-#     for other in others:
-#         registry.keys = {KEY: {"URL Protocol": ""}, COMMAND: {"": other}}
-#         status, (line,) = setup("--check")
-#         assert status == 1 and line.startswith("DRIFT ") and line.endswith(": run dt up av-client"), line
-#         assert other in line  # it names what the link opens with
-#         assert registry.keys[COMMAND] == {"": other}  # a check writes nothing
-#
-#         assert setup("--install") == (0, ["ok"])
-#         assert registry.keys == {KEY: {"URL Protocol": ""}, COMMAND: {"": OURS}}
+@pytest.mark.pure
+def test_a_foreign_windows_handler_is_drift(registry, setup):
+    others = (
+        r'"C:\Program Files\Other\other.exe" "%1"',  # another program
+        OURS.replace("/home/josh/dotfiles", "/home/josh/old checkout"),  # the helper of another checkout
+        OURS.replace("Ubuntu-24.04", "Debian"),  # the helper of another distro
+        OURS.replace(" --window", ""),  # ours as a run in place: wsl.exe gives it a console to run in
+    )
+    for other in others:
+        registry.keys = {KEY: {"URL Protocol": ""}, COMMAND: {"": other}}
+        status, (line,) = setup("--check")
+        assert status == 1 and line.startswith("DRIFT ") and line.endswith(": run dt up av-client"), line
+        assert other in line  # it names what the link opens with
+        assert registry.keys[COMMAND] == {"": other}  # a check writes nothing
+
+        assert setup("--install") == (0, ["ok"])
+        assert registry.keys == {KEY: {"URL Protocol": ""}, COMMAND: {"": OURS}}
+
 
 
 @pytest.mark.pure
@@ -151,46 +156,49 @@ def opened(monkeypatch):
     return made
 
 
-# @pytest.mark.pure
-# def test_the_windows_launchers_build_their_argv(opened, monkeypatch):
-#     rows = launchers.table("wsl")
-#     monkeypatch.setattr(sys, "executable", "/usr/bin/python3")
-#     for distro in ("Ubuntu-24.04", "Debian"):
-#         for command in (LOCAL, REMOTE, HOSTILE):
-#             opened.calls.clear()
-#             assert rows["wezterm"].open(WEZTERM, command) == ""
-#             assert rows["windows-terminal"].open(TERMINAL, command) == ""
-#             (wezterm, stays), (terminal, too) = opened.calls
-#             # Each is the window it opens, so neither is waited for.
-#             assert stays is launchers.STAYS and too is launchers.STAYS
-#
-#             # WezTerm runs the words in its WSL domain, ssh as well: each is a word of its own command line.
-#             assert wezterm == [WEZTERM, "start", "--domain", f"WSL:{distro}", "--", *command]
-#
-#             # Windows Terminal opens a tab of wsl.exe, which starts Python with no shell (-e) on a program
-#             # that takes each word as x and its bytes in hex. No word wt.exe gets is one a link wrote: none
-#             # is empty or has a blank, a quote, a `;`, a `%` or a backslash for a layer on the way to read.
-#             tab = ["wsl.exe", "-d", distro, "-e", "/usr/bin/python3", "-c", wsl.BECOME]
-#             assert terminal[:9] == [TERMINAL, "new-tab", *tab]
-#             assert [os.fsdecode(bytes.fromhex(word.removeprefix("x"))) for word in terminal[9:]] == command
-#             assert not [word for word in terminal[1:] if not word or re.search(r'[\s";%\\]', word)]
-#         monkeypatch.setenv("WSL_DISTRO_NAME", "Debian")
-#
-#     # A terminal that did not open is an answer that says why.
-#     opened.fails = (1, "no such domain\n")
-#     assert "no such domain" in rows["wezterm"].open(WEZTERM, LOCAL)
-#     assert "no such domain" in rows["windows-terminal"].open(TERMINAL, LOCAL)
+@pytest.mark.pure
+def test_the_windows_launchers_build_their_argv(opened, monkeypatch):
+    rows = launchers.table("wsl")
+    monkeypatch.setattr(sys, "executable", "/usr/bin/python3")
+    for distro in ("Ubuntu-24.04", "Debian"):
+        for command in (LOCAL, REMOTE, HOSTILE):
+            opened.calls.clear()
+            assert rows["wezterm"].open(WEZTERM, command) == ""
+            assert rows["windows-terminal"].open(TERMINAL, command) == ""
+            (wezterm, stays), (terminal, too) = opened.calls
+            # Each is the window it opens, so neither is waited for.
+            assert stays is launchers.STAYS and too is launchers.STAYS
+
+            # WezTerm runs the words in its WSL domain, ssh as well: each is a word of its own command line.
+            assert wezterm == [WEZTERM, "start", "--domain", f"WSL:{distro}", "--", *command]
+
+            # Windows Terminal opens a tab of wsl.exe, which starts Python with no shell (-e) on a program
+            # that takes each word as x and its bytes in hex. No word wt.exe gets is one a link wrote: none
+            # is empty or has a blank, a quote, a `;`, a `%` or a backslash for a layer on the way to read.
+            tab = ["wsl.exe", "-d", distro, "-e", "/usr/bin/python3", "-c", wsl.BECOME]
+            assert terminal[:9] == [TERMINAL, "new-tab", *tab]
+            assert [os.fsdecode(bytes.fromhex(word.removeprefix("x"))) for word in terminal[9:]] == command
+            assert not [word for word in terminal[1:] if not word or re.search(r'[\s";%\\]', word)]
+        monkeypatch.setenv("WSL_DISTRO_NAME", "Debian")
+
+    # A terminal that did not open is an answer that says why.
+    opened.fails = (1, "no such domain\n")
+    assert "no such domain" in rows["wezterm"].open(WEZTERM, LOCAL)
+    assert "no such domain" in rows["windows-terminal"].open(TERMINAL, LOCAL)
 
 
-# def test_a_windows_terminal_tab_becomes_the_command(opened):  # a real process, so not pure
-#     # What reaches the command: its words, printed by the command itself.
-#     command = [sys.executable, "-c", "import json, sys; print(json.dumps(sys.argv[1:]))", *HOSTILE]
-#     assert launchers.table("wsl")["windows-terminal"].open(TERMINAL, command) == ""
-#     ((argv, _),) = opened.calls
-#
-#     in_tab = argv[argv.index("-e") + 1:]  # wsl.exe -e starts these words as they are
-#     done = subprocess.run(in_tab, capture_output=True, text=True, timeout=30)
-#     assert (done.returncode, json.loads(done.stdout)) == (0, HOSTILE), done.stderr
+
+def test_a_windows_terminal_tab_becomes_the_command(opened):  # a real process, so not pure
+    # What reaches the command: its words, printed by the command itself.
+    command = [sys.executable, "-c", "import json, sys; print(json.dumps(sys.argv[1:]))", *HOSTILE]
+    assert launchers.table("wsl")["windows-terminal"].open(TERMINAL, command) == ""
+    ((argv, _),) = opened.calls
+
+    in_tab = argv[argv.index("-e") + 1:]  # wsl.exe -e starts these words as they are
+    # boundary reason: the tab's words run as wsl.exe -e starts them
+    done = subprocess.run(in_tab, capture_output=True, text=True, timeout=30)
+    assert (done.returncode, json.loads(done.stdout)) == (0, HOSTILE), done.stderr
+
 
 
 @pytest.fixture()
@@ -211,38 +219,39 @@ def drive(tmp_path, monkeypatch):
     return install
 
 
-# @pytest.mark.pure
-# def test_windows_programs_are_found_on_path_then_where_windows_keeps_them(drive, registry, setup):
-#     rows = launchers.table("wsl")
-#     assert rows["wezterm"].found() is None and rows["windows-terminal"].found() is None
-#     assert launchers.pick("wsl", "") == (None, "")
-#     # reg.exe by its name alone is one the runner cannot start, and says so.
-#     setup("--check")
-#     assert registry.calls[-1][0] == "reg.exe"
-#
-#     # A link handler's PATH may name no Windows folder: each program is then where Windows or its installer
-#     # put it. Windows Terminal is an alias in the Windows user's own folder, and is looked for in the
-#     # profile Windows names as the caller's (the other profiles: attach_own_places_test.py).
-#     alias = drive("Users/josh/AppData/Local/Microsoft/WindowsApps/wt.exe")
-#     assert rows["windows-terminal"].found() is None
-#     registry.keys[r"HKCU\Volatile Environment"] = {"USERPROFILE": r"C:\Users\josh"}
-#     assert rows["windows-terminal"].found() == alias
-#     assert launchers.pick("wsl", "") == (rows["windows-terminal"], "")
-#     system = drive("Windows/System32/reg.exe")
-#     setup("--check")
-#     assert registry.calls[-1][0] == system
-#
-#     # WezTerm: the newest nightly unpacked under the user's Programs, and before those the installer's folder.
-#     programs = "Users/josh/AppData/Local/Programs"
-#     drive(f"{programs}/WezTerm-nightly-20261001/WezTerm-windows-20261001-072211/wezterm.exe")
-#     newest = drive(f"{programs}/WezTerm-nightly-20261010/WezTerm-windows-20261010-051530/wezterm.exe")
-#     assert rows["wezterm"].found() == newest
-#     assert launchers.pick("wsl", "") == (rows["wezterm"], "")
-#     installed = drive("Program Files/WezTerm/wezterm.exe")
-#     assert rows["wezterm"].found() == installed
-#
-#     # PATH wins: by default it holds the Windows folders, and what is there is what a Windows shell would start.
-#     wezterm, terminal, reg = (drive(name, on_path=True) for name in ("wezterm.exe", "wt.exe", "reg.exe"))
-#     assert (rows["wezterm"].found(), rows["windows-terminal"].found()) == (wezterm, terminal)
-#     setup("--check")
-#     assert registry.calls[-1][0] == reg
+@pytest.mark.pure
+def test_windows_programs_are_found_on_path_then_where_windows_keeps_them(drive, registry, setup):
+    rows = launchers.table("wsl")
+    assert rows["wezterm"].found() is None and rows["windows-terminal"].found() is None
+    assert launchers.pick("wsl", "") == (None, "")
+    # reg.exe by its name alone is one the runner cannot start, and says so.
+    setup("--check")
+    assert registry.calls[-1][0] == "reg.exe"
+
+    # A link handler's PATH may name no Windows folder: each program is then where Windows or its installer
+    # put it. Windows Terminal is an alias in the Windows user's own folder, and is looked for in the
+    # profile Windows names as the caller's (the other profiles: attach_own_places_test.py).
+    alias = drive("Users/josh/AppData/Local/Microsoft/WindowsApps/wt.exe")
+    assert rows["windows-terminal"].found() is None
+    registry.keys[r"HKCU\Volatile Environment"] = {"USERPROFILE": r"C:\Users\josh"}
+    assert rows["windows-terminal"].found() == alias
+    assert launchers.pick("wsl", "") == (rows["windows-terminal"], "")
+    system = drive("Windows/System32/reg.exe")
+    setup("--check")
+    assert registry.calls[-1][0] == system
+
+    # WezTerm: the newest nightly unpacked under the user's Programs, and before those the installer's folder.
+    programs = "Users/josh/AppData/Local/Programs"
+    drive(f"{programs}/WezTerm-nightly-20261001/WezTerm-windows-20261001-072211/wezterm.exe")
+    newest = drive(f"{programs}/WezTerm-nightly-20261010/WezTerm-windows-20261010-051530/wezterm.exe")
+    assert rows["wezterm"].found() == newest
+    assert launchers.pick("wsl", "") == (rows["wezterm"], "")
+    installed = drive("Program Files/WezTerm/wezterm.exe")
+    assert rows["wezterm"].found() == installed
+
+    # PATH wins: by default it holds the Windows folders, and what is there is what a Windows shell would start.
+    wezterm, terminal, reg = (drive(name, on_path=True) for name in ("wezterm.exe", "wt.exe", "reg.exe"))
+    assert (rows["wezterm"].found(), rows["windows-terminal"].found()) == (wezterm, terminal)
+    setup("--check")
+    assert registry.calls[-1][0] == reg
+

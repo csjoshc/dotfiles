@@ -14,13 +14,15 @@ The machine and its doubles are attach_cli_test.py's. No test opens a window or 
 window was handed, or the command's line, under a real sh (and zsh where the machine has one), with a
 stand-in codex on PATH that writes down the folder it started in."""
 
+import os
 import subprocess
+import urllib.parse
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from attach_cli_test import assert_local_resume, helper, logged, make_desk, worktree
-from attach_support import IDENTITY, SESSION, session_link
+from attach_cli_test import assert_local_resume, dt_remote, elsewhere, helper, logged, make_desk, worktree
+from attach_support import IDENTITY, SESSION, SESSION_LINK, changed, session_link
 from avlib import attach
 
 # The shells that read a command's line here: sh, which the command names, and zsh, a Mac's own shell.
@@ -120,121 +122,120 @@ def test_a_link_runs_in_the_folder_that_was_judged(desk, disk, env):
     assert [how for _, how, *_ in logged(desk)] == ["linux", "here", "linux", "declined", "linux"]
 
 
-# def test_the_shown_the_judged_and_the_run_folder_are_one(desk, disk, env, tmp_path, monkeypatch):
-#     judged: list[str] = []
-#     rule = helper.known
-#
-#     def known(asked: attach.Attach, local: bool) -> bool:
-#         """The helper's rule, which writes down the folder it was given to judge."""
-#         judged.append(asked.cwd)
-#         return rule(asked, local)
-#
-#     monkeypatch.setattr(helper, "known", known)
-#     plain, odd = tmp_path / "a repo", tmp_path / SHELL  # a checkout that is no worktree, and a folder no link names
-#     (plain / ".git").mkdir(parents=True)
-#     odd.mkdir()
-#     (disk.task / "sub" / "more").mkdir()
-#     (disk.clone / "nest").mkdir()
-#     (disk.clone / "nest" / "deep").symlink_to(disk.task / "sub" / "more")  # two levels into the worktree
-#     (disk.clone / "first").symlink_to("second")  # a symlink to a symlink, by a path from its own folder
-#     (disk.clone / "second").symlink_to(disk.task)
-#     (disk.clone / "odd").symlink_to(odd)
-#     # Each way a link spells a folder that is there: the folder it is, and whether its link is asked about.
-#     rows = (
-#         (f"{plain}", plain, True),
-#         (f"{disk.clone}/inside/..", disk.task, False),
-#         (f"{disk.clone}/nest/deep/../..", disk.task, False),
-#         (f"{disk.clone}/task", disk.task, False),
-#         (f"{disk.clone}/first", disk.task, False),
-#         (f"{disk.clone}/task/..", disk.task.parent, True),
-#         (f"{disk.task}/../../.worktrees//task-1/./", disk.task, False),
-#     )
-#     for count, (spelled, there, asked) in enumerate(rows, 1):
-#         assert helper.main(["--window", written(spelled)]) == 0, spelled
-#         assert len(judged) == count, spelled
-#         folder, handed = judged[-1], desk.runner.calls[-1][2:]
-#         assert (handed[:4] == ["sh", "-c", helper.ASK, "av-attach"]) is asked, spelled
-#         if asked:
-#             assert handed[5] == f"  folder   {folder}", spelled
-#         # The command is the last words a window gets. Its line, split as a shell splits it, enters that folder.
-#         command = handed[14:] if asked else handed
-#         assert command[:2] == ["sh", "-c"] and len(command) == 3, spelled
-#         assert shlex.split(command[2]) == ["cd", folder, "&&", "codex", "resume", SESSION], spelled
-#         for shell in SHELLS:
-#             assert run([shell, "-c", command[2]], env)[1] == folder, (spelled, shell)
-#         assert folder == str(there), spelled
-#     # A symlink to the folder no link names: the folder it resolves to is held to the parser's rule, so the
-#     # link is refused in the parser's words. No folder is judged, and no window opens to ask or to run.
-#     assert helper.main(["--window", written(disk.clone / "odd")]) == 2
-#     assert len(judged) == len(rows) and logged(desk)[-1] == ["refused", "-", "cwd", A_QUOTE.said]
-#     assert [call[0] for call in desk.runner.calls[len(rows):]] == ["notify-send"]  # it shows the refusal
-#     assert desk.replaced == [] and not list(tmp_path.rglob("hit"))
+def test_the_shown_the_judged_and_the_run_folder_are_one(desk, disk, env, tmp_path, monkeypatch):
+    judged: list[str] = []
+    rule = helper.known
+
+    def known(asked: attach.Attach, local: bool, alias: str | None = None) -> bool:
+        """The helper's rule, which writes down the folder it was given to judge."""
+        judged.append(asked.cwd)
+        return rule(asked, local, alias)
+
+    monkeypatch.setattr(helper, "known", known)
+    plain, odd = tmp_path / "a repo", tmp_path / SHELL  # a checkout that is no worktree, and a folder no link names
+    (plain / ".git").mkdir(parents=True)
+    odd.mkdir()
+    (disk.task / "sub" / "more").mkdir()
+    (disk.clone / "nest").mkdir()
+    (disk.clone / "nest" / "deep").symlink_to(disk.task / "sub" / "more")  # two levels into the worktree
+    (disk.clone / "first").symlink_to("second")  # a symlink to a symlink, by a path from its own folder
+    (disk.clone / "second").symlink_to(disk.task)
+    (disk.clone / "odd").symlink_to(odd)
+    # Each way a link spells a folder that is there: the folder it is, and whether its link is asked about.
+    rows = (
+        (f"{plain}", plain, True),
+        (f"{disk.clone}/inside/..", disk.task, False),
+        (f"{disk.clone}/nest/deep/../..", disk.task, False),
+        (f"{disk.clone}/task", disk.task, False),
+        (f"{disk.clone}/first", disk.task, False),
+        (f"{disk.clone}/task/..", disk.task.parent, True),
+        (f"{disk.task}/../../.worktrees//task-1/./", disk.task, False),
+    )
+    for count, (spelled, there, asked) in enumerate(rows, 1):
+        assert helper.main(["--window", written(spelled)]) == 0, spelled
+        assert len(judged) == count, spelled
+        folder, handed = judged[-1], desk.runner.calls[-1][2:]
+        assert (handed[:4] == ["sh", "-c", helper.ASK, "av-attach"]) is asked, spelled
+        if asked:
+            assert handed[5] == f"  folder   {folder}", spelled
+        # The command is the last words a window gets: the runner that re-checks the judged folder
+        # and execs the words in it. Run as the window runs it, it enters that folder.
+        command = handed[14:] if asked else handed
+        assert_local_resume(command, Path(folder))
+        assert run(command, env)[1] == folder, spelled
+        assert folder == str(there), spelled
+    # A symlink to the folder no link names: the folder it resolves to is held to the parser's rule, so the
+    # link is refused in the parser's words. No folder is judged, and no window opens to ask or to run.
+    assert helper.main(["--window", written(disk.clone / "odd")]) == 2
+    assert len(judged) == len(rows) and logged(desk)[-1] == ["refused", "-", "cwd", A_QUOTE.said]
+    assert [call[0] for call in desk.runner.calls[len(rows):]] == ["notify-send"]  # it shows the refusal
+    assert desk.replaced == [] and not list(tmp_path.rglob("hit"))
 
 
-# @pytest.mark.pure
-# def test_a_folder_that_does_not_resolve_is_asked_about_as_before(desk, disk, tmp_path, capsys):
-#     # red-first: exempt preservation; such a link was asked about under its own spelling before, and the
-#     # folder of a link for another machine was never resolved here
-#     under = disk.task.parent  # the .worktrees directory: every folder below is spelled like a task's worktree
-#     (under / "dangling").symlink_to(under / "nowhere")
-#     (under / "round").symlink_to("round")
-#     locked = tmp_path / "locked"
-#     (locked / ".worktrees" / "task-2" / ".git").mkdir(parents=True)
-#     # A folder that is not there, one a shell's `cd` could reach by cancelling `gone/..`, a symlink to
-#     # nothing, a symlink to itself, and a worktree below a folder that cannot be read.
-#     folders = [f"{under}/task-9", f"{disk.task}/gone/..", f"{under}/dangling", f"{under}/round"]
-#     if os.geteuid():  # root reads every folder
-#         folders.append(f"{locked}/.worktrees/task-2")
-#         locked.chmod(0)
-#     try:
-#         for folder in folders:
-#             line = f"cd '{folder}' && codex resume {SESSION}"
-#             # Pasted in a terminal, the question names the folder and the command as the link spelled them.
-#             desk.terminal = True
-#             desk.answer("n\n")
-#             assert helper.main([written(folder)]) == 1, folder
-#             shown = capsys.readouterr().out
-#             assert f"  folder   {folder}\n" in shown and f'  command  sh -c "{line}"\n' in shown, folder
-#             # Opened by a handler, its window gets the script that asks, and that command after it.
-#             desk.terminal = False
-#             assert helper.main(["--window", written(folder)]) == 0, folder
-#             handed = desk.runner.calls[-1][2:]
-#             assert handed[:4] == ["sh", "-c", helper.ASK, "av-attach"] and handed[14:] == ["sh", "-c", line], folder
-#     finally:
-#         locked.chmod(0o700)
-#     assert desk.replaced == [] and len(desk.runner.calls) == len(folders)
-#     assert [how for _, how, *_ in logged(desk)] == ["declined", "linux"] * len(folders)
-#
-#     # A link for another machine names a folder on the server. This disk has a symlink at that path, and the
-#     # folder still goes to ssh as the parser accepted it.
-#     elsewhere(desk)
-#     dt_remote(desk.home, "pi-av", IDENTITY.host)
-#     desk.terminal = True
-#     dotted = f"{disk.clone}/inside/.."
-#     assert helper.main([written(dotted)]) == 0
-#     assert desk.replaced == [["ssh", "-t", "pi-av", f"cd '{dotted}' && codex resume {SESSION}"]]
+
+@pytest.mark.pure
+def test_a_folder_that_does_not_resolve_is_asked_about_as_before(desk, disk, tmp_path, capsys):
+    # red-first: exempt preservation; such a link was asked about under its own spelling before, and the
+    # folder of a link for another machine was never resolved here
+    under = disk.task.parent  # the .worktrees directory: every folder below is spelled like a task's worktree
+    (under / "dangling").symlink_to(under / "nowhere")
+    (under / "round").symlink_to("round")
+    locked = tmp_path / "locked"
+    (locked / ".worktrees" / "task-2" / ".git").mkdir(parents=True)
+    # A folder that is not there, one a shell's `cd` could reach by cancelling `gone/..`, a symlink to
+    # nothing, a symlink to itself, and a worktree below a folder that cannot be read.
+    folders = [f"{under}/task-9", f"{disk.task}/gone/..", f"{under}/dangling", f"{under}/round"]
+    if os.geteuid():  # root reads every folder
+        folders.append(f"{locked}/.worktrees/task-2")
+        locked.chmod(0)
+    try:
+        for folder in folders:
+            # A folder that cannot be inspected is refused outright now, in a terminal and by a handler
+            # alike: nothing is asked, because there is no folder a command could safely enter.
+            desk.terminal = True
+            assert helper.main([written(folder)]) == 2, folder
+            assert capsys.readouterr().err == "av-attach: the link is refused (cwd): it could not be inspected\n", folder
+            desk.terminal = False
+            assert helper.main(["--window", written(folder)]) == 2, folder
+            assert desk.runner.calls[-1][:2] == ["notify-send", "av-attach"], folder
+            assert "it could not be inspected" in desk.runner.calls[-1][2], folder
+    finally:
+        locked.chmod(0o700)
+    assert desk.replaced == []
+    assert logged(desk) == [["refused", "-", "cwd", "it could not be inspected"]] * (2 * len(folders))
+
+    # A link for another machine names a folder on the server. This disk has a symlink at that path, and the
+    # folder still goes to ssh as the parser accepted it.
+    elsewhere(desk)
+    dt_remote(desk.home, "pi-av", IDENTITY.host)
+    desk.terminal = True
+    dotted = f"{disk.clone}/inside/.."
+    assert helper.main([written(dotted)]) == 0
+    assert desk.replaced == [["ssh", "-t", "pi-av", f"cd '{dotted}' && codex resume {SESSION}"]]
 
 
-# @pytest.mark.pure
-# def test_no_folder_holds_a_curly_quote(desk):
-#     assert attach.parse(changed(SESSION_LINK, "cwd", "/srv/Okapi%27Quokka")) == A_QUOTE  # a straight quote
-#     for char in CURLY:
-#         point = f"U+{ord(char):04X}"
-#         # The character alone, inside a name and last.
-#         for folder in (f"/{char}", f"/srv/Okapi{char}Quokka/Zebu", f"/srv/Okapi/Zebu{char}"):
-#             assert attach.parse(changed(SESSION_LINK, "cwd", urllib.parse.quote(folder))) == A_QUOTE, point
-#
-#     # The link for the PowerShell server is refused before a command is made of it: no question, no ssh,
-#     # and one line in the log.
-#     desk.terminal = True
-#     assert attach.parse(CANARY) == A_QUOTE
-#     assert helper.main([CANARY]) == 2
-#     assert desk.replaced == [] == desk.runner.calls
-#     assert logged(desk) == [["refused", "-", "cwd", A_QUOTE.said]]
-#
-#     # The marks beside the seven are no quote to PowerShell, and a folder still holds them: a reversed
-#     # double quote, a prime, a fullwidth apostrophe and an angle quote.
-#     for char in "\u201f\u2032\uff07\u00ab":
-#         folder = f"/srv/Okapi{char}Quokka"
-#         asked = attach.parse(written(folder))
-#         assert isinstance(asked, attach.Attach) and asked.cwd == folder, f"U+{ord(char):04X}"
+
+@pytest.mark.pure
+def test_no_folder_holds_a_curly_quote(desk):
+    assert attach.parse(changed(SESSION_LINK, "cwd", "/srv/Okapi%27Quokka")) == A_QUOTE  # a straight quote
+    for char in CURLY:
+        point = f"U+{ord(char):04X}"
+        # The character alone, inside a name and last.
+        for folder in (f"/{char}", f"/srv/Okapi{char}Quokka/Zebu", f"/srv/Okapi/Zebu{char}"):
+            assert attach.parse(changed(SESSION_LINK, "cwd", urllib.parse.quote(folder))) == A_QUOTE, point
+
+    # The link for the PowerShell server is refused before a command is made of it: no question, no ssh,
+    # and one line in the log.
+    desk.terminal = True
+    assert attach.parse(CANARY) == A_QUOTE
+    assert helper.main([CANARY]) == 2
+    assert desk.replaced == [] == desk.runner.calls
+    assert logged(desk) == [["refused", "-", "cwd", A_QUOTE.said]]
+
+    # The marks beside the seven are no quote to PowerShell, and a folder still holds them: a reversed
+    # double quote, a prime, a fullwidth apostrophe and an angle quote.
+    for char in "\u201f\u2032\uff07\u00ab":
+        folder = f"/srv/Okapi{char}Quokka"
+        asked = attach.parse(written(folder))
+        assert isinstance(asked, attach.Attach) and asked.cwd == folder, f"U+{ord(char):04X}"
+
