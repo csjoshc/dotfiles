@@ -15,6 +15,7 @@ from attachlib import launchers, mac, machine
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 import python_runtime  # noqa: E402
+from attach_mac_test import on_a_mac
 
 # A checkout's helper, and what osadecompile prints for the applet that checkout built before the script named
 # an interpreter: sh starts the helper by its shebang.
@@ -119,119 +120,125 @@ def test_the_applet_starts_the_helper_with_the_tooling_python(a_mac, python, cap
     assert said(capsys, "--check") == (0, "ok\n", "")
 
 
-# def test_a_real_sh_starts_the_named_interpreter_with_the_link_as_one_word(a_mac, tmp_path, monkeypatch):
-#     # A home folder and a checkout whose names hold what a script's string and a shell could misread. The helper
-#     # has no execute bit: sh cannot start it by its shebang.
-#     home = tmp_path / "o'brien's \"home\" é"
-#     monkeypatch.setenv("HOME", str(home))
-#     python = stand_in(home)
-#     helper = tmp_path / "my \"dot\" files; $(touch planted)" / "av_attach.py"
-#     helper.parent.mkdir()
-#     helper.write_text("#!/bin/sh\necho started > \"$0.started\"\n")
-#     helper.chmod(0o644)
-#     monkeypatch.setattr(machine, "HELPER", str(helper))
-#     assert attach_setup.main(["--install"]) == 0
-#     script = a_mac.ran("osacompile")[0][3::2]
-#
-#     planted = tmp_path / "planted"
-#     started_in = tmp_path / "started in"
-#     started_in.mkdir()
-#     for link in (
-#         "av-attach://open?v=1&machine=0123&host=&user=josh&cwd=/tmp/wt%20it&harness=codex&session=0199",
-#         f"av-attach://open?v=1&cwd=/tmp/a b;touch {planted}&x='\"$(touch {planted})`touch {planted}`\\ | > {planted}",
-#     ):
-#         done = subprocess.run(["/bin/sh", "-c", line_for_sh(script, link)], cwd=started_in,
-#                               env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=60)
-#         # The stand-in's own status and nothing said by sh: the program it started is the interpreter.
-#         assert (done.returncode, done.stderr) == (2, "")
-#         argv = Path(f"{python}.argv")
-#         assert argv.read_bytes().split(b"\0") == [str(helper).encode(), b"--window", link.encode(), b""]
-#         argv.unlink()
-#     assert not Path(f"{helper}.started").exists()
-#     assert not planted.exists() and list(started_in.iterdir()) == []
+def test_a_real_sh_starts_the_named_interpreter_with_the_link_as_one_word(a_mac, tmp_path, monkeypatch):
+    # A home folder and a checkout whose names hold what a script's string and a shell could misread. The helper
+    # has no execute bit: sh cannot start it by its shebang.
+    home = tmp_path / "o'brien's \"home\" é"
+    monkeypatch.setenv("HOME", str(home))
+    python = stand_in(home)
+    helper = tmp_path / "my \"dot\" files; $(touch planted)" / "av_attach.py"
+    helper.parent.mkdir()
+    helper.write_text("#!/bin/sh\necho started > \"$0.started\"\n")
+    helper.chmod(0o644)
+    monkeypatch.setattr(machine, "HELPER", str(helper))
+    assert attach_setup.main(["--install"]) == 0
+    script = a_mac.ran("osacompile")[0][3::2]
+
+    planted = tmp_path / "planted"
+    started_in = tmp_path / "started in"
+    started_in.mkdir()
+    for link in (
+        "av-attach://open?v=1&machine=0123&host=&user=josh&cwd=/tmp/wt%20it&harness=codex&session=0199",
+        f"av-attach://open?v=1&cwd=/tmp/a b;touch {planted}&x='\"$(touch {planted})`touch {planted}`\\ | > {planted}",
+    ):
+        # boundary reason: a real sh executes the handler line
+        done = subprocess.run(["/bin/sh", "-c", line_for_sh(script, link)], cwd=started_in,
+                              env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=60)
+        # The stand-in's own status and nothing said by sh: the program it started is the interpreter.
+        assert (done.returncode, done.stderr) == (2, "")
+        argv = Path(f"{python}.argv")
+        assert argv.read_bytes().split(b"\0") == [str(helper).encode(), b"--window", link.encode(), b""]
+        argv.unlink()
+    assert not Path(f"{helper}.started").exists()
+    assert not planted.exists() and list(started_in.iterdir()) == []
 
 
-# @pytest.mark.pure
-# def test_an_applet_built_by_the_old_script_is_drift(a_mac, python, capsys, monkeypatch):
-#     monkeypatch.setattr(machine, "HELPER", HELPER)
-#     (mac.APP / "Contents").mkdir(parents=True)
-#     a_mac.script, a_mac.keys, a_mac.opener = OLD, ["Add :CFBundleURLTypes array"], str(mac.APP)
-#     # It runs this checkout's helper and is still not as installed: started that way, the helper cannot load.
-#     assert said(capsys, "--check") == (
-#         1, f"DRIFT ~/Applications/av-attach.app runs {HELPER} by its shebang: run dt up av-client\n", "")
-#     assert said(capsys, "--install") == (0, "ok\n", "")
-#     assert (f'do shell script quoted form of "{python}" & " " '
-#             '& quoted form of "/Users/o/my \\"dot\\" files\\\\av/av_attach.py" & ') in a_mac.script
-#     assert said(capsys, "--check") == (0, "ok\n", "")
+
+@pytest.mark.pure
+def test_an_applet_built_by_the_old_script_is_drift(a_mac, python, capsys, monkeypatch):
+    monkeypatch.setattr(machine, "HELPER", HELPER)
+    (mac.APP / "Contents").mkdir(parents=True)
+    a_mac.script, a_mac.keys, a_mac.opener = OLD, ["Add :CFBundleURLTypes array"], str(mac.APP)
+    # It runs this checkout's helper and is still not as installed: started that way, the helper cannot load.
+    assert said(capsys, "--check") == (
+        1, f"DRIFT ~/Applications/av-attach.app runs {HELPER} by its shebang: run dt up av-client\n", "")
+    assert said(capsys, "--install") == (0, "ok\n", "")
+    assert (f'do shell script quoted form of "{python}" & " " '
+            '& quoted form of "/Users/o/my \\"dot\\" files\\\\av/av_attach.py" & ') in a_mac.script
+    assert said(capsys, "--check") == (0, "ok\n", "")
 
 
-# @pytest.mark.pure
-# def test_an_applet_that_names_another_interpreter_is_drift(a_mac, python, tmp_path, capsys, monkeypatch):
-#     assert said(capsys, "--install") == (0, "ok\n", "")
-#     # From here on lib/python_runtime.py names another version, and that interpreter is installed too.
-#     monkeypatch.setattr(python_runtime, "VERSION", "3.99")
-#     named_now = stand_in(tmp_path)
-#     assert named_now != python
-#     assert said(capsys, "--check") == (
-#         1, f"DRIFT ~/Applications/av-attach.app runs {python} {machine.HELPER} --window: run dt up av-client\n", "")
-#     assert said(capsys, "--install") == (0, "ok\n", "")
-#     assert f'do shell script quoted form of "{named_now}" & ' in a_mac.script and str(python) not in a_mac.script
-#
-#     # Another checkout's helper and another window word are said the same way: by the words the applet runs.
-#     installed = a_mac.script
-#     for theirs, runs in (
-#         (installed.replace(f'"{machine.HELPER}"', '"/Users/o/old checkout/av/av_attach.py"'),
-#          f"{named_now} /Users/o/old checkout/av/av_attach.py --window"),
-#         (installed.replace('"--window"', '"--tab"'), f"{named_now} {machine.HELPER} --tab"),
-#     ):
-#         assert theirs != installed
-#         a_mac.script = theirs
-#         assert said(capsys, "--check") == (
-#             1, f"DRIFT ~/Applications/av-attach.app runs {runs}: run dt up av-client\n", "")
+
+@pytest.mark.pure
+def test_an_applet_that_names_another_interpreter_is_drift(a_mac, python, tmp_path, capsys, monkeypatch):
+    assert said(capsys, "--install") == (0, "ok\n", "")
+    # From here on lib/python_runtime.py names another version, and that interpreter is installed too.
+    monkeypatch.setattr(python_runtime, "VERSION", "3.99")
+    named_now = stand_in(tmp_path)
+    assert named_now != python
+    assert said(capsys, "--check") == (
+        1, f"DRIFT ~/Applications/av-attach.app runs {python} {machine.HELPER} --window: run dt up av-client\n", "")
+    assert said(capsys, "--install") == (0, "ok\n", "")
+    assert f'do shell script quoted form of "{named_now}" & ' in a_mac.script and str(python) not in a_mac.script
+
+    # Another checkout's helper and another window word are said the same way: by the words the applet runs.
+    installed = a_mac.script
+    for theirs, runs in (
+        (installed.replace(f'"{machine.HELPER}"', '"/Users/o/old checkout/av/av_attach.py"'),
+         f"{named_now} /Users/o/old checkout/av/av_attach.py --window"),
+        (installed.replace('"--window"', '"--tab"'), f"{named_now} {machine.HELPER} --tab"),
+    ):
+        assert theirs != installed
+        a_mac.script = theirs
+        assert said(capsys, "--check") == (
+            1, f"DRIFT ~/Applications/av-attach.app runs {runs}: run dt up av-client\n", "")
 
 
-# @pytest.mark.pure
-# def test_an_interpreter_that_is_not_there_is_said(a_mac, python, tmp_path, capsys):
-#     assert said(capsys, "--install") == (0, "ok\n", "")
-#     missing = (f"MISSING ~/{python.relative_to(tmp_path)}, the Python av-attach.app starts the helper with: "
-#                f"{python_runtime.remedy('darwin')}\n")
-#     python.unlink()
-#     a_mac.calls.clear()
-#     assert said(capsys, "--check") == (1, missing, "")
-#     # The check asked what every check asks and started nothing to find out.
-#     assert [Path(argv[0]).name for argv, _ in a_mac.calls] == ["osadecompile", "osascript"]
-#
-#     # An install builds the applet all the same: its script names a path, and works once a program is there.
-#     a_mac.calls.clear()
-#     assert said(capsys, "--install") == (1, missing, "")
-#     assert len(a_mac.ran("osacompile")) == len(a_mac.ran("lsregister")) == 1
-#     assert f'do shell script quoted form of "{python}" & ' in a_mac.script
-#
-#     # A file that may not be executed is no interpreter, and neither is a folder.
-#     python.write_text("#!/bin/sh\n")
-#     python.chmod(0o644)
-#     assert said(capsys, "--check") == (1, missing, "")
-#     python.unlink()
-#     python.mkdir()
-#     assert said(capsys, "--check") == (1, missing, "")
-#     python.rmdir()
-#
-#     # Once the interpreter is there the applet is as installed: nothing is built again.
-#     a_mac.calls.clear()
-#     stand_in(tmp_path)
-#     assert said(capsys, "--check") == (0, "ok\n", "")
-#     assert a_mac.ran("osacompile") == []
+
+@pytest.mark.pure
+def test_an_interpreter_that_is_not_there_is_said(a_mac, python, tmp_path, capsys):
+    assert said(capsys, "--install") == (0, "ok\n", "")
+    missing = (f"MISSING ~/{python.relative_to(tmp_path)}, the Python av-attach.app starts the helper with: "
+               f"{python_runtime.remedy('darwin')}\n")
+    python.unlink()
+    a_mac.calls.clear()
+    assert said(capsys, "--check") == (1, missing, "")
+    # The check asked what every check asks and started nothing to find out.
+    assert [Path(argv[0]).name for argv, _ in a_mac.calls] == ["osadecompile", "osascript"]
+
+    # An install builds the applet all the same: its script names a path, and works once a program is there.
+    a_mac.calls.clear()
+    assert said(capsys, "--install") == (1, missing, "")
+    assert len(a_mac.ran("osacompile")) == len(a_mac.ran("lsregister")) == 1
+    assert f'do shell script quoted form of "{python}" & ' in a_mac.script
+
+    # A file that may not be executed is no interpreter, and neither is a folder.
+    python.write_text("#!/bin/sh\n")
+    python.chmod(0o644)
+    assert said(capsys, "--check") == (1, missing, "")
+    python.unlink()
+    python.mkdir()
+    assert said(capsys, "--check") == (1, missing, "")
+    python.rmdir()
+
+    # Once the interpreter is there the applet is as installed: nothing is built again.
+    a_mac.calls.clear()
+    stand_in(tmp_path)
+    assert said(capsys, "--check") == (0, "ok\n", "")
+    assert a_mac.ran("osacompile") == []
 
 
-# @on_a_mac
-# @pytest.mark.parametrize("change", CHANGES.values(), ids=list(CHANGES))
-# def test_a_script_with_anything_else_in_it_is_drift(change, a_mac, python, tmp_path, capsys):
-#     assert said(capsys, "--install") == (0, "ok\n", "")
-#     installed = a_mac.ran("osacompile")[0][3::2]
-#     a_mac.script = decompiled([*installed[:2], *change(installed[2]), *installed[3:]], tmp_path)
-#     # Read back by the same two tools, the unchanged script is as installed (attach_mac_test.py). With one
-#     # change it is not, though the three words are in it as an install quotes them.
-#     assert all(f'quoted form of "{word}"' in a_mac.script for word in (python, machine.HELPER, "--window"))
-#     assert said(capsys, "--check") == (
-#         1, "DRIFT ~/Applications/av-attach.app runs a script that names no helper: run dt up av-client\n", "")
-#     assert said(capsys, "--install") == (0, "ok\n", "")
+
+@on_a_mac
+@pytest.mark.parametrize("change", CHANGES.values(), ids=list(CHANGES))
+def test_a_script_with_anything_else_in_it_is_drift(change, a_mac, python, tmp_path, capsys):
+    assert said(capsys, "--install") == (0, "ok\n", "")
+    installed = a_mac.ran("osacompile")[0][3::2]
+    a_mac.script = decompiled([*installed[:2], *change(installed[2]), *installed[3:]], tmp_path)
+    # Read back by the same two tools, the unchanged script is as installed (attach_mac_test.py). With one
+    # change it is not, though the three words are in it as an install quotes them.
+    assert all(f'quoted form of "{word}"' in a_mac.script for word in (python, machine.HELPER, "--window"))
+    assert said(capsys, "--check") == (
+        1, "DRIFT ~/Applications/av-attach.app runs a script that names no helper: run dt up av-client\n", "")
+    assert said(capsys, "--install") == (0, "ok\n", "")
+
