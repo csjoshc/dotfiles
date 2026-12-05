@@ -16,4 +16,4 @@ max_strict_seconds_board = 1200
 # A suite may not fit the loop by commenting tests out: delete a case deliberately, or fix it.
 # The gate fails when this rises, and it may not rise above origin/main's count either, so one
 # change cannot raise the count and the ceiling together. A cleanup lowers it in the same change.
-max_disabled_cases = 1924
+max_disabled_cases = 1886
