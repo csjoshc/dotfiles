@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TARGETS = ("iterm2-mac", "wezterm-mac", "wezterm-windows")
 LABELS = ("iTerm2 (Mac)", "WezTerm (Mac)", "WezTerm (Windows)")
 STATUSES = {"configured", "default-unverified", "unsupported", "unverified", "shell-configured", "disabled", "not-applicable"}
-GAPS = ROOT / "utils/tools/terminal-binding-gaps.json"
+GAPS = ROOT / "docs/terminal-binding-gaps.json"
 REFERENCE = ROOT / "docs/terminal-bindings.json"
 
 
@@ -143,7 +143,7 @@ def definition_fingerprints() -> dict[str, str]:
     # Normalize CRLF so independent checkouts agree on the source fingerprints.
     definitions = ("iterm2/lib/iterm_profile.py", "wezterm/lib/shortcuts.lua", "wezterm/lib/platform.lua",
                    "wezterm/export_bindings.lua", "wezterm/lib/herdr_frontend.lua", "herdr/bindings.json",
-                   "utils/tools/terminal-binding-gaps.json")
+                   "docs/terminal-binding-gaps.json")
     return {path: hashlib.sha256((ROOT / path).read_text(encoding="utf-8").encode("utf-8")).hexdigest()
             for path in definitions}
 
@@ -209,7 +209,7 @@ def render_markdown(data):
              "- WezTerm runs without GUI handlers or a running server.",
              "- Herdr owns attention, and broadcast typing is a popup relay (`herdr/herdr_broadcast.py`).",
              "- Explicit tmux/native backups retain their own semantics in `PARITY.md`.",
-             "- Gap reasons: [coverage exceptions](../../utils/tools/terminal-binding-gaps.json).",
+             "- Gap reasons: [coverage exceptions](../terminal-binding-gaps.json).",
              "- New behaviors require a record or explicit gap in every target.",
              "- Machine-readable records: [terminal-bindings.json](../terminal-bindings.json).",
              "- Stable behavior IDs can select records for tests and lookups; expected behavior still needs independent assertions.",

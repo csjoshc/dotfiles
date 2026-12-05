@@ -1,7 +1,7 @@
 """Hooks every pytest run in this repo loads: the testpaths in pyproject.toml and the skills tests run.sh passes.
 
 Git in every test, and in the code under test, reads no config or template from the caller, and no
-variable in tests/caller_env.txt reaches them: a bare `pytest` skips tests/host_env.sh.
+variable in lib/caller_env.txt reaches them: a bare `pytest` skips lib/host_env.sh.
 
 A `pure` test must start no process, or `-m pure` stops being the sub-second edit loop. Its setup and call
 run with every way of starting one replaced by a failure that names the marker.
@@ -24,8 +24,8 @@ CALLER_GIT = ("GIT_TEMPLATE_DIR", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
 
 
 def caller_env(names: list[str]) -> list[str]:
-    """The names in `names` that tests/caller_env.txt drops; NAME_* there matches a prefix."""
-    lines = (Path(__file__).parent / "tests/caller_env.txt").read_text().splitlines()
+    """The names in `names` that lib/caller_env.txt drops; NAME_* there matches a prefix."""
+    lines = (Path(__file__).parent / "lib/caller_env.txt").read_text().splitlines()
     entries = [line.split()[0] for line in lines if line.strip() and not line.startswith("#")]
     exact = {e for e in entries if not e.endswith("*")}
     prefixes = tuple(e[:-1] for e in entries if e.endswith("*"))

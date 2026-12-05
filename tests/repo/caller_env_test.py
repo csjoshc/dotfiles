@@ -1,4 +1,4 @@
-"""tests/caller_env.txt keeps the caller's locations away from every test (CLAUDE_CONFIG_DIR leak, 2026-11-12).
+"""lib/caller_env.txt keeps the caller's locations away from every test (CLAUDE_CONFIG_DIR leak, 2026-11-12).
 
 A fake HOME isolates nothing when the code prefers a variable over HOME; the ratchet below fails on a
 location variable the code reads that the list does not drop.
@@ -56,7 +56,7 @@ def test_every_location_the_code_reads_is_dropped():
     reads = code_reads()
     assert "CLAUDE_CONFIG_DIR" in reads  # the scan still sees harness/harnesslib.py
     kept = sorted(set(reads) - set(caller_env(list(reads))) - set(NOT_A_LOCATION))
-    assert kept == [], "add to tests/caller_env.txt, or NOT_A_LOCATION with a reason: " + ", ".join(
+    assert kept == [], "add to lib/caller_env.txt, or NOT_A_LOCATION with a reason: " + ", ".join(
         f"{name} ({reads[name]})" for name in kept)
 
 
@@ -74,7 +74,8 @@ def test_no_pytest_run_sees_a_listed_variable():
 def test_shell_runner_drops_exact_names_and_prefixes():
     env = {"PATH": os.defpath, "CLAUDE_CONFIG_DIR": "/real/.g-claude", "HERDR_PANE_ID": "p1", "TMUX": "x",
            "BOOTSTRAP_TEST_DISTRO": "kept"}
-    out = subprocess.run(["bash", "-c", '. tests/host_env.sh; env'], cwd=REPO, env=env,
+    # boundary reason: sourcing lib/host_env.sh in a real shell is the test's subject
+    out = subprocess.run(["bash", "-c", '. lib/host_env.sh; env'], cwd=REPO, env=env,
                          capture_output=True, text=True, check=True, timeout=5).stdout
     names = {line.split("=", 1)[0] for line in out.splitlines() if "=" in line}
     assert caller_env(sorted(names)) == []

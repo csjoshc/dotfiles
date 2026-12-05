@@ -31,7 +31,7 @@ class HarnessCase(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(prefix="harness home ")
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
-        self.env = dict(os.environ)  # the root conftest.py already dropped tests/caller_env.txt
+        self.env = dict(os.environ)  # the root conftest.py already dropped lib/caller_env.txt
         self.env["HOME"] = str(self.home)
         self.env.pop("XDG_CONFIG_HOME", None)
         # A real agent CLI on PATH counts as installed and would create its root in the throwaway home,

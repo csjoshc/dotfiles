@@ -341,8 +341,10 @@ def scoped_template(tmp_path_factory):
     """The committed repo scoped copies: built once per worker, since its three git starts ran for every test."""
     repo = tmp_path_factory.mktemp("scoped") / "repo"
     (repo / "tests").mkdir(parents=True)
-    for filename in ("run.sh", "host_env.sh", "caller_env.txt", "failure_names.sh"):
-        shutil.copy2(RUN.parent / filename, repo / "tests" / filename)
+    shutil.copy2(RUN, repo / "tests/run.sh")
+    (repo / "lib").mkdir(parents=True)
+    for filename in ("host_env.sh", "caller_env.txt", "failure_names.sh"):
+        shutil.copy2(ROOT / "lib" / filename, repo / "lib" / filename)
     (repo / "tests/terminal_bindings_test.py").touch()
     shutil.copytree(RUN.parent / "suites", repo / "tests/suites")
     (repo / "skills/hooks/adapters").mkdir(parents=True)

@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Sourced by every test runner: drops the caller variables tests/caller_env.txt lists (it says why).
+# Sourced by every test runner: drops the caller variables lib/caller_env.txt lists (it says why).
 while read -r _name _; do
   [[ -z $_name || $_name == '#'* ]] && continue
   if [[ $_name == *'*' ]]; then

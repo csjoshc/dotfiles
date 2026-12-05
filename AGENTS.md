@@ -129,7 +129,7 @@ Push gate: a pre-push hook (`utils/tools/push_gate.py`) fetches origin/main and 
 A second pre-push hook prints CCD and NCCD against `origin/main` (`coupling --against origin/main`) and fails a new loop, or a rise in NCCD that comes with a new link carrying no `link-ok:` reason.
 A pushed commit that changes `av/web/src/` since origin/main also needs, whatever the units say, such a log of the board UI smoke tests for its tree (`longrun.sh start board-ui -- uv run pytest -q -n 4 tests/av/board_ui -m board_smoke`); a log in which no test passed does not count.
 For these commits the affected Vitest units are impact units too, so the scoped run and the push gate cover them.
-A failing log counts only when every test failure is listed, with a reason, follow-up and a `review_by` date at most 30 days ahead, in `tests/known-failures.toml`; past its date an entry excuses nothing (unused, it only warns), so renew it after a re-check or remove it.
+A failing log counts only when every test failure is listed, with a reason, follow-up and a `review_by` date at most 30 days ahead, in `utils/tools/known-failures.toml`; past its date an entry excuses nothing (unused, it only warns), so renew it after a re-check or remove it.
 A staged `gh pr merge` becomes the shared managed merge (`skills/shared/scripts/managed_merge.py`), which rechecks the candidate's evidence and submits the head it checked, under one lock per repository and base on this machine; merges clicked in the GitHub web UI or started on another machine are not checked.
 Run by pre-commit, the hook is handed only the first ref of a push, so `git push origin a b` checks `a` alone; push one branch at a time.
 `dt hooks` installs the pre-push hooks on macOS and on native Linux (there it needs `pre-commit` and a working `gitleaks`).
@@ -145,7 +145,7 @@ Pytest and xdist come from the `dev` group in `pyproject.toml` and run on the sy
 New bootstrap tests are `tests/bootstrap/*_test.py` files on the `sandbox` fixture in `tests/bootstrap/conftest.py`, not new `*_test.sh`; `run_bootstrap` collects them with no edit.
 Terminal-agnostic tests go in `tests/`, never under a terminal's folder.
 Runtime integration tests need mise and zsh; they use local synthetic Node installs, not downloads.
-Tests never inherit the caller's pane variables or locations that win over HOME (`CLAUDE_CONFIG_DIR`, `XDG_*`): `tests/caller_env.txt` lists them, every runner drops them through `tests/host_env.sh` and a bare pytest through the root `conftest.py`; a new runner sources it too (2026-11-12).
+Tests never inherit the caller's pane variables or locations that win over HOME (`CLAUDE_CONFIG_DIR`, `XDG_*`): `lib/caller_env.txt` lists them, every runner drops them through `lib/host_env.sh` and a bare pytest through the root `conftest.py`; a new runner sources it too (2026-11-12).
 The notify suites read the appearance file; the iterm2 and wezterm runners point `XDG_STATE_HOME` at an empty directory, so they see dark mode whatever the terminal shows (2026-11-16).
 Tests cover runtime code; do not add tests for one-time setup steps.
 Set `WEZTERM_TEST_PWSH` to a PowerShell executable to run the Windows argument and directory integration checks.

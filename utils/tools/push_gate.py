@@ -17,7 +17,7 @@ The common ancestor with origin/main determines which paths the feature changed.
 also needs a log of the board UI smoke tests, whose command impact.board_smoke selects from the pushed tree.
 Those are e2e browser journeys, which no unit runs and the scoped fast run therefore never covers. Its logs
 are longrun.sh logs in this checkout's .agent-local/logs; one that fails still counts when every failure it
-shows is listed in the pushed tree's tests/known-failures.toml by an entry whose review_by is not past, and it
+shows is listed in the pushed tree's utils/tools/known-failures.toml by an entry whose review_by is not past, and it
 shows as many as pytest counted. When the fetch fails, the local origin/main stands in with a warning. The
 passing evidence always applies to the pushed commit.
 """
@@ -52,7 +52,7 @@ FETCH_TIMEOUT = 30
 # How long a push waits for the queued run it started, before it asks for a retry instead. The median merge
 # reruns 23 units, seconds rather than minutes; a machine that has lagged main for days needs the retry.
 REPAIR_WAIT = 300
-ALLOWLIST = "tests/known-failures.toml"
+ALLOWLIST = "utils/tools/known-failures.toml"
 KINDS = ("test",)
 KEYS = {"kind", "match", "why", "follow_up", "review_by"}
 TEXT = ("match", "why", "follow_up")

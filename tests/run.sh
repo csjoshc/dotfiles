@@ -100,8 +100,8 @@ if fs=$(windows_mount); then
   echo "Run from the checkout on the Linux filesystem: ~/dotfiles (worktrees too)." >&2
   exit 2
 fi
-. "$here/host_env.sh"
-. "$here/failure_names.sh"
+. "$repo/lib/host_env.sh"
+. "$repo/lib/failure_names.sh"
 # Each suite is tests/suites/<name>.sh defining run_<name>; a new file needs no edit here.
 suites=(bootstrap iterm2 wezterm wsl windows skills adapters components)
 # shellcheck disable=SC1090 # the suite files, by glob

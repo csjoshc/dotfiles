@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 # Sourced by the suite runners. The push gate reads a failing suite's failures by name, and lets a push
-# through when every name is in tests/known-failures.toml. A check that fails and names no test (a Lua or
-# shell section, a script that crashed before its summary) was invisible beside failures the list excuses,
-# so each gets a name here: `FAILED <file>::failed-naming-no-test`, the form the gate reads.
+# through when every name is in utils/tools/known-failures.toml. A check that fails and names no test
+# (a Lua or shell section, a script that crashed before its summary) was invisible beside failures the
+# list excuses, so each gets a name here: `FAILED <file>::failed-naming-no-test`, the form the gate reads.
 
 # name_failure <file> [output]: name the failure, unless its output holds unittest's own summary
 # (`FAILED (failures=1)`), which comes with the names of the tests that failed.

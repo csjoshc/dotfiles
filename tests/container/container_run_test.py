@@ -13,8 +13,8 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-HELPER = ("tests/container/run.sh", "skills/shared/scripts/gate_lock.py", "tests/host_env.sh",
-          "tests/caller_env.txt")
+HELPER = ("tests/container/run.sh", "skills/shared/scripts/gate_lock.py", "lib/host_env.sh",
+          "lib/caller_env.txt")
 DOCKERFILE = "tests/container/Dockerfile"
 
 
@@ -158,7 +158,7 @@ def test_the_tree_ships_tracked_edits_and_no_untracked_or_ignored_file(repo: Pat
 def test_a_tracked_file_rewritten_unchanged_still_runs(repo: Path, env: dict[str, str]):
     # Its index entry is stale but its content is not: stash create alone exits 1 with no output for that,
     # which ended a container suite as `fail <suite> 0s` with nothing said.
-    tracked = repo / "tests/host_env.sh"
+    tracked = repo / "lib/host_env.sh"
     tracked.write_bytes(tracked.read_bytes())
     later = tracked.stat().st_mtime + 10
     os.utime(tracked, (later, later))
