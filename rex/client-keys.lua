@@ -2,7 +2,7 @@
 -- The Windows Rex client's keymap. bootstrap.ps1 copies this to %APPDATA%\rex\init.lua.
 -- The client asks its own Windows server for the keymap and ignores the one the WSL server serves,
 -- so rex/init.lua never reaches it, and only actions the client provides can be bound here: a chord
--- bound to one it lacks (clone, fan_out, review, ...) is dead, and the client warns "unknown action"
+-- bound to one it lacks (clone, fan_out, ...) is dead, and the client warns "unknown action"
 -- when it loads this file. Those stay on the WSL
 -- server, where rex/init.lua runs (PARITY.md, "Rex keys"). No Cmd exists on Windows, so every chord
 -- rex/init.lua moves to Alt is Alt here too; three of its config actions have a client equivalent

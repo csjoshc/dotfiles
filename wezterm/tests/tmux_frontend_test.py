@@ -83,14 +83,6 @@ class ConfigSelectionTests(unittest.TestCase):
             self.assertNotRegex(table, r"\n\s*SUPER +UpArrow ")
             self.assertNotRegex(table, r"\n\s*(SUPER +A|SHIFT \| SUPER +[aA]) ")
 
-    def test_review_chord_exists_only_under_herdr(self):
-        # reviewr is a Herdr plugin; the backups have no review pane, so the chord stays free.
-        herdr, native, tmux = (self.default_table(show_keys(WEZ, f)) for f in ("herdr", "native", "tmux"))
-        # WezTerm folds Shift into the key: Cmd+Shift+V shows as SUPER V.
-        self.assertRegex(herdr, r'\n\s*SUPER +V +-> +SendString\("\\u\{2\}r"\)')
-        for table in (native, tmux):
-            self.assertNotRegex(table, r"\n\s*(SUPER +V|SHIFT \| SUPER +[vV]) ")
-
     def test_native_opt_out_keeps_native_splits(self):
         out = show_keys(WEZ, "native")
         self.assertIn("SplitHorizontal", out)

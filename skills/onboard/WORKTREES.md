@@ -96,8 +96,6 @@ Point **that** agent session’s working directory / workspace root at the workt
 Two write sessions both rooted at `<repo>/` will still collide even if worktrees exist unused.
 
 Where `herdr-worktree` is on PATH, run `herdr-worktree <path>` after claiming a worktree so Herdr's sidebar shows it; a subagent, or an orchestrator cutting one for a builder, adds `--extra`, and `--release <path>` or `--clear` drops it (a no-op outside Herdr).
-The claim also picks what the review chord (Cmd+Shift+V) opens reviewr on: the pane's first claim, else its cwd, which for a session bound only by `cd` is the primary on `main`.
-
 ### Keep primary clean
 
 - Primary checkout stays on `main` (or one declared integration branch); never switch, checkout or `gh pr checkout` it off that branch without the user's approval.

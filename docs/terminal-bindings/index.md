@@ -16,7 +16,6 @@ Configuration inspection only; no live GUI behavior verified.
 - [font](./font.md): 5 behaviors.
 - [help](./help.md): 2 behaviors.
 - [pane](./pane.md): 22 behaviors.
-- [review](./review.md): 1 behavior.
 - [scrollback](./scrollback.md): 3 behaviors.
 - [selection](./selection.md): 2 behaviors.
 - [space](./space.md): 2 behaviors.

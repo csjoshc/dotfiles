@@ -24,7 +24,6 @@ export default {
   "pane.to_tab": "\u0002b",
   "pane.to_window": "\u0002M",
   "pane.zoom": "\u0002z",
-  "review.toggle": "\u0002r",
   "scrollback.clear": "\u0002\f",
   "scrollback.save_handoff": "\u0002S",
   "scrollback.search": "\u0002[/",

@@ -174,7 +174,7 @@ class ProfileTests(unittest.TestCase):
         rows = profile.binding_records()
         self.assertEqual(len(rows), len({r["id"] for r in rows}))
         self.assertEqual({r["id"] for r in rows if r["status"] == "unsupported"},
-                         {"pane.pick", "pane.swap", "agent.previous", "space.previous", "space.next", "review.toggle"})
+                         {"pane.pick", "pane.swap", "agent.previous", "space.previous", "space.next"})
         # No agent order in iTerm2, so Cmd+Up keeps its stock scroll-one-line key; no spaces either.
         self.assertFalse([b for b in profile.BINDINGS if b[1] == profile.UP and b[2] == profile.CMD | profile.FN])
         self.assertFalse([b for b in profile.BINDINGS if b[1] in (profile.UP, profile.DOWN) and b[2] == profile.CMD | profile.SHIFT | profile.FN])
