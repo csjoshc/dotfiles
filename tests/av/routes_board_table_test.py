@@ -10,10 +10,11 @@ from pathlib import Path
 
 import pytest
 from avlib import board, registry
+from avlib.board import joined
 from avlib.routes import board_api, board_web, shell
 from fake_bd import answer_reads
 from opened import open_page
-from server_support import board_page, own_host, page
+from server_support import STEP, Bd, board_page, own_host, page, refused
 
 pytestmark = pytest.mark.pure
 
@@ -79,121 +80,129 @@ def test_the_board_page_reaches_each_route_function(servers, tmp_path, monkeypat
     assert all(isinstance(handler, shell.Page) for _, handler, *_ in calls)
 
 
-# def test_no_other_page_reaches_the_boards_routes(servers, tmp_path, monkeypatch):
-#     doc = tmp_path / "doc.md"
-#     doc.write_text("# Doc\n")
-#     signed = open_page(doc)
-#     calls: list[tuple] = []
-#     for key in list(shell._BOARD_GETS):
-#         monkeypatch.setitem(shell._BOARD_GETS, key, lambda *args: calls.append(args))
-#     for route in ("/board.json", "/task.json", "/web/x"):
-#         assert page("GET", f"/p/{signed}{route}")[0] == 404
-#     assert calls == []
+def test_no_other_page_reaches_the_boards_routes(servers, tmp_path, monkeypatch):
+    doc = tmp_path / "doc.md"
+    doc.write_text("# Doc\n")
+    signed = open_page(doc)
+    calls: list[tuple] = []
+    for key in list(shell._BOARD_GETS):
+        monkeypatch.setitem(shell._BOARD_GETS, key, lambda *args: calls.append(args))
+    for route in ("/board.json", "/task.json", "/web/x"):
+        assert page("GET", f"/p/{signed}{route}")[0] == 404
+    assert calls == []
 
 
-# def test_gather_answers_each_registered_repo(tmp_path, monkeypatch):
-#     north, south = tmp_path / "north", tmp_path / "south"
-#     _tracker(monkeypatch, {north: "n-1", south: "s-1"})
-#     _registered(north, "north-page")
-#     _registered(south, "south-page")
-#     rows = joined.gather()
-#     assert [(key, name) for key, name, _ in rows] == [("north-page", "north"), ("south-page", "south")]
-#     datas = {key: data for key, _, data in rows}
-#     north, south = datas["north-page"], datas["south-page"]
-#     assert north is not None and [i["id"] for i in north["issues"]] == ["n-1"]
-#     assert south is not None and [i["id"] for i in south["issues"]] == ["s-1"]
+
+def test_gather_answers_each_registered_repo(tmp_path, monkeypatch):
+    north, south = tmp_path / "north", tmp_path / "south"
+    _tracker(monkeypatch, {north: "n-1", south: "s-1"})
+    _registered(north, "north-page")
+    _registered(south, "south-page")
+    rows = joined.gather()
+    assert [(key, name) for key, name, _ in rows] == [("north-page", "north"), ("south-page", "south")]
+    datas = {key: data for key, _, data in rows}
+    north, south = datas["north-page"], datas["south-page"]
+    assert north is not None and [i["id"] for i in north["issues"]] == ["n-1"]
+    assert south is not None and [i["id"] for i in south["issues"]] == ["s-1"]
 
 
-# def test_two_repos_of_one_name_are_told_apart(tmp_path, monkeypatch):
-#     work, home = tmp_path / "work" / "app", tmp_path / "home" / "app"
-#     _tracker(monkeypatch, {work: "w-1", home: "h-1"})
-#     _registered(work, "work-page")
-#     _registered(home, "home-page")
-#     assert [(key, name) for key, name, _ in joined.gather()] == [
-#         ("work-page", "work/app"),
-#         ("home-page", "home/app"),
-#     ]
+
+def test_two_repos_of_one_name_are_told_apart(tmp_path, monkeypatch):
+    work, home = tmp_path / "work" / "app", tmp_path / "home" / "app"
+    _tracker(monkeypatch, {work: "w-1", home: "h-1"})
+    _registered(work, "work-page")
+    _registered(home, "home-page")
+    assert [(key, name) for key, name, _ in joined.gather()] == [
+        ("work-page", "work/app"),
+        ("home-page", "home/app"),
+    ]
 
 
-# def test_an_unreadable_tracker_gathers_as_none(tmp_path, monkeypatch):
-#     whole, broken = tmp_path / "whole", tmp_path / "broken"
-#     _tracker(monkeypatch, {whole: "w-1"})
-#     _registered(whole, "whole-page")
-#     _registered(broken, "broken-page")
-#     datas = {key: data for key, _, data in joined.gather()}
-#     assert datas["broken-page"] is None
-#     data = datas["whole-page"]
-#     assert data is not None and [i["id"] for i in data["issues"]] == ["w-1"]
+
+def test_an_unreadable_tracker_gathers_as_none(tmp_path, monkeypatch):
+    whole, broken = tmp_path / "whole", tmp_path / "broken"
+    _tracker(monkeypatch, {whole: "w-1"})
+    _registered(whole, "whole-page")
+    _registered(broken, "broken-page")
+    datas = {key: data for key, _, data in joined.gather()}
+    assert datas["broken-page"] is None
+    data = datas["whole-page"]
+    assert data is not None and [i["id"] for i in data["issues"]] == ["w-1"]
 
 
-# def test_a_tracker_whose_collect_raises_gathers_as_none(tmp_path, monkeypatch):
-#     """A bd answer that does not parse raises out of `board.collect`: the gather marks that one repo
-#     unavailable and still answers the rest, as `board.watch` does."""
-#     whole, broken = tmp_path / "whole", tmp_path / "broken"
-#     _tracker(monkeypatch, {whole: "w-1", broken: "b-1"})
-#     _registered(whole, "whole-page")
-#     _registered(broken, "broken-page")
-#     collect = board.collect
-#
-#     def raising(project: Path, *args, **kwargs):
-#         if project == broken:
-#             raise ValueError("not json")
-#         return collect(project, *args, **kwargs)
-#
-#     monkeypatch.setattr(board, "collect", raising)
-#     datas = {key: data for key, _, data in joined.gather()}
-#     assert datas["broken-page"] is None
-#     data = datas["whole-page"]
-#     assert data is not None and [i["id"] for i in data["issues"]] == ["w-1"]
+
+def test_a_tracker_whose_collect_raises_gathers_as_none(tmp_path, monkeypatch):
+    """A bd answer that does not parse raises out of `board.collect`: the gather marks that one repo
+    unavailable and still answers the rest, as `board.watch` does."""
+    whole, broken = tmp_path / "whole", tmp_path / "broken"
+    _tracker(monkeypatch, {whole: "w-1", broken: "b-1"})
+    _registered(whole, "whole-page")
+    _registered(broken, "broken-page")
+    collect = board.collect
+
+    def raising(project: Path, *args, **kwargs):
+        if project == broken:
+            raise ValueError("not json")
+        return collect(project, *args, **kwargs)
+
+    monkeypatch.setattr(board, "collect", raising)
+    datas = {key: data for key, _, data in joined.gather()}
+    assert datas["broken-page"] is None
+    data = datas["whole-page"]
+    assert data is not None and [i["id"] for i in data["issues"]] == ["w-1"]
 
 
-# def test_a_post_on_the_board_page_is_refused_until_a_repo_can_be_named(servers, tmp_path, monkeypatch):
-#     # red-first: exempt preservation; the 400 on the one board is the refusal any page that is no
-#     # repo board already gets, kept until a post on it can name a repo.
-#     bd = Bd(monkeypatch)
-#     project = tmp_path / "proj"
-#     signed = open_page(board_page(project))
-#     status, _, body = page("POST", f"/p/{signed}/act", STEP, own_host(signed))
-#     assert (status, json.loads(body)) == (200, {"done": True, "said": "claimed p-1"})
-#     assert bd.calls == [(project, ["bd", "reclaim", "--id", "p-1"])]
-#     # A post on the one board names no repo yet, so it is refused as any other page's is today.
-#     signed = _the_board()
-#     assert refused(page("POST", f"/p/{signed}/act", STEP, own_host(signed)))["said"] == "only a board page runs a step"
-#     assert len(bd.calls) == 1
+
+def test_a_post_on_the_board_page_is_refused_until_a_repo_can_be_named(servers, tmp_path, monkeypatch):
+    bd = Bd(monkeypatch)
+    project = tmp_path / "proj"
+    signed = open_page(board_page(project))
+    # A repo board page's own posts are refused: only the one board's page runs them.
+    assert refused(page("POST", f"/p/{signed}/act", STEP, own_host(signed)))["said"] == "only a board page runs a step"
+    assert bd.calls == []
+    # On the one board, a post naming no repo is refused the same way; naming the repo runs the step there.
+    hub = _the_board()
+    assert refused(page("POST", f"/p/{hub}/act", STEP, own_host(hub)))["said"] == "only a board page runs a step"
+    status, _, body = page("POST", f"/p/{hub}/act", {**STEP, "repo": signed.partition(".")[0]}, own_host(hub))
+    assert (status, json.loads(body)) == (200, {"done": True, "said": "claimed p-1"})
+    assert bd.calls == [(project, ["bd", "reclaim", "--id", "p-1"])]
 
 
-# def test_a_board_post_route_is_found_in_its_table(servers, tmp_path, monkeypatch):
-#     signed = _the_board()
-#     host = own_host(signed)
-#     calls: list[tuple[str, dict]] = []
-#
-#     def take(row: str, body: dict) -> dict:
-#         calls.append((row, body))
-#         return {"done": True}
-#
-#     monkeypatch.setitem(board_api.POSTS, "/ticket", take)
-#     # A post that is not from the page's own shell is refused before the function runs.
-#     assert page("POST", f"/p/{signed}/ticket", {"bead": "b-1"}, host, {"Origin": None})[0] == 403
-#     assert calls == []
-#     status, content_type, body = page("POST", f"/p/{signed}/ticket", {"bead": "b-1"}, host)
-#     assert (status, content_type, json.loads(body)) == (200, "application/json", {"done": True})
-#     row = registry.load_pages()[signed.partition(".")[0]]
-#     assert calls == [(row, {"bead": "b-1"})]
+
+def test_a_board_post_route_is_found_in_its_table(servers, tmp_path, monkeypatch):
+    signed = _the_board()
+    host = own_host(signed)
+    calls: list[tuple[str, dict]] = []
+
+    def take(row: str, body: dict) -> dict:
+        calls.append((row, body))
+        return {"done": True}
+
+    monkeypatch.setitem(board_api.POSTS, "/ticket", take)
+    # A post that is not from the page's own shell is refused before the function runs.
+    assert page("POST", f"/p/{signed}/ticket", {"bead": "b-1"}, host, {"Origin": None})[0] == 403
+    assert calls == []
+    status, content_type, body = page("POST", f"/p/{signed}/ticket", {"bead": "b-1"}, host)
+    assert (status, content_type, json.loads(body)) == (200, "application/json", {"done": True})
+    row = registry.load_pages()[signed.partition(".")[0]]
+    assert calls == [(row, {"bead": "b-1"})]
 
 
-# def test_a_page_the_board_answered_is_not_drawn_twice(servers, tmp_path, monkeypatch):
-#     doc = tmp_path / "doc.md"
-#     doc.write_text("# Doc\n")
-#     signed = open_page(doc)
-#     calls: list[tuple[str, str]] = []
-#
-#     def answer(handler, signed, row):
-#         calls.append((signed, row))
-#         handler._html("<p>The board.</p>")
-#         return True
-#
-#     monkeypatch.setattr(board_web, "shell", answer)
-#     status, content_type, body = page("GET", f"/p/{signed}/")
-#     assert (status, content_type, body) == (200, "text/html; charset=utf-8", b"<p>The board.</p>")
-#     row = registry.load_pages()[signed.partition(".")[0]]
-#     assert calls == [(signed, row)]
+
+def test_a_page_the_board_answered_is_not_drawn_twice(servers, tmp_path, monkeypatch):
+    doc = tmp_path / "doc.md"
+    doc.write_text("# Doc\n")
+    signed = open_page(doc)
+    calls: list[tuple[str, str]] = []
+
+    def answer(handler, signed, row):
+        calls.append((signed, row))
+        handler._html("<p>The board.</p>")
+        return True
+
+    monkeypatch.setattr(board_web, "shell", answer)
+    status, content_type, body = page("GET", f"/p/{signed}/")
+    assert (status, content_type, body) == (200, "text/html; charset=utf-8", b"<p>The board.</p>")
+    row = registry.load_pages()[signed.partition(".")[0]]
+    assert calls == [(signed, row)]
+

@@ -110,4 +110,4 @@ def unavailable(i: dict, data: dict) -> bool:
 def plan_of(i: dict, data: dict) -> str:
     """The plan a bead is the epic of, once this checkout holds its DAG."""
     spec = _plan_spec(i)
-    return spec if spec in data["specs"] else ""
+    return spec if spec in data.get("specs", {}) else ""

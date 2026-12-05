@@ -5,18 +5,24 @@ taking the board's event names and `Page._sse` sending `snapshot` first. The `ch
 pure; the rest drive the seeded board (tests/av/board_seed.py) and end their agents themselves.
 """
 
+import http.client
+import json
 import os
 import queue
+import shutil
+import time
 from pathlib import Path
 
 import pytest
 
 # link-ok: the module under test — this file is its unit
-from avlib import acp, board, core, deliver, registry, view_changes
+from avlib import acp, act, board, core, deliver, registry, view_changes, views
 
 # link-ok: the module under test — this file is its unit
 from avlib.routes import board_stream
-from board_seed import close_all
+from board_seed import build, close_all
+from board_support import _opened
+from server_support import own_host
 
 
 @pytest.fixture(autouse=True)
@@ -116,212 +122,221 @@ def _events(q: queue.Queue) -> list[tuple]:
             return found
 
 
-# def test_an_agent_change_publishes_one_agent_event(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-#     seed = build(tmp_path, monkeypatch)
-#     _looks(seed, monkeypatch)
-#     monkeypatch.setattr(act.hooks, "LOOKED", [board_stream.looked])
-#     signed = _board_page()
-#     _settled(seed)
-#     q = deliver.subscribe(signed)
-#
-#     bead = seed.task("working")
-#     seed.agents[bead].release()  # the agent's turn ends: working -> idle, Needs you on the board
-#     seed.until("the agent's change reached the board", lambda: not q.empty())
-#     time.sleep(0.2)  # a second look would have landed a second event
-#     events = _events(q)
-#
-#     [(event, payload)] = events
-#     assert event == "agent"
-#     assert payload["task"]["uid"] == f"{seed.repos[0].key}/{bead}"
-#     assert payload["task"]["state"] == "needs_you"
+def test_an_agent_change_publishes_one_agent_event(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    seed = build(tmp_path, monkeypatch)
+    _looks(seed, monkeypatch)
+    monkeypatch.setattr(act.hooks, "LOOKED", [board_stream.looked])
+    signed = _board_page()
+    _settled(seed)
+    q = deliver.subscribe(signed)
+
+    bead = seed.task("working")
+    seed.agents[bead].release()  # the agent's turn ends: working -> idle, Needs you on the board
+    seed.until("the agent's change reached the board", lambda: not q.empty())
+    time.sleep(0.2)  # a second look would have landed a second event
+    events = _events(q)
+
+    [(event, payload)] = events
+    assert event == "agent"
+    assert payload["task"]["uid"] == f"{seed.repos[0].key}/{bead}"
+    assert payload["task"]["state"] == "needs_you"
 
 
-# def test_a_watcher_refresh_reaches_the_board(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-#     seed = build(tmp_path, monkeypatch)
-#     _looks(seed, monkeypatch)
-#     signed = _board_page()
-#     _settled(seed)
-#     q = deliver.subscribe(signed)
-#
-#     north = seed.repos[0]
-#     bead = north.tracker.bd.create("Filed by another process")
-#     board.refresh(north.project)  # as a watcher process leaves it: the page and snapshot rewritten
-#     board_stream.watched(north.project)  # the server's watch saw snapshot.txt move
-#
-#     [(event, payload)] = _events(q)
-#     assert event == "task"
-#     assert payload["task"]["uid"] == f"{north.key}/{bead}"
+
+def test_a_watcher_refresh_reaches_the_board(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    seed = build(tmp_path, monkeypatch)
+    _looks(seed, monkeypatch)
+    signed = _board_page()
+    _settled(seed)
+    q = deliver.subscribe(signed)
+
+    north = seed.repos[0]
+    bead = north.tracker.bd.create("Filed by another process")
+    board.refresh(north.project)  # as a watcher process leaves it: the page and snapshot rewritten
+    board_stream.watched(north.project)  # the server's watch saw snapshot.txt move
+
+    [(event, payload)] = _events(q)
+    assert event == "task"
+    assert payload["task"]["uid"] == f"{north.key}/{bead}"
 
 
-# def test_nobody_watching_costs_no_collect(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-#     seed = build(tmp_path, monkeypatch)
-#     _board_page()  # the board page is registered; nobody is subscribed to it
-#     calls = []
-#     real = board.collect
-#
-#     def collect(*args, **kwargs):
-#         calls.append(args)
-#         return real(*args, **kwargs)
-#
-#     monkeypatch.setattr(board, "collect", collect)
-#
-#     board_stream.watched(seed.repos[0].project)
-#
-#     assert calls == []
+
+def test_nobody_watching_costs_no_collect(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    seed = build(tmp_path, monkeypatch)
+    _board_page()  # the board page is registered; nobody is subscribed to it
+    calls = []
+    real = board.collect
+
+    def collect(*args, **kwargs):
+        calls.append(args)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(board, "collect", collect)
+
+    board_stream.watched(seed.repos[0].project)
+
+    assert calls == []
 
 
-# def test_the_event_stream_starts_with_a_snapshot(
-#     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, servers
-# ):
-#     seed = build(tmp_path, monkeypatch)
-#     signed = _board_page()
-#
-#     sse = http.client.HTTPConnection(core.HOST, core.page_port(), timeout=5)
-#     sse.request("GET", f"/p/{signed}/events", headers={"Host": own_host(signed)})
-#     r = sse.getresponse()
-#     assert r.status == 200
-#     assert r.fp.readline().decode() == "event: snapshot\n"
-#     snap = json.loads(r.fp.readline().decode().removeprefix("data: "))
-#     sse.close()
-#
-#     assert {repo["key"] for repo in snap["repos"]} == {repo.key for repo in seed.repos}
-#     assert snap["tasks"] and all("uid" in view for view in snap["tasks"])
-#     # The board's rules come with it too: a page whose board.json failed still draws by them.
-#     assert snap["rules"] == views.rules()
+
+def test_the_event_stream_starts_with_a_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, servers
+):
+    seed = build(tmp_path, monkeypatch)
+    signed = _board_page()
+
+    sse = http.client.HTTPConnection(core.HOST, core.page_port(), timeout=5)
+    sse.request("GET", f"/p/{signed}/events", headers={"Host": own_host(signed)})
+    r = sse.getresponse()
+    assert r.status == 200
+    assert r.fp.readline().decode() == "event: snapshot\n"
+    snap = json.loads(r.fp.readline().decode().removeprefix("data: "))
+    sse.close()
+
+    assert {repo["key"] for repo in snap["repos"]} == {repo.key for repo in seed.repos}
+    assert snap["tasks"] and all("uid" in view for view in snap["tasks"])
+    # The board's rules come with it too: a page whose board.json failed still draws by them.
+    assert snap["rules"] == views.rules()
 
 
-# def test_agent_activity_reaches_the_board(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-#     seed = build(tmp_path, monkeypatch)
-#     signed = _board_page()
-#     q = deliver.subscribe(signed)
-#     acp.listen(board_stream.activity)
-#
-#     bead = seed.task("working")
-#     agent = seed.agents[bead]
-#     agent.update(
-#         agent.process,
-#         {"sessionUpdate": "tool_call", "toolCallId": "c-1", "kind": "execute",
-#          "status": "in_progress", "title": "Run the tests"},
-#     )
-#     seed.until("the agent's entry reached the board", lambda: not q.empty())
-#     events = _events(q)
-#
-#     [(event, payload)] = events
-#     assert event == "activity"
-#     assert payload["uid"] == f"{seed.repos[0].key}/{bead}"
-#     entry = payload["entry"]
-#     assert entry["id"] and entry["at"]  # the entry whole: the client's store keys rows by id
-#     assert entry["kind"] == "tool"
-#     assert entry["tool"] == {"id": "c-1", "kind": "execute", "status": "in_progress"}
-#     assert entry["text"] == "Run the tests"
+
+def test_agent_activity_reaches_the_board(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    seed = build(tmp_path, monkeypatch)
+    signed = _board_page()
+    q = deliver.subscribe(signed)
+    acp.listen(board_stream.activity)
+
+    bead = seed.task("working")
+    agent = seed.agents[bead]
+    agent.update(
+        agent.process,
+        {"sessionUpdate": "tool_call", "toolCallId": "c-1", "kind": "execute",
+         "status": "in_progress", "title": "Run the tests"},
+    )
+    seed.until("the agent's entry reached the board", lambda: not q.empty())
+    events = _events(q)
+
+    [(event, payload)] = events
+    assert event == "activity"
+    assert payload["uid"] == f"{seed.repos[0].key}/{bead}"
+    entry = payload["entry"]
+    assert entry["id"] and entry["at"]  # the entry whole: the client's store keys rows by id
+    assert entry["kind"] == "tool"
+    assert entry["tool"] == {"id": "c-1", "kind": "execute", "status": "in_progress"}
+    assert entry["text"] == "Run the tests"
 
 
-# def test_a_reviewers_activity_reaches_its_tasks_card(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-#     seed = build(tmp_path, monkeypatch)
-#     signed = _board_page()
-#     project, bead = seed.repos[1].project, seed.task("in_review")
-#     # The uid of the task's card, as the board's own snapshot names it.
-#     [card] = [view["uid"] for view in _opened()["tasks"] if view["id"] == bead]
-#     ran = act.press.call
-#
-#     def git(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
-#         # A review's worktree is the folder its agent starts in: made and removed here, where the seed has no git.
-#         if argv[:3] == ["git", "worktree", "add"]:
-#             Path(argv[4]).mkdir(parents=True, exist_ok=True)
-#             return 0, ""
-#         if argv[:3] == ["git", "worktree", "remove"]:
-#             shutil.rmtree(argv[3], ignore_errors=True)
-#             return 0, ""
-#         return ran(cwd, argv, timeout)
-#
-#     monkeypatch.setattr(act.press, "call", git)
-#     q = deliver.subscribe(signed)
-#     acp.listen(board_stream.activity)
-#     told: list[tuple] = []
-#
-#     def fixing() -> bool:
-#         told.extend(_events(q))
-#         return any("Run pr-fix" in payload["entry"]["text"] for _, payload in told)
-#
-#     # Request review: acp holds the reviewer under `<bead>:review`, a name no card of the board has.
-#     assert act.step(project, "review", bead).done
-#     seed.until("the reviewer's turn ended and the task's agent was told of the review", fixing)
-#
-#     assert {event for event, _ in told} == {"activity"}
-#     # Every entry is under the task's own uid: the client drops one under a uid it has no card for.
-#     assert {payload["uid"] for _, payload in told} == {card}
-#     reviewers = [payload["entry"] for _, payload in told if payload["entry"].get("who") == "reviewer"]
-#     own = [payload["entry"] for _, payload in told if "who" not in payload["entry"]]
-#     assert len(reviewers) + len(own) == len(told)
-#     # The reviewer's turn, from its brief to its end, is marked as the reviewer's, each entry whole.
-#     assert (reviewers[0]["kind"], reviewers[-1]["kind"]) == ("you", "turn")
-#     assert "Review pull request #31" in reviewers[0]["text"] and all(entry["id"] and entry["at"] for entry in reviewers)
-#     # What the task's own agent is then told is its own entry, as it was.
-#     assert [entry["kind"] for entry in own if "Run pr-fix" in entry["text"]] == ["you"]
+
+def test_a_reviewers_activity_reaches_its_tasks_card(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    seed = build(tmp_path, monkeypatch)
+    signed = _board_page()
+    project, bead = seed.repos[1].project, seed.task("in_review")
+    # The uid of the task's card, as the board's own snapshot names it.
+    [card] = [view["uid"] for view in _opened()["tasks"] if view["id"] == bead]
+    ran = act.press.call
+
+    def git(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
+        # A review's worktree is the folder its agent starts in: made and removed here, where the seed has no git.
+        if argv[:3] == ["git", "worktree", "add"]:
+            Path(argv[4]).mkdir(parents=True, exist_ok=True)
+            return 0, ""
+        if argv[:3] == ["git", "worktree", "remove"]:
+            shutil.rmtree(argv[3], ignore_errors=True)
+            return 0, ""
+        return ran(cwd, argv, timeout)
+
+    monkeypatch.setattr(act.press, "call", git)
+    q = deliver.subscribe(signed)
+    acp.listen(board_stream.activity)
+    told: list[tuple] = []
+
+    def fixing() -> bool:
+        told.extend(_events(q))
+        return any("Run pr-fix" in payload["entry"]["text"] for _, payload in told)
+
+    # Request review: acp holds the reviewer under `<bead>:review`, a name no card of the board has.
+    assert act.step(project, "review", bead).done
+    seed.until("the reviewer's turn ended and the task's agent was told of the review", fixing)
+
+    assert {event for event, _ in told} == {"activity"}
+    # Every entry is under the task's own uid: the client drops one under a uid it has no card for.
+    assert {payload["uid"] for _, payload in told} == {card}
+    reviewers = [payload["entry"] for _, payload in told if payload["entry"].get("who") == "reviewer"]
+    own = [payload["entry"] for _, payload in told if "who" not in payload["entry"]]
+    assert len(reviewers) + len(own) == len(told)
+    # The reviewer's turn, from its brief to its end, is marked as the reviewer's, each entry whole.
+    assert (reviewers[0]["kind"], reviewers[-1]["kind"]) == ("you", "turn")
+    assert "Review pull request #31" in reviewers[0]["text"] and all(entry["id"] and entry["at"] for entry in reviewers)
+    # What the task's own agent is then told is its own entry, as it was.
+    assert [entry["kind"] for entry in own if "Run pr-fix" in entry["text"]] == ["you"]
 
 
-# def test_one_failing_repo_does_not_stop_the_others(
-#     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
-# ):
-#     seed = build(tmp_path, monkeypatch)
-#     _looks(seed, monkeypatch)
-#     signed = _board_page()
-#     _settled(seed)
-#     q = deliver.subscribe(signed)
-#     north, south = seed.repos
-#     real = board.collect
-#
-#     def collect(project, *args, **kwargs):
-#         if Path(project) == north.project:
-#             raise OSError("the tracker hung up")
-#         return real(project, *args, **kwargs)
-#
-#     monkeypatch.setattr(board, "collect", collect)
-#     bead = south.tracker.bd.create("Filed while the other tracker was down")
-#
-#     board_stream.watched(north.project)
-#     board_stream.watched(south.project)
-#
-#     # The new bead's short collides with north's same-id card, which is told again too.
-#     [(event, payload)] = [e for e in _events(q) if e[1]["task"]["uid"].endswith(f"/{bead}")]
-#     assert event == "task"
-#     assert "the tracker hung up" in capsys.readouterr().out
+
+def test_one_failing_repo_does_not_stop_the_others(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+):
+    seed = build(tmp_path, monkeypatch)
+    _looks(seed, monkeypatch)
+    signed = _board_page()
+    _settled(seed)
+    q = deliver.subscribe(signed)
+    north, south = seed.repos
+    real = board.collect
+
+    def collect(project, *args, **kwargs):
+        if Path(project) == north.project:
+            raise OSError("the tracker hung up")
+        return real(project, *args, **kwargs)
+
+    monkeypatch.setattr(board, "collect", collect)
+    bead = south.tracker.bd.create("Filed while the other tracker was down")
+
+    board_stream.watched(north.project)
+    board_stream.watched(south.project)
+
+    # The new bead's short collides with north's same-id card, which is told again too.
+    [(event, payload)] = [e for e in _events(q) if e[1]["task"]["uid"].endswith(f"/{bead}")]
+    assert event == "task"
+    assert "the tracker hung up" in capsys.readouterr().out
 
 
-# def test_a_findings_change_publishes_one_repo_event(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-#     seed = build(tmp_path, monkeypatch)
-#     _looks(seed, monkeypatch)
-#     signed = _board_page()
-#     _settled(seed)
-#     q = deliver.subscribe(signed)
-#     north = seed.repos[0]
-#     real = board.collect
-#
-#     def collect(project, *args, **kwargs):
-#         got = real(project, *args, **kwargs)
-#         if got and Path(project) == north.project:
-#             got[1]["findings"].append(
-#                 {"bead": "", "rule": "old-closed", "what": "2 tasks were closed", "command": "bd prune"}
-#             )
-#         return got
-#
-#     monkeypatch.setattr(board, "collect", collect)
-#     board_stream.watched(north.project)
-#
-#     [(event, payload)] = _events(q)
-#     assert event == "repo"
-#     assert payload["repo"]["key"] == north.key
-#     assert [f["rule"] for f in payload["repo"]["findings"]] == ["old-closed"]
-#
-#     # The same finding on the next look publishes nothing again.
-#     board_stream.watched(north.project)
-#     assert _events(q) == []
+
+def test_a_findings_change_publishes_one_repo_event(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    seed = build(tmp_path, monkeypatch)
+    _looks(seed, monkeypatch)
+    signed = _board_page()
+    _settled(seed)
+    q = deliver.subscribe(signed)
+    north = seed.repos[0]
+    real = board.collect
+
+    def collect(project, *args, **kwargs):
+        got = real(project, *args, **kwargs)
+        if got and Path(project) == north.project:
+            got[1]["findings"].append(
+                {"bead": "", "rule": "old-closed", "what": "2 tasks were closed", "command": "bd prune"}
+            )
+        return got
+
+    monkeypatch.setattr(board, "collect", collect)
+    board_stream.watched(north.project)
+
+    [(event, payload)] = _events(q)
+    assert event == "repo"
+    assert payload["repo"]["key"] == north.key
+    assert [f["rule"] for f in payload["repo"]["findings"]] == ["old-closed"]
+
+    # The same finding on the next look publishes nothing again.
+    board_stream.watched(north.project)
+    assert _events(q) == []
 
 
-# def test_publish_takes_the_boards_event_names():
-#     q = deliver.subscribe("a-page")
-#     for event in views.EVENTS:
-#         deliver.publish("a-page", event, {})
-#         assert q.get_nowait() == (event, {})
-#     with pytest.raises(ValueError, match="no page listens for bogus"):
-#         deliver.publish("a-page", "bogus", {})
+
+def test_publish_takes_the_boards_event_names():
+    q = deliver.subscribe("a-page")
+    for event in views.EVENTS:
+        deliver.publish("a-page", event, {})
+        assert q.get_nowait() == (event, {})
+    with pytest.raises(ValueError, match="no page listens for bogus"):
+        deliver.publish("a-page", "bogus", {})
+

@@ -13,6 +13,7 @@ import socket
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from avlib import act, board, core, passkey, pulls, runs
@@ -186,22 +187,32 @@ class Gh:
         monkeypatch.setattr(pulls, "_view", self.view)
         # contract: av/avlib/act/press.py, call(project, argv, timeout) -> (exit status, what the call printed).
         monkeypatch.setattr(act.press, "call", self.run)
+        # contract: skills/shared/scripts/managed_merge.py, merge(project, pr, base, head, repo) -> Result:
+        # the one gh merge call, answered by the same runner as act's own calls.
+        monkeypatch.setattr(act.landing.managed_merge, "merge", self.managed_merge)
         # The owner's passkey is the fixtures' test key, registered for the passkey window's origin: what
         # each check of a passkey decides is passkey_test.py's and act_landing_test.py's.
         self.count = 0
         ticket = passkey.challenge("register")["publicKey"]["challenge"]
         assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
 
-    def confirm(self, signed: str, answer: object = "owner") -> dict:
+    def managed_merge(self, project: Path, pr: str, base: str | None = None, head: str | None = None,
+                      repo: str | None = None) -> SimpleNamespace:
+        status, said = self.run(project, ["gh", "pr", "merge", pr, "--merge", "--match-head-commit", head or ""], 60)
+        return SimpleNamespace(merged=status == 0, said=said.strip())
+
+    def confirm(self, signed: str, answer: object = "owner", repo: str | None = None) -> dict:
         """What the panel's Confirm posts after its read of the pull, with `answer` handed to the passkey
-        window's challenge first: the owner's assertion unless a test says otherwise (None hands nothing)."""
-        ticket = json.loads(page("POST", f"/p/{signed}/pull", {"bead": "p-1"}, own_host(signed))[2])["passkey"]["ticket"]
+        window's challenge first: the owner's assertion unless a test says otherwise (None hands nothing).
+        `repo` is the key the one board names the project by, on the hub page's posts."""
+        named = {"repo": repo} if repo else {}
+        ticket = json.loads(page("POST", f"/p/{signed}/pull", {"bead": "p-1", **named}, own_host(signed))[2])["passkey"]["ticket"]
         if answer == "owner":
             self.count += 1
             answer = make_fixtures.assertion(ticket, origin=passkey.origin(), count=self.count)
         if answer is not None:
             assert window("POST", ticket, answer)[0] == 200
-        return {**CONFIRM, "ticket": ticket}
+        return {**CONFIRM, "ticket": ticket, **named}
 
     def view(self, project: Path, number: int) -> str:
         self.reads.append(number)
