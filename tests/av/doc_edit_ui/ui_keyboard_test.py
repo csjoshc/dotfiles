@@ -8,7 +8,7 @@ import shutil
 
 import pytest
 from browser_support import until, wait_for
-from ui_live_test import LAST, OLD, SEEN, plan
+from ui_live_test import LAST, MINE, OLD, SEEN, plan, seen
 
 pytestmark = [
     pytest.mark.e2e,
@@ -86,34 +86,36 @@ def test_a_block_is_opened_edited_and_saved_by_keys_alone_and_nothing_is_asked_u
     assert not [url for url in asked if "/web/" in url]
 
 
-# def test_esc_closes_a_box_with_no_change_and_the_keyboard_goes_back_to_its_block(doc, page, on_disk):
-#     written = on_disk()
-#     edit_by_keys(page)
-#     page("press", "Escape")
-#     wait_for(lambda: seen(page)["box"] is None, "the box to close")
-#     assert focused(page)[1] == FIRST
-#     assert on_disk() == written
+def test_esc_closes_a_box_with_no_change_and_the_keyboard_goes_back_to_its_block(doc, page, on_disk):
+    written = on_disk()
+    edit_by_keys(page)
+    page("press", "Escape")
+    wait_for(lambda: seen(page)["box"] is None, "the box to close")
+    assert focused(page)[1] == FIRST
+    assert on_disk() == written
 
 
-# def test_esc_on_a_changed_box_asks_first_and_keys_alone_keep_editing_or_discard(doc, page, on_disk):
-#     written = on_disk()
-#     edit_by_keys(page)
-#     page("keyboard", "type", "new ")
-#
-#     # Esc asks, with the keyboard on Keep editing; Esc again keeps the text and goes back to the field.
-#     page("press", "Escape")
-#     wait_for(lambda: focused(page)[0] == "av-edit-keep", "the box to ask with the keyboard on Keep editing")
-#     page("press", "Escape")
-#     wait_for(lambda: focused(page)[0] == "av-edit-field", "the keyboard to go back to the field")
-#     assert page("get", "value", "#av-edit-field")["value"] == "new " + OLD
-#
-#     # Esc, then Tab to Discard changes and Enter: the box closes, and the file is as it was.
-#     page("press", "Escape")
-#     wait_for(lambda: focused(page)[0] == "av-edit-keep", "the box to ask again")
-#     page("press", "Tab")
-#     assert focused(page)[0] == "av-edit-discard"
-#     page("press", "Enter")
-#     wait_for(lambda: seen(page)["box"] is None, "the box to close")
-#     wait_for(lambda: focused(page)[1] == FIRST, "the keyboard to come back to the block")
-#     assert on_disk() == written
-#     assert MINE not in on_disk().decode()
+
+def test_esc_on_a_changed_box_asks_first_and_keys_alone_keep_editing_or_discard(doc, page, on_disk):
+    written = on_disk()
+    edit_by_keys(page)
+    page("keyboard", "type", "new ")
+
+    # Esc asks, with the keyboard on Keep editing; Esc again keeps the text and goes back to the field.
+    page("press", "Escape")
+    wait_for(lambda: focused(page)[0] == "av-edit-keep", "the box to ask with the keyboard on Keep editing")
+    page("press", "Escape")
+    wait_for(lambda: focused(page)[0] == "av-edit-field", "the keyboard to go back to the field")
+    assert page("get", "value", "#av-edit-field")["value"] == "new " + OLD
+
+    # Esc, then Tab to Discard changes and Enter: the box closes, and the file is as it was.
+    page("press", "Escape")
+    wait_for(lambda: focused(page)[0] == "av-edit-keep", "the box to ask again")
+    page("press", "Tab")
+    assert focused(page)[0] == "av-edit-discard"
+    page("press", "Enter")
+    wait_for(lambda: seen(page)["box"] is None, "the box to close")
+    wait_for(lambda: focused(page)[1] == FIRST, "the keyboard to come back to the block")
+    assert on_disk() == written
+    assert MINE not in on_disk().decode()
+

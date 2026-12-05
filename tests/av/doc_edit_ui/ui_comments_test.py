@@ -10,13 +10,29 @@ import shutil
 import pytest
 from browser_support import (
     about,
+    add_comment,
+    box_is_open,
     click_at,
     comment_mode,
     comment_on,
+    drafts,
     drag,
     stays_closed,
     until,
     visible,
+    wait_for,
+)
+from ui_live_test import (
+    LAST,
+    MINE,
+    box,
+    change_the_first_paragraph,
+    edit_on,
+    let_go,
+    plan,
+    save_and_hold,
+    seen,
+    watch_saves,
 )
 
 pytestmark = [
@@ -94,26 +110,27 @@ def test_a_selection_inside_the_open_box_drafts_no_comment_and_one_outside_does(
     assert page("get", "value", "#av-edit-field")["value"] == OLD
 
 
-# def test_a_drag_from_the_box_head_into_the_doc_drafts_no_comment(doc, page):
-#     wait_for(lambda: page("get", "count", "#av-edit")["count"] == 1, "the Edit toggle to mount")
-#     page("click", "#av-edit")
-#     wait_for(lambda: page("get", "attr", "#av-edit", "aria-pressed")["value"] == "true", "Edit to turn on")
-#     page("click", ".av-doc p code")
-#     wait_for(lambda: page("is", "visible", "#av-edit-box")["visible"], "the box to open")
-#     comment_mode(page)
-#
-#     # The drag starts on the words of the box's head and is let go on a word of the doc below the
-#     # box: the selection holds the box's own words, so the release is the box's and drafts nothing.
-#     head = page("get", "box", "#av-edit-box .be-head")
-#     strong = page("get", "box", ".av-doc strong")
-#     drag(page, (head["x"] + 2, head["y"] + head["height"] / 2), (strong["x"] + strong["width"], strong["y"] + strong["height"] / 2))
-#     assert stays_closed(page), "a drag from the box's head into the doc opened the comment box"
-#
-#     # A selection of the doc alone, after that, is still a comment.
-#     page("click", ".av-doc h1")
-#     drag(page, (strong["x"], strong["y"] + strong["height"] / 2), (strong["x"] + strong["width"], strong["y"] + strong["height"] / 2))
-#     wait_for(lambda: box_is_open(page), "the comment box to open")
-#     assert about(page) == "beta"
+def test_a_drag_from_the_box_head_into_the_doc_drafts_no_comment(doc, page):
+    wait_for(lambda: page("get", "count", "#av-edit")["count"] == 1, "the Edit toggle to mount")
+    page("click", "#av-edit")
+    wait_for(lambda: page("get", "attr", "#av-edit", "aria-pressed")["value"] == "true", "Edit to turn on")
+    page("click", ".av-doc p code")
+    wait_for(lambda: page("is", "visible", "#av-edit-box")["visible"], "the box to open")
+    comment_mode(page)
+
+    # The drag starts on the words of the box's head and is let go on a word of the doc below the
+    # box: the selection holds the box's own words, so the release is the box's and drafts nothing.
+    head = page("get", "box", "#av-edit-box .be-head")
+    strong = page("get", "box", ".av-doc strong")
+    drag(page, (head["x"] + 2, head["y"] + head["height"] / 2), (strong["x"] + strong["width"], strong["y"] + strong["height"] / 2))
+    assert stays_closed(page), "a drag from the box's head into the doc opened the comment box"
+
+    # A selection of the doc alone, after that, is still a comment.
+    page("click", ".av-doc h1")
+    drag(page, (strong["x"], strong["y"] + strong["height"] / 2), (strong["x"] + strong["width"], strong["y"] + strong["height"] / 2))
+    wait_for(lambda: box_is_open(page), "the comment box to open")
+    assert about(page) == "beta"
+
 
 
 # The marks the shell draws over the doc that show, each as its box in the window.
@@ -121,29 +138,30 @@ MARKS = """[...document.querySelectorAll(".av-marks .av-mark")].filter((mark) =>
   .map((mark) => { const r = mark.getBoundingClientRect(); return [r.left, r.top, r.width, r.height] })"""
 
 
-# def test_a_comment_drafted_while_a_save_is_on_its_way_stays_drafted_after_it_lands(doc, page, on_disk, wait_for_rev):
-#     watch_saves(page, "leave")
-#     edit_on(page)
-#     change_the_first_paragraph(page)
-#     save_and_hold(page)
-#
-#     # While the save is on its way, a comment on the word in strong of the last paragraph.
-#     comment_mode(page)
-#     strong = page("get", "box", ".av-doc strong")
-#     across = strong["y"] + strong["height"] / 2
-#     drag(page, (strong["x"], across), (strong["x"] + strong["width"], across))
-#     add_comment(page, "who reviews?")
-#     wait_for(lambda: len(drafts(page)) == 1, "the comment to be drafted")
-#     wait_for(lambda: len(page("eval", MARKS)["result"]) == 1, "the draft's mark to show")
-#
-#     # The save lands and the shell draws the doc again: the draft is still listed. (Its mark goes
-#     # with the old render, as it does at any draw of the doc: shell.js says so where it draws.)
-#     let_go(page, "leave")
-#     wait_for(lambda: on_disk() == plan(MINE, LAST).encode(), "the save to reach the file")
-#     wait_for_rev()
-#     wait_for(lambda: seen(page) == {"notice": "Saved lines 6-7", "box": None}, "the box to close as saved")
-#     [listed] = drafts(page)
-#     assert '"beta"' in listed and "who reviews?" in listed
+def test_a_comment_drafted_while_a_save_is_on_its_way_stays_drafted_after_it_lands(doc, page, on_disk, wait_for_rev):
+    watch_saves(page, "leave")
+    edit_on(page)
+    change_the_first_paragraph(page)
+    save_and_hold(page)
+
+    # While the save is on its way, a comment on the word in strong of the last paragraph.
+    comment_mode(page)
+    strong = page("get", "box", ".av-doc strong")
+    across = strong["y"] + strong["height"] / 2
+    drag(page, (strong["x"], across), (strong["x"] + strong["width"], across))
+    add_comment(page, "who reviews?")
+    wait_for(lambda: len(drafts(page)) == 1, "the comment to be drafted")
+    wait_for(lambda: len(page("eval", MARKS)["result"]) == 1, "the draft's mark to show")
+
+    # The save lands and the shell draws the doc again: the draft is still listed. (Its mark goes
+    # with the old render, as it does at any draw of the doc: shell.js says so where it draws.)
+    let_go(page, "leave")
+    wait_for(lambda: on_disk() == plan(MINE, LAST).encode(), "the save to reach the file")
+    wait_for_rev()
+    wait_for(lambda: seen(page) == {"notice": "Saved lines 6-7", "box": None}, "the box to close as saved")
+    [listed] = drafts(page)
+    assert '"beta"' in listed and "who reviews?" in listed
+
 
 
 def draft_on_the_first_paragraph(page):
@@ -154,25 +172,27 @@ def draft_on_the_first_paragraph(page):
     until(page, f"({MARKS}).length === 1", "the draft's mark to show", seconds=30)
 
 
-# def test_a_comment_on_a_block_stays_drafted_through_a_box_on_that_block_and_its_save(doc, page, on_disk, wait_for_rev):
-#     draft_on_the_first_paragraph(page)
-#     # Edit on, which turns Comment off, and the box opens on the block the comment is about.
-#     edit_on(page)
-#     change_the_first_paragraph(page)
-#     page("press", "Control+Enter")
-#     wait_for(lambda: on_disk() == plan(MINE, LAST).encode(), "the save to reach the file")
-#     wait_for_rev()
-#     wait_for(lambda: box(page) == {}, "the box to close")
-#     [listed] = drafts(page)
-#     assert '"alpha"' in listed and "which step?" in listed
+def test_a_comment_on_a_block_stays_drafted_through_a_box_on_that_block_and_its_save(doc, page, on_disk, wait_for_rev):
+    draft_on_the_first_paragraph(page)
+    # Edit on, which turns Comment off, and the box opens on the block the comment is about.
+    edit_on(page)
+    change_the_first_paragraph(page)
+    page("press", "Control+Enter")
+    wait_for(lambda: on_disk() == plan(MINE, LAST).encode(), "the save to reach the file")
+    wait_for_rev()
+    wait_for(lambda: box(page) == {}, "the box to close")
+    [listed] = drafts(page)
+    assert '"alpha"' in listed and "which step?" in listed
 
 
-# def test_no_mark_of_the_block_an_open_box_hides_is_left_over_the_box(doc, page):
-#     draft_on_the_first_paragraph(page)
-#     edit_on(page)
-#     change_the_first_paragraph(page)
-#     held = page("get", "box", "#av-edit-box")
-#     for left, top, width, height in page("eval", MARKS)["result"]:
-#         inside = held["x"] <= left + width / 2 <= held["x"] + held["width"]
-#         inside = inside and held["y"] <= top + height / 2 <= held["y"] + held["height"]
-#         assert not inside, "the mark of a hidden block shows over the box"
+
+def test_no_mark_of_the_block_an_open_box_hides_is_left_over_the_box(doc, page):
+    draft_on_the_first_paragraph(page)
+    edit_on(page)
+    change_the_first_paragraph(page)
+    held = page("get", "box", "#av-edit-box")
+    for left, top, width, height in page("eval", MARKS)["result"]:
+        inside = held["x"] <= left + width / 2 <= held["x"] + held["width"]
+        inside = inside and held["y"] <= top + height / 2 <= held["y"] + held["height"]
+        assert not inside, "the mark of a hidden block shows over the box"
+
