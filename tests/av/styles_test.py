@@ -189,7 +189,7 @@ def stylesheet(page: str) -> str:
 
 def shell_stylesheet() -> str:
     """The stylesheet a shell page carries: what every page the shell draws, and its popups, inherit."""
-    return stylesheet(pages.doc_page("t", "", "s.ig"))
+    return stylesheet(pages.doc_page("t", "", "s.ig", pages.ShellOpts()))
 
 
 def scale() -> set[str]:

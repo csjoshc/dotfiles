@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import urllib.parse
+from dataclasses import dataclass
 from html import escape
 from pathlib import Path
 
@@ -418,47 +419,55 @@ def _built(signed_id: str, client: dict) -> str:
     return f'{links}<script type="module" src="{web}{urllib.parse.quote(client["file"])}"></script>\n'
 
 
-def _shell(
-    title: str,
-    subject_html: str,
-    signed_id: str,
-    chat: bool,
-    theme: str = "",
-    folded: bool = False,
-    head: str = "",
-    riddle: str | None = None,
-    kind: str = "Doc",
-    tools: str = "",
-    guide: str = "",
-) -> str:
+@dataclass(frozen=True)
+class ShellOpts:
+    """What a page's shell is drawn with, in one record: the defaults are the ones each page
+    function had before. `rev`, `app`, `client` and `riddle_note` are read by doc_page and
+    framed_page alone; `_shell` reads the rest, where `riddle` is the built client's tags."""
+
+    chat: bool = True
+    theme: str = ""
+    folded: bool = False
+    head: str = ""
+    riddle: str | None = None
+    kind: str = "Doc"
+    tools: str = ""
+    guide: str = ""  # what the empty panel says to begin with; "" is _GUIDE
+    rev: str | None = None  # doc_page: the rendered revision, lets the plain page edit it
+    app: bool = False  # framed_page: the frame holds an app
+    client: dict | None = None  # doc_page: a riddle note's built-client entry
+    riddle_note: bool = False  # doc_page: the doc is a riddle note, with the layout's frame
+
+
+def _shell(title: str, subject_html: str, signed_id: str, opts: ShellOpts) -> str:
     """The shell page around what it shows. The title is a file's name or an app's URL: text, never markup.
     Every page opens with the Comment toggle off: reading, selecting to copy and clicking are the
     page's own until `c` or the toggle says a comment is meant.
-    `theme` is the choice the server holds for every page, light or dark, or "" for none. It is on the
+    `opts.theme` is the choice the server holds for every page, light or dark, or "" for none. It is on the
     root, where the palette reads it (colour_variables), so the page is in it from its first paint and
-    the client finds it there. `folded` marks the root the same way for the panel, which starts as a
-    rail until the client reads the mark; `head` is further markup for the head (a page's own
+    the client finds it there. `opts.folded` marks the root the same way for the panel, which starts as a
+    rail until the client reads the mark; `opts.head` is further markup for the head (a page's own
     stylesheet or script), already safe as markup.
-    A riddle note supplies its built client tags through `riddle`.
-    `kind` and the title name the page in the header; `tools` is markup for its page zone, already
+    A riddle note supplies its built client tags through `opts.riddle`.
+    `opts.kind` and the title name the page in the header; `opts.tools` is markup for its page zone, already
     safe. A page with no panel shows no panel toggle, and a framed page no text size: its text is the
-    frame's. `guide` is what the empty panel says to begin with (GUIDE by default)."""
-    guide = guide or _GUIDE
-    panel = _PANEL_HTML.format(hidden="" if chat else ' class="av-hidden"', guide=escape(guide))
+    frame's. `opts.guide` is what the empty panel says to begin with (GUIDE by default)."""
+    guide = opts.guide or _GUIDE
+    panel = _PANEL_HTML.format(hidden="" if opts.chat else ' class="av-hidden"', guide=escape(guide))
     bar = page_header.BAR_HTML.format(
-        kind=escape(kind), title=f'<span id="av-title">{escape(title)}</span>' if kind != "Board" else "", tools=tools,
-        text=" hidden" if kind in ("Page", "App") else "",
-        fold=" hidden" if not chat or riddle is not None else "",
+        kind=escape(opts.kind), title=f'<span id="av-title">{escape(title)}</span>' if opts.kind != "Board" else "", tools=opts.tools,
+        text=" hidden" if opts.kind in ("Page", "App") else "",
+        fold=" hidden" if not opts.chat or opts.riddle is not None else "",
     )
-    attrs = f' data-av-theme="{escape(theme)}"' if theme else ""
-    attrs += ' data-av-panel="folded"' if folded else ""
+    attrs = f' data-av-theme="{escape(opts.theme)}"' if opts.theme else ""
+    attrs += ' data-av-panel="folded"' if opts.folded else ""
     root = f"<html{attrs}>\n" if attrs else ""
-    style, tags, body = (_css(), "", "av-body") if riddle is None else (_css() + _RIDDLE_CSS, riddle, "av-body av-riddle")
+    style, tags, body = (_css(), "", "av-body") if opts.riddle is None else (_css() + _RIDDLE_CSS, opts.riddle, "av-body av-riddle")
     return f"""<!doctype html>
 {root}<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(title)}</title>
-{head}<style>{style}</style>
+{opts.head}<style>{style}</style>
 {tags}<body class="{body}">
 {bar}{subject_html}
 {panel}{page_header.HELP_HTML}
@@ -466,47 +475,56 @@ def _shell(
 """
 
 
-def doc_page(
-    title: str, body_html: str, signed_id: str, chat: bool = True, theme: str = "", riddle: bool = False,
-    client: dict | None = None, rev: str | None = None,
-) -> str:
+def doc_page(title: str, body_html: str, signed_id: str, opts: ShellOpts) -> str:
     """The shell of a markdown doc, with the doc's rendered text in it and the layer its marks are drawn in.
 
-    `riddle` says the doc is a riddle note, whose page has the layout's frame: five empty regions around the
-    note, for the setup bar, the thoughts, the marks of their passages, the menu and the message bar. The
-    shell's client rewrites the note's own region on every `doc` event, so nothing of the layout is in it.
-    `client` is the layout's entry of the build's manifest, which names the files that draw into the
-    regions, or None when no client is built. `rev` lets the plain page edit the rendered revision."""
-    if not riddle:
-        marked = "" if rev is None else f' data-rev="{escape(rev)}"'
+    `opts.chat` and `opts.theme` go to the shell as on any page. `opts.riddle_note` says the doc is a riddle
+    note, whose page has the layout's frame: five empty regions around the note, for the setup bar, the
+    thoughts, the marks of their passages, the menu and the message bar. The shell's client rewrites the
+    note's own region on every `doc` event, so nothing of the layout is in it. `opts.client` is the layout's
+    entry of the build's manifest, which names the files that draw into the regions, or None when no client
+    is built. `opts.rev` lets the plain page edit the rendered revision."""
+    if not opts.riddle_note:
+        marked = "" if opts.rev is None else f' data-rev="{escape(opts.rev)}"'
         subject = f'<main class="av-doc"{marked}>{body_html}</main><div class="av-marks"></div>'
-        shell = _shell(title, subject, signed_id, chat, theme=theme, guide=_GUIDE if rev is None else _GUIDE_EDIT)
-        if rev is None:
+        shell = _shell(
+            title, subject, signed_id,
+            ShellOpts(chat=opts.chat, theme=opts.theme, guide=_GUIDE if opts.rev is None else _GUIDE_EDIT),
+        )
+        if opts.rev is None:
             return shell
         src = f"/p/{urllib.parse.quote(signed_id, safe='')}/client/edit/main.js"
         return f'{shell}<script type="module" src="{src}"></script>\n'
     subject = f'<main class="av-doc">{body_html}</main><div class="av-marks"></div>'
     frame = f"""{subject}
-<aside id="rd-margin" aria-label="Thoughts">{"" if client else _NOT_BUILT}</aside>
+<aside id="rd-margin" aria-label="Thoughts">{"" if opts.client else _NOT_BUILT}</aside>
 <div id="rd-marks" aria-hidden="true"></div>
 <div id="rd-menu"></div>
 <footer id="rd-bar" aria-label="Message"></footer>"""
     # The setup bar is the riddle note's page zone in the one header.
-    return _shell(title, frame, signed_id, chat, theme=theme, riddle=_built(signed_id, client) if client else "",
-                  kind="Riddle", tools='<div id="rd-setup" aria-label="Setup"></div>')
+    return _shell(
+        title, frame, signed_id,
+        ShellOpts(
+            chat=opts.chat, theme=opts.theme, riddle=_built(signed_id, opts.client) if opts.client else "",
+            kind="Riddle", tools='<div id="rd-setup" aria-label="Setup"></div>',
+        ),
+    )
 
 
-def framed_page(title: str, address: str, signed_id: str, chat: bool = True, app: bool = False, theme: str = "") -> str:
+def framed_page(title: str, address: str, signed_id: str, opts: ShellOpts) -> str:
     """The shell of an HTML page or an app, with it in one frame. `address` is the page on the content port.
     It is in data-src, not src: the client starts the load once it listens, so it misses nothing the
     frame says. No referrer goes with the load: the shell's address holds the signed id.
-    An app's frame says it holds an app, whose comments keep the route they were made on. No frame holds
-    a board: the board's client runs in the shell's own document (board_page)."""
+    An app's frame (`opts.app`) says it holds an app, whose comments keep the route they were made on.
+    No frame holds a board: the board's client runs in the shell's own document (board_page)."""
     frame = (
         f'<iframe class="av-frame" title="{escape(title)}" sandbox="{_SANDBOX}" referrerpolicy="no-referrer" '
-        f'data-src="{escape(address)}"{" data-app" if app else ""}></iframe>'
+        f'data-src="{escape(address)}"{" data-app" if opts.app else ""}></iframe>'
     )
-    return _shell(title, frame, signed_id, chat, theme, kind="App" if app else "Page")
+    return _shell(
+        title, frame, signed_id,
+        ShellOpts(chat=opts.chat, theme=opts.theme, kind="App" if opts.app else "Page"),
+    )
 
 
 def board_page(signed_id: str, theme: str, entry: dict, chat: bool = True) -> str:
@@ -522,7 +540,7 @@ def board_page(signed_id: str, theme: str, entry: dict, chat: bool = True) -> st
     )
     head += f'<script type="module" src="{base}/{escape(urllib.parse.quote(entry["file"], safe="/"))}"></script>\n'
     subject = '<div id="board-root"></div><div class="av-marks"></div>'
-    return _shell("Board", subject, signed_id, chat, theme=theme, folded=True, head=head, kind="Board")
+    return _shell("Board", subject, signed_id, ShellOpts(chat=chat, theme=theme, folded=True, head=head, kind="Board"))
 
 
 def passkey_page(purpose: str, binding: tuple | None, options: dict) -> str:

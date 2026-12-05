@@ -2,6 +2,7 @@
 
 import json
 import re
+from dataclasses import replace
 from html import unescape
 from html.parser import HTMLParser
 
@@ -23,7 +24,7 @@ def test_kind_of():
 
 
 def test_doc_page_has_signed_id_and_panel():
-    html = pages.doc_page("t", "<p>hi</p>", "sig.ned")
+    html = pages.doc_page("t", "<p>hi</p>", "sig.ned", pages.ShellOpts())
     assert "/p/sig.ned/" in html
     assert "av-panel" in html
     assert "<p>hi</p>" in html
@@ -31,7 +32,7 @@ def test_doc_page_has_signed_id_and_panel():
 
 
 def test_doc_page_no_chat():
-    html = pages.doc_page("t", "", "s.ig", chat=False)
+    html = pages.doc_page("t", "", "s.ig", pages.ShellOpts(chat=False))
     assert "av-hidden" in html
 
 
@@ -55,7 +56,7 @@ def frames(html: str) -> list[dict]:
 def test_a_framed_page_has_the_panel_and_one_frame_that_cannot_move_the_top_window():
     # red-first: exempt preservation; that the frame is empty was asserted by the test of the panel's merge
     # section, which is gone with the section.
-    html = pages.framed_page("report.html", ADDRESS, "sig.ned")
+    html = pages.framed_page("report.html", ADDRESS, "sig.ned", pages.ShellOpts())
     assert "/p/sig.ned/" in html
     assert '<aside id="av-panel">' in html
     [frame] = frames(html)
@@ -88,9 +89,9 @@ def test_a_page_tells_its_client_of_no_asks():
     # red-first: exempt preservation; these pages were told this much before: only the shell of a framed
     # board, which no page is any more, was told of steps as well.
     shells = {
-        "a page": pages.framed_page("report.html", ADDRESS, "s.ig"),
-        "an app": pages.framed_page("app", ADDRESS, "s.ig", app=True),
-        "a doc": pages.doc_page("t", "", "s.ig"),
+        "a page": pages.framed_page("report.html", ADDRESS, "s.ig", pages.ShellOpts()),
+        "an app": pages.framed_page("app", ADDRESS, "s.ig", pages.ShellOpts(app=True)),
+        "a doc": pages.doc_page("t", "", "s.ig", pages.ShellOpts()),
     }
     for what, shell in shells.items():
         told = _carried(shell)
@@ -100,7 +101,7 @@ def test_a_page_tells_its_client_of_no_asks():
 
 
 def test_a_framed_page_without_chat_hides_the_panel():
-    html = pages.framed_page("report.html", ADDRESS, "s.ig", chat=False)
+    html = pages.framed_page("report.html", ADDRESS, "s.ig", pages.ShellOpts(chat=False))
     # The stylesheet names the class on every page; the panel carries it only here.
     assert '<aside id="av-panel" class="av-hidden">' in html and len(frames(html)) == 1
 
@@ -110,17 +111,17 @@ def test_a_file_name_and_a_frame_address_are_text_in_the_shell():
     # A file is named by whoever wrote it. Its name is the page's title, and nothing of it is markup.
     name = '</title><script>alert(1)</script>"><b>.html'
     address = 'http://1f0e.localhost:7532/"><script>alert(2)</script>'
-    for html in (pages.doc_page(name, "<p>hi</p>", "s.ig"), pages.framed_page(name, address, "s.ig")):
+    for html in (pages.doc_page(name, "<p>hi</p>", "s.ig", pages.ShellOpts()), pages.framed_page(name, address, "s.ig", pages.ShellOpts())):
         assert "<script>alert" not in html and "<b>" not in html
         assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
-    [frame] = frames(pages.framed_page(name, address, "s.ig"))
+    [frame] = frames(pages.framed_page(name, address, "s.ig", pages.ShellOpts()))
     assert frame["data-src"] == address
 
 
 
 def test_a_page_loads_the_client_by_url():
-    doc = pages.doc_page("t", "<p>hi</p>", "sig.ned")
-    framed = pages.framed_page("t", ADDRESS, "oth.er")
+    doc = pages.doc_page("t", "<p>hi</p>", "sig.ned", pages.ShellOpts())
+    framed = pages.framed_page("t", ADDRESS, "oth.er", pages.ShellOpts())
     for html, signed in ((doc, "sig.ned"), (framed, "oth.er")):
         # One script element, loaded from under the page's own id, with no code of its own.
         [(attributes, code)] = re.findall(r"<script\b([^>]*)>(.*?)</script>", html, re.DOTALL)
@@ -141,21 +142,22 @@ def test_a_shell_carries_the_chosen_theme():
         Tags().feed(html)
         return found
 
-    def shells(**named) -> list[str]:
+    def shells(opts: pages.ShellOpts | None = None) -> list[str]:
         # red-first: exempt preservation; the theme of a doc, a page and an app is carried as before: the
         # shell of a framed board, the fourth read here, is gone.
-        framed = [pages.framed_page("report.html", ADDRESS, "s.ig", app=app, **named) for app in (False, True)]
-        return [pages.doc_page("t", "<p>hi</p>", "s.ig", **named), *framed]
+        opts = opts or pages.ShellOpts()
+        framed = [pages.framed_page("report.html", ADDRESS, "s.ig", replace(opts, app=app)) for app in (False, True)]
+        return [pages.doc_page("t", "<p>hi</p>", "s.ig", opts), *framed]
 
     # The palette's variables are set on the root, and read the choice there (colour_variables).
     assert ':root[data-av-theme="light"]' in pages.colour_variables() and ':root:not([data-av-theme="dark"])' in pages.colour_variables()
     for theme in ("light", "dark"):
-        for html in shells(theme=theme):
+        for html in shells(pages.ShellOpts(theme=theme)):
             assert roots(html) == [{"data-av-theme": theme}]
             # The page is otherwise the one served with no choice.
             assert html.replace(f'<html data-av-theme="{theme}">\n', "") in shells()
     # With no choice a shell says nothing of a theme, and the system's setting decides.
-    for html in [*shells(), *shells(theme="")]:
+    for html in [*shells(), *shells(pages.ShellOpts(theme=""))]:
         assert "data-av-theme=" not in html.split("</style>")[1] and all("data-av-theme" not in root for root in roots(html))
 
 
@@ -246,7 +248,7 @@ def _panel_tags() -> list[tuple[str, dict]]:
         def handle_starttag(self, tag, attrs):
             found.append((tag, dict(attrs)))
 
-    Tags().feed(pages.doc_page("t", "", "s.ig").split("</style>")[1])
+    Tags().feed(pages.doc_page("t", "", "s.ig", pages.ShellOpts()).split("</style>")[1])
     return found
 
 

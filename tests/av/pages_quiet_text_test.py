@@ -34,7 +34,7 @@ def themes(css: str) -> list[dict[str, str]]:
 def stylesheets() -> list[str]:
     """Every stylesheet pages.py and diff.py write, as text: the shell's rules, the marks overlay's,
     the passkey window's, and the diff page's."""
-    pages_written = (pages.doc_page("t", "", "s.ig"), pages.passkey_page("merge", None, {}), diff.page([], "t", "s"))
+    pages_written = (pages.doc_page("t", "", "s.ig", pages.ShellOpts()), pages.passkey_page("merge", None, {}), diff.page([], "t", "s"))
     return [css for html in pages_written for css in re.findall(r"<style>(.*?)</style>", html, re.DOTALL)] + [
         pages.marks_style()
     ]

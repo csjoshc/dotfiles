@@ -93,7 +93,10 @@ def _doc(path: Path, signed: str, chat: bool) -> str:
     would hide it."""
     noted = riddle_sent.layout(path.read_bytes()) == "riddle"
     client = riddle_web.entry() if noted else None
-    return pages.doc_page(path.name, render.render_markdown(path), signed, chat, theme(), riddle=noted, client=client)
+    return pages.doc_page(
+        path.name, render.render_markdown(path), signed,
+        pages.ShellOpts(chat=chat, theme=theme(), riddle_note=noted, client=client),
+    )
 
 
 class Page(Handler):
@@ -218,13 +221,20 @@ class Page(Handler):
             at = route if route.startswith("/") else "/"
             # The page is told it shows an app: it opens in normal use, and its comments keep their route.
             address = frame_address(signed, at)
-            return self._html(pages.framed_page(subjects.shown(subject), address, signed, chat, app=True, theme=theme()))
+            return self._html(
+                pages.framed_page(
+                    subjects.shown(subject), address, signed,
+                    pages.ShellOpts(chat=chat, theme=theme(), app=True),
+                )
+            )
         path = Path(subject.path)
         # A file that cannot be read or rendered is av's failure: the shared handler logs it and answers 500.
         if render.kind_of(path) == "doc":
             return self._doc(path, signed, chat, rest)
         address = frame_address(signed, f"/{urllib.parse.quote(path.name)}")
-        return self._html(pages.framed_page(path.name, address, signed, chat, theme=theme()))
+        return self._html(
+            pages.framed_page(path.name, address, signed, pages.ShellOpts(chat=chat, theme=theme()))
+        )
 
     def _source(self, row: str) -> None:
         """GET /source: a markdown doc's text and revision, for its page's own shell alone. A GET to its own
@@ -243,7 +253,12 @@ class Page(Handler):
         """Serve the note at a directory URL so its relative drawing addresses work."""
         if riddle_sent.layout(path.read_bytes()) != "riddle":
             shown, rev = doc_edit.drawn(path)
-            return self._html(pages.doc_page(path.name, shown["html"], signed, chat, theme(), rev=rev))
+            return self._html(
+                pages.doc_page(
+                    path.name, shown["html"], signed,
+                    pages.ShellOpts(chat=chat, theme=theme(), rev=rev),
+                )
+            )
         if not rest:
             _, separator, query = self.path.partition("?")
             self.send_response(302)
