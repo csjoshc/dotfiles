@@ -47,11 +47,14 @@ def npm(tmp_path, monkeypatch):
 
 @pytest.fixture()
 def uv(tmp_path, monkeypatch):
-    """A venv under tmp_path and a uv whose sync installs the locked cryptography there for the tooling Python."""
+    """A venv under tmp_path and a uv whose sync installs the locked cryptography there for the tooling Python,
+    and whose export reports that same pin for --check."""
     monkeypatch.setattr(runtime, "venv", lambda: tmp_path / "venv")
     syncs = []
 
     def sync(args, env):
+        if args[0] == "export":
+            return 0, f"cryptography=={LOCKED}\n"
         syncs.append((args, env))
         venv = Path(env["UV_PROJECT_ENVIRONMENT"])
         (venv / "bin").mkdir(parents=True, exist_ok=True)
