@@ -47,7 +47,9 @@ board_smoke = ["uv", "run", "pytest", "-q", "-n", "4", "tests/av/board_ui", "-m"
 [[unit]]
 files = ["tests/**/*_test.py", "tests/**/test_*.py", "harness/tests/test_*.py", "skills/**/test_*.py"]
 exclude = [
+  "tests/av/controls_test.py", # link-ok: its whole-tree reads stay out of the batch unit's records
   "tests/av/riddle/riddle_components_test.py",
+  "tests/av/styles_test.py", # link-ok: its whole-tree reads stay out of the batch unit's records
   "tests/repo/caller_env_test.py",
   "tests/repo/clone_lease_boundary_test.py",
   "tests/repo/live_test_bar_test.py",
@@ -70,6 +72,8 @@ run = 'uv run -q -- python -B -m pytest -q -n 4 -p no:cacheprovider --basetemp {
 # Whole-tree checks keep their reads out of the other pytest units' records.
 [[unit]]
 files = [
+  "tests/av/controls_test.py",
+  "tests/av/styles_test.py",
   "tests/repo/caller_env_test.py",
   "tests/repo/clone_lease_boundary_test.py",
   "tests/repo/live_test_bar_test.py",

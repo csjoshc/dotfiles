@@ -62,7 +62,10 @@ def test_every_timing_test_is_listed_and_every_listed_test_is_one():
     assert all(t.get("reason") for t in tomllib.loads(LIST.read_text()).get("test", []))
     # A file that marks a test `timing` names the marker, so collecting those files finds every marked
     # test; collecting the whole repo from here was the slowest test in the suite (about 16 s).
-    named = [rel for rel in repo_scan.candidates("timing") if TEST_FILE.match(rel)]
+    # `:(glob)` so a top-level test file matches too, as TEST_FILE's `(.*/)?` allows.
+    named = [rel for rel in repo_scan.candidates(
+        "timing", untracked=False, pathspecs=[":(glob)tests/**/*.py", ":(glob)harness/tests/**/*.py"])
+        if TEST_FILE.match(rel)]
     out = pytest_run("--collect-only", "-q", "-m", "timing", *named).stdout if named else ""
     marked = {line for line in out.splitlines() if re.match(r"\S+\.py::\S", line)}
     assert problems(marked, listed) == []

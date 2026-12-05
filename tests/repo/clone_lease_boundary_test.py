@@ -5,9 +5,10 @@ suite check those reads sent every Python change through the container.
 
 import ast
 import importlib.util
-import os
 import sys
 from pathlib import Path
+
+import repo_scan
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / 'wsl'))
@@ -20,27 +21,31 @@ SPEC.loader.exec_module(LEASE)
 def importers_outside_wsl():
     """{non-test module outside wsl/: names it takes from program_clone_lease}."""
     found = {}
-    for directory, subdirectories, files in os.walk(REPO):
-        here = Path(directory)
-        subdirectories[:] = [d for d in subdirectories if not d.startswith(('.', '__'))
-                             and d != 'tests' and (here, d) != (REPO, 'wsl')]
-        for name in files:
-            if not name.endswith('.py') or name.startswith('test_') or name.endswith('_test.py'):
-                continue
-            # A file that never spells program_clone_lease cannot import it; only namers get parsed.
-            text = (here / name).read_text()
-            if 'program_clone_lease' not in text:
-                continue
-            tree = ast.parse(text)
-            aliases = {alias.asname or alias.name for node in ast.walk(tree) if isinstance(node, ast.Import)
-                       for alias in node.names if alias.name == 'program_clone_lease'}
-            names = {alias.name for node in ast.walk(tree)
-                     if isinstance(node, ast.ImportFrom) and node.module == 'program_clone_lease'
-                     for alias in node.names}
-            names |= {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)
-                      and isinstance(node.value, ast.Name) and node.value.id in aliases}
-            if names or aliases:
-                found[(here / name).relative_to(REPO).as_posix()] = names
+    # Only a .py file spelling program_clone_lease can import it, so git grep names the candidates;
+    # the pathspecs mirror the walk's pruning (top-level tests/ and wsl/, test files), and the
+    # directory and name checks below keep the walk's any-level tests/ and dot or __ dirs out too.
+    specs = ["*.py", ":(exclude)tests/**", ":(exclude)wsl/**",
+             ":(exclude)**/*_test.py", ":(exclude)**/test_*.py"]
+    for rel in repo_scan.candidates("program_clone_lease", untracked=False, pathspecs=specs):
+        parts = Path(rel).parts
+        name, folders = parts[-1], parts[:-1]
+        if name.startswith('test_') or name.endswith('_test.py'):
+            continue
+        if folders and folders[0] == 'wsl':
+            continue
+        if 'tests' in folders or any(folder.startswith(('.', '__')) for folder in folders):
+            continue
+        text = (REPO / rel).read_text()
+        tree = ast.parse(text)
+        aliases = {alias.asname or alias.name for node in ast.walk(tree) if isinstance(node, ast.Import)
+                   for alias in node.names if alias.name == 'program_clone_lease'}
+        names = {alias.name for node in ast.walk(tree)
+                 if isinstance(node, ast.ImportFrom) and node.module == 'program_clone_lease'
+                 for alias in node.names}
+        names |= {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)
+                  and isinstance(node.value, ast.Name) and node.value.id in aliases}
+        if names or aliases:
+            found[rel] = names
     return found
 
 
