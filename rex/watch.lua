@@ -87,7 +87,7 @@ rex.on("terminal.program_status_changed", function(ctx, ev)
 	if not notice or before == record.state then
 		return
 	end
-	-- Devin reports on the root record itself and its hook writes `agent-hook` (rex/notify.sh): two
+	-- Devin reports on the root record itself and its hook writes `agent-hook` (bin/notify-rex.sh): two
 	-- records enter the state for one question, and the pane has already been announced.
 	for other, state in pairs(records) do
 		if other ~= id and state == record.state then

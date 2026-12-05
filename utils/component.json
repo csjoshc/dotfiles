@@ -47,8 +47,7 @@
     "utils/tools/dt_remote.py",
     "utils/tools/dt_setup.py",
     "utils/tools/host_platform.py",
-    "wezterm/codex-notify.sh",
-    "wezterm/notify.sh"
+    "wezterm/codex-notify.sh"
    ],
    "check": "base-links",
    "apply": [

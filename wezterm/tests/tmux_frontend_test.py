@@ -33,6 +33,7 @@ assert spec and spec.loader
 bar = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bar)
 sys.path.insert(0, str(WEZ.parent / "wsl"))
+sys.path.insert(0, str(WEZ.parent / "lib"))
 import procinfo  # noqa: E402
 import project_label  # noqa: E402
 

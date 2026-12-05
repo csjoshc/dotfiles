@@ -6,7 +6,7 @@ import shlex
 import sys
 
 # Orange needs you, red crashed or failed, green finished. Same values as wezterm/lib/agent_status.lua
-# (tab fills) and wezterm/notify.sh (pane tints).
+# (tab fills) and bin/notify-wezterm.sh (pane tints).
 KIND_BG = {"waiting": "#f5a142", "error": "#f38ba8", "done": "#a6e3a1"}
 KIND_TINT = {"waiting": "#4a3524", "error": "#4a2430", "done": "#24392a"}
 KIND_TINT_LIGHT = {"waiting": "#f8e0c8", "error": "#f6d3dc", "done": "#d6eed3"}

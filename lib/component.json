@@ -35,6 +35,7 @@
   "lib/failure_names.sh",
   "lib/host_env.sh",
   "lib/plan_reasons.py",
+  "lib/project_label.py",
   "lib/run_record.py"
  ]
 }

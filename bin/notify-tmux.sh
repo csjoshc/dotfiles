@@ -14,6 +14,7 @@ frontend=${BOOTSTRAP_TMUX_FRONTEND-}
 tint= title=
 # A client with terminal focus whose active pane is this one.
 pane_in_front() {
+  # shellcheck disable=SC2337 # one short listing; grep -q may close the pipe as tmux finishes
   tmux list-clients -F '#{client_flags} #{pane_id}' 2>/dev/null | grep -q "focused.* $TMUX_PANE\$"
 }
 if [[ $frontend == wezterm ]]; then
@@ -70,6 +71,7 @@ if [[ $frontend == wezterm ]]; then
     tmux set-option -pu -t "$TMUX_PANE" window-active-style
     exit 0
   fi
+  # shellcheck disable=SC2337 # one short listing; grep -q may close the pipe as tmux finishes
   if ! tmux list-clients -t "$TMUX_PANE" -F '#{client_flags}' 2>/dev/null | grep -q focused; then
     body=$(tmux display-message -p -t "$TMUX_PANE" '#{?@bootstrap_repo_label,#{@bootstrap_repo_label},#{window_name}}' |
       tr -d ';\000-\037')
