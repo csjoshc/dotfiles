@@ -40,7 +40,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import deliver, kinds, render, threads
-from avlib.riddle import acts, checks, store
+from avlib.riddle import acts, checks, store, thoughts
 from avlib.routes import riddle_refusal, riddle_sent, riddle_subject
 
 # What `thought` takes as its `act`.
@@ -121,7 +121,7 @@ def _acted(note: Path, act: str, body: dict[str, Any], request: str, agent: str)
         if act == "say":
             return acts.say(note, body.get("answer"), request, agent=agent)
         if act == "reply":
-            return acts.reply(note, body["thought"], body.get("answer"), request, agent=agent)
+            return acts.reply(note, body["thought"], body.get("answer"), request, stamp=thoughts.Stamp(agent=agent))
         if act == "none":
             return acts.none(note, request)
         return acts.press(note, body["thought"], "resolve")
