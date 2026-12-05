@@ -335,16 +335,6 @@ Apps read these at launch; press-and-hold needs a logout.
   The lease comes back through the clone-lease sweep once nothing runs in it; `fbs --continue` on the primary on main is refused, since it would go on there.
   Freebuff has no tool-call hook, so this launcher is its only worktree guard.
   It labels the claim with `herdr-worktree`, which shows in a Herdr pane and does nothing in a Rex pane: Rex gets no worktree label, and the OSC 7501 state above still reaches it.
-  The reviewr plugin (https://github.com/persiyanov/herdr-reviewr, Cmd+Shift+V) is not in Homebrew; install it once on Mac and inside WSL with the command the missing-plugin notification shows (`INSTALL` in `herdr/reviewr_plugin.py`), `herdr plugin install persiyanov/herdr-reviewr --ref <COMMIT>`.
-  `herdr/reviewr_plugin.py` holds the pinned commit and why it was chosen; it builds that command for both, so the pin lives only there.
-  Check the preview shows that commit before confirming: its build step downloads the release binary and checks it only against a checksum from the same release.
-  Neither bootstrap nor `dt up` runs it, because it runs third-party build code from the network; to upgrade, change the pin and rerun the command (it replaces the old install), not `herdr plugin update`.
-  It installs under `$XDG_CONFIG_HOME/herdr/plugins` (not our private `HERDR_CONFIG_PATH`) and links `herdr-reviewr` into `~/.local/state/herdr/plugins/persiyanov.reviewr/bin` and, when it exists, `~/.local/bin`.
-  Once it is installed, the next WezTerm reload links `~/.config/herdr/plugins/config/persiyanov.reviewr/config.toml` to `~/.local/state/dotfiles/herdr/reviewr.toml`, which `attach.py` keeps on the Herdr theme name.
-  An existing file or other link there is never replaced: a real file keeps your own settings but stops the light/dark switch, and `dt` reports it.
-  On Mac and WSL the `herdr-reviewr` component of `dt` skips a machine without the plugin (an opt-in install, read from Herdr's `plugins.json`) and reports another commit or a missing or foreign config link.
-  The chord opens reviewr's pane itself, split right on the focused pane's claimed worktree (`PARITY.md`, Diff review), so reviewr's `toggle_placement` and `toggle_direction` settings do not apply to it.
-  To run the opt-in acceptance test, set `REVIEWR_HERDR_TEST_PLUGIN` to the install's `checkout` directory (`herdr plugin list --json`, `source.managed_path`); the test links it into a private server without the networked build.
   Move-to-window (Cmd+Shift+N) moves the pane into a new Herdr space in the same window; every window attaches to the same server, so no GUI is launched.
   Headless config inspection starts nothing.
   Accepted gaps and outstanding Windows/visual acceptance are recorded in `PARITY.md`.
@@ -375,7 +365,7 @@ Do the steps in order. Steps 2 and 6 are the only ones a script does.
    - Nothing to set for pane fading or the Option key: the key test saw Option reach programs as Meta.
 6. Verify:
    - `rex/cli.sh config check` exits 0, and `dt` shows `rex` as `ok` (the link, the settings and that check).
-   - `python3 tests/terminal/rex_uat.py` presses every chord (about two minutes; it takes the keyboard), `... mouse` takes the pointer, `... leases` and `... agents devin` use neither. Last runs: 51 of 51, 12 of 12, 6 of 6, 9 of 9.
+   - `python3 tests/terminal/rex_uat.py` presses every chord (about two minutes; it takes the keyboard), `... mouse` takes the pointer, `... leases` and `... agents devin` use neither. Last runs: 12 of 12, 6 of 6, 9 of 9; the keyboard run's reviewr step was removed with that feature, so rerun it to recount.
      The terminal that runs them needs Accessibility (System Settings > Privacy & Security), Screen Recording for the failure screenshots, and `swiftc` (Xcode command line tools) for `mouse`, which finds the pane on screen from a screenshot. `... agents codex` needs Codex to trust the primary checkout already.
 
 Facts that do not fit a step:
@@ -384,7 +374,6 @@ Facts that do not fit a step:
 - `rex/init.lua` starts `rex/watch.lua` (notifications for a waiting agent, the shared light/dark state) each time the server loads the config: one per user, nothing to link. `pkill -f ' do /.*/rex/watch\.lua --all'` stops it until the next reload.
 - Remote Control is what lets the watcher follow a light/dark toggle made in another terminal and lets Switch Project Workspace show the chosen session.
 - Open a Path (Cmd+Shift+O) and Switch Project Workspace run in a pane, so they find fresh, fzf and zoxide through the login shell's PATH.
-- The diff review (Cmd+Shift+V) runs the reviewr plugin's `herdr-reviewr` from `~/.local/bin` (WezTerm above installs it); without it the action says how to install it.
 - Agent status needs no setup: the hooks below already call `wezterm-notify`, which hands a Rex pane to `rex/notify.sh`.
 
 ## Rex (opt-in, Windows client with a WSL server)

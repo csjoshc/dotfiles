@@ -210,7 +210,6 @@ GAPS = {
     "agent.previous": "the daemon jumps by attention, not position, so there is no previous agent; Cmd+Up stays scroll one line up",
     "space.previous": "iTerm2 has no spaces (workspaces); Cmd+Shift+Up keeps its stock behavior",
     "space.next": "iTerm2 has no spaces (workspaces); Cmd+Shift+Down keeps its stock behavior",
-    "review.toggle": "reviewr is a Herdr plugin; iTerm2 has no Herdr panes to host it",
 }
 
 # Stock iTerm2 keys worth listing next to ours.

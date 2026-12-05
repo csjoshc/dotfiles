@@ -45,32 +45,6 @@
    "risk": "safe"
   },
   {
-   "id": "herdr-reviewr",
-   "title": "Herdr reviewr plugin (manual install)",
-   "platforms": [
-    "mac",
-    "wsl"
-   ],
-   "installed": [
-    "python3",
-    "-B",
-    "herdr/reviewr_plugin.py",
-    "--installed"
-   ],
-   "owns": [],
-   "check": [
-    "python3",
-    "-B",
-    "herdr/reviewr_plugin.py"
-   ],
-   "apply": null,
-   "activate": {
-    "kind": "none",
-    "safe": true,
-    "hint": "report only: dt up never installs it; run the printed command yourself (BOM.md, WezTerm)"
-   }
-  },
-  {
    "id": "wezterm-tmux",
    "title": "WezTerm tmux backend",
    "platforms": [

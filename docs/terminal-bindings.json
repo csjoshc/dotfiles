@@ -1,11 +1,11 @@
 {
   "definition_sha256": {
-    "iterm2/lib/iterm_profile.py": "03f35cd2a5a0052bfc57b0fe4779fab8d89ca57437ad2a2927d515690abc87f4",
-    "wezterm/lib/shortcuts.lua": "4088062137a589075e0e10355c4a5ab51cbe27357c6002736086d968965100d2",
+    "iterm2/lib/iterm_profile.py": "261d0e89fe095627000c556123dd751ac192cba513d9c2c277547e65965d7251",
+    "wezterm/lib/shortcuts.lua": "6d167189160500b2fa209580e5b03e048e9c9ac191375b74c0b5336f9c96fe44",
     "wezterm/lib/platform.lua": "496300f15145ad7b158bcc951ed8e5fab5e5b8e81720495fd55d1448b92f0935",
     "wezterm/export_bindings.lua": "2e980e0de47e9956beb757bd6d60eb8e483570082206030bc8e2c526bdd6e536",
     "wezterm/lib/herdr_frontend.lua": "7041b80dd9ce72e8c021bfb6d92b549aa16962c7a3f442cc96bc23b796c10b90",
-    "herdr/bindings.json": "05db6449d19dc5a59c46a8192e0fa1fccf5fe390dfe9a5108bcafa174f7fc8d1",
+    "herdr/bindings.json": "02ba92b4dbb4bc6ae0a8d2b0b3cd700b141222ed88ba9151855505afec6ee731",
     "utils/tools/terminal-binding-gaps.json": "a1ed6b31a0149954e15f8b07746180093cbad30af4bcf9dc91e3ad455656cac1"
   },
   "schema_version": 1,
@@ -1729,50 +1729,6 @@
           "group": "Panes",
           "id": "pane.zoom",
           "key": "Enter",
-          "mods": "ALT|SHIFT",
-          "requires": [],
-          "status": "configured"
-        }
-      }
-    },
-    {
-      "id": "review.toggle",
-      "targets": {
-        "iterm2-mac": {
-          "id": "review.toggle",
-          "chord": "",
-          "status": "unsupported",
-          "description": "reviewr is a Herdr plugin; iTerm2 has no Herdr panes to host it",
-          "requires": []
-        },
-        "wezterm-mac": {
-          "bindings": [
-            {
-              "key": "v",
-              "mods": "CMD|SHIFT"
-            }
-          ],
-          "chord": "⇧⌘V",
-          "description": "Toggle the reviewr diff pane (Herdr plugin)",
-          "group": "Panes",
-          "id": "review.toggle",
-          "key": "v",
-          "mods": "CMD|SHIFT",
-          "requires": [],
-          "status": "configured"
-        },
-        "wezterm-windows": {
-          "bindings": [
-            {
-              "key": "v",
-              "mods": "ALT|SHIFT"
-            }
-          ],
-          "chord": "Alt+Shift+V",
-          "description": "Toggle the reviewr diff pane (Herdr plugin)",
-          "group": "Panes",
-          "id": "review.toggle",
-          "key": "v",
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"

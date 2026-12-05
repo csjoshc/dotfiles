@@ -237,7 +237,7 @@ class WslReport(unittest.TestCase):
             self.assertFalse((home / ".local/state/dotfiles/applied.json").exists())
 #
     def test_runtime_components_report_against_the_real_distro(self):
-        """Report Python tooling, the Herdr prerequisite, and the optional Reviewr plugin."""
+        """Report Python tooling and the Herdr prerequisite."""
         impact = load_impact()
         with tempfile.TemporaryDirectory(prefix="dt Linux home ") as temporary:
             home = Path(temporary)
@@ -251,7 +251,7 @@ class WslReport(unittest.TestCase):
             manifest = home / "dt-fixture.json"
             env = self.report_env(home, manifest, "/usr/bin:/bin")
             registry = real_manifest()
-            names = {"python-tooling", "herdr-runtime", "herdr-reviewr"}
+            names = {"python-tooling", "herdr-runtime"}
             manifest.write_text(json.dumps({"components": [c for c in registry["components"] if c["id"] in names]}),
                                 encoding="utf-8")
             install = ('set -euo pipefail; REPO=$1; DRY=0; STAMP=test; INCOMPLETE=0; '
@@ -272,23 +272,12 @@ class WslReport(unittest.TestCase):
             self.assertEqual(components["herdr-runtime"]["state"], "drift")
             self.assertIn("herdr", components["herdr-runtime"]["check_output"])
             self.assertIn("upstream instructions", components["herdr-runtime"]["hint"])
-            # reviewr is an opt-in manual install: absent means skip, not drift.
-            self.assertEqual(components["herdr-reviewr"]["state"], "skip")
 #
             # On Linux apply only re-runs the check (issue #293: dt up downloads nothing), then ok.
             result = subprocess.run([str(dt_link), "up", "python-tooling", "--yes", "python-tooling"],
                                     env=env, cwd=home, capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(plan()["python-tooling"]["state"], "ok")
-#
-            # An installed plugin at the wrong commit drifts and names the reinstall command.
-            plugins = home / ".config/herdr/plugins.json"
-            plugins.parent.mkdir(parents=True)
-            plugins.write_text(json.dumps([{"plugin_id": "persiyanov.reviewr",
-                                            "source": {"resolved_commit": "0" * 40}}]))
-            reviewr = plan()["herdr-reviewr"]
-            self.assertEqual(reviewr["state"], "drift")
-            self.assertIn("herdr plugin install", reviewr["check_output"])
             impact.report_reads(ROOT, repo)
 
 
