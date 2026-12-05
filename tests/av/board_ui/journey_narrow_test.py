@@ -1,7 +1,8 @@
-"""The board in a narrow window, at 375 px, with the text zoomed and with long text, in a real
+"""The board in a narrow window, at 375 px, with the text zoomed, in a real
 Chrome driven by agent-browser: no sideways scroll of the page itself, every column and every
-control reachable, touch-sized targets, a drawer that fills the window, dialogs that fit, long
-unbroken text that widens nothing, and the drawer width following the window.
+control reachable, touch-sized targets, a drawer that fills the window, dialogs that fit, and
+the drawer width following the window. The long-text test that creates a bead is
+journey_narrow_mutating_test's, on a per-test seed.
 The seeded board and the page come from this directory's conftest; agent-browser and the runtime's
 packages or the file skips."""
 
@@ -251,47 +252,6 @@ def test_dialogs_fit_at_375(board_at):
     wait_for(lambda: _there(page, "attention-panel"), "the attention panel")
     panel = _measured(page, "#attention-panel")
     assert 0 <= panel["left"] and panel["right"] <= _viewport_w(page) + 1, panel
-
-
-
-def test_long_text_widens_nothing(board_at, seeded, subtests):
-    """A 200-character title with no space, and a 500-character unbroken line in a description and
-    in an agent message: the card, the list row, the drawer and the feed stay in their place, at
-    1280 and at 375 px."""
-    seed = seeded()
-    north = seed.repos[0]
-    long_title = "x" * 200
-    long_line = "y" * 500
-    bead = north.tracker.bd.create(long_title)
-    north.tracker.bd.beads[bead]["description"] = long_line
-    from avlib import board as _board_mod
-
-    _board_mod.refresh(north.project)
-    tasks = _tasks()
-    view = next(v for v in tasks if v["id"] == bead)
-    page, _ = board_at()
-    for width in (1280, 375):
-        with subtests.test(f"at {width}"):
-            page("set", "viewport", str(width), "812")
-            _loaded(page, tasks)
-            card = _box(page, f"#card-{view['short']}")
-            column = _measured(page, ".col")
-            assert card is not None and card["right"] <= column["right"] + 1, (card, column)
-            assert card["scrollWidth"] <= card["clientWidth"] + 1, card
-            assert not _page_scrolls_sideways(page)
-
-            page("click", "#view-switch-list")
-            row = wait_for(lambda: _box(page, f"#row-{view['short']}"), "the list row")
-            assert row["scrollWidth"] <= row["clientWidth"] + 1, row
-            assert not _page_scrolls_sideways(page)
-            page("click", "#view-switch-board")
-
-            drawer = _open(page, view["short"])
-            box = _measured(page, ".board-drawer")
-            assert box["width"] <= _viewport_w(page) + 1, box
-            feed = _box(page, f"#{drawer}-activity")
-            assert feed is None or feed["scrollWidth"] <= feed["clientWidth"] + 1, feed
-            page("press", "Escape")
 
 
 

@@ -6,12 +6,19 @@ ArrowDown."""
 
 import json
 
+import pytest
 from board_ui_support import in_page as _in_page
 from board_ui_support import js as _js
 from board_ui_support import store_state as _state
 from board_ui_support import tasks as _tasks
 from board_waits import until
 from browser_support import wait_for
+
+
+@pytest.fixture()
+def seeded(read_only_seeded):
+    """The module's board: these tests only read it, so one build serves them all."""
+    return read_only_seeded
 
 
 def _steps(page, first: str, count: int) -> list[str]:

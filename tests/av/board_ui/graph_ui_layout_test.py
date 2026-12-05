@@ -21,6 +21,12 @@ from browser_support import wait_for
 THEMES = ("dark", "light")
 
 
+@pytest.fixture()
+def seeded(read_only_seeded):
+    """The module's board: these tests only read it, so one build serves them all."""
+    return read_only_seeded
+
+
 def _graph(board_at):
     page, seed = board_at("view=graph&graph-done=1")
     page("set", "viewport", "1280", "800")

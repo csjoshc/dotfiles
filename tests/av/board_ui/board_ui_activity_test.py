@@ -207,10 +207,10 @@ def test_new_activity_jumps_to_the_newest(board_at, seeded):
     assert not _js(page, "!!document.querySelector('.feed-new')")
 
 
-def test_an_empty_feed_says_so(board_at, seeded):
-    seed = seeded()
+def test_an_empty_feed_says_so(board_at_readonly, read_only_seeded):
+    seed = read_only_seeded()
     ready = _view(seed, "ready")
-    page, root = _open(board_at, ready)
+    page, root = _open(board_at_readonly, ready)
     wait_for(
         lambda: (
             "No activity yet"
@@ -407,10 +407,10 @@ def test_the_reply_box_grows_and_shrinks(board_at, seeded):
     )
 
 
-def test_a_reply_over_the_cap_says_so(board_at, seeded):
-    seed = seeded()
+def test_a_reply_over_the_cap_says_so(board_at_readonly, read_only_seeded):
+    seed = read_only_seeded()
     working = _view(seed, "working")
-    page, root = _open(board_at, working)
+    page, root = _open(board_at_readonly, working)
     text = "x" * 10_005
     area = _fill_reply(page, root, text)
     over = f"#{root}-reply .reply-over"
@@ -422,10 +422,10 @@ def test_a_reply_over_the_cap_says_so(board_at, seeded):
     assert len(page("get", "value", area)["value"]) == 10_005
 
 
-def test_a_reply_draft_survives_closing_the_drawer(board_at, seeded):
-    seed = seeded()
+def test_a_reply_draft_survives_closing_the_drawer(board_at_readonly, read_only_seeded):
+    seed = read_only_seeded()
     working = _view(seed, "working")
-    page, root = _open(board_at, working)
+    page, root = _open(board_at_readonly, working)
     area = _fill_reply(page, root, "a draft to keep")
     _dispatch(page, {"type": "closeDrawer"})
     wait_for(lambda: not _in_page(page, root), "the drawer to close")
@@ -506,21 +506,21 @@ def test_a_refused_reply_keeps_the_text(board_at, seeded):
     assert page("get", "value", area)["value"] == text
 
 
-def test_reply_is_one_line_where_the_state_offers_none(board_at, seeded):
+def test_reply_is_one_line_where_the_state_offers_none(board_at_readonly, read_only_seeded):
     """A task whose state takes no reply draws no box: one line in its place says why."""
-    seed = seeded()
+    seed = read_only_seeded()
     done = _view(seed, "done")
     assert not any(action["verb"] == "reply" for action in done["actions"])
-    page, root = _open(board_at, done)
+    page, root = _open(board_at_readonly, done)
     said = wait_for(lambda: _js(page, f"document.querySelector('#{root}-reply .reply-none')?.textContent"), "the line")
     assert "Done" in said and "reply" in said.lower()
     assert _js(page, f"document.querySelectorAll('#{root}-reply textarea, #{root}-reply button').length") == 0
 
 
-def test_opening_at_reply_focuses_the_box(board_at, seeded):
-    seed = seeded()
+def test_opening_at_reply_focuses_the_box(board_at_readonly, read_only_seeded):
+    seed = read_only_seeded()
     working = _view(seed, "working")
-    page, _ = board_at(f"task={working['uid']}&part=reply")
+    page, _ = board_at_readonly(f"task={working['uid']}&part=reply")
     area = f"#drawer-{working['short']}-reply .reply-text"
     wait_for(
         lambda: _js(page, f"document.activeElement === document.querySelector({json.dumps(area)})"),

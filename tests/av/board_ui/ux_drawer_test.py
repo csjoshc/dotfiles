@@ -7,11 +7,18 @@ The seeded board and the page come from this directory's conftest.
 
 import json
 
+import pytest
 from board_ui_support import js as _js
 from board_ui_support import tasks as _tasks
 from browser_support import wait_for
 
 WIDE, HIGH = "1280", "800"
+
+
+@pytest.fixture()
+def seeded(read_only_seeded):
+    """The module's board: these tests only read it, so one build serves them all."""
+    return read_only_seeded
 
 
 def _view(bead: str) -> dict:

@@ -91,9 +91,9 @@ def test_a_long_title_wraps_to_two_lines_and_the_tag_sits_under_it(board_at, see
 
 
 @pytest.mark.board_smoke
-def test_beside_the_drawer_each_column_keeps_its_width_and_the_board_scrolls(board_at, seeded):
-    seed = seeded()
-    page, _ = board_at()
+def test_beside_the_drawer_each_column_keeps_its_width_and_the_board_scrolls(board_at_readonly, read_only_seeded):
+    seed = read_only_seeded()
+    page, _ = board_at_readonly()
     _desktop(page)
     _open(page, _view(seed, "ready")["short"])
     for col in COLUMNS:
@@ -125,8 +125,8 @@ def test_each_column_scrolls_on_its_own_under_its_head(board_at):
 
 
 
-def test_epic_lanes_share_one_sticky_row_of_heads_and_each_folds(board_at):
-    page, _ = board_at("group=epic")
+def test_epic_lanes_share_one_sticky_row_of_heads_and_each_folds(board_at_readonly):
+    page, _ = board_at_readonly("group=epic")
     _desktop(page)
     wait_for(lambda: _js(page, "document.querySelectorAll('.lane').length") > 1, "the lanes")
     assert _js(page, "document.querySelectorAll('.col-head').length") == len(COLUMNS)
@@ -145,9 +145,9 @@ def test_epic_lanes_share_one_sticky_row_of_heads_and_each_folds(board_at):
 
 
 
-def test_a_selection_with_no_chain_draws_no_bar_and_dims_nothing(board_at, seeded):
-    seed = seeded()
-    page, _ = board_at()
+def test_a_selection_with_no_chain_draws_no_bar_and_dims_nothing(board_at_readonly, read_only_seeded):
+    seed = read_only_seeded()
+    page, _ = board_at_readonly()
     _desktop(page)
     view = _view(seed, "working")
     assert not view["needs"] and not view["dependents"], view
@@ -158,9 +158,9 @@ def test_a_selection_with_no_chain_draws_no_bar_and_dims_nothing(board_at, seede
 
 
 
-def test_the_bar_stays_in_the_board_and_dimmed_text_keeps_its_contrast(board_at, seeded):
-    seed = seeded()
-    page, _ = board_at()
+def test_the_bar_stays_in_the_board_and_dimmed_text_keeps_its_contrast(board_at_readonly, read_only_seeded):
+    seed = read_only_seeded()
+    page, _ = board_at_readonly()
     _desktop(page)
     _open(page, _view(seed, "ready")["short"])
     wait_for(lambda: _in_page(page, "selection-bar"), "the selection bar")
@@ -182,9 +182,9 @@ def test_the_bar_stays_in_the_board_and_dimmed_text_keeps_its_contrast(board_at,
 
 
 
-def test_the_summary_opens_beside_its_card(board_at, seeded):
-    seed = seeded()
-    page, _ = board_at()
+def test_the_summary_opens_beside_its_card(board_at_readonly, read_only_seeded):
+    seed = read_only_seeded()
+    page, _ = board_at_readonly()
     _desktop(page)
     for state in ("ready", "working", "needs_you"):
         view = _view(seed, state)
@@ -201,8 +201,8 @@ def test_the_summary_opens_beside_its_card(board_at, seeded):
 
 
 
-def test_done_says_one_caption_that_agrees_with_its_count(board_at):
-    page, _ = board_at()
+def test_done_says_one_caption_that_agrees_with_its_count(board_at_readonly):
+    page, _ = board_at_readonly()
     _desktop(page)
     wait_for(lambda: _in_page(page, "col-done-fold"), "Done's fold")
     count = int(_js(page, "document.querySelector('#col-done-head .col-count').textContent"))
@@ -227,9 +227,9 @@ def test_an_empty_board_says_what_a_task_is(board_at):
 
 
 
-def test_a_refusal_toast_is_one_short_line_in_the_errors_colours(board_at, seeded):
-    seed = seeded()
-    page, _ = board_at()
+def test_a_refusal_toast_is_one_short_line_in_the_errors_colours(board_at_readonly, read_only_seeded):
+    seed = read_only_seeded()
+    page, _ = board_at_readonly()
     _desktop(page)
     view = _view(seed, "ready")
     said = "Nothing started: codex cannot start here: codex is not installed."
@@ -267,9 +267,9 @@ def _meta(page, short: str) -> dict:
     )
 
 
-def test_a_card_shows_its_title_over_its_marks(board_at, seeded):
-    seed = seeded()
-    page, _ = board_at()
+def test_a_card_shows_its_title_over_its_marks(board_at_readonly, read_only_seeded):
+    seed = read_only_seeded()
+    page, _ = board_at_readonly()
     _desktop(page)
     for state in ("waiting", "held", "failed", "stopped", "working", "in_review"):
         view = _view(seed, state)

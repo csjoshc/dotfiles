@@ -6,6 +6,7 @@ conftest; agent-browser and the runtime's packages or the file skips."""
 
 import json
 
+import pytest
 from board_ui_support import js as _js
 from browser_support import wait_for
 from ui_shell_shots import start
@@ -15,6 +16,12 @@ CLUSTER = ["av-theme", "av-help", "zoom-out", "zoom-reset", "zoom-in", "av-fold"
 # Every control of the header's row: its top and bottom, and whether it is drawn.
 ROW = """[...document.querySelectorAll("#av-bar button")].filter((b) => b.checkVisibility())
   .map((b) => { const r = b.getBoundingClientRect(); return [b.id, Math.round(r.top), Math.round(r.bottom)] })"""
+
+
+@pytest.fixture()
+def seeded(read_only_seeded):
+    """The module's board: these tests only read it, so one build serves them all."""
+    return read_only_seeded
 
 
 def _ids(page, selector: str) -> list:
