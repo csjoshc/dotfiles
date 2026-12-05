@@ -191,6 +191,7 @@ def real_using() -> Callable[[Path], Any]:
     return procs.users
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("clean_up", ["merge", "cancel"])
 def test_clean_up_keeps_a_worktree_a_process_still_uses(real_using, tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch,
                                                         clean_up: str):

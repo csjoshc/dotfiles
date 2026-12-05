@@ -98,6 +98,7 @@ def test_a_confirmed_merge_runs_the_one_merge_call_for_the_shown_number(repo: Re
     # In the project, each under a timeout, the merge call once and after both checks.
     assert repo.calls[:2] == [(repo.project, FETCH, 30), (repo.project, CONTAINS, 15)]
     assert repo.merges() == [MERGE_CALL]
+    assert repo._merge_at == 2, "the merge ran between the two checks and whatever followed them"
     assert repo.reads == [7]
     # The merge call leaves the tracker as it is: the refresh closes the task once gh lists the pull as merged.
     assert repo.bd.beads[repo.task]["status"] == "open"

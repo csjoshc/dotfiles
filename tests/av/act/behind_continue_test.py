@@ -4,35 +4,15 @@ runs, acp and gh in memory over the fake tracker. Pure: no process starts."""
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from act_support import Agents, Host, Tracker, opened
 from avlib import acp, act, codex, pulls
-from avlib.act import landing as landing_mod
 from behind_support import RESUMED, TEXT, behind, filed, mark, merge, pull, shown, started, stopped
 
 pytestmark = pytest.mark.pure
 
 
-
-
-@pytest.fixture(autouse=True)
-def shared_merge(monkeypatch: pytest.MonkeyPatch, host: Host) -> None:
-    """The shared managed merge would run git and gh; the host's merge call stands in for it."""
-    def merge(project: Path, pr: str, base: str | None = None, head: str | None = None,
-              repo: str | None = None) -> object:
-        if host.merge_timeout:
-            return SimpleNamespace(merged=False, said=f"gh did not answer within 180 seconds: it is not known "
-                                     f"whether pull request #{pr} merged. Check it before trying again")
-        if host.merge_refused:
-            return SimpleNamespace(merged=False, said=host.merge_refused.strip())
-        for known in host.pulls:
-            if known["number"] == int(pr):
-                known["state"] = "MERGED"
-        return type("Result", (), {"merged": True, "said": f"Merged pull request #{pr}"})()
-
-    monkeypatch.setattr(landing_mod.managed_merge, "merge", merge)
 
 
 @pytest.fixture()

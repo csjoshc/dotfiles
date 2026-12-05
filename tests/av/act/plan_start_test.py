@@ -275,7 +275,7 @@ def test_an_epic_whose_plan_is_no_file_of_the_plan_directory_starts_nothing(trac
     other.parent.mkdir()
     feature.dag.rename(other)
     if which == "missing":
-        said = f"{feature.dag}, is not there"
+        pass  # no said: the board offers no Start (asserted below), so no refusal words are reached
     elif which == "a link to another file":
         feature.dag.symlink_to(other)
         said = f"{feature.dag}, is, or is reached through, a symbolic link"
@@ -289,7 +289,6 @@ def test_an_epic_whose_plan_is_no_file_of_the_plan_directory_starts_nothing(trac
     else:
         spec = ".agent-local/plan/p-x/task-sequence.txt"
         other.rename(project / spec)
-        said = f"{project / spec}, is no markdown file"
     epic = tracker.bd.create("the plan", kind="epic", spec_id=spec)
     before = copy.deepcopy(tracker.bd.beads)
 

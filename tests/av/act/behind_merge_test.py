@@ -1,42 +1,22 @@
 """act/behind.py at a merge: which live tasks are told of it and which are marked behind,
 and a merge that did not merge telling no one. `host` keeps runs, acp and gh in memory over
-the fake tracker; the shared helpers and the managed-merge stand-in are in behind_support.py
-and this file's fixtures. Pure: no process starts."""
+the fake tracker; the shared helpers are in behind_support.py
+and this file's fixtures, and the managed merge stands in on the host. Pure: no process starts."""
 
 import json
 import threading
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from act_support import NOW, Host, Tracker, opened, shown_view
 from avlib import acp, act, board, codex, deliver, pulls, render, runs
 from avlib import tracker as avlib_tracker
-from avlib.act import landing as landing_mod
 from behind_support import ODD, RESUMED, TEXT, filed, mark, merge, pull, shown, started, stopped
 from fake_bd import FakeBd, answer_reads, answer_writes
 
 pytestmark = pytest.mark.pure
 
 
-
-
-@pytest.fixture(autouse=True)
-def shared_merge(monkeypatch: pytest.MonkeyPatch, host: Host) -> None:
-    """The shared managed merge would run git and gh; the host's merge call stands in for it."""
-    def merge(project: Path, pr: str, base: str | None = None, head: str | None = None,
-              repo: str | None = None) -> object:
-        if host.merge_timeout:
-            return SimpleNamespace(merged=False, said=f"gh did not answer within 180 seconds: it is not known "
-                                     f"whether pull request #{pr} merged. Check it before trying again")
-        if host.merge_refused:
-            return SimpleNamespace(merged=False, said=host.merge_refused.strip())
-        for known in host.pulls:
-            if known["number"] == int(pr):
-                known["state"] = "MERGED"
-        return type("Result", (), {"merged": True, "said": f"Merged pull request #{pr}"})()
-
-    monkeypatch.setattr(landing_mod.managed_merge, "merge", merge)
 
 
 @pytest.fixture()
