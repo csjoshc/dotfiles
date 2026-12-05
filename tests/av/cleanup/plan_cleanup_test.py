@@ -9,6 +9,7 @@ worktree runs.make_at cuts, onto which the drive landed the commit pull 7 holds,
 The agent a Start starts is in memory (`host`).
 """
 
+import copy
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -98,77 +99,81 @@ def test_a_merged_plan_leaves_nothing_behind(world: SimpleNamespace):
     assert git(project, "branch", "--list", world.beside_branch) != ""
 
 
-# @pytest.mark.parametrize("names_main", ["the run", "the run and the DAG"])
-# def test_a_plan_whose_run_names_main_keeps_main_here_and_on_origin(world: SimpleNamespace, names_main: str):
-#     made, project = plan(world), world.project
-#     # A run record is metadata any local process can write, and a DAG a file: one names main, or both do.
-#     world.bd.run(["bd", "update", made.epic, "--set-metadata", "av_branch=main"])
-#     if names_main == "the run and the DAG":
-#         (project / DAG).write_text(f"Feature-Worktree: {made.worktree}\nFeature-Branch: main\n")
-#     before = primary(world)
-#
-#     answer = act.merge(project, made.epic, 7, world.ticket)
-#
-#     assert answer.done, answer.said
-#     assert "Nothing was deleted on origin: 'main' is not the task's branch" in answer.said
-#     assert primary(world) == before and on_origin(world, "main") != ""
-#     # The plan's own branch is not the one the run named: it stays too, here and on origin.
-#     assert git(project, "branch", "--list", BRANCH) != "" and on_origin(world, BRANCH) != ""
+@pytest.mark.parametrize("names_main", ["the run", "the run and the DAG"])
+def test_a_plan_whose_run_names_main_keeps_main_here_and_on_origin(world: SimpleNamespace, names_main: str):
+    made, project = plan(world), world.project
+    # A run record is metadata any local process can write, and a DAG a file: one names main, or both do.
+    world.bd.run(["bd", "update", made.epic, "--set-metadata", "av_branch=main"])
+    if names_main == "the run and the DAG":
+        (project / DAG).write_text(f"Feature-Worktree: {made.worktree}\nFeature-Branch: main\n")
+    before = primary(world)
+
+    answer = act.merge(project, made.epic, 7, world.ticket)
+
+    assert answer.done, answer.said
+    assert "Nothing was deleted on origin: 'main' is not the task's branch" in answer.said
+    assert primary(world) == before and on_origin(world, "main") != ""
+    # The plan's own branch is not the one the run named: it stays too, here and on origin.
+    assert git(project, "branch", "--list", BRANCH) != "" and on_origin(world, BRANCH) != ""
 
 
-# def test_a_plan_on_main_in_another_case_keeps_main(world: SimpleNamespace):
-#     made, project = plan(world), world.project
-#     # The DAG and the run both name `Main`. A file system that ignores letter case holds that as main, and git
-#     # there deletes main by that name.
-#     (project / DAG).write_text(f"Feature-Worktree: {made.worktree}\nFeature-Branch: Main\n")
-#     world.bd.run(["bd", "update", made.epic, "--set-metadata", "av_branch=Main"])
-#     before = primary(world)
-#
-#     answer = act.merge(project, made.epic, 7, world.ticket)
-#
-#     assert answer.done, answer.said
-#     # The DAG vouches for no branch, so none is deleted: main is here where it was, and origin still has it.
-#     assert git(project, "branch", "--list", "main") != "", answer.said
-#     assert primary(world) == before and on_origin(world, "main") != ""
-#     assert "its branch Main was kept" in answer.said and "Nothing was deleted on origin: 'Main' is not the task's branch" in answer.said
-#     # The branch the plan's drive worked on is not the one named: it stays too, here and on origin.
-#     assert git(project, "branch", "--list", BRANCH) != "" and on_origin(world, BRANCH) != ""
+
+def test_a_plan_on_main_in_another_case_keeps_main(world: SimpleNamespace):
+    made, project = plan(world), world.project
+    # The DAG and the run both name `Main`. A file system that ignores letter case holds that as main, and git
+    # there deletes main by that name.
+    (project / DAG).write_text(f"Feature-Worktree: {made.worktree}\nFeature-Branch: Main\n")
+    world.bd.run(["bd", "update", made.epic, "--set-metadata", "av_branch=Main"])
+    before = primary(world)
+
+    answer = act.merge(project, made.epic, 7, world.ticket)
+
+    assert answer.done, answer.said
+    # The DAG vouches for no branch, so none is deleted: main is here where it was, and origin still has it.
+    assert git(project, "branch", "--list", "main") != "", answer.said
+    assert primary(world) == before and on_origin(world, "main") != ""
+    assert "its branch Main was kept" in answer.said and "Nothing was deleted on origin: 'Main' is not the task's branch" in answer.said
+    # The branch the plan's drive worked on is not the one named: it stays too, here and on origin.
+    assert git(project, "branch", "--list", BRANCH) != "" and on_origin(world, BRANCH) != ""
 
 
-# def test_a_plan_on_main_in_another_case_is_not_started(world: SimpleNamespace, host: Host):
-#     project, worktree = world.project, world.project / ".worktrees" / "p-x"
-#     (project / DAG).parent.mkdir(parents=True)
-#     (project / DAG).write_text(f"Feature-Worktree: {worktree}\nFeature-Branch: Main\n")
-#     epic = world.bd.create("the plan", kind="epic", spec_id=DAG)
-#     # A file system that ignores letter case holds a branch `Main` as main. After a gc main is in packed-refs
-#     # alone, so no file of that name stands in git's way: it makes the branch, and reads main from it.
-#     git(project, "pack-refs", "--all")
-#     before = (copy.deepcopy(world.bd.beads), refs(project), git(project, "worktree", "list", "--porcelain"))
-#
-#     answer = act.step(project, "start", epic)
-#
-#     said = "Nothing started: the Feature-Branch its DAG names, Main, is origin's default branch, main, in another case."
-#     assert (answer.done, answer.said) == (False, said)
-#     # No agent, no worktree, no branch, and nothing set on the epic: main is the one branch of its name, where it was.
-#     assert host.agents == {} and not worktree.exists()
-#     assert (world.bd.beads, refs(project), git(project, "worktree", "list", "--porcelain")) == before
+
+def test_a_plan_on_main_in_another_case_is_not_started(world: SimpleNamespace, host: Host):
+    project, worktree = world.project, world.project / ".worktrees" / "p-x"
+    (project / DAG).parent.mkdir(parents=True)
+    (project / DAG).write_text(f"Feature-Worktree: {worktree}\nFeature-Branch: Main\n")
+    epic = world.bd.create("the plan", kind="epic", spec_id=DAG)
+    # A file system that ignores letter case holds a branch `Main` as main. After a gc main is in packed-refs
+    # alone, so no file of that name stands in git's way: it makes the branch, and reads main from it.
+    git(project, "pack-refs", "--all")
+    before = (copy.deepcopy(world.bd.beads), refs(project), git(project, "worktree", "list", "--porcelain"))
+
+    answer = act.step(project, "start", epic)
+
+    said = "Nothing started: the Feature-Branch its DAG names, Main, is origin's default branch, main, in another case."
+    assert (answer.done, answer.said) == (False, said)
+    # No agent, no worktree, no branch, and nothing set on the epic: main is the one branch of its name, where it was.
+    assert host.agents == {} and not worktree.exists()
+    assert (world.bd.beads, refs(project), git(project, "worktree", "list", "--porcelain")) == before
 
 
-# def test_a_cancel_follows_no_link_where_the_plans_worktree_was(world: SimpleNamespace):
-#     made, project = plan(world), world.project
-#     # A worktree of the project's outside its worktrees directory, and a link to it where a plan's would be. The
-#     # epic's run names the link, as a run record any local process wrote can.
-#     outside, link = project.parent / "outside", project / ".worktrees" / "link"
-#     git(project, "worktree", "add", "--quiet", "-b", "csjoshc/outside", str(outside))
-#     link.symlink_to(outside)
-#     world.bd.run(["bd", "update", made.epic, "--set-metadata", f"av_worktree={link}", "--set-metadata", "av_branch=csjoshc/outside"])
-#     del world.bd.beads[made.epic]["external_ref"]  # no pull request is open on it: the Cancel has none to close
-#     listed = git(project, "worktree", "list", "--porcelain")
-#
-#     answer = act.step(project, "cancel", made.epic)
-#
-#     # The plan is cancelled, and its teardown removed nothing by way of the link: the worktree it stands for is there.
-#     assert answer.done, answer.said
-#     assert f"Nothing was removed: {link} is, or is reached through, a symbolic link." in answer.said
-#     assert git(project, "worktree", "list", "--porcelain") == listed and (outside / "page.txt").is_file() and link.is_symlink()
-#     assert made.worktree.is_dir() and git(project, "branch", "--list", "csjoshc/outside") != ""
+
+def test_a_cancel_follows_no_link_where_the_plans_worktree_was(world: SimpleNamespace):
+    made, project = plan(world), world.project
+    # A worktree of the project's outside its worktrees directory, and a link to it where a plan's would be. The
+    # epic's run names the link, as a run record any local process wrote can.
+    outside, link = project.parent / "outside", project / ".worktrees" / "link"
+    git(project, "worktree", "add", "--quiet", "-b", "csjoshc/outside", str(outside))
+    link.symlink_to(outside)
+    world.bd.run(["bd", "update", made.epic, "--set-metadata", f"av_worktree={link}", "--set-metadata", "av_branch=csjoshc/outside"])
+    del world.bd.beads[made.epic]["external_ref"]  # no pull request is open on it: the Cancel has none to close
+    listed = git(project, "worktree", "list", "--porcelain")
+
+    answer = act.step(project, "cancel", made.epic)
+
+    # The plan is cancelled, and its teardown removed nothing by way of the link: the worktree it stands for is there.
+    assert answer.done, answer.said
+    assert f"Nothing was removed: {link} is, or is reached through, a symbolic link." in answer.said
+    assert git(project, "worktree", "list", "--porcelain") == listed and (outside / "page.txt").is_file() and link.is_symlink()
+    assert made.worktree.is_dir() and git(project, "branch", "--list", "csjoshc/outside") != ""
+

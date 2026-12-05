@@ -20,7 +20,7 @@ from avlib import act
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from git_support import git  # noqa: E402
+from git_support import commit, git  # noqa: E402
 
 # Each test makes three repositories and a merge through real git: over a second.
 pytestmark = pytest.mark.slow
@@ -64,19 +64,20 @@ def test_the_clean_up_leaves_nothing_of_the_task_behind(world: SimpleNamespace):
     assert world.bd.beads[world.task]["status"] == "closed"
 
 
-# def test_a_branch_pushed_again_after_the_merge_stays_on_origin(world: SimpleNamespace):
-#     # Another commit reached origin's branch after the merge call: the pull's head is no longer its tip.
-#     def pushed_again() -> None:
-#         git(world.github, "fetch", "--quiet", "origin", world.branch)
-#         git(world.github, "switch", "--quiet", "-c", "late", "FETCH_HEAD")
-#         commit(world.github, "late.txt", "after the merge\n")
-#         git(world.github, "push", "--quiet", "origin", f"late:{world.branch}")
-#
-#     world.after_merge = pushed_again
-#
-#     answer = act.merge(world.project, world.task, 7, world.ticket)
-#
-#     assert answer.done
-#     assert f"The branch {world.branch} was not deleted on origin: it holds commits pushed after the merge." in answer.said
-#     tip = on_origin(world, world.branch).split()[0]
-#     assert tip != world.head and git(world.github, "rev-parse", "late") == tip
+def test_a_branch_pushed_again_after_the_merge_stays_on_origin(world: SimpleNamespace):
+    # Another commit reached origin's branch after the merge call: the pull's head is no longer its tip.
+    def pushed_again() -> None:
+        git(world.github, "fetch", "--quiet", "origin", world.branch)
+        git(world.github, "switch", "--quiet", "-c", "late", "FETCH_HEAD")
+        commit(world.github, "late.txt", "after the merge\n")
+        git(world.github, "push", "--quiet", "origin", f"late:{world.branch}")
+
+    world.after_merge = pushed_again
+
+    answer = act.merge(world.project, world.task, 7, world.ticket)
+
+    assert answer.done
+    assert f"The branch {world.branch} was not deleted on origin: it holds commits pushed after the merge." in answer.said
+    tip = on_origin(world, world.branch).split()[0]
+    assert tip != world.head and git(world.github, "rev-parse", "late") == tip
+
