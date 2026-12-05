@@ -175,6 +175,7 @@ def test_terminal_runner_dispatches_one_file(scoped, runner, file, status, secti
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="only a Mac is missing the app; another OS never has it")
 def test_one_app_test_file_without_the_app_is_a_note_that_only_strict_fails():
+    # link-ok: wezterm's own runner reports that file; running it here tests the reporting, not the file
     plain = one_file(WEZTERM, "wezterm/tests/links_test.lua", WEZTERM_BIN="/nonexistent/wezterm", WEZTERM_TEST_STRICT="0")
     assert (plain.returncode, "== links: skipped (no WezTerm app" in plain.stdout) == (0, True), plain.stdout
     strict = one_file(WEZTERM, "wezterm/tests/links_test.lua", WEZTERM_BIN="/nonexistent/wezterm", WEZTERM_TEST_STRICT="1")

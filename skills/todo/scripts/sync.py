@@ -21,6 +21,12 @@ import plan_io
 from plan_io import Change, Facts, Record, Result, Stage, Ticket, TodoError
 from pull_gate import landing_digest, pull_merged
 
+# lib/ beside skills/ holds the one copy of the close reasons the board reads back; skills/ may not import av.
+_LIB = str(Path(__file__).resolve().parents[3] / "lib")
+if _LIB not in sys.path:
+    sys.path.insert(0, _LIB)
+import plan_reasons  # noqa: E402  # link-ok: /todo and the board share one copy of these close reasons
+
 # The close reason a bead leaves when its ticket is taken out of the plan's task sequence.
 REMOVED = "removed from the task sequence"
 # Where the plan's ticket files live: a child of the epic with any other spec is a stranger's and is left.
@@ -28,11 +34,10 @@ TICKETS = ".agent-local/tickets/"
 # The note a failed ticket's bead gets when the one `record` wrote did not reach it: the reason was
 # in that note alone, and the ticket keeps only its Stage.
 NO_REASON = "the reason never reached this task; its ticket's Stage is FAILED"
-# The close reason a cancelled ticket's bead is left with; its ticket's Cancelled-Reason follows it.
-PLAN_CANCEL = "Cancelled by the plan: "
-# The close reason a completed spike's bead is left with. The board's copy of these words, which
-# turns a closed spike's card into its answer, lives in av/avlib/board/plans.py.
-SPIKE_ANSWERED = "Spike answered: "
+# The close reasons a cancelled ticket's and a completed spike's beads are left with: the one
+# copy in lib/ that the board reads back.
+PLAN_CANCEL = plan_reasons.PLAN_CANCEL
+SPIKE_ANSWERED = plan_reasons.SPIKE_ANSWERED
 
 
 def tracker(project: Path) -> Any:

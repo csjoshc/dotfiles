@@ -1,5 +1,5 @@
-"""`av board`: the rules a feature adds from a module of its own (`board/state.py`'s `LABELS` and
-`OFFERS`, `board/plans.py` and `board/reviews.py`), the board's public reads (`state_word`, `plan_of`,
+"""`av board`: the rules a feature adds from a module of its own (`state`'s `LABELS` and
+`OFFERS`, `plans` and `reviews`), the board's public reads (`state_word`, `plan_of`,
 `task_kept`, `export`, `attended`), and the `reviews` key `shape` answers. Pure."""
 
 
@@ -9,7 +9,6 @@ from pathlib import Path
 
 import pytest
 from avlib import acp, act, board, pulls
-from avlib.board import plans, reviews
 from board_support import _every_state, _issue, _shape, _started
 from fake_bd import answer_reads
 
@@ -72,9 +71,9 @@ def test_offer_rules_are_a_chain(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_a_rule_modules_action_joins_the_boards_actions(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setitem(plans.ACTIONS, "plan_step", ("Plan step", "What a press on it does."))
+    monkeypatch.setitem(board.plans.ACTIONS, "plan_step", ("Plan step", "What a press on it does."))
     # A second copy is loaded by path: panel.py and the package hold the real ACTIONS by name.
-    spec = importlib.util.spec_from_file_location(
+    spec = importlib.util.spec_from_file_location(  # link-ok: second-copy load is the behavior under test
         "board_state_second", Path(__file__).resolve().parents[2] / "av" / "avlib" / "board" / "state.py"
     )
     assert spec is not None and spec.loader is not None
@@ -111,7 +110,7 @@ def test_the_live_children_rule_is_plans_offers(monkeypatch: pytest.MonkeyPatch)
         ready=["p-epic"],
     )
     epic = next(i for i in data["issues"] if i["id"] == "p-epic")
-    assert board.state.OFFERS == (plans.offers, reviews.offers)
+    assert board.state.OFFERS == (board.plans.offers, board.reviews.offers)
     assert board.actions(epic, data) == ("cancel",)
     # With no rule in the chain the built-in answer stands: the rule that spoke is plans.offers.
     monkeypatch.setattr(board.state, "OFFERS", ())

@@ -185,8 +185,6 @@ def test_the_watcher_reads_agent_status_from_the_server(tmp_path: Path, monkeypa
 def test_two_writers_of_one_page_each_swap_in_a_whole_page(tmp_path: Path, monkeypatch):
     """The first writer's swap waits until the second's is done: with one shared temp name the
     second took the first's text away and the first swap found no file."""
-    from avlib.board import live
-
     page = tmp_path / "index.html"
     swapped = threading.Event()
     real = os.replace
@@ -206,7 +204,7 @@ def test_two_writers_of_one_page_each_swap_in_a_whole_page(tmp_path: Path, monke
 
     def write(text: str) -> None:
         try:
-            live._write(page, text)
+            board.live._write(page, text)
         except BaseException as error:  # noqa: BLE001 - the test reports what a writer raised
             errors.append(error)
 
