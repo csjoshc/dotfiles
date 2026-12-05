@@ -274,8 +274,7 @@ def test_disconnect_restores_local_provider_selection(tmp_path, monkeypatch):
     assert llm.main(["disconnect"]) == 0
     assert llm.read_endpoint(Path.home(), llm.URL) == llm.URL
     assert len(calls) == 1
-    parts = set(calls[0][0]) & {"codex.provider", "opencode.provider", "omp.provider"}
-    assert parts == {"codex.provider", "opencode.provider", "omp.provider"}
+    assert calls[0][0] == ["harness-apply", "codex.provider", "opencode.provider", "omp.provider"]
 
 
 def test_remote_status_reports_the_configured_unreachable_endpoint(tmp_path, monkeypatch, capsys):
