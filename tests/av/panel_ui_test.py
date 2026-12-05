@@ -12,6 +12,7 @@ from browser_support import (
     AGENT_BROWSER,
     box_is_open,
     comment_mode,
+    drag,
     wait_for,
 )
 
@@ -78,52 +79,56 @@ def test_the_comment_box_grows_to_forty_percent(show, page, tmp_path):
     assert is_about(box_height(page), two_rows)
 
 
-# def test_the_comment_box_shrinks_when_text_goes(show, page, tmp_path):
-#     page("set", "viewport", "1280", "800")
-#     open_doc(show, page, tmp_path)
-#     open_comment_box(page)
-#     two_rows = box_height(page)
-#     page("fill", COMMENT_BOX, "\n".join(f"line {n}" for n in range(30)))
-#     wait_for(lambda: box_height(page) > two_rows + 20, "the box to have grown")
-#     page("fill", COMMENT_BOX, "")
-#     wait_for(lambda: is_about(box_height(page), two_rows), "the box to shrink back to two rows")
+def test_the_comment_box_shrinks_when_text_goes(show, page, tmp_path):
+    page("set", "viewport", "1280", "800")
+    open_doc(show, page, tmp_path)
+    open_comment_box(page)
+    two_rows = box_height(page)
+    page("fill", COMMENT_BOX, "\n".join(f"line {n}" for n in range(30)))
+    wait_for(lambda: box_height(page) > two_rows + 20, "the box to have grown")
+    page("fill", COMMENT_BOX, "")
+    wait_for(lambda: is_about(box_height(page), two_rows), "the box to shrink back to two rows")
 
 
-# def test_the_default_width_scales_with_the_window(show, page, tmp_path):
-#     page("set", "viewport", "1280", "800")
-#     open_doc(show, page, tmp_path)
-#     # No width the user kept: 30% of the window, between 320 and 640 pixels.
-#     assert is_about(panel_width(page), 384), panel_width(page)
-#     page("set", "viewport", "1920", "800")
-#     wait_for(lambda: is_about(panel_width(page), 576), "the panel to scale with the window")
+
+def test_the_default_width_scales_with_the_window(show, page, tmp_path):
+    page("set", "viewport", "1280", "800")
+    open_doc(show, page, tmp_path)
+    # No width the user kept: 30% of the window, between 320 and 640 pixels.
+    assert is_about(panel_width(page), 384), panel_width(page)
+    page("set", "viewport", "1920", "800")
+    wait_for(lambda: is_about(panel_width(page), 576), "the panel to scale with the window")
 
 
-# def test_a_kept_width_still_wins(show, page, tmp_path):
-#     # red-first: exempt preservation: a kept width already wins before this change
-#     page("set", "viewport", "1280", "800")
-#     open_doc(show, page, tmp_path)
-#     # Released 300px from the window's right side, the edge keeps the panel that wide.
-#     drag(page, panel_edge(page), (980, 400))
-#     assert is_about(panel_width(page), 300), panel_width(page)
-#     page("set", "viewport", "1920", "800")
-#     wait_for(lambda: is_about(panel_width(page), 300), "the kept width to hold in a wider window")
-#     page("set", "viewport", "1280", "800")
-#     wait_for(lambda: is_about(panel_width(page), 300), "the kept width to hold back at 1280")
-#     page("reload")
-#     wait_for(lambda: is_about(panel_width(page), 300), "a reload to keep the width")
+
+def test_a_kept_width_still_wins(show, page, tmp_path):
+    # red-first: exempt preservation: a kept width already wins before this change
+    page("set", "viewport", "1280", "800")
+    open_doc(show, page, tmp_path)
+    # Released 300px from the window's right side, the edge keeps the panel that wide.
+    drag(page, panel_edge(page), (980, 400))
+    assert is_about(panel_width(page), 300), panel_width(page)
+    page("set", "viewport", "1920", "800")
+    wait_for(lambda: is_about(panel_width(page), 300), "the kept width to hold in a wider window")
+    page("set", "viewport", "1280", "800")
+    wait_for(lambda: is_about(panel_width(page), 300), "the kept width to hold back at 1280")
+    page("reload")
+    wait_for(lambda: is_about(panel_width(page), 300), "a reload to keep the width")
 
 
-# def test_enter_during_composition_does_not_send(show, page, tmp_path):
-#     open_doc(show, page, tmp_path)
-#     page("fill", "#av-input", "a half-typed message")
-#     enter = ("composing => document.querySelector(\"#av-input\")"
-#              ".dispatchEvent(new KeyboardEvent(\"keydown\", { key: \"Enter\", isComposing: composing }))")
-#     page("eval", f"({enter})(true)")
-#     # The composition's Enter is the IME's: the text waits, and nothing is filed.
-#     assert page("eval", 'document.querySelector("#av-input").value')["result"] == "a half-typed message"
-#     listed = lambda: "half-typed" in page("get", "text", "#av-entries")["text"]
-#     assert wait_for(listed, "nothing to be sent", seconds=1, fail=False) is None
-#     page("eval", f"({enter})(false)")
-#     wait_for(listed, "the message to be sent")
-#     wait_for(lambda: page("eval", 'document.querySelector("#av-input").value')["result"] == "",
-#              "the box to be empty once the message is sent")
+
+def test_enter_during_composition_does_not_send(show, page, tmp_path):
+    open_doc(show, page, tmp_path)
+    page("fill", "#av-input", "a half-typed message")
+    enter = ("composing => document.querySelector(\"#av-input\")"
+             ".dispatchEvent(new KeyboardEvent(\"keydown\", { key: \"Enter\", isComposing: composing }))")
+    page("eval", f"({enter})(true)")
+    # The composition's Enter is the IME's: the text waits, and nothing is filed.
+    assert page("eval", 'document.querySelector("#av-input").value')["result"] == "a half-typed message"
+    listed = lambda: "half-typed" in page("get", "text", "#av-entries")["text"]
+    assert wait_for(listed, "nothing to be sent", seconds=1, fail=False) is None
+    page("eval", f"({enter})(false)")
+    wait_for(listed, "the message to be sent")
+    wait_for(lambda: page("eval", 'document.querySelector("#av-input").value')["result"] == "",
+             "the box to be empty once the message is sent")
+

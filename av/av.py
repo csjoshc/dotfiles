@@ -690,7 +690,7 @@ def _is_av_server(pid: int) -> bool:
     if not argv:
         return False
     program, start = os.path.basename(argv[0]), 0
-    if program.startswith("python") and len(argv) > 1:  # `python /repo/av/av.py server run`
+    if program.lower().startswith("python") and len(argv) > 1:  # `python /repo/av/av.py server run`
         program, start = os.path.basename(argv[1]), 1
     # The words follow the program itself, never a later argument that merely spells them.
     return program in ("av", "av.py") and argv[start + 1 : start + 3] == ["server", "run"]
