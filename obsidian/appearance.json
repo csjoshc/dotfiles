@@ -9,5 +9,6 @@
   ],
   "monospaceFontFamily": "JetBrains Mono,JetBrainsMono Nerd Font,Menlo",
   "textFontFamily": "Charter",
-  "theme": "system"
+  "theme": "moonstone",
+  "showRibbon": true
 }
