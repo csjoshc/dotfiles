@@ -102,9 +102,6 @@ local fake = {
 	block = {
 		call = function(_, method, args)
 			if method == "process" then
-				if world.reviewing and world.reviewing[args.block_id] then
-					return { foreground = { name = "herdr-reviewr", pid = 7 } }
-				end
 				if world.prompt and world.prompt[args.block_id] then
 					return { foreground = { name = "zsh", pid = 8 }, ancestors = { { name = "login" } } }
 				end
@@ -556,24 +553,6 @@ case("the workspace list is in the palette only and is told which client asked",
 	assert(actions.workspace.title == "Switch Project Workspace")
 	run("workspace", "b")
 	same({ "layer nil true " .. POPUP .. "workspace s b client" })
-end)
-
-case("review opens reviewr on the worktree beside the pane", function()
-	world.helper.review = { cwd = "/repo", command = "reviewr-argv" }
-	run("review", "a")
-	same({ "helper review /work ", "split a horizontal nil true /repo reviewr-argv" })
-end)
-
-case("review pressed again closes the tab's review panes and opens nothing", function()
-	world.reviewing = { b = true }
-	run("review", "a")
-	same({ "block.close b " })
-end)
-
-case("review outside a git worktree does nothing", function()
-	world.helper.review = {}
-	run("review", "a")
-	same({ "helper review /work " })
 end)
 
 case("quick copy and open URL open the picker on the pressed pane", function()

@@ -327,10 +327,6 @@ def scenario(s: Session) -> None:
         if s.running("fresh") and until(lambda: s.focused() in s.running("fresh"), 2):
             step("cmd+w closes the pane", keys("cmd+w"), lambda: len(s.panes()) == count - 1, 8)
 
-    typed(f"cd {REPO}")
-    if step("shift+cmd+v opens reviewr on the worktree", keys("shift+cmd+v"), lambda: s.running("herdr-reviewr"), 8):
-        step("shift+cmd+v again closes it", keys("shift+cmd+v"), lambda: not s.running("herdr-reviewr"), 8)
-
     # A `done` record: the watcher notifies only for blocked and error.
     agent = s.focused()
     typed("printf '\\e]7501;state=done\\e\\\\'; sleep 40")

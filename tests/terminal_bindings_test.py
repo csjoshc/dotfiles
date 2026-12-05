@@ -55,7 +55,7 @@ class ReferenceTests(unittest.TestCase):
                  ("pane.close", "⌘W", "Alt+W"), ("tab.new", "⌘T", "Alt+T"), ("tab.rename", "⇧⌘L", "Alt+Shift+L"),
                  ("clipboard.copy_paste", "⌘C ⌘V", "Alt+C / Alt+V"), ("agent.jump", "⌘↓", "Alt+↓"),
                  ("agent.previous", None, "Alt+↑"), ("space.previous", None, "Alt+Shift+↑"),
-                 ("space.next", None, "Alt+Shift+↓"), ("review.toggle", None, "Alt+Shift+V"),
+                 ("space.next", None, "Alt+Shift+↓"),
                  ("pane.broadcast", "⌘B", "Alt+B"))
         for behavior, mac_chord, win_chord in table:
             with self.subTest(behavior=behavior):
@@ -82,9 +82,6 @@ class ReferenceTests(unittest.TestCase):
                 self.assertEqual((cell["status"], cell["chord"]), ("unsupported", ""))
                 self.assertIn(word, cell["description"])
         self.assertEqual(self.rows["agent.jump"]["targets"]["iterm2-mac"]["chord"], "⌘↓")
-        cell = self.rows["review.toggle"]["targets"]["iterm2-mac"]
-        self.assertEqual((cell["status"], cell["chord"]), ("unsupported", ""))
-        self.assertIn("reviewr", cell["description"])
         self.assertEqual(self.rows["pane.pick"]["targets"]["iterm2-mac"]["status"], "unsupported")
         # The same behavior, described per terminal: iTerm2 asks, WezTerm makes the agent exit first.
         self.assertIn("asks first", self.rows["pane.close"]["targets"]["iterm2-mac"]["description"])

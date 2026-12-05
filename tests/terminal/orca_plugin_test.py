@@ -108,7 +108,7 @@ def test_every_behavior_wezterm_forwards_on_a_chord_is_forwarded_here():
     commands = {command["id"] for command in manifest["contributes"]["commands"]}
     # Tab N is one behavior in the reference and a command per tab here.
     assert {re.sub(r"^tab\.select\.\d$", "tab.select", name) for name in commands} == chorded
-    assert len(chorded) >= 38, "the reference lost behaviors"
+    assert len(chorded) >= 37, "the reference lost behaviors"
 
 
 @pytest.mark.pure

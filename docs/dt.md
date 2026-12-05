@@ -46,7 +46,6 @@ too, so brew sits in utils/component.json).
 In `check` or `installed`, a string dispatches through `utils/lib/check.sh`: `"check": "base-links"`
 means `["utils/lib/check.sh", "base-links"]`.
 `vscode` and `obsidian` are notify-only: `dt` writes nothing there and shows `pending-activation` with a hint.
-The `herdr-reviewr` component (Mac) is report only: it skips a machine without the reviewr plugin and prints the pinned reinstall command for an off-pin one.
 `dt up` never runs that command, because it is a networked third-party build.
 The `rex` component (Mac) is skipped until `dt setup --rex` has linked `~/.config/rex/init.lua`; then it checks the link, the app settings and `rex config check`, and `dt up rex` reloads the config after a pull changes `rex/`.
 On native Linux, six read-only rows report host health.

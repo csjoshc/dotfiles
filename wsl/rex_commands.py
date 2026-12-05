@@ -32,7 +32,7 @@ from herdr_commands import ROOT, agent_quit_command, choose, label, project_dire
 Env = dict[str, str]
 SHELLS = frozenset(("sh", "bash", "zsh", "dash", "fish", "ksh"))
 USAGE = ("usage: rex_commands.py plan PID | agent PID | wait-exit PID START SECONDS | rollback | "
-         "scrollback CWD [PID] | appearance | read-clipboard | review CWD | "
+         "scrollback CWD [PID] | appearance | read-clipboard | "
          "shortcuts SESSION BLOCK CLIENT | pick-pane SESSION BLOCK jump|swap | "
          "open-path SESSION BLOCK | quick-select SESSION BLOCK copy|url | workspace SESSION BLOCK CLIENT")
 POPUPS = frozenset(("shortcuts", "pick-pane", "open-path", "quick-select", "workspace"))
@@ -337,22 +337,6 @@ def workspace(session: str, origin: str, client: str, env: Env) -> dict[str, obj
     return dict(session=shown)
 
 
-def review(cwd: str, env: Env) -> dict[str, object]:
-    """What a diff review of the worktree holding cwd runs; empty outside a worktree.
-
-    reviewr is a Herdr plugin whose UI also runs as a plain program (its README, "Without herdr"):
-    everything but Send and the last-turn scope works, since those two need Herdr's socket.
-    """
-    root = worktree_of(cwd)
-    if root is None:
-        return {}
-    binary = shutil.which("herdr-reviewr", path=tool_env(env)["PATH"])
-    if binary is None:
-        pin = runpy.run_path(str(ROOT.parent / "herdr/reviewr_plugin.py"))
-        raise ValueError(f"reviewr is not installed; install it with: {pin['INSTALL']} (BOM.md, WezTerm section)")
-    return dict(cwd=root, command=[binary, root])
-
-
 def single(mode: str) -> dict[str, object]:
     """The one-word modes: this host's shared appearance state, or its clipboard."""
     if mode == "appearance":
@@ -375,8 +359,6 @@ def run(arguments: list[str], env: Env) -> object:
             return save_scrollback(cwd, sys.stdin.buffer.read(), int(pid[0]) if pid else None)
         case ["appearance" | "read-clipboard"]:
             return single(arguments[0])
-        case ["review", cwd]:
-            return review(cwd, env)
         case ["shortcuts", session, block, client]:
             return shortcuts(session, block, client, env)
         case ["pick-pane", session, block, "jump" | "swap" as mode]:
