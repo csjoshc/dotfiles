@@ -5,6 +5,7 @@ message is a question, `reason` the ACP stop reason when it is not end_turn (acp
 import pytest
 from acp_support import start, status, until
 from avlib import acp
+from avlib.acp import client
 from fake_acp import FakeAgent
 
 pytestmark = pytest.mark.pure
@@ -54,33 +55,36 @@ def test_an_ended_turn_says_whether_it_asks(scripted, task):
     assert len(fake.prompts()) == 2
 
 
-# @pytest.mark.parametrize("said", ["Which way?\n", "Which way?\t", "Which way?\r\n", "**Shall I go on?**\n"])
-# def test_a_question_trimmed_of_trailing_whitespace_still_asks(scripted, task, said):
-#     """Every trailing whitespace character is trimmed, not a space alone: `?` followed by a newline,
-#     a tab or a carriage return and a newline still asks, as does one under closing emphasis."""
-#     scripted(turns={"QUERY": _said(said)})
-#
-#     start(task, "QUERY now")
-#     until("the question's turn ends", lambda: status(task) == {"status": "idle", "asks": True})
+@pytest.mark.parametrize("said", ["Which way?\n", "Which way?\t", "Which way?\r\n", "**Shall I go on?**\n"])
+def test_a_question_trimmed_of_trailing_whitespace_still_asks(scripted, task, said):
+    """Every trailing whitespace character is trimmed, not a space alone: `?` followed by a newline,
+    a tab or a carriage return and a newline still asks, as does one under closing emphasis."""
+    scripted(turns={"QUERY": _said(said)})
+
+    start(task, "QUERY now")
+    until("the question's turn ends", lambda: status(task) == {"status": "idle", "asks": True})
 
 
-# def test_an_ended_turn_says_why_it_stopped(scripted, task):
-#     scripted(turns={"LONG": lambda fake, process: "max_tokens"})
-#
-#     start(task, "LONG answer")
-#     until("the turn ends cut off", lambda: status(task) == {"status": "idle", "reason": "max_tokens"})
+
+def test_an_ended_turn_says_why_it_stopped(scripted, task):
+    scripted(turns={"LONG": lambda fake, process: "max_tokens"})
+
+    start(task, "LONG answer")
+    until("the turn ends cut off", lambda: status(task) == {"status": "idle", "reason": "max_tokens"})
 
 
-# def test_a_cancelled_end_says_why_it_stopped(scripted, task, monkeypatch):
-#     monkeypatch.setattr(client, "SILENT", 0.05)
-#     fake = scripted()
-#     seen = []
-#     session = start(task, "HANG on the first line",
-#                     on_change=lambda bead: seen.append(dict(status(task) or {})))
-#     until("the turn is silent", lambda: "silent" in (status(task) or {}))
-#
-#     assert acp.send(session, "interrupt it") is None
-#     until("the interrupt's own turn ends", lambda: status(task) == {"status": "idle"})
-#
-#     assert {"status": "idle", "reason": "cancelled"} in seen
-#     assert fake.prompts() == ["HANG on the first line", "interrupt it"]
+
+def test_a_cancelled_end_says_why_it_stopped(scripted, task, monkeypatch):
+    monkeypatch.setattr(client, "SILENT", 0.05)
+    fake = scripted()
+    seen = []
+    session = start(task, "HANG on the first line",
+                    on_change=lambda bead: seen.append(dict(status(task) or {})))
+    until("the turn is silent", lambda: "silent" in (status(task) or {}))
+
+    assert acp.send(session, "interrupt it") is None
+    until("the interrupt's own turn ends", lambda: status(task) == {"status": "idle"})
+
+    assert {"status": "idle", "reason": "cancelled"} in seen
+    assert fake.prompts() == ["HANG on the first line", "interrupt it"]
+
