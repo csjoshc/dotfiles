@@ -96,12 +96,6 @@ def riddle_server(riddle_home, web_dist):
 
     import av
 
-    env = {
-        **os.environ,
-        "AV_STATE": str(riddle_home.state),
-        "AV_PORT": str(riddle_home.port),
-        "AV_WEB_DIST": str(web_dist),
-    }
     running: list = []
 
     def answer() -> bool:
@@ -109,6 +103,13 @@ def riddle_server(riddle_home, web_dist):
         return av.healthy()
 
     def start():
+        # Built per start: a test that points AV_WEB_DIST at another build and restarts must be served it.
+        env = {
+            **os.environ,
+            "AV_STATE": str(riddle_home.state),
+            "AV_PORT": str(riddle_home.port),
+            "AV_WEB_DIST": os.environ.get("AV_WEB_DIST", str(web_dist)),
+        }
         for held in riddle_home.held:
             held.close()  # the server's three ports, kept from other processes until it is about to bind them
         riddle_home.held.clear()

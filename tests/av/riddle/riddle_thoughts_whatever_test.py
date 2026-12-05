@@ -8,6 +8,7 @@ from functools import partial
 import pytest
 from avlib.riddle import anchor, checks, thoughts
 from riddle_thoughts_support import (
+    CACHE,
     LONE,
     P50,
     call,
@@ -20,6 +21,7 @@ from riddle_thoughts_support import (
     riddles,
     thought,
     under,
+    written,
 )
 
 pytestmark = pytest.mark.pure
@@ -88,25 +90,27 @@ def test_no_act_changes_what_it_was_handed():
         assert handed == before, name
 
 
-# def test_what_an_act_answers_shares_nothing_with_what_it_was_handed():
-#     for name, act, handed in each_act():
-#         data = busy()
-#         answer = act(data, *handed)
-#         expected = copy.deepcopy(held(answer))
-#         assert len(expected) >= 6, name
-#         wreck(data)
-#         wreck(handed)
-#         assert held(answer) == expected, name
+def test_what_an_act_answers_shares_nothing_with_what_it_was_handed():
+    for name, act, handed in each_act():
+        data = busy()
+        answer = act(data, *handed)
+        expected = copy.deepcopy(held(answer))
+        assert len(expected) >= 6, name
+        wreck(data)
+        wreck(handed)
+        assert held(answer) == expected, name
 
 
-# def test_what_every_act_answers_is_a_file_kept_takes():
-#     for name, act, handed in each_act():
-#         if name not in ("shown", "kept"):
-#             answer = act(busy(), *handed)
-#             data = answer[0] if isinstance(answer, tuple) else answer
-#             assert len(data["thoughts"]) >= 6, name
-#             # As it is, down to the order of the keys: a revision is made of the bytes that are written.
-#             assert json.dumps(thoughts.kept(data)) == json.dumps(data), name
+
+def test_what_every_act_answers_is_a_file_kept_takes():
+    for name, act, handed in each_act():
+        if name not in ("shown", "kept"):
+            answer = act(busy(), *handed)
+            data = answer[0] if isinstance(answer, tuple) else answer
+            assert len(data["thoughts"]) >= 6, name
+            # As it is, down to the order of the keys: a revision is made of the bytes that are written.
+            assert json.dumps(thoughts.kept(data)) == json.dumps(data), name
+
 
 
 # --- whatever is sent ---------------------------------------------------------------------------
@@ -158,59 +162,64 @@ def settles(act, *handed):
     return "answered"
 
 
-# def test_whatever_a_file_holds_it_is_refused_or_kept_as_a_file_the_store_can_write():
-#     ends = [settles(thoughts.kept, data) for data in strangely(written)]
-#     assert ends.count("refused") > 1000
-#     assert ends.count("answered") > 100
+def test_whatever_a_file_holds_it_is_refused_or_kept_as_a_file_the_store_can_write():
+    ends = [settles(thoughts.kept, data) for data in strangely(written)]
+    assert ends.count("refused") > 1000
+    assert ends.count("answered") > 100
 
 
-# def test_whatever_an_answer_holds_it_is_refused_or_stored_as_a_file_the_store_can_write():
-#     def answer():
-#         return {"text": "Look.", "quote": "p50 latency", "sketch": chart(title="p50 in the beta")}
-#
-#     ends = []
-#     for sent in strangely(answer):
-#         ends.append(settles(thoughts.say, written(), sent, P50))
-#         ends.append(settles(thoughts.say, written(), sent, None, "r3"))
-#         ends.append(settles(thoughts.reply, written(), 3, sent, "r3"))
-#     assert ends.count("refused") > 500
-#     assert ends.count("answered") > 50
+
+def test_whatever_an_answer_holds_it_is_refused_or_stored_as_a_file_the_store_can_write():
+    def answer():
+        return {"text": "Look.", "quote": "p50 latency", "sketch": chart(title="p50 in the beta")}
+
+    ends = []
+    for sent in strangely(answer):
+        ends.append(settles(thoughts.say, written(), sent, P50))
+        ends.append(settles(thoughts.say, written(), sent, None, "r3"))
+        ends.append(settles(thoughts.reply, written(), 3, sent, "r3"))
+    assert ends.count("refused") > 500
+    assert ends.count("answered") > 50
 
 
-# def test_whatever_a_turn_holds_it_is_refused_or_filed_as_a_file_the_store_can_write():
-#     def turn():
-#         return [
-#             call("draw", "r7", "Draw it.", quote=CACHE.words, lines="12-14", thought=1, prefix="so "),
-#             call("reply", "r8", "And then?", thought=3, quote=P50.words, lines=""),
-#             call("chat", "r9", "Hello."),
-#         ]
-#
-#     ends = [settles(thoughts.filed, written(), sent) for sent in strangely(turn)]
-#     assert ends.count("refused") > 200
-#     assert ends.count("answered") > 50
+
+def test_whatever_a_turn_holds_it_is_refused_or_filed_as_a_file_the_store_can_write():
+    def turn():
+        return [
+            call("draw", "r7", "Draw it.", quote=CACHE.words, lines="12-14", thought=1, prefix="so "),
+            call("reply", "r8", "And then?", thought=3, quote=P50.words, lines=""),
+            call("chat", "r9", "Hello."),
+        ]
+
+    ends = [settles(thoughts.filed, written(), sent) for sent in strangely(turn)]
+    assert ends.count("refused") > 200
+    assert ends.count("answered") > 50
 
 
-# def test_whatever_names_a_request_a_thought_or_a_press_it_is_refused_or_done():
-#     ends = []
-#     for value in STRANGE:
-#         ends.append(settles(thoughts.say, written(), {"text": "Look."}, None, value))
-#         ends.append(settles(thoughts.reply, written(), 3, {"text": "Look."}, value))
-#         ends.append(settles(thoughts.none, written(), value))
-#         ends.append(settles(thoughts.reply, written(), value, {"text": "Look."}))
-#         ends.append(settles(thoughts.press, written(), value, "resolve"))
-#         ends.append(settles(thoughts.press, written(), 3, value))
-#     assert ends.count("refused") > 100
-#     assert ends.count("answered") >= 3
+
+def test_whatever_names_a_request_a_thought_or_a_press_it_is_refused_or_done():
+    ends = []
+    for value in STRANGE:
+        ends.append(settles(thoughts.say, written(), {"text": "Look."}, None, value))
+        ends.append(settles(thoughts.reply, written(), 3, {"text": "Look."}, value))
+        ends.append(settles(thoughts.none, written(), value))
+        ends.append(settles(thoughts.reply, written(), value, {"text": "Look."}))
+        ends.append(settles(thoughts.press, written(), value, "resolve"))
+        ends.append(settles(thoughts.press, written(), 3, value))
+    assert ends.count("refused") > 100
+    assert ends.count("answered") >= 3
 
 
-# def test_whatever_is_given_for_a_time_or_an_agent_it_is_refused_or_stored():
-#     ends = []
-#     for value in STRANGE:
-#         ends.append(settles(partial(thoughts.say, at=value), written(), {"text": "Look."}, None))
-#         ends.append(settles(partial(thoughts.say, agent=value), written(), {"text": "Look."}, None))
-#         ends.append(settles(partial(thoughts.reply, at=value), written(), 3, {"text": "Look."}))
-#         ends.append(settles(partial(thoughts.reply, agent=value), written(), 3, {"text": "Look."}))
-#         ends.append(settles(partial(thoughts.filed, at=value), written(), [call("chat", "r9", "Hello.")]))
-#     assert ends.count("refused") > 80
-#     # "" is no time and no agent, and each other text that is not white space is an agent's name.
-#     assert ends.count("answered") == 5 + 2 * 6
+
+def test_whatever_is_given_for_a_time_or_an_agent_it_is_refused_or_stored():
+    ends = []
+    for value in STRANGE:
+        ends.append(settles(partial(thoughts.say, at=value), written(), {"text": "Look."}, None))
+        ends.append(settles(partial(thoughts.say, agent=value), written(), {"text": "Look."}, None))
+        ends.append(settles(partial(thoughts.reply, at=value), written(), 3, {"text": "Look."}))
+        ends.append(settles(partial(thoughts.reply, agent=value), written(), 3, {"text": "Look."}))
+        ends.append(settles(partial(thoughts.filed, at=value), written(), [call("chat", "r9", "Hello.")]))
+    assert ends.count("refused") > 80
+    # "" is no time and no agent, and each other text that is not white space is an agent's name.
+    assert ends.count("answered") == 5 + 2 * 6
+

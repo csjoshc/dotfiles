@@ -6,6 +6,7 @@ Non-riddle client tests run once in tests/av/web_units_test.py."""
 import json
 import os
 import pwd
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -65,30 +66,32 @@ def test_a_view_of_the_page(file, real_home, results):
     assert done.returncode == 0, done.stdout + done.stderr
 
 
-# @pytest.mark.pure
-# def test_what_a_component_test_needs_is_pinned_exactly_and_locked():
-#     pins = json.loads((WEB / "package.json").read_text())["devDependencies"]
-#     lock = json.loads((WEB / "package-lock.json").read_text())["packages"]
-#
-#     assert set(NEEDED) - {"vitest"} <= set(pins)
-#     assert all(re.fullmatch(r"\d+\.\d+\.\d+", version) for version in pins.values())
-#     assert lock[""]["devDependencies"] == pins
-#     assert {name: lock[f"node_modules/{name}"]["version"] for name in pins} == pins
-#     # The coverage provider is a part of Vitest, released with it at the same number.
-#     assert pins["@vitest/coverage-v8"] == lock["node_modules/vitest"]["version"]
+@pytest.mark.pure
+def test_what_a_component_test_needs_is_pinned_exactly_and_locked():
+    pins = json.loads((WEB / "package.json").read_text())["devDependencies"]
+    lock = json.loads((WEB / "package-lock.json").read_text())["packages"]
+
+    assert set(NEEDED) - {"vitest"} <= set(pins)
+    assert all(re.fullmatch(r"\d+\.\d+\.\d+", version) for version in pins.values())
+    assert lock[""]["devDependencies"] == pins
+    assert {name: lock[f"node_modules/{name}"]["version"] for name in pins} == pins
+    # The coverage provider is a part of Vitest, released with it at the same number.
+    assert pins["@vitest/coverage-v8"] == lock["node_modules/vitest"]["version"]
 
 
-# @pytest.mark.slow
-# @pytest.mark.parametrize("option", ["--coverage", "--coverage.enabled"])
-# def test_coverage_writes_reports_without_cleaning_the_destination(real_home, tmp_path, option):
-#     kept = tmp_path / "notes.txt"
-#     kept.write_text("keep")
-#     done = subprocess.run(
-#         [WEB / "test-components.sh", option, WEB / "src/riddle/Help.test.jsx"],
-#         env={**os.environ, "HOME": real_home, "AV_WEB_COVERAGE": str(tmp_path), "TMPDIR": str(tmp_path)},
-#         capture_output=True, text=True, timeout=120, check=False,
-#     )
-#     assert done.returncode == 0, done.stdout + done.stderr
-#     assert (tmp_path / "coverage.txt").stat().st_size
-#     assert json.loads((tmp_path / "coverage-summary.json").read_text())["total"]["lines"]["covered"] > 0
-#     assert kept.read_text() == "keep"
+
+@pytest.mark.slow
+@pytest.mark.parametrize("option", ["--coverage", "--coverage.enabled"])
+def test_coverage_writes_reports_without_cleaning_the_destination(real_home, tmp_path, option):
+    kept = tmp_path / "notes.txt"
+    kept.write_text("keep")
+    done = subprocess.run(
+        [WEB / "test-components.sh", option, WEB / "src/riddle/Help.test.jsx"],
+        env={**os.environ, "HOME": real_home, "AV_WEB_COVERAGE": str(tmp_path), "TMPDIR": str(tmp_path)},
+        capture_output=True, text=True, timeout=120, check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (tmp_path / "coverage.txt").stat().st_size
+    assert json.loads((tmp_path / "coverage-summary.json").read_text())["total"]["lines"]["covered"] > 0
+    assert kept.read_text() == "keep"
+
