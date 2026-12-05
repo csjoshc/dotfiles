@@ -188,7 +188,7 @@ end
 
 -- Return the pool leases of clones whose program has exited, after the launch that triggered it.
 local function sweep_leases(directory)
-	rex.exec.start({ PYTHON, "-B", REPO .. "/wsl/program_clone_lease.py", "--sweep", directory }, { detach = true, stdout = false, stderr = false }) -- link-ok: this checkout's copy, as above
+	rex.exec.start({ PYTHON, "-B", REPO .. "/herdr/program_clone_lease.py", "--sweep", directory }, { detach = true, stdout = false, stderr = false }) -- link-ok: this checkout's copy, as above
 end
 
 rex.action({

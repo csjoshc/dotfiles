@@ -14,15 +14,15 @@ from functools import cache
 from pathlib import Path
 from typing import Any, NoReturn
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "herdr"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import procinfo
 from herdr_backend import Client as HerdrClient
 from herdr_backend import active as in_herdr
 from herdr_backend import valid_pane as valid_herdr_pane
 from opencode_session_owner import explicit_session
 
-# What modules outside wsl/ may import (wezterm/wsl_bridge.py, wezterm/codex_hook.py, iterm2/agent.py);
-# wsl/ modules may use the rest. The command line is build_parser().
+# What modules outside herdr/ and wsl/ may import (wezterm/wsl_bridge.py, wezterm/codex_hook.py,
+# iterm2/agent.py); herdr/ and wsl/ modules may use the rest. The command line is build_parser().
 __all__ = [
     'allocate',
     'new_holder',
@@ -45,7 +45,7 @@ SWEEP_GRACE = timedelta(minutes=10)
 # GUI-spawned processes inherit a minimal PATH; these are where treehouse and git get installed.
 TOOL_DIRS = ('/opt/homebrew/bin', '/usr/local/bin', str(Path.home() / '.local/bin'), str(Path.home() / '.cargo/bin'))
 # The runtime plugin's manifest when the pane does not name the root Herdr launched it from.
-HERDR_PLUGIN = Path(__file__).resolve().parents[1] / 'herdr/herdr-plugin.toml'
+HERDR_PLUGIN = Path(__file__).resolve().parent / 'herdr-plugin.toml'
 # Seconds a new pane gets to exec past its launcher and hold still; past it the clone fails, never guesses.
 # The wait ends as soon as the proof holds, so the bound costs time only on a failing clone. 5 s failed
 # a healthy clone at load 24 on 16 cores; the launcher alone execs in 0.15 s (0.35 s at worst) at load 16.

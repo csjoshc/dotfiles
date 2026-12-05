@@ -13,9 +13,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "herdr"))
 SPEC = importlib.util.spec_from_file_location('program_clone_lease',
-                                             Path(__file__).resolve().parents[1] / 'program_clone_lease.py')
+                                             Path(__file__).resolve().parents[2] / 'herdr/program_clone_lease.py')
 assert SPEC and SPEC.loader
 LEASE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(LEASE)

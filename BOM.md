@@ -232,8 +232,8 @@ Not links, on purpose:
 - `~/.zshrc.d/*.zsh` is the local overlay: work tools, proxies, accounts. Never in this repo.
 - `zsh/zshrc` caches `brew shellenv`, starship, fzf and zoxide init in `${XDG_CACHE_HOME:-~/.cache}/zsh-init/`, rebuilt when a binary moves or changes; delete the folder to force a rebuild.
   `mise activate` stays uncached because its output embeds the current `PATH`.
-- Windows: `windows/install-wezterm.ps1` junctions `wezterm/`, `herdr/` and `wsl/` to `%USERPROFILE%\.config\wezterm`, `\herdr` and `\wsl`; it also finds WinGet's App Execution Alias when WindowsApps is absent from `PATH`.
-  A junction's `..` is lexical on Windows, so the config reaches `herdr/bindings.json` and `wsl/program_clone_lease.py` only through their own junctions.
+- Windows: `windows/install-wezterm.ps1` junctions `wezterm/` and `herdr/` to `%USERPROFILE%\.config\wezterm` and `\herdr`; it also finds WinGet's App Execution Alias when WindowsApps is absent from `PATH`.
+  A junction's `..` is lexical on Windows, so the config reaches `herdr/bindings.json` and `herdr/program_clone_lease.py` only through its junction.
 - Native PowerShell: the agent adds `agent-memory-context` to the existing all-hosts profile, invoking `bin/memory-context.sh` from the primary checkout through Git Bash.
   The profile also adds `%USERPROFILE%\.local\bin` to its process PATH when missing, so shells launched by an existing app can find the installed tools.
   Claude and Codex SessionStart callbacks invoke that function; reconcile Codex trust through `/hooks` before claiming it runs.

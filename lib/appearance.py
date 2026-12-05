@@ -1,4 +1,4 @@
-"""Shared appearance operations for WSL terminals."""
+"""Shared appearance operations for the terminals."""
 
 import fcntl
 import os

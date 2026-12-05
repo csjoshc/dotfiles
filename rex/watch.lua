@@ -119,7 +119,7 @@ rex.on("block_closed", function(_, ev)
 	states[ev.block_id] = nil
 end)
 
--- The word the other terminals share (wsl/appearance.py): Rex's own Cmd+Shift+T writes it and
+-- The word the other terminals share (lib/appearance.py): Rex's own Cmd+Shift+T writes it and
 -- switches the app, and this makes the app follow a toggle made anywhere else.
 local state_home = os.getenv("XDG_STATE_HOME")
 local APPEARANCE = ((state_home and state_home ~= "") and state_home or os.getenv("HOME") .. "/.local/state") .. "/dotfiles/appearance"

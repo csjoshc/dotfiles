@@ -32,7 +32,6 @@ exit $LASTEXITCODE
             self.assertIn('WezTerm installed', result.stdout)
             # The config junction's `..` is lexical on Windows; each folder the config climbs to needs its own.
             self.assertIn(r'.config\herdr', result.stdout)
-            self.assertIn(r'.config\wsl', result.stdout)
 
     @unittest.skipUnless(
         os.name == 'nt' and ROOT.drive.lower().strip(chr(92)).partition(chr(92))[0] in ('wsl.localhost', 'wsl$'),
@@ -47,8 +46,8 @@ exit $LASTEXITCODE
                 (source / 'windows/lib').mkdir(parents=True)
                 for relative in (
                     'windows/install-wezterm.ps1', 'windows/lib/host.ps1', 'harness/managed.json', 'herdr/bindings.json',
-                    'herdr/herdr_backend.py', 'wezterm/notify.ps1', 'wezterm/wezterm.lua',
-                    'wsl/opencode_session_owner.py', 'wsl/procinfo.py', 'wsl/program_clone_lease.py',
+                    'herdr/herdr_backend.py', 'herdr/opencode_session_owner.py', 'herdr/procinfo.py',
+                    'herdr/program_clone_lease.py', 'wezterm/notify.ps1', 'wezterm/wezterm.lua',
                 ):
                     destination = source / relative
                     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -72,7 +71,7 @@ exit $LASTEXITCODE
                     installed = local / '.config/wezterm'
                     self.assertEqual((installed / 'wezterm.lua').read_text(encoding='utf-8'), content)
                     self.assertTrue((local / '.config/herdr/bindings.json').is_file())
-                    self.assertTrue((local / '.config/wsl/procinfo.py').is_file())
+                    self.assertTrue((local / '.config/herdr/procinfo.py').is_file())
                     self.assertEqual((installed / 'wsl-source').read_text(encoding='utf-8').splitlines()[0],
                                      ROOT.drive.rsplit('\\', 1)[-1])
                     if content == 'first':

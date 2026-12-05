@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "herdr"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 import herdr_worktree
 import program_clone_lease as leases
 from herdr_backend import Client, HerdrError, identity, runtime_directory, session_socket
@@ -50,7 +51,7 @@ def clone(client, direction, argv):
     argv = list(argv or detected)
     try:
         if argv and Path(argv[0]).name == "opencode" and explicit_session(argv, required=False):
-            result = subprocess.run([sys.executable, str(ROOT / "opencode_session_clone.py"), *argv],
+            result = subprocess.run([sys.executable, str(ROOT.parent / "herdr" / "opencode_session_clone.py"), *argv],
                                     env=dict(pane_environment(client.env, origin), BOOTSTRAP_CLONE_DIRECTION=direction),
                                     cwd=cwd, capture_output=True, text=True, check=True, timeout=30)
             return result.stdout.strip()
@@ -66,7 +67,7 @@ def fanout(client, argv):
     cwd, detected = foreground(client, origin)
     argv = list(argv or detected)
     if argv and Path(argv[0]).name == "opencode" and explicit_session(argv, required=False):
-        subprocess.run([sys.executable, str(ROOT / "opencode_session_fanout.py"), *argv], check=True,
+        subprocess.run([sys.executable, str(ROOT.parent / "herdr" / "opencode_session_fanout.py"), *argv], check=True,
                        cwd=cwd, env=pane_environment(client.env, origin), timeout=180)
         leases.sweep_later(client.env, cwd)
         return

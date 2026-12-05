@@ -29,7 +29,7 @@ local pane_cwd = util.pane_cwd
 -- The tooling interpreter platform.lua names (BOM.md, Python); never a bare Unix name, which the GUI's
 -- PATH resolves to Apple's 3.9 and Windows hangs on (docs/api-gotchas.md#calls-that-fail-quietly).
 local native_python = platform.python
-local lease_script = wezterm.config_dir .. "/lib/../../wsl/program_clone_lease.py"
+local lease_script = wezterm.config_dir .. "/lib/../../herdr/program_clone_lease.py"
 
 -- The reason a clone cannot use the tooling interpreter yet, or nil. Mac only: Windows names a
 -- launcher, not a path, and Linux's is the distro's.

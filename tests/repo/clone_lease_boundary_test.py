@@ -1,4 +1,4 @@
-"""The program_clone_lease boundary: folders outside wsl/ import only its __all__, and __all__ is
+"""The program_clone_lease boundary: folders outside herdr/ and wsl/ import only its __all__, and __all__ is
 exactly what outside folders use. tests/repo because the scan reads every Python file; as a wsl
 suite check those reads sent every Python change through the container.
 """
@@ -11,27 +11,27 @@ from pathlib import Path
 import repo_scan
 
 REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / 'wsl'))
-SPEC = importlib.util.spec_from_file_location('program_clone_lease', REPO / 'wsl/program_clone_lease.py')
+sys.path.insert(0, str(REPO / 'herdr'))
+SPEC = importlib.util.spec_from_file_location('program_clone_lease', REPO / 'herdr/program_clone_lease.py')
 assert SPEC and SPEC.loader
 LEASE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(LEASE)
 
 
-def importers_outside_wsl():
-    """{non-test module outside wsl/: names it takes from program_clone_lease}."""
+def importers_outside_herdr_and_wsl():
+    """{non-test module outside herdr/ and wsl/: names it takes from program_clone_lease}."""
     found = {}
     # Only a .py file spelling program_clone_lease can import it, so git grep names the candidates;
-    # the pathspecs mirror the walk's pruning (top-level tests/ and wsl/, test files), and the
+    # the pathspecs mirror the walk's pruning (top-level tests/, herdr/ and wsl/, test files), and the
     # directory and name checks below keep the walk's any-level tests/ and dot or __ dirs out too.
-    specs = ["*.py", ":(exclude)tests/**", ":(exclude)wsl/**",
+    specs = ["*.py", ":(exclude)tests/**", ":(exclude)herdr/**", ":(exclude)wsl/**",
              ":(exclude)**/*_test.py", ":(exclude)**/test_*.py"]
     for rel in repo_scan.candidates("program_clone_lease", untracked=False, pathspecs=specs):
         parts = Path(rel).parts
         name, folders = parts[-1], parts[:-1]
         if name.startswith('test_') or name.endswith('_test.py'):
             continue
-        if folders and folders[0] == 'wsl':
+        if folders and folders[0] in ('herdr', 'wsl'):
             continue
         if 'tests' in folders or any(folder.startswith(('.', '__')) for folder in folders):
             continue
@@ -50,8 +50,8 @@ def importers_outside_wsl():
 
 
 def test_other_folders_import_only_public_names():
-    found = importers_outside_wsl()
+    found = importers_outside_herdr_and_wsl()
     assert set(found) >= {'iterm2/agent.py', 'wezterm/codex_hook.py', 'wezterm/wsl_bridge.py'}, found
     private = {path: names - set(LEASE.__all__) for path, names in found.items() if names - set(LEASE.__all__)}
-    assert private == {}, f'add these to __all__ in wsl/program_clone_lease.py, or import them in wsl/ only: {private}'
+    assert private == {}, f'add these to __all__ in herdr/program_clone_lease.py, or import them in herdr/ or wsl/ only: {private}'
     assert sorted(LEASE.__all__) == sorted(set().union(*found.values())), 'an __all__ name no other folder imports'
