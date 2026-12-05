@@ -3,6 +3,7 @@
 # `tests/run.sh --fast` runs exactly the stale set, and the push gate takes no other evidence; a file that
 # names no unit here is never rerun for its own change, so a new suite of tests belongs in a unit.
 # pytest's exit 5 is "nothing collected": a file whose tests are all e2e or timing has nothing to run.
+# At most half this host's CPUs run a unit at once: a 4-core Pi 400 runs two.
 jobs = 4
 # uv's environment is rebuilt from uv.lock, which every `uv run` reads; anything else a unit leaves in its clone goes.
 keep = [".venv"]
