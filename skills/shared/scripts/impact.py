@@ -809,16 +809,33 @@ def settings(root: Path, tree: str | None = None) -> str | None:
     return (root / CONFIG).read_text() if (root / CONFIG).is_file() else None
 
 
-# The board smoke command, unless test-impact.toml's [managed_merge] board_smoke names another one.
-BOARD_SMOKE = ["uv", "run", "pytest", "-q", "-n", "4", "tests/av/board_ui", "-m", "board_smoke"]
+def _managed_merge_value(root: Path, tree: str | None, key: str) -> object:
+    """[managed_merge] `key` in test-impact.toml, in the checkout or in commit `tree`. A missing key
+    is a refusal naming it: the board gate has no rule to check against, so it must not pass."""
+    text = settings(root, tree)
+    section = tomllib.loads(text).get("managed_merge") if text else None
+    value = section.get(key) if isinstance(section, dict) else None
+    if not value:
+        raise ValueError(f"{CONFIG}: [managed_merge] {key} is missing, so the board gate cannot be checked")
+    return value
 
 
 def board_smoke(root: Path, tree: str | None = None) -> list[str]:
-    """The command whose log proves the board: [managed_merge] board_smoke in test-impact.toml, else the
-    default. The push gate and the managed merge both demand it, so a change to the rule lands here once."""
-    text = settings(root, tree)
-    configured = tomllib.loads(text).get("managed_merge", {}).get("board_smoke") if text else None
-    return [str(word) for word in configured] if configured else list(BOARD_SMOKE)
+    """The command whose log proves the board: [managed_merge] board_smoke in the tree's own
+    test-impact.toml. The push gate and the managed merge both demand it, so a change to the rule lands here once."""
+    configured = _managed_merge_value(root, tree, "board_smoke")
+    if not isinstance(configured, list):
+        raise ValueError(f"{CONFIG}: [managed_merge] board_smoke is not a command list")
+    return [str(word) for word in configured]
+
+
+def board_source(root: Path, tree: str | None = None) -> str:
+    """The board's source path: [managed_merge] board_source in the tree's own test-impact.toml,
+    the one spelling both gates diff and name."""
+    configured = _managed_merge_value(root, tree, "board_source")
+    if not isinstance(configured, str):
+        raise ValueError(f"{CONFIG}: [managed_merge] board_source is not a path")
+    return configured
 
 
 def stale_units(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:

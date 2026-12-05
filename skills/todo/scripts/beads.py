@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -27,12 +28,15 @@ TIMEOUT = 15
 # The metadata key a touch writes its time to.
 TOUCHED = "todo_touched"
 PR_HEAD = "todo_pr_head"
-# The run record's names are av's, owned by av/avlib/runs.py (RUN_KEYS, DRIVER, TODO_DRIVE). link-ok:
-# skills/ may not import av, so /todo copies the names it writes; test_run_record.py holds the copy
-# equal to its owner.
-RUN_KEYS = ("av_worktree", "av_branch", "av_base", "av_harness", "av_session")
-DRIVER = "av_driver"
-TODO_DRIVE = "todo"
+# lib/ beside skills/ holds the run record's names the board reads back; skills/ may not import av.
+_LIB = str(Path(__file__).resolve().parents[3] / "lib")
+if _LIB not in sys.path:
+    sys.path.insert(0, _LIB)
+import run_record  # noqa: E402  # link-ok: /todo and the board share one copy of the run record's names
+
+RUN_KEYS = run_record.RUN_KEYS
+DRIVER = run_record.DRIVER
+TODO_DRIVE = run_record.TODO_DRIVE
 # What `bd create --silent` prints: the tracker's prefix, a hash or number, and one `.n` per parent above.
 BEAD_ID = re.compile(r"[A-Za-z0-9_]+(-[A-Za-z0-9]+)+(\.\d+)*")
 

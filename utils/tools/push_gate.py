@@ -42,11 +42,8 @@ ZERO = "0" * 40
 OPEN = ("refs/heads/main", "refs/heads/master")
 RUN_IMPACT = "~/dotfiles/skills/shared/scripts/longrun.sh start impact -- python3 -B skills/shared/scripts/impact.py run"
 # The board UI is the one surface only these browser tests drive; a change to its source needs their log.
-# The command is impact.board_smoke's: its default, or the pushed tree's [managed_merge] board_smoke.
-BOARD_SOURCE = "av/web/src/"
-BOARD_UI = impact.BOARD_SMOKE
+# Its source and command are impact.board_source's and impact.board_smoke's: the pushed tree's [managed_merge] keys.
 BOARD_RUN = "~/dotfiles/skills/shared/scripts/longrun.sh start board-ui -- "
-RUN_BOARD_UI = BOARD_RUN + shlex.join(BOARD_UI)
 # An offline fetch can stall on DNS; past this the local origin/main stands in.
 FETCH_TIMEOUT = 30
 # How long a push waits for the queued run it started, before it asks for a retry instead. The median merge
@@ -324,9 +321,9 @@ def warn_expired(expired: list[dict[str, Any]], cited: list[str]) -> None:
                   "renew or remove it", file=sys.stderr)
 
 
-def stale_web_problems(ref: str, stale: dict[str, list[str]]) -> list[str]:
+def stale_web_problems(ref: str, stale: dict[str, list[str]], source: str) -> list[str]:
     """The fast fallback leaves out Vitest, so web pushes need these impact records."""
-    units = sorted(name for name in stale if name.startswith(BOARD_SOURCE)
+    units = sorted(name for name in stale if name.startswith(source)
                    and name.endswith((".test.js", ".test.jsx")))
     if not units:
         return []
@@ -340,11 +337,13 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
           today: Callable[[], date] = date.today,
           touches_board: Callable[[str], bool] | None = None,
           smoke_of: Callable[[str], list[str]] | None = None,
+          source_of: Callable[[str], str] | None = None,
           repair: Callable[[str], tuple[bool, str]] | None = None) -> str:
     """Empty when every ref may be pushed, else why not and what to run.
     `stale_of` gives the test-impact units with no passing run on a sha's content, None without a config.
-    `touches_board` says whether a sha changes BOARD_SOURCE compared with its branch baseline; such a sha needs a
-    log of the board smoke command, which `smoke_of` gives for a sha (default: the shared one).
+    `touches_board` says whether a sha changes its board source compared with its branch baseline; such a sha needs a
+    log of the board smoke command, which `smoke_of` gives for a sha and `source_of` its source. Both are
+    required for a board sha: without them there is no rule to check against, so check refuses by raising.
     `repair` tries to clear a sha's stale units before they are refused: (True, note) says re-read them, and
     a note is printed under the refusal either way.
     An allowlist entry whose review_by is before `today` excuses nothing: a failure it alone matches is
@@ -368,11 +367,14 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
             if stale:
                 problems.append(stale_problem(ref, stale, note))
         if board:
-            smoke = smoke_of(sha) if smoke_of else BOARD_UI
-            problems.extend(stale_web_problems(ref, stale or {}))
+            if smoke_of is None or source_of is None:
+                raise ValueError("push-gate: a board change needs its smoke command and source, but check() "
+                                 "was given no smoke_of/source_of")
+            smoke, source = smoke_of(sha), source_of(sha)
+            problems.extend(stale_web_problems(ref, stale or {}, source))
             passed, unexplained, unfinished = judge(root, tree, exactly(smoke), allowed, expired, suite="board_ui")
             if not passed:
-                problems.append(f"push-gate: {ref}: it changes {BOARD_SOURCE}, so it needs the board UI smoke tests.\n"
+                problems.append(f"push-gate: {ref}: it changes {source}, so it needs the board UI smoke tests.\n"
                                 + refusal(ref, root, tree, shlex.join(smoke), BOARD_RUN + shlex.join(smoke),
                                           unexplained, unfinished))
                 cited += unexplained[2] if unexplained else []
@@ -413,8 +415,9 @@ def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], boo
                                    check=False, capture_output=True, text=True)
             if bases.returncode or len(bases.stdout.splitlines()) != 1:
                 raise ValueError(f"cannot establish a unique merge base for {sha} and origin/main")
+            source = impact.board_source(root, sha)
             code = subprocess.run(["git", "-C", str(root), "diff", "--quiet", bases.stdout.strip(), sha, "--",
-                                   BOARD_SOURCE], capture_output=True).returncode
+                                   source], capture_output=True).returncode
             if code > 1:
                 raise ValueError(f"cannot diff {sha} against its merge base with origin/main")
             return code == 1
@@ -422,6 +425,7 @@ def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], boo
         message = check(refs, root, lambda sha: git(root, "rev-parse", f"{sha}^{{tree}}"), allowlist_of,
                         lambda sha: impact.stale_units(root, sha), touches_board=touches_board,
                         smoke_of=lambda sha: impact.board_smoke(root, sha),
+                        source_of=lambda sha: impact.board_source(root, sha),
                         repair=lambda sha: refresh_tree(root, git(root, "rev-parse", f"{sha}^{{tree}}")))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         message = f"push-gate: cannot check this push: {error}"
