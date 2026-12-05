@@ -85,9 +85,7 @@ def build_seed(base: Path) -> None:
     stub(bin_dir, "code", "exit 0")
     # freebuff's --check asks npm for the newest due release; the seed's 0.0.1 is stale against the real
     # registry on a networked machine, so the view answers only the stub release (old enough, not newer).
-    real_npm = shutil.which("npm")
-    stub(bin_dir, "npm", 'case "$1 $2" in "view freebuff") echo \'{"0.0.1":"2020-01-01T00:00:00.000Z"}\' ;; *) '
-         + (f'exec "{real_npm}" "$@"' if real_npm else "exit 0") + ' ;; esac')
+    stub(bin_dir, "npm", 'case "$1 $2" in "view freebuff") echo \'{"0.0.1":"2020-01-01T00:00:00.000Z"}\' ;; *) exit 0 ;; esac')
     stub(bin_dir, "defaults", "echo 0")
     stub(bin_dir, "dscl", 'echo "NFSHomeDirectory: $HOME"')
     stub(bin_dir, "modern-web-guidance", mwg_stub.body())
