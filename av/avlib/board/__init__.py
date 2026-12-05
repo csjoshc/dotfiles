@@ -27,7 +27,7 @@ events are routes/board_stream.py.
 
 from __future__ import annotations
 
-from avlib.board.inputs import collect, landed, spec_files, tracked_pulls
+from avlib.board.inputs import collect, landed, spec_files, tracked_pulls, trim_closed
 from avlib.board.live import attended, ensure_watcher, refresh, watch, watch_running
 from avlib.board.paths import (
     hub_path,
@@ -100,6 +100,7 @@ __all__ = [
     "task_state",
     "task_subject",
     "tracked_pulls",
+    "trim_closed",
     "watch",
     "watch_running",
     "write_hub",

@@ -29,6 +29,7 @@ export const initialState = (fromUrl = {}) => ({
   index: new Map(), // uid -> its place in tasks
   epics: [], // {key, title, repos, done, total} as of the last snapshot: no event carries an epic
   rules: null, // the server's rules (rules.js reads them), as of the last snapshot that held them
+  revision: 0, // the sequence last applied; a snapshot at or below it is older news and is dropped
   activity: {}, // uid -> the entries heard since the page loaded, the last 200
   detail: null, // task.json of the open drawer's task, and of no other
   view: "board", // board, list or graph
@@ -108,19 +109,26 @@ const forget = (state, gone) => ({
   activity: pruneMap(state.activity, (uid) => gone(uid)),
 });
 
-export function reducer(state, action) {
+// A snapshot's replacement: only what the server holds changes, so a reconnect replays it and the
+// owner's place stays.
+function snapshotInto(state, payload) {
+  const { repos, tasks, epics, rules = state.rules } = payload;
+  const index = places(tasks);
+  // An address names its state filter before any column is known: one the rules lack filters nothing.
+  const named = !rules || !state.filters.state || columnsOf(rules).includes(state.filters.state);
+  const filters = named ? state.filters : { ...state.filters, state: "" };
+  const gone = forget(state, (uid) => state.index.has(uid) && !index.has(uid));
+  const refusals = pruneFindingRefusals(gone.refusals, repos);
+  return { ...state, repos, tasks, epics, rules, filters, index, ...gone, refusals };
+}
+
+function reducer(state, action) {
   switch (action.type) {
-    case "snapshot": {
-      // Only what the server holds is replaced: a reconnect replays this, and the owner's place stays.
-      const { repos, tasks, epics, rules = state.rules } = action.payload;
-      const index = places(tasks);
-      // An address names its state filter before any column is known: one the rules lack filters nothing.
-      const named = !rules || !state.filters.state || columnsOf(rules).includes(state.filters.state);
-      const filters = named ? state.filters : { ...state.filters, state: "" };
-      const gone = forget(state, (uid) => state.index.has(uid) && !index.has(uid));
-      const refusals = pruneFindingRefusals(gone.refusals, repos);
-      return { ...state, repos, tasks, epics, rules, filters, index, ...gone, refusals };
-    }
+    case "snapshot":
+      return snapshotInto(state, action.payload);
+    case "epics":
+      // A lane's first child: the server sends the lanes whole, so an epic appears without a reload.
+      return put(state, "epics", action.payload.epics);
     case "task":
     case "agent":
       return upsert(state, action.payload.task);
@@ -225,6 +233,19 @@ export function reducer(state, action) {
   }
 }
 
+// The reducer the app dispatches to. A snapshot at or below the revision already applied is older
+// news than an event that landed while it was in flight, so it is dropped. Anything applied carries
+// the server's sequence forward.
+function revisioned(state, action) {
+  const { revision } = action.payload ?? {};
+  if (action.type === "snapshot" && state.revision > 0 && Number.isFinite(revision) && revision <= state.revision) {
+    return state;
+  }
+  const next = reducer(state, action);
+  return next !== state && Number.isFinite(revision) && revision > next.revision ? { ...next, revision } : next;
+}
+export { revisioned as reducer };
+
 // The server's events under the server's own names (views.EVENTS). Each takes the event's payload.
 const event = (type) => (payload) => ({ type, payload });
 export const snapshot = event("snapshot");
@@ -234,6 +255,7 @@ export const permission = event("permission");
 export const removed = event("removed");
 export const repo = event("repo");
 export const activity = event("activity");
+export const epics = event("epics");
 // task.json as answered for `uid`.
 export const detail = (uid, json) => ({ type: "detail", uid, detail: json });
 

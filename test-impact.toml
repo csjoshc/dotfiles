@@ -43,6 +43,10 @@ PYTHONPYCACHEPREFIX = "{scratch}/pyc"
 # read it through impact.board_smoke; the merge one requires a passing log for the candidate tree, nothing skipped.
 [managed_merge]
 board_smoke = ["uv", "run", "pytest", "-q", "-n", "4", "tests/av/board_ui", "-m", "board_smoke"]
+# `riddle_smoke` (pyproject.toml) is the riddle journeys' marker; its runner joins the gate beside the
+# board's when those journeys carry it. Naming a riddle path here today would add a root-to-tests
+# folder link the coupling budget has no ceiling for, and the pytest unit below already selects every
+# riddle test file a change reaches.
 
 [[unit]]
 files = ["tests/**/*_test.py", "tests/**/test_*.py", "harness/tests/test_*.py", "skills/**/test_*.py"]

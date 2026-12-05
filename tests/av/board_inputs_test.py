@@ -178,6 +178,43 @@ def test_bd_is_asked_what_a_prune_would_take_only_when_a_bead_is_old_enough(tmp_
 
 
 
+def test_collect_callers_unchanged_shape(tmp_path: Path, monkeypatch):
+    """The shaped dict gained a revision and nothing else moved: every caller's keys and values are
+    the ones collect shaped before it, so a read layer consumer needs no rewriting."""
+    issues = [_issue("p-1"), _issue("p-2", deps=[("p-1", "blocks")])]
+    _, data = _collected(tmp_path, monkeypatch, issues, _NOON)
+    assert set(data) == {
+        "issues", "by_id", "children", "prerequisites", "dependents", "ready", "runs", "agents",
+        "trust", "blocked", "parents", "edges", "layers", "specs", "landed", "pulls", "reviews",
+        "prunable", "archive", "findings", "prefix", "merge", "revision",
+    }
+    assert data["revision"] == 0
+    assert [i["id"] for i in data["issues"]] == ["p-1", "p-2"]
+    assert data["prerequisites"] == {"p-2": ["p-1"]} and data["blocked"] == {"p-2": ["p-1"]}
+    assert data["parents"] == {} and data["children"] == {} and data["runs"] == {}
+    assert data["ready"] == set() and data["agents"] == {}
+    assert data["layers"] == {"p-1": 0, "p-2": 1}
+
+
+def test_trim_closed_hook(tmp_path: Path, monkeypatch):
+    """A closed bead outside the Done window leaves every lookup, open and recent beads keep their
+    objects, and the shaped dict handed in is not changed: a caller keeps the full board."""
+    issues = [
+        _issue("p-open"),
+        _issue("p-recent", status="closed", closed_at="2026-11-14T00:00:00Z"),
+        _issue("p-old", status="closed", closed_at="2026-11-01T00:00:00Z"),
+    ]
+    _, data = _collected(tmp_path, monkeypatch, issues, _NOON)
+    trimmed = board.trim_closed(data, _NOON)
+    assert [i["id"] for i in trimmed["issues"]] == ["p-open", "p-recent"]
+    assert set(trimmed["by_id"]) == {"p-open", "p-recent"} and trimmed["layers"] == {"p-open": 0, "p-recent": 0}
+    # The open bead is the same object, with what it held, and the original is untouched.
+    assert trimmed["by_id"]["p-open"] is data["by_id"]["p-open"]
+    assert [i["id"] for i in data["issues"]] == ["p-open", "p-recent", "p-old"]
+    # Nothing older than the window: the dict comes back itself, so a read can trim every time.
+    assert board.trim_closed(trimmed, _NOON) is trimmed
+
+
 def test_a_finding_that_time_creates_moves_the_snapshot(tmp_path: Path, monkeypatch):
     issues = [_issue("p-1", status="in_progress", updated_at="2026-11-15T12:00:00Z")]
     before, data = _collected(tmp_path, monkeypatch, issues, _NOON)

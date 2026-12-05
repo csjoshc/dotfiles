@@ -39,7 +39,7 @@ def test_a_claim_outside_the_board_offers_release():
 
 
 def test_the_event_names_and_columns_are_fixed():
-    assert views.EVENTS == ("snapshot", "task", "agent", "permission", "removed", "repo", "activity")
+    assert views.EVENTS == ("snapshot", "task", "agent", "permission", "removed", "repo", "activity", "epics")
     assert set(views.COLUMNS) == set(board.state._STATES)
     assert set(views.COLUMNS.values()) == {"todo", "working", "needs_you", "in_review", "done"}
 

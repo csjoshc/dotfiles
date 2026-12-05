@@ -85,6 +85,30 @@ describe("server events", () => {
     expect(reducer(kept, store.snapshot(board("r1/a"))).rules).toBe(rules);
   });
 
+  it("a stale snapshot at or below the applied revision is discarded", () => {
+    const first = after(store.snapshot({ ...board("r1/a"), revision: 2 }));
+    expect(first.revision).toBe(2);
+    // An event lands while a fetch is in flight; the fetch that left first comes back behind it.
+    const moved = reducer(first, store.task({ task: view("r1/a", { title: "Newer" }), revision: 4 }));
+    expect(moved.revision).toBe(4);
+    const stale = reducer(moved, store.snapshot({ ...board("r1/a"), revision: 3 }));
+    expect(stale).toBe(moved);
+    expect(taskOf(stale, "r1/a").title).toBe("Newer");
+    // At the applied revision is not above it either.
+    expect(reducer(moved, store.snapshot({ ...board("r1/a"), revision: 4 }))).toBe(moved);
+    // Above it lands, and the fetch's sequence takes over.
+    const newer = reducer(moved, store.snapshot({ ...board("r1/a"), revision: 5 }));
+    expect(taskOf(newer, "r1/a").title).toBe("Task r1/a");
+    expect(newer.revision).toBe(5);
+  });
+
+  it("moves the epic lanes without a reload", () => {
+    const loaded = after(store.snapshot(board("r1/a")));
+    const lanes = [{ key: "tour", title: "Onboarding tour", repos: ["r1"], done: 0, total: 1 }];
+    const state = reducer(loaded, store.epics({ epics: lanes }));
+    expect(state.epics).toBe(lanes);
+  });
+
   it("a reconnect forgets a removed task but keeps an unknown deep link", () => {
     const uid = "r1/a";
     const state = after(store.snapshot(board(uid)), store.select(uid), store.hover(uid), store.openDrawer(uid),
@@ -202,6 +226,7 @@ describe("server events", () => {
       removed: { uid: "r1/a" },
       repo: { repo },
       activity: { uid: "r1/a", entry: { id: "row-1", at: 1, kind: "agent", text: "hello" } },
+      epics: { epics: [{ key: "tour", title: "Onboarding tour", repos: ["r1"], done: 0, total: 1 }] },
     };
     for (const [name, payload] of Object.entries(payloads)) {
       const action = store[name](payload);

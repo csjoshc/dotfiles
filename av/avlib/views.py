@@ -18,7 +18,24 @@ from typing import Any
 from avlib import board, kinds, sweep
 from avlib.board import state
 
-EVENTS = ("snapshot", "task", "agent", "permission", "removed", "repo", "activity")
+EVENTS = ("snapshot", "task", "agent", "permission", "removed", "repo", "activity", "epics")
+
+# The sequence the board's published views are kept under: the stream takes the next one for each
+# change it publishes, and `board.json` stamps itself with the last, so a client drops older news.
+# The stream's lock is what orders the writes.
+_REVISION = 0
+
+
+def revision() -> int:
+    """The sequence of the views last published."""
+    return _REVISION
+
+
+def next_revision() -> int:
+    """Take the next sequence for the change the stream is publishing."""
+    global _REVISION
+    _REVISION += 1
+    return _REVISION
 
 # The column each state lists under. A task handed to a terminal is the one exception: its state is
 # stopped but its column is working, because its conversation still runs.
@@ -36,8 +53,9 @@ COLUMNS = {
     "cancelled": "done",
 }
 
-# How many days the Done column keeps a closed task; it folds older ones away. The client reads it in `rules`.
-DONE_DAYS = 7
+# How many days the Done column keeps a closed task; it folds older ones away. The client reads it in
+# `rules`, and the shaped board trims to the same window (`board.trim_closed`).
+DONE_DAYS = state.DONE_DAYS
 
 
 def rules() -> dict[str, Any]:
