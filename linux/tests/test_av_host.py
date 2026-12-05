@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-# dt tells WSL from native Linux by the kernel release (utils/tools/host_platform.py), and the machine
+# dt tells WSL from native Linux by the kernel release (lib/host_platform.py), and the machine
 # these tests run on has only one of the two, so each run is given its release.
 KERNELS = {"linux": "6.8.0-49-generic", "wsl": "6.6.36.3-microsoft-standard-WSL2"}
 

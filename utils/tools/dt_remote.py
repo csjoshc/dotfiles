@@ -20,10 +20,9 @@ from pathlib import Path
 from typing import IO, Any
 from urllib.parse import SplitResult, urlsplit
 
-import host_platform
-
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "lib"))  # link-ok: lib/ owns the per-platform Tailscale lookup
+sys.path.insert(0, str(ROOT / "lib"))  # link-ok: lib/ owns the per-platform Tailscale lookup and host classifier
+import host_platform  # noqa: E402
 import tailscale  # noqa: E402
 
 ALIAS = "pi-400"

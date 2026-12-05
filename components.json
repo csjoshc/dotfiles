@@ -114,7 +114,6 @@
     "utils/tools/dt_core.py",
     "utils/tools/dt_process.py",
     "utils/tools/dt_setup.py",
-    "utils/tools/host_platform.py",
     "wezterm/herdr/**",
     "wezterm/tmux/**",
     "wsl/*.py",

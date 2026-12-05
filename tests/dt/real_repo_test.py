@@ -369,9 +369,14 @@ class RealRepoTests(unittest.TestCase):
         self.assertEqual((states["git"], states["agent-links"], states["vscode"]), ("changed", "changed", "ok"))
 
 
-    def test_dt_link_installed_by_fix_links_resolves_repo(self):
+    def test_dt_installs_its_own_name_and_fix_links_leaves_it_alone(self):
         link = self.home / ".local/bin/dt"
-        self.assertTrue(link.is_symlink(), "admin.sh fix-links did not link dt")
+        # dt is not a links.sh row: naming it there made links -> dt, half of the utils cycle.
+        self.assertFalse(os.path.lexists(link), "admin.sh fix-links still links dt; dt owns its installed name")
+        self.restrict("omp")
+        recorded = self.dt("up", "--record")
+        self.assertEqual(recorded.returncode, 0, recorded.stdout + recorded.stderr)
+        self.assertTrue(link.is_symlink(), "dt up did not install its own name")
         self.assertEqual(link.resolve(), (self.repo / "utils/tools/dt.py").resolve())
         self.restrict("omp")
         env = {k: v for k, v in self.env.items() if k != "DT_REPO"}

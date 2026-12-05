@@ -350,7 +350,6 @@ class BaseTests(unittest.TestCase):
             ("skills/hooks/coupling.py", "~/.local/bin/coupling"),
             ("skills/shared/scripts/impact.py", "~/.local/bin/test-impact"),
             ("skills/tdd/scripts/tdd.py", "~/.local/bin/tdd"),
-            ("utils/tools/dt.py", "~/.local/bin/dt"),
             ("wsl/clone.sh", "~/.local/bin/bootstrap-clone"),
             ("wsl/fanout.sh", "~/.local/bin/bootstrap-fanout"),
             ("herdr/herdr_worktree.py", "~/.local/bin/herdr-worktree"),

@@ -8,7 +8,7 @@ Steps 1–3 merged; the first host is the headless Raspberry Pi 400 ([always-on 
 The KDE desktop adapter and the desktop-side safety work remain, retargeted to a later box.
 
 1. **Identify the host without changing installs. (done)**
-   `dt` reports host identity in `dt --json` through `utils/tools/host_platform.py`.
+   `dt` reports host identity in `dt --json` through `lib/host_platform.py`.
    Values: `mac`, `windows-wsl`, or `linux`.
    WSL is classified by kernel release so SSH sessions without `WSL_DISTRO_NAME` are correct.
    Unknown systems report `unsupported` rather than pretending to be Linux.

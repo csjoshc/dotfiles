@@ -55,7 +55,8 @@ SHARED_LINKS=(
   skills/shared/scripts/impact.py   "$HOME/.local/bin/test-impact"
   # The suite budget and fast gate: fails when commented-out tests grow or the fast tier misses its time.
   skills/tdd/scripts/tdd.py         "$HOME/.local/bin/tdd"
-  utils/tools/dt.py                       "$HOME/.local/bin/dt"
+  # dt is not in this table: dt ensures its own ~/.local/bin/dt link on dt up/setup, so naming
+  # it here made links -> dt, half of the utils cycle this table sat in.
   zsh/starship.toml                 "$HOME/.config/starship.toml"
 )
 # shellcheck disable=SC2034  # read through BASE_LINKS

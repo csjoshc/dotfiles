@@ -12,9 +12,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from host_platform import current_host
-
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "lib"))  # link-ok: lib/ owns the host runtime classifier
+from host_platform import current_host  # noqa: E402
+
 TARGETS = ("iterm2-mac", "wezterm-mac", "wezterm-windows")
 LABELS = ("iTerm2 (Mac)", "WezTerm (Mac)", "WezTerm (Windows)")
 STATUSES = {"configured", "default-unverified", "unsupported", "unverified", "shell-configured", "disabled", "not-applicable"}
