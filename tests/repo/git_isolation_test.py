@@ -58,9 +58,10 @@ def poison(root: Path) -> dict[str, str]:
 def test_a_poisoned_caller_reaches_no_test_repo(tmp_path: Path):
     # One child probes pytest's session fixture with all caller channels present.
     env = {**os.environ, **poison(tmp_path)}
+    # A Pi 400 starts this child and builds its repo far slower than the 10 s a Mac needs.
     child = subprocess.run([
         sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "no:xdist",
         f"--basetemp={tmp_path / 'child'}", f"{__file__}::test_a_new_repo_sees_only_its_own_config",
-    ], cwd=REPO, env=env, capture_output=True, text=True, timeout=10, check=False)
+    ], cwd=REPO, env=env, capture_output=True, text=True, timeout=60, check=False)
     assert child.returncode == 0, child.stdout + child.stderr
     assert not (tmp_path / "mark").exists(), (tmp_path / "mark").read_text()

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the OMP and OpenCode adapter tests (<host>/*.test.ts) on the runtime each host loads them with:
-# `BUN_BE_BUN=1 <host> test`, from skills/ (the paths the files' headers name).
+# `BUN_BE_BUN=1 <host> test`, or `bun test` when the host is a Bun script, from skills/ (the paths
+# the files' headers name).
 # Usage: skills/hooks/adapters/test.sh [file...]; no file runs every tracked one.
 # Exit 0 all ran and passed, 1 a test failed, 2 a file no host runs, 3 a host binary is missing (the rest passed):
 # each skip prints `skip <file>: missing: <host>`, which tests/run.sh reports and --strict fails.
@@ -27,7 +28,15 @@ for f in ${files[@]+"${files[@]}"}; do
     ((rc == 0)) && rc=3
     continue
   fi
-  echo "== skills/$f ($host test)"
-  BUN_BE_BUN=1 "$host" test "$f" || rc=1
+  # BUN_BE_BUN re-enters a compiled host as bun, but a host installed as a Bun script
+  # (`#!...bun`, npm's omp) runs no bun CLI of its own: its tests go to the bun that runs it.
+  IFS= read -r first < "$(command -v "$host")" || true
+  case $first in '#!'*bun*)
+    echo "== skills/$f (bun test)"
+    bun test "$f" || rc=1 ;;
+  *)
+    echo "== skills/$f ($host test)"
+    BUN_BE_BUN=1 "$host" test "$f" || rc=1 ;;
+  esac
 done
 exit "$rc"

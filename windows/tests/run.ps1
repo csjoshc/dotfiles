@@ -34,12 +34,14 @@ function Test-PowerShellSyntax {
     return $true
 }
 # The checks are unittest files that import pytest. On a Linux host `python` is the system interpreter and has
-# none, so prefer the checkout's venv; a tree without one keeps plain `python`, which a test may stand in for.
+# none, so prefer the checkout's venv; a tree without one keeps `python`, or `python3` when only that exists
+# (a Pi 400's Ubuntu has no `python`), which a test may stand in for.
 function Resolve-Python {
     foreach ($candidate in @((Join-Path $repo '.venv/Scripts/python.exe'), (Join-Path $repo '.venv/bin/python'))) {
         if (Test-Path $candidate) { return $candidate }
     }
-    return 'python'
+    if (Get-Command python -ErrorAction SilentlyContinue) { return 'python' }
+    return 'python3'
 }
 if ($Syntax) { exit ([int](-not (Test-PowerShellSyntax))) }
 $python = Resolve-Python

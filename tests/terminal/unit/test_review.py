@@ -356,8 +356,9 @@ function Get-UatState {{
 $ready = Wait-UatLayout 1 1
 if ($script:samples -lt 6 -or -not $ready.panes[0].focused) {{ throw 'premature layout readiness' }}
 """
+        # Add-Type compiles C#, and a Pi 400 needs far longer for that than the 10 s a Mac takes.
         result = subprocess.run(
             ['pwsh', '-NoProfile', '-NonInteractive', '-Command', code],
-            capture_output=True, text=True, timeout=10,
+            capture_output=True, text=True, timeout=60,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

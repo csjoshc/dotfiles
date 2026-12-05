@@ -23,6 +23,10 @@ from urllib.parse import quote
 import pytest
 from test_inline_image import write_png
 
+# Each test drives one tmux client and its own pane, and the suite runs these at `pytest -n auto`:
+# on a 4-core host the workers race on the 5 s polls, so they share one worker (issue #961).
+pytestmark = pytest.mark.xdist_group("tmux")
+
 ROOT = Path(__file__).resolve().parents[2]
 LEASES = ('lease1', 'lease2', 'lease3')
 
@@ -124,8 +128,8 @@ class TmuxShortcutTests(unittest.TestCase):
         return subprocess.run(['tmux', '-S', self.socket, *args], env=self.env,
                               capture_output=True, text=True, check=check)
 
-    def until(self, condition):
-        deadline = time.monotonic() + 5
+    def until(self, condition, timeout=5):
+        deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             while select.select([self.master], [], [], 0)[0]:
                 self.output = (self.output + os.read(self.master, 65536))[-262144:]
@@ -328,9 +332,10 @@ class TmuxShortcutTests(unittest.TestCase):
         os.write(self.master, b'\x02P')
         self.until(menu_rendered)
         os.write(self.master, b'g')
-        self.until(lambda: len(self.panes()) == 4)
+        # Three more leases are three more sessions: a 4-core host needs longer than 5 s for them.
+        self.until(lambda: len(self.panes()) == 4, timeout=30)
         self.until(lambda: set(self.pane_paths()) ==
-                   {str(self.repo), *(str(self.root / f'lease{i}') for i in range(1, 4))})
+                   {str(self.repo), *(str(self.root / f'lease{i}') for i in range(1, 4))}, timeout=30)
         self.assertEqual(self.tmux('display-message', '-p', '-t', self.pane, '#{pane_pid}').stdout.strip(), original_pid)
 
     def test_prefix_shift_p_menu_dispatches_the_current_g_binding(self):
@@ -354,8 +359,8 @@ class TmuxShortcutTests(unittest.TestCase):
     def test_prefix_shift_g_fans_out_into_distinct_leases_and_keeps_source(self):
         original_pid=self.tmux('display-message','-p','-t',self.pane,'#{pane_pid}').stdout.strip()
         os.write(self.master,b'\x02G')
-        self.until(lambda: len(self.panes())==4)
-        self.until(lambda: set(self.pane_paths())=={str(self.repo),*(str(self.root/f'lease{i}') for i in range(1,4))})
+        self.until(lambda: len(self.panes())==4,timeout=30)
+        self.until(lambda: set(self.pane_paths())=={str(self.repo),*(str(self.root/f'lease{i}') for i in range(1,4))},timeout=30)
         self.assertEqual(self.tmux('display-message','-p','-t',self.pane,'#{pane_pid}').stdout.strip(),original_pid)
         positions=self.tmux('list-panes','-F','#{pane_left}:#{pane_top}').stdout.splitlines()
         self.assertEqual(len({position.split(':')[0] for position in positions}),2)

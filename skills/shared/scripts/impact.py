@@ -37,7 +37,7 @@ run keeps its records with this one's ($TEST_IMPACT_STORE), reruns only its stal
 every input of all of them; `prove` reaches them the same way.
 
 test-impact.toml at the root of the repo:
-  jobs = 4                        # clones that run units at the same time
+  jobs = 4                        # clones that run units at the same time, at most half the host's CPUs
   timeout = 600                   # seconds a unit may run before it is stopped and fails; a named unit may set its own
   keep = [".venv"]                # what a unit may leave in its clone for the next one; anything else it leaves is
                                   # removed, since a cache (a .pyc) answers a read without the file being read
@@ -790,7 +790,10 @@ def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dic
 
     with (slots / "lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # one run per checkout: its clones are not shared
-        jobs = min(int(config.get("jobs", 4)), max(len(planned), 1))
+        # Each clone runs its own unit's subprocesses: half the host's CPUs keeps a 4-core Pi 400 at
+        # two, where four made a pwsh start and a popup's 5 s poll miss under the load (issue #961).
+        cpus = max(os.cpu_count() or 1, 1)
+        jobs = max(1, min(int(config.get("jobs", 4)), max(len(planned), 1), cpus // 2))
         with ThreadPoolExecutor(max_workers=max(jobs, 1)) as pool:
             for outcome in [pool.submit(worker, number) for number in range(jobs)]:
                 outcome.result()

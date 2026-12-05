@@ -449,14 +449,14 @@ function global:wsl.exe {
             running = False
             try:
                 try:
-                    progress = lines.get(timeout=4)
+                    progress = lines.get(timeout=30)
                     running = proc.poll() is None
                 except queue.Empty:
                     pass
             finally:
                 release.touch()
-                reader.join(timeout=5)
-                _, stderr = proc.communicate(timeout=5)
+                reader.join(timeout=30)
+                _, stderr = proc.communicate(timeout=30)
             self.assertEqual(proc.returncode, 0, stderr)
             self.assertEqual(progress, 'LINUX_PROGRESS\n', 'Linux progress was buffered until the child exited')
             self.assertTrue(running, 'Progress must appear while the Linux child is still waiting')

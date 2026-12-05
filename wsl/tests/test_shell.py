@@ -613,12 +613,16 @@ class TmuxTests(unittest.TestCase):
         # Deliberately invoke from another cwd: source process cwd must win.
         result = self.helper('clone.sh', env=env, cwd=self.root)
         self.assertEqual(result.returncode, 0, result.stderr)
-        for _ in range(100):
-            if record.exists():
+# The stub's write_text creates the file before it writes it: read the content, not the path.
+        launched = None
+        for _ in range(500):
+            try:
+                launched = json.loads(record.read_text())
                 break
-            time.sleep(.02)
-        self.assertTrue(record.exists(), 'foreground program was not cloned')
-        self.assertEqual(json.loads(record.read_text()), [str(lease), ['literal space', '$(touch injected)']])
+            except (OSError, ValueError):
+                time.sleep(.02)
+        self.assertEqual(launched, [str(lease), ['literal space', '$(touch injected)']],
+                         'foreground program was not cloned')
         self.assertFalse((lease / 'injected').exists())
 
     def test_omp_clone_cwd_flag_cannot_redirect_back_to_the_source_checkout(self):
@@ -683,12 +687,15 @@ class TmuxTests(unittest.TestCase):
                 result = self.helper('clone.sh', *argv, *flags, *literals, '--', '--cd=keep', 'literal --cwd=keep', cwd=repo, env=env)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 try:
-                    for _ in range(100):
-                        if record.exists():
+                    # The stub's write_text creates the file before it writes it: read the content, not the path.
+                    launched = None
+                    for _ in range(500):
+                        try:
+                            launched = json.loads(record.read_text())
                             break
-                        time.sleep(.02)
-                    self.assertTrue(record.exists())
-                    self.assertEqual(json.loads(record.read_text()),
+                        except (OSError, ValueError):
+                            time.sleep(.02)
+                    self.assertEqual(launched,
                                      [str(lease), [*expected, *literals, '--', '--cd=keep', 'literal --cwd=keep']])
                 finally:
                     self.tmux('kill-pane', '-t', result.stdout.strip(), check=False)

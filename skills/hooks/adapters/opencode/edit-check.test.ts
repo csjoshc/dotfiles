@@ -1,5 +1,5 @@
 // The OpenCode edit-check plugin hands edit_check.py's findings to the model on file edit results.
-// Run with the runtime OpenCode itself uses: BUN_BE_BUN=1 opencode test hooks/adapters/opencode
+// Run with the runtime OpenCode itself uses: skills/hooks/adapters/test.sh (BUN_BE_BUN=1 opencode test on a compiled OpenCode)
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
