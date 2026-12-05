@@ -256,10 +256,21 @@ def registered() -> bool:
 # --- the checks --------------------------------------------------------------------------------------
 
 
-def _client(response: dict, kind: str, purpose: str, binding: tuple | None, expected: str, waited: str | None = None) -> str:
-    """Check the client data of a browser's answer: the challenge first (spent, whatever follows), and that
-    it is `waited`, the one the post that got the answer waited on, when one is named; then its type and
-    origin. "" or why not."""
+@dataclass(frozen=True)
+class Expectation:
+    """What client data an answer must match: its kind, the challenge's purpose and binding, the origin
+    expected, and the challenge waited on when the waiting post names one."""
+    kind: str
+    purpose: str
+    binding: tuple | None
+    expected: str
+    waited: str | None = None
+
+
+def _client(response: dict, expectation: Expectation) -> str:
+    """Check the client data of a browser's answer against `expectation`: the challenge first (spent,
+    whatever follows), and that it is the one the post that got the answer waited on, when the expectation
+    names one; then its type and origin. "" or why not."""
     try:
         client = json.loads(_unb64(response["clientDataJSON"]))
         ticket = client["challenge"]
@@ -267,14 +278,14 @@ def _client(response: dict, kind: str, purpose: str, binding: tuple | None, expe
             raise ValueError("no challenge")
     except (KeyError, TypeError, ValueError):
         return "the passkey's answer holds no client data a browser writes"
-    if why := _spend(ticket, purpose, binding):
+    if why := _spend(ticket, expectation.purpose, expectation.binding):
         return why
-    if waited is not None and ticket != waited:
+    if expectation.waited is not None and ticket != expectation.waited:
         return "the passkey answered another challenge than the one this post waits on"
-    if client.get("type") != kind:
-        return f"the passkey's answer is a {client.get('type')!r}, not a {kind!r}"
-    if client.get("origin") != expected or client.get("crossOrigin") is True:
-        return f"the passkey's answer came from another origin, {client.get('origin')!r}, not {expected}"
+    if client.get("type") != expectation.kind:
+        return f"the passkey's answer is a {client.get('type')!r}, not a {expectation.kind!r}"
+    if client.get("origin") != expectation.expected or client.get("crossOrigin") is True:
+        return f"the passkey's answer came from another origin, {client.get('origin')!r}, not {expectation.expected}"
     return ""
 
 
@@ -315,7 +326,7 @@ def _assert(assertion: Any, expected: str, purpose: str, binding: tuple | None, 
         return reason
     if not isinstance(assertion, dict):
         return "no passkey answered"
-    if reason := _client(assertion, "webauthn.get", purpose, binding, expected, waited):
+    if reason := _client(assertion, Expectation("webauthn.get", purpose, binding, expected, waited)):
         return reason
     try:
         auth, client = _unb64(assertion["authenticatorData"]), _unb64(assertion["clientDataJSON"])
@@ -357,10 +368,20 @@ def verify(assertion: Any, expected: str, binding: tuple, waited: str | None = N
         return UNREADABLE
 
 
-def _created(response: dict) -> str | tuple[str, bytes, int, int, str]:
-    """What a registration answer holds, checked: (credential id, SPKI DER key, algorithm, signature count,
-    the challenge it answered), or why it is not one av stores. The RP ID hash, UP and UV are checked, the
-    credential id is the one the authenticator data carries, and the key is of its algorithm."""
+@dataclass(frozen=True)
+class Created:
+    """What a registration answer holds, checked: the credential id, its SPKI DER key and algorithm, its
+    signature count, and the challenge it answered."""
+    ident: str
+    key: bytes
+    algorithm: int
+    count: int
+    ticket: str
+
+
+def _created(response: dict) -> Created | str:
+    """What a registration answer holds, checked, or why it is not one av stores. The RP ID hash, UP and UV
+    are checked, the credential id is the one the authenticator data carries, and the key is of its algorithm."""
     try:
         auth, ident, algorithm = _unb64(response["authenticatorData"]), response["id"], response["publicKeyAlgorithm"]
         key, ticket = _unb64(response["publicKey"]), json.loads(_unb64(response["clientDataJSON"]))["challenge"]
@@ -380,7 +401,7 @@ def _created(response: dict) -> str | tuple[str, bytes, int, int, str]:
     wanted = {ES256: ec.EllipticCurvePublicKey, RS256: rsa.RSAPublicKey}.get(algorithm)
     if wanted is None or not isinstance(loaded, wanted):
         return f"the passkey signs with algorithm {algorithm!r}, not ES256 or RS256"
-    return ident, key, algorithm, int.from_bytes(auth[33:37]), ticket
+    return Created(ident, key, algorithm, int.from_bytes(auth[33:37]), ticket)
 
 
 def register(response: Any, expected: str, assertion: Any = None, waited: str | None = None) -> str:
@@ -395,36 +416,36 @@ def register(response: Any, expected: str, assertion: Any = None, waited: str | 
         return reason
     if not isinstance(response, dict):
         return "no passkey answered"
-    if reason := _client(response, "webauthn.create", "register", None, expected, waited):
+    if reason := _client(response, Expectation("webauthn.create", "register", None, expected, waited)):
         return reason
     created = _created(response)
     if isinstance(created, str):
         return created
-    ident, key, algorithm, count, ticket = created
     with _LOCK:
         try:
-            return _store(ident, key, algorithm, count, ticket, expected, assertion)
+            return _store(created, expected, assertion)
         except _Unreadable:
             return UNREADABLE
 
 
-def _store(ident: str, key: bytes, algorithm: int, count: int, ticket: str, expected: str, assertion: Any) -> str:
+def _store(created: Created, expected: str, assertion: Any) -> str:
     """register's decision and its save, under the lock: "" or why nothing was stored. Raises _Unreadable,
     having saved nothing, for a store that cannot be read."""
     first = not _credentials()
     if not first:
         if assertion is None:
             return "another passkey needs an assertion from a registered passkey in the same ceremony"
-        if reason := _assert(assertion, expected, "enrol", (ticket,)):
+        if reason := _assert(assertion, expected, "enrol", (created.ticket,)):
             return f"the registered passkey's assertion was refused: {reason}"
     # Read again: _assert kept a signature count. The lock orders this process only, so a store that
     # was empty at the decision and holds a passkey now had another writer: this one is not the first.
     credentials = _credentials()
     if first and credentials:
         return "another passkey was registered first; register this one with a registered passkey"
-    if ident in credentials:
+    if created.ident in credentials:
         return "that passkey is registered already"
     added = datetime.now(UTC).isoformat(timespec="seconds")
-    credentials[ident] = {"publicKey": _b64(key), "algorithm": algorithm, "signCount": count, "added": added}
+    credentials[created.ident] = {"publicKey": _b64(created.key), "algorithm": created.algorithm,
+                                  "signCount": created.count, "added": added}
     _save(credentials)
     return ""
