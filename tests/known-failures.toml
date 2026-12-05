@@ -6,12 +6,6 @@
 # list from the pushed tree.
 [[failure]]
 kind = "test"
-match = "wsl/tests/test_tmux_shortcuts.py::TmuxShortcutTests::test_prefix_shift_w_workspace_switches_creates_reuses_and_cancels"
-why = "tmux UI flake seen once under load: the Workspace> prompt did not draw within the test's 5 s poll (until() in the test); cause not diagnosed"
-follow_up = "diagnose under load; remove this entry in that change"
-review_by = 2026-12-15
-[[failure]]
-kind = "test"
 match = "wsl/tests/test_tmux_exit.py::*"
 why = "documented flake: fails about 1 run in 5 on tmux 3.4, a dead pane's process is never reaped so no exit status arrives (AGENTS.md, Notes)"
 follow_up = "diagnose the tmux 3.4 reap race; remove this entry in that fix"
