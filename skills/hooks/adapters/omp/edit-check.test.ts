@@ -1,5 +1,5 @@
 // The OMP adapter runs edit_check.py after a file edit and returns its findings as additionalContext.
-// Run with the runtime OMP itself uses: BUN_BE_BUN=1 omp test skills/hooks/adapters/omp
+// Run with the runtime OMP itself uses: skills/hooks/adapters/test.sh (BUN_BE_BUN=1 omp test on a compiled omp)
 import { spawnSync } from "node:child_process"
 import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"

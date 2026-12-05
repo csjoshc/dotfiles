@@ -1,5 +1,5 @@
 // The OpenCode adapter maps execute.before to the gate payload and blocks by throwing.
-// Run with the runtime OpenCode itself uses: BUN_BE_BUN=1 opencode test hooks/adapters/opencode
+// Run with the runtime OpenCode itself uses: skills/hooks/adapters/test.sh (BUN_BE_BUN=1 opencode test on a compiled OpenCode)
 import { afterEach, describe, expect, test } from "bun:test"
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"

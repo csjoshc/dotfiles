@@ -1,5 +1,5 @@
 // The OMP adapter maps tool_call to the gate payload and blocks by returning {block, reason}.
-// Run with the runtime OMP itself uses: BUN_BE_BUN=1 omp test hooks/adapters/omp
+// Run with the runtime OMP itself uses: skills/hooks/adapters/test.sh (BUN_BE_BUN=1 omp test on a compiled omp)
 import { afterEach, describe, expect, test } from "bun:test"
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
