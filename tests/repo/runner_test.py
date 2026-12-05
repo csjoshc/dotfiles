@@ -566,8 +566,8 @@ def test_the_adapter_runner_runs_each_file_on_its_host_and_skips_a_missing_one(t
                             timeout=30, check=False)
     assert result.returncode == 3, result.stdout + result.stderr
     assert "skip skills/hooks/adapters/opencode/merge-gate.test.ts: missing: opencode" in result.stdout
-    skills = ADAPTERS.parents[2]
-    assert (tmp_path / "calls").read_text() == f"omp BUN_BE_BUN=1 test hooks/adapters/omp/merge-gate.test.ts in {skills}\n"
+    hooks = ADAPTERS.parents[1]
+    assert (tmp_path / "calls").read_text() == f"omp BUN_BE_BUN=1 test ./adapters/omp/merge-gate.test.ts in {hooks}\n"
 
 
 def test_the_adapter_runner_refuses_a_file_no_host_runs():
@@ -583,7 +583,7 @@ def test_the_adapters_suite_runs_outside_fast_and_strict_fails_a_missing_host(sc
     result, _ = run_sh("--adapters", PATH=path)
     assert has_line(r"^skip adapters: missing: opencode [0-9]+s$", result.stdout) and result.returncode == 0, result.stdout
     assert [line.split(" in ")[0] for line in (bin_dir / "calls").read_text().splitlines()] == [
-        "omp BUN_BE_BUN=1 test hooks/adapters/omp/merge-gate.test.ts"]
+        "omp BUN_BE_BUN=1 test ./adapters/omp/merge-gate.test.ts"]
     result, _ = run_sh("--strict", "--adapters", PATH=path)
     assert result.returncode == 1 and "strict: adapters skipped (missing: opencode)" in result.stdout, result.stdout
     fake_hosts(bin_dir, "opencode")
