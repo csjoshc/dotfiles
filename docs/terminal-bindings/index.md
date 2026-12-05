@@ -43,6 +43,9 @@ None of these statuses proves GUI functionality.
 - Explicit tmux/native backups retain their own semantics in `PARITY.md`.
 - Gap reasons: [coverage exceptions](../terminal-binding-gaps.json).
 - New behaviors require a record or explicit gap in every target.
+- Definitions: `iterm2/lib/iterm_profile.py`, `wezterm/lib/shortcuts.lua`, `wezterm/lib/platform.lua`,
+  `wezterm/export_bindings.lua`, `wezterm/lib/herdr_frontend.lua` and `herdr/bindings.json`;
+  their fingerprints are recorded in `utils/tools/terminal-binding-definitions.json`.
 - Machine-readable records: [terminal-bindings.json](../terminal-bindings.json).
 - Stable behavior IDs can select records for tests and lookups; expected behavior still needs independent assertions.
 
