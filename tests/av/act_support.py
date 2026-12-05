@@ -14,6 +14,7 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -115,6 +116,8 @@ class Repo:
             "rev-parse": (0, f"{COMMIT}\n"),
         }
         self.calls: list[tuple[Path, list[str], float]] = []
+        self.managed: list[tuple[Path, str, str | None, str | None, str | None]] = []
+        self._merge_at = 0
         self.reads: list[int] = []
         # What gh lists of the repo's pulls, for the board: `lists` counts how often it was asked.
         self.listed = "OPEN"
@@ -157,13 +160,32 @@ class Repo:
         assert isinstance(outcome, tuple)
         return outcome
 
+    def managed_merge(self, project: Path, pr: str, base: str | None = None, head: str | None = None,
+                      repo: str | None = None) -> SimpleNamespace:
+        """The shared managed merge (skills/shared/scripts/managed_merge.py) as this double stands it in:
+        `outcomes["merge"]` answers as its gh call did - (status, printed), or the exception that call
+        raised, said as the engine says it. The engine's own git/gh sequence is its tests' subject."""
+        self.managed.append((project, pr, base, head, repo))
+        self._merge_at = len(self.calls)
+        outcome = self.outcomes["merge"]
+        if isinstance(outcome, subprocess.TimeoutExpired):
+            return SimpleNamespace(merged=False, said=f"gh did not answer within 180 seconds: it is not known "
+                                     f"whether pull request #{pr} merged. Check it before trying again")
+        if isinstance(outcome, OSError):
+            return SimpleNamespace(merged=False, said=f"gh could not be started: {outcome.strerror or outcome}")
+        assert isinstance(outcome, tuple)
+        status, said = outcome
+        if status == 0:
+            return SimpleNamespace(merged=True, said=said.strip())
+        return SimpleNamespace(merged=False, said=said.strip()[:500] or f"gh exited {status}")
+
     def merges(self) -> list[list[str]]:
-        return [argv for _, argv, _ in self.calls if argv[0] == "gh"]
+        return [["gh", "pr", "merge", pr, "--merge", "--match-head-commit", head or ""]
+                for _, pr, _, head, _ in self.managed]
 
     def after(self) -> list[tuple[Path, list[str], float]]:
         """The calls that followed the merge call."""
-        last = max(i for i, (_, argv, _) in enumerate(self.calls) if argv[0] == "gh")
-        return self.calls[last + 1 :]
+        return self.calls[self._merge_at:]
 
 
 def kept_pulls(repo: Repo, state: str = "open") -> Path:
@@ -220,6 +242,8 @@ class Host:
         self.ran: list[list[str]] = []
         self.stuck: set[str] = set()
         self.outliving: set[int] = set()
+        self.merge_refused = ""
+        self.merge_timeout = False
         self._sessions = itertools.count(1)
         # The processes whose working directory is in a worktree (worktree -> [(name, pid)]).
         self.users: dict[str, list[tuple[str, int]]] = {}
@@ -236,6 +260,8 @@ class Host:
         monkeypatch.setattr(act.cancelling, "on_origin", lambda project, branch: branch in self.origin)
         # contract: av/avlib/act/landing.py, _outlives(pid) -> bool: whether a process of the group the stopped agent led is there.
         monkeypatch.setattr(act.landing, "_outlives", lambda pid: pid in self.outliving)
+        # contract: skills/shared/scripts/managed_merge.py, merge(project, pr, base, head, repo) -> Result.
+        monkeypatch.setattr(act.landing.managed_merge, "merge", self.managed_merge)
         # contract: av/avlib/procs.py, users(worktree) -> [(name, pid)] | str: the processes whose cwd is in the worktree.
         monkeypatch.setattr(procs, "users", lambda worktree: list(self.users.get(str(worktree), [])))
         monkeypatch.setattr(pulls, "_gh", lambda project: json.dumps(self.pulls))
@@ -337,6 +363,20 @@ class Host:
     def agent(self, bead: str) -> dict:
         [found] = [dict(a, session=s) for s, a in self.agents.items() if a["bead"] == bead]
         return found
+
+    def managed_merge(self, project: Path, pr: str, base: str | None = None, head: str | None = None,
+                      repo: str | None = None) -> SimpleNamespace:
+        """The shared managed merge as this host stands it in: gh's merge call, recorded in `ran`."""
+        self.ran.append(["gh", "pr", "merge", pr, "--merge", "--match-head-commit", head or ""])
+        if self.merge_timeout:
+            return SimpleNamespace(merged=False, said=f"gh did not answer within 180 seconds: it is not known "
+                                     f"whether pull request #{pr} merged. Check it before trying again")
+        if self.merge_refused:
+            return SimpleNamespace(merged=False, said=self.merge_refused.strip())
+        for pull in self.pulls:
+            if pull["number"] == int(pr):
+                pull["state"] = "MERGED"
+        return SimpleNamespace(merged=True, said=f"Merged pull request #{pr}")
 
     # gh and git, as act.press.call reaches them
 
