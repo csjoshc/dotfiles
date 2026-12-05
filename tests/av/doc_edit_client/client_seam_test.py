@@ -6,6 +6,10 @@ state the test sets, listeners it calls, `dispatch` that keeps what it was sent,
 answer their own name and arguments."""
 
 
+import shutil
+
+import pytest
+from avlib.routes import doc_edit
 
 BODY = """
 const { start } = await load("effects/seam.js");
@@ -80,71 +84,74 @@ def test_the_two_toggles_switch_each_other_off_across_the_seam(run_node):
     }
 
 
-# @pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
-# def test_a_draw_becomes_one_arrival_with_the_text_and_the_revision_together(run_node, tmp_path):
-#     doc = tmp_path / "plan.md"
-#     doc.write_text("# Plan\n\nShip it.\n")
-#     # The detail is a payload as the server writes it for this file, so both sides of the seam
-#     # hold one set of field names.
-#     payload, _ = doc_edit.drawn(doc)
-#     answered = run_node(
-#         BODY,
-#         {
-#             "state": {"mode": {"name": "none"}},
-#             "steps": [{"event": "av:doc", "detail": payload}],
-#         },
-#     )
-#     assert answered == {
-#         "actions": [
-#             {
-#                 "creator": "fileArrived",
-#                 "args": {
-#                     "text": payload["text"],
-#                     "rev": payload["rev"],
-#                     "editable": payload["editable"],
-#                     "why": payload["why"],
-#                     "drawn": payload["rev"],
-#                 },
-#             },
-#         ],
-#         "events": [],
-#     }
+@pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
+def test_a_draw_becomes_one_arrival_with_the_text_and_the_revision_together(run_node, tmp_path):
+    doc = tmp_path / "plan.md"
+    doc.write_text("# Plan\n\nShip it.\n")
+    # The detail is a payload as the server writes it for this file, so both sides of the seam
+    # hold one set of field names.
+    payload, _ = doc_edit.drawn(doc)
+    answered = run_node(
+        BODY,
+        {
+            "state": {"mode": {"name": "none"}},
+            "steps": [{"event": "av:doc", "detail": payload}],
+        },
+    )
+    assert answered == {
+        "actions": [
+            {
+                "creator": "fileArrived",
+                "args": {
+                    "text": payload["text"],
+                    "rev": payload["rev"],
+                    "editable": payload["editable"],
+                    "why": payload["why"],
+                    "drawn": payload["rev"],
+                },
+            },
+        ],
+        "events": [],
+    }
 
 
-# def test_the_seam_dispatches_the_arrival_it_exports(run_node):
-#     # A draw's payload becomes the arrival action in one place: the function the seam exports
-#     # answers it, and the `av:doc` listener dispatches its answer.
-#     detail = {"html": "<p>x</p>", "text": "x\n", "rev": "0" * 64, "editable": True, "why": None}
-#     answered = run_node(
-#         """
-#         const seam = await load("effects/seam.js");
-#         const heard = {};
-#         const doc = { addEventListener(type, listener) { heard[type] = listener; } };
-#         const sent = [];
-#         const store = {
-#           actions: { fileArrived: (args) => ({ creator: "fileArrived", args }) },
-#           getState() { return { mode: { name: "none" } }; },
-#           subscribe() {},
-#           dispatch(action) { sent.push(action); },
-#         };
-#         seam.start(store, { document: doc });
-#         heard["av:doc"](new CustomEvent("av:doc", { detail: given }));
-#         return { sent, answer: seam.arrival(store, given) };
-#         """,
-#         detail,
-#     )
-#     assert answered["sent"] == [answered["answer"]]
+
+def test_the_seam_dispatches_the_arrival_it_exports(run_node):
+    # A draw's payload becomes the arrival action in one place: the function the seam exports
+    # answers it, and the `av:doc` listener dispatches its answer.
+    detail = {"html": "<p>x</p>", "text": "x\n", "rev": "0" * 64, "editable": True, "why": None}
+    answered = run_node(
+        """
+        const seam = await load("effects/seam.js");
+        const heard = {};
+        const doc = { addEventListener(type, listener) { heard[type] = listener; } };
+        const sent = [];
+        const store = {
+          actions: { fileArrived: (args) => ({ creator: "fileArrived", args }) },
+          getState() { return { mode: { name: "none" } }; },
+          subscribe() {},
+          dispatch(action) { sent.push(action); },
+        };
+        seam.start(store, { document: doc });
+        heard["av:doc"](new CustomEvent("av:doc", { detail: given }));
+        return { sent, answer: seam.arrival(store, given) };
+        """,
+        detail,
+    )
+    assert answered["sent"] == [answered["answer"]]
 
 
-# def test_a_draw_that_lacks_its_revision_or_holds_a_number_for_text_is_no_arrival(run_node):
-#     answered = run_node(
-#         BODY,
-#         {
-#             "state": {"mode": {"name": "none"}},
-#             "steps": [
-#                 {"event": "av:doc", "detail": {"html": "<p>x</p>", "text": "x\n", "editable": True, "why": ""}},
-#                 {"event": "av:doc", "detail": {"html": "<p>x</p>", "text": 4, "rev": "0" * 64, "editable": True, "why": ""}},
-#             ],
-#         },
-#     )
-#     assert answered == {"actions": [], "events": []}
+
+def test_a_draw_that_lacks_its_revision_or_holds_a_number_for_text_is_no_arrival(run_node):
+    answered = run_node(
+        BODY,
+        {
+            "state": {"mode": {"name": "none"}},
+            "steps": [
+                {"event": "av:doc", "detail": {"html": "<p>x</p>", "text": "x\n", "editable": True, "why": ""}},
+                {"event": "av:doc", "detail": {"html": "<p>x</p>", "text": 4, "rev": "0" * 64, "editable": True, "why": ""}},
+            ],
+        },
+    )
+    assert answered == {"actions": [], "events": []}
+
