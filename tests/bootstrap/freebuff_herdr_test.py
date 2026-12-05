@@ -147,8 +147,9 @@ def test_a_mac_without_bun_is_sent_to_the_brewfile_and_downloads_nothing(tmp_pat
     assert not (tmp_path / "downloaded").exists() and not (tmp_path / ".bun").exists()
 
 
-# def test_bootstrap_builds_only_when_the_reporter_is_missing(sandbox):
-#     home = sandbox.home("home")
-#     assert DRY_LINE not in sandbox.run(home, "--dry-run")
-#     (home / ".config/manicode/freebuff-herdr.stamp").unlink()
-#     assert DRY_LINE in sandbox.run(home, "--dry-run")
+def test_bootstrap_builds_only_when_the_reporter_is_missing(sandbox):
+    home = sandbox.home("home")
+    assert DRY_LINE not in sandbox.run(home, "--dry-run")
+    (home / ".config/manicode/freebuff-herdr.stamp").unlink()
+    assert DRY_LINE in sandbox.run(home, "--dry-run")
+
