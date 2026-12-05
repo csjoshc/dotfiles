@@ -16,6 +16,7 @@ from board_ui_support import (
 from board_ui_support import (
     js as _js,
 )
+from board_ui_support import task_view as _view
 from browser_support import wait_for
 
 
@@ -54,93 +55,99 @@ def test_a_column_with_no_card_is_a_slim_rail_and_the_others_take_its_width(boar
     assert _js(page, "document.getElementById('col-done-head').getAttribute('aria-description')")
 
 
-# def test_a_card_shows_its_id_whole_on_one_line(board_at, seeded):
-#     seed = seeded()
-#     page, _ = board_at()
-#     _desktop(page)
-#     short = _view(seed, "waiting")["short"]
-#     wait_for(lambda: _in_page(page, f"card-{short}"), "the card")
-#     fits = _js(
-#         page,
-#         f"(() => {{ const el = document.querySelector('#card-{short} .card-id');"
-#         " return [el.scrollWidth <= el.clientWidth, getComputedStyle(el).whiteSpace]; })()",
-#     )
-#     assert fits == [True, "nowrap"], fits
+def test_a_card_shows_its_id_whole_on_one_line(board_at, seeded):
+    seed = seeded()
+    page, _ = board_at()
+    _desktop(page)
+    short = _view(seed, "waiting")["short"]
+    wait_for(lambda: _in_page(page, f"card-{short}"), "the card")
+    fits = _js(
+        page,
+        f"(() => {{ const el = document.querySelector('#card-{short} .card-id');"
+        " return [el.scrollWidth <= el.clientWidth, getComputedStyle(el).whiteSpace]; })()",
+    )
+    assert fits == [True, "nowrap"], fits
 
 
-# def test_the_summary_opens_beside_its_card_and_never_over_the_next_one(board_at, seeded):
-#     seed = seeded()
-#     page, _ = board_at()
-#     _desktop(page)
-#     short = _view(seed, "ready")["short"]
-#     wait_for(lambda: _in_page(page, f"card-{short}"), "the card")
-#     page("hover", f"#card-{short}")
-#     wait_for(lambda: _in_page(page, f"summary-{short}"), "the summary")
-#     card, summary = _box(page, f"#card-{short}"), _box(page, f"#summary-{short}")
-#     beside = summary["left"] >= card["right"] - 1 or summary["right"] <= card["left"] + 1
-#     assert beside, (card, summary)
-#     # No card of the card's own column lies under it.
-#     covered = _js(
-#         page,
-#         f"(() => {{ const own = document.getElementById('card-{short}'); const s = document.getElementById('summary-{short}').getBoundingClientRect();"
-#         " return [...own.parentElement.querySelectorAll('.card')].filter((c) => c !== own).some((c) => {"
-#         " const b = c.getBoundingClientRect(); return b.left < s.right && s.left < b.right && b.top < s.bottom && s.top < b.bottom; }); })()",
-#     )
-#     assert not covered
+
+def test_the_summary_opens_beside_its_card_and_never_over_the_next_one(board_at, seeded):
+    seed = seeded()
+    page, _ = board_at()
+    _desktop(page)
+    short = _view(seed, "ready")["short"]
+    wait_for(lambda: _in_page(page, f"card-{short}"), "the card")
+    page("hover", f"#card-{short}")
+    wait_for(lambda: _in_page(page, f"summary-{short}"), "the summary")
+    card, summary = _box(page, f"#card-{short}"), _box(page, f"#summary-{short}")
+    beside = summary["left"] >= card["right"] - 1 or summary["right"] <= card["left"] + 1
+    assert beside, (card, summary)
+    # No card of the card's own column lies under it.
+    covered = _js(
+        page,
+        f"(() => {{ const own = document.getElementById('card-{short}'); const s = document.getElementById('summary-{short}').getBoundingClientRect();"
+        " return [...own.parentElement.querySelectorAll('.card')].filter((c) => c !== own).some((c) => {"
+        " const b = c.getBoundingClientRect(); return b.left < s.right && s.left < b.right && b.top < s.bottom && s.top < b.bottom; }); })()",
+    )
+    assert not covered
 
 
-# def test_the_relation_bar_keeps_its_own_slot_under_the_view(board_at, seeded):
-#     seed = seeded()
-#     page, _ = board_at()
-#     _desktop(page)
-#     _open(page, _view(seed, "ready")["short"])
-#     wait_for(lambda: _in_page(page, "selection-bar"), "the selection bar")
-#     bar, view = _box(page, "#selection-bar"), _box(page, ".board-view")
-#     assert bar["top"] >= view["bottom"] - 1, (bar, view)
-#     assert bar["right"] <= _box(page, ".board-drawer")["left"] + 1
+
+def test_the_relation_bar_keeps_its_own_slot_under_the_view(board_at, seeded):
+    seed = seeded()
+    page, _ = board_at()
+    _desktop(page)
+    _open(page, _view(seed, "ready")["short"])
+    wait_for(lambda: _in_page(page, "selection-bar"), "the selection bar")
+    bar, view = _box(page, "#selection-bar"), _box(page, ".board-view")
+    assert bar["top"] >= view["bottom"] - 1, (bar, view)
+    assert bar["right"] <= _box(page, ".board-drawer")["left"] + 1
 
 
-# def test_a_drawer_that_closes_takes_the_selection_with_it(board_at, seeded):
-#     seed = seeded()
-#     page, _ = board_at()
-#     _desktop(page)
-#     short = _view(seed, "ready")["short"]
-#     _open(page, short)
-#     wait_for(lambda: _in_page(page, "selection-bar"), "the selection bar")
-#     page("press", "Escape")
-#     wait_for(lambda: not _in_page(page, f"drawer-{short}"), "the drawer to close")
-#     wait_for(lambda: not _in_page(page, "selection-bar"), "the selection bar to go")
-#     assert _js(page, "document.querySelectorAll('.card[aria-pressed=\"true\"]').length") == 0
-#     assert _js(page, "window.__board.getState().selected") is None
+
+def test_a_drawer_that_closes_takes_the_selection_with_it(board_at, seeded):
+    seed = seeded()
+    page, _ = board_at()
+    _desktop(page)
+    short = _view(seed, "ready")["short"]
+    _open(page, short)
+    wait_for(lambda: _in_page(page, "selection-bar"), "the selection bar")
+    page("press", "Escape")
+    wait_for(lambda: not _in_page(page, f"drawer-{short}"), "the drawer to close")
+    wait_for(lambda: not _in_page(page, "selection-bar"), "the selection bar to go")
+    assert _js(page, "document.querySelectorAll('.card[aria-pressed=\"true\"]').length") == 0
+    assert _js(page, "window.__board.getState().selected") is None
 
 
-# def test_an_idle_epic_starts_folded_to_its_band_and_expand_all_opens_it(board_at):
-#     page, _ = board_at("group=epic")
-#     _desktop(page)
-#     wait_for(lambda: _js(page, "document.querySelectorAll('.lane').length") > 1, "the lanes")
-#     toggle = _js(page, "document.querySelector('.lane:not(#lane-none) .lane-toggle').id")
-#     lane = toggle.removesuffix("-toggle")
-#     # The seed's epic holds no task at work in this repo: it is idle.
-#     assert _js(page, f"document.getElementById('{toggle}').getAttribute('aria-expanded')") == "false"
-#     assert _box(page, f"#{lane}")["height"] <= 48
-#     assert _js(page, f"document.getElementById('{lane}-head').textContent").count("open") == 1
-#     page("click", "#lanes-fold")
-#     wait_for(lambda: _js(page, f"document.getElementById('{toggle}').getAttribute('aria-expanded')") == "true", "the lane to open")
+
+def test_an_idle_epic_starts_folded_to_its_band_and_expand_all_opens_it(board_at):
+    page, _ = board_at("group=epic")
+    _desktop(page)
+    wait_for(lambda: _js(page, "document.querySelectorAll('.lane').length") > 1, "the lanes")
+    toggle = _js(page, "document.querySelector('.lane:not(#lane-none) .lane-toggle').id")
+    lane = toggle.removesuffix("-toggle")
+    # The seed's epic holds no task at work in this repo: it is idle.
+    assert _js(page, f"document.getElementById('{toggle}').getAttribute('aria-expanded')") == "false"
+    assert _box(page, f"#{lane}")["height"] <= 48
+    assert _js(page, f"document.getElementById('{lane}-head').textContent").count("open") == 1
+    page("click", "#lanes-fold")
+    wait_for(lambda: _js(page, f"document.getElementById('{toggle}').getAttribute('aria-expanded')") == "true", "the lane to open")
 
 
-# def test_a_search_draws_its_match_in_an_idle_epic(board_at, seeded):
-#     """By epic, a search opens the lanes that hold a match: the seed's idle epic starts folded, and a
-#     search for its waiting child draws that card, not a folded band. Clearing the search folds it again."""
-#     seed = seeded()
-#     page, _ = board_at("group=epic")
-#     _desktop(page)
-#     child = _view(seed, "waiting")
-#     assert child["epic"], child
-#     card = f"card-{child['short']}"
-#     wait_for(lambda: _in_page(page, card), "the card")
-#     assert not _js(page, f"document.getElementById('{card}').checkVisibility()"), "the idle epic did not start folded"
-#     page("fill", "#filter-input", child["title"])
-#     wait_for(lambda: _js(page, f"document.getElementById('{card}')?.checkVisibility() ?? false"), "the match to be drawn")
-#     page("click", "#filter-clear")
-#     wait_for(lambda: _js(page, "window.__board.getState().query") == "", "the search to clear")
-#     wait_for(lambda: not _js(page, f"document.getElementById('{card}').checkVisibility()"), "the lane to fold again")
+
+def test_a_search_draws_its_match_in_an_idle_epic(board_at, seeded):
+    """By epic, a search opens the lanes that hold a match: the seed's idle epic starts folded, and a
+    search for its waiting child draws that card, not a folded band. Clearing the search folds it again."""
+    seed = seeded()
+    page, _ = board_at("group=epic")
+    _desktop(page)
+    child = _view(seed, "waiting")
+    assert child["epic"], child
+    card = f"card-{child['short']}"
+    wait_for(lambda: _in_page(page, card), "the card")
+    assert not _js(page, f"document.getElementById('{card}').checkVisibility()"), "the idle epic did not start folded"
+    page("fill", "#filter-input", child["title"])
+    wait_for(lambda: _js(page, f"document.getElementById('{card}')?.checkVisibility() ?? false"), "the match to be drawn")
+    page("click", "#filter-clear")
+    wait_for(lambda: _js(page, "window.__board.getState().query") == "", "the search to clear")
+    wait_for(lambda: not _js(page, f"document.getElementById('{card}').checkVisibility()"), "the lane to fold again")
+
