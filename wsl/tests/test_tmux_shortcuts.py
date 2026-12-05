@@ -23,6 +23,10 @@ from urllib.parse import quote
 import pytest
 from test_inline_image import write_png
 
+# Each test drives one tmux client and its own pane, and the suite runs these at `pytest -n auto`:
+# on a 4-core host the workers race on the 5 s polls, so they share one worker (issue #961).
+pytestmark = pytest.mark.xdist_group("tmux")
+
 ROOT = Path(__file__).resolve().parents[2]
 LEASES = ('lease1', 'lease2', 'lease3')
 
