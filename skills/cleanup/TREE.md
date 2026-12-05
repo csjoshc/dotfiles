@@ -42,6 +42,8 @@ to look first), or alone when the question is only "what depends on what here".
    For a test-file hub, inspect `test-impact inputs <unit>` and trace broad reads to shared setup, aggregate imports or directory scans.
    Compare a representative leaf edit before and after narrowing setup: directly related units must still run and unrelated units should drop out.
    Preserve broad scope for checks that assert a whole-tree invariant.
+   Thresholds against the standards: a folder over NCCD 1.0 is a HIGH row (name the links that keep it over, with the tool's per-link CCD drops); a file recorded by more than about fifty units is a hub row - classify genuine runtime load against aggregate import, batch-union recording, scan spillover and runner cwd crawls, then give the narrowing slice or the disposition that keeps it.
+   Repo-wide and per-folder NCCD ceilings live in `tests/suite-budget.toml`, may only fall toward 1.0, and are enforced pre-push by `coupling.py --against`; a ceiling above its base measure fails the same way a raised count ceiling does.
 
 5. **Emit** one `REVIEW-PHASE-0` block — loops and uncovered hubs as their own
    rows — followed by a prose summary of at most ten lines: the shape

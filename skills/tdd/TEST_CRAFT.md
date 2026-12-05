@@ -121,6 +121,9 @@ A test buys its place in the loop the same way whether it is new, moved between 
    Measure worker widths on the same host and mount before tuning parallelism: higher width can contend for process starts, I/O or ports, and a serial-only pass points to an isolation problem.
 3. **Mount.** Fixtures, temp dirs and build output on the native filesystem; a tier timed on a network or Windows mount is the mount's time, and `tests/run.sh` refuses one.
 4. **Blast radius.** The unit reads the module it tests and the artifacts it asserts, not a directory listing or a shared conftest: `test-impact inputs <file>` prints what it reads, and a file added to a directory it read reruns it.
+   A file recorded by more than about fifty units (`test-impact readers <file>`) is a hub: name it in the PR, classify why it has so many readers (genuine runtime load, an aggregate support import, batch-union recording, a whole-tree scan, a runner's cwd crawl), and narrow it or record the disposition.
+   Narrowing means splitting the support module by fixture class, de-batching units that share only a process, or narrowing a runner's cwd/include to the named file; a lazy import only counts when re-measured readers actually fall, because a runtime that loads the stack anyway records it either way.
+   The same shape at package scale is folder coupling: NCCD (`skills/hooks/coupling.py`, Lakos) is held to ≤1.0 - a tree - with today's measures as ceilings in `tests/suite-budget.toml` (repo-wide and per over-standard folder) that may only fall, enforced pre-push by `coupling.py --against`.
 5. **Shape.** Rows go into a table, not one test per row; the file stays under the length ratchet and out of the god-file range (`cleanup tree` names hubs, leaves and complexity hotspots).
 6. **Marks.** `pure` when it starts no process, `slow` over 1 s or when it needs hooks, a server, a clock or an installer, `timing` for a wall-clock window. An unmarked cheap test never joins the edit loop.
    Check what runs the file first: one a shell suite also runs under bare `python3 -I` (`tests/suites/wezterm.sh` runs `tests/terminal_bindings_test.py` so) may import nothing outside the stdlib and stays unmarked, and marking it breaks that run instead of costing nothing.
@@ -136,6 +139,8 @@ A gate is a test of the suite, so it gets the same treatment as any test: one so
   Prove the file set with a canary in each directory shape the check claims to cover, or take the set from the runner's own collection.
 - **A ratchet needs a base, not a literal.** A ceiling written in the file the change edits can be raised by the change that raises the count, which is what #872 did.
   Measure the number on the pushed base too (`git grep ... origin/main`) and fail a ceiling above it, so the number can only fall as cases go live or away.
+- **A coupling ceiling needs a base like every other.** `max_nccd` and the `[nccd_folders]` caps in `tests/suite-budget.toml` bind `coupling.py --against` at push: a measure over its ceiling fails, and a ceiling above the base measure fails, so both only fall toward the 1.0 standard.
+  Lower a ceiling in the change that lowers the measure, and state both NCCDs before and after in the PR.
 - **Separate a measurement correction from a policy rise.** When a count jumps because the gate was blind, say so in the change and move the ceiling to the true number once; the base rule holds it there afterwards.
   A ceiling that rises without that sentence is a policy change hiding as bookkeeping.
 - **Prove the failing direction.** Run the gate against a tree that must be refused and check the exit status and the message that names the overshoot.

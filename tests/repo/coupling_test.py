@@ -43,3 +43,23 @@ def test_the_report_counts_every_top_level_folder(tmp_path, monkeypatch, capsys)
 def test_this_repo_runs_the_check_after_an_edit_and_at_commit():
     assert tomllib.loads((REPO / "pyproject.toml").read_text())["tool"]["edit_check"]["coupling"] is True
     assert "entry: python -B skills/hooks/coupling.py --staged\n" in (REPO / ".pre-commit-config.yaml").read_text()
+
+
+@pytest.mark.pure
+def test_the_nccd_ceiling_allows_the_measure_at_it_and_refuses_above():
+    # The ceilings are written at 2dp, so a measure at 1.6648 sits at its 1.66 ceiling, not over it.
+    assert coupling.budget_problems(1.6648, 1.6648, 1.66, {"av": 1.6648}, {"av": 1.6648}, {"av": 1.66}) == []
+    over = coupling.budget_problems(3.90, 3.95, 3.90, {}, {}, {})
+    assert over and "repo: 3.95 > ceiling 3.9" in over[0]
+    folder = coupling.budget_problems(3.90, 3.90, 3.90, {"av": 1.66}, {"av": 1.70}, {"av": 1.66})
+    assert folder and "NCCD av: 1.70 > ceiling 1.66" in folder[0]
+
+
+@pytest.mark.pure
+def test_an_nccd_ceiling_raised_above_its_base_is_refused():
+    # One change may not raise the measure and the ceiling together: the ceiling only falls.
+    repo = coupling.budget_problems(3.90, 3.90, 3.95, {}, {}, {})
+    assert repo and "ceiling 3.95 for repo > 3.90 on the base" in repo[0]
+    folder = coupling.budget_problems(3.90, 3.90, 3.90, {"av": 1.66}, {"av": 1.66}, {"av": 1.70})
+    assert folder and "ceiling 1.7 for av > 1.66 on the base" in folder[0]
+    assert coupling.budget_problems(None, 1.0, 1.0, {}, {}, {}) == []

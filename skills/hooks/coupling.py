@@ -593,8 +593,69 @@ def staged(root: Path) -> list[Finding]:
     return judged(checkout(root, "HEAD"), checkout(root), old, new)
 
 
-def against(root: Path, base: str) -> tuple[list[Finding], tuple[int, float], tuple[int, float]]:
-    """What the files on disk add to the folder graph of commit `base`, and (CCD, NCCD) then and now."""
+def nccd_budget(root: Path) -> tuple[float | None, dict[str, float]]:
+    """The NCCD ceilings in tests/suite-budget.toml: the repo-wide max_nccd and [nccd_folders] caps
+    for the folders over the 1.0 standard. No file or no keys, no ceilings. Parsed by line, not
+    tomllib: this hook runs on every host python3 the repo supports."""
+    path = root / "tests" / "suite-budget.toml"
+    try:
+        lines = path.read_text().splitlines()
+    except OSError:
+        return None, {}
+    ceiling: float | None = None
+    folders: dict[str, float] = {}
+    in_folders = False
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("["):
+            in_folders = stripped == "[nccd_folders]"
+            continue
+        name, sep, value = stripped.partition("=")
+        if not sep:
+            continue
+        try:
+            number = float(value.strip())
+        except ValueError:
+            continue
+        if in_folders:
+            folders[name.strip()] = number
+        elif name.strip() == "max_nccd":
+            ceiling = number
+    return ceiling, folders
+
+
+def budget_problems(
+    was: float | None,
+    now: float | None,
+    ceiling: float | None,
+    was_folders: Mapping[str, float],
+    now_folders: Mapping[str, float],
+    caps: Mapping[str, float],
+) -> list[str]:
+    """Why an NCCD measure breaks its ceiling, at the 2dp the ceilings are written in: over the
+    ceiling now, or a ceiling raised above the base measure (a ceiling may only fall, as tests/
+    suite-budget.toml's commented-out ceiling has always had to)."""
+    found: list[str] = []
+
+    def check(name: str, then: float | None, today: float | None, cap: float | None) -> None:
+        if cap is None:
+            return
+        if today is not None and round(today, 2) > cap:
+            found.append(f"NCCD {name}: {today:.2f} > ceiling {cap:g} in tests/suite-budget.toml: "
+                         "cut a link (the printed way out names the cheapest), the standard is 1.0")
+        if then is not None and cap > round(then, 2):
+            found.append(f"NCCD ceiling {cap:g} for {name} > {then:.2f} on the base: "
+                         "a ceiling may only fall as the measure falls")
+
+    check("repo", was, now, ceiling)
+    for name, cap in sorted(caps.items()):
+        check(name, was_folders.get(name), now_folders.get(name), cap)
+    return found
+
+
+def against(root: Path, base: str) -> tuple[list[Finding], tuple[int, float], tuple[int, float], dict[str, float], dict[str, float]]:
+    """What the files on disk add to the folder graph of commit `base`, and (CCD, NCCD) then and now,
+    repo-wide and for each folder tests/suite-budget.toml caps."""
     fields = changes(root, "diff", "--no-renames", "--name-status", "-z", base)
     untracked = [path for path in changes(root, "ls-files", "-o", "--exclude-standard", "-z") if path]
     before, after = checkout(root, base), checkout(root, extra=untracked)
@@ -604,7 +665,16 @@ def against(root: Path, base: str) -> tuple[list[Finding], tuple[int, float], tu
         nodes = sorted({folder(path) for path in repo.files})
         total = ccd(graph(crossings(repo, texts))[0], nodes)
         return total, total / tree_ccd(len(nodes))
-    return judged(before, after, old, new), measure(before, old), measure(after, {})
+
+    def measure_folders(repo: Checkout, texts: Mapping[str, str | None]) -> dict[str, float]:
+        found = {}
+        for name in nccd_budget(root)[1]:
+            files = within(repo, name, texts)
+            if files:
+                found[name] = ccd(files, sorted(files)) / tree_ccd(len(files))
+        return found
+
+    return judged(before, after, old, new), measure(before, old), measure(after, {}), measure_folders(before, old), measure_folders(after, {})
 
 
 def edited(root: Path, paths: Iterable[str]) -> list[Finding]:
@@ -640,11 +710,14 @@ def main(argv: list[str]) -> int:
         if base is None:
             print(f"coupling: no merge-base with {argv[1]}", file=sys.stderr)
             return 2
-        added, (was, was_n), (now, now_n) = against(Path(top.stdout.strip()), base.strip())
+        added, (was, was_n), (now, now_n), was_folders, now_folders = against(Path(top.stdout.strip()), base.strip())
         print(f"CCD {was} -> {now}, NCCD {was_n:.2f} -> {now_n:.2f}")
         print("".join(f"{path}:{line}: {code} {message}\n" for path, line, code, message in added), end="")
+        ceiling, caps = nccd_budget(Path(top.stdout.strip()))
+        over = budget_problems(was_n, now_n, ceiling, was_folders, now_folders, caps)
+        print("".join(f"budget: {problem}\n" for problem in over), end="")
         rose = now_n > was_n + 1e-9 and any(code in ("tangle", "fan-out") for _, _, code, _ in added)
-        return 1 if rose or any(code == "loop" for _, _, code, _ in added) else 0
+        return 1 if rose or over or any(code == "loop" for _, _, code, _ in added) else 0
     if argv == ["--staged"]:
         loops = [finding for finding in staged(Path(top.stdout.strip())) if finding[2] == "loop"]
         print("".join(f"{path}:{line}: {code} {message}\n" for path, line, code, message in loops), end="")
