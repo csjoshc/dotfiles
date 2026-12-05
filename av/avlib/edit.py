@@ -31,6 +31,7 @@ import stat
 import threading
 import weakref
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -81,6 +82,24 @@ class _Unreadable(Exception):
     """The file, or a directory above it, gives no permission to read it."""
 
 
+@dataclass(frozen=True)
+class _File:
+    """A file split into its lines and their endings, as `_parts` reads them."""
+
+    bare: list[bytes]
+    ends: list[bytes]
+
+
+@dataclass(frozen=True)
+class _Edit:
+    """One save as `put_block` parsed it: the lines it names, its old text and its new text."""
+
+    first: int
+    last: int
+    was: list[bytes]
+    text: list[bytes]
+
+
 def read(path: Path) -> dict[str, Any]:
     """A doc as its page takes it, all from one read: `text` with LF line ends and no byte-order mark, `rev`
     (the SHA-256 of the bytes the text came from), `editable`, and `why` when it is not. A path that is gone,
@@ -113,10 +132,10 @@ def put_block(path: Path, lines: str, was: str, text: str, rev: str) -> dict[str
     digits."""
     first, last = _span(lines)
     drawn = _drawn(rev)
-    old, new = _lines(was), _lines(text)
+    edit = _Edit(first, last, _lines(was), _lines(text))
     with _lock(path):
         try:
-            return _save(path, first, last, old, new, drawn)
+            return _save(path, edit, drawn)
         except _Gone:
             return _refused(f"{path.name} is gone from disk")
         except _Link:
@@ -195,7 +214,7 @@ def _refused(said: str, changed: bool = False) -> dict[str, Any]:
     return {"ok": False, "changed": changed, "said": said}
 
 
-def _save(path: Path, first: int, last: int, was: list[bytes], text: list[bytes], drawn: str) -> dict[str, Any]:
+def _save(path: Path, edit: _Edit, drawn: str) -> dict[str, Any]:
     """A save, under the lock of its path. Raises what the path has become (_Gone, _Link, _Unreadable), or
     the OSError of a write the system refused."""
     data, mode = _load(path)
@@ -204,15 +223,15 @@ def _save(path: Path, first: int, last: int, was: list[bytes], text: list[bytes]
     if _read_only(path):
         return _refused("read-only on disk")
     body = data.removeprefix(codecs.BOM_UTF8)
-    bare, ends = _parts(body)
-    place = _place(bare, ends, first, last, was, text, fresh=hashlib.sha256(data).hexdigest() == drawn)
+    file = _File(*_parts(body))
+    place = _place(file, edit, fresh=hashlib.sha256(data).hexdigest() == drawn)
     if place is None:
         return _refused("the lines changed on disk", changed=True)
     at, count = place
-    after = data[: len(data) - len(body)] + _spliced(bare, ends, at, count, text)
+    after = data[: len(data) - len(body)] + _spliced(file.bare, file.ends, at, count, edit.text)
     if after != data:
         _write(path, data, after, mode)
-    return {"ok": True, "lines": _name(at + 1, len(text)), "rev": hashlib.sha256(after).hexdigest()}
+    return {"ok": True, "lines": _name(at + 1, len(edit.text)), "rev": hashlib.sha256(after).hexdigest()}
 
 
 def _check(path: Path) -> None:
@@ -288,19 +307,17 @@ def _parts(body: bytes) -> tuple[list[bytes], list[bytes]]:
     return bare, ends
 
 
-def _place(
-    bare: list[bytes], ends: list[bytes], first: int, last: int, was: list[bytes], text: list[bytes], fresh: bool
-) -> tuple[int, int] | None:
+def _place(file: _File, edit: _Edit, fresh: bool) -> tuple[int, int] | None:
     """Where a save puts its text: the index of its first line and how many lines it takes the place of, or
     None for a save refused as changed. `fresh` says the file is what the page drew. Text that is put in its
     own place, or no text in the place of no line, writes nothing."""
-    at = first - 1
-    if not was and first == last:
-        return _added(bare, ends, at, text, fresh)
-    stands = last - at == len(was) and bare[at:last] == was
+    at = edit.first - 1
+    if not edit.was and edit.first == edit.last:
+        return _added(file.bare, file.ends, at, edit.text, fresh)
+    stands = edit.last - at == len(edit.was) and file.bare[at : edit.last] == edit.was
     if fresh:
-        return (at, len(was)) if stands else None
-    return _in_a_changed_file(bare, ends, at, was, text, stands)
+        return (at, len(edit.was)) if stands else None
+    return _in_a_changed_file(file, edit)
 
 
 def _added(bare: list[bytes], ends: list[bytes], at: int, text: list[bytes], fresh: bool) -> tuple[int, int] | None:
@@ -313,26 +330,26 @@ def _added(bare: list[bytes], ends: list[bytes], at: int, text: list[bytes], fre
     return (at, 0) if at <= len(bare) else None
 
 
-def _in_a_changed_file(
-    bare: list[bytes], ends: list[bytes], at: int, was: list[bytes], text: list[bytes], stands: bool
-) -> tuple[int, int] | None:
+def _in_a_changed_file(file: _File, edit: _Edit) -> tuple[int, int] | None:
     """A save against a file that changed since the page drew it, by the first case that applies. The order
     is what keeps a save that landed, and is sent again after a lost answer, from being written twice: text
     that already stands at its lines, or around its old text where that is found, is that save. No removal is
     written here: lines are removed only from the file the page showed."""
-    if text and _holds(bare, ends, at, text):
-        return at, len(text)
-    if not text:
+    at = edit.first - 1
+    stands = edit.last - at == len(edit.was) and file.bare[at : edit.last] == edit.was
+    if edit.text and _holds(file.bare, file.ends, at, edit.text):
+        return at, len(edit.text)
+    if not edit.text:
         # Old text that is gone from its lines is this removal, landed before. Old text that stands there may
         # be an identical block that moved up into its place, so it is refused. No other place is searched.
         return None if stands else (0, 0)
-    place = (at, len(was)) if stands else _elsewhere(bare, was)
+    place = (at, len(edit.was)) if stands else _elsewhere(file.bare, edit.was)
     if place:
         # The save landed here before, and its old text still stands inside it: at its start, its end or the
         # middle. So the text is looked for around the old text, at the save's own lines as at another place.
-        for above in range(min(place[0], max(len(text) - len(was), 0)) + 1):
-            if _holds(bare, ends, place[0] - above, text):
-                return place[0] - above, len(text)
+        for above in range(min(place[0], max(len(edit.text) - len(edit.was), 0)) + 1):
+            if _holds(file.bare, file.ends, place[0] - above, edit.text):
+                return place[0] - above, len(edit.text)
     return place
 
 
