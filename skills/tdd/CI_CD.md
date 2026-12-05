@@ -20,10 +20,10 @@ It passes a commit for which no `test-impact` unit is stale: every test unit has
 Otherwise it names the stale units and the command that runs them (`tests/run.sh --fast` is that run); no log stands in for a unit.
 A commit that changes `av/web/src/` also needs a passing log of the board UI smoke tests (`longrun.sh start board-ui -- uv run pytest -q -n 4 tests/av/board_ui -m board_smoke`), whatever the units say.
 For these commits the affected Vitest units must also pass: they are impact units, so the scoped run covers them.
-The full `tests/run.sh --strict` run happens at most once per PR, before the merge, and only when the user asks for it; its wall is checked against `max_strict_seconds` when it is started through `tdd strict`.
+The full `tests/run.sh --strict` run happens at most once per PR, before the merge, and only when the user asks for it; its wall is checked against `max_strict_seconds` when it is started through `tdd --budget tests/suite-budget.toml --runner tests/run.sh strict`.
 There is no map from paths to tests to keep; the folder-level target (deep modules, mocks only at the folder interface) is a target, measured by `coupling`.
-The `suite-budget` pre-push hook runs `tdd budget`, which fails a suite whose commented-out tests grew past `tests/suite-budget.toml`, and refuses a ceiling above the same count on `origin/main`; `tdd fast` checks the same count and runs `tests/run.sh --fast --all`, the whole fast tier, under its time ceiling (60 s, 300 s on the Pi 400).
-`tdd strict` runs the merge-time total under `max_strict_seconds` (300 s here, 1200 s on the Pi 400): that is the run a restored e2e block spends, so the number goes in the folder PR.
+The `suite-budget` pre-push hook runs `tdd --budget tests/suite-budget.toml budget`, which fails a suite whose commented-out tests grew past `tests/suite-budget.toml`, and refuses a ceiling above the same count on `origin/main`; `tdd --budget tests/suite-budget.toml --runner tests/run.sh fast` checks the same count and runs `tests/run.sh --fast --all`, the whole fast tier, under its time ceiling (60 s, 300 s on the Pi 400).
+`tdd --budget tests/suite-budget.toml --runner tests/run.sh strict` runs the merge-time total under `max_strict_seconds` (300 s here, 1200 s on the Pi 400): that is the run a restored e2e block spends, so the number goes in the folder PR.
 The rules behind a gate of this shape are in [TEST_CRAFT.md](TEST_CRAFT.md#suite-gates-and-ratchets).
 
 ---

@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """tdd: the suite's fitness function, the way a linter is code style's.
 
-`tdd budget` checks tests/suite-budget.toml: commented-out tests may not grow, so a test is
-deleted deliberately or fixed instead of hidden. `tdd fast` runs the same check, then
-tests/run.sh --fast --all, the whole fast tier, and fails it over the wall-time ceiling for this machine.
-`tdd strict` times the merge-time run, e2e and slow tiers included, against its own larger ceiling.
+`tdd --budget <file> budget` checks that file: commented-out tests may not grow, so a test is
+deleted deliberately or fixed instead of hidden. `tdd --budget <file> --runner <runner> fast`
+runs the same check, then `<runner> --fast --all`, the whole fast tier, and fails it over the
+wall-time ceiling for this machine. `--runner` with `strict` times the merge-time run, e2e and
+slow tiers included, against its own larger ceiling.
 
-That is the worst case an edit can wait on: `tests/run.sh --fast` itself runs only the units the
+That is the worst case an edit can wait on: `<runner> --fast` itself runs only the units the
 change reaches, so its time is the change's, not a ceiling's.
+
+The budget file and the runner are passed in, never spelled here: naming the caller's files
+would itself read them, and folder coupling counts that read against this folder.
 
 Seconds, not case counts: a case costs what it runs, and the fast tier is what an edit waits on.
 A new test per edge case still earns its review, but the gate weighs the time it adds to the loop.
@@ -28,7 +32,6 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-BUDGET = Path("tests/suite-budget.toml")
 # `tests/*.py` is not matched by `tests/**/*.py`: git's `**/` needs a directory, so a suite file
 # directly in the folder was invisible (10 parked cases, 2026-12-03). `skills/*.py` has the shape.
 TEST_PATTERNS = ("tests/*.py", "tests/**/*.py", "harness/tests/*.py", "skills/*.py", "skills/**/*.py")
@@ -188,20 +191,22 @@ def strict_ceiling(budget: Budget, board: bool) -> tuple[float, str]:
     return budget.max_strict_seconds, "this machine"
 
 
-def check_fast(seconds: float, budget: Budget, board: bool = False) -> list[str]:
+def check_fast(seconds: float, budget: Budget, board: bool = False, command: str = "the fast tier",
+               budget_label: str = "the budget file") -> list[str]:
     limit, where = fast_ceiling(budget, board)
     if seconds <= limit:
         return []
-    return [f"tests/run.sh --fast --all took {seconds:.1f}s > {limit:g}s on {where}: tier or remove the slow "
-            "tests, or raise the ceiling in tests/suite-budget.toml"]
+    return [f"{command} took {seconds:.1f}s > {limit:g}s on {where}: tier or remove the slow "
+            f"tests, or raise the ceiling in {budget_label}"]
 
 
-def check_strict(seconds: float, budget: Budget, board: bool = False) -> list[str]:
+def check_strict(seconds: float, budget: Budget, board: bool = False, command: str = "the strict run",
+                 budget_label: str = "the budget file") -> list[str]:
     limit, where = strict_ceiling(budget, board)
     if seconds <= limit:
         return []
-    return [f"tests/run.sh --strict took {seconds:.1f}s > {limit:g}s on {where}: move a case down a tier, delete "
-            "the one another covers, or raise the ceiling in tests/suite-budget.toml"]
+    return [f"{command} took {seconds:.1f}s > {limit:g}s on {where}: move a case down a tier, delete "
+            f"the one another covers, or raise the ceiling in {budget_label}"]
 
 
 def repo_root() -> Path:
@@ -224,7 +229,7 @@ def _fail(problems: Iterable[str]) -> int:
 
 
 def run_tier(run: Callable[[], int], clock: Callable[[], float], limit: float, where: str,
-             command: str) -> int:
+             command: str, budget_label: str = "the budget file") -> int:
     started = clock()
     code = run()
     seconds = clock() - started
@@ -233,33 +238,79 @@ def run_tier(run: Callable[[], int], clock: Callable[[], float], limit: float, w
         return code or 1
     if seconds > limit:
         return _fail([f"{command} took {seconds:.1f}s > {limit:g}s on {where}: move a case down a tier, "
-                      "delete the one another covers, or raise the ceiling in tests/suite-budget.toml"])
+                      f"delete the one another covers, or raise the ceiling in {budget_label}"])
     print(f"tdd: {command} passed in {seconds:.1f}s (ceiling {limit:g}s on {where})")
     return 0
 
 
 def run_fast(budget: Budget, run: Callable[[], int], clock: Callable[[], float] = time.monotonic,
-             board: bool = False) -> int:
+             board: bool = False, command: str = "the fast tier",
+             budget_label: str = "the budget file") -> int:
     limit, where = fast_ceiling(budget, board)
-    return run_tier(run, clock, limit, where, "tests/run.sh --fast --all")
+    return run_tier(run, clock, limit, where, command, budget_label)
 
 
 def run_strict(budget: Budget, run: Callable[[], int], clock: Callable[[], float] = time.monotonic,
-               board: bool = False) -> int:
+               board: bool = False, command: str = "the strict run",
+               budget_label: str = "the budget file") -> int:
     limit, where = strict_ceiling(budget, board)
-    return run_tier(run, clock, limit, where, "tests/run.sh --strict")
+    return run_tier(run, clock, limit, where, command, budget_label)
+
+
+def _flag_problem(args: argparse.Namespace) -> str | None:
+    """Why the invocation cannot run as given, naming the missing flag; None when it can. The budget
+    is needed by every subcommand and the runner by the tiers, and neither has a default."""
+    if args.budget is None:
+        return "--budget is required: pass --budget <budget-file>"
+    if args.command != "budget" and args.runner is None:
+        return f"--runner is required for {args.command}: pass --runner <runner>"
+    return None
+
+
+def _run_runner(runner: Path, cwd: Path, *tier: str) -> int:
+    try:
+        return subprocess.run([str(runner), *tier], cwd=cwd, check=False).returncode
+    except OSError as exc:
+        print(f"tdd: cannot run {runner}: {exc}", file=sys.stderr)
+        return 127
+
+
+def _execute(args: argparse.Namespace, repo: Path, budget: Budget) -> int:
+    """Run the tier the caller named, with the runner it passed: its flags are this tool's only
+    spelling of a tier, and its path as passed is what the timing messages name."""
+    # args.runner is not None here: _flag_problem refused a tier without one.
+    runner = args.runner if args.runner.is_absolute() else repo / args.runner
+    if args.command == "strict":
+        return run_strict(budget, lambda: _run_runner(runner, repo, "--strict"), board=on_board(),
+                          command=f"{args.runner} --strict", budget_label=str(args.budget))
+    return run_fast(budget, lambda: _run_runner(runner, repo, "--fast", "--all"), board=on_board(),
+                    command=f"{args.runner} --fast --all", budget_label=str(args.budget))
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tdd", description="Check the suite budget, or run the fast tier under it.")
+    # Passed in by the caller, before or after the subcommand, and relative to the checkout root:
+    # there is no default, so a bare invocation fails naming the flag instead of quietly reading
+    # (and coupling this folder to) a file this code may not name.
+    parser.add_argument("--budget", type=Path, default=None,
+                        help="the suite budget file to check against (required)")
+    parser.add_argument("--runner", type=Path, default=None,
+                        help="the test runner for fast/strict, run with the tier's own flags (required there)")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("budget", help="check tests/suite-budget.toml")
-    sub.add_parser("fast", help="check the budget, then run tests/run.sh --fast --all under its time ceiling")
-    sub.add_parser("strict", help="check the budget, then run tests/run.sh --strict under its time ceiling")
+    for name, help_text in (
+            ("budget", "check the budget file passed with --budget"),
+            ("fast", "check the budget, then run the runner --fast --all under its time ceiling"),
+            ("strict", "check the budget, then run the runner --strict under its time ceiling")):
+        child = sub.add_parser(name, help=help_text)
+        child.add_argument("--budget", type=Path, default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+        child.add_argument("--runner", type=Path, default=argparse.SUPPRESS, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if (problem := _flag_problem(args)) is not None:
+        print(f"tdd: {problem}", file=sys.stderr)
+        return 2
     try:
         repo = repo_root()
-        budget = load_budget(repo / BUDGET)
+        budget = load_budget(args.budget if args.budget.is_absolute() else repo / args.budget)
         disabled = disabled_tests(repo)
         base = base_disabled_tests(repo)
     except BudgetError as exc:
@@ -273,17 +324,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"suite budget: {hint}")
     if args.command == "budget":
         return 0
-
-    def fast() -> int:
-        return subprocess.run(["tests/run.sh", "--fast", "--all"], cwd=repo, check=False).returncode
-
-    if args.command == "strict":
-        def strict() -> int:
-            return subprocess.run(["tests/run.sh", "--strict"], cwd=repo, check=False).returncode
-
-        return run_strict(budget, strict, board=on_board())
-
-    return run_fast(budget, fast, board=on_board())
+    return _execute(args, repo, budget)
 
 
 if __name__ == "__main__":

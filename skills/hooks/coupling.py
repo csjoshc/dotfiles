@@ -40,9 +40,12 @@ python3 -B coupling.py           the measure, each cycle with the cheapest way o
 python3 -B coupling.py A B       the reads behind the link from folder A to folder B
 python3 -B coupling.py A         the same measure inside folder A, with its files as the components
 python3 -B coupling.py --staged  the loops the index adds to HEAD (pre-commit)
-python3 -B coupling.py --against REF  CCD and NCCD at the merge-base with REF and now, and what the change
+python3 -B coupling.py --against REF [--budget PATH]
+                                 CCD and NCCD at the merge-base with REF and now, and what the change
                                  adds; exit 1 on a new loop, between folders or inside one, or when NCCD rose
-                                 and a new link (a tangle or a fan-out) has no `link-ok:` reason (pre-push)
+                                 and a new link (a tangle or a fan-out) has no `link-ok:` reason (pre-push).
+                                 PATH is the caller's NCCD ceiling file, read only when passed (this repo's
+                                 pre-push hook passes its own); without it there are no ceilings
 """
 from __future__ import annotations
 
@@ -593,13 +596,16 @@ def staged(root: Path) -> list[Finding]:
     return judged(checkout(root, "HEAD"), checkout(root), old, new)
 
 
-def nccd_budget(root: Path) -> tuple[float | None, dict[str, float]]:
-    """The NCCD ceilings in tests/suite-budget.toml: the repo-wide max_nccd and [nccd_folders] caps
-    for the folders over the 1.0 standard. No file or no keys, no ceilings. Parsed by line, not
-    tomllib: this hook runs on every host python3 the repo supports."""
-    path = root / "tests" / "suite-budget.toml"
+def nccd_budget(budget: Path | None) -> tuple[float | None, dict[str, float]]:
+    """The NCCD ceilings in the caller's budget file: the repo-wide max_nccd and [nccd_folders] caps
+    for the folders over the 1.0 standard. The path is passed in, never spelled here: naming the
+    caller's file would itself be a read of it, and this tool runs in any checkout. No path, no
+    file or no keys, no ceilings. Parsed by line, not tomllib: this hook runs on every host
+    python3 the repo supports."""
+    if budget is None:
+        return None, {}
     try:
-        lines = path.read_text().splitlines()
+        lines = budget.read_text().splitlines()
     except OSError:
         return None, {}
     ceiling: float | None = None
@@ -631,17 +637,19 @@ def budget_problems(
     was_folders: Mapping[str, float],
     now_folders: Mapping[str, float],
     caps: Mapping[str, float],
+    budget: Path | str | None = None,
 ) -> list[str]:
     """Why an NCCD measure breaks its ceiling, at the 2dp the ceilings are written in: over the
-    ceiling now, or a ceiling raised above the base measure (a ceiling may only fall, as tests/
-    suite-budget.toml's commented-out ceiling has always had to)."""
+    ceiling now, or a ceiling raised above the base measure (a ceiling may only fall, as the
+    budget file's commented-out ceiling beside these has always had to)."""
     found: list[str] = []
+    where = f" in {budget}" if budget is not None else " in the budget file"
 
     def check(name: str, then: float | None, today: float | None, cap: float | None) -> None:
         if cap is None:
             return
         if today is not None and round(today, 2) > cap:
-            found.append(f"NCCD {name}: {today:.2f} > ceiling {cap:g} in tests/suite-budget.toml: "
+            found.append(f"NCCD {name}: {today:.2f} > ceiling {cap:g}{where}: "
                          "cut a link (the printed way out names the cheapest), the standard is 1.0")
         if then is not None and cap > round(then, 2):
             found.append(f"NCCD ceiling {cap:g} for {name} > {then:.2f} on the base: "
@@ -653,9 +661,9 @@ def budget_problems(
     return found
 
 
-def against(root: Path, base: str) -> tuple[list[Finding], tuple[int, float], tuple[int, float], dict[str, float], dict[str, float]]:
+def against(root: Path, base: str, budget: Path | None = None) -> tuple[list[Finding], tuple[int, float], tuple[int, float], dict[str, float], dict[str, float]]:
     """What the files on disk add to the folder graph of commit `base`, and (CCD, NCCD) then and now,
-    repo-wide and for each folder tests/suite-budget.toml caps."""
+    repo-wide and for each folder the caller's budget file caps (none without one)."""
     fields = changes(root, "diff", "--no-renames", "--name-status", "-z", base)
     untracked = [path for path in changes(root, "ls-files", "-o", "--exclude-standard", "-z") if path]
     before, after = checkout(root, base), checkout(root, extra=untracked)
@@ -666,9 +674,11 @@ def against(root: Path, base: str) -> tuple[list[Finding], tuple[int, float], tu
         total = ccd(graph(crossings(repo, texts))[0], nodes)
         return total, total / tree_ccd(len(nodes))
 
+    folder_caps = nccd_budget(budget)[1]
+
     def measure_folders(repo: Checkout, texts: Mapping[str, str | None]) -> dict[str, float]:
         found = {}
-        for name in nccd_budget(root)[1]:
+        for name in folder_caps:
             files = within(repo, name, texts)
             if files:
                 found[name] = ccd(files, sorted(files)) / tree_ccd(len(files))
@@ -698,31 +708,68 @@ def edited(root: Path, paths: Iterable[str]) -> list[Finding]:
     return judged(before, after, old, new)
 
 
+def split_budget(argv: list[str]) -> tuple[Path | None, list[str]] | None:
+    """`--budget PATH` (or `--budget=PATH`) out of `argv`, with what is left; None, with the reason
+    printed, when the flag has no path or stands without --against, the only mode that reads one."""
+    budget: Path | None = None
+    rest: list[str] = []
+    index = 0
+    while index < len(argv):
+        arg = argv[index]
+        if arg == "--budget" and index + 1 < len(argv):
+            budget, index = Path(argv[index + 1]), index + 2
+        elif arg.startswith("--budget="):
+            budget, index = Path(arg.partition("=")[2]), index + 1
+        elif arg == "--budget":
+            print("coupling: --budget needs a path", file=sys.stderr)
+            return None
+        else:
+            rest.append(arg)
+            index += 1
+    if budget is not None and rest[:1] != ["--against"]:
+        print("coupling: --budget is only for --against", file=sys.stderr)
+        return None
+    return budget, rest
+
+
+def run_against(root: Path, ref: str, budget: Path | None, budget_path: Path | None) -> int:
+    """The --against gate: measures on both sides of the merge-base with `ref`, the findings, and the
+    caller's ceilings when a budget path was passed (shown as passed, read from the root)."""
+    base = git(root, "merge-base", ref, "HEAD")
+    if base is None:
+        print(f"coupling: no merge-base with {ref}", file=sys.stderr)
+        return 2
+    added, (was, was_n), (now, now_n), was_folders, now_folders = against(root, base.strip(), budget_path)
+    print(f"CCD {was} -> {now}, NCCD {was_n:.2f} -> {now_n:.2f}")
+    print("".join(f"{path}:{line}: {code} {message}\n" for path, line, code, message in added), end="")
+    ceiling, caps = nccd_budget(budget_path)
+    over = budget_problems(was_n, now_n, ceiling, was_folders, now_folders, caps, budget)
+    print("".join(f"budget: {problem}\n" for problem in over), end="")
+    rose = now_n > was_n + 1e-9 and any(code in ("tangle", "fan-out") for _, _, code, _ in added)
+    return 1 if rose or over or any(code == "loop" for _, _, code, _ in added) else 0
+
+
 def main(argv: list[str]) -> int:
     global GIT_TIMEOUT
     top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=30, check=False)
     if top.returncode != 0:
         print("coupling: not inside a git checkout", file=sys.stderr)
         return 2
+    root = Path(top.stdout.strip())
+    # A relative --budget path is read from the checkout root, wherever this runs from.
+    split = split_budget(argv)
+    if split is None:
+        return 2
+    budget, argv = split
+    budget_path = budget if budget is None or budget.is_absolute() else root / budget
     if argv[:1] == ["--against"] and len(argv) == 2:
         GIT_TIMEOUT = GATE_TIMEOUT
-        base = git(Path(top.stdout.strip()), "merge-base", argv[1], "HEAD")
-        if base is None:
-            print(f"coupling: no merge-base with {argv[1]}", file=sys.stderr)
-            return 2
-        added, (was, was_n), (now, now_n), was_folders, now_folders = against(Path(top.stdout.strip()), base.strip())
-        print(f"CCD {was} -> {now}, NCCD {was_n:.2f} -> {now_n:.2f}")
-        print("".join(f"{path}:{line}: {code} {message}\n" for path, line, code, message in added), end="")
-        ceiling, caps = nccd_budget(Path(top.stdout.strip()))
-        over = budget_problems(was_n, now_n, ceiling, was_folders, now_folders, caps)
-        print("".join(f"budget: {problem}\n" for problem in over), end="")
-        rose = now_n > was_n + 1e-9 and any(code in ("tangle", "fan-out") for _, _, code, _ in added)
-        return 1 if rose or over or any(code == "loop" for _, _, code, _ in added) else 0
+        return run_against(root, argv[1], budget, budget_path)
     if argv == ["--staged"]:
-        loops = [finding for finding in staged(Path(top.stdout.strip())) if finding[2] == "loop"]
+        loops = [finding for finding in staged(root) if finding[2] == "loop"]
         print("".join(f"{path}:{line}: {code} {message}\n" for path, line, code, message in loops), end="")
         return 1 if loops else 0
-    repo = checkout(Path(top.stdout.strip()))
+    repo = checkout(root)
     if len(argv) == 1:
         files = within(repo, argv[0].rstrip("/") or ".")
         if not files:
