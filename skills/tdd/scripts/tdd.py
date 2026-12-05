@@ -25,7 +25,7 @@ import sys
 import time
 import tomllib
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 BUDGET = Path("tests/suite-budget.toml")
@@ -41,7 +41,9 @@ BOARD = re.compile(r"Raspberry Pi|Cortex-A72|BCM2711|BCM2835")
 MODEL = Path("/sys/firmware/devicetree/base/model")
 CPUINFO = Path("/proc/cpuinfo")
 REQUIRED = {"max_disabled_cases", "max_fast_seconds", "max_fast_seconds_board",
-            "max_strict_seconds", "max_strict_seconds_board"}
+            "max_strict_seconds", "max_strict_seconds_board", "max_nccd"}
+# Optional tables: per-folder NCCD ceilings for the folders over the 1.0 standard.
+OPTIONAL = {"nccd_folders"}
 
 
 class BudgetError(Exception):
@@ -55,6 +57,8 @@ class Budget:
     max_fast_seconds_board: float
     max_strict_seconds: float
     max_strict_seconds_board: float
+    max_nccd: float = 3.90
+    nccd_folders: dict[str, float] = field(default_factory=dict)
 
 
 def _number(where: str, value: object, *, whole: bool = True, minimum: float = 1) -> float:
@@ -73,11 +77,16 @@ def load_budget(path: Path) -> Budget:
     except (OSError, tomllib.TOMLDecodeError) as exc:
         raise BudgetError(f"cannot read {path}: {exc}") from exc
     missing = REQUIRED - data.keys()
-    unknown = data.keys() - REQUIRED
+    unknown = data.keys() - REQUIRED - OPTIONAL
     if missing:
         raise BudgetError(f"{path}: missing {', '.join(sorted(missing))}")
     if unknown:
         raise BudgetError(f"{path}: unknown keys {', '.join(sorted(unknown))}")
+    folders = data.get("nccd_folders", {})
+    if not isinstance(folders, dict) or any(
+            not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0
+            for value in folders.values()):
+        raise BudgetError(f"{path}: nccd_folders must map folder names to numbers at least 0")
     fast = _number(f"{path}: max_fast_seconds", data["max_fast_seconds"], whole=False)
     fast_board = _number(f"{path}: max_fast_seconds_board", data["max_fast_seconds_board"], whole=False)
     strict = _number(f"{path}: max_strict_seconds", data["max_strict_seconds"], whole=False)
@@ -92,6 +101,8 @@ def load_budget(path: Path) -> Budget:
         max_fast_seconds_board=fast_board,
         max_strict_seconds=strict,
         max_strict_seconds_board=strict_board,
+        max_nccd=_number(f"{path}: max_nccd", data["max_nccd"], whole=False, minimum=0),
+        nccd_folders={name: float(value) for name, value in folders.items()},
     )
 
 

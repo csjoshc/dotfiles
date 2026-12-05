@@ -26,6 +26,7 @@ def budget(**overrides: object) -> tdd.Budget:
 def test_the_budget_file_loads_every_ceiling():
     loaded = tdd.load_budget(REPO / "tests/suite-budget.toml")
     assert loaded.max_disabled_cases >= 0
+    assert loaded.max_nccd == 3.90 and loaded.nccd_folders["av"] == 1.66
     assert 0 < loaded.max_fast_seconds < loaded.max_strict_seconds < loaded.max_strict_seconds_board
     assert loaded.max_fast_seconds < loaded.max_fast_seconds_board
 
@@ -40,7 +41,7 @@ def test_a_missing_ceiling_fails(tmp_path: Path):
 def test_a_case_count_is_no_longer_a_ceiling(tmp_path: Path):
     path = tmp_path / "budget.toml"
     path.write_text("max_disabled_cases = 0\nmax_fast_seconds = 60\nmax_fast_seconds_board = 300\n"
-                    "max_strict_seconds = 240\nmax_strict_seconds_board = 1200\nmax_cases = 10\n")
+                    "max_strict_seconds = 240\nmax_strict_seconds_board = 1200\nmax_nccd = 3.90\nmax_cases = 10\n")
     with pytest.raises(tdd.BudgetError, match="unknown keys max_cases"):
         tdd.load_budget(path)
 
@@ -48,8 +49,17 @@ def test_a_case_count_is_no_longer_a_ceiling(tmp_path: Path):
 def test_a_loop_ceiling_above_the_merge_ceiling_is_refused(tmp_path: Path):
     path = tmp_path / "budget.toml"
     path.write_text("max_disabled_cases = 0\nmax_fast_seconds = 300\nmax_fast_seconds_board = 1200\n"
-                    "max_strict_seconds = 240\nmax_strict_seconds_board = 1200\n")
+                    "max_strict_seconds = 240\nmax_strict_seconds_board = 1200\nmax_nccd = 3.90\n")
     with pytest.raises(tdd.BudgetError, match="max_fast_seconds <= max_strict_seconds"):
+        tdd.load_budget(path)
+
+
+def test_a_folder_nccd_ceiling_that_is_no_number_is_refused(tmp_path: Path):
+    path = tmp_path / "budget.toml"
+    path.write_text("max_disabled_cases = 0\nmax_fast_seconds = 60\nmax_fast_seconds_board = 300\n"
+                    "max_strict_seconds = 240\nmax_strict_seconds_board = 1200\nmax_nccd = 3.90\n"
+                    "[nccd_folders]\nav = \"near\"\n")
+    with pytest.raises(tdd.BudgetError, match="nccd_folders"):
         tdd.load_budget(path)
 
 

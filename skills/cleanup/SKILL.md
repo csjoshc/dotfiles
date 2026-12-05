@@ -64,6 +64,7 @@ Load on every invocation:
 For test scope, duplication or retirement, apply the [testing strategy](../standards/ARCHITECTURE.md#testing-strategy).
 Count a suite's process starts per helper seam before calling it slow: the test count alone says nothing about cost ([FAST.md](../tdd/FAST.md)).
 Inspect the test files as part of the graph: an oversized test module or shared fixture is a hub when unrelated source edits rerun it.
+Hold every scope to NCCD ≤ 1.0 (repo and per-folder ceilings in `tests/suite-budget.toml`, enforced pre-push by `coupling.py --against`, falling only) and treat a file recorded by more than about fifty units as a hub needing a classification and a narrowing slice or an explicit disposition (TREE.md step 4).
 Use `cleanup tree` and `test-impact inputs <unit>` to trace those reads, then prefer focused units that read their own leaf modules and fixtures.
 Keep broad reads for genuine whole-repo invariants and record what the check needs to see.
 A scan that re-walks or re-stats the same tree for every item is a finding in the code, not the test: hoist one walk and pass it down ([TEST_CRAFT.md](../tdd/TEST_CRAFT.md#fast-suites)).
