@@ -190,9 +190,10 @@ def test_a_permission_request_is_not_silence(silent, fake, task):
 
     until("the bound passes", lambda: time.monotonic() > asked + 3 * BOUND)
 
+    [asked_at] = [entry["at"] for entry in acp.activity(task["project"], "p-1") if entry["kind"] == "permission"]
     assert status(task) == {"status": "waiting", "request": {
         "id": 1001, "kind": "execute", "title": "Delete the build folder", "shown": "```\nrm -rf build\n```",
-        "allow": "yes", "deny": "no",
+        "allow": "yes", "deny": "no", "asked_at": asked_at,
     }}
 
 
