@@ -104,27 +104,21 @@ esac
 
 
 # @off_linux
-# @pytest.mark.e2e  # about 12 s: the wezterm suite drives the real WezTerm app
-# def test_fast_starts_no_container(tmp_path):
-#     # Every suite, the wezterm one's WSL bridge section included: --fast must stay off the container.
-#     log = fake_tools(tmp_path / "bin", "exit 0")
-#     result = run("--fast", env={"PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}", "TMPDIR": str(tmp_path)})
-#     calls = log.read_text().splitlines() if log.exists() else []
-#     assert not [c for c in calls if c.startswith("run ")], result.stdout
-#     if not has_line(r"^skip wezterm:", result.stdout):  # no WezTerm app: the suite never reaches the section
-#         assert "WSL bridge and zsh hook: left out under --fast" in result.stdout, result.stdout
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS has the app sections to skip")
+def test_a_missing_app_is_a_skip_that_only_strict_fails(scoped):
+    repo, run_sh = scoped
+    select_suites(repo, "wezterm")
+    suite = repo / "wezterm/tests/run.sh"
+    suite.parent.mkdir(parents=True)
+    stub(suite, "exit 0")
+    result, _ = run_sh("--wezterm", WEZTERM_BIN="/nonexistent/wezterm")
+    assert has_line(r"^skip wezterm: missing: .+\) [0-9]+s$", result.stdout), "the reason, then the duration"
+    assert result.returncode == 0
+    assert "0 passed, 0 failed, 1 skipped" in result.stdout
+    strict, _ = run_sh("--strict", "--wezterm", WEZTERM_BIN="/nonexistent/wezterm")
+    assert strict.returncode == 1
+    assert "strict: wezterm skipped" in strict.stdout
 
-
-# @pytest.mark.skipif(sys.platform != "darwin", reason="only macOS has the app sections to skip")
-# def test_a_missing_app_is_a_skip_that_only_strict_fails():
-#     env = {"WEZTERM_BIN": "/nonexistent/wezterm"}
-#     result = run("--fast", "--wezterm", env=env)
-#     assert has_line(r"^skip wezterm: missing: .+\) [0-9]+s$", result.stdout), "the reason, then the duration"
-#     assert result.returncode == 0
-#     assert "0 passed, 0 failed, 1 skipped" in result.stdout
-#     strict = run("--strict", "--fast", "--wezterm", env=env)
-#     assert strict.returncode == 1
-#     assert "strict: wezterm skipped" in strict.stdout
 
 
 BRIDGE = RUN.parents[1] / "wezterm/tests/wsl_bridge.sh"
@@ -178,12 +172,13 @@ def test_terminal_runner_dispatches_one_file(scoped, runner, file, status, secti
         assert log.read_text().splitlines() == [f"-B -I {repo / file}"]
 
 
-# @pytest.mark.skipif(sys.platform != "darwin", reason="only a Mac is missing the app; another OS never has it")
-# def test_one_app_test_file_without_the_app_is_a_note_that_only_strict_fails():
-#     plain = one_file(WEZTERM, "wezterm/tests/links_test.lua", WEZTERM_BIN="/nonexistent/wezterm", WEZTERM_TEST_STRICT="0")
-#     assert (plain.returncode, "== links: skipped (no WezTerm app" in plain.stdout) == (0, True), plain.stdout
-#     strict = one_file(WEZTERM, "wezterm/tests/links_test.lua", WEZTERM_BIN="/nonexistent/wezterm", WEZTERM_TEST_STRICT="1")
-#     assert (strict.returncode, "== links: skipped (no WezTerm app" in strict.stdout) == (1, True), strict.stdout
+@pytest.mark.skipif(sys.platform != "darwin", reason="only a Mac is missing the app; another OS never has it")
+def test_one_app_test_file_without_the_app_is_a_note_that_only_strict_fails():
+    plain = one_file(WEZTERM, "wezterm/tests/links_test.lua", WEZTERM_BIN="/nonexistent/wezterm", WEZTERM_TEST_STRICT="0")
+    assert (plain.returncode, "== links: skipped (no WezTerm app" in plain.stdout) == (0, True), plain.stdout
+    strict = one_file(WEZTERM, "wezterm/tests/links_test.lua", WEZTERM_BIN="/nonexistent/wezterm", WEZTERM_TEST_STRICT="1")
+    assert (strict.returncode, "== links: skipped (no WezTerm app" in strict.stdout) == (1, True), strict.stdout
+
 
 
 @pytest.mark.parametrize(("suite", "syntax", "floor"), [
