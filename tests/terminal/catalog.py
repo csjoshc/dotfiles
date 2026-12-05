@@ -1,17 +1,11 @@
 """Stable suite membership and supported adapters for desktop acceptance."""
 
-from scenarios.appearance import CASES as APPEARANCE_CASES
-from scenarios.macros import MACRO_CASES
-from scenarios.native import CASES
-
-SUITES = {'Native': CASES, 'Macros': MACRO_CASES, 'Appearance': APPEARANCE_CASES}
-# Reports and group manifests record the frontend so evidence names the adapter it came from.
-FRONTENDS = ('WezTerm',)
+from suites import FRONTENDS, SUITES
 
 # Curated production dependency closure for the workflows observed by this harness.
 # Paths are canonical repository-relative POSIX paths, shared with the driver.
 HARNESS_SOURCES = (
-    'tests/terminal/catalog.py', 'tests/terminal/coverage.py',
+    'tests/terminal/catalog.py', 'tests/terminal/coverage.py', 'tests/terminal/suites.py',
     'tests/terminal/scenarios/appearance.py',
     'tests/terminal/platforms/windows/appearance.ps1',
     'tests/terminal/platforms/windows/agent_status.ps1',

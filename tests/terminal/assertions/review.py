@@ -7,9 +7,10 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from catalog import FRONTENDS, MACRO_CASES, SUITES
 from fixtures.receipts import write_receipt
+from scenarios.macros import MACRO_CASES
 from scenarios.native import KEYS, PASTE
+from suites import FRONTENDS, SUITES
 
 
 def check_macro(case: str, evidence: dict[str, Any], nonce: str, profile: str) -> bool:
