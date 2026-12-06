@@ -166,7 +166,7 @@ def _source_paths(root: Path) -> list[Path]:
         listed = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--",
                                  *(f":(glob){pattern}" for pattern in SOURCES)],
                                 capture_output=True, text=True, timeout=30)
-        if listed.returncode == 0:
+        if listed.returncode == 0 and listed.stdout.strip():
             return [root / name for name in listed.stdout.split("\0") if name]
     return sorted(path for pattern in SOURCES for path in root.glob(pattern) if path.is_file())
 
@@ -307,6 +307,16 @@ def test_each_offence_is_refused_by_its_file_and_by_what_it_does(tmp_path):
     # red-first: exempt it checks this file's own rules, on scratch files; no code of av changes what they find.
     texts = scratch(tmp_path, {path: text for path, (text, _) in REFUSED.items()})
     assert offences(texts) == sorted(f"{path}: {does}" for path, (_, does) in REFUSED.items())
+
+
+@pytest.mark.slow
+def test_an_empty_index_scratch_repo_is_scanned_by_glob(tmp_path):
+    # red-first: exempt it checks this file's own scan on a scratch tree; no code of av changes what it finds.
+    root = tmp_path / "scratch"
+    root.mkdir()
+    subprocess.run(["git", "init", str(root)], capture_output=True, text=True, timeout=30, check=True)
+    texts = scratch(root, {"av/web/src/x.css": ".x { color: #b00020 }"})
+    assert offences(texts) == ["av/web/src/x.css: writes the colour #b00020"]
 
 
 @pytest.mark.slow
