@@ -1,10 +1,11 @@
 """The tasks a merge leaves behind their base: the listener of a task's end (`ended`), put in its list
-(hooks.py) by act/__init__.py, and what a task marked behind is told when its agent is continued (`owed`,
-`after`).
+(hooks.py) by act/__init__.py. What a task marked behind is told when its agent is continued is
+lifecycle.py's (`owed`, `after`), which reads the same text (`runs.UPDATE_TEXT`) this module tells a
+running task with now.
 
 A merge made from the board moves the branch its pull request merged into, so each other live task of the
 project with a run cut from that branch is behind it (`_left`). One whose agent runs (this server holds it,
-or its conversation was handed to a terminal) is sent `UPDATE_TEXT` as a Reply is sent: one chat request on
+or its conversation was handed to a terminal) is sent `runs.UPDATE_TEXT` as a Reply is sent: one chat request on
 the task's subject. One with no agent (Stopped, Failed, In review with none) gets the mark `runs.BEHIND`, the
 pull request's number, and no message: its Stopped chip says so, and lifecycle.py sends the text with
 whatever it next continues the task with, then takes the mark off. A task a drive holds (av_driver) is left
@@ -31,7 +32,6 @@ Of the act modules it imports press alone.
 
 from __future__ import annotations
 
-import re
 import threading
 from collections import Counter
 from dataclasses import dataclass
@@ -40,55 +40,18 @@ from pathlib import Path
 from avlib import board, deliver, pulls, runs, sweep, threads
 from avlib.act import press
 
-# What a task behind its base is told. The number and the base are gh's answer, never a task's words.
-UPDATE_TEXT = (
-    "Main moved: pull request #{number} merged into {base}. Bring your branch up to date: git fetch origin, "
-    "then git merge origin/{base} (no rebase, no force push). Rerun your tests, and push if your branch has a "
-    "pull request. If a conflict needs a decision you cannot make, stop and ask the user."
-)
-# The base is part of a git command the agent is told to run: words of letters, digits, dots, dashes and
-# underscores joined by slashes, and nothing a shell or a reader could take for more than a name.
-_BASE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*")
-# A pull request's number as a mark holds one: gh is asked about nothing else a bead could hold there.
-_NUMBER = re.compile(r"[1-9][0-9]{0,8}")
 # The update's first words, before its number is filled in: a turn begun by them was begun by a merge's
 # telling, which is how autocontinue knows it.
-_UPDATE_HEAD = UPDATE_TEXT.split("{number}")[0]
+_UPDATE_HEAD = runs.UPDATE_TEXT.split("{number}")[0]
 # One task is read and told at a time: two tellings of one merge's end cannot both find it untold.
 _LOCK = threading.Lock()
-
-
-def _plain(name: str) -> bool:
-    """A base branch's name as a merge's message may carry it: the name's characters, and no longer than a
-    name is — 255 characters; gh's answer reaches an agent's instructions as words, never a page of them."""
-    return bool(_BASE.fullmatch(name)) and len(name) <= 255
 
 
 def _moved(project: Path, number: int) -> dict | None:
     """The pull request `number` as gh shows it now (pulls.one), when it merged into a branch with a plain
     name; None when gh gives no answer or another one."""
     pull = pulls.one(project, number)
-    return pull if pull and pull["state"] == "merged" and _plain(pull["base"]) else None
-
-
-def owed(project: Path, issue: dict) -> tuple[str, str]:
-    """`(update, said)` for a task marked behind (`runs.BEHIND`) that is continued: `UPDATE_TEXT` for the
-    pull request its mark names, and "" to say. "" each for a task with no mark, a mark that is no number,
-    and a pull request gh does not show merged into the branch the task was cut from: such a mark is not
-    sent, and stays. When gh gives no answer at all the mark stays too, and `said` is the sentence for the
-    continuer's answer — the update could not be read and is told at the next Resume — which the log is
-    told once here."""
-    mark, run = runs.marks(issue).get(runs.BEHIND, ""), runs.read(issue)
-    if run is None or not _NUMBER.fullmatch(mark):
-        return "", ""
-    pull = pulls.one(project, int(mark))
-    if pull is None:
-        print(f"av: {issue['id']}: its update could not be read: it stays marked Behind main "
-              "and is told at the next Resume", flush=True)
-        return "", " The update it is owed could not be read; it is told at the next Resume."
-    if pull["state"] == "merged" and _plain(pull["base"]) and pull["base"] == run.base:
-        return UPDATE_TEXT.format(number=pull["number"], base=pull["base"]), ""
-    return "", ""
+    return pull if pull and pull["state"] == "merged" and runs.is_plain_branch(pull["base"]) else None
 
 
 def is_update(text: str) -> bool:
@@ -132,14 +95,6 @@ def _left(data: dict, merged: str, base: str) -> list[_Left]:
     return left
 
 
-def after(text: str, update: str) -> str:
-    """`text` with `update` (`owed`) after it, or `update` alone. `text` as it is when nothing is owed, or
-    it carries `update` already: a kept text that Try again sends again."""
-    if not update or update in text:
-        return text
-    return f"{text}\n\n{update}" if text else update
-
-
 def _tell(project: Path, left: _Left, report: _Report) -> str:
     """Send a running task `report`'s text on its subject, or mark one with no agent its number: "told" or
     "marked", and "" when its thread holds the text already or it carries that mark. Raises when it could do neither."""
@@ -179,7 +134,7 @@ def ended(project: Path, issue: dict, how: str, kept: str) -> list[str]:
     pull = _moved(project, found["number"]) if found else None
     if pull is None:
         return [f"{untold}: gh did not show the pull request of {merged} merged into a branch with a plain name."]
-    number, text = str(pull["number"]), UPDATE_TEXT.format(number=pull["number"], base=pull["base"])
+    number, text = str(pull["number"]), runs.UPDATE_TEXT.format(number=pull["number"], base=pull["base"])
     did: Counter[str] = Counter()
     failed: list[str] = []
     for left in _left(got[1], merged, pull["base"]):
