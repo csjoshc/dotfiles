@@ -31,10 +31,17 @@ import json
 import os
 import re
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 from avlib import core, tracker
+
+# lib/ beside av/ holds the run record's names /todo writes too; av imports nothing from skills/.
+_LIB = str(Path(__file__).resolve().parents[2] / "lib")
+if _LIB not in sys.path:
+    sys.path.insert(0, _LIB)
+import run_record  # noqa: E402  # link-ok: av and /todo share one copy of the run record's names
 
 TIMEOUT = 15  # seconds bd or git is given for a local call
 FETCH_TIMEOUT = 30  # seconds a fetch is given, as act's
@@ -50,9 +57,10 @@ _BEAD = re.compile(r"[A-Za-z0-9_]+(-[A-Za-z0-9]+)+(\.\d+)*")
 # that writes them, so every writer and reader spells a name one way.
 
 # A run's five fields, each under `av_<field>`. A bead has a run when `av_branch` is set; `av_harness`
-# may be set before one, by a New task, to choose the task's harness.
-HARNESS = "av_harness"
-RUN_KEYS = ("av_worktree", "av_branch", "av_base", HARNESS, "av_session")
+# may be set before one, by a New task, to choose the task's harness. The names are lib's one copy,
+# re-exported here for the readers that know them by this module.
+HARNESS = run_record.HARNESS
+RUN_KEYS = run_record.RUN_KEYS
 # The hand-off marker: set beside a run while its conversation is held outside the board's agent, until
 # it is taken back. A Copy attach command writes `COPIED`, where an older av kept the terminal tab it opened.
 TERMINAL = "av_terminal"
@@ -60,8 +68,8 @@ COPIED = "copied"
 CUT = "cut"
 ATTACHED = "attached"
 TAKEN = "taken"
-DRIVER = "av_driver"  # what drives the task when the board does not
-TODO_DRIVE = "todo"
+DRIVER = run_record.DRIVER  # what drives the task when the board does not
+TODO_DRIVE = run_record.TODO_DRIVE
 BEHIND = "av_behind"  # the number of the pull request that moved main
 CLEANUP = "av_cleanup"  # how the task ended, one of CLEANUPS
 CLEANUPS = ("merge", "cancel")

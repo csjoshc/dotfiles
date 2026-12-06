@@ -40,7 +40,7 @@ Required: `id`, `title`, `Stage`, `Depends-On` (may be `[]`), `Files` (at least 
 After `NEW`, the orchestrator sets every `Stage` ([below](#fields-the-orchestrator-writes)).
 `Files[].action` is `CREATE | MODIFY | VERIFY | DELETE`; add a `description` only when the path doesn't say enough.
 `VERIFY` is a file the ticket reads and must keep green, never writes.
-`dispatch` refuses a ticket whose `Files` omits a test `tests/scope.py --paths` selects.
+`dispatch` refuses a ticket whose `Files` omits a test the feature records select.
 
 Optional: `Risk` (`low | medium | high`, required for helper dispatch), `Blocks`, `Type` (`integration-gate` for gates, `spike`), `Time-Box` (`<n>m|h|d`, on a spike), `Gate` (the gate that validates this ticket), `Validates` (on a gate: the tickets it proves), `Read-First`, `Assumptions-Validated` (PRD assumption ids), `Regression-Baseline` (commands that must stay green).
 Every ticket lands on the plan's one feature branch; work that must ship on its own is its own plan.

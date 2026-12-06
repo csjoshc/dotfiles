@@ -5,7 +5,6 @@ Imported by append.py, cancel.py, and todo.py. Imports only plan_io.py.
 
 import os
 import subprocess
-import sys
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -56,6 +55,7 @@ GIT_SHAPES: tuple[tuple[GitToken, ...], ...] = (
     ("merge", "--ff-only", full_sha),
     ("cherry-pick", full_sha),
     ("cherry-pick", "--abort"),
+    ("ls-files",),
 )
 # Inspection must not take the index lock or start an fsmonitor daemon in a worktree a builder is using.
 GIT_PREFIX = ("git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C")
@@ -79,8 +79,6 @@ def process_run(cwd: Path, argv: list[str], input: str | None = None) -> subproc
     if argv[:6] == [*GIT_PREFIX, str(cwd)]:
         if not git_allowed(argv[6:], cwd):
             raise TodoError(f"unlisted git command: {argv[6:]}")
-    elif argv[:4] == [sys.executable, "-B", str(cwd / "tests/scope.py"), "--paths"]:
-        pass
     elif argv not in ([longrun, "state"], LSOF):
         raise TodoError(f"unlisted command: {argv}")
     # An inherited GIT_DIR (set inside hooks) would point every -C call at the wrong repository.

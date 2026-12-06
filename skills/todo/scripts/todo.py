@@ -26,7 +26,9 @@ import re
 import shlex
 import signal
 import statistics
+import subprocess
 import sys
+import tomllib
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -36,12 +38,15 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 _SCRIPTS = str(Path(__file__).resolve().parent)
-if _SCRIPTS not in sys.path:
-    sys.path.insert(0, _SCRIPTS)
+_SHARED = str(Path(__file__).resolve().parents[2] / "shared/scripts")
+for _dir in (_SHARED, _SCRIPTS):
+    if _dir not in sys.path:
+        sys.path.insert(0, _dir)
 
 import append  # noqa: E402
 import cancel  # noqa: E402
 import drive_ops  # noqa: E402
+import impact  # noqa: E402
 import plan_io  # noqa: E402
 import sync  # noqa: E402
 from plan_io import (  # noqa: E402
@@ -386,8 +391,8 @@ def write_facts(facts: Facts, ids: list[str], records: list[Record] | None,
 
 def covering(facts: Facts, selected: list[Ticket],
              scope_seen: Callable[[Facts, Ticket], tuple[str, str] | None]) -> dict[str, list[str]]:
-    """The Files-coverage gaps of each selected ticket, judged from what the feature's tests/scope.py
-    answered. A gate asks none, and a spike's reads are its answer, not its test, so it asks none either."""
+    """The Files-coverage gaps of each selected ticket, judged from what the feature's test-impact records
+    selected. A gate asks none, and a spike's reads are its answer, not its test, so it asks none either."""
     return {t.id: covering_gaps(t, scope_seen(facts, t)) for t in selected
             if not t.gate and not t.spike and t.fields.get("Files") and not t.fields.get("Landed")}
 
@@ -687,22 +692,40 @@ def check_dispatchable(facts: Facts, ticket: Ticket, worker: Worker) -> None:
         raise TodoError(f"{ticket.id}: after-wave rebase onto the feature tip is required before dispatch")
 
 
+# A test that reads over this many tracked files is a check on the whole repo, and no ticket's to list.
+WIDE = 100
+
+
+def tracked_files(feature: Path) -> set[str]:
+    """The feature worktree's tracked files, as `git ls-files` there lists them."""
+    return set(drive_ops.run(feature, "ls-files").splitlines())
+
+
 def observe_scope(facts: Facts, ticket: Ticket) -> tuple[str, str] | None:
-    """Read only: what the feature worktree's tests/scope.py prints for the ticket's Files, as (stdout, stderr);
-    None when the feature has no scope.py. scope.py only reads a path-to-test map: a selector, not a suite."""
+    """Read only: the tests the feature worktree's test-impact records select for the ticket's Files, as
+    (stdout, stderr) in the shape the scope CLI prints; None when the feature has no test-impact.toml,
+    which is no check. This only reads a path-to-test map: a selector, not a suite."""
     feature = Path(facts.header["Feature-Worktree"]).resolve()
     paths = [entry["path"] for entry in ticket.fields["Files"]]
-    if not (feature / "tests/scope.py").is_file():
+    config_path = feature / impact.CONFIG
+    if not config_path.is_file():
         return None
-    result = drive_ops.process_run(feature, [sys.executable, "-B", str(feature / "tests/scope.py"), "--paths", *paths])
-    if result.returncode != 0:
-        raise TodoError(f"{ticket.id}: tests/scope.py exited {result.returncode}: {result.stderr.strip()}")
-    return result.stdout, result.stderr
+    try:
+        config = tomllib.loads(config_path.read_text())
+        files = tracked_files(feature)
+        selected = [unit for unit, read in
+                    impact.readers(config, impact.Store(feature, config), sorted(files), paths).items()
+                    if unit in files and len(files.intersection(read)) <= WIDE]
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        raise TodoError(f"{ticket.id}: reading the feature's test-impact records failed: {exc}") from exc
+    stdout = (f"pytest: {' '.join(unit for unit in selected if not unit.startswith('skills/'))}\n"
+              f"skills: {' '.join(unit for unit in selected if unit.startswith('skills/'))}\n")
+    return stdout, ""
 
 
 def covering_gaps(ticket: Ticket, answer: tuple[str, str] | None) -> list[str]:
-    """Test paths that tests/scope.py's answer selects for the ticket's Files and Files omits;
-    no scope.py means no check."""
+    """Test paths a scope answer selects for the ticket's Files and Files omits;
+    no answer means no check."""
     if answer is None:
         return []
     stdout, stderr = answer

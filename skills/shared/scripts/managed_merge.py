@@ -59,7 +59,6 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import impact
 
-BOARD_SOURCE = "av/web/src/"
 CONFIG = "test-impact.toml"
 
 GIT_TIMEOUT = 120
@@ -197,8 +196,13 @@ def candidate_tree(project: Path, base: str, head: str) -> str:
 
 
 def board_changed(project: Path, base: str, tree: str) -> bool:
-    """Whether the candidate changes the board's source, compared with the base tip."""
-    code = subprocess.run(["git", "-C", str(project), "diff", "--quiet", base, tree, "--", BOARD_SOURCE],
+    """Whether the candidate changes the board's source, compared with the base tip. The source is
+    the candidate tree's own [managed_merge] board_source; a tree naming none is refused, not skipped."""
+    try:
+        source = impact.board_source(project, tree)
+    except ValueError as error:
+        raise Refused(str(error)) from error
+    code = subprocess.run(["git", "-C", str(project), "diff", "--quiet", base, tree, "--", source],
                           capture_output=True).returncode
     if code > 1:
         raise Refused("git could not compare the candidate with its base")
@@ -211,7 +215,10 @@ def smoke_log(project: Path, tree: str) -> Path | None:
     logs = project / ".agent-local/logs"
     if not logs.is_dir():
         return None
-    wanted = impact.board_smoke(project, tree)
+    try:
+        wanted = impact.board_smoke(project, tree)
+    except ValueError as error:
+        raise Refused(str(error)) from error
     for log in sorted(logs.glob("*.log"), key=lambda path: path.stat().st_mtime, reverse=True):
         with log.open(errors="replace") as stream:
             state, command = stream.readline().strip(), stream.readline().rstrip("\n")
@@ -258,8 +265,12 @@ def stale_message(stale: dict[str, list[str]]) -> str:
 
 
 def smoke_message(project: Path, tree: str) -> str:
-    command = " ".join(shlex.quote(word) for word in impact.board_smoke(project, tree))
-    return (f"the candidate changes {BOARD_SOURCE}, so it needs a passing board smoke log for tree "
+    try:
+        command = " ".join(shlex.quote(word) for word in impact.board_smoke(project, tree))
+        source = impact.board_source(project, tree)
+    except ValueError as error:
+        raise Refused(str(error)) from error
+    return (f"the candidate changes {source}, so it needs a passing board smoke log for tree "
             f"{tree}: none in {project / '.agent-local/logs'} (zero skipped).\nRun:\n"
             f"  ~/dotfiles/skills/shared/scripts/longrun.sh start board-ui -- {command}")
 

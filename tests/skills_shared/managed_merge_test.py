@@ -16,6 +16,9 @@ import impact  # noqa: E402
 import managed_merge as managed  # noqa: E402
 
 CONFIG = """\
+[managed_merge]
+board_source = "av/web/src/"
+board_smoke = ["uv", "run", "pytest", "-q", "-n", "4", "tests/av/board_ui", "-m", "board_smoke"]
 [[unit]]
 files = ["tests/*_test.py"]
 run = "true"

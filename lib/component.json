@@ -34,6 +34,7 @@
   "lib/credential_exec.py",
   "lib/failure_names.sh",
   "lib/host_env.sh",
-  "lib/plan_reasons.py"
+  "lib/plan_reasons.py",
+  "lib/run_record.py"
  ]
 }
