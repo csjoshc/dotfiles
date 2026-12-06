@@ -1,4 +1,4 @@
-// OMP adapter for hooks/edit_check.py: lint findings on the lines an edit changed, as model context.
+// OMP adapter for lib/tools/edit_check.py: lint findings on the lines an edit changed, as model context.
 // All policy lives in the Python hook. This file only translates OMP's tool_result event into the
 // hook's PostToolUse payload and its additionalContext back. Link it, do not copy:
 //   ln -s ~/dotfiles/skills/hooks/adapters/omp/edit-check.ts ~/.omp/agent/extensions/edit-check.ts

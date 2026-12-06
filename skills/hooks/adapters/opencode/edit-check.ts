@@ -1,4 +1,4 @@
-// OpenCode (v2) adapter for hooks/edit_check.py: lint findings on the lines a file edit changed.
+// OpenCode (v2) adapter for lib/tools/edit_check.py: lint findings on the lines a file edit changed.
 // All policy lives in the Python hook. This file only maps OpenCode's execute.after event to the
 // hook's PostToolUse payload and appends its additionalContext to the result the model reads.
 // Link it, do not copy:
