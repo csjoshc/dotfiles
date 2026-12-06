@@ -34,6 +34,7 @@ from __future__ import annotations
 import re
 import threading
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 
 from avlib import board, deliver, pulls, runs, sweep, threads
@@ -96,11 +97,25 @@ def is_update(text: str) -> bool:
     return f"comment: {_UPDATE_HEAD}" in text or text.startswith(_UPDATE_HEAD)
 
 
-def _left(data: dict, merged: str, base: str) -> list[tuple[str, dict, bool]]:
-    """The tasks a merge into `base` left behind, as (bead, its row, whether an agent runs it): each live task
-    of the board's `data` with a run cut from `base`, but the merged one, a task a drive holds, and a plan's
-    tickets, which their drive moves. An agent runs a task this server holds one for, unless it failed, and
-    one whose conversation was handed to a terminal."""
+@dataclass(frozen=True)
+class _Left:
+    """One task a merge left behind: its bead and row, and whether an agent runs it."""
+    bead: str
+    task: dict
+    running: bool
+
+
+@dataclass(frozen=True)
+class _Report:
+    """One merge's update: the pull request's number, and the text that tells it."""
+    number: str
+    text: str
+
+
+def _left(data: dict, merged: str, base: str) -> list[_Left]:
+    """The tasks a merge into `base` left behind: each live task of the board's `data` with a run cut from
+    `base`, but the merged one, a task a drive holds, and a plan's tickets, which their drive moves. An agent
+    runs a task this server holds one for, unless it failed, and one whose conversation was handed to a terminal."""
     by_id = {task["id"]: task for task in data["issues"]}
     left = []
     for task in data["issues"]:
@@ -113,7 +128,7 @@ def _left(data: dict, merged: str, base: str) -> list[tuple[str, dict, bool]]:
         if epic and board.plan_of(epic, data):
             continue  # a plan's ticket: its drive's epic is told
         agent = data["agents"].get(bead)
-        left.append((bead, task, board.handed(task) or bool(agent and agent.get("status") != "failed")))
+        left.append(_Left(bead, task, board.handed(task) or bool(agent and agent.get("status") != "failed")))
     return left
 
 
@@ -125,19 +140,19 @@ def after(text: str, update: str) -> str:
     return f"{text}\n\n{update}" if text else update
 
 
-def _tell(project: Path, bead: str, task: dict, running: bool, number: str, text: str) -> str:
-    """Send a running task `text` on its subject, or mark one with no agent `number`: "told" or "marked", and
-    "" when its thread holds the text already or it carries that mark. Raises when it could do neither."""
-    subject = board.task_subject(project, bead)
+def _tell(project: Path, left: _Left, report: _Report) -> str:
+    """Send a running task `report`'s text on its subject, or mark one with no agent its number: "told" or
+    "marked", and "" when its thread holds the text already or it carries that mark. Raises when it could do neither."""
+    subject = board.task_subject(project, left.bead)
     with _LOCK:
-        if any(request.text == text for request in threads.Thread(subject).requests.values()):
+        if any(request.text == report.text for request in threads.Thread(subject).requests.values()):
             return ""  # told of this pull request already, by an earlier telling of this end
-        if running:
-            deliver.submit_request(subject, "chat", text)
+        if left.running:
+            deliver.submit_request(subject, "chat", report.text)
             return "told"
-        if runs.marks(task).get(runs.BEHIND) == number:
+        if runs.marks(left.task).get(runs.BEHIND) == report.number:
             return ""
-        if refused := runs.mark(project, bead, runs.BEHIND, number):
+        if refused := runs.mark(project, left.bead, runs.BEHIND, report.number):
             raise OSError(refused.said)
         return "marked"
 
@@ -167,12 +182,12 @@ def ended(project: Path, issue: dict, how: str, kept: str) -> list[str]:
     number, text = str(pull["number"]), UPDATE_TEXT.format(number=pull["number"], base=pull["base"])
     did: Counter[str] = Counter()
     failed: list[str] = []
-    for bead, task, running in _left(got[1], merged, pull["base"]):
+    for left in _left(got[1], merged, pull["base"]):
         try:
-            did[_tell(project, bead, task, running, number, text)] += 1
+            did[_tell(project, left, _Report(number, text))] += 1
         except Exception as e:  # whatever one task's send or mark raises is its sentence, never the next task's
             why = str(e)[: press.SAID_CAP]
-            failed.append(f"{bead} {'was not told' if running else 'does not show Behind main'}: {why}.")
+            failed.append(f"{left.bead} {'was not told' if left.running else 'does not show Behind main'}: {why}.")
     told, marked = did["told"], did["marked"]
     if not (told or marked):
         return failed

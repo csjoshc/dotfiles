@@ -15,7 +15,7 @@ from __future__ import annotations
 import subprocess
 import threading
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -87,7 +87,7 @@ def start(project: Path, issue: dict, data: dict, press: Press) -> Answer:
         subject.write_text(brief)
     except OSError:  # the agent is given the brief all the same; the file is what requests are filed on
         pass
-    return _launch(project, bead, run, brief, offer is not None, press.changed)
+    return _launch(_Launch(project, bead, run, brief, offer is not None, press.changed))
 
 
 def _place(project: Path, issue: dict) -> plans.Plan | runs.Refusal | None:
@@ -270,13 +270,26 @@ def background(begin: Callable[[], Any], then: Callable[[str | None], acp.Refusa
     return box[0] if box else None
 
 
-def _launch(project: Path, bead: str, run: runs.Run, brief: str, trust: bool, changed: Callable[[Path], None]) -> Answer:
-    """Start the task's agent with `brief` in its worktree, and answer once it has a session or failed."""
-    sent.keep(project, bead, brief)
-    calls = _callbacks(project, changed)
+@dataclass(frozen=True)
+class _Launch:
+    """One agent start: the task and its run, the brief to start it with, whether a trust offer stands, and
+    the board's refresh once its status changes."""
+    project: Path
+    bead: str
+    run: runs.Run
+    brief: str
+    trust: bool
+    changed: Callable[[Path], None]
+
+
+def _launch(launch: _Launch) -> Answer:
+    """Start the task's agent with `launch`'s brief in its worktree, and answer once it has a session or failed."""
+    run, bead = launch.run, launch.bead
+    sent.keep(launch.project, bead, launch.brief)
+    calls = _callbacks(launch.project, launch.changed)
     got = background(
-        lambda: acp.start(project, bead, Path(run.worktree), brief, run.harness, trust, **calls),
-        lambda session: _bound(project, run, bead, session),
+        lambda: acp.start(launch.project, bead, Path(run.worktree), launch.brief, run.harness, launch.trust, **calls),
+        lambda session: _bound(launch.project, run, bead, session),
     )
     if got is None:
         return Answer(True, f"{run.harness} is starting on {bead} in {run.worktree}; the board shows Starting until it works.")
@@ -335,7 +348,7 @@ def continue_session(project: Path, issue: dict, run: runs.Run, text: str, chang
             return Answer(False, f"{restored}Nothing resumed: {got.said}. Its conversation is kept; {again} resumes it.{unread}")
         said = got.said
     # A run exists only from a start the user pressed, trust included, so the fresh agent is trusted too.
-    fresh = _launch(project, bead, run, _fresh_brief(project, issue, run, update), True, changed)
+    fresh = _launch(_Launch(project, bead, run, _fresh_brief(project, issue, run, update), True, changed))
     _caught_up(project, bead, update, fresh.done, None)
     lost = f"The conversation could not be continued ({said}), so a fresh agent was briefed from the task's notes and changes instead. "
     return Answer(fresh.done, restored + lost + fresh.said + unread)
@@ -386,7 +399,7 @@ def try_again(project: Path, issue: dict, data: dict, press: Press) -> Answer:
         restored = bring_back(project, run)
         if isinstance(restored, Answer):
             return restored
-        started = _launch(project, press.bead, replace(run, harness=row.name), text or _brief(project, issue, run), True, press.changed)
+        started = _launch(_Launch(project, press.bead, replace(run, harness=row.name), text or _brief(project, issue, run), True, press.changed))
         return Answer(started.done, restored + started.said)
     text = text or RESUME_TEXT
     if acp.holds(run.session):

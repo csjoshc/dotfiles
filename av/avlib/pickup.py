@@ -144,43 +144,28 @@ def _holding(i: dict, data: dict, pid: int = 0) -> tuple[dict | None, str]:
         agent = {**named, "where": "board"}
     elif users and board.handed(i):
         agent = {**named, "where": "terminal"}
-    why = _why(i, data, run, named, drive, live, users, pid)
-    return agent, why
-
-
-def _why(
-    i: dict,
-    data: dict,
-    run: Any,
-    named: dict,
-    drive: bool,
-    live: bool,
-    users: list[tuple[str, int]] | str | None,
-    pid: int,
-) -> str:
-    """Why a take of `i` would refuse, "" when it would go through."""
     bead, state = i["id"], board.task_state(i, data)
+    why = ""
     if state in ("done", "cancelled"):
-        return f"{bead} is {board.state_word(state)}"
-    if drive:
-        return f"{bead} is {board.state_word(state)}: its /todo drive ({_short(named)}) runs it"
-    if live:
-        return f"{bead} is {board.state_word(state)}: its agent ({_short(named)}) runs it"
-    if run is None or state in ("ready", "waiting", "held"):
+        why = f"{bead} is {board.state_word(state)}"
+    elif drive or live:
+        who = "its /todo drive" if drive else "its agent"
+        why = f"{bead} is {board.state_word(state)}: {who} ({_short(named)}) runs it"
+    elif run is None or state in ("ready", "waiting", "held"):
         # A record the board does not count — a /todo drive let the bead go and its status went back —
         # is no run: the state it shows decides, and it was never started from the board.
-        if state == "held":
-            return f"{bead} is {board.label(i, data, state)}"
-        return f"{bead} is {board.state_word(state)}: not started; press Start on the board"
-    if isinstance(users, str):
-        return f"{bead} is {board.state_word(state)}: what works in its worktree cannot be listed: {users}"
-    workers = users or []
-    ours = _ours(pid, {p for _, p in workers}) if workers else set()
-    others = [(name, p) for name, p in workers if p not in ours]
-    if others:
-        name, upid = others[0]
-        return f"{bead} is {board.state_word(state)}: {name} (pid {upid}) works in its worktree"
-    return ""
+        why = f"{bead} is {board.label(i, data, state)}" if state == "held" else (
+            f"{bead} is {board.state_word(state)}: not started; press Start on the board")
+    elif isinstance(users, str):
+        why = f"{bead} is {board.state_word(state)}: what works in its worktree cannot be listed: {users}"
+    else:
+        workers = users or []
+        ours = _ours(pid, {p for _, p in workers}) if workers else set()
+        others = [(name, p) for name, p in workers if p not in ours]
+        if others:
+            name, upid = others[0]
+            why = f"{bead} is {board.state_word(state)}: {name} (pid {upid}) works in its worktree"
+    return agent, why
 
 
 def _short(named: dict) -> str:
