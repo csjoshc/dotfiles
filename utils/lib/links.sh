@@ -98,11 +98,11 @@ WSL_LINKS=(
 # The Mac list; bootstrap.sh and utils/lib/status.sh read only this name.
 # shellcheck disable=SC2034  # read by bootstrap.sh and utils/lib/status.sh
 BASE_LINKS=("${SHARED_LINKS[@]}" "${MAC_LINKS[@]}")
-# Answers in REPLY, like the helpers in utils/lib/common.sh: a $(...) per link forked 33 times in base-links.
+# Answers in REPLY, like the helpers in lib/shell/common.sh: a $(...) per link forked 33 times in base-links.
 abs_src() { if [[ $1 == /* ]]; then REPLY=$1; else REPLY=$REPO/$1; fi; }
 
 # Links every BASE_LINKS entry (a real file there is backed up) and gives Claude Code its @import line.
-# Needs REPO, HOME, DRY and STAMP, and utils/lib/common.sh.
+# Needs REPO, HOME, DRY and STAMP, and lib/shell/common.sh.
 base_links_install() {
   local i
   for (( i = 0; i < ${#BASE_LINKS[@]}; i += 2 )); do

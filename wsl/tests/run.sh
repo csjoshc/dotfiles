@@ -29,7 +29,7 @@ shopt -s nullglob  # globstar only in the gate: --list also runs on the Mac, who
 own=(wsl/tests/test_*.py)
 # The wezterm suite owns this one, and that suite never runs on Linux, so it stays under --no-shared.
 overlay=tests/terminal/tmux_wsl_test.py
-# Ubuntu-only checks: Ubuntu's tmux is older than the Mac's, WSL sources utils/lib/common.sh
+# Ubuntu-only checks: Ubuntu's tmux is older than the Mac's, WSL sources lib/shell/common.sh
 # (bash 5, GNU readlink), and git-tidy reads /proc on Linux.
 conf=tests/terminal/tmux_conf_test.py
 platform=tests/dt/dt_platform_test.py

@@ -234,7 +234,7 @@ def at_checkout(node: ast.expr) -> bool:
 
 def strings(tree: ast.Module) -> Iterator[tuple[str, bool]]:
     """Each string the code spells, docstrings aside, and whether it starts at the checkout: a pathlib join
-    onto a constant (`REPO / "utils" / "lib" / "common.sh"` is utils/lib/common.sh), or what follows `{REPO}` in an f-string."""
+    onto a constant (`REPO / "lib" / "shell" / "common.sh"` is lib/shell/common.sh), or what follows `{REPO}` in an f-string."""
     docstrings = set()
     for node in ast.walk(tree):  # breadth first, so a docstring's owner comes before the docstring
         if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):

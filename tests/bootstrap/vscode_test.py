@@ -12,8 +12,8 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-# bootstrap.sh's own shell options, so vscode_setup fails here the way it would fail there.
-SETUP = 'set -euo pipefail; . "$LIB/common.sh"; . "$LIB/vscode.sh"; vscode_setup'
+# bootstrap.sh's own shell options, so vscode_setup fails here the way it would fail there.  # link-ok: base package owns the shared shell library
+SETUP = 'set -euo pipefail; . "$LIB_COMMON/common.sh"; . "$LIB/vscode.sh"; vscode_setup'
 # vscode_setup starts a process or two per extension, about 30 ms each under load, so the library
 # tests read this short list; the pure tests and the bootstrap.sh run read the real one.
 EXTENSIONS = "# A comment\nPublisher.One\n\npublisher.two\n"
@@ -58,7 +58,7 @@ class VSCode:
     def run(self, dry: bool = False) -> list[str]:
         """Runs vscode_setup and returns its output lines, stdout and stderr interleaved."""
         env = {**os.environ, "HOME": str(self.home), "BOOTSTRAP_VSCODE_USER_DIR": str(self.user),
-               "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}", "LIB": str(REPO / "utils" / "lib"),
+               "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}", "LIB": str(REPO / "utils" / "lib"), "LIB_COMMON": str(REPO / "lib" / "shell"),
                "REPO": str(self.repo), "DRY": str(int(dry))}
         result = subprocess.run(["bash", "-c", SETUP], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, timeout=60)

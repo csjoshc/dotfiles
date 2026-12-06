@@ -1,6 +1,6 @@
 """~/.gitconfig and the repo's git hooks: a real local file with a managed block, never a link into the repo.
 
-The cases run utils/lib/git_setup.sh in bash against a throwaway REPO and HOME with a stub gh and pre-commit;
+The cases run lib/shell/git_setup.sh in bash against a throwaway REPO and HOME with a stub gh and pre-commit;  # link-ok: base package owns the shared shell library
 a bootstrap.sh run and a dt hooks run check that only dt hooks calls it.
 """
 
@@ -15,7 +15,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 TRACKED = REPO / "git/gitconfig"
 # bootstrap.sh's own shell options, so a function fails here the way it would fail there.
-SETUP = 'set -euo pipefail; . "$LIB/common.sh"; . "$LIB/git_setup.sh"; '
+SETUP = 'set -euo pipefail; . "$LIB/common.sh"; . "$LIB/git_setup.sh"; '  # link-ok: base package owns the shared shell library
 HOOK_TYPES = "--hook-type pre-commit --hook-type pre-push --hook-type post-merge --hook-type post-rewrite"
 
 # What a fresh home gets from the tracked file.
@@ -64,7 +64,7 @@ def has_line(pattern: str, out: str) -> bool:
 
 
 class GitSetup:
-    """utils/lib/git_setup.sh with REPO (a copy of git/gitconfig), HOME and a stub gh and pre-commit under `root`."""
+    """lib/shell/git_setup.sh with REPO (a copy of git/gitconfig), HOME and a stub gh and pre-commit under `root`."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
@@ -85,7 +85,9 @@ class GitSetup:
     def run(self, function: str = "git_global_setup", dry: bool = False) -> str:
         """Runs one function and returns its output, stdout and stderr interleaved."""
         env = {**os.environ, "HOME": str(self.home), "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
-               "LIB": str(REPO / "utils" / "lib"), "REPO": str(self.repo), "DRY": str(int(dry)), "STAMP": "20261104-000000"}
+               "LIB": str(REPO / "lib" / "shell"), "REPO": str(self.repo), "DRY": str(int(dry)),
+               "GITCONFIG_SRC": str(self.repo / "git/gitconfig"), "GH_GUARD_SRC": str(self.repo / "git/gh-guard.sh"),
+               "STAMP": "20261104-000000"}
         result = subprocess.run(["bash", "-c", SETUP + function], env=env, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
         assert result.returncode == 0, result.stdout
@@ -233,10 +235,10 @@ def test_the_global_ignore_keeps_planning_dirs_out_of_every_repo(tmp_path):
 
 @pytest.mark.slow
 def test_the_base_phase_writes_the_managed_gitconfig_and_links_the_global_ignore(phase):
-    # red-first: exempt characterization of the install's calls into utils/lib/git_setup.sh and links.sh.
+    # red-first: exempt characterization of the install's calls into lib/shell/git_setup.sh and links.sh.
     # The "no ~/.gitconfig.local" notice and the absence of hooks without the flag are bootstrap.sh's own
     # lines, asserted on the full run in fix_links_test.py.
-    box = phase("git/gitconfig", "git/ignore", libs=("utils/lib/common.sh", "utils/lib/git_setup.sh", "utils/lib/links.sh"))
+    box = phase("git/gitconfig", "git/ignore", libs=("lib/shell/common.sh", "lib/shell/git_setup.sh", "utils/lib/links.sh"))
     h = box.home
     ignore = h / ".config/git/ignore"
     ignore.parent.mkdir(parents=True)

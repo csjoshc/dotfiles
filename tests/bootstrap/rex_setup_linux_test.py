@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-LIBS = ("utils/lib/common.sh", "utils/lib/status.sh", "utils/lib/rex.sh")
+LIBS = ("lib/shell/common.sh", "utils/lib/status.sh", "utils/lib/rex.sh")  # link-ok: base package owns the shared shell library
 SETUP = 'INCOMPLETE=0; rex_setup; rex_status; echo "incomplete=$INCOMPLETE"'
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="the Linux server's setup")

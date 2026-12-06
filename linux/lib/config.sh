@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Shared Ubuntu home/agent setup. Does not import WSL links, shell changes or notifications.
 # The native entry point must choose a supported harness profile and call runtime preflight.
-. "$REPO/utils/lib/common.sh"
+. "$REPO/lib/shell/common.sh"  # link-ok: base package owns the shared shell library
 . "$REPO/linux/lib/packages.sh"
 . "$REPO/linux/lib/packs.sh"
 . "$REPO/utils/lib/vaults.sh"
@@ -38,7 +38,7 @@ linux_configure_shared() {
   # shellcheck disable=SC2034  # read by the bootstrap caller
   mwg_install || INCOMPLETE=1
   # shellcheck disable=SC2034  # read by the bootstrap caller
-  guard_rules_sync || INCOMPLETE=1
+  CC_RULES_SRC=$REPO/config/cc-safety-net/rules guard_rules_sync || INCOMPLETE=1
   # omp.herdr links the Herdr state reporter into a WezTerm pane; native Linux has no
   # frontend for it (harness/omp.py gates it to mac and wsl), so it stays off the linux list.
   local parts=(

@@ -5,7 +5,7 @@ DRY=0 HOOKS=0 SYNC=1 INCOMPLETE=0 LOCAL_LLM=0 NO_PACKAGES=0 REX=0
 usage() { printf '%s\n' 'usage: bootstrap-wsl.sh [--dry-run] [--rex] [--no-packages] [--no-sync] [--agent-hooks] [--local-llm]' 'After the first run: dt setup reruns it; dt pack, dt vault and dt hooks do the rest; dt shows status'; }
 bad() { printf '%s\n' "$*" >&2; usage >&2; exit 2; }
 while (($#)); do
-  # shellcheck disable=SC2034  # DRY is read by utils/lib/common.sh and linux/wsl/packages.sh
+  # shellcheck disable=SC2034  # DRY is read by lib/shell/common.sh and linux/wsl/packages.sh
   case $1 in
     --dry-run) DRY=1 ;;
     --rex) REX=1 ;;
@@ -19,7 +19,7 @@ while (($#)); do
   shift
 done
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# shellcheck disable=SC2034  # read by utils/lib/common.sh
+# shellcheck disable=SC2034  # read by lib/shell/common.sh
 STAMP=$(date +%Y%m%d-%H%M%S)
 . "$REPO/linux/wsl/packages.sh"
 wsl_platform

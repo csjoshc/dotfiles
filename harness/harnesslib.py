@@ -453,7 +453,7 @@ def merge_av(data: dict[str, Any], hook: str, events: list[str]) -> str | None:
 
 
 class Guard:
-    """The one cc-safety-net install (utils/lib/common.sh guard_install) every agent's safety part points at."""
+    """The one cc-safety-net install (lib/shell/common.sh guard_install) every agent's safety part points at."""
 
     def __init__(self, binary: Path, package: Path):
         self.binary = binary  # the PATH entry, so a node upgrade that moves it shows as drift

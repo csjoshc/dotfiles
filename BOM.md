@@ -536,7 +536,7 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
 
 
 - cc-safety-net (https://github.com/kenryu42/cc-safety-net) blocks destructive git and filesystem commands and secret reads in every agent, beside the merge gate.
-  It is one npm install under `~/.local` (`guard_install` in `utils/lib/common.sh`, run by `bootstrap.sh` and the WSL setup); it follows npm's `latest` tag, so a release is taken only by `dt guard update`, which re-syncs the rulebooks and proves the guard still blocks.
+  It is one npm install under `~/.local` (`guard_install` in `lib/shell/common.sh`, run by `bootstrap.sh` and the WSL setup); it follows npm's `latest` tag, so a release is taken only by `dt guard update`, which re-syncs the rulebooks and proves the guard still blocks.
   The `safety` parts write a hook running `~/.local/bin/cc-safety-net hook --<agent>` for Claude, Codex and Devin, and link its package entry into the OpenCode plugins and OMP extensions folders; its own installer and `doctor` are not used.
   Claude and Devin run a tool call whose guard hook failed to start, so their `safety` part also registers `skills/hooks/safety-check.sh` on SessionStart: it runs the guard once on a command it must block and, when it does not, tells the session to warn you (a warning by choice, not a block).
   Codex has no such check, because it skips a hook it has not been shown in `/hooks`.
@@ -551,7 +551,7 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
   `misc` holds the rules for other commands: `security find-generic-password|find-internet-password -w|-g` and `security dump-keychain`, which print keychain secrets into the transcript.
   It uses version 1 rules, which expand joined short options (`-ws`); version 2 rules compare whole tokens and miss them.
   cc-safety-net's shell tokenizer also catches what the gate's regex does not (`gh.exe`, quote-split names); the gate alone covers the REST and GraphQL merge routes and `-R` before `pr`.
-  `guard_rules_sync` in `utils/lib/common.sh` copies them to `~/.cc-safety-net/rules/` on each bootstrap run and each `dt up` of the `git` or `agent-links` component; it is a copy, never a link, because cc-safety-net ignores a symlinked rule file without a word.
+  `guard_rules_sync` in `lib/shell/common.sh` copies them to `~/.cc-safety-net/rules/` on each bootstrap run and each `dt up` of the `git` or `agent-links` component; it is a copy, never a link, because cc-safety-net ignores a symlinked rule file without a word.
   It turns a linked rule file back into a real one, and dt reports a rulebook copy that differs from the repo's.
   Each `rulebook.json` is refreshed on every run; an existing `rule.json` keeps the user's own entries and gains the repo's rulebooks it does not list yet, so one added after a pull goes live (the status probe reports a rulebook that is still unlisted).
   Gaps, by design of its exact-token rules: `gh -R o/r pr merge` is missed (an unknown option does not consume its value, so the rule fails open), and REST `gh api .../pulls/N/merge`, GraphQL merge mutations and `git push` to a protected branch cannot be expressed.
@@ -645,7 +645,7 @@ Register it once with `dt vault add ~/notes`; a vault per project also registers
   WSLg supports `--headed`. The SSO path is a separate Linux profile, `--headed --profile <private-linux-directory>`, signed in by the owner when needed; it does not inherit Windows Chrome authentication.
   Native Windows public-page automation is verified. Named Windows profile copying timed out on 0.41.0, so Windows SSO reuse remains unverified (see `PARITY.md`); do not export cookies or open a remote-debugging port as an automatic fallback.
 - Web platform guidance for the `ui` skill is the `modern-web-guidance` CLI (https://github.com/GoogleChrome/modern-web-guidance, Apache-2.0): about 200 guides and a local search index, offline once installed.
-  It is one npm install under `~/.local`, pinned by `MWG_VERSION` in `utils/lib/common.sh` (`mwg_install`, run by `bootstrap.sh` and the Linux setup); `dt` reports a missing install or another version, and `dt setup` installs the pin.
+  It is one npm install under `~/.local`, pinned by `MWG_VERSION` in `lib/shell/common.sh` (`mwg_install`, run by `bootstrap.sh` and the Linux setup); `dt` reports a missing install or another version, and `dt setup` installs the pin.
   A bump is an edit to `MWG_VERSION` in a PR, to a release at least 7 days old.
   Its upstream skill and agent plugins are not installed: they run `npx modern-web-guidance@latest` on every query, so nothing stays pinned, and add a second always-on frontend skill beside `ui`.
   It sends each search query, guide id and the detected agent to Google unless `DISABLE_TELEMETRY=1`, which `zsh/zshrc` and `wsl/zshrc` export; a harness started outside those shells does not get it.

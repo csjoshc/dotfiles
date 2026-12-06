@@ -25,9 +25,9 @@ needs_guard = pytest.mark.skipif(REAL is None, reason="cc-safety-net is not inst
 
 
 def shell(home: Path, script: str) -> subprocess.CompletedProcess[str]:
-    """Runs `script` with utils/lib/common.sh sourced, as `home`'s user, against the real cc-safety-net."""
-    env = {**os.environ, "HOME": str(home), "PATH": PATH, "REPO": str(REPO), "DRY": "0"}
-    return subprocess.run(["bash", "-c", f". '{REPO}/utils/lib/common.sh'; {script}"], env=env,
+    """Runs `script` with lib/shell/common.sh sourced, as `home`'s user, against the real cc-safety-net."""  # link-ok: base package owns the shared shell library
+    env = {**os.environ, "HOME": str(home), "PATH": PATH, "REPO": str(REPO), "DRY": "0", "CC_RULES_SRC": str(RULES)}
+    return subprocess.run(["bash", "-c", f". '{REPO}/lib/shell/common.sh'; {script}"], env=env,
                           capture_output=True, text=True, timeout=60, check=False)
 
 
@@ -42,7 +42,7 @@ def verdict(home: Path, command: str) -> str:
 
 
 def test_bootstrap_copies_the_rulebook_as_real_files_and_keeps_the_users_rule_json(phase) -> None:
-    box = phase("config/cc-safety-net/rules", libs=("utils/lib/common.sh",))
+    box = phase("config/cc-safety-net/rules", libs=("lib/shell/common.sh",))
     home = box.home
     rules = home / ".cc-safety-net/rules"
 
@@ -98,7 +98,7 @@ def test_installed_rulebooks_verify_and_apply_through_the_hook(tmp_path: Path, s
 
 @pytest.mark.slow
 def test_sync_leaves_a_rule_json_it_cannot_read_and_says_so(phase) -> None:
-    box = phase("config/cc-safety-net/rules", libs=("utils/lib/common.sh",))
+    box = phase("config/cc-safety-net/rules", libs=("lib/shell/common.sh",))
     listing = box.home / ".cc-safety-net/rules/rule.json"
     listing.parent.mkdir(parents=True)
     listing.write_text("{not json\n")
@@ -110,7 +110,7 @@ def test_sync_leaves_a_rule_json_it_cannot_read_and_says_so(phase) -> None:
 
 @pytest.mark.slow
 def test_a_dry_run_names_the_rulebook_it_would_list_and_writes_nothing(phase) -> None:
-    box = phase("config/cc-safety-net/rules", libs=("utils/lib/common.sh",))
+    box = phase("config/cc-safety-net/rules", libs=("lib/shell/common.sh",))
     listing = box.home / ".cc-safety-net/rules/rule.json"
     listing.parent.mkdir(parents=True)
     listing.write_text('{"version": 1, "rules": ["gh-gate"]}\n')

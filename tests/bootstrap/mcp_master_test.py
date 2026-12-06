@@ -1,4 +1,4 @@
-"""The private MCP master: utils/lib/mcp_seed.py in-process, then two bootstrap.sh runs for its wiring.
+"""The private MCP master: lib/shell/mcp_seed.py in-process, then two bootstrap.sh runs for its wiring.  # link-ok: base package owns the shared shell library
 
 In the sandbox copy, mcp_sync.py is a stub that records its argv, and conftest.py's skillshare stub
 records what utils/lib/skills.sh asks of it. Nothing real is touched.
@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-SPEC = importlib.util.spec_from_file_location("mcp_seed", REPO / "utils/lib/mcp_seed.py")
+SPEC = importlib.util.spec_from_file_location("mcp_seed", REPO / "lib/shell/mcp_seed.py")
 assert SPEC is not None and SPEC.loader is not None
 mcp_seed = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(mcp_seed)

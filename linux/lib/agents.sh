@@ -10,7 +10,7 @@ linux_mcp_seed() {
     [[ -f $template ]] || { echo 'sync: MCP master and template missing; skipped'; return 0; }
   fi
   ((DRY)) && flag=(--dry-run) || flag=()
-  out=$(python3 "$REPO/utils/lib/mcp_seed.py" ${flag[@]+"${flag[@]}"} "$template" "$master" 2>&1) ||
+  out=$(python3 "$REPO/lib/shell/mcp_seed.py" ${flag[@]+"${flag[@]}"} "$template" "$master" 2>&1) ||  # link-ok: base package owns the shared shell library
     { linux_layer_failure "cannot create private MCP starter: $out"; return 1; }
   [[ -z $out ]] || echo "$out"
 }

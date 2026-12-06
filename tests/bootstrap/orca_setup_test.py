@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-LIBS = ("utils/lib/common.sh", "utils/lib/status.sh", "utils/lib/orca.sh")
+LIBS = ("lib/shell/common.sh", "utils/lib/status.sh", "utils/lib/orca.sh")  # link-ok: base package owns the shared shell library
 FILES = ("orca/keybindings.json", "orca/defaults.json", "orca/plugin", "utils/tools/orca_plugin.py",
          "docs/terminal-bindings.json", "herdr/bindings.json")
 SETUP = 'INCOMPLETE=0; orca_setup; echo "incomplete=$INCOMPLETE"'

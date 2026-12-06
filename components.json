@@ -105,7 +105,6 @@
     "linux/lib/shell.sh",
     "linux/wsl/**",
     "theme/palette.json",
-    "utils/lib/common.sh",
     "utils/lib/links.sh",
     "utils/tools/dt.py",
     "utils/tools/dt_admin.py",

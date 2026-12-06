@@ -42,7 +42,7 @@ class GitHooksLive(unittest.TestCase):
                 git(repo, 'add', '.pre-commit-config.yaml')
                 git(repo, 'commit', '-qm', 'initial')
             script = ('set -euo pipefail; REPO=$1; DRY=$2; '
-                      'source "$3/utils/lib/common.sh"; source "$3/linux/wsl/agents.sh"; linux_git_hooks wsl')
+                      'source "$3/lib/shell/common.sh"; source "$3/linux/wsl/agents.sh"; linux_git_hooks wsl')  # link-ok: base package owns the shared shell library
 
             def install(dry):
                 result = subprocess.run(['bash', '-c', script, 'test', str(repos[0]), str(dry), str(ROOT)],

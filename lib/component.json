@@ -39,6 +39,7 @@
   "lib/plan_reasons.py",
   "lib/project_label.py",
   "lib/run_record.py",
+  "lib/shell/**",
   "lib/tools/**"
  ]
 }

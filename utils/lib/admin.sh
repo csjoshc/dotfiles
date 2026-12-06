@@ -7,20 +7,23 @@
 #   vault-add <dir> [update]   vault-capture <dir>   vault-remove <dir>   hooks   fix-links
 set -euo pipefail
 
-# shellcheck disable=SC2034  # read by utils/lib/common.sh and the libraries below
+# shellcheck disable=SC2034  # read by lib/shell/common.sh and the libraries below  # link-ok: base package owns the shared shell library
 DRY=0
 # shellcheck disable=SC2034  # as above; the directive covers one command
 if [[ ${1:-} == --dry-run ]]; then DRY=1; shift; fi
 (($#)) || { echo "usage: utils/lib/admin.sh [--dry-run] <action> [args]" >&2; exit 2; }
 action=$1; shift
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-# shellcheck disable=SC2034  # read by utils/lib/common.sh
+CC_RULES_SRC=$REPO/config/cc-safety-net/rules
+GITCONFIG_SRC=$REPO/git/gitconfig
+GH_GUARD_SRC=$REPO/git/gh-guard.sh
+# shellcheck disable=SC2034  # read by lib/shell/common.sh
 STAMP=$(date +%Y%m%d-%H%M%S)
 
 case $(uname -s) in
   Darwin)
-    . "$REPO/utils/lib/common.sh"
-    . "$REPO/utils/lib/git_setup.sh"
+    . "$REPO/lib/shell/common.sh"
+    . "$REPO/lib/shell/git_setup.sh"  # link-ok: base package owns the shared shell library
     . "$REPO/utils/lib/packs.sh"
     . "$REPO/utils/lib/vaults.sh"
     . "$REPO/utils/lib/links.sh"
