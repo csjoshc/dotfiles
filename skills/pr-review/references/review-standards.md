@@ -255,6 +255,21 @@ Comments include line comments, block comments, docstrings and JSDoc.
 // Each row is exercised by a forced-failure case in tests/flight-client.test.ts.
 ```
 
+**HY-002 — Bundle cohesion**
+Flag an options or spec bag that groups fields no single call site uses together.
+Bundling unrelated fields only to shorten a signature or lower a count is metric gaming.
+Exception: the grouping is the shape callers actually pass, so every field belongs together at a real call site.
+
+**HY-003 — Metric-only moves**
+Flag a move that changes only the path string or folder shape without moving the knowledge.
+The test is whether knowledge moved, per the blast-radius standard in [TEST_CRAFT.md](../../tdd/TEST_CRAFT.md) (Blast radius).
+Renaming, nesting or reshaping folders with the same readers and the same knowledge in place does not count as progress.
+
+**HY-004 — Honest non-claims**
+A change that moves structure without moving readers or the measure must say so in its PR.
+Do not claim a fall the change did not produce.
+A claimed fall carries the before and after numbers, per the suite-gates standard in [TEST_CRAFT.md](../../tdd/TEST_CRAFT.md#suite-gates-and-ratchets) (Suite gates and ratchets).
+
 ---
 
 ## 8. Naming Conventions (NM)
