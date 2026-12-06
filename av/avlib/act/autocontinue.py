@@ -72,8 +72,8 @@ def status(project: Path, key: str, status: dict | None) -> None:
         reset(project, key)
         with _LOCK:
             _ASKED.add((str(project), key))
-        if refused := runs.set_asked(project, key):
-            print(f"av: {key}: its question was not kept ({refused.said})", flush=True)
+        # The kept write waits on a thread of its own: this teller thread serves every task.
+        threading.Thread(target=_kept_asked, args=(project, key), daemon=True).start()
         return
     if "reason" in status:
         return  # a turn that ended another way than its own end is never continued
@@ -123,6 +123,13 @@ def _counted(project: Path, bead: str, count: int) -> None:
     """Keep the continues sent in a row, so a restarted server carries the run on."""
     if refused := runs.count_continue(project, bead, count):
         print(f"av: {bead}: its continue count was not kept ({refused.said})", flush=True)
+
+
+def _kept_asked(project: Path, bead: str) -> None:
+    """Keep that the last end asked a question, so a restarted server does not continue over it.
+    On its own thread, like `_counted`'s write: the teller thread never waits on bd."""
+    if refused := runs.set_asked(project, bead):
+        print(f"av: {bead}: its question was not kept ({refused.said})", flush=True)
 
 
 def _sends(project: Path, bead: str, key: tuple[str, str], ended: str, now: dict | None,
@@ -186,5 +193,7 @@ def _continue(project: Path, bead: str) -> None:
         _ENDED[key] = ended
         _COUNT[key] = count + 1
         _RESET.discard(key)
-        _counted(project, bead, count + 1)
+    # The kept write is outside the lock, before the send: the lock covers memory alone, so a bd
+    # write stall blocks neither `reset` nor another bead's telling.
+    _counted(project, bead, count + 1)
     deliver.submit_request(board.task_subject(project, bead), "chat", AUTO_CONTINUE_TEXT)
