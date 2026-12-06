@@ -170,6 +170,7 @@ def test_the_desktop_entry_is_written_and_read_as_itself(xdg, entry, setup, seen
     other = tmp_path / "another file"
     other.write_text(ENTRY)
     entry.parent.mkdir(parents=True)
+    entry.parent.chmod(0o700)  # an install makes the folder it needs owner-only, whatever the umask
     entry.symlink_to(other)
     xdg.defaults[linux_test.SCHEME] = "av-attach.desktop"
     seen.clear()
