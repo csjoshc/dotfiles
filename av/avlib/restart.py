@@ -29,8 +29,14 @@ SERVING = "serving"
 
 def _files(root: Path) -> list[Path]:
     """The Python files a server loads: av.py and the modules of avlib, those of its packages included.
-    The client files are read from disk on every request, so a change there needs no restart."""
-    return [root / "av.py", *sorted((root / "avlib").rglob("*.py"))]
+    The client files are read from disk on every request, so a change there needs no restart.
+    board/plans.py also imports lib/plan_reasons.py from beside av/, read once at load, so a change
+    there is a new version too; a tree copied without lib/ keeps the av-only digest."""
+    files = [root / "av.py", *sorted((root / "avlib").rglob("*.py"))]
+    beside = root.parent / "lib" / "plan_reasons.py"
+    if beside.is_file():
+        files.append(beside)
+    return files
 
 
 def version(root: Path = AV) -> str:
@@ -39,7 +45,7 @@ def version(root: Path = AV) -> str:
     digest = hashlib.sha256()
     for path in _files(root):
         held = path.read_bytes()
-        digest.update(f"{path.relative_to(root)}\0{len(held)}\0".encode() + held)
+        digest.update(f"{path.relative_to(root, walk_up=True)}\0{len(held)}\0".encode() + held)
     return digest.hexdigest()[:16]
 
 
