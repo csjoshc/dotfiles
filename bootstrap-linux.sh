@@ -35,6 +35,8 @@ if ((DRY)); then
 fi
 ((NO_PACKAGES)) || linux_install_packages
 native_linux_setup
+# dt ensures its own installed name on dt up/setup, but this run needs it before dt_record below.
+link_to "$REPO/utils/tools/dt.py" "$HOME/.local/bin/dt" backup
 native_paseo_startup || INCOMPLETE=1
 linux_configure_shared linux
 # Rex is a la carte (BOM.md): its config link is the opt-in, and the Linux server reads it.

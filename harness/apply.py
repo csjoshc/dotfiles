@@ -23,11 +23,11 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "utils" / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 import claude
 import codex  # noqa: E402
 import devin  # noqa: E402
-import host_platform  # link-ok: the profile default is dt's own runtime classifier
+import host_platform  # link-ok: lib/ owns the profile default's runtime classifier
 import omp  # noqa: E402
 import opencode  # noqa: E402
 from harnesslib import GATE, PROBLEMS, Conflict, Context, Result, ensure_roots  # noqa: E402

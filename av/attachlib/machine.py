@@ -19,7 +19,7 @@ WINDOW = "--window"
 def kind(platform: str = sys.platform, release: str | None = None) -> str:
     """mac, wsl or linux, or "" for a machine av-attach has no tables for. `release` is the kernel's, this
     machine's when none is given: a WSL kernel names Microsoft or WSL there, the rule dt's host identity
-    uses (utils/tools/host_platform.py). WSL is a kind of its own because its terminals and its link
+    uses (lib/host_platform.py). WSL is a kind of its own because its terminals and its link
     handler are the Windows host's."""
     if platform == "darwin":
         return "mac"

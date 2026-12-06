@@ -199,7 +199,7 @@ EXPLORER = "explorer.exe"
 
 
 def on_wsl() -> bool:
-    """Whether this is WSL, read from the kernel release as utils/tools/host_platform.py reads it."""
+    """Whether this is WSL, read from the kernel release as lib/host_platform.py reads it."""
     if sys.platform != "linux":
         return False
     release = os.uname().release.casefold()

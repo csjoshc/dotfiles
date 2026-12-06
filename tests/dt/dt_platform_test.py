@@ -69,7 +69,7 @@ class HostIdentity(unittest.TestCase):
 
 class NativeLinuxRouting(unittest.TestCase):
     def test_wsl_components_skip_on_native_linux(self):
-        entries = {e["id"]: e for e in dt.dt_core.validate_manifest(real_manifest())}
+        entries = {e["id"]: e for e in dt.dt_core.validate_manifest(real_manifest(), shared_scripts=dt.SHARED_SCRIPTS)}
         with mock.patch.object(dt.host_platform, "current_host", return_value={"host": "linux", "runtime": "linux"}):
             for name in ("wsl-base", "herdr-runtime"):
                 with self.subTest(name=name):
@@ -77,7 +77,7 @@ class NativeLinuxRouting(unittest.TestCase):
                     self.assertIn("platform linux", result["skip"])
 
     def test_shared_components_remain_available_on_native_linux(self):
-        entries = {e["id"]: e for e in dt.dt_core.validate_manifest(real_manifest())}
+        entries = {e["id"]: e for e in dt.dt_core.validate_manifest(real_manifest(), shared_scripts=dt.SHARED_SCRIPTS)}
         for name in ("skills", "gh-guard", "secrets", "vaults"):
             with self.subTest(name=name):
                 self.assertIn("linux", entries[name]["platforms"])
@@ -219,7 +219,8 @@ class WslReport(unittest.TestCase):
             manifest.write_text(json.dumps({"components": [c for c in registry["components"] if c["id"] in names]}),
                                 encoding="utf-8")
             install = ('set -euo pipefail; REPO=$1; DRY=0; STAMP=test; INCOMPLETE=0; '
-                       'source "$REPO/utils/lib/common.sh"; source "$REPO/linux/wsl/shell.sh"; wsl_configure_base')
+                       'source "$REPO/utils/lib/common.sh"; source "$REPO/linux/wsl/shell.sh"; wsl_configure_base; '
+                       'link_to "$REPO/utils/tools/dt.py" "$HOME/.local/bin/dt" backup')
             subprocess.run(["bash", "-c", install, "dt", str(ROOT)], env=env, check=True, capture_output=True)
             dt_link = home / ".local/bin/dt"
             self.assertTrue(dt_link.is_symlink())
@@ -255,7 +256,8 @@ class WslReport(unittest.TestCase):
             manifest.write_text(json.dumps({"components": [c for c in registry["components"] if c["id"] in names]}),
                                 encoding="utf-8")
             install = ('set -euo pipefail; REPO=$1; DRY=0; STAMP=test; INCOMPLETE=0; '
-                       'source "$REPO/utils/lib/common.sh"; source "$REPO/linux/wsl/shell.sh"; wsl_configure_base')
+                       'source "$REPO/utils/lib/common.sh"; source "$REPO/linux/wsl/shell.sh"; wsl_configure_base; '
+                       'link_to "$REPO/utils/tools/dt.py" "$HOME/.local/bin/dt" backup')
             subprocess.run(["bash", "-c", install, "dt", str(repo)], env=env, check=True, capture_output=True)
             dt_link = home / ".local/bin/dt"
             env["PYTHONDONTWRITEBYTECODE"] = "1"

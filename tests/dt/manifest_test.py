@@ -22,7 +22,7 @@ def manifest() -> dict:
 @cache
 def entries() -> list[dict]:
     """Validated entries: a string check or installed is expanded to its check.sh argv."""
-    return dt_core.validate_manifest(manifest())
+    return dt_core.validate_manifest(manifest(), shared_scripts=load_dt().SHARED_SCRIPTS)
 
 
 def test_real_manifest_validates():

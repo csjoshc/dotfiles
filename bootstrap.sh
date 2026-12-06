@@ -163,6 +163,8 @@ git_global_setup
 # Without the local file commits have no author; the tracked config holds no identity.
 [[ -e $HOME/.gitconfig.local ]] || echo "git: no ~/.gitconfig.local; copy git/gitconfig.local.example there and set your name and email"
 base_links_install
+# dt ensures its own installed name on dt up/setup, but this run needs it before dt_record below.
+link_to "$REPO/utils/tools/dt.py" "$HOME/.local/bin/dt" backup
 
 # wezterm.lua runs panes in the app's own mux server so closing a window keeps them alive.
 if (( WEZTERM )); then

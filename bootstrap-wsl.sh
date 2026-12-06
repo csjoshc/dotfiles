@@ -27,6 +27,8 @@ wsl_platform
 [[ -f $REPO/linux/wsl/config.sh ]] || { echo 'WSL configuration module missing; checkout the complete bootstrap repository' >&2; exit 1; }
 . "$REPO/linux/wsl/config.sh"
 wsl_configure
+# dt ensures its own installed name on dt up/setup, but this run needs it before dt_record below.
+link_to "$REPO/utils/tools/dt.py" "$HOME/.local/bin/dt" backup
 # Rex is a la carte (BOM.md): its config link is the opt-in, and the Linux server reads it.
 if ((REX)); then
   . "$REPO/utils/lib/status.sh"
