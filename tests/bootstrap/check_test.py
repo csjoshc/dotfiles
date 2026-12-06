@@ -80,6 +80,15 @@ def test_local_llm_accepts_mac_home_without_linux_alias(world: World) -> None:
     assert (result.returncode, result.stdout) == (0, ""), result.stderr
 
 
+def test_local_llm_installed_needs_the_model_not_just_the_client_link(world: World) -> None:
+    """dt skips the opt-in unless the weights are there; the qwen-38 link alone is not the opt-in."""
+    link = world.home / ".local/bin/qwen-38"
+    link.symlink_to(REPO / "llm/local_llm.py")
+    assert world.run("local-llm-installed").returncode == 1
+    stub(world.bin / "python3", "exit 0")  # has-model: a host with the weights
+    assert world.run("local-llm-installed").returncode == 0
+
+
 
 # Three links take ~/AGENTS.md as their source, so removing it breaks them and is itself MISSING.
 BROKEN_HOME = {
