@@ -124,6 +124,23 @@ def test_av_task_list_a_snapshot_failure_is_a_failure_object(surfaces, monkeypat
     assert answer["ok"] is False and answer["kind"] == "failure" and shown.count("\n") == 1
 
 
+def test_av_task_repo_after_the_action(surfaces, monkeypatch, capsys):
+    """`--repo` after `list`/`show`, as `--json` already works both sides of the action. git_top
+    answers nothing here, so only the flag can name the project."""
+    cli = _tasks(surfaces, monkeypatch)
+    _cli, _record, tmp = surfaces
+    monkeypatch.setattr(av, "git_top", lambda: None)
+
+    cli("task", "list", "--repo", str(tmp), "--json")
+    assert [task["id"] for task in json.loads(capsys.readouterr().out)["tasks"]] == ["t-1", "t-2"]
+
+    cli("task", "show", "t-1", "--repo", str(tmp), "--json")
+    assert json.loads(capsys.readouterr().out)["task"]["id"] == "t-1"
+
+    cli("task", "--repo", str(tmp), "list", "--json")
+    assert [task["id"] for task in json.loads(capsys.readouterr().out)["tasks"]] == ["t-1", "t-2"]
+
+
 def test_tb_json_contract_unchanged(surfaces, monkeypatch, capsys):
     """The tb one-object stdout contract after the task command joins the parser."""
     cli, _record, tmp = surfaces

@@ -943,9 +943,11 @@ def main() -> None:
     telling = ksub.add_parser("show", help="one task, as the board renders it")
     telling.add_argument("id")
     telling.set_defaults(fn=cmd_task)
-    # SUPPRESS so `--json` before the action is not reset by the subparser's default.
+    # SUPPRESS so `--json` and `--repo` before the action are not reset by the subparsers' defaults.
     for one in (listing, telling):
         one.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="one JSON object on stdout")
+        one.add_argument("--repo", default=argparse.SUPPRESS,
+                         help="the repository whose board to read; this checkout when not given")
     task.set_defaults(fn=cmd_task)
 
     args = parser.parse_args()
