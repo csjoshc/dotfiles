@@ -1,8 +1,7 @@
 """dt_record, the last step of a full bootstrap: skipped under dt up and --dry-run, and never fatal.
 
-A fake repo holds lib/shell/common.sh and a stub installed dt at ~/.local/bin/dt that logs its argv,  # link-ok: base package owns the shared shell library
-so no real dt runs; dt_record finds it on the ~/.local/bin prefix it puts first on PATH.
-"""
+A fake repo holds a stub installed dt at ~/.local/bin/dt that logs its argv, so no real dt runs;
+dt_record, in lib/shell/common.sh, finds it on the ~/.local/bin prefix it puts first on PATH."""  # link-ok: base package owns the shared shell library
 import subprocess
 from pathlib import Path
 

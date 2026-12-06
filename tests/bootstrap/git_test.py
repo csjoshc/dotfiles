@@ -1,8 +1,7 @@
 """~/.gitconfig and the repo's git hooks: a real local file with a managed block, never a link into the repo.
 
-The cases run lib/shell/git_setup.sh in bash against a throwaway REPO and HOME with a stub gh and pre-commit;  # link-ok: base package owns the shared shell library
-a bootstrap.sh run and a dt hooks run check that only dt hooks calls it.
-"""
+The cases run in bash against a throwaway REPO and HOME with a stub gh and pre-commit;
+a bootstrap.sh run and a dt hooks run check that only dt hooks calls lib/shell/git_setup.sh."""  # link-ok: base package owns the shared shell library
 
 import os
 import re

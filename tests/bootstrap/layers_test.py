@@ -16,7 +16,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 # bootstrap.sh's shell options and the libraries it sources before phase 3, so a pack fails as it would there.
-PACKS = 'set -euo pipefail; STAMP=none INCOMPLETE=0; for f in common packs; do . "$REPO/utils/lib/$f.sh"; done; '
+PACKS = 'set -euo pipefail; STAMP=none INCOMPLETE=0; . "$REPO/lib/shell/common.sh"; . "$REPO/utils/lib/packs.sh"; '  # link-ok: base package owns the shared shell library
 
 
 class Phase3:
