@@ -129,7 +129,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual((calls("skillshare"), calls("python")), (synced * 2, seeded * 2))
 
         # Still a dry run: a real apply reaches `skillshare install` for a missing pin, whose outcome
-        # depends on this checkout's skills/ (wsl/tests/test_layers.py covers that path on a copy).
+        # depends on this checkout's skills/ (linux/tests/test_layers.py covers that path on a copy).
         failed = invoke("linux/lib/agents.sh", "linux_agent_sync", fail=True)
         self.assertEqual(failed.returncode, 1, failed.stdout + failed.stderr)
         self.assertIn("FAIL     skills.sh apply failed", failed.stderr)
