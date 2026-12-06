@@ -3,7 +3,7 @@
   python3 tests/scope.py --paths PATH ...
 
 prints a `pytest:` and a `skills:` line naming the test files whose last passing run read one of the paths,
-by test-impact's records (lib/tools/impact.py); `test-impact readers PATH...` prints every  link-ok: base package owns the repository tooling
+by test-impact's records (lib/tools/impact.py); `test-impact readers PATH...` prints every
 unit. Left out: a test that reads over WIDE files, which is a check on the whole repo and no ticket's to
 list, and a unit that is not a file (a suite). No record yet means no line: run `test-impact run` first.
 """

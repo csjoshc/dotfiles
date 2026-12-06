@@ -17,9 +17,9 @@ dt = load_dt()
 
 
 def load_impact():
-    """test-impact's checkout copy helpers. impact.py imports fcntl, so only a Linux test may load it:  link-ok: base package owns the repository tooling
+    """test-impact's checkout copy helpers. impact.py imports fcntl, so only a Linux test may load it:
     windows/tests/run.ps1 runs this file with native Windows Python."""
-    spec = importlib.util.spec_from_file_location("impact", ROOT / "lib/tools/impact.py")
+    spec = importlib.util.spec_from_file_location("impact", ROOT / "lib/tools/impact.py")  # link-ok: base package owns the repository tooling
     assert spec and spec.loader
     impact = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(impact)
