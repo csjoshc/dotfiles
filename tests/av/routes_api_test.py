@@ -2,7 +2,8 @@
 and its version, a project's task statuses, a page opened for a file and the session it is bound to, requests
 filed, answered, held and delivered, the hooks that hand them over, `av message send`, the body and text caps,
 and the listener's refusal of act, pull, merge and register. In-process servers (the `servers` fixture in
-conftest.py), no subprocess; the request helpers are in server_support.py. The app, pending and board side is
+conftest.py), no subprocess; the request helpers are in server_support.py, and Bd, Gh and board_page are in
+server_doubles_support.py. The app, pending and board side is
 routes_api_app_test.py."""
 
 import http.client
@@ -17,17 +18,8 @@ from avlib import acp, claude, core, deliver, passkey, registry, restart, thread
 from avlib.routes import common
 from fake_acp import FakeAgent
 from opened import open_page
-from server_support import (
-    CONFIRM,
-    HEAD,
-    STEP,
-    Gh,
-    api,
-    board_page,
-    call,
-    health,
-    page,
-)
+from server_doubles_support import CONFIRM, HEAD, STEP, Gh, board_page
+from server_support import api, call, health, page
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
 import make_fixtures

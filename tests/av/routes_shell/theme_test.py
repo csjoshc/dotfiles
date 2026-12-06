@@ -6,7 +6,8 @@ from avlib import core
 from avlib.routes import common
 from fake_bd import answer_reads
 from opened import open_page
-from server_support import board_page, call, own_host, page
+from server_doubles_support import board_page
+from server_support import call, own_host, page
 from support import choose, served_theme
 
 pytestmark = pytest.mark.pure

@@ -9,7 +9,8 @@ import pytest
 from avlib import claude, core, deliver, kinds, threads
 from fake_bd import answer_reads
 from opened import open_page
-from server_support import as_the_shell, board_page, call, comment, element, own_host, page, refused, send, tags
+from server_doubles_support import board_page
+from server_support import as_the_shell, call, comment, element, own_host, page, refused, send, tags
 from support import ask, post_batch
 
 pytestmark = pytest.mark.pure

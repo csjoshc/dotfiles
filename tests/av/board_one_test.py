@@ -9,7 +9,8 @@ import pytest
 from avlib import board, core
 from fake_bd import answer_reads
 from opened import open_page
-from server_support import board_page, own_host, page
+from server_doubles_support import board_page
+from server_support import own_host, page
 
 pytestmark = pytest.mark.pure
 

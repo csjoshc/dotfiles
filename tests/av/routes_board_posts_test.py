@@ -2,7 +2,8 @@
 merge, a Reply, View changes, New task), each taken from the board's own shell alone and on the one board alone (a
 repo's own board page refuses them and redirects its GET), and the refresh of a board after an agent's change
 (act/refresher.py). In-process servers (the `servers` fixture
-in conftest.py), no subprocess; the request helpers, Bd and Gh are in server_support.py."""
+in conftest.py), no subprocess; the request helpers are in server_support.py, and Bd, Gh and board_page are in
+server_doubles_support.py."""
 
 import json
 import threading
@@ -17,7 +18,8 @@ from avlib.board import joined
 from board_seed import build, close_all
 from fake_bd import answer_reads, answer_writes
 from opened import open_page
-from server_support import CONFIRM, HEAD, STEP, Bd, Gh, board_page, call, comment, own_host, page, refused
+from server_doubles_support import CONFIRM, HEAD, STEP, Bd, Gh, board_page
+from server_support import call, comment, own_host, page, refused
 
 pytestmark = pytest.mark.pure
 

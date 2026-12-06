@@ -1,7 +1,8 @@
 """server.py, the listeners' life: a page's directory watched for changes, a page that takes no event dropped, a
 stale page swept, and the handover onto changed code, which waits for a step or a merge in flight. The routes of
 the three listeners are in routes_*_test.py. In-process servers (the `servers` fixture in conftest.py), no
-subprocess; the request helpers, Bd and Gh are in server_support.py."""
+subprocess; the request helpers are in server_support.py, and Bd, Gh and board_page are in
+server_doubles_support.py."""
 
 import http.client
 import json
@@ -16,7 +17,8 @@ import pytest
 from avlib import acp, board, core, deliver, passkey, registry, restart, server, threads
 from fake_bd import answer_writes
 from opened import open_page
-from server_support import STEP, Bd, Gh, address, board_page, health, own_host, page, show, window
+from server_doubles_support import STEP, Bd, Gh, board_page
+from server_support import address, health, own_host, page, show, window
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
 import make_fixtures

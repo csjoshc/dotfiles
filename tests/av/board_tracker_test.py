@@ -10,7 +10,8 @@ import time
 import pytest
 from avlib import board, core
 from opened import open_page
-from server_support import as_the_shell, board_page, own_host, page
+from server_doubles_support import board_page
+from server_support import as_the_shell, own_host, page
 
 
 @pytest.mark.e2e

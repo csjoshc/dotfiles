@@ -1,7 +1,8 @@
 """The edit routes of a doc page (routes/doc_edit.py, wired in routes/shell.py), its `doc` event and the
 sweep of the copies: who may read and write a doc through its page, what a save answers, and what an open
 page is sent. The real listeners (the `servers` fixture in conftest.py), real files under tmp_path, and the
-real queue of a page's events; the request helpers are in server_support.py. Not marked pure: a save and a
+real queue of a page's events; the request helpers are in server_support.py, and Bd, Gh and board_page are in
+server_doubles_support.py. Not marked pure: a save and a
 publish render the doc, which starts cmark-gfm."""
 
 import hashlib
@@ -18,7 +19,8 @@ from typing import Any
 import pytest
 from avlib import core, deliver, diff, registry, server
 from opened import frame_host, open_page
-from server_support import as_the_shell, board_page, open_app, own_host, page, send
+from server_doubles_support import board_page
+from server_support import as_the_shell, open_app, own_host, page, send
 
 PLAN = b"# Plan\n\nOne.\n\nTwo.\n"
 WRITTEN = b"# Plan\n\nWritten.\n\nTwo.\n"
