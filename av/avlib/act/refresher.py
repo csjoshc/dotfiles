@@ -4,19 +4,20 @@
 `changed` all call it. `changed` is what an agent's status change calls (acp's on_change): it is handed
 to act with a step, a Reply and a reattach, and it is the `changed` every look tells the LOOKED
 listeners, so a listener's ask for a refresh is coalesced whoever looked. What a look read is kept
-(`_SEEN`, by the `looked` listener), so `attended` names the boards a look of this server's found
-attended.
+where it outlives the process: the snapshot file names the collect, `board.joined` keeps that collect
+while the file says the same text, and `attended` derives each board from it plus its marks and runs.
+There is no in-memory seen set: a restarted server reads the same boards it read before.
 """
 
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable
 from pathlib import Path
 
 # Through the package: tests replace `board.refresh`, `board.collect` and `board.watch_running` there.
 from avlib import board
 from avlib.act import hooks
+from avlib.board import joined
 
 # Projects whose board an agent's change is refreshing, and those changed again meanwhile.
 _REFRESHING: set[Path] = set()
@@ -77,21 +78,21 @@ def _look(project: Path) -> None:
         print(f"av: the board of {project} was not looked at: {e!r}", flush=True)
 
 
-# What the server's last look at each board read, kept by `looked`: whether a board is attended is
-# said of the last one, and a board it has not refreshed yet is not attended.
-_SEEN: dict[Path, dict] = {}
-
-
-def looked(project: Path, data: dict, changed: Callable[[Path], None]) -> None:
-    """A `LOOKED` listener: keep what the server's look at `project`'s board read."""
-    _SEEN[project] = data
-
-
 def attended() -> list[Path]:
-    """The boards among av's pages a look of this server's found attended. What a look read of a
-    board no longer registered is dropped: no round looks at it again, so nothing keeps it."""
-    registered = board.registered()
-    # The keys are walked on a copy: a look on another thread can add a board's first entry meanwhile.
-    for project in [project for project in list(_SEEN) if project not in registered]:
-        del _SEEN[project]
-    return [project for project in registered if project in _SEEN and board.attended(_SEEN[project])]
+    """The boards among av's pages that are attended, derived from what a refresh persists: the marks
+    and runs in the tracker say whether a task has an agent this server holds or a conversation handed
+    to a terminal. No look of this process is remembered, so a restarted server names the boards it
+    named before. A board whose tracker cannot be read is not attended this round and is said in the
+    log, as `_look` says one it could not read."""
+    found = []
+    for project in board.registered():
+        try:
+            got = joined.collected(project)
+            if got is None:
+                raise OSError("bd gave no answer")
+        except Exception as e:  # whatever it is, the next round looks again
+            print(f"av: the board of {project} was not looked at: {e!r}", flush=True)
+            continue
+        if board.attended(got[1]):
+            found.append(project)
+    return found

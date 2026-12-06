@@ -565,8 +565,10 @@ def test_a_slow_tracker_read_holds_up_no_other_task(tracker: Tracker, host: Host
     # An asks status for another task takes the same lock through `reset`: it answers at once, well
     # under the read's own delay, the lock covering memory reads alone.
     agents.until("the quiet end's check is reading the tracker", reading.is_set)
+    # The asks status is another task's, a bead the tracker holds: its one kept key is written.
+    other = tracker.bd.create("another task")
     began = time.monotonic()
-    act.autocontinue.status(tracker.project, "other-bead", {"status": "idle", "asks": True})
+    act.autocontinue.status(tracker.project, other, {"status": "idle", "asks": True})
     told = time.monotonic() - began
 
     agents.until("the continue is prompted", lambda: len(fake.prompts()) == 2)

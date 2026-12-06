@@ -15,6 +15,147 @@ import av
 pytestmark = pytest.mark.pure
 
 
+TASKS = [
+    {"id": "t-1", "title": "One task", "status": "open", "issue_type": "task",
+     "created_at": "2026-11-01T00:00:00Z", "updated_at": "2026-11-01T00:00:00Z"},
+    {"id": "t-2", "title": "Another task", "status": "open", "issue_type": "task", "description": "details",
+     "created_at": "2026-11-02T00:00:00Z", "updated_at": "2026-11-02T00:00:00Z"},
+]
+
+
+def _tasks(surfaces, monkeypatch, issues=TASKS):
+    """The CLI over a tracker that answers `issues` (TASKS by default), in this checkout."""
+    cli, _record, tmp = surfaces
+    monkeypatch.setattr(av, "git_top", lambda: str(tmp))
+    exported = "\n".join(json.dumps(issue) for issue in issues)
+    answer_reads(monkeypatch, lambda project, *args: exported if args[0] == "export" else "[]")
+    return cli
+
+
+def test_av_task_list_json_shape(surfaces, monkeypatch, capsys):
+    cli = _tasks(surfaces, monkeypatch)
+
+    cli("task", "list", "--json")
+
+    seen = json.loads(capsys.readouterr().out)
+    assert seen["ok"] is True
+    assert [task["id"] for task in seen["tasks"]] == ["t-1", "t-2"]
+    assert seen["filters"] == {"state": "", "epic": "", "search": ""}
+    # The shape is the board's own: a task carries the state, column and label it renders with.
+    assert set(seen["tasks"][0]) >= {"id", "title", "state", "column", "label", "epic", "harness", "actions"}
+
+
+EPIC_TASKS = [
+    {"id": "dot-5", "title": "Persist State", "status": "open", "issue_type": "epic",
+     "created_at": "2026-11-01T00:00:00Z", "updated_at": "2026-11-01T00:00:00Z"},
+    {"id": "dot-6", "title": "Child task", "status": "open", "issue_type": "task",
+     "dependencies": [{"issue_id": "dot-6", "depends_on_id": "dot-5", "type": "parent-child"}],
+     "created_at": "2026-11-02T00:00:00Z", "updated_at": "2026-11-02T00:00:00Z"},
+    {"id": "dot-7", "title": "Other task", "status": "open", "issue_type": "task",
+     "created_at": "2026-11-03T00:00:00Z", "updated_at": "2026-11-03T00:00:00Z"},
+]
+
+
+def test_av_task_list_epic_by_id_or_title_returns_the_epic_and_its_children(surfaces, monkeypatch, capsys):
+    cli = _tasks(surfaces, monkeypatch, EPIC_TASKS)
+
+    cli("task", "list", "--epic", "dot-5", "--json")
+    assert [task["id"] for task in json.loads(capsys.readouterr().out)["tasks"]] == ["dot-5", "dot-6"]
+
+    cli("task", "list", "--epic", "Persist State", "--json")
+    assert [task["id"] for task in json.loads(capsys.readouterr().out)["tasks"]] == ["dot-5", "dot-6"]
+
+
+def test_av_task_list_filters_narrow_the_board(surfaces, monkeypatch, capsys):
+    cli = _tasks(surfaces, monkeypatch)
+
+    cli("task", "list", "--search", "another", "--json")
+    assert [task["id"] for task in json.loads(capsys.readouterr().out)["tasks"]] == ["t-2"]
+
+    cli("task", "list", "--state", "done", "--json")
+    assert json.loads(capsys.readouterr().out)["tasks"] == []
+
+
+def test_av_task_show_json_shape(surfaces, monkeypatch, capsys):
+    cli = _tasks(surfaces, monkeypatch)
+    cli("task", "list", "--json")
+    listed = next(task for task in json.loads(capsys.readouterr().out)["tasks"] if task["id"] == "t-2")
+
+    cli("task", "show", "t-2", "--json")
+
+    assert json.loads(capsys.readouterr().out) == {"ok": True, "task": listed}
+
+
+def test_av_task_show_a_missing_task_is_refused(surfaces, monkeypatch, capsys):
+    cli = _tasks(surfaces, monkeypatch)
+
+    with pytest.raises(SystemExit) as stopped:
+        cli("task", "show", "t-9", "--json")
+
+    assert stopped.value.code == 4
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["ok"] is False and answer["kind"] == "missing" and "t-9" in answer["said"]
+
+
+def test_av_task_list_a_non_object_export_line_is_a_failure_object(surfaces, monkeypatch, capsys):
+    cli = _tasks(surfaces, monkeypatch, ["not an object"])
+
+    with pytest.raises(SystemExit) as stopped:
+        cli("task", "list", "--json")
+
+    assert stopped.value.code == 1
+    shown = capsys.readouterr().out
+    answer = json.loads(shown)
+    assert answer["ok"] is False and answer["kind"] == "failure" and shown.count("\n") == 1
+
+
+def test_av_task_list_a_snapshot_failure_is_a_failure_object(surfaces, monkeypatch, capsys):
+    cli = _tasks(surfaces, monkeypatch)
+
+    def broken(_repos):
+        raise KeyError("id")
+
+    monkeypatch.setattr(av.views, "snapshot", broken)
+    with pytest.raises(SystemExit) as stopped:
+        cli("task", "list", "--json")
+
+    assert stopped.value.code == 1
+    shown = capsys.readouterr().out
+    answer = json.loads(shown)
+    assert answer["ok"] is False and answer["kind"] == "failure" and shown.count("\n") == 1
+
+
+def test_av_task_repo_after_the_action(surfaces, monkeypatch, capsys):
+    """`--repo` after `list`/`show`, as `--json` already works both sides of the action. git_top
+    answers nothing here, so only the flag can name the project."""
+    cli = _tasks(surfaces, monkeypatch)
+    _cli, _record, tmp = surfaces
+    monkeypatch.setattr(av, "git_top", lambda: None)
+
+    cli("task", "list", "--repo", str(tmp), "--json")
+    assert [task["id"] for task in json.loads(capsys.readouterr().out)["tasks"]] == ["t-1", "t-2"]
+
+    cli("task", "show", "t-1", "--repo", str(tmp), "--json")
+    assert json.loads(capsys.readouterr().out)["task"]["id"] == "t-1"
+
+    cli("task", "--repo", str(tmp), "list", "--json")
+    assert [task["id"] for task in json.loads(capsys.readouterr().out)["tasks"]] == ["t-1", "t-2"]
+
+
+def test_tb_json_contract_unchanged(surfaces, monkeypatch, capsys):
+    """The tb one-object stdout contract after the task command joins the parser."""
+    cli, _record, tmp = surfaces
+    answer = {"ok": True, "tasks": [{"id": "t-1", "state": "stopped"}]}
+    monkeypatch.setattr(av, "ensure", lambda: None)
+    monkeypatch.setattr(av, "git_top", lambda: str(tmp))
+    monkeypatch.setattr(av, "api_get", lambda path: answer)
+
+    cli("tb", "--json")
+
+    shown = capsys.readouterr().out
+    assert json.loads(shown) == answer and shown.count("\n") == 1
+
+
 def test_av_board_opens_the_one_board_filtered_to_the_repo(surfaces, monkeypatch, capsys):
     """The repo's page row is written and bound as today — the row board.registered() and the one
     board's board.json list it by — and the URL opened is the one board's own address, `#repo=` that

@@ -34,10 +34,8 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
 
 @pytest.fixture()
 def kept(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The server's look listener keeping what each look read, over a fresh table, and a _RETIRED
-    of this test's own for the loops that read it."""
-    monkeypatch.setattr(refresher, "_SEEN", {})
-    monkeypatch.setattr(act.hooks, "LOOKED", [refresher.looked])
+    """A _RETIRED of this test's own for the loops that read it. Nothing keeps a look in memory: the
+    live round's boards come from what a refresh persists."""
     monkeypatch.setattr(server, "_RETIRED", threading.Event())
 
 
@@ -118,7 +116,7 @@ def test_the_live_round_refreshes_only_attended_boards(
 
 
 
-def test_the_round_forgets_what_it_read_of_a_board_no_longer_registered(
+def test_the_round_stops_looking_at_a_board_no_longer_registered(
         world: World, fixes, kept, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     gone = tmp_path / "gone"
     task = world.bd.create("one task")
@@ -126,9 +124,9 @@ def test_the_round_forgets_what_it_read_of_a_board_no_longer_registered(
     monkeypatch.setattr(acp, "statuses", lambda project: {task: {"status": "working"}})
     _registered(world.root, gone)
     assert server.sweep_boards() == [world.root, gone]
-    assert set(refresher._SEEN) == {world.root, gone}
-    # The other's page leaves av's registry: no round looks at the board again, and what a look
-    # read of it goes with the page.
+    assert refresher.attended() == [world.root, gone]
+    # The other's page leaves av's registry: no round looks at the board again, and its attendance
+    # is not derived any more.
     registry.reap(set(), set(), {"b-gone"})
     calls = _counted_refresh(monkeypatch)
 
@@ -136,7 +134,7 @@ def test_the_round_forgets_what_it_read_of_a_board_no_longer_registered(
     _done_refreshing()
 
     assert calls == [world.root]
-    assert set(refresher._SEEN) == {world.root}
+    assert refresher.attended() == [world.root]
 
 
 
@@ -230,9 +228,18 @@ def test_a_live_round_goes_on_past_a_board_it_cannot_refresh(
     monkeypatch.setattr(acp, "statuses", lambda project: {task: {"status": "working"}})
     _registered(world.root, broken)
     assert server.sweep_boards() == [world.root, broken]
-    # bd stops answering for one board; the other is still looked at, and this one is tried again.
-    answer_reads(monkeypatch, lambda project, *args: None if project == broken else world.bd.answer(project, *args))
-    calls = _counted_refresh(monkeypatch)
+    # One board cannot be refreshed; the other is still looked at, and this one is tried again.
+    calls: list[Path] = []
+    refresh = refresher.refresh
+
+    def failing(project: Path, *, seen: bool = False) -> bool:
+        calls.append(project)
+        if project == broken:
+            print(f"av: the board of {project} was not refreshed: OSError('bd gave no answer')", flush=True)
+            return False
+        return refresh(project, seen=seen)
+
+    monkeypatch.setattr(refresher, "refresh", failing)
 
     server.live_round()
     _done_refreshing()
@@ -246,42 +253,55 @@ def test_a_live_round_goes_on_past_a_board_it_cannot_refresh(
 
 
 
-def test_the_round_walks_a_copy_of_what_looks_kept(kept, monkeypatch: pytest.MonkeyPatch):
-    """A look on another thread adds a board's first entry while `attended_boards` walks what the
-    looks kept. The walk is of a copy: it finishes instead of ending the board loop on a
-    "dictionary changed size during iteration"."""
-    seen = refresher._SEEN
-    seen[Path("/one")] = seen[Path("/two")] = {}
-    first_look, added = threading.Event(), threading.Event()
+def test_attendance_is_derived_from_the_persisted_collect(
+        world: World, fixes, kept, monkeypatch: pytest.MonkeyPatch):
+    """A board's attendance is read from the collect its snapshot names, not from any look this
+    process kept: a fresh process names the same board, and a taken-back hand-off names none once
+    a refresh has read it (a refresh is what moves the snapshot a kept collect is kept against)."""
+    task = world.bd.create("one task")
+    world.start(task)
+    assert world.bd.run(["bd", "update", task, "--set-metadata", "av_terminal=attached"]) == 0
+    _registered(world.root)
 
-    class Slow(dict):
-        """The registered boards: each membership question waits for the other thread's add."""
+    assert refresher.attended() == [world.root]
 
-        def __contains__(self, project: object) -> bool:
-            first_look.set()
-            assert added.wait(2)
-            return True
+    assert world.bd.run(["bd", "update", task, "--unset-metadata", "av_terminal"]) == 0
+    _registered(world.root)
+    assert refresher.attended() == []
 
-    monkeypatch.setattr(board, "registered", lambda: Slow())
 
-    def look_elsewhere() -> None:
-        if first_look.wait(2):
-            seen[Path("/three")] = {}  # a look's first entry for its board, as `looked` writes it
-            added.set()
 
-    thread = threading.Thread(target=look_elsewhere, daemon=True)
-    thread.start()
-    try:
-        assert refresher.attended() == []
-    finally:
-        thread.join(2)
+def test_attended_reads_the_kept_collect_and_says_when_the_tracker_gives_no_answer(
+        world: World, fixes, kept, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture):
+    """Attendance comes from the collect the snapshot file names, kept while the file says the same
+    text: a round on an unmoved repo costs no tracker read. When the tracker gives no answer the
+    board is skipped this round and is said in the log, as `_look` says one it could not read."""
+    task = world.bd.create("one task")
+    world.start(task)
+    assert world.bd.run(["bd", "update", task, "--set-metadata", "av_terminal=attached"]) == 0
+    _registered(world.root)
+    assert refresher.attended() == [world.root]
+
+    collects: list[Path] = []
+    real_collect = board.collect
+
+    def counted(project: Path, *args, **more):
+        collects.append(project)
+        return real_collect(project, *args, **more)
+
+    monkeypatch.setattr(board, "collect", counted)
+    assert refresher.attended() == [world.root]
+    assert collects == []
+
+    monkeypatch.setattr(board, "collect", lambda project, *args, **more: None)
+    board.snapshot_path(board.page_path(world.root)).write_text("moved\n")
+    capsys.readouterr()
+    assert refresher.attended() == []
+    assert "was not looked at" in capsys.readouterr().out
 
 
 
 def test_a_watched_board_is_looked_at_after_a_restart(world: World, host, fixes, monkeypatch: pytest.MonkeyPatch):
-    # The look listeners as a serving process has them: the package's own, then the server's.
-    monkeypatch.setattr(refresher, "_SEEN", {})
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, refresher.looked])
     monkeypatch.setattr(server, "_RETIRED", threading.Event())
     task = world.bd.create("one task")
     assert act.step(world.root, "start", task).done
@@ -298,19 +318,18 @@ def test_a_watched_board_is_looked_at_after_a_restart(world: World, host, fixes,
     host.users[worktree] = [("codex", 4242)]
     server.live_round()
     assert marker() == "attached"
-    # The server restarts: what its looks read is gone, so no minute round comes to this board. The TUI quits.
-    refresher._SEEN.clear()
+    # The server restarts: nothing of its looks is kept, and the bead's mark still says attended, so
+    # the minute round comes to this board. The TUI quits.
     host.users[worktree] = []
+    assert refresher.attended() == [world.root]
     server.live_round()
-    assert refresher.attended() == [] and marker() == "attached" and host.agents == {}
+    assert marker() == "attached" and host.agents == {}
 
-    refreshed = server.sweep_boards()
-
-    # The slow sweep left the pages to the watcher and looked all the same: the conversation is taken back.
+    # The look reads the worktree, finds no TUI, and takes the conversation back.
     _until("the take-back continues the task's session", lambda: len(host.agents) == 1)
-    assert refreshed == [] and host.agent(task)["texts"] == [act.takeback.TERMINAL_ENDED_TEXT]
+    assert host.agent(task)["texts"] == [act.takeback.TERMINAL_ENDED_TEXT]
     assert marker() is None
-    # What it read is kept as any look's is: the minute round comes to the board again.
+    # What it read is kept as any look's is: the minute round still comes to the board.
     assert refresher.attended() == [world.root]
     _until("the threads of the take-back end", lambda: not act.takeback._TAKING)
     _done_refreshing()

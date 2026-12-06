@@ -454,13 +454,11 @@ def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: N
     """Serve until stopped, or until a restart handed over. `serving` is called once the listeners are bound, before they answer.
     Leaving ends every agent this process holds; a handover leaves them to the next process (`leave`)."""
     acp.host()
-    # The board page's listeners: every agent's activity entries, and the diff of every look. A
-    # second look listener keeps what each look at a board read, for the live round's attended
-    # boards. Both are appended once avlib.act is imported whole: an earlier one is wiped by
-    # act/__init__.py's wiring of LOOKED.
+    # The board page's listener: every agent's activity entry is published as it lands. The live
+    # round's attended boards come from what a refresh persists (`refresher.attended`), not from a
+    # listener of this process, so nothing else is wired here.
     acp.listen(board_stream.activity)
     act.hooks.LOOKED.append(board_stream.looked)
-    act.hooks.LOOKED.append(refresher.looked)
     listeners = listen(inherited)
     # Told before any listener answers: it writes server.pid, which a caller that saw /health then reads.
     # A connection made meanwhile waits in the bound socket's backlog.
@@ -487,6 +485,4 @@ def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: N
         # after it should find them still wired in.
         while board_stream.looked in act.hooks.LOOKED:
             act.hooks.LOOKED.remove(board_stream.looked)
-        while refresher.looked in act.hooks.LOOKED:
-            act.hooks.LOOKED.remove(refresher.looked)
         leave()

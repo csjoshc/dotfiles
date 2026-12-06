@@ -1,6 +1,8 @@
 """The text last sent to each task's agent, which Try again sends again, and the cause of the failure
 a restart must still show, kept beside the task's brief in its kept file (`board.task_kept`): `keep`
-writes it and `last` reads it, so the file replaces what a restarted server loses. The file is
+writes it and `last` reads it, so the file replaces what a restarted server loses. One schema holds
+the text, the failure and a bounded activity tail (`note`, `tail`), written through the one lock and
+merge here, so old files with only `text` and `failed` keep both on the next write. The file is
 owner-only and lands at its path only once written whole.
 
 `status` is this module's status listener (hooks.STATUS), put in its list by act/__init__.py: the
@@ -25,6 +27,7 @@ from typing import Any
 from avlib import acp, atomic
 from avlib.board.paths import task_kept
 
+TAIL = 20  # activity entries the kept file holds: enough for a restart's activity feed, bounded
 _LOCK = threading.Lock()
 # The tasks whose end was told (`drop`): a failure told after it writes no file. `keep` forgets one,
 # a task started again keeping its failures as before.
@@ -57,16 +60,41 @@ def _put(path: Path, kept: dict[str, Any]) -> None:
 
 
 def keep(project: Path, bead: str, text: str) -> None:
-    """`text` is what the agent of `bead` was sent last; a kept failure stays, a `status` that lands
-    between the two writes wins the file. A task that was ended is forgotten with it: started again,
-    what its agent fails at is kept as before."""
+    """`text` is what the agent of `bead` was sent last; a kept failure and activity stay, a `status`
+    that lands between the two writes wins the file. A task that was ended is forgotten with it:
+    started again, what its agent fails at is kept as before."""
     path = task_kept(project, bead)
     with _LOCK:
         _ENDED.discard((str(project), bead))
         kept = _read(path)
         kept["text"] = text
         kept["failed"] = str(kept.get("failed") or "")
+        kept["activity"] = _tail(kept)
         _put(path, kept)
+
+
+def _tail(kept: dict[str, Any]) -> list[dict[str, Any]]:
+    """The activity entries of `kept`, bounded to the last `TAIL`, without old files' absence."""
+    entries = kept.get("activity")
+    return [entry for entry in entries if isinstance(entry, dict)][-TAIL:] if isinstance(entries, list) else []
+
+
+def note(project: Path, bead: str, entry: dict[str, Any]) -> None:
+    """Add one activity `entry` to what `bead`'s kept file holds, keeping `text` and `failed` as they
+    were. Best effort, as `keep` is: the feed outlives a restart, it never stops a turn."""
+    path = task_kept(project, bead)
+    with _LOCK:
+        kept = _read(path)
+        kept["text"] = str(kept.get("text") or "")
+        kept["failed"] = str(kept.get("failed") or "")
+        kept["activity"] = [*_tail(kept), entry][-TAIL:]
+        _put(path, kept)
+
+
+def tail(project: Path, bead: str) -> list[dict[str, Any]]:
+    """The bounded activity entries kept for `bead`, oldest first; [] when none are."""
+    with _LOCK:
+        return _tail(_read(task_kept(project, bead)))
 
 
 def last(project: Path, bead: str) -> str | None:

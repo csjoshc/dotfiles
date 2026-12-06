@@ -15,7 +15,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, board, render, tracker
+from avlib import acp, render, tracker
+from avlib.board import state
 
 # The fields a change in which the drawer's history names: the bead's state and who holds it.
 _WATCHED = ("status", "assignee", "close_reason")
@@ -50,7 +51,7 @@ def detail(project: Path, issue: dict, data: dict) -> dict[str, Any] | None:
             "close_reason": issue.get("close_reason"),
             "worktree": run.get("av_worktree"),
             "branch": run.get("av_branch"),
-            "harness": board.harness(issue),
+            "harness": state.harness(issue),
             "session": run.get("av_session"),
         },
         "history": _history(project, bead),

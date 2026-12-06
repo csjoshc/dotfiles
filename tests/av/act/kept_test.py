@@ -37,6 +37,30 @@ def _kept(project: Path, bead: str) -> dict:
     return json.loads(board.task_kept(project, bead).read_text())
 
 
+def test_kept_merged_schema_coexists_with_old(tmp_path: Path):
+    """An old file holds only `text` and `failed`: the merged writer keeps both while it adds the
+    bounded activity tail, and a later `keep` leaves them as they were."""
+    path = board.task_kept(tmp_path, "t-1")
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"text": "the brief", "failed": "the model is overloaded"}))
+
+    act.sent.note(tmp_path, "t-1", {"at": "2026-12-05T10:00:00Z", "kind": "turn", "text": "one"})
+    kept = _kept(tmp_path, "t-1")
+    assert (kept["text"], kept["failed"]) == ("the brief", "the model is overloaded")
+    assert [entry["text"] for entry in kept["activity"]] == ["one"]
+
+    act.sent.keep(tmp_path, "t-1", "the retried brief")
+    kept = _kept(tmp_path, "t-1")
+    assert (kept["text"], kept["failed"]) == ("the retried brief", "the model is overloaded")
+    assert [entry["text"] for entry in act.sent.tail(tmp_path, "t-1")] == ["one"]
+
+    # The tail is bounded: the last TAIL entries are what the file holds.
+    for n in range(act.sent.TAIL + 5):
+        act.sent.note(tmp_path, "t-1", {"at": f"2026-12-05T10:00:{n:02d}Z", "kind": "turn", "text": f"entry {n}"})
+    tail = act.sent.tail(tmp_path, "t-1")
+    assert len(tail) == act.sent.TAIL and tail[-1]["text"] == f"entry {act.sent.TAIL + 4}"
+
+
 @contextlib.contextmanager
 def _failure_told(agents: Agents):
     """Leaves once a `failed` told in its block reached a listener that is told after sent.status:
@@ -84,6 +108,7 @@ def test_try_again_after_a_restart_sends_the_message_that_failed(tracker: Tracke
     assert agents.status(bead) == {} and _kept(tracker.project, bead) == {
         "text": brief,
         "failed": "the model is overloaded",
+        "activity": [],
     }
     board.refresh(tracker.project)
     assert shown(tracker.project, bead) == "failed"
@@ -513,6 +538,50 @@ def test_a_retry_that_fails_again_is_tried_again(tracker: Tracker, agents: Agent
 
     assert again.done, again.said
     agents.until("the second retry ran", lambda: len(fake.prompts()) == 3)
+
+
+
+def test_a_retry_armed_before_a_restart_is_freed_when_the_retried_turn_takes_up(tracker: Tracker, agents: Agents):
+    """A Try again send taken, then the server restarts before the retried turn's status change is
+    told: the kept send is spent when the turn takes up anyway, so a turn that fails again is
+    tried again instead of every press being refused forever."""
+    bead = tracker.bd.create("FLAKY the turn")
+    turns = itertools.count()
+
+    def script(fake: FakeAgent, _process: object) -> dict | str:
+        return {"code": -32603, "message": "the model is overloaded"} if next(turns) < 2 else fake.held()
+
+    fake = agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={"FLAKY": script})
+    assert act.step(tracker.project, "start", bead).done
+    agents.until("the turn failed", lambda: agents.status(bead).get("status") == "failed")
+
+    # The retried turn's take-up is held at the entry its text gets in the activity.
+    taken, go = threading.Event(), threading.Event()
+
+    def held_take_up(_project: str, _key: str, entry: dict) -> None:
+        if entry["kind"] == "you":
+            taken.set()
+            assert go.wait(5)
+
+    acp.listen(held_take_up)
+    try:
+        first = act.step(tracker.project, "try_again", bead)
+        agents.until("the retried text was taken", taken.is_set)
+        assert first.done, first.said
+        # The restart: what this process armed is gone, what the send kept on the bead stays.
+        act.lifecycle._RETRIED.clear()
+        assert "av_retry" in tracker.bd.beads[bead]["metadata"]
+    finally:
+        go.set()
+        acp.listen(None)
+
+    agents.until("the retried turn failed again",
+                 lambda: len(fake.prompts()) == 2 and agents.status(bead).get("status") == "failed")
+    again = act.step(tracker.project, "try_again", bead)
+
+    assert again.done, again.said
+    agents.until("the second retry ran", lambda: len(fake.prompts()) == 3)
+    fake.release()
 
 
 
