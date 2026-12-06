@@ -664,6 +664,74 @@ def test_unexpected_error_still_exits_zero(repo: Path, monkeypatch: pytest.Monke
 
 
 
+WIDE_FUNCTION = ("def wide(first: int, second: int, third: int, fourth: int, fifth: int, sixth: int) -> int:\n"
+                 "    return first\n")
+ACT_HEADER = "from collections.abc import Callable\nfrom pathlib import Path\nfrom typing import Any\n\n\n"
+ACT_BASE = ACT_HEADER + "def step(project: Path) -> None:\n    return None\n"
+ACT_SIGNATURE = ("def step(project: Path, verb: Any, bead: Any, harness: Any = None, folder: Any = None,\n"
+                 "         changed: Callable[[Path], None] | None = None, request: Any = None) -> None:\n"
+                 "    return None\n")
+
+
+@pytest.fixture
+def shipped_ratchet(tmp_path: Path) -> Path:
+    """A repo carrying this repo's own pyproject, so the ratchet rules under test are the shipped ones."""
+    root = new_repo(tmp_path / "shipped")
+    shutil.copyfile(Path(__file__).resolve().parents[2] / "pyproject.toml", root / "pyproject.toml")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "base")
+    return root
+
+
+def test_staged_six_arg_def_refused_for_too_many_arguments(shipped_ratchet: Path) -> None:
+    path = committed(shipped_ratchet, "wide.py", "x = 1\n")
+    path.write_text("x = 1\n\n\n" + WIDE_FUNCTION)
+    git(shipped_ratchet, "add", "wide.py")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "wide.py:4: PLR0913" in output
+
+
+def test_act_step_signature_line_passes_under_per_file_ignore(shipped_ratchet: Path) -> None:
+    # red-first: exempt PLR0913 is absent at base, so this cannot fail there; it fails if the rule lands without the ignore
+    path = committed(shipped_ratchet, "av/avlib/act/__init__.py", ACT_BASE)  # link-ok: seeded at its real path
+    path.write_text(ACT_HEADER + ACT_SIGNATURE)
+    git(shipped_ratchet, "add", "av/avlib/act/__init__.py")  # link-ok: seeded at its real path
+    assert cli("--staged", path) == (0, "")
+
+
+def test_six_arg_def_in_other_file_refused_despite_act_ignore(shipped_ratchet: Path) -> None:
+    committed(shipped_ratchet, "av/avlib/act/__init__.py", ACT_BASE)  # link-ok: seeded at its real path
+    path = committed(shipped_ratchet, "other.py", "x = 1\n")
+    path.write_text("x = 1\n\n\n" + WIDE_FUNCTION)
+    git(shipped_ratchet, "add", "other.py")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "other.py:4: PLR0913" in output
+
+
+def test_staged_missing_ruff_fails_closed_naming_ruff(
+        shipped_ratchet: Path, git_only_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = committed(shipped_ratchet, "wide.py", "x = 1\n")
+    path.write_text("x = 1\n\n\n" + WIDE_FUNCTION)
+    git(shipped_ratchet, "add", "wide.py")
+    assert cli("--staged", path) == (1, "")
+    assert "ruff is missing" in capsys.readouterr().err
+    # An excluded test file needs no ruff run, so a missing ruff stays silent there.
+    helper = committed(shipped_ratchet, "wide_helper_test.py", "x = 1\n")
+    helper.write_text("x = 1\n\n\n" + WIDE_FUNCTION)
+    git(shipped_ratchet, "add", "wide_helper_test.py")
+    assert cli("--staged", helper) == (0, "")
+
+
+def test_staged_wide_test_helper_is_excluded(shipped_ratchet: Path) -> None:
+    # red-first: exempt no PLR0913 at base either; this pins the exclude keeping wide test helpers legal once it lands
+    path = committed(shipped_ratchet, "wide_helper_test.py", "x = 1\n")
+    path.write_text("x = 1\n\n\n" + WIDE_FUNCTION)
+    git(shipped_ratchet, "add", "wide_helper_test.py")
+    assert cli("--staged", path) == (0, "")
+
+
 @pytest.mark.slow
 def test_staged_process_boundary_requires_a_reason_or_tier(repo: Path) -> None:
     path = committed(repo, "boundary_test.py", "import subprocess\nimport pytest\n")

@@ -20,8 +20,9 @@ Coupling: with `coupling = true` in that table, an edit that adds a link between
 loop between files inside one, is reported too, whatever the file's language (coupling.py beside this file
 says what counts).
 CLI mode (any argument): only the ratchet, on the changed lines of the given files, as plain
-`path:line: code message` lines, exit 1 on any. `--staged` lints the index against HEAD (pre-commit);
-otherwise the working tree is diffed against `--base` (default HEAD).
+`path:line: code message` lines, exit 1 on any. `--staged` lints the index against HEAD (pre-commit)
+and fails closed when ruff is missing but a ratchet run is required; hook mode and `--base` report
+nothing without ruff, as before. Otherwise the working tree is diffed against `--base` (default HEAD).
 """
 from __future__ import annotations
 
@@ -217,12 +218,18 @@ def has_config(root: Path, rel: Path, tool: str, files: tuple[str, ...], setup_c
     return False
 
 
-def _ruff(args: list[str], root: Path, rel: Path, source: str | None = None) -> list[Finding]:
-    """ruff check's findings for rel; source, when given, is linted in place of the file on disk."""
+def _ruff(args: list[str], root: Path, rel: Path, source: str | None = None,
+          require_ruff: bool = False) -> list[Finding]:
+    """ruff check's findings for rel; source, when given, is linted in place of the file on disk.
+
+    require_ruff turns a missing ruff into a failure instead of no findings (the staged ratchet).
+    """
     cmd = ["ruff", "check", "--output-format", "json", "--no-fix", "--force-exclude", *args]
     cmd += [rel.as_posix()] if source is None else ["--stdin-filename", rel.as_posix(), "-"]
     proc = run_tool(cmd, root, ok=(0, 1), stdin=source)
     if proc is None:
+        if require_ruff:
+            raise ToolFailed("edit-check: ruff is missing; the staged ratchet cannot run without it")
         return []
     try:
         return [Finding(rel.as_posix(), int(item["location"]["row"]), str(item.get("code") or ""),
@@ -263,13 +270,14 @@ def ratchet_rules(root: Path, rel: Path) -> list[str]:
     return select
 
 
-def ratchet_findings(root: Path, rel: Path, source: str | None = None) -> list[Finding]:
+def ratchet_findings(root: Path, rel: Path, source: str | None = None,
+                     require_ruff: bool = False) -> list[Finding]:
     """Findings for the repo's ratchet rules only; source as in _ruff."""
     rules = ratchet_rules(root, rel)
     if not rules:
         return []
     # --extend-select, not --select: under --select, RUF100 flags every noqa for a base rule as non-enabled.
-    found = _ruff(["--extend-select", ",".join(rules)], root, rel, source)
+    found = _ruff(["--extend-select", ",".join(rules)], root, rel, source, require_ruff=require_ruff)
     return [f for f in found if f.code.startswith(tuple(rules))]
 
 
@@ -490,7 +498,7 @@ def ratchet_changes(path: Path, staged: bool, base: str) -> list[Finding]:
         if staged_file is None:
             return []
         source, changed = staged_file
-        found = ratchet_findings(root, rel, source) + process_findings(rel, source)
+        found = ratchet_findings(root, rel, source, require_ruff=True) + process_findings(rel, source)
     else:
         found = ratchet_findings(root, rel) + edited_process_findings(root, rel) if path.is_file() else []
         if not found:
