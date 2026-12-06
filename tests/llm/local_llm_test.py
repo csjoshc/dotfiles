@@ -267,14 +267,18 @@ def test_disconnect_restores_local_provider_selection(tmp_path, monkeypatch):
     calls = []
 
     def apply(*args, **kwargs):
-        calls.append(args)
+        calls.append((args, kwargs))
         return llm.subprocess.CompletedProcess(args, 0)
 
     monkeypatch.setattr(llm.subprocess, "run", apply)
     assert llm.main(["disconnect"]) == 0
     assert llm.read_endpoint(Path.home(), llm.URL) == llm.URL
     assert len(calls) == 1
-    assert calls[0][0] == ["harness-apply", "codex.provider", "opencode.provider", "omp.provider"]
+    assert calls[0][0][0] == ["harness-apply", "codex.provider", "opencode.provider", "omp.provider"]
+    # The installed name needs ~/.local/bin even on a stripped PATH (dt_record's prefix, in utils/lib/common.sh).
+    import os
+
+    assert calls[0][1]["env"]["PATH"].startswith(str(Path.home() / ".local/bin") + os.pathsep)
 
 
 def test_remote_status_reports_the_configured_unreachable_endpoint(tmp_path, monkeypatch, capsys):

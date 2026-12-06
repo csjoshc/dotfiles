@@ -344,8 +344,9 @@ def apply_endpoint(path: Path) -> int:
     # The endpoint record is llm's and the render is harness's; no smaller seam exists.
     # Installed name, not a checkout path: the record is the home endpoint's, linked in at bootstrap.
     try:
+        env = {**os.environ, "PATH": str(Path.home() / ".local/bin") + os.pathsep + os.environ.get("PATH", "")}
         result = subprocess.run(["harness-apply", "codex.provider", "opencode.provider", "omp.provider"],
-                                check=False, timeout=30)
+                                check=False, timeout=30, env=env)
     except (OSError, subprocess.TimeoutExpired) as exc:
         print(f"endpoint selection changed at {path}; provider apply failed: {exc}", file=sys.stderr)
         return 1
