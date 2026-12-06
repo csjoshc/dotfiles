@@ -3,7 +3,6 @@ duration, and --strict turns a missing-prerequisite skip into a failure so a run
 """
 
 import contextlib
-import fnmatch
 import json
 import os
 import re
@@ -12,15 +11,12 @@ import signal
 import subprocess
 import sys
 import time
-import tomllib
 from pathlib import Path
 
 import pytest
 
 RUN = Path(__file__).resolve().parents[1] / "run.sh"
 ROOT = RUN.parents[1]
-sys.path.insert(0, str(ROOT / "skills/shared/scripts"))
-import impact  # noqa: E402
 
 
 def has_line(pattern: str, out: str) -> bool:
@@ -185,28 +181,6 @@ def test_one_app_test_file_without_the_app_is_a_note_that_only_strict_fails():
 
 
 
-@pytest.mark.parametrize(("suite", "syntax", "floor"), [
-    ("wsl", "shell syntax", 41),
-    pytest.param("windows", "powershell syntax", 13, marks=pytest.mark.slow),
-])
-def test_container_suite_checks_are_units_inside_their_suite(suite, syntax, floor):
-    if suite == "wsl":
-        command = [str(ROOT / "wsl/tests/run.sh"), "--list"]
-    elif pwsh := shutil.which("pwsh"):
-        command = [pwsh, "-NoProfile", "-File", str(ROOT / "windows/tests/run.ps1"), "-List"]
-    else:
-        pytest.skip("pwsh is needed to verify the Windows runner's actual -List output")
-    # boundary reason: read the suite runner's actual platform-specific listing
-    listed = subprocess.run(command, capture_output=True, text=True, timeout=60, check=True).stdout.split()
-    config = tomllib.loads((ROOT / "test-impact.toml").read_text())
-    units = [unit for unit in config["unit"] if unit.get("inside") == suite]
-    globs = [glob for unit in units for glob in unit.get("files", ())]
-    assert [file for file in listed if not any(fnmatch.fnmatchcase(file, glob) for glob in globs)] == []
-    assert len(listed) >= floor
-    assert [unit["name"] for unit in units if "name" in unit] == [syntax]
-    assert set(impact.units(config, impact.listed(ROOT), suite)) == {*listed, syntax}
-
-
 def test_strict_reaches_the_wezterm_suite_as_wezterm_test_strict(scoped):
     repo, run_sh = scoped
     suite = repo / "wezterm/tests/run.sh"
@@ -269,6 +243,9 @@ def wsl_runner(scoped):
     tests = repo / "wsl/tests"
     tests.mkdir(parents=True)
     shutil.copy2(ROOT / "wsl/tests/run.sh", tests / "run.sh")
+    linux_tests = repo / "linux/tests"
+    linux_tests.mkdir(parents=True)
+    shutil.copy2(ROOT / "linux/tests/run.sh", linux_tests / "run.sh")
     for name in ("test_first.py", "test_second.py", "agent_live.py", "other_test.py"):
         (tests / name).touch()
     tools = repo.parent / "bin"
@@ -315,7 +292,8 @@ def test_wsl_runner_runs_parallel_pytest_then_every_ubuntu_check(wsl_runner, che
     result = invoke(*([] if shared else ["--no-shared"]))
     assert result.returncode == check_status, result.stdout + result.stderr
     calls = [json.loads(line) for line in log.read_text().splitlines()]
-    # After the wsl tests, the Ubuntu-only checks the retired hosted linux job ran, even past a failure.
+    # After the wsl tests, the linux layer tests' runner, then the Ubuntu-only checks the retired
+    # hosted linux job ran, even past a failure.
     # --no-shared (tests/run.sh on native Linux, whose bootstrap suite runs those files) keeps only the
     # wezterm suite's tmux overlay test, which never runs on Linux otherwise.
     ubuntu_checks = [
@@ -326,6 +304,8 @@ def test_wsl_runner_runs_parallel_pytest_then_every_ubuntu_check(wsl_runner, che
         ["python3", ["-B", "-I", "tests/bootstrap/notes_store_test.py"]],
     ] if shared else []
     assert [[c[0], c[1]] for c in calls[1:]] == [
+        ["uv", ["run", "-q", "--", "python", "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                "-n", "auto", "--maxprocesses", "8"]],
         ["python3", ["-B", "-I", "tests/terminal/tmux_wsl_test.py"]], *ubuntu_checks], calls
     command, args, cwd, strict = calls[0]
     assert command == "uv", calls

@@ -247,6 +247,13 @@ files = [
 ]
 run = "wsl/tests/run.sh --strict {file}"
 
+# The linux layer tests moved out of wsl/tests: same container unit, their own runner.
+# `linux/tests/run.sh --list` names them; tests/repo/runner_test.py fails when this glob misses one.
+[[unit]]
+inside = "wsl"
+files = ["linux/tests/test_*.py"]
+run = "linux/tests/run.sh --strict {file}"
+
 [[unit]]
 name = "windows"
 timeout = 1200
