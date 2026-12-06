@@ -523,9 +523,35 @@ def test_one_folder_name_prints_the_measure_of_the_files_inside_it(packaged, mon
         "files 7, links 8 (a tree has 6)",
         "CCD 22, balanced binary tree 17, NCCD 1.29",
         "cycle of 3: app/pkg/x.py app/pkg/y.py app/pkg/z.py",
-        "reads more than three: app/pkg/server.py 4"]
+        "reads more than three: app/pkg/server.py 4",
+        "CCD drop from cutting one link (drop, link, reads behind it):",
+        "    5  app/run.py -> app/pkg/server.py  (1)",
+        "    3  app/pkg/x.py -> app/pkg/y.py  (1)",
+        "    3  app/pkg/y.py -> app/pkg/z.py  (1)",
+        "    3  app/pkg/z.py -> app/pkg/x.py  (1)",
+        "    2  app/pkg/server.py -> app/pkg/store.py  (1)",
+        "    0  app/pkg/server.py -> app/pkg/x.py  (1)",
+        "    0  app/pkg/server.py -> app/pkg/y.py  (1)",
+        "    0  app/pkg/server.py -> app/pkg/z.py  (1)"]
     assert coupling.main(["nowhere"]) == 2
     assert "no source files in top-level folder nowhere" in capsys.readouterr().err
+
+
+def test_one_folder_report_prints_the_ccd_drop_from_cutting_one_link(packaged, monkeypatch, capsys):
+    monkeypatch.chdir(packaged)
+    assert coupling.main(["app"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    heading = lines.index("CCD drop from cutting one link (drop, link, reads behind it):")
+    # The ring links each cost 3 alone; server -> store costs 2 (the run loses it too),
+    # and run -> server costs 2; ties break on the link name, as in the repo-wide report.
+    assert lines[heading:] == [
+        "CCD drop from cutting one link (drop, link, reads behind it):",
+        "    3  app/pkg/x.py -> app/pkg/y.py  (1)",
+        "    3  app/pkg/y.py -> app/pkg/z.py  (1)",
+        "    3  app/pkg/z.py -> app/pkg/x.py  (1)",
+        "    2  app/pkg/server.py -> app/pkg/store.py  (1)",
+        "    2  app/run.py -> app/pkg/server.py  (1)",
+    ]
 
 
 def test_the_first_commit_of_a_repo_has_nothing_to_compare_with(tmp_path, monkeypatch, capsys):
