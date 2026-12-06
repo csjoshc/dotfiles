@@ -35,8 +35,12 @@ def _marks(node: ast.AST) -> set[str]:
             if isinstance(hit, ast.Attribute) and isinstance(hit.value, ast.Attribute) and hit.value.attr == "mark"}
 
 
-def _fixtures(tree: ast.Module) -> dict[str, list[str]]:
-    found: dict[str, list[str]] = {}
+# A fixture as the closure reads it: its params, its body (for getfixturevalue calls), whether it is autouse.
+Fixture = tuple[list[str], "ast.FunctionDef | ast.AsyncFunctionDef", bool]
+
+
+def _fixtures(tree: ast.Module) -> dict[str, Fixture]:
+    found: dict[str, Fixture] = {}
     for node in tree.body:
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
@@ -46,21 +50,40 @@ def _fixtures(tree: ast.Module) -> dict[str, list[str]]:
                     or (isinstance(func, ast.Name) and func.id == "fixture")):
                 continue
             name = node.name
+            autouse = False
             if isinstance(decorator, ast.Call):
                 for keyword in decorator.keywords:
                     if keyword.arg == "name" and isinstance(keyword.value, ast.Constant) \
                             and isinstance(keyword.value.value, str):
                         name = keyword.value.value
-            found[name] = _params(node)
+                    if keyword.arg == "autouse" and isinstance(keyword.value, ast.Constant) \
+                            and keyword.value.value is True:
+                        autouse = True
+            found[name] = (_params(node), node, autouse)
             break
     return found
 
 
+def _dynamic(node: ast.AST) -> list[str]:
+    """Fixture names a `getfixturevalue("...")` call in `node` reaches without naming a param."""
+    return [hit.args[0].value for hit in ast.walk(node)
+            if isinstance(hit, ast.Call) and isinstance(hit.func, ast.Attribute)
+            and hit.func.attr == "getfixturevalue" and hit.args
+            and isinstance(hit.args[0], ast.Constant) and isinstance(hit.args[0].value, str)]
+
+
+def _usefixtures(*nodes: ast.AST) -> list[str]:
+    """Fixture names a usefixtures mark in `nodes` asks for."""
+    return [arg.value for node in nodes for hit in ast.walk(node)
+            if isinstance(hit, ast.Call) and isinstance(hit.func, ast.Attribute) and hit.func.attr == "usefixtures"
+            for arg in hit.args if isinstance(arg, ast.Constant) and isinstance(arg.value, str)]
+
+
 def _plugin_fixtures(path: Path, tree: ast.Module, av: Path,
-                     cache: dict[Path, dict[str, list[str]]]) -> dict[str, list[str]]:
+                     cache: dict[Path, dict[str, Fixture]]) -> dict[str, Fixture]:
     # A test file takes a support module's fixtures by naming it in `pytest_plugins` (the riddle
     # files' `riddle_browser_support`); resolution here is same folder, else the one under tests/av.
-    found: dict[str, list[str]] = {}
+    found: dict[str, Fixture] = {}
     for node in tree.body:
         if not (isinstance(node, ast.Assign)
                 and any(isinstance(target, ast.Name) and target.id == "pytest_plugins" for target in node.targets)):
@@ -86,8 +109,8 @@ def _hook_excludes(tree: ast.Module) -> bool:
                for node in ast.walk(tree))
 
 
-def _conftests(av: Path) -> tuple[dict[Path, dict[str, list[str]]], set[Path]]:
-    found: dict[Path, dict[str, list[str]]] = {}
+def _conftests(av: Path) -> tuple[dict[Path, dict[str, Fixture]], set[Path]]:
+    found: dict[Path, dict[str, Fixture]] = {}
     excluded: set[Path] = set()
     for conftest in sorted(av.rglob("conftest.py")):
         tree = ast.parse(conftest.read_text())
@@ -104,11 +127,11 @@ def _module_excluded(tree: ast.Module) -> bool:
     return bool(set().union(*(_marks(value) for value in values)) & EXCLUDED)
 
 
-def _visible(path: Path, tree: ast.Module, av: Path, conftests: dict[Path, dict[str, list[str]]],
-             cache: dict[Path, dict[str, list[str]]]) -> dict[str, list[str]]:
+def _visible(path: Path, tree: ast.Module, av: Path, conftests: dict[Path, dict[str, Fixture]],
+             cache: dict[Path, dict[str, Fixture]]) -> dict[str, Fixture]:
     # Farthest conftest to nearest, then this file's pytest_plugins, then its own definitions,
     # which shadow every name they reuse (a local `listeners` is not BASE's).
-    visible: dict[str, list[str]] = {}
+    visible: dict[str, Fixture] = {}
     folder = av
     folders = [av]
     for part in path.parent.relative_to(av).parts:
@@ -128,16 +151,22 @@ def _tests(tree: ast.Module) -> Iterator[ast.FunctionDef | ast.AsyncFunctionDef]
             yield node
 
 
-def _reaches(node: ast.FunctionDef | ast.AsyncFunctionDef, visible: dict[str, list[str]], by_text: bool) -> bool:
+def _reaches(node: ast.FunctionDef | ast.AsyncFunctionDef, visible: dict[str, Fixture], by_text: bool,
+             extra: list[str] | None = None) -> bool:
     if by_text:
         return True
     seen: set[str] = set()
-    stack = _params(node)
+    # Implicit reaches seed the closure beside the params: a getfixturevalue or usefixtures
+    # name in the test, and every autouse fixture visible to the file (it runs for this test).
+    stack = [*_params(node), *_dynamic(node), *_usefixtures(*node.decorator_list), *(extra or ()),
+             *(name for name, entry in visible.items() if entry[2])]
     while stack:
         name = stack.pop()
         if name not in seen:
             seen.add(name)
-            stack.extend(visible.get(name, ()))
+            if (entry := visible.get(name)) is not None:
+                stack.extend(entry[0])
+                stack.extend(_dynamic(entry[1]))
     return bool(seen & BASE)
 
 
@@ -147,7 +176,7 @@ def server_starting(root: Path) -> set[str]:
     if not av.is_dir():
         return set()
     conftests, directory_excluded = _conftests(av)
-    cache: dict[Path, dict[str, list[str]]] = {}
+    cache: dict[Path, dict[str, Fixture]] = {}
     solo: set[str] = set()
     for path in sorted(av.rglob("*_test.py")):
         if any(parent in directory_excluded for parent in path.parents):
@@ -157,9 +186,14 @@ def server_starting(root: Path) -> set[str]:
         if _module_excluded(tree):
             continue
         visible = _visible(path, tree, av, conftests, cache)
+        # A usefixtures mark on the module's pytestmark asks for its names on every test here.
+        extra = _usefixtures(*[node.value for node in tree.body
+                               if isinstance(node, ast.Assign)
+                               and any(isinstance(target, ast.Name) and target.id == "pytestmark"
+                                       for target in node.targets)])
         # restart_test.py starts the server as a subprocess, with no server fixture to reach.
         by_text = '"server", "run"' in text
-        if any(_reaches(node, visible, by_text) for node in _tests(tree)):
+        if any(_reaches(node, visible, by_text, extra) for node in _tests(tree)):
             solo.add(path.relative_to(root).as_posix())
     return solo
 
@@ -200,3 +234,29 @@ def test_a_new_file_using_a_server_fixture_would_be_solo(tmp_path: Path):
     # A starter named only in a comment or a string is not a fixture param: it must not solo.
     (av / "plain_test.py").write_text("# servers\n\ndef test_plain():\n    assert 'servers'\n")
     assert server_starting(tmp_path) == {"tests/av/new_server_test.py"}
+
+
+def test_a_new_file_reaching_a_server_implicitly_would_be_solo(tmp_path: Path):
+    av = tmp_path / "tests" / "av"
+    av.mkdir(parents=True)
+    (av / "conftest.py").write_text(
+        "import pytest\n\n\n@pytest.fixture()\ndef servers():\n    pass\n\n\n"
+        "@pytest.fixture()\ndef wrapped(servers):\n    pass\n")
+    # The page_at shape: a fixture taking only `request`, reaching the server dynamically.
+    (av / "dynamic_fixture_test.py").write_text(
+        "import pytest\n\n\n@pytest.fixture()\ndef page_at(request):\n"
+        "    return request.getfixturevalue('wrapped')\n\n\ndef test_uses_page_at(page_at):\n    pass\n")
+    # The same reach made directly in the test body.
+    (av / "dynamic_test_test.py").write_text(
+        "def test_uses_it_directly(request):\n    request.getfixturevalue('wrapped')\n")
+    # An autouse fixture runs for a test that names nothing.
+    (av / "autouse_test.py").write_text(
+        "import pytest\n\n\n@pytest.fixture(autouse=True)\ndef guard(wrapped):\n    pass\n\n\n"
+        "def test_names_nothing():\n    pass\n")
+    # A usefixtures mark asks for the wrapper without a param.
+    (av / "marked_test.py").write_text(
+        "import pytest\n\n\n@pytest.mark.usefixtures('wrapped')\ndef test_marked():\n    pass\n")
+    (av / "plain_test.py").write_text("def test_plain():\n    pass\n")
+    assert server_starting(tmp_path) == {
+        "tests/av/dynamic_fixture_test.py", "tests/av/dynamic_test_test.py",
+        "tests/av/autouse_test.py", "tests/av/marked_test.py"}
