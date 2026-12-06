@@ -196,11 +196,11 @@ def _callbacks(project: Path, changed: Callable[[Path], None]) -> acp.Callbacks:
         with LOCK:
             status = acp.statuses(project).get(key)
             # Read under the lock: a failure told late, after a press took its send, frees nothing.
-            was = (str(project), key) in _RETRIED
             if (status or {}).get("status") != "failed":
                 _RETRIED.discard((str(project), key))
-        if was and (status or {}).get("status") != "failed":
-            # The retried turn took up, or its agent is gone: the send kept on the bead is spent.
+        if (status or {}).get("status") != "failed":
+            # The retried turn took up, or its agent is gone: the send kept on the bead is spent,
+            # whoever armed it - this process, or one a restart took before the change was told.
             runs.clear_ops(project, key, [runs.RETRY])
         hooks.status_changed(project, key, status)
 

@@ -541,6 +541,50 @@ def test_a_retry_that_fails_again_is_tried_again(tracker: Tracker, agents: Agent
 
 
 
+def test_a_retry_armed_before_a_restart_is_freed_when_the_retried_turn_takes_up(tracker: Tracker, agents: Agents):
+    """A Try again send taken, then the server restarts before the retried turn's status change is
+    told: the kept send is spent when the turn takes up anyway, so a turn that fails again is
+    tried again instead of every press being refused forever."""
+    bead = tracker.bd.create("FLAKY the turn")
+    turns = itertools.count()
+
+    def script(fake: FakeAgent, _process: object) -> dict | str:
+        return {"code": -32603, "message": "the model is overloaded"} if next(turns) < 2 else fake.held()
+
+    fake = agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={"FLAKY": script})
+    assert act.step(tracker.project, "start", bead).done
+    agents.until("the turn failed", lambda: agents.status(bead).get("status") == "failed")
+
+    # The retried turn's take-up is held at the entry its text gets in the activity.
+    taken, go = threading.Event(), threading.Event()
+
+    def held_take_up(_project: str, _key: str, entry: dict) -> None:
+        if entry["kind"] == "you":
+            taken.set()
+            assert go.wait(5)
+
+    acp.listen(held_take_up)
+    try:
+        first = act.step(tracker.project, "try_again", bead)
+        agents.until("the retried text was taken", taken.is_set)
+        assert first.done, first.said
+        # The restart: what this process armed is gone, what the send kept on the bead stays.
+        act.lifecycle._RETRIED.clear()
+        assert "av_retry" in tracker.bd.beads[bead]["metadata"]
+    finally:
+        go.set()
+        acp.listen(None)
+
+    agents.until("the retried turn failed again",
+                 lambda: len(fake.prompts()) == 2 and agents.status(bead).get("status") == "failed")
+    again = act.step(tracker.project, "try_again", bead)
+
+    assert again.done, again.said
+    agents.until("the second retry ran", lambda: len(fake.prompts()) == 3)
+    fake.release()
+
+
+
 # The plan's DAG and the feature branch a /todo epic's run is on: not task/<its worktree's folder>.
 DAG = ".agent-local/plan/p-x/task-sequence.md"
 BRANCH = "csjoshc/p-x"
