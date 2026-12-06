@@ -64,6 +64,7 @@ class EvidenceGateTests(unittest.TestCase):
         self.assertIn('wsl/clone.sh', sources)
         self.assertIn('bin/notify-tmux.sh', sources)
         self.assertIn('wsl/inline-image.py', sources)
+        self.assertIn('tests/terminal/suites.py', sources)
         native = coverage.required_sources('WezTerm', 'Native')
         self.assertIn('wsl/open-image.py', native)
         self.assertIn('wezterm/wsl_bridge.py', native)
