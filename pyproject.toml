@@ -86,7 +86,7 @@ explicit_package_bases = true
 # wezterm/herdr/config.py is imported as `config`; the root config/ folder must not shadow it.
 mypy_path = "wezterm/herdr:herdr:av"
 ignore_missing_imports = true
-files = ["av", "git", "harness", "herdr", "iterm2", "lib", "skills", "tests", "wezterm", "wsl", "windows", "utils/tools"]
+files = ["av", "git", "harness", "herdr", "iterm2", "lib", "skills", "tests", "wezterm", "wsl", "windows", "utils/tools", "work_template/tests"]
 # mypy skips unannotated bodies by default, which would leave most tests and scripts unchecked.
 check_untyped_defs = true
 
