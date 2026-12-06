@@ -144,7 +144,7 @@ def bound(tmp_path):
         subject_file = tmp_path / f"{name}.md"
         subject_file.write_text("x")
         subject = deliver.thread_key(str(subject_file))
-        registry.note_session(SESSION, name, pid=os.getpid(), socket="/tmp/omp.sock")
+        registry.note_session(registry.SessionIdentity(SESSION, name, pid=os.getpid(), socket="/tmp/omp.sock"))
         registry.bind(subject, SESSION)
         request = threads.Thread(subject).add_request("chat", "hi")
         return subject, request.id
@@ -160,7 +160,7 @@ def test_freebuff_binds_its_page_before_any_hook_has_run(tmp_path, sent, monkeyp
     doc.write_text("x")
     monkeypatch.setattr(claude, "socket_for", lambda sid: None)
     monkeypatch.setattr("avlib.core.pid_alive", lambda pid: True)
-    shown = deliver.show(str(doc), "freebuff", f"freebuff-{os.getpid()}", None, os.getpid(), None)
+    shown = deliver.show(str(doc), registry.SessionIdentity(f"freebuff-{os.getpid()}", "freebuff", pid=os.getpid()))
 
     subject = deliver.thread_key(str(doc))
     assert registry.bound(subject) == f"freebuff-{os.getpid()}" == shown["agent"]

@@ -32,7 +32,7 @@ def cli(monkeypatch):
 def file_request(subject, text, home=None):
     """File a request on a page a codex session opened; (agent connected, request status)."""
     subject.write_text("x")
-    deliver.show(str(subject), "codex", "thread-1", None, None, None, home)
+    deliver.show(str(subject), registry.SessionIdentity("thread-1", "codex", config_dir=home))
     result = deliver.submit_request(str(subject), "chat", text)
     return result["agentConnected"], threads.Thread(str(subject)).requests[result["request"]["id"]].status
 
@@ -68,7 +68,7 @@ def test_no_cli_means_no_agent(tmp_path, monkeypatch):
 
 
 def test_a_codex_home_is_not_searched_for_claude_inboxes():
-    registry.note_session("thread-1", "codex", config_dir="/profiles/work")
+    registry.note_session(registry.SessionIdentity("thread-1", "codex", config_dir="/profiles/work"))
     assert registry.config_dirs() == []
 
 
@@ -113,7 +113,7 @@ def test_a_reply_to_a_session_in_the_terminal_goes_through_the_harness_delivery(
     spawned = []
     monkeypatch.setattr(acp, "_spawn", lambda row, cwd: spawned.append(cwd))
     # The start bound the task's subject to its session, as act.lifecycle._bound does.
-    registry.note_session("thread-1", "codex", cwd=str(worktree))
+    registry.note_session(registry.SessionIdentity("thread-1", "codex", cwd=str(worktree)))
     registry.bind(board.task_subject(tmp_path, bead), "thread-1")
 
     answer = act.reply(tmp_path, bead, "Use the second parser.")

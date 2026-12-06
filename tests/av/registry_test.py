@@ -13,14 +13,14 @@ pytestmark = pytest.mark.pure
 
 
 def test_bind_and_bound():
-    registry.note_session("s1", "claude", rex_block="b1", cwd="/repo")
+    registry.note_session(registry.SessionIdentity("s1", "claude", rex_block="b1", cwd="/repo"))
     registry.bind("/repo/a.md", "s1")
     assert registry.bound("/repo/a.md") == "s1"
     assert registry.bound("/repo/b.md") is None
 
 
 def test_single_session_pane_resolves():
-    registry.note_session("s1", "claude", rex_block="b1")
+    registry.note_session(registry.SessionIdentity("s1", "claude", rex_block="b1"))
     sid, candidates = registry.resolve_pane("b1")
     assert sid == "s1"
     assert candidates == ["s1"]
@@ -28,8 +28,8 @@ def test_single_session_pane_resolves():
 
 
 def test_ambiguous_pane_needs_agent():
-    registry.note_session("s1", "claude", rex_block="b1")
-    registry.note_session("s2", "claude", rex_block="b1")
+    registry.note_session(registry.SessionIdentity("s1", "claude", rex_block="b1"))
+    registry.note_session(registry.SessionIdentity("s2", "claude", rex_block="b1"))
     sid, candidates = registry.resolve_pane("b1")
     assert sid is None
     assert set(candidates) == {"s1", "s2"}
@@ -42,7 +42,7 @@ def test_ambiguous_pane_needs_agent():
 
 
 def test_unknown_agent_rejected():
-    registry.note_session("s1", "claude", rex_block="b1")
+    registry.note_session(registry.SessionIdentity("s1", "claude", rex_block="b1"))
     sid, candidates = registry.resolve_pane("b1", agent="ghost")
     assert sid is None
     assert candidates == ["s1"]
@@ -50,7 +50,7 @@ def test_unknown_agent_rejected():
 
 
 def test_drop_session_clears_picks():
-    registry.note_session("s1", "claude", rex_block="b1")
+    registry.note_session(registry.SessionIdentity("s1", "claude", rex_block="b1"))
     registry.resolve_pane("b1", agent="s1")
     registry.drop_session("s1")
     assert registry.load()["picks"] == {}
@@ -59,8 +59,8 @@ def test_drop_session_clears_picks():
 
 
 def test_held_files_for_pane_siblings():
-    registry.note_session("s1", "claude", rex_block="b1")
-    registry.note_session("s2", "claude", rex_block="b1")
+    registry.note_session(registry.SessionIdentity("s1", "claude", rex_block="b1"))
+    registry.note_session(registry.SessionIdentity("s2", "claude", rex_block="b1"))
     registry.bind("/a.md", "s1")
     registry.bind("/b.md", "s2")
     registry.bind("/elsewhere.md", "other")
@@ -74,7 +74,7 @@ def test_cross_process_flock_preserves_concurrent_registry_writes():
     blocks a mutator until release so neither process's RMW update is lost."""
     lock_path = core.state_dir() / "registry.lock"
     fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
-    worker = threading.Thread(target=registry.note_session, args=("s_new", "claude"), kwargs={"rex_block": "b1"})
+    worker = threading.Thread(target=registry.note_session, args=(registry.SessionIdentity("s_new", "claude", rex_block="b1"),))
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
         worker.start()
@@ -112,9 +112,9 @@ def test_cross_process_flock_preserves_concurrent_page_writes():
 
 
 def test_cross_pane_agent_resolves_without_overwriting_pane_pick():
-    registry.note_session("s1", "claude", rex_block="b1")
-    registry.note_session("s2", "claude", rex_block="b1")
-    registry.note_session("s_other", "claude", rex_block="b2")
+    registry.note_session(registry.SessionIdentity("s1", "claude", rex_block="b1"))
+    registry.note_session(registry.SessionIdentity("s2", "claude", rex_block="b1"))
+    registry.note_session(registry.SessionIdentity("s_other", "claude", rex_block="b2"))
     assert registry.resolve_pane("b1", agent="s2")[0] == "s2"
     # Explicit --agent targeting a session in another pane still resolves,
     # without clobbering b1's saved pick.

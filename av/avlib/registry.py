@@ -12,6 +12,7 @@ import os
 import threading
 import time
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -58,27 +59,33 @@ def save(data: dict[str, Any]) -> None:
     _write(_path(), data)
 
 
-def note_session(
-    session_id: str,
-    harness: str,
-    rex_block: str | None = None,
-    cwd: str | None = None,
-    pid: int | None = None,
-    socket: str | None = None,
-    config_dir: str | None = None,
-) -> None:
-    """`socket` is the inbox an omp session's av extension bound; other harnesses have none.
+@dataclass(frozen=True)
+class SessionIdentity:
+    """Which session is where, as reported by its hook or the spawn that opened its page.
+
+    `socket` is the inbox an omp session's av extension bound; other harnesses have none.
     `config_dir` is the CLAUDE_CONFIG_DIR a launcher gave the session, or a codex session's CODEX_HOME."""
-    if config_dir is not None and not isinstance(config_dir, str):
+
+    session_id: str
+    harness: str
+    rex_block: str | None = None
+    cwd: str | None = None
+    pid: int | None = None
+    socket: str | None = None
+    config_dir: str | None = None
+
+
+def note_session(identity: SessionIdentity) -> None:
+    if identity.config_dir is not None and not isinstance(identity.config_dir, str):
         raise core.Refused("config_dir must be a path")
     with _locked():
         data = load()
-        row = {"harness": harness, "rex_block": rex_block, "cwd": cwd, "pid": pid, "seen": time.time()}
-        if socket:
-            row["socket"] = socket
-        if config_dir:
-            row["config_dir"] = config_dir
-        data["sessions"][session_id] = row
+        row = {"harness": identity.harness, "rex_block": identity.rex_block, "cwd": identity.cwd, "pid": identity.pid, "seen": time.time()}
+        if identity.socket:
+            row["socket"] = identity.socket
+        if identity.config_dir:
+            row["config_dir"] = identity.config_dir
+        data["sessions"][identity.session_id] = row
         save(data)
 
 

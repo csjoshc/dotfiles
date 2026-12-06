@@ -60,6 +60,6 @@ def test_a_session_in_a_reported_config_dir_is_found(tmp_path, monkeypatch):
     write_session(cfg, os.getpid(), "sess-1")
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     assert claude.socket_for("sess-1") is None
-    registry.note_session("sess-1", "claude", config_dir=str(cfg))
+    registry.note_session(registry.SessionIdentity("sess-1", "claude", config_dir=str(cfg)))
     assert claude.socket_for("sess-1") == "/tmp/sess-1.sock"
 

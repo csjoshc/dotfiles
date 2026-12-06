@@ -196,7 +196,7 @@ def test_hook_registers_and_flushes(servers, tmp_path, monkeypatch):
     sent = []
     monkeypatch.setattr(claude, "post", lambda sock, text: sent.append(text))
     # a held request on a file bound to a dead session
-    registry.note_session("dead", "claude", rex_block="b1")
+    registry.note_session(registry.SessionIdentity("dead", "claude", rex_block="b1"))
     registry.bind(str(subject), "dead")
     monkeypatch.setattr(claude, "socket_for", lambda sid: "/tmp/s.sock" if sid == "live" else None)
     api(servers, "POST", "/api/request", {"path": str(subject), "kind": "chat", "text": "held?"}, token=core.token())
@@ -283,8 +283,8 @@ def test_pane_with_one_reachable_session_needs_no_agent(servers, tmp_path):
     """A session that died without SessionEnd leaves its row; it must not make the pane ambiguous."""
     subject = tmp_path / "doc.md"
     subject.write_text("x")
-    registry.note_session("gone", "devin", rex_block="b1", pid=4194303)
-    registry.note_session("here", "devin", rex_block="b1", pid=os.getpid())
+    registry.note_session(registry.SessionIdentity("gone", "devin", rex_block="b1", pid=4194303))
+    registry.note_session(registry.SessionIdentity("here", "devin", rex_block="b1", pid=os.getpid()))
     _, shown = call(servers, "/api/show", {"path": str(subject), "rex_block": "b1"})
     assert json.loads(shown)["agent"] == "here"
 
@@ -293,8 +293,8 @@ def test_spawn_binds_to_the_session_of_its_harness_process(servers, tmp_path):
     """Devin and omp export no session id; the process above the spawn is the one its hook reported."""
     subject = tmp_path / "doc.md"
     subject.write_text("x")
-    registry.note_session("other", "devin", rex_block="b1", pid=os.getppid())
-    registry.note_session("mine", "devin", rex_block="b1", pid=os.getpid())
+    registry.note_session(registry.SessionIdentity("other", "devin", rex_block="b1", pid=os.getppid()))
+    registry.note_session(registry.SessionIdentity("mine", "devin", rex_block="b1", pid=os.getpid()))
     body = {"path": str(subject), "harness": "devin", "pid": os.getpid(), "rex_block": "b1"}
     _, shown = call(servers, "/api/show", body)
     assert json.loads(shown)["agent"] == "mine"

@@ -287,36 +287,27 @@ def thread_rows() -> list[dict[str, Any]]:
     return rows
 
 
-def handle_hook(
-    event: str,
-    name: str,
-    session_id: str,
-    rex_block: str | None,
-    cwd: str | None,
-    pid: int | None,
-    sock: str | None,
-    config_dir: str | None,
-) -> list[str]:
+def handle_hook(event: str, identity: registry.SessionIdentity) -> list[str]:
     """Note the session, then hand it the held requests of its files. Returns what the hook
     puts in the agent's context: a line per flushed file, or for a pull harness the
     requests themselves, which count as delivered once returned."""
     if event == "SessionEnd":
-        registry.drop_session(session_id)
+        registry.drop_session(identity.session_id)
         return []
-    registry.note_session(session_id, name, rex_block, cwd, pid, sock, config_dir)
-    pull = name in harness.PULL
+    registry.note_session(identity)
+    pull = identity.harness in harness.PULL
     if event not in ("SessionStart", "UserPromptSubmit") and not (pull and event == "Stop"):
         return []
     notices = []
-    for subject in registry.held_files_for(session_id, rex_block):
+    for subject in registry.held_files_for(identity.session_id, identity.rex_block):
         th = threads.Thread(subject)
         held = th.held()
         if not held:
             continue
         owner = reach(subject)
-        if owner and owner[0] != session_id:
+        if owner and owner[0] != identity.session_id:
             continue  # a reachable session owns this file; don't steal it
-        registry.bind(subject, session_id)
+        registry.bind(subject, identity.session_id)
         if pull:
             notices.append(threads.outgoing(th, _label(subject)))
             th.mark_delivered([r.id for r in held])
@@ -352,27 +343,34 @@ def _kept_page(row: str) -> str | None:
 
 def show(
     row: str,
-    name: str | None,
-    session_id: str | None,
-    rex_block: str | None,
-    pid: int | None,
-    agent: str | None,
-    config_dir: str | None = None,
+    identity: registry.SessionIdentity | None,
     route: str = "/",
+    agent: str | None = None,
 ) -> dict[str, Any]:
     """Register a page, bind its thread to a session, return the signed URL. `row` is what the page
     shows, as it is stored: a file's path, or an app with its address as it was opened. `route` is
-    where in an app the page's frame opens. A board is registered once: an opening answers its page."""
+    where in an app the page's frame opens. `agent` names the session a pane resolves to, as
+    `--agent` does. A board is registered once: an opening answers its page."""
     subject = thread_key(row)
     sid: str | None = None
-    if session_id:
-        registry.note_session(session_id, harness.check(name), rex_block, None, pid, config_dir=config_dir)
-        sid = session_id
-    elif name and pid and not agent:
+    if identity and identity.session_id:
+        # As before, opening a page notes no cwd and no socket for the session.
+        registry.note_session(
+            registry.SessionIdentity(
+                identity.session_id,
+                harness.check(identity.harness),
+                identity.rex_block,
+                None,
+                identity.pid,
+                config_dir=identity.config_dir,
+            )
+        )
+        sid = identity.session_id
+    elif identity and identity.harness and identity.pid and not agent:
         # Devin and omp: the spawn names its harness process, which the hook reported.
-        sid = registry.session_of(harness.check(name), pid)
-    if sid is None and rex_block:
-        sid, candidates = pane_session(rex_block, agent)
+        sid = registry.session_of(harness.check(identity.harness), identity.pid)
+    if sid is None and identity and identity.rex_block:
+        sid, candidates = pane_session(identity.rex_block, agent)
         if sid is None and agent is None and len(candidates) > 1:
             raise core.Refused(
                 "several agents answer this pane; name one with --agent", error="ambiguous", candidates=candidates
@@ -404,4 +402,4 @@ def show_bound(path: str | Path, subject: str) -> tuple[str, str | None]:
     session = registry.bound(subject)
     if session:
         registry.bind(thread_key(str(path)), session)
-    return show(str(path), None, None, None, None, None)["url"], session
+    return show(str(path), None)["url"], session

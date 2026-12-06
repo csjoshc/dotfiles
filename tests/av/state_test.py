@@ -20,7 +20,7 @@ DEAD_PID = 4194303  # above macOS's pid ceiling: never alive
 
 def _seen(sid, pid, seen, name="omp"):
     """A session row with `seen` backdated: note_session stamps now."""
-    registry.note_session(sid, name, "b1", "/tmp", pid)
+    registry.note_session(registry.SessionIdentity(sid, name, "b1", "/tmp", pid))
     data = registry.load()
     data["sessions"][sid]["seen"] = seen
     registry.save(data)
@@ -72,7 +72,7 @@ def test_dead_session_inside_window_kept():
 
 
 def test_pidless_unreachable_session_reaped():
-    registry.note_session("s-claude", "claude", "b1")
+    registry.note_session(registry.SessionIdentity("s-claude", "claude", "b1"))
     data = registry.load()
     data["sessions"]["s-claude"]["seen"] = time.time() - STALE - 60
     registry.save(data)

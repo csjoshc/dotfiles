@@ -14,7 +14,6 @@ import urllib.parse
 from pathlib import Path
 
 import runtime
-
 from avlib import board, content, deliver, pages, subjects, web_manifest
 from avlib.routes import board_repos
 from avlib.routes.common import MIME, Handler, file_in, theme
@@ -97,7 +96,7 @@ def _moved(handler: Handler, row: str) -> bool:
     page_id = board.hub_page()
     if page_id is None:
         board.write_hub()
-        url = deliver.show(deliver.canonical(str(board.hub_path())), None, None, None, None, None)["url"]
+        url = deliver.show(deliver.canonical(str(board.hub_path())), None)["url"]
     else:
         url = content.page_url(page_id, str(board.hub_path()))
     # A repo no longer registered — its board file is gone — lands on the one board whole.
