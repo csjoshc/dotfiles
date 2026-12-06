@@ -62,20 +62,21 @@ def test_a_ticket_has_landed_when_its_stage_says_complete(tmp_path: Path):
 
 
 def test_the_board_reads_a_landing_as_todo_writes_it(tmp_path: Path):
-    # The two fields are todo.py's to write. Its own writer makes the ticket here, so a change to how
-    # it writes them fails this test before a landed ticket's task stops closing.
+    # Todo's writer makes the ticket here, so a change to how it writes the two fields fails this
+    # test first, before a landed ticket's task stops closing.
     import importlib.util
     import sys
 
-    spec = importlib.util.spec_from_file_location("todo_for_the_board", Path(__file__).resolve().parents[2] / "skills/todo/scripts/todo.py")
+    # link-ok: todo's writer is the behavior under test, and it loads standalone.
+    spec = importlib.util.spec_from_file_location("plan_io_for_the_board", Path(__file__).resolve().parents[2] / "skills/todo/scripts/plan_io.py")
     assert spec is not None and spec.loader is not None
-    todo = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = todo
-    spec.loader.exec_module(todo)
+    plan_io = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = plan_io
+    spec.loader.exec_module(plan_io)
     source = "---\nid: A\ntitle: A\nStage: NEW\nDepends-On: []\nFiles:\n  - action: MODIFY\n    path: source.py\n---\n## Scope\nTest\n"
-    ticket = todo.Ticket("A", tmp_path / "a.md", todo.parse_ticket(source), text=source)
+    ticket = plan_io.Ticket("A", tmp_path / "a.md", plan_io.parse_ticket(source), text=source)
     landed = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567 on feat/x"
-    ticket.path.write_text(todo.updated_text(ticket, {"Landed": landed, "Stage": todo.Stage.COMPLETE}))
+    ticket.path.write_text(plan_io.updated_text(ticket, {"Landed": landed, "Stage": plan_io.Stage.COMPLETE}))
     issues = [_issue("p-1", spec_id="a.md")]
     assert board.landed(board.spec_files(tmp_path, issues), issues) == {"a.md": landed}
 

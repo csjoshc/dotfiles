@@ -111,6 +111,8 @@ class Board:
         self.run(self.project, "git", "fetch", "-q", "origin")
         self.run(self.project, "bd", "init", "--skip-agents", "--skip-hooks", "--setup-exclude", "-q", "--prefix", "e2e")
         shutil.copytree(REPO / "av", self.av, ignore=shutil.ignore_patterns("__pycache__"))
+        # board/plans.py imports the shared close reasons from lib/ beside av/ (its parents[3]).
+        shutil.copytree(REPO / "lib", self.top / "lib", ignore=shutil.ignore_patterns("__pycache__"))
         (self.top / "theme").mkdir()
         shutil.copy(REPO / "theme" / "palette.json", self.top / "theme")
         made = json.loads(self.run(self.av, sys.executable, "-c", PAGE, str(self.av), str(self.project)))

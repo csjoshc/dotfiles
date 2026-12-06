@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 from avlib import board, views
-from avlib.board import plans
 from board_support import _issue, _shape
 
 pytestmark = pytest.mark.pure
@@ -71,15 +70,9 @@ def test_a_ticket_its_plan_cancelled_offers_no_reopen():
 
 
 def test_the_reasons_are_the_ones_todo_writes():
-    # av imports nothing from the skills folder, so the two texts are written twice.
-    import importlib.util
-    import sys
+    # One copy in lib/ serves both: the board's plans and /todo's sync each import it from there.
+    # link-ok: this test holds the board's re-export to that one copy.
+    import plan_reasons
 
-    spec = importlib.util.spec_from_file_location(
-        "todo_for_plan_growth", Path(__file__).resolve().parents[2] / "skills/todo/scripts/todo.py")
-    assert spec is not None and spec.loader is not None
-    todo = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = todo
-    spec.loader.exec_module(todo)
-    assert (plans.PLAN_CANCEL, plans.SPIKE_ANSWERED) == (todo.PLAN_CANCEL, todo.SPIKE_ANSWERED)
+    assert (board.plans.PLAN_CANCEL, board.plans.SPIKE_ANSWERED) == (plan_reasons.PLAN_CANCEL, plan_reasons.SPIKE_ANSWERED)
 

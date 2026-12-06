@@ -48,8 +48,10 @@ class Copy:
         self.av = root / "av"
         shutil.copytree(REPO / "av", self.av, ignore=shutil.ignore_patterns("__pycache__"))
         # landing.py imports the shared managed merge from skills/ beside av/ (its parents[3]).
+        # board/plans.py imports the shared close reasons from lib/ beside av/ the same way.
         shutil.copytree(REPO / "skills" / "shared" / "scripts", root / "skills" / "shared" / "scripts",
                         ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(REPO / "lib", root / "lib", ignore=shutil.ignore_patterns("__pycache__"))
         (root / "theme").mkdir()
         shutil.copy(REPO / "theme" / "palette.json", root / "theme")
         self.held = held

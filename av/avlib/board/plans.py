@@ -10,19 +10,26 @@ it. It imports no other board module.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from avlib import runs, sweep
+
+# lib/ beside av/ holds the one copy of the close reasons /todo writes; av imports nothing from skills/.
+_LIB = str(Path(__file__).resolve().parents[3] / "lib")
+if _LIB not in sys.path:
+    sys.path.insert(0, _LIB)
+import plan_reasons  # noqa: E402  # link-ok: the board and /todo share one copy of these close reasons
 
 # The action entries the feature adds, as `board/state.py`'s ACTIONS has them: a button word and the
 # sentence beside it. They join the board's table when `state` loads; there are none yet.
 ACTIONS: dict[str, tuple[str, str]] = {}
 # Where a project keeps its /todo plans, from its root.
 PLANS = (".agent-local", "plan")
-# The close reasons /todo writes on a ticket's bead: one the plan cancelled, and a spike it answered.
-# The other copy is in skills/todo/scripts/sync.py; av imports nothing from the skills folder.
-PLAN_CANCEL = "Cancelled by the plan: "
-SPIKE_ANSWERED = "Spike answered: "
+# The close reasons /todo writes on a ticket's bead, from lib's one copy: one the plan cancelled,
+# and a spike it answered. Re-exported here for the readers that know them by this module.
+PLAN_CANCEL = plan_reasons.PLAN_CANCEL
+SPIKE_ANSWERED = plan_reasons.SPIKE_ANSWERED
 
 
 def plan_cancelled(i: dict) -> bool:

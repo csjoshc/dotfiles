@@ -384,7 +384,7 @@ class RealRepoTests(unittest.TestCase):
 
     def test_bootstrap_reminder_names_missing_dt_hook(self):
         def reminder():
-            # boundary reason: bootstrap.sh itself is the thing under test
+            # link-ok: bootstrap.sh itself is the thing under test, run in a sandbox clone
             out = subprocess.run(["./bootstrap.sh", "--dry-run"], cwd=self.repo, env=self.env, text=True,
                                  stdin=subprocess.DEVNULL, capture_output=True)
             return out.stdout + out.stderr

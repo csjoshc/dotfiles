@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 from avlib import deliver, render
 from avlib.riddle import acts
-from avlib.routes import riddle, riddle_sent
+from avlib.routes import riddle
 from riddle_acts_support import ASKS, SHOWN, riddles, stored
 from riddle_browser_support import NOTE
 from riddle_routes_test import PRESS, TURN, asked, look, rewrite
@@ -304,7 +304,7 @@ def test_a_write_told_after_a_newer_one_is_not_sent(note, its_page, monkeypatch)
     # The press is written and its event not built yet when a reopen is written and told whole. The press's
     # event would bring the page the thought as it was before the reopen, so it is not sent.
     reopen = partial(asked, signed, "POST", "thought", {"id": 1, "act": "reopen"})
-    with held(monkeypatch, riddle_sent, "sent", reopen, within=10):
+    with held(monkeypatch, riddle.riddle_sent, "sent", reopen, within=10):
         assert asked(signed, "POST", "thought", PRESS)[1]["ok"]
     states = [[one["state"] for one in event["thoughts"]] for name, event in sent(told) if name == "thoughts"]
     assert states == [["open"]]
