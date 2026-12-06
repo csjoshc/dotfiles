@@ -239,9 +239,9 @@ def test_alerts_off_stays_off(board_at, page, tmp_path):
 
 
 
-def test_denied_permission_is_explained(board_at, page, tmp_path):
+def test_denied_permission_is_explained(board_at_readonly, page, tmp_path):
     _notifications(page, tmp_path, permission="denied")
-    page, seed = board_at()
+    page, seed = board_at_readonly()
     wait_for(lambda: _in_page(page, "header-notify"), "the tool")
     assert _js(page, "document.getElementById('header-notify').getAttribute('aria-disabled')") == "true"
     tip = _js(page, "document.getElementById('header-notify').ariaDescription") or ""
@@ -249,8 +249,8 @@ def test_denied_permission_is_explained(board_at, page, tmp_path):
 
 
 
-def test_the_needs_you_tool_filters_to_them(board_at, page):
-    page, seed = board_at()
+def test_the_needs_you_tool_filters_to_them(board_at_readonly, page):
+    page, seed = board_at_readonly()
     needs = _needs_you()
     wait_for(lambda: _in_page(page, "header-needs-you"), "the tool")
     page("click", "#header-needs-you")
@@ -272,8 +272,8 @@ def test_zero_needs_you_shows_no_count(board_at, page):
 
 
 
-def test_the_count_ignores_the_filter(board_at, page):
-    page, seed = board_at("state=working")
+def test_the_count_ignores_the_filter(board_at_readonly, page):
+    page, seed = board_at_readonly("state=working")
     needs = _needs_you()
     wait_for(lambda: _in_page(page, "app-header"), "the board")
     wait_for(lambda: _shown(page, needs) == [], "the filter to hide every Needs you card")
@@ -282,9 +282,9 @@ def test_the_count_ignores_the_filter(board_at, page):
 
 
 
-def test_the_first_press_asks_and_turns_alerts_on(board_at, page, tmp_path):
+def test_the_first_press_asks_and_turns_alerts_on(board_at_readonly, page, tmp_path):
     _notifications(page, tmp_path, permission="default")
-    page, seed = board_at()
+    page, seed = board_at_readonly()
     wait_for(lambda: "Alerts off" in _tool_says(page, "header-notify"), "the tool to read off")
     page("click", "#header-notify")
     wait_for(lambda: _js(page, "window.Notification.requested") == 1, "the permission request")
@@ -388,11 +388,11 @@ def test_an_answered_request_closes_its_notice(board_at, page, tmp_path):
 
 
 
-def test_the_needs_you_tool_clears_the_other_filters(board_at, page, seeded):
-    built = seeded()  # build first, so the repo's key and the epic's title are known for the address
+def test_the_needs_you_tool_clears_the_other_filters(board_at_readonly, page, read_only_seeded):
+    built = read_only_seeded()  # build first, so the repo's key and the epic's title are known for the address
     from board_seed import EPIC
 
-    page, seed = board_at(
+    page, seed = board_at_readonly(
         f"repo={built.repos[1].key}&epic={urllib.parse.quote(EPIC.lower())}&q=no-such-task"
     )
     hidden = _view(seed, "needs_you")  # in the repo the filter hides, under no epic, its title unmatched

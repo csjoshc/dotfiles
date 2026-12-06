@@ -150,8 +150,8 @@ def _reopen(page, fragment: str) -> None:
 
 
 
-def test_choosing_a_repo_narrows_the_other_facets(board_at):
-    page, seed = board_at()
+def test_choosing_a_repo_narrows_the_other_facets(board_at_readonly):
+    page, seed = board_at_readonly()
     tasks = _tasks()
     south = seed.repos[1]
     theirs = {f"card-{view['short']}" for view in tasks if view["repo"] == south.key}
@@ -182,8 +182,8 @@ def test_choosing_a_repo_narrows_the_other_facets(board_at):
         assert count is not None and int(count.group(1)) == expected[option["value"]], option
 
 
-def test_field_search_filters_and_totals_follow(board_at):
-    page, _ = board_at()
+def test_field_search_filters_and_totals_follow(board_at_readonly):
+    page, _ = board_at_readonly()
     tasks = _tasks()
     review = sorted(f"card-{view['short']}" for view in tasks if view["column"] == "in_review")
     assert review
@@ -194,8 +194,8 @@ def test_field_search_filters_and_totals_follow(board_at):
     assert _text(page, "filter-totals") == f"{len(review)} of {len(tasks)} tasks"
 
 
-def test_one_filter_serves_every_view(board_at):
-    page, _ = board_at("state=needs_you")
+def test_one_filter_serves_every_view(board_at_readonly):
+    page, _ = board_at_readonly("state=needs_you")
     tasks = _tasks()
     filtered = sorted(view["short"] for view in tasks if view["column"] == "needs_you")
     assert 0 < len(filtered) < len(tasks)
@@ -212,8 +212,8 @@ def test_one_filter_serves_every_view(board_at):
         )
 
 
-def test_zoom_scales_text_and_persists(board_at):
-    page, _ = board_at()
+def test_zoom_scales_text_and_persists(board_at_readonly):
+    page, _ = board_at_readonly()
     _loaded(page, _tasks())
     default = _root_font(page)
     try:
@@ -252,8 +252,8 @@ def test_the_theme_tool_switches_and_is_kept(board_at):
     wait_for(lambda: theme_path().exists() and theme_path().read_text().strip() == "light", "the kept theme")
 
 
-def test_every_tool_has_a_label_and_tooltip(board_at):
-    page, _ = board_at()
+def test_every_tool_has_a_label_and_tooltip(board_at_readonly):
+    page, _ = board_at_readonly()
     page("set", "viewport", "1280", "800")
     _loaded(page, _tasks())
     for control in CONTROLS:
@@ -279,8 +279,8 @@ def test_every_tool_has_a_label_and_tooltip(board_at):
         page("hover", "#av-kind")
 
 
-def test_the_switches_show_what_is_on(board_at):
-    page, _ = board_at(first_visit=True)
+def test_the_switches_show_what_is_on(board_at_readonly):
+    page, _ = board_at_readonly(first_visit=True)
     wait_for(lambda: _there(page, "app-header"), "the header")
     wait_for(lambda: _pressed(page, "group-switch-epic") == "true", "By epic pressed on a first visit")
     assert _pressed(page, "group-switch-none") == "false"
@@ -329,8 +329,8 @@ def test_the_header_stays_in_view(board_at):
         assert inside, f"{element} scrolled out of view"
 
 
-def test_the_toolbar_fits_a_phone(board_at):
-    page, _ = board_at()
+def test_the_toolbar_fits_a_phone(board_at_readonly):
+    page, _ = board_at_readonly()
     page("set", "viewport", "375", "700")
     wait_for(lambda: _there(page, "app-header"), "the header")
     controls = _js(
@@ -364,8 +364,8 @@ def test_new_task_is_off_without_a_repo(board_at, seeded):
     assert not _there(page, "new-task-dialog")
 
 
-def test_clear_filters_resets_text_and_selects(board_at):
-    page, seed = board_at()
+def test_clear_filters_resets_text_and_selects(board_at_readonly):
+    page, seed = board_at_readonly()
     tasks = _tasks()
     _loaded(page, tasks)
     _choose(page, "repo", seed.repos[1].key)
@@ -382,8 +382,8 @@ def test_clear_filters_resets_text_and_selects(board_at):
     _loaded(page, tasks)
 
 
-def test_a_filter_that_matches_nothing_reads_zero(board_at):
-    page, _ = board_at()
+def test_a_filter_that_matches_nothing_reads_zero(board_at_readonly):
+    page, _ = board_at_readonly()
     tasks = _tasks()
     _loaded(page, tasks)
     page("fill", "#filter-input", "nothing-matches-this")
@@ -391,8 +391,8 @@ def test_a_filter_that_matches_nothing_reads_zero(board_at):
     assert _text(page, "filter-totals") == f"0 of {len(tasks)} tasks"
 
 
-def test_a_chosen_value_stays_when_its_tasks_leave(board_at):
-    page, seed = board_at()
+def test_a_chosen_value_stays_when_its_tasks_leave(board_at_readonly):
+    page, seed = board_at_readonly()
     tasks = _tasks()
     south = seed.repos[1]
     theirs = [view for view in tasks if view["repo"] == south.key]
@@ -413,8 +413,8 @@ def test_a_chosen_value_stays_when_its_tasks_leave(board_at):
     assert f"repo={south.key}" in _fragment(page)
 
 
-def test_a_reload_keeps_filters_and_grouping(board_at):
-    page, seed = board_at(first_visit=True)
+def test_a_reload_keeps_filters_and_grouping(board_at_readonly):
+    page, seed = board_at_readonly(first_visit=True)
     tasks = _tasks()
     south = seed.repos[1]
     wait_for(lambda: _there(page, "app-header"), "the header")
@@ -438,8 +438,8 @@ def test_a_reload_keeps_filters_and_grouping(board_at):
     wait_for(lambda: _shown(page, "card", tasks) == shown, "the same cards after the reload")
 
 
-def test_a_huge_paste_in_the_filter_is_capped(board_at):
-    page, _ = board_at()
+def test_a_huge_paste_in_the_filter_is_capped(board_at_readonly):
+    page, _ = board_at_readonly()
     _loaded(page, _tasks())
     page("focus", "#filter-input")
     page("keyboard", "inserttext", "x" * 10_000)
@@ -450,8 +450,8 @@ def test_a_huge_paste_in_the_filter_is_capped(board_at):
     wait_for(lambda: len(page("get", "value", "#filter-input")["value"]) < len(value), "the key to answer")
 
 
-def test_the_filter_bar_scrolls_on_a_phone(board_at):
-    page, _ = board_at()
+def test_the_filter_bar_scrolls_on_a_phone(board_at_readonly):
+    page, _ = board_at_readonly()
     page("set", "viewport", "375", "700")
     wait_for(lambda: _there(page, "filter-bar"), "the filter bar")
     more = _js(
@@ -468,8 +468,8 @@ def test_the_filter_bar_scrolls_on_a_phone(board_at):
     assert inside, "the last select is not inside the window"
 
 
-def test_the_percentage_shows_and_resets(board_at):
-    page, _ = board_at()
+def test_the_percentage_shows_and_resets(board_at_readonly):
+    page, _ = board_at_readonly()
     _loaded(page, _tasks())
     default = _root_font(page)
     try:
@@ -482,8 +482,8 @@ def test_the_percentage_shows_and_resets(board_at):
         _js(page, "localStorage.removeItem('av-board-zoom')")
 
 
-def test_zoom_leaves_the_panel_alone(board_at):
-    page, _ = board_at()
+def test_zoom_leaves_the_panel_alone(board_at_readonly):
+    page, _ = board_at_readonly()
     _loaded(page, _tasks())
     was = _js(page, "getComputedStyle(document.getElementById('av-panel')).fontSize")
     try:
@@ -495,8 +495,8 @@ def test_zoom_leaves_the_panel_alone(board_at):
         _js(page, "localStorage.removeItem('av-board-zoom')")
 
 
-def test_a_picked_grouping_is_remembered_on_the_next_visit(board_at):
-    page, _ = board_at(first_visit=True)
+def test_a_picked_grouping_is_remembered_on_the_next_visit(board_at_readonly):
+    page, _ = board_at_readonly(first_visit=True)
     wait_for(lambda: _there(page, "app-header"), "the header")
     try:
         page("click", "#group-switch-none")
@@ -510,8 +510,8 @@ def test_a_picked_grouping_is_remembered_on_the_next_visit(board_at):
         _js(page, "localStorage.removeItem('av-board-group')")
 
 
-def test_an_address_that_names_a_grouping_wins_over_the_kept_pick(board_at):
-    page, _ = board_at()
+def test_an_address_that_names_a_grouping_wins_over_the_kept_pick(board_at_readonly):
+    page, _ = board_at_readonly()
     wait_for(lambda: _there(page, "app-header"), "the header")
     try:
         _js(page, "localStorage.setItem('av-board-group', 'none')")
@@ -525,8 +525,8 @@ def test_an_address_that_names_a_grouping_wins_over_the_kept_pick(board_at):
         _js(page, "localStorage.removeItem('av-board-group')")
 
 
-def test_a_kept_value_the_board_does_not_know_is_ignored(board_at):
-    page, _ = board_at()
+def test_a_kept_value_the_board_does_not_know_is_ignored(board_at_readonly):
+    page, _ = board_at_readonly()
     wait_for(lambda: _there(page, "app-header"), "the header")
     try:
         _js(page, "localStorage.setItem('av-board-group', 'neither')")
@@ -540,8 +540,8 @@ def test_a_kept_value_the_board_does_not_know_is_ignored(board_at):
         _js(page, "localStorage.removeItem('av-board-group')")
 
 
-def test_a_tool_tip_shows_over_the_header(board_at):
-    page, _ = board_at()
+def test_a_tool_tip_shows_over_the_header(board_at_readonly):
+    page, _ = board_at_readonly()
     page("set", "viewport", "375", "700")
     wait_for(lambda: _there(page, "app-header"), "the header")
     page("hover", "#view-switch-board")
@@ -556,8 +556,8 @@ def test_a_tool_tip_shows_over_the_header(board_at):
 
 
 @pytest.mark.parametrize("width", ["375", "1280"])
-def test_a_facet_menu_opens_below_and_lists_any(board_at, width):
-    page, _ = board_at()
+def test_a_facet_menu_opens_below_and_lists_any(board_at_readonly, width):
+    page, _ = board_at_readonly()
     tasks = _tasks()
     page("set", "viewport", width, "700")
     _loaded(page, tasks)
@@ -591,8 +591,8 @@ def test_a_facet_menu_opens_below_and_lists_any(board_at, width):
     assert _state(page, "state.filters.state") == ""
 
 
-def test_the_quiet_text_keeps_its_contrast(board_at):
-    page, _ = board_at()
+def test_the_quiet_text_keeps_its_contrast(board_at_readonly):
+    page, _ = board_at_readonly()
     _loaded(page, _tasks())
     page("set", "media", "dark")
     wait_for(
@@ -639,8 +639,8 @@ def test_the_quiet_text_keeps_its_contrast(board_at):
     assert ratio >= 4.5, f"the pressed switch: {ratio:.2f}"
 
 
-def test_clear_leaves_focus_on_the_filter(board_at):
-    page, _ = board_at()
+def test_clear_leaves_focus_on_the_filter(board_at_readonly):
+    page, _ = board_at_readonly()
     _loaded(page, _tasks())
     _choose(page, "state", "done")
     wait_for(lambda: _there(page, "filter-clear"), "Clear to show")

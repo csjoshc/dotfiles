@@ -5,13 +5,14 @@ and answers the page command and the seed; and `gh` / `posts` for in-memory PR v
 This file has this one writer; a test that needs another seed passes its arguments to `board_at`."""
 
 import json
+import shutil
 import sys
 import threading
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import board, core, pulls
+from avlib import board, core, pulls, registry
 from avlib.routes import shell
 
 HERE = Path(__file__).resolve().parent
@@ -99,25 +100,54 @@ def _shared_board(module_listeners, web_dist, tmp_path_factory):
                 board_seed.drop_kept_boards()
 
 
+def _reset_shared_board(state: Path, seed) -> None:
+    """Reset the shared board's state between tests: what the server kept of a board in memory, and
+    the artefacts a test's posts can leave in AV_STATE. `registry.load`/`load_pages` (registry.py),
+    `threads.Thread` (threads.py) and `passkey._credentials` (passkey.py) each read their file on
+    every call and treat a missing one as empty, and board's `_rows` cache keys on the pages file's
+    stat, so deleting them while the module's listeners run is safe. The seed repos' board pages are
+    registered again, as `board_seed.build` registered them: `board_at.signed` re-registers the hub
+    on each test, but nothing re-registers a repo. Token and link key stay."""
+    board_seed.drop_kept_boards()
+    for name in ("registry.json", "pages.json", "passkeys.json"):
+        (state / name).unlink(missing_ok=True)
+    shutil.rmtree(state / "threads", ignore_errors=True)
+    for repo in seed.repos:
+        registry.save_page(repo.key, str(board.page_path(repo.project)))
+
+
 @pytest.fixture()
 def read_only_seeded(_shared_board, av_state, monkeypatch):
-    """Restore the module's AV_STATE after the per-test state fixture and keep the browser fresh."""
+    """Restore the module's AV_STATE after the per-test state fixture, reset the shared board for
+    this test, and answer the module's one unchanged default seed. Called with seed arguments it
+    refuses: silently serving the default board for `seeded(repos=…)` or `board_at(tasks=…)` would
+    run the wrong board while looking right. A test that needs its own seed stays on `seeded`."""
     state, seed = _shared_board
     monkeypatch.setenv("AV_STATE", str(state))
-    return lambda: seed
+    _reset_shared_board(state, seed)
+
+    class ReadOnlySeeded:
+        def __call__(self, **kwargs):
+            if kwargs:
+                names = ", ".join(sorted(kwargs))
+                raise TypeError(
+                    f"the read-only seed takes no arguments ({names} given): it is the one default "
+                    "board shared by this module; use the per-test `seeded`/`board_at` for a custom seed"
+                )
+            return seed
+
+        def __getattr__(self, name):
+            return getattr(seed, name)
+
+    try:
+        yield ReadOnlySeeded()
+    finally:
+        _reset_shared_board(state, seed)
 
 
-@pytest.fixture()
-def board_at(page, seeded):
-    """`board_at(fragment="", first_visit=False, **seed)` opens the board page in this test's browser
-    at that address fragment, with `test` added so the frame's test hook is there and `now` so the page
-    reads the seed's time, and answers the
-    page command and the seed. The other arguments go to `board_seed.build` (`tasks=1000`).
-
-    A fragment that names no grouping gets `group=none`, so a test sees the plain columns its rows
-    were written for, whatever a first visit shows. `first_visit=True` adds no grouping and empties
-    the board origin's localStorage before the page's scripts run: it is the plain address in a
-    browser that keeps nothing of the board."""
+def _make_board_at(page, seeded):
+    """The `board_at` callable over `seeded`: `seeded(**seed)` builds (or answers) the seed, so the
+    per-test `seeded` takes `board_seed.build` arguments and the read-only one refuses them."""
     # A headless browser's default width can fold the header tools into More.
     page("set", "viewport", "1600", "900")
     shown: list = []
@@ -147,6 +177,28 @@ def board_at(page, seeded):
         return page, built
 
     return at
+
+
+@pytest.fixture()
+def board_at(page, seeded):
+    """`board_at(fragment="", first_visit=False, **seed)` opens the board page in this test's browser
+    at that address fragment, with `test` added so the frame's test hook is there and `now` so the page
+    reads the seed's time, and answers the
+    page command and the seed. The other arguments go to `board_seed.build` (`tasks=1000`).
+
+    A fragment that names no grouping gets `group=none`, so a test sees the plain columns its rows
+    were written for, whatever a first visit shows. `first_visit=True` adds no grouping and empties
+    the board origin's localStorage before the page's scripts run: it is the plain address in a
+    browser that keeps nothing of the board."""
+    return _make_board_at(page, seeded)
+
+
+@pytest.fixture()
+def board_at_readonly(page, read_only_seeded):
+    """`board_at` over the shared read-only seed: for the tests of a mixed file that only read the
+    default board, while their neighbours mutate a seed of their own. Seed arguments refuse, as
+    `read_only_seeded` refuses them."""
+    return _make_board_at(page, read_only_seeded)
 
 
 @pytest.fixture()
