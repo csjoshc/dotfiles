@@ -683,7 +683,9 @@ def _is_av_server(pid: int) -> bool:
     """Whether `pid` is a running `av server run` process, verified via `ps` before signaling it."""
     if pid <= 0:
         return False
-    ps = subprocess.run(["ps", "-o", "args=", "-p", str(pid)], capture_output=True, text=True, errors="replace", timeout=5)
+    # -ww: without it ps cuts a long path at the terminal's width, so a server started from one is not found.
+    ps = subprocess.run(["ps", "-ww", "-o", "args=", "-p", str(pid)], capture_output=True, text=True,
+                        errors="replace", timeout=5)
     if ps.returncode != 0:
         return False
     argv = ps.stdout.split()
