@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import urllib.parse
+from dataclasses import replace
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -105,7 +106,7 @@ def stylesheet(html: str) -> str:
 
 @pytest.mark.pure
 def test_a_riddle_page_has_the_layouts_frame_and_client():
-    made = Page(pages.doc_page("launch.md", "<p>The new search</p>", SIGNED, riddle=True, client=ENTRY))
+    made = Page(pages.doc_page("launch.md", "<p>The new search</p>", SIGNED, pages.ShellOpts(riddle_note=True, client=ENTRY)))
 
     [body] = made.named("body")
     assert body["class"].split() == ["av-body", "av-riddle"]
@@ -128,19 +129,26 @@ def test_a_riddle_page_has_the_layouts_frame_and_client():
 def test_a_plain_docs_page_has_none_of_the_layout():
     # red-first: exempt a plain doc's page already holds none of the layout; this holds it against this tree
     # alone, where it was held equal to pages.py of an older commit and so failed with any change to that page.
-    calls: list[tuple[tuple, dict]] = [
-        (("plan.md", "<h1>Plan</h1>\n", SIGNED), {}),
-        (("<b>plan</b>.md", "", "s.ig"), {"chat": False}),
-        (("plan.md", "<p>hi</p>", SIGNED, True, "dark"), {}),
-        (("plan.md", "<p>hi</p>", SIGNED), {"theme": "light"}),
+    calls: list[tuple[str, str, str, pages.ShellOpts]] = [
+        ("plan.md", "<h1>Plan</h1>\n", SIGNED, pages.ShellOpts()),
+        ("<b>plan</b>.md", "", "s.ig", pages.ShellOpts(chat=False)),
+        ("plan.md", "<p>hi</p>", SIGNED, pages.ShellOpts(chat=True, theme="dark")),
+        ("plan.md", "<p>hi</p>", SIGNED, pages.ShellOpts(theme="light")),
     ]
     # A doc that is said to be no riddle note. A client is the layout's alone: a plain doc's page has none of
     # it, built or not.
-    plain: list[dict] = [{"riddle": False}, {"riddle": False, "client": None}, {"riddle": False, "client": ENTRY}]
-    for args, more in calls:
-        was = pages.doc_page(*args, **more)
-        assert was.startswith("<!doctype html>") and args[1] in was
-        assert [pages.doc_page(*args, **(more | layout)) == was for layout in plain] == [True] * 3
+    plain: list[pages.ShellOpts] = [
+        pages.ShellOpts(riddle_note=False),
+        pages.ShellOpts(riddle_note=False, client=None),
+        pages.ShellOpts(riddle_note=False, client=ENTRY),
+    ]
+    for title, body, signed, base in calls:
+        was = pages.doc_page(title, body, signed, base)
+        assert was.startswith("<!doctype html>") and body in was
+        assert [
+            pages.doc_page(title, body, signed, replace(base, riddle_note=layout.riddle_note, client=layout.client)) == was
+            for layout in plain
+        ] == [True] * 3
         # None of the layout's regions, and nothing of the built client.
         assert [one for one in Page(was).frame() if one[1].startswith("rd-")] == []
         assert "/web/" not in was
@@ -151,7 +159,7 @@ def test_a_plain_docs_page_has_none_of_the_layout():
 def test_the_frame_quotes_what_it_is_given():
     signed = '1f"0e<x>/.5 ig'
     client = {"file": 'assets/ri"ddle <1>&#.js', "css": ["assets/a'b?.css"]}
-    html = pages.doc_page("<b>launch</b> & co.md", "<p>hi</p>", signed, riddle=True, client=client)
+    html = pages.doc_page("<b>launch</b> & co.md", "<p>hi</p>", signed, pages.ShellOpts(riddle_note=True, client=client))
     made = Page(html)
 
     # Each part of an address is percent-quoted, a name with its slashes kept: read back, it is the name given.
@@ -167,7 +175,7 @@ def test_the_frame_quotes_what_it_is_given():
 
 @pytest.mark.pure
 def test_with_no_built_client_the_note_still_reads():
-    html = pages.doc_page("launch.md", "<p>The new search is faster.</p>", SIGNED, riddle=True)
+    html = pages.doc_page("launch.md", "<p>The new search is faster.</p>", SIGNED, pages.ShellOpts(riddle_note=True))
     made = Page(html)
 
     assert made.named("link") == [] and "/web/" not in html
@@ -299,7 +307,7 @@ def test_the_server_sends_the_layout_for_a_riddle_note_alone(servers, tmp_path, 
     # Any other doc is served the page a doc always had: no class, no region, no tag of the layout.
     for doc in (plain, outside):
         signed, html = served(doc)
-        assert html == pages.doc_page(doc.name, render.render_markdown(doc), signed, rev=edit.read(doc)["rev"])
+        assert html == pages.doc_page(doc.name, render.render_markdown(doc), signed, pages.ShellOpts(rev=edit.read(doc)["rev"]))
         assert "av-riddle" not in html and 'id="rd-' not in html and "/web/" not in html
 
     # With no client built, the note's page says so in the margin and loads nothing of the layout.
@@ -353,8 +361,8 @@ def test_a_docs_page_is_served_the_built_clients_files(servers, tmp_path, monkey
 
 @pytest.mark.pure
 def test_the_side_panel_is_not_shown_on_a_riddle_page():
-    plain = stylesheet(pages.doc_page("launch.md", "", SIGNED))
-    sheet = stylesheet(pages.doc_page("launch.md", "", SIGNED, riddle=True))
+    plain = stylesheet(pages.doc_page("launch.md", "", SIGNED, pages.ShellOpts()))
+    sheet = stylesheet(pages.doc_page("launch.md", "", SIGNED, pages.ShellOpts(riddle_note=True)))
 
     # The shell's stylesheet and what a riddle note's page adds to it, each rule for such a page alone.
     assert sheet.startswith(plain) and ".av-riddle" not in plain

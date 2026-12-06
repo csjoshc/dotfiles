@@ -24,7 +24,7 @@ def themes(css: str) -> list[dict[str, str]]:
 def shell_rules() -> list[tuple[str, dict[str, str]]]:
     """Each rule of the shell's stylesheet, as (selector, its declarations). A rule inside a media
     query reads as the rule it is; comments are dropped."""
-    [css] = re.findall(r"<style>(.*?)</style>", pages.doc_page("t", "", "s.ig"), re.DOTALL)
+    [css] = re.findall(r"<style>(.*?)</style>", pages.doc_page("t", "", "s.ig", pages.ShellOpts()), re.DOTALL)
     rules = re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL))
     return [
         (" ".join(selector.split()), dict(re.findall(r"([\w-]+)\s*:\s*([^;]+?)\s*(?:;|$)", body)))

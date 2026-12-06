@@ -31,9 +31,9 @@ def sections(html: str) -> list[str]:
 
 def test_the_panel_has_no_board_sections():
     shells = {
-        "an HTML page": pages.framed_page("report.html", ADDRESS, "s.ig"),
-        "an app": pages.framed_page("app", ADDRESS, "s.ig", app=True),
-        "a doc": pages.doc_page("t", "<p>hi</p>", "s.ig"),
+        "an HTML page": pages.framed_page("report.html", ADDRESS, "s.ig", pages.ShellOpts()),
+        "an app": pages.framed_page("app", ADDRESS, "s.ig", pages.ShellOpts(app=True)),
+        "a doc": pages.doc_page("t", "<p>hi</p>", "s.ig", pages.ShellOpts()),
         "the board": pages.board_page("s.ig", "", {"file": "assets/index.js"}),
     }
     for what, html in shells.items():
