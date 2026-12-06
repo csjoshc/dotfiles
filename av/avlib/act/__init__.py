@@ -65,7 +65,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from avlib import board
+from avlib import acp, board
 from avlib.act import autocontinue, behind, hooks, owed, plans, review, sent, takeback
 from avlib.act.cancelling import cancel, cancel_plan, reopen
 from avlib.act.handoff import hand_off
@@ -80,7 +80,7 @@ from avlib.act.lifecycle import (
     stop,
     try_again,
 )
-from avlib.act.messages import DETAILS_CAP, TITLE_CAP, answer, create, create_plan, reply, view_changes
+from avlib.act.messages import DETAILS_CAP, TITLE_CAP, answer, create, reply, view_changes
 from avlib.act.press import (
     NOT_OPEN,
     SAID_CAP,
@@ -213,6 +213,13 @@ _RUN: dict[str, Callable[[Path, dict, dict, Press], Answer]] = {
     "terminal": hand_off,
     "review": review.request_review,
 }
+
+def create_plan() -> dict:
+    """What the panel's New task section shows: every harness of acp's table with why it cannot start here ("" when
+    it can), the default one, and the caps of the title and the details. Reads, and runs nothing."""
+    harnesses = [{"name": name, "available": row.available()} for name, row in acp.HARNESSES.items()]
+    return {"harnesses": harnesses, "default": board.DEFAULT_HARNESS, "caps": {"title": TITLE_CAP, "details": DETAILS_CAP}}
+
 
 # The listeners of each moment hooks.py tells, in the order they are told. Each list is filled in place: hooks
 # tells whatever its list holds when the moment comes.

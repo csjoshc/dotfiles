@@ -61,7 +61,7 @@ from avlib.acp.client import (
     _listen,
     project_key,
 )
-from avlib.acp.harnesses import HARNESSES, UNPROVEN, Harness
+from avlib.acp.harnesses import DEFAULT_HARNESS, HARNESSES, UNPROVEN, Harness
 from avlib.acp.permissions import card
 
 # What other code reads as `acp.<name>`: the public names defined below, and those the modules of this
@@ -71,6 +71,7 @@ __all__ = [
     "AgentSpec",
     "CANCEL_WAIT",
     "Callbacks",
+    "DEFAULT_HARNESS",
     "HARNESSES",
     "Harness",
     "Refusal",
