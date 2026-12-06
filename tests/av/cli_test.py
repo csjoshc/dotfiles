@@ -358,7 +358,7 @@ def test_server_stop_signals_genuine_av_server_pid(monkeypatch, capsys, line):
     assert killed == [(54321, 15)]
     assert not pidfile.exists()
     assert capsys.readouterr().out == "stopped\n"
-    assert seen_kwargs[0]["cmd"] == ["ps", "-o", "args=", "-p", "54321"]
+    assert seen_kwargs[0]["cmd"] == ["ps", "-ww", "-o", "args=", "-p", "54321"]
     assert seen_kwargs[0]["timeout"] == 5
 
 

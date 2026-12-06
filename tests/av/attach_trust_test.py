@@ -151,8 +151,11 @@ def test_a_window_for_an_unknown_link_asks_inside_it(desk, tmp_path, monkeypatch
     assert desk.runner.calls[0][:5] == [desk.emulator, "-e", "sh", "-c", helper.ASK]
     assert logged(desk) == [["local", "linux", "codex", "0199aaaa"]]
     for typed in ("n\n", "\n", "yes\n", ""):
+        # A line the question is too narrow for folds at a space; the words it shows are the same.
         shown = window(typed)
-        assert "  folder" in shown and str(folder).replace(" ", "") in "".join(shown.split()) and f"codex resume {SESSION}" in shown, typed
+        line = "".join(shown.split())
+        assert "  folder" in shown and str(folder).replace(" ", "") in line, typed
+        assert f"codex resume {SESSION}".replace(" ", "") in line, typed
         assert not out.exists(), typed
     assert logged(desk)[1:] == [["local", "declined", "codex", "0199aaaa"]] * 4
     window("y\n")

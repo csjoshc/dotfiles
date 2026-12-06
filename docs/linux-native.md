@@ -119,6 +119,10 @@ The Markdown scenarios also need `cmark-gfm`.
 uv run playwright install --with-deps --only-shell chromium
 ```
 
+Chromium's sandbox needs unprivileged user namespaces, which Ubuntu 23.10+ denies while `kernel.apparmor_restrict_unprivileged_userns` is `1`.
+Give the Playwright Chromium and the headless shell an unconfined profile in `/etc/apparmor.d/` with `userns,` in it, then load it with `sudo apparmor_parser -r <file>`.
+Without one, Chrome exits with `No usable sandbox`.
+
 Run the board journeys while editing, then run the full browser directory before publishing a browser change.
 Each pytest worker launches a browser, so use one worker on the Pi.
 
