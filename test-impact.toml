@@ -42,8 +42,10 @@ PYTHONPYCACHEPREFIX = "{scratch}/pyc"
 "tests/repo/windows_reach_test.py" = ["./"]
 
 # The browser proof a pushed commit or managed merge candidate with av/web/src changes needs. Both gates
-# read it through impact.board_smoke; the merge one requires a passing log for the candidate tree, nothing skipped.
+# read board_source and board_smoke through impact, from the candidate or pushed tree's own file here;
+# the merge one requires a passing log for the candidate tree, nothing skipped.
 [managed_merge]
+board_source = "av/web/src/"
 board_smoke = ["uv", "run", "pytest", "-q", "-n", "4", "tests/av/board_ui", "-m", "board_smoke"]
 
 [[unit]]

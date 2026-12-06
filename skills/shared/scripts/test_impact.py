@@ -35,6 +35,25 @@ FILES = {
 }
 
 
+@pytest.mark.pure
+def test_board_gate_keys_come_from_the_managed_merge_toml(tmp_path):
+    (tmp_path / impact.CONFIG).write_text(
+        '[managed_merge]\nboard_source = "web/"\nboard_smoke = ["smoke", "-q"]\n')
+
+    assert impact.board_source(tmp_path) == "web/"
+    assert impact.board_smoke(tmp_path) == ["smoke", "-q"]
+
+
+@pytest.mark.pure
+def test_board_gate_keys_refuse_when_the_toml_names_none(tmp_path):
+    (tmp_path / impact.CONFIG).write_text("jobs = 2\n")
+
+    with pytest.raises(ValueError, match=r"\[managed_merge\] board_smoke is missing"):
+        impact.board_smoke(tmp_path)
+    with pytest.raises(ValueError, match=r"\[managed_merge\] board_source is missing"):
+        impact.board_source(tmp_path)
+
+
 class Repo(Path):
     """A checkout whose edits land 0.4 s in the past. impact's sync() sleeps until a copied file is out
     of git's racy-index window, and copy2 keeps the mtime, so an edit costs the unit a 0.7 s wait."""

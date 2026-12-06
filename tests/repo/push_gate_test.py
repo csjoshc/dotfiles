@@ -63,7 +63,8 @@ def test_no_log_covers_a_stale_unit(tmp_path, unit, touches_board):
 
     def check(stale):
         return push_gate.check(BRANCH, tmp_path, {SHA: TREE}.__getitem__, lambda _: "", lambda _: stale,
-                               touches_board=lambda _: touches_board)
+                               touches_board=lambda _: touches_board,
+                               smoke_of=lambda _: BOARD_UI.split(), source_of=lambda _: "av/web/src/")
 
     error = check({unit: []})
     assert "impact.py run" in error and unit in error
@@ -269,7 +270,10 @@ def test_the_board_smoke_tier_keeps_a_journey():
 
 
 def commit_units(root: Path) -> str:
-    (root / "test-impact.toml").write_text('[[unit]]\nname = "content"\nrun = "grep -q content file.txt"\n')
+    (root / "test-impact.toml").write_text(
+        '[managed_merge]\nboard_source = "av/web/src/"\n'
+        'board_smoke = ["uv", "run", "pytest", "-q", "-n", "4", "tests/av/board_ui", "-m", "board_smoke"]\n'
+        '[[unit]]\nname = "content"\nrun = "grep -q content file.txt"\n')
     git_in(root, "add", "-A")
     git_in(root, "commit", "-qm", "units")
     return git_in(root, "rev-parse", "HEAD")
@@ -381,7 +385,8 @@ def test_the_board_smoke_command_comes_from_the_pushed_tree(passing_repo, capsys
     board_source.parent.mkdir(parents=True)
     board_source.write_text("export {};\n")
     (root / "test-impact.toml").write_text(
-        '[managed_merge]\nboard_smoke = ["pytest", "-q", "tests/av/board_ui", "-m", "board_smoke"]\n'
+        '[managed_merge]\nboard_source = "av/web/src/"\n'
+        'board_smoke = ["pytest", "-q", "tests/av/board_ui", "-m", "board_smoke"]\n'
         '[[unit]]\nname = "content"\nrun = "grep -q content file.txt"\n')
     git_in(root, "add", "-A")
     git_in(root, "commit", "-qm", "board source")
@@ -396,7 +401,8 @@ def test_the_board_smoke_command_comes_from_the_pushed_tree(passing_repo, capsys
 
 def board_gate(root: Path, allowlist: str = LISTED) -> str:
     return push_gate.check(BRANCH, root, {SHA: TREE}.__getitem__, lambda sha: allowlist, lambda sha: {},
-                           today=lambda: TODAY, touches_board=lambda sha: True)
+                           today=lambda: TODAY, touches_board=lambda sha: True,
+                           smoke_of=lambda sha: BOARD_UI.split(), source_of=lambda sha: "av/web/src/")
 
 
 @pytest.mark.pure

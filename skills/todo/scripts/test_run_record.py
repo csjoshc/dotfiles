@@ -2,13 +2,11 @@
 /todo ticket, so the board shows the drive's agent.
 
 On records built by hand and the tracker in fake_beads.py: no Git, no process, but for the last test,
-which writes the record on the installed `bd` as test_beads.py does for the other steps. One test
-holds the record's key names to the board's own in the av module that owns them: they are copied into
-beads.py, which may not import av, and this file is what fails when the copies drift.
+which writes the record on the installed `bd` as test_beads.py does for the other steps. The record's
+key names are lib/run_record.py's one copy, which beads.py and the board both load.
 """
 
 import importlib
-import importlib.util
 import json
 import shutil
 import subprocess
@@ -132,35 +130,6 @@ def test_a_refused_run_step_only_warns(root, bd, monkeypatch, capsys):
     assert held_bead["status"] == "in_progress" and "av_driver" not in held_bead.get("metadata", {})
     assert capsys.readouterr().err.splitlines() == [
         "todo: warning: A: bead step 'record_run' did not happen: Error: the tracker is full"]
-
-
-@pytest.mark.pure
-def test_the_records_key_names_are_the_boards(monkeypatch):
-    path = Path(__file__).resolve().parents[3] / "av/avlib/runs.py"  # link-ok: the names are av's; this test is the check the copy stays equal
-    # runs.py is a module of its package and imports avlib.core: the repo's av folder goes first on
-    # the import path for this load alone, and sys.path and sys.modules are left as found. The load
-    # adds avlib's modules, so each name it added is dropped again, whatever it imported.
-    monkeypatch.syspath_prepend(str(path.parent.parent))
-    before = set(sys.modules)
-    try:
-        spec = importlib.util.spec_from_file_location("av_runs", path)
-        assert spec is not None and spec.loader is not None
-        runs = importlib.util.module_from_spec(spec)
-        # Dataclasses resolve string annotations through the module registry.
-        with monkeypatch.context() as importing:
-            importing.setitem(sys.modules, spec.name, runs)
-            spec.loader.exec_module(runs)
-    finally:
-        for name in set(sys.modules) - before:
-            if name == "avlib" or name.startswith("avlib."):
-                del sys.modules[name]
-
-    assert (beads_steps.RUN_KEYS, beads_steps.DRIVER, beads_steps.TODO_DRIVE) == (
-        runs.RUN_KEYS, runs.DRIVER, runs.TODO_DRIVE)
-    # red-first: exempt preservation pin - the cleanup above is unchanged; its check sits in the test
-    # that loads, so it holds in any order or worker: no later test imports what this load made importable.
-    # Earlier tests in the same run may have imported avlib themselves; only what this load added is checked.
-    assert "avlib" not in set(sys.modules) - before
 
 
 def exported(text: str) -> list[dict]:
