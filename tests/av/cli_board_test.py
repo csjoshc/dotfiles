@@ -96,6 +96,34 @@ def test_av_task_show_a_missing_task_is_refused(surfaces, monkeypatch, capsys):
     assert answer["ok"] is False and answer["kind"] == "missing" and "t-9" in answer["said"]
 
 
+def test_av_task_list_a_non_object_export_line_is_a_failure_object(surfaces, monkeypatch, capsys):
+    cli = _tasks(surfaces, monkeypatch, ["not an object"])
+
+    with pytest.raises(SystemExit) as stopped:
+        cli("task", "list", "--json")
+
+    assert stopped.value.code == 1
+    shown = capsys.readouterr().out
+    answer = json.loads(shown)
+    assert answer["ok"] is False and answer["kind"] == "failure" and shown.count("\n") == 1
+
+
+def test_av_task_list_a_snapshot_failure_is_a_failure_object(surfaces, monkeypatch, capsys):
+    cli = _tasks(surfaces, monkeypatch)
+
+    def broken(_repos):
+        raise KeyError("id")
+
+    monkeypatch.setattr(av.views, "snapshot", broken)
+    with pytest.raises(SystemExit) as stopped:
+        cli("task", "list", "--json")
+
+    assert stopped.value.code == 1
+    shown = capsys.readouterr().out
+    answer = json.loads(shown)
+    assert answer["ok"] is False and answer["kind"] == "failure" and shown.count("\n") == 1
+
+
 def test_tb_json_contract_unchanged(surfaces, monkeypatch, capsys):
     """The tb one-object stdout contract after the task command joins the parser."""
     cli, _record, tmp = surfaces

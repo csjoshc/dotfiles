@@ -806,11 +806,11 @@ def cmd_task(args: argparse.Namespace) -> None:
     project = Path(top)
     try:
         got = board.collect(project)
-    except (OSError, ValueError, KeyError, TypeError) as e:
+        if got is None:
+            _task_end(1, {"ok": False, "kind": "failure", "said": f"the tracker of {project} gave no answer"}, args.json)
+        snap = views.snapshot([("repo", project.name, got[1])])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         _task_end(1, {"ok": False, "kind": "failure", "said": f"the board of {project} could not be read: {e}"}, args.json)
-    if got is None:
-        _task_end(1, {"ok": False, "kind": "failure", "said": f"the tracker of {project} gave no answer"}, args.json)
-    snap = views.snapshot([("repo", project.name, got[1])])
     if args.action == "show":
         task = next((t for t in snap["tasks"] if t["id"] == args.id), None)
         if task is None:
