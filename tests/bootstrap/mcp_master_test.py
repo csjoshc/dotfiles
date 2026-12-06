@@ -1,8 +1,8 @@
-"""The private MCP master: lib/shell/mcp_seed.py in-process, then two bootstrap.sh runs for its wiring.  # link-ok: base package owns the shared shell library
+"""The private MCP master, in-process, then two bootstrap.sh runs for its wiring.
 
 In the sandbox copy, mcp_sync.py is a stub that records its argv, and conftest.py's skillshare stub
 records what utils/lib/skills.sh asks of it. Nothing real is touched.
-"""
+The module under test is lib/shell/mcp_seed.py."""  # link-ok: base package owns the shared shell library
 
 import importlib.util
 import json

@@ -1,7 +1,7 @@
-"""The modern-web-guidance release mwg_status wants (MWG_VERSION in lib/shell/common.sh), for a stub of the CLI.  link-ok: the version pin lives in the shared shell library
+"""The modern-web-guidance release mwg_status wants: the pinned version, for a stub of the CLI.
 
 Every seeded home needs one: without it the modern-web-guidance component reports drift.
-"""
+The pin is MWG_VERSION in lib/shell/common.sh."""  # link-ok: the version pin lives in the shared shell library
 import re
 from pathlib import Path
 
