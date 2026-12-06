@@ -578,16 +578,20 @@ class EntryPoint(unittest.TestCase):
         (self.repo / "bootstrap-wsl.sh").write_bytes((REPO / "bootstrap-wsl.sh").read_bytes())
         (self.repo / "linux/wsl/packages.sh").write_text('wsl_platform() { :; }\nwsl_install_packages() { echo packages; return "${PACKAGE_EXIT:-0}"; }\nwsl_status_packages() { echo package-status; return "${PACKAGE_EXIT:-0}"; }\n')
         (self.repo / "linux/wsl/config.sh").write_text('echo config-loaded\nwsl_configure() { echo configure; }\ndt_record() { echo record; }\n'
-            # bootstrap-wsl.sh links qwen-38 then runs apply.py and `qwen-38 auto-up`; stub them all quiet.
+            # bootstrap-wsl.sh links qwen-38 then runs harness-apply and `qwen-38 auto-up`; stub them all quiet.
             'link_to() { mkdir -p "$(dirname "$2")"; printf "#!/bin/sh\\nexit 0\\n" > "$2"; chmod +x "$2"; }\n')
-        (self.repo / "harness").mkdir()
-        (self.repo / "harness/apply.py").write_text("# stub: exit 0\n")
         self.home = self.repo / "home"
         self.home.mkdir()
+        # bootstrap-wsl.sh runs harness-apply by its installed name after wsl_configure; stub it on PATH.
+        installed = self.home / ".local/bin/harness-apply"
+        installed.parent.mkdir(parents=True)
+        installed.write_text("#!/bin/sh\nexit 0\n")
+        installed.chmod(0o755)
 
     def invoke(self, *args, **env):
+        path = str(self.home / ".local/bin") + ":" + os.environ["PATH"]
         return subprocess.run(["bash", str(self.repo / "bootstrap-wsl.sh"), *args],
-                              env=dict(os.environ, HOME=str(self.home), **env), capture_output=True, text=True)
+                              env=dict(os.environ, HOME=str(self.home), PATH=path, **env), capture_output=True, text=True)
 
     def test_packages_before_config(self):
         result = self.invoke()

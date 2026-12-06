@@ -46,6 +46,12 @@ linux_configure_shared() {
     claude.safety codex.safety devin.safety opencode.safety omp.safety claude.lint codex.lint devin.lint omp.lint opencode.lint
   )
   [[ $profile == linux ]] || parts+=(omp.herdr)
-  python3 "$REPO/harness/apply.py" "${args[@]}" "${parts[@]}" || return
+  # The base links land before this runs (native_linux_setup, wsl_configure_base), so the installed
+  # name is this checkout's apply.py; a dry run installs no links, so it echoes like dt_record.
+  if (( DRY )); then
+    echo "[dry-run] harness-apply ${args[*]} ${parts[*]}"
+  else
+    harness-apply "${args[@]}" "${parts[@]}" || return
+  fi
   linux_agent_sync "$profile" || return
 }

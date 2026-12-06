@@ -154,10 +154,6 @@ linux_command() { [[ $1 == cc-safety-net ]]; }
 guard_install() { echo guard-install; }
 mwg_install() { echo mwg-install; }
 guard_rules_sync() { echo guard-rules; }
-python3() {
-  [[ $* == *"--profile wsl --stamp test --dry-run"* ]] || return 88
-  echo harness
-}
 linux_agent_sync() { echo skill-sync; }
 wsl_agent_hooks() { echo wsl-notifications; }
 linux_freebuff_build() { echo freebuff; }
@@ -174,7 +170,14 @@ fi
 
         linux = run("linux/lib/config.sh")
         self.assertEqual(linux.returncode, 0, linux.stdout + linux.stderr)
-        shared = ["packs", "guard-install", "mwg-install", "guard-rules", "harness", "skill-sync"]
+        # A dry run installs no base links, so linux_configure_shared echoes its harness-apply call
+        # instead of running it (dt_record's pattern in utils/lib/common.sh).
+        shared = ["packs", "guard-install", "mwg-install", "guard-rules",
+                  "[dry-run] harness-apply --profile wsl --stamp test --dry-run claude.gate claude.deny "
+                  "devin.deny codex.gate devin.gate opencode.gate opencode.permissions omp.gate omp.defaults "
+                  "claude.safety codex.safety devin.safety opencode.safety omp.safety claude.lint codex.lint "
+                  "devin.lint omp.lint opencode.lint omp.herdr",
+                  "skill-sync"]
         self.assertEqual(linux.stdout.splitlines(), shared)
 
         wsl = run("linux/wsl/config.sh")
@@ -208,8 +211,9 @@ fi
     def test_fresh_home_gets_gates_and_denies_without_notification_hooks(self):
         result = self.run_setup("--no-packages", "--no-sync")
         self.assertEqual(result.returncode, 0, result.stderr)
+        # Through the link run_setup installed in this fake home: it resolves to this checkout's apply.py.
         checked = subprocess.run(
-            ["python3", str(ROOT / "harness/apply.py"), "--profile", "wsl", "--check",
+            [str(self.home / ".local/bin/harness-apply"), "--profile", "wsl", "--check",
              "claude.gate", "claude.deny", "devin.deny", "codex.gate", "devin.gate", "opencode.gate",
              "opencode.permissions", "omp.gate", "claude.lint", "devin.lint", "omp.lint", "opencode.lint"],
             env=self.env, capture_output=True, text=True)
@@ -370,7 +374,7 @@ fi
         result = self.run_setup("--no-packages", "--no-sync")
         self.assertEqual(result.returncode, 0, result.stderr)
         checked = subprocess.run(
-            ["python3", str(ROOT / "harness/apply.py"), "--profile", "wsl", "--check",
+            [str(self.home / ".local/bin/harness-apply"), "--profile", "wsl", "--check",
              "claude.gate"],
             env=self.env, capture_output=True, text=True)
         self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)

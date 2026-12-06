@@ -54,9 +54,14 @@ if ((LOCAL_LLM)); then
 fi
 
 # Client providers are available on every WSL bootstrap; auto-up starts an installed local model.
+# The base links landed in wsl_configure above, so the installed name is this checkout's apply.py.
 args=(--profile wsl --stamp "$STAMP" opencode.provider codex.provider omp.provider)
 ((DRY)) && args+=(--dry-run)
-python3 "$REPO/harness/apply.py" "${args[@]}" || INCOMPLETE=1
+if ((DRY)); then
+  echo "[dry-run] harness-apply ${args[*]}"
+else
+  harness-apply "${args[@]}" || INCOMPLETE=1
+fi
 if ((DRY)); then echo '[dry-run] start inference only when model files are present'
 else
   "$HOME/.local/bin/qwen-38" auto-up || INCOMPLETE=1
