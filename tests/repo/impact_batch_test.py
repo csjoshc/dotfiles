@@ -1,0 +1,202 @@
+"""The av files whose tests start a server are the ones test-impact.toml runs solo, not batched.
+
+Batched, impact.py credits a chunk's reads to every file in it, so a server file's stack would
+rerun its batch mates; recomputing the set from fixture params keeps the solo list honest.
+"""
+
+import ast
+import sys
+import tomllib
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "skills/shared/scripts"))
+import impact  # noqa: E402
+
+pytestmark = pytest.mark.pure
+
+# Fixtures that start (or serve through) an av server; a test reaching one is solo.
+BASE = {"servers", "listeners", "module_listeners", "av_server", "read_only_seeded", "riddle_server"}
+EXCLUDED = {"e2e", "timing"}
+# The one av wrapper with no top unit: it aggregates the Vitest riddle files and runs in the full
+# suite; skills/shared/scripts/test_impact.py pins it the same way.
+WRAPPER = "tests/av/riddle/riddle_components_test.py"
+
+
+def _params(node: ast.FunctionDef | ast.AsyncFunctionDef) -> list[str]:
+    return [arg.arg for arg in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)]
+
+
+def _marks(node: ast.AST) -> set[str]:
+    return {hit.attr for hit in ast.walk(node)
+            if isinstance(hit, ast.Attribute) and isinstance(hit.value, ast.Attribute) and hit.value.attr == "mark"}
+
+
+def _fixtures(tree: ast.Module) -> dict[str, list[str]]:
+    found: dict[str, list[str]] = {}
+    for node in tree.body:
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for decorator in node.decorator_list:
+            func = decorator.func if isinstance(decorator, ast.Call) else decorator
+            if not ((isinstance(func, ast.Attribute) and func.attr == "fixture")
+                    or (isinstance(func, ast.Name) and func.id == "fixture")):
+                continue
+            name = node.name
+            if isinstance(decorator, ast.Call):
+                for keyword in decorator.keywords:
+                    if keyword.arg == "name" and isinstance(keyword.value, ast.Constant) \
+                            and isinstance(keyword.value.value, str):
+                        name = keyword.value.value
+            found[name] = _params(node)
+            break
+    return found
+
+
+def _plugin_fixtures(path: Path, tree: ast.Module, av: Path,
+                     cache: dict[Path, dict[str, list[str]]]) -> dict[str, list[str]]:
+    # A test file takes a support module's fixtures by naming it in `pytest_plugins` (the riddle
+    # files' `riddle_browser_support`); resolution here is same folder, else the one under tests/av.
+    found: dict[str, list[str]] = {}
+    for node in tree.body:
+        if not (isinstance(node, ast.Assign)
+                and any(isinstance(target, ast.Name) and target.id == "pytest_plugins" for target in node.targets)):
+            continue
+        for hit in ast.walk(node.value):
+            if not (isinstance(hit, ast.Constant) and isinstance(hit.value, str)):
+                continue
+            module = hit.value.rsplit(".", 1)[-1]
+            candidates = [path.parent / f"{module}.py"]
+            if not candidates[0].exists():
+                candidates = sorted(av.rglob(f"{module}.py"))
+            if candidates:
+                resolved = candidates[0]
+                cache.setdefault(resolved, _fixtures(ast.parse(resolved.read_text())))
+                found.update(cache[resolved])
+    return found
+
+
+def _hook_excludes(tree: ast.Module) -> bool:
+    # board_ui/conftest.py marks its folder's tests e2e in this hook.
+    return any(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+               and node.name == "pytest_collection_modifyitems" and _marks(node) & EXCLUDED
+               for node in ast.walk(tree))
+
+
+def _conftests(av: Path) -> tuple[dict[Path, dict[str, list[str]]], set[Path]]:
+    found: dict[Path, dict[str, list[str]]] = {}
+    excluded: set[Path] = set()
+    for conftest in sorted(av.rglob("conftest.py")):
+        tree = ast.parse(conftest.read_text())
+        found[conftest.parent] = _fixtures(tree)
+        if _hook_excludes(tree):
+            excluded.add(conftest.parent)
+    return found, excluded
+
+
+def _module_excluded(tree: ast.Module) -> bool:
+    values = [node.value for node in tree.body
+              if isinstance(node, ast.Assign)
+              and any(isinstance(target, ast.Name) and target.id == "pytestmark" for target in node.targets)]
+    return bool(set().union(*(_marks(value) for value in values)) & EXCLUDED)
+
+
+def _visible(path: Path, tree: ast.Module, av: Path, conftests: dict[Path, dict[str, list[str]]],
+             cache: dict[Path, dict[str, list[str]]]) -> dict[str, list[str]]:
+    # Farthest conftest to nearest, then this file's pytest_plugins, then its own definitions,
+    # which shadow every name they reuse (a local `listeners` is not BASE's).
+    visible: dict[str, list[str]] = {}
+    folder = av
+    folders = [av]
+    for part in path.parent.relative_to(av).parts:
+        folder = folder / part
+        folders.append(folder)
+    for folder in folders:
+        visible.update(conftests.get(folder, {}))
+    visible.update(_plugin_fixtures(path, tree, av, cache))
+    visible.update(_fixtures(tree))
+    return visible
+
+
+def _tests(tree: ast.Module) -> Iterator[ast.FunctionDef | ast.AsyncFunctionDef]:
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_") \
+                and not any(_marks(decorator) & EXCLUDED for decorator in node.decorator_list):
+            yield node
+
+
+def _reaches(node: ast.FunctionDef | ast.AsyncFunctionDef, visible: dict[str, list[str]], by_text: bool) -> bool:
+    if by_text:
+        return True
+    seen: set[str] = set()
+    stack = _params(node)
+    while stack:
+        name = stack.pop()
+        if name not in seen:
+            seen.add(name)
+            stack.extend(visible.get(name, ()))
+    return bool(seen & BASE)
+
+
+def server_starting(root: Path) -> set[str]:
+    """The tests/av files with a non-e2e/non-timing test whose fixture closure reaches a BASE fixture."""
+    av = root / "tests" / "av"
+    if not av.is_dir():
+        return set()
+    conftests, directory_excluded = _conftests(av)
+    cache: dict[Path, dict[str, list[str]]] = {}
+    solo: set[str] = set()
+    for path in sorted(av.rglob("*_test.py")):
+        if any(parent in directory_excluded for parent in path.parents):
+            continue
+        text = path.read_text()
+        tree = ast.parse(text)
+        if _module_excluded(tree):
+            continue
+        visible = _visible(path, tree, av, conftests, cache)
+        # restart_test.py starts the server as a subprocess, with no server fixture to reach.
+        by_text = '"server", "run"' in text
+        if any(_reaches(node, visible, by_text) for node in _tests(tree)):
+            solo.add(path.relative_to(root).as_posix())
+    return solo
+
+
+def test_the_solo_av_unit_is_exactly_the_server_starting_files():
+    config = tomllib.loads((ROOT / "test-impact.toml").read_text())
+    units = config.get("unit", [])
+    batches = [unit for unit in units if unit.get("batch")]
+    assert len(batches) == 1
+    solos = [unit for unit in units if not unit.get("batch") and "tests/av/server_test.py" in unit.get("files", [])]
+    assert len(solos) == 1, "one non-batch unit must name tests/av/server_test.py (the solo av unit)"
+    solo = set(solos[0]["files"])
+    computed = server_starting(ROOT)
+    assert computed == solo, (f"add to the solo unit: {sorted(computed - solo)}; "
+                              f"remove from the solo unit: {sorted(solo - computed)}")
+    not_excluded = solo - set(batches[0].get("exclude", ()))
+    assert not not_excluded, f"solo files not excluded from the batch unit: {sorted(not_excluded)}"
+    av_files = sorted(path.relative_to(ROOT).as_posix() for path in (ROOT / "tests" / "av").rglob("*_test.py"))
+    counts = {name: 0 for name in av_files}
+    for unit in units:
+        if unit.get("inside") is not None or "files" not in unit:
+            continue
+        for name in av_files:
+            if any(impact.match(name, glob) for glob in unit["files"]) \
+                    and not any(impact.match(name, glob) for glob in unit.get("exclude", ())):
+                counts[name] += 1
+    wrong = {name: count for name, count in counts.items() if count != (0 if name == WRAPPER else 1)}
+    assert not wrong, f"av files not in exactly one top unit (the wrapper exempt): {wrong}"
+
+
+def test_a_new_file_using_a_server_fixture_would_be_solo(tmp_path: Path):
+    av = tmp_path / "tests" / "av"
+    av.mkdir(parents=True)
+    (av / "conftest.py").write_text(
+        "import pytest\n\n\n@pytest.fixture()\ndef servers():\n    pass\n\n\n"
+        "@pytest.fixture()\ndef wrapped(servers):\n    pass\n")
+    (av / "new_server_test.py").write_text("def test_uses_a_server(wrapped):\n    pass\n")
+    # A starter named only in a comment or a string is not a fixture param: it must not solo.
+    (av / "plain_test.py").write_text("# servers\n\ndef test_plain():\n    assert 'servers'\n")
+    assert server_starting(tmp_path) == {"tests/av/new_server_test.py"}
