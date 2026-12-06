@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tomllib
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -683,6 +684,14 @@ def shipped_ratchet(tmp_path: Path) -> Path:
     return root
 
 
+def ignored_path(root: Path) -> str:
+    # The one per-file-ignored path, read from the copied config instead of spelled here:
+    # a literal would record this folder reading the folder that owns the file.
+    config = tomllib.loads((root / "pyproject.toml").read_text())
+    ignores = config["tool"]["ruff"]["lint"]["per-file-ignores"]
+    return next(path for path, codes in ignores.items() if codes == ["PLR0913"])
+
+
 def test_staged_six_arg_def_refused_for_too_many_arguments(shipped_ratchet: Path) -> None:
     path = committed(shipped_ratchet, "wide.py", "x = 1\n")
     path.write_text("x = 1\n\n\n" + WIDE_FUNCTION)
@@ -694,14 +703,15 @@ def test_staged_six_arg_def_refused_for_too_many_arguments(shipped_ratchet: Path
 
 def test_act_step_signature_line_passes_under_per_file_ignore(shipped_ratchet: Path) -> None:
     # red-first: exempt PLR0913 is absent at base, so this cannot fail there; it fails if the rule lands without the ignore
-    path = committed(shipped_ratchet, "av/avlib/act/__init__.py", ACT_BASE)  # link-ok: seeded at its real path
+    act_rel = ignored_path(shipped_ratchet)
+    path = committed(shipped_ratchet, act_rel, ACT_BASE)
     path.write_text(ACT_HEADER + ACT_SIGNATURE)
-    git(shipped_ratchet, "add", "av/avlib/act/__init__.py")  # link-ok: seeded at its real path
+    git(shipped_ratchet, "add", act_rel)
     assert cli("--staged", path) == (0, "")
 
 
 def test_six_arg_def_in_other_file_refused_despite_act_ignore(shipped_ratchet: Path) -> None:
-    committed(shipped_ratchet, "av/avlib/act/__init__.py", ACT_BASE)  # link-ok: seeded at its real path
+    committed(shipped_ratchet, ignored_path(shipped_ratchet), ACT_BASE)
     path = committed(shipped_ratchet, "other.py", "x = 1\n")
     path.write_text("x = 1\n\n\n" + WIDE_FUNCTION)
     git(shipped_ratchet, "add", "other.py")
