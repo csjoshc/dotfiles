@@ -50,7 +50,9 @@ def test_attended_derived_from_persisted_marks(world: World, host, fixes, servin
     assert refresher.attended() == [world.root]
 
     # The hand-off is taken back: the marks say a task with a run and neither an agent nor a hand-off.
+    # A refresh reads that first: attendance comes from the collect its snapshot names.
     assert world.bd.run(["bd", "update", task, "--unset-metadata", "av_terminal"]) == 0
+    board.refresh(world.root)
     assert refresher.attended() == []
 
 

@@ -17,6 +17,7 @@ from pathlib import Path
 # Through the package: tests replace `board.refresh`, `board.collect` and `board.watch_running` there.
 from avlib import board
 from avlib.act import hooks
+from avlib.board import joined
 
 # Projects whose board an agent's change is refreshing, and those changed again meanwhile.
 _REFRESHING: set[Path] = set()
@@ -86,10 +87,12 @@ def attended() -> list[Path]:
     found = []
     for project in board.registered():
         try:
-            got = board.collect(project)
+            got = joined.collected(project)
+            if got is None:
+                raise OSError("bd gave no answer")
         except Exception as e:  # whatever it is, the next round looks again
             print(f"av: the board of {project} was not looked at: {e!r}", flush=True)
             continue
-        if got is not None and board.attended(got[1]):
+        if board.attended(got[1]):
             found.append(project)
     return found

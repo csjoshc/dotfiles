@@ -256,7 +256,8 @@ def test_a_live_round_goes_on_past_a_board_it_cannot_refresh(
 def test_attendance_is_derived_from_the_persisted_collect(
         world: World, fixes, kept, monkeypatch: pytest.MonkeyPatch):
     """A board's attendance is read from the collect its snapshot names, not from any look this
-    process kept: a fresh process names the same board, and a taken-back hand-off names none."""
+    process kept: a fresh process names the same board, and a taken-back hand-off names none once
+    a refresh has read it (a refresh is what moves the snapshot a kept collect is kept against)."""
     task = world.bd.create("one task")
     world.start(task)
     assert world.bd.run(["bd", "update", task, "--set-metadata", "av_terminal=attached"]) == 0
@@ -265,7 +266,38 @@ def test_attendance_is_derived_from_the_persisted_collect(
     assert refresher.attended() == [world.root]
 
     assert world.bd.run(["bd", "update", task, "--unset-metadata", "av_terminal"]) == 0
+    _registered(world.root)
     assert refresher.attended() == []
+
+
+
+def test_attended_reads_the_kept_collect_and_says_when_the_tracker_gives_no_answer(
+        world: World, fixes, kept, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture):
+    """Attendance comes from the collect the snapshot file names, kept while the file says the same
+    text: a round on an unmoved repo costs no tracker read. When the tracker gives no answer the
+    board is skipped this round and is said in the log, as `_look` says one it could not read."""
+    task = world.bd.create("one task")
+    world.start(task)
+    assert world.bd.run(["bd", "update", task, "--set-metadata", "av_terminal=attached"]) == 0
+    _registered(world.root)
+    assert refresher.attended() == [world.root]
+
+    collects: list[Path] = []
+    real_collect = board.collect
+
+    def counted(project: Path, *args, **more):
+        collects.append(project)
+        return real_collect(project, *args, **more)
+
+    monkeypatch.setattr(board, "collect", counted)
+    assert refresher.attended() == [world.root]
+    assert collects == []
+
+    monkeypatch.setattr(board, "collect", lambda project, *args, **more: None)
+    board.snapshot_path(board.page_path(world.root)).write_text("moved\n")
+    capsys.readouterr()
+    assert refresher.attended() == []
+    assert "was not looked at" in capsys.readouterr().out
 
 
 
