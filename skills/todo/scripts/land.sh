@@ -16,7 +16,7 @@ unset CDPATH
 
 here=$(cd "$(dirname "$0")" && pwd)
 todo=$here/todo.py
-longrun=$here/../../shared/scripts/longrun.sh
+longrun=$here/../../../lib/tools/longrun.sh  # link-ok: base package owns the repository tooling
 
 usage() {
   echo "usage: land.sh <dag> <id> -- <check command...>" >&2

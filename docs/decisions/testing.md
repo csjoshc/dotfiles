@@ -124,7 +124,7 @@ The target shape for the top-level folders is a tree: no cycle, two or three chi
 `tests/seams.toml` held each folder's interface as a hand-kept list, and its reader saw Python and shell paths spelled from `$REPO`: 130 cross-folder reads.
 
 **Decision:** the measure is Lakos's NCCD (Large-Scale C++ Software Design, 1996), with a top-level folder as the component.
-`skills/hooks/coupling.py` computes it on each run from the reads it finds, and nothing is stored: a PR that moves a dependency between folders states CCD and NCCD on `main` and on its branch.
+`lib/tools/coupling.py` computes it on each run from the reads it finds, and nothing is stored: a PR that moves a dependency between folders states CCD and NCCD on `main` and on its branch.
 Its reader takes one rule to every language: a read is a path the code anchors (a whole string or word, or a path after a variable, a separator or `..`), and a path in a sentence, a comment or a docstring is a mention.
 It reads Python, shell, Lua, PowerShell, JavaScript and TypeScript, and the JSON, TOML, YAML and tmux files that name paths as data, so a path moved from code into a registry file still counts.
 
@@ -139,11 +139,11 @@ The 14 folders are one cycle, and the cheapest way out of it moves 27 reads behi
 
 `tests/seams.toml` and its test are retired; under the new reader the list would have needed 77 more lines.
 In their place a change is judged against the commit it starts from, so there is no list.
-`skills/hooks/coupling.py --staged`, the `coupling` pre-commit hook, fails a change that puts two folders on a loop they were not on: a new link where the folder read already reaches the reader. A reason on that line, `link-ok: <reason>`, lets it through.
+`lib/tools/coupling.py --staged`, the `coupling` pre-commit hook, fails a change that puts two folders on a loop they were not on: a new link where the folder read already reaches the reader. A reason on that line, `link-ok: <reason>`, lets it through.
 A new link between two folders of one existing loop only warns, so a move that shortens a loop is not refused; the 14 folders of today's cycle can still gain links among themselves.
-`skills/hooks/edit_check.py` reports both after each edit when the root pyproject sets `coupling = true` under `[tool.edit_check]`, with two more warnings: a link that leaves a folder reading more than three others, and the first read of a file from outside its folder along a link that exists.
+`lib/tools/edit_check.py` reports both after each edit when the root pyproject sets `coupling = true` under `[tool.edit_check]`, with two more warnings: a link that leaves a folder reading more than three others, and the first read of a file from outside its folder along a link that exists.
 Cost accepted: a read along a link that exists is no longer held to a declared interface; the interface line is advice, and it shows at write time only.
-The reader and the measure sit beside `skills/hooks/edit_check.py`, the hook that runs on every edit in any repo; they read only what git tracks in the checkout they run in, and run nothing from it.
+The reader and the measure sit beside `lib/tools/edit_check.py`, the hook that runs on every edit in any repo; they read only what git tracks in the checkout they run in, and run nothing from it.
 Not seen by the reader: a path built at run time, a file reached through the link `bootstrap.sh` installs (`~/.local/bin/...`), and a glob under a one-word dir (`wsl/*.py`).
 A variable that holds a pack directory reads as the checkout (`utils/lib/packs.sh`, `$dir/git/gitconfig.local.example`).
 
@@ -172,7 +172,7 @@ Replayed over the 43 merges since 2026-11-10, the folder moves of [DRY-026](#dry
 A static graph cannot replace the map: followed file by file, an edit to `zsh/paste-rejoin.zsh` reaches 136 of 425 test files, because the link table and `bootstrap.sh` name every file.
 What a test reads when it runs is small: a median of 12 tracked files per pytest file, 40 at the 90th percentile.
 
-**Decision:** `skills/shared/scripts/impact.py` (`test-impact`) runs each unit in a private clone of the checkout with every access time set back, and records the files and directories whose time moved, with their git blob ids.
+**Decision:** `lib/tools/impact.py` (`test-impact`) runs each unit in a private clone of the checkout with every access time set back, and records the files and directories whose time moved, with their git blob ids.
 A unit is skipped while a passing record's inputs are all unchanged.
 A unit's inputs can only grow through a change to an input it has, and that change reruns it.
 A unit may depend on a file it never opens, so a removed or renamed file reruns every unit; a unit that reads git's index depends on the list of file names.
@@ -457,7 +457,7 @@ Rejected: migrating every Playwright test now (a large change with no defect beh
 ## The NCCD floor is accepted; no hub concept (2026-11-24)
 
 [DRY-026](#dry-026---folder-coupling-is-measured-as-nccd-with-no-stored-baseline-2026-11-15) names a tree as the target shape, and folder NCCD has sat at about 3.5 to 3.9 since (3.42 to 3.78 in its records, 3.90 on `main` at this change).
-A designated-hub concept in `skills/hooks/coupling.py`, folders whose incoming reads the measure leaves out, would lower the number without changing a single dependency.
+A designated-hub concept in `lib/tools/coupling.py`, folders whose incoming reads the measure leaves out, would lower the number without changing a single dependency.
 
 **Decision:** accept today's NCCD as the floor; `coupling.py` gets no hub concept.
 The ratchet is unchanged: the push check still fails a new loop, and a rise in NCCD that comes with a new link carrying no `link-ok:` reason.

@@ -215,8 +215,8 @@ Link targets are relative to each destination where the platform supports it.
 | `av/av_attach.py` | `~/.local/bin/av-attach` (runs what an `av-attach://` link of the board stands for, in this machine's terminal) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `bin/notes-store-check.sh` | `~/.local/bin/notes-store-check` | `bootstrap.sh` |
 | `bin/secrets.py` | `~/.local/bin/secrets` (describe, lint, encrypt, edit and run with the credential stores) | `bootstrap.sh` |
-| `skills/hooks/coupling.py` | `~/.local/bin/coupling` (folder coupling of any checkout: CCD, NCCD, cycles, and what a change adds) | `bootstrap.sh` / `bootstrap-wsl.sh` |
-| `skills/shared/scripts/impact.py` | `~/.local/bin/test-impact` (reruns only the test units whose inputs changed; needs a `test-impact.toml` in the repo) | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `lib/tools/coupling.py` | `~/.local/bin/coupling` (folder coupling of any checkout: CCD, NCCD, cycles, and what a change adds) | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `lib/tools/impact.py` | `~/.local/bin/test-impact` (reruns only the test units whose inputs changed; needs a `test-impact.toml` in the repo) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `skills/tdd/scripts/tdd.py` | `~/.local/bin/tdd` (suite budget and fast gate: commented-out tests, and the `--fast` wall time for this machine) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `config/global-agent-rules.md` | `~/AGENTS.md` (the one global agent memory file; the memory skill edits it through this link) | `bootstrap.sh` |
 | `~/AGENTS.md` | `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md`, `~/.AGENTS.md` | `bootstrap.sh` |
@@ -527,7 +527,7 @@ Inspired by github.com/david-crespo/ah's doc/page slice, reimplemented in stdlib
 - opencode loads the plugin from the link above once at service start: `opencode service restart` after linking.
 - Which agent raises which flag, per terminal: the matrix in `PARITY.md`.
 - `harness/` is the one writer of the keys this repo owns in agent configs, listed as data in `harness/managed.json`: Claude notify hooks, merge gate and `Read(~/.config/secrets/**)` deny; Codex merge gate, WSL lifecycle hooks and the Mac permission hook; the Devin CLI merge gate, attribution setting and `Read` and `Write` denies for the secret stores; OpenCode skill and secret-store rules and the gate plugin; the OMP gate and Herdr state extensions and config defaults; and in every agent, a `safety` part pointing it at cc-safety-net.
-  A `lint` part runs `skills/hooks/edit_check.py` after file edits: a PostToolUse hook in Claude and Devin, an extension link in every OMP profile, and a plugin link in OpenCode (`opencode service restart` after linking); Codex is not wired yet.
+  A `lint` part runs `lib/tools/edit_check.py` after file edits: a PostToolUse hook in Claude and Devin, an extension link in every OMP profile, and a plugin link in OpenCode (`opencode service restart` after linking); Codex is not wired yet.
   Extra profiles a pack launches (a gateway `CLAUDE_CONFIG_DIR`, a separate OMP agent directory) are listed in the pack's `harness/profiles.json`, linked into `~/.config/bootstrap/harness.d/`; they get the Claude keys and the OMP gate, safety, lint and Herdr links once their directory exists (created up front when the agent is installed), never the OMP defaults.
   Their `skills` directories get the shared skill links from `utils/lib/skills.sh`, like the roots in `config/skillshare.yaml`.
   Devin's `unattended` part runs `skills/hooks/unattended-prompt.py` when an approval prompt is about to show: a prompt has no timeout, so one nobody is there to answer (the Mac idle, or that session not written to, for ten minutes; `UNATTENDED_PROMPT_SECONDS` sets another span) is refused with what the agent should do instead. Mac only: the WSL part list does not name it.

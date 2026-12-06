@@ -42,9 +42,9 @@ def gate_reason(command: str) -> str | None:
 
 
 def test_managed_merge_keeps_agent_merge_gate():
-    assert gate_reason("python3 /x/skills/shared/scripts/managed_merge.py merge 350 --repo o/r") == "managed merge"
+    assert gate_reason("python3 /x/lib/tools/managed_merge.py merge 350 --repo o/r") == "managed merge"
     # The user's staged line is the whole command, and staging it is all an agent may do.
-    staged = "~/dotfiles/skills/shared/scripts/side-pane.sh stage 'python3 /x/managed_merge.py merge 350'"
+    staged = "~/dotfiles/skills/shared/scripts/side-pane.sh stage 'python3 /x/lib/tools/managed_merge.py merge 350'"
     assert gate_reason(staged) is None
 
 

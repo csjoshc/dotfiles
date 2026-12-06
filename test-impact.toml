@@ -1,5 +1,5 @@
-# What `test-impact run` runs here, and so what a push needs (utils/tools/push_gate.py): each unit is skipped
-# while every file its last passing run read is unchanged. skills/shared/scripts/impact.py says how.
+# What `test-impact run` runs here, and so what a push needs (lib/tools/push_gate.py): each unit is skipped
+# while every file its last passing run read is unchanged. lib/tools/impact.py says how.
 # `tests/run.sh --fast` runs exactly the stale set, and the push gate takes no other evidence; a file that
 # names no unit here is never rerun for its own change, so a new suite of tests belongs in a unit.
 # pytest's exit 5 is "nothing collected": a file whose tests are all e2e or timing has nothing to run.

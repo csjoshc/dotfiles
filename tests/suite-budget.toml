@@ -18,11 +18,10 @@ max_strict_seconds_board = 1200
 # The gate fails when this rises, and it may not rise above origin/main's count either, so one
 # change cannot raise the count and the ceiling together. A cleanup lowers it in the same change.
 max_disabled_cases = 0
-# Folder coupling (skills/hooks/coupling.py --against, pre-push): the standard is 1.0, a tree;
+# Folder coupling (lib/tools/coupling.py --against, pre-push): the standard is 1.0, a tree;
 # these ceilings are today's measures and may only fall toward it, never rise above the base
 # they are judged against. Per-folder ceilings list only the folders over the standard.
-max_nccd = 2.22
+max_nccd = 2.19
 [nccd_folders]
 av = 1.66
 harness = 1.62
-utils = 0.85

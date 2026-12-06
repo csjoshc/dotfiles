@@ -15,9 +15,9 @@ from threading import Event
 
 import pytest
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[3] / "lib/tools"  # link-ok: base package owns the repository tooling
 sys.path.insert(0, str(HERE))
-import impact  # noqa: E402
+import impact  # noqa: E402  # link-ok: base package owns the repository tooling
 
 # Every case sleeps out atime settling (>1 s), so this file sits in the slow tier --fast leaves out.
 pytestmark = pytest.mark.slow

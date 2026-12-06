@@ -162,7 +162,7 @@ class Repo:
 
     def managed_merge(self, project: Path, pr: str, base: str | None = None, head: str | None = None,
                       repo: str | None = None) -> SimpleNamespace:
-        """The shared managed merge (skills/shared/scripts/managed_merge.py) as this double stands it in:
+        """The shared managed merge (lib/tools/managed_merge.py) as this double stands it in:
         `outcomes["merge"]` answers as its gh call did - (status, printed), or the exception that call
         raised, said as the engine says it. The engine's own git/gh sequence is its tests' subject."""
         self.managed.append((project, pr, base, head, repo))
@@ -260,7 +260,7 @@ class Host:
         monkeypatch.setattr(act.cancelling, "on_origin", lambda project, branch: branch in self.origin)
         # contract: av/avlib/act/landing.py, _outlives(pid) -> bool: whether a process of the group the stopped agent led is there.
         monkeypatch.setattr(act.landing, "_outlives", lambda pid: pid in self.outliving)
-        # contract: skills/shared/scripts/managed_merge.py, merge(project, pr, base, head, repo) -> Result.
+        # contract: lib/tools/managed_merge.py, merge(project, pr, base, head, repo) -> Result.
         monkeypatch.setattr(act.landing.managed_merge, "merge", self.managed_merge)
         # contract: av/avlib/procs.py, users(worktree) -> [(name, pid)] | str: the processes whose cwd is in the worktree.
         monkeypatch.setattr(procs, "users", lambda worktree: list(self.users.get(str(worktree), [])))

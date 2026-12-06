@@ -33,20 +33,23 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
+
+# link-ok: the path setup below loads the repository tooling from the base package
 from functools import cache
 from pathlib import Path
 from typing import Any, TypeVar
 
 _SCRIPTS = str(Path(__file__).resolve().parent)
 _SHARED = str(Path(__file__).resolve().parents[2] / "shared/scripts")
-for _dir in (_SHARED, _SCRIPTS):
+_TOOLS = str(Path(__file__).resolve().parents[3] / "lib/tools")
+for _dir in (_TOOLS, _SHARED, _SCRIPTS):
     if _dir not in sys.path:
         sys.path.insert(0, _dir)
 
 import append  # noqa: E402
 import cancel  # noqa: E402
 import drive_ops  # noqa: E402
-import impact  # noqa: E402
+import impact  # noqa: E402  # link-ok: base package owns the repository tooling
 import plan_io  # noqa: E402
 import sync  # noqa: E402
 from plan_io import (  # noqa: E402

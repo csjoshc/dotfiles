@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "skills/shared/scripts"))
-import impact  # noqa: E402
+sys.path.insert(0, str(ROOT / "lib/tools"))  # link-ok: base package owns the repository tooling
+import impact  # noqa: E402  # link-ok: base package owns the repository tooling
 
 
 @pytest.mark.slow  # every tracked file against every unit glob; over 1 s here

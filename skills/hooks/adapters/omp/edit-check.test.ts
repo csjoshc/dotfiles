@@ -8,7 +8,7 @@ import { join } from "node:path"
 import { HANG, loadAdapter } from "../test-support"
 
 const ADAPTER = join(import.meta.dir, "edit-check.ts")
-const HOOK = join(import.meta.dir, "..", "..", "edit_check.py")
+const HOOK = join(import.meta.dir, "..", "..", "..", "..", "lib", "tools", "edit_check.py")  // link-ok: base package owns the repository tooling
 const originalPath = process.env.PATH
 const roots: string[] = []
 
@@ -26,9 +26,9 @@ function tempDir(prefix: string): string {
   return dir
 }
 
-/** Loads a copy of the adapter whose ../../edit_check.py is `hook`; returns a result runner. */
+/** Loads a copy of the adapter whose lib/tools/edit_check.py is `hook`; returns a result runner. */
 async function load(hook: string, timeoutMs?: number) {
-  const { module: extension, root } = await loadAdapter(ADAPTER, "omp", hook, "edit_check.py")
+  const { module: extension, root } = await loadAdapter(ADAPTER, "omp", hook, "edit_check.py", "lib/tools")
   roots.push(root)
   let handler: Handler = async () => undefined
   extension({ on: (_name: string, fn: Handler) => { handler = fn } }, timeoutMs)

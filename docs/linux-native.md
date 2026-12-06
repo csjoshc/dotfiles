@@ -128,7 +128,7 @@ Each pytest worker launches a browser, so use one worker on the Pi.
 
 ```sh
 uv run pytest -q -p no:xdist tests/av/browser -k 'switching_boards or new_task_from or stale_confirmation'
-skills/shared/scripts/longrun.sh start av-browser --serial ubuntu-heavy:1 -- uv run pytest -q -p no:xdist tests/av/browser
+lib/tools/longrun.sh start av-browser --serial ubuntu-heavy:1 -- uv run pytest -q -p no:xdist tests/av/browser
 ```
 
 The separate Beads contract test in `tests/av/bd_contract_test.py` checks the fake tracker used by the browser journeys against a recorded trace and the installed `bd`.

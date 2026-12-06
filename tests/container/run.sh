@@ -4,7 +4,7 @@
 # Usage: tests/container/run.sh <command...>. Exit 3: no docker engine, and only that; suites report
 # it as a skip. Otherwise the command's status, with its own 3 mapped to 1. A command still running after
 # $CONTAINER_TEST_TIMEOUT seconds (600) is stopped with its container, and fails.
-# On the clone a test-impact unit runs in ($TEST_IMPACT_ROOT, skills/shared/scripts/impact.py) the run also
+# On the clone a test-impact unit runs in ($TEST_IMPACT_ROOT, lib/tools/impact.py) the run also
 # tells which files it read: test-impact takes reads from access times and sees none of the container's.
 # A command that passed there fails with 1 when that list cannot be copied out of the container.
 # The directory test-impact keeps its records in is mounted then, for a command that runs units of its own
@@ -24,9 +24,9 @@ if [[ -z ${_DOTFILES_CONTAINER_GATE-} ]]; then
     exit 3
   fi
   # One run per host across worktrees and agents: concurrent runs slow every test.
-  # gate_lock.py execs this script again with the lock held; exec keeps $$, so the label stays true.
+  # gate_lock.py execs this script again with the lock held; exec keeps $$, so the label stays true.  link-ok: base package owns the repository tooling
   # A fixed path, not $TMPDIR: harness sandboxes set their own, which would make a second gate.
-  _DOTFILES_CONTAINER_GATE=1 exec python3 -B -I "$repo/skills/shared/scripts/gate_lock.py" \
+  _DOTFILES_CONTAINER_GATE=1 exec python3 -B -I "$repo/lib/tools/gate_lock.py" \
     "/tmp/dotfiles-container-gate-$(id -u).lock" "container gate" "$repo pid $$" "$here/run.sh" "$@"
 fi
 unset _DOTFILES_CONTAINER_GATE

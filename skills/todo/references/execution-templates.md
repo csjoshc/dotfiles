@@ -56,7 +56,7 @@ If a skill tool is unavailable, read `~/dotfiles/skills/tdd/SKILL.md` and
    <Base> replaced by Base, and the suites covering the files you changed
    since Base (in ~/dotfiles: `test-impact run`).
    Run pre-commit and each suite through
-   `~/dotfiles/skills/shared/scripts/longrun.sh` with
+   `~/dotfiles/lib/tools/longrun.sh` with
    `--dir <Worktree>/.agent-local/logs`, so each log starts with the `state=`
    of the tree it tested; wait on each per
    `~/dotfiles/skills/shared/LONG_RUNNING_CHECKS.md` and never end your turn

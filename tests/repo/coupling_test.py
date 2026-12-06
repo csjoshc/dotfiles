@@ -1,4 +1,4 @@
-"""skills/hooks/coupling.py reads every tracked source of this checkout, and its report counts every folder."""
+"""lib/tools/coupling.py reads every tracked source of this checkout, and its report counts every folder."""  # link-ok: base package owns the repository tooling
 
 import subprocess
 import sys
@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "skills/hooks"))
-import coupling  # noqa: E402
+sys.path.insert(0, str(REPO / "lib/tools"))
+import coupling  # noqa: E402  # link-ok: base package owns the repository tooling
 
 
 @pytest.mark.slow  # reads every tracked file; the edit hook and test-impact still run it
@@ -43,9 +43,9 @@ def test_the_report_counts_every_top_level_folder(tmp_path, monkeypatch, capsys)
 def test_this_repo_runs_the_check_after_an_edit_and_at_commit():
     assert tomllib.loads((REPO / "pyproject.toml").read_text())["tool"]["edit_check"]["coupling"] is True
     config = (REPO / ".pre-commit-config.yaml").read_text()
-    assert "entry: python -B skills/hooks/coupling.py --staged\n" in config
+    assert "entry: python -B lib/tools/coupling.py --staged\n" in config
     # The root-owned pre-push hooks pass the budget file in; the tools in skills/ name no test file.
-    assert "skills/hooks/coupling.py --against origin/main --budget tests/suite-budget.toml" in config
+    assert "lib/tools/coupling.py --against origin/main --budget tests/suite-budget.toml" in config
     assert "skills/tdd/scripts/tdd.py --budget tests/suite-budget.toml budget" in config
 
 

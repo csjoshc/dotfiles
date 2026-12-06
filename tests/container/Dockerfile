@@ -34,7 +34,7 @@ RUN bash -c 'source pk/packages.sh; linux_platform; \
         case $name in node|fzf|yq|fresh) linux_release_install "$name" "$minimum" "$repository" "$tag" "$asset" "$layout" && linux_probe "$name" "$minimum" || exit 1;; esac; \
       done < pk/packages.tsv' \
  && rm -rf pk
-# skills/hooks/edit_check.py runs these; the cooldown matches zsh/zshrc's UV_EXCLUDE_NEWER.
+# lib/tools/edit_check.py runs these; the cooldown matches zsh/zshrc's UV_EXCLUDE_NEWER.
 RUN UV_EXCLUDE_NEWER="1 week" uv tool install -q ruff && UV_EXCLUDE_NEWER="1 week" uv tool install -q mypy
 # The dev group, so `uv run pytest` in a run finds it in sync and needs no network.
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv

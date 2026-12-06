@@ -5,10 +5,10 @@ Other skills link here; they do not restate it.
 
 ## Run and wait
 
-Run it through [`longrun.sh`](scripts/longrun.sh); its header documents every subcommand and file.
+Run it through [`longrun.sh`](../../lib/tools/longrun.sh); its header documents every subcommand and file.
 
 ```sh
-lr=~/dotfiles/skills/shared/scripts/longrun.sh
+lr=~/dotfiles/lib/tools/longrun.sh
 "$lr" start impact --dir <scratchpad dir> -- test-impact run           # prints the log path and an ETA
 "$lr" wait <log> --max 0                                                # 0 pass, 1 fail, 75 still running
 "$lr" start strict --serial strict:2 -- tests/run.sh --strict           # one of two host-wide slots
@@ -22,7 +22,7 @@ lr=~/dotfiles/skills/shared/scripts/longrun.sh
 - Never find, wait on, or kill a process by name (`pgrep -f`, `pkill -f`, `ps | grep`): another session may be running the same command.
 - Never write to a fixed `/tmp` path; two sessions would share it.
 - Before blaming load, read `longrun.sh status`: the load average against the CPU count.
-- `--serial strict:2` queues a full suite in one of two host-wide slots (`gate_lock.py`); the log names the holder. Use the command `utils/tools/push_gate.py` prints. Nothing types into an agent's pane.
+- `--serial strict:2` queues a full suite in one of two host-wide slots (`gate_lock.py`); the log names the holder. Use the command `lib/tools/push_gate.py` prints. Nothing types into an agent's pane.
 
 ## Logs
 

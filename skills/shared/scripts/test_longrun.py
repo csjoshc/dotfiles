@@ -12,7 +12,7 @@ import pytest
 # Real git, pytest and background processes: seconds a test, so --fast leaves them out.
 pytestmark = pytest.mark.slow
 
-SCRIPT = Path(__file__).with_name("longrun.sh")
+SCRIPT = Path(__file__).resolve().parents[3] / "lib/tools/longrun.sh"  # link-ok: base package owns the repository tooling
 # macOS ships bash 3.2 here; running it directly keeps the script honest about portability.
 BASH = "/bin/bash"
 GIT = ["git", "-c", "commit.gpgsign=false", "-c", "user.name=lr-test", "-c", "user.email=test@invalid"]

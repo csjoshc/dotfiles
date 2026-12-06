@@ -15,15 +15,16 @@ export const DENY = "import sys\nsys.stdin.read()\nprint('BLOCKED [merge-gate]: 
 export const SLOW = "import sys, time\nsys.stdin.read()\ntime.sleep(0.4)\n"
 export const HANG = "import time\ntime.sleep(30)\n"
 
-/** Imports a copy of `adapter` from hooks/adapters/<name>/ in a fresh tree whose ../../<script> holds
- * `gate`, the layout the adapters resolve their Python hook by. The caller removes `root`. */
-export async function loadAdapter(adapter: string, name: string, gate: string, script = "merge-gate.py") {
+/** Imports an adapter from its checkout layout with a stub hook. The caller removes root. */
+export async function loadAdapter(adapter: string, name: string, gate: string, script = "merge-gate.py", directory = "skills/hooks") {
   const root = mkdtempSync(join(tmpdir(), `${script.replace(/\.py$/, "")}-${name}-`))
-  const holder = join(root, "hooks", "adapters", name)
+  const holder = join(root, "skills", "hooks", "adapters", name)
   mkdirSync(holder, { recursive: true })
   const copy = join(holder, basename(adapter))
   copyFileSync(adapter, copy)
-  const target = join(root, "hooks", script)
+  const hookDir = join(root, directory)
+  mkdirSync(hookDir, { recursive: true })
+  const target = join(hookDir, script)
   writeFileSync(target, gate)
   chmodSync(target, 0o755)
   return { module: (await import(pathToFileURL(copy).href)).default, root }

@@ -43,8 +43,8 @@ from avlib import acp, board, passkey, pulls, runs
 from avlib.act import hooks, lifecycle, plans, press, teardown
 from avlib.act.press import FETCH_TIMEOUT, SAID_CAP, TIMEOUT, Answer, Refused, ask, beads, show
 
-# The one merge implementation, shared with staged terminal commands; the import is a read of skills/.
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "skills" / "shared" / "scripts"))
+# The one merge implementation, shared with staged terminal commands; the import is a read of lib/.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib" / "tools"))  # link-ok: base package owns the repository tooling
 import managed_merge  # link-ok: the shared managed merge is the only merge path
 
 

@@ -22,7 +22,7 @@ from shared_tree import build_once_for, clone_renamed
 from skills_stub import install_step, pin_stub_skill
 
 REPO = Path(__file__).resolve().parents[2]
-_spec = importlib.util.spec_from_file_location("impact", REPO / "skills/shared/scripts/impact.py")
+_spec = importlib.util.spec_from_file_location("impact", REPO / "lib/tools/impact.py")  # link-ok: base package owns the repository tooling
 assert _spec and _spec.loader
 impact = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(impact)

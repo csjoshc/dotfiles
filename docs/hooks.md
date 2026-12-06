@@ -32,7 +32,7 @@ Report configuration presence separately from demonstrated enforcement.
 
 | Item | Owner | Verify |
 |---|---|---|
-| Pre-commit and pre-push hooks | `git/`, `utils/tools/push_gate.py` | `dt` |
+| Pre-commit and pre-push hooks | `git/`, `lib/tools/push_gate.py` | `dt` |
 | `gh` guard link, `init.templateDir` | `BOM.md#git-guards`, `harness/apply.py` | `dt` |
 | Merge gate registrations | `skills/hooks/merge-gate.py` | `/sync hooks` report |
 

@@ -89,7 +89,7 @@ class Gh:
         monkeypatch.setattr(pulls, "_view", self.view)
         # contract: av/avlib/act/press.py, call(project, argv, timeout) -> (exit status, what the call printed).
         monkeypatch.setattr(act.press, "call", self.run)
-        # contract: skills/shared/scripts/managed_merge.py, merge(project, pr, base, head, repo) -> Result:
+        # contract: lib/tools/managed_merge.py, merge(project, pr, base, head, repo) -> Result:
         # the one gh merge call, answered by the same runner as act's own calls.
         monkeypatch.setattr(act.landing.managed_merge, "merge", self.managed_merge)
         # The owner's passkey is the fixtures' test key, registered for the passkey window's origin: what

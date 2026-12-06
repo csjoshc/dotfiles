@@ -1,4 +1,4 @@
-"""The lint part: one PostToolUse group that runs edit_check.py after file edits."""
+"""The lint part: one PostToolUse group that runs edit_check.py after file edits."""  # link-ok: base package owns the repository tooling
 
 import json
 import os
@@ -17,7 +17,7 @@ class LintTests(HarnessCase):
     DEVIN = "^(edit|write|apply_patch)$"
 
     def lint_group(self, matcher):
-        command = shlex.quote(str(self.python)) + " " + shlex.quote(str(REPO / "skills/hooks/edit_check.py"))
+        command = shlex.quote(str(self.python)) + " " + shlex.quote(str(REPO / "lib/tools/edit_check.py"))
         return {"matcher": matcher, "hooks": [{"type": "command", "command": command, "timeout": 15}]}
 
     def post_tool_use(self, path):
@@ -95,7 +95,7 @@ class LintTests(HarnessCase):
     def test_drifted_lint_group_is_replaced(self):
         foreign = {"matcher": "Write", "hooks": [{"type": "command", "command": "/opt/formatter"}]}
         stale = {"matcher": "^(Edit|Write)$", "hooks": [
-            {"type": "command", "command": "python3 /old/worktree/skills/hooks/edit_check.py", "timeout": 15}]}
+            {"type": "command", "command": "python3 /old/worktree/lib/tools/edit_check.py", "timeout": 15}]}
         path = self.settings({"hooks": {"PostToolUse": [foreign, stale, foreign]}})
         self.assertIn("DRIFT    claude.lint", self.apply("--check", "claude.lint").stdout)
         self.apply("claude.lint")

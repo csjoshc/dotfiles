@@ -62,7 +62,7 @@ if ($Only) {
 if ($env:TEST_IMPACT_READS -and $env:TEST_IMPACT_ROOT -and
         ([IO.Path]::GetFullPath($env:TEST_IMPACT_ROOT).TrimEnd('/') -eq $repo)) {
     Set-Location $repo
-    python3 -B skills/shared/scripts/impact.py run --inside windows
+    python3 -B lib/tools/impact.py run --inside windows  # link-ok: base package owns the repository tooling
     exit $LASTEXITCODE
 }
 if (-not (Test-PowerShellSyntax)) { exit 1 }

@@ -2,7 +2,7 @@
 """Pre-push gate: a pushed branch needs proof that the tests its change can reach passed on its content.
 
 A commit passes when no test-impact unit is stale for it: every unit has a passing run whose inputs are the
-files of that commit (skills/shared/scripts/impact.py). There is no second way in. A whole-tree log does not
+files of that commit (lib/tools/impact.py). There is no second way in. A whole-tree log does not
 stand in for a unit, so the scoped run and this gate read the same records and cannot disagree;
 `tests/run.sh --fast` runs exactly the units below and nothing else.
 
@@ -17,7 +17,7 @@ The common ancestor with origin/main determines which paths the feature changed.
 also needs a log of the board UI smoke tests, whose command impact.board_smoke selects from the pushed tree.
 Those are e2e browser journeys, which no unit runs and the scoped fast run therefore never covers. Its logs
 are longrun.sh logs in this checkout's .agent-local/logs; one that fails still counts when every failure it
-shows is listed in the pushed tree's utils/tools/known-failures.toml by an entry whose review_by is not past, and it
+shows is listed in the pushed tree's lib/tools/known-failures.toml by an entry whose review_by is not past, and it
 shows as many as pytest counted. When the fetch fails, the local origin/main stands in with a warning. The
 passing evidence always applies to the pushed commit.
 """
@@ -34,22 +34,22 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills/shared/scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import impact
 
 ZERO = "0" * 40
 # The merge gate and branch protection own these.
 OPEN = ("refs/heads/main", "refs/heads/master")
-RUN_IMPACT = "~/dotfiles/skills/shared/scripts/longrun.sh start impact -- python3 -B skills/shared/scripts/impact.py run"
+RUN_IMPACT = "~/dotfiles/lib/tools/longrun.sh start impact -- python3 -B lib/tools/impact.py run"
 # The board UI is the one surface only these browser tests drive; a change to its source needs their log.
 # Its source and command are impact.board_source's and impact.board_smoke's: the pushed tree's [managed_merge] keys.
-BOARD_RUN = "~/dotfiles/skills/shared/scripts/longrun.sh start board-ui -- "
+BOARD_RUN = "~/dotfiles/lib/tools/longrun.sh start board-ui -- "
 # An offline fetch can stall on DNS; past this the local origin/main stands in.
 FETCH_TIMEOUT = 30
 # How long a push waits for the queued run it started, before it asks for a retry instead. The median merge
 # reruns 23 units, seconds rather than minutes; a machine that has lagged main for days needs the retry.
 REPAIR_WAIT = 300
-ALLOWLIST = "utils/tools/known-failures.toml"
+ALLOWLIST = "lib/tools/known-failures.toml"
 KINDS = ("test",)
 KEYS = {"kind", "match", "why", "follow_up", "review_by"}
 TEXT = ("match", "why", "follow_up")
@@ -392,14 +392,18 @@ def fetch_main(root: Path) -> bool:
         return False
 
 
+def allowlist_at(root: Path, sha: str) -> str:
+    """The pushed tree's failure list; older trees carry it at the previous location."""
+    for path in (ALLOWLIST, "utils/tools/known-failures.toml"):
+        shown = subprocess.run(["git", "-C", str(root), "show", f"{sha}:{path}"], capture_output=True, text=True)
+        if shown.returncode == 0:
+            return shown.stdout
+    return ""
+
+
 def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], bool] = fetch_main,
          refresh_tree: Callable[[Path, str], tuple[bool, str]] = refresh) -> int:
     root = Path(git(cwd, "rev-parse", "--show-toplevel"))
-
-    def allowlist_of(sha: str) -> str:
-        # The pushed tree's own list, so an uncommitted edit cannot excuse a failure.
-        shown = subprocess.run(["git", "-C", str(root), "show", f"{sha}:{ALLOWLIST}"], capture_output=True, text=True)
-        return shown.stdout if shown.returncode == 0 else ""
 
     try:
         refs = pushed(env, stdin, root)
@@ -422,7 +426,8 @@ def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], boo
                 raise ValueError(f"cannot diff {sha} against its merge base with origin/main")
             return code == 1
 
-        message = check(refs, root, lambda sha: git(root, "rev-parse", f"{sha}^{{tree}}"), allowlist_of,
+        message = check(refs, root, lambda sha: git(root, "rev-parse", f"{sha}^{{tree}}"),
+                        lambda sha: allowlist_at(root, sha),
                         lambda sha: impact.stale_units(root, sha), touches_board=touches_board,
                         smoke_of=lambda sha: impact.board_smoke(root, sha),
                         source_of=lambda sha: impact.board_source(root, sha),

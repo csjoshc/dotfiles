@@ -24,9 +24,9 @@
 # A pytest suite gets a private --basetemp: two pytest runs on one
 # basetemp delete each other's temp dirs.
 # --fast is the edit-loop gate and it is scoped: it runs the test-impact units this checkout's change
-# reaches (skills/shared/scripts/impact.py), and nothing else. A unit records the files its last passing
+# reaches (lib/tools/impact.py), and nothing else. A unit records the files its last passing
 # run read, so an untouched suite costs nothing and a touched one runs because the change reached it.
-# That is the same evidence a push needs (utils/tools/push_gate.py takes no other), so the fast run and
+# That is the same evidence a push needs (lib/tools/push_gate.py takes no other), so the fast run and
 # the gate cannot disagree. It leaves out the e2e tier (the browser journeys) as a unit does.
 # --fast --all runs every suite's fast tier instead, without e2e and slow, which is the worst case an
 # edit can wait on and what `tdd --budget <file> --runner <runner> fast` times; it is not what a push needs.
@@ -132,7 +132,7 @@ done
 if ((fast)) && ((!all)); then
   echo "== the test-impact units this change reaches"
   started=$SECONDS
-  if (cd "$repo" && python3 -B skills/shared/scripts/impact.py run); then
+  if (cd "$repo" && python3 -B lib/tools/impact.py run); then  # link-ok: base package owns the repository tooling
     echo "pass fast $((SECONDS - started))s"
     exit 0
   fi

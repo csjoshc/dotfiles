@@ -50,9 +50,9 @@ SHARED_LINKS=(
   # Agents run it after claiming a worktree (skills/onboard/WORKTREES.md); a no-op outside Herdr.
   herdr/herdr_worktree.py           "$HOME/.local/bin/herdr-worktree"
   # The folder graph of any checkout: CCD, NCCD, each cycle, and what a change adds (the pre-commit hooks).
-  skills/hooks/coupling.py          "$HOME/.local/bin/coupling"
+  lib/tools/coupling.py          "$HOME/.local/bin/coupling"  # link-ok: base package owns the repository tooling
   # Reruns only the test units whose inputs changed, in any repo with a test-impact.toml.
-  skills/shared/scripts/impact.py   "$HOME/.local/bin/test-impact"
+  lib/tools/impact.py   "$HOME/.local/bin/test-impact"  # link-ok: base package owns the repository tooling
   # The suite budget and fast gate: fails when commented-out tests grow or the fast tier misses its time.
   skills/tdd/scripts/tdd.py         "$HOME/.local/bin/tdd"
   # dt is not in this table: dt ensures its own ~/.local/bin/dt link on dt up/setup, so naming
