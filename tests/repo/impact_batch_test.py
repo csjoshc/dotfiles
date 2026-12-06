@@ -22,7 +22,7 @@ pytestmark = pytest.mark.pure
 BASE = {"servers", "listeners", "module_listeners", "av_server", "read_only_seeded", "riddle_server"}
 EXCLUDED = {"e2e", "timing"}
 # The one av wrapper with no top unit: it aggregates the Vitest riddle files and runs in the full
-# suite; skills/shared/scripts/test_impact.py pins it the same way.
+# suite; tests/repo/runner_inventory_test.py pins it the same way.
 WRAPPER = "tests/av/riddle/riddle_components_test.py"
 
 

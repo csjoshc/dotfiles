@@ -19,6 +19,8 @@ import pytest
 
 RUN = Path(__file__).resolve().parents[1] / "run.sh"
 ROOT = RUN.parents[1]
+sys.path.insert(0, str(ROOT / "skills/shared/scripts"))
+import impact  # noqa: E402
 
 
 def has_line(pattern: str, out: str) -> bool:
@@ -196,12 +198,13 @@ def test_container_suite_checks_are_units_inside_their_suite(suite, syntax, floo
         pytest.skip("pwsh is needed to verify the Windows runner's actual -List output")
     # boundary reason: read the suite runner's actual platform-specific listing
     listed = subprocess.run(command, capture_output=True, text=True, timeout=60, check=True).stdout.split()
-    units = [unit for unit in tomllib.loads((ROOT / "test-impact.toml").read_text())["unit"]
-             if unit.get("inside") == suite]
+    config = tomllib.loads((ROOT / "test-impact.toml").read_text())
+    units = [unit for unit in config["unit"] if unit.get("inside") == suite]
     globs = [glob for unit in units for glob in unit.get("files", ())]
     assert [file for file in listed if not any(fnmatch.fnmatchcase(file, glob) for glob in globs)] == []
     assert len(listed) >= floor
     assert [unit["name"] for unit in units if "name" in unit] == [syntax]
+    assert set(impact.units(config, impact.listed(ROOT), suite)) == {*listed, syntax}
 
 
 def test_strict_reaches_the_wezterm_suite_as_wezterm_test_strict(scoped):

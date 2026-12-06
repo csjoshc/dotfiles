@@ -16,7 +16,6 @@ from threading import Event
 import pytest
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 import impact  # noqa: E402
 
@@ -34,32 +33,6 @@ FILES = {
     "checks/count.check": "[ \"$(ls data | wc -l)\" -ge 1 ]\n",
     "checks/told.check": 'echo src/greet.sh > "$TEST_IMPACT_READS"\n',
 }
-
-
-def test_impact_units_cover_the_repo_runner_inventory():
-    config = tomllib.loads((ROOT / impact.CONFIG).read_text())
-    files = impact.listed(ROOT)
-    top = impact.units(config, files)
-    wsl = impact.units(config, files, "wsl")
-    windows = impact.units(config, files, "windows")
-    pytest_config = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["pytest"]["ini_options"]
-    globs = [f"{path}/**/{pattern}" for path in pytest_config["testpaths"] for pattern in pytest_config["python_files"]]
-    globs.extend(("skills/**/test_*.py", "iterm2/tests/*_test.*", "wezterm/tests/*_test.*", "wezterm/omp/e2e_test.py",
-                  "wezterm/opencode/test.mjs", "wezterm/omp/notify_test.mjs", "av/web/src/**/*.test.*",
-                  "skills/hooks/adapters/omp/*.test.ts", "skills/hooks/adapters/opencode/*.test.ts"))
-    wrappers = {"tests/av/riddle/riddle_components_test.py"}
-    assert {name for name in files if any(impact.match(name, glob) for glob in globs)} - top.keys() == wrappers
-    assert set(config.get("inputs", ())) <= top.keys() | wsl.keys() | windows.keys()
-    listed = subprocess.check_output(["bash", "wsl/tests/run.sh", "--list"], cwd=ROOT, text=True, timeout=30)
-    assert set(wsl) == {*listed.splitlines(), "shell syntax"}
-    if pwsh := shutil.which("pwsh"):
-        listed = subprocess.check_output([pwsh, "-NoProfile", "-File", "windows/tests/run.ps1", "-List"],
-                                         cwd=ROOT, text=True, timeout=30)
-        expected = set(listed.splitlines())
-    else:
-        expected = {path.relative_to(ROOT).as_posix() for folder in ("windows/tests", "tests/terminal/unit")
-                    for path in (ROOT / folder).glob("test_*.py")}
-    assert set(windows) == expected | {"powershell syntax"}
 
 
 class Repo(Path):
