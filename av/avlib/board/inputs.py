@@ -8,13 +8,13 @@ from __future__ import annotations
 import itertools
 import json
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from avlib import acp, passkey, pulls, sweep, tracker
 from avlib.board.paths import page_path, task_kept
 from avlib.board.reviews import REVIEW
-from avlib.board.state import shape
+from avlib.board.state import DONE_DAYS, shape
 
 
 def fix(project: Path, argv: list[str]) -> bool:
@@ -145,6 +145,55 @@ def _kept_failure(project: Path, bead: str) -> str:
         return ""
     cause = kept.get("failed") if isinstance(kept, dict) else ""
     return cause if isinstance(cause, str) else ""
+
+
+def _closed_before(issue: dict, cutoff: datetime) -> bool:
+    """Whether `issue` is closed and was closed before `cutoff`. One closed with no date is kept:
+    nothing says it is old, and dropping it would hide a task the tracker still holds."""
+    if issue.get("status") in sweep.LIVE:
+        return False
+    try:
+        closed = datetime.fromisoformat(str(issue.get("closed_at") or "").replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if closed.tzinfo is None:
+        closed = closed.replace(tzinfo=UTC)
+    return closed < cutoff
+
+
+def trim_closed(data: dict, now: datetime | None = None, days: int = DONE_DAYS) -> dict:
+    """The shaped `data` with the closed beads older than `days` dropped, and every lookup that names
+    a bead filtered with them, so a card cannot point at a task the payload no longer holds. Open
+    beads, and closed ones inside the window, keep their objects and values. Nothing to trim returns
+    `data` itself, so a caller can run this on every read without copying a board it keeps whole."""
+    cutoff = (now or datetime.now(UTC)) - timedelta(days=days)
+    keep = {i["id"] for i in data["issues"] if not _closed_before(i, cutoff)}
+    if len(keep) == len(data["issues"]):
+        return data
+
+    def only(mapping: dict) -> dict:
+        return {key: value for key, value in mapping.items() if key in keep}
+
+    def links(mapping: dict) -> dict:
+        return {key: [each for each in linked if each in keep] for key, linked in mapping.items() if key in keep}
+
+    return {
+        **data,
+        "issues": [i for i in data["issues"] if i["id"] in keep],
+        "by_id": only(data["by_id"]),
+        "children": links(data["children"]),
+        "parents": only(data["parents"]),
+        "prerequisites": links(data["prerequisites"]),
+        "dependents": links(data["dependents"]),
+        "blocked": links(data["blocked"]),
+        "runs": only(data["runs"]),
+        "agents": only(data["agents"]),
+        "reviews": only(data["reviews"]),
+        "pulls": only(data["pulls"]),
+        "layers": only(data["layers"]),
+        "edges": [edge for edge in data["edges"] if edge[0] in keep and edge[1] in keep],
+        "findings": [f for f in data["findings"] if not f.get("bead") or f["bead"] in keep],
+    }
 
 
 def collect(project: Path, page: Path | None = None, now: datetime | None = None) -> tuple[str, dict] | None:

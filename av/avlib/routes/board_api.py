@@ -36,7 +36,9 @@ def board_json(handler: Handler, signed: str, row: str, rest: str) -> None:
     """The whole board as one JSON object."""
     if rest != "/board.json":
         return handler._reject(404, "not found")
-    return _answer(handler, {**views.snapshot(joined.gather()), "rules": views.rules()})
+    snapshot = {**views.snapshot(joined.gather()), "rules": views.rules()}
+    # The sequence of the views last published: a fetch older than an event already applied is dropped.
+    return _answer(handler, {**snapshot, "revision": views.revision()})
 
 
 def _repo(key: str) -> tuple[Path, dict | None] | tuple[None, None]:

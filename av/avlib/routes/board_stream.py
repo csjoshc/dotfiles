@@ -40,8 +40,9 @@ _FILLING: dict[str, threading.Event] = {}
 _OPENING: set[queue.Queue] = set()
 _LOCK = threading.Lock()
 _FILL_WAIT = 20.0
-# Counts the publishes which changed _LAST: a fallback snapshot gathered while one ran is out of date.
-_REVISION = 0
+# The epic lanes last published: an epic's first child makes a lane, and the client is told of it
+# without a reload.
+_EPICS: list[dict[str, Any]] = []
 # Gathers of a fallback snapshot tried before the last one stands, so churn on the board cannot loop.
 FALLBACK_TRIES = 3
 
@@ -132,13 +133,14 @@ def _opening_snapshot(found: dict[Path, str]) -> dict[str, Any]:
                     "tasks": tasks,
                     "epics": views.epics(tasks),
                     "rules": views.rules(),
+                    "revision": views.revision(),
                 }
-            revision = _REVISION
+            revision = views.revision()
         gathered = {**views.snapshot(joined.gather()), "rules": views.rules()}
         with _LOCK:
-            if _REVISION == revision:
-                return gathered
-    return gathered
+            if views.revision() == revision:
+                return {**gathered, "revision": revision}
+    return {**gathered, "revision": views.revision()}
 
 
 def _fill(found: dict[Path, str]) -> None:
@@ -267,7 +269,7 @@ def _keep(key: str, name: str, data: dict) -> list[tuple[str, dict]]:
     """The events between the views last published of `key` and the snapshot of its `data`, which
     takes their place. The caller holds _LOCK, and publishes the events or not: a collect made for
     a connection's snapshot is told by the snapshot itself."""
-    global _REVISION
+    global _EPICS
     snap = views.snapshot([(key, name, data)])
     entry = snap["repos"][0]
     new = {v["uid"]: v for v in snap["tasks"]}
@@ -293,5 +295,13 @@ def _keep(key: str, name: str, data: dict) -> list[tuple[str, dict]]:
     if old is None or old["repo"]["error"] != entry["error"] or old["repo"]["findings"] != entry["findings"]:
         events.append(("repo", {"repo": entry}))
     _LAST[key] = {"repo": entry, "tasks": new, "raw": raw}
-    _REVISION += 1
+    # An epic's first child makes its lane: the lanes are told of whole, and the client draws them
+    # without a reload. Comparing the union keeps a look that changed none of them quiet.
+    lanes = views.epics([view for repo in _LAST.values() for view in repo["tasks"].values()])
+    if lanes != _EPICS:
+        events.append(("epics", {"epics": lanes}))
+        _EPICS = lanes
+    sequence = views.next_revision()
+    for _, payload in events:
+        payload["revision"] = sequence
     return events

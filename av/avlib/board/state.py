@@ -19,6 +19,9 @@ DEFAULT_HARNESS = "codex"
 # The close reason the board's Cancel writes. It alone tells Cancelled from Done: every other close,
 # a landing, a merge, one made by hand, is Done.
 CANCEL_REASON = "Cancelled from the board"
+# How many days the board keeps a closed task before its history is trimmed away (`inputs.trim_closed`).
+# `views.DONE_DAYS` is the same window the client folds its Done column by.
+DONE_DAYS = 7
 
 
 def run_record(i: dict) -> dict | None:
@@ -101,6 +104,8 @@ def shape(exported: str, ready: str) -> dict:
         "archive": {"path": "", "held": ""},
         "findings": [],
         "prefix": _shared_prefix(known),
+        # The sequence a board's views are kept under (`routes/board_stream.py`); 0 until it is published.
+        "revision": 0,
     }
 
 
