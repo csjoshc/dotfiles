@@ -9,7 +9,8 @@ import scope  # noqa: E402
 
 
 def test_it_names_the_test_files_that_read_a_path_by_kind(monkeypatch, capsys):
-    everything = [path.relative_to(REPO).as_posix() for path in (REPO / "skills").rglob("*.md")]
+    # Synthetic wide names: tracked_files is stubbed below, so no real skills file is read or listed.
+    everything = [f"skills/s{i}/page.md" for i in range(scope.WIDE * 2)]
     page = "av/avlib/pages.py"
     wide = {p: "h" for p in everything} | {page: "h"}
     inputs = {"dt lint": {page: "h"}, "skills/hooks/test_edit_check.py": {page: "h"},

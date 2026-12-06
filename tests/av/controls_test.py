@@ -7,6 +7,7 @@ the root, `shows_keyboard_focus` and `readable`, in each view `each_view` gives.
 
 import json
 import shutil
+import subprocess
 import sys
 import urllib.parse
 from pathlib import Path
@@ -331,7 +332,10 @@ def board_page(servers, page, tmp_path, monkeypatch):
     (dist / ".vite").mkdir(parents=True)
     (dist / ".vite" / "manifest.json").write_text(json.dumps({"src/main.jsx": {"file": "main.js", "css": ["main.css"]}}))
     (dist / "main.js").write_text("")
-    sheets = sorted((Path(__file__).resolve().parents[2] / "av/web/src").rglob("*.css"))
+    root = Path(__file__).resolve().parents[2]
+    listed = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--", ":(glob)av/web/src/**/*.css"],
+                            capture_output=True, text=True, timeout=30, check=True).stdout
+    sheets = [root / name for name in listed.split("\0") if name]
     (dist / "main.css").write_text("\n".join(sheet.read_text() for sheet in sheets))
     monkeypatch.setenv("AV_WEB_DIST", str(dist))
     hub = board.hub_path()

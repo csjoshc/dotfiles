@@ -6,8 +6,9 @@ style names them as variables. Four things are refused in the files SOURCES find
 a variable nothing declares, a second declaration of a variable of the scale, and a read of the scale
 by a page that does not carry it.
 
-The files are found by directory, so a new module of av/avlib that emits a page, a new client module
-(av/client/edit/) or a new file of a web feature (av/web/src/) is checked with no edit here. Each is
+The files are found by directory among git's tracked files, so a new tracked module of av/avlib that
+emits a page, a new client module (av/client/edit/) or a new file of a web feature (av/web/src/) is
+checked with no edit here. Each is
 read as text, whatever it is written in: a stylesheet, or a script, a component or a template that
 holds styles in a string or sets them on an element. That is also why the palette's own emitter
 passes: it holds no colour, only where to read one. What a file says about its code is no style and
@@ -19,12 +20,13 @@ Each rule is a function of the files' text, so the tests run it on scratch files
 
 import ast
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
 from avlib import pages
 
-pytestmark = pytest.mark.pure
+# Only the scan's own samples are pure: the tests that read av's files start git to list them.
 
 ROOT = Path(__file__).resolve().parents[2]
 # Where the styles of av's pages are written: every module of the server (the ones that emit a page hold its
@@ -154,10 +156,25 @@ def styles(path: Path) -> str:
     return text
 
 
+def _source_paths(root: Path) -> list[Path]:
+    # In a checkout, git names the tracked files from its index, so no directory under the sources
+    # is listed (and recorded as an input); `:(glob)` makes a pathspec mean what a Python glob did.
+    # A scratch tree is not a checkout, so its files are found by glob, as before.
+    top = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel"],
+                         capture_output=True, text=True, timeout=30)
+    if top.returncode == 0 and Path(top.stdout.strip()).resolve() == root.resolve():
+        listed = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--",
+                                 *(f":(glob){pattern}" for pattern in SOURCES)],
+                                capture_output=True, text=True, timeout=30)
+        if listed.returncode == 0:
+            return [root / name for name in listed.stdout.split("\0") if name]
+    return sorted(path for pattern in SOURCES for path in root.glob(pattern) if path.is_file())
+
+
 def sources(root: Path = ROOT) -> dict[str, str]:
     """What holds styles in each file under `root` that an av page is written in, by its path from there."""
     found = {}
-    for path in sorted(path for pattern in SOURCES for path in root.glob(pattern) if path.is_file()):
+    for path in sorted(path for path in _source_paths(root) if path.is_file()):
         try:
             found[path.relative_to(root).as_posix()] = styles(path)
         except UnicodeDecodeError:  # an image beside a client module holds no style
@@ -225,6 +242,7 @@ def offences(texts: dict[str, str]) -> list[str]:
     return sorted(line for rule in RULES for line in rule(texts))
 
 
+@pytest.mark.pure
 def test_the_scan_finds_a_colour_however_it_is_written():
     # red-first: exempt it checks this file's own scan, on samples; no code of av changes what it finds.
     written = {

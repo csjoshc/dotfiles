@@ -42,7 +42,8 @@ NOT_A_LOCATION: dict[str, str] = {
 
 def code_reads() -> dict[str, str]:
     reads: dict[str, str] = {}
-    for rel in repo_scan.candidates(READS_FILES, untracked=False):
+    for rel in repo_scan.candidates(READS_FILES, untracked=False,
+                                    pathspecs=[".", ":(exclude)tests/**", ":(exclude)*.md"]):
         if SKIP.search(rel) or not (REPO / rel).is_file():
             continue
         for match in READS.finditer((REPO / rel).read_text(errors="ignore")):

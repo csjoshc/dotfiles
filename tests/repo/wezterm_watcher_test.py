@@ -27,7 +27,10 @@ def watched_runs(root: Path = REPO) -> list[str]:
     """Each line outside a comment that names a one-shot subcommand without the override or the helper."""
     found = []
     # Only a file with such a line can report one; git grep names those, so nothing else is read.
-    for name in repo_scan.candidates(RUNS.pattern, root):
+    # The real tree is scanned tracked-only, excluding the unscanned kinds; a scratch tree keeps
+    # untracked files, since its check.sh is written after `git init` and never added.
+    specs = [".", ":(exclude)*.md", ":(exclude)*.ps1"]
+    for name in repo_scan.candidates(RUNS.pattern, root, untracked=root != REPO, pathspecs=specs):
         # Per-checkout agent logs and state are not source invocations.
         if Path(name).parts[0] == ".agent-local":
             continue

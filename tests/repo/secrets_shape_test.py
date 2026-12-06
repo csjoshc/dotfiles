@@ -21,7 +21,7 @@ SHAPES = (
 def test_the_repo_has_no_secret_shaped_strings():
     # red-first: exempt characterization of the retired shell secrets suite
     # One grep of the tree, over the same files the old listing handed xargs.
-    found = repo_scan.candidates(SHAPES)
+    found = repo_scan.candidates(SHAPES, untracked=False)
     assert not found, "\n".join(found)
 
 
