@@ -1,4 +1,4 @@
-"""The board client's vitest units and the doc-edit box test, all in one Vitest run: every non-riddle
+"""The board client's vitest units and the doc-edit box test, in two Vitest starts: every non-riddle
 `av/web/src/**/*.test.{js,jsx}`, through av/web/test-components.sh on the runtime `dt up av-runtime` installed.
 The riddle views have their own wrapper (tests/av/riddle/riddle_components_test.py)."""
 
@@ -39,6 +39,8 @@ def test_every_board_unit_passes():
     # small host depending on load, so a single capped run flakes. Each half keeps its own cap, still
     # only catching a hang, and the counts must add up to every file.
     halves = [FILES[: (len(FILES) + 1) // 2], FILES[(len(FILES) + 1) // 2:]]
+    # An empty half would call test-components.sh with no files, which runs every file instead.
+    assert all(halves), "the board units must split into two non-empty halves"
     ran = 0
     for half in halves:
         done = subprocess.run([WEB / "test-components.sh", *map(str, half)],
@@ -48,5 +50,5 @@ def test_every_board_unit_passes():
         # Vitest drops a named file its include does not match, so count what it ran.
         assert f"Test Files  {len(half)} passed" in done.stdout, done.stdout
         ran += len(half)
-    assert ran == len(FILES) and all(halves)
+    assert ran == len(FILES)
 
