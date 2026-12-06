@@ -35,12 +35,18 @@ def test_every_board_unit_passes():
     packages = Path(home) / ".local/share/av/web/node_modules"
     if not all((packages / name / "package.json").exists() for name in NEEDED):
         pytest.skip("missing: the client's packages (dt up av-runtime)")
-    # The suite runs every component file in one Vitest start and takes about 150 s on the small
-    # host; the cap only catches a hang, well above that.
-    done = subprocess.run([WEB / "test-components.sh", *map(str, FILES)],
-                          env={**os.environ, "HOME": home, "NO_COLOR": "1"},
-                          capture_output=True, text=True, timeout=240, check=False)
-    assert done.returncode == 0, done.stdout + done.stderr
-    # Vitest drops a named file its include does not match, so count what it ran.
-    assert f"Test Files  {len(FILES)} passed" in done.stdout, done.stdout
+    # The suite runs every component file, in two Vitest starts: one start takes 100 to 250 s on the
+    # small host depending on load, so a single capped run flakes. Each half keeps its own cap, still
+    # only catching a hang, and the counts must add up to every file.
+    halves = [FILES[: (len(FILES) + 1) // 2], FILES[(len(FILES) + 1) // 2:]]
+    ran = 0
+    for half in halves:
+        done = subprocess.run([WEB / "test-components.sh", *map(str, half)],
+                              env={**os.environ, "HOME": home, "NO_COLOR": "1"},
+                              capture_output=True, text=True, timeout=240, check=False)
+        assert done.returncode == 0, done.stdout + done.stderr
+        # Vitest drops a named file its include does not match, so count what it ran.
+        assert f"Test Files  {len(half)} passed" in done.stdout, done.stdout
+        ran += len(half)
+    assert ran == len(FILES) and all(halves)
 
