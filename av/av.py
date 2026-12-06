@@ -40,6 +40,7 @@ from avlib import (  # noqa: E402
     server,
     threads,
     transport,
+    views,
 )
 from avlib import rex_api as rex  # noqa: E402
 
@@ -756,6 +757,61 @@ def cmd_server(args: argparse.Namespace) -> None:
     die("server: action must be run, status, or stop")
 
 
+def _task_end(code: int, answer: dict, as_json: bool) -> NoReturn:
+    """End an `av task` call: under --json the one object on stdout, else the reason on stderr."""
+    if as_json:
+        print(json.dumps(answer))
+    else:
+        print(f"av: {answer.get('said') or answer.get('error') or 'failed'}", file=sys.stderr)
+    raise SystemExit(code)
+
+
+def _task_matches(task: dict, args: argparse.Namespace) -> bool:
+    """Whether one task view is in the requested state, epic and search, over the fields the board
+    shows: id, title, epic, harness and state."""
+    if args.state and task["state"] != args.state:
+        return False
+    if args.epic and args.epic not in (task["epic"], task["id"]):
+        return False
+    if args.search:
+        wanted = args.search.casefold()
+        fields = (task["id"], task["title"], task["epic"] or "", task["harness"], task["state"])
+        return any(wanted in field.casefold() for field in fields)
+    return True
+
+
+def cmd_task(args: argparse.Namespace) -> None:
+    """`av task list` and `av task show <id>`: the board's shaped tasks, read-only. The shape is the
+    board's own (`views.snapshot` of what `board.collect` read), so the CLI restates no rule."""
+    top = args.repo or git_top()
+    if not top:
+        _task_end(1, {"ok": False, "kind": "failure", "said": "not in a repository, and --repo names none"}, args.json)
+    project = Path(top)
+    try:
+        got = board.collect(project)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        _task_end(1, {"ok": False, "kind": "failure", "said": f"the board of {project} could not be read: {e}"}, args.json)
+    if got is None:
+        _task_end(1, {"ok": False, "kind": "failure", "said": f"the tracker of {project} gave no answer"}, args.json)
+    snap = views.snapshot([("repo", project.name, got[1])])
+    if args.action == "show":
+        task = next((t for t in snap["tasks"] if t["id"] == args.id), None)
+        if task is None:
+            _task_end(4, {"ok": False, "kind": "missing", "said": f"no task {args.id} in {project}"}, args.json)
+        if args.json:
+            print(json.dumps({"task": task}))
+        else:
+            print(f"{task['id']}  {task['state']}  {task['title']}")
+        return
+    tasks = [t for t in snap["tasks"] if _task_matches(t, args)]
+    filters = {"state": args.state or "", "epic": args.epic or "", "search": args.search or ""}
+    if args.json:
+        print(json.dumps({"tasks": tasks, "filters": filters}))
+        return
+    for task in tasks:
+        print(f"{task['id']}  {task['state']}  {task['title']}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="av", description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -856,6 +912,23 @@ def main() -> None:
     take.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="one JSON object on stdout")
     tb.set_defaults(fn=cmd_tb)
     take.set_defaults(fn=cmd_tb)
+
+    task = sub.add_parser("task", help="read the board's tasks: list them or show one")
+    task.add_argument("--json", action="store_true", help="one JSON object on stdout")
+    task.add_argument("--repo", help="the repository whose board to read; this checkout when not given")
+    ksub = task.add_subparsers(dest="action", required=True)
+    listing = ksub.add_parser("list", help="the tasks the board shapes, filtered")
+    listing.add_argument("--state", help="exactly this state, as the board names it")
+    listing.add_argument("--epic", help="the tasks under this epic, or the epic itself")
+    listing.add_argument("--search", help="a word in an id, title, epic, harness or state")
+    listing.set_defaults(fn=cmd_task)
+    telling = ksub.add_parser("show", help="one task, as the board renders it")
+    telling.add_argument("id")
+    telling.set_defaults(fn=cmd_task)
+    # SUPPRESS so `--json` before the action is not reset by the subparser's default.
+    for one in (listing, telling):
+        one.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="one JSON object on stdout")
+    task.set_defaults(fn=cmd_task)
 
     args = parser.parse_args()
     try:
