@@ -176,3 +176,14 @@ def test_a_save_whose_answer_was_lost_is_tried_again_as_the_same_save_and_writes
     assert on_disk() == saved
     assert doc.stat().st_mtime_ns == landed
 
+
+def test_a_stopped_server_is_brought_back_by_ensure(
+    doc, page, av_server, wait_for_rev
+):
+    # ensure() is the shim's guard for the next test: a server an earlier test left stopped
+    # must answer again, not merely restart when a test asks it to.
+    av_server.stop()
+    av_server.ensure()
+    page("reload")
+    wait_for_rev()
+
