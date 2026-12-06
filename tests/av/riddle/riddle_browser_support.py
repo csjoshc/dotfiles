@@ -7,20 +7,15 @@ A test file takes the fixtures by naming this module: `pytest_plugins = ("riddle
 
 import json
 import os
-import secrets
-import socket
-from contextlib import contextmanager
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from browser_support import AGENT_BROWSER, api_post, api_show, drag, until, wait_for
+from session_server import SessionServer, make_home
 
 __all__ = [
     "AGENT_BROWSER", "NOTE", "DRAWING", "api_post", "api_show", "built", "drag", "riddle", "wait_for",
 ]
-
-AV = Path(__file__).resolve().parents[3] / "av" / "av.py"
 
 NOTE = """---
 riddle:
@@ -48,97 +43,22 @@ DRAWING = (
 )
 
 
-@contextmanager
-def _env(**named):
-    """The test process's environment as it was, with `named` set for what runs inside."""
-    saved = {key: os.environ.get(key) for key in named}
-    os.environ.update({key: str(value) for key, value in named.items()})
-    try:
-        yield
-    finally:
-        for key, value in saved.items():
-            if value is None:
-                os.environ.pop(key, None)
-            else:
-                os.environ[key] = value
-
-
 @pytest.fixture(scope="session")
 def riddle_home(tmp_path_factory):
     """The state directory and the three ports in a row of the one server the folder's browser tests share."""
-    from avlib import core
-
-    state = tmp_path_factory.mktemp("riddle-server")
-    while True:
-        first = 20000 + secrets.randbelow(12000)
-        held: list[socket.socket] = []
-        try:
-            for port in (first, first + 1, first + 2):
-                held.append(socket.socket())
-                held[-1].bind((core.HOST, port))
-        except OSError:  # one of the three is taken
-            for taken in held:
-                taken.close()
-            continue
-        return SimpleNamespace(state=state, held=held, port=first, log=state / "server.log")
+    return make_home(tmp_path_factory, "riddle-server")
 
 
 @pytest.fixture(scope="session")
 def riddle_server(riddle_home, web_dist):
-    """One av server for every browser test of the folder: starting one is about 1.7s, and each test paid it.
-    Each test binds its own note and page, but the state directory is the folder's, so a test must not assume
-    it starts empty. `restart()` keeps that state, as the per-test fixture's restart does."""
-    import subprocess
-    import sys
-
-    from avlib import core
-    from browser_support import wait_for
-
-    import av
-
-    running: list = []
-
-    def answer() -> bool:
-        assert running and running[-1].poll() is None, f"the av server stopped: {riddle_home.log.read_text()}"
-        return av.healthy()
-
-    def start():
-        # Built per start: a test that points AV_WEB_DIST at another build and restarts must be served it.
-        env = {
-            **os.environ,
-            "AV_STATE": str(riddle_home.state),
-            "AV_PORT": str(riddle_home.port),
-            "AV_WEB_DIST": os.environ.get("AV_WEB_DIST", str(web_dist)),
-        }
-        for held in riddle_home.held:
-            held.close()  # the server's three ports, kept from other processes until it is about to bind them
-        riddle_home.held.clear()
-        with riddle_home.log.open("a") as log:
-            running.append(
-                subprocess.Popen(
-                    [sys.executable, str(AV), "server", "run"], stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=env
-                )
-            )
-        with _env(AV_STATE=riddle_home.state, AV_PORT=riddle_home.port):
-            wait_for(answer, "the av server to answer")
-
-    def stop():
-        for proc in running:
-            proc.terminate()
-            proc.wait(timeout=10)
-        running.clear()
-
-    def restart():
-        stop()
-        start()
-
-    with _env(AV_STATE=riddle_home.state, AV_PORT=riddle_home.port):
-        core.token()  # written before the server starts, so both read the same one
-    start()
+    """One av server for every browser test of the folder (session_server.SessionServer)."""
+    # Built per start: a test that points AV_WEB_DIST at another build and restarts must be served it.
+    server = SessionServer(riddle_home, lambda: os.environ.get("AV_WEB_DIST", str(web_dist)))
+    server.start_serving()
     try:
-        yield SimpleNamespace(restart=restart, stop=stop, start=start)
+        yield SimpleNamespace(restart=server.restart, stop=server.stop, start=server.start)
     finally:
-        stop()
+        server.stop()
 
 
 @pytest.fixture()
