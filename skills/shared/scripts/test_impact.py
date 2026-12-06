@@ -59,9 +59,19 @@ def test_config_location_follows_the_selected_tree(tmp_path):
     subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
     subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "new"], check=True)
     new = subprocess.run(["git", "-C", str(tmp_path), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
-    assert impact.config_path(tmp_path, new) != impact.CONFIG
+    assert impact.config_path(tmp_path, new) == "tests/" + impact.CONFIG
     assert 'name = "new"' in (impact.settings(tmp_path, new) or "")
-    assert impact.config_path(tmp_path) != impact.CONFIG
+    assert impact.config_path(tmp_path) == "tests/" + impact.CONFIG
+
+    # Both present: the root config wins, in a tree and in the checkout alike.
+    (tmp_path / "test-impact.toml").write_text('[[unit]]\nname = "both"\nrun = "true"\n')
+    subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "both"], check=True)
+    both = subprocess.run(["git", "-C", str(tmp_path), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    assert impact.config_path(tmp_path, both) == impact.CONFIG
+    assert 'name = "both"' in (impact.settings(tmp_path, both) or "")
+    assert impact.config_path(tmp_path) == impact.CONFIG
+    assert 'name = "both"' in (impact.settings(tmp_path) or "")
 
 
 @pytest.mark.slow  # starts git to select between two committed trees
