@@ -71,6 +71,7 @@
    "platforms": [
     "mac"
    ],
+   "installed": "app WezTerm.app",
    "owns": [
     "wezterm/wezterm.lua"
    ],
@@ -89,6 +90,7 @@
    "platforms": [
     "mac"
    ],
+   "installed": "app WezTerm.app",
    "owns": [
     "wezterm/opencode/**"
    ],

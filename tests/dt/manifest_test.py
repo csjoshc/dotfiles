@@ -40,6 +40,16 @@ def test_av_runtime_can_be_checked_and_repaired_on_its_supported_hosts(monkeypat
     assert by_id["av-runtime"]["apply"] == ["python3", "-B", "av/runtime.py", "--install"]
 
 
+def test_wezterm_own_config_rows_wait_for_the_app():
+    """WezTerm is opt-in on Mac, so its entry file and notify plugin skip without the app; the shared
+    runtime rows stay checked because WSL, Herdr and Rex read those files."""
+    by_id = {entry["id"]: entry for entry in manifest()["components"]}
+    for cid in ("wezterm-entry", "opencode-plugin"):
+        assert by_id[cid]["installed"] == "app WezTerm.app"
+    for cid in ("wezterm-lib", "wezterm-herdr", "wezterm-tmux"):
+        assert not by_id[cid].get("installed")
+
+
 def test_real_manifest_argv_scripts_inside_owns():
     checked = 0
     for entry in entries():
