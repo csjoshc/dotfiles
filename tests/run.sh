@@ -29,7 +29,7 @@
 # That is the same evidence a push needs (utils/tools/push_gate.py takes no other), so the fast run and
 # the gate cannot disagree. It leaves out the e2e tier (the browser journeys) as a unit does.
 # --fast --all runs every suite's fast tier instead, without e2e and slow, which is the worst case an
-# edit can wait on and what `tdd fast` measures against its ceiling; it is not what a push needs.
+# edit can wait on and what `tdd --budget <file> --runner <runner> fast` times; it is not what a push needs.
 # The edit loop itself is `uv run pytest -q -p no:xdist <file>`.
 # Each suite ends with one line: `pass <suite>`, `fail <suite>` or `skip <suite>: <why>`, then its
 # wall time in whole seconds (`pass bootstrap 312s`). A skip is `unsupported` (this OS cannot run
@@ -87,7 +87,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
 # A checkout on a Windows drive measures the mount, not the suite: WSL's drvfs crosses the VM boundary per
 # file, so `--fast --all` took 62.7 s there against 20.2 s on ext4, and a 1,778-file copy 42.7 s against 0.51.
-# Refuse it where every suite and `tdd fast` arrives, rather than print a number that means nothing.
+# Refuse it where every suite and the `tdd` fast run arrive, rather than print a number that means nothing.
 windows_mount() {
   local fs
   # GNU stat; macOS has no -c, so it answers non-zero and nothing is refused there.

@@ -1,6 +1,7 @@
-# The suite's fitness rules (skills/tdd/scripts/tdd.py, run by `tdd fast` and the pre-push hook).
+# The suite's fitness rules (skills/tdd/scripts/tdd.py, run by
+# `tdd --budget tests/suite-budget.toml --runner tests/run.sh fast` and the pre-push hook).
 # Wall time, not case counts: a case costs what it runs, and `--fast` is what an edit waits on.
-# `tdd fast` runs tests/run.sh --fast under the ceiling for the machine it runs on, and prints the
+# That command runs tests/run.sh --fast under the ceiling for the machine it runs on, and prints the
 # measured time. Suites overlap, so a run takes as long as its slowest; when it drifts,
 # `--durations=30` on the pytest runs names the tests to tier (one over 1 s that starts processes
 # is `slow`).
@@ -8,7 +9,7 @@ max_fast_seconds = 60
 # The Pi 400 is the slowest supported host (docs/linux-pi-host.md, "Tests on the board").
 max_fast_seconds_board = 300
 # The merge-time run, e2e and slow tiers included, is what a restored e2e block spends; it has its own
-# ceiling so restoring those cannot silently rebuild the 15-20 minute run #807 cut (tdd strict enforces it).
+# ceiling so restoring those cannot silently rebuild the 15-20 minute run #807 cut (the strict form enforces it).
 # 237 s on ext4 on 2026-12-04, where the Windows suite is the long pole; 300 s leaves room for a folder.
 max_strict_seconds = 300
 # The 15-20 minutes measured on the board before the cut is the backstop, not a target.
@@ -20,7 +21,7 @@ max_disabled_cases = 0
 # Folder coupling (skills/hooks/coupling.py --against, pre-push): the standard is 1.0, a tree;
 # these ceilings are today's measures and may only fall toward it, never rise above the base
 # they are judged against. Per-folder ceilings list only the folders over the standard.
-max_nccd = 3.68
+max_nccd = 3.46
 [nccd_folders]
 av = 1.66
 harness = 1.62

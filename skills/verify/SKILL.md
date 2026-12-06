@@ -20,7 +20,7 @@ Always, before:
 - Checking off an AC
 
 Skip only for documentation-only edits (`.md`, `.txt`).
-Rename- or move-only diffs may skip behavior tests but still need the source-scope check and referrer check below.
+Rename- or move-only diffs may skip behavior tests but still need the source-scope and referrer checks below.
 
 ## Evidence requirements
 

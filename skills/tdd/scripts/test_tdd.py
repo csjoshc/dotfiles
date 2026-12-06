@@ -3,6 +3,7 @@
 Short texts and in-memory counts. Nothing here collects a suite or starts a process.
 """
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -23,10 +24,15 @@ def budget(**overrides: object) -> tdd.Budget:
     return tdd.Budget(**values)  # type: ignore[arg-type]
 
 
-def test_the_budget_file_loads_every_ceiling():
-    loaded = tdd.load_budget(REPO / "tests/suite-budget.toml")
-    assert loaded.max_disabled_cases >= 0
-    assert loaded.max_nccd == 3.68 and loaded.nccd_folders["av"] == 1.66 and loaded.nccd_folders["utils"] == 1.35
+def test_the_budget_file_loads_every_ceiling(tmp_path: Path):
+    # A made-up budget file: the real one's ceilings are pinned where it lives, not read from here.
+    path = tmp_path / "budget.toml"
+    path.write_text("max_disabled_cases = 7\nmax_fast_seconds = 11\nmax_fast_seconds_board = 22\n"
+                    "max_strict_seconds = 33\nmax_strict_seconds_board = 44\nmax_nccd = 2.5\n"
+                    "[nccd_folders]\nalpha = 1.25\nbeta = 0.5\n")
+    loaded = tdd.load_budget(path)
+    assert loaded.max_disabled_cases == 7
+    assert loaded.max_nccd == 2.5 and loaded.nccd_folders == {"alpha": 1.25, "beta": 0.5}
     assert 0 < loaded.max_fast_seconds < loaded.max_strict_seconds < loaded.max_strict_seconds_board
     assert loaded.max_fast_seconds < loaded.max_fast_seconds_board
 
@@ -63,8 +69,14 @@ def test_a_folder_nccd_ceiling_that_is_no_number_is_refused(tmp_path: Path):
         tdd.load_budget(path)
 
 
-def test_a_suite_file_directly_in_a_folder_is_counted():
-    assert "tests/terminal_bindings_test.py" in tdd._tracked(REPO, *tdd.TEST_PATTERNS)
+@pytest.mark.slow  # starts git to make the throwaway repo the patterns are read in
+def test_a_suite_file_directly_in_a_folder_is_counted(tmp_path: Path):
+    # An invented probe in a throwaway repo, not a real suite file of this checkout.
+    subprocess.run(["git", "init", "-q", "--template=", str(tmp_path)], check=True, timeout=30)
+    probe = tmp_path / "tests" / "probe_direct_test.py"
+    probe.parent.mkdir()
+    probe.write_text("def test_probe():\n    pass\n")
+    assert "tests/probe_direct_test.py" in tdd._tracked(tmp_path, *tdd.TEST_PATTERNS)
 
 
 def test_the_base_count_uses_the_same_patterns_as_the_working_tree():
@@ -111,7 +123,7 @@ def test_the_board_gets_a_longer_ceiling():
 def test_the_strict_run_over_its_ceiling_fails():
     assert tdd.check_strict(240.0, budget()) == []
     over = tdd.check_strict(240.1, budget())
-    assert over and "tests/run.sh --strict took 240.1s > 240s on this machine" in over[0]
+    assert over and "240.1s > 240s on this machine" in over[0]
     assert tdd.check_strict(1199.0, budget(), board=True) == []
     board = tdd.check_strict(1200.5, budget(), board=True)
     assert board and "1200.5s > 1200s on the Pi 400" in board[0]
@@ -165,3 +177,13 @@ def test_a_strict_run_over_its_ceiling_fails():
 
 def test_a_failing_strict_run_returns_its_code():
     assert tdd.run_strict(budget(), lambda: 2, lambda: 0.0) == 2
+
+
+def test_a_missing_budget_flag_is_refused_before_any_note(capsys: pytest.CaptureFixture[str]):
+    assert tdd.main(["budget"]) == 2
+    assert "--budget" in capsys.readouterr().err
+
+
+def test_a_missing_runner_flag_is_refused_for_a_tier(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    assert tdd.main(["--budget", str(tmp_path / "budget.toml"), "fast"]) == 2
+    assert "--runner" in capsys.readouterr().err

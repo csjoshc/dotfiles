@@ -69,7 +69,7 @@ At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms
   Keep a few real-process tests for the entry point, stdin and import cost, and run a mutant of the code under test to prove the in-process path still fails.
 - **Start a Python test double without `site`.** A fake that needs only the stdlib runs as `python3 -I -S`: the fake `omp` went from 54 to 29 ms a call, and a first `bootstrap.sh` run makes 16 calls (`tests/bootstrap/conftest.py`).
 - **Give slow tests a tier.** A test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer, and takes over 1 s, is marked `slow` and runs when its group is selected or in a plain run; the scoped fast gate runs only the units a change reaches, and the `--fast --all` worst case skips `slow` and `e2e`.
-- **Bound the loop by seconds, not case counts.** `tests/suite-budget.toml` holds the `--fast --all` time ceiling (60 s, 300 s on the Pi 400) and the commented-out count as the anti-cheat; `tdd fast` enforces both and the `suite-budget` push hook the count.
+- **Bound the loop by seconds, not case counts.** `tests/suite-budget.toml` holds the `--fast --all` time ceiling (60 s, 300 s on the Pi 400) and the commented-out count as the anti-cheat; `tdd --budget tests/suite-budget.toml --runner tests/run.sh fast` enforces both and the `suite-budget` push hook the count.
   A restore argues with the seconds it adds to the loop; total-case ceilings were retired in favour of this (2026-12-03).
   Tier what the loop cannot afford, and delete a case only when another covers it.
 - **A parked count needs a verdict per block, not one mass restore.** A ceiling says how many cases are off, never whether they should be.
@@ -127,7 +127,7 @@ A test buys its place in the loop the same way whether it is new, moved between 
 5. **Shape.** Rows go into a table, not one test per row; the file stays under the length ratchet and out of the god-file range (`cleanup tree` names hubs, leaves and complexity hotspots).
 6. **Marks.** `pure` when it starts no process, `slow` over 1 s or when it needs hooks, a server, a clock or an installer, `timing` for a wall-clock window. An unmarked cheap test never joins the edit loop.
    Check what runs the file first: one a shell suite also runs under bare `python3 -I` (`tests/suites/wezterm.sh` runs `tests/terminal_bindings_test.py` so) may import nothing outside the stdlib and stays unmarked, and marking it breaks that run instead of costing nothing.
-7. **Budget.** A folder PR times its slowest suite before and after, adds at most 2 s there, and stops at the 40 s working target (the gate stays 60 s) so tiering happens before more cases arrive. The merge-time run is capped separately: e2e restorations spend `max_strict_seconds` in `tests/suite-budget.toml`, enforced by `tdd strict`, and a folder PR reports that number too.
+7. **Budget.** A folder PR times its slowest suite before and after, adds at most 2 s there, and stops at the 40 s working target (the gate stays 60 s) so tiering happens before more cases arrive. The merge-time run is capped separately: e2e restorations spend `max_strict_seconds` in `tests/suite-budget.toml`, enforced by `tdd --budget tests/suite-budget.toml --runner tests/run.sh strict`, and a folder PR reports that number too.
 
 ---
 
@@ -148,7 +148,7 @@ A gate is a test of the suite, so it gets the same treatment as any test: one so
   A ceiling that rises without that sentence is a policy change hiding as bookkeeping.
 - **Prove the failing direction.** Run the gate against a tree that must be refused and check the exit status and the message that names the overshoot.
   Tests of the pass case alone do not show the guard exists.
-- **Test the entry point the gate runs on.** `uv run tdd` resolved to an installed copy from another checkout and printed a stale count, while the hook runs `python -B skills/tdd/scripts/tdd.py budget` in the tree.
+- **Test the entry point the gate runs on.** `uv run tdd` resolved to an installed copy from another checkout and printed a stale count, while the hook runs `python -B skills/tdd/scripts/tdd.py --budget tests/suite-budget.toml budget` in the tree.
   A test that shells out starts from the copy under test, or it grades the wrong code.
 - **Keep the gate's own tests in the cheap tier.** Counts and messages over short in-memory texts, with no suite collection and no process start, so the gate's test never needs the tier it guards.
 

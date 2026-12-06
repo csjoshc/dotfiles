@@ -42,7 +42,11 @@ def test_the_report_counts_every_top_level_folder(tmp_path, monkeypatch, capsys)
 @pytest.mark.pure
 def test_this_repo_runs_the_check_after_an_edit_and_at_commit():
     assert tomllib.loads((REPO / "pyproject.toml").read_text())["tool"]["edit_check"]["coupling"] is True
-    assert "entry: python -B skills/hooks/coupling.py --staged\n" in (REPO / ".pre-commit-config.yaml").read_text()
+    config = (REPO / ".pre-commit-config.yaml").read_text()
+    assert "entry: python -B skills/hooks/coupling.py --staged\n" in config
+    # The root-owned pre-push hooks pass the budget file in; the tools in skills/ name no test file.
+    assert "skills/hooks/coupling.py --against origin/main --budget tests/suite-budget.toml" in config
+    assert "skills/tdd/scripts/tdd.py --budget tests/suite-budget.toml budget" in config
 
 
 @pytest.mark.pure

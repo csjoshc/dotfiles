@@ -539,7 +539,8 @@ def against(root: Path, edits: dict[str, str], monkeypatch: pytest.MonkeyPatch, 
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_text(text)
     monkeypatch.chdir(root)
-    return coupling.main(["--against", "main"]), capsys.readouterr().out.splitlines()
+    # The budget path is passed in (here a missing one, so no ceilings, as before); coupling names none.
+    return coupling.main(["--against", "main", "--budget", str(root / "budget.toml")]), capsys.readouterr().out.splitlines()
 
 
 def test_against_a_branch_gives_the_measure_on_both_sides_and_fails_a_new_loop(layered, monkeypatch, capsys):
@@ -559,6 +560,18 @@ def test_against_a_branch_gives_the_measure_on_both_sides_and_fails_a_new_loop(l
     assert lines[0] == "CCD 16 -> 17, NCCD 0.94 -> 1.00"
     assert lines[1].startswith("lib/common.sh:1: loop lib now reads app, and app already reaches lib (app -> lib)")
     assert seen and set(seen) == {coupling.GATE_TIMEOUT}
+
+
+def test_against_a_branch_fails_a_measure_over_the_passed_budget(layered, monkeypatch, capsys):
+    # The ceilings come from the file --budget names: repo-wide 0.50 under the 0.94 measure, and the
+    # app folder's own cap under its measure inside the folder (its runner reaches lib, outside it).
+    (layered / "budget.toml").write_text("max_nccd = 0.50\n[nccd_folders]\napp = 0.10\n")
+    monkeypatch.chdir(layered)
+    assert coupling.main(["--against", "main", "--budget", "budget.toml"]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "CCD 16 -> 16, NCCD 0.94 -> 0.94"
+    assert any(line.startswith("budget: NCCD repo: 0.94 > ceiling 0.5 in budget.toml") for line in lines)
+    assert any(line.startswith("budget: NCCD app: ") and " > ceiling 0.1 in budget.toml" in line for line in lines)
 
 
 def test_against_a_branch_fails_a_rise_that_comes_with_a_fourth_folder_and_passes_one_with_a_reason(layered, monkeypatch, capsys):
