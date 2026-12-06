@@ -93,7 +93,7 @@ esac''')
 
     def setup_paseo(self) -> None:
         subprocess.run(["bash", "-euc",
-                        'REPO=$PWD; DRY=0 STAMP=test; . linux/native/config.sh; native_paseo_startup'],
+                        'REPO=$PWD; DRY=0 STAMP=test; PACKS_LIB=$REPO/utils/lib/packs.sh; . linux/native/config.sh; native_paseo_startup'],
                        cwd=REPO, env=self.env(), check=True, capture_output=True, text=True, timeout=10)
 
     def install_watchdog(self) -> None:

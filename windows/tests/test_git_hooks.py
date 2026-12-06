@@ -50,7 +50,7 @@ class GitHookInteropTests(unittest.TestCase):
 
             linux_lib = linked / "linux" / "lib"
             linux_lib.mkdir(parents=True)
-            shutil.copy2(ROOT / "linux/lib/agents.sh", linux_lib / "agents.sh")
+            shutil.copy2(ROOT / "lib/platform/agents.sh", linux_lib / "agents.sh")  # link-ok: base package owns the platform library
 
             hooks = repo / ".git" / "hooks"
             old_hook = (b'#!/bin/sh\n'
@@ -104,7 +104,7 @@ fi
 repo=$(wslpath -u "$1")
 export REPO="$repo" DRY="$2" INCOMPLETE=0
 export PATH="$repo/hook-tools:/usr/bin:/bin"
-source "$repo/linux/lib/agents.sh"
+source "$repo/lib/platform/agents.sh"
 linux_git_hooks wsl
 """
 

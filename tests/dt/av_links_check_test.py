@@ -29,7 +29,13 @@ def link_list(home: Path, source: str) -> None:
     script = (source + "\nfor ((i = 0; i < ${#pairs[@]}; i += 2)); do "
               'abs_src "${pairs[i]}"; printf "%s\\0%s\\0" "$REPLY" "${pairs[i + 1]}"; done')
     out = subprocess.run(["bash", "-c", script], cwd=ROOT,
-                         env={"REPO": str(ROOT), "HOME": str(home), "PATH": SYSTEM_PATH},
+                         env={"REPO": str(ROOT), "HOME": str(home), "PATH": SYSTEM_PATH,
+                              "CC_RULES_SRC": str(ROOT / "config/cc-safety-net/rules"),
+                              "GITCONFIG_SRC": str(ROOT / "git/gitconfig"), "GH_GUARD_SRC": str(ROOT / "git/gh-guard.sh"),
+                              "VAULT_IGNORE_SRC": str(ROOT / "obsidian/vault.gitignore"),
+                              "MCP_TEMPLATE_SRC": str(ROOT / "skills/sync/references/mcp.example.json"),
+                              "SKILLS_LIB": "utils/lib/skills.sh", "PACKS_LIB": str(ROOT / "utils/lib/packs.sh"),
+                              "FREEBBUFF_BUILD_SRC": str(ROOT / "freebuff/build-herdr.sh")},
                          capture_output=True, text=True, check=True).stdout
     fields = out.split("\0")[:-1]
     for src, dst in zip(fields[::2], fields[1::2], strict=True):

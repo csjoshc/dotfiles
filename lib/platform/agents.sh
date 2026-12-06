@@ -5,7 +5,8 @@
 linux_layer_failure() { echo "FAIL     $*" >&2; INCOMPLETE=1; return 1; }
 
 linux_mcp_seed() {
-  local out flag master=$HOME/.secrets/mcp.json template=$REPO/skills/sync/references/mcp.example.json
+  local out flag master=$HOME/.secrets/mcp.json template=${MCP_TEMPLATE_SRC-}
+  if [[ -z $template ]]; then echo "linux_mcp_seed: MCP_TEMPLATE_SRC is not set (the caller names the MCP template)" >&2; return 1; fi
   if [[ ! -e $master && ! -L $master ]]; then
     [[ -f $template ]] || { echo 'sync: MCP master and template missing; skipped'; return 0; }
   fi
@@ -18,12 +19,13 @@ linux_mcp_seed() {
 linux_agent_sync() {
   local args=()
   ((SYNC)) || { echo 'sync: skipped (--no-sync)'; return 0; }
+  if [[ -z ${SKILLS_LIB-} ]]; then echo "linux_agent_sync: SKILLS_LIB is not set (the caller names the skills library)" >&2; INCOMPLETE=1; return 1; fi
   ((!DRY)) || args=(--dry-run)
   if ((DRY)) && [[ ${1:-} == linux ]] &&
     { ! linux_command skillshare || ! linux_command jq || [[ ! -r ${SKILLSHARE_CONFIG:-$HOME/.config/skillshare/config.yaml} ]]; }; then
     echo '[dry-run] sync skills after setup installs skillshare and links its config'
   else
-    "$REPO/utils/lib/skills.sh" apply ${args[@]+"${args[@]}"} || { linux_layer_failure 'skills.sh apply failed'; return 1; }
+    "$REPO/$SKILLS_LIB" apply ${args[@]+"${args[@]}"} || { linux_layer_failure 'skills.sh apply failed'; return 1; }
   fi
   linux_mcp_seed || return 1
   echo "MCP bindings: reconcile native entries using docs/secrets-summary.md; no automatic rewrite"

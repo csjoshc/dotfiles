@@ -59,6 +59,12 @@ class ConfigTests(unittest.TestCase):
         # does not exercise (tests/dt/record_test.py covers recording).
         self.env = dict(os.environ, HOME=str(self.home),
                         PATH=str(tools) + ":" + os.environ["PATH"], DT_PARENT="1",
+                        CC_RULES_SRC=str(ROOT / "config/cc-safety-net/rules"),
+                        GITCONFIG_SRC=str(ROOT / "git/gitconfig"), GH_GUARD_SRC=str(ROOT / "git/gh-guard.sh"),
+                        VAULT_IGNORE_SRC=str(ROOT / "obsidian/vault.gitignore"),  # link-ok: the caller names the vault template the base library copies
+                        MCP_TEMPLATE_SRC=str(ROOT / "skills/sync/references/mcp.example.json"),
+                        SKILLS_LIB="utils/lib/skills.sh", PACKS_LIB=str(ROOT / "utils/lib/packs.sh"),
+                        FREEBBUFF_BUILD_SRC=str(ROOT / "freebuff/build-herdr.sh"),
                         GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"))
         self.payload = self.base / "obsidian"
         (self.payload / "plugins/obsidian-git").mkdir(parents=True)
@@ -110,7 +116,7 @@ class ConfigTests(unittest.TestCase):
         def calls(tool):
             return (self.home / f"{tool}-calls").read_text().splitlines()
 
-        linux = invoke("linux/lib/agents.sh", "linux_agent_sync")
+        linux = invoke("lib/platform/agents.sh", "linux_agent_sync")  # link-ok: base package owns the platform library
         self.assertEqual(linux.returncode, 0, linux.stdout + linux.stderr)
         synced = ["sync -g --dry-run"]
         self.assertEqual(calls("skillshare"), synced)
@@ -130,7 +136,7 @@ class ConfigTests(unittest.TestCase):
 
         # Still a dry run: a real apply reaches `skillshare install` for a missing pin, whose outcome
         # depends on this checkout's skills/ (linux/tests/test_layers.py covers that path on a copy).
-        failed = invoke("linux/lib/agents.sh", "linux_agent_sync", fail=True)
+        failed = invoke("lib/platform/agents.sh", "linux_agent_sync", fail=True)
         self.assertEqual(failed.returncode, 1, failed.stdout + failed.stderr)
         self.assertIn("FAIL     skills.sh apply failed", failed.stderr)
         self.assertEqual((calls("skillshare"), calls("python")), (synced * 3, seeded * 2))
@@ -141,7 +147,7 @@ class ConfigTests(unittest.TestCase):
 set -euo pipefail
 REPO=$1; DRY=1; STAMP=test; SYNC=0; HOOKS=0; INCOMPLETE=0
 source "$REPO/$2"
-if [[ $2 == linux/lib/config.sh ]]; then
+if [[ $2 == lib/platform/config.sh ]]; then  # link-ok: base package owns the platform library
   ! declare -F wsl_configure >/dev/null
   ! declare -F wsl_agent_hooks >/dev/null
   ! declare -F wsl_configure_base >/dev/null
@@ -157,7 +163,7 @@ guard_rules_sync() { echo guard-rules; }
 linux_agent_sync() { echo skill-sync; }
 wsl_agent_hooks() { echo wsl-notifications; }
 linux_freebuff_build() { echo freebuff; }
-if [[ $2 == linux/lib/config.sh ]]; then
+if [[ $2 == lib/platform/config.sh ]]; then
   linux_configure_shared wsl
 else
   wsl_configure
@@ -168,7 +174,7 @@ fi
                 ["bash", "-c", script, "test", str(ROOT), source],
                 env=self.env, capture_output=True, text=True)
 
-        linux = run("linux/lib/config.sh")
+        linux = run("lib/platform/config.sh")
         self.assertEqual(linux.returncode, 0, linux.stdout + linux.stderr)
         # A dry run installs no base links, so linux_configure_shared echoes its harness-apply call
         # instead of running it (dt_record's pattern in lib/shell/common.sh).
@@ -497,7 +503,7 @@ fi
         self.assertEqual(json.loads((vault / ".obsidian/plugins/tasknotes/data.json").read_text()),
                          {"editorWidth": 480, "lastNotifiedReleaseVersion": "4.13.10"})
         loop = '''set -euo pipefail
-. "%s/lib/shell/common.sh"; . "%s/linux/wsl/packs.sh"; . "%s/utils/lib/vaults.sh"  # link-ok: base package owns the shared shell library
+. "%s/lib/shell/common.sh"; . "%s/linux/wsl/packs.sh"; . "%s/lib/shell/vaults.sh"  # link-ok: base package owns the shared shell library
 VAULT='%s'
 while IFS=$'\\t' read -r rel src; do
   if ! vault_same "$rel" "$src" "$VAULT/.obsidian/$rel"; then

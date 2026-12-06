@@ -14,9 +14,14 @@ if [[ ${1:-} == --dry-run ]]; then DRY=1; shift; fi
 (($#)) || { echo "usage: utils/lib/admin.sh [--dry-run] <action> [args]" >&2; exit 2; }
 action=$1; shift
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-CC_RULES_SRC=$REPO/config/cc-safety-net/rules
-GITCONFIG_SRC=$REPO/git/gitconfig
-GH_GUARD_SRC=$REPO/git/gh-guard.sh
+CC_RULES_SRC=$REPO/config/cc-safety-net/rules  # link-ok: the caller names the files the base libraries install
+GITCONFIG_SRC=$REPO/git/gitconfig  # link-ok: the caller names the files the base libraries install
+GH_GUARD_SRC=$REPO/git/gh-guard.sh  # link-ok: the caller names the files the base libraries install
+MCP_TEMPLATE_SRC=$REPO/skills/sync/references/mcp.example.json  # link-ok: the caller names the files the base libraries install
+SKILLS_LIB=utils/lib/skills.sh  # link-ok: the caller names the files the base libraries install
+PACKS_LIB=$REPO/utils/lib/packs.sh  # link-ok: the caller names the files the base libraries install
+VAULT_IGNORE_SRC=$REPO/obsidian/vault.gitignore  # link-ok: the caller names the files the base libraries install
+FREEBBUFF_BUILD_SRC=$REPO/freebuff/build-herdr.sh  # link-ok: the caller names the files the base libraries install
 # shellcheck disable=SC2034  # read by lib/shell/common.sh
 STAMP=$(date +%Y%m%d-%H%M%S)
 
@@ -25,12 +30,12 @@ case $(uname -s) in
     . "$REPO/lib/shell/common.sh"
     . "$REPO/lib/shell/git_setup.sh"  # link-ok: base package owns the shared shell library
     . "$REPO/utils/lib/packs.sh"
-    . "$REPO/utils/lib/vaults.sh"
+    . "$REPO/lib/shell/vaults.sh"  # link-ok: base package owns the shared shell library
     . "$REPO/utils/lib/links.sh"
     have() { command -v "$1" >/dev/null; }
     ;;
   Linux)
-    . "$REPO/linux/lib/config.sh"
+    . "$REPO/lib/platform/config.sh"  # link-ok: base package owns the platform library
     # A Windows git or jq on the WSL PATH writes Windows paths into the vault, so only a Linux one counts.
     have() { linux_command "$1"; }
     ;;

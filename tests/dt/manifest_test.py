@@ -99,7 +99,7 @@ def test_runtime_files_a_component_ships_or_runs_are_owned_by_it():
 def bootstrap_parts(profile: str) -> list[str]:
     """The harness parts linux_configure_shared applies for one profile: the base list plus
     the extras each `[[ $profile == <not-this> ]] || parts+=(...)` line keeps out."""
-    config = (ROOT / "linux/lib/config.sh").read_text()
+    config = (ROOT / "lib/platform/config.sh").read_text()  # link-ok: base package owns the platform library
     part = re.compile(r"\b[a-z]+\.[a-z_]+\b")
     base = re.search(r"local parts=\(([^)]*)\)", config)
     assert base, "linux_configure_shared part list not found"

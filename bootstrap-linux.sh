@@ -20,6 +20,13 @@ done
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck disable=SC2034  # used by sourced helpers
 STAMP=$(date +%Y%m%d-%H%M%S)
+CC_RULES_SRC=$REPO/config/cc-safety-net/rules  # link-ok: the root installer names the rules the base library copies
+GITCONFIG_SRC=$REPO/git/gitconfig  # link-ok: the caller names the files the base libraries install
+VAULT_IGNORE_SRC=$REPO/obsidian/vault.gitignore  # link-ok: the root installer names the template the base library copies
+MCP_TEMPLATE_SRC=$REPO/skills/sync/references/mcp.example.json  # link-ok: the caller names the files the base libraries install
+SKILLS_LIB=utils/lib/skills.sh  # link-ok: the caller names the files the base libraries install
+PACKS_LIB=$REPO/utils/lib/packs.sh  # link-ok: the caller names the files the base libraries install
+FREEBBUFF_BUILD_SRC=$REPO/freebuff/build-herdr.sh  # link-ok: the caller names the files the base libraries install
 export PYTHONDONTWRITEBYTECODE=1
 . "$REPO/linux/native/config.sh"
 native_linux_platform

@@ -137,7 +137,7 @@ REPO=$3
 VAULT=$4
 . "$REPO/lib/shell/common.sh"  # link-ok: base package owns the shared shell library
 . "$REPO/linux/wsl/packs.sh"
-. "$REPO/utils/lib/vaults.sh"
+. "$REPO/lib/shell/vaults.sh"  # link-ok: base package owns the shared shell library
 plugins=
 while IFS=$'\t' read -r rel src; do
   if [[ $rel == vault.gitignore ]]; then
@@ -246,7 +246,7 @@ jq ". - $REMOVE_PLUGINS_JSON" "$plugins"
         if (@($enrolled | Where-Object { $_ -isnot [string] }).Count) { throw 'Invalid bootstrap Obsidian enrollment registry' }
     }
     $linuxRepo = ConvertTo-BootstrapWslPath -Path $RepoRoot -Distro $Distro
-    $syncKeysSource = 'REPO=$1; . "$REPO/utils/lib/vaults.sh"; vault_git_sync_keys'
+    $syncKeysSource = 'REPO=$1; . "$REPO/lib/shell/vaults.sh"; vault_git_sync_keys'
     $syncKeysQuery = Invoke-BootstrapCommand -File 'wsl.exe' -Arguments @('--distribution', $Distro, '--exec', 'bash', '-c', $syncKeysSource,
         'bootstrap-obsidian-sync-keys', $linuxRepo)
     if ($syncKeysQuery.ExitCode -ne 0) { throw "Cannot read Obsidian Git sync keys from the shared vault engine: $($syncKeysQuery.Output -join ' ')" }

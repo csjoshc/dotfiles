@@ -2,11 +2,11 @@
 # Shared Ubuntu home/agent setup. Does not import WSL links, shell changes or notifications.
 # The native entry point must choose a supported harness profile and call runtime preflight.
 . "$REPO/lib/shell/common.sh"  # link-ok: base package owns the shared shell library
-. "$REPO/linux/lib/packages.sh"
-. "$REPO/linux/lib/packs.sh"
-. "$REPO/utils/lib/vaults.sh"
-. "$REPO/linux/lib/shell.sh"
-. "$REPO/linux/lib/agents.sh"
+. "$REPO/lib/platform/packages.sh"
+. "$REPO/lib/platform/packs.sh"
+. "$REPO/lib/shell/vaults.sh"
+. "$REPO/lib/platform/shell.sh"
+. "$REPO/lib/platform/agents.sh"
 export PATH="$HOME/.local/bin:$PATH"
 
 # Freebuff has no hook host, so its Herdr and Rex reporting lives in a locally built binary (BOM.md).
@@ -16,7 +16,8 @@ linux_freebuff_build() {
   # Defaulted: the bootstrap scripts set it, but a test sourcing this library under set -u may not.
   if ((${NO_PACKAGES:-0})); then echo 'freebuff: skipped (--no-packages)'; return 0; fi
   if ((DRY)); then echo '[dry-run] build Freebuff with the Herdr reporter'; return 0; fi
-  bash "$REPO/freebuff/build-herdr.sh" || {
+  if [[ -z ${FREEBBUFF_BUILD_SRC-} ]]; then echo "linux_freebuff_build: FREEBBUFF_BUILD_SRC is not set (the caller names the builder)" >&2; return 1; fi
+  bash "$FREEBBUFF_BUILD_SRC" || {
     echo 'freebuff: Herdr build failed; see the error above' >&2
     return 1
   }
@@ -38,7 +39,7 @@ linux_configure_shared() {
   # shellcheck disable=SC2034  # read by the bootstrap caller
   mwg_install || INCOMPLETE=1
   # shellcheck disable=SC2034  # read by the bootstrap caller
-  CC_RULES_SRC=$REPO/config/cc-safety-net/rules guard_rules_sync || INCOMPLETE=1
+  guard_rules_sync || INCOMPLETE=1
   # omp.herdr links the Herdr state reporter into a WezTerm pane; native Linux has no
   # frontend for it (harness/omp.py gates it to mac and wsl), so it stays off the linux list.
   local parts=(

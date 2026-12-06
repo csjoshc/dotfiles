@@ -130,7 +130,7 @@ Bumping the model means a new revision and hashes in `llm/models.json`.
 - WezTerm via `winget install wezterm` or the nightly from https://wezfurlong.org/wezterm/install/windows.html.
 - Native host apps are declared in `windows/packages.json` and installed by `bootstrap.ps1`.
 - JetBrainsMono Nerd Font is installed per-user; `windows/lib/fonts.ps1` owns its version, files and registration details.
-- Obsidian vault settings are authored in `obsidian/` and shared through `utils/lib/vaults.sh`; first Windows enrollment pauses Git automation before launch.
+- Obsidian vault settings are authored in `obsidian/` and shared through `lib/shell/vaults.sh`; first Windows enrollment pauses Git automation before launch.
 
 Optional reference-workstation apps, not in the Brewfile: `brew install --cask docker-desktop cursor postman google-chrome slack figma github claude iina licecap`.
 These extras are not installed by `brew bundle`; install only the apps needed on the machine.
@@ -599,7 +599,7 @@ Use `dt vault capture <vault-path>` to copy reviewed vault changes back into `ob
 Rules:
 
 - Files are copied, not linked: a vault must hold real files to work on mobile.
-- Vault-local, never seeded or copied back: `app.json`, `workspace*`, `bookmarks`, and the obsidian-git sync keys listed by `GIT_SYNC_KEYS` in `utils/lib/vaults.sh`.
+- Vault-local, never seeded or copied back: `app.json`, `workspace*`, `bookmarks`, and the obsidian-git sync keys listed by `GIT_SYNC_KEYS` in `lib/shell/vaults.sh`.
 - Pulling a change back from a vault means copying the edited `data.json` or snippet into `obsidian/` and reviewing the diff.
 - `snippets/AnuPpuccin-extended-colorschemes.css` is from the AnuPpuccin repo; snippets have no in-app install, so it stays tracked.
 

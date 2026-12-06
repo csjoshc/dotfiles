@@ -72,12 +72,12 @@ class Packages(unittest.TestCase):
         path.chmod(0o755)
 
     def run_module(self, code, **env):
-        return subprocess.run(["bash", "-c", 'set -euo pipefail; REPO=$1; DRY=0; source "$REPO/linux/wsl/packages.sh"; ' + code, "test", str(REPO)],
+        return subprocess.run(["bash", "-c", 'set -euo pipefail; REPO=$1; DRY=0; source "$REPO/linux/wsl/packages.sh"; ' + code, "test", str(REPO)],  # link-ok: base package owns the platform library
                               env=dict(self.env, **env), capture_output=True, text=True)
 
     def test_shared_linux_package_entry_matches_wsl_policy(self):
         result = subprocess.run(
-            ["bash", "-c", 'set -euo pipefail; REPO=$1; DRY=0; source "$REPO/linux/lib/packages.sh"; '
+            ["bash", "-c", 'set -euo pipefail; REPO=$1; DRY=0; source "$REPO/lib/platform/packages.sh"; '
              'linux_install_packages; linux_status_packages', "test", str(REPO)],
             env=self.env, capture_output=True, text=True,
         )
@@ -88,7 +88,7 @@ class Packages(unittest.TestCase):
         (self.bin / "uv").unlink()
         self.exe("dpkg-query", "exit 1")
         result = subprocess.run(
-            ["bash", "-c", 'set -euo pipefail; REPO=$1; DRY=1; source "$REPO/linux/lib/packages.sh"; '
+            ["bash", "-c", 'set -euo pipefail; REPO=$1; DRY=1; source "$REPO/lib/platform/packages.sh"; '
              'linux_install_packages', "test", str(REPO)],
             env=self.env, capture_output=True, text=True,
         )

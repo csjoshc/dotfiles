@@ -244,6 +244,11 @@ class Phase:
                  "CC_RULES_SRC": str(self.repo / "config/cc-safety-net/rules"),
                  "GITCONFIG_SRC": str(self.repo / "git/gitconfig"),
                  "GH_GUARD_SRC": str(self.repo / "git/gh-guard.sh"),
+                 "VAULT_IGNORE_SRC": str(self.repo / "obsidian/vault.gitignore"),
+                 "FREEBBUFF_BUILD_SRC": str(self.repo / "freebuff/build-herdr.sh"),
+                 "MCP_TEMPLATE_SRC": str(self.repo / "skills/sync/references/mcp.example.json"),
+                 "SKILLS_LIB": "utils/lib/skills.sh",
+                 "PACKS_LIB": str(self.repo / "utils/lib/packs.sh"),
                  "STAMP": "20261104-000000", **(env or {})})
 
     def points_at(self, rel: str) -> str | None:

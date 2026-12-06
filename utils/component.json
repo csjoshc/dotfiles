@@ -219,7 +219,6 @@
     "wsl"
    ],
    "owns": [
-    "utils/lib/vaults.sh"
    ],
    "check": "vaults",
    "activate": {

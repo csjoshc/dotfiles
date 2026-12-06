@@ -55,8 +55,8 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 . "$REPO/utils/lib/status.sh"
 # The base libraries name no folder's files; the root caller names the ones they install.
 CC_RULES_SRC=$REPO/config/cc-safety-net/rules  # link-ok: the root installer names the rules the base library copies
-GITCONFIG_SRC=$REPO/git/gitconfig
-GH_GUARD_SRC=$REPO/git/gh-guard.sh
+GITCONFIG_SRC=$REPO/git/gitconfig  # link-ok: the caller names the files the base libraries install
+GH_GUARD_SRC=$REPO/git/gh-guard.sh  # link-ok: the caller names the files the base libraries install
 
 
 # git_global_block turns on SSH commit signing only when this key exists, so a new Mac without one

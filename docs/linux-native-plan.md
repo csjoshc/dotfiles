@@ -14,13 +14,13 @@ The KDE desktop adapter and the desktop-side safety work remain, retargeted to a
    Unknown systems report `unsupported` rather than pretending to be Linux.
 
 2. **Extract the shared Ubuntu setup. (done)**
-   `linux/lib/` holds the shared layers: packages, config, shell, packs and agents.
+   `lib/platform/` holds the shared layers: packages, config, shell, packs and agents.
    `bootstrap-wsl.sh` stays the WSL entry point with its Windows-path handling intact.
    Checksum validation, version checks, backup-before-link behavior, pack ordering, and local secrets are preserved.
 
 3. **Add native Linux bootstrap. (done)**
    `bootstrap-linux.sh` supports Ubuntu 24.04 or newer on arm64 and x86-64, with `--dry-run`, and refuses a WSL kernel and unsupported distributions.
-   `linux/native/` reuses packages, shell, Git, packs, and skill sync from `linux/lib/`.
+   `linux/native/` reuses packages, shell, Git, packs, and skill sync from `lib/platform/`.
    `linux-base`, `linux-harness` and `python-tooling` are the `dt` components for the host.
    The bootstrap does not change the default shell or install a GUI.
    Codex, OpenCode and the Paseo CLI install from npm under a minimum-release-age window.

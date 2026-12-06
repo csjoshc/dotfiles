@@ -101,12 +101,13 @@ vault_put() { # vault_put <relpath> <from> <to>
 
 # Appends the lines of obsidian.gitignore the vault's .gitignore lacks; prints how many.
 vault_gitignore() { # vault_gitignore <dir>
+  if [[ -z ${VAULT_IGNORE_SRC-} ]]; then echo "vault_gitignore: VAULT_IGNORE_SRC is not set (the caller names the template)" >&2; return 1; fi
   local line n=0
   while read -r line; do
     grep -qxF "$line" "$1/.gitignore" 2>/dev/null && continue
     n=$((n + 1))
     (( DRY )) || echo "$line" >>"$1/.gitignore"
-  done <"$REPO/obsidian/vault.gitignore"
+  done <"$VAULT_IGNORE_SRC"
   echo "$n"
 }
 
