@@ -175,6 +175,39 @@ def _commit(checkout: Path) -> str:
     return "" if status else said
 
 
+def _primary(project: Path) -> tuple[Path | None, str]:
+    """The primary checkout of `project`, the first one git lists for it, and the sentence prefix for
+    what became of it. When git cannot name it, the checkout is None and the prefix is the whole
+    sentence saying so."""
+    status, said = _git(project, "worktree", "list", "--porcelain")
+    first = said.splitlines()[0] if said else ""
+    if status or not first.startswith("worktree "):
+        return None, f"The checkout was left alone: git could not name the project's primary checkout: {_warned(said)}."
+    primary = Path(first.removeprefix("worktree "))
+    return primary, f"The checkout at {primary} was left alone: "
+
+
+def _reuse_reason(primary: Path, base: str, left: str) -> tuple[str | None, str]:
+    """Why `primary` may not be pulled, as the sentence `left` completes, or None when it may, with
+    the branch it is on either way: it must be on a branch, that branch must be origin's default one
+    (main when origin names none), `base` must be that branch, and no tracked file may have a change."""
+    status, branch = _git(primary, "symbolic-ref", "--short", "HEAD")
+    if status or not branch:
+        return f"{left}it is on no branch.", branch
+    status, said = _git(primary, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+    default = said.removeprefix("origin/") if status == 0 and said.startswith("origin/") else "main"
+    if branch != default:
+        return f"{left}it is on {branch}, not {default}.", branch
+    if base != default:
+        return f"{left}the pull request merged into {base}, not {default}.", branch
+    status, said = _git(primary, "status", "--porcelain", "--untracked-files=no")
+    if status:
+        return f"{left}git could not say whether it has changes: {_warned(said)}.", branch
+    if said:
+        return f"{left}it has uncommitted changes.", branch
+    return None, branch
+
+
 def fast_forward(project: Path, base: str) -> str:
     """Fast-forward the primary checkout of `project` after a pull request merged into `base`, and say
     in one sentence what became of it. The primary checkout is the first one git lists for the
@@ -189,26 +222,12 @@ def fast_forward(project: Path, base: str) -> str:
     sentence, never an exception."""
     left, pulling = "The checkout was left alone: ", False
     try:
-        status, said = _git(project, "worktree", "list", "--porcelain")
-        first = said.splitlines()[0] if said else ""
-        if status or not first.startswith("worktree "):
-            return f"{left}git could not name the project's primary checkout: {_warned(said)}."
-        primary = Path(first.removeprefix("worktree "))
-        left = f"The checkout at {primary} was left alone: "
-        status, branch = _git(primary, "symbolic-ref", "--short", "HEAD")
-        if status or not branch:
-            return f"{left}it is on no branch."
-        status, said = _git(primary, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
-        default = said.removeprefix("origin/") if status == 0 and said.startswith("origin/") else "main"
-        if branch != default:
-            return f"{left}it is on {branch}, not {default}."
-        if base != default:
-            return f"{left}the pull request merged into {base}, not {default}."
-        status, said = _git(primary, "status", "--porcelain", "--untracked-files=no")
-        if status:
-            return f"{left}git could not say whether it has changes: {_warned(said)}."
-        if said:
-            return f"{left}it has uncommitted changes."
+        primary, left = _primary(project)
+        if primary is None:
+            return left
+        reason, branch = _reuse_reason(primary, base, left)
+        if reason is not None:
+            return reason
         pulling = True
         status, said = _git(primary, "pull", "--ff-only", "--no-rebase", "origin", branch, timeout=FETCH_TIMEOUT)
     except subprocess.TimeoutExpired as e:
