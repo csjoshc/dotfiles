@@ -115,7 +115,7 @@ A test-impact unit keeps the slow tests of its file, so a change to a path they 
 Process starts are the cost here (about 7 ms each, and spawn throughput stops scaling at 4 workers), so drive logic in-process (`DtCase.dt` does) and build fixtures once.
 Ticket loop: `test-impact run` reruns the units whose inputs the change touched and leaves out the `e2e` tier (a `bootstrap.sh` run or a real external tool) and `timing` tests; this is what "the suites covering your files" means here.
 `test-impact stale` prints what would run and why in under a second, and `python3 -B tests/scope.py --paths <paths>` the test files that read those paths, which a ticket's `Files` must name.
-A new pytest file under `tests/`, `harness/tests/` or `skills/` is a unit at once; there is no map to add it to.
+A new pytest file under `tests/`, `harness/tests/`, `work_template/tests/` or `skills/` is a unit at once; there is no map to add it to.
 `tests/run.sh --strict` is the full run: at most once per PR, before the merge, and only when the user asks for it (2026-11-15), as `longrun.sh start strict --serial strict:2 -- tests/run.sh --strict`: the `strict` queue runs two such jobs per host at a time (three or more full suites overlapping is what makes the tmux and lease tests flake; drop to `strict:1` if they start failing in queued runs); never run `tests/run.sh` or `--skills` inside a ticket. Its ceiling is `max_strict_seconds` (300 s here, 1200 s on the Pi 400), and `tdd --budget tests/suite-budget.toml --runner tests/run.sh strict` runs it under that ceiling and prints the number a folder PR carries before and after.
 Its suites overlap, so it takes as long as the slowest (237 s here on 2026-12-04, about 4 min).
 A test that depends on wall-clock load carries `@pytest.mark.timing` and a reason in `tests/timing-tests.toml`; a test-impact unit leaves it out and `tests/run.sh` keeps it (2026-11-09).
@@ -142,7 +142,7 @@ Every suite ends `pass`, `fail` or `skip <suite>: <reason>`; `--strict` turns a 
 The `wsl` (`wsl/tests/run.sh`) and `windows` (`windows/tests/run.ps1`) suites run natively on Linux; elsewhere they run in a throwaway Ubuntu container (`tests/container/run.sh`), one at a time across agents through a host-wide lock.
 The container needs a running Docker engine, which `--strict` requires; the scoped `--fast` starts it only when the change reaches a wsl or windows unit.
 Native-only Windows tests and the `wsl.exe` boundary still run by hand on Windows.
-Pytest and xdist come from the `dev` group in `pyproject.toml` and run on the system `python3`: `uv run pytest` runs the testpaths there (`tests/`, `harness/tests/`), `-n auto` for parallel, `--lf` to rerun failures.
+Pytest and xdist come from the `dev` group in `pyproject.toml` and run on the system `python3`: `uv run pytest` runs the testpaths there (`tests/`, `harness/tests/`, `work_template/tests/`), `-n auto` for parallel, `--lf` to rerun failures.
 New bootstrap tests are `tests/bootstrap/*_test.py` files on the `sandbox` fixture in `tests/bootstrap/conftest.py`, not new `*_test.sh`; `run_bootstrap` collects them with no edit.
 Terminal-agnostic tests go in `tests/`, never under a terminal's folder.
 Runtime integration tests need mise and zsh; they use local synthetic Node installs, not downloads.
