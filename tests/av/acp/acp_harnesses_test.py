@@ -10,9 +10,9 @@ from avlib import acp
 pytestmark = pytest.mark.pure
 
 
-def test_the_g_opencode_row_reads_the_models_its_tui_last_used(monkeypatch, tmp_path):
+def test_the_opencode_row_reads_the_models_its_tui_last_used(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
-    models = acp.HARNESSES["g-opencode"].models
+    models = acp.HARNESSES["opencode"].models
     assert models is not None and models() == []
 
     state = tmp_path / ".local" / "state" / "opencode" / "model.json"
@@ -74,13 +74,20 @@ def test_available_says_why_a_harness_cannot_start(monkeypatch, tmp_path):
     unproven = acp.Harness("omp", "omp", ("acp",))
     assert unproven.missing() == "" and unproven.available() == acp.UNPROVEN.format("omp")
     assert dataclasses.replace(unproven, gate=True).available() == ""
-    # A launcher row starts only through the launcher the user's zsh defines.
+    # A launcher row starts only through the launcher the user's zsh defines: node and the adapter
+    # pass here, so the launcher is what decides.
+    monkeypatch.setattr(acp.harnesses, "_NODE", None)
+    monkeypatch.setattr(acp.harnesses.shutil, "which", lambda name: "/usr/bin/node" if name == "node" else None)
     monkeypatch.setattr(acp.harnesses, "_DEFINED", {})
-    monkeypatch.setattr(acp.harnesses, "_ask", lambda argv: "g-opencode: none")
-    assert acp.HARNESSES["g-opencode"].missing() == "g-opencode is not defined in your zsh"
+    monkeypatch.setattr(acp.harnesses, "_ask", lambda argv: "v22.1.0" if argv[-1] == "--version" else "g-claude: none")
+    assert acp.HARNESSES["g-claude"].missing() == "g-claude is not defined in your zsh"
     monkeypatch.setattr(acp.harnesses, "_DEFINED", {})
-    monkeypatch.setattr(acp.harnesses, "_ask", lambda argv: "g-opencode: function")
-    assert acp.HARNESSES["g-opencode"].missing() == ""
+    monkeypatch.setattr(acp.harnesses, "_ask", lambda argv: "v22.1.0" if argv[-1] == "--version" else "g-claude: function")
+    assert acp.HARNESSES["g-claude"].missing() == ""
+    # The plain opencode row starts `opencode acp` with no launcher: installed means startable.
+    assert acp.HARNESSES["opencode"].missing() == ""
+    assert acp.HARNESSES["opencode"].available() == ""
+    assert acp.HARNESSES["opencode"].launch()[0][:2] == ["/opt/bin/opencode", "acp"]
 
 
 
