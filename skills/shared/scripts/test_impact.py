@@ -64,6 +64,20 @@ def test_config_location_follows_the_selected_tree(tmp_path):
     assert impact.config_path(tmp_path) != impact.CONFIG
 
 
+@pytest.mark.slow  # starts git to select between two committed trees
+def test_config_location_finds_a_non_ascii_subdirectory(tmp_path):
+    subprocess.run(["git", "init", "-q", "--template=", str(tmp_path)], check=True)
+    subdir = "caf\u00e9 tests"
+    (tmp_path / subdir).mkdir()
+    (tmp_path / subdir / impact.CONFIG).write_text('[[unit]]\nname = "new"\nrun = "true"\n')
+    subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "new"], check=True)
+    tree = subprocess.run(["git", "-C", str(tmp_path), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    # Without -z git quotes non-ASCII names, so the nested config is invisible to tree discovery.
+    assert impact.config_path(tmp_path, tree) == f"{subdir}/{impact.CONFIG}"
+    assert 'name = "new"' in (impact.settings(tmp_path, tree) or "")
+
+
 @pytest.mark.pure
 def test_board_gate_keys_refuse_when_the_toml_names_none(tmp_path):
     (tmp_path / impact.CONFIG).write_text("jobs = 2\n")

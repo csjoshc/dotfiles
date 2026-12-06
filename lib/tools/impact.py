@@ -808,9 +808,10 @@ def config_path(root: Path, tree: str | None = None) -> str:
     the folder that owns the config. A tree with a root config keeps the root contract.
     """
     if tree:
-        shown = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "--name-only", tree],
+        # -z: git quotes names with non-ASCII or special bytes, which would hide a nested config.
+        shown = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "-z", "--name-only", tree],
                                capture_output=True, check=False)
-        names = shown.stdout.decode(errors="replace").splitlines() if shown.returncode == 0 else []
+        names = [name for name in shown.stdout.decode(errors="replace").split("\0") if name] if shown.returncode == 0 else []
         nested = [name for name in names if name.count("/") == 1 and name.endswith("/" + CONFIG)]
         return CONFIG if CONFIG in names or len(nested) != 1 else nested[0]
     if (root / CONFIG).is_file():
