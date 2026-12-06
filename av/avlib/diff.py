@@ -67,6 +67,50 @@ def _side(line: str, prefix: str) -> str | None:
     return None if name == "/dev/null" else name.removeprefix(prefix)
 
 
+def _header_status(f: File, raw: str) -> bool:
+    """One status-carrying header line of a file; True when `raw` was one."""
+    if raw.startswith("new file mode"):
+        f.status = "added"
+    elif raw.startswith("deleted file mode"):
+        f.status = "deleted"
+    elif raw.startswith(("rename from ", "copy from ")):
+        f.old = raw.split(" from ", 1)[1]
+        f.status = "renamed" if raw.startswith("rename") else "copied"
+    elif raw.startswith(("rename to ", "copy to ")):
+        f.new = raw.split(" to ", 1)[1]
+    elif raw.startswith("old mode ") and f.status == "modified":
+        f.status = "mode changed"
+    elif raw.startswith("Binary files ") or raw == "GIT binary patch":
+        f.binary = True
+    else:
+        return False
+    return True
+
+
+def _header_paths(f: File, raw: str) -> None:
+    if raw.startswith("--- "):
+        f.old = _side(raw, "a/") or f.old
+    elif raw.startswith("+++ "):
+        f.new = _side(raw, "b/") or f.new
+
+
+def _body_line(hunk: Hunk, raw: str, old: int, new: int) -> tuple[int, int]:
+    tag, body = raw[:1], raw[1:]
+    if tag == "+":
+        hunk.lines.append(Line("add", None, new, body))
+        new += 1
+    elif tag == "-":
+        hunk.lines.append(Line("del", old, None, body))
+        old += 1
+    elif tag == " ":
+        hunk.lines.append(Line("ctx", old, new, body))
+        old += 1
+        new += 1
+    elif tag == "\\":
+        hunk.lines.append(Line("meta", None, None, body.strip()))
+    return old, new
+
+
 def parse(text: str) -> list[File]:
     """Files of `git diff` output made with --no-color and the a/ and b/ prefixes."""
     files: list[File] = []
@@ -89,37 +133,10 @@ def parse(text: str) -> list[File]:
             old, new = int(m[1]), int(m[2])
             continue
         if hunk is None:
-            if raw.startswith("new file mode"):
-                f.status = "added"
-            elif raw.startswith("deleted file mode"):
-                f.status = "deleted"
-            elif raw.startswith(("rename from ", "copy from ")):
-                f.old = raw.split(" from ", 1)[1]
-                f.status = "renamed" if raw.startswith("rename") else "copied"
-            elif raw.startswith(("rename to ", "copy to ")):
-                f.new = raw.split(" to ", 1)[1]
-            elif raw.startswith("old mode ") and f.status == "modified":
-                f.status = "mode changed"
-            elif raw.startswith("Binary files ") or raw == "GIT binary patch":
-                f.binary = True
-            elif raw.startswith("--- "):
-                f.old = _side(raw, "a/") or f.old
-            elif raw.startswith("+++ "):
-                f.new = _side(raw, "b/") or f.new
+            if not _header_status(f, raw):
+                _header_paths(f, raw)
             continue
-        tag, body = raw[:1], raw[1:]
-        if tag == "+":
-            hunk.lines.append(Line("add", None, new, body))
-            new += 1
-        elif tag == "-":
-            hunk.lines.append(Line("del", old, None, body))
-            old += 1
-        elif tag == " ":
-            hunk.lines.append(Line("ctx", old, new, body))
-            old += 1
-            new += 1
-        elif tag == "\\":
-            hunk.lines.append(Line("meta", None, None, body.strip()))
+        old, new = _body_line(hunk, raw, old, new)
     return files
 
 

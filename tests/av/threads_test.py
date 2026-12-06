@@ -108,6 +108,22 @@ def test_a_journal_that_holds_an_id_twice_lists_it_once(tmp_path):
 
 
 
+def test_events_for_unknown_requests_are_ignored_on_replay(tmp_path):
+    events = [
+        {"type": "delivered", "ids": ["missing"], "at": "2027-01-05T10:00:00.000"},
+        {"type": "phase", "ids": ["missing"], "phase": "start", "text": None, "at": "2027-01-05T10:00:00.100"},
+        {"type": "interrupted", "ids": ["missing"], "at": "2027-01-05T10:00:00.200"},
+    ]
+    journal = threads.journal_path(str(tmp_path / "note.md"))
+    journal.parent.mkdir(parents=True)
+    journal.write_text("".join(json.dumps(event) + "\n" for event in events))
+    th = make(tmp_path)
+    assert th.requests == {} and th.order == []
+    assert th.entries == [
+        {"type": "phase", "ids": ["missing"], "phase": "start", "text": None, "at": "2027-01-05T10:00:00.100"}
+    ]
+
+
 def test_a_message_starts_with_the_frozen_header_and_the_line_that_says_what_is_data():
     th = threads.Thread("/work/notes/plan.md")
     chat = th.add_request("chat", "say hi")

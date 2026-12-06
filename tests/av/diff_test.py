@@ -83,6 +83,21 @@ Binary files a/logo.png and b/logo.png differ
 
 
 
+def test_copied_and_git_binary_patch_files():
+    text = """\
+diff --git a/src/a.py b/lib/a.py
+similarity index 100%
+copy from src/a.py
+copy to lib/a.py
+diff --git a/logo.png b/logo.png
+GIT binary patch
+literal 0
+"""
+    copied, binary = diff.parse(text)
+    assert (copied.status, copied.old, copied.path, copied.hunks) == ("copied", "src/a.py", "lib/a.py", [])
+    assert (binary.binary, binary.path, binary.hunks) == (True, "logo.png", [])
+
+
 def test_a_name_holding_b_slash_is_read_whole():
     [f] = diff.parse("diff --git a/x b/y.txt b/x b/y.txt\nold mode 100644\nnew mode 100755\n")
     assert (f.old, f.new, f.status) == ("x b/y.txt", "x b/y.txt", "mode changed")

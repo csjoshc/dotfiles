@@ -116,30 +116,42 @@ class Thread:
                 continue
             self._apply(ev)
 
+    def _apply_request(self, ev: dict[str, Any]) -> None:
+        req = Request(ev["id"], ev["kind"], ev["text"], ev.get("args") or {}, ev["at"], ev.get("replyTo"))
+        self.requests[req.id] = req
+        self.order.append(req.id)
+        self.entries.append(
+            {"type": "request", **{k: getattr(req, k) for k in ("id", "kind", "text", "args", "at")}}
+        )
+
+    def _apply_delivered(self, ev: dict[str, Any]) -> None:
+        for rid in ev["ids"]:
+            if rid in self.requests:
+                self.requests[rid].delivered = True
+
+    def _apply_phase(self, ev: dict[str, Any]) -> None:
+        for rid in ev["ids"]:
+            if rid in self.requests:
+                self.requests[rid].phases.append({"phase": ev["phase"], "text": ev.get("text"), "at": ev["at"]})
+        self.entries.append(
+            {"type": "phase", "ids": ev["ids"], "phase": ev["phase"], "text": ev.get("text"), "at": ev["at"]}
+        )
+
+    def _apply_interrupted(self, ev: dict[str, Any]) -> None:
+        for rid in ev["ids"]:
+            if rid in self.requests:
+                self.requests[rid].phases.append({"phase": "interrupted", "text": None, "at": ev["at"]})
+
     def _apply(self, ev: dict[str, Any]) -> None:
         t = ev["type"]
         if t == "request":
-            req = Request(ev["id"], ev["kind"], ev["text"], ev.get("args") or {}, ev["at"], ev.get("replyTo"))
-            self.requests[req.id] = req
-            self.order.append(req.id)
-            self.entries.append(
-                {"type": "request", **{k: getattr(req, k) for k in ("id", "kind", "text", "args", "at")}}
-            )
+            self._apply_request(ev)
         elif t == "delivered":
-            for rid in ev["ids"]:
-                if rid in self.requests:
-                    self.requests[rid].delivered = True
+            self._apply_delivered(ev)
         elif t == "phase":
-            for rid in ev["ids"]:
-                if rid in self.requests:
-                    self.requests[rid].phases.append({"phase": ev["phase"], "text": ev.get("text"), "at": ev["at"]})
-            self.entries.append(
-                {"type": "phase", "ids": ev["ids"], "phase": ev["phase"], "text": ev.get("text"), "at": ev["at"]}
-            )
+            self._apply_phase(ev)
         elif t == "interrupted":
-            for rid in ev["ids"]:
-                if rid in self.requests:
-                    self.requests[rid].phases.append({"phase": "interrupted", "text": None, "at": ev["at"]})
+            self._apply_interrupted(ev)
 
     def _append(self, ev: dict[str, Any]) -> None:
         with _path_lock(self.path):
