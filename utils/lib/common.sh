@@ -162,10 +162,11 @@ link_to() {
 
 # The last step of a full bootstrap: stamp in dt's ledger what this run set up, so the next dt is clean.
 # Under dt up (DT_PARENT, an apply step), dt itself writes the ledger. Never fails the run on its own.
+# Installed name: the base links land before this runs, so ~/.local/bin/dt is this checkout's dt.
 dt_record() {
   [[ -z ${DT_PARENT:-} ]] || return 0
   if (( DRY )); then echo "[dry-run] dt up --record"; return 0; fi
-  python3 -B "$REPO/utils/tools/dt.py" up --record \
+  PATH="$HOME/.local/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 dt up --record \
     || echo "WARN     dt up --record failed; run dt to see what is not recorded"
 }
 

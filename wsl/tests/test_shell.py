@@ -54,8 +54,8 @@ class BaseTests(unittest.TestCase):
         for name in ["wsl", "linux", "utils", "git", "zsh", "bin", "config", "fresh", "freebuff",
                      "herdr"]:
             shutil.copytree(ROOT / name, self.repo / name)
-        # The files the base links take from skills/ and av/, without the rest of those trees.
-        for name in ["skills/hooks/coupling.py", "skills/shared/scripts/impact.py", "skills/tdd/scripts/tdd.py", "av/av.py", "av/av_attach.py"]:  # link-ok: a fixture copy; every link run requires both av files (utils/lib/links.sh)
+        # The files the base links take from skills/, av/ and harness/, without the rest of those trees.
+        for name in ["skills/hooks/coupling.py", "skills/shared/scripts/impact.py", "skills/tdd/scripts/tdd.py", "av/av.py", "av/av_attach.py", "harness/apply.py"]:  # link-ok: a fixture copy; every link run requires both av files (utils/lib/links.sh)
             (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, self.repo / name)
         self.env = dict(os.environ, HOME=str(self.home), GIT_CONFIG_NOSYSTEM="1",
@@ -346,6 +346,7 @@ class BaseTests(unittest.TestCase):
             ("git/ignore", "~/.config/git/ignore"),
             ("git/template", "~/.config/git/template"),
             ("git/tidy.sh", "~/.local/bin/git-tidy"),
+            ("harness/apply.py", "~/.local/bin/harness-apply"),
             ("skills/hooks/coupling.py", "~/.local/bin/coupling"),
             ("skills/shared/scripts/impact.py", "~/.local/bin/test-impact"),
             ("skills/tdd/scripts/tdd.py", "~/.local/bin/tdd"),
