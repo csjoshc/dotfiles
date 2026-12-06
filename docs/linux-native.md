@@ -151,10 +151,12 @@ Every process Paseo starts inherits the score, so this protects those agents too
 
 A daemon that stays up and stops answering is the failure `Restart=always` cannot see.
 On 2026-12-02 the Pi's daemon kept its port and its process for over half an hour while its event loop stalled for up to 101 seconds, so the phone timed out on every handshake and was still gone after the stall ended.
-`dotfiles-paseo-health.timer` asks it for one real client request (`paseo ls --json`) every minute and restarts `paseo.service` after three checks in a row get no answer, about three minutes after it stops serving.
+`dotfiles-paseo-health.timer` sends it one HTTP request on its `daemon.listen` address every minute: any reply, a 404 included, means its event loop ran, and the request costs milliseconds where the CLI costs seconds and is the first thing a loaded host starves.
+It restarts `paseo.service` after ten checks in a row get no answer, about ten minutes after it stops serving, and a failure in the two minutes after a start does not count, because a restart is not judged while the daemon warms up.
 `paseo daemon status` is not the probe: it answers from the supervisor and exits 0 even when the worker behind it times out.
 The service sets `TimeoutStopSec=20s`, because a stalled daemon never runs its SIGTERM handler and would otherwise hold up its own restart.
-A restart ends the agents running under it, as a power cycle would; a daemon that has answered nothing for three minutes has already ended its clients' access.
+A restart ends the agents running under it, as a power cycle would; the ten-check window is the price of not ending them for a host that is merely busy.
+`StartLimitIntervalSec=1800` and `StartLimitBurst=3` stop a restart loop: after three restarts in 30 minutes systemd leaves the unit failed for a human.
 A service someone stopped on purpose is left alone, and one that is already starting again is not counted until it is active.
 
 ```sh

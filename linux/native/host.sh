@@ -29,6 +29,8 @@ native_paseo_installed() {
 # OOMScoreAdjust: Paseo is how its clients reach a remote host, so the kernel must pick it last.
 # Every process it starts inherits the score, agents included; the slice's own cap still kills one.
 # TimeoutStopSec: a stalled daemon never runs its SIGTERM handler, and must not hold up its own restart.
+# StartLimit: three restarts in 30 minutes, then systemd leaves it failed for a human, so a host that
+# keeps the daemon unanswering cannot loop restarts and end every session under it each time.
 native_paseo_unit_text() {
   local node_dir
   node_dir=$(command -v node) || return
@@ -40,7 +42,8 @@ native_paseo_unit_text() {
 $NATIVE_PASEO_MARKER
 [Unit]
 Description=Paseo daemon
-StartLimitIntervalSec=0
+StartLimitIntervalSec=1800
+StartLimitBurst=3
 
 [Service]
 Environment="PATH=%h/.local/bin:$node_dir:/usr/local/bin:/usr/bin:/bin"

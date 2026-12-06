@@ -3,9 +3,8 @@ Description=Restart the Paseo daemon when it stops answering
 
 [Service]
 Type=oneshot
-# The CLI runs on the account's node, which systemd's default PATH does not hold: without this the probe
-# fails on a healthy daemon and the third check restarts it.
-Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
+# The probe is one HTTP request to the daemon's own listener (curl and jq from /usr/bin): no CLI and
+# no node on PATH, so a busy host does not make a healthy daemon look dead.
 ExecStart=%h/dotfiles/bin/paseo-health.sh
 # A probe that runs to its 20s limit, plus a restart that waits out paseo.service's TimeoutStopSec, fits here.
 TimeoutStartSec=2min
