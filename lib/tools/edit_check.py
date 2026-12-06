@@ -397,6 +397,7 @@ def edited_process_findings(root: Path, rel: Path) -> list[Finding]:
 
 
 SCAN_OK = re.compile(r"scan-ok:\s*\S")
+QUOTED_SPAN = re.compile(r"'[^']*'|\"[^\"]*\"")
 SHELL_OPERATORS = {"&&", "||", ";", "|", ">", ">>", "<", "2>", "2>>", "&", "#", "(", ")"}
 GIT_SCAN_SUBCOMMANDS = {"ls-files", "status"}
 GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
@@ -502,10 +503,11 @@ def _has_pathspec(scoped: list[str | None]) -> bool:
     return any(tok is None or not tok.startswith("-") for tok in scoped)
 
 
-def _scan_aliases(tree: ast.Module) -> tuple[set[str], set[str], set[str]]:
-    """Local names bound to os.walk, the glob module's functions, and the os module itself."""
+def _scan_aliases(tree: ast.Module) -> tuple[set[str], set[str], set[str], set[str]]:
+    """Local names bound to os.walk, the glob module's functions, the glob module, and the os module."""
     walk_names: set[str] = set()
     glob_names: set[str] = set()
+    glob_modules: set[str] = set()
     os_names: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module == "os":
@@ -515,35 +517,41 @@ def _scan_aliases(tree: ast.Module) -> tuple[set[str], set[str], set[str]]:
                            if alias.name in ("glob", "iglob")}
         elif isinstance(node, ast.Import):
             os_names |= {alias.asname or alias.name for alias in node.names if alias.name == "os"}
-    return walk_names, glob_names, os_names
-
-
-def _scan_explained(lines: list[str], node: ast.Call) -> bool:
-    return any(SCAN_OK.search(lines[n - 1]) for n in range(node.lineno, (node.end_lineno or node.lineno) + 1)
-               if 1 <= n <= len(lines))
+            glob_modules |= {alias.asname or alias.name for alias in node.names if alias.name == "glob"}
+    return walk_names, glob_names, glob_modules, os_names
 
 
 def _python_scan_findings(rel: Path, source: str, tree: ast.Module) -> list[Finding]:
-    lines = source.splitlines()
-    walk_names, glob_names, os_names = _scan_aliases(tree)
+    try:
+        explained = {
+            token.start[0] for token in tokenize.generate_tokens(io.StringIO(source).readline)
+            if token.type == tokenize.COMMENT and SCAN_OK.search(token.string)
+        }
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        explained = set()
+    walk_names, glob_names, glob_modules, os_names = _scan_aliases(tree)
     found: list[Finding] = []
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Call) or _scan_explained(lines, node):
+        if not isinstance(node, ast.Call) \
+                or not explained.isdisjoint(range(node.lineno, (node.end_lineno or node.lineno) + 1)):
             continue
         func = node.func
         attr = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+        is_walk = (isinstance(func, ast.Name) and func.id in walk_names) \
+            or _dotted_name(func) in {f"{name}.walk" for name in os_names}
+        is_glob = (isinstance(func, ast.Name) and func.id in glob_names) \
+            or attr in ("glob", "iglob") and isinstance(func, ast.Attribute) \
+            and (not isinstance(func.value, ast.Name) or func.value.id in glob_modules
+                 or isinstance(func.value, ast.Attribute) or isinstance(func.value, ast.Call))
         message: str | None = None
-        if attr == "walk" and ((isinstance(func, ast.Name) and func.id in walk_names)
-                               or _dotted_name(func) in {f"{name}.walk" for name in os_names}):
+        if is_walk:
             message = ("whole-tree `os.walk` scan; narrow the walk to the subtree you need, "
                        "or add a scan-ok: <reason> comment for a deliberate whole-tree scan")
         elif attr == "rglob":
             message = ("whole-tree `rglob` scan; narrow the walk to the subtree you need, "
                        "or add a scan-ok: <reason> comment for a deliberate whole-tree scan")
-        elif attr in ("glob", "iglob") and (isinstance(func, ast.Attribute)
-                                            or (isinstance(func, ast.Name) and func.id in glob_names)) \
-                and any(isinstance(arg, ast.Constant) and isinstance(arg.value, str) and "**" in arg.value
-                        for arg in node.args):
+        elif is_glob and any(isinstance(arg, ast.Constant) and isinstance(arg.value, str) and "**" in arg.value
+                             for arg in [*node.args, *(kw.value for kw in node.keywords)]):
             message = ("recursive `**` glob scan; narrow the glob to the subtree you need, "
                        "or add a scan-ok: <reason> comment for a deliberate whole-tree scan")
         elif _dotted_name(func) in PROCESS_CALLS:
@@ -563,7 +571,8 @@ def _shell_scan_findings(rel: Path, source: str) -> list[Finding]:
     found: list[Finding] = []
     for lineno, line in enumerate(source.splitlines(), 1):
         stripped = line.strip()
-        if not stripped or stripped.startswith("#") or SCAN_OK.search(line):
+        # Quoted spans are arguments, not comments: only an unquoted scan-ok explains the line.
+        if not stripped or stripped.startswith("#") or SCAN_OK.search(QUOTED_SPAN.sub("", line)):
             continue
         prepared = line.replace("$(", " $( ").replace("`", " ` ")
         try:
@@ -697,7 +706,7 @@ def ratchet_changes(path: Path, staged: bool, base: str) -> list[Finding]:
 
     The scan check runs outside the ratchet exclude, so test code is in scope for scans.
     """
-    located = locate(path) if path.suffix in (".py", ".sh", ".bash") else None
+    located = locate(path) if path.suffix in (".py", ".sh", ".bash") or not path.suffix else None
     if located is None:
         return []
     root, rel = located
@@ -707,12 +716,16 @@ def ratchet_changes(path: Path, staged: bool, base: str) -> list[Finding]:
         if staged_file is None:
             return []
         source, changed = staged_file
-        found = scan_findings(rel, source)
+        first_line = source.splitlines()[0] if source.splitlines() else ""
+        scan_applies = rel.suffix in (".py", ".sh", ".bash") \
+            or bool(SHELL_SHEBANG.match(first_line))
+        found = scan_findings(rel, source) if scan_applies else []
         if rel.suffix == ".py":
             found = ratchet_findings(root, rel, source, require_ruff=True) \
                 + process_findings(rel, source) + found
     else:
-        found = edited_scan_findings(root, rel) if path.is_file() else []
+        found = edited_scan_findings(root, rel) \
+            if path.is_file() and (rel.suffix in (".py", ".sh", ".bash") or checkers_for(path)) else []
         if rel.suffix == ".py" and path.is_file():
             found = ratchet_findings(root, rel) + edited_process_findings(root, rel) + found
         if not found:

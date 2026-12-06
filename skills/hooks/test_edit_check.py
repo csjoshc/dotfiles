@@ -811,6 +811,43 @@ def test_staged_shell_bare_git_ls_files_refused(repo: Path) -> None:
     assert "git ls-files" in output
 
 
+def test_staged_extensionless_shell_scan_refused(repo: Path) -> None:
+    path = staged_change(repo, "bin/tool", "#!/bin/sh\necho start\n", "#!/bin/sh\necho start\ngit ls-files\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "bin/tool:3: SCAN" in output
+
+
+def test_staged_walk_import_alias_refused(repo: Path) -> None:
+    path = staged_change(repo, "scan_alias.py", "x = 1\n", "from os import walk as w\nw('.')\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_alias.py:2: SCAN" in output
+
+
+def test_staged_glob_keyword_pattern_refused(repo: Path) -> None:
+    path = staged_change(repo, "scan_glob.py", "x = 1\n", "import glob\nglob.glob(pathname='**/*.py')\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_glob.py:2: SCAN" in output
+
+
+def test_scan_ok_inside_string_does_not_exempt(repo: Path) -> None:
+    after = "import subprocess\nsubprocess.run(['git', 'ls-files'], input='scan-ok: fake')\n"
+    path = staged_change(repo, "scan_string.py", "import subprocess\n", after)
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_string.py:2: SCAN" in output
+
+
+def test_five_arg_def_passes_the_ratchet(shipped_ratchet: Path) -> None:
+    path = committed(shipped_ratchet, "five.py", "x = 1\n")
+    path.write_text("x = 1\n\n\ndef five(first: int, second: int, third: int, fourth: int, fifth: int) -> int:\n"
+                    "    return first\n")
+    git(shipped_ratchet, "add", "five.py")
+    assert cli("--staged", path) == (0, "")
+
+
 def test_scan_ok_reason_exempts_the_line(repo: Path) -> None:
     # red-first: exempt no scan runs at base, so exempted lines pass there too; this fails if scan-ok stops exempting
     path = staged_change(
