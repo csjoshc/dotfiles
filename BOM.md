@@ -187,6 +187,7 @@ Link targets are relative to each destination where the platform supports it.
 | `git/template` | `~/.config/git/template` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `git/tidy.sh` | `~/.local/bin/git-tidy` (run as `git tidy`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `utils/tools/dt.py` | `~/.local/bin/dt` | `bootstrap.sh` / `bootstrap-wsl.sh` |
+| `harness/apply.py` | `~/.local/bin/harness-apply` (llm connect/disconnect re-render the provider parts through this name) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `config/skillshare.yaml` | `~/.config/skillshare/config.yaml` (hand-written; never `skillshare init`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `config/gh-dash/config.yml` | `~/.config/gh-dash/config.yml` | `bootstrap.sh` |
 | `fresh/config.json` | `~/.config/fresh/config.json` | `bootstrap.sh` / `bootstrap-wsl.sh` |

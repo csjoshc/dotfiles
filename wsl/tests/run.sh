@@ -9,8 +9,8 @@
 # whose inputs changed (and so the shared ones too, whatever --no-shared says).
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-. "$REPO/tests/host_env.sh"
-. "$REPO/tests/failure_names.sh"
+. "$REPO/lib/host_env.sh"
+. "$REPO/lib/failure_names.sh"
 STRICT=0 SHARED=1 ACCEPTANCE=0 ONLY=""
 for arg in "$@"; do
   case $arg in

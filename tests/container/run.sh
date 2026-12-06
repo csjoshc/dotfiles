@@ -13,7 +13,7 @@ set -uo pipefail
 (($#)) || { echo "usage: tests/container/run.sh <command...>" >&2; exit 2; }
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-. "$repo/tests/host_env.sh"
+. "$repo/lib/host_env.sh"
 # Not for a repository one of the unit's tests made: that one is no clone of test-impact's.
 traced=""
 [[ -n ${TEST_IMPACT_READS-} && $repo -ef ${TEST_IMPACT_ROOT-} ]] && traced=1

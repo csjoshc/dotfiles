@@ -45,6 +45,8 @@ SHARED_LINKS=(
   git/template                      "$HOME/.config/git/template"
   # The global AGENTS.md tells agents to run `git tidy` after a merge, on every machine.
   git/tidy.sh                       "$HOME/.local/bin/git-tidy"
+  # llm re-renders the provider parts merged from its provider record through this name, not a checkout path.
+  harness/apply.py                  "$HOME/.local/bin/harness-apply"
   # Agents run it after claiming a worktree (skills/onboard/WORKTREES.md); a no-op outside Herdr.
   herdr/herdr_worktree.py           "$HOME/.local/bin/herdr-worktree"
   # The folder graph of any checkout: CCD, NCCD, each cycle, and what a change adds (the pre-commit hooks).

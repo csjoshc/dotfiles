@@ -1,4 +1,4 @@
-"""tests/failure_names.sh: a check that fails and names no test gets a name the push gate reads."""
+"""lib/failure_names.sh: a check that fails and names no test gets a name the push gate reads."""
 
 import os
 import subprocess
@@ -15,7 +15,7 @@ REPO = Path(__file__).resolve().parents[2]
     ("true", 0, False),
 ], ids=["crashed", "named", "passed"])
 def test_a_check_gets_a_name_only_when_it_fails_and_names_no_test(command, status, named):
-    script = f'. "{REPO}/tests/failure_names.sh"; named some/check_test.py {command}; echo "status $?"'
+    script = f'. "{REPO}/lib/failure_names.sh"; named some/check_test.py {command}; echo "status $?"'
     done = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=5)
     lines = done.stdout.splitlines()
     assert lines[-1] == f"status {status}"
@@ -37,11 +37,11 @@ BRIDGE_NAME = "FAILED wezterm/tests/wsl_bridge_test.py::failed-naming-no-test"
 ], ids=["no test ran", "named by unittest", "no engine under strict", "no engine", "passed"])
 def test_the_wsl_bridge_check_gets_a_name_only_when_it_fails_and_names_no_test(tmp_path, container, strict, status, named):
     # The script on a container helper that answers as told: the real one needs a docker engine.
-    for rel in ("wezterm/tests/wsl_bridge.sh", "tests/failure_names.sh"):
+    for rel in ("wezterm/tests/wsl_bridge.sh", "lib/failure_names.sh"):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_bytes((REPO / rel).read_bytes())
     helper = tmp_path / "tests/container/run.sh"
-    helper.parent.mkdir()
+    helper.parent.mkdir(parents=True)
     helper.write_text(f"#!/bin/sh\n{container}\n")
     helper.chmod(0o755)
     done = subprocess.run(["bash", tmp_path / "wezterm/tests/wsl_bridge.sh"], capture_output=True, text=True, timeout=5,

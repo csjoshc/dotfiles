@@ -30,6 +30,9 @@
   }
  ],
  "unowned": [
+  "lib/caller_env.txt",
+  "lib/failure_names.sh",
+  "lib/host_env.sh",
   "lib/plan_reasons.py"
  ]
 }

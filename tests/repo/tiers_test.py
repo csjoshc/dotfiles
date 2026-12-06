@@ -25,8 +25,8 @@ SPAWNS = {
 def run_pytest(tree: Path, files: dict[str, str]) -> subprocess.CompletedProcess[str]:
     for name in ("pyproject.toml", "conftest.py"):
         shutil.copy2(REPO / name, tree / name)
-    (tree / "tests").mkdir(exist_ok=True)
-    shutil.copy2(REPO / "tests/caller_env.txt", tree / "tests/caller_env.txt")  # conftest.py reads it
+    (tree / "lib").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(REPO / "lib/caller_env.txt", tree / "lib/caller_env.txt")  # conftest.py reads it
     for rel, text in files.items():
         (tree / rel).parent.mkdir(parents=True, exist_ok=True)
         (tree / rel).write_text(f"import os\nimport subprocess\n\nimport pytest\n\n\n{text}")

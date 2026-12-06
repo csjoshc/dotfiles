@@ -1,4 +1,4 @@
-# Variables no test inherits from the shell, agent or pane that started it. tests/host_env.sh unsets them
+# Variables no test inherits from the shell, agent or pane that started it. lib/host_env.sh unsets them
 # for every runner, the root conftest.py for any pytest run; NAME_* drops every variable with that prefix.
 # A test that wants one sets it itself. tests/repo/caller_env_test.py fails on a location variable the
 # code reads that is missing here.

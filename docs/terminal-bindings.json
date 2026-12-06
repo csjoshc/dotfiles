@@ -6,7 +6,7 @@
     "wezterm/export_bindings.lua": "2e980e0de47e9956beb757bd6d60eb8e483570082206030bc8e2c526bdd6e536",
     "wezterm/lib/herdr_frontend.lua": "7041b80dd9ce72e8c021bfb6d92b549aa16962c7a3f442cc96bc23b796c10b90",
     "herdr/bindings.json": "02ba92b4dbb4bc6ae0a8d2b0b3cd700b141222ed88ba9151855505afec6ee731",
-    "utils/tools/terminal-binding-gaps.json": "a1ed6b31a0149954e15f8b07746180093cbad30af4bcf9dc91e3ad455656cac1"
+    "docs/terminal-binding-gaps.json": "a1ed6b31a0149954e15f8b07746180093cbad30af4bcf9dc91e3ad455656cac1"
   },
   "schema_version": 1,
   "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; WezTerm describes the Herdr default, not the tmux/native backups. Modal key tables and mouse bindings are outside this table.",

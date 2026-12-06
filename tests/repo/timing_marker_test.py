@@ -37,8 +37,9 @@ def test_a_test_impact_unit_deselects_timing(tmp_path: Path):
     assert f'-m "{UNITS_FILTER}"' in (REPO / "test-impact.toml").read_text()
     for name in ("pyproject.toml", "conftest.py"):
         shutil.copy2(REPO / name, tmp_path / name)
+    (tmp_path / "lib").mkdir()
+    shutil.copy2(REPO / "lib/caller_env.txt", tmp_path / "lib/caller_env.txt")  # conftest.py reads it
     (tmp_path / "tests").mkdir()
-    shutil.copy2(REPO / "tests/caller_env.txt", tmp_path / "tests/caller_env.txt")  # conftest.py reads it
     (tmp_path / "tests/clock_test.py").write_text(FIXTURE)
     unit = pytest_run("-m", UNITS_FILTER, cwd=tmp_path)
     assert "1 passed, 1 deselected" in unit.stdout, unit.stdout

@@ -41,7 +41,7 @@ None of these statuses proves GUI functionality.
 - WezTerm runs without GUI handlers or a running server.
 - Herdr owns attention, and broadcast typing is a popup relay (`herdr/herdr_broadcast.py`).
 - Explicit tmux/native backups retain their own semantics in `PARITY.md`.
-- Gap reasons: [coverage exceptions](../../utils/tools/terminal-binding-gaps.json).
+- Gap reasons: [coverage exceptions](../terminal-binding-gaps.json).
 - New behaviors require a record or explicit gap in every target.
 - Machine-readable records: [terminal-bindings.json](../terminal-bindings.json).
 - Stable behavior IDs can select records for tests and lookups; expected behavior still needs independent assertions.
