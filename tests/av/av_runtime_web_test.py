@@ -15,6 +15,7 @@ import pytest
 import runtime
 
 WEB = Path(__file__).resolve().parents[2] / "av" / "web"
+LOCKED = re.search(r'name = "cryptography"\nversion = "([^"]+)"', (Path(__file__).resolve().parents[2] / "uv.lock").read_text())[1]  # type: ignore[index]
 PACKAGES = {"@base-ui/react", "@vitejs/plugin-react", "react", "react-dom", "react-virtuoso", "vite", "vitest"}
 SAID_LAST = "error: Unexpected token\n  at src/main.jsx:1:1"
 
@@ -48,12 +49,14 @@ def machine(tmp_path, monkeypatch):
         return 0, ""
 
     def uv(args, env):
+        if args[0] == "export":
+            return 0, f"cryptography=={LOCKED}\n"
         venv = Path(env["UV_PROJECT_ENVIRONMENT"])
         (venv / "bin").mkdir(parents=True, exist_ok=True)
         (venv / "bin" / "python").write_text("")
         (venv / "pyvenv.cfg").write_text(f"version_info = {runtime._tooling().VERSION}.0\n")
         site = venv / "lib" / f"python{runtime._tooling().VERSION}" / "site-packages"
-        (site / f"cryptography-{runtime.locked()}.dist-info").mkdir(parents=True, exist_ok=True)
+        (site / f"cryptography-{LOCKED}.dist-info").mkdir(parents=True, exist_ok=True)
         return 0, ""
 
     def node(args, cwd):
