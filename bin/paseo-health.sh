@@ -4,17 +4,16 @@
 # clients time out and nothing brings it back (docs/linux-native.md, Paseo over Tailscale).
 set -u
 
-PROBE_TIMEOUT=20 # one client request that takes longer is one no client can use
-FAILS=3          # checks in a row that must find it unanswered before the restart
+PROBE_TIMEOUT=20 # one request that takes longer is one no client can use
+FAILS=10         # checks in a row before the restart: a busy host must not cost every live session
+GRACE=120        # seconds after a start in which a failure is warm-up, not a stall
 # The count of failures in a row survives a failed run; a probe that answers clears it.
 state=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles-paseo-health
 failures=$state/failures
 
-for tool in timeout jq systemctl; do
+for tool in curl jq systemctl timeout; do
   command -v "$tool" > /dev/null || { echo "$tool is not installed: nothing checked"; exit 0; }
 done
-paseo=${PASEO_BIN:-$HOME/.local/bin/paseo}
-[[ -x $paseo ]] || { echo "$paseo is not installed: nothing checked"; exit 0; }
 
 # A service someone stopped on purpose is theirs: `systemctl --user stop paseo.service` is not an outage,
 # and a service that is already starting again gets its RestartSec before this check counts anything.
@@ -24,9 +23,36 @@ if [[ $active != active ]]; then
   exit 0
 fi
 
-# `daemon status` answers from the supervisor and still exits 0 when the worker times out, so ask for a
-# real request instead: `ls` exits 1 when no daemon answers it, and prints an array when one does.
-answer=$(timeout -k 5 "$PROBE_TIMEOUT" "$paseo" ls --json 2> /dev/null | jq -e 'type == "array"' 2> /dev/null) || answer=
+# A daemon a restart just brought back has served no client yet: judge it once it has warmed up.
+# The monotonic clock, not the date: a Pi has no clock battery (bin/tailnet-watchdog.sh).
+number='^[0-9]{1,19}$'
+started=$(systemctl --user show paseo.service -p ActiveEnterTimestampMonotonic --value 2>/dev/null) || started=
+uptime=${LINUX_UPTIME:-/proc/uptime}
+now=
+[[ -r $uptime ]] && read -r now _ < "$uptime"
+now=${now%%.*}
+if [[ $started =~ $number && $now =~ $number ]] && ((now - started / 1000000 < GRACE)); then
+  exit 0
+fi
+
+config=${PASEO_CONFIG:-$HOME/.paseo/config.json}
+listen=$(jq -r '.daemon.listen // empty | tostring' "$config" 2>/dev/null) || listen=
+if [[ -z $listen ]]; then
+  echo "no daemon.listen in $config: nothing checked"
+  exit 0
+fi
+# `${paseo ls}` costs seconds of CPU before it asks the daemon anything, and it is what a loaded host
+# starves. The daemon's own listener answers in milliseconds, and only its event loop can reply: the
+# kernel accepts a connection for a wedged process (the 2026-12-02 stall kept its port and answered nothing).
+case $listen in
+  :*) listen=127.0.0.1$listen ;;
+  0.0.0.0:*) listen=127.0.0.1:${listen#0.0.0.0:} ;;
+  \[::\]:*) listen="[::1]:${listen#\[::\]:}" ;;
+esac
+answer=$(timeout -k 5 "$PROBE_TIMEOUT" curl --silent --show-error --output /dev/null \
+  --write-out '%{http_code}' --max-time "$PROBE_TIMEOUT" "http://$listen/" 2> /dev/null) || answer=
+# Any HTTP status answers, a 404 and a 401 included: the event loop ran far enough to reply.
+[[ $answer =~ ^[1-5][0-9][0-9]$ ]] || answer=
 if [[ -n $answer ]]; then
   rm -f -- "$failures"
   exit 0

@@ -10,7 +10,8 @@ from check_test import REPO, SYSTEM_PATH, run_check, stub
 PASEO_UNIT = """# Managed by dotfiles native Linux bootstrap
 [Unit]
 Description=Paseo daemon
-StartLimitIntervalSec=0
+StartLimitIntervalSec=1800
+StartLimitBurst=3
 
 [Service]
 Environment="PATH=%h/.local/bin:{node_dir}:/usr/local/bin:/usr/bin:/bin"
