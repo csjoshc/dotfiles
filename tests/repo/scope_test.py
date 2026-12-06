@@ -43,7 +43,19 @@ def test_riddle_smoke_unit_selected_by_scope():
     impact = tomllib.loads((REPO / "test-impact.toml").read_text())
     [unit] = [unit for unit in impact["unit"] if "tests/**/*_test.py" in unit.get("files", ())]
     excluded = [path for path in unit.get("exclude", []) if path.startswith("tests/av/riddle")]
-    assert excluded == ["tests/av/riddle/riddle_components_test.py"], "only the aggregate wrapper sits outside the unit"
+    # The server-starting riddle files run solo in test-impact records, outside the batch unit.
+    solo = [
+        "tests/av/riddle/riddle_components_test.py",
+        "tests/av/riddle/riddle_doc_event_test.py",
+        "tests/av/riddle/riddle_image_routes_test.py",
+        "tests/av/riddle/riddle_layout_test.py",
+        "tests/av/riddle/riddle_routes_faults_test.py",
+        "tests/av/riddle/riddle_routes_test.py",
+        "tests/av/riddle/riddle_security_test.py",
+        "tests/av/riddle/riddle_thought_api_test.py",
+        "tests/av/riddle/riddle_thought_cli_test.py",
+    ]
+    assert excluded == solo, "the server-starting riddle files run solo, outside the batch unit"
     assert (REPO / "tests/av/riddle").is_dir()
     assert "riddle_smoke" in (REPO / "test-impact.toml").read_text(), "the gate's intent is recorded where it is wired"
 

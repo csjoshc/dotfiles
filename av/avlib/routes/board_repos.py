@@ -7,14 +7,15 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from avlib import board, core, subjects
+from avlib import core, subjects
+from avlib.board import paths, repos
 
 
 def is_board(row: str) -> bool:
     """Whether a page's row is the one board's: its subject is the file the hub writes
     (`board.hub_path()`), as distinct from a repo's own board page (`board.project_of`)."""
     subject = subjects.read(row)
-    return isinstance(subject, subjects.File) and board.is_hub(Path(subject.path))
+    return isinstance(subject, subjects.File) and paths.is_hub(Path(subject.path))
 
 
 def project(body: dict[str, Any]) -> Path | None:
@@ -24,7 +25,7 @@ def project(body: dict[str, Any]) -> Path | None:
     key = body.get("repo")
     if key is None:
         return None
-    for path, page_id in board.registered().items():
+    for path, page_id in repos.registered().items():
         if key == page_id:
             return path
     raise core.Refused("no such repo on this board")

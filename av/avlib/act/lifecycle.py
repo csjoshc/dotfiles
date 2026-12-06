@@ -198,6 +198,10 @@ def _callbacks(project: Path, changed: Callable[[Path], None]) -> acp.Callbacks:
             # Read under the lock: a failure told late, after a press took its send, frees nothing.
             if (status or {}).get("status") != "failed":
                 _RETRIED.discard((str(project), key))
+        if (status or {}).get("status") != "failed":
+            # The retried turn took up, or its agent is gone: the send kept on the bead is spent,
+            # whoever armed it - this process, or one a restart took before the change was told.
+            runs.clear_ops(project, key, [runs.RETRY])
         hooks.status_changed(project, key, status)
 
     return acp.Callbacks(on_change, lambda bead: alive(project, bead))
@@ -212,10 +216,16 @@ def reattach(spec: acp.AgentSpec, session: str, changed: Callable[[Path], None])
     if not Path(spec.worktree).is_dir():
         return acp.Refusal(f"its worktree {spec.worktree} is gone")
     got = acp.reattach(replace(spec, callbacks=_callbacks(spec.project, changed)), session)
-    if not isinstance(got, acp.Refusal) and (cause := sent.cause(spec.project, spec.bead)):
-        agent = acp.holding(session)
-        if agent is not None:
-            agent._fail(cause)
+    if isinstance(got, acp.Refusal):
+        # Why the handover could not continue: a drawer and an Attention finding read it after a restart.
+        if refused := runs.fail_reattach(spec.project, spec.bead, got.said):
+            print(f"av: {spec.bead}: its reattach failure was not kept ({refused.said})", flush=True)
+    else:
+        runs.clear_ops(spec.project, spec.bead, [runs.REATTACH_FAILED])
+        if cause := sent.cause(spec.project, spec.bead):
+            agent = acp.holding(session)
+            if agent is not None:
+                agent._fail(cause)
     return got
 
 
@@ -407,13 +417,16 @@ def try_again(project: Path, issue: dict, data: dict, press: Press) -> Answer:
         key = (str(project), press.bead)
         with LOCK:
             failed = (acp.statuses(project).get(press.bead) or {}).get("status") == "failed"
-            if key in _RETRIED or not failed:
+            if key in _RETRIED or not failed or runs.retry_armed(issue):
                 return Answer(False, f"Nothing sent: an agent already runs {press.bead}")
             _RETRIED.add(key)
+        if refused := runs.arm_retry(project, press.bead):
+            print(f"av: {press.bead}: its Try again send was not kept ({refused.said})", flush=True)
         refused = acp.send(run.session, text)
         if refused:
             with LOCK:
                 _RETRIED.discard(key)
+            runs.clear_ops(project, press.bead, [runs.RETRY])
             return Answer(False, f"Nothing sent: {refused.said}")
         return Answer(True, "The message that failed was sent again.")
     return continue_session(project, issue, run, text, press.changed)
