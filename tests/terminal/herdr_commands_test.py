@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 @pytest.fixture
 def close_commands(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / "herdr"))
-    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     commands = importlib.import_module("herdr_commands")
     monkeypatch.setattr(commands, "time", SimpleNamespace(sleep=Mock(), monotonic=time.monotonic))
     return commands
@@ -175,7 +175,7 @@ def test_close_still_closes_when_the_ctrl_c_probe_is_unreadable(close_commands):
 def test_appearance_flips_the_shared_state_and_refreshes_herdr(monkeypatch, tmp_path, capsys, platform):
     monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     monkeypatch.syspath_prepend(str(ROOT / "lib"))
-    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     commands = importlib.import_module("herdr_commands")
     monkeypatch.setattr(commands.sys, "platform", platform)
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
@@ -192,7 +192,7 @@ def test_appearance_flips_the_shared_state_and_refreshes_herdr(monkeypatch, tmp_
 
 def test_clone_and_fanout_sweep_idle_leases_once_after_their_own(monkeypatch, capsys):
     monkeypatch.syspath_prepend(str(ROOT / "herdr"))
-    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     commands = importlib.import_module("herdr_commands")
     client = Mock(env={"PATH": "/bin"})
     client.current.return_value = dict(pane_id="w1:p1", terminal_id="t1")
@@ -232,7 +232,7 @@ REPO, TREE = "/repo", "/repo/.worktrees/a"
 ])
 def test_relative_paths_try_the_cwd_first_unless_the_pane_sits_outside_its_claimed_worktree(monkeypatch, root, cwd, expected):
     monkeypatch.syspath_prepend(str(ROOT / "herdr"))
-    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     commands = importlib.import_module("herdr_commands")
     assert commands.search_bases(root, cwd) == expected
 
@@ -261,7 +261,7 @@ class Editor:
 def edit(monkeypatch, tmp_path):
     """The edit macro over a real primary checkout and worktree layout, with git top levels faked."""
     monkeypatch.syspath_prepend(str(ROOT / "herdr"))
-    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     commands = importlib.import_module("herdr_commands")
     repo, tree = tmp_path / "repo", tmp_path / "repo/.worktrees/a"
     for base in (repo, tree):
@@ -307,7 +307,7 @@ def test_edit_reports_a_missing_file_as_a_herdr_notification_and_opens_nothing(e
 
 def test_edit_macro_outside_a_pane_uses_the_dotfiles_session_socket(monkeypatch, tmp_path):
     monkeypatch.syspath_prepend(str(ROOT / "herdr"))
-    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     commands = importlib.import_module("herdr_commands")
     seen: list[tuple[list[str], dict[str, str]]] = []
     monkeypatch.setattr(commands, "run", lambda args, env, client=None: seen.append((args, env)))

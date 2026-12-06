@@ -485,7 +485,7 @@ case("clear, the shortcut list and the pane pickers have keys", function()
 end)
 
 -- What a popup's pane runs: the tooling interpreter by name, since the server's python3 is 3.9.
-local POPUP = os.getenv("HOME") .. "/.local/bin/python3.12 -B /repo/wsl/rex_commands.py "
+local POPUP = os.getenv("HOME") .. "/.local/bin/python3.12 -B /repo/rex/rex_commands.py "
 
 case("the shortcut list opens in a focused floating pane and is told where focus was", function()
 	assert(run("shortcut_help", "a") == nil, "a result may open a dialog")
@@ -648,7 +648,7 @@ case("a Linux server runs the distro interpreter and finds the installed rex for
 	local watched = "watch " .. os.getenv("HOME") .. "/.local/bin/rex|do|/repo/rex/watch.lua|--all"
 	assert(#world.calls == 2 and world.calls[2]:find(watched, 1, true) == 1, world.calls[2])
 	run("shortcut_help", "a")
-	assert(world.calls[3]:find("/usr/bin/python3 %-B /repo/wsl/rex_commands%.py shortcuts s a client"), world.calls[3])
+	assert(world.calls[3]:find("/usr/bin/python3 %-B /repo/rex/rex_commands%.py shortcuts s a client"), world.calls[3])
 end)
 
 -- The Windows client has no Cmd: the same file behind it moves the chords to Alt.

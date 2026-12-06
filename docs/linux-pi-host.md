@@ -122,7 +122,7 @@ Run on 2026-11-17 in `ubuntu:24.04` on arm64 (Docker on an M-series Mac), as an 
 - `rex/cli.sh` found no CLI, because it looks under `~/Library`.
 - The archive install has no `xterm-rex` terminfo entry; the package ships it.
 
-Not tested: running the config's actions, `wsl/rex_commands.py` and the watcher on Linux; an agent-hook record; systemd, linger and logout; a Mac client over `ssh://`; a preview.14 client against a newer server; the apt package.
+Not tested: running the config's actions, `rex/rex_commands.py` and the watcher on Linux; an agent-hook record; systemd, linger and logout; a Mac client over `ssh://`; a preview.14 client against a newer server; the apt package.
 
 ## Risks
 

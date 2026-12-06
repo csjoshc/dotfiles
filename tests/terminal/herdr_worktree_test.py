@@ -150,7 +150,7 @@ def test_a_long_label_keeps_its_extra_count_inside_herdrs_80_character_limit(mod
 
 
 def test_clone_labels_the_new_pane_with_its_leased_worktree(module, env, tmp_path, monkeypatch):
-    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     commands = importlib.import_module("herdr_commands")
     client = FakeClient(env)
     lease = tree(module, tmp_path, "slot-1", "feat/x")
@@ -161,7 +161,7 @@ def test_clone_labels_the_new_pane_with_its_leased_worktree(module, env, tmp_pat
 
 
 def test_a_failed_label_never_fails_the_clone_it_decorates(module, env, tmp_path, capsys, monkeypatch):
-    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     commands = importlib.import_module("herdr_commands")
     client = FakeClient(env)
     receipt = {"pane": "w1:p9", "lease": str(tmp_path / "vanished")}

@@ -18,7 +18,7 @@ from herdr_backend import Client, HerdrError, identity, runtime_directory, sessi
 from opencode_session_fanout import grid
 from opencode_session_owner import explicit_session
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1] / "wsl"
 
 
 def foreground(client, pane):
@@ -280,7 +280,7 @@ def to_space(client):
 
 
 def scrollback(client):
-    print(runpy.run_path(str(ROOT / "scrollback.py"))["save"]())
+    print(runpy.run_path(str(ROOT.parent / "herdr/scrollback.py"))["save"]())
 
 
 def quick_select(client, kind):

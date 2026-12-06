@@ -69,7 +69,7 @@ def prepare(environment, *, start=True):
         env.pop(key, None)
     env.update(HERDR_CONFIG_PATH=str(config), HERDR_SOCKET_PATH=str(socket_path),
                DOTFILES_HERDR_ROOT=str(ROOT.parents[1] / "herdr"),
-               # Panes refresh through this (wsl/herdr_commands.py appearance) so no wsl/ path
+               # Panes refresh through this (herdr/herdr_commands.py appearance) so no wsl/ path
                # ever names the wezterm/ adapter.
                DOTFILES_HERDR_ATTACH=str(ROOT / "attach.sh"))
     command = [binary, "--session", "dotfiles"]

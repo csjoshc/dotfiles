@@ -301,7 +301,7 @@ def test_shared_scrollback_export_writes_the_inner_repository_and_copies_its_pat
     wait_for(lambda: "OWNED_HISTORY" in api(path, "pane.read", {"pane_id": pane, "source": "visible"})["read"]["text"])
     copied = Path(clipboard_env["COPY_PATH"])
     environment = dict(clipboard_env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=pane)
-    result = subprocess.run([sys.executable, str(ROOT / "wsl/scrollback.py")], env=environment,
+    result = subprocess.run([sys.executable, str(ROOT / "herdr/scrollback.py")], env=environment,
                             capture_output=True, text=True, timeout=8)
     assert result.returncode == 0, result.stderr
     saved = Path(result.stdout.strip())

@@ -5,7 +5,7 @@ set -euo pipefail
 fail() { echo "fanout: $*" >&2; exit 1; }
 if [[ -n ${HERDR_SOCKET_PATH:-} && -n ${HERDR_ACTIVE_PANE_ID:-${HERDR_PANE_ID:-}} ]]; then
   script_dir=$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")
-  exec python3 "$script_dir/herdr_commands.py" fanout "$@"
+  exec python3 "$script_dir/../herdr/herdr_commands.py" fanout "$@"
 fi
 [[ -n ${TMUX-} && ${TMUX_PANE-} =~ ^%[0-9]+$ ]] || fail 'run inside tmux'
 script_dir=$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")

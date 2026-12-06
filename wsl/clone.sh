@@ -5,7 +5,7 @@ set -euo pipefail
 fail() { echo "clone: $*" >&2; exit 1; }
 if [[ -n ${HERDR_SOCKET_PATH:-} && -n ${HERDR_ACTIVE_PANE_ID:-${HERDR_PANE_ID:-}} ]]; then
   script_dir=$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")
-  exec python3 "$script_dir/herdr_commands.py" clone "${BOOTSTRAP_CLONE_DIRECTION:-down}" "$@"
+  exec python3 "$script_dir/../herdr/herdr_commands.py" clone "${BOOTSTRAP_CLONE_DIRECTION:-down}" "$@"
 fi
 [[ -n ${TMUX-} && -n ${TMUX_PANE-} ]] || fail 'run inside tmux'
 [[ $TMUX_PANE =~ ^%[0-9]+$ ]] || fail 'invalid TMUX_PANE'

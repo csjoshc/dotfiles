@@ -65,10 +65,13 @@ def test_runtime_files_a_component_ships_or_runs_are_owned_by_it():
 
     assert_owned("av-runtime", "av/client/capture.js")
     conf = (ROOT / "wezterm/tmux/tmux.conf").read_text()
-    wsl_run = set(re.findall(r'BOOTSTRAP_WSL/([\w.-]+)', conf))
+    wsl_run = set(re.findall(r'BOOTSTRAP_WSL/([\w-][\w.-]*)', conf))
     assert len(wsl_run) >= 5
     for name in wsl_run | {"tmux.conf"}:
         assert_owned("wezterm-tmux", f"wsl/{name}")
+    # A helper the tmux config runs from beside the wsl folder, as scrollback is.
+    for name in re.findall(r'BOOTSTRAP_WSL/\.\./herdr/([\w.-]+\.py)', conf):
+        assert_owned("wsl-base", f"herdr/{name}")
     for name in re.findall(r'wsl/([\w.-]+\.py)', (ROOT / "wezterm/lib/panes.lua").read_text()):
         assert_owned("wezterm-lib", f"wsl/{name}")
     shipped = re.findall(r'\$HERE/\.\./wsl/|lib/([\w]+\.py)', (ROOT / "iterm2/install.sh").read_text())
@@ -80,7 +83,7 @@ def test_runtime_files_a_component_ships_or_runs_are_owned_by_it():
         for name in ("bindings.json", "launch.py", "herdr-plugin.toml"):
             assert_owned(cid, f"herdr/{name}")
     assert_owned("wezterm-herdr", "herdr/herdr_backend.py")
-    assert_owned("wezterm-herdr", "wsl/herdr_commands.py")
+    assert_owned("wezterm-herdr", "herdr/herdr_commands.py")
 
 
 def bootstrap_parts(profile: str) -> list[str]:

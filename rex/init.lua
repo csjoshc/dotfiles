@@ -105,12 +105,12 @@ local PYTHON = PLATFORM == "linux" and "/usr/bin/python3" or os.getenv("HOME") .
 local resolved = rex.exec({ "realpath", (debug.getinfo(1, "S").source:gsub("^@", "")) })
 local REPO = resolved and resolved.ok and resolved.stdout:match("^(.*)/rex/[^/]*%s*$")
 
--- wsl/rex_commands.py answers what Rex cannot: exact argv, worktree leases, files on disk.
+-- rex/rex_commands.py answers what Rex cannot: exact argv, worktree leases, files on disk.
 local function helper(arguments, stdin)
 	if not REPO then
 		error("init.lua is not linked from a dotfiles checkout", 0)
 	end
-	local argv = { PYTHON, "-B", REPO .. "/wsl/rex_commands.py" } -- link-ok: the helper must be this checkout's copy, so a linked command cannot replace the path
+	local argv = { PYTHON, "-B", REPO .. "/rex/rex_commands.py" } -- link-ok: the helper must be this checkout's copy, so a linked command cannot replace the path
 	for _, argument in ipairs(arguments) do
 		argv[#argv + 1] = tostring(argument)
 	end
@@ -166,7 +166,7 @@ local function tab_of(block_id)
 end
 
 -- Split `anchor` and start a fresh copy of the program running as `pid` there, in its own leased
--- worktree (wsl/rex_commands.py plan). Returns the new block and the directory it started in.
+-- worktree (rex/rex_commands.py plan). Returns the new block and the directory it started in.
 local function clone_into(pid, anchor, direction, ratio, focus)
 	local plan = helper({ "plan", pid })
 	local created, failure = rex.session.new_split({
@@ -486,7 +486,7 @@ rex.action({
 rex.bind("ctrl+" .. CMD .. "+k", TERMINAL .. ".clear")
 
 -- Lists: an action cannot wait for a choice (30 s, and Rex has no prompt to ask with), so it opens
--- a floating pane over the tab that runs fzf (wsl/rex_commands.py, POPUPS). The program acts on
+-- a floating pane over the tab that runs fzf (rex/rex_commands.py, POPUPS). The program acts on
 -- the choice itself with the rex CLI, which a pane has on its PATH and the server does not, and
 -- Rex closes the pane when the program exits. It is told the pane the key was pressed in because
 -- focus does not return there by itself.
@@ -499,7 +499,7 @@ local function popup(window_id, ...)
 		bounds = { 0.2, 0.15, 0.6, 0.7 },
 		focus = true,
 		-- The default shell option gives the command the login shell's PATH, where fzf is.
-		layout = rex.layout.block({ flavor = TERMINAL .. ".shell", options = { command = { PYTHON, "-B", REPO .. "/wsl/rex_commands.py", ... } } }), -- link-ok: this checkout's copy, as above
+		layout = rex.layout.block({ flavor = TERMINAL .. ".shell", options = { command = { PYTHON, "-B", REPO .. "/rex/rex_commands.py", ... } } }), -- link-ok: this checkout's copy, as above
 	})
 	if created == nil then
 		error(failure, 0)
@@ -597,7 +597,7 @@ rex.action({
 -- Palette only, like jump_agent: Cmd+Up walks the tabs here.
 
 -- A Rex session is what the other frontends call a project workspace; the list adds the
--- directories zoxide knows, and a chosen directory gets one session (wsl/rex_commands.py workspace).
+-- directories zoxide knows, and a chosen directory gets one session (rex/rex_commands.py workspace).
 rex.action({
 	name = "workspace",
 	title = "Switch Project Workspace",

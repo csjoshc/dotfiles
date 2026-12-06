@@ -20,7 +20,7 @@ def modules(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / "wsl"))
     monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     monkeypatch.syspath_prepend(str(ROOT / "wezterm/herdr"))
-    return (load("wsl/herdr_commands.py", "herdr_commands_context"),
+    return (load("herdr/herdr_commands.py", "herdr_commands_context"),
             load("wezterm/herdr/attach.py", "herdr_attach_context"))
 
 
