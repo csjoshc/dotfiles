@@ -11,7 +11,7 @@ NAMED = re.compile(r"bootstrap(-wsl)?\.sh|re-?run bootstrap")
 
 
 def test_no_message_dt_shows_names_a_bootstrap_script():
-    files = [p for glob in ("utils/lib/*.sh", "linux/lib/*.sh", "linux/wsl/*.sh", "harness/*.py") for p in ROOT.glob(glob)]
+    files = [p for glob in ("utils/lib/*.sh", "lib/shell/*.sh", "linux/lib/*.sh", "linux/wsl/*.sh", "harness/*.py") for p in ROOT.glob(glob)]
     named = [f"{p.relative_to(ROOT)}:{n}" for p in files for n, line in enumerate(p.read_text().splitlines(), 1)
              if not line.lstrip().startswith("#") and NAMED.search(line)]
     assert named == []
