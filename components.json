@@ -103,6 +103,7 @@
     "lib/platform/packs.sh",
     "lib/platform/shell.sh",
     "lib/python_runtime.py",
+    "links.sh",
     "linux/wsl/**",
     "theme/palette.json",
     "utils/lib/links.sh",

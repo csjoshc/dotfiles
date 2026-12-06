@@ -54,6 +54,7 @@ class BaseTests(unittest.TestCase):
         for name in ["wsl", "linux", "utils", "lib", "git", "zsh", "bin", "config", "fresh", "freebuff",
                      "herdr"]:
             shutil.copytree(ROOT / name, self.repo / name)
+        shutil.copy2(ROOT / "links.sh", self.repo / "links.sh")
         # The files the base links take from skills/, av/ and harness/, without the rest of those trees.
         for name in ["lib/tools/coupling.py", "lib/tools/impact.py", "skills/tdd/scripts/tdd.py", "av/av.py", "av/av_attach.py", "harness/apply.py"]:  # link-ok: a fixture copy; every link run requires both av files (utils/lib/links.sh)
             (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
