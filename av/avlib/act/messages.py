@@ -1,11 +1,10 @@
-"""Reply, Allow and Deny, View changes and New task: `reply`, the step `answer`, `view_changes`, and
-`create` with what its panel shows first (`create_plan`); and `tell`, the one message the server itself
-files for a task's agent on the same path.
+"""Reply, Allow and Deny and View changes: `reply`, the step `answer`, `view_changes`; and `tell`, the one
+message the server itself files for a task's agent on the same path. New task's two entry points (`create`,
+`create_plan`) are the act package's, which run `avlib.tasks`.
 
-Two presses carry text the user typed in av's panel, and they alone: a Reply's reaches a call only as a
-request filed on the task's subject (deliver), the path a comment takes; a New task's title, details and
-parent reach `bd create` as the values of its options, each one element of one argv and never read by a shell,
-after `create` checked them against their rules (a parent only as a whole bead id, `_under`).
+Two presses carry text the user typed in av's panel, and they alone: a Reply's arrives as a request filed
+on the task's subject (deliver), the path a comment takes; a New task's title, details and parent reach
+`bd create` as the values of its options, each one element of one argv and never read by a shell.
 
 - Allow and Deny answer the permission request the task's agent waits on, the one the card showed and
   no newer one, with its once-only options (acp.card); a request no longer open answers nothing.
@@ -14,8 +13,9 @@ after `create` checked them against their rules (a parent only as a whole bead i
   reply is the agent's next message. View changes writes the task's diff, uncommitted changes included, as
   a page beside its subject and bound to the same session, and answers its address.
 - New task creates an open task from a title and details, a child of the parent the page names if any, with
-  the harness the panel picked kept in its metadata (`av_harness`) when it is not the default, so Start
-  preselects it; the task shows Ready.
+the harness the panel picked kept in its metadata (`av_harness`) when it is not the default, so Start
+preselects it; the task shows Ready. The rules and the `bd create` call are the write service's
+(`avlib.tasks`, which `av task create` runs too); a press adds the board refresh after it.
 
 The `press` argument of `answer` hides the module of that name inside it: `_changed`, which takes none,
 is the one that reads `press.call`. Of the act modules it imports press and lifecycle, the second for the
@@ -24,19 +24,17 @@ resume a Reply makes (`continue_session`), and autocontinue, whose count a Reply
 
 from __future__ import annotations
 
-import json
-import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, board, deliver, diff, kinds, runs
+from avlib import acp, board, deliver, diff, kinds, runs, tasks
 from avlib.act import autocontinue, press
 from avlib.act.lifecycle import continue_session
-from avlib.act.press import NOT_OPEN, Answer, Press, Refused, ask, named, offered, show
+from avlib.act.press import NOT_OPEN, Answer, Press, Refused, named, offered, show
 
-TITLE_CAP = 200  # characters of a new task's title
-DETAILS_CAP = kinds.TEXT_CAP  # characters of a new task's details: as many as any text a page files
+TITLE_CAP = tasks.TITLE_CAP  # characters of a new task's title
+DETAILS_CAP = tasks.DETAILS_CAP  # characters of a new task's details: as many as any text a page files
 
 
 def answer(project: Path, issue: dict, data: dict, press: Press) -> Answer:
@@ -101,69 +99,18 @@ def tell(project: Path, issue: dict, data: dict, text: str) -> None:
         show(project)
 
 
-def create_plan() -> dict:
-    """What the panel's New task section shows: every harness of acp's table with why it cannot start here ("" when
-    it can), the default one, and the caps of the title and the details. Reads, and runs nothing."""
-    harnesses = [{"name": name, "available": row.available()} for name, row in acp.HARNESSES.items()]
-    return {"harnesses": harnesses, "default": board.DEFAULT_HARNESS, "caps": {"title": TITLE_CAP, "details": DETAILS_CAP}}
-
-
-def _under(parent: Any) -> list[str]:
-    """The options that make a new task a child of `parent`, none for None or "". The parent is text from the page:
-    only a whole bead id reaches the argv, so it cannot be a flag or a path. Raises Refused for any other."""
-    if parent in (None, ""):
-        return []
-    if not runs.is_bead(parent):
-        raise Refused("a task's parent is the id of a bead, such as dotfiles-1a4")
-    return ["--parent", parent]
-
-
-def _new_task(title: Any, details: Any, harness: Any, parent: Any = None) -> list[str]:
-    """The one bd call a New task makes. Raises Refused naming the rule a title, the details, a harness or a parent
-    broke."""
-    if not isinstance(title, str) or not title.strip():
-        raise Refused("a new task needs a title")
-    if len(title) > TITLE_CAP:
-        raise Refused(f"a task's title holds at most {TITLE_CAP} characters")
-    if any(unicodedata.category(c) == "Cc" for c in title):
-        raise Refused("a task's title is one line: no line break or other control character")
-    details = "" if details is None else details
-    if not isinstance(details, str):
-        raise Refused("a task's details are text")
-    if len(details) > DETAILS_CAP:
-        raise Refused(f"a task's details hold at most {DETAILS_CAP} characters")
-    if "\0" in details:  # no argv carries one
-        raise Refused("a task's details hold no NUL character")
-    if harness not in (None, "") and (not isinstance(harness, str) or harness not in acp.HARNESSES):
-        raise Refused(f"{harness!r} is no harness av starts; one of {', '.join(acp.HARNESSES)}")
-    argv = ["bd", "create", "--title", title, "--description", details, "--silent", *_under(parent)]
-    # A new bead holds no metadata yet, so --metadata, which replaces all of it, loses nothing.
-    if harness and harness != board.DEFAULT_HARNESS:
-        argv += ["--metadata", json.dumps({runs.HARNESS: harness})]
-    return argv
-
-
 def create(project: Path, title: Any, details: Any, harness: Any = None, parent: Any = None) -> dict:
     """Create an open task in the project's tracker from what the user typed in the panel's New task section, and
     answer {done, said, bead}: the new bead's id once bd printed one. `harness` is the one the panel picked; "" or
     None is the default. `parent` is the bead id of the epic the task joins, "" or None for none; whether the
-    tracker holds it and takes a child for it is bd's to answer. The title and the details are each the value of an option of one `bd create` argv, so a
-    title that starts with a dash is text; no shell reads them. Raises Refused, having run nothing, for a title
-    that is empty, over its cap or holds a control character, details over their cap, a harness that is not a
-    row of acp's table, and a parent that is not a bead id. A bd that refuses, is missing or runs out of time, and one that prints no bead id, are an
-    answer. The board page is refreshed before the answer, and shows the task Ready."""
-    argv = _new_task(title, details, harness, parent)
-    try:
-        status, said = ask(project, argv)
-    finally:
-        show(project)
-    if status:
-        return {"done": False, "said": f"Nothing created: {said}", "bead": ""}
-    bead = said.strip()
-    if not runs.is_bead(bead):
-        return {"done": False, "said": f"bd printed no bead id ({bead[:80]!r}): look at the board before you create it again.", "bead": ""}
-    chosen = f" Start runs {harness} on it." if harness and harness != board.DEFAULT_HARNESS else ""
-    return {"done": True, "said": f"Created {bead}: it shows Ready on the board.{chosen}", "bead": bead}
+    tracker holds it and takes a child for it is bd's to answer. The rules and the one `bd create` call are the
+    write service's (`avlib.tasks.create`, which `av task create` runs too); a press adds the board refresh, made
+    once a call ran. Raises Refused, having refreshed nothing, for what that service refuses. A bd that refuses,
+    is missing or runs out of time is an answer, its words unchanged. The board page is refreshed before the
+    answer, and shows the task Ready."""
+    made = tasks.create(project, title, details, harness, parent)
+    show(project)
+    return {"done": made["ok"], "said": made["said"], "bead": made["bead"]}
 
 
 def _nothing(why: str) -> dict:

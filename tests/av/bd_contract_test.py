@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import shutil
 
 import fake_bd  # noqa: E402
+from avlib import tasks  # noqa: E402
 
 TRACE = Path(__file__).parent / "fixtures" / "recorded-bd-trace.json"
 
@@ -137,6 +138,87 @@ def test_the_fake_tracker_answers_the_script_as_the_recorded_bd_did(tmp_path: Pa
 def test_the_installed_bd_still_answers_as_the_recording_says(tmp_path: Path):
     assert record_real(tmp_path) == json.loads(TRACE.read_text()), "bd changed: record again and bring FakeBd in line"
 
+
+# The task write verbs: avlib.tasks against the installed bd, in a tracker of its own.
+
+def _tracker(root: Path) -> Path:
+    """A git repo with an empty bd tracker under `root`, as `bd init` makes one."""
+    subprocess.run(["git", "init", "-q", "."], cwd=root, check=True)
+    subprocess.run(["bd", "init", "--skip-agents", "--skip-hooks", "--prefix", "t"], cwd=root, check=True, capture_output=True)
+    return root
+
+
+def _beads(root: Path) -> dict[str, dict]:
+    """What the tracker exports now, by bead id."""
+    out = subprocess.run(["bd", "export"], cwd=root, capture_output=True, text=True, check=True, timeout=120).stdout
+    return {bead["id"]: bead for bead in (json.loads(line) for line in out.splitlines() if line.strip())}
+
+
+def _deps(bead: dict) -> list[tuple[str, str]]:
+    """A bead's dependencies as bd exports them: (depends_on_id, type)."""
+    return [(dep["depends_on_id"], dep["type"]) for dep in bead.get("dependencies") or []]
+
+
+@pytest.mark.e2e
+@pytest.mark.skipif(not shutil.which("bd"), reason="missing: bd")
+def test_task_write_verbs_against_real_bd(tmp_path: Path):
+    """Each write verb leaves what bd exports, and answers the one shape {ok, verb, bead, said}."""
+    repo = _tracker(tmp_path)
+
+    made = tasks.create(repo, "the first task", "read the config")
+    assert set(made) == {"ok", "verb", "bead", "said"} and made["ok"] and made["verb"] == "create"
+    one, other = made["bead"], tasks.create(repo, "the other task")["bead"]
+    epic = tasks.create(repo, "the epic")["bead"]
+    assert (_beads(repo)[one]["title"], _beads(repo)[one]["description"]) == ("the first task", "read the config")
+
+    edited = tasks.edit(repo, one, title="the renamed task", details="new details", priority="1",
+                        external_ref="gh-9", spec_id="tickets/one.md", epic=epic, harness="g-omp")
+    assert edited["ok"] and edited["verb"] == "edit" and edited["bead"] == one, edited
+    bead = _beads(repo)[one]
+    assert (bead["title"], bead["description"], bead["priority"], bead["external_ref"], bead["spec_id"]) == (
+        "the renamed task", "new details", 1, "gh-9", "tickets/one.md")
+    assert bead["metadata"] == {"av_harness": "g-omp"} and _deps(bead) == [(epic, "parent-child")]
+    # A field named empty is cleared, and the default harness is the absence of its key.
+    assert tasks.edit(repo, one, epic="", external_ref="", harness="codex")["ok"]
+    bead = _beads(repo)[one]
+    assert not bead.get("external_ref") and "metadata" not in bead and _deps(bead) == []
+
+    assert tasks.dep(repo, other, one)["ok"] and (one, "blocks") in _deps(_beads(repo)[other])
+    assert tasks.note(repo, other, "half way")["ok"] and _beads(repo)[other]["notes"] == "half way"
+    assert tasks.claim(repo, other)["ok"]
+    claimed = _beads(repo)[other]
+    assert claimed["status"] == "in_progress" and claimed["assignee"] and claimed["lease_expires_at"]
+    assert tasks.release(repo, other)["ok"]
+    released = _beads(repo)[other]
+    assert released["status"] == "open" and not released.get("assignee")
+
+    assert tasks.dep(repo, other, one, add=False)["ok"] and (one, "blocks") not in _deps(_beads(repo)[other])
+    assert tasks.close(repo, other, "done with it")["ok"]
+    assert (_beads(repo)[other]["status"], _beads(repo)[other]["close_reason"]) == ("closed", "done with it")
+    # bd's own guard: a bead that is not in progress is refused, and nothing is written (nor reopened).
+    refused = tasks.release(repo, other)
+    assert refused["ok"] is False and refused["said"] and _beads(repo)[other]["status"] == "closed"
+    assert tasks.reopen(repo, other)["ok"] and _beads(repo)[other]["status"] == "open"
+    assert tasks.close(repo, epic)["ok"] and _beads(repo)[epic]["close_reason"] == tasks.CLOSE_REASON
+    assert tasks.reopen(repo, epic)["ok"]
+
+
+@pytest.mark.e2e
+@pytest.mark.skipif(not shutil.which("bd"), reason="missing: bd")
+def test_dep_refusal_sentence_preserved(tmp_path: Path):
+    """A parent blocked by its descendant is a dependency bd refuses, and the sentence bd printed reaches
+    the caller unchanged: the board's panel and `av task` show bd's words, not av's."""
+    repo = _tracker(tmp_path)
+    parent = tasks.create(repo, "the epic")["bead"]
+    child = tasks.create(repo, "its task", "", None, parent)["bead"]
+
+    refused = tasks.dep(repo, parent, child)
+
+    direct = subprocess.run(["bd", "dep", "add", parent, child], cwd=repo, capture_output=True, text=True, timeout=120)
+    assert direct.returncode != 0 and refused["ok"] is False and refused["verb"] == "dep_add"
+    assert refused["said"] == refused["said"].strip()  # no cap, marker or prefix was added
+    assert refused["said"] in direct.stderr
+    assert child in refused["said"] and "descendant" in refused["said"]
 
 
 if __name__ == "__main__":
