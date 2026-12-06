@@ -51,7 +51,7 @@ def prepare(environment, *, start=True):
     from config import render
 
     sys.path.insert(0, str(ROOT.parents[1] / "herdr"))
-    sys.path.insert(0, str(ROOT.parents[1] / "wsl"))
+    sys.path.insert(0, str(ROOT.parents[1] / "lib"))
     from appearance import read_mode
     from herdr_backend import runtime_directory, session_socket
 

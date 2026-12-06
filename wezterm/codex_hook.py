@@ -12,6 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT.parent / "wsl"))
+sys.path.insert(0, str(ROOT.parent / "herdr"))
 import procinfo  # noqa: E402 - isolated hook entry point
 from codex_notify import local_mode  # noqa: E402
 from program_clone_lease import process  # noqa: E402
