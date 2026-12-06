@@ -38,6 +38,7 @@ def test_av_task_list_json_shape(surfaces, monkeypatch, capsys):
     cli("task", "list", "--json")
 
     seen = json.loads(capsys.readouterr().out)
+    assert seen["ok"] is True
     assert [task["id"] for task in seen["tasks"]] == ["t-1", "t-2"]
     assert seen["filters"] == {"state": "", "epic": "", "search": ""}
     # The shape is the board's own: a task carries the state, column and label it renders with.
@@ -82,7 +83,7 @@ def test_av_task_show_json_shape(surfaces, monkeypatch, capsys):
 
     cli("task", "show", "t-2", "--json")
 
-    assert json.loads(capsys.readouterr().out) == {"task": listed}
+    assert json.loads(capsys.readouterr().out) == {"ok": True, "task": listed}
 
 
 def test_av_task_show_a_missing_task_is_refused(surfaces, monkeypatch, capsys):

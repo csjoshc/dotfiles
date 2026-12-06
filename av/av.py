@@ -816,7 +816,7 @@ def cmd_task(args: argparse.Namespace) -> None:
         if task is None:
             _task_end(4, {"ok": False, "kind": "missing", "said": f"no task {args.id} in {project}"}, args.json)
         if args.json:
-            print(json.dumps({"task": task}))
+            print(json.dumps({"ok": True, "task": task}))
         else:
             print(f"{task['id']}  {task['state']}  {task['title']}")
         return
@@ -824,7 +824,7 @@ def cmd_task(args: argparse.Namespace) -> None:
     tasks = [t for t in snap["tasks"] if _task_matches(t, args, epic_keys, epic_itself)]
     filters = {"state": args.state or "", "epic": args.epic or "", "search": args.search or ""}
     if args.json:
-        print(json.dumps({"tasks": tasks, "filters": filters}))
+        print(json.dumps({"ok": True, "tasks": tasks, "filters": filters}))
         return
     for task in tasks:
         print(f"{task['id']}  {task['state']}  {task['title']}")
