@@ -23,11 +23,11 @@ TASKS = [
 ]
 
 
-def _tasks(surfaces, monkeypatch):
-    """The CLI over a tracker that answers TASKS, in this checkout."""
+def _tasks(surfaces, monkeypatch, issues=TASKS):
+    """The CLI over a tracker that answers `issues` (TASKS by default), in this checkout."""
     cli, _record, tmp = surfaces
     monkeypatch.setattr(av, "git_top", lambda: str(tmp))
-    exported = "\n".join(json.dumps(issue) for issue in TASKS)
+    exported = "\n".join(json.dumps(issue) for issue in issues)
     answer_reads(monkeypatch, lambda project, *args: exported if args[0] == "export" else "[]")
     return cli
 
@@ -42,6 +42,27 @@ def test_av_task_list_json_shape(surfaces, monkeypatch, capsys):
     assert seen["filters"] == {"state": "", "epic": "", "search": ""}
     # The shape is the board's own: a task carries the state, column and label it renders with.
     assert set(seen["tasks"][0]) >= {"id", "title", "state", "column", "label", "epic", "harness", "actions"}
+
+
+EPIC_TASKS = [
+    {"id": "dot-5", "title": "Persist State", "status": "open", "issue_type": "epic",
+     "created_at": "2026-11-01T00:00:00Z", "updated_at": "2026-11-01T00:00:00Z"},
+    {"id": "dot-6", "title": "Child task", "status": "open", "issue_type": "task",
+     "dependencies": [{"issue_id": "dot-6", "depends_on_id": "dot-5", "type": "parent-child"}],
+     "created_at": "2026-11-02T00:00:00Z", "updated_at": "2026-11-02T00:00:00Z"},
+    {"id": "dot-7", "title": "Other task", "status": "open", "issue_type": "task",
+     "created_at": "2026-11-03T00:00:00Z", "updated_at": "2026-11-03T00:00:00Z"},
+]
+
+
+def test_av_task_list_epic_by_id_or_title_returns_the_epic_and_its_children(surfaces, monkeypatch, capsys):
+    cli = _tasks(surfaces, monkeypatch, EPIC_TASKS)
+
+    cli("task", "list", "--epic", "dot-5", "--json")
+    assert [task["id"] for task in json.loads(capsys.readouterr().out)["tasks"]] == ["dot-5", "dot-6"]
+
+    cli("task", "list", "--epic", "Persist State", "--json")
+    assert [task["id"] for task in json.loads(capsys.readouterr().out)["tasks"]] == ["dot-5", "dot-6"]
 
 
 def test_av_task_list_filters_narrow_the_board(surfaces, monkeypatch, capsys):

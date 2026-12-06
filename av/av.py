@@ -766,12 +766,29 @@ def _task_end(code: int, answer: dict, as_json: bool) -> NoReturn:
     raise SystemExit(code)
 
 
-def _task_matches(task: dict, args: argparse.Namespace) -> bool:
+def _epic_match(tasks: list[dict], wanted: str) -> tuple[set[str], set[str]]:
+    """Resolve `--epic <wanted>` over the whole snapshot: the title keys it names (wanted normalized
+    as views builds its epic keys, and the title key of the task with that id) and the ids the filter
+    itself takes. An epic's own view names no epic, so its id and its listed title must each take the
+    epic as well as its children, whose epic is that title key."""
+    keys = {views._key_of(wanted)}
+    itself = set()
+    for t in tasks:
+        if t["id"] == wanted:
+            keys.add(views._key_of(t["title"]))
+            itself.add(t["id"])
+    for t in tasks:
+        if t["is_epic"] and views._key_of(t["title"]) in keys:
+            itself.add(t["id"])
+    return keys, itself
+
+
+def _task_matches(task: dict, args: argparse.Namespace, epic_keys: set[str], epic_itself: set[str]) -> bool:
     """Whether one task view is in the requested state, epic and search, over the fields the board
     shows: id, title, epic, harness and state."""
     if args.state and task["state"] != args.state:
         return False
-    if args.epic and args.epic not in (task["epic"], task["id"]):
+    if args.epic and task["epic"] not in epic_keys and task["id"] not in epic_itself:
         return False
     if args.search:
         wanted = args.search.casefold()
@@ -803,7 +820,8 @@ def cmd_task(args: argparse.Namespace) -> None:
         else:
             print(f"{task['id']}  {task['state']}  {task['title']}")
         return
-    tasks = [t for t in snap["tasks"] if _task_matches(t, args)]
+    epic_keys, epic_itself = _epic_match(snap["tasks"], args.epic) if args.epic else (set(), set())
+    tasks = [t for t in snap["tasks"] if _task_matches(t, args, epic_keys, epic_itself)]
     filters = {"state": args.state or "", "epic": args.epic or "", "search": args.search or ""}
     if args.json:
         print(json.dumps({"tasks": tasks, "filters": filters}))
