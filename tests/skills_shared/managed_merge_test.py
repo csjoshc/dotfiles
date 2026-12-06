@@ -41,7 +41,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
     (root / "src").mkdir()
     (root / "tests" / "app_test.py").write_text("def test_ok():\n    assert True\n")
     (root / "src" / "app.py").write_text("VALUE = 1\n")
-    (root / "test-impact.toml").write_text(CONFIG)
+    (root / "tests/test-impact.toml").write_text(CONFIG)
     git_in(root, "add", "-A")
     git_in(root, "commit", "-q", "-m", "base")
     base = git_in(root, "rev-parse", "HEAD")
@@ -54,7 +54,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
 
 def pass_record(root: Path, read: str) -> None:
     """A passing run of the one unit, as if it had read `read` and nothing else."""
-    config = tomllib.loads((root / "test-impact.toml").read_text())
+    config = tomllib.loads((root / "tests/test-impact.toml").read_text())
     store = impact.Store(root, config)
     now = impact.state(impact.blobs(root))
     store.add("tests/app_test.py", "true", {read: now[read]}, 0.1, now)

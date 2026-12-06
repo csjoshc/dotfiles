@@ -18,7 +18,7 @@ except = [
   "skills/shared/scripts/test_impact.py",
   "skills/todo/scripts/test_todo_contract.py",
   "tests/repo/tiers_test.py",
-  "tests/repo/timing_marker_test.py",
+  "tests/repo/timing_marker_test.py",  # link-ok: this test holds the filter the units pass to pytest
 ]
 
 [[unit]]

@@ -13,7 +13,7 @@ from typing import cast
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tests"))
+sys.path.insert(0, str(ROOT / "linux/tests/fixtures"))
 import mwg_stub  # noqa: E402
 
 

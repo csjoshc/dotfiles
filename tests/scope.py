@@ -28,7 +28,7 @@ def tracked_files() -> set[str]:
 
 
 def files_reading(paths: list[str]) -> list[str]:
-    config = tomllib.loads((REPO / impact.CONFIG).read_text())
+    config = tomllib.loads(impact.settings(REPO) or "")
     files = tracked_files()
     return [unit for unit, read in impact.readers(config, impact.Store(REPO, config), sorted(files), paths).items()
             if unit in files and len(files.intersection(read)) <= WIDE]

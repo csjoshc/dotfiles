@@ -2,7 +2,7 @@
 
 skills/.metadata.json pins each upstream skill by the hashes of its gitignored install, which a copy of the
 checkout does not hold and a stub cannot fetch. Shared by tests/bootstrap/conftest.py, tests/dt/real_repo_test.py
-and wsl/tests/test_layers.py.
+and linux/tests/test_layers.py.
 """
 
 import hashlib

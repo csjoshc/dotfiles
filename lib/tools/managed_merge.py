@@ -9,7 +9,7 @@ feature's records; a changed or unrecorded input refuses and names the stale uni
 runs them in an isolated checkout.
 
 A candidate that changes `av/web/src/` also needs a passing board smoke log for the candidate tree:
-a longrun log of the command impact.board_smoke selects from the candidate's `test-impact.toml`, with
+a longrun log of the command impact.board_smoke selects from the candidate's selected test-impact config, with
 its exit 0, at least one test passed and none skipped.
 
 All local merges into one GitHub repository and base share one advisory lock, taken from a state
@@ -58,8 +58,6 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import impact
-
-CONFIG = "test-impact.toml"
 
 GIT_TIMEOUT = 120
 GH_TIMEOUT = 180
@@ -245,7 +243,7 @@ def check(project: Path, pr: str, base_sha: str, head_sha: str) -> Check:
     found = Check(base=base_sha, head=head_sha, tree=candidate_tree(project, base_sha, head_sha))
     stale = impact.stale_units(project, found.tree)
     if stale is None:
-        found.problems.append(f"{CONFIG} names no test-impact units, so the candidate has no evidence to check")
+        found.problems.append(f"{impact.config_label(project, found.tree)} names no test-impact units, so the candidate has no evidence to check")
     found.stale = stale or {}
     if found.stale:
         found.problems.append(stale_message(found.stale))

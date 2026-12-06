@@ -44,6 +44,26 @@ def test_board_gate_keys_come_from_the_managed_merge_toml(tmp_path):
     assert impact.board_smoke(tmp_path) == ["smoke", "-q"]
 
 
+@pytest.mark.slow  # starts git to select between two committed trees
+def test_config_location_follows_the_selected_tree(tmp_path):
+    subprocess.run(["git", "init", "-q", "--template=", str(tmp_path)], check=True)
+    (tmp_path / "test-impact.toml").write_text('[[unit]]\nname = "old"\nrun = "true"\n')
+    subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "old"], check=True)
+    old = subprocess.run(["git", "-C", str(tmp_path), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    assert impact.config_path(tmp_path, old) == impact.CONFIG
+
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / impact.CONFIG).write_text('[[unit]]\nname = "new"\nrun = "true"\n')
+    (tmp_path / "test-impact.toml").unlink()
+    subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "new"], check=True)
+    new = subprocess.run(["git", "-C", str(tmp_path), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    assert impact.config_path(tmp_path, new) != impact.CONFIG
+    assert 'name = "new"' in (impact.settings(tmp_path, new) or "")
+    assert impact.config_path(tmp_path) != impact.CONFIG
+
+
 @pytest.mark.pure
 def test_board_gate_keys_refuse_when_the_toml_names_none(tmp_path):
     (tmp_path / impact.CONFIG).write_text("jobs = 2\n")

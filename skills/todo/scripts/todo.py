@@ -710,7 +710,7 @@ def observe_scope(facts: Facts, ticket: Ticket) -> tuple[str, str] | None:
     which is no check. This only reads a path-to-test map: a selector, not a suite."""
     feature = Path(facts.header["Feature-Worktree"]).resolve()
     paths = [entry["path"] for entry in ticket.fields["Files"]]
-    config_path = feature / impact.CONFIG
+    config_path = feature / impact.config_path(feature)
     if not config_path.is_file():
         return None
     try:
