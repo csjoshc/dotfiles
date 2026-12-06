@@ -133,8 +133,10 @@ def test_linux_runtime_accepts_the_supported_distro_python(npm, uv, tmp_path, mo
     capsys.readouterr()
     venv = tmp_path / "venv"
     (venv / "lib" / f"python{runtime._tooling().VERSION}").rename(venv / "lib" / "python3.14")
-    (venv / "pyvenv.cfg").write_text("version_info = 3.14.0\n")
     monkeypatch.setattr(runtime.sys, "platform", "linux")
-    assert runtime.main(["--check"]) == 0
-    assert "DRIFT" not in capsys.readouterr().out
+    # uv 0.13.13 writes major.minor only; older uv wrote the patch too.
+    for written in ("3.14", "3.14.0"):
+        (venv / "pyvenv.cfg").write_text(f"version_info = {written}\n")
+        assert runtime.main(["--check"]) == 0
+        assert "DRIFT" not in capsys.readouterr().out
 
