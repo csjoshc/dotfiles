@@ -205,10 +205,10 @@ def as_sent(data, lines, was, text, drawn):
     """The bytes a save leaves, by the module's own placing with no file: a save of a real file takes about
     a millisecond, too long for tens of thousands. The test sends some of them through put_block as well."""
     first, last = edit._span(lines)
-    bare, ends = edit._parts(data)
+    file = edit._File(*edit._parts(data))
     new = edit._lines(text)
-    place = edit._place(bare, ends, first, last, edit._lines(was), new, fresh=rev(data) == drawn)
-    return data if place is None else edit._spliced(bare, ends, place[0], place[1], new)
+    place = edit._place(file, edit._Edit(first, last, edit._lines(was), new), fresh=rev(data) == drawn)
+    return data if place is None else edit._spliced(file.bare, file.ends, place[0], place[1], new)
 
 
 @pytest.mark.slow
