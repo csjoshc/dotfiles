@@ -749,3 +749,101 @@ def test_staged_process_boundary_requires_a_reason_or_tier(repo: Path) -> None:
     assert code == 1
     assert len(output.splitlines()) == 1
     assert "boundary_test.py:4: TESTPROC" in output
+
+
+def staged_change(root: Path, rel: str, before: str, after: str) -> Path:
+    path = committed(root, rel, before)
+    path.write_text(after)
+    git(root, "add", rel)
+    return path
+
+
+def test_staged_subprocess_git_ls_files_without_pathspec_refused(repo: Path) -> None:
+    path = staged_change(repo, "scan_argv.py", "import subprocess\n",
+                         "import subprocess\nsubprocess.run(['git', 'ls-files'], check=True)\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_argv.py:2: SCAN" in output
+    assert "git ls-files" in output and "pathspec" in output
+
+
+def test_staged_split_argv_git_ls_files_without_pathspec_refused(repo: Path) -> None:
+    path = staged_change(repo, "scan_split.py", "import subprocess\n",
+                         "import subprocess\nsubprocess.run('git ls-files'.split(), check=True)\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_split.py:2: SCAN" in output
+    assert "git ls-files" in output
+
+
+def test_staged_os_walk_whole_tree_refused(repo: Path) -> None:
+    path = staged_change(repo, "scan_walk.py", "import os\n", "import os\nroots = list(os.walk('.'))\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_walk.py:2: SCAN" in output
+    assert "os.walk" in output
+
+
+def test_staged_path_rglob_whole_tree_refused(repo: Path) -> None:
+    path = staged_change(repo, "scan_rglob.py", "from pathlib import Path\n",
+                         "from pathlib import Path\nfound = list(Path('.').rglob('*.py'))\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_rglob.py:2: SCAN" in output
+    assert "rglob" in output
+
+
+def test_staged_shell_bare_git_ls_files_refused(repo: Path) -> None:
+    path = staged_change(repo, "scan_lines.sh", "echo start\n", "echo start\ngit ls-files\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_lines.sh:2: SCAN" in output
+    assert "git ls-files" in output
+
+
+def test_scan_ok_reason_exempts_the_line(repo: Path) -> None:
+    # red-first: exempt no scan runs at base, so exempted lines pass there too; this fails if scan-ok stops exempting
+    path = staged_change(
+        repo, "scan_exempt.py", "import subprocess\n",
+        "import subprocess\nfrom pathlib import Path\n"
+        "subprocess.run(['git', 'ls-files'], check=True)  # scan-ok: list every tracked file on purpose\n"
+        "found = list(Path('.').rglob('*.py'))  # scan-ok: deliberate whole-tree invariant\n")
+    assert cli("--staged", path) == (0, "")
+    shell = staged_change(repo, "scan_exempt.sh", "echo start\n",
+                          "echo start\ngit ls-files  # scan-ok: print the whole index on purpose\n")
+    assert cli("--staged", shell) == (0, "")
+
+
+def test_idiom_inside_string_literal_only_passes(repo: Path) -> None:
+    # red-first: exempt no scan runs at base either; this fails if detection ever flags string literals
+    path = staged_change(repo, "scan_fixture_test.py", "x = 1\n",
+                         "TEXT = \"subprocess.run(['git', 'ls-files'])\"\n"
+                         "WALK = \"os.walk('.')\"\n"
+                         "GLOB = \"Path('.').rglob('*.py')\"\n")
+    assert cli("--staged", path) == (0, "")
+
+
+def test_scan_call_inside_test_file_refused_despite_ratchet_exclude(shipped_ratchet: Path) -> None:
+    path = staged_change(shipped_ratchet, "scan_call_test.py", "import subprocess\n",
+                         "import subprocess\nsubprocess.run(['git', 'ls-files'], check=True)\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_call_test.py:2: SCAN" in output
+
+
+def test_git_ls_files_with_pathspec_passes(repo: Path) -> None:
+    # red-first: exempt no scan runs at base either; this fails if a pathspec stops counting once refusal lands
+    path = staged_change(repo, "scan_pathspec.py", "import subprocess\n",
+                         "import subprocess\n"
+                         "subprocess.run(['git', 'ls-files', 'lib/tools'], check=True)\n"
+                         "subprocess.run(['git', 'status', '--', 'lib/tools'], check=True)\n")
+    assert cli("--staged", path) == (0, "")
+
+
+def test_bare_scan_on_unchanged_line_passes_staged(repo: Path) -> None:
+    # red-first: exempt no scan runs at base either; this fails if staged mode ever flags unchanged lines
+    path = committed(repo, "scan_committed.py",
+                     "import subprocess\nsubprocess.run(['git', 'ls-files'], check=True)\n")
+    path.write_text("import subprocess\nsubprocess.run(['git', 'ls-files'], check=True)\ny = 2\n")
+    git(repo, "add", "scan_committed.py")
+    assert cli("--staged", path) == (0, "")

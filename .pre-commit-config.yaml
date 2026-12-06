@@ -29,6 +29,15 @@ repos:
         entry: python -B lib/tools/edit_check.py --staged  # link-ok: base package owns the repository tooling
         language: python
         types: [python]
+      - id: edit-check-shell
+        name: edit-check (ratchet on changed lines, shell)
+        # Shell half of edit-check above: a separate hook, since pre-commit requires a file to
+        # match both `types` and `types_or`, so extending that hook would drop its Python reach.
+        # Refuses bare shell scans on staged lines, as the Python half does for Python files.
+        entry: python -B lib/tools/edit_check.py --staged  # link-ok: base package owns the repository tooling
+        language: python
+        types: [shell]
+        exclude: \.zsh$|^zsh/zshrc$
       - id: complexity-ratchet
         name: cyclomatic complexity (no increase above 10) and module length (no growth past 600 lines)
         # The line limit sits on this entry, not in pyproject.toml: every test unit reads that file,

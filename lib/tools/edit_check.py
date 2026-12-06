@@ -19,7 +19,10 @@ rules, skipping files that match its `exclude` globs.
 Coupling: with `coupling = true` in that table, an edit that adds a link between top-level folders, or a
 loop between files inside one, is reported too, whatever the file's language (coupling.py beside this file
 says what counts).
-CLI mode (any argument): only the ratchet, on the changed lines of the given files, as plain
+Scan: a changed line holding a bare whole-tree scan is reported too, and refused in CLI and staged mode: a
+subprocess git ls-files/status with no pathspec, an os.walk, rglob or recursive `**` glob call, or the shell
+form of the git pair. A scan-ok: <reason> comment on the line exempts it, for a deliberate whole-tree scan.
+CLI mode (any argument): only the ratchet and the scan check, on the changed lines of the given files, as plain
 `path:line: code message` lines, exit 1 on any. `--staged` lints the index against HEAD (pre-commit)
 and fails closed when ruff is missing but a ratchet run is required; hook mode and `--base` report
 nothing without ruff, as before. Otherwise the working tree is diffed against `--base` (default HEAD).
@@ -33,6 +36,7 @@ import io
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tokenize
@@ -392,12 +396,214 @@ def edited_process_findings(root: Path, rel: Path) -> list[Finding]:
     return process_findings(rel, (root / rel).read_text(encoding="utf-8")) if pytest_file(rel) else []
 
 
+SCAN_OK = re.compile(r"scan-ok:\s*\S")
+SHELL_OPERATORS = {"&&", "||", ";", "|", ">", ">>", "<", "2>", "2>>", "&", "#", "(", ")"}
+GIT_SCAN_SUBCOMMANDS = {"ls-files", "status"}
+GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
+
+
+def _dotted_name(func: ast.expr) -> str:
+    parts: list[str] = []
+    node: ast.expr = func
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if isinstance(node, ast.Name):
+        parts.append(node.id)
+        return ".".join(reversed(parts))
+    return ""
+
+
+def _split_tokens(text: str) -> list[str | None] | None:
+    try:
+        return list(shlex.split(text))
+    except ValueError:
+        return None
+
+
+def _literal_argv(node: ast.expr) -> list[str | None] | None:
+    """The statically known argv tokens of node, None elements for unknown ones; None when unknowable."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return _split_tokens(node.value)  # a shell-form call (os.system and kin) carries one string
+    if isinstance(node, (ast.List, ast.Tuple)):
+        tokens: list[str | None] = []
+        for elt in node.elts:
+            if isinstance(elt, ast.Constant) and isinstance(elt.value, str):
+                tokens.append(elt.value)
+                continue
+            nested = _literal_argv(elt) if isinstance(elt, ast.Call) else None
+            tokens += nested if nested is not None else [None]
+        return tokens
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "split" \
+            and isinstance(node.func.value, ast.Constant) and isinstance(node.func.value.value, str):
+        text = node.func.value.value
+        split: list[str | None] = []
+        if not node.args:
+            split += text.split()
+        elif len(node.args) == 1 and isinstance(node.args[0], ast.Constant) \
+                and isinstance(node.args[0].value, str):
+            split += text.split(node.args[0].value)
+        else:
+            return None
+        return split
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left, right = _literal_argv(node.left), _literal_argv(node.right)
+        return left + right if left is not None and right is not None else None
+    return None
+
+
+def _bare_git_subcommand(tokens: list[str | None]) -> str | None:
+    """The ls-files/status subcommand in tokens when no pathspec follows it, else None.
+
+    A pathspec is a non-option argument after the subcommand, or any argument after a `--` separator.
+    An unknown token counts as a possible pathspec, so an unknowable argv is never refused.
+    """
+    index = next((i for i, tok in enumerate(tokens) if tok is not None and Path(tok).name == "git"), None)
+    if index is None:
+        return None
+    subcommand, rest = _git_scan_rest(tokens, index + 1)
+    if subcommand is None or _has_pathspec(_scoped_tokens(rest)):
+        return None
+    return subcommand
+
+
+def _git_scan_rest(tokens: list[str | None], start: int) -> tuple[str | None, list[str | None]]:
+    """The scan subcommand at or after start and what follows it; (None, []) for any other subcommand."""
+    i = start
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok is None:
+            return None, []
+        if tok in GIT_SCAN_SUBCOMMANDS:
+            return tok, tokens[i + 1:]
+        if tok in GIT_VALUE_OPTIONS:
+            i += 2
+            continue
+        if tok.startswith("-"):
+            i += 1
+            continue
+        return None, []  # some other subcommand; this check only names the two scan forms
+    return None, []
+
+
+def _scoped_tokens(rest: list[str | None]) -> list[str | None]:
+    """Tokens after the subcommand, cut at the first shell operator (a string argv may carry one)."""
+    scoped: list[str | None] = []
+    for tok in rest:
+        if tok in SHELL_OPERATORS:
+            break
+        scoped.append(tok)
+    return scoped
+
+
+def _has_pathspec(scoped: list[str | None]) -> bool:
+    if "--" in scoped:
+        return any(tok is not None for tok in scoped[scoped.index("--") + 1:])
+    return any(tok is None or not tok.startswith("-") for tok in scoped)
+
+
+def _scan_aliases(tree: ast.Module) -> tuple[set[str], set[str], set[str]]:
+    """Local names bound to os.walk, the glob module's functions, and the os module itself."""
+    walk_names: set[str] = set()
+    glob_names: set[str] = set()
+    os_names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "os":
+            walk_names |= {alias.asname or alias.name for alias in node.names if alias.name == "walk"}
+        elif isinstance(node, ast.ImportFrom) and node.module == "glob":
+            glob_names |= {alias.asname or alias.name for alias in node.names
+                           if alias.name in ("glob", "iglob")}
+        elif isinstance(node, ast.Import):
+            os_names |= {alias.asname or alias.name for alias in node.names if alias.name == "os"}
+    return walk_names, glob_names, os_names
+
+
+def _scan_explained(lines: list[str], node: ast.Call) -> bool:
+    return any(SCAN_OK.search(lines[n - 1]) for n in range(node.lineno, (node.end_lineno or node.lineno) + 1)
+               if 1 <= n <= len(lines))
+
+
+def _python_scan_findings(rel: Path, source: str, tree: ast.Module) -> list[Finding]:
+    lines = source.splitlines()
+    walk_names, glob_names, os_names = _scan_aliases(tree)
+    found: list[Finding] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or _scan_explained(lines, node):
+            continue
+        func = node.func
+        attr = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+        message: str | None = None
+        if attr == "walk" and ((isinstance(func, ast.Name) and func.id in walk_names)
+                               or _dotted_name(func) in {f"{name}.walk" for name in os_names}):
+            message = ("whole-tree `os.walk` scan; narrow the walk to the subtree you need, "
+                       "or add a scan-ok: <reason> comment for a deliberate whole-tree scan")
+        elif attr == "rglob":
+            message = ("whole-tree `rglob` scan; narrow the walk to the subtree you need, "
+                       "or add a scan-ok: <reason> comment for a deliberate whole-tree scan")
+        elif attr in ("glob", "iglob") and (isinstance(func, ast.Attribute)
+                                            or (isinstance(func, ast.Name) and func.id in glob_names)) \
+                and any(isinstance(arg, ast.Constant) and isinstance(arg.value, str) and "**" in arg.value
+                        for arg in node.args):
+            message = ("recursive `**` glob scan; narrow the glob to the subtree you need, "
+                       "or add a scan-ok: <reason> comment for a deliberate whole-tree scan")
+        elif _dotted_name(func) in PROCESS_CALLS:
+            argv_node = node.args[0] if node.args else next(
+                (kw.value for kw in node.keywords if kw.arg in ("args", "command")), None)
+            tokens = _literal_argv(argv_node) if argv_node is not None else None
+            subcommand = _bare_git_subcommand(tokens) if tokens is not None else None
+            if subcommand is not None:
+                message = (f"bare `git {subcommand}` with no pathspec scans the whole tree; add a pathspec, "
+                           "or add a scan-ok: <reason> comment for a deliberate whole-tree scan")
+        if message is not None:
+            found.append(Finding(rel.as_posix(), node.lineno, "SCAN", message))
+    return sorted(found, key=lambda finding: finding.line)
+
+
+def _shell_scan_findings(rel: Path, source: str) -> list[Finding]:
+    found: list[Finding] = []
+    for lineno, line in enumerate(source.splitlines(), 1):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or SCAN_OK.search(line):
+            continue
+        prepared = line.replace("$(", " $( ").replace("`", " ` ")
+        try:
+            raw = shlex.split(prepared, comments=True)
+        except ValueError:
+            raw = prepared.split()
+        tokens: list[str | None] = [tok.rstrip(");") for tok in raw]
+        tokens = [tok for tok in tokens if tok]
+        subcommand = _bare_git_subcommand(tokens)
+        if subcommand is not None:
+            found.append(Finding(rel.as_posix(), lineno, "SCAN",
+                                 f"bare `git {subcommand}` with no pathspec scans the whole tree; "
+                                 "add a pathspec, or add a scan-ok: <reason> comment "
+                                 "for a deliberate whole-tree scan"))
+    return found
+
+
+def scan_findings(rel: Path, source: str) -> list[Finding]:
+    """Flag bare whole-tree scans: Python by AST call, shell by line. Mirrors process_findings."""
+    if rel.suffix == ".py":
+        try:
+            tree = ast.parse(source)
+        except SyntaxError:
+            return []  # The Python syntax check owns parse errors.
+        return _python_scan_findings(rel, source, tree)
+    if rel.suffix in (".sh", ".bash", ""):
+        return _shell_scan_findings(rel, source)
+    return []
+
+
+def edited_scan_findings(root: Path, rel: Path) -> list[Finding]:
+    return scan_findings(rel, (root / rel).read_text(encoding="utf-8"))
+
+
 Checker = Callable[[Path, Path], list[Finding]]
 # One function per tool, keyed by extension, so a new language adds an entry, not a branch.
 CHECKERS: dict[str, tuple[Checker, ...]] = {
-    ".py": (ruff_findings, ratchet_findings, mypy_findings, edited_process_findings),
-    ".sh": (shellcheck_findings,),
-    ".bash": (shellcheck_findings,),
+    ".py": (ruff_findings, ratchet_findings, mypy_findings, edited_process_findings, edited_scan_findings),
+    ".sh": (shellcheck_findings, edited_scan_findings),
+    ".bash": (shellcheck_findings, edited_scan_findings),
     ".lua": (luac_findings, selene_findings),
 }
 
@@ -487,8 +693,11 @@ def report(paths: list[Path]) -> str:
 
 
 def ratchet_changes(path: Path, staged: bool, base: str) -> list[Finding]:
-    """Ratchet findings on the changed lines of one file: the index against HEAD, or the file against base."""
-    located = locate(path) if path.suffix == ".py" else None
+    """Ratchet and scan findings on the changed lines of one file: the index against HEAD, or the file against base.
+
+    The scan check runs outside the ratchet exclude, so test code is in scope for scans.
+    """
+    located = locate(path) if path.suffix in (".py", ".sh", ".bash") else None
     if located is None:
         return []
     root, rel = located
@@ -498,9 +707,14 @@ def ratchet_changes(path: Path, staged: bool, base: str) -> list[Finding]:
         if staged_file is None:
             return []
         source, changed = staged_file
-        found = ratchet_findings(root, rel, source, require_ruff=True) + process_findings(rel, source)
+        found = scan_findings(rel, source)
+        if rel.suffix == ".py":
+            found = ratchet_findings(root, rel, source, require_ruff=True) \
+                + process_findings(rel, source) + found
     else:
-        found = ratchet_findings(root, rel) + edited_process_findings(root, rel) if path.is_file() else []
+        found = edited_scan_findings(root, rel) if path.is_file() else []
+        if rel.suffix == ".py" and path.is_file():
+            found = ratchet_findings(root, rel) + edited_process_findings(root, rel) + found
         if not found:
             return []
         # lines_changed reads a failed diff as "every line", so a mistyped ref would flag the whole file.
