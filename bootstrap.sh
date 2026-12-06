@@ -110,7 +110,7 @@ fi
 # gh-dash is a gh extension, not a formula; its config is linked from config/gh-dash/. Installing needs
 # a logged-in gh, so a new Mac without one skips it until `gh auth login` and a rerun.
 if gh auth status >/dev/null 2>&1; then
-  if ! gh extension list 2>/dev/null | grep -q 'dlvhdr/gh-dash'; then
+  if ! grep -q 'dlvhdr/gh-dash' < <(gh extension list 2>/dev/null); then
     run gh extension install dlvhdr/gh-dash || INCOMPLETE=1
   fi
 else
@@ -175,7 +175,7 @@ run mkdir -p "$HOME/.zshrc.d"
 # opencode: the plugin is linked above, but the shared service loads plugins once at start.
 if command -v opencode >/dev/null; then
   echo "opencode: restart the service from a fresh shell to load the plugin: opencode service restart"
-  echo "opencode: MCP consumers load only named variables via $REPO/skills/shared/credential_exec.py; do not source credential files into the global shell"
+  echo "opencode: MCP consumers load only named variables via $REPO/lib/credential_exec.py; do not source credential files into the global shell"
 fi
 
 if (( REX )); then rex_setup; fi

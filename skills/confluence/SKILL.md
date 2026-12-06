@@ -37,7 +37,7 @@ If a required value is missing, run `secrets edit work` and fill in that store.
 The sourced REST helper passes authentication to curl through a pipe, not process arguments.
 
 ```bash
-python3 -I ~/dotfiles/skills/shared/credential_exec.py \
+python3 -I ~/dotfiles/lib/credential_exec.py \
   --file ~/.config/secrets/work.env \
   --var CONFLUENCE_URL --var CONFLUENCE_USERNAME --var CONFLUENCE_API_TOKEN -- \
   bash --noprofile --norc <<'BASH'

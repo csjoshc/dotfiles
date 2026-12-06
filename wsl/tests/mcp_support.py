@@ -6,7 +6,7 @@ from pathlib import Path
 
 def scoped_command(root, server, calls):
     helper = Path(os.environ.get(
-        "CREDENTIAL_EXEC_HELPER", str(Path(__file__).resolve().parents[2] / "skills/shared/credential_exec.py")
+        "CREDENTIAL_EXEC_HELPER", str(Path(__file__).resolve().parents[2] / "lib/credential_exec.py")
     ))
     if not helper.is_file():
         raise FileNotFoundError("Install the scoped credential helper before native MCP acceptance")

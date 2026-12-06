@@ -36,7 +36,7 @@ from pathlib import Path
 
 from harnesslib import PROBLEMS, REPO, Result
 
-HELPER = REPO / "skills/shared/credential_exec.py"
+HELPER = REPO / "lib/credential_exec.py"
 STORES = {"work": "~/.config/secrets/work.env", "personal": "~/.config/secrets/personal.env"}
 REF = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 # Definition metadata the sync skill owns (skills/sync/MCP.md); never part of a rendered entry.

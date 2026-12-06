@@ -661,7 +661,7 @@ Register it once with `dt vault add ~/notes`; a vault per project also registers
   Never print a value.
 - MCP server list in `~/.secrets/mcp.json`, private drop-ins in `~/.secrets/mcp.d/*.json`; template at `~/dotfiles/skills/sync/references/mcp.example.json`.
   Servers using `${VAR}` references must declare `credentialSource: "work"` or `"personal"`.
-- Consumers, including existing GUI MCP bridges, load only named variables via `~/dotfiles/skills/shared/credential_exec.py`; do not source either file into the global shell.
+- Consumers, including existing GUI MCP bridges, load only named variables via `~/dotfiles/lib/credential_exec.py`; do not source either file into the global shell.
   There is no personal-to-work fallback, and existing Codex policy is unchanged.
 
 ## Private config

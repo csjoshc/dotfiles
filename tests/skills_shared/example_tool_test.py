@@ -10,7 +10,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 HELPER = Path(os.environ.get(
-    "CREDENTIAL_EXEC_HELPER", str(REPO / "skills/shared/credential_exec.py")
+    "CREDENTIAL_EXEC_HELPER", str(REPO / "lib/credential_exec.py")
 ))
 
 
@@ -19,9 +19,9 @@ class ExampleToolTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.home = Path(self.temp.name)
-        shared = self.home / "dotfiles/skills/shared"
-        shared.mkdir(parents=True)
-        shutil.copyfile(HELPER, shared / "credential_exec.py")
+        lib = self.home / "dotfiles/lib"
+        lib.mkdir(parents=True)
+        shutil.copyfile(HELPER, lib / "credential_exec.py")
         secrets = self.home / ".config/secrets"
         secrets.mkdir(parents=True, mode=0o700)
         self.work = secrets / "work.env"

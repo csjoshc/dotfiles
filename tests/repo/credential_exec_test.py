@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-HELPER = Path(__file__).with_name("credential_exec.py")
+HELPER = Path(__file__).resolve().parents[2] / "lib/credential_exec.py"
 
 
 def link_tools(home: Path) -> None:

@@ -31,6 +31,7 @@
  ],
  "unowned": [
   "lib/caller_env.txt",
+  "lib/credential_exec.py",
   "lib/failure_names.sh",
   "lib/host_env.sh",
   "lib/plan_reasons.py"

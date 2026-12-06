@@ -38,7 +38,7 @@ Losing the key or the machine means regenerating the tokens and running `secrets
 A plaintext store still reads, and `secrets lint` reports it; macOS and WSL both install sops and age (Brewfile, `wsl/packages.tsv`), so either side can encrypt.
 On WSL, the Linux-side consumer and credential path take priority.
 Never export a store globally, print values, copy them into config, or fall back across accounts.
-`skills/shared/credential_exec.py` is the one tested launch boundary: it decrypts in memory and delivers only the variables a consumer names.
+`lib/credential_exec.py` is the one tested launch boundary: it decrypts in memory and delivers only the variables a consumer names.
 A consumer is a binding in `~/.config/secrets/bindings.toml`: the store, an `env` map of the names the tool reads to the names the store holds, and the programs it may run.
 `secrets run <binding> -- <command>` delivers it without the command naming a store path, so an agent can call it past the safety-net path deny list; a program outside `allow`, or given as a path, is refused.
 The program is found in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin` and `/bin`, never through the caller's `PATH`, and the child gets that fixed `PATH`, so a caller cannot put its own `npm` or `sops` first.
