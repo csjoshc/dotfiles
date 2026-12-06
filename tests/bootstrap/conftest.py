@@ -15,11 +15,13 @@ from pathlib import Path
 from typing import Any
 
 import freebuff_stub
-import mwg_stub
 import pytest
 from secrets_box import Box, load_cli
 from shared_tree import build_once_for, clone_renamed
-from skills_stub import install_step, pin_stub_skill
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "linux/tests/fixtures"))  # link-ok: the shared doubles live with the Linux layer tests
+import mwg_stub  # noqa: E402
+from skills_stub import install_step, pin_stub_skill  # noqa: E402  # link-ok: the shared doubles live with the Linux layer tests
 
 REPO = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("impact", REPO / "lib/tools/impact.py")  # link-ok: base package owns the repository tooling

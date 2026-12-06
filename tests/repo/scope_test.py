@@ -40,7 +40,7 @@ def test_riddle_smoke_unit_selected_by_scope():
     test file a change reaches; the runner that will carry the marker joins the gate with the tests."""
     markers = tomllib.loads((REPO / "pyproject.toml").read_text())["tool"]["pytest"]["ini_options"]["markers"]
     assert any(marker.startswith("riddle_smoke:") for marker in markers), "the marker pytest runs is registered"
-    impact = tomllib.loads((REPO / "test-impact.toml").read_text())
+    impact = tomllib.loads((REPO / "tests/test-impact.toml").read_text())
     [unit] = [unit for unit in impact["unit"] if "tests/**/*_test.py" in unit.get("files", ())]
     excluded = [path for path in unit.get("exclude", []) if path.startswith("tests/av/riddle")]
     # The server-starting riddle files run solo in test-impact records, outside the batch unit.
@@ -57,7 +57,7 @@ def test_riddle_smoke_unit_selected_by_scope():
     ]
     assert excluded == solo, "the server-starting riddle files run solo, outside the batch unit"
     assert (REPO / "tests/av/riddle").is_dir()
-    assert "riddle_smoke" in (REPO / "test-impact.toml").read_text(), "the gate's intent is recorded where it is wired"
+    assert "riddle_smoke" in (REPO / "tests/test-impact.toml").read_text(), "the gate's intent is recorded where it is wired"
 
 
 def test_it_names_the_test_files_that_read_a_path_by_kind(monkeypatch, capsys):

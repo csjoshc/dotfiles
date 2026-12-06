@@ -33,7 +33,7 @@ def test_container_suite_checks_are_units_inside_their_suite(suite, syntax, floo
     # boundary reason: read the suite runners' actual platform-specific listings
     listed = [file for command in commands for file in subprocess.run(
         command, capture_output=True, text=True, timeout=60, check=True).stdout.split()]
-    config = tomllib.loads((ROOT / "test-impact.toml").read_text())
+    config = tomllib.loads((ROOT / "tests/test-impact.toml").read_text())
     units = [unit for unit in config["unit"] if unit.get("inside") == suite]
     globs = [glob for unit in units for glob in unit.get("files", ())]
     assert [file for file in listed if not any(fnmatch.fnmatchcase(file, glob) for glob in globs)] == []

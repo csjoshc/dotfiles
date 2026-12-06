@@ -10,11 +10,13 @@ from collections.abc import Callable
 from pathlib import Path
 
 import freebuff_stub
-import mwg_stub
 import pytest
 from dtcase import ROOT, real_manifest
 from shared_tree import build_once_for, clone_renamed
-from skills_stub import STUB_SKILL, install_step, pin_stub_skill, pinned
+
+sys.path.insert(0, str(ROOT / "linux/tests/fixtures"))  # link-ok: the shared doubles live with the Linux layer tests
+import mwg_stub  # noqa: E402
+from skills_stub import STUB_SKILL, install_step, pin_stub_skill, pinned  # noqa: E402  # link-ok: the shared doubles live with the Linux layer tests
 
 # The class setup runs utils/lib/admin.sh fix-links on a copy of this checkout.
 pytestmark = pytest.mark.e2e

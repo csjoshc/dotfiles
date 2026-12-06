@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tests"))
+sys.path.insert(0, str(ROOT / "linux/tests/fixtures"))
 from skills_stub import install_step, pin_stub_skill  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("impact", ROOT / "lib/tools/impact.py")  # link-ok: base package owns the repository tooling

@@ -165,7 +165,7 @@ def server_starting(root: Path) -> set[str]:
 
 
 def test_the_solo_av_unit_is_exactly_the_server_starting_files():
-    config = tomllib.loads((ROOT / "test-impact.toml").read_text())
+    config = tomllib.loads((ROOT / "tests/test-impact.toml").read_text())
     units = config.get("unit", [])
     batches = [unit for unit in units if unit.get("batch")]
     assert len(batches) == 1

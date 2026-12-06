@@ -360,7 +360,7 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
         expired = [entry for entry in allowlist if entry["review_by"] < now]
         cited: list[str] = []  # expired entries the refusal names, so they are not warned about twice
         if stale is None:
-            problems.append(f"push-gate: {ref}: no {impact.CONFIG} to say what this change reaches, and no "
+            problems.append(f"push-gate: {ref}: no {impact.config_label(root, tree)} to say what this change reaches, and no "
                             "other evidence is taken")
         elif stale:
             stale, note = clear(sha, stale, stale_of, repair)

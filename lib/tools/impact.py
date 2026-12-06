@@ -36,7 +36,7 @@ A suite that runs elsewhere as one unit (a container) can have its test files as
 run keeps its records with this one's ($TEST_IMPACT_STORE), reruns only its stale units, and tells this one
 every input of all of them; `prove` reaches them the same way.
 
-test-impact.toml at the root of the repo:
+test-impact.toml at the root of the repo, or alone in a direct subdirectory (this repo):
   jobs = 4                        # clones that run units at the same time, at most half the host's CPUs
   timeout = 600                   # seconds a unit may run before it is stopped and fails; a named unit may set its own
   keep = [".venv"]                # what a unit may leave in its clone for the next one; anything else it leaves is
@@ -69,7 +69,7 @@ test-impact.toml at the root of the repo:
 test-impact run [--all] [UNIT...]  run the stale units, the slowest first, or every one with --all; exit 1
                                    when a unit fails
 test-impact stale [--tree REV]     the stale units, each with the first input that changed; with --tree, for
-                                   that commit and its own test-impact.toml (what a push gate asks)
+                                   that commit and its own root or dotfiles test-impact.toml (what a push gate asks)
 test-impact why UNIT               every input of one unit that changed
 test-impact inputs UNIT            what its last passing run read
 test-impact radius                 how many units a change to one file reruns, and the files that rerun most
@@ -801,16 +801,40 @@ def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dic
     return len(failed)
 
 
-def settings(root: Path, tree: str | None = None) -> str | None:
-    """The text of test-impact.toml in the checkout, or in commit `tree`; None when there is none."""
+def config_path(root: Path, tree: str | None = None) -> str:
+    """The config's own location: at the root, else alone in a direct subdirectory.
+
+    This generic tool cannot name that subdirectory: spelling it would make this base module read
+    the folder that owns the config. A tree with a root config keeps the root contract.
+    """
     if tree:
-        shown = subprocess.run(["git", "-C", str(root), "show", f"{tree}:{CONFIG}"], capture_output=True, text=True, check=False)
+        shown = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "--name-only", tree],
+                               capture_output=True, check=False)
+        names = shown.stdout.decode(errors="replace").splitlines() if shown.returncode == 0 else []
+        nested = [name for name in names if name.count("/") == 1 and name.endswith("/" + CONFIG)]
+        return CONFIG if CONFIG in names or len(nested) != 1 else nested[0]
+    if (root / CONFIG).is_file():
+        return CONFIG
+    nested = sorted(path.relative_to(root).as_posix() for path in root.glob(f"*/{CONFIG}"))
+    return nested[0] if len(nested) == 1 else CONFIG
+
+
+def settings(root: Path, tree: str | None = None) -> str | None:
+    """The selected config text in the checkout, or in commit `tree`; None when there is none."""
+    if tree:
+        path = config_path(root, tree)
+        shown = subprocess.run(["git", "-C", str(root), "show", f"{tree}:{path}"], capture_output=True, text=True, check=False)
         return shown.stdout if shown.returncode == 0 else None
-    return (root / CONFIG).read_text() if (root / CONFIG).is_file() else None
+    path = config_path(root)
+    return (root / path).read_text() if (root / path).is_file() else None
+
+
+def config_label(root: Path, tree: str | None = None) -> str:
+    return config_path(root, tree)
 
 
 def _managed_merge_value(root: Path, tree: str | None, key: str) -> object:
-    """[managed_merge] `key` in test-impact.toml, in the checkout or in commit `tree`. A missing key
+    """[managed_merge] `key` in the selected config, in the checkout or in commit `tree`. A missing key
     is a refusal naming it: the board gate has no rule to check against, so it must not pass."""
     text = settings(root, tree)
     section = tomllib.loads(text).get("managed_merge") if text else None
@@ -822,7 +846,7 @@ def _managed_merge_value(root: Path, tree: str | None, key: str) -> object:
 
 def board_smoke(root: Path, tree: str | None = None) -> list[str]:
     """The command whose log proves the board: [managed_merge] board_smoke in the tree's own
-    test-impact.toml. The push gate and the managed merge both demand it, so a change to the rule lands here once."""
+    selected test-impact.toml. The push gate and the managed merge both demand it, so a change to the rule lands here once."""
     configured = _managed_merge_value(root, tree, "board_smoke")
     if not isinstance(configured, list):
         raise ValueError(f"{CONFIG}: [managed_merge] board_smoke is not a command list")
@@ -830,7 +854,7 @@ def board_smoke(root: Path, tree: str | None = None) -> list[str]:
 
 
 def board_source(root: Path, tree: str | None = None) -> str:
-    """The board's source path: [managed_merge] board_source in the tree's own test-impact.toml,
+    """The board's source path: [managed_merge] board_source in the tree's own test-impact config,
     the one spelling both gates diff and name."""
     configured = _managed_merge_value(root, tree, "board_source")
     if not isinstance(configured, str):
@@ -1111,14 +1135,14 @@ def main(argv: list[str]) -> int:
         return 0
     if args.action == "catch-up":
         if top.returncode != 0:
-            print(f"test-impact: no {CONFIG} at the root of a git checkout here", file=sys.stderr)
+            print(f"test-impact: no {config_label(root)} in this git checkout", file=sys.stderr)
             return 2
         return catch_up(root)
     if top.returncode == 0:
         resolve_revisions(root, parser, args)
     text = settings(root, args.tree) if top.returncode == 0 else None
     if text is None:
-        print(f"test-impact: no {CONFIG} at the root of a git checkout here", file=sys.stderr)
+        print(f"test-impact: no {config_label(root)} in this git checkout", file=sys.stderr)
         return 2
     config = tomllib.loads(text)
     # Run by a unit, in its clone: every file is committed there, and asking git's index would count as that unit's read.

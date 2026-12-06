@@ -270,7 +270,8 @@ def test_the_board_smoke_tier_keeps_a_journey():
 
 
 def commit_units(root: Path) -> str:
-    (root / "test-impact.toml").write_text(
+    (root / "tests").mkdir(parents=True, exist_ok=True)
+    (root / "tests/test-impact.toml").write_text(
         '[managed_merge]\nboard_source = "av/web/src/"\n'
         'board_smoke = ["uv", "run", "pytest", "-q", "-n", "4", "tests/av/board_ui", "-m", "board_smoke"]\n'
         '[[unit]]\nname = "content"\nrun = "grep -q content file.txt"\n')
@@ -401,7 +402,8 @@ def test_the_board_smoke_command_comes_from_the_pushed_tree(passing_repo, capsys
     board_source = root / "av/web/src/app.ts"
     board_source.parent.mkdir(parents=True)
     board_source.write_text("export {};\n")
-    (root / "test-impact.toml").write_text(
+    (root / "tests").mkdir(parents=True, exist_ok=True)
+    (root / "tests/test-impact.toml").write_text(
         '[managed_merge]\nboard_source = "av/web/src/"\n'
         'board_smoke = ["pytest", "-q", "tests/av/board_ui", "-m", "board_smoke"]\n'
         '[[unit]]\nname = "content"\nrun = "grep -q content file.txt"\n')

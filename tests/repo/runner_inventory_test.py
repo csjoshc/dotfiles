@@ -16,7 +16,7 @@ import impact  # noqa: E402  # link-ok: base package owns the repository tooling
 @pytest.mark.slow  # every tracked file against every unit glob; over 1 s here
 def test_impact_units_cover_the_repo_runner_inventory():
     # The wsl and windows --list inventories are pinned by runner_test.py.
-    config = tomllib.loads((ROOT / impact.CONFIG).read_text())
+    config = tomllib.loads(impact.settings(ROOT) or "")
     files = impact.listed(ROOT)
     top = impact.units(config, files)
     wsl = impact.units(config, files, "wsl")
