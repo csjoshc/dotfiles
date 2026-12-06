@@ -19,14 +19,20 @@ to look first), or alone when the question is only "what depends on what here".
    few files — edges drawn by hand from `rg '^(import|from|require|source|use)\b'`.
    A graph that cannot be built is itself a finding: name the missing tool.
 
-2. **Read the shape.** Report: files and links against the spanning-tree
-   baseline (`links - files + 1` is how far the graph is from a tree), CCD/NCCD
-   where the tool computes them, and three node sets:
+2. **Read the shape.** Report files, links, CCD and NCCD where the tool
+   computes them, the folder count, and three node sets:
    - **Loops** — every cycle the tool prints. A loop is always worth naming.
    - **Hubs** — nodes reading more than three others (`reads more than three`
      in the coupling output): the fan-outs a change propagates from.
    - **Leaves** — files nothing else in scope reads: entry points, or orphans a
      cleanup can question. Derive them: every file minus every link's target.
+
+   Two baselines share the word "tree" and are not interchangeable.
+   `links - files + 1` measures against a spanning tree, which is N - 1 links; a chain is one, though a chain is the worst shape NCCD can score without a cycle.
+   NCCD divides by a balanced binary tree, `(N+1)log2(N+1) - N` - 118 at 29 folders against a spanning tree's 28 - so the 1.0 standard refers to that one, and under 1.0 means flatter than balanced binary, not merely acyclic.
+   Quote the folder count beside every number: the divisor grows with it, so nesting two folders turns their crossings into intra-folder reads and shrinks the divisor at once, and a fall that came with fewer folders is a change of denominator rather than of dependency.
+   One base that reads nothing, with every other folder a leaf that reads it, scores 83 and 0.70 at 29 folders; add `.` and `tests` as the all-readers and it is 111 and 0.94; a tangled 29 scores 461 and 3.90.
+   That gap is a packaging change, not a longer list of cuts.
 
 3. **Complexity overlay.** `ruff check --select C901` on the scope (limit 10;
    `radon cc -n C` where ruff is absent). Each function over the limit is a
@@ -44,6 +50,8 @@ to look first), or alone when the question is only "what depends on what here".
    Preserve broad scope for checks that assert a whole-tree invariant.
    Thresholds against the standards: a folder over NCCD 1.0 is a HIGH row (name the links that keep it over, with the tool's per-link CCD drops); a file recorded by more than about fifty units is a hub row - classify genuine runtime load against aggregate import, batch-union recording, scan spillover and runner cwd crawls, then give the narrowing slice or the disposition that keeps it.
    Repo-wide and per-folder NCCD ceilings live in `tests/suite-budget.toml`, may only fall toward 1.0, and are enforced pre-push by `coupling.py --against`; a ceiling above its base measure fails the same way a raised count ceiling does.
+   A lower number is a claim about dependencies, so read what moved before answering a ceiling: nesting siblings until a crossing is an intra-folder read, moving a read into a folder the reader already reached, substituting an installed name for a checkout path whose copy semantics differ, and leaving a hub folder out of scope each lower the measure without changing what a change has to know.
+   The test for each is whether the knowledge moved or only the path string.
 
 5. **Emit** one `REVIEW-PHASE-0` block — loops and uncovered hubs as their own
    rows — followed by a prose summary of at most ten lines: the shape
