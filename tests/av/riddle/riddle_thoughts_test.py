@@ -285,8 +285,9 @@ def test_a_message_carries_its_time_and_riddles_its_agent():
     turn = [call("ask", "r1", "Why one entry?", quote=CACHE.words), call("chat", "r2", "And the title?")]
     asked = thoughts.filed(None, turn, at="2026-11-20T05:00:00Z")
     said, _ = thoughts.say(asked, {"text": "A miss is paid once."}, None, request="r1",
-                           at="2026-11-20T05:00:09Z", agent="claude")
-    replied = thoughts.reply(said, 1, {"text": "And it is shared."}, at="2026-11-20T05:01:00Z", agent="codex")
+                           stamp=thoughts.Stamp(at="2026-11-20T05:00:09Z", agent="claude"))
+    replied = thoughts.reply(said, 1, {"text": "And it is shared."},
+                             stamp=thoughts.Stamp(at="2026-11-20T05:01:00Z", agent="codex"))
     declined = thoughts.none(replied, "r2")
     assert declined == file(
         thought(1, CACHE.words, "", "open",
@@ -310,14 +311,14 @@ def test_a_message_carries_its_time_and_riddles_its_agent():
 
     # Each is checked as a stored one is, and an agent's name is text a file can hold.
     for at in ("2026-11-20 05:00", "2026-13-40T05:00:00Z", 5, None):
-        assert refusal(thoughts.say, None, {"text": "First."}, None, at=at) == AT
-        assert refusal(thoughts.reply, plain, 2, {"text": "More."}, at=at) == AT
+        assert refusal(thoughts.say, None, {"text": "First."}, None, stamp=thoughts.Stamp(at=at)) == AT
+        assert refusal(thoughts.reply, plain, 2, {"text": "More."}, stamp=thoughts.Stamp(at=at)) == AT
         assert refusal(thoughts.filed, None, turn, at=at) == AT
     for agent, sentence in ((5, "a message's agent must be text"),
                             ("n" * 65, "a message's agent holds at most 64 characters"),
                             (LONE, "a message's agent holds text that cannot be written")):
-        assert refusal(thoughts.say, None, {"text": "First."}, None, agent=agent) == sentence
-        assert refusal(thoughts.reply, plain, 2, {"text": "More."}, agent=agent) == sentence
+        assert refusal(thoughts.say, None, {"text": "First."}, None, stamp=thoughts.Stamp(agent=agent)) == sentence
+        assert refusal(thoughts.reply, plain, 2, {"text": "More."}, stamp=thoughts.Stamp(agent=agent)) == sentence
 
 
 

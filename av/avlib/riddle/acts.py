@@ -29,6 +29,9 @@ from typing import Any
 from avlib import kinds, render
 from avlib.riddle import anchor, checks, drawing, export, setup, store, thoughts
 
+# The stamp of a reply that names none. Frozen, so every such reply may share this one default.
+_EMPTY_STAMP = thoughts.Stamp()
+
 
 @contextmanager
 def _reading(note: Path) -> Iterator[None]:
@@ -161,17 +164,22 @@ def say(note: Path, answer: Any, request: str = "", *, at: str | None = None, ag
         if request == "" and _too_long(found):
             most = thoughts.LONGEST_QUOTE
             raise checks.Refused(f"the quote matches more than {most} characters of the note: quote fewer words")
-        return thoughts.say(data, answer, found, request, at=_when(at), agent=agent)[0]
+        return thoughts.say(data, answer, found, request, stamp=thoughts.Stamp(at=_when(at), agent=agent))[0]
 
     return _write(note, blocks, said)
 
 
 def reply(
-    note: Path, thought_id: int, answer: Any, request: str = "", *, at: str | None = None, agent: str = ""
+    note: Path, thought_id: int, answer: Any, request: str = "", stamp: thoughts.Stamp = _EMPTY_STAMP
 ) -> dict[str, Any]:
-    """riddle adds to a thought, which is open again. `at` and `agent` are stored as `say` stores them."""
+    """riddle adds to a thought, which is open again. Its `stamp` is stored as `say` stores one, with
+    an `at` of None or "" read as the time now."""
     return _write(
-        note, _words(note), lambda data: thoughts.reply(data, thought_id, answer, request, at=_when(at), agent=agent)
+        note,
+        _words(note),
+        lambda data: thoughts.reply(
+            data, thought_id, answer, request, stamp=thoughts.Stamp(at=_when(stamp.at), agent=stamp.agent)
+        ),
     )
 
 

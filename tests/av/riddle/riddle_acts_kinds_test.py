@@ -126,7 +126,8 @@ def test_every_message_written_has_its_time(note, one_render, far_from_utc):
     acts.file_turn(fresh, turn, at="2026-11-20T05:00:00Z")
     acts.say(fresh, {"text": ASKS}, "r1", at="2026-11-20T05:00:09Z", agent="claude")
     acts.say(fresh, {"text": "Of what?", "quote": "Search rewrite"}, at="2026-11-20T05:00:10Z", agent="codex")
-    acts.reply(fresh, 1, {"text": "The tail, I would guess."}, at="2026-11-20T05:00:11Z", agent="claude")
+    acts.reply(fresh, 1, {"text": "The tail, I would guess."},
+               stamp=thoughts.Stamp(at="2026-11-20T05:00:11Z", agent="claude"))
 
     assert stored(fresh)[0]["thoughts"] == [
         thought(1, SHOWN, "8", "open", mine("Riddle this", "r1", "challenge", at="2026-11-20T05:00:00Z"),
@@ -143,7 +144,7 @@ def test_an_empty_time_means_now(note, one_render, far_from_utc):
     before = int(time.time())
     acts.file_turn(note, [call("challenge", "r1", "Riddle this", quote=SHOWN, lines="8")], at="")
     acts.say(note, {"text": ASKS}, "r1", at="")
-    acts.reply(note, 1, {"text": "The tail, I would guess."}, at="")
+    acts.reply(note, 1, {"text": "The tail, I would guess."}, stamp=thoughts.Stamp(at=""))
     after = time.time()
 
     messages = stored(note)[0]["thoughts"][0]["messages"]

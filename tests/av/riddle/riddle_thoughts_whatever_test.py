@@ -55,10 +55,11 @@ def each_act():
     blocks = [anchor.Block("2", "passage 2")]
     at = "2026-11-20T05:00:00Z"
     return [
-        ("say", partial(thoughts.say, at=at, agent="claude"),
+        ("say", partial(thoughts.say, stamp=thoughts.Stamp(at=at, agent="claude")),
          [{"text": "Look.", "quote": "p50 latency", "sketch": drawn()}, P50]),
         ("say to a request", thoughts.say, [{"text": "Look.", "sketch": chart()}, None, "r3"]),
-        ("reply", partial(thoughts.reply, at=at, agent="claude"), [3, {"text": "Look.", "sketch": chart()}, "r3"]),
+        ("reply", partial(thoughts.reply, stamp=thoughts.Stamp(at=at, agent="claude")),
+         [3, {"text": "Look.", "sketch": chart()}, "r3"]),
         ("none", thoughts.none, ["r6"]),
         ("filed", partial(thoughts.filed, at=at), [[call("reply", "r7", "And then?", thought=1),
                                                    call("draw", "r8", "Draw it.", quote="passage 4", lines="4"),
@@ -214,10 +215,10 @@ def test_whatever_names_a_request_a_thought_or_a_press_it_is_refused_or_done():
 def test_whatever_is_given_for_a_time_or_an_agent_it_is_refused_or_stored():
     ends = []
     for value in STRANGE:
-        ends.append(settles(partial(thoughts.say, at=value), written(), {"text": "Look."}, None))
-        ends.append(settles(partial(thoughts.say, agent=value), written(), {"text": "Look."}, None))
-        ends.append(settles(partial(thoughts.reply, at=value), written(), 3, {"text": "Look."}))
-        ends.append(settles(partial(thoughts.reply, agent=value), written(), 3, {"text": "Look."}))
+        ends.append(settles(partial(thoughts.say, stamp=thoughts.Stamp(at=value)), written(), {"text": "Look."}, None))
+        ends.append(settles(partial(thoughts.say, stamp=thoughts.Stamp(agent=value)), written(), {"text": "Look."}, None))
+        ends.append(settles(partial(thoughts.reply, stamp=thoughts.Stamp(at=value)), written(), 3, {"text": "Look."}))
+        ends.append(settles(partial(thoughts.reply, stamp=thoughts.Stamp(agent=value)), written(), 3, {"text": "Look."}))
         ends.append(settles(partial(thoughts.filed, at=value), written(), [call("chat", "r9", "Hello.")]))
     assert ends.count("refused") > 80
     # "" is no time and no agent, and each other text that is not white space is an agent's name.

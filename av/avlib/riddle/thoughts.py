@@ -19,6 +19,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -109,6 +110,15 @@ def _at(value: Any) -> str:
     return value
 
 
+@dataclass(frozen=True)
+class Stamp:
+    """When a new message was written (`at`) and the harness that answered (`agent`): "" is one
+    the caller did not give, and a message carries no key for it."""
+
+    at: Any = ""
+    agent: Any = ""
+
+
 def _stamp(given: dict[str, Any]) -> dict[str, Any]:
     """The `at` and the `agent` of `given`, each checked if it is there: when a message was
     written, and the harness that answered. An agent's name is text a file can hold."""
@@ -121,9 +131,9 @@ def _stamp(given: dict[str, Any]) -> dict[str, Any]:
     return stamp
 
 
-def _new_stamp(at: Any, agent: Any = "") -> dict[str, Any]:
-    """The stamp of a new message. "" is a time or an agent the caller did not give, and no key."""
-    return _stamp({key: value for key, value in (("at", at), ("agent", agent)) if value != ""})
+def _new_stamp(stamp: Stamp) -> dict[str, Any]:
+    """The stamp of a new message, checked. "" is a time or an agent the caller did not give, and no key."""
+    return _stamp({key: value for key, value in (("at", stamp.at), ("agent", stamp.agent)) if value != ""})
 
 
 def _called(value: Any) -> str:
@@ -345,7 +355,7 @@ def _retire(thoughts: list[dict[str, Any]]) -> None:
 
 
 def say(
-    data: Any, answer: Any, found: anchor.Found | None, request: Any = "", *, at: Any = "", agent: Any = ""
+    data: Any, answer: Any, found: anchor.Found | None, request: Any = "", stamp: Stamp = Stamp()
 ) -> tuple[dict[str, Any], int]:
     """riddle says a thought. Answers the new data and the id of the thought that holds the message.
 
@@ -354,11 +364,11 @@ def say(
     which is what `anchor.find` answered for the answer's quote, or on the whole note when it has no
     quote or a null one. A new thought under a quote is the one that makes the cap of `OPEN` hold.
 
-    `at` is when the answer was written and `agent` the harness that answered. The message carries
-    each that is not "". The caller reads the clock: no function here does.
+    `stamp` is when the answer was written and the harness that answered. The message carries
+    each of its `at` and `agent` that is not "". The caller reads the clock: no function here does.
     """
     data = kept(data)
-    message = _said(answer, ("quote", "sketch"), request, _new_stamp(at, agent))
+    message = _said(answer, ("quote", "sketch"), request, _new_stamp(stamp))
     quote = answer.get("quote")
     if quote is not None:
         checks.text(quote, "an answer's quote", LONGEST_QUOTE)
@@ -375,15 +385,15 @@ def say(
 
 
 def reply(
-    data: Any, thought_id: Any, answer: Any, request: Any = "", *, at: Any = "", agent: Any = ""
+    data: Any, thought_id: Any, answer: Any, request: Any = "", stamp: Stamp = Stamp()
 ) -> dict[str, Any]:
-    """riddle adds to a thought, which is open again. `at` and `agent` are stored as `say` stores them.
+    """riddle adds to a thought, which is open again. Its `stamp` is stored as `say` stores one.
 
     A request names the owner's message in that thought that this answers. One that does not wait
     there is refused as it is for `say`, so an answer sent twice is stored once.
     """
     data = kept(data)
-    message = _said(answer, ("sketch",), request, _new_stamp(at, agent))
+    message = _said(answer, ("sketch",), request, _new_stamp(stamp))
     thought = _there(data, thought_id)
     if request != "":
         _answered([thought], request)
@@ -463,7 +473,7 @@ def filed(data: Any, calls: Any, found: list[anchor.Found | None] | None = None,
     data = kept(data)
     _writable(calls, "a call")
     places = _places(calls, found)
-    stamp = _new_stamp(at)
+    stamp = _new_stamp(Stamp(at=at))
     carried = {message.get("request") for thought in data["thoughts"] for message in thought["messages"]}
     sent: set[str] = set()
     for call, place in zip(calls, places, strict=True):
