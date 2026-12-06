@@ -44,6 +44,12 @@ https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/managing-s
   (`git rebase --onto <lower-tip> <last-duplicate>`), then retarget the
   upper PR's base (`gh pr edit N --base <lower-branch>`) before linking.
 
+## Reviewing a stack
+
+- Review each PR against its own base, not the default branch: `gh pr diff <N>` is the PR's base-to-head diff, and `git diff <lower-head>..HEAD` matches it. A diff against the default branch is the whole stack, so its findings land on code the PR does not own.
+- Read the lower layer first and keep its reviewed `sha`: an upper PR that predates a lower fix still carries the old code, and every review after a lower-layer change re-checks the base sha before trusting an identical diff.
+- A defect that appears on two layers is two findings; the upper PR gets its own only when it still repeats the defect after the lower fix.
+
 ## AGENTS.md block (merge only when the user prompts for stacked-PR support)
 
 ```markdown

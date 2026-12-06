@@ -30,6 +30,11 @@ gh pr view <PR> --json title,body,state,isDraft,author,baseRefName,headRefName,c
 gh pr diff <PR>
 ```
 
+On a stacked PR the reviewed diff is the PR's own base to head.
+`gh pr diff <PR>` already is that diff; a worktree `git diff origin/main...HEAD` is the whole stack below it, so every lower layer shows up as if this PR wrote it.
+Check `baseRefName` and diff from or to that head (`git diff <lower head>..HEAD`).
+A finding on a lower layer belongs on that PR, not this one.
+
 Skip review if:
 
 - PR closed or merged

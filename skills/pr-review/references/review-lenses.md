@@ -240,6 +240,7 @@ A finding means the diff contradicts, or exposes a gap in, the linked plan's `AR
 **Check for:**
 
 - Upward/sideways imports or cycles contradicting a declared layer topology
+- A coupling measure that fell for the wrong reason, so the diff should not claim it: fewer folders from nesting siblings, a read moved into a folder the reader already reached, a hub left out of scope, or an installed name in place of a checkout path whose copy semantics differ. The test is whether the knowledge moved or only the path string (`../../cleanup/TREE.md` step 4)
 - Public APIs leaking implementation types where domain types were specified
 - Authorization logic scattered despite a "single policy layer" decision
 - Validation at the wrong boundary relative to the plan

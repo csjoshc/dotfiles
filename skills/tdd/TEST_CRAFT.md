@@ -137,6 +137,9 @@ A gate is a test of the suite, so it gets the same treatment as any test: one so
 
 - **Count what the runner collects, not what a glob looks like.** `tests/**/*.py` reads as "every test file", but git's pathspec `**/` needs a directory, so a suite file directly in `tests/` was invisible: the gate read 3,015 while the tree held 3,025 (2026-12-03).
   Prove the file set with a canary in each directory shape the check claims to cover, or take the set from the runner's own collection.
+- **Take a registry's coverage from the runner's own listing.** A suite that names its tests in a registry (a scoped-run map, a container unit's `files` globs) drifts the other way: a test is added and the registry misses it, so the scoped run silently skips it.
+  Run the runner's `--list` and assert every printed path matches a registry glob, with a floor on the count so a shrunken listing fails too.
+  The listing is the runner's own answer, so the check cannot disagree with what the suite runs.
 - **A ratchet needs a base, not a literal.** A ceiling written in the file the change edits can be raised by the change that raises the count, which is what #872 did.
   Measure the number on the pushed base too (`git grep ... origin/main`) and fail a ceiling above it, so the number can only fall as cases go live or away.
 - **A coupling ceiling needs a base like every other.** `max_nccd` and the `[nccd_folders]` caps in `tests/suite-budget.toml` bind `coupling.py --against` at push: a measure over its ceiling fails, and a ceiling above the base measure fails, so both only fall toward the 1.0 standard.
