@@ -24,7 +24,8 @@ Not checked: user-scope configs of pack profiles (a gateway `CLAUDE_CONFIG_DIR`)
 
 A harness skill root is real directories of per-skill links to `~/dotfiles/skills/<name>`.
 A whole-store link hides native entries (Codex `.system/`) and cannot report conflicts.
-`shared/` is not a skill; consumers load helpers directly from `~/dotfiles/skills/shared/`.
+`shared/` and `lib/` are not skills; consumers load helpers directly from `~/dotfiles/skills/shared/` and `lib/credential_exec.py`.
+A helper sits outside a skill root because skillshare links per skill, and a GUI MCP bridge loads the helper by the absolute path in its descriptor.
 
 ## DRY-016 - skillshare links the skills tree; sync.py is gone (2026-11-08)
 
