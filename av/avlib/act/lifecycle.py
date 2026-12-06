@@ -185,7 +185,7 @@ def alive(project: Path, bead: str) -> None:
     runs.touch(project, bead, now.isoformat())
 
 
-def _callbacks(project: Path, changed: Callable[[Path], None]) -> dict[str, Callable[[str], None]]:
+def _callbacks(project: Path, changed: Callable[[Path], None]) -> acp.Callbacks:
     """What a task's agent tells the server: its status changed, and it is alive (`alive`). A change asks for
     the board's refresh, then has the status listeners told (hooks.STATUS) the status acp holds for the agent
     now, None when the task has none: acp names the agent and does not pass its status. A status that is
@@ -200,20 +200,19 @@ def _callbacks(project: Path, changed: Callable[[Path], None]) -> dict[str, Call
                 _RETRIED.discard((str(project), key))
         hooks.status_changed(project, key, status)
 
-    return {"on_change": on_change, "on_alive": lambda bead: alive(project, bead)}
+    return acp.Callbacks(on_change, lambda bead: alive(project, bead))
 
 
-def reattach(project: Path, bead: str, harness: str, session: str, worktree: Path,
-             changed: Callable[[Path], None]) -> str | acp.Refusal:
+def reattach(spec: acp.AgentSpec, session: str, changed: Callable[[Path], None]) -> str | acp.Refusal:
     """Continue a task's agent that a server handing over held, with no prompt and the callbacks a board start
     gives: "resume" or "load", or why not. A worktree that is gone is not brought back here: the task shows
     Stopped, and Resume brings it back as it continues the task. A turn that failed stays failed over the
     handover: the record the leaving server wrote names no status, so the failure the kept file holds is
     put back on the agent, and the task shows Failed and offers Try again, as it did before."""
-    if not Path(worktree).is_dir():
-        return acp.Refusal(f"its worktree {worktree} is gone")
-    got = acp.reattach(project, bead, Path(worktree), session, harness, **_callbacks(project, changed))
-    if not isinstance(got, acp.Refusal) and (cause := sent.cause(project, bead)):
+    if not Path(spec.worktree).is_dir():
+        return acp.Refusal(f"its worktree {spec.worktree} is gone")
+    got = acp.reattach(replace(spec, callbacks=_callbacks(spec.project, changed)), session)
+    if not isinstance(got, acp.Refusal) and (cause := sent.cause(spec.project, spec.bead)):
         agent = acp.holding(session)
         if agent is not None:
             agent._fail(cause)
@@ -288,7 +287,7 @@ def _launch(launch: _Launch) -> Answer:
     sent.keep(launch.project, bead, launch.brief)
     calls = _callbacks(launch.project, launch.changed)
     got = background(
-        lambda: acp.start(launch.project, bead, Path(run.worktree), launch.brief, run.harness, launch.trust, **calls),
+        lambda: acp.start(acp.AgentSpec(launch.project, bead, Path(run.worktree), run.harness, calls), launch.brief, launch.trust),
         lambda session: _bound(launch.project, run, bead, session),
     )
     if got is None:
@@ -334,7 +333,7 @@ def continue_session(project: Path, issue: dict, run: runs.Run, text: str, chang
         sent.keep(project, bead, text)
         calls = _callbacks(project, changed)
         got = background(
-            lambda: acp.resume(project, bead, Path(run.worktree), run.session, run.harness, text, **calls),
+            lambda: acp.resume(acp.AgentSpec(project, bead, Path(run.worktree), run.harness, calls), run.session, text),
             lambda session: _caught_up(project, bead, update, session, _bound(project, run, bead, session)),
         )
         if got is None:

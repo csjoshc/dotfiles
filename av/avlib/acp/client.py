@@ -21,6 +21,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -67,15 +68,36 @@ class _Texts(queue.Queue[str | None]):
         self.at = time.monotonic()
 
 
+@dataclass(frozen=True)
+class Callbacks:
+    """What an agent tells its server: `on_change(bead)` when its status changes, `on_alive(bead)` when it
+    speaks. Either may be None, when nothing is told of that moment."""
+
+    on_change: Callable[[str], None] | None = None
+    on_alive: Callable[[str], None] | None = None
+
+
+@dataclass(frozen=True)
+class AgentSpec:
+    """One task's agent to start or continue: where it runs (`project`, `worktree`), which task and harness
+    it is, and what it tells its server (`callbacks`)."""
+
+    project: Path
+    bead: str
+    worktree: Path
+    harness: str
+    callbacks: Callbacks = field(default_factory=Callbacks)
+
+
 class Agent:
     """One agent process and its one session. Its reader thread takes every message the agent sends; its
     turn thread runs the prompts, one at a time, and each turn's watch tells when it has heard nothing
     for too long."""
 
-    def __init__(self, project: str, bead: str, harness: str, worktree: str, process: Any,
-                 on_change: Callable[[str], None] | None, on_alive: Callable[[str], None] | None) -> None:
-        self.project, self.bead, self.harness, self.worktree, self.process = project, bead, harness, worktree, process
-        self.on_change, self.on_alive = on_change, on_alive
+    def __init__(self, spec: AgentSpec, process: Any) -> None:
+        self.project = project_key(spec.project)
+        self.bead, self.harness, self.worktree, self.process = spec.bead, spec.harness, str(spec.worktree), process
+        self.on_change, self.on_alive = spec.callbacks.on_change, spec.callbacks.on_alive
         self.session = ""
         self.caps: dict[str, Any] = {}
         self.state: dict[str, Any] = {"status": "starting"}

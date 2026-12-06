@@ -47,10 +47,10 @@ def test_codex_trust_is_offered_only_for_an_untrusted_repository_and_nothing_is_
 
     assert codex.trust_offer(worktree) is None
     assert codex.trust_offer(untrusted) == {"folder": str(other)}
-    said = acp.start(other, "p-1", untrusted, "brief", "codex")
+    said = acp.start(acp.AgentSpec(other, "p-1", untrusted, "codex"), "brief")
     assert isinstance(said, acp.Refusal) and str(other) in said.said
     assert fake.spawned == []
-    assert acp.start(other, "p-1", untrusted, "brief", "codex", trust=True) == "sess-1"
+    assert acp.start(acp.AgentSpec(other, "p-1", untrusted, "codex"), "brief", trust=True) == "sess-1"
     assert config.read_bytes() == before
 
 

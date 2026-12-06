@@ -185,7 +185,8 @@ def test_a_handed_over_failure_still_offers_try_again(tracker: Tracker, agents: 
     # each one held, as server.reattach_agents does through act.reattach.
     [held] = acp.live()
     acp.end_all(0.5)
-    got = act.reattach(tracker.project, bead, held["harness"], held["session"], Path(held["worktree"]), lambda project: None)
+    got = act.reattach(acp.AgentSpec(Path(held["project"]), bead, Path(held["worktree"]), held["harness"]),
+                       held["session"], lambda project: None)
 
     # The task shows Failed with its cause and offers Try again, as it did before the handover.
     assert got == "resume"

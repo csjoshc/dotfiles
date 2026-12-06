@@ -41,12 +41,13 @@ def task(tmp_path, monkeypatch):
     return {"project": tmp_path / "repo", "bead": "p-1", "worktree": worktree}
 
 
-def start(task, brief, **given):
-    return acp.start(task["project"], task["bead"], task["worktree"], brief, "devin", **given)
+def start(task, brief, trust=False, on_change=None, on_alive=None):
+    spec = acp.AgentSpec(task["project"], task["bead"], task["worktree"], "devin", acp.Callbacks(on_change, on_alive))
+    return acp.start(spec, brief, trust)
 
 
 def resume(task):
-    return acp.resume(task["project"], task["bead"], task["worktree"], "sess-1", "devin")
+    return acp.resume(acp.AgentSpec(task["project"], task["bead"], task["worktree"], "devin"), "sess-1")
 
 
 def status(task):

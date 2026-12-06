@@ -394,8 +394,8 @@ def _held(path: Path) -> list[dict[str, str]]:
 
 
 def _reattach(agent: dict[str, str]) -> None:
-    got = act.reattach(Path(agent["project"]), agent["bead"], agent["harness"], agent["session"],
-                       Path(agent["worktree"]), refresher.changed)
+    got = act.reattach(acp.AgentSpec(Path(agent["project"]), agent["bead"], Path(agent["worktree"]), agent["harness"]),
+                       agent["session"], refresher.changed)
     if isinstance(got, acp.Refusal):
         print(f"av: {agent['bead']} was not reattached ({got.said}); it shows Stopped, and Resume continues it", flush=True)
 

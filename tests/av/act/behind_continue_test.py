@@ -117,9 +117,9 @@ def test_a_try_again_after_a_refused_resume_sends_the_update_once(tracker: Track
 
     # The resume is refused once its process started, as a session/resume that timed out leaves it:
     # the task shows Failed, its conversation and the text it was to be sent are kept.
-    def transient(project, task, worktree, held, harness, text="", on_change=None, on_alive=None):
-        host.failed[task] = "session/resume had no answer in 120 s"
-        return acp.Refusal(host.failed[task])
+    def transient(spec, held, text=""):
+        host.failed[spec.bead] = "session/resume had no answer in 120 s"
+        return acp.Refusal(host.failed[spec.bead])
 
     monkeypatch.setattr(acp, "resume", transient)
     assert not act.step(tracker.project, "resume", bead).done and mark(tracker, bead) == "7"

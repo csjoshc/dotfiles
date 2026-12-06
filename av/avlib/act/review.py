@@ -55,7 +55,8 @@ def request_review(project: Path, issue: dict, data: dict, press: Press) -> Answ
               "session": None, "started": threading.Event()}
     _REVIEWS[record["key"]] = record
     got = lifecycle.background(
-        lambda: acp.start(project, key, made, _brief(made, pull), name, trusted, **_callbacks(project, press.changed)),
+        lambda: acp.start(acp.AgentSpec(project, key, made, name, _callbacks(project, press.changed)),
+                          _brief(made, pull), trusted),
         lambda session: _holding(record, session),
     )
     if got is None:
@@ -115,7 +116,7 @@ def _clear(project: Path, worktree: Path) -> str:
     return "" if status == 0 else f"git would not remove it: {said}"
 
 
-def _callbacks(project: Path, changed: Callable[[Path], None]) -> dict[str, Callable[[str], None]]:
+def _callbacks(project: Path, changed: Callable[[Path], None]) -> acp.Callbacks:
     """What the reviewer tells the server: its status changed, as a task agent's does; and it is alive —
     a heartbeat on the task's bead, the part of its key before the colon, which is all `runs.touch`
     takes."""
@@ -124,7 +125,7 @@ def _callbacks(project: Path, changed: Callable[[Path], None]) -> dict[str, Call
         changed(project)
         hooks.status_changed(project, key, acp.statuses(project).get(key))
 
-    return {"on_change": on_change, "on_alive": lambda key: lifecycle.alive(project, key.partition(":")[0])}
+    return acp.Callbacks(on_change, lambda key: lifecycle.alive(project, key.partition(":")[0]))
 
 
 def _holding(record: dict, session: str | None) -> acp.Refusal | None:

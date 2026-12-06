@@ -55,6 +55,8 @@ from avlib.acp.client import (
     PROTOCOL,
     TERM_WAIT,
     Agent,
+    AgentSpec,
+    Callbacks,
     _forget,
     _listen,
     project_key,
@@ -66,7 +68,9 @@ from avlib.acp.permissions import card
 # package define, re-exported.
 __all__ = [
     "Agent",
+    "AgentSpec",
     "CANCEL_WAIT",
+    "Callbacks",
     "HARNESSES",
     "Harness",
     "Refusal",
@@ -161,27 +165,26 @@ def holding(session: str) -> Agent | None:
     return next((a for a in agents if a.session == session and session and not a.ended.is_set()), None)
 
 
-def _open(project: Path, bead: str, harness: str, worktree: Path, on_change: Callable[[str], None] | None,
-          on_alive: Callable[[str], None] | None) -> Agent | Refusal:
+def _open(spec: AgentSpec) -> Agent | Refusal:
     """A new agent process for a task, initialized, or why there is none."""
-    row = HARNESSES.get(harness)
+    row = HARNESSES.get(spec.harness)
     if row is None:
-        return Refusal(f"{harness!r} is no harness av starts over ACP")
-    key = (project_key(project), bead)
+        return Refusal(f"{spec.harness!r} is no harness av starts over ACP")
+    key = (project_key(spec.project), spec.bead)
     # The task is taken under the lock, before its process starts: of two presses that both found it with no
     # agent, the second is refused rather than start a process on the same session that nothing would hold.
     with _TABLE:
         held = _TASKS.get(key)
         if key in _OPENING or (held and not held.ended.is_set()):
-            return Refusal(f"an agent already runs {bead}")
+            return Refusal(f"an agent already runs {spec.bead}")
         _OPENING.add(key)
     try:
-        process = _spawn(row, Path(worktree))
-        agent = Agent(key[0], bead, harness, str(worktree), process, on_change, on_alive)
+        process = _spawn(row, Path(spec.worktree))
+        agent = Agent(spec, process)
         with _TABLE:
             _TASKS[key] = agent
     except OSError as e:
-        return Refusal(f"{harness} could not start: {e.strerror or e}")
+        return Refusal(f"{spec.harness} could not start: {e.strerror or e}")
     finally:
         with _TABLE:
             _OPENING.discard(key)
@@ -233,18 +236,17 @@ def _permissive(agent: Agent, opened: Any) -> dict[str, Any] | None:
     return None
 
 
-def start(project: Path, bead: str, worktree: Path, brief: str, harness: str, trust: bool = False,
-          on_change: Callable[[str], None] | None = None, on_alive: Callable[[str], None] | None = None) -> str | Refusal:
+def start(spec: AgentSpec, brief: str, trust: bool = False) -> str | Refusal:
     """Start a task's agent in its worktree and prompt the brief: the session id, or why not. A harness
     that asks for trust first (`trust_offer`) starts only with `trust`, the user's press."""
-    row = HARNESSES.get(harness)
-    offer = row.trust_offer(Path(worktree)) if row else None
+    row = HARNESSES.get(spec.harness)
+    offer = row.trust_offer(Path(spec.worktree)) if row else None
     if offer and not trust:
-        return Refusal(f"{harness} does not trust {offer['folder']} yet: Trust and start asks first")
-    agent = _open(project, bead, harness, Path(worktree), on_change, on_alive)
+        return Refusal(f"{spec.harness} does not trust {offer['folder']} yet: Trust and start asks first")
+    agent = _open(spec)
     if isinstance(agent, Refusal):
         return agent
-    answer = agent.request("session/new", {"cwd": str(worktree), "mcpServers": []}, SETUP_WAIT)
+    answer = agent.request("session/new", {"cwd": str(spec.worktree), "mcpServers": []}, SETUP_WAIT)
     session = (answer.get("result") or {}).get("sessionId") if isinstance(answer.get("result"), dict) else None
     if not isinstance(session, str) or not session:
         return _failed(agent, answer)
@@ -287,14 +289,12 @@ def _gone(harness: str, session: str, answer: dict[str, Any]) -> bool:
     return predicate(error, session) if predicate is not None else False
 
 
-def resume(project: Path, bead: str, worktree: Path, session: str, harness: str, text: str = "",
-           on_change: Callable[[str], None] | None = None,
-           on_alive: Callable[[str], None] | None = None) -> tuple[str, str] | Refusal:
+def resume(spec: AgentSpec, session: str, text: str = "") -> tuple[str, str] | Refusal:
     """Continue a task's session in a new process: (session, "resume" or "load"), or why not. The
     refusal's `gone` says the conversation cannot be continued — the harness offers no way, or the
     agent answered it has no such session — so the caller starts fresh; any other refusal keeps it.
     `text`, when given, is prompted once the session is back."""
-    agent = _open(project, bead, harness, Path(worktree), on_change, on_alive)
+    agent = _open(spec)
     if isinstance(agent, Refusal):
         return agent
     how = "resume" if (agent.caps.get("sessionCapabilities") or {}).get("resume") is not None else (
@@ -302,11 +302,11 @@ def resume(project: Path, bead: str, worktree: Path, session: str, harness: str,
     if not how:
         agent.end(cancel=False)
         _forget(agent)
-        return Refusal(f"{harness} cannot continue a conversation: Resume starts a fresh agent", gone=True)
-    params = {"sessionId": session, "cwd": str(worktree), "mcpServers": []}
+        return Refusal(f"{spec.harness} cannot continue a conversation: Resume starts a fresh agent", gone=True)
+    params = {"sessionId": session, "cwd": str(spec.worktree), "mcpServers": []}
     answer = agent.request(f"session/{how}", params, SETUP_WAIT, replay=how == "load")
     if "error" in answer or answer.get("exited"):
-        return _failed(agent, answer, gone=_gone(harness, session, answer))
+        return _failed(agent, answer, gone=_gone(spec.harness, session, answer))
     agent.session = session
     refused = _permissive(agent, answer.get("result"))
     if refused:
@@ -317,20 +317,19 @@ def resume(project: Path, bead: str, worktree: Path, session: str, harness: str,
     return session, how
 
 
-def reattach(project: Path, bead: str, worktree: Path, session: str, harness: str,
-             on_change: Callable[[str], None] | None = None,
-             on_alive: Callable[[str], None] | None = None) -> str | Refusal:
+def reattach(spec: AgentSpec, session: str) -> str | Refusal:
     """Continue a session a server that handed over held (`live`), as `resume` does with no text: "resume"
     or "load", or why not. A session that cannot be continued leaves its task with no agent, so it shows
     Stopped, as it would have after the restart, and Resume continues it as before."""
-    got = resume(project, bead, worktree, session, harness, "", on_change, on_alive)
+    # Bare `resume`, looked up here at call time: tests rebind this module's name (see the docstring).
+    got = resume(spec, session)
     if not isinstance(got, Refusal):
         return got[1]
     with _TABLE:
-        agent = _TASKS.get((project_key(project), bead))
+        agent = _TASKS.get((project_key(spec.project), spec.bead))
     if agent and agent.ended.is_set():
         _forget(agent)
-        agent._call(on_change)
+        agent._call(spec.callbacks.on_change)
     return got
 
 

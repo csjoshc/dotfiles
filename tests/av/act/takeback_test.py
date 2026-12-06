@@ -160,12 +160,12 @@ def refused(host: Host, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     the task failed with the cause, and nothing says the conversation is gone. The text of each resume asked."""
     asked: list[str] = []
 
-    def transient(project, task, worktree, held, harness, text="", on_change=None, on_alive=None):
+    def transient(spec, held, text=""):
         asked.append(text)
-        host.failed[task] = "session/resume had no answer in 120 s"
-        return acp.Refusal(host.failed[task])
+        host.failed[spec.bead] = "session/resume had no answer in 120 s"
+        return acp.Refusal(host.failed[spec.bead])
 
-    # contract: av/avlib/acp/__init__.py, resume(project, bead, worktree, session, harness, text, on_change, on_alive) -> (session, how) | Refusal.
+    # contract: av/avlib/acp/__init__.py, resume(spec, session, text) -> (session, how) | Refusal.
     monkeypatch.setattr(acp, "resume", transient)
     return asked
 
@@ -175,11 +175,11 @@ def resumes(host: Host, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """The text of each resume asked of acp, in order, each answered as the host answers it."""
     asked: list[str] = []
 
-    def counted(project, task, worktree, held, harness, text="", on_change=None, on_alive=None):
+    def counted(spec, held, text=""):
         asked.append(text)
-        return host.resume(project, task, worktree, held, harness, text, on_change, on_alive)
+        return host.resume(spec, held, text)
 
-    # contract: av/avlib/acp/__init__.py, resume(project, bead, worktree, session, harness, text, on_change, on_alive) -> (session, how) | Refusal.
+    # contract: av/avlib/acp/__init__.py, resume(spec, session, text) -> (session, how) | Refusal.
     monkeypatch.setattr(acp, "resume", counted)
     return asked
 
@@ -339,12 +339,12 @@ def test_a_look_never_waits_for_an_agent(tracker: Tracker, host: Host, monkeypat
     bead, _ = handed(tracker, host, "attached")
     asked, answer = threading.Event(), threading.Event()
 
-    def slow(project, task, worktree, held, harness, text="", on_change=None, on_alive=None):
+    def slow(spec, held, text=""):
         asked.set()
         assert answer.wait(10)
-        return host.resume(project, task, worktree, held, harness, text, on_change, on_alive)
+        return host.resume(spec, held, text)
 
-    # contract: av/avlib/acp/__init__.py, resume(project, bead, worktree, session, harness, text, on_change, on_alive) -> (session, how) | Refusal.
+    # contract: av/avlib/acp/__init__.py, resume(spec, session, text) -> (session, how) | Refusal.
     monkeypatch.setattr(acp, "resume", slow)
 
     with finished():

@@ -79,7 +79,7 @@ def test_a_session_held_over_acp_takes_a_post_through_the_client(cli, tmp_path, 
     monkeypatch.setattr(acp, "_HOST", True)
     (tmp_path / "wt").mkdir()
     try:
-        assert acp.start(tmp_path, "p-1", tmp_path / "wt", "the brief", "codex", trust=True) == "thread-1"
+        assert acp.start(acp.AgentSpec(tmp_path, "p-1", tmp_path / "wt", "codex"), "the brief", trust=True) == "thread-1"
 
         assert file_request(tmp_path / "doc.md", "shorten this") == (True, "waiting")
         end = time.monotonic() + 5
