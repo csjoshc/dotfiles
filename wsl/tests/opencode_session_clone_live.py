@@ -164,7 +164,7 @@ class OpenCodeSessionCloneLive(unittest.TestCase):
                         server.wait(timeout=5)
 
     def check_owner(self, root, repo, env, binary, source, api, clone=False, mini=False, fanout=False):
-        path = Path(__file__).resolve().parents[1] / 'opencode_session_owner.py'
+        path = Path(__file__).resolve().parents[2] / 'herdr/opencode_session_owner.py'
         spec = cast('ModuleSpec', importlib.util.spec_from_file_location('opencode_session_owner', path))
         owner = importlib.util.module_from_spec(spec)
         cast('Loader', spec.loader).exec_module(owner)
@@ -174,7 +174,7 @@ class OpenCodeSessionCloneLive(unittest.TestCase):
             return subprocess.run(['tmux', '-S', socket_path, *args], env=env,
                                   capture_output=True, text=True, check=check, timeout=5)
 
-        config = str(path.with_name('tmux.conf')) if fanout else '/dev/null'
+        config = str(Path(__file__).resolve().parents[1] / 'tmux.conf') if fanout else '/dev/null'
         tmux('-f', config, 'new-session', '-d', '-s', 'owner', '-x', '160', '-y', '44', 'sleep 120')
         try:
             keeper = tmux('display-message', '-p', '#{pane_id}').stdout.strip()
@@ -365,7 +365,7 @@ class OpenCodeSessionCloneLive(unittest.TestCase):
                 self.assertEqual(api('session.get', session=source)[field], source_info[field])
             # A user editing a new fork adopts it. Rollback must leave all its
             # resources intact, even though the process/session remains idle.
-            sys.path.insert(0, str(helper.parent))
+            sys.path.insert(0, str(helper.parent.parent / 'herdr'))
             try:
                 import opencode_session_clone as factory
             finally:

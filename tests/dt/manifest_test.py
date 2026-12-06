@@ -67,7 +67,7 @@ def test_runtime_files_a_component_ships_or_runs_are_owned_by_it():
     conf = (ROOT / "wezterm/tmux/tmux.conf").read_text()
     wsl_run = set(re.findall(r'BOOTSTRAP_WSL/([\w.-]+)', conf))
     assert len(wsl_run) >= 5
-    for name in wsl_run | {"project_label.py", "tmux.conf"}:  # bar.py imports project_label
+    for name in wsl_run | {"tmux.conf"}:
         assert_owned("wezterm-tmux", f"wsl/{name}")
     for name in re.findall(r'wsl/([\w.-]+\.py)', (ROOT / "wezterm/lib/panes.lua").read_text()):
         assert_owned("wezterm-lib", f"wsl/{name}")

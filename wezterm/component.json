@@ -8,10 +8,10 @@
    ],
    "owns": [
     "herdr/herdr_backend.py",
-    "wezterm/lib/**",
-    "wsl/opencode_session_owner.py",
-    "wsl/procinfo.py",
-    "wsl/program_clone_lease.py"
+    "herdr/opencode_session_owner.py",
+    "herdr/procinfo.py",
+    "herdr/program_clone_lease.py",
+    "wezterm/lib/**"
    ],
    "check": "base-links",
    "apply": null,

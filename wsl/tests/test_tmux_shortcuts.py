@@ -859,7 +859,8 @@ class TmuxShortcutTests(unittest.TestCase):
         nested = repo / 'nested'
         nested.mkdir()
         self.tmux('respawn-pane', '-k', '-t', self.pane, '-c', str(nested), 'sleep 120')
-        result = subprocess.run(['bash', str(ROOT / 'wsl/notify.sh'), 'processing'],
+        # boundary reason: verify the shell hook actually updates the isolated pane
+        result = subprocess.run(['bash', str(ROOT / 'bin' / 'notify-tmux.sh'), 'processing'],
                                 env=dict(self.env, TMUX=self.socket + ',0,0', TMUX_PANE=self.pane,
                                          BOOTSTRAP_AGENT_NAME='OMP #[fg=green]',
                                          BOOTSTRAP_AGENT_TASK='Repair #[fg=yellow]'),

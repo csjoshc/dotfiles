@@ -1,4 +1,4 @@
-"""Every caller of wsl/program_clone_lease.py passes only flags its parser declares.
+"""Every caller of herdr/program_clone_lease.py passes only flags its parser declares.
 
 The callers span folders (wezterm/lib/panes.lua drives the GUI fan-out, wsl/fanout.sh and
 wsl/clone.sh the installed names), so this contract lives with the cross-folder tests.
@@ -9,9 +9,9 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / 'wsl'))
+sys.path.insert(0, str(REPO / 'herdr'))
 SPEC = importlib.util.spec_from_file_location('program_clone_lease',
-                                              REPO / 'wsl/program_clone_lease.py')
+                                              REPO / 'herdr/program_clone_lease.py')
 assert SPEC and SPEC.loader
 LEASE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(LEASE)

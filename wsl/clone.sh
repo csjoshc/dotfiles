@@ -33,16 +33,16 @@ fi
 # sessions use the existing ownership/fork transaction; fresh launches share leases.
 script_dir=$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")
 if [[ ${1##*/} == opencode ]]; then
-  session=$(python3 "$script_dir/opencode_session_owner.py" "$@") || exit 1
+  session=$(python3 "$script_dir/../herdr/opencode_session_owner.py" "$@") || exit 1
   if [[ -n $session ]]; then
     [[ ${BOOTSTRAP_CLONE_FANOUT-} != 1 ]] || fail 'OpenCode resumed fan-out needs session/lease rollback support'
-    exec python3 "$script_dir/opencode_session_clone.py" "$@"
+    exec python3 "$script_dir/../herdr/opencode_session_clone.py" "$@"
   fi
 fi
 
 if [[ ${BOOTSTRAP_CLONE_FANOUT-} == 1 ]]; then
   script_dir=$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")
-  exec python3 "$script_dir/program_clone_lease.py" "$@"
+  exec python3 "$script_dir/../herdr/program_clone_lease.py" "$@"
 fi
 script_dir=$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")
-exec python3 "$script_dir/program_clone_lease.py" --single "$@"
+exec python3 "$script_dir/../herdr/program_clone_lease.py" --single "$@"

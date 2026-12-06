@@ -8,7 +8,7 @@ import time
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "herdr"))
 import procinfo  # noqa: E402
 
 SLEEPER = [sys.executable, '-c', 'import time; time.sleep(30)']

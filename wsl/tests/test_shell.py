@@ -515,31 +515,32 @@ class TmuxTests(unittest.TestCase):
         return subprocess.run(["tmux", "-S", self.socket, *args], text=True, capture_output=True, check=check)
 
     def helper(self, name, *args, env=None, cwd=None):
-        return subprocess.run(["bash", str(ROOT / "wsl" / name), *args], env=env or self.env, cwd=cwd, text=True, capture_output=True)
+        path = ROOT / name if "/" in name else ROOT / "wsl" / name
+        return subprocess.run(["bash", str(path), *args], env=env or self.env, cwd=cwd, text=True, capture_output=True)
 
     def test_notify_targets_only_current_pane_and_clears(self):
         second = self.tmux("split-window", "-d", "-P", "-F", "#{pane_id}", "sleep 120").stdout.strip()
         for state in ("waiting", "done", "clear"):
-            p = self.helper("notify.sh", state)
+            p = self.helper("bin/notify-tmux.sh", state)
             self.assertEqual(p.returncode, 0, p.stderr)
             value = self.tmux("show-options", "-p", "-v", "-t", self.pane, "@bootstrap_agent", check=False).stdout.strip()
             self.assertEqual(value, "" if state == "clear" else state)
             self.assertEqual(self.tmux("show-options", "-p", "-v", "-t", second, "@bootstrap_agent", check=False).stdout, "")
-        self.assertNotEqual(self.helper("notify.sh", "invalid").returncode, 0)
+        self.assertNotEqual(self.helper("bin/notify-tmux.sh", "invalid").returncode, 0)
         clean_env = dict(self.env, TMUX="", TMUX_PANE="")
-        self.assertEqual(self.helper("notify.sh", "done", env=clean_env).returncode, 0)
+        self.assertEqual(self.helper("bin/notify-tmux.sh", "done", env=clean_env).returncode, 0)
 
     def test_notify_tracks_state_age_without_reordering_repeated_events(self):
         for state in ('processing', 'waiting', 'ready', 'error', 'idle'):
-            result = self.helper('notify.sh', state)
+            result = self.helper('bin/notify-tmux.sh', state)
             self.assertEqual(result.returncode, 0, result.stderr)
             expected = 'done' if state == 'ready' else state
             self.assertEqual(self.tmux('show-options', '-pv', '-t', self.pane, '@bootstrap_agent').stdout.strip(), expected)
             stamp = self.tmux('show-options', '-pv', '-t', self.pane, '@bootstrap_agent_since').stdout.strip()
             self.assertRegex(stamp, r'^\d+$')
-            self.assertEqual(self.helper('notify.sh', state).returncode, 0)
+            self.assertEqual(self.helper('bin/notify-tmux.sh', state).returncode, 0)
             self.assertEqual(self.tmux('show-options', '-pv', '-t', self.pane, '@bootstrap_agent_since').stdout.strip(), stamp)
-        self.assertEqual(self.helper('notify.sh', 'clear').returncode, 0)
+        self.assertEqual(self.helper('bin/notify-tmux.sh', 'clear').returncode, 0)
         self.assertEqual(self.tmux('show-options', '-pv', '-t', self.pane,
                                   '@bootstrap_agent_since', check=False).stdout.strip(), '')
 

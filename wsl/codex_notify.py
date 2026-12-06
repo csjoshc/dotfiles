@@ -8,7 +8,7 @@ import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT.parent / "herdr"))
 import procinfo  # noqa: E402 - isolated hook entry point
 from program_clone_lease import CODEX_VALUE_OPTIONS, codex_arg_start, process  # noqa: E402
 
@@ -96,7 +96,7 @@ def publish(event, env):
         current = fields.ppid
     if not found or snapshot(pane, env) != owner:
         return
-    subprocess.run(['bash', str(ROOT / 'notify.sh'), STATES[event['hook_event_name']]], env=env,
+    subprocess.run(['bash', str(ROOT.parent / 'bin' / 'notify-tmux.sh'), STATES[event['hook_event_name']]], env=env,  # link-ok: tmux backend moved beside its router in bin/
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL, check=True, timeout=3)
 

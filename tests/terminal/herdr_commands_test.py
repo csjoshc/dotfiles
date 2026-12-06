@@ -174,6 +174,7 @@ def test_close_still_closes_when_the_ctrl_c_probe_is_unreadable(close_commands):
 @pytest.mark.parametrize("platform", ["darwin", "linux"])
 def test_appearance_flips_the_shared_state_and_refreshes_herdr(monkeypatch, tmp_path, capsys, platform):
     monkeypatch.syspath_prepend(str(ROOT / "herdr"))
+    monkeypatch.syspath_prepend(str(ROOT / "lib"))
     monkeypatch.syspath_prepend(str(ROOT / "wsl"))
     commands = importlib.import_module("herdr_commands")
     monkeypatch.setattr(commands.sys, "platform", platform)

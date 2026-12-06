@@ -501,7 +501,7 @@ def claude_workflow(s: Session, shell: str, scratch: Path, notices: Path, launch
         passed("the worktree is leased under the clone's holder",
                len(new) == 1 and new[0].get("lease_holder", "").startswith(HOLDER_PREFIX), json.dumps(new)[:300])
         if name != "claude":
-            # A clone replays the command line (wsl/program_clone_lease.py), and what a launcher put in
+            # A clone replays the command line (herdr/program_clone_lease.py), and what a launcher put in
             # the environment is not on it.
             def configured(block: str) -> bool:
                 listed = subprocess.run(["ps", "eww", "-o", "command=", "-p", str(front(s, block)["pid"])], capture_output=True, text=True, timeout=10)

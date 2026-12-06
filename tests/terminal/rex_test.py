@@ -525,8 +525,8 @@ def test_a_refused_switch_says_what_to_do_and_waits_before_focus_leaves_the_popu
     assert "focus -s s p1" not in before and fake.calls[-1] == "focus -s s p1", "Enter is read while the popup still has focus"
 
 
-NOTIFY = ROOT / "rex/notify.sh"
-# The agents whose hooks this repo wires; rex/notify.sh names the same ones in its `case`.
+NOTIFY = ROOT / "bin/notify-rex.sh"
+# The agents whose hooks this repo wires; bin/notify-rex.sh names the same ones in its `case`.
 HARNESSES = sorted(name for name in json.loads((ROOT / "harness/managed.json").read_text()) if not name.startswith("_"))
 # Stands in for ps: line N of $PS_ROWS is the Nth process up from the caller, as "tty command". The pids
 # above the caller are past any real one, so the walk never leaves the tree the test wrote: a real walk
@@ -567,7 +567,7 @@ def tools(tmp_path_factory):
 
 @pytest.fixture
 def notify(tools, tmp_path):
-    """Run rex/notify.sh under the processes given, nearest first, and return what it wrote on the pane's tty."""
+    """Run bin/notify-rex.sh under the processes given, nearest first, and return what it wrote on the pane's tty."""
     tty, rows = tmp_path / "tty", tmp_path / "rows"
     tty.touch()
     # The caller's python3: the one in /usr/bin on a Mac is a shim that takes 0.1 s to start.

@@ -9,9 +9,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "herdr"))
 SPEC = importlib.util.spec_from_file_location(
-    'opencode_session_owner', Path(__file__).resolve().parents[1] / 'opencode_session_owner.py')
+    'opencode_session_owner', Path(__file__).resolve().parents[2] / 'herdr/opencode_session_owner.py')
 assert SPEC and SPEC.loader
 OWNER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(OWNER)

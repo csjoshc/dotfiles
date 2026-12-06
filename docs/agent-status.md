@@ -26,7 +26,7 @@ Other agents call the same notify script from their own hooks.
 
 Native fallback uses `wezterm/lib/agent_status.lua`; it sends one macOS notification per event when the window is unfocused and the status is under 30 seconds old.
 
-The tmux backend routes through `wsl/notify.sh` using OSC 777 banners.
+The tmux backend routes through `bin/notify-tmux.sh` using OSC 777 banners.
 Priority, focus clearing, and backend differences are in `PARITY.md`.
 
 Removing a kind from its `NOTIFY` table mutes that kind in native fallback only.

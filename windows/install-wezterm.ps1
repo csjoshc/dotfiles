@@ -4,8 +4,8 @@
 #   2. %USERPROFILE%\.config\wezterm becomes a directory junction to <checkout>\wezterm, so
 #      editing the repo edits the live config. A junction needs no developer mode or admin, which
 #      a symlink does. An existing real directory is moved aside, never deleted.
-#      %USERPROFILE%\.config\herdr and \wsl become junctions to <checkout>\herdr and \wsl too: a
-#      junction's `..` is lexical on Windows, so the config reaches those folders only through them.
+#      %USERPROFILE%\.config\herdr becomes a junction to <checkout>\herdr too: a
+#      junction's `..` is lexical on Windows, so the config reaches that folder only through it.
 #      For a WSL checkout, the junctions point to assets installed on Windows.
 #   3. A local.lua is created for per-machine overrides if there is none.
 #   4. -AgentHooks: the Windows side of harness/claude.py (same managed.json data). Adds Claude Code's Notification (waiting),
@@ -37,7 +37,7 @@ $config = Join-Path $installed 'wezterm'
 $notify = Join-Path $config 'notify.ps1'
 $target = Join-Path $HOME '.config\wezterm'
 # Top-level folders the config climbs to with `..` (tests/repo/windows_reach_test.py holds this to the Lua).
-$siblings = 'herdr', 'wsl'
+$siblings = 'herdr'
 $links = [ordered]@{ $target = $config }
 foreach ($name in $siblings) { $links[(Join-Path $HOME ".config\$name")] = Join-Path $installed $name }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
@@ -54,9 +54,9 @@ function Run($what, [scriptblock] $block) {
 # The GUI must read its config before it can start WSL. Linux helpers stay in the checkout.
 if ($wslSource) {
     $assets = @(
-        'herdr/bindings.json', 'herdr/herdr_backend.py',
-        'wezterm/notify.ps1', 'wezterm/wezterm.lua',
-        'wsl/opencode_session_owner.py', 'wsl/procinfo.py', 'wsl/program_clone_lease.py'
+        'herdr/bindings.json', 'herdr/herdr_backend.py', 'herdr/opencode_session_owner.py',
+        'herdr/procinfo.py', 'herdr/program_clone_lease.py',
+        'wezterm/notify.ps1', 'wezterm/wezterm.lua'
     )
     $assets += Get-ChildItem -LiteralPath (Join-Path $repoRoot 'wezterm/lib') -Filter '*.lua' -File |
         ForEach-Object { "wezterm/lib/$($_.Name)" }
