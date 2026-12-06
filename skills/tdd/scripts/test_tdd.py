@@ -26,7 +26,7 @@ def budget(**overrides: object) -> tdd.Budget:
 def test_the_budget_file_loads_every_ceiling():
     loaded = tdd.load_budget(REPO / "tests/suite-budget.toml")
     assert loaded.max_disabled_cases >= 0
-    assert loaded.max_nccd == 3.68 and loaded.nccd_folders["av"] == 1.66 and loaded.nccd_folders["utils"] == 1.36
+    assert loaded.max_nccd == 3.68 and loaded.nccd_folders["av"] == 1.66 and loaded.nccd_folders["utils"] == 1.35
     assert 0 < loaded.max_fast_seconds < loaded.max_strict_seconds < loaded.max_strict_seconds_board
     assert loaded.max_fast_seconds < loaded.max_fast_seconds_board
 

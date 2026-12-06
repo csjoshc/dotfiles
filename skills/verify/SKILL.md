@@ -20,7 +20,7 @@ Always, before:
 - Checking off an AC
 
 Skip only for documentation-only edits (`.md`, `.txt`).
-Rename-only diffs may skip behavior tests but still need the source-scope check and referrer check below.
+Rename- or move-only diffs may skip behavior tests but still need the source-scope check and referrer check below.
 
 ## Evidence requirements
 
@@ -47,7 +47,7 @@ For preservation or refactoring, unchanged outcomes on both versions are expecte
 | Perf improvement | Before/after measurement | Two numbered runs, units, environment |
 | Docstring / inline-doc addition | Content explains *why*, not just labels an artifact (ADR/ticket ID alone fails) | Excerpt of the new docstring + a one-line "what a cold reader learns" summary |
 | Package / module deletion | Cross-reference scrub ran clean (or remaining hits explicitly resolved) | `git grep` output showing zero residual mentions across docs, diagrams, CI, helm, manifests |
-| Rename (file / config / endpoint) | All referrers updated | `git grep -l <old-name>` output empty, OR each remaining mention is explicitly justified |
+| Rename or move (file / config / endpoint) | All referrers updated, including registry comments and skill prose | `git grep -l <old-name or path>` output empty, OR each remaining hit is justified or dated under `docs/decisions/` |
 
 ## Workflow
 
