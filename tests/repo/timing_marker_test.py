@@ -16,7 +16,7 @@ LIST = REPO / "tests/timing-tests.toml"
 # What test-impact.toml's pytest units pass to pytest: a unit that failed under load would block a push.  link-ok: this test holds the filter the config passes to pytest
 UNITS_FILTER = "not e2e and not timing"
 # What pytest collects from the testpaths in pyproject.toml.
-TEST_FILE = re.compile(r"^(tests|harness/tests)/(.*/)?(test_[^/]*|[^/]*_test)\.py$")
+TEST_FILE = re.compile(r"^(tests|harness/tests|work_template/tests)/(.*/)?(test_[^/]*|[^/]*_test)\.py$")
 FIXTURE = "import pytest\n\n\ndef test_plain():\n    pass\n\n\n@pytest.mark.timing\ndef test_clock():\n    pass\n"
 
 
@@ -64,7 +64,9 @@ def test_every_timing_test_is_listed_and_every_listed_test_is_one():
     # test; collecting the whole repo from here was the slowest test in the suite (about 16 s).
     # `:(glob)` so a top-level test file matches too, as TEST_FILE's `(.*/)?` allows.
     named = [rel for rel in repo_scan.candidates(
-        "timing", untracked=False, pathspecs=[":(glob)tests/**/*.py", ":(glob)harness/tests/**/*.py"])
+        "timing", untracked=False, pathspecs=[
+            ":(glob)tests/**/*.py", ":(glob)harness/tests/**/*.py", ":(glob)work_template/tests/**/*.py",
+        ])
         if TEST_FILE.match(rel)]
     out = pytest_run("--collect-only", "-q", "-m", "timing", *named).stdout if named else ""
     marked = {line for line in out.splitlines() if re.match(r"\S+\.py::\S", line)}

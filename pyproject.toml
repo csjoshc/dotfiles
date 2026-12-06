@@ -14,7 +14,7 @@ dev = [
     {include-group = "av"},
 ]
 # The av server's one runtime dependency: a merge's passkey is checked with it (av/avlib/passkey.py).
-# av/runtime.py installs this group alone into av's own venv; dev includes it so the tests have it.
+# av/runtime.py installs this group alone into av's own venv; dev includes it so suites have it.
 av = ["cryptography>=46"]
 
 [tool.uv]
@@ -27,10 +27,10 @@ python-preference = "only-system"
 exclude-newer = "1 week"
 
 [tool.pytest.ini_options]
-# tests/ names files *_test.py; tests/terminal/unit and harness/tests use test_*.py.
+# tests/ names files *_test.py; tests/terminal/unit and harness/tests use test_*.py.  link-ok: the template's own test runs under the repo's pytest config
 # run.sh passes skills/ by path.
 python_files = ["*_test.py", "test_*.py"]
-testpaths = ["tests", "harness/tests"]
+testpaths = ["tests", "harness/tests", "work_template/tests"]
 # tests/ holds the suites' shared modules (shared_tree.py, repo_scan.py); without a tests/conftest.py to put
 # it on the path, pytest does, so each suite reads only its own fixtures.
 pythonpath = ["tests"]
