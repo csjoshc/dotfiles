@@ -1,7 +1,7 @@
 """avlib's packages and top-level modules import one another without a loop: each subpackage or module
 of avlib is a node, each absolute `avlib.X` import an edge, and no set of nodes reaches one another.
 The nodes are packages: a loop between modules inside one package is the coupling pre-commit hook's job.
-Pure: the tree is read as text, and the loops are found by skills/hooks/coupling.py's `cycles`."""
+Pure: the tree is read as text, and the loops are found by lib/tools/coupling.py's `cycles`."""  # link-ok: base package owns the repository tooling
 
 import ast
 import sys
@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "skills/hooks"))
-import coupling  # noqa: E402
+sys.path.insert(0, str(REPO / "lib/tools"))
+import coupling  # noqa: E402  # link-ok: base package owns the repository tooling
 
 pytestmark = pytest.mark.pure
 

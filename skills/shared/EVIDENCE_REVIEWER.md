@@ -92,7 +92,7 @@ git diff --name-status <base>..<commit>
 git diff <base>..<commit>
 git status --porcelain                # must print nothing
 git rev-parse HEAD 'HEAD^{tree}'      # HEAD must be <commit>
-~/dotfiles/skills/shared/scripts/longrun.sh state   # must equal HEAD^{tree}
+~/dotfiles/lib/tools/longrun.sh state   # must equal HEAD^{tree}
 ```
 
 More than one commit, a dirty worktree, or `HEAD` not at `<commit>`: claim and disk disagree, **DRIFT-DETECTED**.

@@ -32,7 +32,7 @@ def repo(tracker: Tracker, monkeypatch: pytest.MonkeyPatch) -> Repo:
     monkeypatch.setattr(pulls, "_gh", made.gh_list)
     # contract: av/avlib/act/press.py, call(project, argv, timeout) -> (exit status, what the call printed).
     monkeypatch.setattr(act.press, "call", made.run)
-    # contract: skills/shared/scripts/managed_merge.py, merge(project, pr, base, head, repo) -> Result.
+    # contract: lib/tools/managed_merge.py, merge(project, pr, base, head, repo) -> Result.
     monkeypatch.setattr(act.landing.managed_merge, "merge", made.managed_merge)
     return made
 

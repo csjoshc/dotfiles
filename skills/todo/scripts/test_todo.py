@@ -51,7 +51,7 @@ def test_process_boundary_allows_only_bounded_git_state_and_tidy_probe(tmp_path,
 
     monkeypatch.setattr(drive_ops.subprocess, "run", run)
     prefix = ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", str(tmp_path)]
-    longrun = str(Path(cast(str, todo.__file__)).resolve().parents[2] / "shared/scripts/longrun.sh")
+    longrun = str(Path(cast(str, todo.__file__)).resolve().parents[3] / "lib/tools/longrun.sh")  # link-ok: base package owns the repository tooling
     for argv in (
         [longrun, "state"], ["lsof", "-d", "cwd", "-FpRcn"],
         prefix + ["worktree", "add", "--detach", str(tmp_path / ".worktrees/candidate"), "a" * 40],

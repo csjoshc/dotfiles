@@ -8,7 +8,7 @@ codex.lint, codex.reply, codex.safety, codex.notify, codex.provider, devin.attri
 opencode.safety, opencode.lint, omp.gate, omp.safety, omp.lint, omp.reply, omp.notify, omp.herdr, omp.av, omp.provider, omp.defaults).
 No PART means every part.
 A safety part points the agent at the global cc-safety-net install and skips when it is absent.
-A lint part runs skills/hooks/edit_check.py from this checkout after the agent's file-edit tools.
+A lint part runs lib/tools/edit_check.py from this checkout after the agent's file-edit tools.
 An installed agent gets its config directory (and any pack profile's) created first, so its keys,
 the merge gate above all, are in place before its first launch; an agent that is not installed is
 skipped. omp.defaults also skips when omp is not installed.

@@ -13,7 +13,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const TIMEOUT_MS = 15_000 // the hook's own budget, which it sizes its linter runs to
-const HOOK = join(dirname(realpathSync(fileURLToPath(import.meta.url))), "..", "..", "edit_check.py")
+const HOOK = join(dirname(realpathSync(fileURLToPath(import.meta.url))), "..", "..", "..", "..", "lib", "tools", "edit_check.py")
 const PYTHON = process.platform === "win32" ? ["py", "-3"] : ["python3"]
 const EDIT_TOOLS = new Set(["edit", "write", "patch"])
 

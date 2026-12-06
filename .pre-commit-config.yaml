@@ -26,7 +26,7 @@ repos:
       - id: edit-check
         name: edit-check (ratchet on changed lines)
         # Holds changed lines to the Ruff ratchet and requires a tier or reason for direct test launches.
-        entry: python -B skills/hooks/edit_check.py --staged
+        entry: python -B lib/tools/edit_check.py --staged  # link-ok: base package owns the repository tooling
         language: python
         types: [python]
       - id: complexity-ratchet
@@ -47,8 +47,8 @@ repos:
         name: coupling (no new loop between top-level folders, or between files inside one)
         # Fails a staged change that puts two folders on a loop they were not on: a new link where the
         # folder read already reaches the reader. The same for two files of one folder. Judged against HEAD,
-        # so no list (skills/hooks/coupling.py).
-        entry: python -B skills/hooks/coupling.py --staged
+        # so no list (lib/tools/coupling.py).  link-ok: base package owns the repository tooling
+        entry: python -B lib/tools/coupling.py --staged
         language: python
         pass_filenames: false
       - id: shellcheck
@@ -95,8 +95,8 @@ repos:
         name: coupling (the folder graph against origin/main)
         # Prints CCD and NCCD at the merge-base and now. Fails a new loop, between top-level folders or between
         # files inside one, and a rise in NCCD that comes with a new link carrying no `link-ok:` reason
-        # (skills/hooks/coupling.py).
-        entry: python -B skills/hooks/coupling.py --against origin/main --budget tests/suite-budget.toml  # link-ok: the root-owned pre-push caller passes its own budget file
+        # (lib/tools/coupling.py).
+        entry: python -B lib/tools/coupling.py --against origin/main --budget tests/suite-budget.toml  # link-ok: the root-owned pre-push caller passes its own budget file
         language: python
         stages: [pre-push]
         always_run: true
@@ -115,7 +115,7 @@ repos:
       - id: push-gate
         name: push gate (no stale test-impact unit for the pushed tree; no log stands in for one)
         # Never runs a unit; it names the stale ones and the command that runs them. No skip switch by design.
-        entry: python -B utils/tools/push_gate.py
+        entry: python -B lib/tools/push_gate.py  # link-ok: base package owns the repository tooling
         language: python
         stages: [pre-push]
         always_run: true
@@ -139,7 +139,7 @@ repos:
         # Post-merge only, silent when nothing is stale. It starts the queued `impact run` in the background:
         # a merge that touches a hub file makes every unit reading it stale on every machine, and this pays
         # that delta while the machine is idle instead of in a pre-push hook. A linked worktree is left alone.
-        entry: python -B skills/shared/scripts/impact.py catch-up
+        entry: python -B lib/tools/impact.py catch-up  # link-ok: base package owns the repository tooling
         language: python
         stages: [post-merge]
         pass_filenames: false

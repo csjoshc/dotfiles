@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-HELPER = ("tests/container/run.sh", "skills/shared/scripts/gate_lock.py", "lib/host_env.sh",
+HELPER = ("tests/container/run.sh", "lib/tools/gate_lock.py", "lib/host_env.sh",  # link-ok: base package owns the repository tooling
           "lib/caller_env.txt")
 DOCKERFILE = "tests/container/Dockerfile"
 

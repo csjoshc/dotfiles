@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Land one VERIFIED ticket in one command: the scratch candidate, its check, the leftover processes, the landing.
 #   land.sh <dag> <id> -- <check command...>
-# Runs `todo.py land` for the candidate, the check inside the scratch through longrun.sh with its log in
+# Runs `todo.py land` for the candidate, the check inside the scratch through longrun.sh with its log in  link-ok: base package owns the repository tooling
 # the plan's reports/, `todo.py reap`, then `todo.py land --log`. Prints the helper's last line; the
 # steps' own output goes to stderr. Exit 0: the ticket is COMPLETE. Exit 1: a step refused, or the
 # check failed and the ticket was ejected. Exit 2: usage.
@@ -16,7 +16,7 @@ unset CDPATH
 
 here=$(cd "$(dirname "$0")" && pwd)
 todo=$here/todo.py
-longrun=$here/../../shared/scripts/longrun.sh
+longrun=$here/../../../lib/tools/longrun.sh
 
 usage() {
   echo "usage: land.sh <dag> <id> -- <check command...>" >&2

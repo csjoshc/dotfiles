@@ -73,7 +73,7 @@ def git_allowed(args: list[str], cwd: Path) -> bool:
 
 def process_run(cwd: Path, argv: list[str], input: str | None = None) -> subprocess.CompletedProcess[str]:
     """The only place this script starts a process; argv must be a GIT_SHAPES entry or a listed probe."""
-    longrun = str(Path(__file__).resolve().parents[2] / "shared/scripts/longrun.sh")
+    longrun = str(Path(__file__).resolve().parents[3] / "lib/tools/longrun.sh")  # link-ok: base package owns the repository tooling
     if not cwd.is_absolute() or not cwd.is_dir():
         raise TodoError(f"invalid command cwd: {cwd}")
     if argv[:6] == [*GIT_PREFIX, str(cwd)]:

@@ -43,7 +43,17 @@ def test_riddle_smoke_unit_selected_by_scope():
     impact = tomllib.loads((REPO / "test-impact.toml").read_text())
     [unit] = [unit for unit in impact["unit"] if "tests/**/*_test.py" in unit.get("files", ())]
     excluded = [path for path in unit.get("exclude", []) if path.startswith("tests/av/riddle")]
-    assert excluded == ["tests/av/riddle/riddle_components_test.py"], "only the aggregate wrapper sits outside the unit"
+    assert excluded == [
+        "tests/av/riddle/riddle_components_test.py",
+        "tests/av/riddle/riddle_doc_event_test.py",
+        "tests/av/riddle/riddle_image_routes_test.py",
+        "tests/av/riddle/riddle_layout_test.py",
+        "tests/av/riddle/riddle_routes_faults_test.py",
+        "tests/av/riddle/riddle_routes_test.py",
+        "tests/av/riddle/riddle_security_test.py",
+        "tests/av/riddle/riddle_thought_api_test.py",
+        "tests/av/riddle/riddle_thought_cli_test.py",
+    ], "only the aggregate wrapper and the solo riddle units sit outside the unit"
     assert (REPO / "tests/av/riddle").is_dir()
     assert "riddle_smoke" in (REPO / "test-impact.toml").read_text(), "the gate's intent is recorded where it is wired"
 
@@ -53,7 +63,7 @@ def test_it_names_the_test_files_that_read_a_path_by_kind(monkeypatch, capsys):
     everything = [f"skills/s{i}/page.md" for i in range(scope.WIDE * 2)]
     page = "av/avlib/pages.py"
     wide = {p: "h" for p in everything} | {page: "h"}
-    inputs = {"dt lint": {page: "h"}, "skills/hooks/test_edit_check.py": {page: "h"},
+    inputs = {"dt lint": {page: "h"},
               "tests/av/pages_test.py": {page: "h"}, "tests/repo/line_endings_test.py": wide,
               "wezterm/tests/logic_test.lua": {page: "h"}, "wsl": wide}
 
@@ -69,6 +79,6 @@ def test_it_names_the_test_files_that_read_a_path_by_kind(monkeypatch, capsys):
     assert scope.main(["--paths", "av/avlib/pages.py"]) == 0
     # Not a test that reads the whole repo, and not a suite, which is no file to list.
     assert capsys.readouterr().out == ("pytest: tests/av/pages_test.py wezterm/tests/logic_test.lua\n"
-                                       "skills: skills/hooks/test_edit_check.py\n")
+                                       "skills: \n")
     assert scope.main(["--paths", "docs/dt.md"]) == 0
     assert capsys.readouterr().out == "pytest: \nskills: \n"

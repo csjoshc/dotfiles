@@ -272,7 +272,7 @@ def smoke_message(project: Path, tree: str) -> str:
         raise Refused(str(error)) from error
     return (f"the candidate changes {source}, so it needs a passing board smoke log for tree "
             f"{tree}: none in {project / '.agent-local/logs'} (zero skipped).\nRun:\n"
-            f"  ~/dotfiles/skills/shared/scripts/longrun.sh start board-ui -- {command}")
+            f"  ~/dotfiles/lib/tools/longrun.sh start board-ui -- {command}")
 
 
 def isolated(project: Path, check_: Check, directory: Path) -> str:

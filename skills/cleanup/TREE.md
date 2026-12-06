@@ -12,7 +12,7 @@ to look first), or alone when the question is only "what depends on what here".
 
 ## Steps
 
-1. **Graph the scope.** In this repo, `python3 -B skills/hooks/coupling.py <folder>`
+1. **Graph the scope.** In this repo, `python3 -B lib/tools/coupling.py <folder>`
    for each top-level folder in scope (`coupling.py` with no folder prints the
    folder-level graph; `<folder> <folder>` the links between two). Elsewhere, the
    language's own graph: `npx madge --circular`, `pydeps`, or — for a scope of a

@@ -31,7 +31,7 @@ loop       a new link between two folders that puts them on a loop they were not
 tangle     a new link between two folders that were on one loop already.
 fan-out    a new link that leaves a folder reading more than three others.
 interface  the first read of a file from outside its folder, along a link that exists.
-skills/hooks/edit_check.py prints all three after an edit, in a repo whose root pyproject sets
+lib/tools/edit_check.py prints all three after an edit, in a repo whose root pyproject sets
 `coupling = true` under [tool.edit_check].
 
 Run inside the checkout:

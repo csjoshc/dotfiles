@@ -1,4 +1,4 @@
-"""A branch push needs every test-impact unit its change reaches to have passed (utils/tools/push_gate.py)."""
+"""A branch push needs every test-impact unit its change reaches to have passed (lib/tools/push_gate.py)."""  # link-ok: base package owns the repository tooling
 
 import re
 import shutil
@@ -11,8 +11,8 @@ import pytest
 from shared_tree import build_once_for
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "utils" / "tools"))
-import push_gate  # noqa: E402
+sys.path.insert(0, str(ROOT / "lib" / "tools"))
+import push_gate  # noqa: E402  # link-ok: base package owns the repository tooling
 
 TREE = "1" * 40
 OTHER = "2" * 40
@@ -67,7 +67,7 @@ def test_no_log_covers_a_stale_unit(tmp_path, unit, touches_board):
                                smoke_of=lambda _: BOARD_UI.split(), source_of=lambda _: "av/web/src/")
 
     error = check({unit: []})
-    assert "impact.py run" in error and unit in error
+    assert "impact.py run" in error and unit in error  # link-ok: base package owns the repository tooling
     # Nor does a strict log that ran that suite: only the unit's own record counts.
     write_log(tmp_path, "strict", body=f"pass {unit} 20s\n")
     assert check({unit: []}) == error
@@ -280,7 +280,7 @@ def commit_units(root: Path) -> str:
 
 
 def run_units(root: Path) -> None:
-    subprocess.run([sys.executable, "-B", str(ROOT / "skills/shared/scripts/impact.py"), "run"], cwd=root, check=True,
+    subprocess.run([sys.executable, "-B", str(ROOT / "lib/tools/impact.py"), "run"], cwd=root, check=True,
                    capture_output=True)
 
 
@@ -304,7 +304,7 @@ def test_the_allowlist_refuses_shapes_that_excuse_too_much_or_nothing(bad):
 @pytest.mark.pure
 def test_the_allowlist_refuses_a_match_listed_twice():
     # The second copy excuses nothing more, and outlives the fix that removes the first.
-    with pytest.raises(ValueError, match="known-failures.toml: .*listed twice.*test_flake"):
+    with pytest.raises(ValueError, match="known-failures.toml: .*listed twice.*test_flake"):  # link-ok: base package owns the repository tooling
         push_gate.entries(LISTED + LISTED, TODAY)
 
 
@@ -360,7 +360,7 @@ def test_an_unused_expired_entry_only_warns(tmp_path, capsys):
 
 
 BOARD_UI = "uv run pytest -q -n 4 tests/av/board_ui -m board_smoke"
-BOARD_UI_RUN = "~/dotfiles/skills/shared/scripts/longrun.sh start board-ui -- " + BOARD_UI
+BOARD_UI_RUN = "~/dotfiles/lib/tools/longrun.sh start board-ui -- " + BOARD_UI
 
 
 def test_divergent_feature_board_change_still_needs_smoke_proof(passing_repo, capsys):
@@ -375,6 +375,23 @@ def test_divergent_feature_board_change_still_needs_smoke_proof(passing_repo, ca
     assert push(root, sha) == 1
     assert BOARD_UI_RUN in capsys.readouterr().err
     write_log(root, "board-ui", tree, command=BOARD_UI, body="5 passed in 10.1s\n")
+    assert push(root, sha) == 0, capsys.readouterr().err
+
+
+@pytest.mark.parametrize("allowlist_path", ("utils/tools/known-failures.toml", "lib/tools/known-failures.toml"))
+def test_push_reads_allowlist_from_the_pushed_tree(passing_repo, capsys, allowlist_path):
+    root = passing_repo
+    board_source = root / "av/web/src/app.ts"
+    board_source.parent.mkdir(parents=True)
+    board_source.write_text("export {};\n")
+    allowlist = root / allowlist_path
+    allowlist.parent.mkdir(parents=True)
+    allowlist.write_text(LISTED.replace("2030-01-10", date.today().isoformat()))
+    git_in(root, "add", "-A")
+    git_in(root, "commit", "-qm", "board change with allowlist")
+    sha, tree = git_in(root, "rev-parse", "HEAD", "HEAD^{tree}").split()
+    write_log(root, "board-ui", tree, command=BOARD_UI, code=1,
+              body="FAILED wsl/tests/test_flaky.py::FlakyTests::test_flake - boom\n1 failed in 1.0s\n")
     assert push(root, sha) == 0, capsys.readouterr().err
 
 

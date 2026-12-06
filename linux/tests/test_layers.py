@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))
 from skills_stub import install_step, pin_stub_skill  # noqa: E402
 
-_spec = importlib.util.spec_from_file_location("impact", ROOT / "skills/shared/scripts/impact.py")
+_spec = importlib.util.spec_from_file_location("impact", ROOT / "lib/tools/impact.py")  # link-ok: base package owns the repository tooling
 assert _spec and _spec.loader
 impact = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(impact)

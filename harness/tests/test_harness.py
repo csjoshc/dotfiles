@@ -31,7 +31,7 @@ class CodexLintTests(HarnessCase):
         self.assertIn(other, groups)
         owned = next(group for group in groups if group != other)
         self.assertEqual(owned["matcher"], "^apply_patch$")
-        self.assertTrue(owned["hooks"][0]["command"].endswith("skills/hooks/edit_check.py"))
+        self.assertTrue(owned["hooks"][0]["command"].endswith("lib/tools/edit_check.py"))  # link-ok: base package owns the repository tooling
         before = path.read_bytes()
         self.assertEqual(self.apply("codex.lint").returncode, 0)
         self.assertEqual(path.read_bytes(), before)

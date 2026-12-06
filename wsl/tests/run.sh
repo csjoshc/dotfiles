@@ -73,7 +73,7 @@ if [[ -n $ONLY ]]; then
   exit 2
 fi
 if [[ -n ${TEST_IMPACT_READS-} && $REPO -ef ${TEST_IMPACT_ROOT-} ]]; then
-  exec python3 -B skills/shared/scripts/impact.py run --inside wsl
+  exec python3 -B lib/tools/impact.py run --inside wsl  # link-ok: base package owns the repository tooling
 fi
 syntax || exit 1
 cd "$REPO"

@@ -8,7 +8,7 @@ import { join } from "node:path"
 import { HANG, loadAdapter } from "../test-support"
 
 const ADAPTER = join(import.meta.dir, "edit-check.ts")
-const HOOK = join(import.meta.dir, "..", "..", "edit_check.py")
+const HOOK = join(import.meta.dir, "..", "..", "..", "..", "lib", "tools", "edit_check.py")  // link-ok: base package owns the repository tooling
 const roots: string[] = []
 
 afterEach(() => {
@@ -24,9 +24,9 @@ function tempDir(prefix: string) {
   return dir
 }
 
-/** Loads a copy of `adapter` whose ../../edit_check.py is `script`, and returns its hook. */
+/** Loads a copy of `adapter` whose lib/tools/edit_check.py is `script`, and returns its hook. */
 async function load(script: string, adapter = ADAPTER) {
-  const { module: plugin, root } = await loadAdapter(adapter, "opencode", script, "edit_check.py")
+  const { module: plugin, root } = await loadAdapter(adapter, "opencode", script, "edit_check.py", "lib/tools")
   roots.push(root)
   let hook: Hook = async () => {}
   await plugin.setup({

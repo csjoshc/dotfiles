@@ -38,6 +38,7 @@
   "lib/host_platform.py",
   "lib/plan_reasons.py",
   "lib/project_label.py",
-  "lib/run_record.py"
+  "lib/run_record.py",
+  "lib/tools/**"
  ]
 }
