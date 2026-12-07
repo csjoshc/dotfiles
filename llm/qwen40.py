@@ -110,7 +110,9 @@ def windows(argv: list[str]) -> int:
     try:
         script = subprocess.check_output(["wslpath", "-w", str(REPO / "llm/windows_qwen40.ps1")],
                                          text=True, timeout=10).strip()
-        command = [windows_powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, *argv]
+        model_dir = subprocess.check_output(["wslpath", "-w", str(MODEL_DIR)], text=True, timeout=10).strip()
+        command = [windows_powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script,
+                   *argv, "-ModelDir", model_dir]
         timeout = 3600 if argv and argv[0] == "install" else 240
         result = subprocess.run(command, check=False, timeout=timeout)
         if argv and argv[0] in {"up", "status"} and result.returncode == 0 and probe() is not None:

@@ -79,10 +79,13 @@ def test_windows_command_uses_the_pinned_script(monkeypatch):
         seen["command"] = command
         return type("Result", (), {"returncode": 0})()
 
-    monkeypatch.setattr(qwen40.subprocess, "check_output", lambda *a, **k: "C:\\repo\\llm\\windows_qwen40.ps1")
+    def fake_check_output(args, **kwargs):
+        return "C:\\repo\\models" if "models" in args[-1] else "C:\\repo\\llm\\windows_qwen40.ps1"
+
+    monkeypatch.setattr(qwen40.subprocess, "check_output", fake_check_output)
     monkeypatch.setattr(qwen40.subprocess, "run", fake_run)
     monkeypatch.setattr(qwen40, "windows_powershell", lambda: "pwsh.exe")
     monkeypatch.setattr(qwen40, "probe", lambda *_: None)
     assert qwen40.windows(["status"]) == 0
     assert seen["command"][0] == "pwsh.exe"
-    assert seen["command"][-3:] == ["-File", "C:\\repo\\llm\\windows_qwen40.ps1", "status"]
+    assert seen["command"][-3:] == ["status", "-ModelDir", "C:\\repo\\models"]

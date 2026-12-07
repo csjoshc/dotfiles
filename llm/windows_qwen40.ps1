@@ -1,6 +1,7 @@
 #Requires -Version 7.3
 [CmdletBinding()]
-param([Parameter(Position = 0)][ValidateSet('install', 'up', 'stop', 'status', 'check', 'plan')][string]$Command = 'status')
+param([Parameter(Position = 0)][ValidateSet('install', 'up', 'stop', 'status', 'check', 'plan')][string]$Command = 'status',
+    [string]$ModelDir)
 
 $ErrorActionPreference = 'Stop'
 $pin = Get-Content (Join-Path $PSScriptRoot 'qwen40.json') -Raw | ConvertFrom-Json
@@ -32,10 +33,36 @@ function Test-Shards {
     return $true
 }
 
-function Assert-Shards {
+function Test-SourceShards {
     foreach ($shard in Get-ShardPaths) {
-        if ((Get-FileHash -LiteralPath $shard.Path -Algorithm SHA256).Hash.ToLowerInvariant() -ne $shard.Sha) {
+        $source = if ($ModelDir) { Join-Path $ModelDir $shard.Name } else { $shard.Path }
+        if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { return $false }
+    }
+    return $true
+}
+
+function Assert-Shards {
+    # WSL downloads into its own filesystem; the engine reads Windows storage. Keep one verified copy there.
+    foreach ($shard in Get-ShardPaths) {
+        $source = if ($ModelDir) { Join-Path $ModelDir $shard.Name } else { $shard.Path }
+        if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "qwen-40 shard missing: $source" }
+        if ((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant() -ne $shard.Sha) {
             throw "qwen-40 shard SHA-256 mismatch: $($shard.Name)"
+        }
+        if ($source -eq $shard.Path) { continue }
+        if (Test-Path -LiteralPath $shard.Path -PathType Leaf) { continue }
+        New-Item -ItemType Directory -Path $modelDir -Force | Out-Null
+        try { New-Item -ItemType HardLink -Path $shard.Path -Target $source | Out-Null }
+        catch {
+            $partial = "$($shard.Path).$([guid]::NewGuid().ToString('N')).partial"
+            try {
+                Copy-Item -LiteralPath $source -Destination $partial
+                if ((Get-FileHash -LiteralPath $partial -Algorithm SHA256).Hash.ToLowerInvariant() -ne $shard.Sha) {
+                    throw "Copied qwen-40 shard SHA-256 mismatch: $($shard.Name)"
+                }
+                Move-Item -LiteralPath $partial -Destination $shard.Path
+            }
+            finally { Remove-Item -LiteralPath $partial -Force -ErrorAction SilentlyContinue }
         }
     }
 }
@@ -84,7 +111,11 @@ function Test-OwnedRuntime {
 }
 
 function Install-Runtime {
-    if (-not (Test-Shards)) { throw 'Qwen4 shards missing; run qwen-40 pull.' }
+    if (-not (Test-Shards)) {
+        if (-not (Test-SourceShards)) { throw 'Qwen4 shards missing; run qwen-40 pull.' }
+        if (Test-OwnedRuntime) { throw 'Stop qwen-40 before repairing its installation.' }
+        Assert-Shards
+    }
     if (Test-Installed) { return }
     if (Test-OwnedRuntime) { throw 'Stop qwen-40 before repairing its installation.' }
     Assert-Shards
