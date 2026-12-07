@@ -90,7 +90,6 @@
    "platforms": [
     "mac"
    ],
-   "installed": "app WezTerm.app",
    "owns": [
     "wezterm/opencode/**"
    ],
