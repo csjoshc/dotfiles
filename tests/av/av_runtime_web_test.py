@@ -4,6 +4,7 @@ the two slow tests, which run the real build and the real vitest of the runtime 
 
 import json
 import os
+import plistlib
 import re
 import shutil
 import subprocess
@@ -18,6 +19,22 @@ WEB = Path(__file__).resolve().parents[2] / "av" / "web"
 LOCKED = re.search(r'name = "cryptography"\nversion = "([^"]+)"', (Path(__file__).resolve().parents[2] / "uv.lock").read_text())[1]  # type: ignore[index]
 PACKAGES = {"@base-ui/react", "@vitejs/plugin-react", "react", "react-dom", "react-virtuoso", "vite", "vitest"}
 SAID_LAST = "error: Unexpected token\n  at src/main.jsx:1:1"
+
+
+@pytest.fixture(autouse=True)
+def launchd(tmp_path, monkeypatch):
+    """--install also installs the server's launchd job; no test starts launchctl. Its calls are recorded
+    and the job lives under the test's HOME, so the pure tests stay in-process. av_runtime_test asserts
+    the job's content; the real load is the owner's launch trial."""
+    calls: list[tuple[str, ...]] = []
+
+    def run(*args: str) -> tuple[int, str]:
+        calls.append(args)
+        return 0, ""
+
+    monkeypatch.setattr(runtime, "_launchctl", run)
+    monkeypatch.setattr(runtime, "launch_agents", lambda: tmp_path / "LaunchAgent")
+    return calls
 
 
 @pytest.fixture()
@@ -100,10 +117,14 @@ def strays(source: Path) -> None:
 
 
 @pytest.mark.pure
-def test_install_builds_the_board_client(machine, capsys):
+def test_install_builds_the_board_client(machine, capsys, monkeypatch):
+    # The launchd job is written only on a Mac; the assertion below reads its plist.
+    monkeypatch.setattr(runtime.sys, "platform", "darwin")
     strays(machine.source)
     assert runtime.main(["--install"]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == f"ok av board client {machine.dist}"
+    # The launchd job is installed with it (av_runtime_test asserts its content), without starting launchctl.
+    assert plistlib.loads(runtime.plist_path().read_bytes())["Label"] == runtime.LABEL
 
     # The two package files are the checkout's, installed with one `npm ci` that runs no package's scripts.
     for name in ("package.json", "package-lock.json"):

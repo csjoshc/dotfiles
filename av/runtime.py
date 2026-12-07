@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import plistlib
 import re
 import shutil
 import subprocess
@@ -80,6 +81,119 @@ def python() -> Path:
 def interpreter() -> str:
     """What a process av starts for itself runs on: the venv's interpreter when it is there, else this one."""
     return str(python()) if python().exists() else sys.executable
+
+
+# On Mac, launchd owns starting and restarting the server: one job, installed with the rest of the
+# runtime, so a server that exits is started again and two starters never race.
+LABEL = "local.dotfiles.av-server"
+THROTTLE = 10  # seconds launchd waits before it starts a server that keeps exiting
+
+
+def launch_agents() -> Path:
+    return Path.home() / "Library" / "LaunchAgent"
+
+
+def plist_path() -> Path:
+    return launch_agents() / f"{LABEL}.plist"
+
+
+def log_path() -> Path:
+    """The server's log, where launchd sends what the job prints. The job is the default server's
+    (`_own_server`), so this is the default state directory's log."""
+    return Path.home() / ".local" / "state" / "av" / "server.log"
+
+
+def _domain() -> str:
+    return f"gui/{os.getuid()}"
+
+
+def _launchctl(*args: str) -> tuple[int, str]:
+    """Run launchctl: its status and what it said. What tests replace."""
+    found = shutil.which("launchctl") or "/bin/launchctl"
+    try:
+        done = subprocess.run([found, *args], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, str(e)
+    return done.returncode, (done.stdout or done.stderr).strip()
+
+
+def plist_text() -> str:
+    """The launchd job: run the server now, keep it running, restart it no faster than THROTTLE, with
+    its output in the server's log and the PATH it was installed from (launchd's own is bare)."""
+    job = {
+        "Label": LABEL,
+        # The server's launchd entry (avlib.server's main): the job runs it from av/, so avlib is importable.
+        "ProgramArguments": [interpreter(), "-m", "avlib.server"],
+        "RunAtLoad": True,
+        "KeepAlive": True,
+        "ThrottleInterval": THROTTLE,
+        "ProcessType": "Background",
+        "WorkingDirectory": str(REPO / "av"),
+        "StandardOutPath": str(log_path()),
+        "StandardErrorPath": str(log_path()),
+        "EnvironmentVariables": {"PATH": os.environ.get("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")},
+    }
+    return plistlib.dumps(job, fmt=plistlib.FMT_XML).decode()
+
+
+def _own_server() -> bool:
+    """Whether this is the one server launchd's job runs: the default state and port. An instance with
+    AV_STATE or AV_PORT overridden is another server, and launchd does not own it."""
+    return not (os.environ.get("AV_STATE") or os.environ.get("AV_PORT"))
+
+
+def loaded() -> bool:
+    """Whether the launchd job is loaded on this Mac."""
+    if sys.platform != "darwin":
+        return False
+    return _launchctl("print", f"{_domain()}/{LABEL}")[0] == 0
+
+
+def supervised() -> bool:
+    """Whether launchd owns the server here: the job loaded on this Mac, for the default instance."""
+    return sys.platform == "darwin" and _own_server() and loaded()
+
+
+def job_pid() -> int | None:
+    """The pid of the launchd job's process, or None when it runs none."""
+    status, said = _launchctl("list", LABEL)
+    if status:
+        return None
+    found = re.search(r'"PID"\s*=\s*(\d+);', said)
+    return int(found[1]) if found else None
+
+
+def kickstart() -> str | None:
+    """Start the job now: None, or why it did not."""
+    status, said = _launchctl("kickstart", f"{_domain()}/{LABEL}")
+    return None if status == 0 else said or f"launchctl kickstart exited {status}"
+
+
+def bootout() -> str | None:
+    """Stop the job and unload it, so launchd starts the server no more: None, or why it did not."""
+    status, said = _launchctl("bootout", f"{_domain()}/{LABEL}")
+    return None if status == 0 else said or f"launchctl bootout exited {status}"
+
+
+def install_launchd() -> str | None:
+    """Install the launchd job that owns the server: None, or why it failed. A machine without launchd
+    keeps the detached server ensure() starts."""
+    if sys.platform != "darwin":
+        return None
+    path = plist_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = plist_text()
+    if not path.exists() or path.read_text() != text:
+        path.write_text(text)
+    # An old job goes first, so the plist just written is the one launchd runs.
+    _launchctl("bootout", f"{_domain()}/{LABEL}")
+    status, said = _launchctl("bootstrap", _domain(), str(path))
+    if status:
+        return f"launchctl bootstrap failed ({status}): {said}"
+    status, said = _launchctl("kickstart", f"{_domain()}/{LABEL}")
+    if status:
+        return f"launchctl kickstart failed ({status}): {said}"
+    return None
 
 
 def locked() -> str | None:
@@ -273,8 +387,9 @@ def build_web(out: Path) -> str | None:
 
 
 def install() -> str | None:
-    """Copy the pins to the runtime and install them exactly, make or update the server's venv, then install
-    the board client's packages and build it: None, or why it failed."""
+    """Copy the pins to the runtime and install them exactly, make or update the server's venv, install
+    the board client's packages and build it, then install the launchd job that owns the server on Mac:
+    None, or why it failed."""
     failed = _ci(PINS, home())
     if failed:
         return failed
@@ -282,7 +397,8 @@ def install() -> str | None:
     status, said = _uv((*SYNC, "--project", str(REPO), "--python", _tooling().tooling_python()), env)
     if status:
         return f"uv sync failed ({status}): {said[-500:]}"
-    return _ci(SOURCES["web"], web_home()) or build_web(web_dist())
+    failed = _ci(SOURCES["web"], web_home()) or build_web(web_dist())
+    return failed or install_launchd()
 
 
 def main(argv: list[str]) -> int:

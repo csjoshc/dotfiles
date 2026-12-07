@@ -36,7 +36,6 @@ from avlib import (  # noqa: E402
     harness,
     proxy,
     render,
-    restart,
     server,
     threads,
     transport,
@@ -108,8 +107,21 @@ def healthy() -> bool:
         return False
 
 
+def running_version() -> str | None:
+    """The version the serving server answers, or None when nothing answers."""
+    req = urllib.request.Request(
+        f"http://{core.HOST}:{core.api_port()}/health", headers={"Authorization": f"Bearer {core.token()}"}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=1.5) as r:
+            return json.loads(r.read()).get("version")
+    except (OSError, ValueError):
+        return None
+
+
 def ensure() -> None:
-    """Start the server detached when it isn't answering; hooks and CLI both call this."""
+    """Start the server when it isn't answering; hooks and CLI both call this. launchd starts it where it
+    supervises this machine's server, and a detached process otherwise: one starter either way."""
     if healthy():
         return
     if os.environ.get("CODEX_SANDBOX") or os.environ.get("CODEX_SANDBOX_NETWORK_DISABLED"):
@@ -117,22 +129,39 @@ def ensure() -> None:
         # looks stopped and starting one fails with a line about a log the agent cannot read.
         raise RuntimeError("Codex's sandbox blocks the loopback port av talks to; run av outside the sandbox "
                            '(sandbox_permissions "require_escalated", prefix_rule ["av"] so the user is asked once)')
-    # On av's runtime venv when it is there: the server checks a merge's passkey with cryptography,
-    # which the interpreter running this command (a hook's, maybe Apple's 3.9) need not have.
-    with (core.state_dir() / "server.log").open("a") as log:
-        subprocess.Popen(
-            [runtime.interpreter(), str(HERE / "av.py"), "server", "run"],
-            stdout=log,
-            stderr=log,
-            stdin=subprocess.DEVNULL,
-            start_new_session=True,
-            env=core.scrub_session_env(dict(os.environ)),
-        )
+    log = core.state_dir() / "server.log"
+    if runtime.supervised():
+        why = runtime.kickstart()
+        if why:
+            raise RuntimeError(f"av server did not start: {why}; see {log}")
+        await_health(log)
+    else:
+        with server.starting() as waited:
+            if waited and healthy():
+                return
+            # On av's runtime venv when it is there: the server checks a merge's passkey with
+            # cryptography, which the interpreter running this command (a hook's, maybe Apple's 3.9)
+            # need not have.
+            with log.open("a") as out:
+                subprocess.Popen(
+                    [runtime.interpreter(), str(HERE / "av.py"), "server", "run"],
+                    stdout=out,
+                    stderr=out,
+                    stdin=subprocess.DEVNULL,
+                    start_new_session=True,
+                    env=core.scrub_session_env(dict(os.environ)),
+                )
+            # Waited for inside the start lock: a second ensure() then finds it answering, not stopped.
+            await_health(log)
+
+
+def await_health(log: Path) -> None:
+    """Wait for the server to answer, or say where its start was logged."""
     for _ in range(30):
         if healthy():
             return
         time.sleep(0.1)
-    raise RuntimeError("av server did not start; see ~/.local/state/av/server.log")
+    raise RuntimeError(f"av server did not start; see {log}")
 
 
 def _pid() -> int | None:
@@ -703,6 +732,9 @@ def _is_av_server(pid: int) -> bool:
     program, start = os.path.basename(argv[0]), 0
     if program.lower().startswith("python") and len(argv) > 1:  # `python /repo/av/av.py server run`
         program, start = os.path.basename(argv[1]), 1
+    # launchd's job runs the server's own entry point (runtime.plist_text): `python -m avlib.server`.
+    if program == "-m":
+        return argv[start + 1 : start + 2] == ["avlib.server"]
     # The words follow the program itself, never a later argument that merely spells them.
     return program in ("av", "av.py") and argv[start + 1 : start + 3] == ["server", "run"]
 
@@ -718,7 +750,8 @@ def _unlink_pidfile(pidfile: Path, pid: int) -> None:
 
 
 def _stop_server() -> None:
-    """Stop the running av server named in server.pid after verifying the PID belongs to av."""
+    """Stop the running av server named in server.pid after verifying the PID belongs to av. Under
+    launchd the job goes first, so it does not start the server again the moment it stops."""
     pidfile = core.state_dir() / "server.pid"
     try:
         pid = int(pidfile.read_text().strip())
@@ -731,33 +764,48 @@ def _stop_server() -> None:
     if not running:
         _unlink_pidfile(pidfile, pid)
         die(f"stop: pid {pid} is not an av server")
+    if runtime.supervised():
+        why = runtime.bootout()
+        if why:
+            die(f"stop: {why}")
     try:
         os.kill(pid, 15)
-        _unlink_pidfile(pidfile, pid)
-        print("stopped")
+    except ProcessLookupError:  # the supervisor ended it already
+        pass
     except OSError as e:
         die(f"stop: {e}")
+    _unlink_pidfile(pidfile, pid)
+    print("stopped")
+
+
+def server_status() -> dict:
+    """What `av server status --json` reports: who supervises the server, which process serves, and where
+    it keeps what it answers with. Each fact is a field of its own."""
+    supervised = runtime.supervised()
+    pid = core.read_pid()
+    serving = pid if pid is not None and core.pid_alive(pid) else None
+    return {
+        "supervisor_pid": runtime.job_pid() if supervised else None,
+        "serving_pid": serving,
+        "owner": "launchd" if supervised else ("spawn" if serving else "none"),
+        "version": running_version(),
+        "ports": {"api": core.api_port(), "page": core.page_port(), "content": core.content_port()},
+        "state_dir": str(core.state_dir()),
+        "log": str(core.state_dir() / "server.log"),
+    }
 
 
 def cmd_server(args: argparse.Namespace) -> None:
     if args.action == "run":
         # --listening and --ready are what a server that restarts itself gives the next one
         # (avlib/restart.py): its listening sockets, and the pipe it hears on whether this one serves.
-        def serving() -> None:
-            # Only now, its listeners bound and about to answer: until then server.pid names the one that serves.
-            (core.state_dir() / "server.pid").write_text(str(os.getpid()))
-            if args.ready is not None:
-                restart.say(args.ready, restart.SERVING)
-
-        try:
-            server.serve(args.listening, serving)
-        except RuntimeError as e:
-            if args.ready is not None:
-                restart.say(args.ready, str(e))
-            raise
+        server.serve_command(args.listening, args.ready, supervised=runtime.supervised())
         return
     if args.action == "status":
-        print("running" if healthy() else "stopped")
+        if args.json:
+            print(json.dumps(server_status()))
+        else:
+            print("running" if healthy() else "stopped")
         return
     if args.action == "stop":
         _stop_server()
@@ -922,6 +970,7 @@ def main() -> None:
 
     srv = sub.add_parser("server")
     srv.add_argument("action", choices=["run", "status", "stop"])
+    srv.add_argument("--json", action="store_true", help="with status: one JSON object on stdout")
     srv.add_argument("--listening", type=int, nargs=3, default=(), help=argparse.SUPPRESS)
     srv.add_argument("--ready", type=int, help=argparse.SUPPRESS)
     srv.set_defaults(fn=cmd_server)
