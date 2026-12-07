@@ -28,6 +28,10 @@ class OpencodeResume(unittest.TestCase):
                 self.assertIsInstance(session, str, session)
                 assert isinstance(session, str)
                 print(f"ACP session: {session}")
+                self.assertEqual(acp_smoke_live.until_settled(self, repo, "resume-1"), {"status": "idle"})
+                # The ACP agent held the session; end it before the TUI takes the session, or two
+                # writers contend for it while the first turn may still be running.
+                acp.end_all()
 
                 listed = subprocess.run(["opencode", "session", "list"], cwd=repo, capture_output=True,
                                         text=True, timeout=60)

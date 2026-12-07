@@ -206,7 +206,7 @@ The harness is Codex by default; New task and Start offer another, kept in the r
 | codex (default) | `@agentclientprotocol/codex-acp`, the repo's pin | `codex resume <session>` |
 | devin | `devin acp`, local (never `--cloud`) | none yet |
 | g-claude | `@agentclientprotocol/claude-agent-acp` inside the `g-claude` launcher | `g-claude --resume <session>` |
-| g-opencode | `opencode acp` inside the `g-opencode` launcher; the model is the one the opencode TUI last used | none yet |
+| opencode | `opencode acp` (no launcher); the model is the one the opencode TUI last used | `opencode --session <session>` |
 | g-omp | `omp acp` inside the `g-omp` launcher | none yet |
 
 Every harness continues a Stopped conversation where its ACP server can; one that cannot gets the fresh briefed agent.
