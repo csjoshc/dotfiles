@@ -43,3 +43,7 @@ skills/archify/
 # No trailing slash: beads links the directory in as a symlink, which a `dir/` pattern does not match.
 .beads
 *.gate.lock*
+
+# The Herdr app writes its type files beside a mod it checks (herdr-app check).
+herdr-app/mods/*/gpui-kit.d.ts
+herdr-app/mods/*/jsconfig.json

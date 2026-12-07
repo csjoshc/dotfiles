@@ -1,0 +1,9 @@
+{
+  "telemetry": false,
+  "theme": { "light": "catppuccin-latte", "dark": "catppuccin-mocha" },
+  "font": "JetBrainsMono Nerd Font",
+  "font_size": 14,
+  "font_weight": 500,
+  "option_as_alt": "left",
+  "copy_on_select": true
+}
