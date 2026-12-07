@@ -7,7 +7,7 @@
 # from impact.dir_reader_counts, both over newest records for the pushed tree. One entry per line.
 
 hub = [
-{ path = "docs/component.json", kind = "classified", readers = 56, reason = "widely read file; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 on newest records at stack head" }, # link-ok: entry names the hub file it caps
+{ path = "docs/component.json", kind = "classified", readers = 57, reason = "widely read file; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 on newest records at stack head; recounted 2026-12-07 after the apply_prepush_guard unit's first record landed" }, # link-ok: entry names the hub file it caps
 { path = "docs/guards.md", kind = "classified", readers = 67, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "docs/hub-budget.toml", kind = "classified", readers = 52, reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "docs/linux-native.md", kind = "cap", readers = 87, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
