@@ -6,24 +6,24 @@
 # impact.reader_counts over held records for the pushed tree. One entry per line.
 
 hub = [
-{ path = ".cursorignore", kind = "classified", readers = 51, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = ".editorconfig", kind = "classified", readers = 51, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = ".gitattributes", kind = "classified", readers = 92, reason = "shared harness or config catalogue read wholesale by the checks that guard it; record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = ".gitignore", kind = "classified", readers = 81, reason = "shared harness or config catalogue read wholesale by the checks that guard it; record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = ".gitleaks.toml", kind = "classified", readers = 52, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = ".pre-commit-config.yaml", kind = "classified", readers = 60, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = ".shellcheckrc", kind = "classified", readers = 51, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "BOM.md", kind = "classified", readers = 67, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "README.md", kind = "classified", readers = 67, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "bootstrap-dev.sh", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "bootstrap-linux.sh", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "bootstrap-wsl.sh", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "bootstrap.ps1", kind = "classified", readers = 52, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "bootstrap.sh", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "components.json", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = ".cursorignore", kind = "classified", readers = 21, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = ".editorconfig", kind = "classified", readers = 21, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = ".gitattributes", kind = "classified", readers = 62, reason = "shared harness or config catalogue read wholesale by the checks that guard it; record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = ".gitignore", kind = "classified", readers = 79, reason = "shared harness or config catalogue read wholesale by the checks that guard it; record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = ".gitleaks.toml", kind = "classified", readers = 22, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = ".pre-commit-config.yaml", kind = "classified", readers = 46, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = ".shellcheckrc", kind = "classified", readers = 21, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "BOM.md", kind = "classified", readers = 38, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "README.md", kind = "classified", readers = 38, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "bootstrap-dev.sh", kind = "classified", readers = 24, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "bootstrap-linux.sh", kind = "classified", readers = 24, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "bootstrap-wsl.sh", kind = "classified", readers = 24, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "bootstrap.ps1", kind = "classified", readers = 23, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "bootstrap.sh", kind = "classified", readers = 24, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "components.json", kind = "classified", readers = 39, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "conftest.py", kind = "classified", readers = 499, reason = "pytest loads this conftest for every unit under it; a new unit there legitimately adds a reader, so record the growth here in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "hub-budget.toml", kind = "classified", readers = 52, reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "hub-budget.toml", kind = "classified", readers = 22, reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "links.sh", kind = "classified", readers = 77, reason = "shared harness library sourced to start units; record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "lua54.yml", kind = "classified", readers = 52, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "selene.toml", kind = "classified", readers = 52, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "lua54.yml", kind = "classified", readers = 22, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "selene.toml", kind = "classified", readers = 22, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 ]
