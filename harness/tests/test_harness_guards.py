@@ -9,7 +9,7 @@ import subprocess
 
 import pytest
 from harness_case import HarnessCase
-from harnesslib import ADAPTERS, GATE, GATE_ENTRY, REPO, SAFETY_CHECK
+from harnesslib import ADAPTERS, GATE, GATE_ENTRY, REPO, SAFETY_CHECK, command
 
 
 class GateTests(HarnessCase):
@@ -171,6 +171,7 @@ class GateTests(HarnessCase):
 class DevinTests(HarnessCase):
     def devin(self, data):
         path = self.home / ".config/devin/config.json"
+        self.install("devin")
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps(data))
         return path
@@ -259,11 +260,12 @@ class AvTests(HarnessCase):
     @pytest.mark.pure
     def test_devin_reports_and_takes_requests_on_its_lifecycle_events(self):
         path = self.home / ".config/devin/config.json"
+        self.install("devin")
         path.parent.mkdir(parents=True)
         other = {"hooks": [{"type": "command", "command": "/opt/other"}]}
         path.write_text(json.dumps({"hooks": {"Stop": [other]}}))
         self.assertEqual(self.apply("devin.av").returncode, 0)
-        av = shlex.quote(str(self.home / ".local/bin/av")) + " hook agent --harness devin"
+        av = command(str(self.python), str(self.home / ".local/bin/av"), "hook", "agent", "--harness", "devin")
         for event in ("SessionStart", "UserPromptSubmit", "SessionEnd"):
             self.assertEqual(self.hooks(path, event), [av])
         # Devin has no inbox: a blocked Stop is how it reads requests filed mid-turn.
@@ -279,6 +281,22 @@ class AvTests(HarnessCase):
         self.assertEqual(self.apply("claude.inbound").returncode, 0)
         self.assertEqual(json.loads(path.read_text()), {"crossSessionInbound": "accept", "model": "opus"})
         self.assertEqual(self.apply("--check", "claude.inbound").returncode, 0)
+
+    @pytest.mark.pure
+    def test_a_bare_av_entry_is_replaced_where_it_sits(self):
+        # An earlier apply wrote the hook bare, on whatever python3 the agent's PATH held: a Mac's
+        # Apple 3.9. Appending the rendered command would leave both, and run the hook twice.
+        path = self.home / ".config/devin/config.json"
+        self.install("devin")
+        path.parent.mkdir(parents=True)
+        legacy = {"type": "command",
+                  "command": "python3 " + shlex.quote(str(self.home / ".local/bin/av")) + " hook agent --harness devin"}
+        other = {"type": "command", "command": "/opt/other"}
+        path.write_text(json.dumps({"hooks": {"Stop": [{"hooks": [other, legacy]}]}}))
+        self.assertIn("changed  devin.av", self.apply("devin.av").stdout)
+        wanted = command(str(self.python), str(self.home / ".local/bin/av"), "hook", "agent", "--harness", "devin")
+        self.assertEqual(self.hooks(path, "Stop"), ["/opt/other", wanted])
+        self.assertEqual(self.apply("--check", "devin.av").returncode, 0)
 
     def test_omp_inbox_extension_links_into_every_profile(self):
         self.install("omp")
@@ -310,6 +328,7 @@ class DenyTests(HarnessCase):
 
     def test_devin_secret_deny_covers_reads_and_writes_beside_user_rules(self):
         config = self.home / ".config/devin/config.json"
+        self.install("devin")
         config.parent.mkdir(parents=True)
         config.write_text(json.dumps({"permissions": {"deny": ["Exec(rm)"], "allow": ["Exec(git)"]}}))
         self.apply("devin.deny")
@@ -322,6 +341,7 @@ class DenyTests(HarnessCase):
 
     def test_check_reports_a_removed_devin_secret_deny(self):
         config = self.home / ".config/devin/config.json"
+        self.install("devin")
         config.parent.mkdir(parents=True)
         config.write_text(json.dumps({"permissions": {"deny": ["Read(~/.config/secrets/**)"]}}))
         result = self.apply("--check", "devin.deny")
@@ -486,6 +506,7 @@ class SafetyTests(HarnessCase):
     def test_codex_and_devin_hooks_use_their_own_flags(self):
         _, binary = self.guard()
         (self.home / ".codex").mkdir()
+        self.install("devin")
         devin = self.home / ".config/devin"
         devin.mkdir(parents=True)
         self.assertEqual(self.apply("codex.safety", "devin.safety").returncode, 0)
@@ -500,6 +521,7 @@ class SafetyTests(HarnessCase):
         _, binary = self.guard()
         self.settings({})
         (self.home / ".codex").mkdir()
+        self.install("devin")
         devin = self.home / ".config/devin"
         devin.mkdir(parents=True)
         self.assertEqual(self.apply("claude.safety", "codex.safety", "devin.safety").returncode, 0)

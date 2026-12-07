@@ -31,8 +31,9 @@ esac
 PATCH_SHA=$(python3 -c 'import hashlib,sys;print(hashlib.sha256(b"".join(open(p, "rb").read() for p in sys.argv[1:])).hexdigest())' "${PATCHES[@]}")
 
 # The launcher spawns $BINARY and trusts $METADATA. The stamp catches a changed patch or release,
-# which the installed binary alone cannot show.
-installed_release() { awk 'NR==1{print $1}' "$STAMP" 2>/dev/null; }
+# which the installed binary alone cannot show. A fresh machine has none: awk's failure there would
+# end the run under `set -e` before it says a word, so it reads as no release instead.
+installed_release() { awk 'NR==1{print $1}' "$STAMP" 2>/dev/null || true; }
 
 installed() {
   [[ -x $BINARY ]] && grep -qa report-agent "$BINARY" && grep -qa "7501;" "$BINARY" || return 1

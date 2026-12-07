@@ -11,7 +11,6 @@ from harnesslib import (
     Conflict,
     Context,
     Result,
-    command,
     find_guard,
     gate_command,
     hook_groups,
@@ -21,6 +20,7 @@ from harnesslib import (
     merge_lint,
     merge_safety,
     merge_unattended,
+    python_command,
     replace_group,
     runs_gate,
     runs_guard,
@@ -73,7 +73,8 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
         ("devin.unattended", lambda d: merge_unattended(d, SPEC["unattended"])),
         ("devin.deny", lambda d: merge_deny(d, SPEC["deny"])),
         ("devin.av", lambda d: merge_av(
-            d, command(ctx.expand(SPEC["av"]["command"]), "hook", "agent", "--harness", "devin"), SPEC["av"]["events"]))]
+            d, python_command(ctx.expand(SPEC["av"]["command"]), "hook", "agent", "--harness", "devin"),
+            SPEC["av"]["events"]))]
     if guard:
         owned.append(("devin.safety", lambda d: merge_safety(d, guard, SPEC["safety"])))
     chosen = [(name, mutate) for name, mutate in owned if name.split(".")[1] in parts]
