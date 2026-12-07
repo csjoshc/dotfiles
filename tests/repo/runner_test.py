@@ -250,14 +250,14 @@ def test_wsl_runner_rejects_invalid_shared_library_before_tests(wsl_runner):
     library = repo / "utils/lib/broken.sh"
     library.parent.mkdir(parents=True)
     library.write_text("if then\n")
-    result = invoke("--no-shared")
+    result = invoke()
     assert result.returncode == 1, result.stdout + result.stderr
     assert f"syntax error: {library}" in result.stderr
     assert not (tools.parent / "uv.log").exists(), result.stdout
 
 
-@pytest.mark.parametrize(("check_status", "shared"), [(0, False), (1, True)], ids=["native", "shared-failure"])
-def test_wsl_runner_runs_parallel_pytest_then_every_ubuntu_check(wsl_runner, check_status, shared):
+@pytest.mark.parametrize("check_status", [0, 1], ids=["pass", "failure"])
+def test_wsl_runner_runs_parallel_pytest_then_the_linux_and_overlay_checks(wsl_runner, check_status):
     repo, tools, invoke = wsl_runner
     tests = repo / "wsl/tests"
     log = tools / "calls"
@@ -273,25 +273,15 @@ def test_wsl_runner_runs_parallel_pytest_then_every_ubuntu_check(wsl_runner, che
         tool = tools / name
         tool.write_text(recorder)
         tool.chmod(0o755)
-    result = invoke(*([] if shared else ["--no-shared"]))
+    result = invoke()
     assert result.returncode == check_status, result.stdout + result.stderr
     calls = [json.loads(line) for line in log.read_text().splitlines()]
-    # After the wsl tests, the linux layer tests' runner, then the Ubuntu-only checks the retired
-    # hosted linux job ran, even past a failure.
-    # --no-shared (tests/run.sh on native Linux, whose bootstrap suite runs those files) keeps only the
-    # wezterm suite's tmux overlay test, which never runs on Linux otherwise.
-    ubuntu_checks = [
-        ["python3", ["-B", "-I", "tests/terminal/tmux_conf_test.py"]],
-        ["uv", ["run", "-q", "--", "python", "-B", "tests/dt/dt_platform_test.py", "-v"]],
-        ["uv", ["run", "-q", "--", "python", "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider",
-                "tests/bootstrap/commit_msg_guard_test.py", "tests/bootstrap/link_helpers_test.py",
-                "tests/bootstrap/linux_entry_test.py", "tests/bootstrap/linux_entrypoint_test.py", "tests/git"]],
-        ["python3", ["-B", "-I", "tests/bootstrap/notes_store_test.py"]],
-    ] if shared else []
+    # After the wsl tests, the linux layer tests' runner (recorded: the real uv call), then the
+    # wezterm suite's tmux overlay test, which never runs on Linux otherwise; every check runs past a failure.
     assert [[c[0], c[1]] for c in calls[1:]] == [
         ["uv", ["run", "-q", "--", "python", "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider",
                 "-n", "auto", "--maxprocesses", "8"]],
-        ["python3", ["-B", "-I", "wezterm/tests/tmux_wsl_test.py"]], *ubuntu_checks], calls  # link-ok: the wsl runner's recorded call names the wezterm-owned overlay test
+        ["python3", ["-B", "-I", "wezterm/tests/tmux_wsl_test.py"]]], calls  # link-ok: the wsl runner's recorded call names the wezterm-owned overlay test
     command, args, cwd, strict = calls[0]
     assert command == "uv", calls
     assert args[:11] == ["run", "-q", "--", "python", "-B", "-m", "pytest", "-q",

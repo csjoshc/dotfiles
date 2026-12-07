@@ -27,7 +27,7 @@ Classify the paths the change touches, then read only the homes that govern them
 | Signal | Read | Control it carries |
 |---|---|---|
 | Where logic belongs, or a module's shape | `standards/LAYERS.md`, `standards/MODULARITY.md`, `standards/FACETS.md` | one owner per behaviour; callers and tests cross the same seam; depth over interface width |
-| Cost of running the tests, fixtures, tiers | `tdd/TEST_CRAFT.md`, `tests/suite-budget.toml` | tier by cost; a ratchet ties to a measured base |
+| Cost of running the tests, fixtures, tiers | `tdd/TEST_CRAFT.md`, `suite-budget.toml` | tier by cost; a ratchet ties to a measured base |
 | A gate, hook or pre-push check | `tdd/CI_CD.md`, `shared/HOOK_PRINCIPLES.md`, `onboard/WORKFLOW_GATES.md` | a rule that must always hold is a hook, not prose |
 | Folder or tree shape | `lib/tools/coupling.py`, `cleanup/TREE.md` | CCD and NCCD, loops, fan-out, leaf placement |
 | Which tests a path reaches | `tests/scope.py`, `lib/tools/impact.py` | blast radius is measured, not assumed |
@@ -68,9 +68,9 @@ Record the command's output, never a summary of it.
 
 | Command | Pass condition |
 |---|---|
-| `python3 -B lib/tools/coupling.py --against origin/main --budget tests/suite-budget.toml` | exit 0: no new loop, no NCCD above the ceiling, and each new link carries a `link-ok:` reason |
+| `python3 -B lib/tools/coupling.py --against origin/main --budget suite-budget.toml` | exit 0: no new loop, no NCCD above the ceiling, and each new link carries a `link-ok:` reason |
 | `test-impact stale` | empty, or the listed units are the ones this change expects; then `test-impact run` |
-| `tdd --budget tests/suite-budget.toml budget` | the commented-out count did not grow |
+| `tdd --budget suite-budget.toml budget` | the commented-out count did not grow |
 | `pre-commit run --files <paths>` | every hook passes |
 | `python3 -B tests/scope.py --paths <paths>` | the reader set matches the one named in plan |
 
@@ -89,8 +89,8 @@ The distinction is the reason this skill exists.
 | Control | Enforced by | Moment |
 |---|---|---|
 | New loop, NCCD rise, fan-out, first cross-folder interface read | `lib/tools/coupling.py`, pre-commit and pre-push | edit and push |
-| Commented-out test growth | `tdd --budget tests/suite-budget.toml budget`, `tests/suite-budget.toml` | push |
-| Fast-tier time | `tdd --budget tests/suite-budget.toml --runner tests/run.sh fast` (manual run, not a push hook) | local check |
+| Commented-out test growth | `tdd --budget suite-budget.toml budget`, `suite-budget.toml` | push |
+| Fast-tier time | `tdd --budget suite-budget.toml --runner tests/run.sh fast` (manual run, not a push hook) | local check |
 | Lint, types, shellcheck, edit ratchet | pre-commit hooks | commit |
 | Stale test units, missing `origin/main` | `lib/tools/push_gate.py` | push |
 | Board UI smoke for `av/web/src/` | `lib/tools/managed_merge.py` | merge |
@@ -103,7 +103,7 @@ This skill moves that judgment to the edit, where it is cheap, instead of review
 
 ## Refusals
 
-- Never raises a ceiling in `tests/suite-budget.toml`; a rise is a policy change that must say why.
+- Never raises a ceiling in `suite-budget.toml`; a rise is a policy change that must say why.
 - Never reads a reader count as a test result; the count sizes the run and does not replace it.
 - Never claims a soft control was satisfied because a hook passed.
 

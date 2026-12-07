@@ -240,18 +240,34 @@ run = "wsl/tests/run.sh --strict --syntax"
 [[unit]]
 inside = "wsl"
 files = [
+  "wezterm/tests/tmux_wsl_test.py",  # link-ok: the wezterm suite owns the overlay test; the inside-wsl unit runs it on Linux
+  "wsl/tests/test_*.py",
+]
+run = "wsl/tests/run.sh --strict {file}"
+
+# Tests of other folders that also run on Linux, as direct units: wsl/tests/run.sh names no tests/ file, so
+# wsl reads nothing above it. They keep their owner (tests/), and the Ubuntu run is here, not in the runner.
+[[unit]]
+inside = "wsl"
+files = [
   "tests/bootstrap/commit_msg_guard_test.py",
   "tests/bootstrap/link_helpers_test.py",
   "tests/bootstrap/linux_entry_test.py",
   "tests/bootstrap/linux_entrypoint_test.py",
   "tests/bootstrap/notes_store_test.py",
-  "tests/dt/dt_platform_test.py",
   "tests/git/*_test.py",
-  "tests/terminal/tmux_conf_test.py",
-  "wezterm/tests/tmux_wsl_test.py",  # link-ok: the wezterm suite owns the overlay test; the inside-wsl unit runs it on Linux
-  "wsl/tests/test_*.py",
 ]
-run = "wsl/tests/run.sh --strict {file}"
+run = "uv run -q -- python -B -m pytest -q -p no:cacheprovider {file}"
+
+[[unit]]
+inside = "wsl"
+files = ["tests/terminal/tmux_conf_test.py"]
+run = "python3 -B -I {file}"
+
+[[unit]]
+inside = "wsl"
+files = ["tests/dt/dt_platform_test.py"]
+run = "uv run -q -- python -B {file} -v"
 
 # The linux layer tests moved out of wsl/tests: same container unit, their own runner.
 # `linux/tests/run.sh --list` names them; tests/repo/unit_registry_test.py fails when this glob misses one.
@@ -268,8 +284,8 @@ run = "tests/run.sh --strict --windows"
 # The windows suite's checks are units where it runs, like the wsl suite's: started in the unit's clone,
 # windows/tests/run.ps1 hands over to `test-impact run --inside windows`, so one container run reruns only
 # the checks whose inputs changed. `run.ps1 -List` names the files; tests/repo/unit_registry_test.py fails when
-# these globs miss one. The checks that need native Windows (dt_platform_test.py, the -AllFrontends files)
-# have no unit: the suite's container is Linux.
+# these globs miss one. The checks that need native Windows (the -AllFrontends files) have no unit: the
+# suite's container is Linux, and the host-specific dt reports live with their host suite.
 [[unit]]
 inside = "windows"
 name = "powershell syntax"
@@ -277,11 +293,15 @@ run = "pwsh -NoProfile -File windows/tests/run.ps1 -Syntax"
 
 [[unit]]
 inside = "windows"
-files = [
-  "tests/terminal/unit/test_*.py",
-  "windows/tests/test_*.py",
-]
+files = ["windows/tests/test_*.py"]
 run = "pwsh -NoProfile -File windows/tests/run.ps1 {file}"
+
+# The terminal unit tests also run here (pwsh is in the container), as a direct unit: run.ps1 names no
+# tests/ file, so windows reads nothing above it. tests/ keeps their ownership.
+[[unit]]
+inside = "windows"
+files = ["tests/terminal/unit/test_*.py"]
+run = "uv run -q -- python -B -m pytest -q -p no:cacheprovider {file}"
 
 # The OMP and OpenCode adapter tests, on the runtime each host loads them with. A missing host exits 3, so the unit
 # fails: a skip has passed nothing.

@@ -5,10 +5,7 @@ run_wsl() {
   fast_skip wsl && return
   local flag=(); [[ $strict -eq 1 ]] && flag=(--strict)
   if [[ $(uname -s) == Linux ]]; then
-    # Natively the bootstrap suite's pytest run already covers the files the Ubuntu checks repeat.
-    local rc=0
-    "$repo/wsl/tests/run.sh" "${flag[@]}" --no-shared || rc=$?
-    ((rc == 0)) || status=1
+    "$repo/wsl/tests/run.sh" ${flag[@]+"${flag[@]}"} || status=1
     return
   fi
   container_suite wsl bash wsl/tests/run.sh ${flag[@]+"${flag[@]}"}

@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 try:
     import pytest
-except ImportError:  # windows/tests/run.ps1 runs this module under bare unittest
+except ImportError:  # the unittest discover command in tests/terminal/README.md runs this module
     pytest = None
 
 pure = pytest.mark.pure if pytest else (lambda cls: cls)

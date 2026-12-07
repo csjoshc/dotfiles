@@ -1,7 +1,7 @@
 #Requires -Version 7.0
-# The windows suite: the PowerShell syntax gate, then the offline unittest files of windows/tests and
-# tests/terminal/unit. One test file (windows/tests/test_apps.py), -Syntax for the gate or -List for the
-# files runs or names that check alone. test-impact.toml makes each a unit inside the `windows` unit:
+# The windows suite: the PowerShell syntax gate, then the offline unittest files of windows/tests. One
+# test file (windows/tests/test_apps.py), -Syntax for the gate or -List for the files runs or names that
+# check alone. test-impact.toml makes each a unit inside the `windows` unit:
 # started in that unit's clone with none, this script hands over to `test-impact run --inside windows`,
 # which runs only the checks whose inputs changed.
 param([string]$Only, [switch]$Syntax, [switch]$List, [switch]$AllFrontends, [string]$Distro = 'Ubuntu-24.04')
@@ -11,18 +11,17 @@ $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $venvPython = if ($env:UV_PROJECT_ENVIRONMENT) { Join-Path $env:UV_PROJECT_ENVIRONMENT 'bin/python' } else { Join-Path $repo '.venv/bin/python' }
 $python = if ($IsWindows) { 'python' } elseif (Test-Path $venvPython) { $venvPython } else { 'python3' }
 # The suite's test files, by where each runs. tests/repo/runner_test.py holds test-impact.toml to -List.
-# The checks that run only here (dt_platform_test.py, terminal_bindings_test.py, the -AllFrontends files)
-# are not units: the suite's container is Linux.
+# The checks that run only here (the -AllFrontends files) are not units: the suite's container is
+# Linux. The host-specific dt reports live with their host suite, and the bindings contract runs in the
+# wezterm suite, on every host.
 $own = @(Get-ChildItem -Path $PSScriptRoot -Filter 'test_*.py' | ForEach-Object { "windows/tests/$($_.Name)" })
-$terminalDir = Join-Path $repo 'tests/terminal/unit'
-$shared = @(Get-ChildItem -Path $terminalDir -Filter 'test_*.py' | ForEach-Object { "tests/terminal/unit/$($_.Name)" })
 if ($List) {
-    $own + $shared
+    $own
     exit 0
 }
 # Deterministic syntax gate: every PowerShell script parses before any test runs.
 function Test-PowerShellSyntax {
-    foreach ($script in @(Get-ChildItem (Join-Path $PSScriptRoot '..'), (Join-Path $PSScriptRoot '../../tests/terminal') -Recurse -Filter '*.ps1')) {
+    foreach ($script in @(Get-ChildItem (Join-Path $PSScriptRoot '..') -Recurse -Filter '*.ps1')) {
         $errors = $null
         [System.Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$null, [ref]$errors) | Out-Null
         if ($errors.Count) {
@@ -51,10 +50,6 @@ if ($Only) {
         & $python -m unittest discover -s $PSScriptRoot -p (Split-Path $Only -Leaf) -v
         exit $LASTEXITCODE
     }
-    if ($shared -contains $Only) {
-        & $python -m unittest discover -s $terminalDir -p (Split-Path $Only -Leaf) -v
-        exit $LASTEXITCODE
-    }
     [Console]::Error.WriteLine("windows/tests/run.ps1: no check runs $Only")
     exit 2
 }
@@ -69,9 +64,9 @@ if (-not (Test-PowerShellSyntax)) { exit 1 }
 # Each file in its own process, four at a time: one discover per directory paid every file's module import
 # and every PowerShell start serially (192 s of file time on ext4, 2026-12-04). Files share no port or
 # directory, and a failure keeps its file name in the order the log lists them.
-$results = @($own + $shared) | ForEach-Object -ThrottleLimit 4 -Parallel {
+$results = @($own) | ForEach-Object -ThrottleLimit 4 -Parallel {
     $file = $_
-    $dir = if ($file.StartsWith('windows/')) { Join-Path $using:repo 'windows/tests' } else { Join-Path $using:repo 'tests/terminal/unit' }
+    $dir = Join-Path $using:repo 'windows/tests'
     $ran = & $using:python -m unittest discover -s $dir -p (Split-Path $file -Leaf) 2>&1
     [pscustomobject]@{ File = $file; Status = $LASTEXITCODE; Output = ($ran -join "`n") }
 }
@@ -81,13 +76,6 @@ foreach ($result in $results) {
     $failures++
     Write-Host "FAIL $($result.File)"
     Write-Host $result.Output
-}
-# Off Windows this would repeat the Linux run wsl/tests/run.sh already does.
-if ($IsWindows) {
-    & $python -B (Join-Path $PSScriptRoot '../../tests/dt/dt_platform_test.py') -v
-    if ($LASTEXITCODE -ne 0) { $failures++ }
-    & $python -X utf8 -B -I (Join-Path $repo 'tests/terminal_bindings_test.py')
-    if ($LASTEXITCODE -ne 0) { $failures++ }
 }
 if ($AllFrontends) {
     # WezTerm keeps its own transport gate; shared Linux policy runs once after it.

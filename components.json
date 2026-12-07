@@ -13,6 +13,7 @@
   "packages/hub-budget.*",
   "pyproject.toml",
   "selene.toml",
+  "suite-budget.toml",
   "uv.lock",
   "work_template/**"
  ],

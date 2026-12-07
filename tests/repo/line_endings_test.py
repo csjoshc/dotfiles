@@ -23,7 +23,8 @@ class LineEndingsTests(unittest.TestCase):
                 env.update(HOME=temp, XDG_CONFIG_HOME=temp, GIT_CONFIG_GLOBAL=os.devnull,
                            GIT_CONFIG_NOSYSTEM="1", GIT_ATTR_NOSYSTEM="1")
 
-                def git(*args):
+                # Bind the loop values: the closure runs in its iteration, and late binding is the bug B023 names.
+                def git(*args, autocrlf=autocrlf, root=root, env=env):
                     result = subprocess.run(
                         ["git", "-c", f"core.autocrlf={autocrlf}",
                          "-c", f"core.attributesFile={os.devnull}", *args],

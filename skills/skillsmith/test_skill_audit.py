@@ -395,7 +395,7 @@ def test_bare_tdd_budget_in_a_doc_fails_and_the_full_form_passes(tmp_path):
     assert "[FAIL] good/SKILL.md :: doc-command" in result.stdout
     assert "--budget" in result.stdout and "tdd budget" in result.stdout
 
-    skill.write_text(skill.read_text().replace("`tdd budget`", "`tdd --budget tests/suite-budget.toml budget`"))
+    skill.write_text(skill.read_text().replace("`tdd budget`", "`tdd --budget suite-budget.toml budget`"))
     result = audit(tmp_path)
     assert result.returncode == 0, result.stdout
 
@@ -412,7 +412,7 @@ def test_tdd_value_flag_with_no_value_in_a_doc_fails(tmp_path):
 def test_tdd_extra_positional_after_the_subcommand_in_a_doc_fails(tmp_path):
     """`tdd --budget x budget extra` exits 2 in real tdd (unrecognized extra), so it must fail here."""
     skill = write(tmp_path / "good" / "SKILL.md",
-                  GOOD_SKILL.format(name="good") + "\nRun `tdd --budget tests/suite-budget.toml budget extra` first.\n")
+                  GOOD_SKILL.format(name="good") + "\nRun `tdd --budget suite-budget.toml budget extra` first.\n")
     result = audit(tmp_path)
     assert result.returncode == 1, result.stdout
     assert "[FAIL] good/SKILL.md :: doc-command" in result.stdout

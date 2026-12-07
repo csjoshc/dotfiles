@@ -19,7 +19,7 @@ class WslBridge(unittest.TestCase):
     def test_dt_uses_linux_home_and_runtime_checks(self):
         root = self.linux_path(ROOT)
         result = subprocess.run(["wsl.exe", "--distribution", DISTRO, "--exec", "python3", "-B",
-                                 f"{root}/tests/dt/dt_platform_test.py", "WslReport", "-v"],
+                                 f"{root}/wsl/tests/test_dt_wsl_report.py", "WslReport", "-v"],  # link-ok: Windows acceptance runs the WSL host report inside WSL, where it lives
                                 capture_output=True, text=True, timeout=25)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("test_linked_command_checks_linux_base", result.stderr)

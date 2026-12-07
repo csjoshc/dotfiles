@@ -470,7 +470,7 @@ Rejected: a list of hub folders left out of the measure (complexity for a number
 6,413 pytest cases in 398 files became 398 cases in one change, and 3,475 test functions were commented out rather than deleted.
 Nothing stopped the suite from growing back: a coding agent adds a test per edge case cheaply, and review, runtime and refactor cost all scale with the count.
 
-**Decision:** `tests/suite-budget.toml` holds the ceilings: collected cases (2,231 at adoption, the gate's own 15 cases included), cases in one file (50, with seven named exceptions at their current counts), commented-out tests (3,448, may only shrink), and `tests/run.sh --fast` wall time (90 s hard ceiling, 30 s target on a quiet M4 Max).
+**Decision:** `suite-budget.toml` holds the ceilings: collected cases (2,231 at adoption, the gate's own 15 cases included), cases in one file (50, with seven named exceptions at their current counts), commented-out tests (3,448, may only shrink), and `tests/run.sh --fast` wall time (90 s hard ceiling, 30 s target on a quiet M4 Max).
 `skills/tdd/scripts/tdd.py` (`tdd`) enforces it: `tdd budget` collects the suites and checks the counts, `tdd fast` does that and then runs the fast tier under the time ceiling, and a `suite-budget` pre-push hook runs the count check.
 A ceiling is raised in the change that says why, and lowered as cleanups land; the gate prints the values to lower.
 The disabled count is the anti-cheat: a suite may not fit the budget by commenting a test out instead of deleting or fixing it.
@@ -512,7 +512,7 @@ Rejected: a ratchet to 500 (about 750 behaviours retired for a number); a per-fu
 
 The total and per-file case ceilings stayed after the 500-case goal was retired, and restoring parked coverage hit them: 15 pull requests needed `max_cases` 1,988 to 2,732 and three new per-file exceptions, in the same entry that says a ceiling may only fall.
 
-**Decision:** `tests/suite-budget.toml` keeps no case count.
+**Decision:** `suite-budget.toml` keeps no case count.
 The suite is bounded by time instead: `tests/run.sh --fast --all`, the whole fast tier, must finish in 60 s on every machine but the board, and in 300 s on the Pi 400's four Cortex-A72 cores.
 `tdd fast` enforces the ceiling for the host it runs on (`on_board()` reads the board's model or CPU), and `tdd budget` only counts commented-out tests, which may still only fall.
 The count is a grep over the tree, not two pytest collection runs, so the `suite-budget` pre-push hook no longer imports every test module.
@@ -554,7 +554,7 @@ Ten parked cases hid there in `tests/terminal_bindings_test.py`: the gate read 3
 The same number could be raised by the change that raised the count, which is what #872 did when it commented out three superseded tests and set the ceiling to 3,015.
 
 **Decision:** the gate counts `tests/*.py` and `skills/*.py` as well, and it compares the ceiling with the same count on `origin/main`: a ceiling above the base count fails, so a change may lower it as cases go live or away, never raise it.
-`tests/suite-budget.toml` moves to the true count, 3,025, in the same change, and the increase is a measurement correction rather than a policy rise.
+`suite-budget.toml` moves to the true count, 3,025, in the same change, and the increase is a measurement correction rather than a policy rise.
 A checkout with no `origin/main` counts no base and checks only the working tree, so an offline clone still runs the gate.
 
 The parked-test program ends at `max_disabled_cases = 0`; this entry makes the number the gate reports the number the tree holds, and closes the two ways a change could hide a case.

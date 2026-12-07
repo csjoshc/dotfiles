@@ -114,7 +114,7 @@ repos:
         # Prints CCD and NCCD at the merge-base and now. Fails a new loop, between top-level folders or between
         # files inside one, and a rise in NCCD that comes with a new link carrying no `link-ok:` reason
         # (lib/tools/coupling.py).
-        entry: python -B lib/tools/coupling.py --against origin/main --budget tests/suite-budget.toml  # link-ok: the root-owned pre-push caller passes its own budget file
+        entry: python -B lib/tools/coupling.py --against origin/main --budget suite-budget.toml
         language: python
         stages: [pre-push]
         always_run: true
@@ -122,10 +122,10 @@ repos:
         verbose: true
       - id: suite-budget
         name: suite budget (commented-out tests)
-        # Greps the tracked tests and compares with tests/suite-budget.toml, so a suite cannot fit
-        # by commenting a test out. `tdd --budget tests/suite-budget.toml --runner tests/run.sh fast`
+        # Greps the tracked tests and compares with suite-budget.toml, so a suite cannot fit
+        # by commenting a test out. `tdd --budget suite-budget.toml --runner tests/run.sh fast`
         # runs the same gate and the time ceiling locally.
-        entry: python -B skills/tdd/scripts/tdd.py --budget tests/suite-budget.toml budget
+        entry: python -B skills/tdd/scripts/tdd.py --budget suite-budget.toml budget
         language: python
         stages: [pre-push]
         always_run: true

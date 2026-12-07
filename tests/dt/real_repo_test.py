@@ -132,7 +132,7 @@ def build_once_fixture(tmp_path_factory: pytest.TempPathFactory) -> Callable[[st
 
 
 @unittest.skipUnless(sys.platform == "darwin", "the seeded HOME and stubs model a Mac; Linux and WSL: "
-                     "dt_platform_test.py WslReport; Windows: windows/tests/run.ps1")
+                     "wsl/tests/test_dt_wsl_report.py; Windows: windows/tests/test_dt_windows_report.py")
 class RealRepoTests(unittest.TestCase):
     """dt against a copy of this repo's real components.json, a seeded HOME and stub commands.
 
