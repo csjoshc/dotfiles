@@ -12,8 +12,9 @@ A candidate that changes `av/web/src/` also needs a passing board smoke log for 
 a longrun log of the command impact.board_smoke selects from the candidate's selected test-impact config, with
 its exit 0, at least one test passed and none skipped.
 
-The candidate is also judged against its tree's hub budget over held reader counts for that tree,
-through the push gate's one hub evaluation, so a merge cannot land a hub the push gate would refuse.
+The candidate is also judged against its tree's hub budget over newest-record reader counts for
+that tree, through the push gate's one hub evaluation, so a merge cannot land a hub the push
+gate would refuse.
 
 All local merges into one GitHub repository and base share one advisory lock, taken from a state
 directory keyed by both, so linked worktrees and separate checkouts on the host queue behind each other.
@@ -252,9 +253,14 @@ def check(project: Path, pr: str, base_sha: str, head_sha: str) -> Check:
     if found.stale:
         found.problems.append(stale_message(found.stale))
     try:
+        budget = push_gate.hub_budget_at(project, found.tree)
         hub_messages = push_gate.hub_problems(
             impact.reader_counts(project, found.tree),
-            push_gate.hub_entries(push_gate.hub_budget_at(project, found.tree)))
+            push_gate.hub_entries(budget),
+            base_counts=impact.reader_counts(project, base_sha),
+            dirs=push_gate.DirBudget(impact.dir_reader_counts(project, found.tree),
+                                     push_gate.dir_entries(budget),
+                                     impact.dir_reader_counts(project, base_sha)))
     except ValueError as error:
         raise Refused(str(error)) from error
     found.problems.extend(hub_messages)

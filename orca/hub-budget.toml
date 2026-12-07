@@ -1,9 +1,10 @@
 # Reader ceilings for the files in this folder that many test units read (the push gate and
 # the managed merge read every folder's budget file together). Each entry has exactly: path,
-# kind = "cap" or "classified", readers = the held reader count at landing, and reason.
+# kind = "cap" or "classified", readers = the newest-record reader count at landing, and reason.
 # A cap entry refuses any reader past its count; a classified entry refuses readers past its
-# count unless this same change updates the count and reason together. Counts come from
-# impact.reader_counts over held records for the pushed tree. One entry per line.
+# count unless this same change updates the count and reason together. File counts come from
+# impact.reader_counts and listing counts (`dirs` below, `:names` and `./` in the root file)
+# from impact.dir_reader_counts, both over newest records for the pushed tree. One entry per line.
 
 hub = [
 { path = "orca/defaults.json", kind = "cap", readers = 87, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
@@ -13,4 +14,9 @@ hub = [
 { path = "orca/plugin/main.mjs", kind = "cap", readers = 87, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
 { path = "orca/plugin/orca-plugin.json", kind = "cap", readers = 87, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
 { path = "orca/settings.json", kind = "classified", readers = 67, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+]
+
+dirs = [
+{ path = "orca/", kind = "classified", readers = 79, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed" }, # link-ok: entry names the listing it caps
+{ path = "orca/plugin/", kind = "classified", readers = 98, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed" }, # link-ok: entry names the listing it caps
 ]

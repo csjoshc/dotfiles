@@ -990,6 +990,109 @@ def test_bare_scan_on_unchanged_line_passes_staged(repo: Path) -> None:
     assert cli("--staged", path) == (0, "")
 
 
+def test_staged_repo_rooted_iterdir_in_test_file_refused(repo: Path) -> None:
+    path = staged_change(repo, "tests/scan_iter_test.py", "x = 1\n",
+                         "from pathlib import Path\nREPO = Path('.')\nfound = list(REPO.iterdir())\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "tests/scan_iter_test.py:3: SCAN" in output and "iterdir" in output
+
+
+def test_staged_repo_rooted_listdir_scandir_and_glob_in_test_files_refused(repo: Path) -> None:
+    cases = [
+        ("tests/scan_listdir_test.py", "import os\nREPO = object()\nfound = os.listdir(REPO / 'tests')\n",
+         "listdir"),
+        ("tests/scan_scandir_test.py", "from os import scandir\nfrom pathlib import Path\nROOT = Path('.')\nfound = list(scandir(ROOT / 'tests'))\n",
+         "scandir"),
+        ("tests/scan_glob1_test.py", "from pathlib import Path\nROOT = Path('.')\nfound = list(ROOT.glob('*.toml'))\n",
+         "glob"),
+        ("harness/tests/scan_iter_test.py", "from pathlib import Path\nREPO = Path('.')\nfound = list(REPO.iterdir())\n",
+         "iterdir"),
+        ("skills/test_scan_glob.py", "from pathlib import Path\nROOT = Path('.')\nfound = list(ROOT.glob('*.py'))\n",
+         "glob"),
+    ]
+    for rel, after, idiom in cases:
+        path = staged_change(repo, rel, "x = 1\n", after)
+        code, output = cli("--staged", path)
+        assert code == 1 and " SCAN " in output and idiom in output, (rel, output)
+
+
+def test_staged_file_chain_and_lowercase_alias_receivers_refused(repo: Path) -> None:
+    path = staged_change(repo, "tests/scan_file_iter_test.py", "x = 1\n",
+                         "from pathlib import Path\nfound = list(Path(__file__).parent.iterdir())\n")
+    code, output = cli("--staged", path)
+    assert code == 1 and "tests/scan_file_iter_test.py:2: SCAN" in output
+    path = staged_change(repo, "tests/scan_alias_iter_test.py", "x = 1\n",
+                         "from pathlib import Path\nREPO = Path('.')\nmine = REPO / 'tests'\nfound = list(mine.iterdir())\n")
+    code, output = cli("--staged", path)
+    assert code == 1 and "tests/scan_alias_iter_test.py:4: SCAN" in output
+
+
+def test_staged_fixture_enumeration_in_test_file_passes(repo: Path) -> None:
+    # tmp_path receivers are lowercase fixture names, not repo-rooted: identical idioms pass.
+    path = staged_change(repo, "tests/scan_tmp_test.py", "x = 1\n",
+                         "def test_listing(tmp_path):\n"
+                         "    assert list(tmp_path.iterdir()) == []\n"
+                         "    assert list(tmp_path.glob('*.txt')) == []\n")
+    assert cli("--staged", path) == (0, "")
+
+
+def test_staged_module_glob_with_rooted_pattern_in_test_file_refused(repo: Path) -> None:
+    cases = [
+        ("tests/scan_modglob_test.py", "import glob\nfrom pathlib import Path\nROOT = Path('.')\nfound = glob.glob(ROOT + '/*.toml')\n",
+         "glob"),
+        ("tests/scan_strglob_test.py", "import glob\nfrom pathlib import Path\nROOT = Path('.')\nfound = glob.glob(str(ROOT / '*.toml'))\n",
+         "glob"),
+        ("tests/scan_kwlistdir_test.py", "import os\nfrom pathlib import Path\nREPO = Path('.')\nfound = os.listdir(path=REPO / 'tests')\n",
+         "listdir"),
+        ("tests/scan_rootdir_test.py", "import glob\nfrom pathlib import Path\nROOT = Path('.')\nfound = glob.glob('*.toml', root_dir=ROOT)\n",
+         "glob"),
+        ("tests/scan_irootdir_test.py", "import glob\nfrom pathlib import Path\nROOT = Path('.')\nfound = list(glob.iglob('*.toml', root_dir=ROOT))\n",
+         "glob"),
+    ]
+    for rel, after, idiom in cases:
+        path = staged_change(repo, rel, "x = 1\n", after)
+        code, output = cli("--staged", path)
+        assert code == 1 and " SCAN " in output and idiom in output, (rel, output)
+
+
+def test_staged_module_glob_with_tmp_path_pattern_passes(repo: Path) -> None:
+    path = staged_change(repo, "tests/scan_tmpglob_test.py", "x = 1\n",
+                         "import glob\ndef test_listing(tmp_path):\n"
+                         "    assert glob.glob(str(tmp_path / '*.toml')) == []\n")
+    assert cli("--staged", path) == (0, "")
+    path = staged_change(repo, "tests/scan_tmprootdir_test.py", "x = 1\n",
+                         "import glob\ndef test_listing(tmp_path):\n"
+                         "    assert glob.glob('*.toml', root_dir=tmp_path) == []\n")
+    assert cli("--staged", path) == (0, "")
+
+
+def test_staged_repo_rooted_iterdir_with_scan_ok_passes(repo: Path) -> None:
+    path = staged_change(repo, "tests/scan_iter_ok_test.py", "from pathlib import Path\nREPO = Path('.')\n",
+                         "from pathlib import Path\nREPO = Path('.')\n"
+                         "found = list(REPO.iterdir())  # scan-ok: enumerate the checkout on purpose\n")
+    assert cli("--staged", path) == (0, "")
+
+
+def test_staged_repo_rooted_iterdir_outside_test_files_passes(repo: Path) -> None:
+    # The enumeration rule is scoped to test files; the same idiom elsewhere is untouched by it.
+    path = staged_change(repo, "scan_plain_iter.py", "x = 1\n",
+                         "from pathlib import Path\nREPO = Path('.')\nfound = list(REPO.iterdir())\n")
+    assert cli("--staged", path) == (0, "")
+    path = staged_change(repo, "skills/helper_iter.py", "x = 1\n",
+                         "from pathlib import Path\nREPO = Path('.')\nfound = list(REPO.iterdir())\n")
+    assert cli("--staged", path) == (0, "")
+
+
+def test_repo_rooted_iterdir_on_unchanged_line_passes_staged(repo: Path) -> None:
+    # red-first: exempt no scan runs at base either; this fails if staged mode ever flags unchanged lines
+    path = committed(repo, "tests/scan_kept_iter_test.py",
+                     "from pathlib import Path\nREPO = Path('.')\nfound = list(REPO.iterdir())\n")
+    path.write_text("from pathlib import Path\nREPO = Path('.')\nfound = list(REPO.iterdir())\ny = 2\n")
+    git(repo, "add", "tests/scan_kept_iter_test.py")
+    assert cli("--staged", path) == (0, "")
+
+
 def moved_repo(tmp_path: Path, refs: dict[str, str]) -> Path:
     """A repo whose oldlib/tool.sh moves to lib/tool.sh; refs are committed before the move."""
     root = new_repo(tmp_path / "moved")

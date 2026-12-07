@@ -283,6 +283,40 @@ def test_candidate_over_a_cap_hub_entry_is_refused(repo, monkeypatch):
     assert submitted == []
 
 
+def test_candidate_over_a_cap_dir_entry_names_delta_readers_vs_the_base(repo, monkeypatch):
+    # Dir threading through managed.check: synthetic listing counts at the candidate tree and
+    # at the base, a cap dirs entry in the candidate's budget. The refusal must name the two
+    # delta readers, which only happens if base counts reach hub_problems.
+    (repo["root"] / "tests" / "b_test.py").write_text("def test_b():\n    assert True\n")
+    (repo["root"] / "tests" / "c_test.py").write_text("def test_c():\n    assert True\n")
+    budget = repo["root"] / "src"
+    budget.mkdir(parents=True, exist_ok=True)
+    (budget / "hub-budget.toml").write_text(
+        '[[dirs]]\npath = "src/"\nkind = "cap"\nreaders = 2\nreason = "keep listings bounded"\n')
+    git_in(repo["root"], "add", "-A")
+    git_in(repo["root"], "commit", "-q", "-m", "more listing readers")
+    head = git_in(repo["root"], "rev-parse", "HEAD")
+    pass_record(repo["root"], "src/app.py")
+    config = tomllib.loads((repo["root"] / "tests" / "test-impact.toml").read_text())
+    store = impact.Store(repo["root"], config)
+    now = impact.state(impact.blobs(repo["root"]))
+    for name in ("tests/b_test.py", "tests/c_test.py"):
+        store.add(name, "true", {"src/app.py": now["src/app.py"]}, 0.1, now)
+    current = {"src/": ["tests/app_test.py", "tests/b_test.py", "tests/c_test.py"]}
+    at_base = {"src/": ["tests/app_test.py"]}
+    monkeypatch.setattr(managed.impact, "dir_reader_counts",
+                        lambda root, tree=None: at_base if tree == repo["base"] else current)
+    submitted: list = []
+    wired(repo, monkeypatch, [repo["base"], head], submitted)
+    found = managed.check(repo["root"], "7", repo["base"], head)
+    assert not found.stale
+    assert any("src/" in problem and "delta readers vs the base: tests/b_test.py, tests/c_test.py" in problem
+               for problem in found.problems), found.problems
+    outcome = managed.merge(repo["root"], "7")
+    assert not outcome.merged and "delta readers" in outcome.said
+    assert submitted == []
+
+
 def test_validate_prints_an_isolated_checkout_and_writes_nothing(repo, monkeypatch, capsys):
     pass_record(repo["root"], "tests/app_test.py")
     moved = advance_base(repo, "tests/app_test.py")

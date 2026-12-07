@@ -91,3 +91,119 @@ def test_hub_budget_reads_the_committed_tree_not_the_worktree_or_index(tmp_path)
     git_in(root, "add", "src/hub-budget.toml")
     assert "src/hub.py" in hub_tree_problems(root, rev)[0]
     assert "readers = 2" in push_gate.hub_budget_at(root, rev)
+
+
+DIR_CAP = '[[dirs]]\npath = "src/"\nkind = "cap"\nreaders = 2\nreason = "keep listings bounded"\n'
+DIR_CLASSIFIED = DIR_CAP.replace('kind = "cap"', 'kind = "classified"')
+
+
+def test_a_budget_text_accepts_a_dirs_section_and_refuses_an_empty_one():
+    assert push_gate.hub_entries(DIR_CAP) == []
+    assert push_gate.dir_entries(DIR_CAP)[0]["path"] == "src/"
+    assert push_gate.dir_entries(CAP) == []
+    for text in ("dirs = []\n", '[[dirs]]\npath = "src/hub.py"\nkind = "cap"\nreaders = 2\nreason = "x"\n'):
+        with pytest.raises(ValueError, match="hub"): push_gate.dir_entries(text)
+
+
+def test_a_cap_refusal_names_delta_readers_against_the_base_not_the_alphabetical_tail():
+    # b is the only new reader vs the base; c sorted last but was already a reader there, so
+    # naming c (the old readers[count:] tail) would send the author to narrow the wrong unit.
+    problems = push_gate.hub_problems({"src/hub.py": ["a", "b", "c"]}, push_gate.hub_entries(CAP),
+                                      base_counts={"src/hub.py": ["a", "c"]})
+    assert len(problems) == 1 and "delta readers vs the base: b" in problems[0] and "past its count: c" not in problems[0]
+
+
+def test_a_cap_refusal_with_no_new_readers_vs_the_base_says_so():
+    problems = push_gate.hub_problems({"src/hub.py": ["a", "b", "c"]}, push_gate.hub_entries(CAP),
+                                      base_counts={"src/hub.py": ["a", "b", "c"]})
+    assert len(problems) == 1 and "no new readers vs the base" in problems[0]
+
+
+def test_a_new_dir_reader_past_a_cap_dir_entry_refuses_naming_the_delta():
+    problems = push_gate.hub_problems({}, [], dirs=push_gate.DirBudget(
+        {"src/": ["a", "b", "c"]}, push_gate.dir_entries(DIR_CAP), {"src/": ["a", "c"]}))
+    assert len(problems) == 1 and "cap entry" in problems[0] and "delta readers vs the base: b" in problems[0]
+
+
+def test_a_new_dir_reader_past_a_classified_dir_entry_refuses_without_an_update():
+    problems = push_gate.hub_problems({}, [], dirs=push_gate.DirBudget(
+        {"src/": ["a", "b", "c"]}, push_gate.dir_entries(DIR_CLASSIFIED), None))
+    assert len(problems) == 1 and "classified dir entry" in problems[0] and "count and reason together" in problems[0]
+
+
+def test_a_dir_reader_at_an_updated_classified_dir_count_passes():
+    updated = DIR_CLASSIFIED.replace("readers = 2", "readers = 3").replace("keep listings bounded", "listing recorded, growth noted")
+    assert push_gate.hub_problems({}, [], dirs=push_gate.DirBudget(
+        {"src/": ["a", "b", "c"]}, push_gate.dir_entries(updated), None)) == []
+
+
+def test_a_dir_entry_for_no_listing_of_the_tree_refuses_naming_it():
+    problems = push_gate.hub_problems({}, [], dirs=push_gate.DirBudget(
+        {"src/": []}, push_gate.dir_entries(DIR_CAP.replace('"src/"', '"gone/"')), None))
+    assert len(problems) == 1 and "gone/" in problems[0] and "not a listing of this tree" in problems[0]
+
+
+BRANCH = [("refs/heads/feature", "a" * 40)]
+
+
+def test_check_refuses_a_classified_dir_reader_past_its_entry_and_passes_an_updated_count(tmp_path):
+    # Pins only dirs_of threading through check/hub_refusals: the classified branch never
+    # reads base counts, so hub_base_of/dir_base_of are supplied here but unpinned by this leg
+    # (the cap leg below pins base threading).
+    def run(budget):
+        return push_gate.check(BRANCH, tmp_path, {"a" * 40: "b" * 40}.__getitem__, lambda _: "", lambda _: {},
+                               hubs_of=lambda _: {}, hub_budget_of=lambda _: budget,
+                               hub_base_of=lambda _: {}, dirs_of=lambda _: {"src/": ["a", "b", "c"]},
+                               dir_base_of=lambda _: {"src/": ["a", "b"]})
+
+    message = run(DIR_CLASSIFIED)
+    assert "src/" in message and "classified dir entry" in message and "count and reason together" in message
+    updated = DIR_CLASSIFIED.replace("readers = 2", "readers = 3").replace(
+        "keep listings bounded", "listing recorded, growth noted")
+    assert run(updated) == ""
+
+
+def test_check_names_cap_dir_delta_readers_vs_the_base(tmp_path):
+    # Cap leg through check/hub_refusals at the empty-stale callsite (push_gate.py:563): the
+    # refusal must name the readers the base lacked. Dropping dir_base_of threading there turns
+    # it into the excess-count fallback, going red here; a wrong (empty) base changes the named
+    # delta, so the base values are pinned, not decorative. The stale-branch callsite
+    # (push_gate.py:577) is pinned by the next test.
+    def run(dir_base_of):
+        return push_gate.check(BRANCH, tmp_path, {"a" * 40: "b" * 40}.__getitem__, lambda _: "", lambda _: {},
+                               hubs_of=lambda _: {}, hub_budget_of=lambda _: DIR_CAP,
+                               hub_base_of=lambda _: {}, dirs_of=lambda _: {"src/": ["a", "b", "c"]},
+                               dir_base_of=dir_base_of)
+
+    message = run(lambda _: {"src/": ["a"]})
+    assert "src/" in message and "delta readers vs the base: b, c" in message
+    wrong_base = run(lambda _: {})
+    assert "delta readers vs the base: a, b, c" in wrong_base and wrong_base != message
+    no_base = run(None)
+    assert "1 reader(s) past its count" in no_base and "delta readers" not in no_base
+
+
+def test_check_names_cap_dir_delta_readers_on_the_stale_branch(tmp_path):
+    # The other hub_refusals callsite in check() (push_gate.py:577), reached only when stale
+    # units are non-empty and the empty-stale branch above is not taken. Severing dir_base_of
+    # threading at that callsite alone turns this leg red (excess-count fallback, no delta
+    # names) while the empty-stale leg above stays green.
+    message = push_gate.check(BRANCH, tmp_path, {"a" * 40: "b" * 40}.__getitem__, lambda _: "",
+                              lambda _: {"some_unit": ["src/app.py"]},
+                              hubs_of=lambda _: {}, hub_budget_of=lambda _: DIR_CAP,
+                              hub_base_of=lambda _: {}, dirs_of=lambda _: {"src/": ["a", "b", "c"]},
+                              dir_base_of=lambda _: {"src/": ["a"]})
+    assert "some_unit" in message, "the stale branch was not taken"
+    assert "delta readers vs the base: b, c" in message
+
+
+def test_a_dirs_section_survives_hub_budget_at_into_a_dir_budget(tmp_path):
+    root = tmp_path / "repo"
+    rev = hub_repo(root, CAP + DIR_CLASSIFIED)
+    merged = push_gate.hub_budget_at(root, rev)
+    listed = push_gate.dir_entries(merged)
+    assert [(e["path"], e["kind"], e["readers"], e["reason"]) for e in listed] == [
+        ("src/", "classified", 2, "keep listings bounded")]
+    assert push_gate.hub_entries(merged)[0]["path"] == "src/hub.py"
+    problems = push_gate.hub_problems({}, [], dirs=push_gate.DirBudget({"src/": ["a", "b", "c"]}, listed, None))
+    assert len(problems) == 1 and "classified dir entry" in problems[0]

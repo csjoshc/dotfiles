@@ -7,6 +7,7 @@ under the listing, opened the changed entry, or opened a whole suffix class of i
 
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -289,3 +290,33 @@ def test_a_real_store_snapshot_branches_and_removed_naming(tmp_path: Path):
     # under it that the removed listing is being rerun for.
     assert impact.changed(record, state_of(["other.py"]), store) == [
         "pkg/ (removed)", "pkg/a.py (removed)", "pkg/sub/ (removed)", "pkg/sub/b.py (removed)"]
+
+
+def test_reader_counts_use_the_newest_record_not_whichever_held(tmp_path: Path):
+    # The count basis is canonical: the newest record only. Here the newest record narrowed
+    # (it no longer reads src/hub.py) and no longer holds (its src/other.py hash is stale),
+    # so held() falls back to the older wide record. Old basis: src/a.py reads src/hub.py.
+    # New basis: it does not, at this same tree, whichever records were refreshed last.
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)  # boundary reason: scratch repo setup
+    for name in ("src/a.py", "src/hub.py", "src/other.py"):
+        (repo / name).write_text("x = 1\n")
+    (repo / "test-impact.toml").write_text('[[unit]]\nfiles = ["src/*.py"]\nrun = "true"\n')
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*git, "add", "-A"], check=True, capture_output=True)  # boundary reason: scratch repo setup
+    subprocess.run([*git, "commit", "-qm", "base"], check=True, capture_output=True)  # boundary reason: scratch repo setup
+    config = tomllib.loads((repo / "test-impact.toml").read_text())
+    unit = "src/a.py"
+    command = impact.units(config, impact.listed(repo))[unit]
+    store = impact.Store(repo, config)
+    now = impact.state(impact.blobs(repo))
+    store.add(unit, command, {"src/hub.py": now["src/hub.py"], "src/": now["src/"]}, 0.1, now)
+    store.add(unit, command, {"src/other.py": "100644:" + "0" * 40, "src/": now["src/"]}, 0.1, now)
+    held_record = impact.held(store.records(unit, command), now, store)
+    assert held_record is not None and "src/hub.py" in held_record["inputs"], "the held fallback reads hub"
+    counts = impact.reader_counts(repo)
+    assert counts is not None and counts["src/hub.py"] == [], "newest basis: a.py no longer reads hub"
+    assert counts["src/other.py"] == [unit] and counts["src/a.py"] == [unit]
+    listings = impact.dir_reader_counts(repo)
+    assert listings is not None and listings["src/"] == [unit] and listings[impact.NAMES] == []

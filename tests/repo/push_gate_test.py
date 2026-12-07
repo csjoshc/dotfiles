@@ -573,7 +573,7 @@ def hub_expect(tmp_path, counts, budget, needles=(), stale=None, absent=()):
     assert (error == "" if not needles else all(n in error for n in needles)) and all(n not in error for n in absent), error
     return error
 
-def test_push_over_a_cap_hub_entry_refuses_naming_the_entry_and_readers(tmp_path): hub_expect(tmp_path, {"src/hub.py": ["a", "b", "c"]}, CAP, needles=("src/hub.py", "past its count: c", "narrow"))
+def test_push_over_a_cap_hub_entry_refuses_naming_the_entry_and_readers(tmp_path): hub_expect(tmp_path, {"src/hub.py": ["a", "b", "c"]}, CAP, needles=("src/hub.py", "1 reader(s) past its count", "narrow"), absent=("past its count: c", "delta readers"))
 
 def test_push_at_a_cap_hub_entry_count_passes(tmp_path): hub_expect(tmp_path, {"src/hub.py": ["a", "b"]}, CAP)
 
@@ -585,7 +585,7 @@ def test_push_with_an_unlisted_fifty_one_reader_file_refuses_naming_add_or_narro
 
 def test_push_with_an_unlisted_fifty_reader_file_passes(tmp_path): hub_expect(tmp_path, {"src/new.py": [f"u{n}" for n in range(50)]}, "")
 
-def test_push_without_a_held_record_defers_to_the_repair_run_rather_than_the_hub_gate(tmp_path): hub_expect(tmp_path, {"src/hub.py": ["a", "b"]}, CAP, needles=("some_unit", "no passing run"), stale={"some_unit": []}, absent=("src/hub.py", "hub"))
+def test_push_without_a_passing_record_defers_to_the_repair_run_rather_than_the_hub_gate(tmp_path): hub_expect(tmp_path, {"src/hub.py": ["a", "b"]}, CAP, needles=("some_unit", "no passing run"), stale={"some_unit": []}, absent=("src/hub.py", "hub"))
 
 def test_push_with_a_renamed_hub_entry_moved_in_the_same_change_passes(tmp_path): hub_expect(tmp_path, {"src/moved_hub.py": ["a", "b"]}, CAP.replace("src/hub.py", "src/moved_hub.py"))
 
