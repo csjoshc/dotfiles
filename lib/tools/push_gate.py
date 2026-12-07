@@ -508,9 +508,9 @@ def hub_budget_at(root: Path, rev: str) -> str:
                                capture_output=True, text=True)
         if shown.returncode == 0:
             entries += hub_entries(shown.stdout)
-    lines = ["{ path = %s, kind = %s, readers = %d, reason = %s }," % (
-        json.dumps(entry["path"]), json.dumps(entry["kind"]), entry["readers"],
-        json.dumps(entry["reason"])) for entry in entries]
+    lines = [f'{{ path = {json.dumps(entry["path"])}, kind = {json.dumps(entry["kind"])}, '
+             f'readers = {entry["readers"]}, reason = {json.dumps(entry["reason"])} }},'
+             for entry in entries]
     return "hub = [\n" + "\n".join(lines) + "\n]\n" if lines else ""
 
 
