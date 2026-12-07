@@ -52,4 +52,24 @@ describe("ActionBar", () => {
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
     expect(api.post).toHaveBeenCalledWith("/act", { task, verb: "review" });
   });
+
+  it("blocks Start with the enrolment prompt until a passkey is registered", async () => {
+    api.post.mockResolvedValue({
+      harnesses: [{ name: "claude", available: "" }],
+      chosen: "claude",
+      trust: {},
+      verbs: { start: { label: "Start", tip: "Starts the agent" }, trust_start: { label: "Trust and start", tip: "Trusts and starts" } },
+      passkey: { registered: false },
+    });
+    const startable = view("r1/north-8", {
+      state: "open",
+      column: "ready",
+      label: "Ready",
+      primary: "start",
+      actions: [{ verb: "start", label: "Start", primary: true, tip: "Starts the agent", disabled: "" }],
+    });
+    const bar = drawn(startable);
+    await waitFor(() => expect(bar.querySelector(".action-why")?.textContent).toContain("av passkey register"));
+    expect(bar.querySelector("#drawer-8-action-start").getAttribute("aria-disabled")).toBe("true");
+  });
 });

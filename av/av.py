@@ -21,6 +21,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import NoReturn
 
@@ -34,6 +35,8 @@ from avlib import (  # noqa: E402
     core,
     diff,
     harness,
+    pages,
+    passkey,
     proxy,
     render,
     restart,
@@ -830,6 +833,139 @@ def cmd_task(args: argparse.Namespace) -> None:
         print(f"{task['id']}  {task['state']}  {task['title']}")
 
 
+class _PasskeyWindow(BaseHTTPRequestHandler):
+    """The window `av passkey register` serves: one page, one answer, and only its own requests, as the
+    board's window answers only its own (routes/shell.py). A subclass holds one registration's `page`,
+    `answer` and `port`; a page that rebinds a name to loopback sends that name as Host, another origin's
+    post has another Origin, and a form or beacon is not JSON from the page's own origin."""
+
+    page = b""
+    answer: dict = {}
+    port = 0
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass  # one page and one answer: a browser's requests are not a person's to read
+
+    def _ours(self) -> bool:
+        """Whether this request is the window's own: under its Host and path, and a post's as JSON
+        from its own origin, with the headers only a browser sets (routes/common.py, from_its_shell)."""
+        host = self.headers.get("Host", "")
+        if host != f"localhost:{self.port}" or self.path.split("?")[0] != "/":
+            return False
+        if self.command == "GET":
+            return True
+        return (self.headers.get_content_type() == "application/json"
+                and self.headers.get("Origin") == f"http://{host}"
+                and self.headers.get("Sec-Fetch-Site") == "same-origin")
+
+    def _refuse(self, why: str) -> None:
+        self.send_response(403)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(why.encode())
+
+    def do_GET(self) -> None:
+        if not self._ours():
+            return self._refuse("this is not the passkey window's own page")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(self.page)))
+        self.end_headers()
+        self.wfile.write(self.page)
+
+    def do_POST(self) -> None:
+        if not self._ours():
+            return self._refuse("only the passkey window answers its challenge")
+        held = int(self.headers.get("Content-Length") or 0)
+        try:
+            posted = json.loads(self.rfile.read(held) or b"{}")
+        except ValueError:
+            posted = {}
+        if isinstance(posted, dict):
+            self.answer.update(posted)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(b'{"done": true}')
+
+
+def passkey_window(options: dict) -> tuple[dict, str]:
+    """Open a registration's passkey window in the browser, served by this process on a loopback port,
+    and answer (what it posted, the origin it was served from). The window answers only its own requests
+    (`_PasskeyWindow`). The answer is {} when the window posted none before passkey.TTL ran out."""
+    answer: dict = {}
+
+    class Window(_PasskeyWindow):
+        pass
+
+    server = HTTPServer(("127.0.0.1", 0), Window)
+    Window.page, Window.answer, Window.port = pages.passkey_page("register", None, options).encode(), answer, server.server_port
+    origin = f"http://localhost:{server.server_port}"
+    try:
+        if not open_url(f"{origin}/"):
+            print(f"av: open {origin}/ in a browser to register your passkey", file=sys.stderr)
+        server.timeout = 1
+        deadline = time.monotonic() + passkey.TTL
+        while not answer and time.monotonic() < deadline:
+            server.handle_request()
+    finally:
+        server.server_close()
+    return answer, origin
+
+
+def _passkey_register() -> None:
+    """Register one passkey: the browser's ceremony in a window this process serves, then the checks."""
+    options = passkey.challenge("register")
+    answer, origin = passkey_window(options)
+    if not answer:
+        die(f"no passkey answered within {passkey.TTL:g} seconds")
+    refused = passkey.register(answer.get("credential"), origin, answer.get("assertion"),
+                               waited=options["publicKey"]["challenge"])
+    if refused:
+        die(f"no passkey was registered: {refused}")
+    print("Passkey registered.")
+
+
+def _passkey_list() -> None:
+    rows = passkey.listed()
+    if rows is None:
+        die(passkey.UNREADABLE)
+    if not rows:
+        print("No passkey is registered.")
+    for row in rows:
+        print(f"{row['id']}  {row['added'] or 'added unknown'}  signatures {row['signCount']}")
+
+
+def _passkey_remove(args: argparse.Namespace) -> None:
+    if not args.all and not args.id:
+        die("remove needs a passkey id, or --all")
+    rows = passkey.listed()
+    if rows is None:
+        die(passkey.UNREADABLE)
+    if args.all and not rows:
+        print("No passkey is registered.")  # removing nothing is what was asked
+        return
+    refused = passkey.remove(None if args.all else args.id)
+    if refused:
+        die(refused)
+    left = passkey.listed() or []
+    if left:
+        print(f"Removed. {len(left)} passkey(s) still registered.")
+    else:
+        print("Every passkey was removed: Start is blocked until one is registered again.")
+
+
+def cmd_passkey(args: argparse.Namespace) -> None:
+    """`av passkey register|list|remove`: the owner's passkeys, over the store a merge checks. Registering
+    is the browser's ceremony, and the one recovery path the board's prompt names."""
+    if args.action == "register":
+        _passkey_register()
+    elif args.action == "list":
+        _passkey_list()
+    else:
+        _passkey_remove(args)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="av", description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -949,6 +1085,15 @@ def main() -> None:
         one.add_argument("--repo", default=argparse.SUPPRESS,
                          help="the repository whose board to read; this checkout when not given")
     task.set_defaults(fn=cmd_task)
+
+    pk = sub.add_parser("passkey", help="register, list or remove the passkeys a merge checks")
+    psub = pk.add_subparsers(dest="action", required=True)
+    psub.add_parser("register", help="register a passkey in the browser; the first needs none").set_defaults(fn=cmd_passkey)
+    psub.add_parser("list", help="the registered passkeys").set_defaults(fn=cmd_passkey)
+    rem = psub.add_parser("remove", help="remove one passkey, or every one")
+    rem.add_argument("id", nargs="?", help="the passkey id `list` shows")
+    rem.add_argument("--all", action="store_true", help="remove every passkey")
+    rem.set_defaults(fn=cmd_passkey)
 
     args = parser.parse_args()
     try:

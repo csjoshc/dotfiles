@@ -26,6 +26,7 @@ describe("startPlanOf and startBody", () => {
       start: { label: "Start", tip: "Starts the agent" },
       trust_start: { label: "Trust and start", tip: "Trusts folder and starts" },
     },
+    passkey: { registered: true },
   };
 
   it("parses a valid start plan and clones nested objects", () => {
@@ -42,6 +43,11 @@ describe("startPlanOf and startBody", () => {
     expect(startPlanOf("dot-1", { ...validStart, chosen: 42 })).toBeNull();
     expect(startPlanOf("dot-1", { ...validStart, trust: { claude: 123 } })).toBeNull();
     expect(startPlanOf("dot-1", { ...validStart, verbs: { start: { label: "Start", tip: "ok" } } })).toBeNull();
+  });
+
+  it("reads whether a passkey is registered, and only an explicit false blocks Start", () => {
+    expect(startPlanOf("dot-1", { ...validStart, passkey: { registered: false } }).passkey).toEqual({ registered: false });
+    expect(startPlanOf("dot-1", { ...validStart, passkey: undefined }).passkey).toEqual({ registered: true });
   });
 
   it("builds start vs trust_start body depending on trust folder ownership", () => {
