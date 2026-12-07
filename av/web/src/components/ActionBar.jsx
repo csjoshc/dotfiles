@@ -16,6 +16,22 @@ import "./ActionBar.css";
 
 // The permission card's two.
 export const ANSWERS = ["allow", "deny"];
+
+// What is printed beside a button: the server's reason, and the bar's own unless the bar prints it.
+const printReason = (action, off, offPrinted) => [action.disabled, offPrinted ? off : ""].filter(Boolean).join(" ");
+// The description of a button: the printed reason's id, else the tip.
+const describing = (printed, id, tip) =>
+  printed ? { "aria-describedby": `${id}-reason` } : { "aria-description": tip };
+
+// A reason in text beside its button, when there is one.
+function PrintedReason({ id, text }) {
+  if (!text) return null;
+  return (
+    <span className="action-reason" id={`${id}-reason`}>
+      {text}
+    </span>
+  );
+}
 // How long the focus rests on a button before its tip opens: a tip that opened at once would cover
 // the part under the bar at each Tab that passes through it.
 const DWELL = 700;
@@ -34,18 +50,22 @@ const UNDOES = ["cancel"];
  * @param {string} [props.says] what the tip says a press changes, the action's own `tip` unless given
  * @param {boolean} [props.filled] whether the button is the filled one, the action's `primary` unless given
  * @param {string} [props.off] why the button takes no press, beyond the action's own `disabled`
+ * @param {boolean} [props.offPrinted] whether `off` is printed beside the button, the default; the
+ *   drawer's bar prints Start's why itself, whole, under the buttons
  * @param {boolean} props.busy the press is out and not yet answered
  * @param {() => void} props.press
  * @param {(element: Element) => () => void} props.watch the button's ref (useFocusKept)
  * @param {{current: Element | null}} props.group the element that holds the button and the other buttons beside it
  */
-export function Action({ task, action, label = action.label, says = action.tip, filled = action.primary, off = "", busy, press, watch, group }) {
+export function Action({ task, action, label = action.label, says = action.tip, filled = action.primary, off = "", offPrinted = true, busy, press, watch, group }) {
   const [open, setOpen] = useState(false);
   const own = useRef(null);
   const dwell = useRef(0);
   useEffect(() => () => clearTimeout(dwell.current), []);
   const id = drawerPart(drawerRoot(task.short), `action-${action.verb}`);
   const reason = action.disabled || off;
+  // In text beside the button, so a sighted reader sees it too, not only in the tip.
+  const printed = printReason(action, off, offPrinted);
   const tip = reason || says;
   // The tip is placed against the whole group, so it lies under the group, or over it, and never
   // over another button of it, also when the group takes another row; and it starts where its own
@@ -83,7 +103,9 @@ export function Action({ task, action, label = action.label, says = action.tip, 
         // Not the disabled attribute: a disabled button takes no focus, and its reason is where
         // the keyboard and a screen reader find it.
         aria-disabled={reason ? true : undefined}
-        aria-description={tip}
+        // A printed reason is read from where it is printed, once; otherwise the tip is the
+        // description, what a press changes or why the bar holds it.
+        {...describing(printed, id, tip)}
         onClick={() => {
           if (!reason && !busy) press();
         }}
@@ -100,6 +122,8 @@ export function Action({ task, action, label = action.label, says = action.tip, 
         <span className="action-label">{label}</span>
         {busy && <span className="action-busy">running…</span>}
       </button>
+      {/* Why the button is off, in text beside it: the tip alone is hover and focus only. */}
+      <PrintedReason id={id} text={printed} />
     </Tip>
   );
 }
@@ -203,6 +227,7 @@ export function ActionBar({ state, task }) {
           label={copied && action.verb === "terminal" ? "Copied" : said.label}
           says={starts && posted?.folder ? `${said.tip}\n${posted.folder}` : said.tip}
           off={starts ? why : ""}
+          offPrinted={!starts}
           busy={running.includes(action.verb)}
           press={() => press(action.verb)}
           watch={watch}

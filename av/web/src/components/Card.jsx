@@ -8,11 +8,16 @@
 import { memo, useState } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { hover, openDrawer, select } from "../state/store.js";
-import { pageStops } from "./focus.js";
+import { activate, pageStops } from "./focus.js";
 import { Summary } from "./Summary.jsx";
 import { cardId, cardPart } from "../ids.js";
 
 const ALONE = { blockers: [] };
+
+// Space opened the card on the way down: its release must not press it again.
+const releaseSpace = (event) => {
+  if (event.key === " ") event.preventDefault();
+};
 
 // The chip of a state its column holds beside others, keyed off state and substate (never label
 // wording); "" for a state the column names by itself. Waiting uses the server's label directly.
@@ -43,6 +48,24 @@ export const Card = memo(function Card({ task, dispatch, tag = "", picked = fals
   const classes = ["card", picked && "selected", dimmed && "dim"]
     .filter(Boolean)
     .join(" ");
+  const keyed = (event) => {
+    const { key, shiftKey, currentTarget } = event;
+    if (activate(event, openTask)) return;
+    if (key !== "Tab") return;
+    // Tab lands on the summary's button when it holds one. Otherwise, and on Shift+Tab, the
+    // focus moves on in the page's own order: the popover's focus guards around an open
+    // summary would hand it back to a card whose summary holds no button.
+    const button = !shiftKey && open && document.getElementById(summaryId)?.querySelector("button");
+    const stops = pageStops();
+    const next = button || stops[stops.indexOf(currentTarget) + (shiftKey ? -1 : 1)];
+    if (next) {
+      event.preventDefault();
+      next.focus();
+    } else if (!shiftKey && open) {
+      event.preventDefault();
+      setOpen(false);
+    }
+  };
   const body = (
     <div
       id={cardId(task.short)}
@@ -52,6 +75,8 @@ export const Card = memo(function Card({ task, dispatch, tag = "", picked = fals
       aria-label={`${task.id} ${task.title} — ${task.label}`}
       // The selection shown to assistive technology as the graph's nodes show it.
       aria-pressed={picked}
+      // The summary is the card's description while it is open, so a screen reader reaches it.
+      aria-describedby={open ? summaryId : undefined}
       onClick={openTask}
       onMouseEnter={() => dispatch(hover(task.uid))}
       onMouseLeave={() => dispatch(hover(null))}
@@ -61,27 +86,8 @@ export const Card = memo(function Card({ task, dispatch, tag = "", picked = fals
         const popup = document.getElementById(summaryId);
         if (!popup?.contains(event.relatedTarget)) setOpen(false);
       }}
-      onKeyDown={(event) => {
-        const { key, shiftKey, currentTarget } = event;
-        if (key === "Enter") {
-          event.preventDefault();
-          openTask();
-        } else if (key === "Tab") {
-          // Tab lands on the summary's button when it holds one. Otherwise, and on Shift+Tab, the
-          // focus moves on in the page's own order: the popover's focus guards around an open
-          // summary would hand it back to a card whose summary holds no button.
-          const button = !shiftKey && open && document.getElementById(summaryId)?.querySelector("button");
-          const stops = pageStops();
-          const next = button || stops[stops.indexOf(currentTarget) + (shiftKey ? -1 : 1)];
-          if (next) {
-            event.preventDefault();
-            next.focus();
-          } else if (!shiftKey && open) {
-            event.preventDefault();
-            setOpen(false);
-          }
-        }
-      }}
+      onKeyDown={keyed}
+      onKeyUp={releaseSpace}
     >
       <span className="card-title">{task.title}</span>
       <span className="card-meta">

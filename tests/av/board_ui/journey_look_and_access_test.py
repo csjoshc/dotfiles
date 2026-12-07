@@ -12,6 +12,9 @@ import pytest
 from avlib import acp, act
 from avlib.routes import board_stream
 from board_ui_support import (
+    HELPERS,
+)
+from board_ui_support import (
     attr_of as _attr,
 )
 from board_ui_support import in_page as _in_page
@@ -24,79 +27,6 @@ from board_ui_support import (
 from board_waits import shown, until
 from browser_support import wait_for
 
-# The page's own helpers, installed on the window: `avRatio(element)`, its text's contrast against
-# what is behind it; `avRing(element)`, its focus ring's contrast against what is behind the element,
-# or 0 when it shows none; and `avName(element)`, the name a screen reader reads for it.
-HELPERS = r"""(() => {
-  const rgba = (text) => {
-    const n = text.match(/[\d.]+/g).map(Number);
-    return { r: n[0], g: n[1], b: n[2], a: n.length > 3 ? n[3] : 1 };
-  };
-  const over = (top, under) => ({
-    r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a),
-    b: top.b * top.a + under.b * (1 - top.a), a: 1,
-  });
-  // What is behind an element: its own background and its ancestors', laid over each other up to
-  // the first opaque one, over white when none is.
-  const ground = (el) => {
-    const layers = [];
-    for (let at = el; at; at = at.parentElement) {
-      const paint = rgba(getComputedStyle(at).backgroundColor);
-      if (paint.a > 0) layers.push(paint);
-      if (paint.a >= 1) break;
-    }
-    return layers.reverse().reduce((under, top) => over(top, under), { r: 255, g: 255, b: 255, a: 1 });
-  };
-  const lum = ({ r, g, b }) => {
-    const lin = (c) => ((c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
-  };
-  const ratio = (one, two) => {
-    const [hi, lo] = [lum(one), lum(two)].sort((x, y) => y - x);
-    return (hi + 0.05) / (lo + 0.05);
-  };
-  window.avGround = (el) => { const { r, g, b } = ground(el); return `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`; };
-  window.avRatio = (el) => {
-    const back = ground(el);
-    return ratio(over(rgba(getComputedStyle(el).color), back), back);
-  };
-  window.avRing = (el) => {
-    const style = getComputedStyle(el);
-    const back = ground(el.parentElement ?? el);
-    if (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0) {
-      return ratio(over(rgba(style.outlineColor), back), back);
-    }
-    const shadow = style.boxShadow.match(/rgba?\([^)]*\)/);
-    return shadow && style.boxShadow !== "none" ? ratio(over(rgba(shadow[0]), back), back) : 0;
-  };
-  const shown = (el) => [...el.childNodes].map((node) => node.nodeType === 3 ? node.textContent
-    : node.nodeType === 1 && node.getAttribute("aria-hidden") !== "true" && !node.hidden ? shown(node) : "").join("");
-  window.avName = (el) => {
-    const by = el.getAttribute("aria-labelledby");
-    if (by) return by.split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" ").trim();
-    if (el.getAttribute("aria-label")) return el.getAttribute("aria-label").trim();
-    const label = el.closest("label") ?? (el.id && document.querySelector(`label[for="${el.id}"]`));
-    if (label) return label.textContent.trim();
-    return (shown(el).trim() || el.getAttribute("title") || "").trim();
-  };
-  window.avDescribed = (el) => [
-    el.getAttribute("aria-description") ?? "",
-    ...(el.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean)
-      .map((id) => document.getElementById(id)?.textContent ?? ""),
-  ].join(" ").trim();
-  window.avLive = (el) => {
-    for (let at = el; at; at = at.parentElement) {
-      const live = at.getAttribute("aria-live");
-      const role = at.getAttribute("role");
-      if (live === "off") return "";
-      if (live) return live;
-      if (role === "alert") return "assertive";
-      if (["status", "log"].includes(role)) return "polite";
-    }
-    return "";
-  };
-  return 1;
-})()"""
 # The controls a person meets on the board and its overlays: not those of av's own side panel.
 CONTROLS = (
     "[...document.querySelectorAll('button, a[href], input, select, textarea, [role=switch], [role=button], [role=combobox]')]"
@@ -361,7 +291,7 @@ def test_form_fields_have_labels(board_at, seeded, subtests):
         )
 
 
-def test_disabled_controls_say_why_to_everyone(board_at, seeded, page, tmp_path, subtests):
+def test_disabled_reasons_printed(board_at, seeded, page, tmp_path, subtests):
     stub = tmp_path / "notifications.js"
     stub.write_text("window.Notification = class { static permission = 'denied'; static requestPermission() {"
                     " return Promise.resolve('denied'); } };")
@@ -370,11 +300,18 @@ def test_disabled_controls_say_why_to_everyone(board_at, seeded, page, tmp_path,
     review, ready, done = _view(seed.task("in_review", 1)), _view(seed.task("ready")), _view(seed.task("done", 1))
     _board(board_at)
 
-    def says_why(element: str, reason: str) -> None:
+    def says_why(element: str, reason: str, printed: bool = True) -> None:
         assert _js(page, f"document.getElementById('{element}').disabled") in (False, None)
         page("focus", f"#{element}")
         assert _js(page, "document.activeElement.id") == element
         assert reason in _js(page, f"window.avDescribed(document.getElementById('{element}'))")
+        if not printed:  # a header tool says why in its tip, not in a line of the bar
+            return
+        # Printed beside it, in text a sighted reader sees too, and the button's description.
+        line = _js(page, f"""(() => {{ const el = document.getElementById('{element}-reason');
+          return el ? [el.checkVisibility(), el.textContent] : []; }})()""")
+        assert line and line[0] and reason in line[1], line
+        assert f"{element}-reason" in (_attr(page, element, "aria-describedby") or "").split()
 
     with subtests.test("Merge"):
         reason = "A merge needs the passkey module, which is not installed"
@@ -396,7 +333,22 @@ def test_disabled_controls_say_why_to_everyone(board_at, seeded, page, tmp_path,
         assert _js(page, f"document.querySelector('#{drawer}-reply textarea')") is None
     with subtests.test("Alerts"):
         _close(page)
-        says_why("header-notify", "Notifications are off for this site")
+        says_why("header-notify", "Notifications are off for this site", printed=False)
+
+
+def test_summaries_via_describedby(board_at, seeded):
+    """The summary an open card shows is that card's description: a screen reader reaches it from
+    the card, not only by finding the popup on its own."""
+    seed = seeded()
+    ready = _view(seed.task("ready"))
+    page = _board(board_at)
+    card, summary = f"card-{ready['short']}", f"summary-{ready['short']}"
+    page("focus", f"#{card}")
+    wait_for(lambda: _in_page(page, summary), "the summary")
+    ids = _js(page, f"(document.getElementById('{card}').getAttribute('aria-describedby') ?? '').split(/\\s+/)")
+    assert summary in ids, ids
+    described = _js(page, f"window.avDescribed(document.getElementById('{card}'))")
+    assert described and described in _js(page, f"document.getElementById('{summary}').textContent"), described
 
 
 def test_selected_and_pressed_states_are_exposed(board_at, seeded, page, tmp_path):

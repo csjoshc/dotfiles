@@ -1,8 +1,44 @@
-// Shared focus and keyboard-target helpers: focusables, pageStops, typing, and useFocusKept.
+// Shared focus and keyboard-target helpers: activate, focusables, pageStops, typing, and useFocusKept.
 import { useRef } from "react";
-import { render } from "@testing-library/react";
+import { fireEvent, render } from "@testing-library/react";
 
-import { focusables, pageStops, typing, useFocusKept } from "./focus.js";
+import { activate, focusables, pageStops, typing, useFocusKept } from "./focus.js";
+
+describe("activate", () => {
+  function Action({ press }) {
+    return (
+      <div role="button" tabIndex={0} onKeyDown={(event) => activate(event, press)}>
+        Go
+      </div>
+    );
+  }
+
+  it("space activates focused action", () => {
+    const press = vi.fn();
+    const { getByRole } = render(<Action press={press} />);
+    const action = getByRole("button");
+    action.focus();
+    fireEvent.keyDown(action, { key: " " });
+    expect(press).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes Enter too, and leaves typing and native buttons their keys", () => {
+    const press = vi.fn();
+    const { getByRole } = render(
+      <>
+        <Action press={press} />
+        <input aria-label="field" />
+        <button type="button" onKeyDown={(event) => activate(event, press)}>
+          Native
+        </button>
+      </>,
+    );
+    fireEvent.keyDown(getByRole("button", { name: "Go" }), { key: "Enter" });
+    fireEvent.keyDown(getByRole("textbox"), { key: " " });
+    fireEvent.keyDown(getByRole("button", { name: "Native" }), { key: " " });
+    expect(press).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("typing", () => {
   it("detects inputs, textareas, selects, and contenteditable descendants", () => {

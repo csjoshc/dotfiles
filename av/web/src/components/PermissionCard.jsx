@@ -11,7 +11,7 @@ import { useFocusKept } from "./focus.js";
 import { GUARD } from "./guard.js";
 
 // What the two answers say of themselves until then.
-const HELD = "Just shown: read the request, then answer.";
+const HELD = "Ready in a moment: read the request, then answer.";
 // Characters of a request the card draws before it marks the rest as not shown. The cut is at a blank
 // line, so a block (the command, or a diff) is never left half drawn.
 export const SHOWN_CAP = 4000;
