@@ -147,7 +147,8 @@ BOUNDARIES = {
     "worker-caller": "caller is inside recorded worker {worker}",
     "dirty-feature": "Feature-Worktree {root}/feature is not clean",
     "wrong-feature": "Feature-Branch other is not checked out at {root}/feature (found feature); "
-                      "fix: git -C {root}/feature checkout other",
+                      "fix: free other at {root}/other first (switch that worktree to another branch or remove it), "
+                      "then git -C {root}/feature checkout other",
 }
 
 

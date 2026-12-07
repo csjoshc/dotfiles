@@ -124,30 +124,34 @@ def _remote_ref_exists(primary: Path, branch: str) -> bool:
     return packed.is_file() and f" {ref}\n" in packed.read_text(errors="replace")
 
 
+def _commit_tip(primary: Path, ref: str) -> str:
+    """A ref's commit in the primary, or "" when Git cannot read it there."""
+    try:
+        return run(primary, "rev-parse", "--verify", f"{ref}^{{commit}}", allowed=(0, 1)).strip()
+    except TodoError:
+        return ""
+
+
 def remote_divergence(primary: Path, branch: str, tip: str) -> str:
     """Why the feature branch moved against its remote-tracking ref, or "" when it has not.
     Local ahead is ordinary work in flight; behind or diverged means another session pushed.
     A primary Git cannot read (a hand-built record, a plain directory) warns of nothing."""
     if not tip or not _remote_ref_exists(primary, branch):
         return ""
-    try:
-        remote = run(primary, "rev-parse", "--verify", f"refs/remotes/origin/{branch}^{{commit}}",
-                     allowed=(0, 1)).strip()
-    except TodoError:
+    remote = _commit_tip(primary, f"refs/remotes/origin/{branch}")
+    if not remote or remote == tip:
         return ""
-    if not remote or not tip or remote == tip:
-        return ""
+    diverged = (f"Feature-Branch {branch} has diverged from its remote (local {tip[:12]}, remote {remote[:12]}); "
+                "fetch and merge before pushing")
     try:
         base = run(primary, "merge-base", tip, remote, allowed=(0, 1)).strip()
     except TodoError:
-        return (f"Feature-Branch {branch} has diverged from its remote (local {tip[:12]}, remote {remote[:12]}); "
-                "fetch and merge before pushing")
+        return diverged
     if base == remote:
         return ""
     if base == tip:
         return f"Feature-Branch {branch} is behind its remote ({remote[:12]}); fetch and integrate before pushing"
-    return (f"Feature-Branch {branch} has diverged from its remote (local {tip[:12]}, remote {remote[:12]}); "
-            "fetch and merge before pushing")
+    return diverged
 
 
 def tree_state(path: Path) -> tuple[str, str, bool]:
@@ -193,8 +197,10 @@ def observe_drive(dag: Path, header: dict[str, str]) -> tuple[list[dict[str, str
     if not seen.is_dir:
         return worktrees, seen
     branch, tip, dirty = tree_state(feature)
+    # Divergence is the branch dispatch will push, not a detached worktree's HEAD.
+    branch_tip = _commit_tip(primary, f"refs/heads/{header['Feature-Branch']}")
     return worktrees, replace(seen, branch=branch, tip=tip, dirty=dirty,
-                              divergence=remote_divergence(primary, header["Feature-Branch"], tip))
+                              divergence=remote_divergence(primary, header["Feature-Branch"], branch_tip))
 
 
 def gather(dag: Path) -> Facts:

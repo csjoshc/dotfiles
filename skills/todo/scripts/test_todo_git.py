@@ -1360,3 +1360,63 @@ def test_status_warns_when_the_feature_branch_diverged_from_its_remote(world_at,
     orphan = setup_git(primary, "commit-tree", tree, input="elsewhere\n").strip()
     setup_git(primary, "update-ref", "refs/remotes/origin/feature", orphan)
     assert "diverged" in said(["status", str(dag)])
+
+
+def test_status_warns_when_the_feature_branch_is_behind_its_remote(world_at, monkeypatch):
+    root, dag = world_at("new")
+    monkeypatch.chdir(root)
+    primary = root / "repo"
+    tip = setup_git(root / "feature", "rev-parse", "HEAD").strip()
+    tree = setup_git(primary, "rev-parse", "HEAD^{tree}").strip()
+    descendant = setup_git(primary, "commit-tree", tree, "-p", tip, input="remote ahead\n").strip()
+    setup_git(primary, "update-ref", "refs/remotes/origin/feature", descendant)
+    assert "behind its remote" in said(["status", str(dag)])
+
+
+def test_status_is_silent_when_the_feature_branch_is_ahead_of_its_remote(world_at, monkeypatch):
+    root, dag = world_at("new")
+    monkeypatch.chdir(root)
+    primary = root / "repo"
+    tip = setup_git(root / "feature", "rev-parse", "HEAD").strip()
+    setup_git(root / "feature", "commit", "--allow-empty", "-qm", "local ahead")
+    setup_git(primary, "update-ref", "refs/remotes/origin/feature", tip)
+    out = said(["status", str(dag)])
+    assert "behind its remote" not in out and "diverged from its remote" not in out
+
+
+def test_status_warns_when_the_diverged_remote_ref_is_only_packed(world_at, monkeypatch):
+    root, dag = world_at("new")
+    monkeypatch.chdir(root)
+    primary = root / "repo"
+    tree = setup_git(primary, "rev-parse", "HEAD^{tree}").strip()
+    orphan = setup_git(primary, "commit-tree", tree, input="elsewhere\n").strip()
+    setup_git(primary, "update-ref", "refs/remotes/origin/feature", orphan)
+    setup_git(primary, "pack-refs", "--all")
+    assert not (primary / ".git/refs/remotes/origin/feature").exists()
+    assert "diverged" in said(["status", str(dag)])
+
+
+def test_status_warns_of_no_divergence_when_a_detached_feature_differs_but_its_branch_matches_its_remote(
+        world_at, monkeypatch):
+    root, dag = world_at("new")
+    monkeypatch.chdir(root)
+    primary = root / "repo"
+    branch_tip = setup_git(root / "feature", "rev-parse", "HEAD").strip()
+    tree = setup_git(primary, "rev-parse", "HEAD^{tree}").strip()
+    orphan = setup_git(primary, "commit-tree", tree, input="older elsewhere\n").strip()
+    setup_git(primary, "update-ref", "refs/remotes/origin/feature", branch_tip)
+    setup_git(root / "feature", "checkout", "-q", "--detach", orphan)
+    out = said(["status", str(dag)])
+    assert "detached HEAD" in out
+    assert "diverged from its remote" not in out and "behind its remote" not in out
+
+
+def test_dispatch_names_the_holding_worktree_when_a_detached_features_branch_is_checked_out_there(
+        world_at, monkeypatch):
+    root, dag = world_at("new")
+    monkeypatch.chdir(root)
+    setup_git(root / "feature", "checkout", "-q", "--detach", "HEAD")
+    setup_git(root / "other", "checkout", "-q", "feature")
+    reason = refused(["dispatch", str(dag), "A"])
+    assert f"free feature at {root / 'other'}" in reason
+    assert f"fix: git -C {root / 'feature'} checkout feature" not in reason
