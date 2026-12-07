@@ -1,7 +1,7 @@
 // The board's alerts: the Needs you count in the tab's title, the one desktop notification a new
 // permission request or a task that newly enters Needs you raises, and the owner's choice, kept in
 // localStorage. App runs `useAlerts` on every render as one of EFFECTS; it draws nothing itself.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { keep, kept } from "./state/kept.js";
 import { needsYou, waitsOnOwner } from "./state/selectors.js";
 import { dismissNotice, openDrawer, setAlerts, taskOf } from "./state/store.js";
@@ -13,13 +13,30 @@ const KEY = "av-board-alerts";
 const WAIT_MS = 2000;
 const TITLE = "Board";
 
-const granted = () => typeof Notification !== "undefined" && Notification.permission === "granted";
+/** The browser's say on notifications: "granted", "denied" or "default"; null where it has no API. */
+const permissionOf = () => (typeof Notification === "undefined" ? null : Notification.permission);
+const granted = () => permissionOf() === "granted";
 
 /** Read the owner's alert switch from localStorage: only "false" turns it off. */
 export const readAlerts = () => kept(KEY, (raw) => raw !== "false", true);
 
 /** One of App's effects: the alerts, run on every render with the store's state and dispatch. */
 export function useAlerts(state, dispatch) {
+  // The browser's permission can change while the page is open: an owner who allows the site
+  // again in the browser's settings makes the queued alerts live without a reload. The effect
+  // below reads the permission itself, so this only makes it run again when the answer may have
+  // changed.
+  const [heard, setHeard] = useState(0);
+  useEffect(() => {
+    const read = () => setHeard((n) => n + 1);
+    window.addEventListener("focus", read);
+    document.addEventListener("visibilitychange", read);
+    return () => {
+      window.removeEventListener("focus", read);
+      document.removeEventListener("visibilitychange", read);
+    };
+  }, []);
+
   useEffect(() => {
     keep(KEY, String(state.alerts));
   }, [state.alerts]);
@@ -148,5 +165,5 @@ export function useAlerts(state, dispatch) {
         if (!seen.has(uid) && !pending.current.has(uid) && !shown.current.has(uid)) arm(uid, null);
       }
     }
-  }, [state.alerts, state.notices, state.tasks, state.repos, dispatch]);
+  }, [state.alerts, heard, state.notices, state.tasks, state.repos, dispatch]);
 }

@@ -239,13 +239,23 @@ def test_alerts_off_stays_off(board_at, page, tmp_path):
 
 
 
-def test_denied_permission_is_explained(board_at_readonly, page, tmp_path):
+def test_alerts_denied_offers_reenable(board_at_readonly, page, tmp_path):
     _notifications(page, tmp_path, permission="denied")
-    page, seed = board_at_readonly()
+    page, _seed = board_at_readonly()
     wait_for(lambda: _in_page(page, "header-notify"), "the tool")
-    assert _js(page, "document.getElementById('header-notify').getAttribute('aria-disabled')") == "true"
+    # Denied is no dead end: the tool stays pressable, and its label says what blocks it.
+    assert _js(page, "document.getElementById('header-notify').getAttribute('aria-disabled')") is None
+    assert "Alerts blocked" in _tool_says(page, "header-notify")
     tip = _js(page, "document.getElementById('header-notify').ariaDescription") or ""
     assert "allow" in tip.lower() and "notification" in tip.lower() and "Chrome" in tip
+    # Its press opens the way back, with the denied reason and where to allow the site again.
+    page("click", "#header-notify")
+    wait_for(lambda: _in_page(page, "notify-denied"), "the denied explanation")
+    text = _js(page, "document.getElementById('notify-denied').textContent")
+    assert "allow" in text.lower() and "notification" in text.lower() and "Chrome" in text
+    # Allowed again in the browser's settings, the switch comes back when the page regains focus.
+    _js(page, "window.Notification.permission = 'granted'; window.dispatchEvent(new Event('focus'))")
+    wait_for(lambda: "Alerts on" in _tool_says(page, "header-notify"), "the switch back on")
 
 
 
@@ -416,17 +426,17 @@ def test_a_grant_redraws_the_tool(board_at, page, tmp_path):
 
 
 
-def test_a_refusal_shows_the_tool_unavailable(board_at, page, tmp_path):
+def test_a_refusal_offers_the_way_back(board_at, page, tmp_path):
     _notifications(page, tmp_path, permission="default", answer="denied")
     page, _seed = board_at(repos=1, tasks=0)
     wait_for(lambda: "Alerts off" in _tool_says(page, "header-notify"), "the tool to read off")
     page("click", "#header-notify")
     wait_for(lambda: _js(page, "window.Notification.requested") == 1, "the permission request")
-    wait_for(
-        lambda: _js(page, "document.getElementById('header-notify').getAttribute('aria-disabled')") == "true",
-        "the tool to show unavailable",
-        seconds=2,
-    )
+    wait_for(lambda: "Alerts blocked" in _tool_says(page, "header-notify"), "the tool to read blocked", seconds=2)
+    # A refused prompt leaves the path open: the press tells why, and reads the answer again later.
+    assert _js(page, "document.getElementById('header-notify').getAttribute('aria-disabled')") is None
+    page("click", "#header-notify")
+    wait_for(lambda: _in_page(page, "notify-denied"), "the denied explanation")
 
 
 

@@ -190,11 +190,17 @@ def test_a_tracker_finding_only_copies(seeded, board_at):
 
 
 
-def test_no_findings_hides_the_tool(board_at):
+def test_no_findings_keeps_the_tool_badged(board_at):
     page, _ = board_at(repos=1, tasks=0)
     wait_for(lambda: _state(page, "state.repos.length") == 1, "the board to load")
     assert _state(page, "state.repos[0].findings.length") == 0
-    assert not _in_page(page, "header-attention")
+    wait_for(lambda: _count(page) == "0", "the tool's zero count")
+    _open_panel(page)
+    assert "nothing to fix" in _panel(page).lower()
+    # The panel stays open on its empty state until the owner closes it.
+    assert _in_page(page, "attention-panel")
+    page("click", ".attention-close")
+    wait_for(lambda: not _in_page(page, "attention-panel"), "the panel to close")
 
 
 
@@ -376,7 +382,7 @@ def test_a_task_with_two_findings_loses_only_the_fixed(seeded, board_at):
 
 
 
-def test_the_panel_closes_when_the_last_finding_leaves(seeded, board_at):
+def test_the_panel_stays_open_when_the_last_finding_leaves(seeded, board_at):
     seed = seeded(repos=1, tasks=0)  # an empty board, so its one finding is the one made
     north = seed.repos[0]
     bead = _quiet(north)
@@ -385,18 +391,62 @@ def test_the_panel_closes_when_the_last_finding_leaves(seeded, board_at):
     wait_for(lambda: _count(page) == "1", "the one finding counted")
     assert _state(page, "state.repos[0].findings.length") == 1
     _open_panel(page)
+    _js(page, "document.querySelector('.attention-close').focus(); 1")
 
     snapshot = board.snapshot_path(board.page_path(north.project))
     text = snapshot.read_text()
-    page("click", f"#attention-{view['short']}-stale-claim-fix")
+    # A press without focusing the fix, so only the panel's own behaviour can move focus.
+    _js(page, f"document.getElementById('attention-{view['short']}-stale-claim-fix').click()")
     wait_for(lambda: north.tracker.bd.beads[bead]["status"] == "open", "the claim to be released")
     # The bead's status moves before the press's refresh writes the snapshot the collect keys on:
     # waiting for the file keeps the watch from the kept collect of before the press.
     wait_for(lambda: snapshot.read_text() != text, "the refresh's snapshot")
     board_stream.watched(north.project)  # the server's watch sees the snapshot move
-    wait_for(lambda: not _in_page(page, "attention-panel"), "the panel to close")
-    # Focus lands on the header's next tool, never on the page itself.
-    wait_for(lambda: _js(page, "document.activeElement.id") == "header-new-task", "focus on the next tool")
+    wait_for(lambda: _count(page) == "0", "the finding to leave")
+    # It stays open on its empty state, and focus stays where it was: no close, no teleport.
+    assert _in_page(page, "attention-panel")
+    assert "nothing to fix" in _panel(page).lower()
+    assert _js(page, "document.activeElement.className.includes('attention-close')")
+
+
+def test_attention_badged_no_focus_theft(board_at):
+    page, _ = board_at()
+    wait_for(lambda: _count(page) == str(_expected()), "the findings counted")
+    before = int(_count(page) or 0)
+    _open_panel(page)
+    _js(page, "document.querySelector('.attention-close').focus(); 1")
+
+    extra = {"uid": "north/new-finding", "rule": "missing-ticket", "what": "A new finding.", "command": "", "verb": ""}
+    _js(
+        page,
+        "window.__board.dispatch({type: 'repo', payload: {repo: (() => {"
+        "  const repo = window.__board.getState().repos[0];"
+        f"  return {{...repo, findings: [...repo.findings, {json.dumps(extra)}]}};"
+        "})()}})",
+    )
+    wait_for(lambda: _count(page) == str(before + 1), "the badge to follow the new finding")
+    # A finding arriving moves no focus and closes nothing: the count is read out in words instead.
+    assert _js(page, "document.activeElement.className.includes('attention-close')")
+    assert _in_page(page, "attention-panel")
+    said = _js(page, "document.getElementById('header-attention-status')?.textContent ?? ''")
+    assert str(before + 1) in said and "attention" in said
+
+
+def test_the_more_button_carries_the_attention_badge(board_at):
+    page, _ = board_at()
+    wait_for(lambda: _count(page) == str(_expected()), "the findings counted")
+    for _ in range(5):
+        page("click", "#zoom-in")
+    wait_for(lambda: _js(page, "document.getElementById('zoom-reset').textContent") == "150%", "the text at 150%")
+    wait_for(lambda: _in_page(page, "header-more"), "the secondary tools to fold into More")
+    # Folding the attention tool away does not hide its count: More carries the same badge.
+    more = _js(
+        page,
+        "(() => { const m = document.getElementById('header-more');"
+        "  return [m.dataset.count, Number(m.querySelector('.tool-count').textContent)]; })()",
+    )
+    assert more[0] == str(_expected())
+    assert more[1] == (_js(page, "Number(document.getElementById('header-more').dataset.urgent)") or int(more[0] or 0))
 
 
 
