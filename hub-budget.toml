@@ -31,5 +31,5 @@ hub = [
 
 dirs = [
 { path = "./", kind = "classified", readers = 509, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed; recounted 2026-12-07 after the impact_bare_slot unit's first record landed; recounted 2026-12-07 after the apply_prepush_guard unit's first record landed" }, # link-ok: entry names the listing it caps
-{ path = ":names", kind = "classified", readers = 108, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage and impact_bare_slot units' first records landed" }, # link-ok: entry names the listing it caps
+{ path = ":names", kind = "classified", readers = 109, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage and impact_bare_slot units' first records landed" }, # link-ok: entry names the listing it caps
 ]

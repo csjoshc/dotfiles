@@ -2,9 +2,9 @@
 """Put the protect-branches guard ahead of pre-commit in a repo's pre-push hook.
 
 pre-commit install regenerates .git/hooks/pre-push and drops the guard, so
-this reruns after every regeneration (onboard step 0g). It refuses a hook
-whose shape it does not recognise instead of guessing, backs the original
-up beside it, and renames a syntax-checked replacement over it.
+this reruns after every regeneration. It refuses a hook whose shape it does
+not recognise instead of guessing, backs the original up beside it, and
+renames a syntax-checked replacement over it.
 An already-integrated hook is a no-op.
 """
 
