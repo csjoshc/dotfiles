@@ -10,7 +10,12 @@ A unit that asks git what the checkout holds (`git ls-files`, `git status`) read
 file names is an input of that unit too. A `dir/` input's hash is of the names in the directory, so a file
 that is removed or renamed reruns the units that read it or a directory whose list of names it was in (a
 directory removed whole likewise reaches the units that read it, what was under it, or the list of names it
-was in); a new file reaches the same units the same way.
+was in); a new file reaches the same units the same way. A listing input reruns a unit only when its
+dependence on the listing is real (see `listing_sensitive`): a directory an import merely listed must not
+rerun its unit for an unrelated file, while a unit that opened nothing under the listing, the changed
+entry, every entry, or every file of the changed suffix still reruns. A record whose kept name list is
+gone stays sensitive, so an old record is never quietly taken as proving a unit is now independent of a
+listing it may have asserted over.
 Access times miss inputs outside the checkout (tool versions, the network, the clock), reads answered by
 a cache, and paths checked only with stat. Declare stat-only paths as described below.
 On macOS execve() of a file moves its directory's
@@ -122,6 +127,9 @@ CONFIG = "test-impact.toml"
 OLD = 946684800  # 2000-01-01: a read moves an access time that is older than the modification time
 NAMES = ":names"  # the input that stands for the list of file names, for a unit that read git's index
 KEPT = 8  # passing records kept per unit, so switching between branches does not rerun what passed there
+# A suffix class of one shared file (lib/caller_env.txt) is a file read, not an enumeration of its
+# suffix: below this size at record time, opening every file of a suffix proves no listing dependence.
+LISTING_SUFFIX_MIN = 2
 TRACE = 4  # previous clones could record a pass under a file mode they did not test
 SLOTS = 64  # slot numbers one checkout hands out at once; probing past this many held locks refuses
 BASE = "refs/test-impact/base"  # in a clone: the checkout's commit, under the commit of its uncommitted files
@@ -251,6 +259,8 @@ class Store:
         (self.kept / "records").mkdir(parents=True, exist_ok=True)
         (self.dir / ".metadata_never_index").touch()  # Spotlight reads what it indexes, which would count as a read
         self.gone: dict[tuple[str, str], list[str]] = {}
+        self.snapshots: dict[str, list[str]] = {}
+        self.listing_indexes: dict[str, dict[str, tuple[set[str], list[str], dict[str, list[str]]]]] = {}
         self.inputs: dict[str, list[str]] = config.get("inputs", {})
         # Files every unit reads just to start: a change is a rebuild, and the stamp unit is the one that reruns.
         stamp = config.get("stamp", {})
@@ -293,16 +303,26 @@ class Store:
             scratch.write_text(json.dumps(kept))
             scratch.replace(target)
 
+    def snapshot(self, record: dict) -> list[str] | None:
+        """The file names there were when this record passed, or None when that list is gone."""
+        key = record.get("names", "")
+        if not key:
+            return None
+        if key not in self.snapshots:
+            try:
+                self.snapshots[key] = [name for name in
+                                       (self.kept / "names" / key).read_text().split("\0") if name]
+            except OSError:
+                return None  # uncached: a list written later in this run must not stay invisible
+        return self.snapshots[key]
+
     def removed(self, record: dict, now: dict[str, str]) -> list[str]:
         """The files there were when this record passed that are gone now."""
         key = (record.get("names", ""), now[NAMES])
         if key not in self.gone:
-            try:
-                had = (self.kept / "names" / key[0]).read_text().split("\0")
-            except OSError:
-                # The list exists to name a removed file as the reason a `dir/` input changed; a list that
-                # is gone loses that naming, and the inputs alone still decide.
-                had = []
+            # The list exists to name a removed file as the reason a `dir/` input changed; a list that
+            # is gone loses that naming, and the inputs alone still decide.
+            had = self.snapshot(record) or []
             self.gone[key] = sorted(path for path in had if path and path not in now)
         return self.gone[key]
 
@@ -315,11 +335,227 @@ def holders(path: str) -> Iterator[str]:
         yield "/".join(parts[:depth]) + "/"
 
 
+def _file_suffix(path: str) -> str:
+    name = path.rsplit("/", 1)[-1]
+    return "." + name.rsplit(".", 1)[-1] if "." in name[1:] else ""
+
+
+class _ListingData(NamedTuple):
+    """One record judged against one tree: the file sets, and each set's per-directory index."""
+
+    opened_files: set[str]
+    opened_entries: dict[str, set[str]]
+    before_files: set[str]
+    current_files: set[str]
+    before_index: dict[str, tuple[set[str], list[str], dict[str, list[str]]]]
+    current_index: dict[str, tuple[set[str], list[str], dict[str, list[str]]]]
+
+
+def _directory_index(files: set[str]) -> dict[str, tuple[set[str], list[str], dict[str, list[str]]]]:
+    """Each directory key (as state() keys them) to its entries, immediate and recursive-by-suffix files."""
+    index: dict[str, tuple[set[str], list[str], dict[str, list[str]]]] = {}
+    for path in files:
+        suffix = _file_suffix(path)
+        parts = path.split("/")
+        for depth, entry in enumerate(parts):
+            folder = "/".join(parts[:depth]) + "/" if depth else "./"
+            entries, immediate, groups = index.setdefault(folder, (set(), [], {}))
+            entries.add(entry)
+            groups.setdefault(suffix, []).append(path)
+            if depth == len(parts) - 1:
+                immediate.append(path)
+    return index
+
+
+def _opened_entries(opened_files: set[str]) -> dict[str, set[str]]:
+    """Each directory key to the immediate entries of it that some opened file sits under."""
+    by_folder: dict[str, set[str]] = {}
+    for path in opened_files:
+        parts = path.split("/")
+        for depth, entry in enumerate(parts):
+            folder = "/".join(parts[:depth]) + "/" if depth else "./"
+            by_folder.setdefault(folder, set()).add(entry)
+    return by_folder
+
+
+def _cached_index(store: Store, key: str, files: set[str]) -> dict[str, tuple[set[str], list[str], dict[str, list[str]]]]:
+    """The directory index of a file list, reused across the units a scan judges against it.
+
+    Both keys used here are NAMES-style hashes of a whole file list, so a hit is the same list
+    by content, never a list a later tree merely resembles.
+    """
+    if not key:
+        return _directory_index(files)
+    index = store.listing_indexes.get(key)
+    if index is None:
+        index = store.listing_indexes[key] = _directory_index(files)
+    return index
+
+
+def _opened_group(opened_files: set[str], group: list[str]) -> bool:
+    """Whether a record-time suffix group of at least LISTING_SUFFIX_MIN files was opened in full."""
+    return bool(group) and len(group) >= LISTING_SUFFIX_MIN and all(path in opened_files for path in group)
+
+
+def _names_sensitive(data: _ListingData) -> bool:
+    changed = data.before_files ^ data.current_files
+    if not changed:
+        return False
+    if not data.opened_files or (data.before_files and data.before_files <= data.opened_files):
+        return True
+    groups = data.before_index.get("./", (set(), [], {}))[2]
+    return any(path in data.opened_files or _opened_group(data.opened_files, groups.get(_file_suffix(path), []))
+               for path in changed)
+
+
+def _listing_prefix(folder: str) -> str:
+    # Folders here are dir keys from state() or normalized by listing_sensitive: they end in '/'.
+    return "" if folder == "./" else folder
+
+
+def _excluded_subdirs(data: _ListingData, prefix: str, subdirs: set[str], suffix: str) -> set[str]:
+    """Record-time subdirs of this directory the unit entered for no file of `suffix`.
+
+    Entry is per suffix, not per subtree as a whole: windows_reach opened .sh files under
+    wezterm/tests/ yet no .lua there, and it is the .lua finder whose group is being reckoned.
+    """
+    entered = {path[len(prefix):].split("/", 1)[0] for path in data.opened_files
+               if path.startswith(prefix) and _file_suffix(path) == suffix}
+    return subdirs - entered
+
+
+def _subdir_sensitive(changed_entry: str, prefix: str, data: _ListingData) -> bool:
+    """Whether files changed beneath a new or gone subdir entry make its parent listing sensitive.
+
+    The entry itself was never opened and has no suffix, but a finder over every file of a suffix
+    in the whole tree below this directory must rerun when such a file arrives under a new subdir,
+    so the suffix groups here are reckoned recursively under the directory, not by immediate files.
+    Subtrees the unit never entered for that suffix are left out of the group: a finder that skips
+    wezterm/tests/ opened every .lua it ever looked at, and counting the skipped files against it
+    would make its sensitivity depend on files outside its own assertion.
+    """
+    entries, immediate, groups = data.before_index.get(prefix or "./", (set(), [], {}))
+    immediate_names = {path[len(prefix):] for path in immediate}
+    subdirs = entries - immediate_names
+    beneath = prefix + changed_entry + "/"
+    changed_files = [path for path in data.before_files ^ data.current_files if path.startswith(beneath)]
+    excluded_by_suffix: dict[str, set[str]] = {}
+    for path in changed_files:
+        if path in data.opened_files:
+            return True
+        excluded = excluded_by_suffix.setdefault(
+            _file_suffix(path), _excluded_subdirs(data, prefix, subdirs, _file_suffix(path)))
+        if path[len(prefix):].split("/", 1)[0] in excluded:
+            continue
+        group = [name for name in groups.get(_file_suffix(path), [])
+                 if name[len(prefix):].split("/", 1)[0] not in excluded]
+        if _opened_group(data.opened_files, group):
+            return True
+    return False
+
+
+def _changed_entry_sensitive(changed_entries: set[str], covered: set[str], data: _ListingData, prefix: str,
+                             before_immediate: list[str], current_immediate: list[str]) -> bool:
+    immediate_entries = ({path[len(prefix):] for path in before_immediate}
+                         | {path[len(prefix):] for path in current_immediate})
+    for changed_entry in changed_entries:
+        if changed_entry in covered:
+            return True
+        if changed_entry in immediate_entries:
+            group = [path for path in before_immediate if _file_suffix(path) == _file_suffix(changed_entry)]
+            if _opened_group(data.opened_files, group):
+                return True
+        elif _subdir_sensitive(changed_entry, prefix, data):
+            return True
+    return False
+
+
+def _dir_sensitive(folder: str, data: _ListingData) -> bool:
+    prefix = _listing_prefix(folder)
+    key = prefix or "./"
+    before_entries, before_immediate, _groups = data.before_index.get(key, (set(), [], {}))
+    current_entries, current_immediate, _now_groups = data.current_index.get(key, (set(), [], {}))
+    changed_entries = before_entries ^ current_entries
+    if not changed_entries:
+        return False
+    covered = data.opened_entries.get(key)
+    if not covered:
+        return True
+    if before_entries and before_entries <= covered:
+        return True
+    return _changed_entry_sensitive(changed_entries, covered, data, prefix, before_immediate, current_immediate)
+
+
+def _listing_sensitive_sets(folder: str, data: _ListingData) -> bool:
+    if folder == NAMES:
+        return _names_sensitive(data)
+    return _dir_sensitive(folder, data)
+
+
+def listing_sensitive(folder: str, opened: Iterable[str], before: Iterable[str], current: Iterable[str]) -> bool:
+    """Whether a changed listing should rerun the unit that recorded it.
+
+    A `dir/` listing holds the immediate entry names of its directory, so opened files map to their
+    immediate entry first (a subdir entry counts as opened when any file under it was opened) and
+    suffix groups then apply to immediate files only. `:names` is the root case with whole paths as
+    its entries: its list is every file path in the repo, so its suffix groups are repo-wide, and
+    grouping root-level files instead would make nearly every index reader sensitive to any addition.
+
+    Sensitive means the unit opened nothing under the listing (its assertion is about the listing
+    itself), opened a changed entry, opened every entry, or opened every file of the changed
+    entry's suffix group at record time, the group holding at least LISTING_SUFFIX_MIN files then.
+    Nothing else about the listing reruns it: an unrelated addition, or a deeper addition under an
+    entry whose name never changed, leaves it standing. A changed subdir entry is judged by the
+    files changed beneath it, their suffix groups reckoned recursively under the directory over
+    the subtrees the unit entered for that suffix, so a finder over every `.lua` outside
+    wezterm/tests/ reruns
+    for a new `.lua` in a new subdir beside them. Groups are judged at record time, never from
+    the tree now, which would let the very file that arrived make its own suffix class look
+    enumerated.
+
+    Accepted residual: a suffix class of one file confers nothing, so a globber that was its
+    directory's only reader of a suffix misses the first matching addition there, while a one-entry
+    directory still reruns because opening its only entry is opening every entry.
+    Accepted residual: `:names` misses most additions for a unit that asserted over the name list
+    while opening only unrelated files, because the snapshot cannot tell it from an incidental
+    index reader.
+    Accepted residual: a subtree the unit never entered for a suffix is invisible to its parent
+    listing for that suffix, so an addition inside it does not rerun the unit through that
+    listing (its own dir/ input may).
+    """
+    if folder != NAMES and folder != "./" and not folder.endswith("/"):
+        folder += "/"
+    opened_files, before_files, current_files = set(opened), set(before), set(current)
+    data = _ListingData(opened_files, _opened_entries(opened_files), before_files, current_files,
+                        _directory_index(before_files), _directory_index(current_files))
+    return _listing_sensitive_sets(folder, data)
+
+
+def _listing_data(store: Store, record: dict, before: list[str], now: dict[str, str]) -> _ListingData:
+    """The file sets and indexes one record's listings are judged with, built once for all of them."""
+    before_files = set(before)
+    current_files = {path for path in now if not path.endswith("/") and path != NAMES}
+    opened_files = {path for path in record["inputs"] if not path.endswith("/") and path != NAMES}
+    return _ListingData(opened_files, _opened_entries(opened_files), before_files, current_files,
+                        _cached_index(store, record.get("names", ""), before_files),
+                        _cached_index(store, now[NAMES], current_files))
+
+
 def changed(record: dict, now: dict[str, str], store: Store) -> list[str]:
     """The inputs that changed since this record passed, and — as the clearer reason — the files that went
     away from a directory it read, which is why that `dir/` input changed. A removed file reruns no unit
-    that read neither it nor a directory that held it."""
+    that read neither it nor a directory that held it.
+
+    A listing input (`dir/` or `:names`) that moved counts only when `listing_sensitive` says the
+    unit's hold on that listing was real; without the record's kept names snapshot it always counts,
+    so a record from before snapshots existed can never be read as independent of a listing.
+    """
     moved = {path for path, was in record["inputs"].items() if now.get(path) != was}
+    listings = {path for path in moved if path.endswith("/") or path == NAMES}
+    if listings and (before := store.snapshot(record)) is not None:
+        data = _listing_data(store, record, before, now)
+        moved = {path for path in moved
+                 if path not in listings or _listing_sensitive_sets(path, data)}
     why = [f"{path} (removed)" if path not in now else path for path in moved]
     if any(path.endswith("/") for path in moved):
         why += [f"{path} (removed)" for path in store.removed(record, now)
@@ -329,9 +565,12 @@ def changed(record: dict, now: dict[str, str], store: Store) -> list[str]:
 
 def stale(records: list[dict], now: dict[str, str], store: Store) -> list[str] | None:
     """None when a record still holds; else what changed for the newest record ([] for no record)."""
-    if any(not changed(record, now, store) for record in records):
+    if not records:
+        return []
+    newest = changed(records[0], now, store)
+    if not newest or any(not changed(record, now, store) for record in records[1:]):
         return None
-    return changed(records[0], now, store) if records else []
+    return newest
 
 
 def times_move(folder: Path) -> bool:
