@@ -48,9 +48,9 @@ class GitHookInteropTests(unittest.TestCase):
             linked = root / "linked checkout"
             windows_git("worktree", "add", "-q", str(linked), "wsl-push")
 
-            linux_lib = linked / "linux" / "lib"
-            linux_lib.mkdir(parents=True)
-            shutil.copy2(ROOT / "lib/platform/agents.sh", linux_lib / "agents.sh")  # link-ok: base package owns the platform library
+            platform_lib = linked / "lib" / "platform"
+            platform_lib.mkdir(parents=True)
+            shutil.copy2(ROOT / "lib/platform/agents.sh", platform_lib / "agents.sh")  # link-ok: base package owns the platform library
 
             hooks = repo / ".git" / "hooks"
             old_hook = (b'#!/bin/sh\n'

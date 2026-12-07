@@ -36,7 +36,7 @@ class GitHooksLive(unittest.TestCase):
                 git(root, 'init', '-q', str(repo))
                 git(repo, 'config', 'user.name', 'Test')
                 git(repo, 'config', 'user.email', 'test@example.invalid')
-                (repo / 'linux/lib').mkdir(parents=True)
+                (repo / 'lib/platform').mkdir(parents=True)
                 shutil.copyfile(ROOT / 'lib/platform/agents.sh', repo / 'lib/platform/agents.sh')  # link-ok: base package owns the platform library
                 shutil.copyfile(ROOT / '.pre-commit-config.yaml', repo / '.pre-commit-config.yaml')
                 git(repo, 'add', '.pre-commit-config.yaml')
