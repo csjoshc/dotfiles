@@ -6,7 +6,7 @@
 # Linux what ran and what could not. A module whose first lines carry `# live: linux-only (reason)`
 # also skips off Linux, and so does one that exits 0 with no test run or every test skipped: it
 # tested nothing. --strict fails on a skip.
-# Default dirs are wsl/tests (the installed agents) and linux/tests (the git-hook acceptance).
+# Default dirs are wsl/tests (the installed agents) and tests/git (the git-hook acceptance).
 # Usage: tests/live.sh [--strict] [dir ...]
 set -u
 strict=0 dirs=()
@@ -18,7 +18,7 @@ for arg in "$@"; do
   esac
 done
 root=$(cd "$(dirname "$0")/.." && pwd)
-(( ${#dirs[@]} )) || dirs=("$root/wsl/tests" "$root/linux/tests")
+(( ${#dirs[@]} )) || dirs=("$root/wsl/tests" "$root/tests/git")
 tools=(claude codex devin omp opencode treehouse tmux agent-browser)
 
 # The tools a module needs: its name prefix, plus any tool named as a string literal in it or in

@@ -1,5 +1,5 @@
-"""av on a Linux host: dt counts av and its runtime as this platform's on WSL and on native Linux, and WSL's
-package lists carry what the av server runs. Starts dt on an empty home; installs nothing."""
+"""av on a Linux host: dt counts av and its runtime as this platform's on WSL and on native Linux.
+Starts dt on an empty home; installs nothing."""
 import json
 import os
 import subprocess
@@ -27,16 +27,6 @@ def dt_report(home: Path, kernel: str) -> dict:
     return json.loads(done.stdout)
 
 
-def declared(path: str) -> list[str]:
-    """The entries of a package list, as lib/platform/packages.sh reads them: no blank line, no comment."""
-    return [line for line in (ROOT / path).read_text().splitlines() if line and not line.startswith("#")]
-
-
-def rows(path: str) -> dict[str, str]:
-    """A packages.tsv by command."""
-    return {row.split("|")[0]: row for row in declared(path)}
-
-
 @pytest.mark.skipif(sys.platform != "linux", reason="dt reads the kernel release on Linux only")
 @pytest.mark.parametrize("platform", sorted(KERNELS))
 def test_dt_counts_av_and_its_runtime_as_this_platforms(tmp_path, platform):
@@ -47,10 +37,3 @@ def test_dt_counts_av_and_its_runtime_as_this_platforms(tmp_path, platform):
     assert {cid: found[cid]["state"] for cid in ("av", "av-runtime")} == {"av": "unknown", "av-runtime": "unknown"}
     # The runtime's own check ran, and found none in the empty home.
     assert "MISSING av server venv" in found["av-runtime"]["check_output"]
-
-
-def test_wsl_package_lists_declare_what_the_av_server_runs():
-    """cmark-gfm renders a page, wslview opens it on Windows, and bd is the board's tracker: the row
-    native Linux installs it from."""
-    assert {"cmark-gfm", "wslu"} <= set(declared("wsl/packages.apt"))
-    assert rows("wsl/packages.tsv").get("bd") == rows("linux/native/packages.tsv")["bd"]

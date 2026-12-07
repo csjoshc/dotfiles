@@ -51,14 +51,14 @@ class PromptAppearanceTests(unittest.TestCase):
 
     def test_wsl_prompt_honors_default_and_local_state_directories(self):
         self.state.write_text("light\n")
-        self.assertEqual(self.prompt_config(shell="wsl/zshrc"), str(self.light))
+        self.assertEqual(self.prompt_config(shell="linux/zshrc"), str(self.light))
         overlay = self.home / '.zshrc.d'
         overlay.mkdir()
         (overlay / 'state.zsh').write_text('export XDG_STATE_HOME="$HOME/custom-state"\n')
         state = self.home / 'custom-state/dotfiles/appearance'
         state.parent.mkdir(parents=True)
         state.write_text('light\n')
-        self.assertEqual(self.prompt_config(shell="wsl/zshrc"), str(self.light))
+        self.assertEqual(self.prompt_config(shell="linux/zshrc"), str(self.light))
 
 #     @pytest.mark.slow
     def test_the_copy_follows_edits_to_the_config(self):

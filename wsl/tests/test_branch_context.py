@@ -48,7 +48,7 @@ sleep 120
 '''
         self.tmux('respawn-pane', '-k', '-t', self.pane, '-c', str(repo),
                   'env', 'HOME=' + str(self.root), 'PATH=' + str(tools) + ':/usr/bin:/bin',
-                  'zsh', '-dfc', script, 'test', str(ROOT / 'wsl/zshrc'), str(report), str(done))
+                  'zsh', '-dfc', script, 'test', str(ROOT / 'linux/zshrc'), str(report), str(done))
         deadline = time.monotonic() + 8
         while not done.exists() and time.monotonic() < deadline:
             time.sleep(.02)

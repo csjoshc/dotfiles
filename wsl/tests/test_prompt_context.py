@@ -38,7 +38,7 @@ class PromptContextTests(unittest.TestCase):
                   '_bootstrap_pane_context')
         for updates in ({'TMUX': ''}, {'TMUX': '/tmp/absent-bootstrap-server,1,0', 'TMUX_PANE': '%999999'}):
             with self.subTest(updates=updates):
-                result = subprocess.run(['zsh', '-dfc', script, 'test', str(ROOT / 'wsl/zshrc')],
+                result = subprocess.run(['zsh', '-dfc', script, 'test', str(ROOT / 'linux/zshrc')],
                                         cwd=self.home, env=dict(self.env, **updates),
                                         capture_output=True, timeout=15)
                 self.assertEqual(result.returncode, 0, result.stderr)

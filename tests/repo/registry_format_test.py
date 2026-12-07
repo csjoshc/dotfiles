@@ -44,9 +44,10 @@ LINK_TABLES = ("SHARED_LINKS", "MAC_LINKS", "WSL_LINKS")
 
 
 def link_table(name: str) -> list[list[str]]:
-    """One table in links.sh as written: [source, target] rows, $HOME left unexpanded."""
-    block = re.search(rf"^{name}=\(\n(.*?)^\)$", (REPO / "links.sh").read_text(), re.M | re.S)
-    assert block, f"{name}=( ... ) not found in links.sh"
+    """One table as written in the file that owns it: [source, target] rows, $HOME left unexpanded."""
+    owner = "wsl/links_tables.sh" if name == "WSL_LINKS" else "utils/lib/links_tables.sh"
+    block = re.search(rf"^{name}=\(\n(.*?)^\)$", (REPO / owner).read_text(), re.M | re.S)
+    assert block, f"{name}=( ... ) not found in {owner}"
     return [p for line in block[1].splitlines() if (p := shlex.split(line, comments=True))]
 
 

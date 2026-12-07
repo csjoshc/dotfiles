@@ -53,5 +53,5 @@ def test_merge_key_never_prompts_and_pauses_only_on_failure(config: dict):
 
 @pytest.mark.slow
 def test_the_config_is_linked_on_the_mac():
-    links = (REPO / "links.sh").read_text()  # link-ok: the link tables are root-owned data
+    links = (REPO / "utils/lib/links_tables.sh").read_text()  # link-ok: the link tables are root-owned data
     assert 'config/gh-dash/config.yml   "$HOME/.config/gh-dash/config.yml"' in links

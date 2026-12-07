@@ -261,7 +261,7 @@ def test_a_paste_goes_in_as_copied_when_the_filter_fails(tmp_path):
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("shell", ["zsh/zshrc", "wsl/zshrc"])
+@pytest.mark.parametrize("shell", ["zsh/zshrc", "linux/zshrc"])
 def test_both_shells_load_the_widget(shell, tmp_path):
     probe = (f'source "{REPO}/{shell}"\n'
              'widget=$widgets[bracketed-paste]\n'

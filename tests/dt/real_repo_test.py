@@ -384,7 +384,7 @@ class RealRepoTests(unittest.TestCase):
 
     def test_dt_installs_its_own_name_and_fix_links_leaves_it_alone(self):
         link = self.home / ".local/bin/dt"
-        # dt is not a links.sh row: naming it there made links -> dt, half of the utils cycle.
+        # dt is not a links_tables.sh row: naming it there made links -> dt, half of the utils cycle.
         self.assertFalse(os.path.lexists(link), "admin.sh fix-links still links dt; dt owns its installed name")
         self.restrict("omp")
         recorded = self.dt("up", "--record")

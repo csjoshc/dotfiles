@@ -11,7 +11,7 @@
    "owns": [
     "av/**"
    ],
-   "check": "platform-links",
+   "check": "base-links",
    "apply": null,
    "activate": {
     "kind": "none",

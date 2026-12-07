@@ -6,13 +6,16 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CC_RULES_SRC=$REPO/config/cc-safety-net/rules  # link-ok: the caller names the files the base libraries install
 VAULT_IGNORE_SRC=$REPO/obsidian/vault.gitignore  # link-ok: the caller names the files the base libraries install
+# shellcheck disable=SC2034  # read by lib/platform/packs.sh and lib/platform/shell.sh
 PACKS_LIB=$REPO/utils/lib/packs.sh  # link-ok: the caller names the files the base libraries install
+# shellcheck disable=SC2034  # read by lib/platform/shell.sh
 GITCONFIG_SRC=$REPO/git/gitconfig  # link-ok: the caller names the files the base libraries install
 # shellcheck disable=SC2034  # read by lib/shell/common.sh  # link-ok: base package owns the shared shell library
 STAMP=none DRY=0
 . "$REPO/lib/shell/common.sh"
+# On Linux the platform layer owns PACK_PLATFORM=linux, so packs_status scans the Linux drop-ins.
 if [[ $(uname -s) == Linux ]]; then
-  . "$REPO/linux/wsl/packs.sh"
+  . "$REPO/lib/platform/packs.sh"  # link-ok: base package owns the platform library
 else
   . "$REPO/utils/lib/packs.sh"
 fi
@@ -40,55 +43,13 @@ mcp_scoped_configs() {
 . "$REPO/utils/lib/links.sh"
 . "$REPO/utils/lib/status.sh"
 
-names="base-links linux-base linux-host linux-paseo linux-paseo-installed linux-rex linux-rex-installed linux-tailscale linux-tailscale-installed linux-watchdog linux-watchdog-installed linux-deadman linux-deadman-installed wsl-base wsl-packages wezterm-shadow brew brew-shadow wezterm-build omp local-llm local-llm-installed rex rex-installed guard mwg gh-guard defaults packs vaults secrets skills app <bundle> login-home platform-links"
+names="base-links wezterm-shadow brew brew-shadow wezterm-build omp local-llm local-llm-installed rex rex-installed guard mwg gh-guard defaults packs vaults secrets skills app <bundle> login-home"
 usage() { echo "usage: utils/lib/check.sh <$names>" >&2; exit 2; }
 [[ $# -ge 1 ]] || usage
 
-# platform-links is one name for the platform's own links check, so a component that lists every
-# platform drifts on its links wherever it runs. It adds no list of its own.
-if [[ $1 == platform-links ]]; then
-  case $(uname -s) in
-    Darwin) set -- base-links ;;
-    Linux)
-      case $(uname -r | tr '[:upper:]' '[:lower:]') in
-        *microsoft* | *wsl*) set -- wsl-base ;;
-        *) set -- linux-base ;;
-      esac
-      ;;
-    *) echo "check.sh: no links check on $(uname -s)" >&2; exit 2 ;;
-  esac
-fi
 
 case $1 in
   base-links) base_links_status ;;
-  linux-base|linux-host|linux-paseo|linux-paseo-installed|linux-rex|linux-rex-installed|linux-tailscale|linux-tailscale-installed|linux-watchdog|linux-watchdog-installed|linux-deadman|linux-deadman-installed)
-    . "$REPO/linux/native/config.sh"
-    case $1 in
-      linux-base) native_linux_status ;;
-      linux-host) native_host_status ;;
-      linux-paseo) native_paseo_status ;;
-      linux-paseo-installed) native_paseo_installed ;;
-      linux-rex) native_rex_status ;;
-      linux-rex-installed) linux_command rex ;;
-      linux-tailscale) native_tailscale_status ;;
-      linux-tailscale-installed) linux_command tailscale ;;
-      linux-watchdog) native_watchdog_status ;;
-      linux-watchdog-installed) native_watchdog_installed ;;
-      linux-deadman) native_deadman_status ;;
-      linux-deadman-installed) native_deadman_installed ;;
-    esac
-    ;;
-  wsl-base)
-    . "$REPO/linux/wsl/shell.sh"
-    failed=0
-    wsl_shell_status || failed=1
-    wsl_default_shell_status || failed=1
-    exit "$failed"
-    ;;
-  wsl-packages)
-    . "$REPO/linux/wsl/packages.sh"
-    wsl_status_packages
-    ;;
   wezterm-shadow) wezterm_shadow_status ;;
   brew) brew_bundle_status ;;
   brew-shadow) brew_shadow_status ;;
@@ -101,15 +62,15 @@ case $1 in
   guard)
     # Native Windows checks enter WSL without loading the login shell's Node provider.
     if [[ $(uname -s) == Linux ]]; then
-      . "$REPO/linux/wsl/packages.sh"
-      wsl_runtime_path
+      . "$REPO/lib/platform/packages.sh"  # link-ok: base package owns the platform library
+      linux_runtime_path
     fi
     guard_status
     ;;
   mwg)
     if [[ $(uname -s) == Linux ]]; then
-      . "$REPO/linux/wsl/packages.sh"
-      wsl_runtime_path
+      . "$REPO/lib/platform/packages.sh"  # link-ok: base package owns the platform library
+      linux_runtime_path
     fi
     mwg_status
     ;;

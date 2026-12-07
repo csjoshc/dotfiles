@@ -425,7 +425,7 @@ It checks no JSON, so it would run beside the Python checker, not replace it, an
 Either tool is one more thing to install and keep at one version on three platforms: a Brewfile line on macOS, and on WSL and native Ubuntu a new upstream tool in `linux/lib/packages.sh` for x86_64 and arm64, or an npm install.
 npm lists nine stable Biome versions and six of Oxlint in the 31 days before the trial, so an unpinned Homebrew copy and a pinned Linux copy drift apart.
 The runtime tests also reach the shipped JavaScript: `test-impact readers` names, for each of the 15 checked files, at least one test unit beyond the seven that read the whole tree, and the ones spot-checked start Node.
-That is a second net, not a gate: for `wsl/claude-status/hooks/register.js` those units are all in the wsl suite, which `tests/run.sh --fast` leaves out.
+That is a second net, not a gate: for `linux/wsl/claude-status/hooks/register.js` those units are all in the wsl suite, which `tests/run.sh --fast` leaves out.
 
 Strongest case for: TypeScript.
 Nothing parses the 13 `.ts` files today: `node --check` on Node 24.22.2 does not strip types and rejected 10 of them.

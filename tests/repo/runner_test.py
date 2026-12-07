@@ -284,7 +284,8 @@ def test_wsl_runner_runs_parallel_pytest_then_every_ubuntu_check(wsl_runner, che
         ["python3", ["-B", "-I", "tests/terminal/tmux_conf_test.py"]],
         ["uv", ["run", "-q", "--", "python", "-B", "tests/dt/dt_platform_test.py", "-v"]],
         ["uv", ["run", "-q", "--", "python", "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider",
-                "tests/bootstrap/commit_msg_guard_test.py", "tests/bootstrap/link_helpers_test.py", "tests/git"]],
+                "tests/bootstrap/commit_msg_guard_test.py", "tests/bootstrap/link_helpers_test.py",
+                "tests/bootstrap/linux_entry_test.py", "tests/bootstrap/linux_entrypoint_test.py", "tests/git"]],
         ["python3", ["-B", "-I", "tests/bootstrap/notes_store_test.py"]],
     ] if shared else []
     assert [[c[0], c[1]] for c in calls[1:]] == [

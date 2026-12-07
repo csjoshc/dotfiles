@@ -402,7 +402,7 @@ class TmuxShortcutTests(unittest.TestCase):
         self.tmux('set-option', '-p', '-t', neighbor, '@bootstrap_repo_label', 'keep neighbor')
         self.tmux('set-option', '-p', '-t', self.pane, '@bootstrap_agent', 'processing')
         self.tmux('respawn-pane', '-k', '-t', self.pane, '-c', str(self.repo), 'zsh', '-df')
-        os.write(self.master, ('source ' + shlex.quote(str(ROOT / 'wsl/zshrc')) + '\r').encode())
+        os.write(self.master, ('source ' + shlex.quote(str(ROOT / 'linux/zshrc')) + '\r').encode())
         branch = subprocess.check_output(['git', '-C', str(self.repo), 'branch', '--show-current'], text=True).strip()
         def label():
             return self.tmux('show-options', '-pqv', '-t', self.pane, '@bootstrap_repo_label').stdout.strip()

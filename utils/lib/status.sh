@@ -1,15 +1,27 @@
 # shellcheck shell=bash
 # Shared predicates (MACOS_DEFAULTS, login_home) plus the read-only drift
 # checks dispatched by utils/lib/check.sh for dt. Each *_status prints only problem lines and returns 1 on drift.
-# Needs REPO, BASE_LINKS and abs_src (utils/lib/links.sh) and link_target_matches.
+# Needs REPO, BASE_LINKS, MAC_LINKS and abs_src (utils/lib/links.sh) and link_target_matches.
 
 # Reports each base link that is not a live link to its source: one problem line per link, nothing
 # when all is well. Returns 1 if any problem was found.
 base_links_status() {
-  local i src dst bad=0
-  for (( i = 0; i < ${#BASE_LINKS[@]}; i += 2 )); do
-    abs_src "${BASE_LINKS[i]}"
-    src=$REPLY dst=${BASE_LINKS[i + 1]}
+  local i j src dst bad=0 links=("${BASE_LINKS[@]}")
+  # MAC_LINKS are installed on the Mac only; elsewhere drop just those rows from the caller's
+  # list, so a native caller's extra links (gh, zshrc) are still checked.
+  if [[ $(uname -s) != Darwin ]]; then
+    local kept=()
+    for (( i = 0; i < ${#links[@]}; i += 2 )); do
+      for (( j = 0; j < ${#MAC_LINKS[@]}; j += 2 )); do
+        if [[ ${links[i]} == "${MAC_LINKS[j]}" && ${links[i + 1]} == "${MAC_LINKS[j + 1]}" ]]; then continue 2; fi
+      done
+      kept+=("${links[i]}" "${links[i + 1]}")
+    done
+    links=("${kept[@]}")
+  fi
+  for (( i = 0; i < ${#links[@]}; i += 2 )); do
+    abs_src "${links[i]}"
+    src=$REPLY dst=${links[i + 1]}
     if [[ -L $dst ]] && link_target_matches "$dst" "$src" && [[ -e $dst ]]; then continue; fi
     bad=$((bad + 1))
     if [[ -L $dst ]] && link_target_matches "$dst" "$src"; then echo "BROKEN   $dst -> $src (source missing)"

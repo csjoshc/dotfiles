@@ -46,13 +46,13 @@ class OpenFileTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('wslpath'), 'requires real WSL wslpath')
     def test_windows_drive_path_uses_real_wslpath_before_editor_dispatch(self):
-        windows = subprocess.check_output(['wslpath', '-w', str(ROOT / 'wsl/zshrc')], text=True).strip()
+        windows = subprocess.check_output(['wslpath', '-w', str(ROOT / 'linux/zshrc')], text=True).strip()
         if windows.startswith('\\\\'):
             self.env['WSL_DISTRO_NAME'] = os.environ['WSL_DISTRO_NAME']
         result = self.run_open(windows + ':7')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(self.log.read_text()),
-                         ['--remote', 'wsl+' + self.env['WSL_DISTRO_NAME'], '--goto', str(ROOT / 'wsl/zshrc') + ':7'])
+                         ['--remote', 'wsl+' + self.env['WSL_DISTRO_NAME'], '--goto', str(ROOT / 'linux/zshrc') + ':7'])
 
     def test_windows_drive_path_resolves_through_the_windows_adapter(self):
         target = (self.root / 'src' / 'main.py').resolve()

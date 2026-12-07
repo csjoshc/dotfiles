@@ -7,7 +7,10 @@
     "wsl"
    ],
    "owns": [],
-   "check": "wsl-packages",
+   "check": [
+    "linux/check.sh",
+    "wsl-packages"
+   ],
    "activate": {
     "kind": "none",
     "safe": true,

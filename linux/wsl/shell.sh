@@ -2,10 +2,11 @@
 # Caller provides REPO, DRY, STAMP, INCOMPLETE and lib/shell/common.sh.
 . "$REPO/lib/platform/shell.sh"  # link-ok: base package owns the platform library
 . "$REPO/utils/lib/links.sh"
+. "$REPO/wsl/links_tables.sh"  # link-ok: wsl owns the install rows its shell layer links
 wsl_default_shell_status() { linux_default_shell_status "$@"; }
 wsl_default_shell() { linux_default_shell "$@"; }
 wsl_git_setup() { linux_git_setup; }
-# The WSL list: the shared rows and the WSL-only ones from the root links.sh tables (through utils/lib/links.sh), sources made absolute.
+# The WSL list: the shared rows and the WSL-only ones from the WSL tables (wsl/links_tables.sh) and the shared ones (utils/lib/links.sh), sources made absolute.
 wsl_base_links() {
   local i rows=("${SHARED_LINKS[@]}" "${WSL_LINKS[@]}")
   WSL_BASE_LINKS=()

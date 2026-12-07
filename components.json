@@ -109,10 +109,11 @@
     "lib/tmux/base.conf",
     "lib/tmux/theme-dark.conf",
     "lib/tmux/theme-light.conf",
-    "links.sh",
+    "linux/check.sh",
     "linux/wsl/**",
     "theme/palette.json",
     "utils/lib/links.sh",
+    "utils/lib/links_tables.sh",
     "utils/tools/dt.py",
     "utils/tools/dt_admin.py",
     "utils/tools/dt_core.py",
@@ -123,10 +124,12 @@
     "wsl/*.py",
     "wsl/omp/**",
     "wsl/opencode/**",
-    "wsl/zshrc",
     "zsh/starship.toml"
    ],
-   "check": "wsl-base",
+   "check": [
+    "linux/check.sh",
+    "wsl-base"
+   ],
    "apply": [
     "bash",
     "bootstrap-wsl.sh",

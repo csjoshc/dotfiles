@@ -107,7 +107,7 @@ exec python3 -c 'import os, sys; print("0:%o" % (os.stat(sys.argv[1]).st_mode & 
 ''')
 
     def run(self, name: str) -> subprocess.CompletedProcess[str]:
-        return run_check(REPO / "utils/lib/check.sh", self.home, name, env=self.env())
+        return run_check(REPO / "linux/check.sh", self.home, name, env=self.env())
 
 
 @pytest.fixture
@@ -404,7 +404,7 @@ def test_rows_are_not_installed_without_their_commands(host: Host) -> None:
         (host.bin / name).symlink_to(executable)
     env = {**host.env(), "PATH": str(host.bin)}
     for service in ("tailscale", "rex"):
-        result = run_check(REPO / "utils/lib/check.sh", host.home, f"linux-{service}-installed", env=env)
+        result = run_check(REPO / "linux/check.sh", host.home, f"linux-{service}-installed", env=env)
         assert (result.returncode, result.stdout, result.stderr) == (1, "", "")
 
 

@@ -30,11 +30,11 @@ DRIFTED = {
 
 def base_link_count() -> int:
     """Entries in BASE_LINKS (SHARED_LINKS then MAC_LINKS), so adding a link does not break the counts below."""
-    text = (REPO / "links.sh").read_text()
+    text = (REPO / "utils/lib/links_tables.sh").read_text()
     count = 0
     for name in ("SHARED_LINKS", "MAC_LINKS"):
         table = re.search(rf"^{name}=\(\n(.*?)^\)", text, re.MULTILINE | re.DOTALL)
-        assert table, f"{name} not found in links.sh"
+        assert table, f"{name} not found in links_tables.sh"
         count += len(re.findall(r"^  [^#]", table.group(1), re.MULTILINE))
     return count
 

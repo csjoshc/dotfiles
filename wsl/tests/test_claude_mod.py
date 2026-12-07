@@ -11,7 +11,7 @@ from unittest.mock import patch
 import node_support
 
 ROOT = Path(__file__).resolve().parents[2]
-INSTALL = ROOT / 'wsl/claude-status/install.py'
+INSTALL = ROOT / 'linux/wsl/claude-status/install.py'
 IDENTIFIER = 'bootstrap-status@bootstrap-local'
 VERSION = json.loads((INSTALL.parent / '.claude-plugin/plugin.json').read_text())['version']
 
@@ -132,7 +132,7 @@ for (const event of [
     ? [['/private/home with spaces/.local/bin/bootstrap-notify','clear']] : []);
 }
 '''
-        env = dict(os.environ, TEST_MODULE=(ROOT / 'wsl/claude-status/hooks/register.js').as_uri())
+        env = dict(os.environ, TEST_MODULE=(ROOT / 'linux/wsl/claude-status/hooks/register.js').as_uri())
         result = subprocess.run([node, '--input-type=module', '-e', script], env=env,
                                 capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

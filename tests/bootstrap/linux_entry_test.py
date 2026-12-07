@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "linux/tests/fixtures"))
 import mwg_stub  # noqa: E402
 
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="bootstrap-wsl.sh needs a Linux host")
+
 
 class ConfigTests(unittest.TestCase):
     def setUp(self):
