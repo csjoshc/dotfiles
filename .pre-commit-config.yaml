@@ -69,6 +69,17 @@ repos:
         entry: python -B lib/tools/coupling.py --staged
         language: python
         pass_filenames: false
+      - id: import-closure
+        name: import closure (no test tree reaches more of the package than at HEAD)
+        # Each test tree's import closure into the package, by AST: a tree may not grow it in this
+        # commit. The base is HEAD, as coupling --staged judges against HEAD, so a branch's existing
+        # state does not fail every later commit. There is deliberately no pre-push hook against
+        # origin/main yet: the measure is an absolute per-tree count, so any stack whose parent
+        # refactors grew closures is red until it merges, and a gate that blocks its own
+        # introduction cannot land. Add it after the stack lands; the tool's --base takes it.
+        entry: python -B lib/tools/import_closure.py --staged --base HEAD  # link-ok: base package owns the repository tooling
+        language: python
+        pass_filenames: false
       - id: shellcheck
         name: shellcheck
         # Warning tier; .shellcheckrc disables the two test idioms it would otherwise flag.
@@ -120,6 +131,7 @@ repos:
         always_run: true
         pass_filenames: false
         verbose: true
+
       - id: suite-budget
         name: suite budget (commented-out tests)
         # Greps the tracked tests and compares with suite-budget.toml, so a suite cannot fit
