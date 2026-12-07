@@ -41,6 +41,7 @@ export const initialState = (fromUrl = {}) => ({
   graphWidth: 0, // measured clientWidth of the Graph view; 0 when not mounted
   filters: { state: "", repo: "", epic: "", agent: "", time: "" }, // "" filters nothing
   query: "",
+  filterContext: null, // {filters, query} before Needs you, put back by one press; null when none
   selected: null, // a uid
   hovered: null, // a uid
   drawer: null, // {uid, part}: part is the drawer part to scroll to, or null
@@ -122,6 +123,25 @@ function snapshotInto(state, payload) {
   return { ...state, repos, tasks, epics, rules, filters, index, ...gone, refusals };
 }
 
+// A filter or search typed by hand is a new context: the one Needs you kept is no longer what to restore.
+const filtering = (state, { field, value }) =>
+  state.filters[field] === value
+    ? state
+    : { ...state, filters: { ...state.filters, [field]: value }, filterContext: null };
+const querying = (state, query) => (state.query === query ? state : { ...state, query, filterContext: null });
+
+// The Needs you press layers its state filter on what is chosen and keeps that context; Restore puts
+// the filters and text back in one press, once.
+function context(state, back) {
+  if (back) {
+    if (!state.filterContext) return state;
+    const { filters, query } = state.filterContext;
+    return { ...state, filters, query, filterContext: null };
+  }
+  const filterContext = state.filterContext ?? { filters: state.filters, query: state.query };
+  return { ...state, filterContext, filters: { ...state.filters, state: "needs_you" } };
+}
+
 function reducer(state, action) {
   switch (action.type) {
     case "snapshot":
@@ -182,10 +202,11 @@ function reducer(state, action) {
     case "setGraphWidth":
       return put(state, "graphWidth", action.width);
     case "setFilter":
-      if (state.filters[action.field] === action.value) return state;
-      return { ...state, filters: { ...state.filters, [action.field]: action.value } };
+      return filtering(state, action);
     case "setQuery":
-      return put(state, "query", action.query);
+      return querying(state, action.query);
+    case "filterContext":
+      return context(state, action.back);
     case "select":
       return put(state, "selected", action.uid);
     case "hover":
@@ -270,6 +291,10 @@ export const setGraphWidth = (width) => ({ type: "setGraphWidth", width });
 // `field` is state, repo, epic, agent or time, and "" clears it.
 export const setFilter = (field, value) => ({ type: "setFilter", field, value });
 export const setQuery = (query) => ({ type: "setQuery", query });
+// Needs you on top of the current filters, and back to them: the header tool's press and the
+// filter bar's Restore.
+export const layerNeedsYou = () => ({ type: "filterContext", back: false });
+export const restoreFilters = () => ({ type: "filterContext", back: true });
 export const select = (uid) => ({ type: "select", uid });
 export const hover = (uid) => ({ type: "hover", uid });
 export const openDrawer = (uid, part) => ({ type: "openDrawer", uid, part });

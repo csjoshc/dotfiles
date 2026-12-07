@@ -69,6 +69,37 @@ def visible(page: Any, element_id: str) -> bool:
     return bool(js(page, f"!!document.getElementById({json.dumps(element_id)})?.checkVisibility()"))
 
 
+def loaded(page: Any, tasks: list[dict]) -> None:
+    """Wait for a card for every task that draws one: Done starts folded - open each folded column
+    head - and a column longer than the virtualising count draws only the cards in view, so its
+    first card is enough for it."""
+    counts: dict[str, int] = {}
+    for view in tasks:
+        counts[view["column"]] = counts.get(view["column"], 0) + 1
+    want = sorted(
+        f"card-{v['short']}"
+        for v in tasks
+        if counts[v["column"]] <= 100 and (v["column"] != "done" or board_seed.recent(v))
+    )
+    firsts: dict[str, str] = {}
+    for view in tasks:
+        if counts[view["column"]] > 100:
+            firsts.setdefault(view["column"], f"card-{view['short']}")
+
+    for fold in js(
+        page,
+        "[...document.querySelectorAll('.col-fold[aria-expanded=\"false\"]')].map((el) => el.id)",
+    ):
+        js(page, f"document.getElementById({json.dumps(fold)}).click()")
+    wanted = json.dumps(sorted([*want, *firsts.values()]))
+    until(
+        page,
+        f"{wanted}.every((id) => document.getElementById(id)?.checkVisibility())",
+        "a card for every task",
+        seconds=30,
+    )
+
+
 def text_of(page: Any, element_id: str) -> str:
     """The `textContent` of `element_id`, or `''` when absent."""
     return str(js(page, f"document.getElementById({json.dumps(element_id)})?.textContent ?? ''"))

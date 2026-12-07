@@ -3,13 +3,13 @@
 // quick-add in each lane, a selection bar while the selected task has prerequisites or dependents (in
 // the page's foot slot, `foot`, below the scrolling view), a welcome line on a board with no task yet,
 // a warning for each shown repo the board cannot read, and a no-match line when the filter leaves
-// nothing. Finished and idle epics start folded; each lane's fold is kept in localStorage.
+// nothing, with its totals and a press that clears the filter. Finished and idle epics start folded; each lane's fold is kept in localStorage.
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { createTask } from "../actions.js";
 import { severalRepos, shortId } from "../state/names.js";
 import { NONE, busyEpics, columns, laneOpened, lanes, related, shownRepos } from "../state/selectors.js";
-import { saveFolds, select, setFolds, taskOf } from "../state/store.js";
+import { saveFolds, select, setFolds, setFilter, setQuery, taskOf } from "../state/store.js";
 import { ColumnHeads, Lane, drawnOf } from "./Lane.jsx";
 import "./BoardView.css";
 import "./BoardCards.css";
@@ -109,6 +109,12 @@ function QuickAdd({ id, repo, parent, label, repos, focus = false }) {
       )}
     </div>
   );
+}
+
+// The filter's way out: every facet and the search text emptied at once.
+function clearFilters(filters, dispatch) {
+  for (const field of Object.keys(filters)) dispatch(setFilter(field, ""));
+  dispatch(setQuery(""));
 }
 
 function SelectionBar({ task, chain, dispatch }) {
@@ -314,6 +320,12 @@ export function BoardView({ state, dispatch, tasks, now, foot = null }) {
       {tasks.length === 0 && all.length > 0 && (
         <p id="board-no-match" className="board-state">
           No task matches the filter.
+          <span id="board-no-match-totals" aria-live="polite">
+            {tasks.length} of {all.length} tasks
+          </span>
+          <button type="button" id="board-no-match-clear" onClick={() => clearFilters(filters, dispatch)}>
+            Clear filters
+          </button>
         </p>
       )}
       {bar && (foot ? createPortal(bar, foot) : bar)}
