@@ -244,7 +244,7 @@ export function Drawer({ state, dispatch, tasks, now }) {
         </section>
         {!quiet.description && <DrawerDescription root={root} data={data} failed={failed} onRetry={fetchDetail} />}
         {(data ? Boolean(data.ticket) : task.ticket) && (
-          <DrawerTicket root={root} data={data} failed={failed} doc={doc} onOpenDoc={openDoc} />
+          <DrawerTicket root={root} data={data} failed={failed} doc={doc} onOpenDoc={openDoc} onRetry={fetchDetail} />
         )}
         <DrawerFields root={root} state={state} dispatch={dispatch} task={task} data={data} draft={draft} />
         {!quiet.activity && (
@@ -253,7 +253,7 @@ export function Drawer({ state, dispatch, tasks, now }) {
             <ActivityFeed {...part} />
           </section>
         )}
-        {!quiet.history && <DrawerHistory root={root} data={data} failed={failed} />}
+        {!quiet.history && <DrawerHistory root={root} data={data} failed={failed} onRetry={fetchDetail} />}
         <DrawerEmpties root={root} quiet={quiet} part={part} />
       </div>
       {!quiet.reply && (
