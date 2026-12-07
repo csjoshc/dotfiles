@@ -154,25 +154,6 @@ def link_modes(root: Path, *args: str) -> set[str]:
     return {entry.split("\t", 1)[1] for entry in out.split("\0") if entry.split(" ", 1)[0] == "120000"}
 
 
-def tree_texts(root: Path, repo: Checkout, ref: str) -> dict[str, str | None]:
-    """The text of each readable file of `repo`, the tree of commit `ref`, in one git call; None for a link.
-
-    Measuring the graph before a change read every file of it once, which cost 10.8 s of a 13.6 s run over
-    WSL's /mnt/c: the filesystem, not the parsing, was the cost.
-    """
-    links = link_modes(root, "ls-tree", "-r", "-z", ref)
-    names = [path for path in repo.files if readable(path) and path not in links]
-    found = blobs(root, [f"{ref}:{path}" for path in names])
-    return {path: found[f"{ref}:{path}"] for path in names}
-
-
-def index_texts(root: Path, repo: Checkout) -> dict[str, str | None]:
-    """The text of each readable file of `repo`, the index's, in one git call; None for a link, as on disk."""
-    links = link_modes(root, "ls-files", "-s", "-z")
-    names = [path for path in repo.files if readable(path) and path not in links]
-    return blobs(root, [f":{path}" for path in names])
-
-
 def changed(root: Path, fields: Iterable[tuple[str, str]], then: str, now: str | Checkout) -> tuple[dict[str, str | None], dict[str, str | None]]:
     """The text of each changed file a gate reads, before and after: (status, path) pairs, the files then at
     `then:path`, and the files now at `now:path`, or on disk for a checkout. A Python file that does not

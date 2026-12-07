@@ -1,11 +1,9 @@
 """The plain helpers, constants and stub scripts the browser test files share (a fixture is shared through
 conftest.py, never through an import)."""
 
-import base64
 import json
 import os
 import shutil
-import socket
 import sys
 import time
 import urllib.parse
@@ -14,7 +12,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-import fixture_upstream
 from avlib import core
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
@@ -342,39 +339,6 @@ case "$1" in
   *) exec %s "$@" ;;
 esac
 """
-
-
-def clipboard_text(page) -> str:
-    """What the test's Chrome holds on its clipboard, read by the shell's page with the leave a user would give: no
-    page reads it without one. agent-browser has no command for the leave, so it goes to Chrome's DevTools endpoint,
-    whose connection holds it: Chrome forgets the leave once that connection closes. Headless Chrome keeps a
-    clipboard of its own, so the user's is never read."""
-    address = urllib.parse.urlparse(page("get", "cdp-url")["cdpUrl"])
-    with socket.create_connection((address.hostname, address.port), timeout=5) as conn:
-        key = base64.b64encode(os.urandom(16)).decode()
-        conn.sendall(
-            (
-                f"GET {address.path} HTTP/1.1\r\nHost: {address.netloc}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
-            ).encode()
-        )
-        stream = conn.makefile("rb")
-        assert stream.readline().startswith(b"HTTP/1.1 101")
-        while stream.readline() not in (b"\r\n", b""):
-            pass
-        grant = {"permissions": ["clipboardReadWrite"], "origin": page("eval", "location.origin")["result"]}
-        conn.sendall(
-            fixture_upstream.frame(
-                json.dumps({"id": 1, "method": "Browser.grantPermissions", "params": grant}).encode(),
-                mask=os.urandom(4),
-            )
-        )
-        while got := fixture_upstream.read_frame(stream):
-            answer = json.loads(got[1])
-            if answer.get("id") == 1:
-                assert "error" not in answer, answer
-                return page("clipboard", "read")["text"]
-    raise AssertionError("Chrome closed its DevTools connection before it gave the leave")
 
 
 def comment_on_row(page: Callable, row: int, text: str) -> None:

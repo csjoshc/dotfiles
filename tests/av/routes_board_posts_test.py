@@ -62,11 +62,6 @@ def _the_board() -> str:
     return open_page(path)
 
 
-def _hub_for(project) -> tuple[str, str]:
-    """The one board's signed id and the key its posts name `project` by (its own board page's)."""
-    return _the_board(), open_page(board_page(project)).partition(".")[0]
-
-
 def test_a_review_press_hands_act_the_verb_the_bead_and_the_repo(servers, seeded, monkeypatch):
     """A panel's Request review press is one step: the route reads the verb, the bead and the repo's
     project and hands them to act. What the review action does behind that handoff has its own test."""

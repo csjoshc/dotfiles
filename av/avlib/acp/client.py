@@ -37,7 +37,6 @@ CANCEL_WAIT = 5.0  # seconds a cancelled turn has to answer, then the process to
 SILENT = 20 * 60.0  # seconds a turn may run without a word from its agent before it waits on the user
 TERM_WAIT = 2.0  # seconds after SIGTERM before SIGKILL
 AUTH_REQUIRED = -32000
-FINISHED = ("end_turn", "max_tokens", "max_turn_requests")
 SIGN_IN = "Sign in to {} in a terminal, then press Try again."
 REFUSED = "the agent refused to continue"
 # Markdown closers that may follow the `?` a turn's last message asks with, once every trailing

@@ -29,8 +29,6 @@ _REF = re.compile(r"gh-(\d+)", re.I)
 _LIST = ("pr", "list", "--state", "all", "--limit", "1000", "--json", "number,state,isDraft,url,title,headRefName")
 # What is read of one pull request: what the panel shows before a merge, and what a merge is checked by.
 _FIELDS = "number,title,state,isDraft,mergeable,baseRefName,headRefOid,url"
-# The words of gh's merge call. Only act/landing.py builds that call, and only for a Confirm in av's own panel.
-MERGE = ("pr", "merge")
 # gh's answer is data from the network, and three of its fields become part of a git or gh call or
 # name the repo in the panel: the pull's address, its base branch and its head commit.
 URL = re.compile(r"https://[^/\s]+/([^/\s]+/[^/\s]+)/pull/(\d+)")

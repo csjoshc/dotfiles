@@ -39,8 +39,6 @@ from harnesslib import PROBLEMS, REPO, Result
 HELPER = REPO / "lib/credential_exec.py"
 STORES = {"work": "~/.config/secrets/work.env", "personal": "~/.config/secrets/personal.env"}
 REF = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
-# Definition metadata the sync skill owns (skills/sync/MCP.md); never part of a rendered entry.
-META = {"enabled", "allowedTools", "personal", "credentialSource", "names", "scope"}
 FILES = (".mcp.json", ".devin/mcp_config.local.json", "opencode.json")
 # These fetch the tool into a cache on first use and resolve it from there at every start. A uv
 # upgrade moved its index cache and `uvx` then failed offline in every harness (2026-11-06); a
