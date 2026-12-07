@@ -1035,3 +1035,31 @@ def test_a_clean_rename_with_updated_refs_passes(tmp_path: Path) -> None:
 def test_a_dated_record_naming_the_old_path_passes(tmp_path: Path) -> None:
     root = moved_repo(tmp_path, {"docs/decisions/record.md": "# Record\n\nKept `oldlib/tool.sh` as it was then.\n"})
     assert cli("--staged", "--moved-only", root / "docs/decisions/record.md") == (0, "")
+
+
+def test_moved_sweep_with_a_bad_base_fails_closed(tmp_path: Path,
+                                                  capsys: pytest.CaptureFixture[str]) -> None:
+    path = moved_repo(tmp_path, {"run.sh": '#!/bin/sh\n. "$REPO/oldlib/tool.sh"\n'}) / "run.sh"
+    code, output = cli("--base", "no-such-ref-xyz", "--moved-only", path)
+    err = capsys.readouterr().err
+    assert code == 1 and output == ""
+    assert "no-such-ref-xyz" in err and "git diff" in err
+
+
+def test_moved_sweep_with_a_failed_ls_files_fails_closed(tmp_path: Path,
+                                                         capsys: pytest.CaptureFixture[str],
+                                                         monkeypatch: pytest.MonkeyPatch) -> None:
+    path = moved_repo(tmp_path, {"run.sh": '#!/bin/sh\n. "$REPO/oldlib/tool.sh"\n'}) / "run.sh"
+    real_git = edit_check._git
+
+    def broken_ls_files(cwd, *args):
+        if args[:1] == ("ls-files",):
+            return subprocess.CompletedProcess(args=list(args), returncode=1, stdout="",
+                                               stderr="fatal: ls-files boom\n")
+        return real_git(cwd, *args)
+
+    monkeypatch.setattr(edit_check, "_git", broken_ls_files)
+    code, output = cli("--staged", "--moved-only", path)
+    err = capsys.readouterr().err
+    assert code == 1 and output == ""
+    assert "git ls-files" in err and "ls-files boom" in err

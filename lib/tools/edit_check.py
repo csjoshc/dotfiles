@@ -826,13 +826,25 @@ def _repo_root(cwd: Path) -> Path | None:
     return Path(proc.stdout.strip()).resolve() if proc is not None and proc.returncode == 0 else None
 
 
+def _git_detail(proc: subprocess.CompletedProcess[str] | None) -> str:
+    """One-line git failure detail for a ToolFailed message."""
+    if proc is None:
+        return "git could not run"
+    return " ".join(proc.stderr.split()) or f"git exited {proc.returncode}"
+
+
 def renames(root: Path, staged: bool, base: str) -> list[tuple[str, str]]:
-    """(old, new) rename pairs of the diff: the index against HEAD staged, else the tree against base."""
+    """(old, new) rename pairs of the diff: the index against HEAD staged, else the tree against base.
+
+    A failed diff fails closed (ToolFailed), same as ratchet_changes on a bad base: a sweep that
+    read the failure as "no renames" would exit 0 over a stale tree.
+    """
     args = ["diff", "--cached", "-M", "--name-status", "--no-color"] if staged \
         else ["diff", "-M", "--name-status", "--no-color", base]
     proc = _git(root, *args)
     if proc is None or proc.returncode != 0:
-        return []
+        raise ToolFailed(f"edit-check: git diff against {'the index' if staged else base} "
+                         f"failed in {root}: {_git_detail(proc)}")
     found = []
     for line in proc.stdout.splitlines():
         fields = line.split("\t")
@@ -915,7 +927,9 @@ def stale_findings(root: Path, staged: bool, base: str) -> list[Finding]:
     if not renamed:
         return []
     proc = _git(root, "ls-files", "-z")
-    tracked = [p for p in proc.stdout.split("\0") if p] if proc is not None and proc.returncode == 0 else []
+    if proc is None or proc.returncode != 0:
+        raise ToolFailed(f"edit-check: git ls-files failed in {root}: {_git_detail(proc)}")
+    tracked = [p for p in proc.stdout.split("\0") if p]
     gone = {parent for old, _ in renamed if (parent := Path(old).parent.as_posix()) != "."
             and not any(p.startswith(parent + "/") for p in tracked)}
     found: list[Finding] = []
@@ -925,8 +939,9 @@ def stale_findings(root: Path, staged: bool, base: str) -> list[Finding]:
     return sorted(found, key=lambda f: (f.path, f.line, f.message))
 
 
-def _moved_findings(paths: list[Path], staged: bool, base: str) -> list[Finding]:
-    """The stale-path sweep for each checkout the given paths (or the cwd) belong to, once each."""
+def _moved_findings(paths: list[Path], staged: bool, base: str) -> tuple[list[Finding], list[str]]:
+    """The stale-path sweep for each checkout the given paths (or the cwd) belong to, once each,
+    and one line per broken git probe, so a failed sweep exits nonzero like _file_findings."""
     roots: list[Path] = []
     for path in paths:
         located = locate(path)
@@ -934,7 +949,15 @@ def _moved_findings(paths: list[Path], staged: bool, base: str) -> list[Finding]
             roots.append(located[0])
     if not roots and (root := _repo_root(Path.cwd())) is not None:
         roots = [root]
-    return [f for root in roots for f in stale_findings(root, staged, base)]
+    found: list[Finding] = []
+    failures: list[str] = []
+    for sweep_root in roots:
+        try:
+            found += stale_findings(sweep_root, staged, base)
+        except ToolFailed as exc:
+            if str(exc) not in failures:
+                failures.append(str(exc))
+    return found, failures
 
 
 Checker = Callable[[Path, Path], list[Finding]]
@@ -1092,8 +1115,7 @@ def cli(argv: list[str]) -> int:
                         help="only sweep for stale references to renamed files' old paths")
     args = parser.parse_args(argv)
     if args.moved_only:
-        found = _moved_findings(args.paths, args.staged, args.base)
-        failures: list[str] = []
+        found, failures = _moved_findings(args.paths, args.staged, args.base)
     else:
         found, failures = _file_findings(args.paths, args.staged, args.base)
     for finding in found:
