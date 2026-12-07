@@ -7,7 +7,7 @@
 # from impact.dir_reader_counts, both over newest records for the pushed tree. One entry per line.
 
 hub = [
-{ path = "fresh/component.json", kind = "classified", readers = 56, reason = "widely read file; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 on newest records at stack head" }, # link-ok: entry names the hub file it caps
+{ path = "fresh/component.json", kind = "classified", readers = 57, reason = "widely read file; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 on newest records at stack head; recounted 2026-12-07 after the apply_prepush_guard unit's first record landed" }, # link-ok: entry names the hub file it caps
 { path = "fresh/config.json", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "fresh/hub-budget.toml", kind = "classified", readers = 53, reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "fresh/init.ts", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
@@ -17,5 +17,5 @@ hub = [
 
 dirs = [
 { path = "fresh/", kind = "classified", readers = 80, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed; recounted 2026-12-07 on newest records at stack head" }, # link-ok: entry names the listing it caps
-{ path = "fresh/themes/", kind = "classified", readers = 79, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed; recounted 2026-12-07 after the impact_bare_slot unit's first record landed" }, # link-ok: entry names the listing it caps
+{ path = "fresh/themes/", kind = "classified", readers = 80, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed; recounted 2026-12-07 after the impact_bare_slot unit's first record landed; recounted 2026-12-07 after the apply_prepush_guard unit's first record landed" }, # link-ok: entry names the listing it caps
 ]
