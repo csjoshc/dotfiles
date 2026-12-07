@@ -555,7 +555,8 @@ def _file(i: int, f: File) -> str:
         elif f.untracked:
             note = "empty file"
         else:
-            note = "no lines changed"
+            # The budget can take every line: say so instead of calling the file unchanged.
+            note = f"… {f.truncated} more lines, over this page's budget" if f.truncated else "no lines changed"
         return f'<details open id="f{i}">{head}<div class="note">{note}</div></details>'
     rows = []
     for h in f.hunks:

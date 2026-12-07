@@ -367,7 +367,8 @@ def cmd_diff(args: argparse.Namespace) -> None:
     shown = " ".join(args.git_args)
     branch = subprocess.run(["git", "branch", "--show-current"], capture_output=True, text=True).stdout.strip()
     # Untracked files are the working tree's, so a diff of the index (--staged) does not show them.
-    staged = any(a in ("--staged", "--cached") for a in args.git_args)
+    before_dash = args.git_args[: args.git_args.index("--")] if "--" in args.git_args else args.git_args
+    staged = any(a in ("--staged", "--cached") for a in before_dash)
     request = diff.Request(
         worktree=Path.cwd(),
         root=root,

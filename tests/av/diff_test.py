@@ -323,6 +323,20 @@ def test_builder_budgets_an_oversized_diff(repo, tmp_path):
     assert "over this page's budget" in made.page.read_text()
 
 
+def test_a_file_fully_cut_by_the_budget_says_so(repo, tmp_path):
+    # The first file takes the whole budget, so the second keeps no line: it must not read as unchanged.
+    repo.write("first.txt", "line\n" * diff.LINES_CAP)
+    repo.write("second.txt", "line\n")
+    repo.commit()
+    repo.write("first.txt", "changed\n" * diff.LINES_CAP)
+    repo.write("second.txt", "changed\n")
+    made = built(repo, tmp_path)
+    second = next(f for f in made.files if f.path == "second.txt")
+    assert second.hunks == [] and second.truncated
+    section = made.page.read_text().split('id="f1"')[1].split("</details>")[0]
+    assert "over this page's budget" in section and "no lines changed" not in section
+
+
 def test_builder_cuts_one_enormous_line(repo, tmp_path):
     long_line = "x" * (diff.LINE_CAP + 100)
     repo.write("long.txt", long_line + "\n")
