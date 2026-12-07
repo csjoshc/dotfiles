@@ -88,4 +88,4 @@ def test_windows_command_uses_the_pinned_script(monkeypatch):
     monkeypatch.setattr(qwen40, "probe", lambda *_: None)
     assert qwen40.windows(["status"]) == 0
     assert seen["command"][0] == "pwsh.exe"
-    assert seen["command"][-3:] == ["status", "-ModelDir", "C:\\repo\\models"]
+    assert seen["command"][-3:] == ["status", "-SourceDir", "C:\\repo\\models"]

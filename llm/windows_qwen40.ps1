@@ -1,7 +1,7 @@
 #Requires -Version 7.3
 [CmdletBinding()]
 param([Parameter(Position = 0)][ValidateSet('install', 'up', 'stop', 'status', 'check', 'plan')][string]$Command = 'status',
-    [string]$ModelDir)
+    [string]$SourceDir)
 
 $ErrorActionPreference = 'Stop'
 $pin = Get-Content (Join-Path $PSScriptRoot 'qwen40.json') -Raw | ConvertFrom-Json
@@ -35,7 +35,7 @@ function Test-Shards {
 
 function Test-SourceShards {
     foreach ($shard in Get-ShardPaths) {
-        $source = if ($ModelDir) { Join-Path $ModelDir $shard.Name } else { $shard.Path }
+        $source = if ($SourceDir) { Join-Path $SourceDir $shard.Name } else { $shard.Path }
         if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { return $false }
     }
     return $true
@@ -44,7 +44,7 @@ function Test-SourceShards {
 function Assert-Shards {
     # WSL downloads into its own filesystem; the engine reads Windows storage. Keep one verified copy there.
     foreach ($shard in Get-ShardPaths) {
-        $source = if ($ModelDir) { Join-Path $ModelDir $shard.Name } else { $shard.Path }
+        $source = if ($SourceDir) { Join-Path $SourceDir $shard.Name } else { $shard.Path }
         if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "qwen-40 shard missing: $source" }
         if ((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant() -ne $shard.Sha) {
             throw "qwen-40 shard SHA-256 mismatch: $($shard.Name)"
