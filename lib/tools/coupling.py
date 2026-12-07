@@ -637,6 +637,22 @@ def nccd_budget(budget: Path | None) -> tuple[float | None, dict[str, float]]:
     return ceiling, folders
 
 
+def _ceiling_problems(name: str, then: float | None, today: float | None, cap: float, where: str) -> list[str]:
+    """One ceiling's problems: over its measure now, above the base measure, or above today's
+    measure (a ceiling left over a fallen measure blocks every later push until it is dropped)."""
+    found: list[str] = []
+    if today is not None and round(today, 2) > cap:
+        found.append(f"NCCD {name}: {today:.2f} > ceiling {cap:g}{where}: "
+                     "cut a link (the printed way out names the cheapest), the standard is 1.0")
+    if then is not None and cap > round(then, 2):
+        found.append(f"NCCD ceiling {cap:g} for {name} > {then:.2f} on the base: "
+                     "a ceiling may only fall as the measure falls")
+    if today is not None and cap > round(today, 2):
+        found.append(f"NCCD ceiling {cap:g} for {name} > {today:.2f} now: "
+                     "a ceiling must equal today's measure; drop it in the same change that drops the measure")
+    return found
+
+
 def budget_problems(
     was: float | None,
     now: float | None,
@@ -647,24 +663,15 @@ def budget_problems(
     budget: Path | str | None = None,
 ) -> list[str]:
     """Why an NCCD measure breaks its ceiling, at the 2dp the ceilings are written in: over the
-    ceiling now, or a ceiling raised above the base measure (a ceiling may only fall, as the
-    budget file's commented-out ceiling beside these has always had to)."""
+    ceiling now, a ceiling raised above the base measure (a ceiling may only fall, as the
+    budget file's commented-out ceiling beside these has always had to), or a ceiling left
+    above today's measure. At 2dp a ceiling must equal today's measure to pass."""
     found: list[str] = []
     where = f" in {budget}" if budget is not None else " in the budget file"
-
-    def check(name: str, then: float | None, today: float | None, cap: float | None) -> None:
-        if cap is None:
-            return
-        if today is not None and round(today, 2) > cap:
-            found.append(f"NCCD {name}: {today:.2f} > ceiling {cap:g}{where}: "
-                         "cut a link (the printed way out names the cheapest), the standard is 1.0")
-        if then is not None and cap > round(then, 2):
-            found.append(f"NCCD ceiling {cap:g} for {name} > {then:.2f} on the base: "
-                         "a ceiling may only fall as the measure falls")
-
-    check("repo", was, now, ceiling)
+    if ceiling is not None:
+        found += _ceiling_problems("repo", was, now, ceiling, where)
     for name, cap in sorted(caps.items()):
-        check(name, was_folders.get(name), now_folders.get(name), cap)
+        found += _ceiling_problems(name, was_folders.get(name), now_folders.get(name), cap, where)
     return found
 
 

@@ -5,6 +5,7 @@ only when they sort next to each other. The rule is in skills/shared/QUALITY_RUB
 import json
 import re
 import shlex
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -57,6 +58,17 @@ def test_base_links_are_sorted_and_platform_rows_are_partitioned():
         assert rows == sorted(rows), f"{name} is not sorted by source, then target"
     shared_platform_rows = set(map(tuple, tables["MAC_LINKS"])) & set(map(tuple, tables["WSL_LINKS"]))
     assert not shared_platform_rows, f"rows in both platform tables belong in SHARED_LINKS: {shared_platform_rows}"
+
+
+@pytest.mark.pure
+def test_agents_testpaths_enumeration_matches_pyproject():
+    # AGENTS.md restates pyproject's testpaths; the restatement, not the config, went stale twice.  # link-ok: restated list lives there
+    config = tomllib.loads((REPO / "pyproject.toml").read_text())
+    want = set(config["tool"]["pytest"]["ini_options"]["testpaths"])
+    line = next(row for row in (REPO / "AGENTS.md").read_text().splitlines()
+              if "runs the testpaths" in row)
+    got = {name.rstrip("/") for name in re.findall(r"`([^`]+/)`", line)}
+    assert got == want, f"AGENTS.md testpaths {sorted(got)} != pyproject {sorted(want)}"
 
 
 @pytest.mark.pure

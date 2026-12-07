@@ -386,6 +386,27 @@ def test_change_quality_pass_is_its_own_file():
         assert "shared/CHANGE_QUALITY_PASS.md" in files and "shared/QUALITY_RUBRIC.md" not in files, role
 
 
+def test_bare_tdd_budget_in_a_doc_fails_and_the_full_form_passes(tmp_path):
+    """A literal command that exits 2 (no --budget) must not ship in a skill doc."""
+    skill = write(tmp_path / "good" / "SKILL.md", GOOD_SKILL.format(name="good"))
+    skill.write_text(skill.read_text() + "\nRun `tdd budget` before merging.\n")
+    result = audit(tmp_path)
+    assert result.returncode == 1, result.stdout
+    assert "[FAIL] good/SKILL.md :: doc-command" in result.stdout
+    assert "--budget" in result.stdout and "tdd budget" in result.stdout
+
+    skill.write_text(skill.read_text().replace("`tdd budget`", "`tdd --budget tests/suite-budget.toml budget`"))
+    result = audit(tmp_path)
+    assert result.returncode == 0, result.stdout
+
+
+def test_bare_tdd_fast_names_the_missing_budget_and_runner(tmp_path):
+    write(tmp_path / "good" / "SKILL.md", GOOD_SKILL.format(name="good") + "\nRun `tdd fast` eventually.\n")
+    result = audit(tmp_path)
+    assert result.returncode == 1, result.stdout
+    assert "--budget" in result.stdout and "--runner" in result.stdout
+
+
 def test_warnings_do_not_fail_the_gate(tmp_path):
     write(tmp_path / "good" / "SKILL.md", GOOD_SKILL.format(name="good"))
     notes = "\n".join(f"line {n}" for n in range(120)) + "\n"

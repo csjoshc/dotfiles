@@ -7,6 +7,7 @@ import argparse
 import fnmatch
 import os
 import re
+import shlex
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -363,6 +364,149 @@ def audit_skill(skill_path: Path, root: Path | None = None, ignores: Skip = NO_I
     return issues
 
 
+@dataclass(frozen=True)
+class DocCommand:
+    """A literal doc command the audit dry-parses: its script under the audit root, the flags that
+    take a value, the flags every invocation must carry, and any a named subcommand also needs."""
+    script: str
+    value_flags: tuple[str, ...]
+    always: tuple[str, ...] = ()
+    per_sub: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    subcommands: tuple[str, ...] = ()
+
+
+# Checked, because each has an argparse --help the audit probes once (cached in _help_texts) and
+# `tdd budget` without --budget exits 2, as shipped once. Skipped on purpose, with no --help to
+# parse (manual argv; their doc mentions are fragments, and a fragment is not an invocation):
+# longrun.sh, coupling.py, edit_check.py and test-impact.
+DOC_COMMANDS: dict[str, DocCommand] = {
+    "skill_audit": DocCommand("skillsmith/scripts/skill_audit.py", ("--ignore",)),
+    "tdd": DocCommand("tdd/scripts/tdd.py", ("--budget", "--runner"), ("--budget",),
+                      (("fast", ("--runner",)), ("strict", ("--runner",))), ("budget", "fast", "strict")),
+}
+BACKTICK_RE = re.compile(r"`([^`\n]+)`")
+
+
+def _help_texts(root: Path) -> dict[str, str]:
+    """Each checked tool's --help text, probed once per audit; a tool absent under root is skipped
+    (scratch trees have none, and the declarative spec still parses their docs)."""
+    texts: dict[str, str] = {}
+    for name, spec in DOC_COMMANDS.items():
+        script = root / spec.script
+        if not script.is_file():
+            continue
+        try:
+            done = subprocess.run([sys.executable, "-B", str(script), "--help"],
+                                  capture_output=True, text=True, timeout=10, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        texts[name] = done.stdout + done.stderr
+    return texts
+
+
+def _spec_issues(root: Path, helps: dict[str, str]) -> list[Issue]:
+    """A spec naming a flag or subcommand the tool's --help no longer offers is itself stale."""
+    issues: list[Issue] = []
+    for name, spec in DOC_COMMANDS.items():
+        if name not in helps:
+            continue
+        flags = {flag for flag in (*spec.value_flags, *spec.always)}
+        flags |= {flag for _, needed in spec.per_sub for flag in needed}
+        stale = [word for word in sorted(flags) + list(spec.subcommands) if word not in helps[name]]
+        if stale:
+            issues.append(Issue("FAIL", root / spec.script, "doc-command",
+                                f"{name} spec is stale: {', '.join(stale)} not in its --help; update DOC_COMMANDS."))
+    return issues
+
+
+def _invocations(text: str) -> Iterator[tuple[int, str, list[str]]]:
+    """(line, span, tokens) for each inline backticked span outside fenced blocks."""
+    for lineno, line, block in fenced_lines(text):
+        if block is not None:
+            continue
+        for span in BACKTICK_RE.findall(line):
+            try:
+                tokens = shlex.split(span)
+            except ValueError:
+                continue
+            if tokens:
+                yield lineno, span, tokens
+
+
+def _tool_args(tokens: list[str]) -> tuple[str, list[str]] | None:
+    """(checked tool, its argument tokens) for an invocation, else None (a mention, or skipped)."""
+    if Path(tokens[0]).stem in DOC_COMMANDS:
+        return Path(tokens[0]).stem, tokens[1:]
+    if re.match(r"python[\d.]*$", Path(tokens[0]).name):
+        for index, token in enumerate(tokens[1:], 1):
+            if Path(token).stem in DOC_COMMANDS and token.endswith(".py"):
+                return Path(token).stem, tokens[index + 1:]
+    return None
+
+
+def _parsed_args(args: list[str], spec: DocCommand) -> tuple[set[str], list[str], list[str]]:
+    """(flags present, positionals, unknown flags) of an invocation, value flags consuming theirs."""
+    present: set[str] = set()
+    positionals: list[str] = []
+    unknown: list[str] = []
+    index = 0
+    while index < len(args):
+        token = args[index]
+        flag, eq, _ = token.partition("=")
+        if token.startswith("-") and token not in ("-",):
+            if flag in ("-h", "--help"):
+                present.add(flag)
+            elif flag in spec.value_flags:
+                present.add(flag)
+                index += 0 if eq else 1
+            else:
+                unknown.append(token)
+        else:
+            positionals.append(token)
+        index += 1
+    return present, positionals, unknown
+
+
+def _doc_command_problem(name: str, spec: DocCommand, args: list[str]) -> str | None:
+    """Why an invocation of a checked tool exits 2 as spelled, or None when it parses."""
+    if not args or any(arg in ("-h", "--help") for arg in args):
+        return None
+    present, positionals, unknown = _parsed_args(args, spec)
+    if unknown:
+        return f"passes unknown {unknown[0]} to {name}, which exits 2 on it"
+    if spec.subcommands:
+        sub = next((token for token in positionals if token in spec.subcommands), None)
+        if positionals and sub is None:
+            return f"passes {positionals[0]!r} as its subcommand; {name} takes one of {', '.join(spec.subcommands)}"
+        if sub is None:
+            return f"names no subcommand; {name} requires one of {', '.join(spec.subcommands)}"
+        needed = [flag for sub_name, flags in spec.per_sub if sub_name == sub for flag in flags]
+    else:
+        needed = []
+    missing = [flag for flag in (*spec.always, *needed) if flag not in present]
+    if missing:
+        return f"is missing {', '.join(missing)}; {name} exits 2 naming it"
+    return None
+
+
+def audit_doc_commands(files: list[Path], root: Path, helps: dict[str, str]) -> list[Issue]:
+    """Literal invocations of checked tools in non-fenced doc spans, dry-parsed against their spec."""
+    issues = _spec_issues(root, helps)
+    for path in files:
+        rel = path.relative_to(root)
+        if path.suffix != ".md" or any(part in {"templates", "examples", "evals"} for part in rel.parts):
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for lineno, span, tokens in _invocations(text):
+            found = _tool_args(tokens)
+            if found is None:
+                continue
+            name, args = found
+            if problem := _doc_command_problem(name, DOC_COMMANDS[name], args):
+                issues.append(Issue("FAIL", path, "doc-command", f"line {lineno}: `{span}` {problem}."))
+    return issues
+
+
 def audit_names(files: list[Path], root: Path) -> list[Issue]:
     """Companions at a folder root are UPPER_SNAKE; files inside subdirectories are lowercase-kebab."""
     issues: list[Issue] = []
@@ -549,6 +693,7 @@ def main() -> int:
         all_issues.extend(audit_pool(pool, root, ignores, [f for f in files if pool in f.parents]))
     budget_issues, loads = audit_budgets(root)
     all_issues.extend(budget_issues)
+    all_issues.extend(audit_doc_commands(files, root, _help_texts(root)))
 
     fails = [i for i in all_issues if i.severity == "FAIL"]
     warns = [i for i in all_issues if i.severity == "WARN"]

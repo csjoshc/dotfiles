@@ -275,7 +275,7 @@ def test_disconnect_restores_local_provider_selection(tmp_path, monkeypatch):
     assert llm.read_endpoint(Path.home(), llm.URL) == llm.URL
     assert len(calls) == 1
     assert calls[0][0][0] == ["harness-apply", "codex.provider", "opencode.provider", "omp.provider"]
-    # The installed name needs ~/.local/bin even on a stripped PATH (dt_record's prefix, in utils/lib/common.sh).
+    # The installed name needs ~/.local/bin even on a stripped PATH (dt_record's prefix, in lib/shell/common.sh).
     import os
 
     assert calls[0][1]["env"]["PATH"].startswith(str(Path.home() / ".local/bin") + os.pathsep)

@@ -988,3 +988,50 @@ def test_bare_scan_on_unchanged_line_passes_staged(repo: Path) -> None:
     path.write_text("import subprocess\nsubprocess.run(['git', 'ls-files'], check=True)\ny = 2\n")
     git(repo, "add", "scan_committed.py")
     assert cli("--staged", path) == (0, "")
+
+
+def moved_repo(tmp_path: Path, refs: dict[str, str]) -> Path:
+    """A repo whose oldlib/tool.sh moves to lib/tool.sh; refs are committed before the move."""
+    root = new_repo(tmp_path / "moved")
+    committed(root, "oldlib/tool.sh", "#!/bin/sh\necho tool\n")
+    for rel, text in refs.items():
+        committed(root, rel, text)
+    (root / "lib").mkdir()
+    git(root, "mv", "oldlib/tool.sh", "lib/tool.sh")
+    return root
+
+
+def test_staged_rename_flags_a_stale_glob_over_the_moved_dir(tmp_path: Path) -> None:
+    path = moved_repo(tmp_path, {"run.sh": '#!/bin/sh\nfor s in "$REPO"/oldlib/*.sh; do echo "$s"; done\n'}) / "run.sh"
+    code, output = cli("--staged", "--moved-only", path)
+    assert code == 1
+    assert "run.sh:2: STALE-PATH" in output and "oldlib/tool.sh" in output and "lib/tool.sh" in output
+
+    path.write_text('#!/bin/sh\nfor s in "$REPO"/lib/*.sh; do echo "$s"; done\n')
+    git(path.parent, "add", "run.sh")
+    assert cli("--staged", "--moved-only", path) == (0, "")
+
+
+def test_staged_rename_flags_stale_loop_var_and_split_join(tmp_path: Path) -> None:
+    root = moved_repo(tmp_path, {
+        "loop.sh": '#!/bin/sh\nfor name in "$REPO"/oldlib/$tool; do echo "$name"; done\n',
+        "join.py": 'from pathlib import Path\nTOOL = Path("oldlib") / "tool.sh"\n',
+    })
+    code, output = cli("--staged", "--moved-only", root / "loop.sh")
+    assert code == 1
+    assert "loop.sh:2: STALE-PATH" in output
+    assert "join.py:2: STALE-PATH" in output
+
+
+def test_a_clean_rename_with_updated_refs_passes(tmp_path: Path) -> None:
+    root = moved_repo(tmp_path, {"run.sh": '#!/bin/sh\n. "$REPO/lib/tool.sh"\n'})
+    # The moved file may still name its old home; only other files' references are stale.
+    (root / "lib/tool.sh").write_text("#!/bin/sh\n# moved from oldlib/tool.sh\necho tool\n")
+    git(root, "add", "-A")
+    assert cli("--staged", "--moved-only", root / "run.sh") == (0, "")
+    assert cli("--base", "HEAD", "--moved-only", root / "run.sh") == (0, "")
+
+
+def test_a_dated_record_naming_the_old_path_passes(tmp_path: Path) -> None:
+    root = moved_repo(tmp_path, {"docs/decisions/record.md": "# Record\n\nKept `oldlib/tool.sh` as it was then.\n"})
+    assert cli("--staged", "--moved-only", root / "docs/decisions/record.md") == (0, "")
