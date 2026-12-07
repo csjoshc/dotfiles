@@ -21,7 +21,13 @@ loop between files inside one, is reported too, whatever the file's language (co
 says what counts).
 Scan: a changed line holding a bare whole-tree scan is reported too, and refused in CLI and staged mode: a
 subprocess git ls-files/status with no pathspec, an os.walk, rglob or recursive `**` glob call, or the shell
-form of the git pair. A scan-ok: <reason> comment on the line exempts it, for a deliberate whole-tree scan.
+form of the git pair. In a test file (tests/, harness/tests/, a pytest-named skills/ file) an iterdir,
+os.listdir/os.scandir or single-level glob on a repo-rooted receiver is refused too. A receiver is rooted
+when it is ALL-CAPS-named (`isupper()`) or bound to a rooted value anywhere in the file, so fixture
+receivers (tmp_path and kin) escape unless ALL-CAPS-named or same-named as such an assignment elsewhere in
+the file; getattr-obtained callables, a bare `Path('.')`, f-string patterns and no-argument listdir() escape
+the rule (named in _rooted_idiom). A scan-ok: <reason> comment on the line exempts it all, for a
+deliberate whole-tree scan.
 Moved paths: --moved-only (with --staged or --base) sweeps the tracked tree for references to the old
 path of each rename in the diff, in literal, split-join, join(...) call, $REPO/... and (when the old
 directory holds nothing any more) glob and loop-variable forms, and as a symlink target;
@@ -51,6 +57,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
+from typing import NamedTuple
 
 TOOL_TIMEOUT = 5.0  # seconds per linter run; the harness kills the whole hook at 15 s
 PROBE_TIMEOUT = 2.0  # seconds per git probe; three probes and one linter fit inside those 15 s
@@ -634,11 +641,26 @@ def _has_pathspec(scoped: list[str | None]) -> bool:
     return any(tok is None or not tok.startswith("-") for tok in scoped)
 
 
-def _scan_aliases(tree: ast.Module) -> tuple[set[str], set[str], set[str], set[str], set[str], set[str], set[str]]:
+class ScanAliases(NamedTuple):
+    """Local names for the scan calls: walk/glob functions, module aliases, process callables."""
+
+    walk_names: set[str]
+    glob_names: set[str]
+    os_names: set[str]
+    subprocess_names: set[str]
+    asyncio_names: set[str]
+    process_names: set[str]
+    exec_names: set[str]
+    listdir_names: set[str]
+    scandir_names: set[str]
+
+
+def _scan_aliases(tree: ast.Module) -> ScanAliases:
     """Local names bound to os.walk, glob functions, the os/subprocess/asyncio modules, and process callables.
 
     The last two sets are bare names from from-imports: every process callable, and the
-    subset bound to asyncio.create_subprocess_exec, whose argv is its varargs.
+    subset bound to asyncio.create_subprocess_exec, whose argv is its varargs. The two after
+    those are the bare from-imported os.listdir and os.scandir names.
     """
     walk_names: set[str] = set()
     glob_names: set[str] = set()
@@ -647,9 +669,13 @@ def _scan_aliases(tree: ast.Module) -> tuple[set[str], set[str], set[str], set[s
     asyncio_names: set[str] = set()
     process_names: set[str] = set()
     exec_names: set[str] = set()
+    listdir_names: set[str] = set()
+    scandir_names: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module == "os":
             walk_names |= {alias.asname or alias.name for alias in node.names if alias.name == "walk"}
+            listdir_names |= {alias.asname or alias.name for alias in node.names if alias.name == "listdir"}
+            scandir_names |= {alias.asname or alias.name for alias in node.names if alias.name == "scandir"}
             process_names |= {alias.asname or alias.name for alias in node.names if alias.name in OS_PROCESS_ATTRS}
         elif isinstance(node, ast.ImportFrom) and node.module == "glob":
             glob_names |= {alias.asname or alias.name for alias in node.names
@@ -664,7 +690,8 @@ def _scan_aliases(tree: ast.Module) -> tuple[set[str], set[str], set[str], set[s
             os_names |= {alias.asname or alias.name for alias in node.names if alias.name == "os"}
             subprocess_names |= {alias.asname or alias.name for alias in node.names if alias.name == "subprocess"}
             asyncio_names |= {alias.asname or alias.name for alias in node.names if alias.name == "asyncio"}
-    return walk_names, glob_names, os_names, subprocess_names, asyncio_names, process_names, exec_names
+    return ScanAliases(walk_names, glob_names, os_names, subprocess_names, asyncio_names, process_names,
+                       exec_names, listdir_names, scandir_names)
 
 
 def _is_process_call(func: ast.expr, subprocess_names: set[str], os_names: set[str],
@@ -723,6 +750,111 @@ def _process_scan_message(node: ast.Call, is_exec: bool) -> str | None:
             "or add a scan-ok: <reason> comment for a deliberate whole-tree scan")
 
 
+def _enumerating_test_file(rel: Path) -> bool:
+    """A Python test file for the repo-rooted enumeration scan: any file under tests/ or
+    harness/tests/, and a pytest-named file (test_*.py or *_test.py) under skills/."""
+    if rel.suffix != ".py":
+        return False
+    parts = rel.parts
+    if parts[:1] == ("tests",) or parts[:2] == ("harness", "tests"):
+        return True
+    return bool(parts[:1] == ("skills",)) and pytest_file(rel)
+
+
+def _is_file_path_call(node: ast.Call) -> bool:
+    """`Path(__file__)` by any spelling: a bare Path or an attribute ending in Path."""
+    func = node.func
+    named = isinstance(func, ast.Name) and func.id == "Path" \
+        or isinstance(func, ast.Attribute) and func.attr == "Path"
+    return named and any(isinstance(arg, ast.Name) and arg.id == "__file__" for arg in node.args)
+
+
+def _repo_rooted(expr: ast.expr, names: set[str]) -> bool:
+    """Whether an expression is built on the checkout, by the same convention coupling uses:
+    an ALL-CAPS name (REPO, ROOT, SKILLS_ROOT) names the checkout, a lowercase name is a home,
+    a tmp_path or a fixture repo. A `Path(__file__)` chain is the checkout too, as is a name
+    this file assigns from any of those (collected whole-file, like the import aliases)."""
+    if isinstance(expr, ast.Name):
+        # __file__ is this checkout's own path, whatever a helper does with it.
+        return expr.id == "__file__" or expr.id in names or expr.id.isupper()
+    if isinstance(expr, ast.Attribute):
+        return expr.attr.isupper() or _repo_rooted(expr.value, names)
+    if isinstance(expr, ast.BinOp) and isinstance(expr.op, (ast.Div, ast.Add)):
+        return _repo_rooted(expr.left, names) or _repo_rooted(expr.right, names)
+    if isinstance(expr, ast.Subscript):
+        return _repo_rooted(expr.value, names)
+    if isinstance(expr, ast.Call):
+        if _is_file_path_call(expr):
+            return True
+        if isinstance(expr.func, ast.Attribute) and _repo_rooted(expr.func.value, names):
+            return True
+        return any(_repo_rooted(arg, names) for arg in expr.args)
+    return False
+
+
+def _repo_rooted_names(tree: ast.Module) -> set[str]:
+    """Names assigned in this file from a repo-rooted expression, to a fixpoint so a chain
+    (`TESTS = ROOT / "tests"; HERE = TESTS / "repo"`) resolves; scope-blind, like the aliases."""
+    bound: list[tuple[str, ast.expr]] = []
+    for node in ast.walk(tree):
+        targets: list[ast.expr] = []
+        value: ast.expr | None = None
+        if isinstance(node, ast.Assign):
+            targets, value = list(node.targets), node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets, value = [node.target], node.value
+        if value is not None:
+            bound += [(target.id, value) for target in targets if isinstance(target, ast.Name)]
+    names: set[str] = set()
+    grew = True
+    while grew:
+        grew = False
+        for name, value in bound:
+            if name not in names and _repo_rooted(value, names):
+                names.add(name)
+                grew = True
+    return names
+
+
+def _rooted_idiom(node: ast.Call, func: ast.expr, attr: str, rooted_names: set[str],
+                  aliases: ScanAliases) -> str | None:
+    """The repo-rooted enumeration idiom in a call, or None: `iterdir` on a rooted receiver,
+    os.listdir/os.scandir (or their from-imports) on a rooted argument, and a single-level
+    glob on a rooted receiver, pattern or `root_dir=`, module-qualified `glob.glob(pattern)`
+    included. Keyword arguments (`pathname=`, `path=`, `root_dir=`) are judged like positional
+    ones. A receiver name is rooted by either of two paths: it is ALL-CAPS (`isupper()`, the
+    REPO/ROOT convention), or the whole-file assignment fixpoint binds it to a rooted value
+    somewhere in the file. Fixture receivers (tmp_path and kin) are lowercase, so neither path
+    roots them - unless a fixture receiver is itself ALL-CAPS or shares a name with a rooted
+    assignment elsewhere in the file, in which case it fires too; the escape is a scan-ok:
+    <reason> comment on the line. Accepted gaps, by construction: a callable obtained by
+    getattr (no Attribute/Name call form), a bare `Path('.')` receiver or a lowercase name
+    assigned only `Path('.')` (assigning it to an ALL-CAPS name does fire, by `isupper()`), an
+    f-string pattern (JoinedStr is not rooted), and `os.listdir()` with no argument (no
+    receiver expression to judge). A `**` glob is the caller's recursive branch, checked
+    before this is consulted for its message."""
+    if isinstance(func, ast.Attribute) and attr == "iterdir" and _repo_rooted(func.value, rooted_names):
+        return "iterdir"
+    pattern = node.args[0] if node.args else next(
+        (kw.value for kw in node.keywords if kw.arg in ("pathname", "path")), None)
+    root_dir = next((kw.value for kw in node.keywords if kw.arg == "root_dir"), None)
+    rooted_pattern = pattern is not None and _repo_rooted(pattern, rooted_names)
+    rooted_root_dir = root_dir is not None and _repo_rooted(root_dir, rooted_names)
+    if isinstance(func, ast.Name) and func.id in aliases.glob_names:
+        if rooted_pattern or rooted_root_dir:
+            return "glob"
+    if isinstance(func, ast.Attribute) and attr in ("glob", "iglob") and (
+            _repo_rooted(func.value, rooted_names) or rooted_pattern or rooted_root_dir):
+        return "glob"
+    if rooted_pattern:
+        dotted = _dotted_name(func)
+        for idiom, bare in (("listdir", aliases.listdir_names), ("scandir", aliases.scandir_names)):
+            if (isinstance(func, ast.Name) and func.id in bare) \
+                    or dotted in {f"{name}.{idiom}" for name in aliases.os_names}:
+                return idiom
+    return None
+
+
 def _python_scan_findings(rel: Path, source: str, tree: ast.Module) -> list[Finding]:
     try:
         explained = {
@@ -731,8 +863,11 @@ def _python_scan_findings(rel: Path, source: str, tree: ast.Module) -> list[Find
         }
     except (tokenize.TokenError, IndentationError, SyntaxError):
         explained = set()
-    walk_names, glob_names, os_names, subprocess_names, asyncio_names, process_names, exec_names = \
-        _scan_aliases(tree)
+    aliases = _scan_aliases(tree)
+    (walk_names, glob_names, os_names, subprocess_names, asyncio_names, process_names, exec_names,
+     listdir_names, scandir_names) = aliases
+    enumerating = _enumerating_test_file(rel)
+    rooted_names = _repo_rooted_names(tree) if enumerating else set()
     found: list[Finding] = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call) \
@@ -748,6 +883,7 @@ def _python_scan_findings(rel: Path, source: str, tree: ast.Module) -> list[Find
             or (isinstance(func, ast.Attribute) and attr in ("glob", "iglob"))
         is_process = _is_process_call(func, subprocess_names, os_names, asyncio_names, process_names)
         is_exec = _is_exec_call(func, asyncio_names, exec_names)
+        rooted_idiom = _rooted_idiom(node, func, attr, rooted_names, aliases) if enumerating else None
         message: str | None = None
         if is_walk:
             message = ("whole-tree `os.walk` scan; narrow the walk to the subtree you need, "
@@ -758,6 +894,9 @@ def _python_scan_findings(rel: Path, source: str, tree: ast.Module) -> list[Find
         elif is_glob and any(isinstance(arg, ast.Constant) and isinstance(arg.value, str) and "**" in arg.value
                              for arg in [*node.args, *(kw.value for kw in node.keywords)]):
             message = ("recursive `**` glob scan; narrow the glob to the subtree you need, "
+                       "or add a scan-ok: <reason> comment for a deliberate whole-tree scan")
+        elif rooted_idiom:
+            message = (f"repo-rooted `{rooted_idiom}` enumeration in a test; name the files to read instead, "
                        "or add a scan-ok: <reason> comment for a deliberate whole-tree scan")
         elif is_process:
             message = _process_scan_message(node, is_exec)

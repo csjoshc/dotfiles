@@ -1,15 +1,20 @@
 # Reader ceilings for the files in this folder that many test units read (the push gate and
 # the managed merge read every folder's budget file together). Each entry has exactly: path,
-# kind = "cap" or "classified", readers = the held reader count at landing, and reason.
+# kind = "cap" or "classified", readers = the newest-record reader count at landing, and reason.
 # A cap entry refuses any reader past its count; a classified entry refuses readers past its
-# count unless this same change updates the count and reason together. Counts come from
-# impact.reader_counts over held records for the pushed tree. One entry per line.
+# count unless this same change updates the count and reason together. File counts come from
+# impact.reader_counts and listing counts (`dirs` below, `:names` and `./` in the root file)
+# from impact.dir_reader_counts, both over newest records for the pushed tree. One entry per line.
 
 hub = [
-{ path = "llm/component.json", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "llm/component.json", kind = "classified", readers = 56, reason = "widely read file; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 on newest records at stack head" }, # link-ok: entry names the hub file it caps
 { path = "llm/hub-budget.toml", kind = "classified", readers = 52, reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "llm/local_llm.py", kind = "classified", readers = 75, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "llm/models.json", kind = "classified", readers = 74, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "llm/provider.json", kind = "cap", readers = 74, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
 { path = "llm/windows_local_llm.ps1", kind = "classified", readers = 51, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+]
+
+dirs = [
+{ path = "llm/", kind = "classified", readers = 100, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed; recounted 2026-12-07 on newest records at stack head" }, # link-ok: entry names the listing it caps
 ]

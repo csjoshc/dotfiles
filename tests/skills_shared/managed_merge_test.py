@@ -283,6 +283,40 @@ def test_candidate_over_a_cap_hub_entry_is_refused(repo, monkeypatch):
     assert submitted == []
 
 
+def test_candidate_over_a_cap_dir_entry_names_delta_readers_vs_the_base(repo, monkeypatch):
+    # Dir threading through managed.check: synthetic listing counts at the candidate tree and
+    # at the base, a cap dirs entry in the candidate's budget. The refusal must name the two
+    # delta readers, which only happens if base counts reach hub_problems.
+    (repo["root"] / "tests" / "b_test.py").write_text("def test_b():\n    assert True\n")
+    (repo["root"] / "tests" / "c_test.py").write_text("def test_c():\n    assert True\n")
+    budget = repo["root"] / "src"
+    budget.mkdir(parents=True, exist_ok=True)
+    (budget / "hub-budget.toml").write_text(
+        '[[dirs]]\npath = "src/"\nkind = "cap"\nreaders = 2\nreason = "keep listings bounded"\n')
+    git_in(repo["root"], "add", "-A")
+    git_in(repo["root"], "commit", "-q", "-m", "more listing readers")
+    head = git_in(repo["root"], "rev-parse", "HEAD")
+    pass_record(repo["root"], "src/app.py")
+    config = tomllib.loads((repo["root"] / "tests" / "test-impact.toml").read_text())
+    store = impact.Store(repo["root"], config)
+    now = impact.state(impact.blobs(repo["root"]))
+    for name in ("tests/b_test.py", "tests/c_test.py"):
+        store.add(name, "true", {"src/app.py": now["src/app.py"]}, 0.1, now)
+    current = {"src/": ["tests/app_test.py", "tests/b_test.py", "tests/c_test.py"]}
+    at_base = {"src/": ["tests/app_test.py"]}
+    monkeypatch.setattr(managed.impact, "dir_reader_counts",
+                        lambda root, tree=None: at_base if tree == repo["base"] else current)
+    submitted: list = []
+    wired(repo, monkeypatch, [repo["base"], head], submitted)
+    found = managed.check(repo["root"], "7", repo["base"], head)
+    assert not found.stale
+    assert any("src/" in problem and "delta readers vs the base: tests/b_test.py, tests/c_test.py" in problem
+               for problem in found.problems), found.problems
+    outcome = managed.merge(repo["root"], "7")
+    assert not outcome.merged and "delta readers" in outcome.said
+    assert submitted == []
+
+
 def test_validate_prints_an_isolated_checkout_and_writes_nothing(repo, monkeypatch, capsys):
     pass_record(repo["root"], "tests/app_test.py")
     moved = advance_base(repo, "tests/app_test.py")
@@ -292,3 +326,63 @@ def test_validate_prints_an_isolated_checkout_and_writes_nothing(repo, monkeypat
     assert managed.validate(repo["root"], "7", directory=repo["root"].parent / "candidate") == 1
     assert "worktree add --detach" in capsys.readouterr().out
     assert git_in(repo["root"], "status", "--porcelain") == before
+
+
+@pytest.mark.pure
+def test_git_and_gh_calls_drop_the_leaked_git_dir_vars(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    seen: list[dict] = []
+
+    def fake_run(argv, **kwargs):
+        seen.append(kwargs.get("env") or {})
+        return subprocess.CompletedProcess(argv, 0, stdout="ok\n")
+
+    for name in impact.GIT_STEERING_VARS:
+        monkeypatch.setenv(name, "/leaked")
+    monkeypatch.setattr(managed.subprocess, "run", fake_run)
+    assert managed.git(tmp_path, "rev-parse", "HEAD") == "ok"
+    assert managed.gh(tmp_path, "repo", "view").stdout.strip() == "ok"
+    assert seen and all(not set(env) & impact.GIT_STEERING_VARS for env in seen)
+    assert all(env["PATH"] == os.environ["PATH"] for env in seen)
+
+
+def _leak_and_capture(monkeypatch: pytest.MonkeyPatch, replies) -> list[dict]:
+    seen: list[dict] = []
+
+    def fake_run(argv, **kwargs):
+        seen.append(kwargs.get("env") or {})
+        code, stdout = replies(argv)
+        return subprocess.CompletedProcess(argv, code, stdout=stdout)
+
+    for name in impact.GIT_STEERING_VARS:
+        monkeypatch.setenv(name, "/leaked")
+    monkeypatch.setattr(managed.subprocess, "run", fake_run)
+    return seen
+
+
+@pytest.mark.pure
+def test_candidate_tree_merge_tree_drops_the_leaked_git_dir_vars(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    seen = _leak_and_capture(monkeypatch, lambda argv: (0, "tree-sha\n"))
+    assert managed.candidate_tree(tmp_path, "base", "head") == "tree-sha"
+    assert seen and all(not set(env) & impact.GIT_STEERING_VARS for env in seen)
+    assert all(env["PATH"] == os.environ["PATH"] for env in seen)
+
+
+@pytest.mark.pure
+def test_board_changed_diff_drops_the_leaked_git_dir_vars(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    seen = _leak_and_capture(monkeypatch, lambda argv: (1, ""))
+    monkeypatch.setattr(managed.impact, "board_source", lambda root, rev: "src/")
+    assert managed.board_changed(tmp_path, "base", "tree")
+    assert seen and all(not set(env) & impact.GIT_STEERING_VARS for env in seen)
+    assert all(env["PATH"] == os.environ["PATH"] for env in seen)
+
+
+@pytest.mark.pure
+def test_submit_gh_calls_drop_the_leaked_git_dir_vars(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    seen = _leak_and_capture(monkeypatch, lambda argv: (0, "merged\n"))
+    monkeypatch.setattr(managed, "on_terminal", lambda: True)
+    assert managed.submit(tmp_path, "7", "main", "a" * 40).merged
+    monkeypatch.setattr(managed, "on_terminal", lambda: False)
+    assert managed.submit(tmp_path, "7", "main", "a" * 40).merged
+    assert len(seen) == 2
+    assert all(not set(env) & impact.GIT_STEERING_VARS for env in seen)
+    assert all(env["PATH"] == os.environ["PATH"] for env in seen)

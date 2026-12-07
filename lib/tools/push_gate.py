@@ -21,9 +21,10 @@ shows is listed in the pushed tree's lib/tools/known-failures.toml by an entry w
 shows as many as pytest counted. When the fetch fails, the local origin/main stands in with a warning. The
 passing evidence always applies to the pushed commit.
 
-The pushed tree's hub budget is judged the same way over held records
+The pushed tree's hub budget is judged the same way over newest records
 for the pushed tree: a file over its cap entry, over its classified entry, or over the reader
-limit with no entry refuses. The managed merge shares this one hub evaluation over its candidate.
+limit with no entry refuses, and a directory listing over its `dirs` entry refuses likewise.
+The managed merge shares this one hub evaluation over its candidate.
 """
 
 import fnmatch
@@ -37,7 +38,7 @@ import tomllib
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import impact
@@ -56,12 +57,12 @@ FETCH_TIMEOUT = 30
 REPAIR_WAIT = 300
 ALLOWLIST = "lib/tools/known-failures.toml"
 # Found in the pushed tree by name: one budget file per folder at the root or in a direct
-# subdirectory, each naming only its own folder's files, except tests/, which also carries
-# the av/ and harness/ entries (see hub_budget_at).
+# subdirectory, each naming only its own folder's files and listings, except tests/, which
+# also carries the av/ and harness/ entries and listings (see hub_budget_at).
 HUB_BUDGET = "hub-budget.toml"
 HUB_KEYS = {"path", "kind", "readers", "reason"}
 HUB_KINDS = ("cap", "classified")
-# An unlisted file past this many held readers needs an entry saying why, or a narrower read.
+# An unlisted file past this many readers needs an entry saying why, or a narrower read.
 HUB_LIMIT = 50
 KINDS = ("test",)
 KEYS = {"kind", "match", "why", "follow_up", "review_by"}
@@ -92,7 +93,8 @@ UNITTEST_COUNTED = re.compile(r"(?:failures|errors)=(\d+)")
 
 
 def git(cwd: Path, *args: str) -> str:
-    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True).stdout.strip()
+    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True,
+                          env=impact.cleaned_env()).stdout.strip()
 
 
 def pushed(env: dict[str, str], stdin: str, cwd: Path = Path()) -> list[tuple[str, str]]:
@@ -133,9 +135,10 @@ def entries(text: str, today: date) -> list[dict[str, Any]]:
     return listed
 
 
-def checked_hub_entry(entry: dict[str, Any]) -> None:
+def checked_hub_entry(entry: dict[str, Any], dirs: bool = False) -> None:
     """One hub entry, or a refusal naming it: exactly the four keys, a path, a kind, a positive
-    reader count and a reason."""
+    reader count and a reason. A `dirs` entry's path is a listing: `folder/`, `./` for the root
+    listing, or `:names` for the repo-wide name list."""
     named = entry.get("path", entry)
     if set(entry) != HUB_KEYS:
         absent = ", ".join(sorted(HUB_KEYS - set(entry))) or "none"
@@ -144,6 +147,9 @@ def checked_hub_entry(entry: dict[str, Any]) -> None:
                          f"reason (missing {absent}; unknown {extra}): {entry}")
     if not isinstance(entry["path"], str) or not entry["path"].strip():
         raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} needs a non-empty path: {entry}")
+    if dirs and entry["path"] != impact.NAMES and not entry["path"].endswith("/"):
+        raise ValueError(f"{HUB_BUDGET}: dir entry {named!r} names a listing (a folder path ending "
+                         f"in '/', or {impact.NAMES!r}): {entry}")
     if entry["kind"] not in HUB_KINDS:
         raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} kind is cap or classified: {entry}")
     if type(entry["readers"]) is not int or entry["readers"] <= 0:
@@ -152,46 +158,75 @@ def checked_hub_entry(entry: dict[str, Any]) -> None:
         raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} needs a non-empty reason: {entry}")
 
 
-def hub_entries(text: str) -> list[dict[str, Any]]:
-    """The hub budget: hub entries with exactly a path, a kind, a positive reader count and a
-    reason, each path listed once. Anything else is refused naming the entry, fail-closed.
-    Blank text is no budget at all (a tree with no budget file); any other text must carry
-    exactly the hub key, so a misspelled key or an empty list can never drop every entry."""
+def _hub_lists(text: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Both sections of one budget text: the `hub` file entries and the `dirs` listing entries.
+    Blank text is no budget at all (a tree with no budget file); any other text must carry the
+    hub key, the dirs key, or both, and no other key, so a misspelled key or an empty list can
+    never drop every entry. A section present must be a non-empty list of checked entries, each
+    path listed once in its section."""
     if not text.strip():
-        return []
+        return [], []
     try:
         parsed = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
         raise ValueError(f"{HUB_BUDGET}: malformed hub budget: {error}") from error
-    if set(parsed) != {"hub"}:
+    if not set(parsed) or not set(parsed) <= {"hub", "dirs"}:
         found = ", ".join(sorted(parsed)) or "nothing"
-        raise ValueError(f"{HUB_BUDGET}: top level is exactly one hub = [...] table (found {found}); "
-                         "a misspelled or absent hub key would silently drop every entry")
-    listed = parsed["hub"]
-    if not isinstance(listed, list) or not listed or not all(isinstance(entry, dict) for entry in listed):
-        raise ValueError(f"{HUB_BUDGET}: hubs are hub entries, one per entry")
-    for entry in listed:
-        checked_hub_entry(entry)
-    paths = [entry["path"] for entry in listed]
-    if twice := sorted({path for path in paths if paths.count(path) > 1}):
-        raise ValueError(f"{HUB_BUDGET}: hub entry {twice[0]!r} is listed twice: {', '.join(map(repr, twice))}")
-    return listed
+        raise ValueError(f"{HUB_BUDGET}: top level is a hub = [...] table, a dirs = [...] table, "
+                         f"or both (found {found}); a misspelled or absent key would silently "
+                         "drop every entry")
+    sections: list[list[dict[str, Any]]] = []
+    for key in ("hub", "dirs"):
+        if key not in parsed:
+            sections.append([])
+            continue
+        listed = parsed[key]
+        if not isinstance(listed, list) or not listed or not all(isinstance(entry, dict) for entry in listed):
+            raise ValueError(f"{HUB_BUDGET}: {key} entries are hub entries, one per entry")
+        for entry in listed:
+            checked_hub_entry(entry, dirs=key == "dirs")
+        paths = [entry["path"] for entry in listed]
+        if twice := sorted({path for path in paths if paths.count(path) > 1}):
+            raise ValueError(f"{HUB_BUDGET}: {key} entry {twice[0]!r} is listed twice: "
+                             f"{', '.join(map(repr, twice))}")
+        sections.append(listed)
+    return sections[0], sections[1]
 
 
-def hub_problems(counts: Mapping[str, Sequence[str]] | None,
-                 listed: list[dict[str, Any]]) -> list[str]:
-    """Why held reader counts refuse against the budget, or [] when they do not. Absolute against
-    the pushed tree's entries: no delta against a base and no rename detection, because held
-    records already use pushed paths and a moved entry travels with its file. Counts of None
-    (no config) judge nothing."""
-    if counts is None:
-        return []
-    entries = {entry["path"]: entry for entry in listed}
+def hub_entries(text: str) -> list[dict[str, Any]]:
+    """A budget text's `hub` file entries; see `_hub_lists` for the refusals."""
+    return _hub_lists(text)[0]
+
+
+def dir_entries(text: str) -> list[dict[str, Any]]:
+    """A budget text's `dirs` listing entries; see `_hub_lists` for the refusals."""
+    return _hub_lists(text)[1]
+
+
+def _cap_problem(path: str, readers: list[str], entry: dict[str, Any],
+                 base: Mapping[str, Sequence[str]] | None, noun: str) -> str:
+    """One cap refusal. With base counts the delta readers are named (readers now that the base
+    did not have); without them only the excess count is named, never the alphabetical tail of
+    the sorted reader list dressed up as the marginal reader."""
+    if base is not None:
+        delta = sorted(set(readers) - set(base.get(path, ())))
+        named = (f"delta readers vs the base: {', '.join(delta)}" if delta else
+                 f"{len(readers) - entry['readers']} reader(s) past its count, no new readers vs the base")
+    else:
+        named = f"{len(readers) - entry['readers']} reader(s) past its count"
+    return (f"{path} has {len(readers)} readers, over its cap entry ({entry['readers']}); {named}; "
+            f"narrow the {noun} by removing or narrowing a reader")
+
+
+def _file_hub_problems(counts: Mapping[str, Sequence[str]], listed: list[dict[str, Any]],
+                       base_counts: Mapping[str, Sequence[str]] | None) -> list[str]:
+    """File-section refusals: listed files over their entry, and unlisted files past the limit."""
     problems: list[str] = []
+    entries = {entry["path"]: entry for entry in listed}
     for path in sorted(entries):
         entry = entries[path]
-        # Counts holds every tracked file of the tree, so an absent path was typoed, ./-prefixed,
-        # or renamed away: the entry caps nothing and must not pass silently.
+        # Counts holds every tracked file of the tree, so an absent path was typoed,
+        # ./-prefixed, or renamed away: the entry caps nothing and must not pass silently.
         if path not in counts:
             problems.append(f"{path} has a hub entry but is not a file of this tree; "
                             "fix its path or remove the entry")
@@ -200,18 +235,63 @@ def hub_problems(counts: Mapping[str, Sequence[str]] | None,
         if len(readers) <= entry["readers"]:
             continue
         if entry["kind"] == "cap":
-            past = ", ".join(readers[entry["readers"]:])
-            problems.append(f"{path} has {len(readers)} held readers, over its cap entry "
-                            f"({entry['readers']}); readers past its count: {past}; "
-                            "narrow the read by removing or narrowing a reader")
+            problems.append(_cap_problem(path, readers, entry, base_counts, "read"))
         else:
-            problems.append(f"{path} has {len(readers)} held readers, over its classified entry "
+            problems.append(f"{path} has {len(readers)} readers, over its classified entry "
                             f"({entry['readers']}); update its count and reason together in the "
                             "same change")
     for path in sorted(counts):
         if path not in entries and len(counts[path]) > HUB_LIMIT:
-            problems.append(f"{path} has {len(counts[path])} held readers and no hub entry; "
+            problems.append(f"{path} has {len(counts[path])} readers and no hub entry; "
                             "add a classified entry with its disposition, or narrow the read")
+    return problems
+
+
+def _dir_hub_problems(dir_counts: Mapping[str, Sequence[str]], listed_dirs: Sequence[dict[str, Any]],
+                      base_dir_counts: Mapping[str, Sequence[str]] | None) -> list[str]:
+    """Listing-section refusals over `dirs` entries only; an unlisted listing is not refused."""
+    problems: list[str] = []
+    entries = {entry["path"]: entry for entry in listed_dirs}
+    for path in sorted(entries):
+        entry = entries[path]
+        if path not in dir_counts:
+            problems.append(f"{path} has a dir hub entry but is not a listing of this tree; "
+                            "fix its path or remove the entry")
+            continue
+        readers = sorted(dir_counts[path])
+        if len(readers) <= entry["readers"]:
+            continue
+        if entry["kind"] == "cap":
+            problems.append(_cap_problem(path, readers, entry, base_dir_counts, "listing read"))
+        else:
+            problems.append(f"{path} has {len(readers)} readers, over its classified dir entry "
+                            f"({entry['readers']}); update its count and reason together in the "
+                            "same change, or narrow the listing read")
+    return problems
+
+
+class DirBudget(NamedTuple):
+    """The listing half of one hub evaluation: the tree's `impact.dir_reader_counts`, its
+    `dirs` entries, and the base tree's counts for delta naming (None when unavailable)."""
+
+    counts: Mapping[str, Sequence[str]] | None
+    entries: Sequence[dict[str, Any]]
+    base_counts: Mapping[str, Sequence[str]] | None
+
+
+def hub_problems(counts: Mapping[str, Sequence[str]] | None,
+                 listed: list[dict[str, Any]],
+                 base_counts: Mapping[str, Sequence[str]] | None = None,
+                 dirs: DirBudget | None = None) -> list[str]:
+    """Why reader counts refuse against the budget, or [] when they do not. Absolute against
+    the pushed tree's entries, with no rename detection, because newest records already use
+    pushed paths and a moved entry travels with its file. `base_counts` (the origin/main
+    readers, when the caller computed them) only names the delta readers in a cap refusal.
+    `dirs` judges the `dirs` listing entries the same way; a listing with no entry is not
+    refused, only listed ones are. Counts of None (no config) judge nothing in their section."""
+    problems = _file_hub_problems(counts, listed, base_counts) if counts is not None else []
+    if dirs is not None and dirs.counts is not None:
+        problems += _dir_hub_problems(dirs.counts, dirs.entries, dirs.base_counts)
     return problems
 
 
@@ -219,7 +299,8 @@ def refresh(root: Path, tree: str) -> tuple[bool, str]:
     """Make this tree's records current before a push is refused: start the queued run when the checkout
     holds exactly that tree, wait REPAIR_WAIT for it, and say whether to re-read the records. The second
     value is a note for the refusal, naming a run still going or a checkout that holds other content."""
-    state = subprocess.run([str(impact.LONGRUN), "state"], cwd=root, capture_output=True, text=True).stdout.strip()
+    state = subprocess.run([str(impact.LONGRUN), "state"], cwd=root, capture_output=True, text=True,
+                           env=impact.cleaned_env()).stdout.strip()
     if state != f"state={tree}":
         return False, ("push-gate: the checkout holds content other than this commit, so a run here would record "
                        "that instead; commit or stash it, then run the command above.")
@@ -231,7 +312,7 @@ def refresh(root: Path, tree: str) -> tuple[bool, str]:
     if log is None:
         return False, ""
     code = subprocess.run([str(impact.LONGRUN), "wait", str(log), "--max", str(REPAIR_WAIT)],
-                          capture_output=True, text=True, check=False).returncode
+                          capture_output=True, text=True, check=False, env=impact.cleaned_env()).returncode
     if code == 75:
         return False, (f"push-gate: started the test-impact catch-up and waited {REPAIR_WAIT}s; it is still "
                        f"running in the background ({log}). Retry the push when it finishes.")
@@ -426,16 +507,28 @@ def stale_web_problems(ref: str, stale: dict[str, list[str]], source: str) -> li
             f"Run:\n  {RUN_IMPACT} {shlex.join(units)}"]
 
 
+CountsOf = Callable[[str], Mapping[str, Sequence[str]] | None]
+
+
 def hub_refusals(ref: str, sha: str,
-                 hubs_of: Callable[[str], Mapping[str, Sequence[str]] | None] | None,
-                 hub_budget_of: Callable[[str], str] | None) -> list[str]:
-    """The hub refusals for one sha, prefixed for the push gate; the pair is both or neither."""
+                 hubs_of: CountsOf | None,
+                 hub_budget_of: Callable[[str], str] | None,
+                 hub_base_of: CountsOf | None = None,
+                 dirs_of: CountsOf | None = None,
+                 dir_base_of: CountsOf | None = None) -> list[str]:
+    """The hub refusals for one sha, prefixed for the push gate; the pair is both or neither.
+    `hub_base_of`/`dir_base_of` give the base tree's counts for delta naming in cap refusals;
+    without them a cap refusal names only the excess count."""
     if (hubs_of is None) != (hub_budget_of is None):
         raise ValueError("push-gate: hubs_of and hub_budget_of are both or neither")
     if hubs_of is None or hub_budget_of is None:
         return []
+    hubs, listings = _hub_lists(hub_budget_of(sha))
     return [f"push-gate: {ref}: {problem}" for problem in
-            hub_problems(hubs_of(sha), hub_entries(hub_budget_of(sha)))]
+            hub_problems(hubs_of(sha), hubs,
+                         base_counts=hub_base_of(sha) if hub_base_of else None,
+                         dirs=DirBudget(dirs_of(sha) if dirs_of else None, listings,
+                                        dir_base_of(sha) if dir_base_of else None))]
 
 
 def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str],
@@ -445,8 +538,11 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
           touches_board: Callable[[str], bool] | None = None,
           smoke_of: Callable[[str], list[str]] | None = None,
           source_of: Callable[[str], str] | None = None,
-          hubs_of: Callable[[str], Mapping[str, Sequence[str]] | None] | None = None,
+          hubs_of: CountsOf | None = None,
           hub_budget_of: Callable[[str], str] | None = None,
+          hub_base_of: CountsOf | None = None,
+          dirs_of: CountsOf | None = None,
+          dir_base_of: CountsOf | None = None,
           repair: Callable[[str], tuple[bool, str]] | None = None) -> str:
     """Empty when every ref may be pushed, else why not and what to run.
     `stale_of` gives the test-impact units with no passing run on a sha's content, None without a config.
@@ -457,14 +553,16 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
     a note is printed under the refusal either way.
     An allowlist entry whose review_by is before `today` excuses nothing: a failure it alone matches is
     refused naming it, and one that matched no failure is a warning on stderr.
-    `hubs_of` gives a sha's held reader counts and `hub_budget_of` its budget text; both or
-    neither, and the hub refusal is judged before the empty-stale continue below."""
+    `hubs_of` gives a sha's newest-record reader counts and `hub_budget_of` its budget text;
+    both or neither, and the hub refusal is judged before the empty-stale continue below.
+    `hub_base_of`/`dir_base_of` give the base tree's file and listing counts for cap delta
+    naming, and `dirs_of` a sha's listing counts; each is judged only when given."""
     problems = []
     for ref, sha in dict.fromkeys(refs):
         stale = stale_of(sha) if stale_of else None
         board = bool(touches_board and touches_board(sha))
         if stale == {} and not board:
-            problems.extend(hub_refusals(ref, sha, hubs_of, hub_budget_of))
+            problems.extend(hub_refusals(ref, sha, hubs_of, hub_budget_of, hub_base_of, dirs_of, dir_base_of))
             continue
         now = today()
         tree, allowlist = tree_of(sha), entries(allowlist_of(sha), now)
@@ -478,7 +576,7 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
             stale, note = clear(sha, stale, stale_of, repair)
             if stale:
                 problems.append(stale_problem(ref, stale, note))
-        problems.extend(hub_refusals(ref, sha, hubs_of, hub_budget_of))
+        problems.extend(hub_refusals(ref, sha, hubs_of, hub_budget_of, hub_base_of, dirs_of, dir_base_of))
         if board:
             if smoke_of is None or source_of is None:
                 raise ValueError("push-gate: a board change needs its smoke command and source, but check() "
@@ -500,7 +598,7 @@ def fetch_main(root: Path) -> bool:
     try:
         return subprocess.run(["git", "-C", str(root), "fetch", "-q", "--no-tags", "--no-write-fetch-head", "origin",
                                "+refs/heads/main:refs/remotes/origin/main"], capture_output=True,
-                              timeout=FETCH_TIMEOUT).returncode == 0
+                              timeout=FETCH_TIMEOUT, env=impact.cleaned_env()).returncode == 0
     except subprocess.TimeoutExpired:
         return False
 
@@ -508,23 +606,34 @@ def fetch_main(root: Path) -> bool:
 def allowlist_at(root: Path, sha: str) -> str:
     """The pushed tree's failure list; older trees carry it at the previous location."""
     for path in (ALLOWLIST, "utils/tools/known-failures.toml"):
-        shown = subprocess.run(["git", "-C", str(root), "show", f"{sha}:{path}"], capture_output=True, text=True)
+        shown = subprocess.run(["git", "-C", str(root), "show", f"{sha}:{path}"], capture_output=True, text=True,
+                               env=impact.cleaned_env())
         if shown.returncode == 0:
             return shown.stdout
     return ""
 
 
+def _require_unique(section: str, listed: list[dict[str, Any]]) -> None:
+    """Refuse a merged section listing one path twice (it was filed in two budget files)."""
+    paths = [entry["path"] for entry in listed]
+    if twice := sorted({path for path in paths if paths.count(path) > 1}):
+        raise ValueError(f"{HUB_BUDGET}: {section} entry {twice[0]!r} is listed in more than "
+                         f"one budget file: {', '.join(map(repr, twice))}")
+
+
 def hub_budget_at(root: Path, rev: str) -> str:
     """The pushed tree's hub budget, merged from every budget file the tree carries by name:
     at the root and alone in each direct subdirectory, one per folder. Each folder's file names
-    only that folder's files, so the budget never makes one folder read another in the graph.
-    One exception: tests/hub-budget.toml also carries the av/ and harness/ entries, because a
-    budget file inside either folder raised that folder's internal coupling past its ceiling
-    (av 1.76 and harness 1.70 measured) and neither folder carries a file of its own. A tree
-    carrying none has no entries; a budget file below a folder, an empty one, or one whose
-    top level is not exactly hub refuses, as does any listing or reading failure."""
+    only that folder's files and listings, so the budget never makes one folder read another in
+    the graph. The root file also carries the repo-wide listings (`./` and `:names`). One
+    exception: tests/hub-budget.toml also carries the av/ and harness/ entries and listings,
+    because a budget file inside either folder raised that folder's internal coupling past its
+    ceiling (av 1.76 and harness 1.70 measured) and neither folder carries a file of its own.
+    A tree carrying none has no entries; a budget file below a folder, an empty one, one whose
+    top level is not hub and dirs, or one listing a path twice across files refuses, as does
+    any listing or reading failure."""
     listed = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "--name-only", "-z", rev],
-                            capture_output=True, text=True)
+                            capture_output=True, text=True, env=impact.cleaned_env())
     if listed.returncode != 0:
         raise ValueError(f"{HUB_BUDGET}: cannot list the tree at {rev}: {listed.stderr.strip()}")
     all_names = [name for name in listed.stdout.split("\0") if name]
@@ -537,23 +646,35 @@ def hub_budget_at(root: Path, rev: str) -> str:
                          f"{', '.join(deep)}; move each to its folder root")
     names = sorted(name for name in all_names
                    if name == HUB_BUDGET or (name.count("/") == 1 and name.endswith("/" + HUB_BUDGET)))
-    entries: list[dict[str, Any]] = []
+    entries, listings = [], []
     for path in names:
         shown = subprocess.run(["git", "-C", str(root), "show", f"{rev}:{path}"],
-                               capture_output=True, text=True)
+                               capture_output=True, text=True, env=impact.cleaned_env())
         if shown.returncode != 0:
             raise ValueError(f"{path}: cannot read the hub budget in this tree: {shown.stderr.strip()}")
         if not shown.stdout.strip():
             raise ValueError(f"{path}: hub budget file is empty, so it caps nothing; "
                              "add its entries or remove the file")
         try:
-            entries += hub_entries(shown.stdout)
+            found_hub, found_dirs = _hub_lists(shown.stdout)
         except ValueError as error:
             raise ValueError(f"{path}: {error}") from error
-    lines = [f'{{ path = {json.dumps(entry["path"])}, kind = {json.dumps(entry["kind"])}, '
-             f'readers = {entry["readers"]}, reason = {json.dumps(entry["reason"])} }},'
-             for entry in entries]
-    return "hub = [\n" + "\n".join(lines) + "\n]\n" if lines else ""
+        entries += found_hub
+        listings += found_dirs
+    _require_unique("hub", entries)
+    _require_unique("dirs", listings)
+
+    def section_lines(listed: list[dict[str, Any]]) -> list[str]:
+        return [f'{{ path = {json.dumps(entry["path"])}, kind = {json.dumps(entry["kind"])}, '
+                f'readers = {entry["readers"]}, reason = {json.dumps(entry["reason"])} }},'
+                for entry in listed]
+
+    text = ""
+    if lines := section_lines(entries):
+        text += "hub = [\n" + "\n".join(lines) + "\n]\n"
+    if lines := section_lines(listings):
+        text += "dirs = [\n" + "\n".join(lines) + "\n]\n"
+    return text
 
 
 def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], bool] = fetch_main,
@@ -571,12 +692,12 @@ def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], boo
 
         def touches_board(sha: str) -> bool:
             bases = subprocess.run(["git", "-C", str(root), "merge-base", "--all", main_tip, sha],
-                                   check=False, capture_output=True, text=True)
+                                   check=False, capture_output=True, text=True, env=impact.cleaned_env())
             if bases.returncode or len(bases.stdout.splitlines()) != 1:
                 raise ValueError(f"cannot establish a unique merge base for {sha} and origin/main")
             source = impact.board_source(root, sha)
             code = subprocess.run(["git", "-C", str(root), "diff", "--quiet", bases.stdout.strip(), sha, "--",
-                                   source], capture_output=True).returncode
+                                   source], capture_output=True, env=impact.cleaned_env()).returncode
             if code > 1:
                 raise ValueError(f"cannot diff {sha} against its merge base with origin/main")
             return code == 1
@@ -588,6 +709,9 @@ def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], boo
                         source_of=lambda sha: impact.board_source(root, sha),
                         hubs_of=lambda sha: impact.reader_counts(root, sha),
                         hub_budget_of=lambda sha: hub_budget_at(root, sha),
+                        hub_base_of=lambda sha: impact.reader_counts(root, main_tip),
+                        dirs_of=lambda sha: impact.dir_reader_counts(root, sha),
+                        dir_base_of=lambda sha: impact.dir_reader_counts(root, main_tip),
                         repair=lambda sha: refresh_tree(root, git(root, "rev-parse", f"{sha}^{{tree}}")))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         message = f"push-gate: cannot check this push: {error}"

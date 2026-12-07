@@ -63,8 +63,10 @@ def test_every_location_the_code_reads_is_dropped():
 
 @pytest.mark.pure
 def test_the_list_matches_names_and_prefixes():
-    names = ["CLAUDE_CONFIG_DIR", "HERDR_SOCKET_PATH", "XDG_STATE_HOME", "PATH", "HOME", "BOOTSTRAP_TEST_DISTRO"]
-    assert caller_env(names) == ["CLAUDE_CONFIG_DIR", "HERDR_SOCKET_PATH", "XDG_STATE_HOME"]
+    names = ["CLAUDE_CONFIG_DIR", "HERDR_SOCKET_PATH", "XDG_STATE_HOME", "GIT_DIR", "GIT_WORK_TREE",
+             "PATH", "HOME", "BOOTSTRAP_TEST_DISTRO"]
+    assert caller_env(names) == ["CLAUDE_CONFIG_DIR", "HERDR_SOCKET_PATH", "XDG_STATE_HOME",
+                                 "GIT_DIR", "GIT_WORK_TREE"]
 
 
 @pytest.mark.pure
@@ -74,6 +76,7 @@ def test_no_pytest_run_sees_a_listed_variable():
 
 def test_shell_runner_drops_exact_names_and_prefixes():
     env = {"PATH": os.defpath, "CLAUDE_CONFIG_DIR": "/real/.g-claude", "HERDR_PANE_ID": "p1", "TMUX": "x",
+           "GIT_DIR": "/leaked/.git", "GIT_WORK_TREE": "/leaked", "GIT_COMMON_DIR": "/leaked/.git",
            "BOOTSTRAP_TEST_DISTRO": "kept"}
     # boundary reason: sourcing lib/host_env.sh in a real shell is the test's subject
     out = subprocess.run(["bash", "-c", '. lib/host_env.sh; env'], cwd=REPO, env=env,

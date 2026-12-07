@@ -10,7 +10,12 @@ A unit that asks git what the checkout holds (`git ls-files`, `git status`) read
 file names is an input of that unit too. A `dir/` input's hash is of the names in the directory, so a file
 that is removed or renamed reruns the units that read it or a directory whose list of names it was in (a
 directory removed whole likewise reaches the units that read it, what was under it, or the list of names it
-was in); a new file reaches the same units the same way.
+was in); a new file reaches the same units the same way. A listing input reruns a unit only when its
+dependence on the listing is real (see `listing_sensitive`): a directory an import merely listed must not
+rerun its unit for an unrelated file, while a unit that opened nothing under the listing, the changed
+entry, every entry, or every file of the changed suffix still reruns. A record whose kept name list is
+gone stays sensitive, so an old record is never quietly taken as proving a unit is now independent of a
+listing it may have asserted over.
 Access times miss inputs outside the checkout (tool versions, the network, the clock), reads answered by
 a cache, and paths checked only with stat. Declare stat-only paths as described below.
 On macOS execve() of a file moves its directory's
@@ -112,7 +117,7 @@ import tempfile
 import threading
 import time
 import tomllib
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from functools import cache
 from pathlib import Path
@@ -122,6 +127,9 @@ CONFIG = "test-impact.toml"
 OLD = 946684800  # 2000-01-01: a read moves an access time that is older than the modification time
 NAMES = ":names"  # the input that stands for the list of file names, for a unit that read git's index
 KEPT = 8  # passing records kept per unit, so switching between branches does not rerun what passed there
+# A suffix class of one shared file (lib/caller_env.txt) is a file read, not an enumeration of its
+# suffix: below this size at record time, opening every file of a suffix proves no listing dependence.
+LISTING_SUFFIX_MIN = 2
 TRACE = 4  # previous clones could record a pass under a file mode they did not test
 SLOTS = 64  # slot numbers one checkout hands out at once; probing past this many held locks refuses
 BASE = "refs/test-impact/base"  # in a clone: the checkout's commit, under the commit of its uncommitted files
@@ -133,10 +141,32 @@ SETTLE = 1.25 if sys.platform == "darwin" else 0.0
 # Seconds one unit may run unless the config says otherwise, and the seconds it then has to end when asked.
 TIMEOUT, GRACE = 600.0, 10.0
 SCRAMBLED = b"\0test-impact prove: this file is not an input of the unit under proof\n"
+# Git hooks export these naming the caller's repo. Leaked into a unit's `git init` they
+# initialise the leaked gitdir instead and set its core.bare=true there.
+GIT_STEERING_VARS = frozenset({
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_WORK_TREE",
+})
+
+
+def cleaned_env(base: Mapping[str, str] | None = None,
+                overrides: Mapping[str, str] | None = None) -> dict[str, str]:
+    """`base` (else os.environ) plus `overrides`, with every git-steering variable taken out."""
+    env = {name: value for name, value in (os.environ if base is None else base).items()
+           if name not in GIT_STEERING_VARS}
+    env.update({name: value for name, value in (overrides or {}).items()
+                if name not in GIT_STEERING_VARS})
+    return env
 
 
 def git(root: Path, *args: str) -> str:
-    return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True).stdout
+    return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True,
+                          env=cleaned_env()).stdout
 
 
 def regular(root: Path, name: str) -> bool:
@@ -251,6 +281,8 @@ class Store:
         (self.kept / "records").mkdir(parents=True, exist_ok=True)
         (self.dir / ".metadata_never_index").touch()  # Spotlight reads what it indexes, which would count as a read
         self.gone: dict[tuple[str, str], list[str]] = {}
+        self.snapshots: dict[str, list[str]] = {}
+        self.listing_indexes: dict[str, dict[str, tuple[set[str], list[str], dict[str, list[str]]]]] = {}
         self.inputs: dict[str, list[str]] = config.get("inputs", {})
         # Files every unit reads just to start: a change is a rebuild, and the stamp unit is the one that reruns.
         stamp = config.get("stamp", {})
@@ -293,16 +325,26 @@ class Store:
             scratch.write_text(json.dumps(kept))
             scratch.replace(target)
 
+    def snapshot(self, record: dict) -> list[str] | None:
+        """The file names there were when this record passed, or None when that list is gone."""
+        key = record.get("names", "")
+        if not key:
+            return None
+        if key not in self.snapshots:
+            try:
+                self.snapshots[key] = [name for name in
+                                       (self.kept / "names" / key).read_text().split("\0") if name]
+            except OSError:
+                return None  # uncached: a list written later in this run must not stay invisible
+        return self.snapshots[key]
+
     def removed(self, record: dict, now: dict[str, str]) -> list[str]:
         """The files there were when this record passed that are gone now."""
         key = (record.get("names", ""), now[NAMES])
         if key not in self.gone:
-            try:
-                had = (self.kept / "names" / key[0]).read_text().split("\0")
-            except OSError:
-                # The list exists to name a removed file as the reason a `dir/` input changed; a list that
-                # is gone loses that naming, and the inputs alone still decide.
-                had = []
+            # The list exists to name a removed file as the reason a `dir/` input changed; a list that
+            # is gone loses that naming, and the inputs alone still decide.
+            had = self.snapshot(record) or []
             self.gone[key] = sorted(path for path in had if path and path not in now)
         return self.gone[key]
 
@@ -315,11 +357,227 @@ def holders(path: str) -> Iterator[str]:
         yield "/".join(parts[:depth]) + "/"
 
 
+def _file_suffix(path: str) -> str:
+    name = path.rsplit("/", 1)[-1]
+    return "." + name.rsplit(".", 1)[-1] if "." in name[1:] else ""
+
+
+class _ListingData(NamedTuple):
+    """One record judged against one tree: the file sets, and each set's per-directory index."""
+
+    opened_files: set[str]
+    opened_entries: dict[str, set[str]]
+    before_files: set[str]
+    current_files: set[str]
+    before_index: dict[str, tuple[set[str], list[str], dict[str, list[str]]]]
+    current_index: dict[str, tuple[set[str], list[str], dict[str, list[str]]]]
+
+
+def _directory_index(files: set[str]) -> dict[str, tuple[set[str], list[str], dict[str, list[str]]]]:
+    """Each directory key (as state() keys them) to its entries, immediate and recursive-by-suffix files."""
+    index: dict[str, tuple[set[str], list[str], dict[str, list[str]]]] = {}
+    for path in files:
+        suffix = _file_suffix(path)
+        parts = path.split("/")
+        for depth, entry in enumerate(parts):
+            folder = "/".join(parts[:depth]) + "/" if depth else "./"
+            entries, immediate, groups = index.setdefault(folder, (set(), [], {}))
+            entries.add(entry)
+            groups.setdefault(suffix, []).append(path)
+            if depth == len(parts) - 1:
+                immediate.append(path)
+    return index
+
+
+def _opened_entries(opened_files: set[str]) -> dict[str, set[str]]:
+    """Each directory key to the immediate entries of it that some opened file sits under."""
+    by_folder: dict[str, set[str]] = {}
+    for path in opened_files:
+        parts = path.split("/")
+        for depth, entry in enumerate(parts):
+            folder = "/".join(parts[:depth]) + "/" if depth else "./"
+            by_folder.setdefault(folder, set()).add(entry)
+    return by_folder
+
+
+def _cached_index(store: Store, key: str, files: set[str]) -> dict[str, tuple[set[str], list[str], dict[str, list[str]]]]:
+    """The directory index of a file list, reused across the units a scan judges against it.
+
+    Both keys used here are NAMES-style hashes of a whole file list, so a hit is the same list
+    by content, never a list a later tree merely resembles.
+    """
+    if not key:
+        return _directory_index(files)
+    index = store.listing_indexes.get(key)
+    if index is None:
+        index = store.listing_indexes[key] = _directory_index(files)
+    return index
+
+
+def _opened_group(opened_files: set[str], group: list[str]) -> bool:
+    """Whether a record-time suffix group of at least LISTING_SUFFIX_MIN files was opened in full."""
+    return bool(group) and len(group) >= LISTING_SUFFIX_MIN and all(path in opened_files for path in group)
+
+
+def _names_sensitive(data: _ListingData) -> bool:
+    changed = data.before_files ^ data.current_files
+    if not changed:
+        return False
+    if not data.opened_files or (data.before_files and data.before_files <= data.opened_files):
+        return True
+    groups = data.before_index.get("./", (set(), [], {}))[2]
+    return any(path in data.opened_files or _opened_group(data.opened_files, groups.get(_file_suffix(path), []))
+               for path in changed)
+
+
+def _listing_prefix(folder: str) -> str:
+    # Folders here are dir keys from state() or normalized by listing_sensitive: they end in '/'.
+    return "" if folder == "./" else folder
+
+
+def _excluded_subdirs(data: _ListingData, prefix: str, subdirs: set[str], suffix: str) -> set[str]:
+    """Record-time subdirs of this directory the unit entered for no file of `suffix`.
+
+    Entry is per suffix, not per subtree as a whole: windows_reach opened .sh files under
+    wezterm/tests/ yet no .lua there, and it is the .lua finder whose group is being reckoned.
+    """
+    entered = {path[len(prefix):].split("/", 1)[0] for path in data.opened_files
+               if path.startswith(prefix) and _file_suffix(path) == suffix}
+    return subdirs - entered
+
+
+def _subdir_sensitive(changed_entry: str, prefix: str, data: _ListingData) -> bool:
+    """Whether files changed beneath a new or gone subdir entry make its parent listing sensitive.
+
+    The entry itself was never opened and has no suffix, but a finder over every file of a suffix
+    in the whole tree below this directory must rerun when such a file arrives under a new subdir,
+    so the suffix groups here are reckoned recursively under the directory, not by immediate files.
+    Subtrees the unit never entered for that suffix are left out of the group: a finder that skips
+    wezterm/tests/ opened every .lua it ever looked at, and counting the skipped files against it
+    would make its sensitivity depend on files outside its own assertion.
+    """
+    entries, immediate, groups = data.before_index.get(prefix or "./", (set(), [], {}))
+    immediate_names = {path[len(prefix):] for path in immediate}
+    subdirs = entries - immediate_names
+    beneath = prefix + changed_entry + "/"
+    changed_files = [path for path in data.before_files ^ data.current_files if path.startswith(beneath)]
+    excluded_by_suffix: dict[str, set[str]] = {}
+    for path in changed_files:
+        if path in data.opened_files:
+            return True
+        excluded = excluded_by_suffix.setdefault(
+            _file_suffix(path), _excluded_subdirs(data, prefix, subdirs, _file_suffix(path)))
+        if path[len(prefix):].split("/", 1)[0] in excluded:
+            continue
+        group = [name for name in groups.get(_file_suffix(path), [])
+                 if name[len(prefix):].split("/", 1)[0] not in excluded]
+        if _opened_group(data.opened_files, group):
+            return True
+    return False
+
+
+def _changed_entry_sensitive(changed_entries: set[str], covered: set[str], data: _ListingData, prefix: str,
+                             before_immediate: list[str], current_immediate: list[str]) -> bool:
+    immediate_entries = ({path[len(prefix):] for path in before_immediate}
+                         | {path[len(prefix):] for path in current_immediate})
+    for changed_entry in changed_entries:
+        if changed_entry in covered:
+            return True
+        if changed_entry in immediate_entries:
+            group = [path for path in before_immediate if _file_suffix(path) == _file_suffix(changed_entry)]
+            if _opened_group(data.opened_files, group):
+                return True
+        elif _subdir_sensitive(changed_entry, prefix, data):
+            return True
+    return False
+
+
+def _dir_sensitive(folder: str, data: _ListingData) -> bool:
+    prefix = _listing_prefix(folder)
+    key = prefix or "./"
+    before_entries, before_immediate, _groups = data.before_index.get(key, (set(), [], {}))
+    current_entries, current_immediate, _now_groups = data.current_index.get(key, (set(), [], {}))
+    changed_entries = before_entries ^ current_entries
+    if not changed_entries:
+        return False
+    covered = data.opened_entries.get(key)
+    if not covered:
+        return True
+    if before_entries and before_entries <= covered:
+        return True
+    return _changed_entry_sensitive(changed_entries, covered, data, prefix, before_immediate, current_immediate)
+
+
+def _listing_sensitive_sets(folder: str, data: _ListingData) -> bool:
+    if folder == NAMES:
+        return _names_sensitive(data)
+    return _dir_sensitive(folder, data)
+
+
+def listing_sensitive(folder: str, opened: Iterable[str], before: Iterable[str], current: Iterable[str]) -> bool:
+    """Whether a changed listing should rerun the unit that recorded it.
+
+    A `dir/` listing holds the immediate entry names of its directory, so opened files map to their
+    immediate entry first (a subdir entry counts as opened when any file under it was opened) and
+    suffix groups then apply to immediate files only. `:names` is the root case with whole paths as
+    its entries: its list is every file path in the repo, so its suffix groups are repo-wide, and
+    grouping root-level files instead would make nearly every index reader sensitive to any addition.
+
+    Sensitive means the unit opened nothing under the listing (its assertion is about the listing
+    itself), opened a changed entry, opened every entry, or opened every file of the changed
+    entry's suffix group at record time, the group holding at least LISTING_SUFFIX_MIN files then.
+    Nothing else about the listing reruns it: an unrelated addition, or a deeper addition under an
+    entry whose name never changed, leaves it standing. A changed subdir entry is judged by the
+    files changed beneath it, their suffix groups reckoned recursively under the directory over
+    the subtrees the unit entered for that suffix, so a finder over every `.lua` outside
+    wezterm/tests/ reruns
+    for a new `.lua` in a new subdir beside them. Groups are judged at record time, never from
+    the tree now, which would let the very file that arrived make its own suffix class look
+    enumerated.
+
+    Accepted residual: a suffix class of one file confers nothing, so a globber that was its
+    directory's only reader of a suffix misses the first matching addition there, while a one-entry
+    directory still reruns because opening its only entry is opening every entry.
+    Accepted residual: `:names` misses most additions for a unit that asserted over the name list
+    while opening only unrelated files, because the snapshot cannot tell it from an incidental
+    index reader.
+    Accepted residual: a subtree the unit never entered for a suffix is invisible to its parent
+    listing for that suffix, so an addition inside it does not rerun the unit through that
+    listing (its own dir/ input may).
+    """
+    if folder != NAMES and folder != "./" and not folder.endswith("/"):
+        folder += "/"
+    opened_files, before_files, current_files = set(opened), set(before), set(current)
+    data = _ListingData(opened_files, _opened_entries(opened_files), before_files, current_files,
+                        _directory_index(before_files), _directory_index(current_files))
+    return _listing_sensitive_sets(folder, data)
+
+
+def _listing_data(store: Store, record: dict, before: list[str], now: dict[str, str]) -> _ListingData:
+    """The file sets and indexes one record's listings are judged with, built once for all of them."""
+    before_files = set(before)
+    current_files = {path for path in now if not path.endswith("/") and path != NAMES}
+    opened_files = {path for path in record["inputs"] if not path.endswith("/") and path != NAMES}
+    return _ListingData(opened_files, _opened_entries(opened_files), before_files, current_files,
+                        _cached_index(store, record.get("names", ""), before_files),
+                        _cached_index(store, now[NAMES], current_files))
+
+
 def changed(record: dict, now: dict[str, str], store: Store) -> list[str]:
     """The inputs that changed since this record passed, and — as the clearer reason — the files that went
     away from a directory it read, which is why that `dir/` input changed. A removed file reruns no unit
-    that read neither it nor a directory that held it."""
+    that read neither it nor a directory that held it.
+
+    A listing input (`dir/` or `:names`) that moved counts only when `listing_sensitive` says the
+    unit's hold on that listing was real; without the record's kept names snapshot it always counts,
+    so a record from before snapshots existed can never be read as independent of a listing.
+    """
     moved = {path for path, was in record["inputs"].items() if now.get(path) != was}
+    listings = {path for path in moved if path.endswith("/") or path == NAMES}
+    if listings and (before := store.snapshot(record)) is not None:
+        data = _listing_data(store, record, before, now)
+        moved = {path for path in moved
+                 if path not in listings or _listing_sensitive_sets(path, data)}
     why = [f"{path} (removed)" if path not in now else path for path in moved]
     if any(path.endswith("/") for path in moved):
         why += [f"{path} (removed)" for path in store.removed(record, now)
@@ -329,9 +587,12 @@ def changed(record: dict, now: dict[str, str], store: Store) -> list[str]:
 
 def stale(records: list[dict], now: dict[str, str], store: Store) -> list[str] | None:
     """None when a record still holds; else what changed for the newest record ([] for no record)."""
-    if any(not changed(record, now, store) for record in records):
+    if not records:
+        return []
+    newest = changed(records[0], now, store)
+    if not newest or any(not changed(record, now, store) for record in records[1:]):
         return None
-    return changed(records[0], now, store) if records else []
+    return newest
 
 
 def times_move(folder: Path) -> bool:
@@ -409,7 +670,7 @@ def _slot_healthy(slot: Path) -> bool:
     if not slot.is_dir():
         return False
     resolved = subprocess.run(["git", "-C", str(slot), "rev-parse", "--absolute-git-dir"],
-                              capture_output=True, text=True, check=False)
+                              capture_output=True, text=True, check=False, env=cleaned_env())
     if resolved.returncode != 0:
         return False
     git_dir = Path(resolved.stdout.strip())
@@ -417,7 +678,7 @@ def _slot_healthy(slot: Path) -> bool:
         return False
     return any(
         (verified := subprocess.run(["git", "-C", str(slot), "rev-parse", "-q", "--verify", ref],
-                                     capture_output=True, text=True, check=False)).returncode == 0
+                                     capture_output=True, text=True, check=False, env=cleaned_env())).returncode == 0
         and verified.stdout.strip()
         for ref in ("HEAD", BASE))
 
@@ -436,7 +697,7 @@ def _sync_once(slot: Path, root: Path, files: list[str], keep: list[str], now: d
         try:
             # No template: the machine's hooks have no place in a clone that only runs tests.
             subprocess.run(["git", "clone", "-q", "--shared", "--no-checkout", "--template=", str(root),
-                            str(building)], check=True)
+                            str(building)], check=True, env=cleaned_env())
             # A reset access time moves the change time, and git would read every file to see what changed.
             git(building, "config", "core.trustctime", "false")
             # Background maintenance after a fetch or a checkout reads the index while a unit is being traced.
@@ -450,7 +711,8 @@ def _sync_once(slot: Path, root: Path, files: list[str], keep: list[str], now: d
             shutil.rmtree(building, ignore_errors=True)
             raise
     head = git(root, "rev-parse", "HEAD").strip()
-    was = subprocess.run(["git", "-C", str(slot), "rev-parse", "-q", "--verify", BASE], capture_output=True, text=True, check=False)
+    was = subprocess.run(["git", "-C", str(slot), "rev-parse", "-q", "--verify", BASE], capture_output=True,
+                         text=True, check=False, env=cleaned_env())
     moved = fresh or was.stdout.strip() != head
     common = (root / git(root, "rev-parse", "--git-common-dir").strip()).resolve()
     git(slot, "fetch", "-q", "--no-tags", str(common), "+refs/remotes/origin/*:refs/remotes/origin/*")
@@ -474,7 +736,8 @@ def _sync_once(slot: Path, root: Path, files: list[str], keep: list[str], now: d
     # The caller can edit the checkout between selecting units and preparing a slot.
     if blobs(slot, "HEAD") != {name: now[name] for name in file_names}:
         raise SnapshotChanged("checkout changed while preparing the test clone")
-    subprocess.run(["git", "-C", str(slot), "update-index", "-q", "--refresh"], check=False, capture_output=True)
+    subprocess.run(["git", "-C", str(slot), "update-index", "-q", "--refresh"], check=False, capture_output=True,
+                   env=cleaned_env())
 
 
 def sync(slot: Path, root: Path, files: list[str], keep: list[str], now: dict[str, str]) -> None:
@@ -566,8 +829,9 @@ def copy_checkout(root: Path, copy: Path) -> None:
             (copy / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(root / name, copy / name, follow_symlinks=False)
         return
-    with subprocess.Popen(["git", "-C", str(root), "archive", "HEAD"], stdout=subprocess.PIPE) as archive:
-        subprocess.run(["tar", "-x", "-C", str(copy)], stdin=archive.stdout, check=True)
+    with subprocess.Popen(["git", "-C", str(root), "archive", "HEAD"], stdout=subprocess.PIPE,
+                          env=cleaned_env()) as archive:
+        subprocess.run(["tar", "-x", "-C", str(copy)], stdin=archive.stdout, check=True, env=cleaned_env())
     if archive.returncode:
         raise subprocess.CalledProcessError(archive.returncode, archive.args)
 
@@ -601,7 +865,7 @@ def copy_written(root: Path, copy: Path, name: str, stamp: os.stat_result, head:
     if os.path.islink(path) or mode == "120000":
         try:
             target = subprocess.run(["git", "-C", str(root), "show", f"HEAD:{name}"],
-                                    capture_output=True, check=True).stdout.decode()
+                                    capture_output=True, check=True, env=cleaned_env()).stdout.decode()
             return os.readlink(path) != target
         except (OSError, subprocess.CalledProcessError, UnicodeDecodeError):
             return True
@@ -653,7 +917,8 @@ def scramble(slot: Path, root: Path, keep: set[str], files: list[str]) -> set[st
                 target.write_bytes(SCRAMBLED)
                 os.utime(target, (OLD, OLD + 2))  # not the second git writes its index in, or git reads it to check
     commit_all(slot, "prove: every file that is not an input, scrambled")
-    subprocess.run(["git", "-C", str(slot), "update-index", "-q", "--refresh"], check=False, capture_output=True)
+    subprocess.run(["git", "-C", str(slot), "update-index", "-q", "--refresh"], check=False, capture_output=True,
+                   env=cleaned_env())
     return scrambled
 
 
@@ -665,7 +930,8 @@ def limit(config: dict, name: str) -> float:
 
 def descendants(root: int) -> list[int]:
     """The processes started under `root`, by what ps says of each one's parent."""
-    listed = subprocess.run(["ps", "-axo", "pid=,ppid="], capture_output=True, text=True, check=False).stdout
+    listed = subprocess.run(["ps", "-axo", "pid=,ppid="], capture_output=True, text=True, check=False,
+                            env=cleaned_env()).stdout
     children: dict[int, list[int]] = {}
     for pid, parent in (map(int, line.split()) for line in listed.splitlines() if len(line.split()) == 2):
         children.setdefault(parent, []).append(pid)
@@ -690,6 +956,7 @@ def ended(command: str, seconds: float, **given: Any) -> int:
     """The exit status of a shell command, 124 when it is stopped for running past `seconds`. It is asked to
     end first, so a runner's own trap can stop what it started; a unit that hangs would hold its slot's lock
     for good, and later runs with it."""
+    given["env"] = cleaned_env(given["env"]) if given.get("env") is not None else cleaned_env()
     with subprocess.Popen(command, shell=True, **given) as process:
         def stop() -> None:
             # Everything under the shell, listed while it still has a parent to be found by: a test left
@@ -748,7 +1015,8 @@ def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log:
             given = {key: value.replace("{scratch}", scratch.name) for key, value in env.items()}
             start = time.monotonic()
             code = ended(command.replace("{scratch}", scratch.name), seconds, cwd=slot, stdout=out, stderr=subprocess.STDOUT,
-                         env={**os.environ, **given, "TEST_IMPACT_READS": str(reported), "TEST_IMPACT_ROOT": str(slot)})
+                         env=cleaned_env(overrides={**given, "TEST_IMPACT_READS": str(reported),
+                                                    "TEST_IMPACT_ROOT": str(slot)}))
             seconds = time.monotonic() - start
             said = {line.strip() for line in reported.read_text().split("\n")} - {""}
     finally:
@@ -948,7 +1216,7 @@ def config_path(root: Path, tree: str | None = None) -> str:
     if tree:
         # -z: git quotes names with non-ASCII or special bytes, which would hide a nested config.
         shown = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "-z", "--name-only", tree],
-                               capture_output=True, check=False)
+                               capture_output=True, check=False, env=cleaned_env())
         names = [name for name in shown.stdout.decode(errors="replace").split("\0") if name] if shown.returncode == 0 else []
         nested = [name for name in names if name.count("/") == 1 and name.endswith("/" + CONFIG)]
         return CONFIG if CONFIG in names or len(nested) != 1 else nested[0]
@@ -962,7 +1230,8 @@ def settings(root: Path, tree: str | None = None) -> str | None:
     """The selected config text in the checkout, or in commit `tree`; None when there is none."""
     if tree:
         path = config_path(root, tree)
-        shown = subprocess.run(["git", "-C", str(root), "show", f"{tree}:{path}"], capture_output=True, text=True, check=False)
+        shown = subprocess.run(["git", "-C", str(root), "show", f"{tree}:{path}"], capture_output=True, text=True,
+                               check=False, env=cleaned_env())
         return shown.stdout if shown.returncode == 0 else None
     path = config_path(root)
     return (root / path).read_text() if (root / path).is_file() else None
@@ -1014,11 +1283,11 @@ def stale_units(root: Path, tree: str | None = None) -> dict[str, list[str]] | N
     return pending(config, all_units, Store(root, config), state(found), files) if all_units else None
 
 
-def reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
-    """Each tracked file of the checkout or of commit `tree` mapped to the sorted top-level units
-    whose held record for that tree reads it; None without a config, exactly as stale_units.
-    A unit counts as a reader of its own file, and a unit with no held record for the tree is
-    skipped rather than guessed at: its reads are unknown until it runs."""
+def _newest_reads(root: Path, tree: str | None = None) -> tuple[dict[str, str], dict[str, dict[str, str]]] | None:
+    """The tree's `state()` and each top-level unit's newest record inputs, or None exactly as
+    `stale_units`: no config, or a config whose units name no file there is. A unit with no
+    record at all is absent, its reads unknown until it runs. The newest record is the one
+    basis both counts below share (see `reader_counts`)."""
     text = settings(root, tree)
     if text is None:
         return None
@@ -1029,16 +1298,59 @@ def reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str]] |
     if not all_units:
         return None
     store = Store(root, config)
-    now = state(found)
-    counts: dict[str, list[str]] = {name: [] for name in files}
+    reads: dict[str, dict[str, str]] = {}
     for name, command in sorted(all_units.items()):
-        record = held(store.records(name, command), now, store)
-        if record is None:
-            continue
+        records = store.records(name, command)
+        if records:
+            reads[name] = records[0].get("inputs", {})
+    return state(found), reads
+
+
+def reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
+    """Each tracked file of the checkout or of commit `tree` mapped to the sorted top-level units
+    whose newest record reads it; None without a config, exactly as stale_units. A unit counts as
+    a reader of its own file, and a unit with no record at all is skipped rather than guessed at:
+    its reads are unknown until it runs.
+
+    The newest record (`records[0]`, the basis `radius` already uses) is the canonical basis,
+    not whichever kept record happens to hold for the judged tree. `held()` vintage is a
+    property of the tree being judged, so the same unit could count at one tree from an old
+    record and at the next from a newer one, swinging a hub count by units nobody added or
+    removed. The newest record is still a choice, but it is the most recent evidence of what
+    the unit reads: refreshing a unit changes its count because its reads changed, and a unit
+    that narrows its reads shows it immediately, at the next count.
+    """
+    counted = _newest_reads(root, tree)
+    if counted is None:
+        return None
+    now, reads = counted
+    files = sorted(name for name in now if not name.endswith("/") and name != NAMES)
+    counts: dict[str, list[str]] = {name: [] for name in files}
+    for name in sorted(reads):
         if name in counts:
             counts[name].append(name)
-        for path in record["inputs"]:
+        for path in reads[name]:
             if path in counts and path != name:
+                counts[path].append(name)
+    return {path: sorted(units_) for path, units_ in counts.items()}
+
+
+def dir_reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
+    """Each listing input of the checkout or of commit `tree` mapped to the sorted top-level
+    units whose newest record records it: every `dir/` key of the tree's state (`./` for the
+    root listing, `folder/` for a folder) and `:names` for the repo-wide name list; None
+    without a config, exactly as `reader_counts`, whose newest-record basis this shares.
+    A unit is listed under a folder only when its newest record holds that `dir/` input: a
+    unit does not count for the folder its own file sits in, only for listings it took."""
+    counted = _newest_reads(root, tree)
+    if counted is None:
+        return None
+    now, reads = counted
+    listings = sorted(name for name in now if name.endswith("/") or name == NAMES)
+    counts: dict[str, list[str]] = {name: [] for name in listings}
+    for name in sorted(reads):
+        for path in reads[name]:
+            if path in counts:
                 counts[path].append(name)
     return {path: sorted(units_) for path, units_ in counts.items()}
 
@@ -1069,7 +1381,8 @@ def job_alive(log: Path) -> bool:
         pass
     if len(fields) < 4:
         return True
-    started = subprocess.run(["ps", "-o", "lstart=", "-p", fields[0]], capture_output=True, text=True).stdout
+    started = subprocess.run(["ps", "-o", "lstart=", "-p", fields[0]], capture_output=True, text=True,
+                             env=cleaned_env()).stdout
     return started.split() == fields[3].split()
 
 
@@ -1097,7 +1410,7 @@ def start(root: Path) -> Path | None:
     """Start `impact run` through longrun and give its log; None when longrun would not start one."""
     done = subprocess.run([str(LONGRUN), "start", "impact", "--", sys.executable, "-B",
                            str(Path(__file__).resolve()), "run"],
-                          cwd=root, capture_output=True, text=True, check=False)
+                          cwd=root, capture_output=True, text=True, check=False, env=cleaned_env())
     found = re.search(r"log=(\S+)", done.stdout)
     return Path(found[1]) if found else None
 
@@ -1105,7 +1418,7 @@ def start(root: Path) -> Path | None:
 def primary(root: Path) -> bool:
     """False in a linked worktree, whose branch content is its own business; dt's hook uses the same rule."""
     out = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-dir",
-                          "--git-common-dir"], capture_output=True, text=True)
+                          "--git-common-dir"], capture_output=True, text=True, env=cleaned_env())
     dirs = out.stdout.splitlines()
     return out.returncode != 0 or len(dirs) != 2 or os.path.realpath(dirs[0]) == os.path.realpath(dirs[1])
 
@@ -1290,7 +1603,8 @@ def report(args: argparse.Namespace, root: Path, config: dict, store: Store, now
 
 def main(argv: list[str]) -> int:
     parser, args = arguments(argv)
-    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False)
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False,
+                         env=cleaned_env())
     root = Path(top.stdout.strip())
     if args.action in ("copy", "reads"):
         if top.returncode != 0 or len(args.names) != 1:
