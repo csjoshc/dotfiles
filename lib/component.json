@@ -37,6 +37,7 @@
   "lib/host_env.sh",
   "lib/host_platform.py",
   "lib/hub-budget.*",
+  "lib/notify-wezterm.sh",
   "lib/plan_reasons.py",
   "lib/project_label.py",
   "lib/run_record.py",

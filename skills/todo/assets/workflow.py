@@ -11,9 +11,16 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parents[3]
 ASSETS = Path(__file__).resolve().parent
-COLORS = json.loads((ROOT / "theme/palette.json").read_text(encoding="utf-8"))["catppuccin_mocha"]
+# Catppuccin Mocha roles this asset draws with, copied from theme/palette.json. Inlined so the
+# template renders where it is copied; keep them in step with the palette.
+COLORS = {
+    "base": "#1e1e2e", "mantle": "#181825", "overlay0": "#6c7086",
+    "text": "#cdd6f4", "subtext0": "#a6adc8", "subtext1": "#bac2de",
+    "blue": "#89b4fa", "sky": "#89dceb", "mauve": "#cba6f7",
+    "green": "#a6e3a1", "red": "#f38ba8",
+    "teal": "#94e2d5", "pink": "#f5c2e7", "peach": "#fab387",
+}
 WIDTH, HEIGHT, FPS = 1440, 1200, 10
 SVG = "{http://www.w3.org/2000/svg}"
 ET.register_namespace("", SVG[1:-1])

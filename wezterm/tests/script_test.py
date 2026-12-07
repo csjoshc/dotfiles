@@ -10,7 +10,7 @@ W = "/Applications/WezTerm.app/Contents/MacOS/wezterm"
 HERE = os.path.dirname(os.path.abspath(__file__))
 TMP = os.environ["TEST_TMP"]  # set by run.sh: scratch dir that also holds the isolated mux socket
 SOCK = TMP + "/iso.sock"
-NOTIFY = os.environ.get("NOTIFY_BIN") or os.path.join(HERE, "..", "..", "bin", "notify-wezterm.sh")
+NOTIFY = os.environ.get("NOTIFY_BIN") or os.path.join(HERE, "..", "..", "lib", "notify-wezterm.sh")
 ENV = dict(os.environ, WEZTERM_UNIX_SOCKET=SOCK)
 ENV.pop("WEZTERM_PANE", None)
 

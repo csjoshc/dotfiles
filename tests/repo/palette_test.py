@@ -67,8 +67,10 @@ ROLES = {
     | {f"ink.{n}" for n in ("green", "sky", "teal", "yellow")},
     "wezterm/lib/agent_status.lua": TAB | {"crust", "overlay0"},
     "wezterm/lib/broadcast.lua": {"crust", "red"},
-    "bin/notify-wezterm.sh": TAB | TINT | TINT_LIGHT,
+    "lib/notify-wezterm.sh": TAB | TINT | TINT_LIGHT,
     "wezterm/wsl_bridge.py": TINT | TINT_LIGHT,
+    "skills/todo/assets/workflow.py": {"base", "mantle", "overlay0", "text", "subtext0", "subtext1",
+                                       "blue", "sky", "mauve", "green", "red", "teal", "pink", "peach"},
     "lib/tmux/theme-dark.conf": TAB | {"base", "blue", "crust", "mantle", "overlay1", "surface1", "surface2", "text"},
     "lib/tmux/theme-light.conf": {f"latte.{n}" for n in ("base", "blue", "mantle", "red", "subtext0", "surface1", "surface2", "text")} | {"ink.green", "ink.yellow"},
     "bin/notify-tmux.sh": TINT,
@@ -169,7 +171,7 @@ class PaletteTests(unittest.TestCase):
         self.assertEqual(kind_colours(agent, "KIND_TINT ="), {k: tint[k] for k in kinds})
         self.assertEqual(kind_colours(agent, "KIND_TINT_LIGHT ="), STATUS["tint_light"])
         # notify.sh lists the light tints first, then the dark ones.
-        pairs = re.findall(r"(\w+)\) printf '(#[0-9a-f]{6})' ;;", read("bin/notify-wezterm.sh"))
+        pairs = re.findall(r"(\w+)\) printf '(#[0-9a-f]{6})' ;;", read("lib/notify-wezterm.sh"))
         self.assertEqual(pairs, list(STATUS["tint_light"].items()) + list(tint.items()))
         for mode, want in (("dark", tint), ("light", STATUS["tint_light"])):
             theme = dict(re.findall(r"@th_tint_(\w+) '(#[0-9a-f]{6})'", read(f"wezterm/tmux/theme-{mode}.conf")))

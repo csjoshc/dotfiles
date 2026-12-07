@@ -27,7 +27,7 @@ MACRO_SOURCES = ('lib/tmux/base.conf', 'herdr/clone.sh', 'herdr/fanout.sh', 'her
                  'lib/project_label.py',
                  'herdr/procinfo.py')
 WEZTERM_SOURCES = ('wezterm/wezterm.lua', 'wezterm/wsl_bridge.py', 'wezterm/wsl.zsh', 'wezterm/lib/idle_windows.lua',
-                   'harness/claude.py', 'bin/notify-wezterm.sh', 'wezterm/notify.ps1',
+                   'harness/claude.py', 'lib/notify-wezterm.sh', 'wezterm/notify.ps1',
                    'wezterm/lib/shortcuts.lua', 'wezterm/lib/look.lua', 'wezterm/lib/panes.lua',
                    'wezterm/lib/wsl.lua', 'wezterm/lib/broadcast.lua', 'wezterm/lib/agent_status.lua',
                    'wezterm/lib/export.lua', 'wezterm/lib/links.lua', 'wezterm/lib/mouse.lua',

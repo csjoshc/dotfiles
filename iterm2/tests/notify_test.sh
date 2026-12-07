@@ -4,7 +4,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-notify=$repo/bin/notify-wezterm.sh
+notify=$repo/lib/notify-wezterm.sh
 pass=0
 failures=()
 check() {

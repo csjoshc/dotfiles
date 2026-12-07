@@ -17,6 +17,7 @@ from typing import Any
 HARNESS = Path(__file__).resolve().parent
 REPO = HARNESS.parent
 sys.path.insert(0, str(REPO / "lib"))
+sys.path.insert(0, str(REPO / "llm"))
 from python_runtime import tooling_python  # noqa: E402
 from qwen_endpoint import read_endpoint  # noqa: E402
 
