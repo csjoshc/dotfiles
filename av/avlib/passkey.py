@@ -253,6 +253,38 @@ def registered() -> bool:
         return True
 
 
+def listed() -> list[dict] | None:
+    """The stored passkeys as rows a person reads: id, algorithm, signature count, when added. None when
+    the store is there and cannot be read (UNREADABLE says why); [] when none is registered."""
+    with _LOCK:
+        try:
+            credentials = _credentials()
+        except _Unreadable:
+            return None
+        return [{"id": ident, "algorithm": held.get("algorithm"), "signCount": held.get("signCount", 0),
+                 "added": held.get("added", "")} for ident, held in credentials.items()]
+
+
+def remove(ident: str | None = None) -> str:
+    """Forget the stored passkey `ident`, or every one when it is None: "" or why nothing was removed.
+    The store is left in place, empty: Start is blocked again until a first passkey is registered."""
+    with _LOCK:
+        try:
+            credentials = _credentials()
+        except _Unreadable:
+            return UNREADABLE
+        if not credentials:
+            return "no passkey is registered"
+        if ident is None:
+            credentials.clear()
+        elif ident not in credentials:
+            return f"no passkey {ident} is registered"
+        else:
+            del credentials[ident]
+        _save(credentials)
+    return ""
+
+
 # --- the checks --------------------------------------------------------------------------------------
 
 

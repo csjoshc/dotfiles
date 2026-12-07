@@ -468,10 +468,12 @@ def try_again(project: Path, issue: dict, data: dict, press: Press) -> Answer:
 def start_plan(project: Path, bead: Any) -> dict:
     """What the panel's Start section shows for `bead`: every harness of acp's table with why it cannot
     start here ("" when it can), the one chosen first (the task's own, else the default), and the folder
-    each harness asks to trust first, `verbs` the label and tip of each verb a press may post. Reads, and runs nothing. Raises Refused as a press would be."""
+    each harness asks to trust first, `verbs` the label and tip of each verb a press may post, and
+    `passkey` whether one is registered. Reads, and runs nothing. Raises Refused as a press would be."""
     bead = named(bead)
     issue, _ = offered(project, bead, "start")
     rows = {name: row.available() for name, row in acp.HARNESSES.items()}
     trust = {name: offer["folder"] for name, row in acp.HARNESSES.items() if not rows[name] and (offer := row.trust_offer(project))}
     verbs = {verb: {"label": label, "tip": tip} for verb, (label, tip) in board.ACTIONS.items() if verb in ("start", "trust_start")}
-    return {"harnesses": [{"name": name, "available": why} for name, why in rows.items()], "chosen": board.harness(issue), "trust": trust, "verbs": verbs}
+    return {"harnesses": [{"name": name, "available": why} for name, why in rows.items()], "chosen": board.harness(issue), "trust": trust,
+            "verbs": verbs, "passkey": {"registered": press.passkey_registered()}}

@@ -47,7 +47,10 @@ def test_the_start_section_posts_the_harness_picked_and_trust_only_with_the_fold
     }
     [starting] = confirmed("startPlanOf", [["p-1", read]])
     assert starting == {"bead": "p-1", "harnesses": read["harnesses"], "chosen": "codex", "trust": {"codex": "/r/proj"},
-                        "verbs": read["verbs"]}
+                        "verbs": read["verbs"], "passkey": {"registered": True}}
+    # The owner a plan says is not enrolled reads as not enrolled: the board keeps Start off for them.
+    [unenrolled] = confirmed("startPlanOf", [["p-1", {**read, "passkey": {"registered": False}}]])
+    assert unenrolled["passkey"] == {"registered": False}
     assert confirmed("startBody", [[starting, "codex"], [{**starting, "trust": {}}, "codex"], [starting, "devin"]]) == [
         {"verb": "trust_start", "bead": "p-1", "harness": "codex", "folder": "/r/proj"},
         {"verb": "start", "bead": "p-1", "harness": "codex"},
