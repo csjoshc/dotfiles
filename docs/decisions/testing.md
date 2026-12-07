@@ -560,3 +560,23 @@ A checkout with no `origin/main` counts no base and checks only the working tree
 The parked-test program ends at `max_disabled_cases = 0`; this entry makes the number the gate reports the number the tree holds, and closes the two ways a change could hide a case.
 
 Rejected: keeping the recursive glob and naming the direct files one by one (a second list to keep in step with the tree); comparing against the base ceiling rather than the base count (a raised ceiling then justifies the next one).
+
+## DRY-036 - A listing reruns its unit only when the record depended on the listing (2026-12-07)
+
+A `dir/` input was recorded for every directory a unit merely listed, imports included, and a `:names` input for any index read, so adding one file to `utils/tools/` reran 118 units and to `lib/` reran 456, almost all of them having opened none of what changed.
+Simulated on held records at `7326266d` with the audit method, the coverage rule below drops those probes to 39 units for `utils/tools/` and 21 for `lib/`.
+
+**Decision:** a listing input is sensitive only when the unit depended on its listing, judged per changed entry against the record's kept names snapshot.
+Listing-shaped means the unit opened nothing under that listing, opened the changed entry itself, opened every entry in it, or opened every file of the changed entry's suffix group at record time.
+A suffix group counts only at 2 or more files at record time, so a singleton suffix such as the one `.txt` file in `lib/` does not keep hundreds of units blanket-sensitive, and sensitivity scopes to additions or removals of that suffix.
+Opened files map to their immediate entry first, so a subdir entry counts as covered when any file under it was opened, and a changed immediate file is judged by its immediate suffix group.
+A changed subdir entry is also judged by the files changed beneath it, with suffix groups reckoned recursively under the directory over the subtrees the unit entered for that suffix, subtrees it never entered for that suffix excluded per suffix.
+`:names` is the root case of the same rule, with whole paths as entries and repo-wide suffix groups.
+A record whose snapshot is gone stays sensitive, so an old record is never read as independent of a listing it may have asserted over.
+Hub counts now use each unit's newest record (`records[0]`, the basis `radius` already uses) as the canonical basis, replacing held-record vintage, which swung counts by -40 to +19 at an unchanged tree, while staleness itself still uses held records.
+A cap refusal now names the delta readers against the base instead of the alphabetical tail of the reader list.
+Conftest-chain files (`lib/platform/*.sh`, `utils/tools/dt*.py`) are classified, not caps, because tests/repo units read them through the conftest/dt import chain, so each new tests/repo unit adds a reader by construction and no narrowing of that unit can remove it.
+No cap entry is raised in this workstream: the only cap changes are the ten conversions (5 `lib/platform/*.sh` + 5 `utils/tools/dt*.py`) to classified at their canonical counts, each reasoned in-entry.
+Classified recounts move only with dated in-entry reasons, and directory-reader (`dirs`) ceilings start classified at their canonical counts.
+
+Rejected: whole-directory coverage only (a pattern-finder test that opens every `.lua` file but not every directory name would lose a new `.lua` file); counting a suffix group of one (the singleton refutation above); raising caps to absorb vintage swing (that bakes measurement noise in as policy).
