@@ -22,7 +22,10 @@ from server_support import call, page, send, show  # page: the one fixture that 
 
 pytestmark = pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
 
-SHELL = (Path(__file__).resolve().parents[3] / "av/client/shell.js").read_text()
+# The shell's script and the module the theme listener lives in, by name: a directory listing would
+# make every module there an input of this test.
+CLIENT = Path(__file__).resolve().parents[3] / "av/client"
+SHELL = "".join((CLIENT / rel).read_text() for rel in ("shell.js", "shell/theme.js"))
 NODE = shutil.which("node")
 
 
