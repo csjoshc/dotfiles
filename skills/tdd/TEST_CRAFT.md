@@ -162,7 +162,7 @@ Exemplar hooks enforce decoupling deterministically, at commit or at push.
 `lib/tools/edit_check.py --staged` at commit runs the changed-line ratchet and refuses a bare whole-tree scan on a changed line.
 `skills/hooks/complexity_ratchet.py` at commit rejects a staged function over its prior complexity score and a watched file over its line ceiling growing past HEAD.
 `lib/tools/push_gate.py` at push refuses stale test-impact units for the pushed tree.
-The same push gate judges the hub budget over held reader records for the pushed tree, and the managed merge shares that one evaluation.
+The same push gate judges the hub budget over each unit's newest record for the pushed tree, for file entries and directory listings alike, and the managed merge shares that one evaluation.
 
 Skills advise how to structure decoupled systems and modules for low NCCD and low cycles, where no hook can settle the shape.
 This map, TEST_CRAFT, cleanup and the pr-review codes carry that advice.

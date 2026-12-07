@@ -187,7 +187,7 @@ def _hub_lists(text: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
             checked_hub_entry(entry, dirs=key == "dirs")
         paths = [entry["path"] for entry in listed]
         if twice := sorted({path for path in paths if paths.count(path) > 1}):
-            raise ValueError(f"{HUB_BUDGET}: hub entry {twice[0]!r} is listed twice: "
+            raise ValueError(f"{HUB_BUDGET}: {key} entry {twice[0]!r} is listed twice: "
                              f"{', '.join(map(repr, twice))}")
         sections.append(listed)
     return sections[0], sections[1]
@@ -523,11 +523,11 @@ def hub_refusals(ref: str, sha: str,
         raise ValueError("push-gate: hubs_of and hub_budget_of are both or neither")
     if hubs_of is None or hub_budget_of is None:
         return []
-    budget = hub_budget_of(sha)
+    hubs, listings = _hub_lists(hub_budget_of(sha))
     return [f"push-gate: {ref}: {problem}" for problem in
-            hub_problems(hubs_of(sha), hub_entries(budget),
+            hub_problems(hubs_of(sha), hubs,
                          base_counts=hub_base_of(sha) if hub_base_of else None,
-                         dirs=DirBudget(dirs_of(sha) if dirs_of else None, dir_entries(budget),
+                         dirs=DirBudget(dirs_of(sha) if dirs_of else None, listings,
                                         dir_base_of(sha) if dir_base_of else None))]
 
 
