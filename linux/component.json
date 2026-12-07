@@ -141,6 +141,7 @@
   }
  ],
  "unowned": [
+  "linux/hub-budget.*",
   "linux/tests/**"
  ]
 }

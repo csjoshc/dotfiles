@@ -109,6 +109,7 @@
   "wezterm/*.zsh",
   "wezterm/docs/**",
   "wezterm/export_bindings.lua",
+  "wezterm/hub-budget.*",
   "wezterm/omp/**",
   "wezterm/opencode/test.mjs",
   "wezterm/tests/**"

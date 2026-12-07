@@ -52,6 +52,9 @@ to look first), or alone when the question is only "what depends on what here".
    Repo-wide and per-folder NCCD ceilings live in `tests/suite-budget.toml`, may only fall toward 1.0, and are enforced pre-push by `coupling.py --against`; a ceiling above its base measure fails the same way a raised count ceiling does.
    A lower number is a claim about dependencies, so read what moved before answering a ceiling: nesting siblings until a crossing is an intra-folder read, moving a read into a folder the reader already reached, substituting an installed name for a checkout path whose copy semantics differ, and leaving a hub folder out of scope each lower the measure without changing what a change has to know.
    The test for each is whether the knowledge moved or only the path string.
+   Disposition of the thresholds in this step follows the [Gate map](../tdd/TEST_CRAFT.md#gate-map) rows.
+   The scripts named there measure readers and coupling.
+   This step, with the cleanup mechanical pass and pr-review, dispositions the judgment and hybrid remainder.
 
 5. **Emit** one `REVIEW-PHASE-0` block — loops and uncovered hubs as their own
    rows — followed by a prose summary of at most ten lines: the shape

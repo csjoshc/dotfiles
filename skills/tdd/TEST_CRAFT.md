@@ -5,6 +5,7 @@
 - FIRST principles and flaky tests
 - Fast suites: process starts, long poles, timing, the order to fix a slow suite
 - Suite gates and ratchets: count what the runner collects, tie a ceiling to a base, prove the refusal
+- Gate map: deterministic hooks, hybrid measures, judgment homes for blast-radius and suite-gate rules
 - Test smells, asserts per test
 - Coverage and testability
 - Mocks: test double taxonomy and drawbacks
@@ -151,6 +152,63 @@ A gate is a test of the suite, so it gets the same treatment as any test: one so
 - **Test the entry point the gate runs on.** `uv run tdd` resolved to an installed copy from another checkout and printed a stale count, while the hook runs `python -B skills/tdd/scripts/tdd.py --budget tests/suite-budget.toml budget` in the tree.
   A test that shells out starts from the copy under test, or it grades the wrong code.
 - **Keep the gate's own tests in the cheap tier.** Counts and messages over short in-memory texts, with no suite collection and no process start, so the gate's test never needs the tier it guards.
+
+---
+
+## Gate map
+
+Exemplar hooks enforce decoupling deterministically, at commit or at push.
+`lib/tools/coupling.py --staged` at commit fails a new loop, and `coupling.py --against origin/main --budget tests/suite-budget.toml` at push fails a new loop or a ceiling over its base.
+`lib/tools/edit_check.py --staged` at commit runs the changed-line ratchet and refuses a bare whole-tree scan on a changed line.
+`skills/hooks/complexity_ratchet.py` at commit rejects a staged function over its prior complexity score and a watched file over its line ceiling growing past HEAD.
+`lib/tools/push_gate.py` at push refuses stale test-impact units for the pushed tree.
+The same push gate judges the hub budget over held reader records for the pushed tree, and the managed merge shares that one evaluation.
+
+Skills advise how to structure decoupled systems and modules for low NCCD and low cycles, where no hook can settle the shape.
+This map, TEST_CRAFT, cleanup and the pr-review codes carry that advice.
+The shapes they favour are a base package that reads nothing, thin adapters at the boundary, caller-named paths instead of spelled reads, generic config discovery, and generic naming over folder-specific spelling inside `lib/`.
+
+Reusable learnings from this drive stay in this section, not only in the table:
+
+- **Landing-tree verification for base-relative gates.** A gate tied to a base is judged on the landing tree and the base it names, with the landing tree's own budget and records, never on a working copy alone.
+- **Stale-base acceptance-check traps.** A check written against an old base can pass or fail for the base's reason, so re-measure against the current base and landing tree before claiming the result.
+- **Records-driven verification lists.** Derive what runs and what to verify from held records (`test-impact inputs`, `test-impact readers`, scope records), not from a hand-kept map of paths to tests.
+- **Content-hash boundary decisions over mtime.** Held records judge a changed input by the hash of its content and, for a directory, by the hash of its names, so a touch that moves mtime without changing content is not a changed input.
+- **Event-driven waits over sleeps.** Wait on the observable that settles the question - a written file, an answer on the same channel, a process exit - and keep any timeout only as a bound for a hung run.
+- **Measured-not-simulated coupling claims.** Run `coupling.py` and quote its CCD, NCCD and folder count, because a graph simulated in prose is an estimate wearing a measure's clothes.
+
+Every source rule appears exactly once in the table.
+A rule stated in both the blast-radius standards and this file's Blast radius or Suite gates sections is one merged row citing both, never two rows.
+Deterministic means one script seam passes or refuses the rule.
+Hybrid means a script measures or partly enforces the rule and a named skill home dispositions the rest.
+Judgment means a named skill home decides, with no script seam claimed for the decision itself.
+Every hybrid row names its measuring script in the script column.
+Every judgment row names a skill file that exists.
+
+| Rule | Class | Script seam | Skill home | Follow-up candidate |
+| --- | --- | --- | --- | --- |
+| State CCD and NCCD before and after, measured, never estimated (blast-radius standards; Suite gates) | Hybrid | `lib/tools/coupling.py --against origin/main --budget tests/suite-budget.toml` | `skills/cleanup/TREE.md`; `skills/tdd/TEST_CRAFT.md` Suite gates | Candidate: a check that numbers stated in a PR match the measured output |
+| Quote the folder count beside every NCCD, since a fall from fewer folders is a denominator change (blast-radius standards; Blast radius) | Hybrid | `lib/tools/coupling.py` folder graph and folder count | `skills/cleanup/TREE.md` coupling step | - |
+| Hold folder coupling to NCCD ≤1.0, lower a ceiling in the change that lowers the measure, state both numbers in the PR, and measure a ratchet ceiling on the pushed base so it can only fall (blast-radius standards; Blast radius; Suite gates) | Hybrid | `coupling.py --against` for coupling ceilings; `skills/tdd/scripts/tdd.py --budget tests/suite-budget.toml budget` for the counted ceiling | `skills/tdd/TEST_CRAFT.md` Suite gates; `skills/cleanup/TREE.md` coupling step | - |
+| Classify every file over about fifty readers, then narrow it or record the disposition (blast-radius standards; Blast radius) | Hybrid | `test-impact readers` | `skills/tdd/TEST_CRAFT.md` Blast radius; `skills/cleanup/TREE.md` coupling step; `skills/cleanup/SKILL.md` mechanical pass | - |
+| A lazy import counts only when re-measured readers actually fall (blast-radius standards; Blast radius) | Hybrid | `test-impact readers` before and after | `skills/tdd/TEST_CRAFT.md` Blast radius; `skills/cleanup/TREE.md` coupling step | Candidate: record the reader delta in the change so the fall is re-checked, not asserted |
+| Narrowing means splitting a support module, de-batching shared-process units, or narrowing a runner to the named file (blast-radius standards; Blast radius) | Judgment | - | `skills/tdd/TEST_CRAFT.md` Blast radius; `skills/cleanup/TREE.md` coupling step | - |
+| No metric-only moves: the test is whether the knowledge moved or only the path string (blast-radius standards) | Judgment | - | `skills/cleanup/TREE.md` coupling step; `skills/pr-review/references/review-standards.md` | - |
+| Preserve whole-tree scope where the check asserts a whole-tree invariant (blast-radius standards; Blast radius) | Judgment | - | `skills/tdd/TEST_CRAFT.md` Blast radius; `skills/cleanup/TREE.md` coupling step | - |
+| Prove the failing direction for gate-adjacent changes and test the entry point the gate runs (blast-radius standards; Suite gates) | Hybrid | The gate under change at its own entry point, run on a tree that must be refused (`coupling.py --against`; `edit_check.py --staged`; `push_gate.py`) | `skills/tdd/TEST_CRAFT.md` Suite gates | - |
+| Report honest non-claims when structure moves without readers or measure moving (blast-radius standards) | Judgment | - | `skills/pr-review/references/review-standards.md`; `skills/tdd/TEST_CRAFT.md` Suite gates | Candidate: a PR check that a claimed fall carries its before and after numbers |
+| A unit reads the module it tests and the artifacts it asserts, not a directory listing or a shared conftest; a file added to a directory it read reruns it (Blast radius) | Hybrid | `test-impact inputs` records what the unit read when it last passed | `skills/tdd/TEST_CRAFT.md` Blast radius | - |
+| Count what the runner collects, not what a glob looks like, and prove the file set in each directory shape or take it from the runner's collection (Suite gates) | Hybrid | The runner's own collection; `skills/tdd/scripts/tdd.py --budget tests/suite-budget.toml budget` for the counted set | `skills/tdd/TEST_CRAFT.md` Suite gates | Candidate: one canary per directory shape in the counted suite |
+| Take a registry's coverage from the runner's own listing, assert every printed path matches a registry glob, and floor the count (Suite gates) | Hybrid | The runner's `--list` output for that registry | `skills/tdd/TEST_CRAFT.md` Suite gates | Candidate: a shared listing-versus-glob assertion, one per registry |
+| Separate a measurement correction from a policy rise: say so in the change and move the ceiling to the true number once, then let the base rule hold it (Suite gates) | Hybrid | Base comparison in `coupling.py --against` and the tdd budget count | `skills/tdd/TEST_CRAFT.md` Suite gates; `skills/pr-review/references/review-standards.md` | - |
+| Keep a gate's own tests in the cheap tier, over short in-memory texts with no suite collection and no process start (Suite gates) | Judgment | - | `skills/tdd/TEST_CRAFT.md` Suite gates; `skills/tdd/SKILL.md` suite-health rules | - |
+| Changed-line signature ratchet at commit: PLR0913 caps new signatures at ruff's default five arguments on changed lines | Deterministic | `lib/tools/edit_check.py --staged` running the `[tool.edit_check]` ruff-select in `pyproject.toml` | - | - |
+| Scan-idiom refusal at commit: a changed line with a bare whole-tree scan is refused unless a `scan-ok: <reason>` comment exempts it | Deterministic | `lib/tools/edit_check.py --staged` scan check (`scan-ok`) | - | - |
+| Hub ceilings at push: a file over its `hub-budget.toml` cap or classified entry, or over the reader limit with no entry, is refused | Deterministic | `lib/tools/push_gate.py` hub budget over `hub-budget.toml` entries in the pushed tree | - | - |
+| No renewal of known failures in the change that fixes them: remove the entry when the failure is fixed, and renew one only after re-checking it | Hybrid | `lib/tools/push_gate.py` over `lib/tools/known-failures.toml`, where an expired entry excuses nothing and an unused one only warns | `skills/tdd/TEST_CRAFT.md` Gate map | Candidate: refuse an unused known-failures entry instead of warning on it |
+
+A judgment row with no script seam is not unenforced.
+Its named skill home is where the disposition is recorded, and the hybrid rows beside it carry the measured numbers that disposition has to answer to.
 
 ---
 

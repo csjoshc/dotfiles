@@ -111,6 +111,10 @@ Run deterministic checks before any LLM-driven reasoning. A later subjective jud
 The full tool table (unused imports and exports, file size, complexity, duplication, import cycles, layer boundaries, redundancy, dead branches, commented-out blocks, scope-leak vocabulary, cycle-coupled paths, runtime-coupled names, tracked-but-ignored files, inline lookup tables): [PHASE0_CHECKS.md](PHASE0_CHECKS.md). Read it before running the pass.
 When the scope's files link into a graph, run the `tree` pass too ([TREE.md](TREE.md)) and fold its rows in: a loop or an uncovered hub is HIGH, hotspots and the rest are data.
 Two rules to remember: every tracked-but-ignored path (`git ls-files -ci --exclude-standard`, plus `git ls-files .agent-local/plan .agent-local/tickets .agent-local/handoff`) is HIGH, and scope-leak and cycle-coupled hits follow `~/dotfiles/skills/shared/SKILL_NOISE_TERMS.md`.
+This mechanical pass dispositions no judgment row on its own.
+Hub classification, metric-only moves and honest non-claims follow their [Gate map](../tdd/TEST_CRAFT.md#gate-map) rows.
+Deterministic rows in that map stay with the hooks that enforce them.
+Hybrid rows are measured by the script the map names and dispositioned here or in [TREE.md](TREE.md) step 4.
 
 Emit the output in the `REVIEW-PHASE-0` block (schema: [`~/dotfiles/skills/reviews/SCHEMAS.md`](../reviews/SCHEMAS.md)):
 

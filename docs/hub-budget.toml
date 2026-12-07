@@ -1,0 +1,15 @@
+# Reader ceilings for the files in this folder that many test units read (the push gate and
+# the managed merge read every folder's budget file together). Each entry has exactly: path,
+# kind = "cap" or "classified", readers = the held reader count at landing, and reason.
+# A cap entry refuses any reader past its count; a classified entry refuses readers past its
+# count unless this same change updates the count and reason together. Counts come from
+# impact.reader_counts over held records for the pushed tree. One entry per line.
+
+hub = [
+{ path = "docs/component.json", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "docs/guards.md", kind = "classified", readers = 67, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "docs/hub-budget.toml", kind = "classified", readers = 52, reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "docs/linux-native.md", kind = "cap", readers = 87, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
+{ path = "docs/terminal-binding-gaps.json", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "docs/terminal-bindings.json", kind = "classified", readers = 88, reason = "shared harness or config catalogue read wholesale by the checks that guard it; record growth in the same change" }, # link-ok: entry names the hub file it caps
+]

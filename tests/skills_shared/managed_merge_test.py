@@ -258,6 +258,31 @@ def test_board_candidate_requires_smoke_evidence(repo, monkeypatch):
     assert not outcome.merged and "board smoke" in outcome.said
 
 
+def test_candidate_over_a_cap_hub_entry_is_refused(repo, monkeypatch):
+    (repo["root"] / "tests" / "b_test.py").write_text("def test_b():\n    assert True\n")
+    (repo["root"] / "tests" / "c_test.py").write_text("def test_c():\n    assert True\n")
+    budget = repo["root"] / "src"
+    budget.mkdir(parents=True, exist_ok=True)
+    (budget / "hub-budget.toml").write_text(
+        '[[hub]]\npath = "src/app.py"\nkind = "cap"\nreaders = 2\nreason = "keep this fan-out bounded"\n')
+    git_in(repo["root"], "add", "-A")
+    git_in(repo["root"], "commit", "-q", "-m", "more readers")
+    head = git_in(repo["root"], "rev-parse", "HEAD")
+    pass_record(repo["root"], "src/app.py")
+    config = tomllib.loads((repo["root"] / "tests" / "test-impact.toml").read_text())
+    store = impact.Store(repo["root"], config)
+    now = impact.state(impact.blobs(repo["root"]))
+    for name in ("tests/b_test.py", "tests/c_test.py"):
+        store.add(name, "true", {"src/app.py": now["src/app.py"]}, 0.1, now)
+    submitted: list = []
+    wired(repo, monkeypatch, [repo["base"], head], submitted)
+    found = managed.check(repo["root"], "7", repo["base"], head)
+    assert any("src/app.py" in problem for problem in found.problems)
+    outcome = managed.merge(repo["root"], "7")
+    assert not outcome.merged and "src/app.py" in outcome.said
+    assert submitted == []
+
+
 def test_validate_prints_an_isolated_checkout_and_writes_nothing(repo, monkeypatch, capsys):
     pass_record(repo["root"], "tests/app_test.py")
     moved = advance_base(repo, "tests/app_test.py")

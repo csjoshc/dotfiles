@@ -1,0 +1,30 @@
+# Reader ceilings for the files in this folder that many test units read (the push gate and
+# the managed merge read every folder's budget file together). Each entry has exactly: path,
+# kind = "cap" or "classified", readers = the held reader count at landing, and reason.
+# A cap entry refuses any reader past its count; a classified entry refuses readers past its
+# count unless this same change updates the count and reason together. Counts come from
+# impact.reader_counts over held records for the pushed tree. One entry per line.
+
+hub = [
+{ path = "config/apt/apt.conf.d/52dotfiles-deadman", kind = "classified", readers = 72, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "config/cc-safety-net/policy.json", kind = "classified", readers = 71, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "config/cc-safety-net/rules/gh-gate/rulebook.json", kind = "classified", readers = 73, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "config/cc-safety-net/rules/misc/rulebook.json", kind = "classified", readers = 73, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "config/cc-safety-net/rules/rule.json", kind = "classified", readers = 73, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "config/gh-dash/config.yml", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "config/global-agent-rules.md", kind = "classified", readers = 70, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "config/hub-budget.toml", kind = "classified", readers = 53, reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "config/skillshare.yaml", kind = "classified", readers = 61, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "config/sysctl.d/90-dotfiles-deadman.conf", kind = "classified", readers = 73, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "config/systemd/journald.conf.d/60-pi-incident.conf", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "config/systemd/system.conf.d/dotfiles-deadman.conf", kind = "classified", readers = 73, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "config/systemd/system/dotfiles-tailnet-watchdog.service", kind = "classified", readers = 72, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "config/systemd/system/dotfiles-tailnet-watchdog.timer", kind = "classified", readers = 72, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "config/systemd/system/pi-network-events.service", kind = "classified", readers = 52, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "config/systemd/system/user-.slice.d/dotfiles-deadman.conf", kind = "classified", readers = 73, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "config/systemd/user/dotfiles-longrun-retention.service", kind = "classified", readers = 52, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "config/systemd/user/dotfiles-longrun-retention.timer", kind = "classified", readers = 52, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "config/systemd/user/dotfiles-paseo-health.service", kind = "classified", readers = 70, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "config/systemd/user/dotfiles-paseo-health.timer", kind = "classified", readers = 70, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "config/systemd/zram-generator.conf.d/dotfiles-deadman.conf", kind = "classified", readers = 73, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+]

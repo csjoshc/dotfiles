@@ -271,6 +271,7 @@
   }
  ],
  "unowned": [
+  "utils/hub-budget.*",
   "utils/lib/check.sh",
   "utils/lib/status.sh",
   "utils/tools/**"

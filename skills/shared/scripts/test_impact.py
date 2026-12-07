@@ -933,3 +933,94 @@ def test_a_star_stays_in_a_path_segment_and_a_double_star_crosses_it():
     assert found("tests/test_*.py") == []
     assert found("tests/**/test_*.py") == ["tests/test_utils/test_x.py"]
     assert impact.match("a/b/c", "a?/c") is False and impact.match("ab/c", "a?/c") is True
+
+
+def test_reader_counts_use_held_leaf_records_once(repo):
+    # The suite wrapper's record aggregates its inside units; counting the nested
+    # units too would list the same read twice.
+    (repo / "test-impact.toml").write_text(
+        'jobs = 2\n[[unit]]\nname = "suite"\nrun = "%s run --inside suite"\n'
+        '[[unit]]\ninside = "suite"\nfiles = ["checks/*.check"]\nrun = "sh {file}"\n'
+        '[[unit]]\nname = "names"\nrun = "git ls-files >/dev/null"\n'
+        '[[unit]]\nfiles = ["src/*.sh"]\nrun = "true"\n' % TOOL)
+    config = tomllib.loads((repo / "test-impact.toml").read_text())
+    all_units = impact.units(config, impact.listed(repo))
+    store = impact.Store(repo, config)
+    now = impact.state(impact.blobs(repo))
+    store.add("suite", all_units["suite"],
+              {"src/greet.sh": now["src/greet.sh"], "checks/greet.check": now["checks/greet.check"]}, 0.1, now)
+    store.add("names", all_units["names"], {"src/greet.sh": now["src/greet.sh"]}, 0.1, now)
+    store.add("src/sum.sh", all_units["src/sum.sh"], {}, 0.1, now)
+    counts = impact.reader_counts(repo)
+    assert counts is not None
+    assert counts["src/greet.sh"] == ["names", "suite"]
+    assert counts["checks/greet.check"] == ["suite"]
+    assert counts["src/sum.sh"] == ["src/sum.sh"], "a unit counts as a reader of its own file"
+    nested = {"checks/count.check", "checks/greet.check", "checks/sum.check", "checks/told.check"}
+    listed_units = {unit for readers in counts.values() for unit in readers}
+    assert not nested & listed_units
+    assert all(len(readers) == len(set(readers)) for readers in counts.values())
+
+
+def test_reader_counts_skip_units_without_a_held_record_for_the_tree(repo, tmp_path):
+    config = tomllib.loads((repo / "test-impact.toml").read_text())
+    all_units = impact.units(config, impact.listed(repo))
+    store = impact.Store(repo, config)
+    now = impact.state(impact.blobs(repo))
+    # greet.check's only record is for other content; sum.check has none at all.
+    store.add("checks/greet.check", all_units["checks/greet.check"],
+              {"src/greet.sh": "100644:" + "0" * 40}, 0.1, now)
+    store.add("names", all_units["names"], {"src/greet.sh": now["src/greet.sh"]}, 0.1, now)
+    counts = impact.reader_counts(repo)
+    assert counts is not None
+    assert counts["src/greet.sh"] == ["names"]
+    assert counts["checks/greet.check"] == []
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert impact.reader_counts(empty) is None
+
+
+def bare_value(root: Path) -> tuple[str, str]:
+    config = subprocess.run(["git", "-C", str(root), "config", "--bool", "core.bare"],
+                            capture_output=True, text=True, check=True).stdout.strip()
+    is_bare = subprocess.run(["git", "-C", str(root), "rev-parse", "--is-bare-repository"],
+                             capture_output=True, text=True, check=True).stdout.strip()
+    return config, is_bare
+
+
+@pytest.mark.slow  # starts git to clone a slot from a bare-flagged source
+def test_slot_cloned_from_bare_source_is_a_working_clone(repo):
+    # Pin, not red-first: git 2.56 clone --shared --no-checkout already yields a non-bare slot
+    # from a bare source (measured), and sync sets no core.bare itself. This pins that contract.
+    files, now = impact.listed(repo), impact.state(impact.blobs(repo))
+    git(repo, "config", "core.bare", "true")
+    slot = repo / ".git/test-impact/slots/bare-source/0"
+    impact.sync(slot, repo, files, [], now)
+    assert bare_value(slot) == ("false", "false")
+    assert (slot / "src/greet.sh").read_text() == FILES["src/greet.sh"]
+    assert subprocess.run(["git", "-C", str(slot), "status", "--porcelain", "--", "."],
+                          capture_output=True, text=True, check=True).stdout == ""
+    assert bare_value(repo)[0] == "true", "sync heals its slot, not the checkout it cloned from"
+
+
+@pytest.mark.slow  # starts git to clone slots and flip a reused one bare
+def test_sync_heals_a_bare_slot(repo):
+    # A reused slot left bare (its config flipped in the slot) must not fail every later sync at checkout.
+    slot = repo / ".git/test-impact/slots/bare-heal/0"
+    impact.sync(slot, repo, impact.listed(repo), [], impact.state(impact.blobs(repo)))
+    git(slot, "config", "core.bare", "true")
+    (repo / "data/two.txt").write_text("2\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "advance")
+    impact.sync(slot, repo, impact.listed(repo), [], impact.state(impact.blobs(repo)))
+    assert bare_value(slot) == ("false", "false")
+    assert (slot / "data/two.txt").read_text() == "2\n"
+    shown = subprocess.run(["git", "-C", str(slot), "show", "HEAD:data/two.txt"],
+                           capture_output=True, text=True, check=True).stdout
+    assert shown == "2\n"
+    # The other bare shape: the slot itself is a bare gitdir, with no .git directory to checkout from.
+    layout = repo / ".git/test-impact/slots/bare-layout/0"
+    subprocess.run(["git", "clone", "-q", "--bare", "--template=", str(repo), str(layout)], check=True)
+    impact.sync(layout, repo, impact.listed(repo), [], impact.state(impact.blobs(repo)))
+    assert bare_value(layout) == ("false", "false")
+    assert (layout / "data/two.txt").read_text() == "2\n"

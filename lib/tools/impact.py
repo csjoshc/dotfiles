@@ -1014,6 +1014,35 @@ def stale_units(root: Path, tree: str | None = None) -> dict[str, list[str]] | N
     return pending(config, all_units, Store(root, config), state(found), files) if all_units else None
 
 
+def reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
+    """Each tracked file of the checkout or of commit `tree` mapped to the sorted top-level units
+    whose held record for that tree reads it; None without a config, exactly as stale_units.
+    A unit counts as a reader of its own file, and a unit with no held record for the tree is
+    skipped rather than guessed at: its reads are unknown until it runs."""
+    text = settings(root, tree)
+    if text is None:
+        return None
+    found = blobs(root, tree)
+    config = tomllib.loads(text)
+    files = sorted(found)
+    all_units = units(config, files)
+    if not all_units:
+        return None
+    store = Store(root, config)
+    now = state(found)
+    counts: dict[str, list[str]] = {name: [] for name in files}
+    for name, command in sorted(all_units.items()):
+        record = held(store.records(name, command), now, store)
+        if record is None:
+            continue
+        if name in counts:
+            counts[name].append(name)
+        for path in record["inputs"]:
+            if path in counts and path != name:
+                counts[path].append(name)
+    return {path: sorted(units_) for path, units_ in counts.items()}
+
+
 # The runner that keeps a long job out of the terminal, and the line it writes for one. A catch-up is a job
 # of its own, so two pushes never run the same units twice.
 LONGRUN = Path(__file__).resolve().with_name("longrun.sh")
