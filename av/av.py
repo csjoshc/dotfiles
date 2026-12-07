@@ -724,6 +724,9 @@ def _is_av_server(pid: int) -> bool:
     program, start = os.path.basename(argv[0]), 0
     if program.lower().startswith("python") and len(argv) > 1:  # `python /repo/av/av.py server run`
         program, start = os.path.basename(argv[1]), 1
+    # launchd's job runs the server's own entry point (runtime.plist_text): `python -m avlib.server`.
+    if program == "-m":
+        return argv[start + 1 : start + 2] == ["avlib.server"]
     # The words follow the program itself, never a later argument that merely spells them.
     return program in ("av", "av.py") and argv[start + 1 : start + 3] == ["server", "run"]
 

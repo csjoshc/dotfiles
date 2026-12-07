@@ -117,7 +117,9 @@ def strays(source: Path) -> None:
 
 
 @pytest.mark.pure
-def test_install_builds_the_board_client(machine, capsys):
+def test_install_builds_the_board_client(machine, capsys, monkeypatch):
+    # The launchd job is written only on a Mac; the assertion below reads its plist.
+    monkeypatch.setattr(runtime.sys, "platform", "darwin")
     strays(machine.source)
     assert runtime.main(["--install"]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == f"ok av board client {machine.dist}"

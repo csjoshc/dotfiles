@@ -304,16 +304,19 @@ def starting():
     waited = not _STARTING.acquire(blocking=False)
     if waited:
         _STARTING.acquire()
-    fd = os.open(core.state_dir() / STARTFILE, os.O_RDWR | os.O_CREAT, 0o600)
     try:
+        # Inside the try: an open failure must not leave the process's mutex held forever.
+        fd = os.open(core.state_dir() / STARTFILE, os.O_RDWR | os.O_CREAT, 0o600)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            waited = True
-            fcntl.flock(fd, fcntl.LOCK_EX)
-        yield waited
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                waited = True
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            yield waited
+        finally:
+            os.close(fd)
     finally:
-        os.close(fd)
         _STARTING.release()
 
 
