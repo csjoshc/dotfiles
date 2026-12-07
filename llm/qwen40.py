@@ -68,6 +68,7 @@ def present() -> bool:
     return all(
         (root / shard["name"]).is_file()
         and (root / shard["name"]).stat().st_size == shard["size"]
+        and sha256(root / shard["name"]) == shard["sha256"]
         for shard in MODEL["shards"]
     )
 

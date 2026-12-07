@@ -1,4 +1,5 @@
 """llm/qwen40.py keeps qwen-40 pins and endpoint separate from qwen-38."""
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -32,15 +33,22 @@ def test_pins_are_complete_and_distinct_from_qwen_38():
     assert "qwen-38" in old["models"]
 
 
-def test_shard_presence_needs_both_files_at_pinned_sizes(tmp_path, monkeypatch):
+def test_shard_presence_needs_both_files_at_pinned_sizes_and_sha256(tmp_path, monkeypatch):
+    contents = {"a.gguf": b"aaa", "b.gguf": b"bbbb"}
+    monkeypatch.setitem(qwen40.MODEL, "shards", [
+        {"name": name, "size": len(content), "sha256": hashlib.sha256(content).hexdigest()}
+        for name, content in contents.items()])
     monkeypatch.setattr(qwen40, "model_dir", lambda: tmp_path)
     assert not qwen40.present()
-    for shard in qwen40.MODEL["shards"]:
-        (tmp_path / shard["name"]).write_bytes(b"x" * 4)
+    for name in contents:
+        (tmp_path / name).write_bytes(b"x" * 4)
     assert not qwen40.present()
-    for shard in qwen40.MODEL["shards"]:
-        with (tmp_path / shard["name"]).open("wb") as handle:
-            handle.truncate(shard["size"])
+    for name, content in contents.items():
+        # Right size, wrong content: size alone must not count as present.
+        (tmp_path / name).write_bytes(b"x" * len(content))
+    assert not qwen40.present()
+    for name, content in contents.items():
+        (tmp_path / name).write_bytes(content)
     assert qwen40.present()
 
 

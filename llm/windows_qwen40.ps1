@@ -30,6 +30,7 @@ function Test-Shards {
     foreach ($shard in Get-ShardPaths) {
         if (-not (Test-Path -LiteralPath $shard.Path -PathType Leaf)) { return $false }
         if ((Get-Item -LiteralPath $shard.Path).Length -ne $shard.Size) { return $false }
+        if ((Get-FileHash -LiteralPath $shard.Path -Algorithm SHA256).Hash.ToLowerInvariant() -ne $shard.Sha) { return $false }
     }
     return $true
 }
@@ -49,8 +50,12 @@ function Assert-Shards {
         $source = if ($SourceDir) { Join-Path $SourceDir $shard.Name } else { $shard.Path }
         if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "qwen-40 shard missing: $source" }
         if ((Get-Item -LiteralPath $source).Length -ne $shard.Size) { throw "qwen-40 shard size mismatch: $($shard.Name)" }
-        if ($source -eq $shard.Path) { continue }
-        if (Test-Path -LiteralPath $shard.Path -PathType Leaf) { continue }
+        if (Test-Path -LiteralPath $shard.Path -PathType Leaf) {
+            if ((Get-FileHash -LiteralPath $shard.Path -Algorithm SHA256).Hash.ToLowerInvariant() -ne $shard.Sha) {
+                throw "qwen-40 shard SHA-256 mismatch: $($shard.Name); run qwen-40 pull"
+            }
+            continue
+        }
         New-Item -ItemType Directory -Path $modelDir -Force | Out-Null
         try { New-Item -ItemType HardLink -Path $shard.Path -Target $source | Out-Null }
         catch {
@@ -63,6 +68,9 @@ function Assert-Shards {
                 Move-Item -LiteralPath $partial -Destination $shard.Path
             }
             finally { Remove-Item -LiteralPath $partial -Force -ErrorAction SilentlyContinue }
+        }
+        if ((Get-FileHash -LiteralPath $shard.Path -Algorithm SHA256).Hash.ToLowerInvariant() -ne $shard.Sha) {
+            throw "qwen-40 shard SHA-256 mismatch: $($shard.Name); run qwen-40 pull"
         }
     }
 }
