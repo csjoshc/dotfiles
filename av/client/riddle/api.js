@@ -55,6 +55,22 @@ async function ask(fetch, address, body) {
   }
 }
 
+// A setup save is not a thoughts answer: it answers the save and the setup as it reads after it,
+// or the one refusal, {done: false, said, kind}. `rev` is the revision of the note the page drew.
+async function saveSetup(fetch, address, key, value, rev) {
+  try {
+    const body = key === null ? { rev } : { rev, key, value };
+    const answer = await fetch(address, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), ...limited(),
+    });
+    const said = JSON.parse(await answer.text());
+    if (said?.done === false) return { ok: false, kind: said.kind ?? "invalid", said: said.said };
+    return said?.ok === true ? said : UNANSWERED;
+  } catch {
+    return UNANSWERED;
+  }
+}
+
 export function api(base, fetch) {
   return {
     thoughts: () => ask(fetch, `${base}/thoughts`),
@@ -64,6 +80,8 @@ export function api(base, fetch) {
     thoughtsFileUrl: () => `${base}/thoughts-file`,
     // Sets the refused file aside as a backup and writes an empty one in its place.
     startFresh: () => ask(fetch, `${base}/start-fresh`, {}),
+    // `key` null discovers a riddle block on a plain note; otherwise one key of the setup is set.
+    setup: (key, value, rev) => saveSetup(fetch, `${base}/setup`, key, value, rev),
     exported: async (withThoughts) => {
       try {
         const answer = await fetch(`${base}/export?thoughts=${withThoughts ? 1 : 0}`, limited());

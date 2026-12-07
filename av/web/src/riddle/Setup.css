@@ -58,6 +58,49 @@
   margin: 0;
 }
 
+/* The five keys as fields, wrapped inside what the controls leave: a label, the field and its Save. */
+.rd-setup-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  min-width: 0;
+}
+
+.rd-setup-field {
+  display: flex;
+  align-items: baseline;
+  gap: 0.375rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* A label is quieter than its field, as a value's is. */
+.rd-setup-field label {
+  flex: none;
+  color: color-mix(in srgb, var(--dim) 55%, var(--fg));
+}
+
+/* The field gives way first: it holds one line, and a value may be long. */
+.rd-setup-field input {
+  flex: 1 1 10rem;
+  min-width: 4rem;
+  max-width: 20rem;
+  height: 1.5rem;
+  padding: 0 0.375rem;
+  border: 1px solid var(--s1);
+  border-radius: 0.25rem;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+}
+
+/* A Save is never smaller than a finger's reach, as the bar's other controls. */
+.rd-setup-field button {
+  flex: none;
+  min-height: 1.75rem;
+}
+
 /* The controls stay on one row at the right. Who answers is words, and gives way: it wraps inside
    what the three buttons leave. */
 .rd-setup-controls {

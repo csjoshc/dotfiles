@@ -46,6 +46,7 @@ from avlib.routes.common import (
 _POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
     **board_posts.POSTS,
     "/save": doc_edit.save,
+    "/setup": doc_edit.setup,
     "/theme": lambda row, body: choose_theme(body),
     "/thought": riddle.press,
     "/turn": riddle.turn,

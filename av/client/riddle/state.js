@@ -9,6 +9,7 @@
 //                   what tells an answer that is late
 //   drawn           how many times the note's text was drawn again: a view places its marks at each
 //   setup           the note's setup values, or null
+//   noteRev         the revision of the note the page drew, which a setup save is guarded by
 //   said            why the thoughts could not be read, "" when they were
 //   unreadKind      the refusal's kind for that read: a foreign or newer file offers a way out, "" for none
 //                   (the recovery is Bar.jsx's, and a thought that arrives clears both)
@@ -64,7 +65,7 @@ const NOTE = Object.freeze({ kind: "note" });
 /** The state of a page that has loaded nothing yet. */
 export function initial() {
   return {
-    thoughts: [], rev: "", gen: 0, drawn: 0, setup: null, said: "", unreadKind: "", agentConnected: null, harness: null, boundSession: null,
+    thoughts: [], rev: "", gen: 0, drawn: 0, setup: null, noteRev: "", said: "", unreadKind: "", agentConnected: null, harness: null, boundSession: null,
     target: NOTE, drafts: [], sending: false, alert: "", alerts: [], status: "", saidAt: 0, undo: null, lit: null, shown: [], fresh: [],
   };
 }
@@ -79,6 +80,9 @@ function same(one, other) {
   if (keys.length !== Object.keys(other).length) return false;
   return keys.every((key) => Object.hasOwn(other, key) && same(one[key], other[key]));
 }
+
+// The change that sets `name` to `value` when it is text, and nothing for any other value.
+const textChange = (name, value) => (typeof value === "string" ? { [name]: value } : {});
 
 // The alerts but for the one of a kind.
 const without = (alerts, of) => alerts.filter((one) => one.of !== of);
@@ -260,16 +264,16 @@ export function reduce(state, action) {
   switch (action.type) {
     case "loaded":
       // The read names the note's layout too. None of it is kept: the shell loads the page again
-      // when the layout changes, and no view draws by it.
-      return answered(state, action, { setup: action.setup ?? null });
+      // when the layout changes, and no view draws by it. `noteRev` is the revision a setup save
+      // is guarded by.
+      return answered(state, action, { setup: action.setup ?? null, ...textChange("noteRev", action.noteRev) });
     case "thoughts":
       return live(state, action.thoughts, action.rev);
     case "doc": {
       // A re-render of the note comes with its thoughts, or with null and why they could not be
       // read: the ones shown then stay. One that comes with neither is of no riddle note. Each is
       // counted whatever it came with: a passage may stand elsewhere in the text drawn now, though
-      // no byte of the thoughts changed, and a view that places marks has to be told.
-      const drawn = { drawn: state.drawn + 1 };
+      const drawn = { drawn: state.drawn + 1, ...textChange("noteRev", action.rev) };
       // A doc whose thoughts could not be read says why, and the kind it was refused with: a
       // foreign or newer file offers its recovery without a reload.
       if (action.thoughts === null) return put(state, { ...drawn, said: action.said, unreadKind: kindOf(action) });

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import urllib.parse
@@ -21,7 +22,8 @@ _LOADS_NOTHING = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 
 def thoughts(row: str) -> dict[str, Any]:
     """`GET /p/<signed>/thoughts`: the thoughts of the page's note as a page is sent them, with the
-    note's `layout` and its `setup`: the values, whether the block is one av edits, and why not.
+    note's `layout`, its `noteRev` (the revision a setup save is guarded by) and its `setup`: the
+    values, whether the block is one av edits, why not, and the defaults of the keys it leaves out.
     A plain note has no setup, None, and is shown the thoughts it has."""
     note = riddle_subject.note(row)
     try:
@@ -29,9 +31,13 @@ def thoughts(row: str) -> dict[str, Any]:
         shown = acts.show(note, raw=raw)
     except (checks.Refused, OSError) as refused:
         raise riddle_refusal.as_refused(note, refused) from refused
-    found = setup.read(raw)
-    said = None if found is None else {"values": found.values, "editable": found.editable, "why": found.why}
-    return {"ok": True, "layout": riddle_sent.layout(raw), **riddle_sent.sent(shown), "setup": said}
+    return {
+        "ok": True,
+        "layout": riddle_sent.layout(raw),
+        "noteRev": hashlib.sha256(raw).hexdigest(),
+        **riddle_sent.sent(shown),
+        "setup": setup.shown(raw),
+    }
 
 def _in_words(note: Path, refused: checks.Refused | OSError) -> Answer:
     """A refusal as a GET that answers no JSON is answered it: 409, with the sentence (`riddle_refusal`)

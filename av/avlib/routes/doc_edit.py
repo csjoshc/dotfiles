@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import core, deliver, edit, registry, render, subjects
+from avlib.riddle import setup as riddle_setup
 from avlib.routes import riddle, riddle_sent
 
 # A save's `lines` ("<n>" or "<n>-<m>", counted from 1, nine digits at most) and its `rev`, as edit.py reads
@@ -148,14 +149,7 @@ def save(row: str, body: dict[str, Any]) -> dict[str, Any]:
     result: dict[str, Any] | core.Refused
     try:
         answer = _saved(path, block, point)
-        try:
-            _publish([page_id for page_id, held in registry.load_pages().items() if held == row], path)
-        except (OSError, UnicodeDecodeError):
-            # A file that is gone, is a folder now or is not UTF-8 has no render. Its pages are sent
-            # nothing, and the answer, which says so, still reaches the page that saved.
-            pass
-        except Exception as error:  # whatever it is, the file is as the answer says, and the watcher publishes it
-            print(f"av: the pages of {path} were not sent it after a save: {error!r}", flush=True)
+        _told(path, row)
         if answer["ok"] is not True:
             raise core.Refused(answer["said"], changed=answer["changed"])
         result = answer
@@ -165,6 +159,80 @@ def save(row: str, body: dict[str, Any]) -> dict[str, Any]:
     if isinstance(result, core.Refused):
         raise result
     return result
+
+
+def _told(path: Path, row: str) -> None:
+    """Send the pages open on the doc of `row` the render of `path` after a write. A file that is
+    gone, is a folder now or is not UTF-8 has no render: its pages are sent nothing, and the answer
+    of the write still reaches the page that made it. Anything else is printed, and the watcher
+    publishes it."""
+    try:
+        _publish([page_id for page_id, held in registry.load_pages().items() if held == row], path)
+    except (OSError, UnicodeDecodeError):
+        pass
+    except Exception as error:
+        print(f"av: the pages of {path} were not sent it after a save: {error!r}", flush=True)
+
+
+def _drawn(path: Path, rev: str) -> dict[str, Any]:
+    """The note as the page drew it, from one read. Refuses a note that may not be edited, and one
+    whose bytes are no longer the revision the page drew, before anything is computed of it."""
+    found = edit.read(path)
+    if not found["editable"]:
+        raise core.Refused(f"{path.name}: {found['why']}")
+    if found["rev"] != rev:
+        raise core.Refused(f"{path.name} changed since the page drew it: reload the page", kind="stale")
+    if found["text"] is None:
+        raise core.Refused(f"{path.name}: {found['why']}")
+    return found
+
+
+def _block_saved(path: Path, lines: str, was: str, text: str, rev: str) -> dict[str, Any]:
+    """A block save of `text` at `lines`, where `was` stood, against the drawn `rev`. A refusal
+    leaves as one, with the kind a revision's change has."""
+    answer = edit.put_block(path, lines, was, text, rev)
+    if answer["ok"] is not True:
+        raise core.Refused(answer["said"], changed=answer["changed"])
+    return answer
+
+
+def discover(path: Path, rev: str) -> dict[str, Any]:
+    """Give a plain note a `riddle:` block, as the block save the page's drawn revision guards."""
+    found = _drawn(path, rev)
+    return _block_saved(path, *riddle_setup.block(found["text"]), rev)
+
+
+def set_key(path: Path, key: str, value: str, rev: str) -> dict[str, Any]:
+    """Set one key of a riddle note's setup, as a block save of its front matter against the
+    drawn revision. Refuses a note that is no riddle note and a block av cannot edit."""
+    found = _drawn(path, rev)
+    held = riddle_setup.read(found["text"].encode())
+    if held is None:
+        raise core.Refused(f"{path.name} is not a riddle note: its front matter has no riddle: block")
+    if not held.editable:
+        raise core.Refused(held.why)
+    return _block_saved(path, held.lines, held.front, riddle_setup.with_key(held.front, key, value), rev)
+
+
+def setup(row: str, body: dict[str, Any]) -> dict[str, Any]:
+    """`POST setup`: add a `riddle:` block to a plain note (`{rev}`), or set one key of a riddle
+    note's setup (`{rev, key, value}`), through `edit.put_block` at the revision the page drew.
+    The body names no file: the page's row does. Answers the save and the setup as it reads after
+    it. Raises core.Refused for a row that is no markdown doc, a malformed body, and a save the
+    guards refuse; the setup itself words what it cannot read or write."""
+    path = _doc(row)
+    rev = body.get("rev")
+    if not isinstance(rev, str) or not _REV.fullmatch(rev):
+        raise core.Refused("a setup save needs rev, the revision the page drew, in 64 hex digits")
+    if "key" in body:
+        key, value = body.get("key"), body.get("value")
+        if not isinstance(key, str) or not isinstance(value, str):
+            raise core.Refused("a setup edit is key and value, both text")
+        answer = set_key(path, key, value, rev)
+    else:
+        answer = discover(path, rev)
+    _told(path, row)
+    return {**answer, "setup": riddle_setup.shown(path.read_bytes())}
 
 
 def _remembered(path: Path, sent: str | None) -> dict[str, Any] | None:

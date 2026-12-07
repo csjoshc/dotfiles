@@ -10,6 +10,7 @@
 // `mount(store, io)` is all a view shares with the rest of the client: the store, with its action
 // creators as `store.actions`, and this `io`.
 
+import { mountRiddleThis } from "./views/riddle_this.js";
 import { createStore } from "./state/store.js";
 import { start as startSeam } from "./effects/seam.js";
 import { start as startApi } from "./effects/api.js";
@@ -52,4 +53,8 @@ if (doc !== null) {
   mountToggle(store, io);
   mountRead(store, io);
   mountBox(store, io);
+
+  // The header action that turns this plain doc into a riddle note. A riddle note's page has the
+  // layout's own setup instead, and loads no edit client: its doc is not drawn by this shell.
+  mountRiddleThis({ base, doc, tools: document.querySelector("#av-tools") });
 }

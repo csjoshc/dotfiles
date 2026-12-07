@@ -4,6 +4,7 @@ open thoughts, a press or an edit of the note while a call waits, a note that is
 one, and what each page is told. riddle_sim_test.py has each call answered by its policy. The first render of
 a note starts cmark-gfm, so these are not pure."""
 
+import hashlib
 import shutil
 
 import pytest
@@ -221,7 +222,10 @@ def test_a_note_that_is_no_riddle_note_takes_no_thought(worlds, tmp_path):
     # Nothing is written beside the note, nothing is filed, and neither the session nor the page hears of it.
     assert [found.name for found in tmp_path.glob("*.riddle.json")] == []
     assert (plain.journal(), plain.deliveries, plain.sent()) == (b"", [], [])
-    assert owner.reads() == {"ok": True, "layout": "plain", "thoughts": [], "rev": "", "setup": None}
+    assert owner.reads() == {
+        "ok": True, "layout": "plain", "thoughts": [], "rev": "", "setup": None,
+        "noteRev": hashlib.sha256(plain.note.read_bytes()).hexdigest(),
+    }
 
 
 
@@ -246,7 +250,10 @@ def test_a_note_that_loses_its_key_refuses_the_answer_and_takes_it_once_the_key_
     assert len(world.deliveries) == 1
     # The thoughts it has are still shown, with the call that waits.
     waits = called(1, P50, "open", mine("Riddle this", asked["id"], "challenge", waiting=True))
-    assert owner.reads() == {"ok": True, "layout": "plain", "thoughts": shows(waits), "rev": owner.now()["rev"], "setup": None}
+    assert owner.reads() == {
+        "ok": True, "layout": "plain", "thoughts": shows(waits), "rev": owner.now()["rev"], "setup": None,
+        "noteRev": hashlib.sha256(world.note.read_bytes()).hexdigest(),
+    }
 
     world.edits(NOTE)
     [(name, event)] = world.sent()

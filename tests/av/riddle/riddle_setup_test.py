@@ -5,7 +5,9 @@ matter with one key set. Pure."""
 import dataclasses
 
 import pytest
+from avlib import core, edit
 from avlib.riddle import checks, setup
+from avlib.routes import doc_edit
 
 pytestmark = pytest.mark.pure
 
@@ -246,6 +248,94 @@ def test_body_line_is_the_front_matters_last_line():
     assert setup.body_line(b"---\ntitle: Search rewrite\rriddle:\n  goal: Decide\n---\nText.\n") == 5
     assert read(b"---\nriddle:\n---").front == "---\nriddle:\n---"
 
+
+
+def test_discovery_creates_block_via_put_block(tmp_path, monkeypatch):
+    note = tmp_path / "note.md"
+    note.write_text("# Search rewrite\n\nText.\n")
+    saved = []
+    guards = edit.put_block
+
+    def saving(*given):
+        saved.append(given)
+        return guards(*given)
+
+    # The doc-save guards are the only write path: every save is seen going through put_block.
+    monkeypatch.setattr(doc_edit.edit, "put_block", saving)
+
+    answer = doc_edit.discover(note, edit.read(note)["rev"])
+
+    assert len(saved) == 1
+    assert answer["ok"] is True and answer["lines"] == "1-3"
+    assert note.read_text() == "---\nriddle:\n---\n# Search rewrite\n\nText.\n"
+
+    # Front matter with no block gets the key before its closing line.
+    note.write_text("---\ntitle: Search rewrite\n---\n\nText.\n")
+    doc_edit.discover(note, edit.read(note)["rev"])
+    assert note.read_text() == "---\ntitle: Search rewrite\nriddle:\n---\n\nText.\n"
+
+    # A note that is already a riddle note is refused, and nothing is written.
+    before = note.read_text()
+    with pytest.raises(checks.Refused, match="already a riddle note"):
+        doc_edit.discover(note, edit.read(note)["rev"])
+    assert note.read_text() == before
+
+
+def test_discovery_preserves_bom_crlf_and_empty_start(tmp_path):
+    cases = {
+        # The block goes after the byte-order mark and in the file's own line ending.
+        "bom": (b"\xef\xbb\xbf# Search rewrite\r\n\r\nText\r\n", b"\xef\xbb\xbf---\r\nriddle:\r\n---\r\n# Search rewrite\r\n\r\nText\r\n"),
+        "crlf": (b"# Search rewrite\r\n\r\nText\r\n", b"---\r\nriddle:\r\n---\r\n# Search rewrite\r\n\r\nText\r\n"),
+        # An empty file's block is its first content.
+        "empty": (b"", b"---\nriddle:\n---\n"),
+    }
+    for name, (before, after) in cases.items():
+        note = tmp_path / f"{name}.md"
+        note.write_bytes(before)
+        rev = edit.read(note)["rev"]
+        doc_edit.discover(note, rev)
+        assert note.read_bytes() == after, name
+        # The page drew the file as it was: once it moved, the save is refused and writes nothing.
+        with pytest.raises(core.Refused, match="changed since the page drew it"):
+            doc_edit.discover(note, rev)
+        assert note.read_bytes() == after, name
+
+
+def test_a_byte_order_mark_does_not_hide_the_front_matter(tmp_path):
+    bom = b"\xef\xbb\xbf"
+    # Read: the block after a byte-order mark is the note's, as it is for any YAML reader.
+    marked = bom + b"---\nriddle:\n  goal: Decide by Friday\n---\n\nText.\n"
+    assert setup.is_riddle(marked) is True
+    assert read(marked).values == {"goal": "Decide by Friday"}
+    assert setup.body_line(marked) == 4
+
+    # Write: a marked note with front matter and no block gets one, and keeps exactly one mark.
+    note = tmp_path / "marked.md"
+    note.write_bytes(bom + b"---\r\ntitle: Search rewrite\r\n---\r\n\r\nText.\r\n")
+    doc_edit.discover(note, edit.read(note)["rev"])
+    after = note.read_bytes()
+    assert after == bom + b"---\r\ntitle: Search rewrite\r\nriddle:\r\n---\r\n\r\nText.\r\n"
+    assert after.count(bom) == 1
+    assert setup.is_riddle(after) is True
+
+
+def test_a_setup_key_is_saved_as_its_front_matter_block(tmp_path):
+    note = tmp_path / "note.md"
+    note.write_text("---\nriddle:\n  goal: Decide by Friday\n---\n\nText.\n")
+    rev = edit.read(note)["rev"]
+
+    answer = doc_edit.set_key(note, "persona", "skeptic", rev)
+
+    assert answer["ok"] is True
+    assert note.read_text() == "---\nriddle:\n  goal: Decide by Friday\n  persona: skeptic\n---\n\nText.\n"
+    # The page is behind now: the next save names the revision it drew, and is refused.
+    with pytest.raises(core.Refused, match="changed since the page drew it"):
+        doc_edit.set_key(note, "goal", "Ship", rev)
+
+    # A note with no block has no key to set: discovery adds one first.
+    note.write_text("---\ntitle: Search rewrite\n---\n\nText.\n")
+    with pytest.raises(core.Refused, match="no riddle: block"):
+        doc_edit.set_key(note, "goal", "Ship", edit.read(note)["rev"])
 
 
 def test_a_key_av_does_not_know_is_left_alone():

@@ -3,6 +3,7 @@ the doc event that brings a changed note's thoughts with its text. The requests 
 shell sends them (server_support.page) to the in-process listeners (`servers`, in tests/av/conftest.py). The
 acts render with the real cmark-gfm and write files under tmp_path, so these are not pure."""
 
+import hashlib
 import json
 import os
 import queue
@@ -124,7 +125,13 @@ def test_a_page_reads_its_notes_thoughts_and_setup(note, tmp_path, opened):
         "layout": "riddle",
         "thoughts": [said | {"here": True, "waiting": False}],
         "rev": stored(note)[1],
-        "setup": {"values": {"goal": "Decide by Friday"}, "editable": True, "why": ""},
+        "noteRev": hashlib.sha256(note.read_bytes()).hexdigest(),
+        "setup": {
+            "values": {"goal": "Decide by Friday"},
+            "editable": True,
+            "why": "",
+            "defaults": {"persona": "a careful engineer", "voice": "plain and direct", "eagerness": "when it matters"},
+        },
     }
 
     assert asked(signed, "GET", "thoughts") == (200, answer)
@@ -132,15 +139,24 @@ def test_a_page_reads_its_notes_thoughts_and_setup(note, tmp_path, opened):
     # The thought is shown against the note as it is now: its words are gone from this one.
     note.write_bytes(NOTE.replace("faster", "quicker").encode())
     gone = said | {"here": False, "waiting": False}
-    assert asked(signed, "GET", "thoughts") == (200, answer | {"thoughts": [gone]})
+    moved = answer | {"thoughts": [gone], "noteRev": hashlib.sha256(note.read_bytes()).hexdigest()}
+    assert asked(signed, "GET", "thoughts") == (200, moved)
     # A setup av does not edit says why, and a plain doc has none: it is shown the thoughts it has.
     folded, plain = tmp_path / "folded.md", tmp_path / "plain.md"
     folded.write_text("---\nriddle:\n  goal: |\n    Decide by Friday\n---\n\nThe new search.\n")
     plain.write_text("# Search rewrite\n\nNo setup above this.\n")
     none = {"ok": True, "thoughts": [], "rev": ""}
-    not_edited = {"values": {}, "editable": False, "why": "a setup value is a block scalar (| or >)"}
-    assert asked(opened(folded)[0], "GET", "thoughts") == (200, none | {"layout": "riddle", "setup": not_edited})
-    assert asked(opened(plain)[0], "GET", "thoughts") == (200, none | {"layout": "plain", "setup": None})
+    defaults = {"persona": "a careful engineer", "voice": "plain and direct", "eagerness": "when it matters"}
+    not_edited = {"values": {}, "editable": False, "why": "a setup value is a block scalar (| or >)", "defaults": defaults}
+    def at(file):
+        return hashlib.sha256(file.read_bytes()).hexdigest()
+
+    assert asked(opened(folded)[0], "GET", "thoughts") == (
+        200, none | {"layout": "riddle", "noteRev": at(folded), "setup": not_edited},
+    )
+    assert asked(opened(plain)[0], "GET", "thoughts") == (
+        200, none | {"layout": "plain", "noteRev": at(plain), "setup": None},
+    )
     # A read writes nothing and tells no page.
     assert kept_file(note) == before
     assert [found.name for found in tmp_path.glob("*.riddle.json")] == ["launch.md.riddle.json"]

@@ -24,7 +24,7 @@ from typing import Any
 import pytest
 from act_support import HEAD, NOW, Host, Tracker, opened, owners_passkey
 from avlib import act, board, core, deliver, edit, passkey, proxy, pulls, render
-from avlib.riddle import acts
+from avlib.riddle import acts, setup
 from avlib.routes import board_web, common, riddle_web
 from fake_bd import FakeBd, answer_reads, answer_writes
 from fixture_upstream import Answer, Upstream
@@ -270,6 +270,12 @@ class World:
         """The note's thoughts file made one a page cannot read: a newer av wrote it."""
         file = self.noted.with_name(f"{self.noted.name}.riddle.json")
         file.write_text(json.dumps({"version": 2, "thoughts": []}))
+
+    def riddled(self) -> str:
+        """The doc's revision once it has a riddle block: the first save of /setup made, so a body
+        that also sets a key is drawn at the revision the block left."""
+        lines, was, text = setup.block(self.plan.read_text())
+        return edit.put_block(self.plan, lines, was, text, self.rev())["rev"]
 
     def edited(self) -> str:
         """The running task, with git answering as for a worktree that holds one change."""
