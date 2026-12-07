@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def load(name):
-    spec = cast("ModuleSpec", importlib.util.spec_from_file_location(name, ROOT / 'wsl' / (name + '.py')))
+    spec = cast("ModuleSpec", importlib.util.spec_from_file_location(name, ROOT / 'herdr' / (name + '.py')))  # link-ok: codex_notify lives in herdr beside program_clone_lease, which it imports
     module = importlib.util.module_from_spec(spec)
     cast("Loader", spec.loader).exec_module(module)
     return module
@@ -58,7 +58,7 @@ class CodexHookOwnerTests(unittest.TestCase):
                        TMUX_PANE='%0')
             for event, expected in ((self.event, ''),
                     (dict(self.event, hook_event_name='Stop', last_assistant_message='private answer'), '{}\n')):
-                result = subprocess.run([sys.executable, str(ROOT / 'wsl/codex_notify.py')],
+                result = subprocess.run([sys.executable, str(ROOT / 'herdr/codex_notify.py')],  # link-ok: codex_notify lives in herdr beside program_clone_lease, which it imports
                     input=json.dumps(event), env=env, capture_output=True, text=True, timeout=5)
                 self.assertEqual(result.returncode, 0)
                 self.assertEqual(result.stdout, expected)

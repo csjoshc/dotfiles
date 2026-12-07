@@ -1,4 +1,4 @@
-"""The one place wsl/ calls Windows through WSL interop: wslpath and Windows PowerShell.
+"""The one place the open-* helpers call Windows through WSL interop: wslpath and Windows PowerShell.
 Tests stub this module's functions instead of the Windows tools."""
 import base64
 import subprocess

@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-# Windows PowerShell 5.1 on Windows, the interpreter wsl/windows_interop.py calls from WSL; the
+# Windows PowerShell 5.1 on Windows, the interpreter herdr/windows_interop.py calls from WSL; the
 # same script under pwsh elsewhere, so the validation contract runs on every OS and only 5.1 syntax needs Windows.
 POWERSHELL = (str(Path(os.environ.get('WINDIR', 'C:/Windows')) / 'System32/WindowsPowerShell/v1.0/powershell.exe')
               if os.name == 'nt' else 'pwsh')
@@ -25,7 +25,7 @@ class MediaTests(unittest.TestCase):
         script = r'''
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-. ($env:MEDIA_ROOT + '/wsl/media.ps1')
+. ($env:MEDIA_ROOT + '/herdr/media.ps1')  # link-ok: Open-BootstrapImage is defined in media.ps1 beside windows_interop.py in herdr/, the opener's home
 function Start-BootstrapImageProcess {
     param([Diagnostics.ProcessStartInfo]$StartInfo)
     [ordered]@{ path=$StartInfo.FileName; shell=$StartInfo.UseShellExecute;
@@ -44,7 +44,7 @@ Open-BootstrapImage -LiteralPath $env:IMAGE_TARGET
         script = r'''
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-. ($env:MEDIA_ROOT + '/wsl/media.ps1')
+. ($env:MEDIA_ROOT + '/herdr/media.ps1')  # link-ok: Open-BootstrapUrl is defined in media.ps1 beside windows_interop.py in herdr/, the opener's home
 function Start-BootstrapUrlProcess {
     param([Diagnostics.ProcessStartInfo]$StartInfo)
     [ordered]@{ url=$StartInfo.FileName; shell=$StartInfo.UseShellExecute;

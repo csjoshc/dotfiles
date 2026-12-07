@@ -66,7 +66,7 @@ class TmuxShortcutTests(unittest.TestCase):
         (bindir / 'bootstrap-jump-agent').symlink_to(ROOT / 'herdr/jump-agent.py')
         (bindir / 'bootstrap-select-pane').symlink_to(ROOT / 'herdr/select-pane.py')
         (bindir / 'bootstrap-quick-select').symlink_to(ROOT / 'herdr/quick-select.py')
-        (bindir / 'bootstrap-open-file').symlink_to(ROOT / 'wsl/open-file.py')
+        (bindir / 'bootstrap-open-file').symlink_to(ROOT / 'herdr/open-file.py')  # link-ok: the open-* helpers live with quick-select in herdr/
         (bindir / 'bootstrap-workspace').symlink_to(ROOT / 'herdr/workspace.py')
         if shutil.which('fzf'):
             (bindir / 'fzf').symlink_to(cast(str, shutil.which('fzf')))

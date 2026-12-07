@@ -86,7 +86,7 @@ A missing cell is a known gap, not a bug in the terminal half.
 |---|---|---|---|---|
 | Claude Code | `Notification` hook (permission, elicitation and agent-input prompts; not `idle_prompt`) | `StopFailure` hook | `Stop` hook | `harness/apply.py claude.notify` (Mac, WSL), `install-wezterm.ps1 -AgentHooks` (Windows); both read `harness/managed.json` |
 | opencode TUI | `permission.asked`, `form.created` | `session.execution.failed` | `session.execution.succeeded`, top-level session only | `wezterm/opencode/wezterm-notify.js`; `opencode run`, IDE sessions and interrupted runs flag nothing |
-| Codex | `PermissionRequest` hook, only from a foreground `codex --no-daemon` TUI: under the shared background server a hook inherits the server's pane, not the asking one (Mac: `wezterm/codex_hook.py`, unverified against a live approval prompt; WSL: `wsl/codex_notify.py`) | none: no failure event | `agent-turn-complete` | `wezterm-notify-codex` in `~/.codex/config.toml` `notify` for done; `harness/apply.py codex.notify` adds the hook to `~/.codex/hooks.json`, which Codex skips until `/hooks` trusts it; secondary client |
+| Codex | `PermissionRequest` hook, only from a foreground `codex --no-daemon` TUI: under the shared background server a hook inherits the server's pane, not the asking one (Mac: `wezterm/codex_hook.py`, unverified against a live approval prompt; WSL: `herdr/codex_notify.py`) | none: no failure event | `agent-turn-complete` | `wezterm-notify-codex` in `~/.codex/config.toml` `notify` for done; `harness/apply.py codex.notify` adds the hook to `~/.codex/hooks.json`, which Codex skips until `/hooks` trusts it; secondary client |
 | OMP | `tool_approval_requested`, `plan_review_requested`, `ask` tool start | `agent_end` with an error stop | `agent_end` that settles the turn (aborted and continuing turns flag nothing) | `wezterm/omp/wezterm-notify.js`, linked by `harness/apply.py omp.notify` (Mac); WSL uses `wsl/omp/bootstrap-notify.js` |
 | Gemini, Cursor | none | none | none | not wired |
 
@@ -523,5 +523,6 @@ Evidence, 2026-11-17: `orca terminal send` drove a scratch Herdr session in Orca
    In Herdr these helpers must do nothing; exercise real agent prompts and completions to check Herdr's native detection, attention and notifications instead.
    On Windows, use the desktop probe for the native backup notification path.
    Existing WSL tint tests cover the explicit tmux backup, not Herdr.
-4. On Windows, `pwsh -File wezterm/tests/run.ps1` covers the Windows-to-WSL crossing: argument quoting through `wsl.exe`, UNC files, Git, scrollback export, status files and the zsh hook.
-   It cannot see key presses, rendering or toasts; check those by hand.
+4. On Windows, `pwsh -File wezterm/tests/run.ps1` covers argument quoting through `wsl.exe`: the tmux overlay and click tests run inside WSL from that gate.
+   The bridge and its zsh hook are checked by `wsl/tests/test_wsl_bridge.py` on Linux (the container from a Mac, WSL under `windows/tests/run.ps1 -AllFrontends` from Windows), including status files, appearance and clone leasing.
+   Neither sees key presses, rendering or toasts; check those by hand.

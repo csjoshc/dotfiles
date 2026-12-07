@@ -34,7 +34,7 @@ $global:LASTEXITCODE = 0
 $env:PROBE_RECEIPTS = Join-Path $PSScriptRoot 'receipts.txt'
 function python { $global:LASTEXITCODE = 0 }
 function wsl.exe {
-    if ($args -contains 'wslpath') { '/fixture/wsl_bridge_test.py' }
+    if ($args -contains 'wslpath') { '/fixture/tmux_wsl_test.py' }
     $global:LASTEXITCODE = 0
 }
 try {
@@ -76,6 +76,8 @@ class CombinedRunnerTests(unittest.TestCase):
 
     # The wsl suite runs dt_platform_test.py on Linux, so run.ps1 runs it only on native Windows.
     DT = ['dt-native'] if os.name == 'nt' else []
+    # The bindings contract runs on native Windows with the dt check, not in the container units.
+    BINDINGS = ['bindings'] if os.name == 'nt' else []
 
     def run_probe(self, *switches):
         with tempfile.TemporaryDirectory() as temporary:
@@ -120,18 +122,19 @@ exit $result
             # The gate prints one line per file before the probe's own JSON, its last line.
             answer = json.loads(result.stdout.strip().splitlines()[-1])
             ran = ['terminal-offline' if 'terminal' in line and 'unit' in line
+                   else 'bindings' if 'terminal_bindings_test.py' in line
                    else 'dt-native' if 'dt_platform_test.py' in line
                    else 'windows-wsl' if 'wsl_bridge.py' in line else 'native' for line in answer['starts']]
             return result, sorted(ran), answer['calls']
 
     def test_all_frontends_runs_all_boundaries_and_preserves_failure(self):
         result, ran, calls = self.run_probe('-AllFrontends')
-        self.assertEqual(ran, ['native', 'terminal-offline', 'windows-wsl', *self.DT])
+        self.assertEqual(ran, sorted(['native', 'terminal-offline', 'windows-wsl', *self.DT, *self.BINDINGS]))
         self.assertEqual(calls, ['wezterm', 'wsl'])
         self.assertNotEqual(result.returncode, 0, result.stderr)
 
     def test_the_default_gate_runs_the_dt_check_only_on_windows(self):
         result, ran, calls = self.run_probe()
-        self.assertEqual(ran, ['native', 'terminal-offline', *self.DT])
+        self.assertEqual(ran, sorted(['native', 'terminal-offline', *self.DT, *self.BINDINGS]))
         self.assertEqual(calls, [])
         self.assertEqual(result.returncode, 0, result.stderr)

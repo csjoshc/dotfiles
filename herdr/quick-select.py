@@ -48,11 +48,6 @@ def candidates(text, *, files=False):
     return result
 
 
-def _opener(helper):
-    # The open-* helpers stay in wsl/ (they sit beside windows_interop); load them by name.
-    return runpy.run_path(str(Path(__file__).resolve().parents[1] / 'wsl' / helper))
-
-
 def _screen_text(pane):
     """The (client, current, screen text) for a pane, from Herdr when active, else tmux."""
     client = Client() if active(os.environ) else None
@@ -68,7 +63,7 @@ def _screen_text(pane):
 
 def _url_tokens(tokens):
     """Keep only tokens the URL opener accepts, with the opener for the chosen one."""
-    opener = _opener('open-url.py')
+    opener = runpy.run_path(str(Path(__file__).resolve().parent / 'open-url.py'))
     valid = []
     for token in tokens:
         try:
@@ -81,7 +76,11 @@ def _url_tokens(tokens):
 
 def _file_tokens(pane, mode, client, current, tokens):
     """Keep only tokens that resolve to a file or image, with the opener and the pane cwd."""
-    opener = _opener('open-image.py' if mode == 'image' else 'open-file.py')
+    # The open-* helpers live beside this file in herdr/; load the chosen one by its literal name.
+    if mode == 'image':
+        opener = runpy.run_path(str(Path(__file__).resolve().parent / 'open-image.py'))
+    else:
+        opener = runpy.run_path(str(Path(__file__).resolve().parent / 'open-file.py'))
     resolve = opener['resolve_image' if mode == 'image' else 'resolve_target']
     cwd = ((current.get('foreground_cwd') or current['cwd']) if client else
            subprocess.check_output(['tmux', 'display-message', '-p', '-t', pane,

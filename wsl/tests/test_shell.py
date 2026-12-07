@@ -173,7 +173,7 @@ class BaseTests(unittest.TestCase):
         result = self.run_base()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(helper.is_symlink())
-        self.assertEqual(helper.resolve(), (self.repo / 'wsl/open-image.py').resolve())
+        self.assertEqual(helper.resolve(), (self.repo / 'herdr/open-image.py').resolve())  # link-ok: the open-* helpers live with quick-select in herdr/
         self.assertEqual(Path(str(helper) + '.pre-bootstrap.test').read_text(), '# prior image helper\n')
         self.assertEqual(self.run_base().returncode, 0)
         self.assertEqual(self.run_base('wsl_shell_status').returncode, 0)
@@ -198,7 +198,7 @@ class BaseTests(unittest.TestCase):
         result = self.run_base()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(helper.is_symlink())
-        self.assertEqual(helper.resolve(), (self.repo / 'wsl/open-file.py').resolve())
+        self.assertEqual(helper.resolve(), (self.repo / 'herdr/open-file.py').resolve())  # link-ok: the open-* helpers live with quick-select in herdr/
         self.assertEqual(Path(str(helper) + '.pre-bootstrap.test').read_text(), '# prior opener\n')
         self.assertEqual(self.run_base().returncode, 0)
         self.assertEqual(self.run_base('wsl_shell_status').returncode, 0)
@@ -366,8 +366,8 @@ class BaseTests(unittest.TestCase):
             ("wsl/inline-image.py", "~/.local/bin/bootstrap-inline-image"),
             ("herdr/jump-agent.py", "~/.local/bin/bootstrap-jump-agent"),
             ("wsl/omp/bootstrap-notify.js", "~/.omp/agent/extensions/bootstrap-notify.js"),
-            ("wsl/open-file.py", "~/.local/bin/bootstrap-open-file"),
-            ("wsl/open-image.py", "~/.local/bin/bootstrap-open-image"),
+            ("herdr/open-file.py", "~/.local/bin/bootstrap-open-file"),  # link-ok: expected install row for the file opener, linked from its herdr home beside quick-select
+            ("herdr/open-image.py", "~/.local/bin/bootstrap-open-image"),  # link-ok: expected install row for the image opener, linked from its herdr home beside quick-select
             ("wsl/opencode/bootstrap-notify.js", "~/.config/opencode/plugins/bootstrap-notify.js"),
             ("herdr/quick-select.py", "~/.local/bin/bootstrap-quick-select"),
             ("herdr/scrollback.py", "~/.local/bin/bootstrap-save-scrollback"),

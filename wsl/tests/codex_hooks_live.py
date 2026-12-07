@@ -64,7 +64,7 @@ class CodexHookFixture(unittest.TestCase):
             + 'if event["hook_event_name"]=="Stop":print("{}")\n')
         self.settings = self.store / 'hooks.json'
         self.observer_command = 'python3 ' + shlex.quote(str(observer))
-        self.managed_command = 'python3 ' + shlex.quote(str(ROOT / 'wsl/codex_notify.py'))
+        self.managed_command = 'python3 ' + shlex.quote(str(ROOT / 'herdr/codex_notify.py'))  # link-ok: codex_notify lives in herdr beside program_clone_lease, which it imports
         self.settings.write_text(json.dumps({'description': 'Keep private observer', 'hooks': {
             event: [{'hooks': [{'type': 'command', 'command': self.observer_command,
                                 'timeout': 3 if event == 'Interrupt' else 5}]}]
@@ -285,7 +285,7 @@ class CodexHookFixture(unittest.TestCase):
                 self.seed_state(second)
                 env = dict(self.env, TMUX=self.tmux('display-message', '-p', '-t', second,
                     '#{socket_path},#{pid},0').strip(), TMUX_PANE=second)
-                result = subprocess.run([sys.executable, str(ROOT / 'wsl/codex_notify.py')],
+                result = subprocess.run([sys.executable, str(ROOT / 'herdr/codex_notify.py')],  # link-ok: codex_notify lives in herdr beside program_clone_lease, which it imports
                     input=json.dumps(events[1]), env=env, capture_output=True, text=True, timeout=5)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout, '')

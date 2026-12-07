@@ -357,7 +357,7 @@ def edit(client: Client, editor: str, target: str) -> str:
     """Open the clicked text in editor, split right of the current pane and started in its worktree."""
     pane = client.current()
     cwd, root = pane_cwd(pane), worktree_root(client, pane)
-    resolve = runpy.run_path(str(WSL / "open-file.py"))["resolve_target"]
+    resolve = runpy.run_path(str(HERDR / "open-file.py"))["resolve_target"]
     for base in search_bases(root, cwd):
         try:
             path, location = resolve(target, base)

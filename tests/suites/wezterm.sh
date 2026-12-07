@@ -4,7 +4,7 @@
 run_wezterm() {
   echo "== terminal binding reference"
   named tests/terminal_bindings_test.py python3 -B -I "$repo/tests/terminal_bindings_test.py" || status=1
-  # --strict fails a missing docker engine in the WSL bridge section, as it does for a skipped suite.
+  # --strict fails a suite skipped for a missing prerequisite instead of passing it.
   WEZTERM_TEST_STRICT=$strict "$repo/wezterm/tests/run.sh" || status=1
   # The rest passed, but a Mac without the app still cannot run the app sections: strict fails it.
   if [[ $status -eq 0 && $(uname -s) == Darwin && ! -x ${WEZTERM_BIN:-/Applications/WezTerm.app/Contents/MacOS/wezterm} ]]; then
