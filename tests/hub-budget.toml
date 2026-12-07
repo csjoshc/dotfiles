@@ -4,6 +4,10 @@
 # A cap entry refuses any reader past its count; a classified entry refuses readers past its
 # count unless this same change updates the count and reason together. Counts come from
 # impact.reader_counts over held records for the pushed tree. One entry per line.
+# Exception: this file also carries every av/ and harness/ entry (298 and 17), because a budget
+# file inside either folder raised that folder's internal coupling past its ceiling (av 1.76,
+# harness 1.70 measured) and neither folder carries a file of its own. Every other folder file
+# names only its own folder's files.
 
 hub = [
 { path = "av/acp/package-lock.json", kind = "classified", readers = 74, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps

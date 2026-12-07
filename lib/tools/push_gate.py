@@ -56,7 +56,8 @@ FETCH_TIMEOUT = 30
 REPAIR_WAIT = 300
 ALLOWLIST = "lib/tools/known-failures.toml"
 # Found in the pushed tree by name: one budget file per folder at the root or in a direct
-# subdirectory, each naming only its own folder's files, so no folder reads another for it.
+# subdirectory, each naming only its own folder's files, except tests/, which also carries
+# the av/ and harness/ entries (see hub_budget_at).
 HUB_BUDGET = "hub-budget.toml"
 HUB_KEYS = {"path", "kind", "readers", "reason"}
 HUB_KINDS = ("cap", "classified")
@@ -517,7 +518,11 @@ def hub_budget_at(root: Path, rev: str) -> str:
     """The pushed tree's hub budget, merged from every budget file the tree carries by name:
     at the root and alone in each direct subdirectory, one per folder. Each folder's file names
     only that folder's files, so the budget never makes one folder read another in the graph.
-    A tree carrying none has no entries."""
+    One exception: tests/hub-budget.toml also carries the av/ and harness/ entries, because a
+    budget file inside either folder raised that folder's internal coupling past its ceiling
+    (av 1.76 and harness 1.70 measured) and neither folder carries a file of its own. A tree
+    carrying none has no entries; a budget file below a folder, an empty one, or one whose
+    top level is not exactly hub refuses, as does any listing or reading failure."""
     listed = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "--name-only", "-z", rev],
                             capture_output=True, text=True)
     if listed.returncode != 0:
