@@ -91,3 +91,32 @@ def test_install_refuses_a_corrupt_shard(tmp_path):
     result = run_pwsh(script, "install", env)
     assert result.returncode == 1
     assert "SHA-256 mismatch" in result.stderr
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not shutil.which("pwsh"), reason="PowerShell unavailable")
+def test_install_without_shards_refuses(tmp_path):
+    script, _pin, _contents = controller(tmp_path)
+    env = dict(os.environ, LOCALAPPDATA=str(tmp_path / "data"))
+    result = run_pwsh(script, "install", env)
+    assert result.returncode == 1
+    assert "run qwen-40 pull" in result.stderr
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not shutil.which("pwsh"), reason="PowerShell unavailable")
+def test_up_without_installation_refuses(tmp_path):
+    script, _pin, _contents = controller(tmp_path)
+    env = dict(os.environ, LOCALAPPDATA=str(tmp_path / "data"))
+    result = run_pwsh(script, "up", env)
+    assert result.returncode == 1
+    assert "run qwen-40 install" in result.stderr
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not shutil.which("pwsh"), reason="PowerShell unavailable")
+def test_check_without_shards_refuses(tmp_path):
+    script, env = complete_install(tmp_path, shard_state="missing")
+    result = run_pwsh(script, "check", env)
+    assert result.returncode == 1
+    assert "run qwen-40 pull" in result.stderr
