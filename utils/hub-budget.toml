@@ -16,7 +16,6 @@ hub = [
 { path = "utils/lib/rex.sh", kind = "classified", readers = 80, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "utils/lib/skills.sh", kind = "classified", readers = 80, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "utils/lib/status.sh", kind = "classified", readers = 100, reason = "shared harness library sourced to start units; record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "utils/lib/vaults.sh", kind = "classified", readers = 100, reason = "shared harness library sourced to start units; record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "utils/lib/vscode.sh", kind = "classified", readers = 80, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "utils/tools/agent_local_prune.py", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "utils/tools/cli_reference.py", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
