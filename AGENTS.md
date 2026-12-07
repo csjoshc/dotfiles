@@ -167,7 +167,7 @@ Standing rules; the history behind each is in `docs/decisions.md`.
 - Test retirement follows [testing strategy](skills/standards/ARCHITECTURE.md#testing-strategy); cost-tiering method is in `skills/tdd/TEST_CRAFT.md#fast-suites`, measured history in `docs/decisions.md`.
 - Folder coupling: `python3 -B lib/tools/coupling.py` prints CCD, NCCD and the cheapest way out of each cycle; a PR that moves a dependency between top-level folders states both numbers before and after ([decision](docs/decisions/testing.md#dry-026---folder-coupling-is-measured-as-nccd-with-no-stored-baseline-2026-11-15)).
   The standard is NCCD ≤ 1.0 (a tree); today's ceilings, repo-wide and per over-standard folder, are in `tests/suite-budget.toml`, may only fall toward 1.0, and are enforced pre-push by `coupling.py --against`.
-- tmux flake: `test_tmux_exit` fails about 1 run in 5 on tmux 3.4 (a dead pane's process is never reaped, so no exit status); rerun before debugging.
+- tmux exit tests wait on the dead-pane observable, not the exit status (tmux 3.4 can leave a dead pane unreaped so no status arrives); a failure there is usually load, so check the tmux version before debugging.
 - Notes store: `.agent-local/notes` in the primary checkout links to `~/notes/dotfiles` (WSL: `/mnt/c/Users/<user>/notes/dotfiles`); worktrees reach it through `notes-store-check`; recreate the link, never a second copy (`BOM.md`, "Per-project notes store").
 
 ## When to read what
