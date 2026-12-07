@@ -37,6 +37,7 @@ YAGNI wins over DRY/SOLID until then.
 Prefer the smallest coherent change that is correct, readable, and complete.
 
 Keep validation, error handling and auth checks at trust boundaries, even when they cost lines.
+Run the `controls` skill before the first edit and before a PR (`skills/controls/SKILL.md`); it cites the home rule and the measured reader set.
 Touch only what the task needs; match existing style.
 If requirements are ambiguous or conflict, state your assumption and ask before choosing.
 

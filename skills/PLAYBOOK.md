@@ -8,6 +8,7 @@ Before stating what a skill does or advising that a step be skipped, read that s
 
 | You're about to... | Use | Notes |
 |---|---|---|
+| Start a change, or decide where code belongs | `controls` | Plan mode cites the governing rule and measures the reader set before the first edit. |
 | Make a small, scoped change | implement directly, `tdd` if you want test-first | No pipeline needed. |
 | Fix a bug | `tdd` (Prove-It path) | Reproduce with a failing test first. |
 | Build a defined feature (a few tickets) | `/todo` or `/todo <feature>` *(typed)* | Bare `/todo` drives spec then subagent builds. |

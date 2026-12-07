@@ -43,6 +43,7 @@ rubric reference it rather than copying the prose.
 | Security checklist, subprocess rules | Before implementing any feature | [standards/SECURITY.md](standards/SECURITY.md) |
 | Performance budgets, cleanup | Setting or checking targets | [standards/PERFORMANCE.md](standards/PERFORMANCE.md) |
 | Docstrings and comment format | Writing or reviewing docs in code | [standards/DOCSTRINGS.md](standards/DOCSTRINGS.md) |
+| Applying or enforcing a standard on a change | Before editing, or preparing a PR | [../controls/SKILL.md](../controls/SKILL.md) |
 | Previously answered questions | Before asking the human | [standards/RESOLVED.md](standards/RESOLVED.md) |
 
 ## Project-Specific Additions
