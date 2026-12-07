@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Caller provides REPO, DRY, STAMP, INCOMPLETE and lib/shell/common.sh.
-. "$REPO/linux/lib/shell.sh"
+. "$REPO/lib/platform/shell.sh"  # link-ok: base package owns the platform library
 . "$REPO/utils/lib/links.sh"
 wsl_default_shell_status() { linux_default_shell_status "$@"; }
 wsl_default_shell() { linux_default_shell "$@"; }

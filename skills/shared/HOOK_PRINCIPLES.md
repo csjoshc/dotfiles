@@ -236,7 +236,7 @@ The cap is `claude.reply.max_words` in `harness/managed.json`; `apply.py` writes
 | OpenCode, Cursor, others | none | Not built: no verified way to send a follow-up after a finished turn |
 
 Claude Code, Codex and OMP all send the verdict back as a new turn, so the user sees the first draft and then the rewrite.
-Known gaps, kept on purpose ([decision](../../docs/decisions/skills-harness.md#reply-gate-follow-ups-dropped-2026-11-24)): Claude and Codex also gate headless runs (`claude -p`, `codex exec`) while OMP gates interactive sessions only; the notify hooks flag "done" on the first draft; and WSL applies an explicit part list in `linux/lib/config.sh` with no `reply`, so the gate is Mac-only until it is added there.
+Known gaps, kept on purpose ([decision](../../docs/decisions/skills-harness.md#reply-gate-follow-ups-dropped-2026-11-24)): Claude and Codex also gate headless runs (`claude -p`, `codex exec`) while OMP gates interactive sessions only; the notify hooks flag "done" on the first draft; and WSL applies an explicit part list in `lib/platform/config.sh` with no `reply`, so the gate is Mac-only until it is added there.
 
 ### Evidence and limits
 

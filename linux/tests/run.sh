@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# The linux layer tests: the Ubuntu installs and layers under linux/ (lib, native, wsl), moved out of
-# wsl/tests. They run natively on Linux, and off Linux in the Ubuntu container (tests/container/run.sh
-# linux/tests/run.sh ...), which is also where test-impact runs them: test-impact.toml makes each file a
-# unit inside the `wsl` container unit, whose run hands over to `test-impact run --inside wsl`.
+# The linux layer tests: the Ubuntu installs and layers under linux/ (native, wsl), moved out of
+# wsl/tests. The shared layers live in lib/platform. They run natively on Linux, and off Linux in the
+# Ubuntu container (tests/container/run.sh linux/tests/run.sh ...), which is also where test-impact
+# runs them: test-impact.toml makes each file a unit inside the `wsl` container unit, whose run
+# hands over to `test-impact run --inside wsl`.
 # One test file, or --list for the files, runs that check alone. --strict is accepted for that unit's
 # uniform run string; the prerequisites below fail either way.
 set -euo pipefail

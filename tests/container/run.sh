@@ -61,7 +61,7 @@ fi
 [[ -n $tree ]] || tree=$(git -C "$repo" rev-parse --verify HEAD) || exit
 
 # The build context is only what the Dockerfile copies, not the repo.
-context=(tests/container/Dockerfile pyproject.toml uv.lock linux/lib/packages.sh wsl/packages.tsv)
+context=(tests/container/Dockerfile pyproject.toml uv.lock lib/platform/packages.sh wsl/packages.tsv)  # link-ok: base package owns the platform library
 # Held, not -q: -q drops the failing step's output, which is what names the cause.
 if ! build_log=$(git -C "$repo" archive "$tree" -- "${context[@]}" |
     docker build -t dotfiles-test -f tests/container/Dockerfile - 2>&1); then

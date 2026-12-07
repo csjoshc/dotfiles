@@ -28,7 +28,7 @@ def dt_report(home: Path, kernel: str) -> dict:
 
 
 def declared(path: str) -> list[str]:
-    """The entries of a package list, as linux/lib/packages.sh reads them: no blank line, no comment."""
+    """The entries of a package list, as lib/platform/packages.sh reads them: no blank line, no comment."""
     return [line for line in (ROOT / path).read_text().splitlines() if line and not line.startswith("#")]
 
 

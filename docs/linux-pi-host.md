@@ -13,7 +13,7 @@ What remains is the Rex configuration running on Linux, the `BOM.md` host steps 
 | Area | Decision | Why |
 |---|---|---|
 | OS | Ubuntu Server arm64 on the Pi 400 | Passes `linux_platform` as it is, and matches the image the container suite runs |
-| Entry point | `bootstrap-linux.sh` over `linux/native/` beside `linux/wsl/` (merged) | The shared `linux/lib/` gets its second consumer |
+| Entry point | `bootstrap-linux.sh` over `linux/native/` beside `linux/wsl/` (merged) | The shared `lib/platform/` gets its second consumer |
 | Sessions | A Rex personal server; the repo's `rex/init.lua` still runs on macOS only | Agent-aware close, leased clone and agent status work as on the Mac |
 | Access | Tailscale; agents reach the Pi over `ssh://` through the tailnet. OpenSSH stays enabled as the tested recovery route, restricted to intended clients in the tailnet policy | Recovery must not depend on a Rex server that may not come back |
 | Agents | Codex and OpenCode, installed from npm by the bootstrap (merged); Freebuff, built from source there with its Rex reporter | Internet APIs, or the Windows model through `qwen-38 connect` |

@@ -59,10 +59,19 @@ class BaseTests(unittest.TestCase):
             (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, self.repo / name)
         self.env = dict(os.environ, HOME=str(self.home), GIT_CONFIG_NOSYSTEM="1",
-                        GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"))
+                        GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"),
+                        CC_RULES_SRC=str(self.repo / "config/cc-safety-net/rules"),
+                        GITCONFIG_SRC=str(self.repo / "git/gitconfig"), GH_GUARD_SRC=str(self.repo / "git/gh-guard.sh"),
+                        VAULT_IGNORE_SRC=str(self.repo / "obsidian/vault.gitignore"),  # link-ok: the caller names the vault template the base library copies
+                        FREEBBUFF_BUILD_SRC=str(self.repo / "freebuff/build-herdr.sh"))
 
     def run_base(self, action="wsl_configure_base", dry=0):
-        script = 'set -euo pipefail; REPO=$1; DRY=$2; STAMP=test; INCOMPLETE=0; source "$REPO/lib/shell/common.sh"; source "$REPO/linux/wsl/shell.sh"; ' + action  # link-ok: base package owns the shared shell library
+        script = ('set -euo pipefail; REPO=$1; DRY=$2; STAMP=test; INCOMPLETE=0; '
+                  'CC_RULES_SRC=$REPO/config/cc-safety-net/rules; GITCONFIG_SRC=$REPO/git/gitconfig; '
+                  'GH_GUARD_SRC=$REPO/git/gh-guard.sh; VAULT_IGNORE_SRC=$REPO/obsidian/vault.gitignore; '
+                  'PACKS_LIB=$REPO/utils/lib/packs.sh; MCP_TEMPLATE_SRC=$REPO/skills/sync/references/mcp.example.json; '
+                  'SKILLS_LIB=utils/lib/skills.sh; FREEBBUFF_BUILD_SRC=$REPO/freebuff/build-herdr.sh; '
+                  'source "$REPO/lib/shell/common.sh"; source "$REPO/linux/wsl/shell.sh"; ') + action  # link-ok: base package owns the shared shell library
         return subprocess.run(["bash", "-c", script, "test", str(self.repo), str(dry)], env=self.env, text=True, capture_output=True)
 
     def test_shared_git_setup_does_not_replace_local_identity(self):

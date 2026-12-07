@@ -10,7 +10,7 @@
     "bootstrap-dev.sh",
     "bootstrap-linux.sh",
     "git/**",
-    "linux/lib/**",
+    "lib/platform/**",
     "linux/native/**",
     "utils/lib/links.sh",
     "wsl/zshrc",

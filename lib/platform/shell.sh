@@ -28,7 +28,8 @@ linux_default_shell() {
 }
 
 linux_git_setup() {
-  local dst=$HOME/.gitconfig src=$REPO/git/gitconfig existing
+  if [[ -z ${GITCONFIG_SRC-} ]]; then echo "linux_git_setup: GITCONFIG_SRC is not set (the caller names the tracked gitconfig)" >&2; return 1; fi
+  local dst=$HOME/.gitconfig src=$GITCONFIG_SRC existing
   if [[ -L $dst ]]; then
     if link_target_matches "$dst" "$src"; then
       run unlink "$dst" || return
@@ -45,7 +46,7 @@ linux_git_setup() {
   if ! printf '%s\n' "$existing" | grep -Fxq -- "$src"; then
     run git config --file "$dst" --add include.path "$src" || return
   fi
-  [[ -e $HOME/.gitconfig.local ]] || echo 'git: set your name/email in ~/.gitconfig.local (see git/gitconfig.local.example)'
+  [[ -e $HOME/.gitconfig.local ]] || echo 'git: set your name/email in ~/.gitconfig.local (see the example in the git folder)'
 }
 
 # Fails before any local file is replaced when a link source is missing: the checkout
@@ -65,8 +66,9 @@ linux_link_sources_check() {
 
 # A physical ~/.gitconfig carries the shared include (linux_git_setup writes it); a symlink is drift.
 linux_git_include_status() {
+  if [[ -z ${GITCONFIG_SRC-} ]]; then echo "linux_git_include_status: GITCONFIG_SRC is not set (the caller names the tracked gitconfig)" >&2; return 1; fi
   if [[ -L $HOME/.gitconfig ]] || ! git config --file "$HOME/.gitconfig" --get-all include.path 2>/dev/null |
-    grep -Fxq -- "$REPO/git/gitconfig"; then
+    grep -Fxq -- "$GITCONFIG_SRC"; then
     echo 'DRIFT    ~/.gitconfig shared include missing or file is a symlink'
     return 1
   fi

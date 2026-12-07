@@ -53,7 +53,12 @@ class LayersTests(unittest.TestCase):
         self.base = Path(self.tmp.name)
         self.home = self.base / "home with spaces"
         self.home.mkdir()
-        self.env = dict(os.environ, HOME=str(self.home), GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"))
+        self.env = dict(os.environ, HOME=str(self.home), GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"),
+                        CC_RULES_SRC=str(ROOT / "config/cc-safety-net/rules"), GITCONFIG_SRC=str(ROOT / "git/gitconfig"),
+                        GH_GUARD_SRC=str(ROOT / "git/gh-guard.sh"), VAULT_IGNORE_SRC=str(ROOT / "obsidian/vault.gitignore"),  # link-ok: the caller names the vault template the base library copies
+                        MCP_TEMPLATE_SRC=str(ROOT / "skills/sync/references/mcp.example.json"),
+                        SKILLS_LIB="utils/lib/skills.sh", PACKS_LIB=str(ROOT / "utils/lib/packs.sh"),
+                        FREEBBUFF_BUILD_SRC=str(ROOT / "freebuff/build-herdr.sh"))
         self.env['CODEX_HOME'] = str(self.home / '.codex')
         tools = self.base / 'tools/bin'
         tools.mkdir(parents=True)

@@ -32,7 +32,7 @@ overlay=tests/terminal/tmux_wsl_test.py
 # Ubuntu-only checks: Ubuntu's tmux is older than the Mac's, WSL sources lib/shell/common.sh
 # (bash 5, GNU readlink), and git-tidy reads /proc on Linux.
 conf=tests/terminal/tmux_conf_test.py
-platform=tests/dt/dt_platform_test.py
+platform=tests/dt/dt_platform_test.py  # link-ok: base package owns the platform library
 shared=(tests/bootstrap/commit_msg_guard_test.py tests/bootstrap/link_helpers_test.py tests/git)
 shared_files=("${shared[@]:0:2}" tests/git/*_test.py)
 notes=tests/bootstrap/notes_store_test.py
@@ -57,7 +57,7 @@ done
 syntax() {
   local script
   shopt -s globstar
-  for script in "$REPO"/*.sh "$REPO"/utils/lib/*.sh "$REPO"/lib/shell/*.sh "$REPO"/wsl/*.sh "$REPO"/herdr/*.sh "$REPO"/linux/lib/*.sh "$REPO"/linux/wsl/*.sh "$REPO"/wsl/tests/*.sh "$REPO"/linux/tests/*.sh "$REPO"/iterm2/**/*.sh; do  # link-ok: base package owns the shared shell library
+  for script in "$REPO"/*.sh "$REPO"/utils/lib/*.sh "$REPO"/lib/shell/*.sh "$REPO"/wsl/*.sh "$REPO"/herdr/*.sh "$REPO"/lib/platform/*.sh "$REPO"/linux/wsl/*.sh "$REPO"/wsl/tests/*.sh "$REPO"/linux/tests/*.sh "$REPO"/iterm2/**/*.sh; do  # link-ok: base package owns the shared shell library
     bash -n "$script" || { echo "syntax error: $script" >&2; return 1; }
   done
 }

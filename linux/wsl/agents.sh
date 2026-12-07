@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Keep WSL entry points while native Linux shares skill sync and MCP seeding.
-. "$REPO/linux/lib/agents.sh"
+. "$REPO/lib/platform/agents.sh"  # link-ok: base package owns the platform library
 wsl_layer_failure() { linux_layer_failure "$@"; }
 wsl_mcp_seed() { linux_mcp_seed "$@"; }
 wsl_agent_sync() { linux_agent_sync "$@"; }

@@ -28,7 +28,7 @@ USER tester
 WORKDIR /home/tester
 ENV PATH=/home/tester/.local/bin:$PATH
 # node, fzf, yq and fresh from wsl/packages.tsv through the repo's own installer, so WSL and this image read one list.
-COPY --chown=tester linux/lib/packages.sh wsl/packages.tsv /home/tester/pk/
+COPY --chown=tester lib/platform/packages.sh wsl/packages.tsv /home/tester/pk/
 RUN bash -c 'source pk/packages.sh; linux_platform; \
       while IFS="|" read -r name minimum repository tag asset layout; do \
         case $name in node|fzf|yq|fresh) linux_release_install "$name" "$minimum" "$repository" "$tag" "$asset" "$layout" && linux_probe "$name" "$minimum" || exit 1;; esac; \

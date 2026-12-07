@@ -4,7 +4,10 @@
 # Usage: utils/lib/check.sh <name> [args]. Names are listed in the usage line.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-CC_RULES_SRC=$REPO/config/cc-safety-net/rules
+CC_RULES_SRC=$REPO/config/cc-safety-net/rules  # link-ok: the caller names the files the base libraries install
+VAULT_IGNORE_SRC=$REPO/obsidian/vault.gitignore  # link-ok: the caller names the files the base libraries install
+PACKS_LIB=$REPO/utils/lib/packs.sh  # link-ok: the caller names the files the base libraries install
+GITCONFIG_SRC=$REPO/git/gitconfig  # link-ok: the caller names the files the base libraries install
 # shellcheck disable=SC2034  # read by lib/shell/common.sh  # link-ok: base package owns the shared shell library
 STAMP=none DRY=0
 . "$REPO/lib/shell/common.sh"
@@ -13,7 +16,7 @@ if [[ $(uname -s) == Linux ]]; then
 else
   . "$REPO/utils/lib/packs.sh"
 fi
-. "$REPO/utils/lib/vaults.sh"
+. "$REPO/lib/shell/vaults.sh"  # link-ok: base package owns the shared shell library
 
 # The user-scope MCP config of each consumer skills/sync/MCP.md reconciles, one path per line.
 mcp_user_configs() {
