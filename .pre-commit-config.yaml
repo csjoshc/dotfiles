@@ -38,6 +38,14 @@ repos:
         language: python
         types: [shell]
         exclude: \.zsh$|^zsh/zshrc$
+      - id: edit-check-moved
+        name: edit-check (stale references to moved paths)
+        # Sweeps the tree for the old path of each staged rename, so a moved file's stale
+        # references fail the commit that moves it. No renames, no work beyond the diff.
+        entry: python -B lib/tools/edit_check.py --staged --moved-only  # link-ok: base package owns the repository tooling
+        language: python
+        pass_filenames: false
+        always_run: true
       - id: complexity-ratchet
         name: cyclomatic complexity (no increase above 10) and module length (no growth past 600 lines)
         # The line limit sits on this entry, not in pyproject.toml: every test unit reads that file,

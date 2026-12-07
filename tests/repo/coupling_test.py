@@ -60,6 +60,23 @@ def test_the_nccd_ceiling_allows_the_measure_at_it_and_refuses_above():
 
 
 @pytest.mark.pure
+def test_an_nccd_ceiling_above_todays_measure_is_refused():
+    # A ceiling left above a measure the branch itself dropped poisons every later push: the
+    # PR that drops the measure must drop its ceiling in the same change.
+    problems = coupling.budget_problems(1.62, 1.50, 1.62, {"av": 1.62}, {"av": 1.50}, {"av": 1.62})
+    assert any("ceiling 1.62 for repo > 1.50 now" in problem for problem in problems), problems
+    assert any("ceiling 1.62 for av > 1.50 now" in problem for problem in problems), problems
+    assert all("must equal today's measure" in problem for problem in problems), problems
+
+
+@pytest.mark.pure
+def test_an_nccd_ceiling_at_todays_measure_passes_and_below_it_is_refused():
+    assert coupling.budget_problems(1.62, 1.50, 1.50, {"av": 1.62}, {"av": 1.50}, {"av": 1.50}) == []
+    below = coupling.budget_problems(1.62, 1.62, 1.50, {}, {}, {})
+    assert below and "repo: 1.62 > ceiling 1.5" in below[0]
+
+
+@pytest.mark.pure
 def test_an_nccd_ceiling_raised_above_its_base_is_refused():
     # One change may not raise the measure and the ceiling together: the ceiling only falls.
     repo = coupling.budget_problems(3.90, 3.90, 3.95, {}, {}, {})
