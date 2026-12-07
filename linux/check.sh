@@ -35,6 +35,8 @@ case $1 in
       linux-watchdog-installed) native_watchdog_installed ;;
       linux-deadman) native_deadman_status ;;
       linux-deadman-installed) native_deadman_installed ;;
+      # A name in the outer list but not here would otherwise report OK for a check never run.
+      *) echo "linux/check.sh: unknown linux check $1" >&2; exit 2 ;;
     esac
     ;;
   wsl-base)
