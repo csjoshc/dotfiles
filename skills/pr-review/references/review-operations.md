@@ -88,7 +88,9 @@ Independent re-check before disposition: when the harness can spawn a subagent w
 It returns one line per finding: `CONFIRM` or `OVERRULE <one-line reason>`.
 An `OVERRULE` finding drops to `DISMISSED` with the reason recorded, unless new evidence is produced.
 The subagent must not see this session's conclusions: it is the unanchored second opinion `validate.py` cannot be (the validator checks shape, the re-check checks substance).
-Skip only when the harness has no subagent mechanism; record `"recheck": "skipped"` on each finding, which caps ledger confidence at MEDIUM.
+Model order: local first (`seaglass-alpha-free`), one attempt per model, then the next model once if that attempt fails.
+Never serially retry the cloud-first chain.
+Skip only when the harness has no subagent mechanism or those attempts are exhausted; record `"recheck": "skipped"` on each finding, which caps ledger confidence at MEDIUM.
 - Validate with `--local`, end at `REVIEW-GATE: phase-1 → report`, print findings in chat.
 - If the user then opens a PR, rerun in PR mode; never post the local transcript.
 
@@ -279,6 +281,8 @@ REVIEW-GATE: report → post. Criteria: [validator exit 0: met]. Proceeding: yes
 ## Posting Review Comments
 
 Each unresolved issue selected for posting gets an inline PR comment, with no agent or model signature.
+Anchor each comment to the nearest in-diff line; carry off-diff detail in the summary comment.
+Do not spend a posting attempt probing an out-of-diff anchor (GitHub 422s it).
 
 Inline comment example:
 
