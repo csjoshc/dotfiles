@@ -301,11 +301,8 @@ def elsewhere(riddle: Riddle, thought: int, act: str) -> dict[str, Any]:
 
 
 def stopped(server: SimpleNamespace) -> None:
-    """Stops the test's server and leaves it stopped; `server.restart()` starts it again. The fixture
-    offers the two only together, so its own stop is taken from where restart holds it."""
-    names = server.restart.__code__.co_freevars
-    assert "stop" in names, "the server fixture's restart no longer holds a stop of its own"
-    server.restart.__closure__[names.index("stop")].cell_contents()
+    """Stops the test's server and leaves it stopped; `server.restart()` starts it again."""
+    server.stop()
 
 
 def mark_document(riddle: Riddle) -> None:
