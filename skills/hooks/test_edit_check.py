@@ -1023,6 +1023,31 @@ def test_staged_rename_flags_stale_loop_var_and_split_join(tmp_path: Path) -> No
     assert "join.py:2: STALE-PATH" in output
 
 
+def test_staged_rename_flags_os_path_join_spellings(tmp_path: Path) -> None:
+    root = moved_repo(tmp_path, {
+        "join.py": "import os\nTOOL = os.path.join('oldlib', 'tool.sh')\n",
+        "nested.py": "import os\nTOOL = os.path.join(os.path.join('oldlib', 'sub'), 'tool.sh')\n",
+    })
+    code, output = cli("--staged", "--moved-only", root / "join.py")
+    assert code == 1
+    assert "join.py:2: STALE-PATH" in output and "nested.py:2: STALE-PATH" in output
+
+
+def test_staged_rename_flags_a_symlink_to_the_old_path(tmp_path: Path) -> None:
+    root = moved_repo(tmp_path, {})
+    link = root / "link.sh"
+    link.symlink_to("oldlib/tool.sh")
+    git(root, "add", "link.sh")
+    code, output = cli("--staged", "--moved-only", link)
+    assert code == 1
+    assert "link.sh:1: STALE-PATH" in output and "oldlib/tool.sh" in output
+
+    link.unlink()
+    link.symlink_to("lib/tool.sh")
+    git(root, "add", "link.sh")
+    assert cli("--staged", "--moved-only", link) == (0, "")
+
+
 def test_a_clean_rename_with_updated_refs_passes(tmp_path: Path) -> None:
     root = moved_repo(tmp_path, {"run.sh": '#!/bin/sh\n. "$REPO/lib/tool.sh"\n'})
     # The moved file may still name its old home; only other files' references are stale.

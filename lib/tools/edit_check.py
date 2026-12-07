@@ -23,8 +23,9 @@ Scan: a changed line holding a bare whole-tree scan is reported too, and refused
 subprocess git ls-files/status with no pathspec, an os.walk, rglob or recursive `**` glob call, or the shell
 form of the git pair. A scan-ok: <reason> comment on the line exempts it, for a deliberate whole-tree scan.
 Moved paths: --moved-only (with --staged or --base) sweeps the tracked tree for references to the old
-path of each rename in the diff, in literal, split-join, $REPO/... and (when the old directory holds
-nothing any more) glob and loop-variable forms; docs/decisions/ records are exempt, as history.
+path of each rename in the diff, in literal, split-join, join(...) call, $REPO/... and (when the old
+directory holds nothing any more) glob and loop-variable forms, and as a symlink target;
+docs/decisions/ records are exempt, as history.
 CLI mode (any argument): only the ratchet and the scan check, on the changed lines of the given files, as plain
 `path:line: code message` lines, exit 1 on any. `--staged` lints the index against HEAD (pre-commit),
 reads the ratchet table from the index and refuses when a ruff config differs between the index and
@@ -853,10 +854,44 @@ def renames(root: Path, staged: bool, base: str) -> list[tuple[str, str]]:
     return found
 
 
+def _join_commas(text: str) -> str:
+    """Commas inside a join call as slashes, so os.path.join(old, sub) reads as old/sub.
+
+    Depth is counted so a nested join collapses too. Residue: a directory held in a variable on
+    another line (BASE = "old"; BASE + "/sub" or join(BASE, "sub")) spells no old path on the use
+    line, and resolving it would need tracking assignments and rebindings across the file.
+    """
+    inside: set[int] = set()
+    for opening in re.finditer(r"(?<![A-Za-z0-9_])join\w*\(", text):
+        depth = 0
+        for index in range(opening.end() - 1, len(text)):
+            if text[index] == "(":
+                depth += 1
+            elif text[index] == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            elif text[index] == ",":
+                inside.add(index)
+    parts: list[str] = []
+    after_comma = False
+    for index, char in enumerate(text):
+        if index in inside:
+            parts.append("/")
+            after_comma = True
+        elif after_comma and char == " ":
+            continue
+        else:
+            after_comma = False
+            parts.append(char)
+    return "".join(parts)
+
+
 def _joined(line: str) -> str:
     """A line with quotes dropped and quoted joins collapsed, so "old" / "sub" reads as old/sub."""
     text = line.replace('"', "").replace("'", "").replace("\\", "/")
-    return re.sub(r"\s+/\s+", "/", text).replace(")/", "/").replace("(/", "/")
+    collapsed = re.sub(r"\s+/\s+", "/", text).replace(")/", "/").replace("(/", "/")
+    return _join_commas(collapsed)
 
 
 def _path_spans(text: str, needle: str) -> list[tuple[int, int]]:
@@ -897,16 +932,23 @@ def _stale_hit(line: str, old: str, new: str, gone_dir: str | None) -> bool:
 
 
 def _stale_in_file(root: Path, rel: str, renamed: list[tuple[str, str]], gone_dirs: set[str]) -> list[Finding]:
-    if (root / rel).is_symlink():
-        return []
-    try:
-        text = (root / rel).read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return []
-    if "\0" in text:
-        return []
+    path = root / rel
+    if path.is_symlink():
+        # The target is the file's whole content for this sweep, at line 1.
+        try:
+            lines = [os.readlink(path)]
+        except OSError:
+            return []
+    else:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return []
+        if "\0" in text:
+            return []
+        lines = text.splitlines()
     found = []
-    for lineno, line in enumerate(text.splitlines(), 1):
+    for lineno, line in enumerate(lines, 1):
         for old, new in renamed:
             parent = Path(old).parent.as_posix()
             if rel != new and _stale_hit(line, old, new, parent if parent in gone_dirs else None):
