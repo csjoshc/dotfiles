@@ -13,8 +13,7 @@ import sys
 import time
 from pathlib import Path
 
-# Linux process/TTY ownership is validated by the shared WSL runtime, not here.
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "wsl"))
+# Linux process/TTY ownership is validated by the shared library, not here.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "herdr"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 import appearance  # noqa: E402

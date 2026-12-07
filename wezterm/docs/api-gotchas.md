@@ -125,7 +125,7 @@ Herdr's pane under the pointer stays unknown either way: the bypassed click neve
 
 No Lua API returns the cell a click landed on, so Option+click-to-move-cursor cannot be built in WezTerm.
 `window:current_event()` in a mouse binding returns only `{ Up = { streak, button } }`; the coordinates stay in the GUI's private pane state, read only by selection actions, whose result Lua sees as text.
-`pane:get_cursor_position()` alone is not enough. The tmux backup does it in tmux instead (`wsl/tmux.conf`, `M-MouseUp1Pane`), because tmux receives the Option+click with cell coordinates.
+`pane:get_cursor_position()` alone is not enough. The tmux backup does it in tmux instead (`lib/tmux/base.conf`, `M-MouseUp1Pane`), because tmux receives the Option+click with cell coordinates.
 
 ## Windows
 

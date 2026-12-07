@@ -13,13 +13,10 @@ hub = [
 { path = "wsl/claude-status/hooks/hooks.json", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "wsl/claude-status/hooks/register.js", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "wsl/claude-status/install.py", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "wsl/clone.sh", kind = "classified", readers = 69, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "wsl/codex_notify.py", kind = "classified", readers = 68, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "wsl/component.json", kind = "classified", readers = 56, reason = "widely read file; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 on newest records at stack head" }, # link-ok: entry names the hub file it caps
-{ path = "wsl/fanout.sh", kind = "classified", readers = 69, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "wsl/hub-budget.toml", kind = "classified", readers = 53, reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "wsl/inline-image.py", kind = "classified", readers = 68, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "wsl/jump-agent.py", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "wsl/media.ps1", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "wsl/omp/bootstrap-notify.js", kind = "classified", readers = 68, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "wsl/open-file.py", kind = "classified", readers = 68, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
@@ -28,10 +25,6 @@ hub = [
 { path = "wsl/opencode/bootstrap-notify.js", kind = "classified", readers = 68, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "wsl/packages.apt", kind = "classified", readers = 52, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "wsl/packages.tsv", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "wsl/pane-command.py", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "wsl/quick-select.py", kind = "classified", readers = 68, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "wsl/select-pane.py", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "wsl/terminal_target.py", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "wsl/tests/agent_browser_live.py", kind = "classified", readers = 52, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "wsl/tests/claude_approval_interrupt_live.py", kind = "classified", readers = 52, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "wsl/tests/claude_elicitation_live.py", kind = "classified", readers = 52, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
@@ -117,11 +110,7 @@ hub = [
 { path = "wsl/tests/test_tmux_style.py", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "wsl/tests/test_windows_interop.py", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "wsl/tests/treehouse_live.py", kind = "classified", readers = 52, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "wsl/theme-dark.conf", kind = "classified", readers = 69, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "wsl/theme-light.conf", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "wsl/tmux.conf", kind = "classified", readers = 69, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "wsl/windows_interop.py", kind = "classified", readers = 68, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "wsl/workspace.py", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "wsl/zshrc", kind = "classified", readers = 70, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 ]
 

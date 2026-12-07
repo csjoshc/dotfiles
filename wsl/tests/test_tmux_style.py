@@ -23,7 +23,7 @@ class TmuxStyleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             config = root / '.tmux.conf'
-            config.symlink_to(Path(__file__).resolve().parents[1] / 'tmux.conf')
+            config.symlink_to(Path(__file__).resolve().parents[2] / 'lib' / 'tmux' / 'base.conf')
             appearance = root / 'state/dotfiles/appearance'
             appearance.parent.mkdir(parents=True)
             appearance.write_text('light\n')
@@ -46,7 +46,7 @@ class TmuxStyleTests(unittest.TestCase):
         self.assertNotIn('User99', self.tmux('list-keys', '-T', 'root').stdout)
 
     def test_theme_files_switch_the_live_server_and_restore_dark(self):
-        root = Path(__file__).resolve().parents[1]
+        root = Path(__file__).resolve().parents[2] / 'lib' / 'tmux'
         self.tmux('source-file', str(root / 'theme-light.conf'))
         self.check_style('', 'status-style', 'bg=#e6e9ef,fg=#4c4f69')
         self.check_style('w', 'window-status-current-style', 'bg=#1e66f5,fg=#eff1f5,bold')

@@ -105,6 +105,10 @@
     "lib/platform/packs.sh",
     "lib/platform/shell.sh",
     "lib/python_runtime.py",
+    "lib/terminal_target.py",
+    "lib/tmux/base.conf",
+    "lib/tmux/theme-dark.conf",
+    "lib/tmux/theme-light.conf",
     "links.sh",
     "linux/wsl/**",
     "theme/palette.json",
@@ -117,10 +121,8 @@
     "wezterm/herdr/**",
     "wezterm/tmux/**",
     "wsl/*.py",
-    "wsl/*.sh",
     "wsl/omp/**",
     "wsl/opencode/**",
-    "wsl/tmux.conf",
     "wsl/zshrc",
     "zsh/starship.toml"
    ],
@@ -148,6 +150,10 @@
     "harness/managed.json",
     "herdr/**",
     "lib/python_runtime.py",
+    "lib/terminal_target.py",
+    "lib/tmux/base.conf",
+    "lib/tmux/theme-dark.conf",
+    "lib/tmux/theme-light.conf",
     "theme/palette.json",
     "wezterm/herdr/**",
     "wezterm/lib/**",
@@ -157,9 +163,7 @@
     "wezterm/wsl_bridge.py",
     "windows/install-wezterm.ps1",
     "windows/lib/host.ps1",
-    "wsl/*.py",
-    "wsl/*.sh",
-    "wsl/tmux.conf"
+    "wsl/*.py"
    ],
    "check": [
     "pwsh",

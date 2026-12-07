@@ -7,7 +7,7 @@ tags: [decisions, terminals, wezterm, zellij]
 
 Windows WezTerm attaches `wezterm/tmux/attach.sh` in the WSL distro by default, so one tmux server owns panes across platforms.
 The native WSL bridge stays as opt-out (`~/.config/wezterm/native` or `WEZTERM_FRONTEND=native`).
-`wsl/tmux.conf` root Alt bindings controlled by `BOOTSTRAP_TMUX_FRONTEND`.
+`lib/tmux/base.conf` root Alt bindings controlled by `BOOTSTRAP_TMUX_FRONTEND`.
 
 Rejected: native mux as Windows default (keeps GUI/mux split + second pane semantics).
 

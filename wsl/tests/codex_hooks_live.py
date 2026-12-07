@@ -76,7 +76,7 @@ class CodexHookFixture(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.allowed_commands = {self.observer_command, self.managed_command}
         self.mode = [] if self.shared else ['--no-daemon']
-        self.tmux('-f', str(ROOT / 'wsl/tmux.conf'), 'new-session', '-d', '-s', 'hooks',
+        self.tmux('-f', str(ROOT / 'lib/tmux/base.conf'), 'new-session', '-d', '-s', 'hooks',
                   '-x', '160', '-y', '60', '-c', str(self.source), self.binary,
                   *self.mode, '--no-alt-screen', 'resume', self.threads[0]['id'])
         self.first = self.tmux('display-message', '-p', '#{pane_id}').strip()

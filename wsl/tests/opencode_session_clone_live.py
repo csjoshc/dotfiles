@@ -174,7 +174,7 @@ class OpenCodeSessionCloneLive(unittest.TestCase):
             return subprocess.run(['tmux', '-S', socket_path, *args], env=env,
                                   capture_output=True, text=True, check=check, timeout=5)
 
-        config = str(Path(__file__).resolve().parents[1] / 'tmux.conf') if fanout else '/dev/null'
+        config = str(Path(__file__).resolve().parents[2] / 'lib' / 'tmux' / 'base.conf') if fanout else '/dev/null'
         tmux('-f', config, 'new-session', '-d', '-s', 'owner', '-x', '160', '-y', '44', 'sleep 120')
         try:
             keeper = tmux('display-message', '-p', '#{pane_id}').stdout.strip()
@@ -245,7 +245,7 @@ class OpenCodeSessionCloneLive(unittest.TestCase):
         treehouse = cast(str, shutil.which('treehouse'))
         self.assertIsNotNone(treehouse)
         env = dict(env, TREEHOUSE_ROOT=str(root / 'pool'))
-        helper = Path(__file__).resolve().parents[1] / 'clone.sh'
+        helper = Path(__file__).resolve().parents[2] / 'herdr' / 'clone.sh'
         before = api('session.get', session=source)
         history = api('session.context', session=source)
         original = owner.snapshot(shutil.which('opencode'), pane, env)
@@ -314,7 +314,7 @@ class OpenCodeSessionCloneLive(unittest.TestCase):
     def check_fanout(self, root, repo, source, pane, env, owner, api, tmux):
         binary, treehouse = cast(str, shutil.which('opencode')), cast(str, shutil.which('treehouse'))
         env = dict(env, TREEHOUSE_ROOT=str(root / 'fanout-pool'))
-        helper = Path(__file__).resolve().parents[1] / 'fanout.sh'
+        helper = Path(__file__).resolve().parents[2] / 'herdr' / 'fanout.sh'
         tmux('resize-window', '-t', pane, '-x', '180', '-y', '60')
         neighbor = tmux('split-window', '-d', '-h', '-l', '20', '-t', pane,
                         '-P', '-F', '#{pane_id}', 'sleep 120').stdout.strip()

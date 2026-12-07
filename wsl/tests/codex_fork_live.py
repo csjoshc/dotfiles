@@ -249,7 +249,7 @@ resume_cwd = "current"
             return subprocess.run(['tmux', '-S', socket, *args], env=self.env, check=check,
                                   capture_output=True, text=True, timeout=5)
 
-        config = str(Path(__file__).resolve().parents[1] / 'tmux.conf') if composer_action else '/dev/null'
+        config = str(Path(__file__).resolve().parents[2] / 'lib' / 'tmux' / 'base.conf') if composer_action else '/dev/null'
         tmux('-f', config, 'new-session', '-d', '-s', 'cli', '-x', '160', '-y', '60',
              '-c', str(launch_cwd), shutil.which('codex'), '--no-daemon', '--no-alt-screen',
              '-c', 'tui.resume_cwd=' + json.dumps(policy),
@@ -353,7 +353,7 @@ resume_cwd = "current"
         self.assertEqual(child['cwd'], str(expected_cwd))
         probe_env = dict(self.env, TMUX=tmux('display-message', '-p', '#{socket_path},#{pid},0').stdout.strip(),
                          TMUX_PANE=pane)
-        captured = subprocess.run(['python3', str(Path(__file__).resolve().parents[1] / 'pane-command.py'), pane],
+        captured = subprocess.run(['python3', str(Path(__file__).resolve().parents[2] / 'herdr' / 'pane-command.py'), pane],
                                   env=probe_env, check=True, capture_output=True, timeout=5).stdout
         fields = [os.fsdecode(value) for value in captured.split(b'\0') if value]
         # Codex's logical workspace can change without chdir'ing the process.
@@ -367,7 +367,7 @@ resume_cwd = "current"
             self.assertIsNotNone(treehouse)
             macro_env = dict(probe_env, TREEHOUSE_ROOT=str(self.root / 'pool'))
             child_before = Path(child['path']).read_bytes()
-            result = subprocess.run(['bash', str(Path(__file__).resolve().parents[1] / 'clone.sh')],
+            result = subprocess.run(['bash', str(Path(__file__).resolve().parents[2] / 'herdr' / 'clone.sh')],
                                     env=macro_env, cwd=self.root, capture_output=True, text=True, timeout=45)
             if mode == 'resume':
                 self.assertNotEqual(result.returncode, 0, 'must not relaunch the same session identity')

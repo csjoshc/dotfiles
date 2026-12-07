@@ -26,6 +26,7 @@ from opencode_session_owner import explicit_session
 __all__ = [
     'TOOL_DIRS',
     'allocate',
+    'local_mode',
     'new_holder',
     'process',
     'repository_root',
@@ -57,6 +58,12 @@ CODEX_VALUE_OPTIONS = {'-c', '--config', '--enable', '--disable', '--remote', '-
                        '-s', '--sandbox', '--add-dir', '-a', '--ask-for-approval', '-C', '--cd',
                        '--thread-source', '--cyber-access-program', '--output-schema', '--color',
                        '-o', '--output-last-message'}
+# Codex subcommands that do not run the foreground TUI whose pane a hook may trust.
+CODEX_NONINTERACTIVE = {'agents', 'exec', 'e', 'review', 'login', 'logout', 'mcp', 'plugin',
+                        'app-server', 'remote-control', 'completion', 'update', 'doctor',
+                        'sandbox', 'debug', 'apply', 'a', 'queue', 'archive', 'delete',
+                        'migrate-rollouts', 'unarchive', 'cloud', 'exec-server', 'features',
+                        'help', 'app'}
 
 
 OMP_VALUE_OPTIONS = {'--cwd', '--config', '--add-dir', '--mode', '--fork', '--provider',
@@ -80,6 +87,28 @@ def codex_arg_start(argv):
             and os.path.realpath(argv[1]).endswith('/@openai/codex/bin/codex.js')):
         return 2
     return None
+
+
+def local_mode(argv):
+    """Whether argv is a foreground non-daemon Codex TUI, whose pane a hook may trust."""
+    index = codex_arg_start(argv)
+    if index is None:
+        return False
+    local = False
+    while index < len(argv):
+        token = argv[index]
+        if token == '--':
+            return local
+        if not token.startswith('-'):
+            return local and token not in CODEX_NONINTERACTIVE
+        if token in CODEX_VALUE_OPTIONS:
+            index += 2
+        elif token == '--no-daemon':
+            local = True
+            index += 1
+        else:
+            index += 1
+    return local
 
 
 def run(args, env, cwd=None, timeout=20):
@@ -574,7 +603,7 @@ class _Parser(argparse.ArgumentParser):
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """The command line wezterm/lib/panes.lua, wsl/fanout.sh and wsl/clone.sh call: one mode per call."""
+    """The command line wezterm/lib/panes.lua, herdr/fanout.sh and herdr/clone.sh call: one mode per call."""
     parser = _Parser(prog='program_clone_lease.py', allow_abbrev=False,
                      description='Clone a pane program into a leased worktree, and the steps around it.')
     mode = parser.add_mutually_exclusive_group()

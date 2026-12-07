@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1] / "wsl"
 
 
 def foreground(client, pane):
-    return runpy.run_path(str(ROOT / "pane-command.py"))["foreground"](pane, client.env)
+    return runpy.run_path(str(ROOT.parent / "herdr" / "pane-command.py"))["foreground"](pane, client.env)
 
 
 def pane_environment(env, pane, origin=None):
@@ -156,7 +156,7 @@ def pick_pane(client, swap=False):
 def project_directories(env) -> list[str]:
     """The directories zoxide knows that still exist, resolved; none when zoxide is missing or slow.
 
-    One rule for every workspace picker that imports it (Herdr, Rex); wsl/workspace.py, the tmux
+    One rule for every workspace picker that imports it (Herdr, Rex); herdr/workspace.py, the tmux
     script, still spells its own.
     """
     try:
@@ -285,7 +285,7 @@ def scrollback(client):
 
 def quick_select(client, kind):
     mode = "open" if kind == "file" else kind
-    runpy.run_path(str(ROOT / "quick-select.py"))["choose"](client.current()["pane_id"], mode)
+    runpy.run_path(str(ROOT.parent / "herdr" / "quick-select.py"))["choose"](client.current()["pane_id"], mode)
 
 
 def scroll(client, direction):

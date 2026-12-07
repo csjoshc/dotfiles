@@ -57,7 +57,7 @@ done
 syntax() {
   local script
   shopt -s globstar
-  for script in "$REPO"/*.sh "$REPO"/utils/lib/*.sh "$REPO"/lib/shell/*.sh "$REPO"/wsl/*.sh "$REPO"/herdr/*.sh "$REPO"/lib/platform/*.sh "$REPO"/linux/wsl/*.sh "$REPO"/wsl/tests/*.sh "$REPO"/linux/tests/*.sh "$REPO"/iterm2/**/*.sh; do  # link-ok: base package owns the shared shell library
+  for script in "$REPO"/*.sh "$REPO"/utils/lib/*.sh "$REPO"/lib/shell/*.sh "$REPO"/herdr/*.sh "$REPO"/lib/platform/*.sh "$REPO"/linux/wsl/*.sh "$REPO"/wsl/tests/*.sh "$REPO"/linux/tests/*.sh "$REPO"/iterm2/**/*.sh; do  # link-ok: base package owns the shared shell library
     bash -n "$script" || { echo "syntax error: $script" >&2; return 1; }
   done
 }
@@ -107,7 +107,7 @@ trap cleanup EXIT
 printf '#include <stdio.h>\nint main(void) { puts("compiler-ready"); return 0; }\n' > "$scratch/check.c"
 cc "$scratch/check.c" -o "$scratch/check"
 [[ $("$scratch/check") == compiler-ready ]]
-tmux -S "$scratch/tmux.sock" -f "$REPO/wsl/tmux.conf" new-session -d -s acceptance 'sleep 300'
+tmux -S "$scratch/tmux.sock" -f "$REPO/lib/tmux/base.conf" new-session -d -s acceptance 'sleep 300'
 [[ $(tmux -S "$scratch/tmux.sock" display-message -p '#{session_name}') == acceptance ]]
 echo 'LIVE ACCEPTANCE PASSED: compiler and tmux'
 exit 0

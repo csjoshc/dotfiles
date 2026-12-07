@@ -28,9 +28,9 @@ class TmuxReattachTests(unittest.TestCase):
         self.clients = []
         self.addCleanup(self.close_clients)
         self.addCleanup(lambda: self.tmux('kill-server', check=False))
-        self.tmux('-f', str(ROOT / 'wsl/tmux.conf'), 'new-session', '-d',
+        self.tmux('-f', str(ROOT / 'lib/tmux/base.conf'), 'new-session', '-d',
                   '-s', 'manual', '-c', self.home, '/bin/bash --noprofile --norc -i')
-        self.tmux('source-file', str(ROOT / 'wsl/tmux.conf'))
+        self.tmux('source-file', str(ROOT / 'lib/tmux/base.conf'))
         self.pane = self.tmux('new-window', '-t', 'manual:', '-P', '-F', '#{pane_id}',
                               '-c', self.home, '/bin/bash --noprofile --norc -i').stdout.strip()
 

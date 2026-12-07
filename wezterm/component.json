@@ -32,8 +32,7 @@
     "lib/python_runtime.py",
     "theme/palette.json",
     "wezterm/herdr/**",
-    "wsl/*.py",
-    "wsl/*.sh"
+    "wsl/*.py"
    ],
    "check": "base-links",
    "apply": null,
@@ -51,10 +50,17 @@
     "mac"
    ],
    "owns": [
-    "wezterm/tmux/**",
-    "wsl/*.py",
-    "wsl/*.sh",
-    "wsl/tmux.conf"
+    "herdr/clone.sh",
+    "herdr/fanout.sh",
+    "herdr/jump-agent.py",
+    "herdr/quick-select.py",
+    "herdr/scrollback.py",
+    "herdr/select-pane.py",
+    "herdr/workspace.py",
+    "lib/tmux/base.conf",
+    "lib/tmux/theme-dark.conf",
+    "lib/tmux/theme-light.conf",
+    "wezterm/tmux/**"
    ],
    "check": "base-links",
    "apply": null,

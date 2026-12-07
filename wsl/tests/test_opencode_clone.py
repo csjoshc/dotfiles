@@ -54,7 +54,7 @@ class OpenCodeCloneTests(unittest.TestCase):
             'time.sleep(120)\n')
         self.agent.chmod(0o755)
         self.addCleanup(lambda: self.tmux('kill-server', check=False))
-        self.pane = self.tmux('-f', str(ROOT / 'wsl/tmux.conf'), 'new-session', '-d',
+        self.pane = self.tmux('-f', str(ROOT / 'lib/tmux/base.conf'), 'new-session', '-d',
                               '-s', 'source', '-P', '-F', '#{pane_id}', 'sleep 120').stdout.strip()
         self.env.update(TMUX=self.tmux('display-message', '-p',
                                       '#{socket_path},#{pid},0').stdout.strip(), TMUX_PANE=self.pane)
@@ -64,7 +64,7 @@ class OpenCodeCloneTests(unittest.TestCase):
                               capture_output=True, text=True, check=check, timeout=5)
 
     def clone(self, *args):
-        return subprocess.run(['bash', str(ROOT / 'wsl/clone.sh'), str(self.agent), *args],
+        return subprocess.run(['bash', str(ROOT / 'herdr/clone.sh'), str(self.agent), *args],
                               env=self.env, cwd=self.repo, capture_output=True, text=True, timeout=8)
 
     def test_root_tui_directory_is_rewritten_without_changing_option_values(self):

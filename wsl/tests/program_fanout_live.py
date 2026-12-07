@@ -79,7 +79,7 @@ class ProgramFanoutLive(unittest.TestCase):
                 return subprocess.run(['tmux', '-S', socket, *args], env=env,
                                       capture_output=True, text=True, check=check, timeout=5)
 
-            tmux('-f', str(ROOT / 'wsl/tmux.conf'), 'new-session', '-d', '-s', 'proof',
+            tmux('-f', str(ROOT / 'lib/tmux/base.conf'), 'new-session', '-d', '-s', 'proof',
                  '-x', '340' if failure is None else '180', '-y', '60', '-c', str(repo), '/usr/bin/python3', str(recorder),
                  'space value', '$(literal)', 'Ω')
             try:
@@ -142,18 +142,18 @@ class ProgramFanoutLive(unittest.TestCase):
                     tmux_shim.chmod(0o755)
                 launch_env = dict(env, PATH=str(tools) + ':' + env['PATH'], TMUX_PANE=source,
                                   TMUX=tmux('display-message', '-p', '#{socket_path},#{pid},0').stdout.strip())
-                invocation = ['bash', str(ROOT / 'wsl/fanout.sh')]
+                invocation = ['bash', str(ROOT / 'herdr/fanout.sh')]
                 if failure in {'single-split', 'single-fast', 'single-detached', 'single-detached-unreferenced'}:
-                    invocation = ['bash', str(ROOT / 'wsl/clone.sh'), '/usr/bin/python3', str(recorder),
+                    invocation = ['bash', str(ROOT / 'herdr/clone.sh'), '/usr/bin/python3', str(recorder),
                                   'space value', '$(literal)', 'Ω']
                 if failure == 'single-fast':
-                    invocation = ['bash', str(ROOT / 'wsl/clone.sh'), '/usr/bin/python3', '-c',
+                    invocation = ['bash', str(ROOT / 'herdr/clone.sh'), '/usr/bin/python3', '-c',
                                   'import json,os,sys; from pathlib import Path; '
                                   f'Path({str(root / "quick.json")!r}).write_text(json.dumps([os.getcwd(),sys.argv[1:]]))',
                                   'space value', '$(literal)', 'Ω']
                 if failure in {'single-detached', 'single-detached-unreferenced'}:
                     # Exercise foreground discovery from outside the checkout.
-                    invocation = ['bash', str(ROOT / 'wsl/clone.sh')]
+                    invocation = ['bash', str(ROOT / 'herdr/clone.sh')]
                 result = subprocess.run(invocation, cwd=repo if failure in {'single-split', 'single-fast'} else root, env=launch_env,
                                         capture_output=True, text=True, timeout=90)
                 if failure in {'single-detached', 'single-detached-unreferenced'}:

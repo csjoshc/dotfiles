@@ -39,12 +39,12 @@ def setup(directory, nonce):
     (repo / 'private-uncommitted.txt').write_text('must remain in source\n')
     bindir = home / '.local/bin'
     bindir.mkdir(parents=True)
-    scripts = {'clone': 'clone.sh', 'fanout': 'fanout.sh',
-               'jump-agent': 'jump-agent.py', 'select-pane': 'select-pane.py',
-               'quick-select': 'quick-select.py', 'workspace': 'workspace.py',
-               'save-scrollback': 'scrollback.py', 'open-file': 'open-file.py'}
+    scripts = {'clone': 'herdr/clone.sh', 'fanout': 'herdr/fanout.sh',
+               'jump-agent': 'herdr/jump-agent.py', 'select-pane': 'herdr/select-pane.py',
+               'quick-select': 'herdr/quick-select.py', 'workspace': 'herdr/workspace.py',
+               'save-scrollback': 'herdr/scrollback.py', 'open-file': 'wsl/open-file.py'}
     for name, source in scripts.items():
-        (bindir / ('bootstrap-' + name)).symlink_to(ROOT / 'wsl' / source)
+        (bindir / ('bootstrap-' + name)).symlink_to(ROOT / source)
     treehouse = shutil.which('treehouse') or str(Path.home() / '.local/bin/treehouse')
     if not Path(treehouse).is_file():
         raise ValueError('Real Treehouse is required for macro UI acceptance')
@@ -226,7 +226,7 @@ if __name__ == '__main__':
         fixture = load(run, args.nonce)
         if args.operation == 'start':
             env = environment(fixture)
-            argv = ['tmux', '-S', fixture['socket'], '-f', str(ROOT / 'wsl/tmux.conf'),
+            argv = ['tmux', '-S', fixture['socket'], '-f', str(ROOT / 'lib/tmux/base.conf'),
                     'new-session', '-s', 'parity', '-c', fixture['repo'],
                     sys.executable, str(Path(__file__).resolve()), 'worker', str(run), args.nonce]
             os.execvpe('tmux', argv, env)

@@ -61,7 +61,7 @@ class EvidenceGateTests(unittest.TestCase):
     def test_required_manifest_covers_production_and_rejects_unknown_dimensions(self):
         sources = coverage.required_sources('WezTerm', 'Macros')
         self.assertIn('wezterm/wezterm.lua', sources)
-        self.assertIn('wsl/clone.sh', sources)
+        self.assertIn('herdr/clone.sh', sources)
         self.assertIn('bin/notify-tmux.sh', sources)
         self.assertIn('wsl/inline-image.py', sources)
         self.assertIn('tests/terminal/suites.py', sources)

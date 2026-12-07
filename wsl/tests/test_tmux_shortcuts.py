@@ -61,13 +61,13 @@ class TmuxShortcutTests(unittest.TestCase):
         bindir = self.home / '.local/bin'
         bindir.mkdir(parents=True)
         for name in ('clone', 'fanout'):
-            (bindir / f'bootstrap-{name}').symlink_to(ROOT / f'wsl/{name}.sh')
+            (bindir / f'bootstrap-{name}').symlink_to(ROOT / f'herdr/{name}.sh')
         (bindir / 'bootstrap-save-scrollback').symlink_to(ROOT / 'herdr/scrollback.py')
-        (bindir / 'bootstrap-jump-agent').symlink_to(ROOT / 'wsl/jump-agent.py')
-        (bindir / 'bootstrap-select-pane').symlink_to(ROOT / 'wsl/select-pane.py')
-        (bindir / 'bootstrap-quick-select').symlink_to(ROOT / 'wsl/quick-select.py')
+        (bindir / 'bootstrap-jump-agent').symlink_to(ROOT / 'herdr/jump-agent.py')
+        (bindir / 'bootstrap-select-pane').symlink_to(ROOT / 'herdr/select-pane.py')
+        (bindir / 'bootstrap-quick-select').symlink_to(ROOT / 'herdr/quick-select.py')
         (bindir / 'bootstrap-open-file').symlink_to(ROOT / 'wsl/open-file.py')
-        (bindir / 'bootstrap-workspace').symlink_to(ROOT / 'wsl/workspace.py')
+        (bindir / 'bootstrap-workspace').symlink_to(ROOT / 'herdr/workspace.py')
         if shutil.which('fzf'):
             (bindir / 'fzf').symlink_to(cast(str, shutil.which('fzf')))
         if shutil.which('zoxide'):
@@ -93,10 +93,10 @@ class TmuxShortcutTests(unittest.TestCase):
         self.env = dict(os.environ, HOME=str(self.home), PATH=str(bindir) + ':/usr/bin:/bin',
                         TERM='xterm-256color', TMUX='', LEASE_ROOT=str(self.root))
         # exec: dash as default-shell keeps `sh -c` in front, so clone sees a shell, not sleep.
-        self.tmux('-f', str(ROOT / 'wsl/tmux.conf'), 'new-session', '-d', '-s', 'keys',
+        self.tmux('-f', str(ROOT / 'lib/tmux/base.conf'), 'new-session', '-d', '-s', 'keys',
                   '-x', '160', '-y', '60', '-c', str(self.repo), 'exec sleep 120')
         self.addCleanup(lambda: self.tmux('kill-server', check=False))
-        self.tmux('source-file', str(ROOT / 'wsl/tmux.conf'))
+        self.tmux('source-file', str(ROOT / 'lib/tmux/base.conf'))
         # These PTY writes represent key events, however quickly CI schedules them.
         # Keep tmux's timing-based paste guess from swallowing prefix chords;
         # bracketed-paste bytes are exercised explicitly by the broadcast test.
@@ -778,7 +778,7 @@ class TmuxShortcutTests(unittest.TestCase):
         name = 'project-' + hashlib.sha256(str(project).encode()).hexdigest()[:16]
         self.tmux('new-session', '-d', '-s', name, 'sleep 120')
         before = self.tmux('list-sessions', '-F', '#{session_id}').stdout
-        result = subprocess.run(['python3', str(ROOT / 'wsl/workspace.py'), client, self.pane],
+        result = subprocess.run(['python3', str(ROOT / 'herdr/workspace.py'), client, self.pane],
                                 env=dict(self.env, TMUX=self.socket + ',0,0',
                                          FZF_DEFAULT_OPTS='--filter=Project:'), text=True, capture_output=True)
         self.assertNotEqual(result.returncode, 0)
@@ -794,7 +794,7 @@ class TmuxShortcutTests(unittest.TestCase):
         zoxide = self.home / '.local/bin/zoxide'
         if zoxide.is_symlink():
             zoxide.unlink()
-        result = subprocess.run(['python3', str(ROOT / 'wsl/workspace.py'), client, self.pane],
+        result = subprocess.run(['python3', str(ROOT / 'herdr/workspace.py'), client, self.pane],
                                 env=dict(self.env, TMUX=self.socket + ',0,0',
                                          FZF_DEFAULT_OPTS='--filter=targetworkspace'), text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)

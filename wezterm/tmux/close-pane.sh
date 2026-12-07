@@ -11,7 +11,7 @@ front() {
   pid=$(t display-message -p -t "$pane" '#{pane_pid}' 2>/dev/null) || return 0
   python3 - "${BOOTSTRAP_WSL:-}" "$pid" 2>/dev/null <<'PY'
 import os, sys
-sys.path.insert(0, os.path.join(sys.argv[1], "..", "herdr"))
+sys.path.insert(0, sys.argv[1])
 import procinfo
 pid = procinfo.stat(sys.argv[2]).tpgid
 argv = procinfo.argv(pid)

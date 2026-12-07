@@ -99,7 +99,7 @@ class OpenCodeInput(unittest.TestCase):
                         XDG_STATE_HOME=str(home / '.local/state'), XDG_CACHE_HOME=str(home / '.cache'),
                         GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_NOSYSTEM='1')
         self.socket = str(self.root / 'tmux.sock')
-        self.tmux('-f', str(ROOT / 'wsl/tmux.conf'), 'new-session', '-d', '-s', 'input',
+        self.tmux('-f', str(ROOT / 'lib/tmux/base.conf'), 'new-session', '-d', '-s', 'input',
                   '-x', '160', '-y', '60', '-c', str(self.root),
                   binary, *self.launch_arguments())
         self.addCleanup(lambda: self.tmux('kill-server', check=False))

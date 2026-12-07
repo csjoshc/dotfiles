@@ -9,7 +9,7 @@ import termios
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 from terminal_target import open_shell, shell_identity  # noqa: E402
 
 

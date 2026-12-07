@@ -261,7 +261,7 @@ def test_existing_clone_entrypoint_replays_the_herdr_foreground_not_outer_tmux(h
     source = backend.spawn(origin, str(home), "right", [sys.executable, str(script), "two words"])
     environment = dict(env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=source,
                        TMUX="/wrong,1,0", TMUX_PANE="%999")
-    result = subprocess.run(["bash", str(ROOT / "wsl/clone.sh")], env=environment, cwd=home,
+    result = subprocess.run(["bash", str(ROOT / "herdr/clone.sh")], env=environment, cwd=home,
                             capture_output=True, text=True, timeout=10)
     assert result.returncode == 0, result.stderr
     clone = result.stdout.strip()
