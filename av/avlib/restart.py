@@ -40,8 +40,9 @@ def _files(root: Path) -> list[Path]:
 
 
 def version(root: Path = AV) -> str:
-    """A digest of the content of the server's code under `root`, each file with its name. A file that is
-    only touched leaves it as it was. Raises OSError when a file cannot be read."""
+    """A digest of the content of `_files(root)`: av.py, the avlib modules, and lib/plan_reasons.py beside
+    `root` when present, each file with its name. A file that is only touched leaves it as it was.
+    Raises OSError when a file cannot be read."""
     digest = hashlib.sha256()
     for path in _files(root):
         held = path.read_bytes()
