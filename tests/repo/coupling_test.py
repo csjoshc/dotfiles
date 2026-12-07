@@ -45,8 +45,8 @@ def test_this_repo_runs_the_check_after_an_edit_and_at_commit():
     config = (REPO / ".pre-commit-config.yaml").read_text()
     assert "entry: python -B lib/tools/coupling.py --staged\n" in config
     # The root-owned pre-push hooks pass the budget file in; the tools in skills/ name no test file.
-    assert "lib/tools/coupling.py --against origin/main --budget tests/suite-budget.toml" in config
-    assert "skills/tdd/scripts/tdd.py --budget tests/suite-budget.toml budget" in config
+    assert "lib/tools/coupling.py --against origin/main --budget suite-budget.toml" in config
+    assert "skills/tdd/scripts/tdd.py --budget suite-budget.toml budget" in config
 
 
 @pytest.mark.pure

@@ -1,5 +1,5 @@
 # The suite's fitness rules (skills/tdd/scripts/tdd.py, run by
-# `tdd --budget tests/suite-budget.toml --runner tests/run.sh fast` and the pre-push hook).
+# `tdd --budget suite-budget.toml --runner tests/run.sh fast` and the pre-push hook).
 # Wall time, not case counts: a case costs what it runs, and `--fast` is what an edit waits on.
 # That command runs tests/run.sh --fast under the ceiling for the machine it runs on, and prints the
 # measured time. Suites overlap, so a run takes as long as its slowest; when it drifts,
@@ -21,7 +21,7 @@ max_disabled_cases = 0
 # Folder coupling (lib/tools/coupling.py --against, pre-push): the standard is 1.0, a tree;
 # these ceilings are today's measures and may only fall toward it, never rise above the base
 # they are judged against. Per-folder ceilings list only the folders over the standard.
-max_nccd = 1.80
+max_nccd = 1.73
 [nccd_folders]
 av = 1.62
 harness = 1.62

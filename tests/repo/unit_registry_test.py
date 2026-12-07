@@ -19,14 +19,16 @@ import impact  # noqa: E402  # link-ok: base package owns the repository tooling
 
 @pytest.mark.parametrize(("suite", "syntax", "floor"), [
     ("wsl", "shell syntax", 41),
-    pytest.param("windows", "powershell syntax", 13, marks=pytest.mark.slow),
+    pytest.param("windows", "powershell syntax", 11, marks=pytest.mark.slow),
 ])
 def test_container_suite_checks_are_units_inside_their_suite(suite, syntax, floor):
+    runners: tuple[str, ...]
     if suite == "wsl":
         # Both runners in the container unit: wsl/tests/run.sh and the linux layer tests' own runner.
         runners = ("wsl/tests/run.sh", "linux/tests/run.sh")
         commands = [[str(ROOT / runner), "--list"] for runner in runners]
     elif pwsh := shutil.which("pwsh"):
+        runners = ("windows/tests/run.ps1",)
         commands = [[pwsh, "-NoProfile", "-File", str(ROOT / "windows/tests/run.ps1"), "-List"]]
     else:
         pytest.skip("pwsh is needed to verify the Windows runner's actual -List output")
@@ -35,8 +37,16 @@ def test_container_suite_checks_are_units_inside_their_suite(suite, syntax, floo
         command, capture_output=True, text=True, timeout=60, check=True).stdout.split()]
     config = tomllib.loads((ROOT / "tests/test-impact.toml").read_text())
     units = [unit for unit in config["unit"] if unit.get("inside") == suite]
-    globs = [glob for unit in units for glob in unit.get("files", ())]
+    # A runner unit runs through the suite's own script; a direct unit carries the extra host run of a
+    # file another folder owns (a test of tests/ on Linux), so the runner need not name it.
+    runner_units = [unit for unit in units if any(runner in unit.get("run", "") for runner in runners)]
+    direct_units = [unit for unit in units if unit not in runner_units]
+    globs = [glob for unit in runner_units for glob in unit.get("files", ())]
     assert [file for file in listed if not any(fnmatch.fnmatchcase(file, glob) for glob in globs)] == []
     assert len(listed) >= floor
     assert [unit["name"] for unit in units if "name" in unit] == [syntax]
-    assert set(impact.units(config, impact.listed(ROOT), suite)) == {*listed, syntax}
+    runner_config = {"unit": [*runner_units, *[unit for unit in units if "name" in unit]]}
+    assert set(impact.units(runner_config, impact.listed(ROOT), suite)) == {*listed, syntax}
+    for unit in direct_units:
+        assert unit.get("files"), unit
+        assert not any(runner in unit["run"] for runner in runners), unit

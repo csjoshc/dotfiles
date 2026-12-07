@@ -74,10 +74,6 @@ class CombinedRunnerTests(unittest.TestCase):
     """The gate runs each check file once, in its own process, and keeps going after a failure. The files
     run at four workers, so their start order is no contract; each one's presence and the exit code are."""
 
-    # The wsl suite runs dt_platform_test.py on Linux, so run.ps1 runs it only on native Windows.
-    DT = ['dt-native'] if os.name == 'nt' else []
-    # The bindings contract runs on native Windows with the dt check, not in the container units.
-    BINDINGS = ['bindings'] if os.name == 'nt' else []
 
     def run_probe(self, *switches):
         with tempfile.TemporaryDirectory() as temporary:
@@ -86,11 +82,9 @@ class CombinedRunnerTests(unittest.TestCase):
             wezterm = root / 'wezterm/tests'
             native.mkdir(parents=True)
             wezterm.mkdir(parents=True)
-            (root / 'tests/terminal/unit').mkdir(parents=True)
             # One check per directory: the gate runs each file in its own process, so a directory with no
             # file would start none, and the probe would assert nothing.
             (native / 'test_here.py').write_text('', encoding='utf-8')
-            (root / 'tests/terminal/unit/test_there.py').write_text('', encoding='utf-8')
             shutil.copyfile(Path(__file__).with_name('run.ps1'), native / 'run.ps1')
             (wezterm / 'run.ps1').write_text("$global:calls.Add('wezterm'); exit 7\n", encoding='utf-8')
             script = root / 'probe.ps1'
@@ -121,20 +115,20 @@ exit $result
                                     capture_output=True, text=True, timeout=60)
             # The gate prints one line per file before the probe's own JSON, its last line.
             answer = json.loads(result.stdout.strip().splitlines()[-1])
-            ran = ['terminal-offline' if 'terminal' in line and 'unit' in line
-                   else 'bindings' if 'terminal_bindings_test.py' in line
-                   else 'dt-native' if 'dt_platform_test.py' in line
-                   else 'windows-wsl' if 'wsl_bridge.py' in line else 'native' for line in answer['starts']]
+            # ConvertTo-Json collapses a one-element array to a string: normalize before iterating.
+            starts = answer['starts']
+            starts = [starts] if isinstance(starts, str) else starts
+            ran = ['windows-wsl' if 'wsl_bridge.py' in line else 'native' for line in starts]
             return result, sorted(ran), answer['calls']
 
     def test_all_frontends_runs_all_boundaries_and_preserves_failure(self):
         result, ran, calls = self.run_probe('-AllFrontends')
-        self.assertEqual(ran, sorted(['native', 'terminal-offline', 'windows-wsl', *self.DT, *self.BINDINGS]))
+        self.assertEqual(ran, sorted(['native', 'windows-wsl']))
         self.assertEqual(calls, ['wezterm', 'wsl'])
         self.assertNotEqual(result.returncode, 0, result.stderr)
 
-    def test_the_default_gate_runs_the_dt_check_only_on_windows(self):
+    def test_the_default_gate_runs_the_windows_files_without_frontends(self):
         result, ran, calls = self.run_probe()
-        self.assertEqual(ran, sorted(['native', 'terminal-offline', *self.DT, *self.BINDINGS]))
+        self.assertEqual(ran, sorted(['native']))
         self.assertEqual(calls, [])
         self.assertEqual(result.returncode, 0, result.stderr)
