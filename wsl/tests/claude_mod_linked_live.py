@@ -21,7 +21,8 @@ class ClaudeLinkedMod(support.ClaudeApprovalInterrupt):
         # Hook reconciliation reads both mergers from $REPO, including this private source.
         shutil.copytree(terminal.ROOT / 'harness', private_repo / 'harness',
                         ignore=shutil.ignore_patterns('tests', '__pycache__'))
-        shutil.copy2(terminal.ROOT / 'wsl/codex_notify.py', private_repo / 'wsl/codex_notify.py')
+        (private_repo / 'herdr').mkdir(parents=True, exist_ok=True)
+        shutil.copy2(terminal.ROOT / 'herdr/codex_notify.py', private_repo / 'herdr/codex_notify.py')  # link-ok: codex_notify lives in herdr beside program_clone_lease, which it imports
         manifest = source / '.claude-plugin/plugin.json'
         data = json.loads(manifest.read_text())
         current_version = data['version']

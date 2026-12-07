@@ -35,7 +35,7 @@ class CodexNotifyTests(HarnessCase):
 
     def test_a_legacy_interpreter_hook_is_replaced_not_duplicated(self):
         # An earlier apply wrote the callback on bare `python3`; keeping both runs it twice.
-        script = str(REPO / "wsl/codex_notify.py")
+        script = str(REPO / "herdr/codex_notify.py")  # link-ok: the WSL notify callback lives in herdr beside program_clone_lease, which it imports
         legacy = {"hooks": [{"type": "command", "command": f"python3 {script}", "timeout": 5}]}
         self.hooks.write_text(json.dumps({"hooks": {"UserPromptSubmit": [legacy]}}))
         result = self.apply("codex.notify", profile="wsl")
@@ -45,6 +45,50 @@ class CodexNotifyTests(HarnessCase):
         self.assertEqual(len(commands), 1, commands)
         self.assertTrue(commands[0].endswith(script), commands)
         self.assertNotEqual(commands[0], f"python3 {script}")
+        self.assertEqual(self.apply("--check", "codex.notify", profile="wsl").returncode, 0)
+
+    def test_a_pinned_python3_callback_is_not_stale_on_linux(self):
+        # On Linux the tooling interpreter is /usr/bin/python3, whose basename matches the bare
+        # form: the current hook must not be read as an earlier apply's and rewritten every run.
+        with mock.patch("harnesslib.tooling_python", return_value="/usr/bin/python3"):
+            self.apply("codex.notify", profile="wsl")
+            before = self.hooks.read_text()
+            self.assertEqual(self.apply("--check", "codex.notify", profile="wsl").returncode, 0)
+            self.apply("codex.notify", profile="wsl")
+            self.assertEqual(self.hooks.read_text(), before)
+
+    def test_a_legacy_wsl_path_hook_is_replaced_in_both_wild_forms(self):
+        # Before the herdr move the callback lived in wsl/; an install naming it there holds a
+        # dead hook unless apply replaces that entry (bare and pinned forms) instead of appending.
+        old = str(REPO / "wsl" / "codex_notify.py")
+        script = str(REPO / "herdr/codex_notify.py")
+        pinned_old = harnesslib.python_command(old)
+
+        def group(command, timeout=5):
+            return {"hooks": [{"type": "command", "command": command, "timeout": timeout}]}
+
+        self.hooks.write_text(json.dumps({"hooks": {
+            "UserPromptSubmit": [group(f"python3 {old}")],
+            "Stop": [group(pinned_old), group("personal")],
+            "PermissionRequest": [group(pinned_old)],
+        }}))
+        self.assertIn("changed  codex.notify", self.apply("codex.notify", profile="wsl").stdout)
+        hooks = json.loads(self.hooks.read_text())["hooks"]
+        # Let apply write its own current Interrupt entry, then seat a legacy one beside it:
+        # the pinned form apply renders cannot be reproduced from this process's HOME.
+        current_entry = hooks["Interrupt"][0]
+        hooks["Interrupt"].append(group(f"python3 {old}", 3))
+        self.hooks.write_text(json.dumps({"hooks": hooks}))
+        self.assertIn("changed  codex.notify", self.apply("codex.notify", profile="wsl").stdout)
+        hooks = json.loads(self.hooks.read_text())["hooks"]
+        for event, groups in hooks.items():
+            commands = [h["command"] for g in groups for h in g["hooks"]]
+            ours = [c for c in commands if c != "personal"]
+            self.assertEqual(len(ours), 1, (event, commands))
+            self.assertTrue(ours[0].endswith(script), (event, commands))
+            self.assertNotIn(old, ours[0].replace(script, ""), (event, commands))
+        self.assertIn("personal", [h["command"] for g in hooks["Stop"] for h in g["hooks"]])
+        self.assertEqual(hooks["Interrupt"], [current_entry])
         self.assertEqual(self.apply("--check", "codex.notify", profile="wsl").returncode, 0)
 
     def test_inline_config_hooks_are_preserved_and_no_json_source_is_added(self):
