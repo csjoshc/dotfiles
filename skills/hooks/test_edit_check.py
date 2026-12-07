@@ -629,7 +629,7 @@ def test_staged_mode_fails_on_a_pyproject_that_does_not_parse(ratcheted: Path, c
     path = committed(ratcheted, "staged.py", "x = 1\n")
     path.write_text(NEW_FUNCTION)
     (ratcheted / "pyproject.toml").write_text("[tool.edit_check\n")
-    git(ratcheted, "add", "staged.py")
+    git(ratcheted, "add", "staged.py", "pyproject.toml")
     assert cli("--staged", path) == (1, "")
     assert "pyproject.toml does not parse" in capsys.readouterr().err
 
@@ -725,6 +725,22 @@ def test_staged_six_arg_def_refused_for_too_many_arguments(shipped_ratchet: Path
     code, output = cli("--staged", path)
     assert code == 1
     assert "wide.py:4: PLR0913" in output
+
+
+def test_staged_wide_def_refused_despite_unstaged_config_weakening(
+        shipped_ratchet: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # The staged lint reads its rules from the index: dropping PLR0913 in the working
+    # tree only (unstaged) cannot let the wide def through, and staging that same
+    # weakening is honoured, because then the index really carries it.
+    path = committed(shipped_ratchet, "wide.py", "x = 1\n")
+    path.write_text("x = 1\n\n\n" + WIDE_FUNCTION)
+    git(shipped_ratchet, "add", "wide.py")
+    config = (shipped_ratchet / "pyproject.toml").read_text()
+    (shipped_ratchet / "pyproject.toml").write_text(config.replace('"PLR0913", "UP"', '"UP"'))
+    assert cli("--staged", path) == (1, "")
+    assert "differs between the index and the working tree" in capsys.readouterr().err
+    git(shipped_ratchet, "add", "pyproject.toml")
+    assert cli("--staged", path) == (0, "")
 
 
 def test_act_step_signature_line_passes_under_per_file_ignore(shipped_ratchet: Path) -> None:

@@ -23,8 +23,9 @@ Scan: a changed line holding a bare whole-tree scan is reported too, and refused
 subprocess git ls-files/status with no pathspec, an os.walk, rglob or recursive `**` glob call, or the shell
 form of the git pair. A scan-ok: <reason> comment on the line exempts it, for a deliberate whole-tree scan.
 CLI mode (any argument): only the ratchet and the scan check, on the changed lines of the given files, as plain
-`path:line: code message` lines, exit 1 on any. `--staged` lints the index against HEAD (pre-commit)
-and fails closed when ruff is missing but a ratchet run is required; hook mode and `--base` report
+`path:line: code message` lines, exit 1 on any. `--staged` lints the index against HEAD (pre-commit),
+reads the ratchet table from the index and refuses when a ruff config differs between the index and
+the working tree, and fails closed when ruff is missing but a ratchet run is required; hook mode and `--base` report
 nothing without ruff, as before. Otherwise the working tree is diffed against `--base` (default HEAD).
 """
 from __future__ import annotations
@@ -178,6 +179,12 @@ def staged_source(root: Path, rel: Path) -> tuple[str, set[int]] | None:
     return show.stdout, changed
 
 
+def _index_text(root: Path, path: str) -> str | None:
+    """The staged text of path, None when the index does not hold it."""
+    proc = _git(root, "show", f":{path}")
+    return proc.stdout if proc is not None and proc.returncode == 0 else None
+
+
 def run_tool(cmd: list[str], root: Path, ok: tuple[int, ...],
              stdin: str | None = None) -> subprocess.CompletedProcess[str] | None:
     """The tool's result, None when it is not installed, ToolFailed on a crash or timeout."""
@@ -251,12 +258,49 @@ def ruff_findings(root: Path, rel: Path) -> list[Finding]:
     return _ruff(args, root, rel)
 
 
-def ratchet_rules(root: Path, rel: Path) -> list[str]:
-    """[tool.edit_check] ruff-select from the root pyproject; [] without the table or when exclude matches rel."""
+def _staged_config_drift(root: Path, rel: Path) -> None:
+    """Refuse when a ruff config the staged run would discover differs from the index.
+
+    Ruff reads its config from disk, so an unstaged edit there (dropping a rule from
+    ruff-select, say) must not change what the staged lint enforces. The root configs
+    are always compared; a nested one only when the working tree has such a file.
+    """
+    folders = [root]
+    folder = root
+    for part in rel.parent.parts:
+        folder /= part
+        folders.append(folder)
+    for folder in folders:
+        for name in ("pyproject.toml", "ruff.toml", ".ruff.toml"):
+            config = folder / name
+            if folder != root and not config.is_file():
+                continue
+            relname = config.relative_to(root).as_posix()
+            try:
+                worktree_text: str | None = config.read_text()
+            except (OSError, UnicodeDecodeError):
+                worktree_text = None
+            if _index_text(root, relname) != worktree_text:
+                raise ToolFailed(f"edit-check: {relname} differs between the index and the working tree; "
+                                 "stage it or restore it so the staged ratchet reads the committed config")
+
+
+def ratchet_rules(root: Path, rel: Path, staged: bool = False) -> list[str]:
+    """[tool.edit_check] ruff-select from the root pyproject; [] without the table or when exclude matches rel.
+
+    Staged mode reads the pyproject from the index, not the working tree, so an
+    unstaged config edit cannot weaken the rules a staged lint runs under.
+    """
     try:
-        table = tomllib.loads((root / "pyproject.toml").read_text()).get("tool", {}).get("edit_check")
+        text = _index_text(root, "pyproject.toml") if staged else (root / "pyproject.toml").read_text()
     except OSError:
         return []
+    except UnicodeDecodeError as exc:
+        raise ToolFailed(f"edit-check: pyproject.toml does not parse ({exc})") from None
+    if text is None:
+        return []
+    try:
+        table = tomllib.loads(text).get("tool", {}).get("edit_check")
     except ValueError as exc:  # read as no table, a pyproject that does not parse would turn the ratchet off
         raise ToolFailed(f"edit-check: pyproject.toml does not parse ({exc})") from None
     if table is None:
@@ -275,11 +319,13 @@ def ratchet_rules(root: Path, rel: Path) -> list[str]:
 
 
 def ratchet_findings(root: Path, rel: Path, source: str | None = None,
-                     require_ruff: bool = False) -> list[Finding]:
+                     require_ruff: bool = False, staged: bool = False) -> list[Finding]:
     """Findings for the repo's ratchet rules only; source as in _ruff."""
-    rules = ratchet_rules(root, rel)
+    rules = ratchet_rules(root, rel, staged=staged)
     if not rules:
         return []
+    if staged:
+        _staged_config_drift(root, rel)
     # --extend-select, not --select: under --select, RUF100 flags every noqa for a base rule as non-enabled.
     found = _ruff(["--extend-select", ",".join(rules)], root, rel, source, require_ruff=require_ruff)
     return [f for f in found if f.code.startswith(tuple(rules))]
@@ -880,7 +926,7 @@ def ratchet_changes(path: Path, staged: bool, base: str) -> list[Finding]:
             or bool(SHELL_SHEBANG.match(first_line))
         found = scan_findings(rel, source) if scan_applies else []
         if rel.suffix == ".py":
-            found = ratchet_findings(root, rel, source, require_ruff=True) \
+            found = ratchet_findings(root, rel, source, require_ruff=True, staged=True) \
                 + process_findings(rel, source) + found
     else:
         found = edited_scan_findings(root, rel) \
