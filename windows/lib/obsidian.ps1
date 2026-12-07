@@ -135,6 +135,7 @@ function Invoke-BootstrapObsidianVaults {
 BOOTSTRAP_SKIP_PLUGINS=$1 BOOTSTRAP_REMOVE_PLUGINS=$2
 REPO=$3
 VAULT=$4
+PACKS_LIB=$REPO/utils/lib/packs.sh  # link-ok: the caller names the shared packs library
 . "$REPO/lib/shell/common.sh"  # link-ok: base package owns the shared shell library
 . "$REPO/linux/wsl/packs.sh"
 . "$REPO/lib/shell/vaults.sh"  # link-ok: base package owns the shared shell library
