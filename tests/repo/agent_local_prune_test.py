@@ -8,6 +8,8 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("agent_local_prune", ROOT / "utils/tools/agent_local_prune.py")
 assert _spec and _spec.loader
@@ -71,6 +73,7 @@ def test_dry_run_lists_old_logs_and_scratch_only(tmp_path, capsys):
     assert "unclassified stray.txt" in out and "unclassified orca-notes.txt" in out
 
 
+@pytest.mark.slow
 def test_durable_names_match_git_tidy_and_are_never_listed(tmp_path):
     names = {"handoff", "memory.md", "notes", "plan", "tickets"}
     assert prune.DURABLE == names
@@ -79,6 +82,7 @@ def test_durable_names_match_git_tidy_and_are_never_listed(tmp_path):
     assert not names & {p.split("/")[0] for p in everything}
 
 
+@pytest.mark.slow
 def test_apply_removes_only_listed_entries(tmp_path, capsys):
     target = build(tmp_path)
     expected = listed(target)
@@ -90,12 +94,14 @@ def test_apply_removes_only_listed_entries(tmp_path, capsys):
     assert "removed a.log" in capsys.readouterr().out
 
 
+@pytest.mark.slow
 def test_days_changes_the_cutoff(tmp_path):
     target = build(tmp_path)
     assert "new.log" not in listed(target, 14)
     assert "new.log" in listed(target, 0)
 
 
+@pytest.mark.slow
 def test_symlink_is_refused_and_outside_stays_intact(tmp_path, capsys):
     target = build(tmp_path)
     outside = tmp_path / "outside"
@@ -115,6 +121,7 @@ def test_symlink_is_refused_and_outside_stays_intact(tmp_path, capsys):
     assert not (target / "a.log").exists()  # the safe entries still went
 
 
+@pytest.mark.slow
 def test_linked_scratch_parent_is_refused(tmp_path, capsys):
     target = tmp_path / ".agent-local"
     target.mkdir()
@@ -127,6 +134,7 @@ def test_linked_scratch_parent_is_refused(tmp_path, capsys):
     assert "refused tmp: symlink" in capsys.readouterr().out
 
 
+@pytest.mark.slow
 def test_act_refuses_a_path_outside_the_target(tmp_path, capsys):
     target = tmp_path / ".agent-local"
     target.mkdir()
@@ -136,6 +144,7 @@ def test_act_refuses_a_path_outside_the_target(tmp_path, capsys):
     assert "outside the target directory" in capsys.readouterr().out
 
 
+@pytest.mark.slow
 def test_act_skips_an_entry_touched_after_the_dry_run(tmp_path, capsys):
     target = tmp_path / ".agent-local"
     target.mkdir()
@@ -147,6 +156,7 @@ def test_act_skips_an_entry_touched_after_the_dry_run(tmp_path, capsys):
     assert "changed since the dry run" in capsys.readouterr().out
 
 
+@pytest.mark.slow
 def test_an_unreadable_scratch_dir_is_refused_and_the_run_continues(tmp_path, capsys):
     target = build(tmp_path)
     locked = target / "orca-locked"

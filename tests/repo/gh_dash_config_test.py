@@ -29,6 +29,7 @@ def test_checkout_key_makes_a_worktree_instead_of_the_builtin(config: dict):
     assert all(k.get("builtin") != "checkout" for k in config["keybindings"]["prs"])
 
 
+@pytest.mark.slow
 def test_merge_and_approve_keys_reach_the_real_gh(config: dict):
     # gh-dash execs `gh`; with the guard first on PATH both die for lack of a terminal.
     keys = {k["key"]: k for k in config["keybindings"]["prs"]}
@@ -37,6 +38,7 @@ def test_merge_and_approve_keys_reach_the_real_gh(config: dict):
         assert verb in " ".join(keys[key]["command"].split())
 
 
+@pytest.mark.slow
 def test_merge_key_never_prompts_and_pauses_only_on_failure(config: dict):
     # gh asks for a method and branch deletion without flags; a failure must stay on screen.
     command = " ".join({k["key"]: k for k in config["keybindings"]["prs"]}["m"]["command"].split())
@@ -49,6 +51,7 @@ def test_merge_key_never_prompts_and_pauses_only_on_failure(config: dict):
         assert unsafe not in command, unsafe
 
 
+@pytest.mark.slow
 def test_the_config_is_linked_on_the_mac():
-    links = (REPO / "utils/lib/links.sh").read_text()
+    links = (REPO / "links.sh").read_text()  # link-ok: the link tables are root-owned data
     assert 'config/gh-dash/config.yml   "$HOME/.config/gh-dash/config.yml"' in links

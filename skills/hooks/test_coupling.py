@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2] / "lib/tools"  # link-ok: base package owns the repository tooling
 sys.path.insert(0, str(HERE))
-import coupling  # noqa: E402
+import coupling  # noqa: E402  # link-ok: base package owns the repository tooling
 
 TREE = ["Manifest", "cfg/managed.json", "suite/run.sh", "base/lib/packs.sh", "base/tools/cli.py",
         "term/lib/panes.lua", "term/suite/run.sh", "core/lease.py", "core/lib/packs.sh", "core/notify.sh"]
@@ -23,6 +23,14 @@ BINARY = {"a": {"b", "c"}, "b": {"d", "e"}, "c": {"f", "g"}}
 RING = {"a": {"b"}, "b": {"c"}, "c": {"a"}}
 
 
+@pytest.fixture(autouse=True)
+def git_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    """GIT_TIMEOUT is the edit hook's budget, not what these tests check. Fast runs at load 17 and more took
+    one `git ls-files` on these small repos to 3.8 s while the skills suite ran 250 s; the runs that failed
+    here ran it for up to 560 s and so went past 5 s. 60 s still stops a git that hangs."""
+    monkeypatch.setattr(coupling, "GIT_TIMEOUT", 60.0)
+
+
 @pytest.mark.pure
 @pytest.mark.parametrize(("src", "text"), [
     ("a/x.py", 'run([sys.executable, REPO / "core" / "notify.sh"])'),
@@ -32,6 +40,7 @@ RING = {"a": {"b"}, "b": {"c"}, "c": {"a"}}
     ("a/x.ps1", "$script = Join-Path $RepoRoot 'core/notify.sh'"),
     ("a/x.ps1", '& bash "$linuxRepo\\core\\notify.sh"'),
     ("a/x.ts", 'const script = join(repo, "core/notify.sh")'),
+    ("a/x.jsx", 'const script = join(repo, "core/notify.sh")'),
     ("a/x.zsh", "_notify=${${(%):-%x}:A:h:h}/core/notify.sh"),
     ("a/x.json", '{"check": ["bash", "core/notify.sh"], "command": "pwsh -File \\"{checkout}\\\\core\\\\notify.sh\\""}'),
     ("a/x.yaml", "entry: bash core/notify.sh"),
@@ -54,6 +63,7 @@ def test_a_path_the_code_anchors_is_a_read_in_every_language(src, text):
     ("a/x.lua", "-- core/notify.sh writes the record this reads\nlocal M = {}"),
     ("a/x.ps1", "<# The Windows side of\n   core/notify.sh #>\n$x = 1"),
     ("a/x.ts", "/* linked by\n * core/notify.sh */\nexport const x = 1 // see core/notify.sh"),
+    ("a/x.jsx", "/* linked by\n * core/notify.sh */\nexport const x = 1 // see core/notify.sh"),
     ("a/x.json", '{"_why": "core/notify.sh reads the port from here, so both agree"}'),
     ("a/x.md", "Run `core/notify.sh` by hand."),
     ("a/notes", "core/notify.sh"),
@@ -366,9 +376,18 @@ def test_a_staged_link_that_closes_a_loop_fails_the_commit_and_names_the_route(l
 
 def test_a_listing_git_cannot_give_ends_the_check_instead_of_passing_it(layered, monkeypatch, capsys):
     whole = coupling.git
-    monkeypatch.setattr(coupling, "git", lambda root, *args: None if args[0] == "diff" else whole(root, *args))
-    with pytest.raises(SystemExit, match="coupling: git diff --cached"):
-        staged(layered, {"lib/common.sh": '. "$REPO/app/run.sh"\n'}, monkeypatch, capsys)
+    with monkeypatch.context() as patched:
+        patched.setattr(coupling, "git", lambda root, *args: None if args[0] == "diff" else whole(root, *args))
+        with pytest.raises(SystemExit, match="coupling: git diff --cached"):
+            staged(layered, {"lib/common.sh": '. "$REPO/app/run.sh"\n'}, monkeypatch, capsys)
+    # A git that runs past its timeout answers the same way; the edit hook skips it, a gate ends the run.
+    def slow(*_args, **kwargs):
+        raise subprocess.TimeoutExpired("git", kwargs["timeout"])
+
+    monkeypatch.setattr(coupling.subprocess, "run", slow)
+    assert coupling.git(layered, "diff", "--cached") is None
+    with pytest.raises(SystemExit, match="failed or timed out"):
+        coupling.changes(layered, "diff", "--cached")
 
 
 def test_a_staged_python_file_that_does_not_parse_fails_the_commit(layered, monkeypatch, capsys):
@@ -504,9 +523,35 @@ def test_one_folder_name_prints_the_measure_of_the_files_inside_it(packaged, mon
         "files 7, links 8 (a tree has 6)",
         "CCD 22, balanced binary tree 17, NCCD 1.29",
         "cycle of 3: app/pkg/x.py app/pkg/y.py app/pkg/z.py",
-        "reads more than three: app/pkg/server.py 4"]
+        "reads more than three: app/pkg/server.py 4",
+        "CCD drop from cutting one link (drop, link, reads behind it):",
+        "    5  app/run.py -> app/pkg/server.py  (1)",
+        "    3  app/pkg/x.py -> app/pkg/y.py  (1)",
+        "    3  app/pkg/y.py -> app/pkg/z.py  (1)",
+        "    3  app/pkg/z.py -> app/pkg/x.py  (1)",
+        "    2  app/pkg/server.py -> app/pkg/store.py  (1)",
+        "    0  app/pkg/server.py -> app/pkg/x.py  (1)",
+        "    0  app/pkg/server.py -> app/pkg/y.py  (1)",
+        "    0  app/pkg/server.py -> app/pkg/z.py  (1)"]
     assert coupling.main(["nowhere"]) == 2
     assert "no source files in top-level folder nowhere" in capsys.readouterr().err
+
+
+def test_one_folder_report_prints_the_ccd_drop_from_cutting_one_link(packaged, monkeypatch, capsys):
+    monkeypatch.chdir(packaged)
+    assert coupling.main(["app"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    heading = lines.index("CCD drop from cutting one link (drop, link, reads behind it):")
+    # The ring links each cost 3 alone; server -> store costs 2 (the run loses it too),
+    # and run -> server costs 2; ties break on the link name, as in the repo-wide report.
+    assert lines[heading:] == [
+        "CCD drop from cutting one link (drop, link, reads behind it):",
+        "    3  app/pkg/x.py -> app/pkg/y.py  (1)",
+        "    3  app/pkg/y.py -> app/pkg/z.py  (1)",
+        "    3  app/pkg/z.py -> app/pkg/x.py  (1)",
+        "    2  app/pkg/server.py -> app/pkg/store.py  (1)",
+        "    2  app/run.py -> app/pkg/server.py  (1)",
+    ]
 
 
 def test_the_first_commit_of_a_repo_has_nothing_to_compare_with(tmp_path, monkeypatch, capsys):
@@ -520,16 +565,39 @@ def against(root: Path, edits: dict[str, str], monkeypatch: pytest.MonkeyPatch, 
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_text(text)
     monkeypatch.chdir(root)
-    return coupling.main(["--against", "main"]), capsys.readouterr().out.splitlines()
+    # The budget path is passed in (here a missing one, so no ceilings, as before); coupling names none.
+    return coupling.main(["--against", "main", "--budget", str(root / "budget.toml")]), capsys.readouterr().out.splitlines()
 
 
 def test_against_a_branch_gives_the_measure_on_both_sides_and_fails_a_new_loop(layered, monkeypatch, capsys):
+    # The gate lists a whole-repo diff, and one on a WSL checkout of a Windows drive took 21 s, so it runs
+    # with its own budget rather than the edit hook's 5 s.
+    seen, plain = [], coupling.git
+
+    def watched(root, *args, **kwargs):
+        seen.append(coupling.GIT_TIMEOUT)
+        return plain(root, *args, **kwargs)
+
+    monkeypatch.setattr(coupling, "git", watched)
     # 7 folders: the root brings app and lib (3), app brings lib (2), the ring of three brings 3 each, lib and leaf 1.
     assert against(layered, {"app/extra.sh": "echo more\n"}, monkeypatch, capsys) == (0, ["CCD 16 -> 16, NCCD 0.94 -> 0.94"])
     status, lines = against(layered, {"lib/common.sh": '. "$REPO/app/run.sh"\n'}, monkeypatch, capsys)
     assert status == 1
     assert lines[0] == "CCD 16 -> 17, NCCD 0.94 -> 1.00"
     assert lines[1].startswith("lib/common.sh:1: loop lib now reads app, and app already reaches lib (app -> lib)")
+    assert seen and set(seen) == {coupling.GATE_TIMEOUT}
+
+
+def test_against_a_branch_fails_a_measure_over_the_passed_budget(layered, monkeypatch, capsys):
+    # The ceilings come from the file --budget names: repo-wide 0.50 under the 0.94 measure, and the
+    # app folder's own cap under its measure inside the folder (its runner reaches lib, outside it).
+    (layered / "budget.toml").write_text("max_nccd = 0.50\n[nccd_folders]\napp = 0.10\n")
+    monkeypatch.chdir(layered)
+    assert coupling.main(["--against", "main", "--budget", "budget.toml"]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "CCD 16 -> 16, NCCD 0.94 -> 0.94"
+    assert any(line.startswith("budget: NCCD repo: 0.94 > ceiling 0.5 in budget.toml") for line in lines)
+    assert any(line.startswith("budget: NCCD app: ") and " > ceiling 0.1 in budget.toml" in line for line in lines)
 
 
 def test_against_a_branch_fails_a_rise_that_comes_with_a_fourth_folder_and_passes_one_with_a_reason(layered, monkeypatch, capsys):

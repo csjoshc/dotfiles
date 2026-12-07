@@ -6,7 +6,7 @@
 #   4 sync    skill links and MCP definitions; native bindings are agent-reconciled
 # Usage: ./bootstrap.sh [--dry-run] [--no-sync] [--wezterm] [--rex] [--orca] [--local-llm]
 #   After the first run, `dt setup` reruns this with the same options, and dt owns the admin actions:
-#   dt pack, dt repo, dt vault and dt hooks (utils/lib/admin.sh). It ends with dt up --record.
+#   dt guard update, dt pack, dt repo, dt vault and dt hooks (utils/lib/admin.sh). It ends with dt up --record.
 #   --dry-run      show every step; change nothing.
 #   --no-sync      skip phase 4.
 #   --wezterm      also install WezTerm nightly (iTerm2 is the default terminal).
@@ -30,7 +30,7 @@ ORCA=0
 LOCAL_LLM=0
 SYNC=1
 INCOMPLETE=0
-usage="accepts --dry-run, --no-sync, --wezterm, --rex, --orca and --local-llm; dt pack, dt repo, dt vault and dt hooks do the rest, and dt shows status"
+usage="accepts --dry-run, --no-sync, --wezterm, --rex, --orca and --local-llm; dt guard update, dt pack, dt repo, dt vault and dt hooks do the rest, and dt shows status"
 while (( $# )); do
   case $1 in
     --dry-run) DRY=1 ;;
@@ -45,14 +45,18 @@ while (( $# )); do
 done
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-. "$REPO/utils/lib/common.sh"
-. "$REPO/utils/lib/git_setup.sh"
+. "$REPO/lib/shell/common.sh"  # link-ok: base package owns the shared shell library
+. "$REPO/lib/shell/git_setup.sh"  # link-ok: base package owns the shared shell library
 . "$REPO/utils/lib/packs.sh"
 . "$REPO/utils/lib/vscode.sh"
 . "$REPO/utils/lib/links.sh"
 . "$REPO/utils/lib/rex.sh"
 . "$REPO/utils/lib/orca.sh"
 . "$REPO/utils/lib/status.sh"
+# The base libraries name no folder's files; the root caller names the ones they install.
+CC_RULES_SRC=$REPO/config/cc-safety-net/rules  # link-ok: the root installer names the rules the base library copies
+GITCONFIG_SRC=$REPO/git/gitconfig  # link-ok: the caller names the files the base libraries install
+GH_GUARD_SRC=$REPO/git/gh-guard.sh  # link-ok: the caller names the files the base libraries install
 
 
 # git_global_block turns on SSH commit signing only when this key exists, so a new Mac without one
@@ -110,7 +114,7 @@ fi
 # gh-dash is a gh extension, not a formula; its config is linked from config/gh-dash/. Installing needs
 # a logged-in gh, so a new Mac without one skips it until `gh auth login` and a rerun.
 if gh auth status >/dev/null 2>&1; then
-  if ! gh extension list 2>/dev/null | grep -q 'dlvhdr/gh-dash'; then
+  if ! grep -q 'dlvhdr/gh-dash' < <(gh extension list 2>/dev/null); then
     run gh extension install dlvhdr/gh-dash || INCOMPLETE=1
   fi
 else
@@ -163,6 +167,8 @@ git_global_setup
 # Without the local file commits have no author; the tracked config holds no identity.
 [[ -e $HOME/.gitconfig.local ]] || echo "git: no ~/.gitconfig.local; copy git/gitconfig.local.example there and set your name and email"
 base_links_install
+# dt ensures its own installed name on dt up/setup, but this run needs it before dt_record below.
+link_to "$REPO/utils/tools/dt.py" "$HOME/.local/bin/dt" backup
 
 # wezterm.lua runs panes in the app's own mux server so closing a window keeps them alive.
 if (( WEZTERM )); then
@@ -175,7 +181,7 @@ run mkdir -p "$HOME/.zshrc.d"
 # opencode: the plugin is linked above, but the shared service loads plugins once at start.
 if command -v opencode >/dev/null; then
   echo "opencode: restart the service from a fresh shell to load the plugin: opencode service restart"
-  echo "opencode: MCP consumers load only named variables via $REPO/skills/shared/credential_exec.py; do not source credential files into the global shell"
+  echo "opencode: MCP consumers load only named variables via $REPO/lib/credential_exec.py; do not source credential files into the global shell"
 fi
 
 if (( REX )); then rex_setup; fi
@@ -183,6 +189,7 @@ if (( ORCA )); then orca_setup; fi
 
 # Keep the inference endpoint profile available on every machine; model files remain opt-in.
 link_to "$REPO/llm/local_llm.py" "$HOME/.local/bin/qwen-38" backup
+link_to "$REPO/llm/qwen40.py" "$HOME/.local/bin/qwen-40" backup
 
 # Only with --local-llm; model files are large and remote clients do not need them.
 if (( LOCAL_LLM )); then
@@ -233,7 +240,7 @@ agent_sync() {
     return
   fi
   (( DRY )) && seed_flag=(--dry-run) || seed_flag=()
-  seed_out=$(python3 "$REPO/utils/lib/mcp_seed.py" ${seed_flag[@]+"${seed_flag[@]}"} "$template" "$master" 2>&1) ||
+  seed_out=$(python3 "$REPO/lib/shell/mcp_seed.py" ${seed_flag[@]+"${seed_flag[@]}"} "$template" "$master" 2>&1) ||  # link-ok: base package owns the shared shell library
     { echo "WARN     sync: $seed_out" >&2; INCOMPLETE=1; return; }
   [[ -z $seed_out ]] || echo "$seed_out"
   if (( DRY )) && [[ ! -e $master && ! -L $master ]]; then return; fi

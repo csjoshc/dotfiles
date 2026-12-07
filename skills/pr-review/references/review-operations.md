@@ -30,6 +30,11 @@ gh pr view <PR> --json title,body,state,isDraft,author,baseRefName,headRefName,c
 gh pr diff <PR>
 ```
 
+On a stacked PR the reviewed diff is the PR's own base to head.
+`gh pr diff <PR>` already is that diff; a worktree `git diff origin/main...HEAD` is the whole stack below it, so every lower layer shows up as if this PR wrote it.
+Check `baseRefName` and diff from or to that head (`git diff <lower head>..HEAD`).
+A finding on a lower layer belongs on that PR, not this one.
+
 Skip review if:
 
 - PR closed or merged
@@ -48,7 +53,7 @@ Planning dirs (`.agent-local/plan/`, `.agent-local/tickets/`, `.agent-local/hand
 
 ```bash
 gh pr view <PR> --json files -q '.files[].path' \
-  | rg '^\.(plan|tickets|handoff)/'
+  | rg '^\.agent-local/(plan|tickets|handoff)/'
 gh pr view <PR> --json files -q '.files[].path' \
   | git check-ignore --no-index --stdin
 ```
@@ -83,7 +88,9 @@ Independent re-check before disposition: when the harness can spawn a subagent w
 It returns one line per finding: `CONFIRM` or `OVERRULE <one-line reason>`.
 An `OVERRULE` finding drops to `DISMISSED` with the reason recorded, unless new evidence is produced.
 The subagent must not see this session's conclusions: it is the unanchored second opinion `validate.py` cannot be (the validator checks shape, the re-check checks substance).
-Skip only when the harness has no subagent mechanism; record `recheck: skipped` per finding, which caps ledger confidence at MEDIUM.
+Model order: local first (`seaglass-alpha-free`), one attempt per model, then the next model once if that attempt fails.
+Never serially retry the cloud-first chain.
+Skip only when the harness has no subagent mechanism or those attempts are exhausted; record `"recheck": "skipped"` on each finding, which caps ledger confidence at MEDIUM.
 - Validate with `--local`, end at `REVIEW-GATE: phase-1 → report`, print findings in chat.
 - If the user then opens a PR, rerun in PR mode; never post the local transcript.
 
@@ -127,7 +134,7 @@ Local mode diffs the working tree (`git diff <reviewed_sha>`) and adds untracked
 **Hand off to the round subagent.** Give it, and nothing else from this session: the PR intent (body or commit messages), the delta, the repo standards, and the prior findings as a table of `id`, `file`, `line`, `category`, `status` and one-line evidence, with posted threads' resolutions.
 Ask for findings on the delta and its direct consumers only, none repeating a prior row.
 Its blocking findings get the independent re-check; non-blocking ones do not.
-A round subagent that cannot spawn the re-check records `recheck: skipped` on them, capping confidence at MEDIUM.
+A round subagent that cannot spawn the re-check records `"recheck": "skipped"` on them, capping confidence at MEDIUM.
 
 **Record the round.** The ledger's `round` and `reviewed_sha` feed the next round.
 `reviewed_sha` is `HEAD` when the round starts, before its own fixes; commit the fixes before the next round, or its delta also carries everything still uncommitted.
@@ -274,6 +281,8 @@ REVIEW-GATE: report → post. Criteria: [validator exit 0: met]. Proceeding: yes
 ## Posting Review Comments
 
 Each unresolved issue selected for posting gets an inline PR comment, with no agent or model signature.
+Anchor each comment to the nearest in-diff line; carry off-diff detail in the summary comment.
+Do not spend a posting attempt probing an out-of-diff anchor (GitHub 422s it).
 
 Inline comment example:
 

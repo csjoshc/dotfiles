@@ -1,18 +1,25 @@
 """routes/board_posts.py: what a board's shell posts (a step, the plan before a Cancel, the pull request and its
-merge, a Reply, View changes, New task), each taken from the board's own shell alone and on a board page alone,
-and the refresh of a board after an agent's change (board_changed). In-process servers (the `servers` fixture
-in conftest.py), no subprocess; the request helpers, Bd and Gh are in server_support.py."""
+merge, a Reply, View changes, New task), each taken from the board's own shell alone and on the one board alone (a
+repo's own board page refuses them and redirects its GET), and the refresh of a board after an agent's change
+(act/refresher.py). In-process servers (the `servers` fixture
+in conftest.py), no subprocess; the request helpers are in server_support.py, and Bd, Gh and board_page are in
+server_doubles_support.py."""
 
 import json
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
-from avlib import acp, act, board, core, deliver, kinds, passkey, server, threads
-from avlib.routes import board_posts
+from avlib import acp, act, board, core, deliver, kinds, passkey, server, threads, views
+from avlib.act import refresher
+from avlib.board import joined
+from board_seed import build, close_all
+from fake_bd import answer_reads, answer_writes
 from opened import open_page
-from server_support import CONFIRM, HEAD, STEP, Bd, Gh, board_page, call, carried, comment, own_host, page
+from server_doubles_support import CONFIRM, HEAD, STEP, Bd, Gh, board_page
+from server_support import call, comment, own_host, page, refused
 
 pytestmark = pytest.mark.pure
 
@@ -21,22 +28,85 @@ def test_an_agents_change_refreshes_its_board_once_more_however_often_it_changes
     refreshing, done = threading.Event(), threading.Event()
     refreshed: list[Path] = []
 
-    def refresh(project):
+    def refresh(project, seen=None):
         refreshed.append(project)
         refreshing.set()
         done.wait(5)
 
     monkeypatch.setattr(server.board, "refresh", refresh)
     monkeypatch.setattr(server.board, "watch_running", lambda project: False)
-    board_posts.board_changed(tmp_path)
+    refresher.changed(tmp_path)
     assert refreshing.wait(5)
     for _ in range(3):
-        board_posts.board_changed(tmp_path)
+        refresher.changed(tmp_path)
     done.set()
     end = time.monotonic() + 5
-    while tmp_path in board_posts._REFRESHING and time.monotonic() < end:
+    while tmp_path in refresher._REFRESHING and time.monotonic() < end:
         time.sleep(0.005)
     assert refreshed == [tmp_path, tmp_path]
+
+
+@pytest.fixture()
+def seeded(monkeypatch, tmp_path):
+    """The seeded board, its agents ended before monkeypatch unwinds so their threads join under the fakes."""
+    seed = build(tmp_path, monkeypatch)
+    yield seed
+    close_all(0.5)
+
+
+def _the_board() -> str:
+    """The signed id of the one board's page, opened over the hub file."""
+    path = board.hub_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("<html><body><p>The one board.</p></body></html>")
+    return open_page(path)
+
+
+def _hub_for(project) -> tuple[str, str]:
+    """The one board's signed id and the key its posts name `project` by (its own board page's)."""
+    return _the_board(), open_page(board_page(project)).partition(".")[0]
+
+
+def test_a_review_press_hands_act_the_verb_the_bead_and_the_repo(servers, seeded, monkeypatch):
+    """A panel's Request review press is one step: the route reads the verb, the bead and the repo's
+    project and hands them to act. What the review action does behind that handoff has its own test."""
+    # red-first: exempt preservation; the browser test this replaces posted the same verb, and no route changed.
+    bead = seeded.task("in_review", 1)
+    view = next(task for task in views.snapshot(joined.gather())["tasks"] if task["id"] == bead)
+    repo = next(repo for repo in seeded.repos if view["id"].startswith(f"{repo.name}-"))
+    asked: list[tuple[Path, str, str]] = []
+
+    def step(project, verb, pressed, harness=None, folder=None, changed=None, request=None):
+        asked.append((project, verb, pressed))
+        return SimpleNamespace(done=True, said="asked a reviewer to start")
+
+    monkeypatch.setattr(act, "step", step)
+    signed = _the_board()
+
+    status, content_type, body = page(
+        "POST", f"/p/{signed}/act", {"repo": repo.key, "verb": "review", "bead": bead}, own_host(signed)
+    )
+
+    assert (status, content_type, json.loads(body)) == (
+        200, "application/json", {"done": True, "said": "asked a reviewer to start"}
+    )
+    assert asked == [(repo.project, "review", bead)]
+
+
+def test_repo_board_redirects_and_refuses_board_posts(servers, tmp_path, monkeypatch):
+    monkeypatch.setattr(act, "create_plan", lambda: {"harnesses": []})
+    signed = open_page(board_page(tmp_path / "proj"))
+    route = f"/p/{signed}"
+    host = own_host(signed)
+
+    assert page("GET", f"{route}/", host=host)[0] == 302
+    body = {"repo": signed.partition(".")[0]}
+    assert refused(page("POST", f"{route}/create-plan", body, host))["said"] == "only a board page creates a task"
+
+    hub = board.hub_page()
+    assert hub is not None
+    hub_signed = core.sign(hub)
+    assert page("POST", f"/p/{hub_signed}/create-plan", body, own_host(hub_signed))[0] == 200
 
 
 def test_a_step_posted_by_a_boards_shell_runs_in_its_project(servers, tmp_path, monkeypatch):
@@ -45,23 +115,25 @@ def test_a_step_posted_by_a_boards_shell_runs_in_its_project(servers, tmp_path, 
     project = tmp_path / "proj"
     path = board_page(project)
     signed = open_page(path)
-    status, content_type, body = page("POST", f"/p/{signed}/act", STEP, own_host(signed))
+    hub, key = _the_board(), signed.partition(".")[0]
+    status, content_type, body = page("POST", f"/p/{hub}/act", {**STEP, "repo": key}, own_host(hub))
     assert (status, content_type, json.loads(body)) == (200, "application/json", {"done": True, "said": "claimed p-1"})
     assert bd.calls == [(project, ["bd", "reclaim", "--id", "p-1"])]
     # What bd refuses is an answer too, in bd's words; whatever else the post held is no part of the call.
     bd.answer = (1, "cannot close p-1: <b>1 open child</b>\n")
-    more = {"verb": "close", "bead": "p-1", "detail": "bd close p-1 --reason x --force", "text": "close them all"}
-    status, _, body = page("POST", f"/p/{signed}/act", more, own_host(signed))
+    more = {"verb": "close", "bead": "p-1", "detail": "bd close p-1 --reason x --force", "text": "close them all", "repo": key}
+    status, _, body = page("POST", f"/p/{hub}/act", more, own_host(hub))
     assert (status, json.loads(body)) == (200, {"done": False, "said": "cannot close p-1: <b>1 open child</b>"})
     assert bd.calls[1:] == [(project, ["bd", "close", "p-1", "--reason", "Closed from the board"])]
-    # A step files no request, and the board's client is told the steps the server runs.
+    # A step files no request, and the board's own page redirects to the one board its client runs on.
     assert not threads.Thread(deliver.canonical(str(path))).requests
-    _, _, shell = page("GET", f"/p/{signed}/", host=own_host(signed))
-    assert carried(shell.decode())["steps"] == act.CLIENT
+    status, _, _ = page("GET", f"/p/{signed}/", host=own_host(signed))
+    assert status == 302
     # No route of the API runs one.
     for route in ("/api/act", f"/p/{signed}/act", "/act"):
         assert call(servers, route, {"path": str(path), **STEP})[0] in (403, 404), route
     assert len(bd.calls) == 2
+
 
 
 def test_a_step_is_refused_on_a_page_that_is_not_a_board(servers, tmp_path, monkeypatch):
@@ -80,9 +152,9 @@ def test_a_step_is_refused_on_a_page_that_is_not_a_board(servers, tmp_path, monk
         host = None if subject == doc else own_host(signed)
         # The page is there and takes what any page may: the refusal below is of the step.
         assert page("POST", f"/p/{signed}/request", comment("kept", selection="x"), host)[0] == 200
-        status, _, reason = page("POST", f"/p/{signed}/act", STEP, host)
-        assert (status, reason.strip()) == (400, b"only a board page runs a step"), subject
+        assert refused(page("POST", f"/p/{signed}/act", STEP, host))["said"] == "only a board page runs a step", subject
     assert bd.calls == []
+
 
 
 def test_a_step_not_posted_by_the_pages_own_shell_runs_nothing(servers, tmp_path, monkeypatch):
@@ -106,7 +178,9 @@ def test_a_step_not_posted_by_the_pages_own_shell_runs_nothing(servers, tmp_path
     # Under another host than the page's own, the shell's headers open nothing either.
     assert page("POST", f"/p/{signed}/act", STEP)[0] == 403
     assert bd.calls == []
-    assert page("POST", f"/p/{signed}/act", STEP, host)[0] == 200 and len(bd.calls) == 1
+    hub, key = _the_board(), signed.partition(".")[0]
+    assert page("POST", f"/p/{hub}/act", {**STEP, "repo": key}, own_host(hub))[0] == 200 and len(bd.calls) == 1
+
 
 
 def test_a_cancel_not_posted_by_the_pages_own_shell_cancels_nothing(servers, tmp_path, monkeypatch):
@@ -114,7 +188,7 @@ def test_a_cancel_not_posted_by_the_pages_own_shell_cancels_nothing(servers, tmp
     # A tracker a press can read the task's state from: p-1, Ready, which a Cancel closes.
     task = json.dumps({"_type": "issue", "id": "p-1", "title": "One task", "status": "open", "dependencies": []}) + "\n"
     reads = {("export",): task, ("ready", "--json"): '[{"id": "p-1"}]'}
-    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: reads.get(args))
+    answer_reads(monkeypatch, lambda project, *args: reads.get(args))
     monkeypatch.setattr(acp, "offers", lambda project: {})
     project = tmp_path / "proj"
     signed = open_page(board_page(project))
@@ -136,11 +210,13 @@ def test_a_cancel_not_posted_by_the_pages_own_shell_cancels_nothing(servers, tmp
     assert page("POST", f"/p/{signed}/act", cancel)[0] == 403
     assert bd.calls == []
     # The panel's own posts: the plan reads and closes nothing, and its Confirm cancels the task.
-    status, _, plan = page("POST", f"/p/{signed}/cancel-plan", {"bead": "p-1"}, host)
+    hub, key = _the_board(), signed.partition(".")[0]
+    status, _, plan = page("POST", f"/p/{hub}/cancel-plan", {"bead": "p-1", "repo": key}, own_host(hub))
     assert (status, json.loads(plan)) == (200, {"agent": False, "pull": None, "worktree": "", "kept": [], "branch": ""})
     assert bd.calls == []
-    assert page("POST", f"/p/{signed}/act", cancel, host)[0] == 200
+    assert page("POST", f"/p/{hub}/act", {**cancel, "repo": key}, own_host(hub))[0] == 200
     assert bd.calls == [(project, ["bd", "close", "p-1", "--reason", board.CANCEL_REASON])]
+
 
 
 @pytest.mark.parametrize(
@@ -168,6 +244,7 @@ def test_a_step_with_a_malformed_body_is_answered_400(servers, tmp_path, monkeyp
     assert bd.calls == []
 
 
+
 MERGE_CALL = ["gh", "pr", "merge", "7", "--merge", "--match-head-commit", HEAD]
 SHOWN = {"repo": "o/r", "base": "main", "number": 7, "title": "Add <b>the</b> thing", "state": "open"}
 
@@ -175,9 +252,10 @@ SHOWN = {"repo": "o/r", "base": "main", "number": 7, "title": "Add <b>the</b> th
 def test_the_pull_of_a_bead_is_read_for_a_boards_shell_and_merges_nothing(servers, tmp_path, monkeypatch):
     gh = Gh(monkeypatch)
     signed = open_page(board_page(tmp_path / "proj"))
+    hub, key = _the_board(), signed.partition(".")[0]
     # Whatever else the post holds, the bead alone decides which pull is read.
-    asked = {"bead": "p-1", "number": 8, "detail": "https://github.com/o/r/pull/8"}
-    status, content_type, body = page("POST", f"/p/{signed}/pull", asked, own_host(signed))
+    asked = {"bead": "p-1", "number": 8, "detail": "https://github.com/o/r/pull/8", "repo": key}
+    status, content_type, body = page("POST", f"/p/{hub}/pull", asked, own_host(hub))
     answered = json.loads(body)
     step = answered.pop("passkey")
     assert (status, content_type, answered) == (200, "application/json", SHOWN)
@@ -187,11 +265,12 @@ def test_the_pull_of_a_bead_is_read_for_a_boards_shell_and_merges_nothing(server
     assert passkey.bound(step["ticket"]) == ("merge", ("o/r", 7, HEAD))
     # A draft is shown as one: the panel says what the server read, and Confirm is where it is checked.
     gh.pull["isDraft"] = True
-    assert json.loads(page("POST", f"/p/{signed}/pull", {"bead": "p-1"}, own_host(signed))[2])["state"] == "draft"
+    assert json.loads(page("POST", f"/p/{hub}/pull", {"bead": "p-1", "repo": key}, own_host(hub))[2])["state"] == "draft"
     # A bead the tracker does not hold, and a body that names none, read nothing from gh.
     for body in ({"bead": "p"}, {"bead": ["p-1"]}, {}, ["p-1"]):
         assert page("POST", f"/p/{signed}/pull", body, own_host(signed))[0] == 400
     assert gh.reads == [7, 7] and gh.calls == []
+
 
 
 def test_a_merge_posted_by_a_boards_shell_runs_once_in_its_project(servers, tmp_path, monkeypatch):
@@ -199,10 +278,11 @@ def test_a_merge_posted_by_a_boards_shell_runs_once_in_its_project(servers, tmp_
     project = tmp_path / "proj"
     path = board_page(project)
     signed = open_page(path)
+    hub, key = _the_board(), signed.partition(".")[0]
     # Whatever else the post holds is no part of the call.
-    more = {**gh.confirm(signed), "detail": "--admin", "repo": "evil/r", "base": "release"}
-    status, content_type, body = page("POST", f"/p/{signed}/merge", more, own_host(signed))
-    left = "The checkout was left alone: git could not name the project's primary checkout: fatal: not a git repository."
+    more = {**gh.confirm(hub, repo=key), "detail": "--admin", "base": "release"}
+    status, content_type, body = page("POST", f"/p/{hub}/merge", more, own_host(hub))
+    left = "The checkout was left alone: git could not name the project's primary checkout: not a git repository."
     assert (status, content_type, json.loads(body)) == (200, "application/json", {"done": True, "said": f"merged it. {left}"})
     assert gh.merges() == [(project, MERGE_CALL)]
     # Each call ran in the board's project: the merge call after its two checks, then the one question of
@@ -211,16 +291,17 @@ def test_a_merge_posted_by_a_boards_shell_runs_once_in_its_project(servers, tmp_
     assert gh.calls[3][1] == ["git", "worktree", "list", "--porcelain"]
     assert not threads.Thread(deliver.canonical(str(path))).requests
     # A check that fails is an answer too, and merges nothing more.
-    confirmed = gh.confirm(signed)
+    confirmed = gh.confirm(hub, repo=key)
     gh.pull["isDraft"] = True
-    status, _, body = page("POST", f"/p/{signed}/merge", confirmed, own_host(signed))
+    status, _, body = page("POST", f"/p/{hub}/merge", confirmed, own_host(hub))
     assert (status, json.loads(body)) == (200, {"done": False, "said": "Nothing merged: pull request #7 is a draft."})
     # So is a number the task does not track; a body of the wrong shape is refused.
-    status, _, body = page("POST", f"/p/{signed}/merge", {"bead": "p-1", "number": 8}, own_host(signed))
+    status, _, body = page("POST", f"/p/{hub}/merge", {"bead": "p-1", "number": 8, "repo": key}, own_host(hub))
     assert status == 200 and "now tracks another pull request, #7" in json.loads(body)["said"]
     for body in ({"bead": "p-1"}, {"number": 7}, {"bead": "p-1", "number": "7"}, {"bead": "p", "number": 7}, [7], {}):
         assert page("POST", f"/p/{signed}/merge", body, own_host(signed))[0] == 400
     assert len(gh.merges()) == 1
+
 
 
 def test_a_merge_from_the_shell_says_what_it_cleaned_up(servers, tmp_path, monkeypatch):
@@ -229,8 +310,9 @@ def test_a_merge_from_the_shell_says_what_it_cleaned_up(servers, tmp_path, monke
     worktree.mkdir(parents=True)
     gh = Gh(monkeypatch, run={"av_worktree": str(worktree), "av_branch": "task/p-1", "av_base": "main"})
     signed = open_page(board_page(project))
+    hub, key = _the_board(), signed.partition(".")[0]
 
-    status, _, body = page("POST", f"/p/{signed}/merge", gh.confirm(signed), own_host(signed))
+    status, _, body = page("POST", f"/p/{hub}/merge", gh.confirm(hub, repo=key), own_host(hub))
 
     answer = json.loads(body)
     assert status == 200 and answer["done"] and gh.merges() == [(project, MERGE_CALL)]
@@ -239,7 +321,8 @@ def test_a_merge_from_the_shell_says_what_it_cleaned_up(servers, tmp_path, monke
     assert f"The worktree at {worktree} was removed and its branch task/p-1 deleted." in said
     assert "The branch task/p-1 was deleted on origin." in said
     pushes = [argv for _, argv in gh.calls if argv[:2] == ["git", "push"]]
-    assert pushes == [["git", "push", f"--force-with-lease=refs/heads/task/p-1:{HEAD}", "origin", "--delete", "task/p-1"]]
+    assert pushes == [["git", "push", f"--force-with-lease=refs/heads/task/p-1:{HEAD}", "origin", "--delete", "refs/heads/task/p-1"]]
+
 
 
 def test_a_merge_not_posted_by_the_pages_own_shell_merges_nothing(servers, tmp_path, monkeypatch):
@@ -267,7 +350,9 @@ def test_a_merge_not_posted_by_the_pages_own_shell_merges_nothing(servers, tmp_p
     assert page("POST", f"/p/{signed}/merge", CONFIRM)[0] == 403
     # Nothing was read and nothing ran: the sender is checked first.
     assert gh.reads == [] and gh.calls == []
-    assert page("POST", f"/p/{signed}/merge", gh.confirm(signed), host)[0] == 200 and len(gh.merges()) == 1
+    hub, key = _the_board(), signed.partition(".")[0]
+    assert page("POST", f"/p/{hub}/merge", gh.confirm(hub, repo=key), own_host(hub))[0] == 200 and len(gh.merges()) == 1
+
 
 
 def test_a_merge_is_refused_on_a_page_that_is_not_a_board(servers, tmp_path, monkeypatch):
@@ -287,15 +372,19 @@ def test_a_merge_is_refused_on_a_page_that_is_not_a_board(servers, tmp_path, mon
         # The page is there and takes what any page may: the refusals below are of the merge.
         assert page("POST", f"/p/{signed}/request", comment("kept", selection="x"), host)[0] == 200
         for route, body in (("merge", CONFIRM), ("pull", {"bead": "p-1"})):
-            status, _, reason = page("POST", f"/p/{signed}/{route}", body, host)
-            assert (status, reason.strip()) == (400, b"only a board page merges a pull request"), (subject, route)
+            assert (
+                refused(page("POST", f"/p/{signed}/{route}", body, host))["said"]
+                == "only a board page merges a pull request"
+            ), (subject, route)
     assert gh.reads == [] and gh.calls == []
+
 
 
 def test_merge_is_disabled_without_avs_runtime(servers, tmp_path, monkeypatch):
     gh = Gh(monkeypatch)
     signed = open_page(board_page(tmp_path / "proj"))
-    confirmed = gh.confirm(signed)
+    hub, key = _the_board(), signed.partition(".")[0]
+    confirmed = gh.confirm(hub, repo=key)
 
     def missing() -> None:
         raise ImportError("No module named 'cryptography'")
@@ -304,13 +393,14 @@ def test_merge_is_disabled_without_avs_runtime(servers, tmp_path, monkeypatch):
     monkeypatch.setattr(passkey, "_crypto", missing)
     reason = "Merge needs av's runtime: run dt up av-runtime."
     # The panel is told why, and offers no Confirm (shell.js); a merge posted anyway is refused with it.
-    assert json.loads(page("POST", f"/p/{signed}/pull", {"bead": "p-1"}, own_host(signed))[2])["passkey"]["ready"] == reason
-    status, _, body = page("POST", f"/p/{signed}/merge", confirmed, own_host(signed))
+    assert json.loads(page("POST", f"/p/{hub}/pull", {"bead": "p-1", "repo": key}, own_host(hub))[2])["passkey"]["ready"] == reason
+    status, _, body = page("POST", f"/p/{hub}/merge", confirmed, own_host(hub))
     assert (status, json.loads(body)) == (200, {"done": False, "said": f"Nothing merged: {reason}"})
     assert gh.merges() == []
-    # The board's own Merge button is disabled with it.
-    html = board.parts._merge_button("p-1", passkey.available())
-    assert " disabled " in html and f'title="{reason}"' in html.replace("&#x27;", "'")
+    # The board's own Merge action is disabled with it: collect puts passkey.available() in the data.
+    action = views._action({"id": "p-1"}, {"merge": passkey.available()}, "in_review", "merge", "merge")
+    assert action["disabled"] == reason
+
 
 
 # Reply and View changes, posted by a board's shell: its tracker, worktrees and agents are in memory (act_support's
@@ -329,10 +419,14 @@ class TaskBoard:
         self.bd = FakeBd(datetime(2026, 11, 16, 12, 0, tzinfo=UTC), root=self.project)
         self.host = Host(self.bd, self.project)
         self.host.install(monkeypatch)
-        monkeypatch.setattr(board.inputs, "_bd", self.bd.answer)
-        monkeypatch.setattr(act.press, "_bd", lambda where, argv: (self.bd.run(argv), self.bd.printed))
-        monkeypatch.setattr(board.inputs, "_fix", lambda where, argv: False)
-        self.signed = open_page(board_page(self.project))
+        answer_reads(monkeypatch, self.bd.answer)
+        answer_writes(monkeypatch, lambda where, argv: (self.bd.run(argv), self.bd.printed))
+        monkeypatch.setattr(board.inputs, "fix", lambda where, argv: False)
+        self.repo = open_page(board_page(self.project)).partition(".")[0]
+        hub = board.hub_path()
+        hub.parent.mkdir(parents=True, exist_ok=True)
+        hub.write_text("<html><body><p>The one board.</p></body></html>")
+        self.signed = open_page(hub)
         self.at = own_host(self.signed)
 
     def started(self, title: str = "one task", harness: str = "codex") -> str:
@@ -344,12 +438,40 @@ class TaskBoard:
         return list(threads.Thread(board.task_subject(self.project, bead)).requests.values())
 
     def post(self, route: str, body: dict, headers=None, host=None):
-        return page("POST", f"/p/{self.signed}/{route}", body, host or self.at, headers)
+        return page("POST", f"/p/{self.signed}/{route}", {"repo": self.repo, **body}, host or self.at, headers)
 
 
 @pytest.fixture()
 def task_board(servers, tmp_path, monkeypatch) -> TaskBoard:
     return TaskBoard(servers, tmp_path, monkeypatch)
+
+
+def test_a_stale_cancel_confirmation_does_not_repeat_board_side_effects(task_board):
+    bead = task_board.started()
+    host = task_board.host
+    pull_url = "https://example.test/pull/7"
+    host.pulls.append({"number": 7, "state": "OPEN", "isDraft": False, "url": pull_url, "headRefName": f"task/{bead}"})
+    worktree = task_board.project / ".worktrees" / bead
+
+    for _ in range(2):
+        status, _, body = task_board.post("cancel-plan", {"bead": bead})
+        assert status == 200, body
+        plan = json.loads(body)
+        assert plan["pull"] == {"number": 7, "url": pull_url}
+        assert plan["agent"] is True and plan["worktree"] == str(worktree)
+    assert host.ran == [] and worktree.is_dir()
+    assert task_board.bd.beads[bead]["status"] == "in_progress"
+
+    cancel = {"verb": "cancel", "bead": bead}
+    status, _, body = task_board.post("act", cancel)
+    assert status == 200 and json.loads(body)["done"] is True, body
+
+    status, _, body = task_board.post("act", cancel)
+    assert status == 400 and "is Cancelled now" in json.loads(body)["said"]
+    assert host.ran == [["gh", "pr", "close", "7"]]
+    assert host.agents == {} and not worktree.exists()
+    assert task_board.bd.beads[bead]["close_reason"] == board.CANCEL_REASON
+
 
 
 def test_a_reply_not_posted_by_the_pages_own_shell_files_nothing(task_board):
@@ -378,17 +500,19 @@ def test_a_reply_not_posted_by_the_pages_own_shell_files_nothing(task_board):
     assert [r.text for r in task_board.filed(bead)] == ["Delete the build folder."]
 
 
+
 def test_a_reply_over_the_cap_is_refused(task_board):
     bead = task_board.started()
     sent = list(task_board.host.agent(bead)["texts"])
 
     status, _, reason = task_board.post("reply", {"bead": bead, "text": "x" * (kinds.TEXT_CAP + 1)})
 
-    assert (status, reason.decode().strip()) == (400, f"a request's text holds at most {kinds.TEXT_CAP} characters")
+    assert status == 400 and json.loads(reason)["said"] == f"a request's text holds at most {kinds.TEXT_CAP} characters"
     assert task_board.filed(bead) == [] and task_board.host.agent(bead)["texts"] == sent
     # A text of the cap exactly is filed.
     assert task_board.post("reply", {"bead": bead, "text": "x" * kinds.TEXT_CAP})[0] == 200
     assert len(task_board.filed(bead)) == 1
+
 
 
 def test_a_create_not_posted_by_the_pages_own_shell_creates_nothing(task_board):
@@ -416,6 +540,22 @@ def test_a_create_not_posted_by_the_pages_own_shell_creates_nothing(task_board):
     assert (bead["title"], bead["description"], bead["status"]) == ("Rename the parser", "Call it parse_tree.", "open")
 
 
+
+def test_the_create_post_carries_the_parent(task_board):
+    epic = task_board.bd.create("the epic", "epic")
+    create = {"title": "Rename the parser", "parent": epic}
+    # From outside the page's shell it is refused, and nothing is created.
+    assert page("POST", f"/p/{task_board.signed}/create", create)[0] == 403
+    assert list(task_board.bd.beads) == [epic]
+
+    status, _, body = task_board.post("create", create)
+
+    bead = json.loads(body)["bead"]
+    assert status == 200 and bead.startswith(f"{epic}.")
+    assert {"issue_id": bead, "depends_on_id": epic, "type": "parent-child"} in task_board.bd.beads[bead]["dependencies"]
+
+
+
 DIFF = """diff --git a/parser.py b/parser.py
 index 1111111..2222222 100644
 --- a/parser.py
@@ -433,7 +573,7 @@ def test_a_comment_on_a_tasks_diff_reaches_its_agent(task_board, monkeypatch):
         assert argv[0] == "git", argv
         return (0, "abc1234\n") if "merge-base" in argv else (0, DIFF)
 
-    monkeypatch.setattr(act.press, "_run", git)
+    monkeypatch.setattr(act.press, "call", git)
     # Devin takes requests at its turn boundaries in a terminal; held by this server over ACP it takes a
     # comment as a prompt, as Codex does.
     for harness in ("codex", "devin"):
@@ -453,3 +593,4 @@ def test_a_comment_on_a_tasks_diff_reaches_its_agent(task_board, monkeypatch):
         assert request.delivered, harness
         # The task's own thread and the board's are not where it went.
         assert task_board.filed(bead) == []
+

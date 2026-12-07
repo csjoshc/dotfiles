@@ -10,6 +10,8 @@ import re
 import subprocess
 from pathlib import Path
 
+import repo_scan
+
 REPO = Path(__file__).resolve().parents[2]
 OVERRIDE = "automatically_reload_config=false"
 # The name that carries the override for the Python tests beside it.
@@ -24,10 +26,11 @@ COMMENT = {".lua": "--", ".js": "//", ".mjs": "//", ".ts": "//"}
 def watched_runs(root: Path = REPO) -> list[str]:
     """Each line outside a comment that names a one-shot subcommand without the override or the helper."""
     found = []
-    names = subprocess.check_output(
-        ["git", "ls-files", "-coz", "--exclude-standard", "--exclude=node_modules/"], cwd=root,
-    ).decode().split("\0")
-    for name in filter(None, names):
+    # Only a file with such a line can report one; git grep names those, so nothing else is read.
+    # The real tree is scanned tracked-only, excluding the unscanned kinds; a scratch tree keeps
+    # untracked files, since its check.sh is written after `git init` and never added.
+    specs = [".", ":(exclude)*.md", ":(exclude)*.ps1"]
+    for name in repo_scan.candidates(RUNS.pattern, root, untracked=root != REPO, pathspecs=specs):
         # Per-checkout agent logs and state are not source invocations.
         if Path(name).parts[0] == ".agent-local":
             continue
@@ -52,18 +55,13 @@ def test_a_one_shot_wezterm_run_starts_no_config_watcher():
 
 
 def test_only_unprotected_project_commands_are_reported(tmp_path):
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True, timeout=5)
     (tmp_path / ".gitignore").write_text("local.lua\n")
     (tmp_path / "local.lua").write_text('return { description = "show-keys" }\n')
     (tmp_path / "check.sh").write_text("wezterm show-keys\n"
                                        f"wezterm ls-fonts --config {OVERRIDE}\n"
                                        f"wezterm --config {OVERRIDE} show-keys\n")
-    assert watched_runs(tmp_path) == ["check.sh:1: wezterm show-keys", f"check.sh:2: wezterm ls-fonts --config {OVERRIDE}"]
-
-
-def test_unignored_agent_log_is_not_a_project_command(tmp_path):
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     log = tmp_path / ".agent-local/logs/fast.log"
     log.parent.mkdir(parents=True)
     log.write_text("wezterm show-keys --lua\n")
-    assert watched_runs(tmp_path) == []
+    assert watched_runs(tmp_path) == ["check.sh:1: wezterm show-keys", f"check.sh:2: wezterm ls-fonts --config {OVERRIDE}"]

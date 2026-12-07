@@ -6,7 +6,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 # python-is-python3: windows/tests/run.ps1 calls `python`. libicu74: pwsh needs it.
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
       ca-certificates chafa curl git gzip jq less libicu74 locales procps python-is-python3 python3 \
-      shellcheck tar tmux xz-utils zoxide zsh >/dev/null \
+      shellcheck tar tmux xdg-utils xz-utils zoxide zsh >/dev/null \
  && rm -rf /var/lib/apt/lists/*
 # The digest pins the tag's multi-arch index; bump both together.
 COPY --from=ghcr.io/astral-sh/uv:0.13.1@sha256:4a1f3666816dafadd20ceb71eac9a7d56d7ef30279f7d64048519ab901ada336 /uv /uvx /usr/local/bin/
@@ -28,13 +28,13 @@ USER tester
 WORKDIR /home/tester
 ENV PATH=/home/tester/.local/bin:$PATH
 # node, fzf, yq and fresh from wsl/packages.tsv through the repo's own installer, so WSL and this image read one list.
-COPY --chown=tester linux/lib/packages.sh wsl/packages.tsv /home/tester/pk/
+COPY --chown=tester lib/platform/packages.sh wsl/packages.tsv /home/tester/pk/
 RUN bash -c 'source pk/packages.sh; linux_platform; \
       while IFS="|" read -r name minimum repository tag asset layout; do \
         case $name in node|fzf|yq|fresh) linux_release_install "$name" "$minimum" "$repository" "$tag" "$asset" "$layout" && linux_probe "$name" "$minimum" || exit 1;; esac; \
       done < pk/packages.tsv' \
  && rm -rf pk
-# skills/hooks/edit_check.py runs these; the cooldown matches zsh/zshrc's UV_EXCLUDE_NEWER.
+# lib/tools/edit_check.py runs these; the cooldown matches zsh/zshrc's UV_EXCLUDE_NEWER.
 RUN UV_EXCLUDE_NEWER="1 week" uv tool install -q ruff && UV_EXCLUDE_NEWER="1 week" uv tool install -q mypy
 # The dev group, so `uv run pytest` in a run finds it in sync and needs no network.
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv

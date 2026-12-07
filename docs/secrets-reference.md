@@ -28,7 +28,7 @@ The procedure is in [secrets overview](./secrets-summary.md#per-consumer-procedu
 
 ## Known stores
 
-Existing consumers use `skills/shared/credential_exec.py` and the pack's `shell/example.zsh` pattern.
+Existing consumers use `lib/credential_exec.py` and the pack's `shell/example.zsh` pattern.
 Reader details for MCP definitions are in `skills/sync/MCP.md`.
 
 | Store | Path | Mode |

@@ -100,6 +100,7 @@ def test_the_primary_checkout_warns_only_when_it_leaves_home(guard, checkout_tem
     assert not warned(restored), restored
 
 
+@pytest.mark.slow
 def test_master_counts_as_home_when_there_is_no_main(guard, checkout_template):
     # red-first: exempt characterization of the shell suite this file replaced
     _home, env, tmp = guard
@@ -109,6 +110,7 @@ def test_master_counts_as_home_when_there_is_no_main(guard, checkout_template):
     assert warned(out), out
 
 
+@pytest.mark.slow
 def test_a_repo_with_neither_main_nor_master_is_silent(guard, checkout_template):
     # red-first: exempt characterization of the shell suite this file replaced
     _home, env, tmp = guard
@@ -118,6 +120,7 @@ def test_a_repo_with_neither_main_nor_master_is_silent(guard, checkout_template)
     assert not warned(out), out
 
 
+@pytest.mark.slow
 def test_a_missing_guard_lets_the_checkout_through(guard, checkout_template):
     # red-first: exempt characterization of the shell suite this file replaced
     home, env, tmp = guard
@@ -129,6 +132,7 @@ def test_a_missing_guard_lets_the_checkout_through(guard, checkout_template):
     assert not warned(out)
 
 
+@pytest.mark.slow
 def test_pack_refs_and_gc_pass_but_deleting_main_is_blocked(guard):
     # red-first: exempt characterization of the shell suite this file replaced
     _home, env, tmp = guard
@@ -149,6 +153,7 @@ def test_pack_refs_and_gc_pass_but_deleting_main_is_blocked(guard):
     assert rc != 0 and "cannot delete main" in loose_out, loose_out
 
 
+@pytest.mark.slow
 def test_protected_refs_allow_remote_history_and_remoteless_commits(guard):
     branch = "main"
     _home, env, tmp = guard
@@ -187,6 +192,7 @@ def leases(guard):
     return env, primary, tmp / "one", tmp / "two"
 
 
+@pytest.mark.slow
 def test_a_branch_checked_out_in_another_worktree_cannot_be_moved_from_here(leases):
     env, primary, one, two = leases
     before = rev(env, primary, "refs/heads/one")
@@ -200,6 +206,7 @@ def test_a_branch_checked_out_in_another_worktree_cannot_be_moved_from_here(leas
     assert rev(env, primary, "refs/heads/main") == rev(env, primary, "two~1")
 
 
+@pytest.mark.slow
 def test_a_gitdir_file_without_a_trailing_newline_still_fences_its_branch(leases):
     # red-first: exempt preservation; the guard once skipped such a worktree and unfenced its branch
     env, primary, one, two = leases
@@ -209,6 +216,7 @@ def test_a_gitdir_file_without_a_trailing_newline_still_fences_its_branch(leases
     assert rc != 0 and f"one is checked out in {one}" in out, out
 
 
+@pytest.mark.slow
 def test_a_branch_another_worktree_is_rebasing_is_held_until_the_rebase_ends(leases):
     env, _primary, one, two = leases
     rc, out = git(env, "rebase", "-x", "false", "HEAD~1", cwd=one)  # stops after the pick, detached
@@ -219,6 +227,7 @@ def test_a_branch_another_worktree_is_rebasing_is_held_until_the_rebase_ends(lea
     assert rc == 0, out
 
 
+@pytest.mark.slow
 def test_own_branches_new_branches_and_gc_still_work_from_a_linked_worktree(leases):
     # red-first: exempt characterization of git's own ref updates the fence must leave alone
     env, primary, _one, two = leases
@@ -237,6 +246,7 @@ def commit_in(env: dict[str, str], tree: Path) -> str:
     return out
 
 
+@pytest.mark.slow
 def test_a_worktree_commit_reports_stray_changes_in_the_primary_checkout(leases):
     env, primary, _one, two = leases
     assert "primary-check" not in commit_in(env, two)
@@ -247,6 +257,7 @@ def test_a_worktree_commit_reports_stray_changes_in_the_primary_checkout(leases)
     assert "primary-check" not in commit_in(env, primary)  # the primary is not told about itself
 
 
+@pytest.mark.slow
 def test_any_branch_update_in_a_worktree_reports_stray_changes_in_the_primary(leases):
     # red-first: exempt preservation; a guard speedup once warned only for held or protected branches
     env, primary, _one, two = leases
@@ -257,6 +268,7 @@ def test_any_branch_update_in_a_worktree_reports_stray_changes_in_the_primary(le
         assert rc == 0 and "WARNING [primary-check]" in out, (args, out)
 
 
+@pytest.mark.slow
 def test_a_worktree_commit_reports_the_primary_checkout_off_main(leases):
     env, primary, _one, two = leases
     assert git(env, *NO_HOOKS, "switch", "-q", "-c", "side", cwd=primary)[0] == 0
@@ -264,10 +276,11 @@ def test_a_worktree_commit_reports_the_primary_checkout_off_main(leases):
     assert f"WARNING [primary-check]: {primary} is on side, not main" in out, out
 
 
+@pytest.mark.slow
 def test_bootstrap_links_the_guards_and_a_new_repo_runs_them(phase, tmp_path):
     # red-first: exempt characterization of the shell suite this file replaced
     # The guard links come from base_links_install (phase 1); phase 4's skill links are skills_sh_test.py's.
-    box = phase("bin/guard", "git/template", libs=("utils/lib/common.sh", "utils/lib/links.sh"))
+    box = phase("bin/guard", "git/template", libs=("lib/shell/common.sh", "utils/lib/links.sh"))  # link-ok: base package owns the shared shell library
     home = box.home
     install = box.run("base_links_install")
     assert install.returncode == 0, install.stdout

@@ -1,0 +1,132 @@
+/* What stands in the setup bar: the note's setup values on the left, and who answers and Export on
+   the right. The bar is the page zone of the shell's header, whose background and border are its own.
+   This file places things; the look of a button and of a status line is AV's. */
+
+/* One row while both halves fit. When they do not, the controls keep a row of their own and the
+   values go under it: the rows are stacked from the bottom up, so the second half is on top. */
+.rd-setup {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+  box-sizing: border-box;
+  padding: 0.375rem 0;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  flex: 1;
+  min-width: 0;
+}
+
+/* The values take what the controls leave, and wrap inside it. */
+.rd-setup-what {
+  flex: 1 1 20rem;
+  min-width: 0;
+}
+
+.rd-setup-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem 1rem;
+  margin: 0;
+}
+
+.rd-setup-value {
+  display: flex;
+  align-items: baseline;
+  gap: 0.375rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* A label is quieter than its value. The palette's dim alone is under 4.5:1 on a light page. */
+.rd-setup-value dt {
+  flex: none;
+  color: color-mix(in srgb, var(--dim) 55%, var(--fg));
+}
+
+/* A value is one line, cut where its box ends. */
+.rd-setup-value dd {
+  min-width: 0;
+  max-width: 28rem;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rd-setup-said {
+  margin: 0;
+}
+
+/* The controls stay on one row at the right. Who answers is words, and gives way: it wraps inside
+   what the three buttons leave. */
+.rd-setup-controls {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: auto;
+}
+
+.rd-setup-answers {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+
+/* Empty, the status line is not drawn: its border and padding alone would be an empty pill. It stays
+   in the page, so the words that arrive are read out. */
+.rd-setup-answers:empty {
+  padding: 0;
+  border: 0;
+}
+
+/* A control is never smaller than a finger's reach, whatever its label. */
+.rd-setup-control {
+  flex: none;
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+}
+
+/* The Export menu, drawn at the end of the page's body: above the shell's header (z-index 25,
+   pages.py), the bar and the note's menu. */
+.rd-export-place {
+  z-index: 30;
+}
+
+.rd-export-menu {
+  box-sizing: border-box;
+  min-width: 15rem;
+  max-width: calc(100vw - 1rem);
+  padding: 0.25rem;
+  border: 1px solid var(--s1);
+  border-radius: 0.5rem;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.rd-export-item {
+  /* AV's button, a row of the menu: as wide as the menu, its words at the start. */
+  display: flex;
+  align-items: center;
+  width: 100%;
+  text-decoration: none;
+}
+
+.rd-export-item + .rd-export-item {
+  margin-top: 0.25rem;
+}
+
+/* The item the pointer or the arrow keys are on. */
+.rd-export-item[data-highlighted] {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+.rd-export-menu:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

@@ -54,6 +54,7 @@ def test_a_path_outside_the_client_directory_is_refused(servers, tmp_path, monke
     assert page("GET", f"/p/{signed}/client")[0] == 404
 
 
+
 def test_the_shell_of_an_html_page_frames_it_from_the_content_port(servers, tmp_path):
     site = tmp_path / "site"
     site.mkdir()
@@ -73,6 +74,7 @@ def test_the_shell_of_an_html_page_frames_it_from_the_content_port(servers, tmp_
     # At that address the content port serves the page's file.
     at_the_address = send(core.content_port(), "GET", "/third%20quarter%20%233.html", host, {})
     assert at_the_address[0] == 200 and b"Sales rose." in at_the_address[2]
+
 
 
 def test_the_shell_of_an_app_frames_it_from_the_content_port(servers, tmp_path):
@@ -100,3 +102,4 @@ def test_the_shell_of_an_app_frames_it_from_the_content_port(servers, tmp_path):
     for where in ("//example.com/x", "@example.com/", "example.com", "http://example.com/", ".example.com/", ""):
         src = frame(f"/p/{signed}/?route={urllib.parse.quote(where, safe='')}")["data-src"]
         assert urllib.parse.urlsplit(src).netloc == frame_host, where
+

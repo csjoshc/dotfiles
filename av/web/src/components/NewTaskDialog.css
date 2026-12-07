@@ -1,0 +1,110 @@
+/* The New task modal's own layout: the dim under it, the popup centred in the window, the fields
+   and the actions in one column. The controls, the status lines and every colour are the page's
+   own (.av-button, .av-field, .av-status over the shell's palette and scale); only where they sit
+   is here. */
+
+/* The dim says the board under the dialog takes no presses. */
+.new-task-backdrop {
+  position: fixed;
+  inset: 0;
+  background: color-mix(in srgb, var(--bg-sunk) 55%, transparent);
+  /* The ground's own colour barely shows over Night's dark board: what lies under is darkened too,
+     the drawer as much as the board. */
+  backdrop-filter: brightness(0.6);
+}
+
+/* The frame the popup is centred in; it scrolls when the window holds less than the popup. */
+.new-task-viewport {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  padding: var(--space-4);
+}
+
+.new-task-popup {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: min(30rem, 100%);
+  padding: var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-2);
+  background: var(--bg-raised);
+  color: var(--fg);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--bg-sunk) 45%, transparent);
+}
+
+.new-task-heading {
+  margin: 0;
+  font-size: var(--type-title);
+  line-height: var(--line-tight);
+}
+
+.new-task-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* One field: its label's word, the control and what the control has to say. */
+.new-task-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.new-task-label {
+  font-size: var(--type-small);
+  color: var(--fg-soft);
+}
+
+#new-task-details {
+  resize: vertical;
+}
+
+/* The two selects look as the filter bar's do: the sunk ground, a thin edge, the small type and
+   the same caret, which the select's own arrow gives way to. */
+.new-task-control {
+  position: relative;
+  display: flex;
+}
+.av-field.new-task-select {
+  flex: 1;
+  min-height: 1.75rem;
+  padding: var(--space-1) calc(var(--space-2) + 1rem) var(--space-1) var(--space-2);
+  border: 1px solid var(--field-edge, var(--line));
+  border-radius: var(--radius-1);
+  background: var(--bg-sunk);
+  color: var(--fg);
+  font-size: var(--type-small);
+  line-height: var(--line-tight);
+  appearance: none;
+  cursor: pointer;
+}
+.new-task-select:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-raised));
+}
+.new-task-caret {
+  position: absolute;
+  top: 50%;
+  right: var(--space-2);
+  width: 0.75rem;
+  height: 0.75rem;
+  transform: translateY(-50%);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--fg-soft);
+  pointer-events: none;
+}
+
+.new-task-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}

@@ -25,24 +25,48 @@ repos:
         types: [python]
       - id: edit-check
         name: edit-check (ratchet on changed lines)
-        # Holds staged changed lines to the stricter ruff rules in pyproject's [tool.edit_check].
-        entry: python -B skills/hooks/edit_check.py --staged
+        # Holds changed lines to the Ruff ratchet and requires a tier or reason for direct test launches.
+        entry: python -B lib/tools/edit_check.py --staged  # link-ok: base package owns the repository tooling
         language: python
         types: [python]
+      - id: edit-check-shell
+        name: edit-check (ratchet on changed lines, shell)
+        # Shell half of edit-check above: a separate hook, since pre-commit requires a file to
+        # match both `types` and `types_or`, so extending that hook would drop its Python reach.
+        # Refuses bare shell scans on staged lines, as the Python half does for Python files.
+        entry: python -B lib/tools/edit_check.py --staged  # link-ok: base package owns the repository tooling
+        language: python
+        types: [shell]
+        exclude: \.zsh$|^zsh/zshrc$
+      - id: edit-check-moved
+        name: edit-check (stale references to moved paths)
+        # Sweeps the tree for the old path of each staged rename, so a moved file's stale
+        # references fail the commit that moves it. No renames, no work beyond the diff.
+        entry: python -B lib/tools/edit_check.py --staged --moved-only  # link-ok: base package owns the repository tooling
+        language: python
+        pass_filenames: false
+        always_run: true
       - id: complexity-ratchet
         name: cyclomatic complexity (no increase above 10) and module length (no growth past 600 lines)
         # The line limit sits on this entry, not in pyproject.toml: every test unit reads that file,
         # so a change to the limit there would rerun them all.
-        entry: python -B skills/hooks/complexity_ratchet.py --max-lines 600 --lines-path 'av/avlib/*.py'
+        entry: >-
+          python -B skills/hooks/complexity_ratchet.py --max-lines 600
+          --lines-path 'av/avlib/*.py' --lines-path 'av/web/src/*.js'
+          --lines-path 'av/web/src/*.jsx' --lines-path 'av/client/*.js'
+          --lines-path 'tests/*_test.py' --lines-path 'tests/test_*.py'
+          --lines-path 'tests/*/test_*.py'
+          --lines-path 'harness/tests/*.py'
+          --lines-path 'work_template/tests/*.py'
         language: python
-        types: [python]
+        types_or: [python, javascript, jsx]
         require_serial: true
       - id: coupling
         name: coupling (no new loop between top-level folders, or between files inside one)
         # Fails a staged change that puts two folders on a loop they were not on: a new link where the
         # folder read already reaches the reader. The same for two files of one folder. Judged against HEAD,
-        # so no list (skills/hooks/coupling.py).
-        entry: python -B skills/hooks/coupling.py --staged
+        # so no list (lib/tools/coupling.py).  link-ok: base package owns the repository tooling
+        entry: python -B lib/tools/coupling.py --staged
         language: python
         pass_filenames: false
       - id: shellcheck
@@ -89,17 +113,27 @@ repos:
         name: coupling (the folder graph against origin/main)
         # Prints CCD and NCCD at the merge-base and now. Fails a new loop, between top-level folders or between
         # files inside one, and a rise in NCCD that comes with a new link carrying no `link-ok:` reason
-        # (skills/hooks/coupling.py).
-        entry: python -B skills/hooks/coupling.py --against origin/main
+        # (lib/tools/coupling.py).
+        entry: python -B lib/tools/coupling.py --against origin/main --budget tests/suite-budget.toml  # link-ok: the root-owned pre-push caller passes its own budget file
         language: python
         stages: [pre-push]
         always_run: true
         pass_filenames: false
         verbose: true
+      - id: suite-budget
+        name: suite budget (commented-out tests)
+        # Greps the tracked tests and compares with tests/suite-budget.toml, so a suite cannot fit
+        # by commenting a test out. `tdd --budget tests/suite-budget.toml --runner tests/run.sh fast`
+        # runs the same gate and the time ceiling locally.
+        entry: python -B skills/tdd/scripts/tdd.py --budget tests/suite-budget.toml budget
+        language: python
+        stages: [pre-push]
+        always_run: true
+        pass_filenames: false
       - id: push-gate
-        name: push gate (no stale test-impact unit, or a finished tests/run.sh log, for the pushed tree)
-        # Never runs the suite; it names the longrun command to start. No skip switch by design.
-        entry: python -B utils/tools/push_gate.py
+        name: push gate (no stale test-impact unit for the pushed tree; no log stands in for one)
+        # Never runs a unit; it names the stale ones and the command that runs them. No skip switch by design.
+        entry: python -B lib/tools/push_gate.py  # link-ok: base package owns the repository tooling
         language: python
         stages: [pre-push]
         always_run: true
@@ -115,6 +149,17 @@ repos:
           p.returncode and print('dt: hook failed, run dt')"
         language: python
         stages: [post-merge, post-rewrite]
+        pass_filenames: false
+        always_run: true
+        verbose: true
+      - id: test-impact-catch-up
+        name: test-impact catch-up (records stay current with main, so a push does not meet a wall of units)
+        # Post-merge only, silent when nothing is stale. It starts the queued `impact run` in the background:
+        # a merge that touches a hub file makes every unit reading it stale on every machine, and this pays
+        # that delta while the machine is idle instead of in a pre-push hook. A linked worktree is left alone.
+        entry: python -B lib/tools/impact.py catch-up  # link-ok: base package owns the repository tooling
+        language: python
+        stages: [post-merge]
         pass_filenames: false
         always_run: true
         verbose: true

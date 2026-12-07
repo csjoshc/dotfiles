@@ -13,6 +13,7 @@ def test_snapshot_path_lives_next_to_the_page(tmp_path: Path):
     assert snap.name == "index.html" and board.snapshot_path(snap).name == "snapshot.txt"
 
 
+@pytest.mark.slow
 def test_the_hub_is_no_board_page_and_has_a_directory_of_its_own(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("AV_STATE", str(tmp_path / "state"))
     path = board.hub_path()

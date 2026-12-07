@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-. "$REPO/linux/lib/config.sh"
+. "$REPO/lib/platform/config.sh"  # link-ok: base package owns the platform library
 . "$REPO/utils/lib/links.sh"
 . "$REPO/utils/lib/status.sh"
 . "$REPO/linux/native/host.sh"
@@ -49,7 +49,7 @@ native_paseo_startup() {
   systemctl --user daemon-reload && systemctl --user enable --now "$NATIVE_PASEO_UNIT"
 }
 
-# npm tools go under ~/.local here (linux/lib/packages.sh), and so must Freebuff's launcher: npm's own
+# npm tools go under ~/.local here (lib/platform/packages.sh), and so must Freebuff's launcher: npm's own
 # prefix is the Node tree, whose bin is not on PATH.
 native_freebuff_build() { NPM_CONFIG_PREFIX="$HOME/.local" linux_freebuff_build; }
 

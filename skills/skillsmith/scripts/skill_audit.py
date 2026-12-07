@@ -5,9 +5,9 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
-import functools
 import os
 import re
+import shlex
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -44,7 +44,7 @@ SUBDIR_NAME_RE = re.compile(r"^[a-z0-9_][a-z0-9-]*\.md$")
 # compression pass, and raise one only after showing the role really needs the words. Each list is
 # sorted, one entry per line; the test checks the briefs name nothing outside their role's list.
 CONTEXT_BUDGETS: dict[str, tuple[int, tuple[str, ...]]] = {
-    "builder": (8050, (
+    "builder": (8064, (
         "shared/CHANGE_QUALITY_PASS.md",
         "shared/LONG_RUNNING_CHECKS.md",
         "shared/TICKET_CONTRACT.md",
@@ -92,6 +92,17 @@ BRIEF_ROLES = {
 SHELL_FENCE_LANGS = {"sh", "bash", "shell", "zsh"}
 BASH_ONLY_RE = re.compile(r"\b(PIPESTATUS|BASH_SOURCE|BASH_REMATCH)\b")
 BASH_SHEBANG_RE = re.compile(r"^#!\s*(/usr/bin/env\s+bash|/bin/bash)\b")
+
+@dataclass(frozen=True)
+class Skip:
+    """What the audit leaves out: the `--ignore` globs and the paths git ignores, read once in main()."""
+
+    globs: tuple[str, ...] = ()
+    ignored: frozenset[str] = frozenset()
+
+
+NO_IGNORES = Skip()
+
 
 @dataclass
 class Issue:
@@ -216,8 +227,11 @@ def exists_exact_case(path: Path, base: Path) -> bool:
     return current.is_file()
 
 
-def audit_skill(skill_path: Path, root: Path | None = None, ignores: tuple[str, ...] = ()) -> list[Issue]:
+def audit_skill(skill_path: Path, root: Path | None = None, ignores: Skip = NO_IGNORES,
+                files: list[Path] | None = None) -> list[Issue]:
+    """One skill's rules; `files` is its owned tree, already walked by main(), so three scans share one walk."""
     issues: list[Issue] = []
+    files = owned_files(skill_path.parent, ignores, root=root) if files is None else files
     text = skill_path.read_text(encoding="utf-8")
     frontmatter, fm_lines = parse_frontmatter(text)
 
@@ -311,13 +325,13 @@ def audit_skill(skill_path: Path, root: Path | None = None, ignores: tuple[str, 
         )
 
     # Hidden Unicode can smuggle instructions past a human reviewer
-    for f in owned_files(skill_path.parent, ignores, root=root):
+    for f in files:
         if f.suffix in HIDDEN_SCAN_SUFFIXES:
             if HIDDEN_UNICODE_RE.search(f.read_text(encoding="utf-8", errors="ignore")):
                 issues.append(Issue("FAIL", f, "hidden-unicode", "Contains zero-width, bidi-control, or tag characters."))
 
     # Long companion files need a contents list so partial reads still show scope
-    for ref in owned_files(skill_path.parent, ignores, root=root):
+    for ref in files:
         if ref.suffix != ".md" or ref.name == "SKILL.md":
             continue
         if "evals" in ref.relative_to(skill_path.parent).parts:
@@ -327,7 +341,7 @@ def audit_skill(skill_path: Path, root: Path | None = None, ignores: tuple[str, 
             issues.append(Issue("WARN", ref, "no-contents", "Companion over 100 lines needs a `## Contents` list."))
 
     # Templates and examples link to generated outputs, not source companions.
-    for ref in owned_files(skill_path.parent, ignores, root=root):
+    for ref in files:
         rel = ref.relative_to(skill_path.parent)
         if ref.suffix != ".md" or any(part in {"templates", "examples", "evals"} for part in rel.parts):
             continue
@@ -350,6 +364,169 @@ def audit_skill(skill_path: Path, root: Path | None = None, ignores: tuple[str, 
     return issues
 
 
+@dataclass(frozen=True)
+class DocCommand:
+    """A literal doc command the audit dry-parses: its script under the audit root, the flags that
+    take a value, the flags every invocation must carry, and any a named subcommand also needs."""
+    script: str
+    value_flags: tuple[str, ...]
+    always: tuple[str, ...] = ()
+    per_sub: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    subcommands: tuple[str, ...] = ()
+
+
+# Checked, because each has an argparse --help the audit probes once (cached in _help_texts) and
+# `tdd budget` without --budget exits 2, as shipped once. Skipped on purpose, with no --help to
+# parse (manual argv; their doc mentions are fragments, and a fragment is not an invocation):
+# longrun.sh, coupling.py, edit_check.py and test-impact.
+DOC_COMMANDS: dict[str, DocCommand] = {
+    "skill_audit": DocCommand("skillsmith/scripts/skill_audit.py", ("--ignore",)),
+    "tdd": DocCommand("tdd/scripts/tdd.py", ("--budget", "--runner"), ("--budget",),
+                      (("fast", ("--runner",)), ("strict", ("--runner",))), ("budget", "fast", "strict")),
+}
+BACKTICK_RE = re.compile(r"`([^`\n]+)`")
+
+
+def _help_texts(root: Path) -> dict[str, str]:
+    """Each checked tool's --help text, probed once per audit; a tool absent under root is skipped
+    (scratch trees have none, and the declarative spec still parses their docs)."""
+    texts: dict[str, str] = {}
+    for name, spec in DOC_COMMANDS.items():
+        script = root / spec.script
+        if not script.is_file():
+            continue
+        try:
+            done = subprocess.run([sys.executable, "-B", str(script), "--help"],
+                                  capture_output=True, text=True, timeout=10, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        texts[name] = done.stdout + done.stderr
+    return texts
+
+
+def _spec_issues(root: Path, helps: dict[str, str]) -> list[Issue]:
+    """A spec naming a flag or subcommand the tool's --help no longer offers is itself stale."""
+    issues: list[Issue] = []
+    for name, spec in DOC_COMMANDS.items():
+        if name not in helps:
+            continue
+        flags = {flag for flag in (*spec.value_flags, *spec.always)}
+        flags |= {flag for _, needed in spec.per_sub for flag in needed}
+        stale = [word for word in sorted(flags) + list(spec.subcommands) if word not in helps[name]]
+        if stale:
+            issues.append(Issue("FAIL", root / spec.script, "doc-command",
+                                f"{name} spec is stale: {', '.join(stale)} not in its --help; update DOC_COMMANDS."))
+    return issues
+
+
+def _invocations(text: str) -> Iterator[tuple[int, str, list[str]]]:
+    """(line, span, tokens) for each inline backticked span outside fenced blocks."""
+    for lineno, line, block in fenced_lines(text):
+        if block is not None:
+            continue
+        for span in BACKTICK_RE.findall(line):
+            try:
+                tokens = shlex.split(span)
+            except ValueError:
+                continue
+            if tokens:
+                yield lineno, span, tokens
+
+
+def _tool_args(tokens: list[str]) -> tuple[str, list[str]] | None:
+    """(checked tool, its argument tokens) for an invocation, else None (a mention, or skipped)."""
+    if Path(tokens[0]).stem in DOC_COMMANDS:
+        return Path(tokens[0]).stem, tokens[1:]
+    if re.match(r"python[\d.]*$", Path(tokens[0]).name):
+        for index, token in enumerate(tokens[1:], 1):
+            if Path(token).stem in DOC_COMMANDS and token.endswith(".py"):
+                return Path(token).stem, tokens[index + 1:]
+    return None
+
+
+def _parsed_args(args: list[str], spec: DocCommand) -> tuple[set[str], list[str], list[str], list[str]]:
+    """(flags present, positionals, unknown flags, value flags with no value) of an invocation.
+
+    A value flag consumes the next token as its value unless it carries --flag=value, wherever it
+    appears: tdd's parser takes --budget/--runner before or after the subcommand, and argparse
+    rejects the flag with no following value (or an equals-empty one) as "expected one argument".
+    """
+    present: set[str] = set()
+    positionals: list[str] = []
+    unknown: list[str] = []
+    missing: list[str] = []
+    index = 0
+    while index < len(args):
+        token = args[index]
+        flag, eq, value = token.partition("=")
+        if token.startswith("-") and token not in ("-",):
+            if flag in ("-h", "--help"):
+                present.add(flag)
+            elif flag in spec.value_flags:
+                present.add(flag)
+                if eq:
+                    if not value:
+                        missing.append(flag)
+                else:
+                    following = args[index + 1] if index + 1 < len(args) else None
+                    if following is not None and (not following.startswith("-") or following == "-"):
+                        index += 1
+                    else:
+                        missing.append(flag)
+            else:
+                unknown.append(token)
+        else:
+            positionals.append(token)
+        index += 1
+    return present, positionals, unknown, missing
+
+
+def _doc_command_problem(name: str, spec: DocCommand, args: list[str]) -> str | None:
+    """Why an invocation of a checked tool exits 2 as spelled, or None when it parses."""
+    if not args or any(arg in ("-h", "--help") for arg in args):
+        return None
+    present, positionals, unknown, missing = _parsed_args(args, spec)
+    if missing:
+        return f"passes {missing[0]} with no value; {name} exits 2 naming it"
+    if unknown:
+        return f"passes unknown {unknown[0]} to {name}, which exits 2 on it"
+    if spec.subcommands:
+        # The subcommand is the first positional (value flags have consumed theirs); any later
+        # positional is one tdd's subparser rejects as unrecognized, as real tdd exits 2 on it.
+        if positionals and positionals[0] not in spec.subcommands:
+            return f"passes {positionals[0]!r} as its subcommand; {name} takes one of {', '.join(spec.subcommands)}"
+        if not positionals:
+            return f"names no subcommand; {name} requires one of {', '.join(spec.subcommands)}"
+        sub = positionals[0]
+        if len(positionals) > 1:
+            return f"passes unexpected {positionals[1]!r} after its {sub} subcommand; {name} exits 2 on it"
+        needed = [flag for sub_name, flags in spec.per_sub if sub_name == sub for flag in flags]
+    else:
+        needed = []
+    missing = [flag for flag in (*spec.always, *needed) if flag not in present]
+    if missing:
+        return f"is missing {', '.join(missing)}; {name} exits 2 naming it"
+    return None
+
+
+def audit_doc_commands(files: list[Path], root: Path, helps: dict[str, str]) -> list[Issue]:
+    """Literal invocations of checked tools in non-fenced doc spans, dry-parsed against their spec."""
+    issues = _spec_issues(root, helps)
+    for path in files:
+        rel = path.relative_to(root)
+        if path.suffix != ".md" or any(part in {"templates", "examples", "evals"} for part in rel.parts):
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for lineno, span, tokens in _invocations(text):
+            found = _tool_args(tokens)
+            if found is None:
+                continue
+            name, args = found
+            if problem := _doc_command_problem(name, DOC_COMMANDS[name], args):
+                issues.append(Issue("FAIL", path, "doc-command", f"line {lineno}: `{span}` {problem}."))
+    return issues
+
+
 def audit_names(files: list[Path], root: Path) -> list[Issue]:
     """Companions at a folder root are UPPER_SNAKE; files inside subdirectories are lowercase-kebab."""
     issues: list[Issue] = []
@@ -365,10 +542,12 @@ def audit_names(files: list[Path], root: Path) -> list[Issue]:
     return issues
 
 
-def audit_pool(pool: Path, root: Path | None = None, ignores: tuple[str, ...] = ()) -> list[Issue]:
+def audit_pool(pool: Path, root: Path | None = None, ignores: Skip = NO_IGNORES,
+               files: list[Path] | None = None) -> list[Issue]:
     """Shared pools carry no SKILL.md, so audit_skill never reaches their markdown."""
     issues: list[Issue] = []
-    for ref in owned_files(pool, ignores, root=root):
+    files = owned_files(pool, ignores, root=root) if files is None else files
+    for ref in files:
         if ref.suffix != ".md" or "evals" in ref.relative_to(pool).parts:
             continue
         text = ref.read_text(encoding="utf-8", errors="ignore")
@@ -408,7 +587,6 @@ def audit_budgets(root: Path) -> tuple[list[Issue], list[str]]:
     return issues, loads
 
 
-@functools.cache
 def git_ignored(root: Path) -> frozenset[str]:
     """Root-relative POSIX paths git ignores under root; empty outside a git repo or without git.
 
@@ -428,10 +606,11 @@ def git_ignored(root: Path) -> frozenset[str]:
     return frozenset(entry.rstrip("/") for entry in os.fsdecode(out).split("\0") if entry)
 
 
-def owned(path: Path, root: Path, ignores: tuple[str, ...] = ()) -> bool:
+def owned(path: Path, root: Path, ignores: Skip = NO_IGNORES) -> bool:
     """Upstream, pack-linked and gitignored trees are not ours, so they are not audited.
 
-    Dot directories, symlinked skill roots and paths git ignores are always skipped. `--ignore` names
+    Dot directories and symlinked skill roots are always skipped; paths git ignores only when the caller
+    passes them in `ignores.ignored`, which main() reads once, so the default skips none. `--ignore` names
     the rest, matching a top-level name or a root-relative path: a pinned upstream install is the
     gitignored copy skillshare makes from `skills/.metadata.json`, and auditing one reports FAILs no
     change here could fix.
@@ -441,15 +620,14 @@ def owned(path: Path, root: Path, ignores: tuple[str, ...] = ()) -> bool:
         return True
     if any(part.startswith(".") for part in rel.parts):
         return False
-    ignored = git_ignored(root)
     for ancestor in (rel, *rel.parents):
         posix = ancestor.as_posix()
-        if posix in ignored or any(fnmatch.fnmatchcase(posix, pat) for pat in ignores):
+        if posix in ignores.ignored or any(fnmatch.fnmatchcase(posix, pat) for pat in ignores.globs):
             return False
     return not (root / rel.parts[0]).is_symlink()
 
 
-def owned_files(directory: Path, ignores: tuple[str, ...] = (), *, root: Path | None = None) -> list[Path]:
+def owned_files(directory: Path, ignores: Skip = NO_IGNORES, *, root: Path | None = None) -> list[Path]:
     """Every owned file under directory, with exclusions relative to the audit root.
 
     Nested skills sit below their pack's directory, so discovery has to descend; it must not
@@ -469,7 +647,7 @@ def owned_files(directory: Path, ignores: tuple[str, ...] = (), *, root: Path | 
     return found
 
 
-def scopes_for(root: Path, paths: list[str], ignores: tuple[str, ...]) -> list[Path]:
+def scopes_for(root: Path, paths: list[str], ignores: Skip) -> list[Path]:
     """The top-level entries under root that the given paths belong to, else every owned entry.
 
     Scoping keeps the hook proportional to the commit: touching one skill audits that skill.
@@ -509,8 +687,7 @@ def main() -> int:
         print(f"ERROR: Root path does not exist: {root}", file=sys.stderr)
         return 2
 
-    ignores = tuple(args.ignore)
-    git_ignored.cache_clear()  # main() runs more than once per process in the tests
+    ignores = Skip(tuple(args.ignore), git_ignored(root))
     scoped = paths[1:]
     scopes = scopes_for(root, scoped, ignores)
     if not scopes:
@@ -531,11 +708,12 @@ def main() -> int:
 
     all_issues: list[Issue] = list(audit_names(files, root))
     for skill in skills:
-        all_issues.extend(audit_skill(skill, root, ignores))
+        all_issues.extend(audit_skill(skill, root, ignores, [f for f in files if skill.parent in f.parents]))
     for pool in pools:
-        all_issues.extend(audit_pool(pool, root, ignores))
+        all_issues.extend(audit_pool(pool, root, ignores, [f for f in files if pool in f.parents]))
     budget_issues, loads = audit_budgets(root)
     all_issues.extend(budget_issues)
+    all_issues.extend(audit_doc_commands(files, root, _help_texts(root)))
 
     fails = [i for i in all_issues if i.severity == "FAIL"]
     warns = [i for i in all_issues if i.severity == "WARN"]

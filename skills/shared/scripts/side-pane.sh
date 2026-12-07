@@ -7,9 +7,9 @@
 #                           argument, under 80 chars: a wrapped block pasted into Warp ran as two
 #                           commands. A `gh pr merge` is refused (exit 3) unless GitHub reports the
 #                           PR MERGEABLE and its head contains the base; fix conflicts or rebase,
-#                           push, then stage again. A staged squash merge passes --body-file with
-#                           the branch's commit messages minus agent trailers: GitHub's default
-#                           squash body concatenates them and main can't be force-pushed to fix it.
+#                           push, then stage again. It is staged as the shared managed merge
+#                           (managed_merge.py), which re-checks the candidate under the merge lock;
+#                           a squash, rebase, auto or admin merge is refused (exit 3).
 #   close <id>              closes a pane an earlier call opened, in the same terminal;
 #                           quiet if it is gone.
 # Prints "side-pane: <terminal> <id> (<mode>)"; exit 1 = nothing opened (the command is printed).
@@ -41,8 +41,20 @@ fi
 # A staged `gh pr merge` must be conflict-free and contain its base, so the merged main is the one
 # the branch's tests ran on. The check lives in side_pane.py with the other parsing backends.
 if [ "$mode" = stage ]; then
+  changed=()
   for arg in "$@"; do
-    if [[ $arg == *"gh pr merge"* ]]; then python3 "$here/side_pane.py" mergeable "$arg" || exit 3; fi
+    if [[ $arg == *"gh pr merge"* ]]; then
+      python3 "$here/side_pane.py" mergeable "$arg" || exit 3
+      arg=$(python3 "$here/side_pane.py" managed "$arg") || exit 3
+    fi
+    changed+=("$arg")
+  done
+  set -- "${changed[@]}"
+  cmd=
+  for arg in "$@"; do
+    step=$arg
+    if [[ $arg == *['&;|']* ]]; then step="{ $arg; }"; fi
+    cmd=${cmd:+$cmd && }$step
   done
 fi
 if [[ -n ${HERDR_SOCKET_PATH:-} && -n ${HERDR_ACTIVE_PANE_ID:-${HERDR_PANE_ID:-}} ]]; then
@@ -52,13 +64,21 @@ fi
 # A tmux (or, above, Herdr) session started inside a Rex pane owns the inner pane, so it wins, as in
 # bin/agent-notify.sh. A bare Rex pane goes before WezTerm and iTerm2: a pane id of theirs in a Rex
 # pane was inherited from wherever Rex was started.
+# REX_BLOCK alone is enough: rex finds the session from the block, and a launcher that keeps only
+# TERM_PROGRAM still gets the focused block (bin/agent-notify.sh makes the same allowance).
 in_rex=
-if [[ -n ${REX_BLOCK:-} && -n ${REX_SESSION:-} && -z ${TMUX:-} ]] && command -v rex >/dev/null; then in_rex=1; fi
+if [[ -n ${REX_BLOCK:-} || -n ${REX_SESSION:-} || ${TERM_PROGRAM-} == rex ]] && [[ -z ${TMUX:-} ]] && command -v rex >/dev/null; then in_rex=1; fi
 
 # Every wezterm cli call passes --no-auto-start: with the mux gone, it would wait ~5 s for one.
 if [ "$mode" = close ]; then
   # rex resolves a block argument as a label too, so anything but an id could close another pane.
-  if [ -n "$in_rex" ]; then [[ $cmd =~ ^block:[0-9a-f-]+$ ]] && rex block close -s "$REX_SESSION" "$cmd"
+  # A harness shell can keep the block and lose the session; rex resolves that from the id.
+  if [ -n "$in_rex" ]; then
+    if [[ $cmd =~ ^block:[0-9a-f-]+$ ]]; then
+      if [ -n "${REX_SESSION:-}" ]; then rex block close -s "$REX_SESSION" "$cmd"
+      else rex block close "$cmd"
+      fi
+    fi
   elif [ -n "${WEZTERM_PANE:-}" ]; then wezterm cli --no-auto-start kill-pane --pane-id "$cmd"
   elif [ -n "${TMUX:-}" ]; then tmux kill-pane -t "$cmd"
   elif [ -n "${ITERM_SESSION_ID:-}" ]; then

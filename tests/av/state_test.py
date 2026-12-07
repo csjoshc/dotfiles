@@ -20,7 +20,7 @@ DEAD_PID = 4194303  # above macOS's pid ceiling: never alive
 
 def _seen(sid, pid, seen, name="omp"):
     """A session row with `seen` backdated: note_session stamps now."""
-    registry.note_session(sid, name, "b1", "/tmp", pid)
+    registry.note_session(registry.SessionIdentity(sid, name, "b1", "/tmp", pid))
     data = registry.load()
     data["sessions"][sid]["seen"] = seen
     registry.save(data)
@@ -62,6 +62,7 @@ def test_live_session_outlives_old_seen():
     assert "s-live" in registry.load()["sessions"]
 
 
+
 def test_dead_session_inside_window_kept():
     # A dead pid with a fresh `seen`: its SessionEnd may just not have run.
     _seen("s-new", DEAD_PID, time.time())
@@ -69,13 +70,15 @@ def test_dead_session_inside_window_kept():
     assert "s-new" in registry.load()["sessions"]
 
 
+
 def test_pidless_unreachable_session_reaped():
-    registry.note_session("s-claude", "claude", "b1")
+    registry.note_session(registry.SessionIdentity("s-claude", "claude", "b1"))
     data = registry.load()
     data["sessions"]["s-claude"]["seen"] = time.time() - STALE - 60
     registry.save(data)
     server.sweep_stale(time.time())
     assert "s-claude" not in registry.load()["sessions"]
+
 
 
 def test_page_of_removed_file_reaped(tmp_path):
@@ -86,6 +89,7 @@ def test_page_of_removed_file_reaped(tmp_path):
     out = server.sweep_stale(time.time())
     assert out["pages"] == 1
     assert registry.load_pages() == {}
+
 
 
 def test_quiet_thread_reaped(tmp_path):
@@ -103,6 +107,7 @@ def test_quiet_thread_reaped(tmp_path):
     assert not th.path.exists()
 
 
+
 def test_active_thread_kept(tmp_path):
     f = tmp_path / "a.md"
     f.write_text("x")
@@ -111,6 +116,7 @@ def test_active_thread_kept(tmp_path):
     server.sweep_stale(time.time())
     assert "p1" in registry.load_pages()
     assert threads.journal_path(str(f)).exists()
+
 
 
 def test_never_spoken_page_kept(tmp_path):
@@ -122,6 +128,7 @@ def test_never_spoken_page_kept(tmp_path):
     assert "p1" in registry.load_pages()
 
 
+
 def test_orphan_journal_deleted_once_it_went_quiet():
     # `av send --file` files a request for a file no page shows: no page or binding names its journal yet.
     th = threads.Thread("/tmp/nothing-names-this.md")
@@ -129,6 +136,7 @@ def test_orphan_journal_deleted_once_it_went_quiet():
     assert server.sweep_stale(time.time())["journals"] == 0 and th.path.exists()
     _age(th.path)
     assert server.sweep_stale(time.time())["journals"] == 1 and not th.path.exists()
+
 
 
 def test_quiet_app_thread_reaped(tmp_path):
@@ -143,12 +151,14 @@ def test_quiet_app_thread_reaped(tmp_path):
     assert not journal.exists()
 
 
+
 def test_show_touches_journal(servers, tmp_path):
     f = tmp_path / "a.md"
     f.write_text("# hi")
     status, body = api(servers, "POST", "/api/show", {"path": str(f)})
     assert status == 200 and "url" in body
     assert threads.journal_path(str(f)).exists()
+
 
 
 def test_threads_endpoint(servers, tmp_path):
@@ -166,6 +176,7 @@ def test_threads_endpoint(servers, tmp_path):
     assert row["last"]
 
 
+
 def test_av_threads_prints(servers, tmp_path, capsys):
     f = tmp_path / "a.md"
     f.write_text("# hi")
@@ -178,6 +189,8 @@ def test_av_threads_prints(servers, tmp_path, capsys):
     assert "held" in out
 
 
+
 def test_av_threads_empty(servers, capsys):
     av.cmd_threads(argparse.Namespace())
     assert capsys.readouterr().out == ""
+

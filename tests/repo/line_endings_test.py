@@ -5,6 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
 
 
@@ -25,12 +27,12 @@ class LineEndingsTests(unittest.TestCase):
                     result = subprocess.run(
                         ["git", "-c", f"core.autocrlf={autocrlf}",
                          "-c", f"core.attributesFile={os.devnull}", *args],
-                        cwd=root, env=env, capture_output=True, timeout=15)
+                        cwd=root, env=env, capture_output=True, timeout=5)
                     self.assertEqual(result.returncode, 0, result.stderr.decode())
                     return result.stdout
 
                 git("init", "-q")
-                (root / ".gitattributes").write_bytes(attributes.read_bytes() if attributes.exists() else b"")
+                (root / ".gitattributes").write_bytes(attributes.read_bytes())
                 for name in sources:
                     (root / name).write_bytes(b"first\r\nsecond\r\n")
                 for name in batch_files:
@@ -41,13 +43,14 @@ class LineEndingsTests(unittest.TestCase):
                 output.mkdir()
                 git("checkout-index", "--all", f"--prefix={output.as_posix()}/")
                 for name in sources:
-                    self.assertEqual(git("show", f":{name}"), b"first\nsecond\n", name)
                     self.assertEqual((output / name).read_bytes(), b"first\nsecond\n", name)
                 for name in batch_files:
-                    self.assertEqual(git("show", f":{name}"), b"first\nsecond\n", name)
                     self.assertEqual((output / name).read_bytes(), b"first\r\nsecond\r\n", name)
-                self.assertEqual(git("show", ":image.bin"), binary)
                 self.assertEqual((output / "image.bin").read_bytes(), binary)
+                indexed = dict(line.split("\t", 1)[::-1] for line in git("ls-files", "--eol").decode().splitlines())
+                for name in (*sources, *batch_files):
+                    self.assertTrue(indexed[name].startswith("i/lf "), indexed[name])
+                self.assertEqual(git("show", ":image.bin"), binary)
 
     def test_editorconfig_matches_git_policy_without_other_formatting_changes(self):
         path = REPO / ".editorconfig"
@@ -60,21 +63,22 @@ class LineEndingsTests(unittest.TestCase):
         for section in config.sections():
             self.assertEqual(set(config[section]), {"root", "end_of_line"})
 
+    @pytest.mark.slow  # Validates line endings across the whole tracked worktree.
     def test_existing_text_files_match_the_declared_endings(self):
-        result = subprocess.run(["git", "ls-files", "-z"], cwd=REPO,
-                                capture_output=True, check=True, timeout=15)
-        for name in result.stdout.decode().split("\0"):
-            if not name:
+        entries = subprocess.run(
+            ["git", "ls-files", "--eol", "-z"], cwd=REPO, capture_output=True, check=True, timeout=5,
+        ).stdout.decode().split("\0")
+        for entry in filter(None, entries):
+            eol, name = entry.split("\t", 1)
+            worktree = eol.split()[1]
+            if worktree == "w/-text":
+                # Git also calls a file with a bare carriage return binary.
+                data = (REPO / name).read_bytes()
+                if b"\0" not in data:
+                    self.assertNotIn(b"\r", data.replace(b"\r\n", b""), name)
                 continue
-            data = (REPO / name).read_bytes()
-            if b"\0" in data:
-                continue
-            with self.subTest(file=name):
-                if Path(name).suffix.lower() in (".bat", ".cmd"):
-                    self.assertFalse(b"\n" in data.replace(b"\r\n", b""), name)
-                else:
-                    self.assertFalse(b"\r\n" in data, name)
-                self.assertFalse(b"\r" in data.replace(b"\r\n", b""), name)
+            batch = Path(name).suffix.lower() in (".bat", ".cmd")
+            self.assertIn(worktree, ("w/crlf" if batch else "w/lf", "w/none", "w/"), name)
 
 
 if __name__ == "__main__":

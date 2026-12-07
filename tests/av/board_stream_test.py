@@ -1,0 +1,342 @@
+"""routes/board_stream.py: what the board page's subscribers are told when a repo's shaped data changes. Pure:
+the registry and the page are stubbed, and each published event is recorded."""
+
+import queue
+import threading
+
+import pytest
+from avlib import board, deliver
+from avlib.board import joined
+from avlib.routes import board_repos, board_stream, shell
+from board_support import _issue, _opened, _shape, _started, _url
+
+pytestmark = pytest.mark.pure
+
+
+@pytest.fixture
+def published(tmp_path, monkeypatch):
+    repos = {tmp_path / "north": "north", tmp_path / "south": "south"}
+    for project in repos:
+        project.mkdir()
+    monkeypatch.setattr(board, "registered", lambda: dict(repos))
+    monkeypatch.setattr(board, "hub_page", lambda: "hub")
+    monkeypatch.setattr(board_stream, "_LAST", {})
+    monkeypatch.setattr(board_stream, "_STALE", set())
+    monkeypatch.setattr(board_stream, "_FILLING", {})
+    monkeypatch.setattr(board_stream, "_OPENING", set())
+    sent: list[tuple[str, dict]] = []
+    monkeypatch.setattr(deliver, "publish", lambda signed, event, payload: sent.append((event, payload)))
+    return tmp_path, sent
+
+
+def test_a_look_during_a_connections_collect_is_not_undone_by_the_older_collect(published, monkeypatch):
+    root, sent = published
+    north = root / "north"
+    monkeypatch.setattr(board, "registered", lambda: {north: "north"})
+    collecting, release = threading.Event(), threading.Event()
+
+    def collected(project):
+        collecting.set()
+        release.wait(5)
+        return "text", _shape([_issue("aa-1", title="before")])
+
+    monkeypatch.setattr(joined, "collected", collected)
+    opened = threading.Thread(target=_opened)
+    opened.start()
+    assert collecting.wait(5)
+    board_stream.looked(north, _shape([_issue("aa-1", title="after")]), lambda project: None)
+    release.set()
+    opened.join(5)
+    [task] = _opened()["tasks"]
+    assert task["title"] == "after"
+
+
+def _shorts(sent: list[tuple[str, dict]]) -> dict[str, str]:
+    return {p["task"]["uid"]: p["task"]["short"] for e, p in sent if "task" in p}
+
+
+def test_a_view_already_published_is_not_changed_by_a_later_diff(published):
+    """A payload put on a subscriber's queue is serialized by another thread: a later diff must not
+    rewrite its `short` in place."""
+    root, sent = published
+    board_stream.looked(root / "north", _shape([_issue("aa-1.2")]), lambda project: None)
+    payload = sent[0][1]["task"]
+    assert payload["short"] == "1-2"
+    board_stream.looked(root / "south", _shape([_issue("bb-1.2")]), lambda project: None)
+    assert payload["short"] == "1-2", "a diff changed a view already published"
+
+
+@pytest.mark.slow
+def test_a_short_another_repo_now_shares_is_told_for_both_repos_cards(published):
+    root, sent = published
+    board_stream.looked(root / "north", _shape([_issue("aa-1.2")]), lambda project: None)
+    assert _shorts(sent) == {"north/aa-1.2": "1-2"}
+    sent.clear()
+    board_stream.looked(root / "south", _shape([_issue("bb-1.2")]), lambda project: None)
+    assert _shorts(sent) == {"south/bb-1.2": "bb-1-2", "north/aa-1.2": "aa-1-2"}
+    sent.clear()
+    # The collision gone, the north card's short goes back, and its subscribers hear it.
+    board_stream.looked(root / "south", _shape([_issue("bb-7")]), lambda project: None)
+    assert _shorts(sent) == {"south/bb-7": "7", "north/aa-1.2": "1-2"}
+    sent.clear()
+    board_stream.looked(root / "north", _shape([_issue("aa-1.2")]), lambda project: None)
+    assert sent == []
+
+
+class _Page(shell.Page):
+    """The board page's stream handler with no socket: its headers go nowhere and its events to `wfile`."""
+
+    def __init__(self, wfile):
+        self._counted = False
+        self.wfile = wfile
+
+    def send_response(self, code, message=None):
+        pass
+
+    def send_header(self, keyword, value):
+        pass
+
+    def end_headers(self):
+        pass
+
+
+@pytest.fixture
+def opening(tmp_path, monkeypatch):
+    """One registered repo, north, whose board page is subscribed as "s"; no repo kept yet."""
+    north = tmp_path / "north"
+    north.mkdir()
+    monkeypatch.setattr(board, "registered", lambda: {north: "north"})
+    monkeypatch.setattr(board_stream, "_signed", lambda: "s")
+    monkeypatch.setattr(board_stream, "_LAST", {})
+    monkeypatch.setattr(board_stream, "_STALE", set())
+    monkeypatch.setattr(board_stream, "_FILLING", {})
+    monkeypatch.setattr(board_stream, "_OPENING", set())
+    monkeypatch.setattr(board_repos, "is_board", lambda subject: True)
+    monkeypatch.setattr(deliver, "SUBSCRIBERS", {})
+    monkeypatch.setattr(deliver, "thread_snapshot", lambda subject: {})
+    return north
+
+
+@pytest.mark.slow
+def test_a_stream_whose_queue_fills_during_its_snapshot_ends_and_is_not_left_hanging(opening, monkeypatch):
+    def collected(project):
+        for n in range(deliver.BACKLOG + 1):  # more events than an open page may have waiting
+            deliver.publish("s", "task", {"task": {"n": n}})
+        return "text", _shape([_issue("aa-1")])
+
+    monkeypatch.setattr(joined, "collected", collected)
+    stream = threading.Thread(target=_Page(_Unread())._sse, args=("s", "board"), daemon=True)
+    stream.start()
+    stream.join(5)
+    assert not stream.is_alive(), "the stream hung on a full queue instead of ending, for the page to connect again"
+    assert deliver.SUBSCRIBERS.get("s", []) == []
+
+
+@pytest.mark.slow
+def test_a_look_while_a_stream_opens_reaches_the_page_after_the_snapshot(opening, monkeypatch):
+    north = opening
+    monkeypatch.setattr(joined, "collected", lambda project: ("text", _shape([_issue("aa-1", title="before")])))
+    look = threading.Thread(target=board_stream.looked, args=(north, _shape([_issue("aa-1", title="after")]), lambda project: None))
+
+    class Held(queue.Queue):
+        """A look starts as the snapshot is put: one that can come between them is given the time to."""
+
+        def put(self, item, block=True, timeout=None):
+            if item[0] == "snapshot":
+                look.start()
+                look.join(0.5)
+            super().put(item, block, timeout)
+
+    held: list[queue.Queue] = []
+
+    def subscribe(signed):
+        held.append(Held(deliver.BACKLOG))
+        deliver.SUBSCRIBERS.setdefault(signed, []).append(held[0])
+        return held[0]
+
+    monkeypatch.setattr(deliver, "subscribe", subscribe)
+    written = _Unread(look)
+    _Page(written)._sse("s", "board")
+    told = [written.event, *(event for event, _ in held[0].queue)]
+    assert "task" in told, told
+    assert told.index("snapshot") < told.index("task"), told
+
+
+def test_the_fallback_snapshot_is_gathered_outside_the_lock(opening, monkeypatch):
+    """A repo's collect that fails falls back to a gather: it reads every kept snapshot text, long
+    enough to hold back every look's events if it ran under the lock."""
+    monkeypatch.setattr(joined, "collected", lambda project: None)
+    held: list[bool] = []
+
+    def gather():
+        held.append(board_stream._LOCK.locked())
+        return []
+
+    monkeypatch.setattr(joined, "gather", gather)
+    q: queue.Queue = queue.Queue()
+    board_stream.open_stream(q)
+    assert q.get_nowait()[0] == "snapshot"
+    assert held == [False]
+
+
+@pytest.mark.slow
+def test_a_snapshot_that_raises_leaves_no_subscriber(opening, monkeypatch):
+    monkeypatch.setattr(joined, "collected", lambda project: None)
+
+    def gather():
+        raise RuntimeError("no board")
+
+    monkeypatch.setattr(joined, "gather", gather)
+    with pytest.raises(RuntimeError):
+        _Page(_Unread())._sse("s", "board")
+    assert deliver.SUBSCRIBERS.get("s", []) == []
+
+
+def _task_state(state: str) -> dict:
+    data = _shape([_issue("aa-1", status="in_progress", **_started("task/aa-1"))])
+    data["agents"] = {"aa-1": {"status": "working"}}
+    if state == "in_review":
+        data["pulls"] = {"aa-1": {"number": 30, "state": "open", "url": _url(30), "branch": "task/aa-1"}}
+    return data
+
+
+@pytest.mark.slow
+def test_two_concurrent_streams_after_stale_watch_both_receive_fresh_snapshot(opening, monkeypatch):
+    north = opening
+    # Seed _LAST with the old working state, then mark the repo stale while nobody is subscribed.
+    board_stream.looked(north, _task_state("working"), lambda project: None)
+    board_stream.watched(north)
+
+    collecting, stream2_entered, release = threading.Event(), threading.Event(), threading.Event()
+    calls = 0
+
+    def collected(project):
+        nonlocal calls
+        calls += 1
+        collecting.set()
+        release.wait(5)
+        return "text", _task_state("in_review")
+
+    real_names = joined.names
+    name_calls = 0
+
+    def names(found):
+        nonlocal name_calls
+        name_calls += 1
+        if name_calls == 2:
+            stream2_entered.set()
+        return real_names(found)
+
+    monkeypatch.setattr(joined, "collected", collected)
+    monkeypatch.setattr(joined, "names", names)
+
+    q1 = deliver.subscribe("s")
+    q2 = deliver.subscribe("s")
+    t1 = threading.Thread(target=board_stream.open_stream, args=(q1,))
+    t2 = threading.Thread(target=board_stream.open_stream, args=(q2,))
+    t1.start()
+    assert collecting.wait(5)
+
+    t2.start()
+    assert stream2_entered.wait(5)
+    # Give Stream 2 a window to race past _fill while Stream 1 is still collecting.
+    t2.join(0.05)
+    release.set()
+
+    t1.join(5)
+    t2.join(5)
+    assert not t1.is_alive() and not t2.is_alive()
+    assert calls == 1
+
+    ev1, snap1 = q1.get_nowait()
+    ev2, snap2 = q2.get_nowait()
+    assert ev1 == "snapshot" and ev2 == "snapshot"
+    assert [t["state"] for t in snap1["tasks"]] == ["in_review"]
+    assert [t["state"] for t in snap2["tasks"]] == ["in_review"]
+    assert q1.empty() and q2.empty()
+
+
+@pytest.mark.slow
+def test_a_failed_in_flight_collect_still_unblocks_waiting_stream(opening, monkeypatch):
+    north = opening
+    board_stream.looked(north, _task_state("working"), lambda project: None)
+    board_stream.watched(north)
+
+    collecting, stream2_entered, release = threading.Event(), threading.Event(), threading.Event()
+
+    def collected(project):
+        collecting.set()
+        release.wait(5)
+        raise RuntimeError("tracker down")
+
+    real_names = joined.names
+    name_calls = 0
+
+    def names(found):
+        nonlocal name_calls
+        name_calls += 1
+        if name_calls == 2:
+            stream2_entered.set()
+        return real_names(found)
+
+    monkeypatch.setattr(joined, "collected", collected)
+    monkeypatch.setattr(joined, "names", names)
+
+    q1: queue.Queue = queue.Queue()
+    q2: queue.Queue = queue.Queue()
+    t1 = threading.Thread(target=board_stream.open_stream, args=(q1,))
+    t2 = threading.Thread(target=board_stream.open_stream, args=(q2,))
+    t1.start()
+    assert collecting.wait(5)
+
+    t2.start()
+    assert stream2_entered.wait(5)
+    t2.join(0.05)
+    release.set()
+
+    t1.join(5)
+    t2.join(5)
+    assert not t1.is_alive() and not t2.is_alive()
+    assert q1.get_nowait()[0] == "snapshot"
+    assert q2.get_nowait()[0] == "snapshot"
+    assert "north" in board_stream._STALE
+
+
+@pytest.mark.slow
+def test_stale_fill_publishes_diff_to_already_open_subscriber_only(opening, monkeypatch):
+    north = opening
+    board_stream.looked(north, _task_state("working"), lambda project: None)
+    already_open = deliver.subscribe("s")
+    with board_stream._LOCK:
+        board_stream._STALE.add("north")
+
+    monkeypatch.setattr(joined, "collected", lambda project: ("text", _task_state("in_review")))
+
+    fresh = deliver.subscribe("s")
+    board_stream.open_stream(fresh)
+
+    ev, snap = fresh.get_nowait()
+    assert ev == "snapshot"
+    assert [t["state"] for t in snap["tasks"]] == ["in_review"]
+    assert fresh.empty()
+
+    diff_events = []
+    while not already_open.empty():
+        diff_events.append(already_open.get_nowait())
+    assert any(payload.get("task", {}).get("state") == "in_review" for _, payload in diff_events), diff_events
+
+
+class _Unread:
+    """A page that hangs up at the first event: the event is kept, and the write waits for `look` to end."""
+
+    def __init__(self, look: threading.Thread | None = None):
+        self.look, self.event = look, ""
+
+    def write(self, data: bytes) -> None:
+        if self.look is not None:
+            self.look.join(5)
+        self.event = data.decode().split("\n", 1)[0].removeprefix("event: ")
+        raise BrokenPipeError
+
+    def flush(self) -> None:
+        pass

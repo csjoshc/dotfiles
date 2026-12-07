@@ -4,6 +4,7 @@ manifest's validation, and the text and JSON reports.
 Every test runs utils/tools/dt.py as a subprocess against a fixture git repo, a throwaway HOME and a
 hand-written ledger (dtcase.DtCase), so nothing here touches the real machine.
 """
+
 import ast
 import json
 import os
@@ -29,24 +30,22 @@ class StatusTests(DtCase):
         self.assertIn("Optional preset: example/settings.json", result.stdout)
         self.assertFalse(self.state.exists())
 
-    def test_secrets_advice_is_visible_without_failing_or_changing_component_state(self):
-        message = 'secrets: empty in work.env: EXAMPLE_TOKEN; fill it in'
-        self.set_manifest(component('secrets', owns=[], check=[sys.executable, '-c', f'print({message!r})']))
+    def test_advice_is_visible_without_failing(self):
+        notices = {
+            "secrets": "secrets: empty in work.env: EXAMPLE_TOKEN; fill it in",
+            "brew": "outdated: codex; brew upgrade codex",
+            "linux-host": "headroom: 1.5 GiB of 4.0 GiB RAM available, swap none, / 25% used, inodes 8%",
+        }
+        self.set_manifest(*(component(cid, owns=[], check=[sys.executable, "-c", f"print({notice!r})"])
+                            for cid, notice in notices.items()))
         result = self.dt()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn(message, result.stdout)
         by_id, _ = self.plan()
-        self.assertEqual(by_id['secrets']['state'], 'ok')
-        self.assertIn(message, by_id['secrets']['check_output'])
-
-    def test_outdated_package_advice_is_visible_without_failing(self):
-        message = 'outdated: codex; brew upgrade codex'
-        self.set_manifest(component('brew', owns=[], check=[sys.executable, '-c', f'print({message!r})']))
-        result = self.dt()
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn(message, result.stdout)
-        by_id, _ = self.plan()
-        self.assertEqual(by_id['brew']['state'], 'ok')
+        for cid, notice in notices.items():
+            with self.subTest(component=cid):
+                self.assertIn(notice, result.stdout)
+                self.assertEqual(by_id[cid]["state"], "ok")
+                self.assertIn(notice, by_id[cid]["check_output"])
 
     def test_missing_brew_formula_is_visible_in_plain_scan_before_first_apply(self):
         message = "→ Formula anomalyco/tap/opencode-v2 needs to be installed."
@@ -56,16 +55,6 @@ class StatusTests(DtCase):
         result = self.dt()
         self.assertEqual(result.returncode, 1)
         self.assertIn(message, result.stdout)
-
-    def test_headroom_advice_is_visible_without_failing(self):
-        message = 'headroom: 1.5 GiB of 4.0 GiB RAM available, swap none, / 25% used, inodes 8%'
-        self.set_manifest(component('linux-host', owns=[], check=[sys.executable, '-c', f'print({message!r})']))
-        result = self.dt()
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn(message, result.stdout)
-        by_id, _ = self.plan()
-        self.assertEqual(by_id['linux-host']['state'], 'ok')
-        self.assertIn(message, by_id['linux-host']['check_output'])
 
     def test_nested_secrets_advice_is_visible_in_native_host_check_output(self):
         message = 'secrets: empty in work.env: EXAMPLE_TOKEN; fill it in'
@@ -83,17 +72,23 @@ class StatusTests(DtCase):
         self.assertIn('unknown wsl-base never applied on this machine', result.stdout)
         self.assertIn('pending-activation wsl-harness trust hooks in /hooks', result.stdout)
 
-    def test_component_check_timeout_is_enforced_and_environment_can_override(self):
-        check = [sys.executable, "-c", "import time; time.sleep(0.3)"]
-        self.set_manifest(component("slow", owns=[], check=check, check_timeout=0.1))
-        self.assertEqual(self.states()["slow"], "drift")
-        self.assertEqual(self.states(DT_CHECK_TIMEOUT="2")["slow"], "ok")
+    def test_component_check_timeout_can_be_overridden(self):
+        self.set_manifest(component("bounded", owns=[], check=["true"], check_timeout=0.1))
+        with mock.patch.object(load_dt(), "run", return_value={"ok": True, "timed_out": False, "output": ""}) as run:
+            self.states()
+            self.states(DT_CHECK_TIMEOUT="2")
+        self.assertEqual([call.args[2] for call in run.call_args_list], [0.1, 2.0])
 
     def test_same_check_with_distinct_timeouts_is_not_shared(self):
-        check = [sys.executable, "-c", "import time; time.sleep(0.3)"]
+        check = ["true"]
         self.set_manifest(component("short", owns=[], check=check, check_timeout=0.1),
                           component("long", owns=[], check=check, check_timeout=2))
-        self.assertEqual(self.states(), {"short": "drift", "long": "ok"})
+
+        def complete(_argv, _cwd, timeout):
+            return {"ok": timeout == 2, "timed_out": timeout == 0.1, "output": ""}
+
+        with mock.patch.object(load_dt(), "run", side_effect=complete):
+            self.assertEqual(self.states(), {"short": "drift", "long": "ok"})
 
     def test_nonpositive_component_check_timeout_is_rejected(self):
         self.assert_manifest_rejected("check_timeout", component("slow", owns=[], check=["true"], check_timeout=0))
@@ -215,11 +210,12 @@ class StatusTests(DtCase):
         link_dir = self.base / "bin"
         link_dir.mkdir()
         (link_dir / "dt").symlink_to(DT)
-        self.set_manifest(component("a"))
+        self.set_manifest(component("a", owns=[], check=["true"]))
         env = {k: v for k, v in self.env.items() if k != "DT_REPO"}
+        # boundary reason: resolve the checkout from the actual symlinked entry point
         result = subprocess.run([sys.executable, "-B", str(link_dir / "dt"), "--json"], cwd=str(self.base),
-                                env=env, text=True, capture_output=True)
-        self.assertEqual(result.returncode, 1, result.stderr)
+                                env=env, text=True, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["repo"], str(ROOT))
 
     # AC-16
@@ -303,17 +299,6 @@ class StatusTests(DtCase):
         self.set_manifest(component("a", owns=[], check=sh("echo 'WARN noise'; exit 0")))
         self.assertNotIn("WARN", self.dt().stdout)
 
-    # AC-19
-    def test_core_imports_no_os_subprocess_pathlib(self):
-        tree = ast.parse(CORE.read_text())
-        imported = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                imported |= {a.name.split(".")[0] for a in node.names}
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imported.add(node.module.split(".")[0])
-        self.assertFalse(imported & {"os", "subprocess", "pathlib"}, imported)
-
     # T-4c: one run per distinct check argv
     def test_check_shared_by_three_components_runs_once(self):
         marker = self.base / "runs"
@@ -356,3 +341,15 @@ class StatusTests(DtCase):
             observed = dt.observe(manifest, str(self.repo), False)
         self.assertEqual(sorted(calls), [("other",), ("shared",)])
         self.assertTrue(all(observed[cid]["check"]["ok"] for cid in "abc"))
+
+
+@pytest.mark.pure
+def test_core_imports_no_os_subprocess_pathlib():
+    tree = ast.parse(CORE.read_text())
+    imported = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported |= {a.name.split(".")[0] for a in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported.add(node.module.split(".")[0])
+    assert not imported & {"os", "subprocess", "pathlib"}, imported

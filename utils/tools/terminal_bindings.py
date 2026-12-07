@@ -12,14 +12,18 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from host_platform import current_host
-
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "lib"))  # link-ok: lib/ owns the host runtime classifier
+from host_platform import current_host  # noqa: E402
+
 TARGETS = ("iterm2-mac", "wezterm-mac", "wezterm-windows")
 LABELS = ("iTerm2 (Mac)", "WezTerm (Mac)", "WezTerm (Windows)")
 STATUSES = {"configured", "default-unverified", "unsupported", "unverified", "shell-configured", "disabled", "not-applicable"}
-GAPS = ROOT / "utils/tools/terminal-binding-gaps.json"
+GAPS = ROOT / "docs/terminal-binding-gaps.json"
 REFERENCE = ROOT / "docs/terminal-bindings.json"
+# The build's own record: the definitions' fingerprints name paths in the folders that own them, so they
+# live beside this tool instead of in the published records.
+DEFINITIONS = ROOT / "utils/tools/terminal-binding-definitions.json"
 
 
 def validate_records(records):
@@ -126,14 +130,13 @@ def build_matrix(executable=None):
             cells[target] = indexed[target].get(behavior) or {"id": behavior, "chord": "", **gaps[target][behavior]}
         rows.append({"id": behavior, "targets": cells})
     return {
-        "definition_sha256": definition_fingerprints(),
         "schema_version": 1,
         "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; WezTerm describes the Herdr default, not the tmux/native backups. Modal key tables and mouse bindings are outside this table.",
         "verification": "Configuration inspection only; no live GUI behavior verified.",
         "sources": {
-            "iterm2-mac": {"path": "iterm2/lib/iterm_profile.py", "version": "not inspected"},
-            "wezterm-mac": {"path": "wezterm/lib/shortcuts.lua", "platform": "aarch64-apple-darwin"},
-            "wezterm-windows": {"path": "wezterm/lib/shortcuts.lua", "platform": "x86_64-pc-windows-msvc"},
+            "iterm2-mac": {"source": "iTerm2 dynamic profile", "version": "not inspected"},
+            "wezterm-mac": {"source": "WezTerm binding export", "platform": "aarch64-apple-darwin"},
+            "wezterm-windows": {"source": "WezTerm binding export", "platform": "x86_64-pc-windows-msvc"},
         },
         "behaviors": rows,
     }
@@ -143,7 +146,7 @@ def definition_fingerprints() -> dict[str, str]:
     # Normalize CRLF so independent checkouts agree on the source fingerprints.
     definitions = ("iterm2/lib/iterm_profile.py", "wezterm/lib/shortcuts.lua", "wezterm/lib/platform.lua",
                    "wezterm/export_bindings.lua", "wezterm/lib/herdr_frontend.lua", "herdr/bindings.json",
-                   "utils/tools/terminal-binding-gaps.json")
+                   "docs/terminal-binding-gaps.json")
     return {path: hashlib.sha256((ROOT / path).read_text(encoding="utf-8").encode("utf-8")).hexdigest()
             for path in definitions}
 
@@ -153,8 +156,10 @@ def headless_check(executable: str | None = None) -> bool:
 
 
 def checked_reference() -> dict[str, Any]:
+    """The published records, once the build's fingerprint record matches the definitions on disk."""
     data: dict[str, Any] = json.loads(REFERENCE.read_text(encoding="utf-8"))
-    if data.get("definition_sha256") != definition_fingerprints():
+    recorded = json.loads(DEFINITIONS.read_text(encoding="utf-8"))
+    if recorded.get("definition_sha256") != definition_fingerprints():
         raise ValueError("Stale terminal binding definitions; regenerate on macOS, Windows or WSL")
     return data
 
@@ -209,8 +214,11 @@ def render_markdown(data):
              "- WezTerm runs without GUI handlers or a running server.",
              "- Herdr owns attention, and broadcast typing is a popup relay (`herdr/herdr_broadcast.py`).",
              "- Explicit tmux/native backups retain their own semantics in `PARITY.md`.",
-             "- Gap reasons: [coverage exceptions](../../utils/tools/terminal-binding-gaps.json).",
+             "- Gap reasons: [coverage exceptions](../terminal-binding-gaps.json).",
              "- New behaviors require a record or explicit gap in every target.",
+             "- Definitions: `iterm2/lib/iterm_profile.py`, `wezterm/lib/shortcuts.lua`, `wezterm/lib/platform.lua`,",
+             "  `wezterm/export_bindings.lua`, `wezterm/lib/herdr_frontend.lua` and `herdr/bindings.json`;",
+             "  their fingerprints are recorded in `utils/tools/terminal-binding-definitions.json`.",
              "- Machine-readable records: [terminal-bindings.json](../terminal-bindings.json).",
              "- Stable behavior IDs can select records for tests and lookups; expected behavior still needs independent assertions.",
              "",
@@ -248,6 +256,7 @@ def main() -> int:
         data = checked_reference() if headless else build_matrix(args.wezterm)
         outputs = {
             REFERENCE: json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+            DEFINITIONS: json.dumps({"definition_sha256": definition_fingerprints()}, indent=2) + "\n",
             **{PAGES / name: text for name, text in render_markdown(data).items()},
         }
         if args.check:

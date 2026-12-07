@@ -32,7 +32,8 @@ spec = importlib.util.spec_from_file_location("bar", TMUX_DIR / "bar.py")
 assert spec and spec.loader
 bar = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bar)
-sys.path.insert(0, str(WEZ.parent / "wsl"))
+sys.path.insert(0, str(WEZ.parent / "herdr"))
+sys.path.insert(0, str(WEZ.parent / "lib"))
 import procinfo  # noqa: E402
 import project_label  # noqa: E402
 
@@ -82,14 +83,6 @@ class ConfigSelectionTests(unittest.TestCase):
         for table in (native, tmux):
             self.assertNotRegex(table, r"\n\s*SUPER +UpArrow ")
             self.assertNotRegex(table, r"\n\s*(SUPER +A|SHIFT \| SUPER +[aA]) ")
-
-    def test_review_chord_exists_only_under_herdr(self):
-        # reviewr is a Herdr plugin; the backups have no review pane, so the chord stays free.
-        herdr, native, tmux = (self.default_table(show_keys(WEZ, f)) for f in ("herdr", "native", "tmux"))
-        # WezTerm folds Shift into the key: Cmd+Shift+V shows as SUPER V.
-        self.assertRegex(herdr, r'\n\s*SUPER +V +-> +SendString\("\\u\{2\}r"\)')
-        for table in (native, tmux):
-            self.assertNotRegex(table, r"\n\s*(SUPER +V|SHIFT \| SUPER +[vV]) ")
 
     def test_native_opt_out_keeps_native_splits(self):
         out = show_keys(WEZ, "native")
@@ -654,6 +647,37 @@ class SessionTests(unittest.TestCase):
             time.sleep(0.1)
         self.fail(what)
 
+    def stop_server(self, home):
+        """Kill the server, then wait until it stops answering and the home tree stops changing.
+
+        kill-server only asks; the server and its panes can still write into the test home
+        while they shut down, so removing it at once races the writes (Directory not empty).
+        The socket file alone is no signal: it stays behind, stale, after a kill with a
+        client attached, so the settled condition is the server not answering commands.
+        """
+        self.tmux("kill-server")
+        seen: dict[str, dict[str, tuple[int, int]]] = {}
+
+        def settled():
+            answering = subprocess.run([TMUX, "-L", self.server, "list-sessions"],
+                                       capture_output=True, text=True, timeout=10)
+            if answering.returncode == 0:
+                return False
+            try:
+                now = {}
+                for path in sorted(home.rglob("*")):  # scan-ok: walk the throwaway test home for post-kill writes
+                    if path.is_file():
+                        info = path.stat()
+                        now[str(path)] = (info.st_size, info.st_mtime_ns)
+            except OSError:
+                return False
+            if seen.get("now") != now:
+                seen["now"] = now
+                return False
+            return True
+
+        self.wait(settled, "tmux server still writing into the test home after kill-server")
+
     def test_cold_start_close_and_reopen_keep_one_session(self):
         first = self.window(30)
         # One sessions() per poll: a second call can find the list emptied and raise IndexError.
@@ -671,7 +695,7 @@ class SessionTests(unittest.TestCase):
     def test_user_programs_are_available_after_cold_start_and_stale_server_reattach(self):
         with ExitStack() as cleanup:
             home = Path(cleanup.enter_context(tempfile.TemporaryDirectory()))
-            cleanup.callback(self.tmux, "kill-server")
+            cleanup.callback(self.stop_server, home)
             bindir = home / ".local/bin"
             bindir.mkdir(parents=True)
             program = bindir / "user-agent"
@@ -716,7 +740,14 @@ class SessionTests(unittest.TestCase):
     def test_idle_home_tabs_are_pruned_and_busy_ones_kept(self):
         self.tmux("-f", str(TMUX_DIR / "tmux.conf"), "new-session", "-d", "-s", "old", "-c", os.environ["HOME"])
         self.tmux("new-window", "-t", "old:", "-c", "/tmp", "sleep 300")
-        self.wait(lambda: "sleep" in self.tmux("list-panes", "-a", "-F", "#{pane_current_command}"), "busy pane")
+        # attach.sh prunes once, before it attaches, and only a tab whose shell already sits idle in $HOME: under load
+        # the home tab's shell may still be starting when the window opens, and is then rightly kept.
+        def settled():
+            listed = self.tmux("list-panes", "-a", "-F", "#{pane_current_command}\t#{pane_current_path}")
+            panes = [line.split("\t") for line in listed.splitlines()]
+            idle = [cmd for cmd, path in panes if re.fullmatch(r"-?(zsh|bash|sh|fish)", cmd) and path == os.environ["HOME"]]
+            return len(idle) == 1 and "sleep" in [cmd for cmd, _ in panes]
+        self.wait(settled, "no idle home shell beside the busy pane")
         self.window(3)
         self.wait(lambda: any(s[1] == "1" for s in self.sessions()), "no attach")
         commands = self.tmux("list-panes", "-a", "-F", "#{pane_current_command}").split()
@@ -865,7 +896,15 @@ class SessionTests(unittest.TestCase):
             pane = self.tmux("split-window", "-P", "-F", "#{pane_id}", "-t", "a:",
                              f"bash {shlex.quote(str(agent))} {shlex.quote(str(typed))}").strip()
             pid = int(self.tmux("display-message", "-p", "-t", pane, "#{pane_pid}"))
-            self.wait(lambda: procinfo.argv(pid)[:1] == ["claude"], "agent did not start")
+
+            def agent_started():
+                # The argv read fails with EIO while the process is mid-exec; that is
+                # "not started yet" for this wait, not a reason to error out of it.
+                try:
+                    return procinfo.argv(pid)[:1] == ["claude"]
+                except OSError:
+                    return False
+            self.wait(agent_started, "agent did not start")
             self.assertNotEqual(self.tmux("display-message", "-p", "-t", pane, "#{pane_current_command}").strip(), "claude")
             socket = self.tmux("display-message", "-p", "#{socket_path}").strip()
             subprocess.run(["bash", str(TMUX_DIR / "close-pane.sh"), socket, pane], env=self.env, timeout=15, check=True)
@@ -887,8 +926,18 @@ class SessionTests(unittest.TestCase):
             self.tmux("split-window", "-t", "q:", "-c", str(root))
             self.window(5)
             self.wait(lambda: any(s[1] == "1" for s in self.sessions()), "no attach")
-            self.tmux("select-pane", "-t", "q:", "-U")
-            self.wait(lambda: seen.exists() and seen.read_text() == str(evil), "focus hook did not get the directory")
+            # One select can land before focus settles and fire no pane-focus-in at all, so
+            # re-drive one focus change per poll, checking the hook file before the next:
+            # toggling back inside the same poll would overwrite the file being waited for.
+            up = [True]
+
+            def hook_seen():
+                if seen.exists() and seen.read_text() == str(evil):
+                    return True
+                self.tmux("select-pane", "-t", "q:", "-U" if up[0] else "-D")
+                up[0] = not up[0]
+                return False
+            self.wait(hook_seen, "focus hook did not get the directory")
             self.assertFalse(marker.exists(), "a directory name ran as a command")
 
 

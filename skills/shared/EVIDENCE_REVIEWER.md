@@ -92,7 +92,7 @@ git diff --name-status <base>..<commit>
 git diff <base>..<commit>
 git status --porcelain                # must print nothing
 git rev-parse HEAD 'HEAD^{tree}'      # HEAD must be <commit>
-~/dotfiles/skills/shared/scripts/longrun.sh state   # must equal HEAD^{tree}
+~/dotfiles/lib/tools/longrun.sh state   # must equal HEAD^{tree}
 ```
 
 More than one commit, a dirty worktree, or `HEAD` not at `<commit>`: claim and disk disagree, **DRIFT-DETECTED**.
@@ -244,7 +244,7 @@ A PASS row's Evidence quotes its log's `state=` line or an exit status (`.exit` 
 
 ## When to invoke this skill
 
-- **Always**: every ticket of a `/todo` drive, after its builder returns, before it lands or is set COMPLETE
+- **Always**: every builder's ticket of a `/todo` drive, after its builder returns, before it lands or is set COMPLETE
 - **Not** integration gates: no builder commit or worktree; their verdict is the `GATE` line from the [slice-gate-review](../todo/references/execution-templates.md#slice-gate-review) brief
 
 ---

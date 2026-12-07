@@ -18,8 +18,10 @@ def until(what: str, held: Callable[[], object], within: float = SOON) -> None:
     raise AssertionError(f"not within {within:g} s: {what}")
 
 
-def start(task: dict[str, Any], brief: str = "Fix the bug.", harness: str = "devin", **given) -> str | acp.Refusal:
-    return acp.start(task["project"], task["bead"], task["worktree"], brief, harness, **given)
+def start(task: dict[str, Any], brief: str = "Fix the bug.", harness: str = "devin", trust: bool = False,
+          on_change: Callable[[str], None] | None = None, on_alive: Callable[[str], None] | None = None) -> str | acp.Refusal:
+    spec = acp.AgentSpec(task["project"], task["bead"], task["worktree"], harness, acp.Callbacks(on_change, on_alive))
+    return acp.start(spec, brief, trust)
 
 
 def status(task: dict[str, Any]) -> dict[str, Any] | None:

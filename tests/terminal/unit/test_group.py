@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 SPEC = importlib.util.spec_from_file_location('terminal_catalog', ROOT / 'catalog.py')
@@ -17,6 +19,7 @@ SPEC.loader.exec_module(catalog)
 
 
 class GroupRunnerTests(unittest.TestCase):
+    @pytest.mark.slow
     def test_matrix_expands_only_current_registered_suites(self):
         self.assertEqual(catalog.suite_matrix('WezTerm', 'All'), [
             dict(frontend='WezTerm', suite=suite) for suite in ('Native', 'Macros', 'Appearance')])
@@ -77,8 +80,9 @@ if($manifest.runs.Count -ne 3 -or $manifest.runs[1].exit_code -ne 0){throw 'lost
 $result | ConvertTo-Json -Depth 5
 """.replace('__GROUP__', str(ROOT / 'platforms/windows/group.ps1').replace("'", "''"))
             .replace('__REPO__', str(root).replace("'", "''")).replace('__MODE__', mode), encoding='utf-8')
+        # pwsh alone takes ~17 s to start on an ARM64 Pi 400; 30 s left the probe no room to finish.
         run = subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-File', str(script)],
-                             capture_output=True, text=True, timeout=30)
+                             capture_output=True, text=True, timeout=120)
         self.assertEqual(run.returncode, 0, run.stderr)
         return json.loads(run.stdout)
 
@@ -98,6 +102,7 @@ $result | ConvertTo-Json -Depth 5
                       for name in ('report.json', 'review.json', 'case.png')}})
                 self.assertTrue(all(not name.startswith(('/', '..')) for name in archive.namelist()))
 
+    @pytest.mark.slow
     @unittest.skipUnless(shutil.which('pwsh'), 'requires PowerShell for offline orchestration')
     def test_missing_outside_duplicate_and_stale_artifacts_fail_closed(self):
         for mode in ('missing', 'outside', 'duplicate', 'stale'):
@@ -110,6 +115,7 @@ $result | ConvertTo-Json -Depth 5
                 self.assertFalse(manifest['complete'])
                 self.assertTrue(manifest['archive_error'])
 
+    @pytest.mark.slow
     @unittest.skipUnless(shutil.which('pwsh'), 'requires PowerShell for offline orchestration')
     def test_successful_children_produce_zero_exit_and_complete_group(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -118,6 +124,7 @@ $result | ConvertTo-Json -Depth 5
             self.assertTrue(Path(result['archive']).is_file())
 
 
+    @pytest.mark.slow
     @unittest.skipUnless(shutil.which('pwsh'), 'requires PowerShell for offline orchestration')
     def test_zero_exit_and_forged_saved_review_cannot_override_current_review_failure(self):
         with tempfile.TemporaryDirectory() as temp:

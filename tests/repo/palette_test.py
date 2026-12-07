@@ -6,12 +6,16 @@ Every tracked file is scanned except EXEMPT, so a new file with colours cannot s
 until ROLES says which palette roles it uses. A colour shared by two roles (red is also tab.error)
 passes when either is declared.
 The Rex themes are pinned slot by slot: the app imports the files, so nothing else reads them.
+av's pages are in Tokyo Night, which pages.colour_variables alone reads from the palette: no av file
+holds a colour.
 """
 import json
 import re
 import subprocess
 import unittest
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 PALETTE = json.loads((ROOT / "theme/palette.json").read_text(encoding="utf-8"))
@@ -29,6 +33,10 @@ for _name, _hex in PALETTE["latte_ink"].items():
 for _group in ("tab", "tint", "tint_light"):
     for _name, _hex in STATUS[_group].items():
         HEX_ROLES.setdefault(_hex, set()).add(f"{_group}.{_name}")
+for _group, _prefix in (("tokyo_night", "night"), ("tokyo_night_day", "day")):
+    for _name, _hex in PALETTE[_group].items():
+        if not _name.startswith("_"):
+            HEX_ROLES.setdefault(_hex, set()).add(f"{_prefix}.{_name}")
 ANSI = {"base", "blue", "green", "pink", "red", "rosewater", "subtext0", "subtext1", "surface1", "surface2",
         "teal", "text", "yellow"}
 TAB = {"tab.waiting", "tab.error", "tab.done"}
@@ -59,11 +67,11 @@ ROLES = {
     | {f"ink.{n}" for n in ("green", "sky", "teal", "yellow")},
     "wezterm/lib/agent_status.lua": TAB | {"crust", "overlay0"},
     "wezterm/lib/broadcast.lua": {"crust", "red"},
-    "wezterm/notify.sh": TAB | TINT | TINT_LIGHT,
+    "bin/notify-wezterm.sh": TAB | TINT | TINT_LIGHT,
     "wezterm/wsl_bridge.py": TINT | TINT_LIGHT,
     "wsl/theme-dark.conf": TAB | {"base", "blue", "crust", "mantle", "overlay1", "surface1", "surface2", "text"},
     "wsl/theme-light.conf": {f"latte.{n}" for n in ("base", "blue", "mantle", "red", "subtext0", "surface1", "surface2", "text")} | {"ink.green", "ink.yellow"},
-    "wsl/notify.sh": TINT,
+    "bin/notify-tmux.sh": TINT,
     "wezterm/tmux/tmux.conf": TAB | {"crust"},
     "wezterm/tmux/theme-dark.conf": TINT | {"base", "blue", "crust", "mantle", "overlay0", "subtext0", "surface1",
                                             "surface2", "text"},
@@ -98,11 +106,12 @@ def colours(path: str) -> set[str]:
 
 
 def scanned() -> dict[str, set[str]]:
-    """Tracked code files with a colour, minus EXEMPT and tests. zsh/zshrc and the Rex themes have no suffix."""
+    """Tracked code files with a colour, minus EXEMPT and tests. zsh/zshrc and the Rex themes have no suffix,
+    and av's files are scanned whatever theirs is."""
     listed = subprocess.run(["git", "-C", str(ROOT), "ls-files"], capture_output=True, text=True, check=True)
     found = {}
     for path in listed.stdout.splitlines():
-        if path.startswith(EXEMPT) or is_test(path) or not (path.endswith(CODE) or path.startswith(("zsh/", "rex/themes/"))):
+        if path.startswith(EXEMPT) or is_test(path) or not (path.endswith(CODE) or path.startswith(("zsh/", "rex/themes/", "av/"))):
             continue
         try:
             hexes = colours(path)
@@ -126,9 +135,11 @@ def kind_colours(text: str, anchor: str) -> dict[str, str]:
 
 
 class PaletteTests(unittest.TestCase):
+    @pytest.mark.slow
     def test_every_file_with_colours_declares_its_roles(self):
         self.assertEqual(set(scanned()), set(ROLES), "add new colour files to ROLES, or drop stale entries")
 
+    @pytest.mark.slow
     def test_every_colour_is_in_the_palette_in_a_declared_role(self):
         for path, hexes in scanned().items():
             with self.subTest(path=path):
@@ -140,12 +151,14 @@ class PaletteTests(unittest.TestCase):
                 used = set().union(*(HEX_ROLES.get(h, set()) for h in hexes))
                 self.assertEqual(declared - used, set(), f"{path} no longer uses these ROLES entries")
 
+    @pytest.mark.slow
     def test_role_names_exist_in_the_palette(self):
         known = set().union(*HEX_ROLES.values())
         for path, roles in ROLES.items():
             with self.subTest(path=path):
                 self.assertEqual(roles - known, set())
 
+    @pytest.mark.slow
     def test_scan_catches_every_native_format(self):
         self.assertIn("#1e1e2e", colours("iterm2/lib/iterm_profile.py"))
         self.assertIn("#89b4fa", colours("wsl/theme-dark.conf"))
@@ -159,7 +172,7 @@ class PaletteTests(unittest.TestCase):
         self.assertEqual(kind_colours(agent, "KIND_TINT ="), {k: tint[k] for k in kinds})
         self.assertEqual(kind_colours(agent, "KIND_TINT_LIGHT ="), STATUS["tint_light"])
         # notify.sh lists the light tints first, then the dark ones.
-        pairs = re.findall(r"(\w+)\) printf '(#[0-9a-f]{6})' ;;", read("wezterm/notify.sh"))
+        pairs = re.findall(r"(\w+)\) printf '(#[0-9a-f]{6})' ;;", read("bin/notify-wezterm.sh"))
         self.assertEqual(pairs, list(STATUS["tint_light"].items()) + list(tint.items()))
         for mode, want in (("dark", tint), ("light", STATUS["tint_light"])):
             theme = dict(re.findall(r"@th_tint_(\w+) '(#[0-9a-f]{6})'", read(f"wezterm/tmux/theme-{mode}.conf")))
@@ -175,6 +188,7 @@ class PaletteTests(unittest.TestCase):
         badge = dict(re.findall(r"@bar_seg_(\w+) '#\[fg=(#[0-9a-f]{6})", read("wezterm/tmux/tmux.conf")))
         self.assertEqual({k: badge[k] for k in kinds}, {k: tab[k] for k in kinds})
 
+    @pytest.mark.slow
     def test_rex_themes_fill_each_slot_from_the_palette(self):
         role_hex = {role: colour for colour, roles in HEX_ROLES.items() for role in roles}
         slots = [f"palette = {n}=" for n in range(16)] + [f"{key} = " for key in REX_KEYS]
@@ -182,6 +196,7 @@ class PaletteTests(unittest.TestCase):
             want = [slot + role_hex[name] for slot, name in zip(slots, names.split(), strict=True)]
             self.assertEqual(read(path).splitlines(), want, path)
 
+    @pytest.mark.slow
     def test_rex_latte_takes_the_accents_and_cursor_wezterm_sets(self):
         look, latte = read("wezterm/lib/look.lua"), read("rex/themes/catppuccin-latte").splitlines()
         ink = kind_colours(look, "ink = {")
@@ -190,6 +205,13 @@ class PaletteTests(unittest.TestCase):
                 self.assertEqual(latte[n], f"palette = {n}={ink[name]}")
         [(cursor, cursor_text)] = re.findall(r'cursor_fg = "(#[0-9a-f]{6})", "#[0-9a-f]{6}", "(#[0-9a-f]{6})"', look)
         self.assertEqual(latte[18:20], [f"cursor-color = {cursor}", f"cursor-text = {cursor_text}"])
+
+    @pytest.mark.slow
+    def test_av_reads_tokyo_night_through_variables_alone(self):
+        self.assertEqual(set(PALETTE["tokyo_night"]), set(PALETTE["tokyo_night_day"]), "a role has a colour in both themes")
+        # Every av file is scanned, so one holding a colour fails until ROLES declares it, and none may
+        # be: a literal in a page or in the board client is a second palette where a variable is meant.
+        self.assertEqual([path for path in ROLES if path.startswith("av/")], [])
 
 if __name__ == "__main__":
     unittest.main()

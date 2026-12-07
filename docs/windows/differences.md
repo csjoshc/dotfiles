@@ -6,7 +6,7 @@ tags: [windows, parity]
 ## Obsidian plugins
 
 `windows/lib/host.ps1` declares Windows-skipped and Windows-removed plugins.
-The shared vault engine in `utils/lib/vaults.sh` receives those lists through `BOOTSTRAP_SKIP_PLUGINS` and `BOOTSTRAP_REMOVE_PLUGINS`.
+The shared vault engine in `lib/shell/vaults.sh` receives those lists through `BOOTSTRAP_SKIP_PLUGINS` and `BOOTSTRAP_REMOVE_PLUGINS`.
 Skipped ids remain per-vault; removed ids are pruned from the enabled list by the engine.
 The engine's default skips only `obsidian-excalidraw-plugin`, so Mac behavior is unchanged.
 Because the Importer plugin is removed from Windows vaults, its `minAppVersion: 1.13.0` does not raise the compatibility floor; Obsidian 1.12.7+ suffices unless another shared plugin demands more.

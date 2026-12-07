@@ -1,5 +1,18 @@
 # Architecture decisions
 
+## Contents
+
+- API Pattern
+- Authentication & Authorization
+- Data Layer
+- Testing Strategy
+- Code Organization
+- File Size Limits
+- Fractal module layout (optional, library-style units)
+- Module support set (when co-locating)
+- Error handling (pass-through)
+- Optional exported-function shape
+
 ## API Pattern
 - **Default:** REST with JSON responses
 - **Endpoint structure:** `/api/{domain}/{action}` or `/api/{resource}/{id}`
@@ -34,6 +47,12 @@ Prove preservation and failure detection with independent evidence: expected res
 Reuse effective checks; for consequential behavior, show that a representative scenario or targeted mutation detects a plausible failure.
 Preservation checks may pass on both versions; test count and mutant kill rate are not substitutes for this evidence.
 Keep unique coverage; expensive tests get a cost tier, not deletion merely for speed.
+A gate that finds no entries fails closed unless empty is its documented contract.
+Every new gate ships a planted-violation refusal test.
+An empty scan is absence of evidence, not evidence of absence, until that test proves the gate can fail.
+Stubs dispatch on the same inputs as the real dependency (argv, platform, env).
+Every branch a PR claims needs a planted case on both sides (present/absent, refuse/pass).
+A test that cannot fail when its branch is deleted does not pin it; mutation-check it before committing when cheap.
 
 ## Code Organization
 

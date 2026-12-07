@@ -9,8 +9,8 @@ For installation and Paseo startup, see [native Linux setup](docs/linux-native.m
 Two or three agent sessions can share the Pi when most are idle or doing light work.
 Allow one heavy job across the host, including jobs launched by subagents or left running after disconnect.
 Agents should check the shared job list before starting a build and use the same host-wide queue for heavy jobs.
-Use `~/dotfiles/skills/shared/scripts/longrun.sh status` to inspect jobs.
-Run `~/dotfiles/skills/shared/scripts/longrun.sh` by its checkout path because it is outside the Pi shell's PATH.
+Use `~/dotfiles/lib/tools/longrun.sh status` to inspect jobs.
+Run `~/dotfiles/lib/tools/longrun.sh` by its checkout path because it is outside the Pi shell's PATH.
 
 Start every Pi heavy job with `--serial ubuntu-heavy:1` as the same login user.
 The single-slot queue waits in the kernel and serves queued jobs in arrival order on the Pi.
@@ -22,7 +22,7 @@ Running longrun itself under sudo opens a separate root queue.
 If sudo needs a password, `-n` fails immediately.
 
 ```sh
-lr=~/dotfiles/skills/shared/scripts/longrun.sh
+lr=~/dotfiles/lib/tools/longrun.sh
 "$lr" start privileged-job --serial ubuntu-heavy:1 -- sudo -n sleep 8
 ```
 
@@ -38,10 +38,13 @@ After work completes, clean up your own disposable build output once no job is u
 - Prefer a larger host when the build cannot fit with headroom for SSH, Tailscale, and Paseo.
   On a 4 GiB host, treat less than 2 GiB available RAM or a root filesystem at 80% as a reason to investigate before starting.
 
+`tests/run.sh` does the same for itself on a Linux host under 6 GiB of RAM: it runs the suites one at a time inside a user scope capped at what the login user's slice has left, less 128 MiB reserved for the agents' own growth, because seven suites at once filled the Pi's slice and the kernel killed an agent, then Paseo.
+A test worker killed at that cap fails the run; the agents keep their memory.
+
 Run the build in the shared queue and a named, memory-limited user scope.
 
 ```sh
-lr=~/dotfiles/skills/shared/scripts/longrun.sh
+lr=~/dotfiles/lib/tools/longrun.sh
 "$lr" start project-build --serial ubuntu-heavy:1 -- \
   systemd-run --user --scope --unit=project-build -p MemoryHigh=256M -p MemoryMax=256M -- make -j1
 ```
@@ -56,7 +59,7 @@ Replace `/path/to/build.log` with the log path printed by the start command.
 Wait for the result, inspect the queue, or stop the job as needed.
 
 ```sh
-lr=~/dotfiles/skills/shared/scripts/longrun.sh
+lr=~/dotfiles/lib/tools/longrun.sh
 "$lr" wait /path/to/build.log
 "$lr" status
 "$lr" stop /path/to/build.log

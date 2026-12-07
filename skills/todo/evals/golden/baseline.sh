@@ -4,7 +4,7 @@ set -euo pipefail
 skills=$(cd "$(dirname "$0")/../../.." && pwd)
 run=$(cd "${1:?usage: baseline.sh RUN_DIRECTORY}" && pwd)
 test -f "$run/run.json"
-longrun="$skills/shared/scripts/longrun.sh"
+longrun="$skills/../lib/tools/longrun.sh"  # link-ok: base package owns the repository tooling
 for case in digest recovery; do
   repo="$run/$case"
   feature="$repo/.worktrees/$case-feature"

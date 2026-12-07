@@ -1,0 +1,245 @@
+"""The edit routes of a markdown doc's page: its source, a save of one block, and the `doc` event.
+
+A doc page's URL can write its file. The shell handler lets a request in (shell.py: the page's signed id,
+its host, and that the page's own shell made it); here the file is the one the page's row names, never
+one a request names, and it is read and written through edit.py alone.
+"""
+
+from __future__ import annotations
+
+import re
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+from avlib import core, deliver, edit, registry, render, subjects
+from avlib.routes import riddle, riddle_sent
+
+# A save's `lines` ("<n>" or "<n>-<m>", counted from 1, nine digits at most) and its `rev`, as edit.py reads
+# them: checked here too, so a body edit.py would refuse is refused before the file is looked at.
+_SPAN = re.compile(r"([1-9][0-9]{0,8})(?:-([1-9][0-9]{0,8}))?")
+_REV = re.compile(r"[0-9a-fA-F]{64}")
+
+# The revision of the render each page was last sent, by page id, while this process runs: "" for a render
+# that is of no revision. `_SENDING` guards `_SENT` and per-page sequence numbers alone — never the
+# render itself — so rendering one doc never blocks saving or publishing another, and a slower render
+# that finishes after a newer publish for the same page never overwrites it.
+_SENT: dict[str, str] = {}
+_STARTED: dict[str, int] = {}
+_SENT_SEQ: dict[str, int] = {}
+_SENDING = threading.Lock()
+
+# What each save's id was answered, by file, while this process runs (#538): a post whose answer never
+# reached the page is sent again as it was, and its id answers the first result instead of writing again.
+# An id is kept for a short window, and a file keeps a bounded count of them.
+_SAVED: dict[Path, dict[str, tuple[float, dict[str, Any] | core.Refused]]] = {}
+_IDS = threading.Lock()
+_ID_HELD = 300.0  # seconds a save's answer is remembered
+_ID_KEPT = 128  # per file
+_PAGES_KEPT = 4096  # page ids whose render and sequence are remembered
+_FILES_KEPT = 1024  # paths whose save answers are remembered
+
+
+def _trim(mapping: dict[str, Any], keep: int, served: set[str]) -> None:
+    """Drop the ids of pages av no longer serves, then the oldest, until `keep` are left: a page id
+    outlives its page in a long run, and a dict of them must not."""
+    if len(mapping) <= keep:
+        return
+    for page_id in list(mapping):
+        if len(mapping) <= keep:
+            return
+        if page_id not in served:
+            del mapping[page_id]
+    for page_id in list(mapping)[: len(mapping) - keep]:
+        del mapping[page_id]
+
+
+def _doc(row: str) -> Path:
+    """The file a doc page's row names. Raises ValueError for a page of any other kind: an HTML page, a
+    board, a diff or an app has no source to edit."""
+    subject = subjects.read(row)
+    if not isinstance(subject, subjects.File) or render.kind_of(Path(subject.path)) != "doc":
+        raise core.Refused("only a markdown doc is edited from its page")
+    return Path(subject.path)
+
+
+def source(row: str) -> dict[str, Any]:
+    """What `GET source` answers for the row of a doc page: the file's canonical path, and its text, its
+    revision, whether it may be edited and why not, all from one read. Refuses 404 for a row that is
+    no markdown doc: the page has no such route."""
+    try:
+        path = _doc(row)
+    except core.Refused as e:
+        raise core.Refused(str(e), status=404) from e
+    return {"path": str(path), **edit.read(path)}
+
+
+def _block(body: dict[str, Any]) -> tuple[str, str, str, str]:
+    """(lines, was, text, rev) of a save's body, each a string of the shape edit.put_block takes. Raises
+    core.Refused for any other body, in words the page shows after "Not saved:"."""
+    for name in ("lines", "was", "text", "rev"):
+        if not isinstance(body.get(name), str):
+            raise core.Refused(f"a save needs {name} as text")
+    lines, was, text, rev = body["lines"], body["was"], body["text"], body["rev"]
+    span = _SPAN.fullmatch(lines)
+    if not span or int(span[2] or span[1]) < int(span[1]):
+        raise core.Refused("lines must name one line or a span of lines, as 6 or 6-7")
+    if not was and span[2] not in (None, span[1]):
+        raise core.Refused("a save with no old text adds its text before one line, and lines names a span")
+    if not _REV.fullmatch(rev):
+        raise core.Refused("rev must be the revision the page drew, in 64 hex digits")
+    try:
+        for sent in (was, text):
+            sent.encode()
+    except UnicodeEncodeError:
+        raise core.Refused("the text holds a character no file can hold") from None
+    # edit._lines raises a plain ValueError for these, which the shared handler now answers 500.
+    if any("\r" in sent or sent.startswith("\ufeff") for sent in (was, text)):
+        raise core.Refused("the text must end its lines in LF alone and not start with U+FEFF")
+    return lines, was, text, rev
+
+
+def save(row: str, body: dict[str, Any]) -> dict[str, Any]:
+    """`POST save`: put one block of the doc that the page's row names, and answer what edit.put_block
+    answers, unchanged. The body is {lines, was, text, rev}, with an empty `was` and one line number to
+    add text before that line; it may carry `id`, which the page made for this save: a repeat of one the
+    route answered is answered that answer again, without writing. Nothing else in it is read, and
+    nothing in it names the file. Raises
+    core.Refused, before the file is looked at, for a row that is no markdown doc and for a malformed body.
+    The answer does not wait on the open pages: a publish that fails is the watcher's to make again."""
+    path = _doc(row)
+    block = _block(body)
+    sent = body.get("id")
+    if sent is not None and not isinstance(sent, str):
+        raise core.Refused("a save's id, when it carries one, is text")
+    answered = _remembered(path, sent)
+    if answered is not None:
+        return answered
+    result: dict[str, Any] | core.Refused
+    try:
+        answer = edit.put_block(path, *block)
+        try:
+            _publish([page_id for page_id, held in registry.load_pages().items() if held == row], path)
+        except (OSError, UnicodeDecodeError):
+            # A file that is gone, is a folder now or is not UTF-8 has no render. Its pages are sent
+            # nothing, and the answer, which says so, still reaches the page that saved.
+            pass
+        except Exception as error:  # whatever it is, the file is as the answer says, and the watcher publishes it
+            print(f"av: the pages of {path} were not sent it after a save: {error!r}", flush=True)
+        if answer["ok"] is not True:
+            raise core.Refused(answer["said"], changed=answer["changed"])
+        result = answer
+    except core.Refused as refused:
+        result = refused
+    _keep(path, sent, result)
+    if isinstance(result, core.Refused):
+        raise result
+    return result
+
+
+def _remembered(path: Path, sent: str | None) -> dict[str, Any] | None:
+    """The answer a save under the id `sent` was given before, or None when there is none. A first
+    result that was a refusal is raised again, as it was."""
+    if sent is None:
+        return None
+    with _IDS:
+        remembered = _SAVED.get(path, {}).get(sent)
+    if remembered is None:
+        return None
+    result = remembered[1]
+    if isinstance(result, core.Refused):
+        raise result
+    return dict(result)
+
+
+def _keep(path: Path, sent: str | None, result: dict[str, Any] | core.Refused) -> None:
+    """Remember what a save under the id `sent` was answered, dropping what the window let go."""
+    if sent is None:
+        return
+    now = time.monotonic()
+    with _IDS:
+        kept = _SAVED.setdefault(path, {})
+        for old_id in [i for i, (at, _) in kept.items() if now - at > _ID_HELD]:
+            del kept[old_id]
+        kept[sent] = (now, result)
+        while len(kept) > _ID_KEPT:
+            del kept[next(iter(kept))]
+        if len(_SAVED) > _FILES_KEPT:
+            for old in [p for p, answers in _SAVED.items() if p != path and not answers]:
+                del _SAVED[old]
+            for old in list(_SAVED):
+                if len(_SAVED) <= _FILES_KEPT:
+                    break
+                if old != path:
+                    del _SAVED[old]
+
+
+def drawn(path: Path) -> tuple[dict[str, Any], str]:
+    """What a `doc` event holds, and the revision its render is of. The event holds the doc's render, and
+    its text, its revision, whether it may be edited and why not. The render reads the file itself, so the
+    file is read before and after it, and the render is of a revision when both reads have that one. A file
+    written at every try is not waited out: the third render is answered with the read that followed it,
+    and is of no revision, "", as is the render of a doc that has none. Raises what the render raises."""
+    read = edit.read(path)
+    for _ in range(3):
+        before = read
+        html = render.render_markdown(path)
+        read = edit.read(path)
+        if read["rev"] == before["rev"]:
+            return {"html": html, **read}, read["rev"]
+    return {"html": html, **read}, ""
+
+
+def _deliver_riddle(page_ids: list[str], seqs: dict[str, int], event: dict[str, Any]) -> None:
+    served = set(registry.load_pages())
+    with _SENDING:
+        for page_id in page_ids:
+            if seqs[page_id] < _SENT_SEQ.get(page_id, 0):
+                continue
+            _SENT.pop(page_id, None)
+            _SENT_SEQ[page_id] = seqs[page_id]
+            deliver.publish(core.sign(page_id), "doc", event)
+        _trim(_SENT, _PAGES_KEPT, served)
+        _trim(_SENT_SEQ, _PAGES_KEPT, served)
+
+
+def _publish(page_ids: list[str], path: Path) -> None:
+    """Render `path` once outside `_SENDING` and deliver one `doc` event to each page in `page_ids`
+    that has not already been sent this revision (or a newer publish)."""
+    if not page_ids:
+        return
+    served = set(registry.load_pages())
+    with _SENDING:
+        seqs: dict[str, int] = {}
+        for page_id in page_ids:
+            seq = _STARTED.get(page_id, 0) + 1
+            _STARTED[page_id] = seq
+            seqs[page_id] = seq
+        _trim(_STARTED, _PAGES_KEPT, served)
+    raw = path.read_bytes()
+    if riddle_sent.layout(raw) == "riddle" and riddle.tell_doc_event(
+        path, lambda event: _deliver_riddle(page_ids, seqs, event), raw=raw
+    ):
+        return
+    shown, rendered = drawn(path)
+    event = {**shown, "layout": "plain"}
+    with _SENDING:
+        for page_id in page_ids:
+            if seqs[page_id] < _SENT_SEQ.get(page_id, 0):
+                continue
+            _SENT_SEQ[page_id] = seqs[page_id]
+            if not rendered or _SENT.get(page_id) != rendered:
+                _SENT[page_id] = rendered
+                deliver.publish(core.sign(page_id), "doc", event)
+        _trim(_SENT, _PAGES_KEPT, served)
+        _trim(_SENT_SEQ, _PAGES_KEPT, served)
+
+
+def publish(page_id: str, path: Path) -> None:
+    """Send a page one `doc` event for the doc at `path`, unless it was last sent the render of the revision
+    the file has now: a save's route and the watcher both call this for one write, and a file's time can
+    change with its bytes as they were. A render that is of no revision is sent at every call: nothing says
+    that the page has it, so a doc with no revision is drawn at each change the watcher sees, and a render
+    that never settled is made again at the next."""
+    _publish([page_id], path)

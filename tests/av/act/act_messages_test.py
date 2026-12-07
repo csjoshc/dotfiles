@@ -9,8 +9,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from act_support import URL, Agents, Host, Tracker, git, meta, shown
+from act_support import URL, Agents, Host, Tracker, meta, shown
 from avlib import acp, act, board, core, deliver, registry, threads
+from avlib import tracker as avlib_tracker
+from fake_bd import answer_writes
+from git_support import git, kept_to
 
 
 def test_allow_and_deny_answer_the_open_request(tracker: Tracker, agents: Agents):
@@ -39,6 +42,7 @@ def test_a_permission_asked_once_the_pull_is_open_is_still_answered(tracker: Tra
 
     assert answer.done and agents.answers(bead) == [{"outcome": {"outcome": "selected", "optionId": "yes"}}]
     assert shown(tracker.project, bead) == "in_review"
+
 
 
 def test_a_stale_or_foreign_request_id_answers_nothing(tracker: Tracker, agents: Agents):
@@ -72,6 +76,7 @@ def test_a_stale_or_foreign_request_id_answers_nothing(tracker: Tracker, agents:
     assert agents.answers(other) == [] and agents.status(other)["request"] == theirs
 
 
+
 # Reply and View changes. A Reply is page text: it reaches the task's agent only as a chat request filed on the
 # task's subject, the path a comment takes, and a Stopped task's agent is resumed for it.
 
@@ -99,6 +104,7 @@ def test_a_reply_reaches_its_tasks_session_and_no_other(tracker: Tracker, host: 
     assert host.agent(other)["texts"] == briefs[other]
 
 
+
 def test_a_reply_outside_the_states_that_offer_it_files_nothing(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
     ready, held, done, asks = (tracker.bd.create(title) for title in ("ready", "held", "done", "asks"))
     assert tracker.bd.run(f"bd update {held} --claim") == 0
@@ -116,6 +122,7 @@ def test_a_reply_outside_the_states_that_offer_it_files_nothing(tracker: Tracker
             act.reply(tracker.project, bead, "Go on.")
         assert filed(tracker.project, bead) == [], bead
     assert host.agent(asks)["texts"] == sent
+
 
 
 def test_a_reply_to_a_stopped_task_resumes_its_session_with_the_reply(tracker: Tracker, agents: Agents):
@@ -140,8 +147,9 @@ def test_a_reply_to_a_stopped_task_resumes_its_session_with_the_reply(tracker: T
     fake.release()
 
 
-# act.press._run as it is, before a fixture replaces it: View changes reads a real repository's diff.
-_REAL_RUN = act.press._run
+
+# act.press.call as it is, before a fixture replaces it: View changes reads a real repository's diff.
+_REAL_RUN = act.press.call
 
 
 def files_of(tree: Path) -> dict[str, bytes]:
@@ -153,6 +161,7 @@ def test_view_changes_shows_the_live_diff_bound_to_the_tasks_agent(tracker: Trac
     bead = tracker.bd.create("one task")
     assert act.step(tracker.project, "start", bead).done
     worktree = Path(meta(tracker, bead)["av_worktree"])
+    kept_to(worktree, monkeypatch)  # a fresh HOME leaves git no author to commit with
     # The task's worktree as runs makes one, on its branch cut from origin's main: one change committed, one not.
     git(worktree, "init", "--quiet", "-b", f"task/{bead}")
     (worktree / "parser.py").write_text("def parse():\n    return 'old parser'\n")
@@ -164,7 +173,7 @@ def test_view_changes_shows_the_live_diff_bound_to_the_tasks_agent(tracker: Trac
     git(worktree, "commit", "--quiet", "-am", "the agent's commit")
     (worktree / "cli.py").write_text("def main():\n    return 'uncommitted cli'\n")
     before, status = files_of(worktree), git(worktree, "status", "--porcelain", "--ignored")
-    monkeypatch.setattr(act.press, "_run", _REAL_RUN)
+    monkeypatch.setattr(act.press, "call", _REAL_RUN)
 
     answer = act.view_changes(tracker.project, bead)
 
@@ -179,6 +188,7 @@ def test_view_changes_shows_the_live_diff_bound_to_the_tasks_agent(tracker: Trac
     assert registry.bound(deliver.canonical(str(page))) == registry.bound(board.task_subject(tracker.project, bead))
     # Nothing was written in the worktree: a file there under .agent-local/ would keep it at a teardown.
     assert files_of(worktree) == before and git(worktree, "status", "--porcelain", "--ignored") == status
+
 
 
 # New task: the one press whose page text reaches a call, as the values of bd create's options.
@@ -204,6 +214,7 @@ def test_new_task_lands_in_ready_with_its_title_and_details(tracker: Tracker, ho
     assert shown(tracker.project, bead["id"]) == "ready"
 
 
+
 def test_new_task_keeps_a_chosen_harness_for_its_start(tracker: Tracker, host: Host):
     chosen = act.create(tracker.project, "with omp", "", "g-omp")["bead"]
     plain = act.create(tracker.project, "with the default", "", "")["bead"]
@@ -217,6 +228,7 @@ def test_new_task_keeps_a_chosen_harness_for_its_start(tracker: Tracker, host: H
     assert act.start_plan(tracker.project, plain)["chosen"] == "codex"
 
 
+
 @pytest.mark.parametrize("title", ["-rf", "--help", "--status=closed"])
 def test_a_title_that_looks_like_a_flag_is_only_a_title(tracker: Tracker, host: Host, title: str):
     other = tracker.bd.create("already there")
@@ -227,6 +239,7 @@ def test_a_title_that_looks_like_a_flag_is_only_a_title(tracker: Tracker, host: 
     bead = made(tracker, before)
     assert answer["done"] and (bead["title"], bead["description"], bead["status"]) == (title, "plain details", "open")
     assert "metadata" not in bead and tracker.bd.beads[other] == kept
+
 
 
 def test_a_title_or_details_outside_the_rules_create_nothing(tracker: Tracker, host: Host):
@@ -252,7 +265,8 @@ def test_a_title_or_details_outside_the_rules_create_nothing(tracker: Tracker, h
     assert answer["done"] and tracker.bd.beads[answer["bead"]]["title"] == "x" * 200
 
 
-REAL_BD, REAL_RUN = act.press._bd, act.press._run  # bd's own runner and the process it starts, before a fixture replaces them
+
+REAL_BD, REAL_RUN = avlib_tracker.run, act.press.call  # bd's own runner and the process it starts, before a fixture replaces them
 
 
 def test_new_task_reaches_bd_as_argv_never_through_a_shell(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
@@ -260,10 +274,10 @@ def test_new_task_reaches_bd_as_argv_never_through_a_shell(tracker: Tracker, hos
 
     def run(argv: Any, **options: Any) -> subprocess.CompletedProcess:
         started.append((argv, options))
-        return subprocess.CompletedProcess(argv, 0, "t-9\n", "")
+        return subprocess.CompletedProcess(argv, 0, b"t-9\n", b"")
 
-    monkeypatch.setattr(act.press, "_bd", REAL_BD)
-    monkeypatch.setattr(act.press, "_run", REAL_RUN)
+    answer_writes(monkeypatch, REAL_BD)
+    monkeypatch.setattr(act.press, "call", REAL_RUN)
     monkeypatch.setattr(subprocess, "run", run)
     title, details = "a; rm -rf ~ && $(echo hi) `id`", "two words\n'quoted' \"and\" $HOME | cat"
 
@@ -274,6 +288,7 @@ def test_new_task_reaches_bd_as_argv_never_through_a_shell(tracker: Tracker, hos
     assert argv[argv.index("--title") + 1] == title and argv[argv.index("--description") + 1] == details
     assert json.loads(argv[argv.index("--metadata") + 1]) == {"av_harness": "g-omp"}
     assert options["cwd"] == tracker.project and answer["done"] and answer["bead"] == "t-9"
+
 
 
 def test_a_create_bd_cannot_answer_is_an_answer(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
@@ -293,7 +308,7 @@ def test_a_create_bd_cannot_answer_is_an_answer(tracker: Tracker, host: Host, mo
 
     said: dict[str, str] = {}
     for runner in (refuses, missing, slow, silent):
-        monkeypatch.setattr(act.press, "_bd", runner)
+        answer_writes(monkeypatch, runner)
         answer = act.create(tracker.project, "a task", "details")
         assert not answer["done"] and answer["bead"] == "", runner.__name__
         said[runner.__name__] = answer["said"]
@@ -302,6 +317,7 @@ def test_a_create_bd_cannot_answer_is_an_answer(tracker: Tracker, host: Host, mo
     assert said["slow"] == f"Nothing created: bd did not answer within {act.TIMEOUT} seconds"
     assert said["silent"].startswith("bd printed no bead id ('Created issue')")
     assert tracker.bd.beads == before
+
 
 
 # Every test of this module starts no process but the one that reads a real repository (its diff).

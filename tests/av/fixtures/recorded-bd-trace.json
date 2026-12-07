@@ -1135,6 +1135,155 @@
   "made": {}
  },
  {
+  "call": "history a --json",
+  "status": 0,
+  "beads": {
+   "a": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "b": [
+    "in_progress",
+    true,
+    true,
+    false
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {
+   "a": "done"
+  },
+  "made": {},
+  "prints": [
+   {
+    "id": "a",
+    "title": "a",
+    "notes": "half way",
+    "status": "closed",
+    "priority": 2,
+    "issue_type": "task",
+    "assignee": "tester",
+    "close_reason": "done"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "notes": "half way",
+    "status": "open",
+    "priority": 2,
+    "issue_type": "task",
+    "assignee": "tester"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "notes": "half way",
+    "status": "closed",
+    "priority": 2,
+    "issue_type": "task",
+    "assignee": "tester",
+    "close_reason": "Closed"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "notes": "half way",
+    "status": "in_progress",
+    "priority": 2,
+    "issue_type": "task",
+    "assignee": "tester"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "notes": "half way",
+    "status": "open",
+    "priority": 2,
+    "issue_type": "task"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "notes": "half way",
+    "status": "deferred",
+    "priority": 2,
+    "issue_type": "task"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "notes": "half way",
+    "status": "open",
+    "priority": 2,
+    "issue_type": "task"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "notes": "half way",
+    "status": "in_progress",
+    "priority": 2,
+    "issue_type": "task",
+    "assignee": "tester"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "status": "in_progress",
+    "priority": 2,
+    "issue_type": "task",
+    "assignee": "tester"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "status": "open",
+    "priority": 2,
+    "issue_type": "task"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "status": "in_progress",
+    "priority": 2,
+    "issue_type": "task",
+    "assignee": "someone"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "status": "open",
+    "priority": 2,
+    "issue_type": "task"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "status": "in_progress",
+    "priority": 2,
+    "issue_type": "task"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "status": "open",
+    "priority": 2,
+    "issue_type": "task"
+   }
+  ]
+ },
+ {
   "call": "undefer a",
   "status": 0,
   "beads": {
@@ -1260,6 +1409,89 @@
    "b": "done"
   },
   "made": {}
+ },
+ {
+  "call": "history b --json",
+  "status": 0,
+  "beads": {
+   "a": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "epic"
+  ],
+  "metadata": {},
+  "reasons": {
+   "a": "done",
+   "b": "done"
+  },
+  "made": {},
+  "prints": [
+   {
+    "id": "b",
+    "title": "b",
+    "status": "closed",
+    "priority": 2,
+    "issue_type": "task",
+    "assignee": "tester",
+    "close_reason": "done"
+   },
+   {
+    "id": "b",
+    "title": "b",
+    "status": "in_progress",
+    "priority": 2,
+    "issue_type": "task",
+    "assignee": "tester"
+   },
+   {
+    "id": "b",
+    "title": "b",
+    "status": "open",
+    "priority": 2,
+    "issue_type": "task",
+    "assignee": "tester"
+   },
+   {
+    "id": "b",
+    "title": "b",
+    "status": "deferred",
+    "priority": 2,
+    "issue_type": "task",
+    "assignee": "tester"
+   },
+   {
+    "id": "b",
+    "title": "b",
+    "status": "in_progress",
+    "priority": 2,
+    "issue_type": "task",
+    "assignee": "tester"
+   },
+   {
+    "id": "b",
+    "title": "b",
+    "status": "open",
+    "priority": 2,
+    "issue_type": "task"
+   }
+  ]
  },
  {
   "call": "close epic --reason all children closed",
@@ -2394,6 +2626,293 @@
   "made": {}
  },
  {
+  "call": "history a --json",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  },
+  "made": {},
+  "prints": [
+   {
+    "id": "a",
+    "title": "a",
+    "notes": "half way",
+    "status": "open",
+    "priority": 2,
+    "issue_type": "task"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "notes": "half way",
+    "status": "closed",
+    "priority": 2,
+    "issue_type": "task",
+    "close_reason": "Cancelled from the board"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "notes": "half way",
+    "status": "open",
+    "priority": 2,
+    "issue_type": "task"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "notes": "half way",
+    "status": "in_progress",
+    "priority": 2,
+    "issue_type": "task"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "notes": "half way",
+    "status": "open",
+    "priority": 2,
+    "issue_type": "task"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "notes": "half way",
+    "status": "in_progress",
+    "priority": 2,
+    "issue_type": "task",
+    "assignee": "tester"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "notes": "half way",
+    "status": "deferred",
+    "priority": 2,
+    "issue_type": "task",
+    "assignee": "tester"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "notes": "half way",
+    "status": "in_progress",
+    "priority": 2,
+    "issue_type": "task",
+    "assignee": "tester"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "notes": "half way",
+    "status": "closed",
+    "priority": 2,
+    "issue_type": "task",
+    "assignee": "tester",
+    "close_reason": "done"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "notes": "half way",
+    "status": "deferred",
+    "priority": 2,
+    "issue_type": "task",
+    "assignee": "tester"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "notes": "half way",
+    "status": "closed",
+    "priority": 2,
+    "issue_type": "task",
+    "assignee": "tester",
+    "close_reason": "done"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "notes": "half way",
+    "status": "open",
+    "priority": 2,
+    "issue_type": "task",
+    "assignee": "tester"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "notes": "half way",
+    "status": "closed",
+    "priority": 2,
+    "issue_type": "task",
+    "assignee": "tester",
+    "close_reason": "Closed"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "notes": "half way",
+    "status": "in_progress",
+    "priority": 2,
+    "issue_type": "task",
+    "assignee": "tester"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "notes": "half way",
+    "status": "open",
+    "priority": 2,
+    "issue_type": "task"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "notes": "half way",
+    "status": "deferred",
+    "priority": 2,
+    "issue_type": "task"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "notes": "half way",
+    "status": "open",
+    "priority": 2,
+    "issue_type": "task"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "notes": "half way",
+    "status": "in_progress",
+    "priority": 2,
+    "issue_type": "task",
+    "assignee": "tester"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "status": "in_progress",
+    "priority": 2,
+    "issue_type": "task",
+    "assignee": "tester"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "status": "open",
+    "priority": 2,
+    "issue_type": "task"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "status": "in_progress",
+    "priority": 2,
+    "issue_type": "task",
+    "assignee": "someone"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "status": "open",
+    "priority": 2,
+    "issue_type": "task"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "status": "in_progress",
+    "priority": 2,
+    "issue_type": "task"
+   },
+   {
+    "id": "a",
+    "title": "a",
+    "status": "open",
+    "priority": 2,
+    "issue_type": "task"
+   }
+  ]
+ },
+ {
+  "call": "history nobody --json",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  },
+  "made": {},
+  "prints": null
+ },
+ {
   "call": "create --title -rf --description two words --silent",
   "status": 0,
   "beads": {
@@ -2443,7 +2962,8 @@
    "made -rf": [
     "two words",
     "task",
-    2
+    2,
+    null
    ]
   },
   "prints": "its id"
@@ -2505,12 +3025,14 @@
    "made --help": [
     null,
     "task",
-    2
+    2,
+    null
    ],
    "made -rf": [
     "two words",
     "task",
-    2
+    2,
+    null
    ]
   },
   "prints": "its id"
@@ -2579,17 +3101,20 @@
    "made --help": [
     null,
     "task",
-    2
+    2,
+    null
    ],
    "made --status=closed": [
     "d",
     "task",
-    2
+    2,
+    null
    ],
    "made -rf": [
     "two words",
     "task",
-    2
+    2,
+    null
    ]
   },
   "prints": "its id"
@@ -2668,24 +3193,250 @@
    "made --help": [
     null,
     "task",
-    2
+    2,
+    null
    ],
    "made --status=closed": [
     "d",
     "task",
-    2
+    2,
+    null
    ],
    "made -rf": [
     "two words",
     "task",
-    2
+    2,
+    null
    ],
    "made chosen": [
     "d",
     "task",
-    2
+    2,
+    null
    ]
   },
   "prints": "its id"
+ },
+ {
+  "call": "create --title under --description d --silent --parent epic",
+  "status": 0,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "made --help": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "made --status=closed": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "made -rf": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "made chosen": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "made under": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic",
+   "made --help",
+   "made --status=closed",
+   "made -rf",
+   "made chosen",
+   "made under"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   },
+   "made chosen": {
+    "av_harness": "omp"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  },
+  "made": {
+   "made --help": [
+    null,
+    "task",
+    2,
+    null
+   ],
+   "made --status=closed": [
+    "d",
+    "task",
+    2,
+    null
+   ],
+   "made -rf": [
+    "two words",
+    "task",
+    2,
+    null
+   ],
+   "made chosen": [
+    "d",
+    "task",
+    2,
+    null
+   ],
+   "made under": [
+    "d",
+    "task",
+    2,
+    "epic"
+   ]
+  },
+  "prints": "its id"
+ },
+ {
+  "call": "create --title orphan --description d --silent --parent t-999",
+  "status": 1,
+  "beads": {
+   "a": [
+    "open",
+    false,
+    true,
+    false
+   ],
+   "b": [
+    "closed",
+    true,
+    true,
+    true
+   ],
+   "epic": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "made --help": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "made --status=closed": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "made -rf": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "made chosen": [
+    "open",
+    false,
+    false,
+    false
+   ],
+   "made under": [
+    "open",
+    false,
+    false,
+    false
+   ]
+  },
+  "ready": [
+   "a",
+   "epic",
+   "made --help",
+   "made --status=closed",
+   "made -rf",
+   "made chosen",
+   "made under"
+  ],
+  "metadata": {
+   "a": {
+    "av_base": "main",
+    "av_branch": "task/a",
+    "av_harness": true,
+    "av_worktree": "01",
+    "todo_touched": "2026-11-18T10:00:00Z"
+   },
+   "made chosen": {
+    "av_harness": "omp"
+   }
+  },
+  "reasons": {
+   "b": "done"
+  },
+  "made": {
+   "made --help": [
+    null,
+    "task",
+    2,
+    null
+   ],
+   "made --status=closed": [
+    "d",
+    "task",
+    2,
+    null
+   ],
+   "made -rf": [
+    "two words",
+    "task",
+    2,
+    null
+   ],
+   "made chosen": [
+    "d",
+    "task",
+    2,
+    null
+   ],
+   "made under": [
+    "d",
+    "task",
+    2,
+    "epic"
+   ]
+  },
+  "prints": "Error: parent issue t-999 not found\n"
  }
 ]

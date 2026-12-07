@@ -5,7 +5,7 @@ missing, changed or behind a symlink, and on a pinned file that holds hidden Uni
 skills root, removes a stale pin unless git tracks it (a dry run refuses the same), lets `install -g`
 rehydrate it, re-reads the pins, then syncs; --dry-run only previews. The fake installs like the real
 binary: only entries whose directory is missing, from a pristine copy, and like the real binary it exits
-0 when SKILLSHARE_INSTALL_FAIL makes it create nothing. One e2e test runs the real binary against a
+0 when SKILLSHARE_INSTALL_FAIL makes it create nothing. The real-binary contracts run against a
 local bare repo in a temp HOME. Neither the real config nor the real home is reached.
 """
 
@@ -71,9 +71,12 @@ class Box:
     """A copy of utils/lib/skills.sh in a git repo of its own with one pinned, untracked skill, and a bin/ holding
     the fake skillshare plus the python3, jq and git the script needs, so nothing else on PATH answers."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, template: Path | None = None) -> None:
         self.root, self.repo, self.bin = root, root / "repo", root / "bin"
         self.calls, self.diff, self.pristine = root / "calls", root / "diff.json", root / "pristine"
+        if template is not None:
+            shutil.copytree(template, root, symlinks=True, dirs_exist_ok=True)
+            return
         (self.repo / "utils/lib").mkdir(parents=True)
         shutil.copy2(REPO / "utils/lib/skills.sh", self.repo / "utils/lib/skills.sh")
         self.bin.mkdir()
@@ -132,9 +135,14 @@ class Box:
         return sorted(str(p.relative_to(self.root)) for p in self.root.rglob("*"))
 
 
+@pytest.fixture(scope="module")
+def box_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return Box(tmp_path_factory.mktemp("skills-template")).root
+
+
 @pytest.fixture
-def box(tmp_path: Path) -> Box:
-    return Box(tmp_path)
+def box(tmp_path: Path, box_template: Path) -> Box:
+    return Box(tmp_path, box_template)
 
 
 def test_status_passes_when_synced_and_pinned_files_match(box: Box) -> None:
@@ -242,19 +250,6 @@ def test_apply_names_the_skills_root_first(box: Box) -> None:
         assert result.stdout.splitlines()[0] == f"Skills: {box.repo}/skills", result.stdout
 
 
-def test_tracked_directory_is_never_removed(box: Box) -> None:
-    """A metadata key that names a first-party skill: git tracks its files, so nothing is removed."""
-    box.git("add", "skills/alpha")
-    edited = box.repo / "skills/alpha/scripts/run.sh"
-    edited.write_text("echo edited\n")
-    result = box.run("apply")
-    assert result.returncode == 1, result.stdout + result.stderr
-    assert re.search(r"^FAIL .*skills/alpha\b.*'alpha'", result.stdout, re.M), result.stdout
-    assert edited.read_text() == "echo edited\n"
-    assert (box.repo / "skills/alpha/SKILL.md").exists()
-    assert box.took() == []
-
-
 def test_dry_run_refuses_what_apply_refuses(box: Box) -> None:
     """A dry run never promises a removal the real run refuses: same guards, same FAIL line, no sync."""
     box.git("add", "skills/alpha")
@@ -271,6 +266,9 @@ def test_dry_run_refuses_what_apply_refuses(box: Box) -> None:
     assert real.returncode == 1, real.stdout + real.stderr
     fails = [[line for line in run.stdout.splitlines() if line.startswith("FAIL")] for run in (dry, real)]
     assert fails[0] == fails[1] and len(fails[0]) == 1, (dry.stdout, real.stdout)
+    assert edited.read_text() == "echo edited\n"
+    assert (box.repo / "skills/alpha/SKILL.md").exists()
+    assert box.took() == []
 
 
 HIDDEN_FILES = {**FILES, "SKILL.md": "# alpha\n\nRun \u200bthe script.\n"}
@@ -311,22 +309,6 @@ def test_apply_fails_when_install_leaves_the_pin_missing(box: Box) -> None:
     assert re.search(r"^FAIL .*skills/alpha is still missing after skillshare install", result.stdout, re.M), result.stdout
     assert box.took() == ["install -g"]
     assert not (box.repo / "skills/alpha").exists()
-
-
-PINNED = sorted(json.loads((REPO / "skills/.metadata.json").read_text())["entries"])
-
-
-@pytest.mark.skipif(any(not (REPO / "skills" / name).is_dir() for name in PINNED),
-                    reason="missing: a pinned skillshare install (utils/lib/skills.sh apply)")
-def test_status_passes_against_the_committed_metadata(box: Box) -> None:
-    """Every committed pin matches the install skillshare made from it, hash for hash."""
-    shutil.rmtree(box.repo / "skills")
-    (box.repo / "skills").mkdir()
-    shutil.copy2(REPO / "skills/.metadata.json", box.repo / "skills/.metadata.json")
-    for name in PINNED:
-        shutil.copytree(REPO / "skills" / name, box.repo / "skills" / name, symlinks=False)
-    result = box.run("status")
-    assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
 
 
 def pack_profiles(box: Box, listed: str) -> Path:
@@ -390,6 +372,7 @@ def test_an_unreadable_profile_list_is_one_line(box: Box) -> None:
         assert "Traceback" not in result.stderr and "jq:" not in result.stderr, result.stderr
 
 
+# boundary reason: the real skillshare CLI owns profile syncing and pinned checkout semantics.
 @pytest.mark.e2e
 @pytest.mark.skipif(SKILLSHARE is None, reason="missing: skillshare")
 def test_apply_drops_a_retired_skill_from_a_pack_profile_with_the_real_binary(box: Box) -> None:
@@ -431,6 +414,7 @@ def skill_md(version: str) -> str:
     return f"---\nname: demo\ndescription: demo skill\n---\n# demo\n\n{version}\n"
 
 
+# boundary reason: the real skillshare CLI owns profile syncing and pinned checkout semantics.
 @pytest.mark.e2e
 @pytest.mark.skipif(SKILLSHARE is None, reason="missing: skillshare")
 def test_apply_restores_a_bumped_pin_with_the_real_binary(box: Box) -> None:

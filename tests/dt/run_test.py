@@ -1,4 +1,5 @@
 """dt.run: the child's whole process group is the unit, and a straggler never holds dt hostage."""
+import contextlib
 import os
 import signal
 import subprocess
@@ -16,36 +17,51 @@ class RunTests(unittest.TestCase):
     """dt.run: the child's whole process group is the unit, and a straggler never holds dt hostage."""
 
     def test_native_platform_runner_needs_no_site_packages(self):
+        # boundary reason: prove the native runner works with Python site packages disabled
         result = subprocess.run(
             [sys.executable, "-S", "-B", str(ROOT / "tests/dt/dt_platform_test.py"), "GuardPlatformReport", "-v"],
             capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("Ran 1 test", result.stderr)
 
+    def run_with_detached_child(self, *, timeout=None):
+        with tempfile.TemporaryDirectory() as root:
+            pidfile = Path(root) / "child.pid"
+            code = (
+                "import pathlib, subprocess, sys, time; "
+                "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(8)'], start_new_session=True); "
+                "pathlib.Path(sys.argv[1]).write_text(str(child.pid)); "
+                "time.sleep(30) if sys.argv[2] == 'wait' else None"
+            )
+            try:
+                start = time.monotonic()
+                result = load_dt().run([sys.executable, "-c", code, str(pidfile), "wait" if timeout else "exit"],
+                                       root, timeout)
+                return result, time.monotonic() - start
+            finally:
+                if pidfile.exists():
+                    with contextlib.suppress(ProcessLookupError):
+                        os.kill(int(pidfile.read_text()), signal.SIGTERM)
+
+    @pytest.mark.timing
     def test_detached_descendant_holding_stdout_does_not_block_run(self):
-        dt = load_dt()
-        code = ("import subprocess, sys; "
-                "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(8)'], start_new_session=True)")
-        start = time.monotonic()
-        result = dt.run([sys.executable, "-c", code], ".", None)
+        result, elapsed = self.run_with_detached_child()
         self.assertTrue(result["ok"], result)
-        self.assertLess(time.monotonic() - start, 4, "run waited for a detached descendant to close the pipe")
+        self.assertLess(elapsed, 4, "run waited for a detached descendant to close the pipe")
 
     @pytest.mark.slow
+    @pytest.mark.timing
     def test_timeout_with_detached_descendant_returns_and_reports_timeout(self):
-        dt = load_dt()
-        code = ("import subprocess, sys, time; "
-                "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(8)'], start_new_session=True); "
-                "time.sleep(30)")
-        start = time.monotonic()
-        result = dt.run([sys.executable, "-c", code], ".", 1)
+        result, elapsed = self.run_with_detached_child(timeout=1)
         self.assertTrue(result["timed_out"], result)
-        self.assertLess(time.monotonic() - start, 5)
+        self.assertLess(elapsed, 5)
 
+    @pytest.mark.slow
     def test_interrupt_kills_the_child_group(self):
         self.assert_interrupt_kills("dt.run(['sh', '-c', 'echo $$ > \"$1\"; sleep 30', 'sh', sys.argv[2]], '.', None)",
                                     "the apply outlived an interrupted dt", pids=1)
 
+    @pytest.mark.slow
     def test_interrupt_during_observe_kills_every_running_check(self):
         # Two checks in the pool, each a 30 s child; Ctrl-C must reach both, not just the one dt waits on.
         check = "['sh', '-c', 'echo $$ >> \"$1\"; sleep 30', 'sh', sys.argv[2]]"
@@ -85,6 +101,7 @@ class RunTests(unittest.TestCase):
                 self.assertFalse(alive, message)
             finally:
                 proc.kill()
+                proc.wait(timeout=10)
                 for pid in found:
                     try:
                         os.killpg(pid, signal.SIGKILL)

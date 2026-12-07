@@ -10,6 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 todo = importlib.import_module("todo")
+drive_ops = importlib.import_module("drive_ops")
 
 pytestmark = pytest.mark.pure
 
@@ -48,22 +49,21 @@ def test_process_boundary_allows_only_bounded_git_state_and_tidy_probe(tmp_path,
         calls.append((argv, kwargs))
         return subprocess.CompletedProcess(argv, 0, "state=proof\n", "")
 
-    monkeypatch.setattr(todo.subprocess, "run", run)
+    monkeypatch.setattr(drive_ops.subprocess, "run", run)
     prefix = ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", str(tmp_path)]
-    longrun = str(Path(cast(str, todo.__file__)).resolve().parents[2] / "shared/scripts/longrun.sh")
+    longrun = str(Path(cast(str, todo.__file__)).resolve().parents[3] / "lib/tools/longrun.sh")  # link-ok: base package owns the repository tooling
     for argv in (
         [longrun, "state"], ["lsof", "-d", "cwd", "-FpRcn"],
         prefix + ["worktree", "add", "--detach", str(tmp_path / ".worktrees/candidate"), "a" * 40],
         prefix + ["merge", "--ff-only", "b" * 40],
-        [sys.executable, "-B", str(tmp_path / "tests/scope.py"), "--paths", "a.py"],
     ):
         assert todo.process_run(tmp_path, argv).stdout == "state=proof\n"
-    assert len(calls) == 5
+    assert len(calls) == 4
     assert all(kwargs["timeout"] == 10 and kwargs["cwd"] == tmp_path
                and kwargs.get("shell", False) is False and kwargs["capture_output"]
                for _, kwargs in calls)
     for argv in (
-        ["pytest", "-q"], [sys.executable, "-c", "pass"], [sys.executable, "-B", "/elsewhere/scope.py", "--paths", "a"], [longrun, "start", "suite"],
+        ["pytest", "-q"], [sys.executable, "-c", "pass"], [longrun, "start", "suite"],
         [longrun, "wait", "log"], ["bash", "-c", "true"], prefix + ["rebase", "main"],
         prefix + ["checkout", "main"], prefix + ["switch", "main"], prefix + ["reset", "--hard"],
         prefix + ["update-ref", "refs/heads/main", "a" * 40], prefix + ["branch", "-f", "main"],
@@ -81,7 +81,37 @@ def test_process_boundary_allows_only_bounded_git_state_and_tidy_probe(tmp_path,
             todo.process_run(tmp_path, argv)
     with pytest.raises(todo.TodoError):
         todo.process_run(tmp_path.parent, prefix + ["status", "--porcelain"])
-    assert len(calls) == 5
+    assert len(calls) == 4
+
+
+def test_observe_scope_reads_the_features_impact_records(tmp_path, monkeypatch):
+    # The real impact.readers runs; its Store, units and tracked-file list are stubbed, as in scope_test.py.
+    tracked = [f"tracked/{i}.txt" for i in range(todo.WIDE * 2)]
+    exactly = ["a.py", *[f"exact/{i}.txt" for i in range(todo.WIDE - 1)]]
+    inputs = {
+        "skills/x/test_a.py": {"a.py": "h"},
+        "suite": {"a.py": "h"},
+        "tests/at_wide_test.py": dict.fromkeys(exactly, "h"),
+        "tests/test_a.py": {"a.py": "h"},
+        "tests/wide_test.py": {"a.py": "h", **dict.fromkeys(tracked, "h")},
+    }
+
+    class Store:
+        def records(self, name, command):
+            return [{"inputs": inputs.get(name, {})}]
+
+    monkeypatch.setattr(todo.impact, "units", lambda config, files, inside=None: {name: "run" for name in inputs})
+    monkeypatch.setattr(todo.impact, "Store", lambda *args, **kwargs: Store())
+    monkeypatch.setattr(todo, "tracked_files", lambda feature: {*tracked, *exactly, *(u for u in inputs if "/" in u)})
+    (tmp_path / todo.impact.CONFIG).write_text("# units are stubbed above\n")
+    ticket = todo.Ticket("A", Path("/tickets/a.md"), {"Files": [{"action": "MODIFY", "path": "a.py"}]})
+    facts = todo.Facts(header={"Feature-Worktree": str(tmp_path)}, tickets=[ticket])
+    # At the WIDE limit a test still selects; over it, and a unit that is no tracked file, do not.
+    answer = todo.observe_scope(facts, ticket)
+    assert answer == ("pytest: tests/at_wide_test.py tests/test_a.py\nskills: skills/x/test_a.py\n", "")
+    assert todo.covering_gaps(ticket, answer) == ["tests/at_wide_test.py", "tests/test_a.py", "skills/x/test_a.py"]
+    (tmp_path / todo.impact.CONFIG).unlink()
+    assert todo.observe_scope(facts, ticket) is None
 
 
 def definition_ticket():
@@ -353,6 +383,8 @@ def test_gate_brief_fills_gate_and_dependency_paths_and_drops_absent_prd():
     assert "**Gate ticket:** /tickets/g.md" in output
     assert "**Slice tickets:** /tickets/A.md, /tickets/B.md" in output
     assert f"**Feature worktree:** /repo/feature at {'c' * 40}" in output
+    # A gate on a red default branch needs the known failures, or it can only FAIL.
+    assert "**Baseline log:** /repo/base.log" in output
     assert "**PRD parity / demo policy:**" not in output
     assert "GATE G: PASS" in output and "GATE G: FAIL" in output
     # The reviewer also inspects the real artifacts for what no AC covers, reported apart from the AC evidence.
@@ -384,7 +416,7 @@ def test_template_labels_are_exhaustive_and_new_slots_fail_closed():
     facts = brief_facts()
     expected = {
         "review": {"Ticket", "Worktree", "Base", "Commit", "Report", "Result line", "Baseline log"},
-        "gate": {"Gate ticket", "Slice tickets", "Feature worktree", "PRD parity / demo policy"},
+        "gate": {"Gate ticket", "Slice tickets", "Feature worktree", "Baseline log", "PRD parity / demo policy"},
     }
     for kind, labels in expected.items():
         template = todo.template(facts.templates, kind)
@@ -554,9 +586,9 @@ def test_stats_says_what_it_could_not_read(tmp_path, capsys):
 @pytest.mark.parametrize(("code", "stdout", "refused"), [(0, "", False), (1, "p1\n", False), (1, "", True), (2, "p1\n", True)])
 def test_process_probe_fails_closed_when_lsof_saw_nothing(monkeypatch, code, stdout, refused):
     # git tidy reads empty lsof output as "no process", which would let cleanup delete a live worktree.
-    monkeypatch.setattr(todo, "process_run", lambda cwd, argv, input=None: subprocess.CompletedProcess(argv, code, stdout, ""))
+    monkeypatch.setattr(drive_ops, "process_run", lambda cwd, argv, input=None: subprocess.CompletedProcess(argv, code, stdout, ""))
     if refused:
         with pytest.raises(todo.TodoError, match="process probe failed"):
-            todo.lsof_output()
+            drive_ops.lsof_output()
     else:
-        assert todo.lsof_output() == stdout
+        assert drive_ops.lsof_output() == stdout

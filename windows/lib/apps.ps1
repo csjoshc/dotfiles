@@ -1,5 +1,6 @@
 # Desktop apps stay native; Linux owns the development environment.
 . (Join-Path $PSScriptRoot 'obsidian.ps1')
+. (Join-Path $PSScriptRoot 'rex.ps1')
 
 function Write-BootstrapJson {
     param([string]$Path, $Value, [switch]$DryRun)
@@ -64,7 +65,10 @@ function Set-BootstrapVSCodeKeybindings {
 function Set-BootstrapNativeGit {
     param([string]$RepoRoot, [switch]$DryRun, [switch]$Status)
     $path = Join-Path $env:USERPROFILE '.gitconfig'
-    $shared = (Join-Path $RepoRoot 'git/gitconfig').Replace('\', '/')
+    $source = Join-Path $RepoRoot 'git/gitconfig'
+    $wslSource = Test-BootstrapWslCheckout -RepoRoot $RepoRoot
+    $shared = if ($wslSource) { Join-Path $env:USERPROFILE '.config/git/dotfiles.gitconfig' } else { $source }
+    $shared = $shared.Replace('\', '/')
     $git = Get-Command git -ErrorAction SilentlyContinue
     if (-not $git) {
         $candidate = Join-Path $env:ProgramFiles 'Git/cmd/git.exe'
@@ -75,13 +79,33 @@ function Set-BootstrapNativeGit {
     # -Force: pwsh on Linux treats a dotfile as hidden and Get-Item misses it without it (the tests run there).
     if ((Test-Path -LiteralPath $path) -and (Get-Item -LiteralPath $path -Force).LinkType) { throw "Native .gitconfig must be a physical file: $path" }
     $file = if ($git.Path) { $git.Path } else { $git.FullName }
-    $query = Invoke-BootstrapCommand -File $file -Arguments @('config', '--file', $path, '--get-all', 'include.path')
+    $configArgs = @('-C', $env:USERPROFILE, 'config', '--file', $path)
+    $query = Invoke-BootstrapCommand -File $file -Arguments ($configArgs + @('--get-all', 'include.path'))
     if ($query.ExitCode -notin @(0, 1)) { throw 'Cannot read native Git configuration' }
-    if ($query.Output -contains $shared) { Write-Host 'OK native Git shared include'; return }
-    if ($Status) { throw 'Native Git shared include missing' }
+    $old = if ($wslSource) { (Join-Path $env:USERPROFILE 'dotfiles/git/gitconfig').Replace('\', '/') }
+    $current = $query.Output -contains $shared
+    $legacy = $old -and $query.Output -ccontains $old
+    $refresh = $wslSource -and -not (Test-BootstrapSameFile -Left $source -Right $shared)
+    if ($current -and -not $legacy -and -not $refresh) { Write-Host 'OK native Git shared include'; return }
+    if ($Status) { throw 'Native Git shared include missing or stale' }
     if ($DryRun) { Write-Host "DRY RUN include $shared in native Git config"; return }
+    if ($refresh) {
+        New-Item -ItemType Directory -Path (Split-Path -Parent $shared) -Force | Out-Null
+        $staged = "$shared.$([guid]::NewGuid().ToString('N')).tmp"
+        try {
+            Copy-Item -LiteralPath $source -Destination $staged
+            Move-Item -LiteralPath $staged -Destination $shared -Force
+        } finally {
+            if (Test-Path -LiteralPath $staged) { Remove-Item -LiteralPath $staged -Force }
+        }
+    }
+    if ($current -and -not $legacy) { return }
     if (Test-Path -LiteralPath $path) { Copy-Item -LiteralPath $path -Destination "$path.pre-bootstrap.$([DateTime]::UtcNow.ToString('yyyyMMddHHmmssfffffff'))" }
-    $write = Invoke-BootstrapCommand -File $file -Arguments @('config', '--file', $path, '--add', 'include.path', $shared)
+    $arguments = $configArgs
+    if ($legacy -and $current) { $arguments += @('--fixed-value', '--unset-all', 'include.path', $old) }
+    elseif ($legacy) { $arguments += @('--fixed-value', '--replace-all', 'include.path', $shared, $old) }
+    else { $arguments += @('--add', 'include.path', $shared) }
+    $write = Invoke-BootstrapCommand -File $file -Arguments $arguments
     if ($write.ExitCode -ne 0) { throw 'Failed to add native Git shared include' }
     Write-Host 'Native Git identity/credentials remain local; configure them separately from WSL if missing.'
 }
@@ -133,6 +157,7 @@ function Invoke-BootstrapApps {
     Set-BootstrapNativeGit -RepoRoot $RepoRoot -DryRun:$DryRun -Status:$Status
     Set-BootstrapVSCodeDefaults -RepoRoot $RepoRoot -DryRun:$DryRun -Status:$Status
     Set-BootstrapVSCodeKeybindings -RepoRoot $RepoRoot -DryRun:$DryRun -Status:$Status
+    Set-BootstrapRexKeymap -RepoRoot $RepoRoot -DryRun:$DryRun -Status:$Status
     Install-BootstrapVSCodeExtensions -RepoRoot $RepoRoot -DryRun:$DryRun -Status:$Status
     Invoke-BootstrapObsidianVaults -RepoRoot $RepoRoot -Distro $Distro -DryRun:$DryRun -Status:$Status
 }

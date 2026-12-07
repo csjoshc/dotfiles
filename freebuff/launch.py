@@ -7,7 +7,7 @@ A linked worktree, a non-repository directory, a feature branch, `login`/`doctor
 main claims a treehouse lease (falling back to .worktrees/) and opens Freebuff with
 --cwd there, and only when a Freebuff exists to run: a lease for a binary that cannot
 start would never be released. The lease is held as `freebuff`; nothing here learns when
-Freebuff ends, so the sweep in wsl/program_clone_lease.py returns it once it is idle.
+Freebuff ends, so the sweep in herdr/program_clone_lease.py returns it once it is idle.
 A Freebuff that fails to start gives its claim back here.
 `--continue` on the primary on main is refused: Freebuff works in the directory it is
 started from (`--cwd` defaults to it), so the session would go on in the primary, and a

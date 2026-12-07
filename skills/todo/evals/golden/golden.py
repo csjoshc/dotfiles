@@ -11,7 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SKILLS = HERE.parents[2]
 HELPER = SKILLS / "todo/scripts/todo.py"
-LONGRUN = SKILLS / "shared/scripts/longrun.sh"
+LONGRUN = SKILLS.parent / "lib/tools/longrun.sh"  # link-ok: base package owns the repository tooling
 spec = importlib.util.spec_from_file_location("golden_scenarios", HERE / "scenarios.py")
 assert spec and spec.loader
 scenarios = importlib.util.module_from_spec(spec)

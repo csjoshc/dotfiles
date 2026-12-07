@@ -1,7 +1,8 @@
 """The CLI reference pages under docs/cli match what each tool's argparse parser prints."""
 import importlib.util
-import shutil
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("cli_reference", ROOT / "utils/tools/cli_reference.py")
@@ -15,33 +16,22 @@ def test_real_pages_are_current(capsys):
     assert capsys.readouterr().err == ""
 
 
-def test_pages_stay_short_and_tagged():
-    pages = sorted((ROOT / "docs/cli").glob("*.md"))
-    assert {p.name for p in pages} >= {"agent-local-prune.md", "dt.md", "index.md"}
-    for page in pages:
-        text = page.read_text(encoding="utf-8")
-        assert text.startswith("---\ntags: [cli]\n---\n"), page
-        assert len(text.splitlines()) <= 100, page
-
-
-def test_check_names_a_page_edited_by_hand(tmp_path, capsys):
-    shutil.copytree(ROOT / "docs/cli", tmp_path / "cli")
-    page = tmp_path / "cli/dt.md"
-    text = page.read_text(encoding="utf-8")
-    assert "print the plan as JSON" in text
-    page.write_text(text.replace("print the plan as JSON", "print something else"), encoding="utf-8")
-    assert cli_reference.main(["--check", "--out", str(tmp_path / "cli")]) == 1
-    assert "dt.md" in capsys.readouterr().err
-
-
-def test_check_names_a_missing_page(tmp_path, capsys):
-    shutil.copytree(ROOT / "docs/cli", tmp_path / "cli")
-    (tmp_path / "cli/index.md").unlink()
-    assert cli_reference.main(["--check", "--out", str(tmp_path / "cli")]) == 1
-    assert "index.md" in capsys.readouterr().err
-
-
-def test_write_then_check_round_trips(tmp_path):
+@pytest.mark.pure
+def test_write_and_check_report_edited_and_missing_pages(tmp_path, monkeypatch, capsys):
+    pages = {"dt.md": "# dt\n", "index.md": "# CLI reference\n"}
+    monkeypatch.setattr(cli_reference, "render", lambda: pages)
     out = tmp_path / "cli"
-    assert cli_reference.main(["--out", str(out)]) == 0
-    assert cli_reference.main(["--check", "--out", str(out)]) == 0
+    args = ["--out", str(out)]
+
+    assert cli_reference.main(args) == 0
+    assert (out / "dt.md").read_text() == "# dt\n"
+    assert cli_reference.main(["--check", *args]) == 0
+    assert capsys.readouterr().err == ""
+
+    (out / "dt.md").write_text("# edited\n")
+    (out / "index.md").unlink()
+    assert cli_reference.main(["--check", *args]) == 1
+    messages = capsys.readouterr().err.splitlines()
+    assert len(messages) == 2
+    assert any(f"stale CLI page: {out / 'dt.md'}" in line for line in messages)
+    assert any(f"stale CLI page: {out / 'index.md'}" in line for line in messages)

@@ -1,3 +1,6 @@
+
+
+import json
 import os
 import shlex
 import subprocess
@@ -8,7 +11,8 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from guard_probe_common import make_repo, run_cli, safe_git_env
+from guard_probe_common import isolated_env, make_repo, run_cli, safe_git_env
+from harnesslib import Context, Guard
 
 
 class TestGuardProbeCommon(unittest.TestCase):
@@ -66,3 +70,14 @@ class TestGuardProbeCommon(unittest.TestCase):
         self.assertNotIn('GIT_WORK_TREE', env)
         self.assertNotIn('GIT_INDEX_FILE', env)
         self.assertEqual(env['GIT_CONFIG_NOSYSTEM'], '1')
+
+    @unittest.skipIf(Guard.find(Context.current('wsl', False, True, None)) is None, 'cc-safety-net is not installed')
+    def test_isolated_hooks_name_only_paths_that_exist(self):
+        # A hook naming a missing interpreter fails closed, so the probe's allowed command never ran.
+        with tempfile.TemporaryDirectory(prefix='guard env ') as tmp:
+            env = isolated_env(Path(tmp), 'claude')
+            settings = json.loads((Path(env['CLAUDE_CONFIG_DIR']) / 'settings.json').read_text())
+            words = [word for groups in settings['hooks'].values() for group in groups
+                     for hook in group['hooks'] for word in shlex.split(hook['command'])]
+            self.assertTrue(words)
+            self.assertEqual([w for w in words if w.startswith('/') and not Path(w).exists()], [])

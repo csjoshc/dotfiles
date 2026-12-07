@@ -141,11 +141,6 @@
         "when": "workspace"
       },
       {
-        "id": "review.toggle",
-        "title": "Herdr: Toggle the reviewr diff pane (Herdr plugin)",
-        "when": "workspace"
-      },
-      {
         "id": "scrollback.clear",
         "title": "Herdr: Clear scrollback",
         "when": "workspace"
@@ -370,11 +365,6 @@
       {
         "command": "pane.zoom",
         "key": "Cmd + Shift + Enter",
-        "when": "workspace"
-      },
-      {
-        "command": "review.toggle",
-        "key": "Cmd + Shift + V",
         "when": "workspace"
       },
       {

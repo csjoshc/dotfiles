@@ -26,7 +26,7 @@ class OmpSession(unittest.TestCase):
     def launch_adapter(self, registration):
         self.launch(multiplexed=True,
             extra_imports='import adapter from ' + json.dumps((ROOT / 'wsl/omp/bootstrap-notify.js').as_uri()) + ';',
-            extra_env={'BOOTSTRAP_NOTIFY_BIN': str(ROOT / 'wsl/notify.sh')}, extra_registration='''
+            extra_env={'BOOTSTRAP_NOTIFY_BIN': str(ROOT / 'bin' / 'notify-tmux.sh')}, extra_registration='''
  const handlers = new Map();
  adapter(new Proxy(pi, {get(target,key) {
    if(key === 'on') return (name,handler) => {

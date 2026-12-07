@@ -34,14 +34,13 @@ class TmuxFrontendTests(unittest.TestCase):
         meta = [k for k in re.findall(r"^bind-key\s+(?:-r\s+)?-T root\s+(M-\S+)", keys, re.M)
                 if not re.search("Mouse|Wheel", k)]
         self.assertEqual(meta, [])
-        self.assertIn("run-shell", self.tmux("list-keys", "-T", "prefix", "e").stdout)
-
-    def test_shared_menu_dispatches_prefix_bindings(self):
+        clone = self.tmux("list-keys", "-T", "prefix", "e").stdout
+        self.assertIn("run-shell", clone)
+        self.assertIn("BOOTSTRAP_CLONE_DIRECTION=right", clone)
+        self.assertIn("bootstrap-clone", clone)
         menu = self.tmux("list-keys", "-T", "prefix", "P").stdout
         self.assertNotIn("User", menu)
         self.assertNotIn(" M-", menu)
-        clone = self.tmux("list-keys", "-T", "prefix", "e").stdout
-        self.assertIn("User43", clone)
 
     def test_automatic_window_names_normalize_claude_without_overwriting_manual_names(self):
         self.tmux("set-option", "-p", "@bootstrap_agent_name", "claude")
@@ -61,6 +60,7 @@ class TmuxFrontendTests(unittest.TestCase):
         identity = self.tmux("display-message", "-p", "#{socket_path},#{pid},0").stdout.strip()
         env = dict(self.env, TMUX=identity, TMUX_PANE=self.pane, WEZTERM_PANE="98765")
         for state in ("waiting", "clear"):
+            # boundary reason: verify the shell hook actually updates the isolated pane
             result = subprocess.run(["bash", str(ROOT / "bin/agent-notify.sh"), state], env=env,
                                     capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr)

@@ -1,9 +1,6 @@
 """The $worktree agent-row token: claims, extras, release and stale pruning, against a fake Herdr."""
 import importlib
-import importlib.util
-import json
 import subprocess
-import tomllib
 from pathlib import Path
 from unittest.mock import patch
 
@@ -47,7 +44,7 @@ def module(monkeypatch, tmp_path):
         return {"--show-toplevel": top, "--show-current": branch, "HEAD": "abc1234"}[args[-1]]
 
     monkeypatch.setattr(worktree, "git", git)
-    worktree.repos = repos  # type: ignore[attr-defined]  # the test hands its fake map to the module
+    monkeypatch.setattr(worktree, "repos", repos, raising=False)
     return worktree
 
 
@@ -153,7 +150,7 @@ def test_a_long_label_keeps_its_extra_count_inside_herdrs_80_character_limit(mod
 
 
 def test_clone_labels_the_new_pane_with_its_leased_worktree(module, env, tmp_path, monkeypatch):
-    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     commands = importlib.import_module("herdr_commands")
     client = FakeClient(env)
     lease = tree(module, tmp_path, "slot-1", "feat/x")
@@ -164,7 +161,7 @@ def test_clone_labels_the_new_pane_with_its_leased_worktree(module, env, tmp_pat
 
 
 def test_a_failed_label_never_fails_the_clone_it_decorates(module, env, tmp_path, capsys, monkeypatch):
-    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     commands = importlib.import_module("herdr_commands")
     client = FakeClient(env)
     receipt = {"pane": "w1:p9", "lease": str(tmp_path / "vanished")}
@@ -172,15 +169,3 @@ def test_a_failed_label_never_fails_the_clone_it_decorates(module, env, tmp_path
         assert commands.clone_at(client, "w1:p1", "w1:p1", "right", 50, ["codex"], str(tmp_path)) == receipt
     assert client.calls == []
     assert "w1:p9" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize(("mode", "table"), [("dark", "catppuccin_mocha"), ("light", "catppuccin_latte")])
-def test_agent_rows_show_the_worktree_in_the_prompts_branch_colour(mode, table):
-    spec = importlib.util.spec_from_file_location("herdr_config", ROOT / "wezterm/herdr/config.py")
-    assert spec and spec.loader
-    config = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(config)
-    rows = tomllib.loads(config.render(mode))["ui"]["sidebar"]["agents"]["rows"]
-    palette = json.loads((ROOT / "theme/palette.json").read_text())
-    assert rows[:2] == [["state_icon", "machine", "workspace", "tab"], ["agent"]]
-    assert rows[2] == [{"token": "$worktree", "fg": palette[table]["mauve"]}]

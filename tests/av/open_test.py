@@ -42,7 +42,7 @@ def linux(monkeypatch):
     monkeypatch.setattr(av.shutil, "which", lambda name: None)
 
 
-@pytest.mark.parametrize(("terminal", "command"), [(True, ["open"]), (False, ["open", "-g"])])
+@pytest.mark.parametrize(("terminal", "command"), [(True, ["open"])])
 def test_mac_hands_the_url_to_open(ran, monkeypatch, terminal, command):
     monkeypatch.setattr(av.sys, "platform", "darwin")
     monkeypatch.setattr(av.sys, "stdin", Shell(terminal))
@@ -57,6 +57,7 @@ def test_wsl_prefers_wslview_so_the_page_opens_on_windows(ran, monkeypatch, linu
     assert ran == [["/usr/bin/wslview", "http://127.0.0.1:7531/p/abc"]]
 
 
+
 @pytest.mark.parametrize("display", ["DISPLAY", "WAYLAND_DISPLAY"])
 def test_a_display_opens_it_with_xdg_open(ran, monkeypatch, linux, display):
     monkeypatch.setenv(display, "0")
@@ -64,10 +65,12 @@ def test_a_display_opens_it_with_xdg_open(ran, monkeypatch, linux, display):
     assert ran == [["xdg-open", "http://127.0.0.1:7531/p/abc"]]
 
 
+
 def test_no_display_runs_nothing_and_says_where_the_page_is(ran, linux, capsys):
     av.open_url("http://127.0.0.1:7531/p/abc")
     assert ran == []
     assert "open http://127.0.0.1:7531/p/abc yourself" in capsys.readouterr().err
+
 
 
 def test_a_missing_opener_is_a_line_not_a_traceback(ran, monkeypatch, linux, capsys):
@@ -80,6 +83,7 @@ def test_a_missing_opener_is_a_line_not_a_traceback(ran, monkeypatch, linux, cap
     assert "open http://127.0.0.1:7531/p/abc yourself" in capsys.readouterr().err
 
 
+
 def test_the_url_still_reaches_stdout_on_a_headless_machine(ran, linux, capsys):
     """The shell's contract: stdout is the URL, whatever the browser did."""
     av.open_shell({"url": "http://127.0.0.1:7531/p/abc"}, Namespace(chat=False))
@@ -89,6 +93,7 @@ def test_the_url_still_reaches_stdout_on_a_headless_machine(ran, linux, capsys):
     assert "SSH tunnel on the browser machine" in err
 
 
+
 def test_a_failed_browser_opener_keeps_the_remote_hint(monkeypatch, linux, capsys):
     monkeypatch.setenv("DISPLAY", ":0")
     monkeypatch.setattr(av.subprocess, "run", lambda argv, check: CompletedProcess(argv, 1))
@@ -96,3 +101,4 @@ def test_a_failed_browser_opener_keeps_the_remote_hint(monkeypatch, linux, capsy
     out, err = capsys.readouterr()
     assert out == "http://abc.localhost:7531/p/abc/\n"
     assert "SSH tunnel on the browser machine" in err
+

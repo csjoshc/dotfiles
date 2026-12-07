@@ -5,7 +5,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from avlib import board, runs
+from avlib import runs
+from avlib import tracker as avlib_tracker
 from fake_bd import FakeBd
 
 pytestmark = pytest.mark.pure
@@ -20,7 +21,8 @@ def refuse_to_run(*_args):
 
 def test_the_record_declares_every_key_and_value():
     declared = {name: getattr(runs, name, None) for name in (
-        "RUN_KEYS", "HARNESS", "TERMINAL", "COPIED", "CUT", "ATTACHED", "TAKEN", "DRIVER", "TODO_DRIVE", "BEHIND", "CLEANUP", "CLEANUPS", "MARKS",
+        "RUN_KEYS", "HARNESS", "TERMINAL", "COPIED", "CUT", "ATTACHED", "TAKEN", "DRIVER", "TODO_DRIVE", "BEHIND", "CLEANUP", "CLEANUPS",
+        "HANDOFF_AT", "CONTINUES", "ASKED", "RETRY", "REATTACH_FAILED", "OPS", "MARKS",
     )}
 
     assert declared == {
@@ -36,16 +38,17 @@ def test_the_record_declares_every_key_and_value():
         "BEHIND": "av_behind",
         "CLEANUP": "av_cleanup",
         "CLEANUPS": ("merge", "cancel"),
-        "MARKS": ("av_terminal", "av_driver", "av_behind", "av_cleanup"),
+        "HANDOFF_AT": "av_handoff_at",
+        "CONTINUES": "av_continues",
+        "ASKED": "av_asked",
+        "RETRY": "av_retry",
+        "REATTACH_FAILED": "av_reattach_failed",
+        "OPS": ("av_handoff_at", "av_continues", "av_asked", "av_retry", "av_reattach_failed"),
+        "MARKS": ("av_terminal", "av_driver", "av_behind", "av_cleanup", "av_handoff_at", "av_continues", "av_asked", "av_retry", "av_reattach_failed"),
     }
 
 
-def test_the_boards_keys_are_the_records_keys():
-    # board/state.py keeps its own copies until it reads the record through runs.
-    assert board.RUN_KEYS == runs.RUN_KEYS
-    assert board.TERMINAL == runs.TERMINAL
-
-
+@pytest.mark.slow
 def test_marks_reads_the_marks_that_are_set_as_text():
     # bd types a value it can read as a number: the pull's number it was given as text comes back as 512.
     row = {"id": "t-1", "metadata": {**RUN, "av_terminal": "cut", "av_behind": 512, "todo_touched": TODO}}
@@ -56,6 +59,7 @@ def test_marks_reads_the_marks_that_are_set_as_text():
     assert runs.marks({"id": "t-3", "metadata": {**RUN, "av_terminal": "", "av_cleanup": None}}) == {}
 
 
+@pytest.mark.slow
 def test_marker_is_the_hand_off_marker_or_nothing():
     assert runs.marker({"id": "t-1", "metadata": {**RUN, "av_terminal": "cut"}}) == "cut"
     assert runs.marker({"id": "t-1", "metadata": {**RUN, "av_driver": "todo"}}) == ""
@@ -69,14 +73,15 @@ def tracker(monkeypatch: pytest.MonkeyPatch) -> tuple[FakeBd, list[list[str]]]:
     bd.create("a task", metadata={**RUN, "todo_touched": TODO})
     calls: list[list[str]] = []
 
-    def run(_cwd: Path, argv: list[str], _timeout: float) -> tuple[int, str]:
+    def run(_project: Path, argv: list[str]) -> tuple[int, str]:
         calls.append(argv)
         return bd.run(argv), ""
 
-    monkeypatch.setattr(runs, "_run", run)
+    monkeypatch.setattr(avlib_tracker, "run", run)
     return bd, calls
 
 
+@pytest.mark.slow
 def test_a_mark_writes_one_key(tracker):
     bd, calls = tracker
 
@@ -86,9 +91,10 @@ def test_a_mark_writes_one_key(tracker):
     assert bd.beads["t-1"]["metadata"] == {**RUN, "todo_touched": TODO, "av_terminal": "cut"}
 
 
+@pytest.mark.slow
 def test_a_mark_refuses_a_key_that_is_not_avs(tracker, monkeypatch):
     bd, _calls = tracker
-    monkeypatch.setattr(runs, "_run", refuse_to_run)
+    monkeypatch.setattr(avlib_tracker, "run", refuse_to_run)
 
     for key in ("todo_touched", "terminal", ""):
         assert isinstance(runs.mark(Path("/repo"), "t-1", key, "x"), runs.Refusal), key
@@ -97,6 +103,7 @@ def test_a_mark_refuses_a_key_that_is_not_avs(tracker, monkeypatch):
     assert bd.beads["t-1"]["metadata"] == {**RUN, "todo_touched": TODO}
 
 
+@pytest.mark.slow
 def test_uncommitted_lists_what_would_keep_a_worktree(tmp_path, monkeypatch):
     worktree = tmp_path / "t-1"
     (worktree / ".agent-local").mkdir(parents=True)
@@ -116,6 +123,7 @@ def test_uncommitted_lists_what_would_keep_a_worktree(tmp_path, monkeypatch):
     assert isinstance(refused, runs.Refusal) and "not a git repository" in refused.said
 
 
+@pytest.mark.slow
 def test_is_bead_takes_a_whole_bead_id_only():
     assert runs.is_bead("t-1") and runs.is_bead("dotfiles-agl.1")
     for text in ("t-1/x", "../escape", "--force", "-t-1", "t-1\n", "", None):

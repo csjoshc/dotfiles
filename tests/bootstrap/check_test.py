@@ -9,14 +9,16 @@ import subprocess
 import sys
 from pathlib import Path
 
-import mwg_stub
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "linux/tests/fixtures"))  # link-ok: the shared doubles live with the Linux layer tests
+import mwg_stub  # noqa: E402
+
 CHECK = REPO / "utils/lib/check.sh"
 SYSTEM_PATH = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 # Each BASE_LINKS pair, source made absolute, then the gh-gate rulebook guard_status compares.
-LINKED_HOME = ('DRY=0 STAMP=test; . utils/lib/common.sh; . utils/lib/links.sh; guard_rules_sync >/dev/null\n'
+LINKED_HOME = ('DRY=0 STAMP=test; . lib/shell/common.sh; . utils/lib/links.sh; guard_rules_sync >/dev/null\n'
                'for ((i=0; i<${#BASE_LINKS[@]}; i+=2)); do\n'
                '  abs_src "${BASE_LINKS[i]}"; printf "%s\\0%s\\0" "$REPLY" "${BASE_LINKS[i+1]}"\n'
                'done')
@@ -48,7 +50,7 @@ class World:
         self.home.mkdir()
         # link_target_matches reads absolute links as healthy.
         pairs = subprocess.run(["bash", "-c", LINKED_HOME], cwd=REPO, capture_output=True, text=True, check=True,
-                               env={"REPO": str(REPO), "HOME": str(self.home), "PATH": SYSTEM_PATH}).stdout
+                               env={"REPO": str(REPO), "HOME": str(self.home), "PATH": SYSTEM_PATH, "CC_RULES_SRC": str(REPO / "config/cc-safety-net/rules")}).stdout
         fields = pairs.split("\0")[:-1]
         for src, dst in zip(fields[::2], fields[1::2], strict=True):
             Path(dst).parent.mkdir(parents=True, exist_ok=True)
@@ -71,11 +73,43 @@ def test_base_links_is_silent_on_a_linked_home(world: World) -> None:
     assert (result.returncode, result.stdout + result.stderr) == (0, "")
 
 
+def stub_has_model(world: World) -> None:
+    # local_llm.py dispatches on its first argument and is silent on success for both commands.
+    stub(world.bin / "python3", 'case "$2" in\n  has-model|check) exit 0 ;;\n  *) exit 1 ;;\nesac')
+
+
 def test_local_llm_accepts_mac_home_without_linux_alias(world: World) -> None:
     link = world.home / ".local/bin/qwen-38"
     link.symlink_to(REPO / "llm/local_llm.py")
+    stub_has_model(world)  # has-model passes first, so the mac alias branch below is reached
+    (world.home / ".local/bin/qwen-40").symlink_to(REPO / "llm/qwen40.py")
     result = world.run("local-llm")
     assert (result.returncode, result.stdout) == (0, ""), result.stderr
+
+
+def test_local_llm_installed_needs_the_model_not_just_the_client_link(world: World) -> None:
+    """dt skips the opt-in unless the weights are there; the qwen-38 link alone is not the opt-in."""
+    link = world.home / ".local/bin/qwen-38"
+    link.symlink_to(REPO / "llm/local_llm.py")
+    assert world.run("local-llm-installed").returncode == 1
+    stub_has_model(world)  # has-model: a host with the weights
+    assert world.run("local-llm-installed").returncode == 0
+    link.unlink()  # weights present, link absent: still installed, but the check names the link
+    assert world.run("local-llm-installed").returncode == 0
+    result = world.run("local-llm")
+    want = f"WRONG    {link} does not link to {REPO}/llm/local_llm.py\n"
+    assert (result.returncode, result.stdout) == (1, want), result.stderr
+
+
+def test_local_llm_names_a_wrong_qwen_40_link(world: World) -> None:
+    (world.home / ".local/bin/qwen-38").symlink_to(REPO / "llm/local_llm.py")
+    bad = world.home / ".local/bin/qwen-40"
+    bad.symlink_to("/elsewhere/qwen40.py")
+    stub_has_model(world)  # has-model passes first, so the qwen-40 link check below is reached
+    result = world.run("local-llm")
+    assert result.returncode == 1
+    assert f"WRONG    {bad} does not link to {REPO / 'llm/qwen40.py'}" in result.stdout
+
 
 
 # Three links take ~/AGENTS.md as their source, so removing it breaks them and is itself MISSING.
@@ -97,6 +131,7 @@ def test_base_links_names_each_problem_link_once(world: World) -> None:
     got = sorted(tuple(line.split()[:2]) for line in result.stdout.splitlines())
     want = sorted((word, str(world.home / rel)) for word, rels in BROKEN_HOME.items() for rel in rels)
     assert (result.returncode, got) == (1, want), result.stdout + result.stderr
+
 
 
 # Each case arranges the healthy world, or the broken one, and returns the env the check runs with.
@@ -202,6 +237,7 @@ def test_a_check_is_silent_when_healthy_and_names_its_class(world: World, arrang
     assert broken.returncode == 1 and line in broken.stdout, broken.stdout + broken.stderr
 
 
+
 def test_rex_is_checked_only_once_its_config_is_linked(world: World) -> None:
     # Every setting off and no link: the link is the opt-in, so there is nothing to report.
     stub(world.bin / "defaults", "echo 0")
@@ -212,12 +248,14 @@ def test_rex_is_checked_only_once_its_config_is_linked(world: World) -> None:
     assert world.run("rex-installed").returncode == 0
 
 
+
 @pytest.mark.pure
 def test_every_problem_word_has_a_case() -> None:
     words = set(re.findall(r'echo "([A-Z]{3,})\s', (REPO / "utils/lib/status.sh").read_text()))
     words |= set(re.findall(r'echo "pack [^"]* ([A-Z]{3,}) ', (REPO / "utils/lib/packs.sh").read_text()))
     covered = set(BROKEN_HOME) | {str(case.values[2]).split()[0] for case in CASES}
     assert words and words <= covered, f"problem words with no case: {sorted(words - covered)}"
+
 
 
 # The cases below need no linked home, so they skip World's build.
@@ -234,6 +272,7 @@ def test_vaults_counts_absent_shared_files_as_missing(tmp_path: Path) -> None:
     assert re.fullmatch(rf"vault  notes  {re.escape(str(vault))}  ok=1 drift=0 missing=[1-9]\d*\n", result.stdout), result.stdout
 
 
+
 @pytest.mark.parametrize("argv, rc", [(("app", "iTerm.app"), 0), (("app", "Absent.app"), 1), (("app",), 2)],
                          ids=["present", "absent", "no-name"])
 def test_app_reports_whether_the_bundle_is_installed(tmp_path: Path, argv: tuple[str, ...], rc: int) -> None:
@@ -243,11 +282,13 @@ def test_app_reports_whether_the_bundle_is_installed(tmp_path: Path, argv: tuple
     assert result.returncode == rc, result.stdout + result.stderr
 
 
+
 def test_login_home_is_true_only_in_the_users_own_home(tmp_path: Path) -> None:
     # red-first: exempt characterization of the shell suite this file replaced
     # nobody's directory-services home is /var/empty, a true case that reads no real home.
     assert run_check(CHECK, Path("/var/empty"), "login-home", env={"USER": "nobody"}).returncode == 0
     assert run_check(CHECK, tmp_path, "login-home", env={"USER": "nobody"}).returncode == 1
+
 
 
 def brew_world(tmp_path: Path, *, missing: bool, outdated: str) -> subprocess.CompletedProcess[str]:
@@ -267,14 +308,17 @@ def test_brew_warns_about_outdated_brewfile_packages_without_failing(tmp_path: P
     assert result.stdout == "outdated: codex, opencode-v2; brew upgrade codex opencode-v2\n", result.stdout
 
 
+
 def test_brew_is_silent_when_nothing_in_the_brewfile_is_outdated(tmp_path: Path) -> None:
     result = brew_world(tmp_path, missing=False, outdated="ollama\\n")
     assert (result.returncode, result.stdout) == (0, ""), result.stdout + result.stderr
 
 
+
 def test_brew_fails_when_a_brewfile_package_is_missing(tmp_path: Path) -> None:
     result = brew_world(tmp_path, missing=True, outdated="")
     assert result.returncode == 1 and "codex needs to be installed" in result.stdout, result.stdout + result.stderr
+
 
 
 @pytest.mark.parametrize("argv", [("no-such-check",), ()], ids=["unknown", "missing"])
@@ -283,3 +327,4 @@ def test_an_unknown_or_missing_name_is_a_usage_error(tmp_path: Path, argv: tuple
     # dt reads exit 1 as drift, so a mistyped name must not exit 1.
     result = run_check(CHECK, tmp_path, *argv)
     assert result.returncode == 2 and result.stderr.startswith("usage: utils/lib/check.sh <"), result.stderr
+

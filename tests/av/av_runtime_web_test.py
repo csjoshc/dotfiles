@@ -15,6 +15,7 @@ import pytest
 import runtime
 
 WEB = Path(__file__).resolve().parents[2] / "av" / "web"
+LOCKED = re.search(r'name = "cryptography"\nversion = "([^"]+)"', (Path(__file__).resolve().parents[2] / "uv.lock").read_text())[1]  # type: ignore[index]
 PACKAGES = {"@base-ui/react", "@vitejs/plugin-react", "react", "react-dom", "react-virtuoso", "vite", "vitest"}
 SAID_LAST = "error: Unexpected token\n  at src/main.jsx:1:1"
 
@@ -48,12 +49,14 @@ def machine(tmp_path, monkeypatch):
         return 0, ""
 
     def uv(args, env):
+        if args[0] == "export":
+            return 0, f"cryptography=={LOCKED}\n"
         venv = Path(env["UV_PROJECT_ENVIRONMENT"])
         (venv / "bin").mkdir(parents=True, exist_ok=True)
         (venv / "bin" / "python").write_text("")
-        (venv / "pyvenv.cfg").write_text(f"version_info = {runtime._tooling().VERSION}.0\n")
+        (venv / "pyvenv.cfg").write_text(f"version_info = {runtime._tooling().VERSION}\n")
         site = venv / "lib" / f"python{runtime._tooling().VERSION}" / "site-packages"
-        (site / f"cryptography-{runtime.locked()}.dist-info").mkdir(parents=True, exist_ok=True)
+        (site / f"cryptography-{LOCKED}.dist-info").mkdir(parents=True, exist_ok=True)
         return 0, ""
 
     def node(args, cwd):
@@ -155,6 +158,7 @@ def test_check_asks_for_every_entry_the_build_made(machine, capsys):
     assert "MISSING av board client" in capsys.readouterr().out
 
 
+
 def test_check_reports_a_stale_board_client(machine, capsys):
     def board():
         """--check's status, and its line for the board client."""
@@ -199,6 +203,7 @@ def test_check_reports_a_stale_board_client(machine, capsys):
     assert board() == (1, f"MISSING av board client {machine.dist}: run dt up av-runtime")
 
 
+
 @pytest.mark.pure
 def test_a_failed_build_keeps_the_last_client(machine, capsys):
     assert runtime.main(["--install"]) == 0
@@ -216,6 +221,7 @@ def test_a_failed_build_keeps_the_last_client(machine, capsys):
     assert sorted(path.name for path in machine.web.iterdir()) == ["dist", "node_modules", "package-lock.json", "package.json"]
 
 
+
 @pytest.mark.pure
 def test_the_dist_location_can_be_overridden(machine, tmp_path, monkeypatch, capsys):
     assert runtime.web_dist() == machine.web / "dist"
@@ -228,11 +234,13 @@ def test_the_dist_location_can_be_overridden(machine, tmp_path, monkeypatch, cap
     assert (tmp_path / "elsewhere" / "stamp").is_file() and not machine.dist.exists()
 
 
+
 @pytest.mark.pure
 def test_a_build_without_the_packages_says_how_to_install(machine, tmp_path, capsys):
     assert runtime.main(["--build-web", str(tmp_path / "built")]) == 1
     assert capsys.readouterr().err == f"FAIL the board client's packages are not installed in {machine.web}: run dt up av-runtime\n"
     assert machine.builds == [] and not (tmp_path / "built").exists()
+
 
 
 @pytest.mark.pure
@@ -245,6 +253,7 @@ def test_the_board_client_pins_are_exact_and_locked():
     assert lock["packages"][""]["dependencies"] == pins
     for name, version in pins.items():
         assert lock["packages"][f"node_modules/{name}"]["version"] == version
+
 
 
 @pytest.mark.slow
@@ -266,6 +275,7 @@ def test_the_real_build_writes_a_manifest(real_home, tmp_path):
     # It touched nothing else: no build directory is left beside the one asked for, and nothing was written
     # among the packages (vite's default config loader writes there).
     assert os.listdir(tmp_path) == ["built"] and state() == before
+
 
 
 @pytest.mark.slow
@@ -292,11 +302,14 @@ def test_vitest_runs_from_a_clone_without_packages(real_home, tmp_path):
     assert sorted(files(clone)) == had and not (clone / "node_modules").exists()
 
 
+
 def test_vitest_without_the_runtime_says_how_to_install(tmp_path):
+    # boundary reason: the web test script runs as a user runs it
     done = subprocess.run([WEB / "test.sh", "av/web/src/any.test.js"], env={**os.environ, "HOME": str(tmp_path)},
                           capture_output=True, text=True, timeout=30, check=False)
     assert done.returncode != 0 and "run dt up av-runtime" in done.stderr
     assert str(tmp_path / ".local/share/av/web") in done.stderr
+
 
 
 @pytest.mark.pure
@@ -309,6 +322,7 @@ def test_build_refuses_a_file_as_the_output_directory(machine, tmp_path, capsys)
     assert out.read_text() == "keep this"
 
 
+
 @pytest.mark.pure
 def test_missing_node_recommends_a_release_supported_by_the_web_tools(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -318,3 +332,4 @@ def test_missing_node_recommends_a_release_supported_by_the_web_tools(tmp_path, 
     vite.write_text(json.dumps({"version": runtime.pins(WEB)["vite"]}))
     assert runtime.main(["--build-web", str(tmp_path / "out")]) == 1
     assert "install node 24" in capsys.readouterr().err
+

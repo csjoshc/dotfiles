@@ -41,12 +41,13 @@ def task(tmp_path, monkeypatch):
     return {"project": tmp_path / "repo", "bead": "p-1", "worktree": worktree}
 
 
-def start(task, brief, **given):
-    return acp.start(task["project"], task["bead"], task["worktree"], brief, "devin", **given)
+def start(task, brief, trust=False, on_change=None, on_alive=None):
+    spec = acp.AgentSpec(task["project"], task["bead"], task["worktree"], "devin", acp.Callbacks(on_change, on_alive))
+    return acp.start(spec, brief, trust)
 
 
 def resume(task):
-    return acp.resume(task["project"], task["bead"], task["worktree"], "sess-1", "devin")
+    return acp.resume(acp.AgentSpec(task["project"], task["bead"], task["worktree"], "devin"), "sess-1")
 
 
 def status(task):
@@ -89,6 +90,7 @@ def test_a_script_ends_its_turn_as_a_built_in_turn_does(scripted, task):
     assert status(task) == {"status": "working"} and acp.in_flight() == 1
 
 
+
 def test_a_script_wins_over_the_built_in_turn_of_its_word(scripted, task):
     ran, shown = [], []
 
@@ -108,6 +110,7 @@ def test_a_script_wins_over_the_built_in_turn_of_its_word(scripted, task):
     until("the plain turn ends", lambda: len(shown) >= 5)
     assert shown[2:] == [{"status": "working"}, {"status": "working", "detail": "Read the brief"}, {"status": "idle"}]
     assert ran == ["script"]
+
 
 
 def test_a_script_sends_updates_and_waits_through_public_methods(scripted, task):
@@ -132,6 +135,7 @@ def test_a_script_sends_updates_and_waits_through_public_methods(scripted, task)
     assert ended == ["end_turn", "cancelled"]
 
 
+
 def test_a_request_answer_takes_its_method(scripted, task):
     def gone(fake, process, rid, params):
         process.say({"jsonrpc": "2.0", "id": rid, "error": {"code": -32002, "message": "Session not found"}})
@@ -144,6 +148,7 @@ def test_a_request_answer_takes_its_method(scripted, task):
     assert said == acp.Refusal("Session not found")
     assert status(task) == {"status": "failed", "cause": "Session not found"}
     assert fake.methods() == ["initialize", "session/resume"]  # initialize, with no entry, was answered as ever
+
 
 
 def test_an_answer_may_leave_a_request_or_hand_it_back(scripted, task):
@@ -177,3 +182,4 @@ def test_an_answer_may_leave_a_request_or_hand_it_back(scripted, task):
 
     assert resume(task) == ("sess-1", "resume")  # what the fake answers with no entry
     assert passed == [(fake, fake.process, {"sessionId": "sess-1", "cwd": str(task["worktree"]), "mcpServers": []})]
+

@@ -16,8 +16,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from avlib import core
+
 TEXT_CAP = 10_000  # characters in a request's text, as filed
 TURN_CAP = 50  # requests in one turn: one press of Send, or one call to the API
+# What the owner may ask for in a riddle call: its `call`, which a thought keeps (avlib/riddle/thoughts.py).
+RIDDLE_CALLS = ("challenge", "ask", "draw", "reply", "chat")
 # Bytes of an app's HTML document the frame host holds back so the bridge tag can go into it; a longer
 # one passes without the tag. Not in LIMITS: no page carries it to a client.
 HTML_CAP = 5 * 1024 * 1024
@@ -82,6 +86,12 @@ def _element_data(args: dict[str, Any]) -> list[str]:
     return element + ([about] if about else []) + ([f"path: {_quoted(path)}"] if path else [])
 
 
+def _riddle_data(args: dict[str, Any]) -> list[str]:
+    call, thought = (args.get(name) or "" for name in ("call", "thought"))
+    named = ([f"call: {_quoted(call)}"] if call else []) + _passage_data(args)
+    return named + ([f"thought: {_quoted(thought)}"] if thought else [])
+
+
 KINDS = {
     "chat": Kind(label="you", reads_as="a message", caps={}, needs_one_of=(), summary=(), data=_no_data),
     "comment": Kind(
@@ -111,6 +121,16 @@ KINDS = {
         needs_one_of=("selector", "text"),
         summary=("text", "name", "selector", "tag"),
         data=_element_data,
+    ),
+    # A call the owner makes on a riddle page. Which call it is, the passage and the thought it
+    # answers are data; the text is only what the owner typed.
+    "riddle": Kind(
+        label="riddle",
+        reads_as="a riddle call",
+        caps={"call": 16, "selection": 3000, "prefix": 60, "suffix": 60, "lines": 32, "thought": 16},
+        needs_one_of=("call",),
+        summary=("selection", "call"),
+        data=_riddle_data,
     ),
 }
 NAMES = tuple(KINDS)
@@ -148,32 +168,48 @@ def check(items: Any) -> None:
     """Raise ValueError unless `items` is one turn of requests the registry accepts. Filing calls
     this before it writes anything, so a turn is filed whole or not at all."""
     if not isinstance(items, list) or not items:
-        raise ValueError("requests must be a non-empty list")
+        raise core.Refused("requests must be a non-empty list")
     if len(items) > TURN_CAP:
-        raise ValueError(f"one turn holds at most {TURN_CAP} requests")
+        raise core.Refused(f"one turn holds at most {TURN_CAP} requests")
     for item in items:
         _check_request(item)
+    # A retry sends a turn again, never one item of it twice. Filed, the second of two that share
+    # an id would count as a repeat of the first: dropped, and the call a success.
+    ids = [item["id"] for item in items if "id" in item]
+    if len(set(ids)) < len(ids):
+        raise core.Refused("two requests of one turn must not carry the same id")
 
 
 def _check_request(item: Any) -> None:
     name = item.get("kind") if isinstance(item, dict) else None
     if not isinstance(name, str) or name not in KINDS:
-        raise ValueError(f"kind must be one of {NAMES}")
+        raise core.Refused(f"kind must be one of {NAMES}")
     kind = KINDS[name]
+    _check_id(item)
     text = item.get("text")
     if not isinstance(text, str) or not text.strip():
-        raise ValueError("a request needs text")
+        raise core.Refused("a request needs text")
     if len(text) > TEXT_CAP:
-        raise ValueError(f"a request's text holds at most {TEXT_CAP} characters")
+        raise core.Refused(f"a request's text holds at most {TEXT_CAP} characters")
     args = item.get("args")
     if args is None:
         args = {}
     if not isinstance(args, dict):
-        raise ValueError("args must be an object")
+        raise core.Refused("args must be an object")
     for arg, value in args.items():
         if arg not in kind.caps:
-            raise ValueError(f"a {name} request takes no {arg}")
+            raise core.Refused(f"a {name} request takes no {arg}")
         if not isinstance(value, str) or len(value) > kind.caps[arg]:
-            raise ValueError(f"{arg} must be a string of at most {kind.caps[arg]} characters")
+            raise core.Refused(f"{arg} must be a string of at most {kind.caps[arg]} characters")
     if kind.needs_one_of and not any(args.get(arg) for arg in kind.needs_one_of):
-        raise ValueError(f"a {name} request needs one of: {', '.join(kind.needs_one_of)}")
+        raise core.Refused(f"a {name} request needs one of: {', '.join(kind.needs_one_of)}")
+
+
+# The form of an id threads makes, and the only one a sender may give a request: render writes an id
+# bare in the request line.
+_ID = re.compile("[0-9a-f]{24}")
+
+
+def _check_id(item: dict[str, Any]) -> None:
+    if "id" in item and not (isinstance(item["id"], str) and _ID.fullmatch(item["id"])):
+        raise core.Refused("a request's id must be 24 lower-case hex characters")

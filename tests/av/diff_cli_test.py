@@ -60,6 +60,7 @@ def test_a_blank_context_line_git_prints_empty_does_not_shift_the_line_numbers(r
     assert repo.changed_rows() == CHANGED
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     "setting",
     [None, "diff.noprefix=true", "diff.mnemonicPrefix=true", "color.ui=always", "diff.external=echo"],
@@ -71,6 +72,7 @@ def test_each_row_points_at_the_files_own_line_whatever_git_is_set_to_print(repo
     assert repo.changed_rows() == CHANGED
 
 
+@pytest.mark.slow
 def test_no_changes_is_one_line_on_stderr_and_no_page(repo, capsys):
     # red-first: exempt preservation; the command had no test
     (repo.root / "notes.txt").write_text(BEFORE)
@@ -82,3 +84,23 @@ def test_no_changes_is_one_line_on_stderr_and_no_page(repo, capsys):
     [line] = shown.err.splitlines()
     assert line.startswith("av: no changes for git diff")
     assert not (repo.root / ".agent-local").exists()
+
+
+@pytest.mark.slow
+def test_diff_page_is_written_atomically_with_mode_644(repo, monkeypatch):
+    from avlib import atomic
+
+    calls: list[tuple[Path, int]] = []
+    real_write = atomic.write
+
+    def spy_write(path: Path, data: bytes | str, mode: int = 0o600) -> None:
+        calls.append((path, mode))
+        real_write(path, data, mode)
+
+    monkeypatch.setattr(atomic, "write", spy_write)
+    assert repo.changed_rows() == CHANGED
+    assert len(calls) == 1
+    written_path, mode = calls[0]
+    assert mode == 0o644
+    assert (written_path.stat().st_mode & 0o777) == 0o644
+

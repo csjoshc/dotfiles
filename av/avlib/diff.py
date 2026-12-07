@@ -67,6 +67,50 @@ def _side(line: str, prefix: str) -> str | None:
     return None if name == "/dev/null" else name.removeprefix(prefix)
 
 
+def _header_status(f: File, raw: str) -> bool:
+    """One status-carrying header line of a file; True when `raw` was one."""
+    if raw.startswith("new file mode"):
+        f.status = "added"
+    elif raw.startswith("deleted file mode"):
+        f.status = "deleted"
+    elif raw.startswith(("rename from ", "copy from ")):
+        f.old = raw.split(" from ", 1)[1]
+        f.status = "renamed" if raw.startswith("rename") else "copied"
+    elif raw.startswith(("rename to ", "copy to ")):
+        f.new = raw.split(" to ", 1)[1]
+    elif raw.startswith("old mode ") and f.status == "modified":
+        f.status = "mode changed"
+    elif raw.startswith("Binary files ") or raw == "GIT binary patch":
+        f.binary = True
+    else:
+        return False
+    return True
+
+
+def _header_paths(f: File, raw: str) -> None:
+    if raw.startswith("--- "):
+        f.old = _side(raw, "a/") or f.old
+    elif raw.startswith("+++ "):
+        f.new = _side(raw, "b/") or f.new
+
+
+def _body_line(hunk: Hunk, raw: str, old: int, new: int) -> tuple[int, int]:
+    tag, body = raw[:1], raw[1:]
+    if tag == "+":
+        hunk.lines.append(Line("add", None, new, body))
+        new += 1
+    elif tag == "-":
+        hunk.lines.append(Line("del", old, None, body))
+        old += 1
+    elif tag == " ":
+        hunk.lines.append(Line("ctx", old, new, body))
+        old += 1
+        new += 1
+    elif tag == "\\":
+        hunk.lines.append(Line("meta", None, None, body.strip()))
+    return old, new
+
+
 def parse(text: str) -> list[File]:
     """Files of `git diff` output made with --no-color and the a/ and b/ prefixes."""
     files: list[File] = []
@@ -89,37 +133,10 @@ def parse(text: str) -> list[File]:
             old, new = int(m[1]), int(m[2])
             continue
         if hunk is None:
-            if raw.startswith("new file mode"):
-                f.status = "added"
-            elif raw.startswith("deleted file mode"):
-                f.status = "deleted"
-            elif raw.startswith(("rename from ", "copy from ")):
-                f.old = raw.split(" from ", 1)[1]
-                f.status = "renamed" if raw.startswith("rename") else "copied"
-            elif raw.startswith(("rename to ", "copy to ")):
-                f.new = raw.split(" to ", 1)[1]
-            elif raw.startswith("old mode ") and f.status == "modified":
-                f.status = "mode changed"
-            elif raw.startswith("Binary files ") or raw == "GIT binary patch":
-                f.binary = True
-            elif raw.startswith("--- "):
-                f.old = _side(raw, "a/") or f.old
-            elif raw.startswith("+++ "):
-                f.new = _side(raw, "b/") or f.new
+            if not _header_status(f, raw):
+                _header_paths(f, raw)
             continue
-        tag, body = raw[:1], raw[1:]
-        if tag == "+":
-            hunk.lines.append(Line("add", None, new, body))
-            new += 1
-        elif tag == "-":
-            hunk.lines.append(Line("del", old, None, body))
-            old += 1
-        elif tag == " ":
-            hunk.lines.append(Line("ctx", old, new, body))
-            old += 1
-            new += 1
-        elif tag == "\\":
-            hunk.lines.append(Line("meta", None, None, body.strip()))
+        old, new = _body_line(hunk, raw, old, new)
     return files
 
 
@@ -132,30 +149,37 @@ def page_path(top: Path, git_args: list[str]) -> Path:
 # Colours only through the palette's variables (theme/palette.json). The page defines them itself, ahead
 # of these rules (pages.colour_variables): it runs in a frame, where no stylesheet of the shell reaches.
 _CSS = """
-body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 -apple-system, sans-serif; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 -apple-system, sans-serif;
+  font-weight: var(--text-weight); }
 main { max-width: 1280px; margin: 0 auto; padding: 24px 24px 6rem; }
 h1 { font-size: 1.25em; margin: 0 0 .2em; }
-.sub { color: var(--dim); margin: 0 0 1em; }
+.sub { color: var(--dim); margin: 0 0 1em; font-weight: var(--quiet-weight);
+  font-size: calc(1em * var(--quiet-scale)); }
 nav ul { list-style: none; margin: 0 0 1.5em; padding: 0; font: 13px/1.6 ui-monospace, Menlo, monospace; }
 nav a { color: var(--accent); text-decoration: none; }
-.plus { color: var(--ok); } .minus { color: var(--err); } .st { color: var(--dim); }
+.plus { color: var(--ok); } .minus { color: var(--err); }
+.st { color: var(--dim); font-weight: var(--quiet-weight); font-size: calc(1em * var(--quiet-scale)); }
 details { border: 1px solid var(--s0); border-radius: 6px; margin: 0 0 16px; }
 summary { background: var(--bg2); padding: .5em .8em; cursor: pointer; border-radius: 6px 6px 0 0;
   font: 13px/1.5 ui-monospace, Menlo, monospace; }
 table { border-collapse: collapse; width: 100%; font: 12.5px/1.5 ui-monospace, Menlo, monospace; tab-size: 4; }
 td { padding: 0 .6em; vertical-align: top; }
 td.o, td.n { width: 1%; min-width: 3ch; text-align: right; color: var(--dim); white-space: nowrap;
-  user-select: none; }
+  font-weight: var(--quiet-weight); font-size: calc(1em * var(--quiet-scale)); user-select: none; }
 td.o::before, td.n::before { content: attr(data-n); }
 td.c { white-space: pre-wrap; overflow-wrap: anywhere; }
-td.c::before { content: " "; display: inline-block; width: 1.5ch; color: var(--dim); user-select: none; }
+td.c::before { content: " "; display: inline-block; width: 1.5ch; color: var(--dim); user-select: none;
+  font-weight: var(--quiet-weight); font-size: calc(1em * var(--quiet-scale)); }
 tr.add td.c::before { content: "+"; color: var(--ok); }
 tr.del td.c::before { content: "-"; color: var(--err); }
 tr.add { background: color-mix(in srgb, var(--ok) 14%, transparent); }
 tr.del { background: color-mix(in srgb, var(--err) 14%, transparent); }
-tr.hunk td { background: var(--bg2); color: var(--dim); padding: .15em .6em; }
-tr.meta td.c { color: var(--dim); font-style: italic; }
-.note { padding: .6em .8em; color: var(--dim); }
+tr.hunk td { background: var(--bg2); color: var(--dim); padding: .15em .6em;
+  font-weight: var(--quiet-weight); font-size: calc(1em * var(--quiet-scale)); }
+tr.meta td.c { color: var(--dim); font-style: italic; font-weight: var(--quiet-weight);
+  font-size: calc(1em * var(--quiet-scale)); }
+.note { padding: .6em .8em; color: var(--dim); font-weight: var(--quiet-weight);
+  font-size: calc(1em * var(--quiet-scale)); }
 """
 
 

@@ -18,6 +18,7 @@ Eight of nine halts were builders stopping on a `Files:` list that missed the te
 
 **Decision:** `dispatch` runs `python3 -B <Feature-Worktree>/tests/scope.py --paths <Files:` and refuses a ticket whose `Files` omits test coverage.
 This is bookkeeping (reads a path-to-test map, starts no test), so it bends "the helper never runs suites" without breaking the boundary.
+Superseded in mechanism: `dispatch` now reads the feature's test-impact records through `impact.readers` itself, with the same leave-out and refusal; a feature with no `test-impact.toml` gets no covering check, as one with no selector did (2026-12-05).
 
 Rejected: a `Covering-Tests: <command>` DAG header (arbitrary command in a plan file).
 

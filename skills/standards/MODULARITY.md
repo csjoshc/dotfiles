@@ -35,6 +35,14 @@ When a change cannot land as a leaf, name what makes the blast radius unavoidabl
 A feature gate is a runtime switch, not a leaf.
 It earns its place when both states are real, something flips it, and the off state stops the work in every layer rather than hiding one.
 
+## Dependency direction
+
+Folder coupling is measured as NCCD: CCD - for each folder, itself plus every folder it reaches, summed over all folders - over the CCD of a balanced binary tree with as many folders.
+Under 1.0 is flatter than that tree, and reaching it takes a shape rather than a series of cuts: one base, every other folder a leaf that reads only the base, and no folder but the test tree and the checkout root reading everything.
+At 29 folders that shape scores 83 and 0.70, or 111 and 0.94 once `.` reads all too; a tangled tree of the same size scores 461 and 3.90.
+The base is a package with an interface, not a bucket for whatever two folders happen to share: a helper library that many folders read and that reads back into them is what this measure is for.
+Tests may read anything; shipped code reads no test tree, because a fixture a shipped script needs belongs in the folder that ships it.
+
 ## Why it matters for agents
 
 Deep modules produce fewer structure-sensitive tests: when behaviour hides

@@ -18,14 +18,7 @@ focus_pane_up focus_pane_right swap_pane_left swap_pane_down swap_pane_up swap_p
 cycle_pane_previous last_pane split_vertical split_horizontal close_pane zoom resize_mode resize_pane_left
 resize_pane_down resize_pane_up resize_pane_right toggle_sidebar
 """.split()
-# reviewr ships the same names, so its pane and Herdr share one palette per appearance.
 THEMES = {"dark": "catppuccin", "light": "catppuccin-latte"}
-
-
-def reviewr(mode="dark"):
-    if mode not in THEMES:
-        raise ValueError("invalid appearance")
-    return f"theme = {json.dumps(THEMES[mode])}\ndefault_scope = \"branch\"\n"
 
 
 def render(mode="dark", home=None):

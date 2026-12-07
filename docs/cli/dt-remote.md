@@ -19,5 +19,5 @@ dt remote [-h] [--serve | --status | --stop | --check BOARD_URL | --dry-run]
 | `--serve` |  | enable Tailscale SSH on the Pi |
 | `--status` |  | report the local tunnel status |
 | `--stop` |  | stop the local tunnel |
-| `--check` | `BOARD_URL` | start or reuse a tunnel and verify the board and its iframe |
+| `--check` | `BOARD_URL` | start or reuse a tunnel and verify the board on both page ports |
 | `--dry-run` |  | show the configured host and ports without making changes |

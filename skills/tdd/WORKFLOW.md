@@ -22,8 +22,9 @@ MCP dependency graph, churn, failure history, existing tests, risk tier) is
 deterministic — no LLM inference. The model only **ranks and shapes** candidates
 via the pattern catalog in SCOPING.md.
 
-If the TOQ already exists and is fresh (mtime ≥ ticket mtime AND diff_base
-unchanged), reuse it. Otherwise regenerate.
+If the TOQ already exists and is fresh (diff_base and the ticket's Scope and
+ACs unchanged; a `/todo` resume brief's `Re-scope` says which), reuse it.
+Otherwise regenerate.
 
 ## 1. Planning
 

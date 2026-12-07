@@ -124,7 +124,7 @@ The target shape for the top-level folders is a tree: no cycle, two or three chi
 `tests/seams.toml` held each folder's interface as a hand-kept list, and its reader saw Python and shell paths spelled from `$REPO`: 130 cross-folder reads.
 
 **Decision:** the measure is Lakos's NCCD (Large-Scale C++ Software Design, 1996), with a top-level folder as the component.
-`skills/hooks/coupling.py` computes it on each run from the reads it finds, and nothing is stored: a PR that moves a dependency between folders states CCD and NCCD on `main` and on its branch.
+`lib/tools/coupling.py` computes it on each run from the reads it finds, and nothing is stored: a PR that moves a dependency between folders states CCD and NCCD on `main` and on its branch.
 Its reader takes one rule to every language: a read is a path the code anchors (a whole string or word, or a path after a variable, a separator or `..`), and a path in a sentence, a comment or a docstring is a mention.
 It reads Python, shell, Lua, PowerShell, JavaScript and TypeScript, and the JSON, TOML, YAML and tmux files that name paths as data, so a path moved from code into a registry file still counts.
 
@@ -139,11 +139,11 @@ The 14 folders are one cycle, and the cheapest way out of it moves 27 reads behi
 
 `tests/seams.toml` and its test are retired; under the new reader the list would have needed 77 more lines.
 In their place a change is judged against the commit it starts from, so there is no list.
-`skills/hooks/coupling.py --staged`, the `coupling` pre-commit hook, fails a change that puts two folders on a loop they were not on: a new link where the folder read already reaches the reader. A reason on that line, `link-ok: <reason>`, lets it through.
+`lib/tools/coupling.py --staged`, the `coupling` pre-commit hook, fails a change that puts two folders on a loop they were not on: a new link where the folder read already reaches the reader. A reason on that line, `link-ok: <reason>`, lets it through.
 A new link between two folders of one existing loop only warns, so a move that shortens a loop is not refused; the 14 folders of today's cycle can still gain links among themselves.
-`skills/hooks/edit_check.py` reports both after each edit when the root pyproject sets `coupling = true` under `[tool.edit_check]`, with two more warnings: a link that leaves a folder reading more than three others, and the first read of a file from outside its folder along a link that exists.
+`lib/tools/edit_check.py` reports both after each edit when the root pyproject sets `coupling = true` under `[tool.edit_check]`, with two more warnings: a link that leaves a folder reading more than three others, and the first read of a file from outside its folder along a link that exists.
 Cost accepted: a read along a link that exists is no longer held to a declared interface; the interface line is advice, and it shows at write time only.
-The reader and the measure sit beside `skills/hooks/edit_check.py`, the hook that runs on every edit in any repo; they read only what git tracks in the checkout they run in, and run nothing from it.
+The reader and the measure sit beside `lib/tools/edit_check.py`, the hook that runs on every edit in any repo; they read only what git tracks in the checkout they run in, and run nothing from it.
 Not seen by the reader: a path built at run time, a file reached through the link `bootstrap.sh` installs (`~/.local/bin/...`), and a glob under a one-word dir (`wsl/*.py`).
 A variable that holds a pack directory reads as the checkout (`utils/lib/packs.sh`, `$dir/git/gitconfig.local.example`).
 
@@ -172,7 +172,7 @@ Replayed over the 43 merges since 2026-11-10, the folder moves of [DRY-026](#dry
 A static graph cannot replace the map: followed file by file, an edit to `zsh/paste-rejoin.zsh` reaches 136 of 425 test files, because the link table and `bootstrap.sh` name every file.
 What a test reads when it runs is small: a median of 12 tracked files per pytest file, 40 at the 90th percentile.
 
-**Decision:** `skills/shared/scripts/impact.py` (`test-impact`) runs each unit in a private clone of the checkout with every access time set back, and records the files and directories whose time moved, with their git blob ids.
+**Decision:** `lib/tools/impact.py` (`test-impact`) runs each unit in a private clone of the checkout with every access time set back, and records the files and directories whose time moved, with their git blob ids.
 A unit is skipped while a passing record's inputs are all unchanged.
 A unit's inputs can only grow through a change to an input it has, and that change reruns it.
 A unit may depend on a file it never opens, so a removed or renamed file reruns every unit; a unit that reads git's index depends on the list of file names.
@@ -329,6 +329,7 @@ With the suites split into units ([DRY-029](#dry-029---each-test-file-of-the-ite
 `tests/run.sh` has no `--changed` and no `--e2e`; it runs every suite, with `--fast` or `--strict`.
 The push gate passes a commit with no stale test-impact unit, or one with a `--fast` or `--strict` log for its tree; the `--changed` log rule is gone.
 `tests/scope.py` stays as 40 lines, because `skills/todo/scripts/todo.py` asks it which tests a ticket's `Files` must name: it now answers from test-impact's records (`test-impact readers PATH...`), and leaves out a test that reads over 100 files, which is a check on the whole repo.
+Superseded: `todo.py` no longer asks it; it reads the feature's `test-impact.toml` through `impact.readers` directly, with the same leave-out over 100 tracked files, and `tests/scope.py` stays as the human CLI (2026-12-05).
 
 The change removes 1,921 lines and adds 193; 828 of the removed lines are the map itself.
 
@@ -363,3 +364,199 @@ Measured on this machine, with every unit recorded: deleting `utils/tools/dt.py`
 
 Cost accepted: a dependence on existence alone (`stat`, which moves no access time) is no longer chased and waits for `tests/run.sh`.
 On macOS execve() of a file moves its directory's access time, so a directory that holds a script a unit runs (`wezterm/tests/`, `wsl/tests/`, `iterm2/tests/`, `wsl/`) is an input of it whether the unit listed it or only ran the script — the two cannot be told apart at the access-time level — and a removal under such a directory still reruns that unit, as the `logic_test.lua` row shows.
+
+## DRY-034 - Biome and Oxlint are not adopted for the push syntax check (2026-11-20)
+
+The question was whether Biome, or the narrower Oxlint, checks JavaScript, JSON and JSONC better or faster than `utils/tools/syntax_check.py`.
+That checker starts Node once per `.js` and `.mjs` file, parsing each as an ES module, and strips comments and trailing commas from every `.json` file before `json.loads`.
+It does not check `.ts`, `.cjs` or `.jsonc`, and it leaves out `skills/` and `obsidian/plugins/`.
+The trial ran Biome 2.6.7 and Oxlint 1.93.0 read-only through `npx`, with their cache outside the tracked tree and nothing installed.
+
+Measured on an M4 Max with Node 24.22.2 while other agents held the load average between 18 and 83.
+Each cell is the median of 14 runs in two rounds, with the fastest and slowest run.
+The changed set is 3 JavaScript and 2 JSON files; the full tree is the checker's own scope, 15 JavaScript and 58 JSON files.
+
+| Run | Changed set | Full tree |
+|---|---|---|
+| Current checker | 176 ms (146 to 214) | 725 ms (556 to 1,028), 21 runs |
+| Biome, native binary | 20 ms (13 to 106) | 30 ms (23 to 119) |
+| Biome through `npx`, package cached | 859 ms (501 to 7,280) | 696 ms (578 to 1,040) |
+| Current checker, JavaScript files only | 173 ms (143 to 247) | 635 ms (579 to 771) |
+| Oxlint, JavaScript files only | 61 ms (41 to 100) | 54 ms (50 to 85) |
+| Oxlint through `npx`, package cached | 670 ms (490 to 773) | 993 ms (610 to 3,271) |
+
+Cold, five runs each: `npx` with an empty npm cache took 7.5 s (5.8 to 9.2) for Biome and 10.1 s (8.4 to 12.3) for Oxlint, download and unpack included.
+The first run of a freshly copied Biome binary, which is what an install or upgrade leaves, took 1.2 s (0.9 to 1.5).
+The current checker's first run of the session took 568 ms, inside its warm range; the file cache could not be emptied, so it has no true cold figure.
+The checker over every language took 2.1 s (1.4 to 6.2) with PowerShell and YAML skipped, so JavaScript and JSON are about a third of a full-tree run, and a push hands the hook only the changed files.
+In an Ubuntu 24.04 arm64 container on the same machine, with Node 24.22.3, `npx` installed both tools and the full tree took 627 ms (583 to 752) for the current checker, 79 ms (71 to 87) for Biome and 63 ms (59 to 68) for Oxlint on the JavaScript files, five runs each.
+
+Verdicts on fixtures, each tool parsing only, one file per run:
+
+| Fixture | Current | Biome | Oxlint |
+|---|---|---|---|
+| Malformed JavaScript (`const = 1;`, unclosed block) | fail | fail | fail |
+| ES module in `.js` and `.mjs`, top-level `await`, shebang | pass | pass | pass |
+| CommonJS with `require` and `module.exports`, in `.js` | pass | pass | pass |
+| `let` declared twice | fail | pass | fail |
+| Invalid regular expression | fail | pass | fail |
+| CommonJS with a top-level `return`, in `.js` | fail | fail | pass |
+| The same file as `.cjs` | not checked | fail | pass |
+| `import` in a `.cjs` file | not checked | fail | fail |
+| VS Code JSONC as `vscode/settings.json` | pass | fail | not checked |
+| The same content under `.vscode/`, or as `.jsonc` | pass, `.jsonc` not checked | pass | not checked |
+| Malformed JSON (missing comma, unclosed, single quotes) | fail | fail | not checked |
+| Comment or trailing comma in a plain `.json` | pass | fail | not checked |
+| TypeScript, valid and malformed | not checked | pass and fail | pass and fail |
+| YAML, valid and malformed | pass and fail with PyYAML, skipped without | pass and fail | not checked |
+
+The rest of this paragraph was read off the tools' output during the trial and not saved to a log.
+On the tracked tree Biome rejected `vscode/settings.json` and `vscode/keybindings.json` until two command-line flags allowed comments and trailing commas in every JSON file, which is the current checker's leniency again, and it did not process `av/acp/package-lock.json`.
+With its default lint rules on, Biome failed the redeclared `let` on a rule against redeclaring; the saved verdicts show that failure and the pass on the regular expression, not the rule.
+Both tools parsed all 13 tracked `.ts` files and the 5 JavaScript files under `skills/`, and Biome parsed the 8 tracked YAML files.
+The Biome binary for macOS arm64 was 85 MB.
+
+**Decision:** keep the current checker; neither tool is installed.
+The saving is 0.16 s on a changed-path push and 0.7 s on a full-tree run, and only for a native binary: through `npx` both tools are slower than the current checker on the changed set and no faster on the full tree.
+Biome parsing alone is the weaker JavaScript check here (two misses that Node catches).
+It accepts this repo's VS Code settings only with the two flags, which are lenient on every JSON file as today, or with a config file that is lenient under `vscode/` alone (not tried); the scoped form would make Biome stricter than today on plain `.json`.
+On the JavaScript fixtures the checker checks, Oxlint gives the same verdict on all but one: a top-level `return` in a `.js` file, which it accepts and the checker fails.
+It checks no JSON, so it would run beside the Python checker, not replace it, and its npm package is a Node wrapper.
+Either tool is one more thing to install and keep at one version on three platforms: a Brewfile line on macOS, and on WSL and native Ubuntu a new upstream tool in `linux/lib/packages.sh` for x86_64 and arm64, or an npm install.
+npm lists nine stable Biome versions and six of Oxlint in the 31 days before the trial, so an unpinned Homebrew copy and a pinned Linux copy drift apart.
+The runtime tests also reach the shipped JavaScript: `test-impact readers` names, for each of the 15 checked files, at least one test unit beyond the seven that read the whole tree, and the ones spot-checked start Node.
+That is a second net, not a gate: for `wsl/claude-status/hooks/register.js` those units are all in the wsl suite, which `tests/run.sh --fast` leaves out.
+
+Strongest case for: TypeScript.
+Nothing parses the 13 `.ts` files today: `node --check` on Node 24.22.2 does not strip types and rejected 10 of them.
+It loses for now because no TypeScript syntax error has been recorded reaching a machine.
+Reopen if one does, with two candidates.
+Oxlint, as an optional tool the checker skips when it is missing, like `luac` and `pwsh`, is the narrow new tool.
+Node's own `module.stripTypeScriptTypes` needs no new tool: in a spot check on Node 24.22.2 it parsed all 13 tracked `.ts` files and rejected both malformed TypeScript fixtures, but it is experimental and its strip-only mode also rejected the valid `enum` fixture.
+Reopen for Biome if the repo wants a JavaScript formatter or linter, since the config file then pays for more than parsing.
+Reopen on latency only after the Node checks run in a thread pool, which needs no new tool.
+That experiment took 324 ms (294 to 350) for the full tree against 888 ms for the loop measured in the same minutes.
+It is not adopted in this change either: it was timed on the full tree alone, and a push hands the hook a handful of files, where the loop takes 176 ms and the gain was not measured.
+
+Cost accepted: `.ts` stays unchecked, a comment or trailing comma in a plain `.json` file still passes, and the hook's own Python has no PyYAML, so YAML is skipped on a push.
+`.cjs` and `.jsonc` stay unchecked too, which costs nothing today: the tree tracks no file of either kind.
+
+Rejected: Biome with its lint rules on (a second linter with its own config, to win back one of the two parse verdicts); either tool through `npx` in the hook (slower than today, and a download on a cold cache).
+
+## One browser driver: agent-browser (2026-11-24)
+
+The repo drove a real browser two ways: the `browser` skill uses the `agent-browser` CLI (`BOM.md`), as do the av board, doc-editing and riddle browser tests in review, while `tests/av/browser_test.py` and `tests/av/controls_test.py` run on Playwright and its own Chromium headless shell.
+Two drivers means two installs, two sets of quirks, and a choice to make each time a test is written.
+
+**Decision:** `agent-browser` is the browser driver for this repo; no new test uses Playwright.
+`tests/av/browser_test.py` and the controls test stay on Playwright until a change next touches them, and that change moves them over.
+
+Cost accepted: Playwright and its headless shell stay in `pyproject.toml` and `BOM.md` until those two files move.
+Rejected: migrating every Playwright test now (a large change with no defect behind it).
+
+## The NCCD floor is accepted; no hub concept (2026-11-24)
+
+[DRY-026](#dry-026---folder-coupling-is-measured-as-nccd-with-no-stored-baseline-2026-11-15) names a tree as the target shape, and folder NCCD has sat at about 3.5 to 3.9 since (3.42 to 3.78 in its records, 3.90 on `main` at this change).
+A designated-hub concept in `lib/tools/coupling.py`, folders whose incoming reads the measure leaves out, would lower the number without changing a single dependency.
+
+**Decision:** accept today's NCCD as the floor; `coupling.py` gets no hub concept.
+The ratchet is unchanged: the push check still fails a new loop, and a rise in NCCD that comes with a new link carrying no `link-ok:` reason.
+Lowering NCCD stays welcome when a change removes a real dependency; no change is made only to move the number.
+
+Rejected: a list of hub folders left out of the measure (complexity for a number, not for a defect).
+
+## DRY-035 - The suite has a ceiling enforced like a linter (2026-12-02)
+
+6,413 pytest cases in 398 files became 398 cases in one change, and 3,475 test functions were commented out rather than deleted.
+Nothing stopped the suite from growing back: a coding agent adds a test per edge case cheaply, and review, runtime and refactor cost all scale with the count.
+
+**Decision:** `tests/suite-budget.toml` holds the ceilings: collected cases (2,231 at adoption, the gate's own 15 cases included), cases in one file (50, with seven named exceptions at their current counts), commented-out tests (3,448, may only shrink), and `tests/run.sh --fast` wall time (90 s hard ceiling, 30 s target on a quiet M4 Max).
+`skills/tdd/scripts/tdd.py` (`tdd`) enforces it: `tdd budget` collects the suites and checks the counts, `tdd fast` does that and then runs the fast tier under the time ceiling, and a `suite-budget` pre-push hook runs the count check.
+A ceiling is raised in the change that says why, and lowered as cleanups land; the gate prints the values to lower.
+The disabled count is the anti-cheat: a suite may not fit the budget by commenting a test out instead of deleting or fixing it.
+The counts come from the same two pytest collection runs `tests/run.sh` makes, so a file's number is the number its suite runs.
+
+Patterns taken from production practice: ArchUnit's fitness functions for AI-generated code (one executable rule, a ceiling near today's number, narrow documented exceptions), Shopify's test budget (a time bound CI enforces), test-ratchet (disabled tests may not grow), and Fowler's tests as data (add inputs to one table instead of copying a test).
+
+https://www.archunit.net/blog/fitness-functions-for-ai-generated-code
+http://shopify.engineering/test-budget-time-constrained-ci-feedback
+https://github.com/marketplace/actions/test-ratchet
+https://martinfowler.com/articles/tests-as-data.html
+
+Rejected: a wall-clock check on the push path (DRY-005 showed it flakes under load; only `tdd fast` enforces seconds, and the push hook checks counts); a stored count for all 445 test files (a second list to drift, so only files over the per-file cap are named); a coverage ratchet (coverage rewards more tests, the pressure this reverses); mutation testing in the gate (it finds weak tests but is too slow to block a push here).
+
+## The 500-case goal is retired; the ceiling ratchets instead (2026-12-03)
+
+The suite cut began as an emergency measure with a target of 500 collected cases.
+The ceiling from [DRY-035](#dry-035---the-suite-has-a-ceiling-enforced-like-a-linter-2026-12-02) has held since, so growth is already arrested; what remained was the number itself.
+
+**Measured on 2026-12-03:** 1,976 cases in 446 files.
+1,105 of them (56%) are single-case functions: one test per behaviour, with no table to flatten.
+23 functions hold more than 10 cases and 347 between them; 7 files hold more than 50 cases and 796 between them.
+`tests/` and `harness/` are already 462 cases across roughly 400 files, about one case per file.
+
+**The arithmetic:** flattening the 23 tables to 10 rows saves 117 cases, bringing the 7 large files to 50 saves 446, and the two overlap, which lands near 1,400.
+Reaching 500 would leave `skills/` with 38 of its 1,514 cases, so the number was never a cleanup target: it is a statement that skill unit tests are replaced by journeys, which contradicts the unit-per-push tier the same effort asked for.
+
+**Decision:** retire the 500-case total as a goal.
+A ceiling may only fall, so the suite cannot regrow; the per-file cap and the disabled-count anti-cheat stay as the rules that stop new sprawl.
+A case is deleted when it reaches no branch another case reaches, when the behaviour it pins is gone, or when a journey test already covers it, and the deletion says which; no change deletes cases to reach a count.
+The per-function cap is retired too: a table-driven test is one function with many cases, the shape DRY-035 rewards, so a cap per function would undo it.
+
+**Installed:** `dt hooks` now runs this gate on a WSL push through its pre-push dispatcher, and leaves the branch guard with Git for Windows.
+Before that install this checkout had the `suite-budget` hook declared in `.pre-commit-config.yaml` and not wired to a push, because a plain `pre-commit install --hook-type pre-push` keeps an earlier hook as `pre-push.legacy` and never runs it.
+
+Rejected: a ratchet to 500 (about 750 behaviours retired for a number); a per-function cap (fights the table shape); judging the cut by lines removed (the same deletions in different files move that number).
+
+## The case ceilings are retired; the fast tier keeps a time ceiling (2026-12-03)
+
+The total and per-file case ceilings stayed after the 500-case goal was retired, and restoring parked coverage hit them: 15 pull requests needed `max_cases` 1,988 to 2,732 and three new per-file exceptions, in the same entry that says a ceiling may only fall.
+
+**Decision:** `tests/suite-budget.toml` keeps no case count.
+The suite is bounded by time instead: `tests/run.sh --fast --all`, the whole fast tier, must finish in 60 s on every machine but the board, and in 300 s on the Pi 400's four Cortex-A72 cores.
+`tdd fast` enforces the ceiling for the host it runs on (`on_board()` reads the board's model or CPU), and `tdd budget` only counts commented-out tests, which may still only fall.
+The count is a grep over the tree, not two pytest collection runs, so the `suite-budget` pre-push hook no longer imports every test module.
+
+Two repo tests that cost 20 s of the bootstrap run's 51 s move to the `slow` tier: the coupling scan over every tracked file, and the timing-marker collection in pytest children.
+`--durations=30` names the next ones when a run drifts over the ceiling.
+
+Cost accepted: a file may grow a large table without the gate objecting; the seconds it adds to the whole fast tier are what fails, and coverage is argued in review rather than by a count.
+
+Rejected: raising `max_cases` per restore (argues with coverage that has caught real regressions, and the raised number then only ratchets down); deriving a case ceiling from the time budget (a second number to keep in step with each machine); keeping collection in `tdd budget` to report counts nobody gates on (about 25 s on every push).
+
+## The fast gate is the change's units, and the only evidence a push takes (2026-12-03)
+
+`tests/run.sh --fast` ran every suite's fast tier whatever had changed, while the push gate asked a different
+question: whether every test-impact unit the commit touched had passed. Two answers to one question, and the
+whole-tree log could pass a push the units never proved, or demand 43 s of suites a change could not reach.
+
+**Decision:** `tests/run.sh --fast` runs the test-impact units this checkout's change reaches, and the push
+gate accepts no log in their place. One set of records decides what runs and what a push needs, so the scoped
+run and the gate cannot disagree. The boundaries are the units themselves: every test file is one, a unit's
+inputs are the files its last passing run read, and a suite whose tests are `e2e` is no unit because no push
+may run a browser journey.
+
+`tests/run.sh --fast --all` keeps the whole fast tier, and `tdd fast` measures that against the time ceiling:
+the worst case an edit can wait on is the whole tier, while a scoped run costs what its change reaches.
+
+The board UI smoke log stays for a commit that changes `av/web/src/`: those journeys are `e2e`, so no unit
+covers them, and the client is the one surface only a browser test proves.
+
+Rejected: keeping the fast log as a second path (ambiguity about which evidence a push needed, and two
+definitions of "the tests this change reaches"); scoping the suites by path (suites are coarser than units, so
+a wsl change would still run the Mac suites); a static map from paths to tests (a second list to keep in step
+with the units, which record their own inputs).
+
+## The disabled count has no blind spot, and its ceiling may not rise (2026-12-04)
+
+`tdd budget` counted `tests/**/*.py` and `skills/**/*.py`, and git's pathspec `**/` requires a directory, so a test file sitting directly in `tests/` was never read.
+Ten parked cases hid there in `tests/terminal_bindings_test.py`: the gate read 3,015 while the tree held 3,025.
+The same number could be raised by the change that raised the count, which is what #872 did when it commented out three superseded tests and set the ceiling to 3,015.
+
+**Decision:** the gate counts `tests/*.py` and `skills/*.py` as well, and it compares the ceiling with the same count on `origin/main`: a ceiling above the base count fails, so a change may lower it as cases go live or away, never raise it.
+`tests/suite-budget.toml` moves to the true count, 3,025, in the same change, and the increase is a measurement correction rather than a policy rise.
+A checkout with no `origin/main` counts no base and checks only the working tree, so an offline clone still runs the gate.
+
+The parked-test program ends at `max_disabled_cases = 0`; this entry makes the number the gate reports the number the tree holds, and closes the two ways a change could hide a case.
+
+Rejected: keeping the recursive glob and naming the direct files one by one (a second list to keep in step with the tree); comparing against the base ceiling rather than the base count (a raised ceiling then justifies the next one).

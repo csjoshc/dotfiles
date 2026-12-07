@@ -1,4 +1,4 @@
-"""Codex: the keys this repo owns in hooks.json (merge gate, safety guard, reply gate, notify hooks) and config.toml."""
+"""Codex: the keys this repo owns in hooks.json (merge gate, safety guard, reply gate, edit check, notify hooks) and config.toml."""
 from __future__ import annotations
 
 import copy
@@ -21,6 +21,7 @@ from harnesslib import (
     hook_groups,
     load_text,
     merge_json,
+    merge_lint,
     merge_reply,
     merge_safety,
     python_command,
@@ -57,16 +58,28 @@ def merge_gate(data: dict[str, Any]) -> str | None:
                   replace_group(groups, guard, runs_guard)])
 
 
+def _callback_on_other_interpreter(entry: dict[str, Any], script: str) -> bool:
+    """An earlier apply wrote this callback on whatever `python3` meant then; the current form
+    pins the tooling interpreter, and the old entry would run the same hook a second time."""
+    words = str(entry.get("command", "")).split()
+    return len(words) == 2 and words[1] == script and words[0].split("/")[-1] in ("python", "python3")
+
+
 def merge_notify(data: dict[str, Any], profile: str) -> str | None:
     events: dict[str, int] = SPEC["notify_hooks"][profile]
     hook = python_command(str(NOTIFY_CALLBACK[profile]))
+    script = str(NOTIFY_CALLBACK[profile])
     labels = []
     for event, timeout in events.items():
         groups = hook_groups(data, event)
         if any(h.get("command") == hook for group in groups for h in group.get("hooks", [])):
             continue
+        stale = [group for group in groups
+                 if group.get("hooks") and all(_callback_on_other_interpreter(h, script) for h in group["hooks"])]
+        for group in stale:
+            groups.remove(group)
         groups.append({"hooks": [{"type": "command", "command": hook, "timeout": timeout}]})
-        labels.append("MISSING")
+        labels.append("DRIFT" if stale else "MISSING")
     return worst(labels)
 
 
@@ -327,7 +340,7 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
 def apply(ctx: Context, parts: set[str]) -> list[Result]:
     path = ctx.root("codex") / "hooks.json"
     results = []
-    json_parts = [p for p in ("gate", "reply", "safety", "notify")
+    json_parts = [p for p in ("gate", "lint", "reply", "safety", "notify")
                   if p in parts and (p != "notify" or ctx.profile in SPEC["notify_hooks"])]
     if json_parts and ctx.root("codex").is_dir() and inline_hooks(ctx):
         results += [Result(f"codex.{p}", "skip", "existing inline hooks in config.toml preserved") for p in json_parts]
@@ -336,7 +349,8 @@ def apply(ctx: Context, parts: set[str]) -> list[Result]:
     if "safety" in json_parts:
         guard, skipped = find_guard(ctx, "codex.safety")
         results += skipped
-    owned = [("codex.gate", merge_gate), ("codex.reply", lambda d: merge_reply(d, SPEC["reply"])),
+    owned = [("codex.gate", merge_gate), ("codex.lint", lambda d: merge_lint(d, SPEC["lint"])),
+             ("codex.reply", lambda d: merge_reply(d, SPEC["reply"])),
              ("codex.notify", lambda d: merge_notify(d, ctx.profile))]
     if guard:
         owned.append(("codex.safety", lambda d: merge_safety(d, guard, SPEC["safety"])))
@@ -351,4 +365,4 @@ def apply(ctx: Context, parts: set[str]) -> list[Result]:
     return results
 
 
-PARTS = ("gate", "reply", "safety", "notify", "provider")
+PARTS = ("gate", "lint", "reply", "safety", "notify", "provider")

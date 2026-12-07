@@ -48,16 +48,19 @@ def test_dry_run_plans_every_configured_target(tmp_path: Path):
     assert SKILLSHARE is not None
     home = tmp_path / "home"
     (home / "dotfiles").mkdir(parents=True)
-    (home / "dotfiles/skills").symlink_to(REPO / "skills")
+    skill = home / "dotfiles/skills/stub"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: stub\ndescription: Dry-run test fixture.\n---\n")
     configured = targets(without_comments(CONFIG.read_text()))
     roots = [home / path.removeprefix("~/") for path in configured.values()]
     for root in roots:
         root.mkdir(parents=True)
-    env = {**os.environ, "HOME": str(home), "SKILLSHARE_CONFIG": str(CONFIG), "SKILLSHARE_HEADLESS": "1"}
+    env = {"HOME": str(home), "PATH": os.defpath, "XDG_CONFIG_HOME": str(home / ".config"),
+           "SKILLSHARE_CONFIG": str(CONFIG), "SKILLSHARE_HEADLESS": "1"}
     # From the repo root, where bootstrap and dt run, and without -g: skillshare treats a <cwd>/skillshare/ dir as
     # its project config, which is why the file lives under config/.
     run = subprocess.run([SKILLSHARE, "sync", "--dry-run", "--json"], cwd=REPO, env=env, capture_output=True,
-                         text=True, timeout=60)
+                         text=True, timeout=10)
     assert run.returncode == 0, run.stderr
     plan = json.loads(run.stdout)
     assert plan["dry_run"] is True

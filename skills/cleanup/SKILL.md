@@ -62,6 +62,13 @@ Load on every invocation:
    sequence shared with `pr-review`.
 
 For test scope, duplication or retirement, apply the [testing strategy](../standards/ARCHITECTURE.md#testing-strategy).
+Count a suite's process starts per helper seam before calling it slow: the test count alone says nothing about cost ([FAST.md](../tdd/FAST.md)).
+Inspect the test files as part of the graph: an oversized test module or shared fixture is a hub when unrelated source edits rerun it.
+Hold every scope to NCCD ≤ 1.0 (repo and per-folder ceilings in `tests/suite-budget.toml`, enforced pre-push by `coupling.py --against`, falling only) and treat a file recorded by more than about fifty units as a hub needing a classification and a narrowing slice or an explicit disposition (TREE.md step 4).
+The divisor grows with the folder count, so quote the count with the measure and question a fall that came with fewer folders; the moves that lower the number without moving a dependency are listed in TREE.md step 4.
+Use `cleanup tree` and `test-impact inputs <unit>` to trace those reads, then prefer focused units that read their own leaf modules and fixtures.
+Keep broad reads for genuine whole-repo invariants and record what the check needs to see.
+A scan that re-walks or re-stats the same tree for every item is a finding in the code, not the test: hoist one walk and pass it down ([TEST_CRAFT.md](../tdd/TEST_CRAFT.md#fast-suites)).
 
 Load on demand:
 
@@ -104,6 +111,10 @@ Run deterministic checks before any LLM-driven reasoning. A later subjective jud
 The full tool table (unused imports and exports, file size, complexity, duplication, import cycles, layer boundaries, redundancy, dead branches, commented-out blocks, scope-leak vocabulary, cycle-coupled paths, runtime-coupled names, tracked-but-ignored files, inline lookup tables): [PHASE0_CHECKS.md](PHASE0_CHECKS.md). Read it before running the pass.
 When the scope's files link into a graph, run the `tree` pass too ([TREE.md](TREE.md)) and fold its rows in: a loop or an uncovered hub is HIGH, hotspots and the rest are data.
 Two rules to remember: every tracked-but-ignored path (`git ls-files -ci --exclude-standard`, plus `git ls-files .agent-local/plan .agent-local/tickets .agent-local/handoff`) is HIGH, and scope-leak and cycle-coupled hits follow `~/dotfiles/skills/shared/SKILL_NOISE_TERMS.md`.
+This mechanical pass dispositions no judgment row on its own.
+Hub classification, metric-only moves and honest non-claims follow their [Gate map](../tdd/TEST_CRAFT.md#gate-map) rows.
+Deterministic rows in that map stay with the hooks that enforce them.
+Hybrid rows are measured by the script the map names and dispositioned here or in [TREE.md](TREE.md) step 4.
 
 Emit the output in the `REVIEW-PHASE-0` block (schema: [`~/dotfiles/skills/reviews/SCHEMAS.md`](../reviews/SCHEMAS.md)):
 
@@ -143,6 +154,7 @@ Lens table, rubric ownership, thresholds and execution details: [PHASE1_LENSES.m
 | "Refactor is out of scope" | Cleanup is the scope. Flag what's in-scope vs deferred. |
 | "Comments are documentation" | Stale comments mislead. Code is the source of truth. |
 | "We'll revisit later" | "Later" doesn't come. Either fix or file a tracked DEBT-NN. |
+| "Uncomment the parked tests, they were passing" | A parked test never ran against today's code: judge each block, reinstate the ones whose behaviour the code still has at the cheapest tier that still fails, and delete the rest naming their replacement ([TEST_CRAFT.md#the-cost-standard-for-any-test](../tdd/TEST_CRAFT.md#the-cost-standard-for-any-test)). |
 
 ---
 

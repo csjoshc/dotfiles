@@ -8,10 +8,15 @@ import sys
 import tomllib
 from pathlib import Path
 
+import pytest
+import repo_scan
+
 REPO = Path(__file__).resolve().parents[2]
 LIST = REPO / "tests/timing-tests.toml"
-# What test-impact.toml's pytest units pass to pytest: a unit that failed under load would block a push.
+# What test-impact.toml's pytest units pass to pytest: a unit that failed under load would block a push.  link-ok: this test holds the filter the config passes to pytest
 UNITS_FILTER = "not e2e and not timing"
+# What pytest collects from the testpaths in pyproject.toml.
+TEST_FILE = re.compile(r"^(tests|harness/tests|work_template/tests)/(.*/)?(test_[^/]*|[^/]*_test)\.py$")
 FIXTURE = "import pytest\n\n\ndef test_plain():\n    pass\n\n\n@pytest.mark.timing\ndef test_clock():\n    pass\n"
 
 
@@ -26,13 +31,15 @@ def problems(marked: set[str], listed: set[str]) -> list[str]:
         f"listed but missing or not marked timing: {i}" for i in sorted(listed - marked)]
 
 
+@pytest.mark.slow  # starts two pytest runs (2.4 s); the full suite and test-impact keep it
 def test_a_test_impact_unit_deselects_timing(tmp_path: Path):
     # red-first: exempt pins the kept invariant that test-impact's units deselect timing; the filter moved here, the behavior did not change
-    assert f'-m "{UNITS_FILTER}"' in (REPO / "test-impact.toml").read_text()
+    assert f'-m "{UNITS_FILTER}"' in (REPO / "tests/test-impact.toml").read_text()
     for name in ("pyproject.toml", "conftest.py"):
         shutil.copy2(REPO / name, tmp_path / name)
+    (tmp_path / "lib").mkdir()
+    shutil.copy2(REPO / "lib/caller_env.txt", tmp_path / "lib/caller_env.txt")  # conftest.py reads it
     (tmp_path / "tests").mkdir()
-    shutil.copy2(REPO / "tests/caller_env.txt", tmp_path / "tests/caller_env.txt")  # conftest.py reads it
     (tmp_path / "tests/clock_test.py").write_text(FIXTURE)
     unit = pytest_run("-m", UNITS_FILTER, cwd=tmp_path)
     assert "1 passed, 1 deselected" in unit.stdout, unit.stdout
@@ -49,9 +56,18 @@ def test_listed_but_missing_fails():
         "listed but missing or not marked timing: tests/a_test.py::gone"]
 
 
+@pytest.mark.slow  # collects the marked files in pytest children (8.3 s); the full suite keeps it
 def test_every_timing_test_is_listed_and_every_listed_test_is_one():
     listed = {t["id"] for t in tomllib.loads(LIST.read_text()).get("test", [])}
     assert all(t.get("reason") for t in tomllib.loads(LIST.read_text()).get("test", []))
-    out = pytest_run("--collect-only", "-q", "-m", "timing").stdout
+    # A file that marks a test `timing` names the marker, so collecting those files finds every marked
+    # test; collecting the whole repo from here was the slowest test in the suite (about 16 s).
+    # `:(glob)` so a top-level test file matches too, as TEST_FILE's `(.*/)?` allows.
+    named = [rel for rel in repo_scan.candidates(
+        "timing", untracked=False, pathspecs=[
+            ":(glob)tests/**/*.py", ":(glob)harness/tests/**/*.py", ":(glob)work_template/tests/**/*.py",
+        ])
+        if TEST_FILE.match(rel)]
+    out = pytest_run("--collect-only", "-q", "-m", "timing", *named).stdout if named else ""
     marked = {line for line in out.splitlines() if re.match(r"\S+\.py::\S", line)}
     assert problems(marked, listed) == []

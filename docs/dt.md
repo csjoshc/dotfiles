@@ -26,8 +26,8 @@ Every flag is listed in [dt flags](./cli/dt.md).
 `dt setup` reruns the full setup from the primary checkout using `bootstrap.sh` on macOS, `bootstrap-wsl.sh` on WSL or `bootstrap-linux.sh` on native Ubuntu.
 Native Windows uses `bootstrap.ps1`. See [headless Ubuntu setup](./linux-native.md) for the Linux package and remote-session requirements.
 Its flags are in [dt setup flags](./cli/dt-setup.md).
-`dt pack add|remove`, `dt repo add|remove` (macOS), `dt vault add|capture|remove` and `dt hooks` replace the bootstrap admin flags; `dt pack add` registers the pack, then reruns the full setup.
-Their flags are in [dt pack](./cli/dt-pack.md) and [dt repo, vault and hooks](./cli/dt-repo-vault-hooks.md); on native Windows, `bootstrap.ps1 -AddPack`, `-RemovePack`, `-AddVault`, `-CaptureVault`, `-RemoveVault` and `-GitHooks` run them in WSL.
+`dt guard update`, `dt pack add|remove`, `dt repo add|remove` (macOS), `dt vault add|capture|remove` and `dt hooks` replace the bootstrap admin flags; `dt pack add` registers the pack, then reruns the full setup.
+Their flags are in [dt pack](./cli/dt-pack.md) and [dt guard, repo, vault and hooks](./cli/dt-repo-vault-hooks.md); on native Windows, `bootstrap.ps1 -AddPack`, `-RemovePack`, `-AddVault`, `-CaptureVault`, `-RemoveVault` and `-GitHooks` run them in WSL.
 `dt up --record` stamps the same way without running apply or activation; a full bootstrap runs it last, except as a `dt up` apply step.
 Restarting a live service is never automatic: `up` leaves it `pending-activation` with a hint.
 Run apply operations from the primary checkout.
@@ -46,20 +46,23 @@ too, so brew sits in utils/component.json).
 In `check` or `installed`, a string dispatches through `utils/lib/check.sh`: `"check": "base-links"`
 means `["utils/lib/check.sh", "base-links"]`.
 `vscode` and `obsidian` are notify-only: `dt` writes nothing there and shows `pending-activation` with a hint.
-The `herdr-reviewr` component (Mac) is report only: it skips a machine without the reviewr plugin and prints the pinned reinstall command for an off-pin one.
 `dt up` never runs that command, because it is a networked third-party build.
 The `rex` component (Mac) is skipped until `dt setup --rex` has linked `~/.config/rex/init.lua`; then it checks the link, the app settings and `rex config check`, and `dt up rex` reloads the config after a pull changes `rex/`.
-On native Linux, four read-only rows report host health.
+On native Linux, six read-only rows report host health.
 
 - `linux-tailscale` checks that the daemon is running and Tailscale SSH is enabled.
-- `linux-rex` checks the Rex user socket and linger.
-- `linux-paseo` checks the Paseo user service, linger, and the Node path in the managed unit.
+- `linux-rex` checks the Rex user socket, linger, and that `rex.service` restarts after a failure.
+- `linux-paseo` checks the Paseo user service, linger, and that the managed unit is the text setup writes.
+- `linux-watchdog` checks the root-owned copies of the [tailnet watchdog](./linux-native.md#tailnet-watchdog) against the repo and that its timer is enabled and active.
+- `linux-deadman` checks the root-owned copies of the [deadman switch](./linux-native.md#deadman-switch) against the repo, that each setting is in effect (panic reboot, zram swap, the user slice's memory cap, the apt hold on the boot chain, an armed hardware watchdog), and that the Tailscale node key has no expiry date.
 - `linux-host` reports failed user units on systemd hosts and shows RAM, swap, disk and inode headroom.
 
-Service rows are skipped when the corresponding tool is absent or Paseo is yet to be configured.
+Service rows are skipped when the corresponding tool is absent, Paseo is yet to be configured, the watchdog's timer unit is not installed or no deadman file is installed.
 Headroom figures are informational.
-`dt` never repairs these four rows.
+`dt` never repairs these six rows.
 Check an AV tunnel from its client with `dt remote --check '<board-url>'`.
+It fetches the board's page and the client script it loads on the shell port, then av's bridge script on the content port: the board loads nothing from that port, but the docs and tickets it opens do.
+A content port that fails while the shell port answers is the AV server's fault, since the tunnel forwards both ports or neither; the check says so and gives the command that restarts AV on the Pi.
 
 The `orca` component (Mac, with the app installed) has no check: `dt` lists it with its hint, and `dt setup --orca` applies it (`BOM.md`, Orca).
 Claude and OMP include pack-declared profiles; select an OMP profile with `OMP_PROFILE` or `omp --profile <name>`.
@@ -89,7 +92,7 @@ Native Windows guard integrations stay unsupported; see [Windows hooks and guard
 
 ## Git hooks and secrets advice
 
-`dt hooks` (macOS, native Linux and WSL) opts into a read-only `post-merge` and `post-rewrite` report; macOS and native Linux also get the pre-push hooks, WSL not yet.
+`dt hooks` (macOS, native Linux and WSL) opts into a read-only `post-merge` and `post-rewrite` report; all three also run their platform's pre-push checks.
 Run Git in the environment that installed the shared checkout's pre-commit hook.
 `dt` prints the problems `secrets lint` finds, such as loose modes, a plaintext store or a binding whose value is missing, without failing the component and never printing values.
 Status reads literal assignments without sourcing env files; shell expressions are reported as unverified.

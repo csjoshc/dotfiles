@@ -2,7 +2,7 @@
 .av-status, in pages.py): that it takes its look from the root's tokens, shows where the keyboard is, and
 can be read. controls_test.py checks the shell's own Send with these, and is the example to copy.
 
-Each check takes the test's `page` (the agent-browser fixture of browser_test.py) and a selector, so a page
+Each check takes the test's `page` (the agent-browser fixture of conftest.py) and a selector, so a page
 with a Send or a popup of its own checks it in one line, once that page is open:
 
     follows(page, "#its-send", PRIMARY)
@@ -24,6 +24,15 @@ VIEWS = [(theme, width) for theme in ("light", "dark") for width in (375, 1280)]
 PRIMARY = {
     "--btn": ("rgb(1, 2, 3)", "background-color"),
     "--on-btn": ("rgb(4, 5, 6)", "color"),
+    "--radius-2": ("3px", "border-top-left-radius"),
+    "--type-small": ("11px", "font-size"),
+    "--space-3": ("5px", "padding-left"),
+}
+# The outlined button, as a menu's item is drawn: the page's ground and ink, a quiet border.
+BUTTON = {
+    "--bg": ("rgb(1, 2, 3)", "background-color"),
+    "--fg": ("rgb(4, 5, 6)", "color"),
+    "--s0": ("rgb(7, 8, 9)", "border-top-color"),
     "--radius-2": ("3px", "border-top-left-radius"),
     "--type-small": ("11px", "font-size"),
     "--space-3": ("5px", "padding-left"),

@@ -16,9 +16,12 @@ Existing settings and keybindings are preserved.
 ## Checkout layout
 
 Keep Linux development checkouts under Linux home, such as `~/Projects`, rather than building through `/mnt/c`.
-The unified dotfiles checkout is the exception: keep one Windows-readable checkout at `%USERPROFILE%\dotfiles`, because `bootstrap.ps1` passes its own checkout path into WSL.
-When the source is under `/mnt/`, WSL setup creates `~/dotfiles` as a relative alias to that same checkout so existing skills and agent instructions resolve consistently; do not clone a second copy in Linux home.
-The WSL home links may cross onto the Windows filesystem, and Git is shared between native Windows and WSL, so do not run concurrent Git operations against this checkout.
+Use one primary dotfiles checkout in Linux home for WSL development and tests.
+Open it in Codex Desktop with the WSL agent and run Git from Ubuntu.
+Run Windows bootstrap against the same checkout through the distro's Windows share, such as `\\wsl.localhost\Ubuntu-24.04\home\me\dotfiles`.
+The WezTerm installer deploys the Windows config locally so the GUI can start before WSL.
+Re-run the installer after changing the Windows terminal config.
+An existing Windows-drive checkout still works with the Windows installer; its setup links `~/dotfiles` to that checkout.
 
 ## Input
 

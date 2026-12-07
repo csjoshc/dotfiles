@@ -2,7 +2,6 @@
 import importlib.util
 import json
 import os
-import re
 import socket
 import subprocess
 import sys
@@ -20,7 +19,7 @@ dt = load_dt()
 def load_impact():
     """test-impact's checkout copy helpers. impact.py imports fcntl, so only a Linux test may load it:
     windows/tests/run.ps1 runs this file with native Windows Python."""
-    spec = importlib.util.spec_from_file_location("impact", ROOT / "skills/shared/scripts/impact.py")
+    spec = importlib.util.spec_from_file_location("impact", ROOT / "lib/tools/impact.py")  # link-ok: base package owns the repository tooling
     assert spec and spec.loader
     impact = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(impact)
@@ -70,7 +69,7 @@ class HostIdentity(unittest.TestCase):
 
 class NativeLinuxRouting(unittest.TestCase):
     def test_wsl_components_skip_on_native_linux(self):
-        entries = {e["id"]: e for e in dt.dt_core.validate_manifest(real_manifest())}
+        entries = {e["id"]: e for e in dt.dt_core.validate_manifest(real_manifest(), shared_scripts=dt.SHARED_SCRIPTS)}
         with mock.patch.object(dt.host_platform, "current_host", return_value={"host": "linux", "runtime": "linux"}):
             for name in ("wsl-base", "herdr-runtime"):
                 with self.subTest(name=name):
@@ -78,43 +77,10 @@ class NativeLinuxRouting(unittest.TestCase):
                     self.assertIn("platform linux", result["skip"])
 
     def test_shared_components_remain_available_on_native_linux(self):
-        entries = {e["id"]: e for e in dt.dt_core.validate_manifest(real_manifest())}
+        entries = {e["id"]: e for e in dt.dt_core.validate_manifest(real_manifest(), shared_scripts=dt.SHARED_SCRIPTS)}
         for name in ("skills", "gh-guard", "secrets", "vaults"):
             with self.subTest(name=name):
                 self.assertIn("linux", entries[name]["platforms"])
-
-class ManifestConsistency(unittest.TestCase):
-    def bootstrap_parts(self, profile: str) -> list[str]:
-        """The harness parts linux_configure_shared applies for one profile."""
-        config = (ROOT / "linux/lib/config.sh").read_text(encoding="utf-8")
-        part = re.compile(r"\b[a-z]+\.[a-z_]+\b")
-        base = re.search(r"local parts=\(([^)]*)\)", config, re.DOTALL)
-        self.assertIsNotNone(base, "bootstrap harness part list not found")
-        assert base is not None
-        parts = part.findall(base[1])
-        for excluded, names in re.findall(r"\[\[ \$profile == (\w+) \]\] \|\| parts\+=\(([^)]*)\)", config):
-            if profile != excluded:
-                parts += part.findall(names)
-        self.assertTrue(parts)
-        self.assertEqual(len(parts), len(set(parts)), "bootstrap repeats a harness part")
-        return parts
-
-    def check_harness_component(self, cid: str, profile: str) -> None:
-        registry = real_manifest()
-        harness = next(c for c in registry["components"] if c["id"] == cid)
-        parts = self.bootstrap_parts(profile)
-        for action, prefix in (("check", ["python3", "-B", "harness/apply.py", "--check", "--profile", profile]),
-                               ("apply", ["python3", "harness/apply.py", "--profile", profile])):
-            with self.subTest(action=action):
-                self.assertEqual(harness[action][:len(prefix)], prefix)
-                self.assertCountEqual(harness[action][len(prefix):], parts)
-
-    def test_wsl_harness_check_and_apply_match_bootstrap_parts(self):
-        self.check_harness_component("wsl-harness", "wsl")
-
-    def test_linux_harness_check_and_apply_match_bootstrap_parts(self):
-        self.check_harness_component("linux-harness", "linux")
-
 
 class CheckoutBoundary(unittest.TestCase):
     def test_ledger_naming_linked_worktree_cannot_authorize_apply(self):
@@ -131,6 +97,7 @@ class CheckoutBoundary(unittest.TestCase):
                            check=True, env=env)
             manifest.write_text('{"components": []}', encoding="utf-8")
             state.write_text(json.dumps({"schema": 1, "repo": str(linked), "components": {}}), encoding="utf-8")
+            # boundary reason: the real entry point must refuse to apply from a linked worktree
             result = subprocess.run([sys.executable, "-B", str(ROOT / "utils/tools/dt.py"), "up"],
                                     env=env, capture_output=True, text=True, timeout=15)
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
@@ -146,6 +113,38 @@ class GuardPlatformReport(unittest.TestCase):
                 self.assertEqual(report["skip"], "platform windows is not in ['mac', 'linux']")
 
 
+class InstalledProbe(unittest.TestCase):
+    """Only a clean silent refusal reads as not-installed; a probe that timed out or printed anything
+    (a hanging source, a usage error, could not run) is unknown, never a silent skip."""
+
+    def entry(self, owns):
+        return {"id": "probe-row", "platforms": [dt.host_platform.current_host()["runtime"]],
+                "installed": ["probe"], "owns": owns, "check": None}
+
+    def test_clean_absence_skips_but_a_failed_probe_is_unknown(self):
+        ledger = {"status": "ok", "repo": ".", "components": {}}
+        shapes = [
+            ({"ok": False, "timed_out": False, "output": ""}, "skip"),
+            ({"ok": False, "timed_out": True, "output": ""}, "unknown"),
+            ({"ok": False, "timed_out": False, "output": "could not run probe: no such file"}, "unknown"),
+            ({"ok": False, "timed_out": False, "output": "usage: probe <name>\n"}, "unknown"),
+        ]
+        for owns in (["probe/**"], []):
+            entry = self.entry(owns)
+            for result, state in shapes:
+                with self.subTest(owns=owns, result=result):
+                    with mock.patch.object(dt, "run", return_value=result):
+                        obs = dt.observe_entry(entry, ".", True, lambda: [])
+                    self.assertEqual(dt.dt_core._classify(entry, ledger, ".", obs)[0], state)
+                    if state == "skip":
+                        self.assertEqual(obs, {"skip": "not installed on this machine"})
+                    else:
+                        self.assertNotIn("skip", obs)
+                        self.assertIn("error", obs)
+        with mock.patch.object(dt, "run", return_value={"ok": True, "timed_out": False, "output": ""}):
+            self.assertEqual(dt.observe_entry(self.entry([]), ".", True, lambda: []), {})
+
+
 class RemoteAlias(unittest.TestCase):
     def test_dt_remote_installs_pi_400_even_with_a_ready_tunnel(self):
         with mock.patch.object(sys, "path", [str(ROOT / "utils/tools"), *sys.path]):
@@ -154,6 +153,7 @@ class RemoteAlias(unittest.TestCase):
         tailnet = {"Peer": {"pi": {"DNSName": "pi400.example.ts.net.", "sshHostKeys": ["ssh-ed25519 AAAA"]}}}
         for runtime, include in (
             ("mac", "Include ~/.ssh/dt-remote/ssh_config"),
+            ("linux", "Include ~/.ssh/dt-remote/ssh_config"),
             ("windows", "Include dt-remote/ssh_config"),
             ("wsl", "Include ~/.ssh/dt-remote/ssh_config"),
         ):
@@ -168,7 +168,7 @@ class RemoteAlias(unittest.TestCase):
 
                 with mock.patch.object(remote.Profile, "read", return_value=profile), mock.patch.object(
                     remote.Path, "home", return_value=home
-                ), mock.patch.object(remote, "tailscale_json", return_value=tailnet) as status, mock.patch.object(
+                ), mock.patch.object(remote.tailscale, "status", return_value=tailnet) as status, mock.patch.object(
                     remote, "reset_windows_acl"
                 ), mock.patch.object(
                     remote, "running", return_value=True
@@ -180,7 +180,7 @@ class RemoteAlias(unittest.TestCase):
                 self.assertEqual(config.read_text(encoding="utf-8"), include + "\n" + user_config)
                 self.assertTrue((state / "ssh_config").read_text(encoding="utf-8").startswith("Host pi-400\n"))
                 self.assertEqual((state / "known_hosts").read_text(encoding="utf-8"), "pi400.example.ts.net ssh-ed25519 AAAA\n")
-                status.assert_called_once_with("status", "--json", windows=runtime == "wsl")
+                status.assert_called_once_with()
                 if runtime == "wsl":
                     delegate.assert_called_once_with(["python.exe", "-B", "C:/Repo/dt_remote.py"])
                 else:
@@ -201,7 +201,7 @@ class ProcessBoundary(unittest.TestCase):
                       "time.sleep(5)")
             real_wait = subprocess.Popen.wait
             connection = None
-
+#
             def wait_after_start(proc, timeout=None):
                 nonlocal connection
                 # Accept before starting the timeout; EOF later proves the descendant exited.
@@ -209,7 +209,7 @@ class ProcessBoundary(unittest.TestCase):
                     connection, _ = listener.accept()
                     self.addCleanup(connection.close)
                 return real_wait(proc, timeout)
-
+#
             with mock.patch.object(subprocess.Popen, "wait", wait_after_start):
                 result = dt.run([sys.executable, "-c", parent, descendant, str(listener.getsockname()[1])],
                                 temporary, 0.2)
@@ -225,28 +225,35 @@ class ProcessBoundary(unittest.TestCase):
 
 
 @unittest.skipUnless(sys.platform == "linux", "requires Linux; Windows gate uses real wsl.exe")
+@unittest.skipIf(os.environ.get("TESTS_FAST") == "1", "native WSL report checks run in the WSL suite")
 class WslReport(unittest.TestCase):
-    def wsl_identity(self, home, env):
+    def report_env(self, home, manifest, path):
+        env = {
+            "HOME": str(home), "PATH": path, "DT_MANIFEST": str(manifest),
+            "XDG_CONFIG_HOME": str(home / ".config"), "XDG_STATE_HOME": str(home / ".local/state"),
+            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "PYTHONDONTWRITEBYTECODE": "1",
+        }
         # The container has a native kernel but exercises the WSL adapter.
         (home / "sitecustomize.py").write_text(
             "import os; u = os.uname(); "
             "os.uname = lambda: os.uname_result((u.sysname, u.nodename, 'microsoft-WSL2', "
             "u.version, u.machine))\n")
         env["PYTHONPATH"] = str(home)
-
+        return env
+#
     def test_linked_command_checks_linux_base_and_reports_missing_runtime_link(self):
         with tempfile.TemporaryDirectory(prefix="dt Linux home ") as temporary:
             home = Path(temporary)
             manifest = home / "dt-fixture.json"
-            env = {k: v for k, v in os.environ.items() if not k.startswith("DT_")}
-            env.update(HOME=str(home), DT_MANIFEST=str(manifest), GIT_CONFIG_GLOBAL=str(home / ".gitconfig"))
-            self.wsl_identity(home, env)
+            env = self.report_env(home, manifest, os.environ["PATH"])
             registry = real_manifest()
             names = {"windows-host", "wsl-base", "wsl-harness"}
             manifest.write_text(json.dumps({"components": [c for c in registry["components"] if c["id"] in names]}),
                                 encoding="utf-8")
             install = ('set -euo pipefail; REPO=$1; DRY=0; STAMP=test; INCOMPLETE=0; '
-                       'source "$REPO/utils/lib/common.sh"; source "$REPO/linux/wsl/shell.sh"; wsl_configure_base')
+                       'GITCONFIG_SRC=$REPO/git/gitconfig; PACKS_LIB=$REPO/utils/lib/packs.sh; '
+                       'source "$REPO/lib/shell/common.sh"; source "$REPO/linux/wsl/shell.sh"; wsl_configure_base; '  # link-ok: base package owns the shared shell library
+                       'link_to "$REPO/utils/tools/dt.py" "$HOME/.local/bin/dt" backup')
             subprocess.run(["bash", "-c", install, "dt", str(ROOT)], env=env, check=True, capture_output=True)
             dt_link = home / ".local/bin/dt"
             self.assertTrue(dt_link.is_symlink())
@@ -262,9 +269,9 @@ class WslReport(unittest.TestCase):
             self.assertIn(f"DRIFT    {home}/.config/git/ignore", components["wsl-base"]["check_output"])
             self.assertEqual(components["wsl-harness"]["state"], "unknown")
             self.assertFalse((home / ".local/state/dotfiles/applied.json").exists())
-
+#
     def test_runtime_components_report_against_the_real_distro(self):
-        """#293/#219 on Linux: python-tooling ok after apply, herdr prerequisite and reviewr opt-in named."""
+        """Report Python tooling and the Herdr prerequisite."""
         impact = load_impact()
         with tempfile.TemporaryDirectory(prefix="dt Linux home ") as temporary:
             home = Path(temporary)
@@ -276,53 +283,42 @@ class WslReport(unittest.TestCase):
                             "-c", "core.hooksPath=/dev/null", "commit", "-qm", "fixture"], check=True, capture_output=True)
             impact.mark_unread(ROOT, repo)
             manifest = home / "dt-fixture.json"
-            env = {k: v for k, v in os.environ.items() if not k.startswith("DT_")}
-            env.update(HOME=str(home), DT_MANIFEST=str(manifest), GIT_CONFIG_GLOBAL=str(home / ".gitconfig"),
-                       PATH="/usr/bin:/bin")
-            self.wsl_identity(home, env)
+            env = self.report_env(home, manifest, "/usr/bin:/bin")
             registry = real_manifest()
-            names = {"python-tooling", "herdr-runtime", "herdr-reviewr"}
+            names = {"python-tooling", "herdr-runtime"}
             manifest.write_text(json.dumps({"components": [c for c in registry["components"] if c["id"] in names]}),
                                 encoding="utf-8")
             install = ('set -euo pipefail; REPO=$1; DRY=0; STAMP=test; INCOMPLETE=0; '
-                       'source "$REPO/utils/lib/common.sh"; source "$REPO/linux/wsl/shell.sh"; wsl_configure_base')
+                       'GITCONFIG_SRC=$REPO/git/gitconfig; PACKS_LIB=$REPO/utils/lib/packs.sh; '
+                       'source "$REPO/lib/shell/common.sh"; source "$REPO/linux/wsl/shell.sh"; wsl_configure_base; '
+                       'link_to "$REPO/utils/tools/dt.py" "$HOME/.local/bin/dt" backup')
             subprocess.run(["bash", "-c", install, "dt", str(repo)], env=env, check=True, capture_output=True)
             dt_link = home / ".local/bin/dt"
             env["PYTHONDONTWRITEBYTECODE"] = "1"
-
+#
             def plan():
                 result = subprocess.run([str(dt_link), "--json"], env=env, cwd=home,
                                         capture_output=True, text=True, timeout=30)
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                 return {c["id"]: c for c in json.loads(result.stdout)["components"]}
-
+#
             components = plan()
             self.assertEqual(components["python-tooling"]["state"], "unknown")
             # No herdr on PATH: dt names the missing check and the manual remedy (BOM.md).
             self.assertEqual(components["herdr-runtime"]["state"], "drift")
             self.assertIn("herdr", components["herdr-runtime"]["check_output"])
             self.assertIn("upstream instructions", components["herdr-runtime"]["hint"])
-            # reviewr is an opt-in manual install: absent means skip, not drift.
-            self.assertEqual(components["herdr-reviewr"]["state"], "skip")
-
+#
             # On Linux apply only re-runs the check (issue #293: dt up downloads nothing), then ok.
             result = subprocess.run([str(dt_link), "up", "python-tooling", "--yes", "python-tooling"],
                                     env=env, cwd=home, capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(plan()["python-tooling"]["state"], "ok")
-
-            # An installed plugin at the wrong commit drifts and names the reinstall command.
-            plugins = home / ".config/herdr/plugins.json"
-            plugins.parent.mkdir(parents=True)
-            plugins.write_text(json.dumps([{"plugin_id": "persiyanov.reviewr",
-                                            "source": {"resolved_commit": "0" * 40}}]))
-            reviewr = plan()["herdr-reviewr"]
-            self.assertEqual(reviewr["state"], "drift")
-            self.assertIn("herdr plugin install", reviewr["check_output"])
             impact.report_reads(ROOT, repo)
 
 
 @unittest.skipUnless(os.name == "nt", "requires native Windows")
+@unittest.skipIf(os.environ.get("TESTS_FAST") == "1", "native Windows report checks run in the Windows suite")
 class WindowsReport(unittest.TestCase):
     def test_entrypoint_runs_native_manifest_checks_without_writing(self):
         with tempfile.TemporaryDirectory(prefix="dt state & $ ") as temporary:

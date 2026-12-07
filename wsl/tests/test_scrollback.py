@@ -17,7 +17,7 @@ class ScrollbackTests(unittest.TestCase):
     tmux = support.TmuxTests.tmux
 
     def save(self):
-        return subprocess.run(['python3', str(ROOT / 'wsl/scrollback.py')], env=self.env,
+        return subprocess.run(['python3', str(ROOT / 'herdr/scrollback.py')], env=self.env,
                               capture_output=True, text=True)
 
     def test_full_history_saved_privately_once_per_file_and_excluded_locally(self):

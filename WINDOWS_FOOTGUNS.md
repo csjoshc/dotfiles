@@ -44,4 +44,4 @@ code, arguments we pass through shells, or live-machine state - no gate sees the
 - **Plugin runtime writes happen the moment Obsidian opens.** A plugin writing a
   new key into its own `data.json` (e.g. TaskNotes' release marker) is drift
   for status unless the engine lists that key as vault-owned
-  (`utils/lib/vaults.sh`): extension is the fix, overwriting the vault is not.
+  (`lib/shell/vaults.sh`): extension is the fix, overwriting the vault is not.

@@ -1,4 +1,4 @@
-// OpenCode (v2) adapter for hooks/edit_check.py: lint findings on the lines a file edit changed.
+// OpenCode (v2) adapter for lib/tools/edit_check.py: lint findings on the lines a file edit changed.
 // All policy lives in the Python hook. This file only maps OpenCode's execute.after event to the
 // hook's PostToolUse payload and appends its additionalContext to the result the model reads.
 // Link it, do not copy:
@@ -13,7 +13,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const TIMEOUT_MS = 15_000 // the hook's own budget, which it sizes its linter runs to
-const HOOK = join(dirname(realpathSync(fileURLToPath(import.meta.url))), "..", "..", "edit_check.py")
+const HOOK = join(dirname(realpathSync(fileURLToPath(import.meta.url))), "..", "..", "..", "..", "lib", "tools", "edit_check.py")
 const PYTHON = process.platform === "win32" ? ["py", "-3"] : ["python3"]
 const EDIT_TOOLS = new Set(["edit", "write", "patch"])
 

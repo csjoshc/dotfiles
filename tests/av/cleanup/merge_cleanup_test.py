@@ -80,3 +80,4 @@ def test_a_branch_pushed_again_after_the_merge_stays_on_origin(world: SimpleName
     assert f"The branch {world.branch} was not deleted on origin: it holds commits pushed after the merge." in answer.said
     tip = on_origin(world, world.branch).split()[0]
     assert tip != world.head and git(world.github, "rev-parse", "late") == tip
+

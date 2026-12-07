@@ -2,7 +2,6 @@
 import importlib.util
 import json
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -27,21 +26,25 @@ def test_a_host_below_every_floor_gets_no_tier():
     assert llm.pick_tier(None) is None
 
 
-def test_each_host_kind_gets_its_own_placement_and_the_same_model():
+@pytest.mark.parametrize("info, args, mtp", [
+    ({"host": "mac", "ram": 32}, ["-ngl", "99"], True),
+    ({"host": "mac", "ram": 28}, ["--fit", "on", "--fit-target", "256"], False),
+    ({"host": "mac", "ram": 24}, ["--fit", "on", "--fit-target", "256"], False),
+    ({"host": "cuda", "ram": 31, "vram": 16}, ["--fit", "on", "--fit-target", "512"], False),
+])
+def test_memory_decides_the_placement_and_only_a_roomy_tier_keeps_the_mtp_head(info, args, mtp):
+    tier = llm.pick_tier(info)
+    assert tier["args"] == args
+    assert bool(tier.get("mtp")) is mtp
+    cmd = llm.server_cmd(tier)
+    # The MTP head costs more in spilled experts than it gains on a tight tier.
+    assert ("--spec-type" in cmd) is mtp
+    assert cmd[cmd.index("-c") + 1] == str(llm.CONTEXT) == "131072"
+
+
+def test_each_host_kind_gets_the_same_pinned_model():
     mac, cuda = llm.pick_tier(MAC), llm.pick_tier(RTX_4070_TI_SUPER)
-    assert mac["model"] == cuda["model"] and mac["revision"] == cuda["revision"]
-    assert mac["args"] == ["-ngl", "99"]
-    assert "-ngl" not in cuda["args"] and cuda["args"][:2] == ["--fit", "on"]
-    assert mac["mtp"] and "mtp" not in cuda, "a tight-memory tier drops the MTP head instead of spilling experts"
-    assert "--spec-type" in llm.server_cmd(mac) and "--spec-type" not in llm.server_cmd(cuda)
-
-
-def test_a_24_gb_mac_gets_the_headless_tier_and_a_larger_mac_keeps_mtp():
-    small, big = llm.pick_tier({"host": "mac", "ram": 24}), llm.pick_tier({"host": "mac", "ram": 32})
-    assert "mtp" not in small and big["mtp"]
-    assert small["args"][:2] == ["--fit", "on"] and big["args"] == ["-ngl", "99"]
-    assert llm.pick_tier({"host": "mac", "ram": 28}) == small
-
+    assert (mac["model"], mac["revision"]) == (cuda["model"], cuda["revision"])
 
 
 def test_the_largest_tier_that_fits_wins(monkeypatch):
@@ -72,9 +75,6 @@ def test_the_server_and_agents_share_one_provider_record():
     assert cmd[cmd.index("--port") + 1] == str(llm.PORT)
     assert cmd[cmd.index("-c") + 1] == str(provider["models"][llm.ALIAS]["limit"]["context"])
     assert cmd[cmd.index("--host") + 1] == "127.0.0.1"
-    for tier in (MAC, RTX_4070_TI_SUPER):
-        again = llm.server_cmd(llm.pick_tier(tier))
-        assert again[again.index("-c") + 1] == str(llm.CONTEXT) == "131072", "one context on every host"
 
 
 def test_present_needs_every_file_at_its_pinned_size(tmp_path, monkeypatch):
@@ -101,8 +101,8 @@ def test_a_corrupt_download_is_removed_and_reported(tmp_path, monkeypatch):
     assert not part.exists()
 
 
-def test_a_failed_curl_is_retried_and_a_hung_one_is_aborted(monkeypatch):
-    calls: list[Any] = []
+def test_a_failed_curl_is_retried_with_a_stall_abort(monkeypatch):
+    calls = []
 
     def fake_run(cmd, check):
         calls.append(cmd)
@@ -113,7 +113,8 @@ def test_a_failed_curl_is_retried_and_a_hung_one_is_aborted(monkeypatch):
     monkeypatch.setattr(llm.time, "sleep", lambda _: None)
     llm.curl_resume("https://example.invalid/x", Path("x.part"))
     assert len(calls) == 3
-    assert "--speed-time" in calls[0] and "-C" in calls[0]
+    # A resumed download that stalls after a network switch dies on --speed-time, not forever.
+    assert "-C" in calls[0] and "--speed-time" in calls[0]
 
 
 def test_stop_never_signals_a_pid_that_is_not_llama_server(tmp_path, monkeypatch, capsys):
@@ -136,12 +137,17 @@ def test_the_health_probe_ignores_proxy_environment(monkeypatch):
     assert not any(isinstance(h, llm.urllib.request.ProxyHandler) and h.proxies for h in llm.OPENER.handlers)
 
 
-def test_endpoint_is_saved_only_as_an_https_tailnet_origin(tmp_path, monkeypatch):
-    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
-    path = llm.write_endpoint(tmp_path, "https://qwen.tailnet.ts.net/")
-    assert path == tmp_path / ".config/local-llm/endpoint"
-    assert path.read_text() == "https://qwen.tailnet.ts.net\n"
-    assert llm.read_endpoint(tmp_path, llm.URL) == "https://qwen.tailnet.ts.net"
+@pytest.mark.parametrize("saved, stored", [
+    ("https://qwen.tailnet.ts.net", "https://qwen.tailnet.ts.net"),
+    ("https://qwen.tailnet.ts.net/", "https://qwen.tailnet.ts.net"),
+    ("https://qwen.tailnet.ts.net:8443", "https://qwen.tailnet.ts.net:8443"),
+])
+def test_endpoint_is_saved_as_an_https_tailnet_origin(tmp_path, monkeypatch, saved, stored):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    path = llm.write_endpoint(tmp_path, saved)
+    assert path == tmp_path / "config/local-llm/endpoint"
+    assert path.read_text() == stored + "\n"
+    assert llm.read_endpoint(tmp_path, llm.URL) == stored
 
 
 @pytest.mark.parametrize("url", [
@@ -154,24 +160,29 @@ def test_endpoint_rejects_nonprivate_or_noncanonical_urls(tmp_path, url):
         llm.write_endpoint(tmp_path, url)
 
 
-def test_endpoint_accepts_tailscale_serve_https_port(tmp_path):
-    assert llm.write_endpoint(tmp_path, "https://qwen.tailnet.ts.net:8443").read_text() == \
-        "https://qwen.tailnet.ts.net:8443\n"
-
-
 def test_default_command_starts_only_the_inference_server(monkeypatch):
-    calls: list[Any] = []
+    monkeypatch.setattr(llm, "is_windows_wsl", lambda: False)
+    calls = []
     monkeypatch.setattr(llm, "up", lambda: calls.append("up"))
     assert llm.main([]) == 0
     assert calls == ["up"]
 
 
-def test_default_windows_wsl_command_delegates_to_the_host(monkeypatch):
+@pytest.fixture
+def wsl_host(tmp_path, monkeypatch):
+    """A WSL laptop whose user config and state belong to the test, not the machine."""
     monkeypatch.setattr(llm.sys, "platform", "linux")
-    monkeypatch.setattr(llm.sys, "argv", ["/home/me/.local/bin/qwen-38"])
     monkeypatch.setenv("WSL_INTEROP", "/run/WSL/1_interop")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setattr(llm.sys, "argv", ["/home/me/.local/bin/qwen-38"])
+    return tmp_path
+
+
+def test_status_on_windows_wsl_runs_the_windows_controller(wsl_host, monkeypatch):
     monkeypatch.setattr(llm.subprocess, "check_output", lambda *args, **kwargs: "C:\\repo\\llm\\windows_local_llm.ps1\n")
-    calls: list[Any] = []
+    calls = []
 
     def run(args, **kwargs):
         calls.append((args, kwargs))
@@ -183,77 +194,58 @@ def test_default_windows_wsl_command_delegates_to_the_host(monkeypatch):
                            "-File", "C:\\repo\\llm\\windows_local_llm.ps1", "status"]
 
 
-def test_bare_windows_wsl_command_starts_server(monkeypatch):
-    monkeypatch.setattr(llm, "is_windows_wsl", lambda: True)
-    monkeypatch.setattr(llm, "is_llama_alias", lambda: False)
+@pytest.mark.parametrize("argv, delegated", [
+    ([], ["up"]),
+    (["install"], ["install"]),
+])
+def test_windows_wsl_hands_the_command_to_the_windows_controller(wsl_host, monkeypatch, argv, delegated):
     calls = []
-    def run(args):
-        calls.append(args)
-        return 0
-    monkeypatch.setattr(llm, "windows_runtime", run)
-    assert llm.main([]) == 0
-    assert calls == [["up"]]
-
-
-@pytest.mark.parametrize("command", ["auto-up", "has-model", "check"])
-def test_windows_delegation_without_a_local_tier(monkeypatch, command):
-    monkeypatch.setattr(llm, "pick_tier", lambda host: None)
-    monkeypatch.setattr(llm, "host_info", lambda: {})
-    monkeypatch.setattr(llm.subprocess, "check_output", lambda *args, **kwargs: "script.ps1\n")
-    monkeypatch.setattr(llm, "healthy", lambda: False)
-    calls = []
-    def run(args, **kwargs):
-        calls.append(args)
-        return llm.subprocess.CompletedProcess(args, 0)
-    monkeypatch.setattr(llm.subprocess, "run", run)
-    assert llm.windows_runtime([command]) == 0
-    assert calls[0][-1] == command
-
-
-@pytest.mark.parametrize("command", ["up", "status"])
-def test_windows_start_reports_when_wsl_cannot_reach_server(monkeypatch, capsys, command):
-    monkeypatch.setattr(llm, "pick_tier", lambda host: None)
-    monkeypatch.setattr(llm, "host_info", lambda: {})
-    monkeypatch.setattr(llm.subprocess, "check_output", lambda *args, **kwargs: "script.ps1\n")
-    monkeypatch.setattr(llm.subprocess, "run", lambda args, **kwargs: llm.subprocess.CompletedProcess(args, 0))
-    monkeypatch.setattr(llm, "healthy", lambda: False)
-    assert llm.windows_runtime([command]) == 1
-    assert "mirrored networking" in capsys.readouterr().err
-
-
-def test_windows_auto_up_reports_when_started_server_is_unreachable(monkeypatch, capsys):
-    monkeypatch.setattr(llm, "pick_tier", lambda host: None)
-    monkeypatch.setattr(llm, "host_info", lambda: {})
-    monkeypatch.setattr(llm.subprocess, "check_output", lambda *args, **kwargs: "script.ps1\n")
-    def run(args, **kwargs):
-        output = "PolyStrata up\n" if args[-1] == "status" else None
-        return llm.subprocess.CompletedProcess(args, 0, stdout=output)
-    monkeypatch.setattr(llm.subprocess, "run", run)
-    monkeypatch.setattr(llm, "healthy", lambda: False)
-    assert llm.windows_runtime(["auto-up"]) == 1
-    assert "mirrored networking" in capsys.readouterr().err
-
-
-def test_default_windows_install_command_delegates_to_the_host(monkeypatch):
-    monkeypatch.setattr(llm.sys, "platform", "linux")
-    monkeypatch.setattr(llm.sys, "argv", ["/home/me/.local/bin/qwen-38"])
-    monkeypatch.setenv("WSL_INTEROP", "/run/WSL/1_interop")
-    calls: list[Any] = []
 
     def windows_runtime(args):
         calls.append(args)
         return 0
 
     monkeypatch.setattr(llm, "windows_runtime", windows_runtime)
-    assert llm.main(["install"]) == 0
-    assert calls == [["install"]]
+    assert llm.main(argv) == 0
+    assert calls == [delegated]
 
 
-def test_llama_alias_keeps_the_wsl_runtime(monkeypatch):
-    monkeypatch.setattr(llm.sys, "platform", "linux")
+@pytest.mark.parametrize("command", ["auto-up", "has-model", "check"])
+def test_windows_controller_still_runs_without_a_local_tier(monkeypatch, command):
+    monkeypatch.setattr(llm, "pick_tier", lambda host: None)
+    monkeypatch.setattr(llm, "host_info", lambda: {})
+    monkeypatch.setattr(llm.subprocess, "check_output", lambda *args, **kwargs: "script.ps1\n")
+    monkeypatch.setattr(llm, "healthy", lambda: False)
+    calls = []
+
+    def run(args, **kwargs):
+        calls.append(args)
+        return llm.subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(llm.subprocess, "run", run)
+    assert llm.windows_runtime([command]) == 0
+    assert calls[0][-1] == command
+
+
+@pytest.mark.parametrize("command", ["up", "status", "auto-up"])
+def test_windows_start_reports_when_wsl_cannot_reach_the_server(monkeypatch, capsys, command):
+    monkeypatch.setattr(llm, "pick_tier", lambda host: None)
+    monkeypatch.setattr(llm, "host_info", lambda: {})
+    monkeypatch.setattr(llm.subprocess, "check_output", lambda *args, **kwargs: "script.ps1\n")
+
+    def run(args, **kwargs):
+        output = "PolyStrata up\n" if args[-1] == "status" else None
+        return llm.subprocess.CompletedProcess(args, 0, stdout=output)
+
+    monkeypatch.setattr(llm.subprocess, "run", run)
+    monkeypatch.setattr(llm, "healthy", lambda: False)
+    assert llm.windows_runtime([command]) == 1
+    assert "mirrored networking" in capsys.readouterr().err
+
+
+def test_llama_alias_keeps_the_wsl_runtime(wsl_host, monkeypatch):
     monkeypatch.setattr(llm.sys, "argv", ["/home/me/.local/bin/qwen-38-llama"])
-    monkeypatch.setenv("WSL_INTEROP", "/run/WSL/1_interop")
-    calls: list[Any] = []
+    calls: list[str | tuple[str, ...]] = []
 
     def status():
         calls.append("status")
@@ -273,42 +265,42 @@ def test_disconnect_restores_local_provider_selection(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     llm.write_endpoint(Path.home(), "https://qwen.tailnet.ts.net:8443")
     calls = []
+
     def apply(*args, **kwargs):
-        calls.append(args)
+        calls.append((args, kwargs))
         return llm.subprocess.CompletedProcess(args, 0)
+
     monkeypatch.setattr(llm.subprocess, "run", apply)
     assert llm.main(["disconnect"]) == 0
     assert llm.read_endpoint(Path.home(), llm.URL) == llm.URL
     assert len(calls) == 1
-    parts = set(calls[0][0]) & {"codex.provider", "opencode.provider", "omp.provider"}
-    assert parts == {"codex.provider", "opencode.provider", "omp.provider"}
+    assert calls[0][0][0] == ["harness-apply", "codex.provider", "opencode.provider", "omp.provider"]
+    # The installed name needs ~/.local/bin even on a stripped PATH (dt_record's prefix, in lib/shell/common.sh).
+    import os
+
+    assert calls[0][1]["env"]["PATH"].startswith(str(Path.home() / ".local/bin") + os.pathsep)
 
 
 def test_remote_status_reports_the_configured_unreachable_endpoint(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     llm.write_endpoint(Path.home(), "https://qwen.tailnet.ts.net:8443")
+
     class Offline:
         def open(self, url, timeout):
             assert url == "https://qwen.tailnet.ts.net:8443/health"
             raise llm.urllib.error.URLError("offline")
+
     monkeypatch.setattr(llm, "OPENER", Offline())
     assert llm.main(["status"]) == 1
     out = capsys.readouterr().out
     assert "down" in out and "https://qwen.tailnet.ts.net:8443" in out
 
 
-def test_auto_up_starts_local_server_when_remote_is_also_selected(tmp_path, monkeypatch):
+@pytest.mark.parametrize("endpoint", [None, "https://qwen.tailnet.ts.net:8443"])
+def test_auto_up_starts_the_local_server_when_the_model_is_present(tmp_path, monkeypatch, endpoint):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-    llm.write_endpoint(Path.home(), "https://qwen.tailnet.ts.net:8443")
-    calls = []
-    monkeypatch.setattr(llm, "has_model", lambda: True)
-    monkeypatch.setattr(llm, "up", lambda: calls.append("up"))
-    assert llm.main(["auto-up"]) == 0
-    assert calls == ["up"]
-
-
-def test_auto_up_starts_local_server_when_model_is_present(tmp_path, monkeypatch):
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    if endpoint:
+        llm.write_endpoint(Path.home(), endpoint)
     calls = []
     monkeypatch.setattr(llm, "has_model", lambda: True)
     monkeypatch.setattr(llm, "up", lambda: calls.append("up"))

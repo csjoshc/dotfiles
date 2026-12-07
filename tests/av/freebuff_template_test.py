@@ -47,6 +47,7 @@ def test_a_turn_with_nothing_held_checks_at_its_start_and_when_it_would_stop(tmp
     assert kinds(steps(tmp_path)) == ["run_terminal_command", "STEP_ALL", "run_terminal_command"]
 
 
+@pytest.mark.slow
 def test_requests_held_at_the_start_enter_the_turn_as_a_user_message(tmp_path):
     _, added, *rest = steps(tmp_path, "Doc requests for note.md\n")
     assert added == {"toolName": "add_message", "includeToolCall": False,
@@ -54,11 +55,13 @@ def test_requests_held_at_the_start_enter_the_turn_as_a_user_message(tmp_path):
     assert kinds(rest) == ["STEP_ALL", "run_terminal_command"]
 
 
+@pytest.mark.slow
 def test_a_request_filed_while_the_agent_works_keeps_the_turn_going(tmp_path):
     assert kinds(steps(tmp_path, "", "Doc requests ...", "")) == [
         "run_terminal_command", "STEP_ALL", "run_terminal_command", "add_message", "STEP_ALL", "run_terminal_command"]
 
 
+@pytest.mark.slow
 def test_the_check_is_avs_hook_and_stays_out_of_the_history(tmp_path):
     check = steps(tmp_path)[0]
     assert check["includeToolCall"] is False
@@ -75,6 +78,7 @@ def test_the_check_is_avs_hook_and_stays_out_of_the_history(tmp_path):
     assert json.loads(payload) == {"hook_event_name": "UserPromptSubmit"}
 
 
+@pytest.mark.slow
 def test_on_a_machine_without_av_the_check_prints_nothing(tmp_path):
     check = steps(tmp_path)[0]
     ran = subprocess.run(["/bin/bash", "-c", check["input"]["command"]], env={"PATH": "/usr/bin:/bin"},
@@ -82,6 +86,7 @@ def test_on_a_machine_without_av_the_check_prints_nothing(tmp_path):
     assert (ran.stdout, ran.stderr) == ("", "")
 
 
+@pytest.mark.slow
 def test_the_template_keeps_the_no_progress_stop_the_local_build_reads():
     """A step handler costs a root its stop for a stuck turn; the key that keeps it means nothing without the patch."""
     read = "console.log(JSON.stringify(new Function(require('fs').readFileSync(process.argv[1], 'utf8').replace('export default', 'return'))().stopsOnNoProgress))"

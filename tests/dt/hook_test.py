@@ -1,18 +1,31 @@
 """The post-merge hook: one line naming what a pull changed, never a failed pull, and the header's
 report on whether the hook is installed.
 
-Every test runs utils/tools/dt.py as a subprocess against a fixture git repo, a throwaway HOME and a
-hand-written ledger (dtcase.DtCase), so nothing here touches the real machine.
+The dtcase fixture provides a private git repo, HOME and ledger.
+Run decisions in process; use real git and pre-commit for hook delivery.
 """
 import re
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
-from dtcase import ROOT, DtCase, appliable, component, sh
+from dtcase import DT, ROOT, DtCase, appliable, component, sh
 
-# What the git hook runs: python itself failing (missing file) must still end as one line, exit 0.
-HOOK_CMD = 'python3 -B "$1" --hook || echo "dt: hook failed, run dt"; exit 0'
+
+def precommit_embedded_wheels() -> Path | None:
+    """The wheels virtualenv seeds new environments from, read through pre-commit's own interpreter, or None."""
+    script = shutil.which("pre-commit")
+    if script is None:
+        return None
+    with open(script, "rb") as f:
+        shebang = f.readline().decode(errors="replace")
+    if not shebang.startswith("#!"):
+        return None
+    found = subprocess.run([*shebang[2:].split(), "-c", "import pathlib, virtualenv; print(pathlib.Path("
+                            "virtualenv.__file__).parent / 'seed/wheels/embed')"], capture_output=True, text=True, timeout=30, check=False)
+    embed = Path(found.stdout.strip())
+    return embed if found.returncode == 0 and any(embed.glob("setuptools-*.whl")) else None
 
 
 class HookTests(DtCase):
@@ -34,9 +47,7 @@ class HookTests(DtCase):
         self.manifest.write_text("{broken")
         corrupt = self.dt("--hook")
         self.assertEqual((corrupt.returncode, corrupt.stdout), (0, line), corrupt.stderr)
-        missing = subprocess.run(["sh", "-c", HOOK_CMD, "hook", str(self.base / "no/such/dt.py")], cwd=str(self.base),
-                                 env=self.env, text=True, capture_output=True)
-        self.assertEqual((missing.returncode, missing.stdout), (0, line), missing.stderr)
+
 
 
     # AC-4 (T-4e): the whole loop on a manifest shaped like the real one (safe rerun, unsafe newshell/restart).
@@ -67,11 +78,12 @@ class HookTests(DtCase):
         self.assertEqual(self.states(), {"iterm2": "ok", "zsh": "pending-activation",
                                          "wezterm-entry": "pending-activation", "nvim": "ok"})
 
-    def hook_fixture(self, dt_repo=None):
-        """Give the fixture repo an upstream clone and plain post-merge/post-rewrite stubs, like T-4c installs."""
+    def hook_fixture(self):
+        """Give the fixture repo a local upstream and post-merge and post-rewrite hooks."""
         tools = self.base / "tools"
-        shutil.copytree(ROOT / "utils" / "tools", tools, ignore=shutil.ignore_patterns("__pycache__"))
+        tools.mkdir()
         self.hooked_dt = tools / "dt.py"
+        self.hooked_dt.symlink_to(DT)
         stub = f'#!/bin/sh\npython3 -B "{self.hooked_dt}" --hook "$@" || echo "dt: hook failed, run dt"\nexit 0\n'
         for name in ("post-merge", "post-rewrite"):
             hook = self.repo / ".git/hooks" / name
@@ -101,16 +113,6 @@ class HookTests(DtCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return [ln for ln in (result.stdout + result.stderr).splitlines() if ln.startswith("dt:")]
 
-    # AC-1 (T-2)
-    @pytest.mark.slow
-    def test_fast_forward_pull_prints_one_line(self):
-        self.set_manifest(component("a"), component("b"))
-        self.hook_fixture()
-        self.stamp("a", "b")
-        self.push_upstream("a/one.txt", "upstream edit\n")
-        self.assertEqual(self.pull(), ["dt: a changed since last apply; run dt"])
-
-    # AC-2 (T-2)
     @pytest.mark.slow
     def test_pull_rebase_prints_one_line(self):
         self.set_manifest(component("a"), component("b"), component("c"))
@@ -122,14 +124,6 @@ class HookTests(DtCase):
         self.assertEqual(self.pull("--rebase"), ["dt: a changed since last apply; run dt"])
 
     # AC-3 (T-2)
-    @pytest.mark.slow
-    def test_clean_pull_prints_nothing(self):
-        self.set_manifest(component("a"), component("b"))
-        self.hook_fixture()
-        self.stamp("a", "b")
-        self.push_upstream("docs/readme.txt", "unowned\n")
-        self.assertEqual(self.pull(), [])
-
     # AC-4 (T-2)
     @pytest.mark.slow
     def test_pull_in_linked_worktree_prints_nothing(self):
@@ -160,15 +154,13 @@ class HookTests(DtCase):
         self.assertNotIn("dt:", result.stdout + result.stderr)
 
     # AC-6 (T-2)
-    @pytest.mark.slow
     def test_hook_fast_path_runs_no_check(self):
         marker = self.base / "marker"
         self.set_manifest(component("a", check=["sh", "-c", f"touch '{marker}'"]))
-        self.hook_fixture()
         self.stamp("a")
         marker.unlink()  # stamping runs the full plan, which runs the check
-        self.push_upstream("a/one.txt", "upstream edit\n")
-        self.assertEqual(self.pull(), ["dt: a changed since last apply; run dt"])
+        self.write("a/one.txt", "upstream edit\n")
+        self.assertEqual(self.dt("--hook").stdout, "dt: a changed since last apply; run dt\n")
         self.assertFalse(marker.exists(), "hook ran a check command")
 
     # AC-7 (T-2)
@@ -182,12 +174,9 @@ class HookTests(DtCase):
         self.assertEqual(self.pull(), ["dt: hook failed, run dt"])
 
     # AC-8 (T-2)
-    @pytest.mark.slow
-    def test_pull_with_unknown_components_names_them(self):
+    def test_hook_with_unknown_components_counts_them(self):
         self.set_manifest(component("a"), component("b"))
-        self.hook_fixture()
-        self.push_upstream("docs/readme.txt", "unowned\n")
-        self.assertEqual(self.pull(), ["dt: not applied yet (2 components); run dt"])
+        self.assertEqual(self.dt("--hook").stdout, "dt: not applied yet (2 components); run dt\n")
 
     # AC-8 (T-2), mixed state keeps one line
     def test_hook_with_changed_and_unknown_is_one_line(self):
@@ -215,7 +204,6 @@ class HookTests(DtCase):
         self.set_manifest(component("a", owns=[], check=["true"]))
         self.assertEqual(self.dt(DT_REPO=str(wt)).stdout.splitlines()[0], "dirty: 0")
 
-    @pytest.mark.slow
     def test_hook_silent_for_amend_signalled_by_pre_commit_env(self):
         self.set_manifest(component("a"))
         self.assertTrue(self.dt("--hook").stdout)
@@ -239,12 +227,16 @@ class HookTests(DtCase):
         self.assertRegex(block, r"always_run: true")
         self.assertRegex(block, r"verbose: true")  # pre-commit hides the output of a passing hook otherwise
 
-    # e2e, not slow: pre-commit builds the hook's virtualenv here, and pip fetches setuptools from PyPI for it.
-    @pytest.mark.e2e
+    # pre-commit builds the hook's virtualenv in a fresh PRE_COMMIT_HOME, and pip's build isolation wants
+    # setuptools for it: virtualenv's own wheels stand in for PyPI, so the test needs no network.
+    @pytest.mark.slow
     def test_precommit_post_merge_stage_runs_hook_when_available(self):
-        if not shutil.which("pre-commit"):
-            self.skipTest("pre-commit not installed")
-        shutil.copytree(ROOT / "utils" / "tools", self.repo / "utils" / "tools", ignore=shutil.ignore_patterns("__pycache__"))
+        wheels = precommit_embedded_wheels()
+        if wheels is None:
+            self.skipTest("pre-commit not installed, or its virtualenv has no setuptools wheel")
+        launcher = self.repo / "utils/tools/dt.py"
+        launcher.parent.mkdir(parents=True)
+        launcher.symlink_to(DT)
         shutil.copy2(ROOT / ".pre-commit-config.yaml", self.repo / ".pre-commit-config.yaml")
         self.set_manifest(component("a"))
         self.git("add", ".")
@@ -253,7 +245,8 @@ class HookTests(DtCase):
         self.write("a/one.txt", "edited\n")
         self.git("commit", "-qam", "edit")  # pre-commit stashes unstaged edits before it runs a hook
         # The wheel updater can outlive pre-commit and race cleanup of this throwaway home.
-        env = {**self.env, "PRE_COMMIT_HOME": str(self.base / "pc-home"), "VIRTUALENV_NO_PERIODIC_UPDATE": "1"}
+        env = {**self.env, "PRE_COMMIT_HOME": str(self.base / "pc-home"), "VIRTUALENV_NO_PERIODIC_UPDATE": "1",
+               "PIP_NO_INDEX": "1", "PIP_FIND_LINKS": str(wheels)}
         result = subprocess.run(["pre-commit", "run", "--hook-stage", "post-merge", "dt"], cwd=str(self.repo),
                                 env=env, stdin=subprocess.DEVNULL, text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

@@ -29,7 +29,7 @@ def service(tmp_path, monkeypatch):
             self.end_headers()
 
     httpd = ThreadingHTTPServer((core.HOST, 0), Service)
-    threading.Thread(target=httpd.serve_forever, args=(0.02,), daemon=True).start()
+    threading.Thread(target=httpd.serve_forever, args=(0.002,), daemon=True).start()
     state = tmp_path / "xdg-state"
     (state / "opencode").mkdir(parents=True)
     (state / "opencode/service.json").write_text(
@@ -43,7 +43,7 @@ def service(tmp_path, monkeypatch):
 def file_request(subject, text):
     """File a request on a page an opencode session opened; (agent connected, request status)."""
     subject.write_text("x")
-    deliver.show(str(subject), "opencode", "ses_1", None, None, None)
+    deliver.show(str(subject), registry.SessionIdentity("ses_1", "opencode"))
     result = deliver.submit_request(str(subject), "chat", text)
     return result["agentConnected"], threads.Thread(str(subject)).requests[result["request"]["id"]].status
 
@@ -61,8 +61,10 @@ def test_request_the_service_refuses_stays_held(service, tmp_path):
     assert file_request(tmp_path / "doc.md", "shorten this") == (False, "held")
 
 
+
 def test_no_service_means_no_agent(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "empty"))
     assert opencode.service() is None
     assert file_request(tmp_path / "doc.md", "shorten this") == (False, "held")
     assert registry.bound(str(tmp_path / "doc.md")) == "ses_1"
+

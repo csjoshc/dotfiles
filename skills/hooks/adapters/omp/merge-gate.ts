@@ -16,7 +16,7 @@ const GUARD = join(dirname(realpathSync(fileURLToPath(import.meta.url))), "..", 
 const PYTHON = process.platform === "win32" ? ["py", "-3"] : ["python3"];
 // Starting the gate costs 0.1-1 s on a loaded Mac, so only calls it could block start it: the
 // gate's own early exit (GATED_WORD, SHELL_QUOTING, MCP_KNOWN), which merge-gate.test.ts pins.
-const GATED_WORD = /git|gh/;
+const GATED_WORD = /git|gh|managed[_-]merge/;
 const SHELL_QUOTING = /\\\n|['"\\]/g;
 const GATED_MCP = ["create_or_update_file", "delete_file", "enable_auto_merge", "merge_pull_request",
   "pull_request_review_write", "push_files"];

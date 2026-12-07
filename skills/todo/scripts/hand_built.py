@@ -7,10 +7,12 @@ each state and requires the rules to conclude the same from what the observers r
 Imported by the tests beside it, which put this directory on sys.path first.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import drive_ops
 import todo
 
 DAG = "repo/.agent-local/plan/example/task-sequence.md"
@@ -193,21 +195,24 @@ def write_seen(name: str, root: Path) -> Any:
     return todo.WriteSeen(**{**fields, "caller": root / fields["caller"]})
 
 
-# What a feature's tests/scope.py prints for ticket A's Files, as (stdout, stderr): three tests it selects,
-# and its answer for a path no group covers.
+def write_states(monkeypatch: Any, root: Path) -> Callable[[str], None]:
+    """Answer drive_ops.observe_write with the healthy WRITE_STATES entry, for a verb run on the hand-built
+    drive; the function returned answers with another entry by name."""
+
+    def use(name: str) -> None:
+        monkeypatch.setattr(drive_ops, "observe_write", lambda facts: write_seen(name, root))
+
+    use("healthy")
+    return use
+
+
+# A scope answer for ticket A's Files, as (stdout, stderr): three tests it selects, and its answer for a
+# path no group covers. The pure tests stub the observer with these; no selector is run to produce them.
 SCOPE = {
     "selects": ("suites: skills\npytest: suite/a_test.py\nskills: skills/x/test_a.py skills/y/test_b.py\n", "\n"),
     "everything": ("suites: skills\npytest: suite other\nskills: all\n",
                    "a.py: no group covers it; running everything\n"),
 }
-
-
-def scope_file(root: Path, answer: tuple[str, str]) -> None:
-    """Give the feature worktree a tests/scope.py that prints answer when asked about ticket A's Files."""
-    scope = root / "feature/tests/scope.py"
-    scope.parent.mkdir(exist_ok=True)
-    scope.write_text("import sys\nassert sys.argv[1:] == ['--paths', 'a.py'], sys.argv\n"
-                     f"sys.stdout.write({answer[0]!r})\nsys.stderr.write({answer[1]!r})\n")
 
 
 def write_facts(root: Path, ids: list[str], workers: dict[str, WorkerState], *, feature: str = "healthy",
@@ -216,7 +221,7 @@ def write_facts(root: Path, ids: list[str], workers: dict[str, WorkerState], *, 
                 scratch: tuple[dict[str, str], ...] = ()) -> Any:
     """Facts as gather() and gather_write() leave them for a write verb, from the drive on disk and the
     hand-built records of one repository state. workers maps ticket ids to the state of their worker and
-    scope to what the feature's tests/scope.py printed for their Files (none: the feature has no scope.py);
+    scope to the scope answer stubbed for their Files (none: the feature has no test-impact.toml);
     with records, only a COMPLETE result's worker is judged, as record does. scratch is what Git lists for
     a landing's scratch worktree."""
     dag = root / DAG

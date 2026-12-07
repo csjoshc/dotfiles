@@ -172,7 +172,7 @@ These paths and schema differences inform reconciliation of the installed consum
   A Claude config root or the Claude Code extension does not prove native Agent Chat wiring.
   Reconcile only MCP runtime definitions, preserving that profile's model, account and permission settings.
 - Refresh the affected native connection with approval; a saved config does not prove the running app loaded it.
-- A Claude Desktop entry that runs `credential_exec.py` uses the helper path from `BOM.md#secrets`; the reason `shared/` is not under a skill root is in `docs/decisions.md`.
+- A Claude Desktop entry that runs `credential_exec.py` uses the helper path from `BOM.md#secrets`; the reason `lib/` is not under a skill root is in `docs/decisions.md`.
   Keep the descriptor argument as it is; only the helper path changes.
 - Claude Desktop starts a stdio server as a host child process of the logged-in user, reading the config and the helper path on the host.
   The failure log shows the host Python raising `Errno 2` on the old helper path, so the path must exist on the host, not inside a sandbox.
@@ -239,17 +239,17 @@ For Claude Code:
 | Entry exists in master but doesn't appear | Disabled intent or native binding not reconciled | Review `enabled` and reconcile that consumer |
 | Tool returns stale config after edit | MCP servers only load at session startup | Restart Claude Code (exit + relaunch) |
 | Server exits before its handshake in every harness; its stderr says `No solution found when resolving tool dependencies` | The definition launches through `uvx` (or `npx`), which resolves the tool from a cache that a uv upgrade or a cache clean emptied | Install the tool (`uv tool install <name>==<version>`) and point the definition's `command` at the installed binary; `dt` names such a definition |
-| GUI MCP child exits `Errno 2` on `~/.skills/shared/credential_exec.py` | skillshare links skills per directory and does not create `~/.skills`; `shared/` is not a skill | Point that consumer at `~/dotfiles/skills/shared/credential_exec.py`. `utils/lib/check.sh secrets` reports any known config that still has the old path |
+| GUI MCP child exits `Errno 2` on an installed-skills helper path | skillshare links skills per directory and does not create `~/.skills`; the helper is not a skill | Point that consumer at `~/dotfiles/lib/credential_exec.py`. `utils/lib/check.sh secrets` reports any known config that still has the old path |
 
 ## Secret hygiene
 
 ### Scoped startup for an individually reconciled consumer
 
-`shared/credential_exec.py` loads named credentials into one consumer, not the parent harness or global shell.
+`lib/credential_exec.py` loads named credentials into one consumer, not the parent harness or global shell.
 For a native MCP entry, use `python3` as its command and the following tokens as its argument array, with reviewed absolute paths:
 
 ```text
--I /absolute/skills/shared/credential_exec.py --file /absolute/private/work.env --var EXAMPLE_TOKEN -- /absolute/bin/consumer
+-I /absolute/lib/credential_exec.py --file /absolute/private/work.env --var EXAMPLE_TOKEN -- /absolute/bin/consumer
 ```
 
 Repeat `--var` for required names; reserve `--set NAME=value` for non-secret runtime settings.
@@ -258,7 +258,7 @@ The helper permits a fixed runtime environment and rejects missing/empty credent
 It sources a trusted shell-compatible file in a clean Bash subprocess: this is not a sandbox for untrusted files or encryption at rest.
 Use private files outside repositories on macOS or the Linux side of WSL; WSL execution is not yet verified.
 Descriptor mode is retained for existing bridge bindings, not required for new direct command bindings.
-Tests: `python3 -I shared/test_credential_exec.py` runs synthetic child processes without live credentials.
+Tests: `python3 -I tests/repo/credential_exec_test.py` runs synthetic child processes without live credentials.
 
 No harness is automatically migrated by installing this helper.
 Reconcile one native entry, preserve account/tool permissions and unrelated configuration, then verify a real read-only operation with approval.

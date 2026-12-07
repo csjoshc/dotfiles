@@ -4,6 +4,8 @@
 
 - FIRST principles and flaky tests
 - Fast suites: process starts, long poles, timing, the order to fix a slow suite
+- Suite gates and ratchets: count what the runner collects, tie a ceiling to a base, prove the refusal
+- Gate map: deterministic hooks, hybrid measures, judgment homes for blast-radius and suite-gate rules
 - Test smells, asserts per test
 - Coverage and testability
 - Mocks: test double taxonomy and drawbacks
@@ -60,24 +62,41 @@ At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms
   Cap `-n auto` where more workers only slow each test: 8 here, since the skills suite took 5.1 s at 4 workers, 4.3 s at 8 and 4.7 s at 16.
 - **Build a fixture once and copy it.** Six `git` starts per test built the same repo each time; one template per process, copied with `shutil.copytree` (ignore `*.lock`, which background `git maintenance` may hold), took `tests/dt` from 55 s to 33 s serial (`tests/dt/dtcase.py`).
   Session scope means once per xdist worker, so cases spread over 8 workers can build one costly fixture 8 times, and the wall then depends on which workers draw them.
-  Build it under a file lock in the run's shared temp dir instead (`build_once` in `tests/conftest.py`, helpers in `tests/shared_tree.py`): with the sandbox's repo copy built once per run, `tests/bootstrap` on 8 workers went from 48 s to 38 s.
+  Build it under a file lock in the run's shared temp dir instead (`build_once` in `tests/shared_tree.py`, helpers there too): with the sandbox's repo copy built once per run, `tests/bootstrap` on 8 workers went from 48 s to 38 s.
   A tree a script ran in names itself in absolute links and config files, so a clone of it must rename those, or the clone points at the base.
   `tests/dt/real_repo_test.py` builds its checkout copy, `utils/lib/admin.sh fix-links` and `harness/apply.py` seed once per run the same way, and each worker clones it: at `-n 8` it went from 17.6-23.1 s to 10.7-12.3 s and sys CPU from 55 s to 16-19 s, at `-n 4` from 11.7-19.2 s to 10.9-11.5 s; serial it is unchanged (28 s, 63 processes), since one worker already built once.
   Six `--fix-links` cases now clone one bootstrapped home: the e2e bootstrap tier went from 55 `bootstrap.sh` runs and 114 s to 50 runs and 98 s serial.
 - **Drive a CLI's `main()` in process.** A fresh interpreter per case was most of the time of 477 merge-gate tests: run `main()` with a cleared env, the cwd, stdin and stderr patched (`skills/hooks/test_merge_gate.py`, `DtCase.dt`): 50 s to 6 s.
   Keep a few real-process tests for the entry point, stdin and import cost, and run a mutant of the code under test to prove the in-process path still fails.
 - **Start a Python test double without `site`.** A fake that needs only the stdlib runs as `python3 -I -S`: the fake `omp` went from 54 to 29 ms a call, and a first `bootstrap.sh` run makes 16 calls (`tests/bootstrap/conftest.py`).
-- **Give slow tests a tier.** A test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer, and takes over 1 s, is marked `slow` and runs when its group is selected or in a plain run; a `--fast` gate that skips `slow` and `e2e` holds the loop under 30 s.
+- **Give slow tests a tier.** A test that needs real git hooks, a tmux or mux server, a wall-clock timeout or an installer, and takes over 1 s, is marked `slow` and runs when its group is selected or in a plain run; the scoped fast gate runs only the units a change reaches, and the `--fast --all` worst case skips `slow` and `e2e`.
+- **Bound the loop by seconds, not case counts.** `tests/suite-budget.toml` holds the `--fast --all` time ceiling (60 s, 300 s on the Pi 400) and the commented-out count as the anti-cheat; `tdd --budget tests/suite-budget.toml --runner tests/run.sh fast` enforces both and the `suite-budget` push hook the count.
+  A restore argues with the seconds it adds to the loop; total-case ceilings were retired in favour of this (2026-12-03).
+  Tier what the loop cannot afford, and delete a case only when another covers it.
+- **A parked count needs a verdict per block, not one mass restore.** A ceiling says how many cases are off, never whether they should be.
+  Judge each block against the code as it is now: reinstate it at the cheapest seam that still fails, fold repeated cases into one table, move it to a contract or component test, or delete it and name the test that now covers the behaviour.
+  Name the seam from the [pattern menu](FAST.md#pattern-menu).
+  A block uncommented without being read is not judged: a parked test cannot fail, so nothing kept its assertions true; read each one against the function it calls before trusting it.
+  A restore also spends tier seconds, so argue it against the slowest suite's time, not against the ceiling.
+- **Restore against a seam the suite can reach.** A block whose live path needs an app, another OS or a network passes nowhere the suite runs: assert the artifact that path produces (a committed, fingerprinted reference is the cheapest), and leave the live run to the suite that has the tool.
+  Branching on a capability inside the test is not a seam: where the check is false the block can never pass, which is how `build_matrix()` hid behind `headless_check()` on WSL (2026-12-04).
 - **A test of a decision must not wait on the clock.** The merge gate fails closed when a git probe passes 3 s; under load that flipped allow cases to block.
   The decision tests raise the limit and the limit keeps its own test.
 - **Overlap suites.** Independent suites run at the same time, so a run takes as long as its slowest.
   A test that asserts a wall-clock window is marked `timing` and listed in `tests/timing-tests.toml`; a test-impact unit leaves it out and `tests/run.sh` keeps it.
 - **Select tests by what they read, and measure the folder seam.** The target is deep modules behind simple interfaces, with mocks only at a folder's interface, so a change inside a folder reruns only the tests that read it.
   `test-impact` records the files each test unit read when it last passed and reruns a unit only when one of them changes; the push gate passes a commit with no stale unit, and `test-impact prove` checks that a record misses no input.
-  The links between folders are measured, not listed: `skills/hooks/coupling.py` prints the folder graph's CCD and NCCD, each cycle and the cheapest way out of it, from every language and data file that names a path, though not from paths built at run time.
+  The links between folders are measured, not listed: `lib/tools/coupling.py` prints the folder graph's CCD and NCCD, each cycle and the cheapest way out of it, from every language and data file that names a path, though not from paths built at run time.
   A change is held to the commit it starts from: the post-edit hook reports a new loop, a link inside a loop that exists, a fourth folder read and a first outside read of a file, and the `coupling` pre-commit hook fails the new loop.
 - **Skip what the test does not exercise.** A git call no assertion reads runs with `-c core.hooksPath=/dev/null`, and a test of one hook starts its repo from a template holding only that hook (`tests/bootstrap/main_guard_test.py`); one `git switch` runs the `reference-transaction` hook in `git/template` 14 times.
 - **Merge cases one process can judge.** Run them as one call with a subtest per case, so a failure still names the case (`tests/bootstrap/commit_msg_guard_test.py`).
+- **Batch the read, not the case table.** `tests/repo/coupling_test.py` opened 1,777 files one at a time; one `git cat-file --batch` call read the same index texts and the same full parse kept every assertion: 15-19 s to 8.1 s on WSL over `/mnt/c` (2026-12-03).
+  A batch returns the whole corpus, so a check over every tracked file keeps one assertion per case; sampling the files is a coverage change wearing a speed-up.
+- **Walk once for the loop.** `skill_audit` re-walked each skill's tree three times and each pool again while `main()` already held the list; passing it in took the repo audit from 51.3 s to 8.1 s, and the report matched byte for byte.
+  A slow test can be reporting repeated work in the code it audits: fix the loop, keep the test's rules, and compare the output of both versions before trusting the time.
+- **Some cost is the thing under test.** `test_red_first.py` spends its time in the gate's pytest runs and the beads suite in a real `bd` start, not in fixture setup: batching either would drop what it proves, so the fix is a tier or a scope decision, not setup ([FAST.md](FAST.md)).
+- **A shared `conftest.py` is the suite's widest dependency.** Everything under it loads the file, so one fixture defined in `tests/conftest.py` made an edit rerun 397 of 489 test-impact units; moving it beside its helpers, with each suite declaring the two-line fixture, left only the suites that use it.
+  Shared runtime state still pays (one `build_once` tree per run); keep it in a module only its users read, never in the file every test loads.
 - **Copy a home instead of re-applying to it.** A tool that writes absolute paths into a home need not run per test: apply it to a seed once, copy the seed and rename the seed's path in its links and files (`clone_renamed` in `tests/shared_tree.py`).
   The renamed copy matched a per-home `harness/apply.py` byte for byte, and `tests/dt/real_repo_test.py` went from 12 `apply.py` runs and 37 s to 1 run and 25 s serial; without the rename its clean-home case fails.
 - **Isolate the caller's config once, at the root.** The code under test starts its own git processes, so a `--template=` on the test's `git init` misses them; the root `conftest.py` gives every run an empty HOME instead.
@@ -89,7 +108,107 @@ At load 9-12 on 16 cores one start cost git 20-40 ms, python3 40-90 ms, ps 73 ms
   Measure before sharing servers: the mux server was already one per run, and a tmux client call costs 19 ms.
 - **Compare speed only against itself, in one window.** Other load swung the `tests/git` suite from 1.7 s to 6.3 s within half an hour; alternate old and new runs, print the load, and report the spread.
 - **Run `main()` in process only when the test reads what Python writes.** `redirect_stdout` catches Python's writes, not a child's on fd 1 and 2, and an `exec` would replace the test runner.
-  `skills/skillsmith/test_skill_audit.py` moved in process (49 processes to 2, which keep the exit code covered); `skills/shared/test_credential_exec.py` execs and checks what reaches the fds, and a test that reaches a child with inherited fds stays a real process too.
+  `skills/skillsmith/test_skill_audit.py` moved in process (49 processes to 2, which keep the exit code covered); `tests/repo/credential_exec_test.py` execs and checks what reaches the fds, and a test that reaches a child with inherited fds stays a real process too.
+
+### The cost standard for any test
+
+A test buys its place in the loop the same way whether it is new, moved between files, refactored or restored from a parked block. Settle these before writing it, and report the numbers in the PR that adds or moves it:
+
+1. **Tier.** Pure and in process first; a component test (jsdom) for client state; a contract test at a script, route or CLI boundary; a real browser, terminal or container only when no combination of those three can see the behaviour, with that reason on the test. A restored block gets this verdict at triage, before it is uncommented, not after a PR has spent the time.
+2. **Setup.** Batch calls into one process, build a fixture once per module or run, and assert several fields of one spent state instead of rebuilding it. Keep one test per case when the setup costs less than the assertion: in `tests/skills_shared/side_pane_test.py` the fixture is two file writes and the launch is the cost, so its cases stay separate.
+   Batch at the expensive boundary: one child invocation, driver call or bulk read can return several results, each with its own assertion.
+   Drive case matrices in process and keep one real-process contract test per distinct entry-point contract (such as argument decoding, exit status or stream routing); justify extra launches by naming the distinct behavior they prove.
+   Share immutable setup per module or worker, and reset mutable state or give each case its own directory, browser context, or database namespace.
+   Measure worker widths on the same host and mount before tuning parallelism: higher width can contend for process starts, I/O or ports, and a serial-only pass points to an isolation problem.
+3. **Mount.** Fixtures, temp dirs and build output on the native filesystem; a tier timed on a network or Windows mount is the mount's time, and `tests/run.sh` refuses one.
+4. **Blast radius.** The unit reads the module it tests and the artifacts it asserts, not a directory listing or a shared conftest: `test-impact inputs <file>` prints what it reads, and a file added to a directory it read reruns it.
+   A file recorded by more than about fifty units (`test-impact readers <file>`) is a hub: name it in the PR, classify why it has so many readers (genuine runtime load, an aggregate support import, batch-union recording, a whole-tree scan, a runner's cwd crawl), and narrow it or record the disposition.
+   Narrowing means splitting the support module by fixture class, de-batching units that share only a process, or narrowing a runner's cwd/include to the named file; a lazy import only counts when re-measured readers actually fall, because a runtime that loads the stack anyway records it either way.
+   The same shape at package scale is folder coupling: NCCD (`lib/tools/coupling.py`, Lakos) is held to ≤1.0 - a tree - with today's measures as ceilings in `tests/suite-budget.toml` (repo-wide and per over-standard folder) that may only fall, enforced pre-push by `coupling.py --against`.
+5. **Shape.** Rows go into a table, not one test per row; the file stays under the length ratchet and out of the god-file range (`cleanup tree` names hubs, leaves and complexity hotspots).
+6. **Marks.** `pure` when it starts no process, `slow` over 1 s or when it needs hooks, a server, a clock or an installer, `timing` for a wall-clock window. An unmarked cheap test never joins the edit loop.
+   Check what runs the file first: one a shell suite also runs under bare `python3 -I` (`tests/suites/wezterm.sh` runs `tests/terminal_bindings_test.py` so) may import nothing outside the stdlib and stays unmarked, and marking it breaks that run instead of costing nothing.
+7. **Budget.** A folder PR times its slowest suite before and after, adds at most 2 s there, and stops at the 40 s working target (the gate stays 60 s) so tiering happens before more cases arrive. The merge-time run is capped separately: e2e restorations spend `max_strict_seconds` in `tests/suite-budget.toml`, enforced by `tdd --budget tests/suite-budget.toml --runner tests/run.sh strict`, and a folder PR reports that number too.
+
+---
+
+## Suite gates and ratchets
+
+A gate is a test of the suite, so it gets the same treatment as any test: one source of truth, red before green, and a shown failure.
+
+- **Count what the runner collects, not what a glob looks like.** `tests/**/*.py` reads as "every test file", but git's pathspec `**/` needs a directory, so a suite file directly in `tests/` was invisible: the gate read 3,015 while the tree held 3,025 (2026-12-03).
+  Prove the file set with a canary in each directory shape the check claims to cover, or take the set from the runner's own collection.
+- **Take a registry's coverage from the runner's own listing.** A suite that names its tests in a registry (a scoped-run map, a container unit's `files` globs) drifts the other way: a test is added and the registry misses it, so the scoped run silently skips it.
+  Run the runner's `--list` and assert every printed path matches a registry glob, with a floor on the count so a shrunken listing fails too.
+  The listing is the runner's own answer, so the check cannot disagree with what the suite runs.
+- **A ratchet needs a base, not a literal.** A ceiling written in the file the change edits can be raised by the change that raises the count, which is what #872 did.
+  Measure the number on the pushed base too (`git grep ... origin/main`) and fail a ceiling above it, so the number can only fall as cases go live or away.
+- **A coupling ceiling needs a base like every other.** `max_nccd` and the `[nccd_folders]` caps in `tests/suite-budget.toml` bind `coupling.py --against` at push: a measure over its ceiling fails, and a ceiling above the base measure fails, so both only fall toward the 1.0 standard.
+  Lower a ceiling in the change that lowers the measure, and state both NCCDs before and after in the PR.
+- **Separate a measurement correction from a policy rise.** When a count jumps because the gate was blind, say so in the change and move the ceiling to the true number once; the base rule holds it there afterwards.
+  A ceiling that rises without that sentence is a policy change hiding as bookkeeping.
+- **Prove the failing direction.** Run the gate against a tree that must be refused and check the exit status and the message that names the overshoot.
+  Tests of the pass case alone do not show the guard exists.
+- **Test the entry point the gate runs on.** `uv run tdd` resolved to an installed copy from another checkout and printed a stale count, while the hook runs `python -B skills/tdd/scripts/tdd.py --budget tests/suite-budget.toml budget` in the tree.
+  A test that shells out starts from the copy under test, or it grades the wrong code.
+- **Keep the gate's own tests in the cheap tier.** Counts and messages over short in-memory texts, with no suite collection and no process start, so the gate's test never needs the tier it guards.
+
+---
+
+## Gate map
+
+Exemplar hooks enforce decoupling deterministically, at commit or at push.
+`lib/tools/coupling.py --staged` at commit fails a new loop, and `coupling.py --against origin/main --budget tests/suite-budget.toml` at push fails a new loop or a ceiling over its base.
+`lib/tools/edit_check.py --staged` at commit runs the changed-line ratchet and refuses a bare whole-tree scan on a changed line.
+`skills/hooks/complexity_ratchet.py` at commit rejects a staged function over its prior complexity score and a watched file over its line ceiling growing past HEAD.
+`lib/tools/push_gate.py` at push refuses stale test-impact units for the pushed tree.
+The same push gate judges the hub budget over held reader records for the pushed tree, and the managed merge shares that one evaluation.
+
+Skills advise how to structure decoupled systems and modules for low NCCD and low cycles, where no hook can settle the shape.
+This map, TEST_CRAFT, cleanup and the pr-review codes carry that advice.
+The shapes they favour are a base package that reads nothing, thin adapters at the boundary, caller-named paths instead of spelled reads, generic config discovery, and generic naming over folder-specific spelling inside `lib/`.
+
+Reusable learnings from this drive stay in this section, not only in the table:
+
+- **Landing-tree verification for base-relative gates.** A gate tied to a base is judged on the landing tree and the base it names, with the landing tree's own budget and records, never on a working copy alone.
+- **Stale-base acceptance-check traps.** A check written against an old base can pass or fail for the base's reason, so re-measure against the current base and landing tree before claiming the result.
+- **Records-driven verification lists.** Derive what runs and what to verify from held records (`test-impact inputs`, `test-impact readers`, scope records), not from a hand-kept map of paths to tests.
+- **Content-hash boundary decisions over mtime.** Held records judge a changed input by the hash of its content and, for a directory, by the hash of its names, so a touch that moves mtime without changing content is not a changed input.
+- **Event-driven waits over sleeps.** Wait on the observable that settles the question - a written file, an answer on the same channel, a process exit - and keep any timeout only as a bound for a hung run.
+- **Measured-not-simulated coupling claims.** Run `coupling.py` and quote its CCD, NCCD and folder count, because a graph simulated in prose is an estimate wearing a measure's clothes.
+
+Every source rule appears exactly once in the table.
+A rule stated in both the blast-radius standards and this file's Blast radius or Suite gates sections is one merged row citing both, never two rows.
+Deterministic means one script seam passes or refuses the rule.
+Hybrid means a script measures or partly enforces the rule and a named skill home dispositions the rest.
+Judgment means a named skill home decides, with no script seam claimed for the decision itself.
+Every hybrid row names its measuring script in the script column.
+Every judgment row names a skill file that exists.
+
+| Rule | Class | Script seam | Skill home | Follow-up candidate |
+| --- | --- | --- | --- | --- |
+| State CCD and NCCD before and after, measured, never estimated (blast-radius standards; Suite gates) | Hybrid | `lib/tools/coupling.py --against origin/main --budget tests/suite-budget.toml` | `skills/cleanup/TREE.md`; `skills/tdd/TEST_CRAFT.md` Suite gates | Candidate: a check that numbers stated in a PR match the measured output |
+| Quote the folder count beside every NCCD, since a fall from fewer folders is a denominator change (blast-radius standards; Blast radius) | Hybrid | `lib/tools/coupling.py` folder graph and folder count | `skills/cleanup/TREE.md` coupling step | - |
+| Hold folder coupling to NCCD ≤1.0, lower a ceiling in the change that lowers the measure, state both numbers in the PR, and measure a ratchet ceiling on the pushed base so it can only fall (blast-radius standards; Blast radius; Suite gates) | Hybrid | `coupling.py --against` for coupling ceilings; `skills/tdd/scripts/tdd.py --budget tests/suite-budget.toml budget` for the counted ceiling | `skills/tdd/TEST_CRAFT.md` Suite gates; `skills/cleanup/TREE.md` coupling step | - |
+| Classify every file over about fifty readers, then narrow it or record the disposition (blast-radius standards; Blast radius) | Hybrid | `test-impact readers` | `skills/tdd/TEST_CRAFT.md` Blast radius; `skills/cleanup/TREE.md` coupling step; `skills/cleanup/SKILL.md` mechanical pass | - |
+| A lazy import counts only when re-measured readers actually fall (blast-radius standards; Blast radius) | Hybrid | `test-impact readers` before and after | `skills/tdd/TEST_CRAFT.md` Blast radius; `skills/cleanup/TREE.md` coupling step | Candidate: record the reader delta in the change so the fall is re-checked, not asserted |
+| Narrowing means splitting a support module, de-batching shared-process units, or narrowing a runner to the named file (blast-radius standards; Blast radius) | Judgment | - | `skills/tdd/TEST_CRAFT.md` Blast radius; `skills/cleanup/TREE.md` coupling step | - |
+| No metric-only moves: the test is whether the knowledge moved or only the path string (blast-radius standards) | Judgment | - | `skills/cleanup/TREE.md` coupling step; `skills/pr-review/references/review-standards.md` | - |
+| Preserve whole-tree scope where the check asserts a whole-tree invariant (blast-radius standards; Blast radius) | Judgment | - | `skills/tdd/TEST_CRAFT.md` Blast radius; `skills/cleanup/TREE.md` coupling step | - |
+| Prove the failing direction for gate-adjacent changes and test the entry point the gate runs (blast-radius standards; Suite gates) | Hybrid | The gate under change at its own entry point, run on a tree that must be refused (`coupling.py --against`; `edit_check.py --staged`; `push_gate.py`) | `skills/tdd/TEST_CRAFT.md` Suite gates | - |
+| Report honest non-claims when structure moves without readers or measure moving (blast-radius standards) | Judgment | - | `skills/pr-review/references/review-standards.md`; `skills/tdd/TEST_CRAFT.md` Suite gates | Candidate: a PR check that a claimed fall carries its before and after numbers |
+| A unit reads the module it tests and the artifacts it asserts, not a directory listing or a shared conftest; a file added to a directory it read reruns it (Blast radius) | Hybrid | `test-impact inputs` records what the unit read when it last passed | `skills/tdd/TEST_CRAFT.md` Blast radius | - |
+| Count what the runner collects, not what a glob looks like, and prove the file set in each directory shape or take it from the runner's collection (Suite gates) | Hybrid | The runner's own collection; `skills/tdd/scripts/tdd.py --budget tests/suite-budget.toml budget` for the counted set | `skills/tdd/TEST_CRAFT.md` Suite gates | Candidate: one canary per directory shape in the counted suite |
+| Take a registry's coverage from the runner's own listing, assert every printed path matches a registry glob, and floor the count (Suite gates) | Hybrid | The runner's `--list` output for that registry | `skills/tdd/TEST_CRAFT.md` Suite gates | Candidate: a shared listing-versus-glob assertion, one per registry |
+| Separate a measurement correction from a policy rise: say so in the change and move the ceiling to the true number once, then let the base rule hold it (Suite gates) | Hybrid | Base comparison in `coupling.py --against` and the tdd budget count | `skills/tdd/TEST_CRAFT.md` Suite gates; `skills/pr-review/references/review-standards.md` | - |
+| Keep a gate's own tests in the cheap tier, over short in-memory texts with no suite collection and no process start (Suite gates) | Judgment | - | `skills/tdd/TEST_CRAFT.md` Suite gates; `skills/tdd/SKILL.md` suite-health rules | - |
+| Changed-line signature ratchet at commit: PLR0913 caps new signatures at ruff's default five arguments on changed lines | Deterministic | `lib/tools/edit_check.py --staged` running the `[tool.edit_check]` ruff-select in `pyproject.toml` | - | - |
+| Scan-idiom refusal at commit: a changed line with a bare whole-tree scan is refused unless a `scan-ok: <reason>` comment exempts it | Deterministic | `lib/tools/edit_check.py --staged` scan check (`scan-ok`) | - | - |
+| Hub ceilings at push: a file over its `hub-budget.toml` cap or classified entry, or over the reader limit with no entry, is refused | Deterministic | `lib/tools/push_gate.py` hub budget over `hub-budget.toml` entries in the pushed tree | - | - |
+| No renewal of known failures in the change that fixes them: remove the entry when the failure is fixed, and renew one only after re-checking it | Hybrid | `lib/tools/push_gate.py` over `lib/tools/known-failures.toml`, where an expired entry excuses nothing and an unused one only warns | `skills/tdd/TEST_CRAFT.md` Gate map | Candidate: refuse an unused known-failures entry instead of warning on it |
+
+A judgment row with no script seam is not unenforced.
+Its named skill home is where the disposition is recorded, and the hybrid rows beside it carry the measured numbers that disposition has to answer to.
 
 ---
 

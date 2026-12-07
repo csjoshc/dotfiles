@@ -16,7 +16,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 # bootstrap.sh's shell options and the libraries it sources before phase 3, so a pack fails as it would there.
-PACKS = 'set -euo pipefail; STAMP=none INCOMPLETE=0; for f in common packs; do . "$REPO/utils/lib/$f.sh"; done; '
+PACKS = 'set -euo pipefail; STAMP=none INCOMPLETE=0; . "$REPO/lib/shell/common.sh"; . "$REPO/utils/lib/packs.sh"; '  # link-ok: base package owns the shared shell library
 
 
 class Phase3:
@@ -89,12 +89,14 @@ def test_a_dry_run_through_dt_plans_the_new_packs_links(sandbox, acme):
     assert "packs: none registered" not in out, out
 
 
+
 def test_the_wezterm_flag_plans_its_install_alongside_a_pack(sandbox, acme):
     out = sandbox.dt(sandbox.home("w"), "pack", "add", str(acme), "--wezterm", "--dry-run").stdout
     assert has_line(r"wezterm@nightly|WezTerm installed", out), out
     # A whole-installer run: only bootstrap.sh decides whether WezTerm is planned.
     out = sandbox.dt(sandbox.home("n"), "pack", "add", str(acme), "--dry-run").stdout
     assert not has_line(r"wezterm@nightly|WezTerm installed", out), out
+
 
 
 def test_adding_a_pack_links_each_piece_into_its_drop_in_point(sandbox, acme):
@@ -115,10 +117,12 @@ def test_adding_a_pack_links_each_piece_into_its_drop_in_point(sandbox, acme):
     assert settings.is_file() and "merge-gate" in settings.read_text(), "the new profile is gated in the same run"
     local = h / ".gitconfig.local"
     assert local.is_file()
+    # boundary reason: git itself is asked what the written .gitconfig.local holds
     email = subprocess.run(["git", "config", "--file", str(local), "--get", "user.email"],
                            capture_output=True, text=True, timeout=30, check=False).stdout
     assert email == "", "the identity example is inert"
     assert not os.path.lexists(h / ".config/secrets/templates.d"), "a pack declares no secret names; bindings do"
+
 
 
 @pytest.mark.slow
@@ -133,6 +137,7 @@ def test_a_real_file_in_the_way_is_left_alone_and_reported(lib, acme):
     assert (lib.home / ".gitconfig.local").read_text() == "me\n"
 
 
+
 @pytest.mark.slow
 def test_a_failing_pack_brew_only_warns(lib, acme):
     lib.box.stub("brew", "exit 1")
@@ -141,12 +146,14 @@ def test_a_failing_pack_brew_only_warns(lib, acme):
     assert has_line(r"^WARN .*brew bundle failed for acme-pack", result.stdout), result.stdout
 
 
+
 @pytest.mark.slow
 def test_private_skills_stay_in_the_pack(lib, acme):
     out = lib.add(acme).stdout
     assert has_line(r"skills: reconcile .*native", out), out
     lib.run("packs_install_all")
     assert not os.path.lexists(lib.home / ".skills"), "no second shared store"
+
 
 
 @pytest.mark.slow
@@ -159,6 +166,7 @@ def test_packs_install_in_order_and_a_new_order_replaces_the_entry(lib, tmp_path
     lib.add(bravo, "10")
     assert entries(lib.home / ".config/bootstrap/packs.d") == {"10-bravo": True, "20-alpha": True}
     assert entries(lib.home / ".zshrc.d") == {"10-bravo-example.zsh": True, "20-alpha-example.zsh": True}
+
 
 
 @pytest.mark.parametrize("folder, order, reason, add", [
@@ -174,6 +182,7 @@ def test_a_bad_pack_is_refused(lib, tmp_path, folder, order, reason, add):
     assert result.returncode != 0 and reason in result.stdout, result.stdout
 
 
+
 @pytest.mark.slow
 def test_a_renamed_file_loses_its_old_link_and_foreign_links_survive(lib, tmp_path):
     pack = new_pack(tmp_path, "prune-me")
@@ -186,6 +195,7 @@ def test_a_renamed_file_loses_its_old_link_and_foreign_links_survive(lib, tmp_pa
     shutil.rmtree(pack / "skills/example-skill")
     lib.run("packs_install_all")
     assert not (lib.home / ".skills").exists(), "pack cleanup makes no per-user skills store"
+
 
 
 def test_removing_a_pack_drops_its_links_and_keeps_the_folder(lib, tmp_path):
@@ -203,6 +213,7 @@ def test_removing_a_pack_drops_its_links_and_keeps_the_folder(lib, tmp_path):
     assert result.returncode != 0 and "is not registered" in result.stdout, result.stdout
 
 
+
 @pytest.mark.slow
 def test_the_packs_check_flags_a_repo_scoped_server_left_in_a_user_scope_config(lib):
     store, cursor = lib.home / ".secrets", lib.home / ".cursor/mcp.json"
@@ -218,6 +229,7 @@ def test_the_packs_check_flags_a_repo_scoped_server_left_in_a_user_scope_config(
     assert status.returncode == 0 and "DRIFT" not in status.stdout, status.stdout
 
 
+
 @pytest.mark.slow
 def test_the_packs_check_leaves_claude_desktop_and_vs_code_to_their_owner(lib):
     # Neither app gets a rendered project file, so a server kept there is a choice, not a leftover.
@@ -231,6 +243,7 @@ def test_the_packs_check_leaves_claude_desktop_and_vs_code_to_their_owner(lib):
     assert status.returncode == 0 and "DRIFT" not in status.stdout, status.stdout
 
 
+
 def test_a_folder_that_is_not_a_git_repo_can_be_registered(lib, tmp_path):
     folder = tmp_path / "repos parent"
     folder.mkdir()
@@ -240,6 +253,7 @@ def test_a_folder_that_is_not_a_git_repo_can_be_registered(lib, tmp_path):
     assert link.is_symlink() and link.samefile(folder)
     result = lib.run('repo_add "$1"', str(tmp_path / "absent"))
     assert result.returncode != 0 and "is not a directory" in result.stdout, result.stdout
+
 
 
 @pytest.mark.slow
@@ -259,6 +273,7 @@ def test_the_packs_check_shows_the_layers_and_flags_a_missing_pack_folder(lib, t
     assert has_line(r"^SKIP .*stat-pack", out) and has_line(r"^INCOMPLETE=0$", out), out
 
 
+
 def test_skills_come_from_this_repository_and_legacy_data_is_left_alone(sandbox):
     h = sandbox.home("h")
     (h / ".skills").mkdir()
@@ -269,6 +284,7 @@ def test_skills_come_from_this_repository_and_legacy_data_is_left_alone(sandbox)
     assert f"Skills: {sandbox.repo}/skills" in out, out
     assert (h / ".skills/marker").read_text() == "legacy\n" and not (h / ".skills/.git").exists()
     assert "git clone" not in out and "SKILLS_REPO" not in out, out
+
 
 
 @pytest.mark.slow
@@ -287,6 +303,7 @@ def test_the_pack_hook_gets_its_context_and_dry_run(lib, tmp_path):
     assert log.read_text().splitlines() == [f"{context} args=--dry-run"]
 
 
+
 def test_rex_is_a_la_carte(sandbox):
     h = sandbox.home("h")
     plain = sandbox.run(h, "--dry-run")
@@ -294,6 +311,7 @@ def test_rex_is_a_la_carte(sandbox):
     out = sandbox.run(h, "--rex", "--dry-run")
     assert has_line(r"link .*\.config/rex/init", out), out
     assert not (h / ".config/rex").exists(), "a dry run links nothing"
+
 
 
 def test_the_local_model_is_a_la_carte(sandbox):
@@ -304,3 +322,32 @@ def test_the_local_model_is_a_la_carte(sandbox):
     out = sandbox.run(h, "--local-llm", "--dry-run")
     assert has_line(r"qwen-38", out) and has_line(r"local_llm\.py pull", out), out
     assert not (h / ".local/bin/qwen-38").is_symlink(), "a dry run links nothing"
+
+
+
+def test_dt_pack_remove_runs_the_real_action_and_refuses_a_name_outside_the_registry(lib, tmp_path):
+    h, pack = lib.home, new_pack(tmp_path, "remove-me")
+    lib.add(pack)
+    assert entries(h / ".zshrc.d") == {"50-remove-me-example.zsh": True}
+    removed = lib.box.dt(h, "pack", "remove", "remove-me")
+    assert removed.returncode == 0, removed.stdout
+    assert entries(h / ".config/bootstrap/packs.d") == {}
+    assert entries(h / ".zshrc.d") == {}
+    refused = lib.box.dt(h, "pack", "remove", "../remove-me")
+    assert refused.returncode == 2 and "invalid name" in refused.stdout, refused.stdout
+
+
+
+def test_dt_repo_add_and_remove_run_the_real_actions(lib, tmp_path):
+    folder = tmp_path / "a repo"
+    folder.mkdir()
+    link = lib.home / ".config/bootstrap/repos.d/a repo"
+    added = lib.box.dt(lib.home, "repo", "add", str(folder))
+    assert added.returncode == 0, added.stdout
+    assert link.is_symlink() and link.samefile(folder)
+    removed = lib.box.dt(lib.home, "repo", "remove", str(folder))
+    assert removed.returncode == 0, removed.stdout
+    assert not link.is_symlink()
+    again = lib.box.dt(lib.home, "repo", "remove", str(folder))
+    assert again.returncode != 0 and "is not registered" in again.stdout, again.stdout
+

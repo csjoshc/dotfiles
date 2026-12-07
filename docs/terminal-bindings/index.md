@@ -16,7 +16,6 @@ Configuration inspection only; no live GUI behavior verified.
 - [font](./font.md): 5 behaviors.
 - [help](./help.md): 2 behaviors.
 - [pane](./pane.md): 22 behaviors.
-- [review](./review.md): 1 behavior.
 - [scrollback](./scrollback.md): 3 behaviors.
 - [selection](./selection.md): 2 behaviors.
 - [space](./space.md): 2 behaviors.
@@ -42,8 +41,11 @@ None of these statuses proves GUI functionality.
 - WezTerm runs without GUI handlers or a running server.
 - Herdr owns attention, and broadcast typing is a popup relay (`herdr/herdr_broadcast.py`).
 - Explicit tmux/native backups retain their own semantics in `PARITY.md`.
-- Gap reasons: [coverage exceptions](../../utils/tools/terminal-binding-gaps.json).
+- Gap reasons: [coverage exceptions](../terminal-binding-gaps.json).
 - New behaviors require a record or explicit gap in every target.
+- Definitions: `iterm2/lib/iterm_profile.py`, `wezterm/lib/shortcuts.lua`, `wezterm/lib/platform.lua`,
+  `wezterm/export_bindings.lua`, `wezterm/lib/herdr_frontend.lua` and `herdr/bindings.json`;
+  their fingerprints are recorded in `utils/tools/terminal-binding-definitions.json`.
 - Machine-readable records: [terminal-bindings.json](../terminal-bindings.json).
 - Stable behavior IDs can select records for tests and lookups; expected behavior still needs independent assertions.
 

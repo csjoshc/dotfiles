@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-MODULE = Path(__file__).resolve().parents[1] / "appearance.py"
+MODULE = Path(__file__).resolve().parents[2] / "lib" / "appearance.py"
 spec = importlib.util.spec_from_file_location("appearance", MODULE)
 assert spec is not None and spec.loader is not None
 appearance = importlib.util.module_from_spec(spec)
