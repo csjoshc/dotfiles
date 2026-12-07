@@ -388,9 +388,13 @@ def test_view_changes_opens_a_new_tab(board_at, seeded, monkeypatch):
     )
 
     def git(cwd, argv, timeout):
-        """The two git calls a diff page is written from, answered as a branch with one change."""
+        """The git calls a diff page is written from, answered as a branch with one change."""
         if argv[:3] == ["git", "merge-base", "HEAD"]:
             return 0, "0123abc\n"
+        if argv[:3] == ["git", "rev-parse", "--verify"]:
+            return 0, "0123abc\n"
+        if argv[:4] == ["git", "ls-files", "--others", "--exclude-standard"]:
+            return 0, ""
         if "--no-ext-diff" in argv:
             return 0, change
         return run(cwd, argv, timeout)

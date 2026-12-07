@@ -29,7 +29,6 @@ sys.path.insert(0, str(HERE))
 
 import runtime  # noqa: E402
 from avlib import (  # noqa: E402
-    atomic,
     board,
     core,
     diff,
@@ -394,27 +393,30 @@ def cmd_diff(args: argparse.Namespace) -> None:
     """`git diff <args>` from this directory, written as a page under the repo's .agent-local/av/."""
     refuse_pane(args.place)
     root = Path(git_top() or die("not inside a git repository"))
-    # Fixed prefixes and no colour or external tool, whatever the user's git config says, so the
-    # output is the shape diff.parse reads; unquoted paths keep non-ASCII names readable, and a blank
-    # context line keeps the space diff.parse counts it by.
-    cmd = ["git", "-c", "core.quotePath=false", "-c", "diff.suppressBlankEmpty=false", "diff", "--no-color",
-           "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", *args.git_args]
-    out = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
-    if out.returncode != 0:
-        die(out.stderr.strip() or f"git diff exited {out.returncode}")
-    files = diff.parse(out.stdout)
     shown = " ".join(args.git_args)
-    if not files:
-        die(f"no changes for git diff {shown}".rstrip() + " (untracked files need git add -N)")
     branch = subprocess.run(["git", "branch", "--show-current"], capture_output=True, text=True).stdout.strip()
-    path = diff.page_path(root, args.git_args)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    html = diff.page(files, f"git diff {shown}".rstrip(), f"{root.name} on {branch or 'a detached HEAD'}")
-    atomic.write(path, html, 0o644)
+    # Untracked files are the working tree's, so a diff of the index (--staged) does not show them.
+    before_dash = args.git_args[: args.git_args.index("--")] if "--" in args.git_args else args.git_args
+    staged = any(a in ("--staged", "--cached") for a in before_dash)
+    request = diff.Request(
+        worktree=Path.cwd(),
+        root=root,
+        page=diff.page_path(root, args.git_args),
+        title=f"git diff {shown}".rstrip(),
+        subject=f"{root.name} on {branch or 'a detached HEAD'}",
+        git_args=tuple(args.git_args),
+        untracked=not staged,
+    )
+    try:
+        made = diff.build(request)
+    except diff.Error as e:
+        die(str(e))
+    if not made.files:
+        die(f"no changes for git diff {shown}".rstrip())
     # The file, for `av message respond`; stdout stays the page URL alone.
-    print(f"av: diff page {path}", file=sys.stderr)
+    print(f"av: diff page {made.page}", file=sys.stderr)
     if args.open:
-        open_surface(path, args)
+        open_surface(made.page, args)
 
 
 def cmd_board(args: argparse.Namespace) -> None:

@@ -44,9 +44,13 @@ class Repo:
         The page is the file named on stderr."""
         out, err = self.diff()
         assert out == "", "stdout is for the page URL, and nothing was opened"
+        return re.findall(r'<tr class="(add|del)" data-at="([^"]*)">', self.page_of(err))
+
+    def page_of(self, err: str) -> str:
+        """The text of the page stderr named."""
         named = re.fullmatch(r"av: diff page (.+)\n", err)
         assert named, err
-        return re.findall(r'<tr class="(add|del)" data-at="([^"]*)">', Path(named[1]).read_text())
+        return Path(named[1]).read_text()
 
 
 @pytest.fixture()
@@ -104,3 +108,45 @@ def test_diff_page_is_written_atomically_with_mode_644(repo, monkeypatch):
     assert mode == 0o644
     assert (written_path.stat().st_mode & 0o777) == 0o644
 
+
+@pytest.mark.slow
+def test_cli_staged_via_builder(repo):
+    (repo.root / "staged.txt").write_text("new\n")
+    repo.git("add", "staged.txt")
+    (repo.root / "loose.txt").write_text("loose\n")
+    out, err = repo.diff("--", "--staged")
+    assert out == ""
+    rows = re.findall(r'<tr class="(add|del)" data-at="([^"]*)">', repo.page_of(err))
+    # Only the index: the staged file, not the unstaged edit and not the untracked one.
+    assert rows == [("add", "staged.txt:1")]
+    html = repo.page_of(err)
+    assert "notes.txt" not in html and "loose.txt" not in html
+
+
+@pytest.mark.slow
+def test_cli_plain_diff_includes_untracked_and_stamps_the_generation(repo):
+    (repo.root / "loose.txt").write_text("loose\n")
+    _, err = repo.diff()
+    html = repo.page_of(err)
+    assert "loose.txt" in html and ">loose<" in html and "Untracked:" in html
+    assert re.search(r"generated \d{4}-\d\d-\d\d \d\d:\d\d", html)
+
+
+
+@pytest.mark.slow
+def test_cli_from_a_subdirectory_keeps_the_binary_asset(repo):
+    png = b"\x89PNG\r\n\x1a\n\x00\x02"
+    (repo.root / "sub").mkdir()
+    (repo.root / "sub/pic.png").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x01")
+    repo.git("add", "-A")
+    repo.git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "pic")
+    (repo.root / "sub/pic.png").write_bytes(png)
+    repo.monkeypatch.chdir(repo.root / "sub")
+    _, err = repo.diff()
+    html = repo.page_of(err)
+    named = re.fullmatch(r"av: diff page (.+)\n", err)
+    assert named, err
+    page = Path(named[1])
+    [asset] = page.parent.glob("*-asset-*")
+    # git prints sub/pic.png from the repository's top; the asset is that file, not sub/sub/pic.png.
+    assert asset.read_bytes() == png and f"asset/{asset.name}" in html
