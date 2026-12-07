@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[2] / "llm/windows_qwen40.ps1"
+SCRIPT = Path(__file__).resolve().parents[2] / "llm/windows_qwen40.ps1"  # link-ok: test reads its controller
 
 
 @pytest.mark.slow

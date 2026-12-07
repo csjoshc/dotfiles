@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-spec = importlib.util.spec_from_file_location("qwen40", REPO / "llm/qwen40.py")
+spec = importlib.util.spec_from_file_location("qwen40", REPO / "llm/qwen40.py")  # link-ok: test reads its controller
 assert spec and spec.loader
 qwen40 = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(qwen40)
