@@ -26,7 +26,7 @@ Before stating what a skill does or advising that a step be skipped, read that s
 | Strip unused template packages | `prune` | Run before `cleanup`. |
 | Document a fork | `/fork-audit` *(typed)* | |
 | Sync skills or MCP servers across tools | `/sync` *(typed)* | |
-| Look back after a pass or a session that went sideways | `/retro` *(typed)* | Turns mistakes into hooks, lint or standards. Run it before clearing. |
+| Look back after a pass, a session that went sideways, or a mistake that keeps recurring | `/retro` *(typed)* | Turns repeated mistakes into architecture, hooks, lint, tests or standards. Run it before clearing. |
 
 ## Phase boundaries
 
