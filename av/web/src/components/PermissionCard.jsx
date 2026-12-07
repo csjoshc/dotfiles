@@ -11,7 +11,7 @@ import { useFocusKept } from "./focus.js";
 import { GUARD } from "./guard.js";
 
 // What the two answers say of themselves until then.
-const HELD = "Just shown: read the request, then answer.";
+const HELD = "Ready in a moment: read the request, then answer.";
 const stamp = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 /**
  * The request without the fence the server draws it in: a line of backticks above and below, longer
