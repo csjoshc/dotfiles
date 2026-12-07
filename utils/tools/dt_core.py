@@ -213,14 +213,14 @@ def _classify(entry: dict[str, Any], ledger: dict[str, Any], repo: str, obs: dic
     check = obs.get("check")
     if obs.get("skip"):
         return "skip", obs["skip"]
+    if obs.get("error") or (entry["owns"] and obs.get("hash") is None):
+        return "unknown", obs.get("error") or "owned files could not be hashed"
     if not entry["owns"]:
         if check is None:
             return "ok", "check not run"
         if check["timed_out"]:
             return "drift", "check timed out"
         return ("ok", "check passed") if check["ok"] else ("drift", "check failed")
-    if obs.get("hash") is None:
-        return "unknown", obs.get("error") or "owned files could not be hashed"
     if ledger["status"] != "ok":
         return "unknown", ledger["detail"]
     if ledger["repo"] != repo:

@@ -113,6 +113,38 @@ class GuardPlatformReport(unittest.TestCase):
                 self.assertEqual(report["skip"], "platform windows is not in ['mac', 'linux']")
 
 
+class InstalledProbe(unittest.TestCase):
+    """Only a clean silent refusal reads as not-installed; a probe that timed out or printed anything
+    (a hanging source, a usage error, could not run) is unknown, never a silent skip."""
+
+    def entry(self, owns):
+        return {"id": "probe-row", "platforms": [dt.host_platform.current_host()["runtime"]],
+                "installed": ["probe"], "owns": owns, "check": None}
+
+    def test_clean_absence_skips_but_a_failed_probe_is_unknown(self):
+        ledger = {"status": "ok", "repo": ".", "components": {}}
+        shapes = [
+            ({"ok": False, "timed_out": False, "output": ""}, "skip"),
+            ({"ok": False, "timed_out": True, "output": ""}, "unknown"),
+            ({"ok": False, "timed_out": False, "output": "could not run probe: no such file"}, "unknown"),
+            ({"ok": False, "timed_out": False, "output": "usage: probe <name>\n"}, "unknown"),
+        ]
+        for owns in (["probe/**"], []):
+            entry = self.entry(owns)
+            for result, state in shapes:
+                with self.subTest(owns=owns, result=result):
+                    with mock.patch.object(dt, "run", return_value=result):
+                        obs = dt.observe_entry(entry, ".", True, lambda: [])
+                    self.assertEqual(dt.dt_core._classify(entry, ledger, ".", obs)[0], state)
+                    if state == "skip":
+                        self.assertEqual(obs, {"skip": "not installed on this machine"})
+                    else:
+                        self.assertNotIn("skip", obs)
+                        self.assertIn("error", obs)
+        with mock.patch.object(dt, "run", return_value={"ok": True, "timed_out": False, "output": ""}):
+            self.assertEqual(dt.observe_entry(self.entry([]), ".", True, lambda: []), {})
+
+
 class RemoteAlias(unittest.TestCase):
     def test_dt_remote_installs_pi_400_even_with_a_ready_tunnel(self):
         with mock.patch.object(sys, "path", [str(ROOT / "utils/tools"), *sys.path]):

@@ -285,9 +285,19 @@ def observe_entry(entry: dict[str, Any], repo: str, fast: bool, list_files: Any)
     if here not in entry["platforms"]:
         obs["skip"] = f"platform {here} is not in {entry['platforms']}"
         return obs
-    if entry["installed"] and not run(entry["installed"], repo, check_timeout(entry))["ok"]:
-        obs["skip"] = "not installed on this machine"
-        return obs
+    if entry["installed"]:
+        probe = run(entry["installed"], repo, check_timeout(entry))
+        if not probe["ok"]:
+            # A clean silent refusal is "not installed"; a timeout or any output means the probe itself
+            # failed (hanging source, usage error, could not run), which must not read as absent.
+            if not probe["timed_out"] and not probe["output"]:
+                obs["skip"] = "not installed on this machine"
+            else:
+                detail = probe["output"].strip()
+                head = (f"installed probe timed out after {check_timeout(entry):g}s" if probe["timed_out"]
+                        else "installed probe failed")
+                obs["error"] = f"{head}: {detail}" if detail else head
+            return obs
     if entry["owns"]:
         try:
             obs["hash"] = hash_files(repo, dt_core.owned_files(list_files(), entry["owns"]))
