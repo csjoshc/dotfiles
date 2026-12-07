@@ -194,7 +194,8 @@ SPECS: dict[str, Spec] = {
     "shell GET /web/": Spec("doc", rest="assets/riddle.js"),
     "shell GET /source": Spec("doc", others={page: 404 for page in _NOT_A_DOC}),
     "shell POST /save": Spec(
-        "doc", body={"lines": "1", "was": "# Plan", "text": "# The plan", "rev": "@rev"}, writes=True, others=_NOT_A_DOC
+        "doc", body={"lines": "1", "was": "# Plan", "text": "# The plan", "rev": "@rev"}, writes=True,
+        others=_NOT_A_DOC, also=({"restore": "@copy"},),
     ),
     "shell POST /thought": Spec("note", body={"id": 1, "act": "resolve"}, writes=True, said=("id", "act"), others=_NOT_A_DOC),
     "shell POST /turn": Spec("note", body={"calls": [_CALL]}, writes=True, others=_NOT_A_DOC),

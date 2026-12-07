@@ -250,6 +250,16 @@ class World:
         """The revision of the doc's file, as its page drew it."""
         return edit.read(self.plan)["rev"]
 
+    def copy(self) -> str:
+        """A restore point of the doc, named as `restore` takes it: a save keeps its bytes, and a restore
+        puts them back, so the doc, and the revision a page drew of it, are as they were."""
+        before = self.rev()
+        assert edit.put_block(self.plan, "1", "# Plan", "# The plan", before)["ok"]
+        point = edit.history(self.plan)[0]["name"]
+        assert edit.restore(self.plan, point, edit.read(self.plan)["rev"])["ok"]
+        assert self.rev() == before
+        return point
+
     def edited(self) -> str:
         """The running task, with git answering as for a worktree that holds one change."""
 
