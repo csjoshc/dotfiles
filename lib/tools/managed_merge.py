@@ -12,6 +12,9 @@ A candidate that changes `av/web/src/` also needs a passing board smoke log for 
 a longrun log of the command impact.board_smoke selects from the candidate's selected test-impact config, with
 its exit 0, at least one test passed and none skipped.
 
+The candidate is also judged against its tree's hub budget over held reader counts for that tree,
+through the push gate's one hub evaluation, so a merge cannot land a hub the push gate would refuse.
+
 All local merges into one GitHub repository and base share one advisory lock, taken from a state
 directory keyed by both, so linked worktrees and separate checkouts on the host queue behind each other.
 The lock is held only while the refs are refreshed, evidence is checked and the merge is submitted; AV
@@ -58,6 +61,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import impact
+import push_gate  # link-ok: the one hub evaluation lives in the push gate in this folder
 
 GIT_TIMEOUT = 120
 GH_TIMEOUT = 180
@@ -247,6 +251,13 @@ def check(project: Path, pr: str, base_sha: str, head_sha: str) -> Check:
     found.stale = stale or {}
     if found.stale:
         found.problems.append(stale_message(found.stale))
+    try:
+        hub_messages = push_gate.hub_problems(
+            impact.reader_counts(project, found.tree),
+            push_gate.hub_entries(push_gate.hub_budget_at(project, found.tree)))
+    except ValueError as error:
+        raise Refused(str(error)) from error
+    found.problems.extend(hub_messages)
     found.board = board_changed(project, base_sha, found.tree)
     if found.board:
         found.smoke = smoke_log(project, found.tree)

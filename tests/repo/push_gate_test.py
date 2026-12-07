@@ -563,3 +563,35 @@ def test_unfinished_board_log_reports_whether_the_job_can_finish(
     log = write_log(tmp_path, "board", command=BOARD_UI, code=None, pid=pid)
     message = board_gate(tmp_path)
     assert status in message and log.name in message
+
+
+CAP = '[[hub]]\npath = "src/hub.py"\nkind = "cap"\nreaders = 2\nreason = "keep bounded"\n'
+
+def hub_expect(tmp_path, counts, budget, needles=(), stale=None, absent=()):
+    error = push_gate.check(BRANCH, tmp_path, {SHA: TREE}.__getitem__, lambda _: "", lambda _: stale or {},
+                            today=lambda: TODAY, hubs_of=lambda _: counts, hub_budget_of=lambda _: budget)
+    assert (error == "" if not needles else all(n in error for n in needles)) and all(n not in error for n in absent), error
+    return error
+
+def test_push_over_a_cap_hub_entry_refuses_naming_the_entry_and_readers(tmp_path): hub_expect(tmp_path, {"src/hub.py": ["a", "b", "c"]}, CAP, needles=("src/hub.py", "past its count: c", "narrow"))
+
+def test_push_at_a_cap_hub_entry_count_passes(tmp_path): hub_expect(tmp_path, {"src/hub.py": ["a", "b"]}, CAP)
+
+def test_push_over_a_classified_hub_without_an_entry_update_refuses_naming_the_fix(tmp_path): hub_expect(tmp_path, {"src/hub.py": ["a", "b", "c"]}, CAP.replace('kind = "cap"', 'kind = "classified"'), needles=("src/hub.py", "count and reason together"))
+
+def test_push_at_a_classified_hubs_updated_count_passes(tmp_path): hub_expect(tmp_path, {"src/hub.py": ["a", "b", "c"]}, CAP.replace('kind = "cap"', 'kind = "classified"').replace("readers = 2", "readers = 3").replace("keep bounded", "shared invariant, recorded"))
+
+def test_push_with_an_unlisted_fifty_one_reader_file_refuses_naming_add_or_narrow(tmp_path): hub_expect(tmp_path, {"src/new.py": [f"u{n}" for n in range(51)]}, "", needles=("src/new.py", "classified", "narrow"))
+
+def test_push_with_an_unlisted_fifty_reader_file_passes(tmp_path): hub_expect(tmp_path, {"src/new.py": [f"u{n}" for n in range(50)]}, "")
+
+def test_push_without_a_held_record_defers_to_the_repair_run_rather_than_the_hub_gate(tmp_path): hub_expect(tmp_path, {"src/hub.py": ["a", "b"]}, CAP, needles=("some_unit", "no passing run"), stale={"some_unit": []}, absent=("src/hub.py", "hub"))
+
+def test_push_with_a_renamed_hub_entry_moved_in_the_same_change_passes(tmp_path): hub_expect(tmp_path, {"src/moved_hub.py": ["a", "b"]}, CAP.replace("src/hub.py", "src/moved_hub.py"))
+
+def test_push_with_a_malformed_hub_entry_refuses_naming_it(tmp_path):
+    bad = [CAP.replace('reason = "keep bounded"', 'reason = "keep bounded"\nextra = 1'), CAP.replace('kind = "cap"\n', ""), CAP.replace('kind = "cap"', 'kind = "open"'),
+           CAP.replace("readers = 2", "readers = 0"), CAP.replace("readers = 2", 'readers = "2"'), CAP + CAP]
+    for budget in bad:
+        with pytest.raises(ValueError, match=r"hub-budget\.toml: .*src/hub\.py"): hub_expect(tmp_path, {"src/hub.py": ["a"]}, budget)
+    with pytest.raises(ValueError, match="both or neither"): push_gate.check(BRANCH, tmp_path, {SHA: TREE}.__getitem__, lambda _: "", lambda _: {}, hubs_of=lambda _: {})

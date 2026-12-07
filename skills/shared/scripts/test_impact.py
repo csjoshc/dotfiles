@@ -933,3 +933,48 @@ def test_a_star_stays_in_a_path_segment_and_a_double_star_crosses_it():
     assert found("tests/test_*.py") == []
     assert found("tests/**/test_*.py") == ["tests/test_utils/test_x.py"]
     assert impact.match("a/b/c", "a?/c") is False and impact.match("ab/c", "a?/c") is True
+
+
+def test_reader_counts_use_held_leaf_records_once(repo):
+    # The suite wrapper's record aggregates its inside units; counting the nested
+    # units too would list the same read twice.
+    (repo / "test-impact.toml").write_text(
+        'jobs = 2\n[[unit]]\nname = "suite"\nrun = "%s run --inside suite"\n'
+        '[[unit]]\ninside = "suite"\nfiles = ["checks/*.check"]\nrun = "sh {file}"\n'
+        '[[unit]]\nname = "names"\nrun = "git ls-files >/dev/null"\n'
+        '[[unit]]\nfiles = ["src/*.sh"]\nrun = "true"\n' % TOOL)
+    config = tomllib.loads((repo / "test-impact.toml").read_text())
+    all_units = impact.units(config, impact.listed(repo))
+    store = impact.Store(repo, config)
+    now = impact.state(impact.blobs(repo))
+    store.add("suite", all_units["suite"],
+              {"src/greet.sh": now["src/greet.sh"], "checks/greet.check": now["checks/greet.check"]}, 0.1, now)
+    store.add("names", all_units["names"], {"src/greet.sh": now["src/greet.sh"]}, 0.1, now)
+    store.add("src/sum.sh", all_units["src/sum.sh"], {}, 0.1, now)
+    counts = impact.reader_counts(repo)
+    assert counts is not None
+    assert counts["src/greet.sh"] == ["names", "suite"]
+    assert counts["checks/greet.check"] == ["suite"]
+    assert counts["src/sum.sh"] == ["src/sum.sh"], "a unit counts as a reader of its own file"
+    nested = {"checks/count.check", "checks/greet.check", "checks/sum.check", "checks/told.check"}
+    listed_units = {unit for readers in counts.values() for unit in readers}
+    assert not nested & listed_units
+    assert all(len(readers) == len(set(readers)) for readers in counts.values())
+
+
+def test_reader_counts_skip_units_without_a_held_record_for_the_tree(repo, tmp_path):
+    config = tomllib.loads((repo / "test-impact.toml").read_text())
+    all_units = impact.units(config, impact.listed(repo))
+    store = impact.Store(repo, config)
+    now = impact.state(impact.blobs(repo))
+    # greet.check's only record is for other content; sum.check has none at all.
+    store.add("checks/greet.check", all_units["checks/greet.check"],
+              {"src/greet.sh": "100644:" + "0" * 40}, 0.1, now)
+    store.add("names", all_units["names"], {"src/greet.sh": now["src/greet.sh"]}, 0.1, now)
+    counts = impact.reader_counts(repo)
+    assert counts is not None
+    assert counts["src/greet.sh"] == ["names"]
+    assert counts["checks/greet.check"] == []
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert impact.reader_counts(empty) is None
