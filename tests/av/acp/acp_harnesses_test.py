@@ -91,6 +91,29 @@ def test_available_says_why_a_harness_cannot_start(monkeypatch, tmp_path):
 
 
 
+def test_a_run_stored_as_g_opencode_reads_as_the_opencode_row(monkeypatch):
+    # A run started under the deleted launcher row keeps its ACP session in metadata: both stored
+    # reads resolve the old name to the plain row, so Resume and Copy attach treat it as opencode.
+    from avlib import board, runs
+    from avlib.act import lifecycle
+
+    issue = {"id": "wb-1", "metadata": {"av_worktree": "/tmp/wb-1", "av_branch": "task/wb-1",
+                                        "av_base": "main", "av_harness": "g-opencode",
+                                        "av_session": "ses-1"}}
+    assert board.harness(issue) == "opencode"
+    run = runs.read(issue)
+    assert run is not None and run.harness == "opencode"
+
+    monkeypatch.setattr(acp.harnesses, "_find", lambda name: f"/opt/bin/{name}")
+    row, why = lifecycle.harness_row(run.harness)
+    assert why == "" and row is acp.HARNESSES["opencode"]
+
+    record = board.run_record(issue)
+    assert record is not None and record["av_harness"] == "opencode"
+    assert board.no_terminal(issue, {"runs": {"wb-1": record}}) == ""
+    assert board.no_terminal(issue, {"runs": {}}) == ""
+
+
 def test_every_row_is_a_harness_av_knows():
     from avlib import board, harness
 

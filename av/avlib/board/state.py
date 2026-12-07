@@ -41,10 +41,11 @@ def handed(i: dict) -> bool:
 
 
 def harness(i: dict) -> str:
-    """The harness that runs this task: the one its metadata names, else the default."""
+    """The harness that runs this task: the one its metadata names (a legacy name resolved to the
+    row it now is, as `runs.read` resolves it), else the default."""
     meta = i.get("metadata")
     named = meta.get(runs.HARNESS) if isinstance(meta, dict) else None
-    return named if isinstance(named, str) and named else DEFAULT_HARNESS
+    return runs.current_harness(named) if isinstance(named, str) and named else DEFAULT_HARNESS
 
 
 def shape(exported: str, ready: str) -> dict:

@@ -150,6 +150,17 @@ def is_bead(text: object) -> bool:
 
 # The record, in the bead's metadata.
 
+# Harness names a stored run may still carry from a renamed row, each resolved to the row it is now.
+# g-opencode was the launcher row; the plain opencode row resumes the same ACP session ids, so a run
+# started under the old name resumes and hands off as opencode. Reads resolve it, and `record` writes
+# the resolved name, so the old one is read-only legacy and nothing new is stored under it.
+LEGACY_HARNESS = {"g-opencode": "opencode"}
+
+
+def current_harness(name: str) -> str:
+    """A stored harness name as the row it now is: a legacy name resolves to its successor."""
+    return LEGACY_HARNESS.get(name, name)
+
 
 def _update(project: Path, bead: str, flags: list[str]) -> Refusal | None:
     if not isinstance(bead, str) or not _BEAD.fullmatch(bead):
@@ -164,7 +175,8 @@ def _update(project: Path, bead: str, flags: list[str]) -> Refusal | None:
 def record(project: Path, bead: str, run: Run) -> Refusal | None:
     """Write `run` into the metadata of `bead`, each field that is set under its own key. Other keys
     are left as they are. None when bd did it."""
-    pairs = [(f"av_{name}", value) for name, value in vars(run).items() if value]
+    pairs = [(f"av_{name}", current_harness(value) if name == "harness" else value)
+             for name, value in vars(run).items() if value]
     return _update(project, bead, [word for key, value in pairs for word in ("--set-metadata", f"{key}={value}")])
 
 
@@ -206,6 +218,7 @@ def read(issue: dict) -> Run | None:
     if not isinstance(meta, dict):
         return None
     fields = {key.removeprefix("av_"): _text(meta.get(key)) for key in RUN_KEYS}
+    fields["harness"] = current_harness(fields["harness"])
     return Run(**fields) if fields["branch"] else None
 
 
