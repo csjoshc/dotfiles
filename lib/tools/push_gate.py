@@ -132,30 +132,45 @@ def entries(text: str, today: date) -> list[dict[str, Any]]:
     return listed
 
 
+def checked_hub_entry(entry: dict[str, Any]) -> None:
+    """One hub entry, or a refusal naming it: exactly the four keys, a path, a kind, a positive
+    reader count and a reason."""
+    named = entry.get("path", entry)
+    if set(entry) != HUB_KEYS:
+        absent = ", ".join(sorted(HUB_KEYS - set(entry))) or "none"
+        extra = ", ".join(sorted(set(entry) - HUB_KEYS)) or "none"
+        raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} has exactly path, kind, readers and "
+                         f"reason (missing {absent}; unknown {extra}): {entry}")
+    if not isinstance(entry["path"], str) or not entry["path"].strip():
+        raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} needs a non-empty path: {entry}")
+    if entry["kind"] not in HUB_KINDS:
+        raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} kind is cap or classified: {entry}")
+    if type(entry["readers"]) is not int or entry["readers"] <= 0:
+        raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} readers is a positive count: {entry}")
+    if not isinstance(entry["reason"], str) or not entry["reason"].strip():
+        raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} needs a non-empty reason: {entry}")
+
+
 def hub_entries(text: str) -> list[dict[str, Any]]:
     """The hub budget: hub entries with exactly a path, a kind, a positive reader count and a
-    reason, each path listed once. Anything else is refused naming the entry, fail-closed."""
+    reason, each path listed once. Anything else is refused naming the entry, fail-closed.
+    Blank text is no budget at all (a tree with no budget file); any other text must carry
+    exactly the hub key, so a misspelled key or an empty list can never drop every entry."""
+    if not text.strip():
+        return []
     try:
-        listed = tomllib.loads(text).get("hub", [])
+        parsed = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
         raise ValueError(f"{HUB_BUDGET}: malformed hub budget: {error}") from error
-    if not isinstance(listed, list) or not all(isinstance(entry, dict) for entry in listed):
+    if set(parsed) != {"hub"}:
+        found = ", ".join(sorted(parsed)) or "nothing"
+        raise ValueError(f"{HUB_BUDGET}: top level is exactly one hub = [...] table (found {found}); "
+                         "a misspelled or absent hub key would silently drop every entry")
+    listed = parsed["hub"]
+    if not isinstance(listed, list) or not listed or not all(isinstance(entry, dict) for entry in listed):
         raise ValueError(f"{HUB_BUDGET}: hubs are hub entries, one per entry")
     for entry in listed:
-        named = entry.get("path", entry)
-        if set(entry) != HUB_KEYS:
-            absent = ", ".join(sorted(HUB_KEYS - set(entry))) or "none"
-            extra = ", ".join(sorted(set(entry) - HUB_KEYS)) or "none"
-            raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} has exactly path, kind, readers and "
-                             f"reason (missing {absent}; unknown {extra}): {entry}")
-        if not isinstance(entry["path"], str) or not entry["path"].strip():
-            raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} needs a non-empty path: {entry}")
-        if entry["kind"] not in HUB_KINDS:
-            raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} kind is cap or classified: {entry}")
-        if type(entry["readers"]) is not int or entry["readers"] <= 0:
-            raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} readers is a positive count: {entry}")
-        if not isinstance(entry["reason"], str) or not entry["reason"].strip():
-            raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} needs a non-empty reason: {entry}")
+        checked_hub_entry(entry)
     paths = [entry["path"] for entry in listed]
     if twice := sorted({path for path in paths if paths.count(path) > 1}):
         raise ValueError(f"{HUB_BUDGET}: hub entry {twice[0]!r} is listed twice: {', '.join(map(repr, twice))}")
@@ -173,7 +188,14 @@ def hub_problems(counts: Mapping[str, Sequence[str]] | None,
     entries = {entry["path"]: entry for entry in listed}
     problems: list[str] = []
     for path in sorted(entries):
-        entry, readers = entries[path], sorted(counts.get(path, ()))
+        entry = entries[path]
+        # Counts holds every tracked file of the tree, so an absent path was typoed, ./-prefixed,
+        # or renamed away: the entry caps nothing and must not pass silently.
+        if path not in counts:
+            problems.append(f"{path} has a hub entry but is not a file of this tree; "
+                            "fix its path or remove the entry")
+            continue
+        readers = sorted(counts[path])
         if len(readers) <= entry["readers"]:
             continue
         if entry["kind"] == "cap":
@@ -499,15 +521,30 @@ def hub_budget_at(root: Path, rev: str) -> str:
     listed = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "--name-only", "-z", rev],
                             capture_output=True, text=True)
     if listed.returncode != 0:
-        return ""
-    names = sorted(name for name in listed.stdout.split("\0")
+        raise ValueError(f"{HUB_BUDGET}: cannot list the tree at {rev}: {listed.stderr.strip()}")
+    all_names = [name for name in listed.stdout.split("\0") if name]
+    # A budget file below a folder is never read, so it caps nothing; refuse it by name
+    # rather than letting it look filed.
+    deep = sorted(name for name in all_names
+                  if name.count("/") > 1 and name.endswith("/" + HUB_BUDGET))
+    if deep:
+        raise ValueError(f"{HUB_BUDGET}: budget files below a folder are never read and cap nothing: "
+                         f"{', '.join(deep)}; move each to its folder root")
+    names = sorted(name for name in all_names
                    if name == HUB_BUDGET or (name.count("/") == 1 and name.endswith("/" + HUB_BUDGET)))
     entries: list[dict[str, Any]] = []
     for path in names:
         shown = subprocess.run(["git", "-C", str(root), "show", f"{rev}:{path}"],
                                capture_output=True, text=True)
-        if shown.returncode == 0:
+        if shown.returncode != 0:
+            raise ValueError(f"{path}: cannot read the hub budget in this tree: {shown.stderr.strip()}")
+        if not shown.stdout.strip():
+            raise ValueError(f"{path}: hub budget file is empty, so it caps nothing; "
+                             "add its entries or remove the file")
+        try:
             entries += hub_entries(shown.stdout)
+        except ValueError as error:
+            raise ValueError(f"{path}: {error}") from error
     lines = [f'{{ path = {json.dumps(entry["path"])}, kind = {json.dumps(entry["kind"])}, '
              f'readers = {entry["readers"]}, reason = {json.dumps(entry["reason"])} }},'
              for entry in entries]
