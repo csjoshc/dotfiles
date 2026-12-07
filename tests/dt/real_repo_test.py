@@ -260,6 +260,17 @@ class RealRepoTests(unittest.TestCase):
         (self.apps / "iTerm.app").mkdir()
         self.assertNotEqual(self.by_id()["iterm2"]["state"], "skip")
 
+    def test_wezterm_entry_component_is_skip_without_the_app(self):
+        self.restrict("wezterm-entry", "opencode-plugin")
+        rows = self.by_id()
+        self.assertEqual(rows["wezterm-entry"]["state"], "skip")
+        self.assertIsNone(rows["wezterm-entry"]["current_hash"])
+        # The notify plugin flags iTerm2 and Rex panes too, so it hashes with no WezTerm.app.
+        self.assertIsNotNone(rows["opencode-plugin"]["current_hash"])
+        (self.apps / "WezTerm.app").mkdir()
+        rows = self.by_id()
+        self.assertNotEqual(rows["wezterm-entry"]["state"], "skip")
+        self.assertIsNotNone(rows["wezterm-entry"]["current_hash"])
 
     def test_header_reports_dirty_count(self):
         self.restrict("omp")
