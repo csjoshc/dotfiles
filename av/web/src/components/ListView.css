@@ -1,6 +1,21 @@
 /* The List view: the virtualised table fills the view under the header. Its head stays while the
    rows scroll, each row reads as one press, and the state mark borrows the drawer's colour map. */
+.list-wrap {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.list-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+}
 .list-view {
+  flex: 1;
+  min-height: 0;
   height: 100%;
 }
 /* Fixed, so no cell widens the table past the view: each column but the title's has its width, the
@@ -15,6 +30,9 @@
 }
 #list-table .list-head-state {
   width: var(--list-state, 10rem); /* the content box: the cell adds its padding */
+}
+#list-table .list-head-priority {
+  width: 4.5rem;
 }
 #list-table .list-head-id {
   width: calc(var(--list-id, 8) * 0.62em + 2 * var(--space-2));
@@ -127,6 +145,94 @@
 .list-mark[data-state="done"] { --st: var(--st-done); }
 .list-mark[data-state="cancelled"] { --st: var(--st-cancelled); }
 
+/* The priority chip: a small fixed pill, its hue rising with the number. */
+.list-priority {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+  font-variant-numeric: tabular-nums;
+  vertical-align: middle;
+}
+.list-priority[data-priority="0"] { border-color: var(--st-failed); color: var(--st-failed); }
+.list-priority[data-priority="1"] { border-color: var(--st-needs_you); color: var(--st-needs_you); }
+.list-priority[data-priority="2"] { border-color: var(--st-working); color: var(--st-working); }
+/* bd's ready set, beside the priority: a quiet mark, not a second state pill. */
+.list-ready {
+  margin-left: var(--space-1);
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+}
+/* A blocked task's pill is a press: it names the blocker and opens it. */
+.list-blocked {
+  background: none;
+  font: inherit;
+  font-size: var(--type-small);
+  cursor: pointer;
+}
+.list-blocked:hover,
+.list-blocked:focus-visible {
+  color: var(--fg);
+}
+.list-blocked:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* Labels: one quiet chip each, cut with the cell when there are many. */
+.list-labels {
+  white-space: nowrap;
+}
+.list-label {
+  display: inline-block;
+  margin-right: var(--space-1);
+  padding: 0 var(--space-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+}
+/* A group's head: one full-width band over its rows, a fold and the group's count. */
+.list-group-row td {
+  padding: 0;
+  background: var(--bg-raised);
+}
+.list-group-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 28px;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.list-group-head:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.list-group-arrow {
+  width: 1em;
+  color: var(--fg-soft);
+}
+.list-group-count {
+  color: var(--fg-soft);
+  font-weight: 400;
+}
+/* The no-match line: what was filtered out, then Clear and Widen. */
+#list-no-match {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 /* A phone's width: the row's first three cells — state, id and the wrapping title — are the row;
    the repo, epic, agent and stamp cells wait for a window that can show them. */
 @media (max-width: 37.5rem) {
@@ -137,7 +243,8 @@
   #list-table .list-head-id {
     width: 8rem;
   }
-  #list-table :is(th, td):nth-child(n + 4) {
+  /* State, priority, id and the title stay; the rest wait for a wider window. */
+  #list-table :is(th, td):nth-child(n + 5) {
     display: none;
   }
   .list-title {

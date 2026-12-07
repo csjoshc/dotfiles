@@ -7,12 +7,17 @@ fitted only when asked, and one that nearly fits fitted."""
 
 import json
 
+from avlib import board
 from board_ui_support import (
     dispatch as _dispatch,
 )
 from board_ui_support import in_page as _in_page
 from board_ui_support import (
     js as _js,
+)
+from board_ui_support import ready_order as _ready_order
+from board_ui_support import (
+    store_state as _state,
 )
 from board_ui_support import (
     tasks as _tasks,
@@ -43,17 +48,18 @@ def test_the_list_fits_the_window_and_cuts_a_long_title_to_one_line(board_at):
     page, _seed = _list(board_at)
     task = next(view for view in _tasks() if view["column"] == "todo")
     _dispatch(page, {"type": "task", "payload": {"task": {**task, "title": LONG}}})
-    wait_for(lambda: (_cell(page, task["short"], 3) or {}).get("title") == LONG, "the long title")
-    cell = _cell(page, task["short"], 3)
+    wait_for(lambda: (_cell(page, task["short"], 4) or {}).get("title") == LONG, "the long title")
+    cell = _cell(page, task["short"], 4)
     # One line, cut: the text is wider than the cell that shows it, and the cell stays in the view.
     assert cell["inner"] > cell["outer"], cell
     view = "document.querySelector('.list-view')"
     assert _js(page, f"{view}.scrollWidth <= {view}.clientWidth + 1")
     assert cell["right"] <= _js(page, f"{view}.getBoundingClientRect().right") + 1
     assert _js(page, "document.querySelector('.list-title').getBoundingClientRect().height") < 40
-    # The title's column is the widest: it takes what the others leave.
+    # The title's column takes what the others leave: it is the widest but the state's, which is
+    # sized to its widest pill (the blocked ones name their blocker).
     widths = _js(page, "[...document.querySelectorAll('#list-table th')].map((th) => th.offsetWidth)")
-    assert widths[2] == max(widths), widths
+    assert widths[3] == max(widths[1:3] + widths[4:]), widths
 
 
 def test_ids_lose_the_repo_prefix_while_one_repo_is_shown(board_at):
@@ -61,7 +67,7 @@ def test_ids_lose_the_repo_prefix_while_one_repo_is_shown(board_at):
     for task in _tasks():
         wait_for(lambda task=task: _in_page(page, f"row-{task['short']}"), "the row")
         prefix = f"{seed.repos[0].name}-"
-        assert _cell(page, task["short"], 2)["text"] == task["id"].removeprefix(prefix), task["id"]
+        assert _cell(page, task["short"], 3)["text"] == task["id"].removeprefix(prefix), task["id"]
 
 
 
@@ -71,18 +77,32 @@ def test_ids_stay_whole_with_two_repos(board_at):
     assert len({task["repo"] for task in tasks}) == 2
     for task in tasks[:4]:
         wait_for(lambda task=task: _in_page(page, f"row-{task['short']}"), "the row")
-        assert _cell(page, task["short"], 2)["text"] == task["id"]
+        assert _cell(page, task["short"], 3)["text"] == task["id"]
 
 
 
-def test_the_list_runs_by_workflow(board_at):
+def test_the_list_runs_in_bd_ready_order(board_at):
     page, _seed = _list(board_at)
     tasks = _tasks()
-    states = _js(page, "[...document.querySelectorAll('.list-row')].map((row) => row.id.slice(4))")
+    rows = _js(page, "[...document.querySelectorAll('.list-row')].map((row) => row.id.slice(4))")
+    step = {task["short"]: _ready_order(task) for task in tasks}
+    drawn = [step[short] for short in rows]
+    assert drawn == sorted(drawn), list(zip(rows, drawn, strict=True))
+    assert drawn[0][0] == 0 and any(blocked for blocked, *rest in drawn)
+
+
+def test_a_header_press_sorts_the_list_by_workflow(board_at):
+    page, _seed = _list(board_at)
+    page("click", "#list-table th:first-child .list-sort")
+    wait_for(
+        lambda: _js(page, "document.querySelector('#list-table th:first-child').getAttribute('aria-sort')") == "ascending",
+        "the state sort",
+    )
+    tasks = _tasks()
+    rows = _js(page, "[...document.querySelectorAll('.list-row')].map((row) => row.id.slice(4))")
     step = {task["short"]: _workflow(task) for task in tasks}
-    drawn = [step[short] for short in states]
-    assert drawn == sorted(drawn), list(zip(states, drawn, strict=True))
-    assert drawn[0] == 0 and 5 in drawn
+    drawn = [step[short] for short in rows]
+    assert drawn == sorted(drawn), list(zip(rows, drawn, strict=True))
 
 
 
@@ -94,6 +114,85 @@ def test_a_waiting_row_names_its_first_blocker_and_counts_the_rest(board_at):
     wait_for(lambda: (_cell(page, task["short"], 1) or {}).get("text") == label, "the waiting label")
     assert _cell(page, task["short"], 1)["title"] == label
 
+
+
+def test_a_row_shows_its_priority_chip_and_labels(board_at, seeded):
+    seed = seeded()
+    repo = seed.repos[0]
+    bead = repo.tracker.bd.create("A labelled task", priority=0, labels=["ticket", "stage"])
+    board.refresh(repo.project)
+    page, _seed = _list(board_at)
+    task = next(view for view in _tasks() if view["id"] == bead)
+    wait_for(lambda: _in_page(page, f"row-{task['short']}"), "the row")
+    assert _js(page, f"document.querySelector('#row-{task['short']} .list-priority').textContent") == "P0"
+    assert _js(page, f"document.querySelector('#row-{task['short']} .list-ready')?.textContent") == "ready"
+    labels = _js(page, f"[...document.querySelectorAll('#row-{task['short']} .list-label')].map((e) => e.textContent)")
+    assert labels == ["ticket", "stage"]
+
+
+def test_a_blocked_row_names_its_blocker_inline_and_opens_it(board_at):
+    page, _seed = _list(board_at)
+    task = next(view for view in _tasks() if view["blocked_by"])
+    blocker = next(view for view in _tasks() if view["uid"] == task["blocked_by"])
+    # The blocked task sorts last: narrow the list to it so its row is drawn.
+    page("fill", "#filter-input", task["id"])
+    wait_for(lambda: _in_page(page, f"row-{task['short']}"), "the blocked row")
+    # A blocked row that is not waiting still names its blocker inline.
+    _dispatch(page, {"type": "task", "payload": {"task": {**task, "state": "working", "label": "Working"}}})
+    wait_for(
+        lambda: blocker["id"] in (_cell(page, task["short"], 1) or {}).get("text", ""),
+        "the inline blocker id",
+    )
+    page("click", f"#row-{task['short']} .list-blocked")
+    wait_for(lambda: _state(page, "state.drawer?.uid") == blocker["uid"], "the blocker's drawer")
+
+
+def test_the_list_groups_by_priority_and_folds_with_a_count(board_at, seeded):
+    seed = seeded()
+    repo = seed.repos[0]
+    bead = repo.tracker.bd.create("A P0 task", priority=0)
+    board.refresh(repo.project)
+    page, _seed = board_at("view=list")
+    page("select", "#list-group", "priority")
+    task = next(view for view in _tasks() if view["id"] == bead)
+    wait_for(lambda: _in_page(page, "list-group-p0"), "the P0 group")
+    count = sum(1 for view in _tasks() if view["priority"] == 0)
+    head = _js(
+        page,
+        "(() => { const b = document.getElementById('list-group-p0');"
+        " return { text: b.textContent, expanded: b.getAttribute('aria-expanded') }; })()",
+    )
+    assert str(count) in head["text"] and head["expanded"] == "true"
+    wait_for(lambda: _in_page(page, f"row-{task['short']}"), "the P0 row")
+    page("click", "#list-group-p0")
+    wait_for(lambda: not _in_page(page, f"row-{task['short']}"), "the folded P0 row")
+    assert _js(page, "document.getElementById('list-group-p0').getAttribute('aria-expanded')") == "false"
+    assert _js(page, "localStorage.getItem('av-board-list-group')") == "priority"
+    page("click", "#list-group-p0")
+    wait_for(lambda: _in_page(page, f"row-{task['short']}"), "the P0 row again")
+
+
+def test_no_match_explains_the_filter_and_offers_clear_or_widen(board_at):
+    page, _seed = board_at("view=list")
+    _dispatch(page, {"type": "setFilter", "field": "state", "value": "needs_you"})
+    page("fill", "#filter-input", "no task holds this")
+    wait_for(lambda: _in_page(page, "list-no-match"), "the no-match line")
+    text = _js(page, "document.getElementById('list-no-match').textContent")
+    assert "state needs_you" in text and 'search "no task holds this"' in text
+    page("click", "#list-widen")
+    wait_for(lambda: _state(page, "state.query") == "", "the search to widen")
+    assert _state(page, "state.filters.state") == "needs_you"
+    page("fill", "#filter-input", "no task holds this")
+    wait_for(lambda: _in_page(page, "list-no-match"), "the no-match line again")
+    page("click", "#list-clear")
+    wait_for(lambda: _state(page, "state.filters.state") == "", "the filters to clear")
+    wait_for(lambda: _in_page(page, "list-table"), "the rows")
+    # A search alone is widened too: Widen drops the text before any facet.
+    page("fill", "#filter-input", "no task holds this")
+    wait_for(lambda: _in_page(page, "list-no-match"), "the search-only no-match")
+    page("click", "#list-widen")
+    wait_for(lambda: _state(page, "state.query") == "", "the search to widen")
+    wait_for(lambda: _in_page(page, "list-table"), "the rows again")
 
 
 def test_one_repo_drops_the_repo_column_and_the_state_column_fits_its_widest_pill(board_at):
