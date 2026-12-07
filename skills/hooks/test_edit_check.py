@@ -858,6 +858,67 @@ def test_staged_glob_keyword_pattern_refused(repo: Path) -> None:
     assert "scan_glob.py:2: SCAN" in output
 
 
+def test_staged_subprocess_alias_bare_git_refused(repo: Path) -> None:
+    path = staged_change(repo, "scan_sp.py", "import subprocess as sp\n",
+                         "import subprocess as sp\nsp.run(['git', 'ls-files'], check=True)\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_sp.py:2: SCAN" in output
+    assert "git ls-files" in output
+
+
+def test_staged_from_import_run_bare_git_refused(repo: Path) -> None:
+    path = staged_change(repo, "scan_run.py", "from subprocess import run\n",
+                         "from subprocess import run\nrun(['git', 'ls-files'], check=True)\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_run.py:2: SCAN" in output
+
+
+def test_staged_os_popen_bare_git_refused(repo: Path) -> None:
+    path = staged_change(repo, "scan_popen.py", "import os\n", "import os\nos.popen('git ls-files')\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_popen.py:2: SCAN" in output
+
+
+def test_staged_asyncio_exec_varargs_bare_git_refused(repo: Path) -> None:
+    path = staged_change(repo, "scan_exec.py", "import asyncio\n",
+                         "import asyncio\nasyncio.create_subprocess_exec('git', 'ls-files')\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_exec.py:2: SCAN" in output
+
+
+def test_staged_variable_receiver_glob_refused(repo: Path) -> None:
+    path = staged_change(repo, "scan_var_glob.py", "x = 1\n",
+                         "from pathlib import Path\np = Path('.')\np.glob('**/*.py')\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_var_glob.py:3: SCAN" in output
+
+
+def test_echo_git_argument_passes(repo: Path) -> None:
+    # git as an echo argument is not the command: no scan, in list or shell-string form.
+    path = staged_change(repo, "scan_echo.py", "import os\nimport subprocess\n",
+                         "import os\nimport subprocess\n"
+                         "subprocess.run(['echo', 'git', 'status'], check=True)\n"
+                         "os.system('echo git status')\n")
+    assert cli("--staged", path) == (0, "")
+
+
+def test_env_and_quoted_git_still_refused(repo: Path) -> None:
+    path = staged_change(repo, "scan_env.py", "import subprocess\n",
+                         "import subprocess\nsubprocess.run(['env', 'git', 'ls-files'], check=True)\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_env.py:2: SCAN" in output
+    shell = staged_change(repo, "scan_quoted.sh", "echo start\n", "echo start\n'git' ls-files\n")
+    code, output = cli("--staged", shell)
+    assert code == 1
+    assert "scan_quoted.sh:2: SCAN" in output
+
+
 def test_scan_ok_inside_string_does_not_exempt(repo: Path) -> None:
     after = "import subprocess\nsubprocess.run(['git', 'ls-files'], input='scan-ok: fake')\n"
     path = staged_change(repo, "scan_string.py", "import subprocess\n", after)

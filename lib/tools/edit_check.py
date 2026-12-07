@@ -345,9 +345,12 @@ def selene_findings(root: Path, rel: Path) -> list[Finding]:
 
 PROCESS_CALLS = {
     "subprocess.run", "subprocess.Popen", "subprocess.call", "subprocess.check_call",
-    "subprocess.check_output", "os.system", "asyncio.create_subprocess_exec",
+    "subprocess.check_output", "os.system", "os.popen", "asyncio.create_subprocess_exec",
     "asyncio.create_subprocess_shell",
 }
+SUBPROCESS_ATTRS = {"run", "Popen", "call", "check_call", "check_output"}
+OS_PROCESS_ATTRS = {"system", "popen"}
+ASYNCIO_ATTRS = {"create_subprocess_exec", "create_subprocess_shell"}
 PROCESS_TIERS = {"pytest.mark.slow", "pytest.mark.timing", "pytest.mark.e2e"}
 BOUNDARY_REASON = re.compile(r"# boundary reason:\s*\S")
 
@@ -453,13 +456,90 @@ def _literal_argv(node: ast.expr) -> list[str | None] | None:
     return None
 
 
+ENV_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+
+
+def _substitution_rest(candidate: str) -> str | None:
+    """What follows a '$(' or '`' opener in candidate, None when it is not a bare opener.
+
+    A token holding a space or a closing paren is a whole argv element (echo's
+    argument), not the opener a shell string was split at.
+    """
+    if candidate.startswith("$("):
+        rest = candidate[2:]
+    elif candidate.startswith("`"):
+        rest = candidate[1:]
+    else:
+        return None
+    return None if ")" in rest or any(ch.isspace() for ch in rest) else rest
+
+
+def _is_env_prefix(tok: str, after_env: bool) -> bool:
+    """An env option or assignment between `env` and the command it runs."""
+    return after_env and (tok.startswith("-") or ENV_ASSIGNMENT.match(tok) is not None)
+
+
+def _prefix_after_env(tok: str, name: str, after_env: bool) -> bool | None:
+    """The after-env state when tok is consumed as a command prefix, else None (it is the command)."""
+    if _is_env_prefix(tok, after_env):
+        return True
+    if name in ("env", "command"):
+        return True
+    if ENV_ASSIGNMENT.match(tok):
+        return after_env
+    return None
+
+
+def _command_git_index(tokens: list[str | None]) -> int | None:
+    """Index of the first git token in command position, or None.
+
+    Command position is the start of the argv, after a shell operator or a command
+    substitution, or after an env assignment / env / command prefix at the start of
+    a command. A git token anywhere else is an argument (echo git status), not the
+    command. An unknown token spends the command position, so an unknowable argv
+    is never refused for a later token.
+    """
+    at_command = True
+    after_env = False
+    for index, tok in enumerate(tokens):
+        if tok is None:
+            at_command = False
+            after_env = False
+            continue
+        candidate = tok.strip("'\"")
+        if (rest := _substitution_rest(candidate)) is not None:
+            at_command = True
+            after_env = False
+            if Path(rest.strip("'\"")).name == "git":
+                return index
+            continue
+        if tok in SHELL_OPERATORS:
+            at_command = True
+            after_env = False
+            continue
+        if not at_command:
+            if tok.endswith(";"):
+                at_command = True
+            continue
+        name = Path(candidate).name
+        if name == "git":
+            return index
+        prefix = _prefix_after_env(tok, name, after_env)
+        if prefix is not None:
+            after_env = prefix
+            continue
+        at_command = tok.endswith(";")
+    return None
+
+
 def _bare_git_subcommand(tokens: list[str | None]) -> str | None:
     """The ls-files/status subcommand in tokens when no pathspec follows it, else None.
 
+    Only a git token in command position counts (see _command_git_index).
     A pathspec is a non-option argument after the subcommand, or any argument after a `--` separator.
     An unknown token counts as a possible pathspec, so an unknowable argv is never refused.
     """
-    index = next((i for i, tok in enumerate(tokens) if tok is not None and Path(tok).name == "git"), None)
+    index = _command_git_index(tokens)
     if index is None:
         return None
     subcommand, rest = _git_scan_rest(tokens, index + 1)
@@ -475,9 +555,10 @@ def _git_scan_rest(tokens: list[str | None], start: int) -> tuple[str | None, li
         tok = tokens[i]
         if tok is None:
             return None, []
-        if tok in GIT_SCAN_SUBCOMMANDS:
-            return tok, tokens[i + 1:]
-        if tok in GIT_VALUE_OPTIONS:
+        cleaned = tok.rstrip(");")
+        if cleaned in GIT_SCAN_SUBCOMMANDS:
+            return cleaned, tokens[i + 1:]
+        if cleaned in GIT_VALUE_OPTIONS:
             i += 2
             continue
         if tok.startswith("-"):
@@ -503,22 +584,93 @@ def _has_pathspec(scoped: list[str | None]) -> bool:
     return any(tok is None or not tok.startswith("-") for tok in scoped)
 
 
-def _scan_aliases(tree: ast.Module) -> tuple[set[str], set[str], set[str], set[str]]:
-    """Local names bound to os.walk, the glob module's functions, the glob module, and the os module."""
+def _scan_aliases(tree: ast.Module) -> tuple[set[str], set[str], set[str], set[str], set[str], set[str], set[str]]:
+    """Local names bound to os.walk, glob functions, the os/subprocess/asyncio modules, and process callables.
+
+    The last two sets are bare names from from-imports: every process callable, and the
+    subset bound to asyncio.create_subprocess_exec, whose argv is its varargs.
+    """
     walk_names: set[str] = set()
     glob_names: set[str] = set()
-    glob_modules: set[str] = set()
     os_names: set[str] = set()
+    subprocess_names: set[str] = set()
+    asyncio_names: set[str] = set()
+    process_names: set[str] = set()
+    exec_names: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module == "os":
             walk_names |= {alias.asname or alias.name for alias in node.names if alias.name == "walk"}
+            process_names |= {alias.asname or alias.name for alias in node.names if alias.name in OS_PROCESS_ATTRS}
         elif isinstance(node, ast.ImportFrom) and node.module == "glob":
             glob_names |= {alias.asname or alias.name for alias in node.names
                            if alias.name in ("glob", "iglob")}
+        elif isinstance(node, ast.ImportFrom) and node.module == "subprocess":
+            process_names |= {alias.asname or alias.name for alias in node.names if alias.name in SUBPROCESS_ATTRS}
+        elif isinstance(node, ast.ImportFrom) and node.module == "asyncio":
+            process_names |= {alias.asname or alias.name for alias in node.names if alias.name in ASYNCIO_ATTRS}
+            exec_names |= {alias.asname or alias.name for alias in node.names
+                           if alias.name == "create_subprocess_exec"}
         elif isinstance(node, ast.Import):
             os_names |= {alias.asname or alias.name for alias in node.names if alias.name == "os"}
-            glob_modules |= {alias.asname or alias.name for alias in node.names if alias.name == "glob"}
-    return walk_names, glob_names, glob_modules, os_names
+            subprocess_names |= {alias.asname or alias.name for alias in node.names if alias.name == "subprocess"}
+            asyncio_names |= {alias.asname or alias.name for alias in node.names if alias.name == "asyncio"}
+    return walk_names, glob_names, os_names, subprocess_names, asyncio_names, process_names, exec_names
+
+
+def _is_process_call(func: ast.expr, subprocess_names: set[str], os_names: set[str],
+                     asyncio_names: set[str], process_names: set[str]) -> bool:
+    """A process launch by literal dotted name, a module alias, or a from-imported callable."""
+    if _dotted_name(func) in PROCESS_CALLS:
+        return True
+    if isinstance(func, ast.Name):
+        return func.id in process_names
+    if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+        if func.value.id in subprocess_names:
+            return func.attr in SUBPROCESS_ATTRS
+        if func.value.id in os_names:
+            return func.attr in OS_PROCESS_ATTRS
+        if func.value.id in asyncio_names:
+            return func.attr in ASYNCIO_ATTRS
+    return False
+
+
+def _is_exec_call(func: ast.expr, asyncio_names: set[str], exec_names: set[str]) -> bool:
+    """create_subprocess_exec by any of its spellings; its argv arrives as varargs."""
+    if _dotted_name(func) == "asyncio.create_subprocess_exec":
+        return True
+    if isinstance(func, ast.Name):
+        return func.id in exec_names
+    return isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) \
+        and func.value.id in asyncio_names and func.attr == "create_subprocess_exec"
+
+
+def _vararg_tokens(node: ast.Call) -> list[str | None]:
+    """The statically known tokens of an exec call's varargs; None for an unknown argument."""
+    tokens: list[str | None] = []
+    for arg in node.args:
+        literal = _literal_argv(arg)
+        if literal is None:
+            tokens.append(None)
+        else:
+            tokens += literal
+    return tokens
+
+
+def _process_scan_message(node: ast.Call, is_exec: bool) -> str | None:
+    """The bare-git message for a process call, or None when its argv is no bare scan."""
+    tokens: list[str | None] | None
+    if is_exec:
+        # create_subprocess_exec takes the argv as varargs, not one list.
+        tokens = _vararg_tokens(node)
+    else:
+        argv_node = node.args[0] if node.args else next(
+            (kw.value for kw in node.keywords if kw.arg in ("args", "command")), None)
+        tokens = _literal_argv(argv_node) if argv_node is not None else None
+    subcommand = _bare_git_subcommand(tokens) if tokens is not None else None
+    if subcommand is None:
+        return None
+    return (f"bare `git {subcommand}` with no pathspec scans the whole tree; add a pathspec, "
+            "or add a scan-ok: <reason> comment for a deliberate whole-tree scan")
 
 
 def _python_scan_findings(rel: Path, source: str, tree: ast.Module) -> list[Finding]:
@@ -529,7 +681,8 @@ def _python_scan_findings(rel: Path, source: str, tree: ast.Module) -> list[Find
         }
     except (tokenize.TokenError, IndentationError, SyntaxError):
         explained = set()
-    walk_names, glob_names, glob_modules, os_names = _scan_aliases(tree)
+    walk_names, glob_names, os_names, subprocess_names, asyncio_names, process_names, exec_names = \
+        _scan_aliases(tree)
     found: list[Finding] = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call) \
@@ -539,10 +692,12 @@ def _python_scan_findings(rel: Path, source: str, tree: ast.Module) -> list[Find
         attr = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
         is_walk = (isinstance(func, ast.Name) and func.id in walk_names) \
             or _dotted_name(func) in {f"{name}.walk" for name in os_names}
+        # Any receiver: a variable holding a Path is the common spelling, and a '**'
+        # pattern on some other object's glob method still scans recursively.
         is_glob = (isinstance(func, ast.Name) and func.id in glob_names) \
-            or attr in ("glob", "iglob") and isinstance(func, ast.Attribute) \
-            and (not isinstance(func.value, ast.Name) or func.value.id in glob_modules
-                 or isinstance(func.value, ast.Attribute) or isinstance(func.value, ast.Call))
+            or (isinstance(func, ast.Attribute) and attr in ("glob", "iglob"))
+        is_process = _is_process_call(func, subprocess_names, os_names, asyncio_names, process_names)
+        is_exec = _is_exec_call(func, asyncio_names, exec_names)
         message: str | None = None
         if is_walk:
             message = ("whole-tree `os.walk` scan; narrow the walk to the subtree you need, "
@@ -554,14 +709,8 @@ def _python_scan_findings(rel: Path, source: str, tree: ast.Module) -> list[Find
                              for arg in [*node.args, *(kw.value for kw in node.keywords)]):
             message = ("recursive `**` glob scan; narrow the glob to the subtree you need, "
                        "or add a scan-ok: <reason> comment for a deliberate whole-tree scan")
-        elif _dotted_name(func) in PROCESS_CALLS:
-            argv_node = node.args[0] if node.args else next(
-                (kw.value for kw in node.keywords if kw.arg in ("args", "command")), None)
-            tokens = _literal_argv(argv_node) if argv_node is not None else None
-            subcommand = _bare_git_subcommand(tokens) if tokens is not None else None
-            if subcommand is not None:
-                message = (f"bare `git {subcommand}` with no pathspec scans the whole tree; add a pathspec, "
-                           "or add a scan-ok: <reason> comment for a deliberate whole-tree scan")
+        elif is_process:
+            message = _process_scan_message(node, is_exec)
         if message is not None:
             found.append(Finding(rel.as_posix(), node.lineno, "SCAN", message))
     return sorted(found, key=lambda finding: finding.line)
@@ -579,8 +728,18 @@ def _shell_scan_findings(rel: Path, source: str) -> list[Finding]:
             raw = shlex.split(prepared, comments=True)
         except ValueError:
             raw = prepared.split()
-        tokens: list[str | None] = [tok.rstrip(");") for tok in raw]
-        tokens = [tok for tok in tokens if tok]
+        # Keep a trailing ';' (or a lone one) as its own token: stripping it everywhere
+        # would hide the command that follows it, which is in command position.
+        tokens: list[str | None] = []
+        for tok in raw:
+            core = tok.rstrip(");")
+            if core.endswith(("&&", "||")):
+                tokens += [piece for piece in (core[:-2], core[-2:]) if piece]
+                continue
+            if core:
+                tokens.append(core)
+            if ";" in tok[len(core):]:
+                tokens.append(";")
         subcommand = _bare_git_subcommand(tokens)
         if subcommand is not None:
             found.append(Finding(rel.as_posix(), lineno, "SCAN",
