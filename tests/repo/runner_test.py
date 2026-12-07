@@ -276,7 +276,7 @@ def test_wsl_runner_runs_parallel_pytest_then_the_linux_and_overlay_checks(wsl_r
     result = invoke()
     assert result.returncode == check_status, result.stdout + result.stderr
     calls = [json.loads(line) for line in log.read_text().splitlines()]
-    # After the wsl tests, the linux layer tests' runner (not recorded: it is not a stub), then the
+    # After the wsl tests, the linux layer tests' runner (recorded: the real uv call), then the
     # wezterm suite's tmux overlay test, which never runs on Linux otherwise; every check runs past a failure.
     assert [[c[0], c[1]] for c in calls[1:]] == [
         ["uv", ["run", "-q", "--", "python", "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider",

@@ -77,9 +77,6 @@ foreach ($result in $results) {
     Write-Host "FAIL $($result.File)"
     Write-Host $result.Output
 }
-# Off Windows this would repeat the Linux run wsl/tests/run.sh already does.
-if ($IsWindows) {
-}
 if ($AllFrontends) {
     # WezTerm keeps its own transport gate; shared Linux policy runs once after it.
     # Desktop UAT remains a separate explicit operator action.

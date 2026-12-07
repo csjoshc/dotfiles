@@ -14,7 +14,7 @@ WSL_LINKS=(
   herdr/select-pane.py              "$HOME/.local/bin/bootstrap-select-pane"
   herdr/workspace.py                "$HOME/.local/bin/bootstrap-workspace"
   lib/tmux/base.conf                "$HOME/.tmux.conf"
-  linux/zshrc                         "$HOME/.zshrc"
+  linux/zshrc                      "$HOME/.zshrc"
   wsl/inline-image.py               "$HOME/.local/bin/bootstrap-inline-image"
   wsl/omp/bootstrap-notify.js       "$HOME/.omp/agent/extensions/bootstrap-notify.js"
   wsl/opencode/bootstrap-notify.js  "$HOME/.config/opencode/plugins/bootstrap-notify.js"

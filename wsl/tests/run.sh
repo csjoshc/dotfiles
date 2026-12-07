@@ -5,8 +5,9 @@
 # --list prints the files. test-impact.toml makes each a unit inside the `wsl` unit: started in that unit's
 # clone with no file, this script hands over to `test-impact run --inside wsl`, which runs only the checks
 # whose inputs changed. The linux layer tests live in linux/tests (their own runner, run below on a bare run
-# and as inside units of this same container); the tests of other folders that also run here are direct
-# units in test-impact.toml, so this runner names no file outside wsl/ but the wezterm-owned overlay.
+# and as inside units of this same container, through their own runner); the tests of other folders that
+# also run here are direct units in test-impact.toml, so this runner names no test file outside wsl/ but
+# the wezterm-owned overlay.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 . "$REPO/lib/host_env.sh"

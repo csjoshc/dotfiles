@@ -19,7 +19,7 @@ class RunTests(unittest.TestCase):
     def test_native_platform_runner_needs_no_site_packages(self):
         # boundary reason: prove the native runner works with Python site packages disabled
         result = subprocess.run(
-            [sys.executable, "-S", "-B", str(ROOT / "windows/tests/test_dt_windows_report.py"), "GuardPlatformReport", "-v"],
+            [sys.executable, "-S", "-B", str(ROOT / "windows/tests/test_dt_windows_report.py"), "GuardPlatformReport", "-v"],  # link-ok: the platform report test moved with the Windows suite
             capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("Ran 1 test", result.stderr)
