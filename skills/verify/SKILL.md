@@ -33,6 +33,12 @@ Separate verified implementation claims from review readiness under the contract
 Evidence from a long-running command is its log and exit code per [LONG_RUNNING_CHECKS.md](../shared/LONG_RUNNING_CHECKS.md), not the author's summary.
 Reuse or re-run it by the rule in [EVIDENCE_REVIEWER.md](../shared/EVIDENCE_REVIEWER.md#2-ac-by-ac-verification) step 2.
 
+### The one safety fact
+
+Name the single fact the change's safety depends on, in one sentence.
+Prove it by running the real code, not by citing the line it lives on; rank the proof by [these levels](references/safety-fact.md), and say where it stopped.
+A fact that stops at a citation is unproven: add it to the gap table.
+
 For a bug fix or new behavior, show a check that fails without the change and passes with it; the procedure is in [references/regression-test.md](references/regression-test.md).
 For preservation or refactoring, unchanged outcomes on both versions are expected.
 
@@ -89,8 +95,6 @@ When runtime behavior is not established by tests or a response, capture a relev
 | Rationalization | Reality |
 |---|---|
 | "It compiled, so it works" | Type-check is not a behavior test. Run the thing. |
-| "I added the test, that's enough" | Check its independent expectation and sensitivity to a plausible failure; preservation tests may pass on both versions. |
-| "The CI link will land later" | If the evidence does not exist now, the claim is not ready. |
 | "It worked locally" | Reproduction evidence (command + output) or it didn't happen. |
 
 ## Hard rules

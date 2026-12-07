@@ -2,32 +2,14 @@
 
 **Python:**
 - **Format:** Google style ([reference](https://google.github.io/styleguide/pyguide.html#38-comments-and-docstrings))
-- **Enforcement:** Ruff with `pydocstyle` rule
-- **Config:**
-```toml
-[lint]
-extend-select = ["D"]
-
-[lint.pydocstyle]
-convention = "google"
-```
-- **Required for:** All public functions, classes, and modules
+- **Required for:** public functions, classes and modules whose purpose is not obvious from the name.
+- **Enforced:** not by a linter today. `pyproject.toml` selects `E4,E9,F,I,B`, and the edit ratchet adds `ANN001`, `ANN201`, `ANN202`, `PLR0913`, `UP` and `RUF100`; neither checks docstrings.
+- **If adopting:** add `D` to `[tool.ruff.lint].select` with `convention = "google"`, fix the tree, then turn it on.
 
 **JavaScript/TypeScript:**
-- **Format:** JSDoc with TypeScript annotations
-- **Enforcement:** ESLint with `eslint-plugin-jsdoc`
-- **Config:**
-```js
-{
-  plugins: ["jsdoc"],
-  rules: {
-    "jsdoc/require-description": "error",
-    "jsdoc/require-param": "error",
-    "jsdoc/require-returns": "error"
-  }
-}
-```
-- **Required for:** All exported functions, classes, and types
+- **Format:** JSDoc with TypeScript annotations, on exported functions, classes and types.
+- **Enforced:** not today. The repo tracks no ESLint config; `av/web` is JS/JSX with no `scripts` key, and the `.ts` files have no `tsconfig.json`.
+- **If adopting:** add ESLint with `eslint-plugin-jsdoc` to a pre-commit hook first, then keep only the guidance the rule cannot express.
 
 **When to document:**
 - Every public function/method (including test helpers)
