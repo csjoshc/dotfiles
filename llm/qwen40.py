@@ -37,7 +37,20 @@ MODEL = PIN["model"]
 ENGINE = PIN["engine"]
 DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "local-llm" / "qwen40"
 STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "local-llm" / "qwen40"
-MODEL_DIR = DATA / "models" / f"{MODEL['repo'].replace('/', '--')}@{MODEL['revision'][:12]}"
+SHARD_DIR = Path("models") / f"{MODEL['repo'].replace('/', '--')}@{MODEL['revision'][:12]}"
+
+
+def windows_data_root() -> Path:
+    cmd = Path("/mnt/c/Windows/System32/cmd.exe")
+    raw = subprocess.check_output([str(cmd), "/c", "echo %LOCALAPPDATA%"], text=True, timeout=10).strip()
+    return Path(subprocess.check_output(["wslpath", "-u", raw], text=True, timeout=10).strip())
+
+
+def model_dir() -> Path:
+    # The engine is a native Windows CUDA program. Keep its weights on NTFS so it never has to
+    # hash or stream 27 GB through the WSL UNC mount at startup.
+    root = windows_data_root() if Path("/mnt/c/Windows/System32/cmd.exe").is_file() else DATA
+    return root / "local-llm" / "qwen40" / SHARD_DIR
 # A proxy in the environment would send the loopback probe through the proxy.
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -51,9 +64,10 @@ def sha256(path: Path) -> str:
 
 
 def present() -> bool:
+    root = model_dir()
     return all(
-        (MODEL_DIR / shard["name"]).is_file()
-        and (MODEL_DIR / shard["name"]).stat().st_size == shard["size"]
+        (root / shard["name"]).is_file()
+        and (root / shard["name"]).stat().st_size == shard["size"]
         for shard in MODEL["shards"]
     )
 
@@ -71,9 +85,10 @@ def curl_resume(url: str, dest: Path) -> None:
 
 
 def pull() -> None:
-    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    root = model_dir()
+    root.mkdir(parents=True, exist_ok=True)
     for shard in MODEL["shards"]:
-        dest, part = MODEL_DIR / shard["name"], MODEL_DIR / (shard["name"] + ".part")
+        dest, part = root / shard["name"], root / (shard["name"] + ".part")
         if dest.is_file() and dest.stat().st_size == shard["size"] and sha256(dest) == shard["sha256"]:
             print(f"ok       {shard['name']}")
             continue
@@ -110,9 +125,9 @@ def windows(argv: list[str]) -> int:
     try:
         script = subprocess.check_output(["wslpath", "-w", str(REPO / "llm/windows_qwen40.ps1")],
                                          text=True, timeout=10).strip()
-        model_dir = subprocess.check_output(["wslpath", "-w", str(MODEL_DIR)], text=True, timeout=10).strip()
+        source_dir = subprocess.check_output(["wslpath", "-w", str(model_dir())], text=True, timeout=10).strip()
         command = [windows_powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script,
-                   *argv, "-SourceDir", model_dir]
+                   *argv, "-SourceDir", source_dir]
         timeout = 3600 if argv and argv[0] == "install" else 240
         result = subprocess.run(command, check=False, timeout=timeout)
         if argv and argv[0] in {"up", "status"} and result.returncode == 0 and probe() is not None:

@@ -33,7 +33,7 @@ def test_pins_are_complete_and_distinct_from_qwen_38():
 
 
 def test_shard_presence_needs_both_files_at_pinned_sizes(tmp_path, monkeypatch):
-    monkeypatch.setattr(qwen40, "MODEL_DIR", tmp_path)
+    monkeypatch.setattr(qwen40, "model_dir", lambda: tmp_path)
     assert not qwen40.present()
     for shard in qwen40.MODEL["shards"]:
         (tmp_path / shard["name"]).write_bytes(b"x" * 4)
@@ -45,7 +45,7 @@ def test_shard_presence_needs_both_files_at_pinned_sizes(tmp_path, monkeypatch):
 
 
 def test_a_corrupt_partial_is_removed(tmp_path, monkeypatch):
-    monkeypatch.setattr(qwen40, "MODEL_DIR", tmp_path)
+    monkeypatch.setattr(qwen40, "model_dir", lambda: tmp_path)
 
     def fake_curl(url, dest):
         dest.write_bytes(b"bad")
