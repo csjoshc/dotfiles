@@ -27,7 +27,7 @@ Every later `dt setup` re-installs the registered shared drop-ins and reports pr
 |---|---|---|
 | `Brewfile` | `brew bundle` | tools only this pack needs |
 | `skills/<name>/SKILL.md` | approved native consumer roots, reconciled individually | private definitions; never imported into `~/dotfiles/skills` |
-| `shell/*.zsh` | `~/.zshrc.d/NN-<pack>-<file>` | launcher functions, PATH additions |
+| `shell/*.zsh` | `~/.zshrc.d/NN-<pack>-<file>` | launcher functions, PATH additions (`merge-queue.zsh` wraps `dt merge-queue plan`) |
 | `mcp/*.json` | `~/.secrets/mcp.d/NN-<pack>-<file>` | MCP servers, tokens as `${NAME}` placeholders with `credentialSource: "work"` or `"personal"`; `"scope": "repo"` keeps a server out of every user-scope config and renders it into the repos registered with `dt repo add` (Rules) |
 | `harness/profiles.json` | `~/.config/bootstrap/harness.d/NN-<pack>-<file>` | agent profiles the pack launches, e.g. `{"claude": ["~/.g-claude"], "omp": ["~/.omp/profiles/work/agent"]}`; `harness/` adds its gate and status keys there, never the pack's model config |
 | `git/gitconfig.local.example` | copied to `~/.gitconfig.local` if missing | name, email, per-account includes |
@@ -38,6 +38,9 @@ Every later `dt setup` re-installs the registered shared drop-ins and reports pr
 | `tests/example_tool_test.py` | stays in the pack repo, never linked | example test of the credential launcher in `shell/example.zsh`; replace or delete it with the other examples |
 
 `pack.sh` runs with `BOOTSTRAP_DIR`, `PACK_DIR`, `PACK_NAME` and `PACK_ORDER` set.
+
+`merge-queue` in the shell plans and validates a batch of open pull requests with `dt merge-queue plan` and prints the merge commands; it never runs one.
+The owner merges.
 
 ## Rules
 

@@ -44,3 +44,15 @@ Check that every tracked file has an owner.
 ```text
 dt lint [-h]
 ```
+
+## dt merge-queue
+
+Order open pull requests, validate one integration branch, and print the merge commands for the owner.
+
+```text
+dt merge-queue [-h] {plan} ...
+```
+
+| Flag | Argument | Meaning |
+|---|---|---|
+| `action` | `{plan}` |  |

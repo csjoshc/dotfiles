@@ -28,6 +28,18 @@ The rules behind a gate of this shape are in [TEST_CRAFT.md](TEST_CRAFT.md#suite
 
 ---
 
+## Merge queue
+
+`dt merge-queue plan` is the batch form of the merge gate: it orders the open pull requests bottom-up by stack, builds one integration branch in a scratch worktree under `.worktrees/`, merges each pull with `--no-ff`, and validates the final tree once.
+Validation is coupling against the base (it may not rise), the scoped `test-impact` run, and with `--strict` the full suite through the batch worktree's own runner, `longrun.sh` and its host-wide slots, only when the owner has authorized that run ([LONG_RUNNING_CHECKS.md](../shared/LONG_RUNNING_CHECKS.md)).
+The planner reconciles the coupling ceilings first: a capped folder or the repo-wide measure the batch lowered gets one commit dropping exactly those ceilings to the measured value, and a measure above its ceiling fails the plan with the folder and the pulls whose files read there named; a ceiling is never raised.
+A conflict is classified per file: mechanical when the two sides changed disjoint lines of the base, kept only when a plain line merge of both has no markers, and semantic otherwise, so that pull is aborted with its files and reason recorded and the next pull is tried.
+A pull stacked on one that was left out or aborted is aborted too, since its head carries the other pull's commits.
+The plan prints the ordered `gh pr merge --merge <n>` commands and runs none of them: the agent validates a batch, and the owner merges it.
+A merge is the owner's action even when every check passes.
+
+---
+
 ## Running Tests
 
 ### Backend (pytest)
