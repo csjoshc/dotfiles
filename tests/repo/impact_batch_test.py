@@ -87,7 +87,7 @@ def _usefixtures(*nodes: ast.AST) -> list[str]:
 def _plugin_fixtures(path: Path, tree: ast.Module, av: Path,
                      cache: dict[Path, dict[str, Fixture]]) -> dict[str, Fixture]:
     # A test file takes a support module's fixtures by naming it in `pytest_plugins` (the riddle
-    # files' `riddle_browser_support`); resolution here is same folder, else the one under tests/av.
+    # files' `riddle_browser_support`); resolution here is same folder, else a folder one level under tests/av.
     found: dict[str, Fixture] = {}
     for node in tree.body:
         if not (isinstance(node, ast.Assign)
@@ -99,7 +99,7 @@ def _plugin_fixtures(path: Path, tree: ast.Module, av: Path,
             module = hit.value.rsplit(".", 1)[-1]
             candidates = [path.parent / f"{module}.py"]
             if not candidates[0].exists():
-                candidates = sorted(av.rglob(f"{module}.py"))
+                candidates = sorted(av.glob(f"*/{module}.py"))
             if candidates:
                 resolved = candidates[0]
                 cache.setdefault(resolved, _fixtures(ast.parse(resolved.read_text())))
