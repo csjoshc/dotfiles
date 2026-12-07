@@ -8,7 +8,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 
-@pytest.mark.parametrize("source", ["tests/dt/dt_platform_test.py", "tests/conftest.py"])
+@pytest.mark.parametrize("source", ["tests/dt/dt_platform_test.py"])
 def test_native_test_entry_points_import_where_fcntl_is_missing(monkeypatch, source):
     # A None entry makes `import fcntl` raise ImportError, as it does on native Windows.
     monkeypatch.setitem(sys.modules, "fcntl", None)

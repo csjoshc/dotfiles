@@ -82,9 +82,26 @@ Binary files a/logo.png and b/logo.png differ
     assert (binary.binary, binary.path, binary.hunks) == (True, "logo.png", [])
 
 
+
+def test_copied_and_git_binary_patch_files():
+    text = """\
+diff --git a/src/a.py b/lib/a.py
+similarity index 100%
+copy from src/a.py
+copy to lib/a.py
+diff --git a/logo.png b/logo.png
+GIT binary patch
+literal 0
+"""
+    copied, binary = diff.parse(text)
+    assert (copied.status, copied.old, copied.path, copied.hunks) == ("copied", "src/a.py", "lib/a.py", [])
+    assert (binary.binary, binary.path, binary.hunks) == (True, "logo.png", [])
+
+
 def test_a_name_holding_b_slash_is_read_whole():
     [f] = diff.parse("diff --git a/x b/y.txt b/x b/y.txt\nold mode 100644\nnew mode 100755\n")
     assert (f.old, f.new, f.status) == ("x b/y.txt", "x b/y.txt", "mode changed")
+
 
 
 def test_the_page_escapes_code_and_marks_where_each_row_points():
@@ -104,12 +121,14 @@ diff --git a/<b>.html b/<b>.html
     assert 'data-at="&lt;b&gt;.html:7"' in html
 
 
+
 def test_the_same_arguments_rewrite_one_page_and_others_get_their_own():
     top = Path("/repo")
     assert diff.page_path(top, []) == top / ".agent-local/av/diff-worktree.html"
     assert diff.page_path(top, ["main..."]) == diff.page_path(top, ["main..."])
     assert diff.page_path(top, ["main..."]) != diff.page_path(top, ["main.."])
     assert diff.page_path(top, ["--staged"]) != diff.page_path(top, [])
+
 
 
 def block_after(css: str, head: str) -> str:
@@ -129,6 +148,7 @@ def test_a_palette_that_cannot_be_read_is_an_error_not_a_second_set_of_colours(t
         pages.colour_variables()
 
 
+
 def test_the_diff_page_brings_its_own_palette_colours():
     html = diff.page(diff.parse(TWO_HUNKS), "git diff", "repo on main")
     [css] = re.findall(r"<style>(.*?)</style>", html, re.DOTALL)
@@ -142,7 +162,12 @@ def test_the_diff_page_brings_its_own_palette_colours():
     dark = dict(re.findall(r"(--[\w-]+):\s*([^;}]+)", css.split("@media (prefers-color-scheme: light)")[0]))
     light = dict(re.findall(r"(--[\w-]+):\s*([^;}]+)", light_css))
     palette = json.loads(PALETTE.read_text())
-    mocha, latte = set(palette["catppuccin_mocha"].values()), set(palette["catppuccin_latte"].values())
-    assert {name: dark.get(name) for name in used if dark.get(name) not in mocha} == {}
-    assert {name: light.get(name) for name in used if light.get(name) not in latte} == {}
+    night, day = set(palette["tokyo_night"].values()), set(palette["tokyo_night_day"].values())
+    # Three variables carry a weight and a scale for secondary text, not a colour; every colour
+    # the page uses is still a palette colour, by name.
+    # red-first: exempt holds every colour variable to the palette, true before and after
+    colours = used - {"--text-weight", "--quiet-weight", "--quiet-scale"}
+    assert {name: dark.get(name) for name in colours if dark.get(name) not in night} == {}
+    assert {name: light.get(name) for name in colours if light.get(name) not in day} == {}
     assert "av-panel" not in html, "the panel is in the shell, and no rule of the page is about it"
+

@@ -8,6 +8,7 @@ wiring through main on a real repository.
 
 import importlib
 import json
+import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,6 +18,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 todo = importlib.import_module("todo")
+beads_steps = importlib.import_module("beads")
+sync = importlib.import_module("sync")
 hand_built = importlib.import_module("hand_built")
 fake_beads = importlib.import_module("fake_beads")
 
@@ -38,7 +41,8 @@ def root(tmp_path):
 def bd(monkeypatch) -> Any:
     """The tracker of the drive's primary checkout, in memory."""
     tracker = fake_beads.FakeBeads(datetime(2026, 11, 5, 12, 0, tzinfo=UTC))
-    monkeypatch.setattr(todo, "tracker", lambda project: tracker)
+    monkeypatch.setattr(sync, "tracker", lambda project: tracker)
+    monkeypatch.setattr(sync, "linked_head", lambda *_: "")
     return tracker
 
 
@@ -127,7 +131,7 @@ def test_a_bead_whose_create_was_refused_is_made_at_the_next_dispatch(root, bd, 
             return False, "Error: the tracker is full"
         return bd(args)
 
-    monkeypatch.setattr(todo, "tracker", lambda project: refusing)
+    monkeypatch.setattr(sync, "tracker", lambda project: refusing)
     dispatch(root, "A")
     assert "Bead" not in fields(root, "b")
     assert fields(root)["Stage"] == "BUILD" and beads(bd)[fields(root)["Bead"]]["assignee"]
@@ -135,7 +139,7 @@ def test_a_bead_whose_create_was_refused_is_made_at_the_next_dispatch(root, bd, 
         "todo: warning: B: bead step 'create' did not happen: Error: the tracker is full",
         "todo: warning: B: bead step 'depend' did not happen: B records no Bead; retried at the next dispatch"]
 
-    monkeypatch.setattr(todo, "tracker", lambda project: bd)
+    monkeypatch.setattr(sync, "tracker", lambda project: bd)
     edit(ticket(root), 'Stage: "BUILD"', 'Stage: "COMPLETE"')
     dispatch(root, "B")
     a, b = (beads(bd)[fields(root, name)["Bead"]] for name in ("a", "b"))
@@ -200,16 +204,16 @@ def four_tickets(root, bd):
     dag.write_text(dag.read_text().replace("| B | - |\n", "".join(
         f"| {name} | .agent-local/tickets/{name.lower()}.md |\n" for name in ("N", "HELD", "BARE", "DONE"))))
     source = ticket(root).read_text()
-    epic = todo.projection().epic(bd, DAG, "example").bead
+    epic = beads_steps.epic(bd, DAG, "example").bead
     made = {}
     for name, stage in (("N", "NEW"), ("HELD", "BUILD"), ("BARE", "BUILD"), ("DONE", "COMPLETE")):
         text = source.replace("id: A", f"id: {name}").replace("Stage: NEW", f"Stage: {stage}")
         if name in ("HELD", "DONE"):
-            made[name] = todo.projection().ticket(bd, epic, f".agent-local/tickets/{name.lower()}.md", name).bead
-            assert todo.projection().claim(bd, made[name]).happened
+            made[name] = beads_steps.ticket(bd, epic, f".agent-local/tickets/{name.lower()}.md", name).bead
+            assert beads_steps.claim(bd, made[name]).happened
             text = text.replace(f"Stage: {stage}", f"Stage: {stage}\nBead: {made[name]}")
         ticket(root, name.lower()).write_text(text)
-    assert todo.projection().close(bd, made["DONE"], "landed").happened
+    assert beads_steps.close(bd, made["DONE"], "landed").happened
     return made
 
 
@@ -226,7 +230,13 @@ def test_status_warns_of_a_dispatched_ticket_with_no_bead(root, bd):
 
 
 def test_status_touches_the_bead_of_each_ticket_in_flight(root, bd, capsys):
+    # red-first: exempt preservation re-pin - same assertions as before, taken after the settle
+    # the ticket adds, which passes on the old stub by design.
     made = four_tickets(root, bd)
+    # A settle gives a bead to every live ticket that names none: BARE is taken out of the plan's rows
+    # so the fixture keeps a drive of beads that agree. The first settle also gives N its bead.
+    edit(root / hand_built.DAG, "| BARE | .agent-local/tickets/bare.md |\n", "")
+    todo.settle_beads(drive(root))
     before = beads(bd)
     bd.pass_time(hours=30)
     facts = drive(root)
@@ -236,7 +246,6 @@ def test_status_touches_the_bead_of_each_ticket_in_flight(root, bd, capsys):
     assert {name for name in before if after[name] != before[name]} == {made["HELD"]}
     held = after[made["HELD"]]
     assert held["updated_at"] == bd.now.isoformat() and (held["status"], held["assignee"]) == ("in_progress", "tester")
-    # BARE has no bead to touch; status says so on stdout, once, and the touch adds nothing.
     assert capsys.readouterr().err == ""
 
 
@@ -269,24 +278,146 @@ def test_status_closes_the_bead_of_a_landed_ticket_whose_close_did_not_happen(ro
     assert capsys.readouterr().err == ""
 
 
-def test_status_closes_a_finished_plans_epic_unless_it_waits_for_its_pull_request(root, bd, capsys):
+def test_status_closes_a_finished_plans_epic_unless_it_waits_for_its_pull_request(root, bd, capsys, monkeypatch):
     epic = land_all(root, bd, "A", "B")["id"]
     # Open again with nothing to wait for (its close taken back by hand): status closes it.
-    assert todo.projection().reopen(bd, epic).happened
+    assert beads_steps.reopen(bd, epic).happened
     todo.settle_beads(drive(root))
     assert (beads(bd)[epic]["status"], beads(bd)[epic]["close_reason"]) == ("closed", "every ticket landed")
     # Opened again for its pull request: the merge is what closes it, so status leaves it open.
     todo.link(root / hand_built.DAG, "7")
     before = beads(bd)
+    monkeypatch.setattr(sync, "pull_merged", lambda *_: False)
     todo.settle_beads(drive(root))
     assert beads(bd) == before and before[epic]["status"] == "open" and capsys.readouterr().err == ""
+    monkeypatch.setattr(sync, "pull_merged", lambda *_: None)
+    todo.settle_beads(drive(root))
+    assert beads(bd) == before and "could not verify PR #7" in capsys.readouterr().err
+    monkeypatch.setattr(sync, "pull_merged", lambda *_: True)
+    todo.settle_beads(drive(root))
+    assert (beads(bd)[epic]["status"], beads(bd)[epic]["close_reason"]) == ("closed", "PR #7 merged")
+
+
+def test_land_keeps_a_linked_epic_open_until_its_pull_merges(root, bd, monkeypatch):
+    epic = land_all(root, bd, "A")["id"]
+    todo.link(root / hand_built.DAG, "7")
+    left_as(root, "b", "COMPLETE", Landed="def on feature")
+    monkeypatch.setattr(sync, "pull_merged", lambda *_: False, raising=False)
+    todo.landed_bead(drive(root), "B")
+    assert beads(bd)[fields(root, "b")["Bead"]]["status"] == "closed"
+    assert beads(bd)[epic]["status"] == "open"
+    monkeypatch.setattr(sync, "pull_merged", lambda *_: True)
+    todo.landed_bead(drive(root), "B")
+    assert beads(bd)[epic]["close_reason"] == "PR #7 merged"
+
+
+def test_status_repairs_an_epic_closed_just_as_its_pull_was_linked(root, bd, monkeypatch):
+    epic = land_all(root, bd, "A", "B")
+    assert epic["status"] == "closed" and epic["close_reason"] == "every ticket landed"
+    assert beads_steps.link(bd, epic["id"], 7).happened
+    monkeypatch.setattr(sync, "pull_merged", lambda *_: False)
+
+    todo.settle_beads(drive(root))
+
+    assert beads(bd)[epic["id"]]["status"] == "open"
+
+
+def test_the_linked_head_is_for_work_that_had_landed_when_it_was_linked(root, bd, monkeypatch):
+    land_all(root, bd, "A", "B")
+    head = "b" * 40
+    digest = sync.landing_digest(drive(root).tickets)
+    monkeypatch.setattr(sync, "linked_head", lambda *_: f"{head}:{digest}")
+    todo.link(root / hand_built.DAG, "7")
+    checkpoints = []
+
+    def open_pull(facts, number, checkpoint):
+        checkpoints.append(checkpoint)
+        return False
+
+    monkeypatch.setattr(sync, "pull_merged", open_pull)
+    todo.settle_beads(drive(root))
+    edit(ticket(root, "b"), "abc on feature", "def on feature")
+    todo.settle_beads(drive(root))
+
+    assert checkpoints == [head, ""]
+
+
+def test_status_renews_the_held_lease_and_keeps_the_board_timestamp(root, bd, monkeypatch):
+    dispatch(root)
+    bead = fields(root)["Bead"]
+    asked = []
+
+    def watched(args):
+        asked.append(args)
+        return bd(args)
+
+    monkeypatch.setattr(sync, "tracker", lambda _: watched)
+    facts = drive(root)
+    facts.now = hand_built.NOW
+    todo.settle_beads(facts)
+    assert [call for call in asked if call[0] == "heartbeat"] == [["heartbeat", bead]]
+    assert beads(bd)[bead]["metadata"]["todo_touched"] == hand_built.NOW
+
+
+def test_status_leaves_another_actors_lease_and_run_record_alone(root, bd, monkeypatch, capsys):
+    dispatch(root)
+    bead = fields(root)["Bead"]
+    bd.beads[bead]["assignee"] = "other-worker"
+    before = beads(bd)[bead]
+    monkeypatch.setattr(sync, "session_env", lambda: ("codex", "new-session"))
+
+    todo.settle_beads(drive(root))
+
+    assert beads(bd)[bead] == before
+    assert "already claimed by other-worker" in capsys.readouterr().err
+
+
+A_SHA = "a" * 40
+B_SHA = "b" * 40
+
+
+@pytest.mark.parametrize(("state", "branch", "head", "tip", "closed"), [
+    ("OPEN", "feature", A_SHA, A_SHA, False),
+    ("CLOSED", "feature", A_SHA, A_SHA, False),
+    ("MERGED", "other", A_SHA, A_SHA, False),
+    ("MERGED", "feature", B_SHA, A_SHA, False),
+    ("MERGED", "feature", A_SHA, A_SHA, True),
+    ("MERGED", "feature", A_SHA, "", True),
+    ("MERGED", "feature", B_SHA, "", False),
+])
+def test_the_merge_check_uses_origin_and_checks_the_feature_head(root, monkeypatch, state, branch, head, tip, closed):
+    left_as(root, "a", "COMPLETE", Landed=f"{A_SHA} on feature")
+    facts = drive(root)
+
+    def git(cwd, *args, **kwargs):
+        assert cwd == facts.primary
+        if args == ("remote", "get-url", "origin"):
+            return "git@github-second:owner/project.git\n"
+        if args == ("merge-base", A_SHA, B_SHA):
+            return ""
+        assert args == ("rev-parse", "--verify", "refs/heads/feature")
+        return tip
+
+    def gh(argv, **kwargs):
+        assert kwargs["cwd"] == facts.primary and kwargs["timeout"] == 5
+        if argv == ["ssh", "-G", "github-second"]:
+            return subprocess.CompletedProcess(argv, 0, "host github-second\nhostname github.com\n")
+        assert argv == ["gh", "pr", "view", "7", "--repo", "github.com/owner/project", "--json",
+                        "state,headRefName,headRefOid"]
+        return subprocess.CompletedProcess(argv, 0, json.dumps({"state": state, "headRefName": branch, "headRefOid": head}))
+
+    monkeypatch.setattr(sync.drive_ops, "run", git)
+    monkeypatch.setattr(subprocess, "run", gh)
+    assert sync.pull_merged(facts, "7") is closed
+    if state == "MERGED" and branch == "feature" and not tip:
+        assert sync.pull_merged(facts, "7", head)
 
 
 def test_status_takes_the_claim_again_on_a_ticket_in_flight_that_no_one_holds(root, bd, capsys):
     edit(ticket(root, "b"), "Depends-On: []", "Depends-On: [A]")
     dispatch(root, "A")
     a, b = (fields(root, name)["Bead"] for name in ("a", "b"))
-    assert todo.projection().release(bd, a).happened  # the claim dispatch made is gone from the tracker
+    assert beads_steps.release(bd, a).happened  # the claim dispatch made is gone from the tracker
     todo.settle_beads(drive(root))
     held = beads(bd)
     assert (held[a]["status"], held[a]["assignee"]) == ("in_progress", "tester")
@@ -310,15 +441,20 @@ def test_status_lets_go_of_a_failed_or_blocked_tickets_bead_and_says_why_on_it(r
     assert blocked["notes"] == "BLOCKED: needs a decision UNBLOCK-CHECK test -f decided"
     # A new claim on the failed task is someone's retry: the marker is its last word already, so the
     # next status leaves the claim and writes no second note.
-    assert todo.projection().claim(bd, a).happened
+    assert beads_steps.claim(bd, a).happened
     before = beads(bd)
     todo.settle_beads(drive(root))
     assert beads(bd) == before and capsys.readouterr().err == ""
 
 
 def test_status_changes_no_bead_that_agrees_with_its_ticket(root, bd, monkeypatch, capsys):
+    # red-first: exempt preservation re-pin - the settle-first snapshot holds on the old stub too;
+    # what it pins is that the new settle does no write once the tracker agrees.
     land_all(root, bd, "B")
     record(root, "STAGE A: FAILED the builder halted")
+    # The first settle writes what the beads still owed the plan; the snapshot is taken after it.
+    todo.settle_beads(drive(root))
+    assert capsys.readouterr().err == ""
     before = beads(bd)
     asked: list[list[str]] = []
 
@@ -326,10 +462,11 @@ def test_status_changes_no_bead_that_agrees_with_its_ticket(root, bd, monkeypatc
         asked.append(args)
         return bd(args)
 
-    monkeypatch.setattr(todo, "tracker", lambda project: watched)
+    monkeypatch.setattr(sync, "tracker", lambda project: watched)
     todo.settle_beads(drive(root))
-    # One look at the plan's beads, and nothing to make up: A is let go with its note, B is closed.
-    assert beads(bd) == before and len(asked) == 1 and capsys.readouterr().err == ""
+    # A settle on a tracker that agrees asks only to read: A is let go with its note, B is closed.
+    assert beads(bd) == before and asked and all(call[:1] == ["list"] for call in asked)
+    assert capsys.readouterr().err == ""
 
 
 def test_status_says_nothing_of_a_finished_plan_whose_beads_a_prune_took(root, bd, capsys):
@@ -337,7 +474,7 @@ def test_status_says_nothing_of_a_finished_plan_whose_beads_a_prune_took(root, b
     epic = land_all(root, bd, "A", "B")["id"]
     # While the tracker still holds them, a close taken back is made again.
     a = fields(root)["Bead"]
-    assert todo.projection().reopen(bd, a).happened and todo.projection().reopen(bd, epic).happened
+    assert beads_steps.reopen(bd, a).happened and beads_steps.reopen(bd, epic).happened
     todo.settle_beads(drive(root))
     assert (beads(bd)[a]["status"], beads(bd)[epic]["status"]) == ("closed", "closed")
     bd.beads.clear()
@@ -354,7 +491,7 @@ def test_a_tracker_that_gives_no_answer_gets_one_warning_and_no_step(root, bd, m
         asked.append(args)
         return False, "bd gave no answer in 15 s"
 
-    monkeypatch.setattr(todo, "tracker", lambda project: silent)
+    monkeypatch.setattr(sync, "tracker", lambda project: silent)
     todo.settle_beads(drive(root))
     assert len(asked) == 1
     assert capsys.readouterr().err.splitlines() == [

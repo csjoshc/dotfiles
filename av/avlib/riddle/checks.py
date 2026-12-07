@@ -9,9 +9,31 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from avlib import core
 
-class Refused(ValueError):
-    """An act that changed nothing. str() of it is the sentence the owner or the agent reads."""
+# What a refusal is about: the kinds a caller branches on.
+INVALID = "invalid"  # what was sent or stored breaks a rule
+STALE = "stale"  # the file is not at the revision the caller read
+ANSWERED = "answered"  # the request named was answered before
+NEWER = "newer"  # the thoughts file was written by a newer av
+FOREIGN = "foreign"  # the thoughts file is not one av wrote
+MISSING = "missing"  # the note is not there
+SYSTEM = "system"  # the system under the act would not go on (an OSError, worded at the route)
+KINDS = (INVALID, STALE, ANSWERED, NEWER, FOREIGN, MISSING, SYSTEM)
+
+
+class Refused(core.Refused):
+    """An act that changed nothing. str() of it is the sentence the owner or the agent reads.
+
+    `kind` is what a caller branches on, so that nobody reads a sentence to tell two refusals apart.
+    """
+
+    def __init__(self, sentence: str, kind: str = INVALID) -> None:
+        if kind not in KINDS:  # the caller's mistake, which no route should answer as a refusal
+            raise TypeError(f"{kind!r} is not a kind of refusal")
+        # The kind rides in the one refusal body's extra fields, so a caller still branches on it.
+        super().__init__(sentence, kind=kind)
+        self.kind = kind
 
 
 def keys(given: Any, what: str, needs: tuple[str, ...], takes: tuple[str, ...] = ()) -> dict[str, Any]:
@@ -27,10 +49,15 @@ def keys(given: Any, what: str, needs: tuple[str, ...], takes: tuple[str, ...] =
     return given
 
 
-def text(value: Any, what: str) -> str:
-    """`value` is a string with something other than white space in it; it is returned unchanged."""
+def text(value: Any, what: str, longest: int | None = None) -> str:
+    """`value` is a string with something other than white space in it; it is returned unchanged.
+
+    With `longest`, it also has at most that many characters.
+    """
     if not isinstance(value, str) or not value.strip():
         raise Refused(f"{what} must be text")
+    if longest is not None and len(value) > longest:
+        raise Refused(f"{what} holds at most {longest} characters")
     return value
 
 

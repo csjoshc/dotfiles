@@ -201,6 +201,7 @@ class UpTests(DtCase):
         self.assertFalse(self.state.exists())
 
     # AC-13 (T-3)
+    @pytest.mark.slow
     def test_ask_on_pty_answer_y_applies(self):
         marker = self.base / "marker"
         self.set_manifest(appliable("a", marker, risk="ask"))
@@ -210,6 +211,7 @@ class UpTests(DtCase):
         self.assertEqual(self.states(), {"a": "ok"})
 
     # AC-14 (T-3)
+    @pytest.mark.slow
     def test_ask_on_pty_answer_n_skips(self):
         marker = self.base / "marker"
         self.set_manifest(component("z"), appliable("a", marker, risk="ask"))
@@ -231,6 +233,7 @@ class UpTests(DtCase):
         self.assertTrue(marker.exists())
 
     # AC-16 (T-3)
+    @pytest.mark.slow
     def test_apply_timeout_fails_up_and_keeps_the_ledger(self):
         self.set_manifest(component("z"), component("a", apply=sh("sleep 300"), apply_timeout=0.5))
         self.stamp("z")
@@ -285,6 +288,7 @@ class UpTests(DtCase):
         self.assertEqual(self.state.read_bytes(), before)
 
     # AC-20 (T-3)
+    @pytest.mark.slow
     def test_adopt_repo_prompts_then_rewrites(self):
         marker = self.base / "marker"
         before = self.mismatched_ledger(marker)
@@ -301,6 +305,7 @@ class UpTests(DtCase):
         self.assertTrue(marker.exists())
 
     # AC-21 (T-3)
+    @pytest.mark.slow
     def test_adopt_repo_refused_in_linked_worktree(self):
         marker = self.base / "marker"
         self.set_manifest(appliable("a", marker))

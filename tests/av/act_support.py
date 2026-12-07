@@ -1,6 +1,6 @@
 """What the act tests (tests/av/act/) share: a tracker in memory (Tracker, over fake_bd.py), a project whose task
 tracks a pull request, with gh and git as act reaches them (Repo), runs and acp in memory (Host), and acp itself
-over a fake agent per bead (Agents, _ACP). lifecycle_test.py, server_test.py and browser_test.py take Host, Agents
+over a fake agent per bead (Agents, _ACP). rounds/run_lifecycle_test.py, server_test.py and browser/board_test.py take Host, Agents
 and _ACP from here too.
 
 The fixtures that hand these to an act test are in tests/av/act/conftest.py.
@@ -8,17 +8,17 @@ The fixtures that hand these to an act test are in tests/av/act/conftest.py.
 
 import itertools
 import json
-import re
 import subprocess
 import sys
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from avlib import acp, act, board, passkey, pulls, runs, terminal
+from avlib import acp, act, board, passkey, procs, pulls, runs, views
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -29,6 +29,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"
 import make_fixtures
 
 NOW = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
+
+
+# The data the last refresh of each project's board read (`board.refresh`'s `seen`): what the board shows.
+_SEEN: dict[Path, dict] = {}
 
 
 class Tracker:
@@ -44,6 +48,9 @@ class Tracker:
         self.reads.append(args)
         return self.bd.answer(project, *args)
 
+    def saw(self, data: dict) -> None:
+        _SEEN[self.project] = data
+
     def refreshes(self) -> int:
         """How often the board was refreshed: each refresh asks what is ready, and nothing else does."""
         return self.reads.count(("ready", "--json"))
@@ -51,16 +58,21 @@ class Tracker:
     def run(self, project: Path, argv: list[str]) -> tuple[int, str]:
         self.calls.append((project, argv))
         status = self.bd.run(argv)
-        # A create prints the new bead's id, as bd does; any other call is said by its verb.
-        return status, self.says if status else self.bd.printed or f"did {argv[1]}"
+        # A create prints the new bead's id, as bd does; any other call is said by its verb. A refusal says what
+        # the test set, else what the tracker printed.
+        return status, (self.says or self.bd.printed) if status else self.bd.printed or f"did {argv[1]}"
+
+
+def shown_view(project: Path, bead: str) -> dict:
+    """The task as the board's client gets it (`views.task_view`), of what the last refresh read."""
+    data = _SEEN[project]
+    [issue] = [i for i in data["issues"] if i["id"] == bead]
+    return views.task_view(issue, data, "r")
 
 
 def shown(project: Path, bead: str) -> str:
-    """The state the project's board page gives a task, in its details."""
-    html = board.page_path(project).read_text()
-    detail = re.search(rf'<article class="orch-detail" id="b-{re.escape(bead)}".*?</article>', html, re.S)
-    assert detail is not None
-    return re.findall(r'data-state="([a-z_]+)"', detail[0])[0]
+    """The state the board gives a task."""
+    return shown_view(project, bead)["state"]
 
 
 HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
@@ -71,7 +83,7 @@ FORWARDED = f"The checkout at %s was fast-forwarded to {COMMIT}."
 
 class Repo:
     """A project whose tracker holds one task tracking pull 7, with gh and git as act reaches them: the
-    read of a pull (pulls._view) and the runner (act.press._run). `calls` is every call the runner got, as
+    read of a pull (pulls._view) and the runner (act.press.call). `calls` is every call the runner got, as
     (project, argv, timeout); `reads` the numbers gh was asked to show. A test changes `pull`, or what
     a call of `outcomes` answers: an (exit status, printed) pair, or an exception to raise. The owner's
     passkey is the fixtures' test key, registered for the passkey window's origin; `confirmed` stands for
@@ -104,6 +116,8 @@ class Repo:
             "rev-parse": (0, f"{COMMIT}\n"),
         }
         self.calls: list[tuple[Path, list[str], float]] = []
+        self.managed: list[tuple[Path, str, str | None, str | None, str | None]] = []
+        self._merge_at = 0
         self.reads: list[int] = []
         # What gh lists of the repo's pulls, for the board: `lists` counts how often it was asked.
         self.listed = "OPEN"
@@ -146,13 +160,32 @@ class Repo:
         assert isinstance(outcome, tuple)
         return outcome
 
+    def managed_merge(self, project: Path, pr: str, base: str | None = None, head: str | None = None,
+                      repo: str | None = None) -> SimpleNamespace:
+        """The shared managed merge (lib/tools/managed_merge.py) as this double stands it in:
+        `outcomes["merge"]` answers as its gh call did - (status, printed), or the exception that call
+        raised, said as the engine says it. The engine's own git/gh sequence is its tests' subject."""
+        self.managed.append((project, pr, base, head, repo))
+        self._merge_at = len(self.calls)
+        outcome = self.outcomes["merge"]
+        if isinstance(outcome, subprocess.TimeoutExpired):
+            return SimpleNamespace(merged=False, said=f"gh did not answer within 180 seconds: it is not known "
+                                     f"whether pull request #{pr} merged. Check it before trying again")
+        if isinstance(outcome, OSError):
+            return SimpleNamespace(merged=False, said=f"gh could not be started: {outcome.strerror or outcome}")
+        assert isinstance(outcome, tuple)
+        status, said = outcome
+        if status == 0:
+            return SimpleNamespace(merged=True, said=said.strip())
+        return SimpleNamespace(merged=False, said=said.strip()[:500] or f"gh exited {status}")
+
     def merges(self) -> list[list[str]]:
-        return [argv for _, argv, _ in self.calls if argv[0] == "gh"]
+        return [["gh", "pr", "merge", pr, "--merge", "--match-head-commit", head or ""]
+                for _, pr, _, head, _ in self.managed]
 
     def after(self) -> list[tuple[Path, list[str], float]]:
         """The calls that followed the merge call."""
-        last = max(i for i, (_, argv, _) in enumerate(self.calls) if argv[0] == "gh")
-        return self.calls[last + 1 :]
+        return self.calls[self._merge_at:]
 
 
 def kept_pulls(repo: Repo, state: str = "open") -> Path:
@@ -188,7 +221,7 @@ class Host:
     failed. A test sets `broken` (no worktree can be made, with why), `fails` (the next start fails, with
     why), `resumable` (whether a harness continues a session) and `lost` (sessions the agent no longer
     has); `dirty` lists, by worktree, the files not committed there; `pulls` what gh lists; `ran` every
-    call act.press._run got. A merge's calls are answered as GitHub and origin would: gh's merge call merges the
+    call act.press.call got. A merge's calls are answered as GitHub and origin would: gh's merge call merges the
     pull it names, and a push delete removes the branch from `origin`. `stuck` lists the tabs that will not
     close, `outliving` the pids of agents whose process outlives their stop."""
 
@@ -209,31 +242,32 @@ class Host:
         self.ran: list[list[str]] = []
         self.stuck: set[str] = set()
         self.outliving: set[int] = set()
+        self.merge_refused = ""
+        self.merge_timeout = False
         self._sessions = itertools.count(1)
-        # The processes whose working directory is in a worktree (worktree -> [(name, pid)]), and every rex call
-        # made: Copy attach command opens no terminal tab.
+        # The processes whose working directory is in a worktree (worktree -> [(name, pid)]).
         self.users: dict[str, list[tuple[str, int]]] = {}
-        self.rex: list[tuple[str, ...]] = []
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        # contract: av/avlib/runs.py, _run(cwd, argv, timeout) -> (exit status, printed): its bd calls.
-        monkeypatch.setattr(runs, "_run", lambda cwd, argv, timeout: (self.bd.run(argv), ""))
         for name in ("make", "restore", "teardown"):
             monkeypatch.setattr(runs, name, getattr(self, name))
         for name in ("start", "stop", "resume", "send", "release", "holds", "statuses", "offers"):
             monkeypatch.setattr(acp, name, getattr(self, name))
-        monkeypatch.setattr(terminal, "_rex", self.rex_call)
         monkeypatch.setattr(acp, "HARNESSES", self.rows)
-        monkeypatch.setattr(act.press, "_run", self.run)
-        monkeypatch.setattr(act.lifecycle, "_uncommitted", lambda worktree: list(self.dirty.get(str(worktree), [])))
-        # contract: av/avlib/act/lifecycle.py, _on_origin(project, branch) -> bool: whether origin holds the branch.
-        monkeypatch.setattr(act.lifecycle, "_on_origin", lambda project, branch: branch in self.origin)
+        monkeypatch.setattr(act.press, "call", self.run)
+        monkeypatch.setattr(act.teardown, "kept_files", lambda worktree: list(self.dirty.get(str(worktree), [])))
+        # contract: av/avlib/act/cancelling.py, on_origin(project, branch) -> bool: whether origin holds the branch.
+        monkeypatch.setattr(act.cancelling, "on_origin", lambda project, branch: branch in self.origin)
         # contract: av/avlib/act/landing.py, _outlives(pid) -> bool: whether a process of the group the stopped agent led is there.
         monkeypatch.setattr(act.landing, "_outlives", lambda pid: pid in self.outliving)
-        # contract: av/avlib/act/lifecycle.py, _using(worktree) -> [(name, pid)] | str: the processes whose cwd is in the worktree.
-        monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: list(self.users.get(str(worktree), [])))
+        # contract: lib/tools/managed_merge.py, merge(project, pr, base, head, repo) -> Result.
+        monkeypatch.setattr(act.landing.managed_merge, "merge", self.managed_merge)
+        # contract: av/avlib/procs.py, users(worktree) -> [(name, pid)] | str: the processes whose cwd is in the worktree.
+        monkeypatch.setattr(procs, "users", lambda worktree: list(self.users.get(str(worktree), [])))
         monkeypatch.setattr(pulls, "_gh", lambda project: json.dumps(self.pulls))
         monkeypatch.setattr(pulls, "KEEP", 0.0)
+        # The continue is off for every test but the ones that raise its cap back (autocontinue_test.py).
+        monkeypatch.setattr(act.autocontinue, "AUTO_CONTINUES", 0)
 
     # runs
 
@@ -256,22 +290,22 @@ class Host:
         self.branches.add(run.branch)
         return run
 
-    def teardown(self, project: Path, run: runs.Run, delete_branch: bool) -> runs.Teardown:
+    def teardown(self, project: Path, run: runs.Run, delete_branch: bool, own: str | None = None) -> runs.Teardown:
         kept = tuple(self.dirty.get(run.worktree, []))
         if kept:
             return runs.Teardown(False, False, kept, f"The worktree at {run.worktree} was kept: it holds files that are not committed: {', '.join(kept)}.")
         Path(run.worktree).rmdir()
         del self.worktrees[run.worktree]
-        if delete_branch:
+        # As runs.teardown: the one branch deleted is the one `own` vouches for, the task's own when it names none.
+        if delete_branch and run.branch == (own or f"task/{Path(run.worktree).name}"):
             self.branches.discard(run.branch)
             return runs.Teardown(True, True, (), f"The worktree at {run.worktree} was removed and its branch {run.branch} deleted.")
         return runs.Teardown(True, False, (), f"The worktree at {run.worktree} was removed; its branch {run.branch} was kept.")
 
     # acp
 
-    def start(self, project: Path, bead: str, worktree: Path, brief: str, harness: str, trust: bool = False,
-              on_change: Callable[[str], None] | None = None,
-              on_alive: Callable[[str], None] | None = None) -> str | acp.Refusal:
+    def start(self, spec: acp.AgentSpec, brief: str, trust: bool = False) -> str | acp.Refusal:
+        bead, harness, worktree = spec.bead, spec.harness, spec.worktree
         if self.rows[harness].offer and not trust:
             return acp.Refusal(f"{harness} does not trust it yet")
         if self.fails:
@@ -280,19 +314,18 @@ class Host:
         self.failed.pop(bead, None)
         session = f"s-{next(self._sessions)}"
         self.agents[session] = {"bead": bead, "harness": harness, "worktree": str(worktree), "texts": [brief], "trust": trust,
-                                "alive": on_alive}
+                                "alive": spec.callbacks.on_alive}
         return session
 
-    def resume(self, project: Path, bead: str, worktree: Path, session: str, harness: str, text: str = "",
-               on_change: Callable[[str], None] | None = None,
-               on_alive: Callable[[str], None] | None = None) -> tuple[str, str] | acp.Refusal:
+    def resume(self, spec: acp.AgentSpec, session: str, text: str = "") -> tuple[str, str] | acp.Refusal:
+        bead, harness, worktree = spec.bead, spec.harness, spec.worktree
         if not self.resumable:
-            return acp.Refusal(f"{harness} cannot continue a conversation: Resume starts a fresh agent")
+            return acp.Refusal(f"{harness} cannot continue a conversation: Resume starts a fresh agent", gone=True)
         if session in self.lost:
             self.failed[bead] = "Session not found"
-            return acp.Refusal("Session not found")
+            return acp.Refusal("Session not found", gone=True)
         self.agents[session] = {"bead": bead, "harness": harness, "worktree": str(worktree), "texts": [text], "resumed": True,
-                                "alive": on_alive}
+                                "alive": spec.callbacks.on_alive}
         return session, "load"
 
     def stop(self, session: str) -> acp.Refusal | None:
@@ -329,11 +362,21 @@ class Host:
         [found] = [dict(a, session=s) for s, a in self.agents.items() if a["bead"] == bead]
         return found
 
-    def rex_call(self, *args: str) -> terminal.Refusal:
-        self.rex.append(args)
-        return terminal.Refusal("no rex in tests")
+    def managed_merge(self, project: Path, pr: str, base: str | None = None, head: str | None = None,
+                      repo: str | None = None) -> SimpleNamespace:
+        """The shared managed merge as this host stands it in: gh's merge call, recorded in `ran`."""
+        self.ran.append(["gh", "pr", "merge", pr, "--merge", "--match-head-commit", head or ""])
+        if self.merge_timeout:
+            return SimpleNamespace(merged=False, said=f"gh did not answer within 180 seconds: it is not known "
+                                     f"whether pull request #{pr} merged. Check it before trying again")
+        if self.merge_refused:
+            return SimpleNamespace(merged=False, said=self.merge_refused.strip())
+        for pull in self.pulls:
+            if pull["number"] == int(pr):
+                pull["state"] = "MERGED"
+        return SimpleNamespace(merged=True, said=f"Merged pull request #{pr}")
 
-    # gh and git, as act.press._run reaches them
+    # gh and git, as act.press.call reaches them
 
     def run(self, cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
         self.ran.append(argv)
@@ -342,6 +385,8 @@ class Host:
                 if pull["number"] == int(argv[3]):
                     pull["state"] = "CLOSED"
             return 0, f"Closed pull request #{argv[3]}\n"
+        if argv[:3] == ["git", "fetch", "--porcelain"]:
+            return 0, f"* {'0' * 40} {HEAD} FETCH_HEAD\n"
         if argv[:3] == ["git", "diff", "--stat"]:
             return 0, " lib/thing.py | 4 ++--\n 1 file changed\n"
         return self._merging(argv)
@@ -357,9 +402,11 @@ class Host:
                     pull["state"] = "MERGED"
             return 0, f"Merged pull request #{argv[3]}\n"
         if argv[:2] == ["git", "push"] and argv[3:5] == ["origin", "--delete"]:
-            if argv[5] not in self.origin:
-                return 1, f"error: unable to delete '{argv[5]}': remote ref does not exist\n"
-            self.origin.discard(argv[5])
+            # The delete names the branch's full ref. Of one origin does not hold, the lease says what it says of one that moved.
+            branch = argv[5].removeprefix("refs/heads/")
+            if branch not in self.origin:
+                return 1, f" ! [rejected]        {argv[5]} (stale info)\n"
+            self.origin.discard(branch)
             return 0, ""
         if argv[:3] == ["git", "worktree", "list"]:
             return 128, "fatal: not a git repository\n"
@@ -375,6 +422,14 @@ def opened(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch) -> str
     owner's passkey is registered. Answers the bead."""
     bead = tracker.bd.create("one task")
     assert act.step(tracker.project, "start", bead).done
+    publish_pull(host, bead, monkeypatch)
+    ticket = passkey.challenge("register")["publicKey"]["challenge"]
+    assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
+    return bead
+
+
+def publish_pull(host: Host, bead: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Simulate the agent pushing its task branch and opening pull 7."""
     host.origin.add(f"task/{bead}")
     host.pulls.append({"number": 7, "state": "OPEN", "isDraft": False, "url": URL, "title": "t", "headRefName": f"task/{bead}"})
 
@@ -383,9 +438,6 @@ def opened(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch) -> str
         return json.dumps(pull | {"mergeable": "MERGEABLE", "baseRefName": "main", "headRefOid": HEAD})
 
     monkeypatch.setattr(pulls, "_view", view)
-    ticket = passkey.challenge("register")["publicKey"]["challenge"]
-    assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
-    return bead
 
 
 def owners_passkey(head: str = HEAD, answer: object = "owner") -> str:

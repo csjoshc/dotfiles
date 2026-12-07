@@ -1,8 +1,7 @@
 """~/.gitconfig and the repo's git hooks: a real local file with a managed block, never a link into the repo.
 
-The cases run utils/lib/git_setup.sh in bash against a throwaway REPO and HOME with a stub gh and pre-commit;
-a bootstrap.sh run and a dt hooks run check that only dt hooks calls it.
-"""
+The cases run in bash against a throwaway REPO and HOME with a stub gh and pre-commit;
+a bootstrap.sh run and a dt hooks run check that only dt hooks calls lib/shell/git_setup.sh."""  # link-ok: base package owns the shared shell library
 
 import os
 import re
@@ -15,7 +14,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 TRACKED = REPO / "git/gitconfig"
 # bootstrap.sh's own shell options, so a function fails here the way it would fail there.
-SETUP = 'set -euo pipefail; . "$LIB/common.sh"; . "$LIB/git_setup.sh"; '
+SETUP = 'set -euo pipefail; . "$LIB/common.sh"; . "$LIB/git_setup.sh"; '  # link-ok: base package owns the shared shell library
 HOOK_TYPES = "--hook-type pre-commit --hook-type pre-push --hook-type post-merge --hook-type post-rewrite"
 
 # What a fresh home gets from the tracked file.
@@ -64,7 +63,7 @@ def has_line(pattern: str, out: str) -> bool:
 
 
 class GitSetup:
-    """utils/lib/git_setup.sh with REPO (a copy of git/gitconfig), HOME and a stub gh and pre-commit under `root`."""
+    """lib/shell/git_setup.sh with REPO (a copy of git/gitconfig), HOME and a stub gh and pre-commit under `root`."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
@@ -85,7 +84,9 @@ class GitSetup:
     def run(self, function: str = "git_global_setup", dry: bool = False) -> str:
         """Runs one function and returns its output, stdout and stderr interleaved."""
         env = {**os.environ, "HOME": str(self.home), "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
-               "LIB": str(REPO / "utils" / "lib"), "REPO": str(self.repo), "DRY": str(int(dry)), "STAMP": "20261104-000000"}
+               "LIB": str(REPO / "lib" / "shell"), "REPO": str(self.repo), "DRY": str(int(dry)),
+               "GITCONFIG_SRC": str(self.repo / "git/gitconfig"), "GH_GUARD_SRC": str(self.repo / "git/gh-guard.sh"),
+               "STAMP": "20261104-000000"}
         result = subprocess.run(["bash", "-c", SETUP + function], env=env, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
         assert result.returncode == 0, result.stdout
@@ -114,6 +115,7 @@ def test_dry_run_writes_nothing_but_says_what_it_would(git_setup):
     assert has_line(rf"^write .*{re.escape(str(h))}/\.gitconfig", out), out
 
 
+@pytest.mark.slow
 def test_a_fresh_home_gets_a_real_file_that_includes_the_tracked_config(git_setup):
     h = git_setup.home
     git_setup.run()
@@ -127,6 +129,7 @@ def test_a_fresh_home_gets_a_real_file_that_includes_the_tracked_config(git_setu
     assert git_config(h, "--get", "core.pager") == "less", "a local preference overrides shared defaults"
 
 
+@pytest.mark.slow
 def test_global_writes_land_in_the_home_file_and_survive_a_rerun(git_setup):
     h = git_setup.home
     before = git_setup.tracked.read_text()
@@ -141,6 +144,7 @@ def test_global_writes_land_in_the_home_file_and_survive_a_rerun(git_setup):
     assert "leak@example.test" in (h / ".gitconfig").read_text()
 
 
+@pytest.mark.slow
 def test_a_key_turns_signing_on_and_points_at_the_home_dir(git_setup):
     h = git_setup.home
     (h / ".ssh").mkdir()
@@ -150,6 +154,7 @@ def test_a_key_turns_signing_on_and_points_at_the_home_dir(git_setup):
     assert git_config(h, "--get", "user.signingkey") == f"{h}/.ssh/id_ed25519.pub"
 
 
+@pytest.mark.slow
 def test_an_existing_file_is_backed_up_and_its_settings_kept(git_setup):
     h = git_setup.home
     (h / ".gitconfig").write_text("[user]\n\tname = Keep Me\n")
@@ -158,6 +163,7 @@ def test_an_existing_file_is_backed_up_and_its_settings_kept(git_setup):
     assert git_config(h, "--get", "user.name") == "Keep Me"
 
 
+@pytest.mark.slow
 def test_a_link_into_another_checkout_is_never_written_through(git_setup):
     h = git_setup.home
     old = h / "bootstrap/git/gitconfig"
@@ -171,6 +177,7 @@ def test_a_link_into_another_checkout_is_never_written_through(git_setup):
     assert git_setup.tracked.read_text() == before
 
 
+@pytest.mark.slow
 def test_a_link_to_anywhere_else_is_never_written_through(git_setup):
     elsewhere = git_setup.root / "elsewhere"
     elsewhere.touch()
@@ -180,6 +187,7 @@ def test_a_link_to_anywhere_else_is_never_written_through(git_setup):
     assert elsewhere.read_text() == ""
 
 
+@pytest.mark.slow
 def test_a_link_into_this_repo_becomes_a_real_file_and_the_tracked_file_is_untouched(git_setup):
     dst = git_setup.home / ".gitconfig"
     dst.symlink_to(git_setup.tracked)
@@ -191,6 +199,7 @@ def test_a_link_into_this_repo_becomes_a_real_file_and_the_tracked_file_is_untou
     assert git_setup.tracked.read_bytes() == before
 
 
+@pytest.mark.slow
 def test_only_a_git_checkout_gets_every_hook_type_and_a_dry_run_none(git_setup):
     repo = git_setup.repo
     # An exported tree has the files but no .git, and gets no hooks.
@@ -204,6 +213,7 @@ def test_only_a_git_checkout_gets_every_hook_type_and_a_dry_run_none(git_setup):
     assert git_setup.hooks() == [f"{repo} install {HOOK_TYPES}"]
 
 
+@pytest.mark.slow
 def test_dt_hooks_installs_the_hooks_in_this_checkout(sandbox):
     # One dry run through dt; the full run installs none (test_a_full_run_...), the library tests a real install.
     h = sandbox.home("hooks")
@@ -211,6 +221,7 @@ def test_dt_hooks_installs_the_hooks_in_this_checkout(sandbox):
     assert has_line(rf"^hook +pre-commit install in {re.escape(str(sandbox.repo))}$", out), out
 
 
+@pytest.mark.slow
 def test_the_global_ignore_keeps_planning_dirs_out_of_every_repo(tmp_path):
     # red-first: exempt characterization of git/ignore, which a full run used to reach.
     proj = tmp_path / "proj"
@@ -221,11 +232,12 @@ def test_the_global_ignore_keeps_planning_dirs_out_of_every_repo(tmp_path):
     assert ignored == {**dict.fromkeys(PLANNING_PATHS, True), "src/plan.md": False}
 
 
+@pytest.mark.slow
 def test_the_base_phase_writes_the_managed_gitconfig_and_links_the_global_ignore(phase):
-    # red-first: exempt characterization of the install's calls into utils/lib/git_setup.sh and links.sh.
+    # red-first: exempt characterization of the install's calls into lib/shell/git_setup.sh and links.sh.
     # The "no ~/.gitconfig.local" notice and the absence of hooks without the flag are bootstrap.sh's own
     # lines, asserted on the full run in fix_links_test.py.
-    box = phase("git/gitconfig", "git/ignore", libs=("utils/lib/common.sh", "utils/lib/git_setup.sh", "utils/lib/links.sh"))
+    box = phase("git/gitconfig", "git/ignore", libs=("lib/shell/common.sh", "lib/shell/git_setup.sh", "utils/lib/links.sh"))
     h = box.home
     ignore = h / ".config/git/ignore"
     ignore.parent.mkdir(parents=True)
@@ -242,6 +254,7 @@ def test_the_base_phase_writes_the_managed_gitconfig_and_links_the_global_ignore
     assert list(ignore.parent.glob("ignore.pre-bootstrap.*")), "the old ignore file is backed up"
 
 
+@pytest.mark.slow
 def test_the_identity_is_never_guessed():
     assert file_config(TRACKED, "user.useConfigOnly") == "true"
     assert file_config(REPO / "git/gitconfig.local.example", "user.email") == "", "the example sets nothing"

@@ -28,12 +28,13 @@ dt setup [-h] [--dry-run] [--wezterm] [--rex] [--orca] [--local-llm] [--no-sync]
 Rerun the full WSL setup (bootstrap-wsl.sh), then record it in the ledger.
 
 ```text
-dt setup [-h] [--dry-run] [--no-packages] [--no-sync] [--agent-hooks] [--local-llm]
+dt setup [-h] [--dry-run] [--rex] [--no-packages] [--no-sync] [--agent-hooks] [--local-llm]
 ```
 
 | Flag | Argument | Meaning |
 |---|---|---|
 | `--dry-run` |  | preview every step; change nothing |
+| `--rex` |  | set up the Rex frontend (opt-in) |
 | `--no-packages` |  | skip apt and tool installs |
 | `--no-sync` |  | skip the skill and MCP sync phase |
 | `--agent-hooks` |  | also apply the agent notify hooks |
@@ -44,11 +45,12 @@ dt setup [-h] [--dry-run] [--no-packages] [--no-sync] [--agent-hooks] [--local-l
 Rerun the full native Linux setup (bootstrap-linux.sh), then record it in the ledger.
 
 ```text
-dt setup [-h] [--dry-run] [--no-packages] [--no-sync]
+dt setup [-h] [--dry-run] [--rex] [--no-packages] [--no-sync]
 ```
 
 | Flag | Argument | Meaning |
 |---|---|---|
 | `--dry-run` |  | preview every step; change nothing |
+| `--rex` |  | set up the Rex frontend (opt-in) |
 | `--no-packages` |  | skip apt and tool installs |
 | `--no-sync` |  | skip the skill and MCP sync phase |

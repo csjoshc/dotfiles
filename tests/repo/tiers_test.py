@@ -9,6 +9,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
 # test name: (the call it makes, how the failure names it)
 SPAWNS = {
@@ -23,8 +25,8 @@ SPAWNS = {
 def run_pytest(tree: Path, files: dict[str, str]) -> subprocess.CompletedProcess[str]:
     for name in ("pyproject.toml", "conftest.py"):
         shutil.copy2(REPO / name, tree / name)
-    (tree / "tests").mkdir(exist_ok=True)
-    shutil.copy2(REPO / "tests/caller_env.txt", tree / "tests/caller_env.txt")  # conftest.py reads it
+    (tree / "lib").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(REPO / "lib/caller_env.txt", tree / "lib/caller_env.txt")  # conftest.py reads it
     for rel, text in files.items():
         (tree / rel).parent.mkdir(parents=True, exist_ok=True)
         (tree / rel).write_text(f"import os\nimport subprocess\n\nimport pytest\n\n\n{text}")
@@ -33,6 +35,7 @@ def run_pytest(tree: Path, files: dict[str, str]) -> subprocess.CompletedProcess
                           env={**os.environ, "COLUMNS": "300"})
 
 
+@pytest.mark.slow  # runs pytest over a temp tree per case (4.4 s); the full suite keeps it
 def test_a_pure_test_that_starts_a_process_fails_naming_the_marker(tmp_path: Path):
     tests = "".join(f"@pytest.mark.pure\ndef test_{name}():\n    {call}\n\n\n" for name, (call, _) in SPAWNS.items())
     result = run_pytest(tmp_path, {"tests/spawn_test.py": tests, "harness/tests/test_spawn.py": tests})
@@ -44,6 +47,7 @@ def test_a_pure_test_that_starts_a_process_fails_naming_the_marker(tmp_path: Pat
                    "drop the pure marker or keep the test in-process" in out, out
 
 
+@pytest.mark.slow
 def test_only_pure_tests_are_guarded(tmp_path: Path):
     tests = ("def test_unmarked_starts_a_process():\n    subprocess.run(['true'], check=True)\n\n\n"
              "@pytest.mark.pure\ndef test_pure_starts_nothing():\n    assert os.getcwd()\n")

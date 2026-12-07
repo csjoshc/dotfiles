@@ -17,6 +17,8 @@ Give each ticket a hyphenated id (`T-1`, `IG-1`): `todo.py` refuses a commit mes
   A builder that finds the file missing stops and returns the ticket; `todo.py stats` counts those as `files-halts`, and they were 8 of the first 9 halts.
   A covering test the ticket must keep green is `VERIFY`; it is `MODIFY` only when the ticket edits it, and new tests go in a test file of the ticket's own.
   Two tickets that write one file cannot build side by side, and a `VERIFY` file never keeps them apart.
+  Seed `Files` by running the dispatch validation at write time (`todo.py dispatch <dag> <id> --check` in `~/dotfiles`): it refuses on the same covering-records gaps dispatch would, so the ticket lands complete instead of being amended after every dispatch.
+- When a ticket's `Files` touch the base package (`lib/` in `~/dotfiles`) or add a data file that names paths in other folders, give it a coupling AC (`coupling.py --against <base> --budget <file>` exits 0, ceilings quoted before and after): the staged coupling hook judges only new loops, so a budget-breaking read otherwise surfaces first at push.
 - Record consequential assumptions and applicable documentation updates without repeating the plan.
 - Preserve accepted design decisions and use existing project conventions.
 
@@ -33,6 +35,11 @@ Inside a gate's one `## Verify` section, write two bash blocks, each under its o
 - `### Cleanup`: removing what those checks created (a canary branch, a scratch PR, a temporary resource). It is never an AC.
   Guard hooks stop an agent from deleting a remote branch and the like, so write such a step as a line for the user, not a command an agent must run.
   The orchestrator lists those lines once, in the [delivery handoff](../../todo/SKILL.md#delivery-handoff), not after every gate round.
+
+## Spikes
+
+Write a spike when a slice cannot be sized until one question is answered: `Type: spike`, a `Time-Box`, read only, ending in a note.
+The [ticket contract](../../shared/TICKET_CONTRACT.md#spikes) owns the spike's fields and refusals.
 
 ## Vertical slices + task sizing
 

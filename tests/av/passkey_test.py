@@ -3,7 +3,6 @@
 chrome.json is a registration and two assertions Chrome's virtual authenticator made on
 http://localhost:7541 with RP ID localhost; variants.json holds answers signed with the fixtures' test-only
 key, each failing the one check its name says (fixtures/webauthn/README.md)."""
-
 import base64
 import json
 import os
@@ -11,12 +10,12 @@ import stat
 import sys
 from pathlib import Path
 
+import make_fixtures
 import pytest
 from avlib import passkey
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "webauthn"
 sys.path.insert(0, str(FIXTURES))
-import make_fixtures  # noqa: E402
 
 pytestmark = pytest.mark.pure
 
@@ -77,12 +76,14 @@ def test_a_signed_variant_verifies_too(owner_key):
     assert verify("good") == ""
 
 
+
 def test_an_assertion_over_another_challenge_is_refused(owner_key):
     assert "challenge" in verify("other_challenge")
     # A challenge this server issued for another merge, or for a registration, is no merge's either.
     assert "another" in verify("good", binding=("o/r", 8, "a" * 40))
     seeded(VARIANTS["assertions"]["good"]["challenge"], "register", None)
     assert "challenge" in verify("good", seed=False)
+
 
 
 def test_a_wrong_origin_or_rp_id_is_refused(owner_key):
@@ -93,8 +94,10 @@ def test_a_wrong_origin_or_rp_id_is_refused(owner_key):
     assert "origin" in passkey.verify(VARIANTS["assertions"]["good"]["response"], "http://localhost:7531", MERGE)
 
 
+
 def test_an_assertion_without_user_verification_is_refused(owner_key):
     assert "verif" in verify("no_uv")
+
 
 
 def test_a_replay_or_a_counter_that_did_not_rise_is_refused(owner_key):
@@ -113,8 +116,10 @@ def test_a_replay_or_a_counter_that_did_not_rise_is_refused(owner_key):
     assert verify("zero_counter") == ""
 
 
+
 def test_an_unknown_credential_is_refused(owner_key):
     assert "registered" in verify("unknown_credential")
+
 
 
 def test_a_challenge_is_single_use_and_expires(owner_key):
@@ -128,6 +133,7 @@ def test_a_challenge_is_single_use_and_expires(owner_key):
     assert "challenge" in passkey.verify(good["response"], ORIGIN, MERGE)
 
 
+
 def test_a_second_passkey_needs_the_first_one(owner_key):
     second = CHROME["registration"]
     seeded(second["challenge"], "register", None)
@@ -138,6 +144,7 @@ def test_a_second_passkey_needs_the_first_one(owner_key):
     enrol = seeded(make_fixtures.b64(b"e" * 32), "enrol", (ticket,))
     assert passkey.register(second["response"], ORIGIN, make_fixtures.assertion(enrol, count=9)) == ""
     assert set(store()) == {VARIANTS["credential"]["id"], second["response"]["id"]}
+
 
 
 def test_a_registration_is_checked_like_an_assertion():
@@ -153,6 +160,7 @@ def test_a_registration_is_checked_like_an_assertion():
     assert not passkey.store_path().exists()
 
 
+
 def test_options_carry_a_fresh_single_use_challenge(owner_key):
     options = passkey.challenge("merge", MERGE)
     assert options["rpId"] == "localhost" and options["userVerification"] == "required"
@@ -163,3 +171,39 @@ def test_options_carry_a_fresh_single_use_challenge(owner_key):
     created = passkey.challenge("register")
     assert created["publicKey"]["rp"]["id"] == "localhost" and created["enrol"]["challenge"]
     assert passkey.bound(created["enrol"]["challenge"]) == ("enrol", (created["publicKey"]["challenge"],))
+
+
+
+@pytest.mark.parametrize(
+    "held",
+    ['{"credentials": {"abc": {"publicKey": "', '{"credentials": [1]}', '[1]', '{"credentials": {"abc": 1}}'],
+    ids=["truncated", "a list of credentials", "a list", "a credential that is no object"],
+)
+def test_a_store_that_cannot_be_read_refuses_and_is_kept(held):
+    """A store that is there and cannot be read is no empty one: no first passkey registers over it, no
+    assertion is checked against it, and it is left as it was for the owner to fix or remove."""
+    passkey.store_path().parent.mkdir(parents=True, exist_ok=True)
+    passkey.store_path().write_text(held)
+    reg = VARIANTS["registration"]
+    seeded(reg["challenge"], "register", None)
+    assert passkey.register(reg["response"], ORIGIN) == passkey.UNREADABLE
+    assert verify("good") == passkey.UNREADABLE
+    assert passkey.registered() and passkey.available() == passkey.UNREADABLE
+    assert passkey.store_path().read_text() == held
+
+
+
+def test_an_answer_to_another_challenge_than_the_one_waited_on_is_refused():
+    """The post that waits on a challenge checks the answer it gets is to that one: the window's answer
+    names its own challenge, and one issued for the same purpose is no stand-in."""
+    reg = VARIANTS["registration"]
+    seeded(reg["challenge"], "register", None)
+    waited = seeded(make_fixtures.b64(b"w" * 32), "register", None)
+    assert "another challenge" in passkey.register(reg["response"], ORIGIN, waited=waited)
+    assert not passkey.store_path().exists()
+    seeded(reg["challenge"], "register", None)
+    assert passkey.register(reg["response"], ORIGIN, waited=reg["challenge"]) == ""
+    good = VARIANTS["assertions"]["good"]
+    seeded(good["challenge"])
+    assert "another challenge" in passkey.verify(good["response"], ORIGIN, MERGE, waited=waited)
+

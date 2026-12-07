@@ -1,9 +1,9 @@
 """Each sandbox is a clone of one tree built per pytest process; a clone must not share state with it."""
 
 import os
-import threading
-import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 
 import pytest
 
@@ -48,6 +48,7 @@ def test_a_clone_holds_what_git_add_would_commit_and_reads_clean(sandbox_base, t
     assert git(clone.repo, "rev-list", "--count", "HEAD") == "1\n"
 
 
+
 @pytest.mark.slow
 def test_a_clone_of_a_bootstrapped_home_names_its_own_root_not_the_base(sandbox_base, tmp_path):
     # What bootstrap.sh leaves in a home: absolute links and config text naming the tree, in both
@@ -76,34 +77,35 @@ def test_a_clone_of_a_bootstrapped_home_names_its_own_root_not_the_base(sandbox_
     assert os.readlink(home / ".omp/agent/gate.ts").startswith(real)
 
 
+
 @pytest.mark.pure
 def test_a_tree_is_built_once_per_run_however_many_callers_wait_on_it(build_once):
-    builds, trees = [], []
-    name = f"once-{time.monotonic_ns()}"
+    builds = []
+    ready = Barrier(3, timeout=5)
 
     def build(root: Path) -> None:
         builds.append(root)
-        time.sleep(0.2)  # long enough that a second caller arrives mid-build
         (root / "built").write_text("x\n")
 
-    callers = [threading.Thread(target=lambda: trees.append(build_once(name, build))) for _ in range(3)]
-    for t in callers:
-        t.start()
-    for t in callers:
-        t.join()
-    assert len(builds) == 1 and len(set(trees)) == 1, (builds, trees)
-    assert (trees[0] / "built").read_text() == "x\n"
+    def acquire() -> Path:
+        ready.wait()
+        return build_once("concurrent-build", build)
+
+    with ThreadPoolExecutor(3) as pool:
+        trees = [pool.submit(acquire) for _ in range(3)]
+        roots = [result.result() for result in trees]
+    assert builds == [roots[0]]
+    assert roots == [roots[0]] * len(roots)
+    assert (roots[0] / "built").read_text() == "x\n"
 
 
 @pytest.mark.pure
 def test_a_failed_build_is_retried_not_reused(build_once):
-    name = f"retry-{time.monotonic_ns()}"
-
     def broken(root: Path) -> None:
         (root / "half").write_text("x\n")
         raise RuntimeError("bootstrap failed")
 
-    with pytest.raises(RuntimeError):
-        build_once(name, broken)
-    tree = build_once(name, lambda root: (root / "whole").write_text("x\n"))
+    with pytest.raises(RuntimeError, match="bootstrap failed"):
+        build_once("retry-build", broken)
+    tree = build_once("retry-build", lambda root: (root / "whole").write_text("x\n"))
     assert sorted(p.name for p in tree.iterdir()) == ["whole"]

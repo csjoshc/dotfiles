@@ -21,7 +21,7 @@ class PaneContextTests(unittest.TestCase):
     def test_agent_name_is_literal_bounded_and_removed_when_its_owner_exits(self):
         env = dict(self.env, BOOTSTRAP_AGENT_NAME='OMP #[fg=red]\x1b\n',
                    BOOTSTRAP_AGENT_TASK='Repair #[fg=green]\x1b\n')
-        result = self.helper('notify.sh', 'processing', env=env)
+        result = self.helper('bin/notify-tmux.sh', 'processing', env=env)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.tmux('show-options', '-pqv', '-t', self.pane,
                                   '@bootstrap_agent_name').stdout.strip(), 'OMP ##[fg=red]')
@@ -29,13 +29,13 @@ class PaneContextTests(unittest.TestCase):
                                   '@bootstrap_agent_task').stdout.strip(), 'Repair ##[fg=green]')
         self.assertIn('OMP ##[fg=red]', self.tmux('display-message', '-p', '-t', self.pane,
                                                 '#{E:pane-border-format}').stdout)
-        self.assertEqual(self.helper('notify.sh', 'done', env=dict(env, BOOTSTRAP_AGENT_NAME='x' * 100,
+        self.assertEqual(self.helper('bin/notify-tmux.sh', 'done', env=dict(env, BOOTSTRAP_AGENT_NAME='x' * 100,
                                                                  BOOTSTRAP_AGENT_TASK='y' * 200)).returncode, 0)
         self.assertEqual(self.tmux('show-options', '-pqv', '-t', self.pane,
                                   '@bootstrap_agent_name').stdout.strip(), 'x' * 32)
         self.assertEqual(self.tmux('show-options', '-pqv', '-t', self.pane,
                                   '@bootstrap_agent_task').stdout.strip(), 'y' * 96)
-        self.assertEqual(self.helper('notify.sh', 'clear', env=dict(env, BOOTSTRAP_AGENT_NAME='')).returncode, 0)
+        self.assertEqual(self.helper('bin/notify-tmux.sh', 'clear', env=dict(env, BOOTSTRAP_AGENT_NAME='')).returncode, 0)
         self.assertEqual(self.tmux('show-options', '-pqv', '-t', self.pane,
                                   '@bootstrap_agent_name').stdout.strip(), '')
         self.assertEqual(self.tmux('show-options', '-pqv', '-t', self.pane,
@@ -66,7 +66,7 @@ class PaneContextTests(unittest.TestCase):
         nested.mkdir()
         self.tmux('respawn-pane', '-k', '-t', self.pane, '-c', str(nested), 'sleep 120')
         other = self.tmux('split-window', '-d', '-P', '-F', '#{pane_id}', 'sleep 120').stdout.strip()
-        result = self.helper('notify.sh', 'processing', cwd=self.root)
+        result = self.helper('bin/notify-tmux.sh', 'processing', cwd=self.root)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, '')
         expected = 'source ##[fg=red]@feature/labels'
@@ -77,7 +77,7 @@ class PaneContextTests(unittest.TestCase):
         label = self.tmux('display-message', '-p', '-t', self.pane, '#{E:pane-border-format}').stdout.strip()
         self.assertIn(expected, label)
         self.assertIn('processing', label)
-        self.assertEqual(self.helper('notify.sh', 'clear', cwd=self.root).returncode, 0)
+        self.assertEqual(self.helper('bin/notify-tmux.sh', 'clear', cwd=self.root).returncode, 0)
         self.assertEqual(self.tmux('show-options', '-pqv', '-t', self.pane,
                                   '@bootstrap_repo_label').stdout.strip(), expected)
 

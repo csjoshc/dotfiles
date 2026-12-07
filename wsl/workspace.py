@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Switch the originating tmux client to a session or a zoxide project."""
 import hashlib
+import json
 import re
 import shlex
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -23,7 +25,8 @@ def validate_client(client, pane):
         raise ValueError('originating client changed panes')
 
 
-def choose(client, pane):
+def pick(client, pane):
+    """The chosen (kind, target), or None when the picker is cancelled."""
     validate_client(client, pane)
     choices = {}
     for record in tmux('list-sessions', '-F', '#{session_id}\t#{session_name}').splitlines():
@@ -48,8 +51,13 @@ def choose(client, pane):
     selected = result.stdout.removesuffix('\n')
     if selected not in choices:
         raise ValueError('picker returned an unknown workspace')
+    return choices[selected]
+
+
+def switch(client, pane, chosen):
+    """Switches the client to a chosen (kind, target), reusing a project's session."""
     validate_client(client, pane)
-    kind, target = choices[selected]
+    kind, target = chosen
     if kind == 'project':
         if not Path(target).is_dir():
             raise ValueError('project directory no longer exists')
@@ -65,16 +73,37 @@ def choose(client, pane):
     subprocess.run(['tmux', 'switch-client', '-c', client, '-t', target], check=True)
 
 
+def popup(client, pane):
+    """Picks in a popup, then switches the client once the popup has closed.
+
+    Switching from inside the popup changed the session while the popup was still open,
+    and the next ^B W went to that popup instead of the key binding (issue #961).
+    """
+    validate_client(client, pane)
+    with tempfile.NamedTemporaryFile(prefix='bootstrap-workspace-', suffix='.json', delete=False) as record:
+        pass
+    try:
+        command = shlex.join(['python3', str(Path(__file__).resolve()), '--pick', client, pane, record.name])
+        subprocess.run(['tmux', 'display-popup', '-c', client, '-t', pane, '-E',
+                        '-w', '80%', '-h', '70%', command], check=True)
+        picked = Path(record.name).read_text()
+    finally:
+        Path(record.name).unlink(missing_ok=True)
+    if picked:
+        switch(client, pane, json.loads(picked))
+
+
 if __name__ == '__main__':
     try:
-        if len(sys.argv) == 4 and sys.argv[1] == '--popup':
-            client, pane = sys.argv[2:]
-            validate_client(client, pane)
-            command = shlex.join(['python3', str(Path(__file__).resolve()), client, pane])
-            subprocess.run(['tmux', 'display-popup', '-c', client, '-t', pane, '-E',
-                            '-w', '80%', '-h', '70%', command], check=True)
+        if len(sys.argv) == 5 and sys.argv[1] == '--pick':
+            chosen = pick(*sys.argv[2:4])
+            Path(sys.argv[4]).write_text('' if chosen is None else json.dumps(chosen))
+        elif len(sys.argv) == 4 and sys.argv[1] == '--popup':
+            popup(*sys.argv[2:])
         elif len(sys.argv) == 3:
-            choose(*sys.argv[1:])
+            chosen = pick(*sys.argv[1:])
+            if chosen is not None:
+                switch(sys.argv[1], sys.argv[2], chosen)
         else:
             raise ValueError('usage: python3 bootstrap-workspace [--popup] <client> <pane>')
     except (OSError, ValueError, subprocess.SubprocessError) as error:

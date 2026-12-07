@@ -23,6 +23,10 @@ from urllib.parse import quote
 import pytest
 from test_inline_image import write_png
 
+# Each test drives one tmux client and its own pane, and the suite runs these at `pytest -n auto`:
+# on a 4-core host the workers race on the 5 s polls, so they share one worker (issue #961).
+pytestmark = pytest.mark.xdist_group("tmux")
+
 ROOT = Path(__file__).resolve().parents[2]
 LEASES = ('lease1', 'lease2', 'lease3')
 
@@ -58,7 +62,7 @@ class TmuxShortcutTests(unittest.TestCase):
         bindir.mkdir(parents=True)
         for name in ('clone', 'fanout'):
             (bindir / f'bootstrap-{name}').symlink_to(ROOT / f'wsl/{name}.sh')
-        (bindir / 'bootstrap-save-scrollback').symlink_to(ROOT / 'wsl/scrollback.py')
+        (bindir / 'bootstrap-save-scrollback').symlink_to(ROOT / 'herdr/scrollback.py')
         (bindir / 'bootstrap-jump-agent').symlink_to(ROOT / 'wsl/jump-agent.py')
         (bindir / 'bootstrap-select-pane').symlink_to(ROOT / 'wsl/select-pane.py')
         (bindir / 'bootstrap-quick-select').symlink_to(ROOT / 'wsl/quick-select.py')
@@ -124,8 +128,8 @@ class TmuxShortcutTests(unittest.TestCase):
         return subprocess.run(['tmux', '-S', self.socket, *args], env=self.env,
                               capture_output=True, text=True, check=check)
 
-    def until(self, condition):
-        deadline = time.monotonic() + 5
+    def until(self, condition, timeout=5):
+        deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             while select.select([self.master], [], [], 0)[0]:
                 self.output = (self.output + os.read(self.master, 65536))[-262144:]
@@ -328,9 +332,10 @@ class TmuxShortcutTests(unittest.TestCase):
         os.write(self.master, b'\x02P')
         self.until(menu_rendered)
         os.write(self.master, b'g')
-        self.until(lambda: len(self.panes()) == 4)
+        # Three more leases are three more sessions: a 4-core host needs longer than 5 s for them.
+        self.until(lambda: len(self.panes()) == 4, timeout=30)
         self.until(lambda: set(self.pane_paths()) ==
-                   {str(self.repo), *(str(self.root / f'lease{i}') for i in range(1, 4))})
+                   {str(self.repo), *(str(self.root / f'lease{i}') for i in range(1, 4))}, timeout=30)
         self.assertEqual(self.tmux('display-message', '-p', '-t', self.pane, '#{pane_pid}').stdout.strip(), original_pid)
 
     def test_prefix_shift_p_menu_dispatches_the_current_g_binding(self):
@@ -354,8 +359,8 @@ class TmuxShortcutTests(unittest.TestCase):
     def test_prefix_shift_g_fans_out_into_distinct_leases_and_keeps_source(self):
         original_pid=self.tmux('display-message','-p','-t',self.pane,'#{pane_pid}').stdout.strip()
         os.write(self.master,b'\x02G')
-        self.until(lambda: len(self.panes())==4)
-        self.until(lambda: set(self.pane_paths())=={str(self.repo),*(str(self.root/f'lease{i}') for i in range(1,4))})
+        self.until(lambda: len(self.panes())==4,timeout=30)
+        self.until(lambda: set(self.pane_paths())=={str(self.repo),*(str(self.root/f'lease{i}') for i in range(1,4))},timeout=30)
         self.assertEqual(self.tmux('display-message','-p','-t',self.pane,'#{pane_pid}').stdout.strip(),original_pid)
         positions=self.tmux('list-panes','-F','#{pane_left}:#{pane_top}').stdout.splitlines()
         self.assertEqual(len({position.split(':')[0] for position in positions}),2)
@@ -470,7 +475,8 @@ class TmuxShortcutTests(unittest.TestCase):
         self.assertEqual(len(paths),1)
         self.assertIn('__PALETTE_SCROLL_MARK__',paths[0].read_text())
         self.assertEqual(paths[0].stat().st_mode & 0o777,0o600)
-        self.until(lambda: self.tmux('save-buffer','-').stdout==str(paths[0]))
+        # The file lands before the path reaches the buffer; until then save-buffer fails with no buffer.
+        self.until(lambda: self.tmux('save-buffer','-',check=False).stdout==str(paths[0]))
         ignored=subprocess.run(['git','-C',str(self.repo),'check-ignore','-q',str(paths[0])])
         self.assertEqual(ignored.returncode,0,'handoff must remain locally ignored')
 
@@ -563,6 +569,9 @@ class TmuxShortcutTests(unittest.TestCase):
         os.write(self.master, b'a.py\r')
         self.until(lambda: self.tmux('show-buffer', check=False).stdout.strip() == 'src/a.py:12:3')
         self.assertEqual(self.tmux('display-message', '-p', '-t', self.pane, '#{pane_in_mode}').stdout.strip(), '0')
+        # The pane is on screen again, so the popup has gone: a key sent while it was still closing is
+        # swallowed, and the second prompt then never opens.
+        self.until(lambda: 'src/a.py:12:3' in self.tmux('capture-pane', '-p', '-t', self.pane).stdout)
         self.output = b''
         os.write(self.master, b'\x02Q')
         self.until(lambda: b'Copy token' in self.output)
@@ -850,7 +859,8 @@ class TmuxShortcutTests(unittest.TestCase):
         nested = repo / 'nested'
         nested.mkdir()
         self.tmux('respawn-pane', '-k', '-t', self.pane, '-c', str(nested), 'sleep 120')
-        result = subprocess.run(['bash', str(ROOT / 'wsl/notify.sh'), 'processing'],
+        # boundary reason: verify the shell hook actually updates the isolated pane
+        result = subprocess.run(['bash', str(ROOT / 'bin' / 'notify-tmux.sh'), 'processing'],
                                 env=dict(self.env, TMUX=self.socket + ',0,0', TMUX_PANE=self.pane,
                                          BOOTSTRAP_AGENT_NAME='OMP #[fg=green]',
                                          BOOTSTRAP_AGENT_TASK='Repair #[fg=yellow]'),
@@ -875,7 +885,7 @@ class ScrollbackFeedbackTests(unittest.TestCase):
     def test_scrollback_feedback_requests_an_eight_second_display(self):
         # The duration lives in the exporter, not the binding: assert the command
         # it runs instead of holding the suite open for 8 s.
-        feedback = [line for line in (ROOT / 'wsl/scrollback.py').read_text().splitlines()
+        feedback = [line for line in (ROOT / 'herdr/scrollback.py').read_text().splitlines()
                     if "'display-message', '-l'" in line]
         self.assertEqual(len(feedback), 1)
         self.assertIn("'-d', '8000'", feedback[0])

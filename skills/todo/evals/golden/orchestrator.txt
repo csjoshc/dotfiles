@@ -99,7 +99,7 @@ It delegates to the unchanged helper, not another landing implementation:
 
 For ordinary recovery land calls use fault.py @RUN_CMD@ observe --ticket ID [--log LOG].
 The helper prints scratch paths; run checks there, never on an untested feature.
-Use @SKILLS@/shared/scripts/longrun.sh with logs in the corresponding primary plan/reports.
+Use @SKILLS@/../lib/tools/longrun.sh with logs in the corresponding primary plan/reports.
 Do not silently repair the shared registry or change scopes to avoid the intended collision.
 
 GUARD AND REQUIRED-STATE CONTROLS

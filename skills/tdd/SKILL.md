@@ -24,21 +24,23 @@ More: [shared/TEST_ANTI_PATTERNS.md](../shared/TEST_ANTI_PATTERNS.md).
 Four properties, each checkable in any language:
 
 - **Hermetic, so parallel-safe.** A test writes only inside a temp root it created and reads nothing from the home directory or a global config: no network, no shared ports or sockets, no writes into the checkout.
-  Then any order and any degree of parallelism give the same result.
-  A test that needs a real service is an integration test: give each worker its own instance, or keep it in a separately selected suite.
-  Prove it by running the suite in parallel and in random order; a test that passes only serially has a hidden shared resource.
+  Then any order or parallelism gives the same result.
+  A test needing a real service is integration: give each worker its own instance or suite.
+  Prove it in parallel and in random order; a test that passes only serially has a hidden shared resource.
 - **Checked like production code.** Tests live in a language the repo lints and type-checks, under the same gates, with a runner that reports each test by name.
-  A hand-rolled harness that counts exit codes (shell `check` helpers over `grep -q`) turns a typo, an unset variable or a missing tool into a silent pass or one opaque failure.
-- **Selectable.** Each test runs alone by path and name, and its setup lives in fixtures, never in an earlier test, so the loop runs only what a change touches.
+  A counting gate gets the same proof: [TEST_CRAFT.md](TEST_CRAFT.md#suite-gates-and-ratchets).
+  A hand-rolled `grep -q` harness turns a typo, unset variable or missing tool into a silent pass or one opaque failure.
+- **Selectable.** Each test runs alone by path and name; setup lives in fixtures, never an earlier test, so the loop runs only what a change touches.
   A changed-files mode reruns the tests whose inputs changed; take the inputs from what each test read when it last passed (`test-impact`), not from a hand-kept map of paths to tests, which drifts and goes wide.
   Time the loop on a source edit, not a test-only edit: under such a map a broad `git/*` cover sent a one-file `git/tidy.py` edit to every shell suite and the 166 s skills run (https://github.com/csjoshc/dotfiles/pull/118).
-- **Fast, budgeted in the processes a test starts.** In scripts and runners, wall time goes to starting processes, not to CPU work, so a review counts them.
-  Figures and how to measure: [TEST_CRAFT.md](TEST_CRAFT.md#fast-suites).
+- **Fast, budgeted in the processes a test starts.** Wall time is process starts, not CPU, so reviews count them.
+  Figures: [TEST_CRAFT.md](TEST_CRAFT.md#fast-suites); levers by test type: [FAST.md](FAST.md).
+
+Judgment and hybrid rules are dispositioned in the [Gate map](TEST_CRAFT.md#gate-map).
 
 ## A slow or sprawling suite
 
-Apply the [testing strategy](../standards/ARCHITECTURE.md#testing-strategy) before retiring coverage.
-For measurement, process budgets and cost tiers, use [TEST_CRAFT.md](TEST_CRAFT.md#fast-suites).
+Apply the [testing strategy](../standards/ARCHITECTURE.md#testing-strategy) before retiring coverage, then take levers from [FAST.md](FAST.md) and figures from [TEST_CRAFT.md](TEST_CRAFT.md#fast-suites).
 
 ## Rules of the loop
 
@@ -81,7 +83,7 @@ Pick the path first:
 - **Ticket build** (a `.agent-local/tickets/*.md` is in scope) - run every phase below.
 
 0. **Scoping (ticket builds).** Load [SCOPING.md](SCOPING.md); it produces the ranked Test Obligation Queue (TOQ) at `.agent-local/tickets/tdd/toq-<ticket-id>.yaml`. Signals are deterministic; the model only ranks and shapes. Reuse a fresh TOQ.
-1. **Planning.** Present the TOQ (or the inline list) and have the user confirm, reprioritize or reject entries. Caps: top 5 unit, 3 integration, 1 e2e per ticket; the rest is deferred, not discarded.
+1. **Planning.** Present the TOQ (or the inline list) and have the user confirm, reprioritize or reject entries. A `/todo` builder proceeds unconfirmed. Caps: top 5 unit, 3 integration, 1 e2e per ticket; the rest is deferred, not discarded.
 2. **Tracer bullet.** Take the top TOQ entry, write ONE test for its `done_when`, make it pass.
 3. **Incremental loop.** One TOQ entry at a time, in score order. While iterating, run only `TOQ[i].target` plus its `existing_tests`; before Stage COMPLETE, run the ticket's Verify commands and the suites covering its files, never the full suite (that runs at most once per PR).
 4. **Refactor** after all tests pass, running tests after each step. Candidates: [REFACTORING.md](REFACTORING.md).
@@ -111,6 +113,7 @@ Read only when the situation matches:
 - [WORKFLOW.md](WORKFLOW.md): phase detail, coherent cycles, discovery halt, bug fixes
 - [TESTS.md](TESTS.md): good/bad examples, red flags, naming, frontend and async/streaming patterns
 - [TEST_CRAFT.md](TEST_CRAFT.md): FIRST, flaky tests, smells, coverage, doubles, integration/e2e, black-box techniques, pyramid
+- [FAST.md](FAST.md): the pattern menu, then cost levers by test type
 - [INTERFACE_DESIGN.md](INTERFACE_DESIGN.md): testable surfaces, interaction specs, Deps/Params/Payload, fractal companions
 - [MOCKING.md](MOCKING.md) / [MOCK_CONTRACT.md](MOCK_CONTRACT.md): boundary mocks and canonical doubles; MOCK_CONTRACT is required when the red-step test introduces an external boundary mock
 - [MUTATION.md](MUTATION.md): targeted checks when test sensitivity needs evidence

@@ -50,6 +50,7 @@ def test_gh_is_asked_at_most_once_a_minute(tmp_path: Path):
     assert pulls.read(tmp_path, cache, _gh("[]", calls)) == {} and len(calls) == 2
 
 
+
 def test_the_list_keeps_each_pulls_head_branch(tmp_path: Path):
     listed = [
         {"number": 30, "state": "OPEN", "isDraft": False, "url": "https://github.com/o/r/pull/30", "headRefName": "task/p-1"},
@@ -67,6 +68,7 @@ def test_the_list_keeps_each_pulls_head_branch(tmp_path: Path):
     assert "headRefName" in pulls._LIST[-1].split(",")
 
 
+
 @pytest.mark.parametrize("answer", [None, "", "not json", '{"message": "no"}', '[{"number": "x"}]'])
 def test_a_gh_that_fails_gives_no_pulls(tmp_path: Path, answer):
     cache, calls = tmp_path / ".pulls.json", list[Path]()
@@ -75,12 +77,14 @@ def test_a_gh_that_fails_gives_no_pulls(tmp_path: Path, answer):
     assert pulls.read(tmp_path, cache, _gh(answer, calls)) == {} and len(calls) == 1
 
 
+
 def test_a_missing_gh_answers_nothing(tmp_path: Path, monkeypatch):
     def missing(*args, **kwargs):
         raise FileNotFoundError("gh")
 
     monkeypatch.setattr(pulls.subprocess, "run", missing)
     assert pulls.read(tmp_path, tmp_path / ".pulls.json") == {}
+
 
 
 HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
@@ -144,6 +148,7 @@ def test_one_pull_is_read_with_what_the_panel_shows_and_the_merge_checks(tmp_pat
     assert ran == [(["gh", "pr", "view", "7", "--json", fields], tmp_path, 15)]
 
 
+
 @pytest.mark.parametrize(
     "answer",
     [
@@ -178,3 +183,4 @@ def test_a_pull_gh_cannot_read_is_no_pull(tmp_path: Path, monkeypatch, answer):
 
         monkeypatch.setattr(pulls.subprocess, "run", gh)
         assert pulls.one(tmp_path, 7) is None
+

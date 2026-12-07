@@ -51,18 +51,28 @@ class BaseTests(unittest.TestCase):
         self.home.mkdir()
         self.repo = Path(self.tmp.name) / "repo with spaces"
         self.repo.mkdir()
-        for name in ["wsl", "linux", "utils", "git", "zsh", "bin", "config", "fresh", "freebuff",
+        for name in ["wsl", "linux", "utils", "lib", "git", "zsh", "bin", "config", "fresh", "freebuff",
                      "herdr"]:
             shutil.copytree(ROOT / name, self.repo / name)
-        # The files the base links take from skills/ and av/, without the rest of those trees.
-        for name in ["skills/hooks/coupling.py", "skills/shared/scripts/impact.py", "av/av.py"]:  # link-ok: a fixture copy; every link run requires av/av.py (utils/lib/links.sh)
+        shutil.copy2(ROOT / "links.sh", self.repo / "links.sh")
+        # The files the base links take from skills/, av/ and harness/, without the rest of those trees.
+        for name in ["lib/tools/coupling.py", "lib/tools/impact.py", "skills/tdd/scripts/tdd.py", "av/av.py", "av/av_attach.py", "harness/apply.py"]:  # link-ok: a fixture copy; every link run requires both av files (utils/lib/links.sh)
             (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, self.repo / name)
         self.env = dict(os.environ, HOME=str(self.home), GIT_CONFIG_NOSYSTEM="1",
-                        GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"))
+                        GIT_CONFIG_GLOBAL=str(self.home / ".gitconfig"),
+                        CC_RULES_SRC=str(self.repo / "config/cc-safety-net/rules"),
+                        GITCONFIG_SRC=str(self.repo / "git/gitconfig"), GH_GUARD_SRC=str(self.repo / "git/gh-guard.sh"),
+                        VAULT_IGNORE_SRC=str(self.repo / "obsidian/vault.gitignore"),  # link-ok: the caller names the vault template the base library copies
+                        FREEBBUFF_BUILD_SRC=str(self.repo / "freebuff/build-herdr.sh"))
 
     def run_base(self, action="wsl_configure_base", dry=0):
-        script = 'set -euo pipefail; REPO=$1; DRY=$2; STAMP=test; INCOMPLETE=0; source "$REPO/utils/lib/common.sh"; source "$REPO/linux/wsl/shell.sh"; ' + action
+        script = ('set -euo pipefail; REPO=$1; DRY=$2; STAMP=test; INCOMPLETE=0; '
+                  'CC_RULES_SRC=$REPO/config/cc-safety-net/rules; GITCONFIG_SRC=$REPO/git/gitconfig; '
+                  'GH_GUARD_SRC=$REPO/git/gh-guard.sh; VAULT_IGNORE_SRC=$REPO/obsidian/vault.gitignore; '
+                  'PACKS_LIB=$REPO/utils/lib/packs.sh; MCP_TEMPLATE_SRC=$REPO/skills/sync/references/mcp.example.json; '
+                  'SKILLS_LIB=utils/lib/skills.sh; FREEBBUFF_BUILD_SRC=$REPO/freebuff/build-herdr.sh; '
+                  'source "$REPO/lib/shell/common.sh"; source "$REPO/linux/wsl/shell.sh"; ') + action  # link-ok: base package owns the shared shell library
         return subprocess.run(["bash", "-c", script, "test", str(self.repo), str(dry)], env=self.env, text=True, capture_output=True)
 
     def test_shared_git_setup_does_not_replace_local_identity(self):
@@ -254,6 +264,18 @@ class BaseTests(unittest.TestCase):
         self.assertEqual(alias.resolve(), self.repo.resolve())
         self.assertEqual(self.run_base("wsl_shell_status").returncode, 0)
 
+    def test_native_dotfiles_checkout_is_accepted_on_windows_host(self):
+        self.env["BOOTSTRAP_WSL_WINDOWS_HOST"] = "1"
+        alias = self.home / "dotfiles"
+        self.repo.rename(alias)
+        self.repo = alias
+
+        result = self.run_base()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(alias.is_dir())
+        self.assertFalse(alias.is_symlink())
+        self.assertEqual(self.run_base("wsl_shell_status").returncode, 0)
+
     def test_windows_host_checkout_preserves_foreign_bootstrap_alias(self):
         self.env["BOOTSTRAP_WSL_WINDOWS_HOST"] = "1"
         old = self.home / "bootstrap" / "checkout"
@@ -307,12 +329,13 @@ class BaseTests(unittest.TestCase):
 
     def test_wsl_links_match_the_recorded_list(self):
         # red-first: exempt characterization; the WSL list from before it was built from utils/lib/links.sh.
-        script = 'REPO=$1; . "$REPO/utils/lib/common.sh"; . "$REPO/linux/wsl/shell.sh"; wsl_base_links; printf "%s\\0" "${WSL_BASE_LINKS[@]}"'
+        script = 'REPO=$1; . "$REPO/lib/shell/common.sh"; . "$REPO/linux/wsl/shell.sh"; wsl_base_links; printf "%s\\0" "${WSL_BASE_LINKS[@]}"'
         out = subprocess.run(["bash", "-c", script, "test", str(self.repo)], env=self.env,
                              capture_output=True, text=True, check=True).stdout.split("\0")[:-1]
         short = [s.replace(f"{self.repo}/", "").replace(f"{self.home}/", "~/") for s in out]
         self.assertEqual(sorted(zip(short[::2], short[1::2], strict=True)), sorted([
             ("av/av.py", "~/.local/bin/av"),
+            ("av/av_attach.py", "~/.local/bin/av-attach"),
             ("bin/agent-notify.sh", "~/.local/bin/bootstrap-notify"),
             ("bin/guard/protect-branches.sh", "~/.config/git/protect-branches"),
             ("bin/guard/protect-refs.sh", "~/.config/git/protect-refs"),
@@ -333,9 +356,10 @@ class BaseTests(unittest.TestCase):
             ("git/ignore", "~/.config/git/ignore"),
             ("git/template", "~/.config/git/template"),
             ("git/tidy.sh", "~/.local/bin/git-tidy"),
-            ("skills/hooks/coupling.py", "~/.local/bin/coupling"),
-            ("skills/shared/scripts/impact.py", "~/.local/bin/test-impact"),
-            ("utils/tools/dt.py", "~/.local/bin/dt"),
+            ("harness/apply.py", "~/.local/bin/harness-apply"),
+            ("lib/tools/coupling.py", "~/.local/bin/coupling"),
+            ("lib/tools/impact.py", "~/.local/bin/test-impact"),
+            ("skills/tdd/scripts/tdd.py", "~/.local/bin/tdd"),
             ("wsl/clone.sh", "~/.local/bin/bootstrap-clone"),
             ("wsl/fanout.sh", "~/.local/bin/bootstrap-fanout"),
             ("herdr/herdr_worktree.py", "~/.local/bin/herdr-worktree"),
@@ -346,7 +370,7 @@ class BaseTests(unittest.TestCase):
             ("wsl/open-image.py", "~/.local/bin/bootstrap-open-image"),
             ("wsl/opencode/bootstrap-notify.js", "~/.config/opencode/plugins/bootstrap-notify.js"),
             ("wsl/quick-select.py", "~/.local/bin/bootstrap-quick-select"),
-            ("wsl/scrollback.py", "~/.local/bin/bootstrap-save-scrollback"),
+            ("herdr/scrollback.py", "~/.local/bin/bootstrap-save-scrollback"),
             ("wsl/select-pane.py", "~/.local/bin/bootstrap-select-pane"),
             ("wsl/tmux.conf", "~/.tmux.conf"),
             ("wsl/workspace.py", "~/.local/bin/bootstrap-workspace"),
@@ -500,31 +524,32 @@ class TmuxTests(unittest.TestCase):
         return subprocess.run(["tmux", "-S", self.socket, *args], text=True, capture_output=True, check=check)
 
     def helper(self, name, *args, env=None, cwd=None):
-        return subprocess.run(["bash", str(ROOT / "wsl" / name), *args], env=env or self.env, cwd=cwd, text=True, capture_output=True)
+        path = ROOT / name if "/" in name else ROOT / "wsl" / name
+        return subprocess.run(["bash", str(path), *args], env=env or self.env, cwd=cwd, text=True, capture_output=True)
 
     def test_notify_targets_only_current_pane_and_clears(self):
         second = self.tmux("split-window", "-d", "-P", "-F", "#{pane_id}", "sleep 120").stdout.strip()
         for state in ("waiting", "done", "clear"):
-            p = self.helper("notify.sh", state)
+            p = self.helper("bin/notify-tmux.sh", state)
             self.assertEqual(p.returncode, 0, p.stderr)
             value = self.tmux("show-options", "-p", "-v", "-t", self.pane, "@bootstrap_agent", check=False).stdout.strip()
             self.assertEqual(value, "" if state == "clear" else state)
             self.assertEqual(self.tmux("show-options", "-p", "-v", "-t", second, "@bootstrap_agent", check=False).stdout, "")
-        self.assertNotEqual(self.helper("notify.sh", "invalid").returncode, 0)
+        self.assertNotEqual(self.helper("bin/notify-tmux.sh", "invalid").returncode, 0)
         clean_env = dict(self.env, TMUX="", TMUX_PANE="")
-        self.assertEqual(self.helper("notify.sh", "done", env=clean_env).returncode, 0)
+        self.assertEqual(self.helper("bin/notify-tmux.sh", "done", env=clean_env).returncode, 0)
 
     def test_notify_tracks_state_age_without_reordering_repeated_events(self):
         for state in ('processing', 'waiting', 'ready', 'error', 'idle'):
-            result = self.helper('notify.sh', state)
+            result = self.helper('bin/notify-tmux.sh', state)
             self.assertEqual(result.returncode, 0, result.stderr)
             expected = 'done' if state == 'ready' else state
             self.assertEqual(self.tmux('show-options', '-pv', '-t', self.pane, '@bootstrap_agent').stdout.strip(), expected)
             stamp = self.tmux('show-options', '-pv', '-t', self.pane, '@bootstrap_agent_since').stdout.strip()
             self.assertRegex(stamp, r'^\d+$')
-            self.assertEqual(self.helper('notify.sh', state).returncode, 0)
+            self.assertEqual(self.helper('bin/notify-tmux.sh', state).returncode, 0)
             self.assertEqual(self.tmux('show-options', '-pv', '-t', self.pane, '@bootstrap_agent_since').stdout.strip(), stamp)
-        self.assertEqual(self.helper('notify.sh', 'clear').returncode, 0)
+        self.assertEqual(self.helper('bin/notify-tmux.sh', 'clear').returncode, 0)
         self.assertEqual(self.tmux('show-options', '-pv', '-t', self.pane,
                                   '@bootstrap_agent_since', check=False).stdout.strip(), '')
 
@@ -599,12 +624,16 @@ class TmuxTests(unittest.TestCase):
         # Deliberately invoke from another cwd: source process cwd must win.
         result = self.helper('clone.sh', env=env, cwd=self.root)
         self.assertEqual(result.returncode, 0, result.stderr)
-        for _ in range(100):
-            if record.exists():
+# The stub's write_text creates the file before it writes it: read the content, not the path.
+        launched = None
+        for _ in range(500):
+            try:
+                launched = json.loads(record.read_text())
                 break
-            time.sleep(.02)
-        self.assertTrue(record.exists(), 'foreground program was not cloned')
-        self.assertEqual(json.loads(record.read_text()), [str(lease), ['literal space', '$(touch injected)']])
+            except (OSError, ValueError):
+                time.sleep(.02)
+        self.assertEqual(launched, [str(lease), ['literal space', '$(touch injected)']],
+                         'foreground program was not cloned')
         self.assertFalse((lease / 'injected').exists())
 
     def test_omp_clone_cwd_flag_cannot_redirect_back_to_the_source_checkout(self):
@@ -669,12 +698,15 @@ class TmuxTests(unittest.TestCase):
                 result = self.helper('clone.sh', *argv, *flags, *literals, '--', '--cd=keep', 'literal --cwd=keep', cwd=repo, env=env)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 try:
-                    for _ in range(100):
-                        if record.exists():
+                    # The stub's write_text creates the file before it writes it: read the content, not the path.
+                    launched = None
+                    for _ in range(500):
+                        try:
+                            launched = json.loads(record.read_text())
                             break
-                        time.sleep(.02)
-                    self.assertTrue(record.exists())
-                    self.assertEqual(json.loads(record.read_text()),
+                        except (OSError, ValueError):
+                            time.sleep(.02)
+                    self.assertEqual(launched,
                                      [str(lease), [*expected, *literals, '--', '--cd=keep', 'literal --cwd=keep']])
                 finally:
                     self.tmux('kill-pane', '-t', result.stdout.strip(), check=False)

@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# bootstrap.sh --orca. Needs REPO, DRY, STAMP and INCOMPLETE, utils/lib/common.sh (run) and
+# bootstrap.sh --orca. Needs REPO, DRY, STAMP and INCOMPLETE, lib/shell/common.sh (run) and
 # utils/lib/status.sh (APPS_DIR).
 
 # Orca, only with --orca (BOM.md, Orca): the app, the shortcut preset merged into the user's file,

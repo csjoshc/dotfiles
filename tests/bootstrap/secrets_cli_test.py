@@ -107,7 +107,7 @@ def test_encrypt_leaves_no_plaintext_and_the_launcher_still_delivers_the_value(h
     work = json.loads(home.run("describe", "--json").stdout)["stores"][0]
     assert (work["backend"], work["names"]) == ("sops", {"JIRA_API_TOKEN": "set", "CONFLUENCE_URL": "empty"})
     child = subprocess.run(
-        [sys.executable, "-I", str(REPO / "skills/shared/credential_exec.py"), "--file", str(home.work), "--var",
+        [sys.executable, "-I", str(REPO / "lib/credential_exec.py"), "--file", str(home.work), "--var",
          "JIRA_API_TOKEN", "--", sys.executable, "-I", "-c", "import os; print(os.environ['JIRA_API_TOKEN'])"],
         env={"HOME": str(home.root), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=60)
     assert (child.returncode, child.stdout.strip()) == (0, FAKE), child.stderr

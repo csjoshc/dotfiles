@@ -66,6 +66,7 @@ def test_a_clean_checkout_behind_its_origin_moves_to_it(repos):
     assert act.fast_forward(repos.work, "main") == said and git(repos.work, "rev-parse", "HEAD") == repos.ahead
 
 
+@pytest.mark.slow
 def test_a_checkout_that_has_diverged_is_left_exactly_as_it_was(repos):
     # A commit origin lacks, in a checkout whose own config has every pull rebase.
     commit(repos.work, "local.txt", "mine\n")
@@ -78,6 +79,7 @@ def test_a_checkout_that_has_diverged_is_left_exactly_as_it_was(repos):
     assert "fast-forward" in said.split("fast-forward: ", 1)[1]
 
 
+@pytest.mark.slow
 def test_a_file_git_does_not_track_does_not_stop_the_fast_forward_and_is_kept(repos):
     (repos.work / "session.lock").write_text("held\n")
     said = act.fast_forward(repos.work, "main")
@@ -87,6 +89,7 @@ def test_a_file_git_does_not_track_does_not_stop_the_fast_forward_and_is_kept(re
     assert after["files"] == {"page.txt": "second\n", "session.lock": "held\n"}
 
 
+@pytest.mark.slow
 def test_an_untracked_file_the_incoming_commit_would_overwrite_is_kept_and_git_says_so(repos):
     commit(repos.other, "notes.txt", "theirs\n")
     git(repos.other, "push", "--quiet", "origin", "main")
@@ -98,6 +101,7 @@ def test_an_untracked_file_the_incoming_commit_would_overwrite_is_kept_and_git_s
     assert "notes.txt" in said and "overwritten" in said
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("staged", [False, True])
 def test_a_tracked_file_with_a_change_stops_the_fast_forward(repos, staged):
     (repos.work / "page.txt").write_text("first, edited\n")
@@ -111,6 +115,7 @@ def test_a_tracked_file_with_a_change_stops_the_fast_forward(repos, staged):
     assert git(repos.work, "rev-parse", "origin/main") == before["commit"]
 
 
+@pytest.mark.slow
 def test_a_linked_worktree_fast_forwards_the_primary_checkout_and_not_itself(repos):
     linked = repos.work.parent / "linked"
     git(repos.work, "worktree", "add", "--quiet", "-b", "a-feature", str(linked))
@@ -123,6 +128,7 @@ def test_a_linked_worktree_fast_forwards_the_primary_checkout_and_not_itself(rep
     assert act.fast_forward(linked, "main") == f"The checkout at {repos.work.resolve()} was left alone: it is on no branch."
 
 
+@pytest.mark.slow
 def test_a_project_that_is_no_checkout_is_said(repos, tmp_path):
     plain = tmp_path / "plain"
     plain.mkdir()

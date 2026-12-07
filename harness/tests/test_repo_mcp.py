@@ -11,6 +11,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 HARNESS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HARNESS))
 import repo_mcp  # noqa: E402
@@ -63,6 +65,7 @@ class RepoMcpCase(unittest.TestCase):
         args = entry["args"] if "args" in entry else entry["command"]
         return json.loads(base64.b64decode(args[args.index("--descriptor") + 1]))
 
+    @pytest.mark.slow
     def test_repo_scoped_servers_land_in_every_project_file_and_the_git_exclude(self):
         self.define({"example": STDIO, "user-only": {**STDIO, "scope": None}})
         repo = self.repo()
@@ -85,6 +88,7 @@ class RepoMcpCase(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertNotIn("DRIFT", out)
 
+    @pytest.mark.slow
     def test_http_definitions_bridge_through_mcp_remote_with_headers_in_the_descriptor(self):
         self.define({"remote": HTTP})
         repo = self.repo()
@@ -123,6 +127,7 @@ class RepoMcpCase(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("conflict repo-mcp: remote: mcp-remote is a mise shim", out)
 
+    @pytest.mark.slow
     def test_foreign_servers_and_other_keys_survive_and_a_dropped_scope_is_pruned(self):
         self.define({"example": STDIO})
         repo = self.repo()
@@ -140,6 +145,7 @@ class RepoMcpCase(unittest.TestCase):
         self.assertFalse((repo / ".devin/mcp_config.local.json").exists())
         self.assertEqual(json.loads((repo / "opencode.json").read_text()), {"theme": "dark"})
 
+    @pytest.mark.slow
     def test_a_tracked_project_file_is_never_written(self):
         self.define({"example": STDIO})
         repo = self.repo()
@@ -151,6 +157,7 @@ class RepoMcpCase(unittest.TestCase):
         self.assertEqual((repo / ".mcp.json").read_text(), "{}")
         self.assertTrue((repo / "opencode.json").exists())
 
+    @pytest.mark.slow
     def test_dry_run_and_forget(self):
         self.define({"example": STDIO})
         repo = self.repo()
@@ -170,6 +177,7 @@ class RepoMcpCase(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertFalse(any((repo / rel).exists() for rel in repo_mcp.FILES))
 
+    @pytest.mark.slow
     def test_definition_problems_are_conflicts_not_crashes(self):
         self.define({"leaky": {**STDIO, "args": ["--token", "${EXAMPLE_TOKEN}"]},
                      "ownerless": {**STDIO, "credentialSource": None},
@@ -181,6 +189,7 @@ class RepoMcpCase(unittest.TestCase):
         self.assertIn("conflict repo-mcp: ownerless:", out)
         self.assertEqual(list(json.loads((repo / ".mcp.json").read_text())["mcpServers"]), ["fine"])
 
+    @pytest.mark.slow
     def test_dropins_override_the_master_and_a_disabled_server_is_skipped(self):
         self.define({"example": {**STDIO, "scope": None}})
         self.define({"example": STDIO, "off": {**STDIO, "enabled": False}}, name="50-pack-work.json")
@@ -188,6 +197,7 @@ class RepoMcpCase(unittest.TestCase):
         self.run_mcp()
         self.assertEqual(list(json.loads((repo / ".mcp.json").read_text())["mcpServers"]), ["example"])
 
+    @pytest.mark.slow
     def test_check_reports_a_repo_scoped_server_a_user_scope_config_still_declares(self):
         self.define({"example": STDIO, "user-only": {**STDIO, "scope": None},
                      "renamed": {**STDIO, "names": {"vscode": "Docs-Server"}}})
@@ -220,6 +230,7 @@ class RepoMcpCase(unittest.TestCase):
         code, out = self.run_mcp("--check", "--user-config", str(self.root / "cursor.json"))
         self.assertEqual(code, 0, out)
 
+    @pytest.mark.slow
     def test_check_reports_a_rendered_command_that_cannot_start_offline(self):
         # uvx and npx resolve the tool from a cache, so the server dies once that cache is emptied.
         self.define({"cached": {**STDIO, "command": "/opt/tools/bin/uvx", "args": ["example-mcp"]},
@@ -236,6 +247,7 @@ class RepoMcpCase(unittest.TestCase):
         self.assertIn(f"DRIFT    repo-mcp: gone: {self.root / 'bin/absent-mcp'} is not installed", out)
         self.assertNotIn("repo-mcp: example:", out)
 
+    @pytest.mark.slow
     def test_a_registered_folder_that_is_not_a_git_repo_gets_the_project_files(self):
         # A folder of repos (a parent directory agents start in) has no git exclude file to keep clean.
         self.define({"example": STDIO})
@@ -251,6 +263,7 @@ class RepoMcpCase(unittest.TestCase):
         code, out = self.run_mcp("--check")
         self.assertEqual(code, 0, out)
 
+    @pytest.mark.slow
     def test_no_repos_is_a_note_and_a_missing_repo_a_conflict(self):
         self.define({"example": STDIO})
         code, out = self.run_mcp()

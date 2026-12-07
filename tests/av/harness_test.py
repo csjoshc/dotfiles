@@ -27,10 +27,6 @@ def sent(monkeypatch):
     return recorded
 
 
-def alive(monkeypatch, name: str, answer: bool) -> None:
-    monkeypatch.setattr((codex if name == "codex" else opencode).alive, lambda: answer)
-
-
 def codex_and_opencode(monkeypatch, answer: bool) -> None:
     monkeypatch.setattr(codex, "alive", lambda: answer)
     monkeypatch.setattr(opencode, "alive", lambda: answer)
@@ -52,6 +48,7 @@ def test_the_rows_cover_every_harness_av_names():
     assert tuple(ROWS) == harness.NAMES
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name", harness.NAMES)
 def test_a_live_session_is_reachable_and_its_post_lands_on_its_channel(name, sent, monkeypatch):
     row = dict(ROWS[name][0])
@@ -73,6 +70,7 @@ def test_a_live_session_is_reachable_and_its_post_lands_on_its_channel(name, sen
     assert posted[1] == expected
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name", harness.NAMES)
 def test_a_session_with_nothing_behind_it_is_unreachable(name, sent, monkeypatch):
     row = dict(ROWS[name][0])
@@ -91,6 +89,7 @@ def test_a_session_with_nothing_behind_it_is_unreachable(name, sent, monkeypatch
     assert sent == []
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name", harness.NAMES)
 def test_a_session_the_server_holds_over_acp_is_reachable_and_takes_a_prompt(name, sent, monkeypatch):
     """Whatever its harness: an agent av started itself is prompted, not held for a hook."""
@@ -105,6 +104,7 @@ def test_a_session_the_server_holds_over_acp_is_reachable_and_takes_a_prompt(nam
     assert prompted == [(SESSION, "hi")] and sent == []
 
 
+@pytest.mark.slow
 def test_an_acp_refusal_leaves_the_post_undelivered(monkeypatch):
     monkeypatch.setattr(acp, "holds", lambda sid: True)
     monkeypatch.setattr(acp, "send", lambda sid, text: type("Refused", (), {"said": "the agent ended"})())
@@ -113,6 +113,7 @@ def test_an_acp_refusal_leaves_the_post_undelivered(monkeypatch):
         harness.post(SESSION, {"harness": "codex"}, "hi")
 
 
+@pytest.mark.slow
 def test_freebuff_names_its_process_and_others_keep_the_id_they_report():
     """One rule for the id, so a page's show and the hook that delivers to it agree."""
     assert harness.session_id("freebuff", 777, None) == "freebuff-777"
@@ -123,12 +124,14 @@ def test_freebuff_names_its_process_and_others_keep_the_id_they_report():
         assert harness.session_id(name, 777, "reported") == "reported"
 
 
+@pytest.mark.slow
 def test_harness_rejects_a_name_it_does_not_run():
     assert harness.check("freebuff") == "freebuff"
     with pytest.raises(ValueError):
         harness.check("cursor")
 
 
+@pytest.mark.slow
 def test_only_devin_and_freebuff_take_requests_at_their_own_turn_boundaries():
     assert harness.PULL == ("devin", "freebuff")
 
@@ -141,7 +144,7 @@ def bound(tmp_path):
         subject_file = tmp_path / f"{name}.md"
         subject_file.write_text("x")
         subject = deliver.thread_key(str(subject_file))
-        registry.note_session(SESSION, name, pid=os.getpid(), socket="/tmp/omp.sock")
+        registry.note_session(registry.SessionIdentity(SESSION, name, pid=os.getpid(), socket="/tmp/omp.sock"))
         registry.bind(subject, SESSION)
         request = threads.Thread(subject).add_request("chat", "hi")
         return subject, request.id
@@ -149,6 +152,7 @@ def bound(tmp_path):
     return make
 
 
+@pytest.mark.slow
 def test_freebuff_binds_its_page_before_any_hook_has_run(tmp_path, sent, monkeypatch):
     """`av board` and `av doc` open under freebuff with no hook run yet: the page must still bind the
     session, or a comment filed on it has nowhere to go and is held forever."""
@@ -156,7 +160,7 @@ def test_freebuff_binds_its_page_before_any_hook_has_run(tmp_path, sent, monkeyp
     doc.write_text("x")
     monkeypatch.setattr(claude, "socket_for", lambda sid: None)
     monkeypatch.setattr("avlib.core.pid_alive", lambda pid: True)
-    shown = deliver.show(str(doc), "freebuff", f"freebuff-{os.getpid()}", None, os.getpid(), None)
+    shown = deliver.show(str(doc), registry.SessionIdentity(f"freebuff-{os.getpid()}", "freebuff", pid=os.getpid()))
 
     subject = deliver.thread_key(str(doc))
     assert registry.bound(subject) == f"freebuff-{os.getpid()}" == shown["agent"]
@@ -166,6 +170,7 @@ def test_freebuff_binds_its_page_before_any_hook_has_run(tmp_path, sent, monkeyp
     assert sent == []
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name", ["devin", "freebuff"])
 def test_a_pull_harness_holds_its_requests_for_its_own_hook_to_take(name, bound, sent, monkeypatch):
     subject, rid = bound(name)
@@ -175,6 +180,7 @@ def test_a_pull_harness_holds_its_requests_for_its_own_hook_to_take(name, bound,
     assert sent == [] and deliver.thread_snapshot(subject)["agentPulls"] is True
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name", ["claude", "codex", "opencode", "omp"])
 def test_a_post_harness_is_delivered_at_once(name, bound, sent, monkeypatch):
     monkeypatch.setattr(codex, "alive", lambda: True)
@@ -187,6 +193,7 @@ def test_a_post_harness_is_delivered_at_once(name, bound, sent, monkeypatch):
     assert deliver.thread_snapshot(subject)["agentPulls"] is False
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name", ["devin", "freebuff"])
 def test_a_pull_harness_av_holds_over_acp_is_posted_like_any_other(name, bound, sent, monkeypatch):
     monkeypatch.setattr(acp, "holds", lambda sid: True)

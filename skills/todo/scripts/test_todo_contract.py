@@ -1,7 +1,10 @@
+import ast
+import fnmatch
 import importlib
 import itertools
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -136,6 +139,15 @@ def test_one_router_names_the_pipeline_phases():
     assert "## Phase map" in gates and "`pr-create`" in gates and "`spec`" in gates
 
 
+def test_no_doc_tells_the_user_to_type_a_todo_form_the_skill_does_not_define():
+    # `/todo start` and `/todo spec` were named only in prompt-template headings; once those went,
+    # the playbook still sent users to them.
+    for path in sorted(SKILLS.rglob("*.md")):
+        text = path.read_text()
+        for form in ("/todo start", "/todo spec"):
+            assert form not in text, f"{path}: {form}"
+
+
 def test_every_forbidden_rule_in_the_driver_names_the_code_that_refuses_it():
     # A rule with no hook or refusal behind it is prose a model may skip, so it does not belong here.
     driver = (SKILLS / "todo/references/auto-driver.md").read_text()
@@ -178,9 +190,11 @@ def test_generated_brief_reads_the_helpers_own_skill_tree(kind, monkeypatch, tmp
 
 
 def test_every_derived_state_has_one_documented_action():
+    # red-first: exempt consistency between the derived states and the driver's table; at base both
+    # sides lack the cancelled state, so the invariant passes there by construction.
     states = set()
     for stage, result, review, gate, landed, scratch, failure, deps in itertools.product(
-        ["", "NEW", "BUILD", "COMPLETE", "FAILED", "BLOCKED"],
+        ["", "NEW", "BUILD", "COMPLETE", "FAILED", "BLOCKED", "CANCELLED"],
         ["", "COMPLETE abc", "BUILD reason", "FAILED reason"],
         ["", "VERIFIED", "DRIFT-DETECTED", "FAIL"],
         [False, True], [False, True], [False, True], [False, True], [[], ["B"]],
@@ -229,3 +243,73 @@ def test_pr_create_links_the_pull_request_to_its_plan():
     with pytest.raises(SystemExit) as shown:
         todo.main(["link", "--help"])
     assert shown.value.code == 0
+
+
+def test_every_runtime_module_but_the_entry_imports_no_todo_and_takes_no_helper():
+    # red-first: exempt a widened guard; none of these modules imported todo at base either.
+    scripts = Path(__file__).resolve().parent
+    # todo.py is the one entry; the fixtures it tests with are its callers, not its layers.
+    names = sorted(path.name for path in scripts.glob("*.py")
+                   if path.name != "todo.py" and not path.name.startswith("test_")
+                   and path.stem not in {"fake_beads", "hand_built"})
+    assert {"append.py", "cancel.py", "sync.py", "plan_io.py", "drive_ops.py", "beads.py"} <= set(names)
+    for name in names:
+        tree = ast.parse((scripts / name).read_text())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported = {alias.name.split(".")[0] for alias in node.names}
+                assert "todo" not in imported, f"{name} imports todo"
+            elif isinstance(node, ast.ImportFrom):
+                assert (node.module or "").split(".")[0] != "todo", f"{name} imports from todo"
+            elif isinstance(node, ast.FunctionDef):
+                params = [arg.arg for arg in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)]
+                assert "helper" not in params, f"{name}:{node.name} takes a helper injection parameter"
+    todo_source = (scripts / "todo.py").read_text()
+    assert "sys.modules[__name__]" not in todo_source
+    assert not hasattr(todo, "verb_file")
+
+
+def _sibling_imports(path: Path, modules: set[str]) -> set[str]:
+    edges: set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text())):
+        if isinstance(node, ast.Import):
+            edges.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            edges.add(node.module.split(".")[0])
+    return (edges & modules) - {path.stem}
+
+
+def test_todo_scripts_have_no_import_cycle():
+    scripts = Path(__file__).resolve().parent
+    modules = {path.stem: path for path in sorted(scripts.glob("*.py")) if not path.name.startswith("test_")}
+    graph = {mod: _sibling_imports(path, set(modules)) for mod, path in modules.items()}
+    visited: set[str] = set()
+
+    def visit(node: str, stack: list[str]) -> None:
+        if node in stack:
+            cycle = " -> ".join([*stack[stack.index(node):], node])
+            raise AssertionError(f"import cycle in skills/todo/scripts/: {cycle}")
+        if node in visited:
+            return
+        for dep in sorted(graph[node]):
+            visit(dep, [*stack, node])
+        visited.add(node)
+
+    for mod in sorted(graph):
+        visit(mod, [])
+
+
+def test_todo_runtime_scripts_target_python_311():
+    # todo.py and every module it imports run on the agent's python3, which BOM.md allows to be 3.11.
+    repo = SKILLS.parent
+    scripts = Path(__file__).resolve().parent
+    config = tomllib.loads((repo / "pyproject.toml").read_text())
+    targets = config["tool"]["ruff"]["per-file-target-version"]
+    runtime = [path for path in sorted(scripts.glob("*.py"))
+               if not path.name.startswith("test_") and path.stem not in {"fake_beads", "hand_built"}]
+    assert runtime
+    for path in runtime:
+        ast.parse(path.read_text(), filename=str(path), feature_version=(3, 11))
+        rel = path.relative_to(repo).as_posix()
+        matched = [ver for pattern, ver in targets.items() if fnmatch.fnmatchcase(rel, pattern)]
+        assert matched == ["py311"], f"{rel} must target py311 in pyproject.toml per-file-target-version"

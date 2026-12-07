@@ -5,18 +5,35 @@ a tty or an error naming the candidates plus `--agent`."""
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import os
 import threading
 import time
+from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from avlib import core
+from avlib import atomic, core
 
-# One RMW cycle per call; ThreadingHTTPServer runs handlers concurrently, so each
-# mutator holds this for its whole load-modify-save or a session note can be lost.
+# One RMW cycle per call; ThreadingHTTPServer runs handlers concurrently, and two server
+# processes overlap during a restart handover (avlib/restart.py), so each mutator holds
+# both the intra-process lock and an exclusive flock on registry.lock for its whole RMW.
 _LOCK = threading.Lock()
+
+
+@contextlib.contextmanager
+def _locked() -> Iterator[None]:
+    """Serialize registry and page_ids RMW cycles across threads and across processes."""
+    with _LOCK:
+        fd = os.open(core.state_dir() / "registry.lock", os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(fd)
 
 
 def _path() -> Path:
@@ -35,36 +52,40 @@ def load() -> dict[str, Any]:
 
 
 def _write(path: Path, data: dict[str, Any]) -> None:
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=1) + "\n")
-    os.replace(tmp, path)
+    atomic.write(path, json.dumps(data, indent=1) + "\n")
 
 
 def save(data: dict[str, Any]) -> None:
     _write(_path(), data)
 
 
-def note_session(
-    session_id: str,
-    harness: str,
-    rex_block: str | None = None,
-    cwd: str | None = None,
-    pid: int | None = None,
-    socket: str | None = None,
-    config_dir: str | None = None,
-) -> None:
-    """`socket` is the inbox an omp session's av extension bound; other harnesses have none.
+@dataclass(frozen=True)
+class SessionIdentity:
+    """Which session is where, as reported by its hook or the spawn that opened its page.
+
+    `socket` is the inbox an omp session's av extension bound; other harnesses have none.
     `config_dir` is the CLAUDE_CONFIG_DIR a launcher gave the session, or a codex session's CODEX_HOME."""
-    if config_dir is not None and not isinstance(config_dir, str):
-        raise ValueError("config_dir must be a path")
-    with _LOCK:
+
+    session_id: str
+    harness: str
+    rex_block: str | None = None
+    cwd: str | None = None
+    pid: int | None = None
+    socket: str | None = None
+    config_dir: str | None = None
+
+
+def note_session(identity: SessionIdentity) -> None:
+    if identity.config_dir is not None and not isinstance(identity.config_dir, str):
+        raise core.Refused("config_dir must be a path")
+    with _locked():
         data = load()
-        row = {"harness": harness, "rex_block": rex_block, "cwd": cwd, "pid": pid, "seen": time.time()}
-        if socket:
-            row["socket"] = socket
-        if config_dir:
-            row["config_dir"] = config_dir
-        data["sessions"][session_id] = row
+        row = {"harness": identity.harness, "rex_block": identity.rex_block, "cwd": identity.cwd, "pid": identity.pid, "seen": time.time()}
+        if identity.socket:
+            row["socket"] = identity.socket
+        if identity.config_dir:
+            row["config_dir"] = identity.config_dir
+        data["sessions"][identity.session_id] = row
         save(data)
 
 
@@ -86,7 +107,7 @@ def session_of(harness: str, pid: int) -> str | None:
 
 
 def drop_session(session_id: str) -> None:
-    with _LOCK:
+    with _locked():
         data = load()
         data["sessions"].pop(session_id, None)
         data["picks"] = {b: s for b, s in data["picks"].items() if s != session_id}
@@ -96,7 +117,7 @@ def drop_session(session_id: str) -> None:
 def reap(sessions: set[str], subjects: set[str], page_ids: set[str]) -> None:
     """Drop dead state in one write: sessions (their picks and bindings go with them),
     subjects' bindings and page ids. server.sweep_stale composes the sets."""
-    with _LOCK:
+    with _locked():
         data = load()
         for session_id in sessions:
             data["sessions"].pop(session_id, None)
@@ -113,7 +134,7 @@ def reap(sessions: set[str], subjects: set[str], page_ids: set[str]) -> None:
 
 
 def bind(subject: str, session_id: str) -> None:
-    with _LOCK:
+    with _locked():
         data = load()
         data["files"][subject] = session_id
         sess = data["sessions"].get(session_id)
@@ -130,7 +151,7 @@ def load_pages() -> dict[str, str]:
 
 
 def save_page(page_id: str, subject: str) -> None:
-    with _LOCK:
+    with _locked():
         pages = load_pages()
         pages[page_id] = subject
         _write(core.page_ids_path(), pages)
@@ -140,23 +161,29 @@ def bound(subject: str) -> str | None:
     return load()["files"].get(subject)
 
 
-def sessions_in(rex_block: str) -> list[str]:
-    data = load()
+def _sessions_in(data: dict[str, Any], rex_block: str) -> list[str]:
     found = [(s["seen"], sid) for sid, s in data["sessions"].items() if s.get("rex_block") == rex_block]
     return [sid for _, sid in sorted(found, reverse=True)]
+
+
+def sessions_in(rex_block: str) -> list[str]:
+    return _sessions_in(load(), rex_block)
 
 
 def resolve_pane(rex_block: str, agent: str | None = None) -> tuple[str | None, list[str]]:
     """The session a shell in `rex_block` means: --agent, the pane's pick, or its only
     session. Returns (session_id, candidates) — session_id None when ambiguous/none."""
-    with _LOCK:
+    with _locked():
         data = load()
-        candidates = sessions_in(rex_block)
+        candidates = _sessions_in(data, rex_block)
         if agent:
             if agent not in data["sessions"] and agent not in candidates:
                 return None, candidates
-            data["picks"][rex_block] = agent
-            save(data)
+            # Explicit cross-pane `--agent` still resolves, but only a session in this pane
+            # belongs in `picks[rex_block]` (unqualified resolves only honor picks in `candidates`).
+            if agent in candidates:
+                data["picks"][rex_block] = agent
+                save(data)
             return agent, candidates
     pick = data["picks"].get(rex_block)
     if pick in candidates:

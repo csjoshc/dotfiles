@@ -1,13 +1,21 @@
 -- Native Windows GUI operations for panes in a Linux WSL domain.
 local wezterm = require("wezterm")
-local M = { distribution = os.getenv("WEZTERM_WSL_DISTRO") or "Ubuntu-24.04" }
+local source_distro, source_root
+if (wezterm.target_triple or ""):find("windows") then
+	local source = io.open(wezterm.config_dir .. "/wsl-source", "r")
+	if source then
+		source_distro, source_root = source:read("*l", "*l")
+		source:close()
+	end
+end
+local M = { distribution = source_distro or os.getenv("WEZTERM_WSL_DISTRO") or "Ubuntu-24.04" }
 
 local function windows()
 	return require("platform").is_windows
 end
 
 function M.is_path(path)
-	return windows() and type(path) == "string" and path:sub(1, 1) == "/"
+	return windows() and type(path) == "string" and path:sub(1, 1) == "/" and path:sub(1, 2) ~= "//"
 end
 
 function M.is_pane(pane)
@@ -19,10 +27,17 @@ function M.linux_path(path)
 	local normalized = path:gsub("\\", "/")
 	local drive, rest = normalized:match("^(%a):/(.*)$")
 	if drive then return "/mnt/" .. drive:lower() .. "/" .. rest end
+	local host, distro, linux = normalized:match("^//([^/]+)/([^/]+)(/.*)$")
+	if (host == "wsl.localhost" or host == "wsl$") and distro:lower() == M.distribution:lower() then
+		return linux
+	end
 	return normalized
 end
 
 function M.native_path(path)
+	if windows() and type(path) == "string" and path:sub(1, 2) == "//" then
+		return (path:gsub("/", "\\"))
+	end
 	if M.is_path(path) then
 		-- DrvFS paths can be inaccessible via the WSL UNC server from Windows.
 		local drive, rest = path:match("^/mnt/(%a)(/.*)$")
@@ -33,14 +48,20 @@ function M.native_path(path)
 end
 
 local function helper_path()
+	if source_root then return M.script_path("wsl_bridge.py") end
 	local source = assert(package.searchpath("wsl", package.path)):gsub("\\", "/")
-	return source:gsub("/lib/wsl.lua$", "/wsl_bridge.py")
+	return M.linux_path((source:gsub("/lib/wsl.lua$", "/wsl_bridge.py")))
+end
+
+function M.script_path(relative)
+	if source_root then return source_root .. "/wezterm/" .. relative end
+	return M.linux_path(wezterm.config_dir .. "/" .. relative)
 end
 
 function M.command(operation, ...)
 	local status_dir = require("status_files").dir()
 	local argv = { "wsl.exe", "--distribution", M.distribution, "--exec", "/usr/bin/env",
-		"WEZTERM_AGENT_STATUS_DIR=" .. M.linux_path(status_dir), "/usr/bin/python3", M.linux_path(helper_path()), operation }
+		"WEZTERM_AGENT_STATUS_DIR=" .. M.linux_path(status_dir), "/usr/bin/python3", helper_path(), operation }
 	for _, arg in ipairs({ ... }) do argv[#argv + 1] = tostring(arg) end
 	return argv
 end
@@ -89,7 +110,7 @@ function M.configure(config, default_prog)
 	-- These variables must cross the Windows/WSL boundary for each newly spawned pane.
 	local inherited = os.getenv("WSLENV") or ""
 	config.set_environment_variables = {
-		WSLENV = inherited .. ":WEZTERM_PANE:WEZTERM_AGENT_STATUS_DIR/p:WEZTERM_WSL_BRIDGE/p",
+		WSLENV = inherited .. ":WEZTERM_PANE:WEZTERM_AGENT_STATUS_DIR/p:WEZTERM_WSL_BRIDGE",
 		WEZTERM_AGENT_STATUS_DIR = require("status_files").dir(),
 		WEZTERM_WSL_BRIDGE = helper_path(),
 	}

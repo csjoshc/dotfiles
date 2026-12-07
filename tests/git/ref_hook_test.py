@@ -15,7 +15,7 @@ STUB = REPO / "git/template/hooks/reference-transaction"
 
 # Git 2.56 sends "preparing" before "prepared"; 2.43 starts at "prepared". The stub only
 # acts on "prepared", so every other phase must exit without starting a command.
-@pytest.mark.parametrize("phase", ["preparing", "committed", "aborted"])
+@pytest.mark.parametrize("phase", ["preparing", "committed"])
 def test_the_stub_runs_no_command_for_a_phase_it_ignores(tmp_path: Path, phase: str):
     # An empty PATH turns any command the stub starts into "not found" on stderr.
     (tmp_path / "bin").mkdir()

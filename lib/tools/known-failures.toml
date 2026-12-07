@@ -1,0 +1,7 @@
+# Test failures a `tests/run.sh` log may show and still unblock a branch push (lib/tools/push_gate.py).
+# Each [[failure]] entry has exactly: kind = "test", match = an fnmatch pattern on the failing test id
+# (`*` crosses `::`; it names a file or module before its first wildcard), why, follow_up, and
+# review_by = a TOML date at most 30 days ahead. Past that date the entry no longer excuses its failure.
+# Renew the date after re-checking the entry; remove it in the change that fixes it. The gate reads the
+# list from the pushed tree.
+failure = []

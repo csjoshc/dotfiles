@@ -51,6 +51,8 @@ UV_TIMEOUT = 600  # seconds `uv sync` is given
 BUILD_TIMEOUT = 120  # seconds node is given for `vite build`
 # What the venv holds: the `av` dependency group alone, at the repo lock's pins, with nothing downloaded but the packages.
 SYNC = ("sync", "--frozen", "--only-group", "av", "--no-python-downloads")
+# uv interprets the lock for --check's pin; av never reads the lockfile itself.
+EXPORT = ("export", "--frozen", "--offline", "--only-group", "av", "--no-hashes", "--no-header")
 
 
 def home() -> Path:
@@ -81,9 +83,11 @@ def interpreter() -> str:
 
 
 def locked() -> str | None:
-    """The version of cryptography the repo's lock pins, or None."""
-    lock = (REPO / "uv.lock").read_text()  # link-ok: the venv is the lock's av group, so its pins are what --check compares
-    found = re.search(r'\[\[package\]\]\nname = "cryptography"\nversion = "([^"]+)"', lock)
+    """The version of cryptography the repo's lock pins for the av group, or None, as uv export reports it."""
+    status, said = _uv((*EXPORT, "--project", str(REPO)), dict(os.environ))
+    if status:
+        raise RuntimeError(f"uv export failed ({status}): {said[-500:]}")
+    found = re.search(r"^cryptography==([^;\s]+)", said, re.M)
     return found[1] if found else None
 
 
@@ -100,19 +104,20 @@ def _venv_version() -> str | None:
     """The version of cryptography installed in the venv for the tooling Python, read from its metadata."""
     try:
         config = (venv() / "pyvenv.cfg").read_text()
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return None
-    version = re.search(r"^version_info = (\d+\.\d+)\.", config, re.M)
+    version = re.search(r"^version_info = (\d+\.\d+)(?:\.\d+)?", config, re.M)
     if not version:
         return None
-    # Ubuntu's tooling Python may be newer than the Mac pin; uv records the venv's actual version.
+    # Ubuntu's tooling Python may be newer than the Mac pin; uv records the venv's actual version, whose
+    # patch newer uv leaves out (uv 0.13.13 writes `version_info = 3.12`).
     site = venv() / "lib" / f"python{version[1]}" / "site-packages"
     found = sorted(site.glob("cryptography-*.dist-info"))
     return found[-1].name.removeprefix("cryptography-").removesuffix(".dist-info") if found else None
 
 
 def venv_check() -> str:
-    """ok, MISSING or DRIFT for the server's venv: its interpreter, on the tooling Python, with uv.lock's cryptography."""
+    """ok, MISSING or DRIFT for the server's venv: its interpreter, on the tooling Python, with the lock's cryptography pin."""
     if not python().exists():
         return f"MISSING av server venv {venv()}: run dt up av-runtime"
     found, pin = _venv_version(), locked()
@@ -199,7 +204,8 @@ def _npm(args: tuple[str, ...], cwd: Path) -> tuple[int, str]:
 
 
 def _uv(args: tuple[str, ...], env: dict[str, str]) -> tuple[int, str]:
-    """Run uv for the repo's project with `env`: its status and what it said. What tests replace."""
+    """Run uv for the repo's project with `env`: its status and what it said, stdout on success (export's
+    payload) and stderr on failure. What tests replace."""
     uv = shutil.which("uv")
     if uv is None:
         return 127, "uv is not installed: install this host's uv package"
@@ -207,7 +213,7 @@ def _uv(args: tuple[str, ...], env: dict[str, str]) -> tuple[int, str]:
         done = subprocess.run([uv, *args], cwd=REPO, env=env, capture_output=True, text=True, timeout=UV_TIMEOUT)
     except subprocess.TimeoutExpired:
         return 124, f"uv {args[0]} did not finish in {UV_TIMEOUT} s"
-    return done.returncode, done.stderr.strip() or done.stdout.strip()
+    return done.returncode, (done.stdout if done.returncode == 0 else done.stderr or done.stdout).strip()
 
 
 def _node(args: tuple[str, ...], cwd: Path) -> tuple[int, str]:

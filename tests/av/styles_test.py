@@ -6,8 +6,9 @@ style names them as variables. Four things are refused in the files SOURCES find
 a variable nothing declares, a second declaration of a variable of the scale, and a read of the scale
 by a page that does not carry it.
 
-The files are found by directory, so a new module of av/avlib that emits a page, a new client module
-(av/client/edit/) or a new file of a web feature (av/web/src/) is checked with no edit here. Each is
+The files are found by directory among git's tracked files, so a new tracked module of av/avlib that
+emits a page, a new client module (av/client/edit/) or a new file of a web feature (av/web/src/) is
+checked with no edit here. Each is
 read as text, whatever it is written in: a stylesheet, or a script, a component or a template that
 holds styles in a string or sets them on an element. That is also why the palette's own emitter
 passes: it holds no colour, only where to read one. What a file says about its code is no style and
@@ -19,30 +20,33 @@ Each rule is a function of the files' text, so the tests run it on scratch files
 
 import ast
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
 from avlib import pages
 
-pytestmark = pytest.mark.pure
+# Only the scan's own samples are pure: the tests that read av's files start git to list them.
 
 ROOT = Path(__file__).resolve().parents[2]
 # Where the styles of av's pages are written: every module of the server (the ones that emit a page hold its
 # stylesheet as a string), every file of the client, and every file of the web features: a stylesheet, or a
 # component with a style of its own.
 SOURCES = ("av/avlib/**/*.py", "av/client/**/*", "av/web/src/**/*")
-# A colour a file may write all the same, with why. An entry no file uses any more fails.
+# A colour a file may write all the same, or a variable it may read that nothing declares, with why. An entry
+# no file uses any more fails.
 ALLOWED = {
     ("av/avlib/pages.py", "rgba(0,0,0,.22)"): "the comment box's shadow: black at an alpha, which no role of the palette is",
-    ("av/avlib/board/assets.py", "rgba(0, 0, 0, .22)"): "the shadow of the board's open menu: the same black at an alpha",
+    ("av/web/src/components/FilterBar.css", "--anchor-width"): "the component library sets the variable at run time",
 }
 # The scale is on the root of the shell's page, and of no other. These hold the styles drawn there: the module
-# that writes the shell's stylesheet, the scripts its page loads and the web features it mounts. Any other
-# module of av/avlib writes a page of its own (the diff page, the board's), which carries the palette alone.
-SHELL = ("av/avlib/pages.py", "av/client/", "av/web/src/")
+# that writes the shell's stylesheet and the doc rules it writes into it (doc_css), the scripts its page loads
+# and the web features it mounts. Any other module of av/avlib writes a page of its own (the diff page), which
+# carries the palette alone.
+# The shell's own stylesheet is pages.py's, with the header's and the help's rules it takes from page_header.py.
+SHELL = ("av/avlib/pages.py", "av/avlib/page_header.py", "av/avlib/doc_css.py", "av/client/", "av/web/src/")
 # A script of the client that runs in another page than the shell's, with which: no scale reaches it either.
 FRAMED = {
-    "av/client/board.js": "the board's own page inlines it (board/assets.py)",
     "av/client/bridge.js": "it runs in the page a frame holds, which reads no stylesheet of the shell",
 }
 
@@ -152,10 +156,25 @@ def styles(path: Path) -> str:
     return text
 
 
+def _source_paths(root: Path) -> list[Path]:
+    # In a checkout, git names the tracked files from its index, so no directory under the sources
+    # is listed (and recorded as an input); `:(glob)` makes a pathspec mean what a Python glob did.
+    # A scratch tree is not a checkout, so its files are found by glob, as before.
+    top = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel"],
+                         capture_output=True, text=True, timeout=30)
+    if top.returncode == 0 and Path(top.stdout.strip()).resolve() == root.resolve():
+        listed = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--",
+                                 *(f":(glob){pattern}" for pattern in SOURCES)],
+                                capture_output=True, text=True, timeout=30)
+        if listed.returncode == 0 and listed.stdout.strip():
+            return [root / name for name in listed.stdout.split("\0") if name]
+    return sorted(path for pattern in SOURCES for path in root.glob(pattern) if path.is_file())
+
+
 def sources(root: Path = ROOT) -> dict[str, str]:
     """What holds styles in each file under `root` that an av page is written in, by its path from there."""
     found = {}
-    for path in sorted(path for pattern in SOURCES for path in root.glob(pattern) if path.is_file()):
+    for path in sorted(path for path in _source_paths(root) if path.is_file()):
         try:
             found[path.relative_to(root).as_posix()] = styles(path)
         except UnicodeDecodeError:  # an image beside a client module holds no style
@@ -170,7 +189,7 @@ def stylesheet(page: str) -> str:
 
 def shell_stylesheet() -> str:
     """The stylesheet a shell page carries: what every page the shell draws, and its popups, inherit."""
-    return stylesheet(pages.doc_page("t", "", "s.ig"))
+    return stylesheet(pages.doc_page("t", "", "s.ig", pages.ShellOpts()))
 
 
 def scale() -> set[str]:
@@ -191,12 +210,15 @@ def colours_written(texts: dict[str, str]) -> list[str]:
     return said(literal_colours(texts) - set(ALLOWED), "writes the colour {}")
 
 
-def variables_undeclared(texts: dict[str, str]) -> list[str]:
+def read_undeclared(texts: dict[str, str]) -> set[tuple[str, str]]:
     # What the shell gives every page, and what any file sets for itself or for another: the panel's
     # width is read by the stylesheet and set by the client.
     known = declared(shell_stylesheet()).union(*map(declared, texts.values()))
-    unknown = {(path, name) for path, text in texts.items() for name in read(text) - known}
-    return said(unknown, "reads {}, which nothing declares")
+    return {(path, name) for path, text in texts.items() for name in read(text) - known}
+
+
+def variables_undeclared(texts: dict[str, str]) -> list[str]:
+    return said(read_undeclared(texts) - set(ALLOWED), "reads {}, which nothing declares")
 
 
 def scale_declared_again(texts: dict[str, str]) -> list[str]:
@@ -220,6 +242,7 @@ def offences(texts: dict[str, str]) -> list[str]:
     return sorted(line for rule in RULES for line in rule(texts))
 
 
+@pytest.mark.pure
 def test_the_scan_finds_a_colour_however_it_is_written():
     # red-first: exempt it checks this file's own scan, on samples; no code of av changes what it finds.
     written = {
@@ -279,12 +302,24 @@ def scratch(root: Path, files: dict[str, str]) -> dict[str, str]:
     return sources(root)
 
 
+@pytest.mark.slow
 def test_each_offence_is_refused_by_its_file_and_by_what_it_does(tmp_path):
     # red-first: exempt it checks this file's own rules, on scratch files; no code of av changes what they find.
     texts = scratch(tmp_path, {path: text for path, (text, _) in REFUSED.items()})
     assert offences(texts) == sorted(f"{path}: {does}" for path, (_, does) in REFUSED.items())
 
 
+@pytest.mark.slow
+def test_an_empty_index_scratch_repo_is_scanned_by_glob(tmp_path):
+    # red-first: exempt it checks this file's own scan on a scratch tree; no code of av changes what it finds.
+    root = tmp_path / "scratch"
+    root.mkdir()
+    subprocess.run(["git", "init", str(root)], capture_output=True, text=True, timeout=30, check=True)
+    texts = scratch(root, {"av/web/src/x.css": ".x { color: #b00020 }"})
+    assert offences(texts) == ["av/web/src/x.css: writes the colour #b00020"]
+
+
+@pytest.mark.slow
 def test_a_comment_or_a_docstring_is_no_style(tmp_path):
     # red-first: exempt it checks this file's own reading, on scratch files; no code of av changes what it finds.
     # A comment points at a pull request by its number, and prose may name a colour that is gone.
@@ -310,13 +345,15 @@ def test_a_comment_or_a_docstring_is_no_style(tmp_path):
     ]
 
 
+@pytest.mark.slow
 def test_no_style_of_an_av_page_writes_a_colour():
     # red-first: exempt preservation: the styles on this branch already name every colour but ALLOWED's as a variable.
     texts = sources()
     assert colours_written(texts) == [], "name the colour as a variable of the palette (pages.colour_variables)"
-    assert sorted(set(ALLOWED) - literal_colours(texts)) == [], "drop the entries no file uses any more"
+    assert sorted(set(ALLOWED) - literal_colours(texts) - read_undeclared(texts)) == [], "drop the entries no file uses any more"
 
 
+@pytest.mark.slow
 def test_every_variable_a_style_reads_is_declared():
     # red-first: exempt preservation: every variable read on this branch is declared; the samples check this file's own scan.
     assert read(".edit-box { padding: var(--space-2) var( --edit-gap, 4px ); color: var(--fg) }") == {"--space-2", "--edit-gap", "--fg"}
@@ -325,6 +362,7 @@ def test_every_variable_a_style_reads_is_declared():
     assert variables_undeclared(sources()) == [], "a variable nothing declares has no value"
 
 
+@pytest.mark.slow
 def test_the_scale_is_declared_by_the_shell_and_by_no_other_style():
     # red-first: exempt preservation: the shell alone declared the scale before this file read every module.
     assert scale() <= declared(shell_stylesheet()), "the shell's stylesheet publishes every variable of the scale"
@@ -332,10 +370,11 @@ def test_the_scale_is_declared_by_the_shell_and_by_no_other_style():
     assert scale_declared_again(texts) == [], "the scale is the shell's: read it, do not set it"
     # A file is found by where it is, so a feature's first file is checked with no edit here.
     found = set(texts)
-    assert {"av/avlib/pages.py", "av/avlib/diff.py", "av/avlib/board/assets.py"} <= found
+    assert {"av/avlib/pages.py", "av/avlib/diff.py"} <= found
     assert {"av/client/shell.js", "av/client/capture.js"} <= found
 
 
+@pytest.mark.slow
 def test_the_scale_is_read_only_where_the_shell_carries_it():
     # red-first: exempt preservation: no page but the shell's reads the scale on this branch.
     assert scale_out_of_reach(sources()) == [], "the scale is on the shell's root alone: this page has no value for it"

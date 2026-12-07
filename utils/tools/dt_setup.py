@@ -23,6 +23,7 @@ SETUP_SCRIPTS = {
     }),
     "wsl": ("WSL", "bootstrap-wsl.sh", {
         "--dry-run": "preview every step; change nothing",
+        "--rex": "set up the Rex frontend (opt-in)",
         "--no-packages": "skip apt and tool installs",
         "--no-sync": "skip the skill and MCP sync phase",
         "--agent-hooks": "also apply the agent notify hooks",
@@ -30,6 +31,7 @@ SETUP_SCRIPTS = {
     }),
     "linux": ("native Linux", "bootstrap-linux.sh", {
         "--dry-run": "preview every step; change nothing",
+        "--rex": "set up the Rex frontend (opt-in)",
         "--no-packages": "skip apt and tool installs",
         "--no-sync": "skip the skill and MCP sync phase",
     }),

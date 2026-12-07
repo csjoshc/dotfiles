@@ -46,8 +46,9 @@ Checklist:
         the pushed tree needs its own finished log of that run, so a review
         fix after the start means a new run, and a docs-only diff runs too.
         In `~/dotfiles` the `push-gate` hook wants no stale test-impact
-        unit for the pushed commit (`test-impact run`), or a
-        `tests/run.sh --fast` log; the full `tests/run.sh --strict` run waits
+        unit for the pushed commit (`test-impact run`, which
+        `tests/run.sh --fast` runs scoped; a commit that changes `av/web/src/` also
+        needs a passing board-UI-tests log); the full `tests/run.sh --strict` run waits
         for the user to ask for it before the merge.
         Without a gate, three shortcuts apply: reuse a log that differs
         only by review fixes whose covering suites you reran; a docs-only

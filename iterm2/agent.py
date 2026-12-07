@@ -20,7 +20,7 @@ import traceback
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "lib"))
-sys.path.append(os.path.join(HERE, "..", "wsl"))
+sys.path.append(os.path.join(HERE, "..", "herdr"))
 import iterm_profile as P  # noqa: E402
 from agent import (  # noqa: E402
     KIND_BG,

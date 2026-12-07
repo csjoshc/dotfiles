@@ -9,10 +9,10 @@
    "installed": "app iTerm.app",
    "owns": [
     "herdr/herdr_backend.py",
-    "iterm2/**",
-    "wsl/opencode_session_owner.py",
-    "wsl/procinfo.py",
-    "wsl/program_clone_lease.py"
+    "herdr/opencode_session_owner.py",
+    "herdr/procinfo.py",
+    "herdr/program_clone_lease.py",
+    "iterm2/**"
    ],
    "check": [
     "iterm2/install.sh",

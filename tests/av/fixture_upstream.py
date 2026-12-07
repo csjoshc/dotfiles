@@ -208,7 +208,7 @@ class Upstream:
         self.host = host
         self.port: int = self._server.server_address[1]
         self.origin = f"http://[{host}]:{self.port}" if ":" in host else f"http://{host}:{self.port}"
-        threading.Thread(target=self._server.serve_forever, args=(0.02,), daemon=True).start()
+        threading.Thread(target=self._server.serve_forever, args=(0.002,), daemon=True).start()
 
     def accepted(self) -> int:
         """How many connections the app accepted from anyone but this method. It makes one of its own to

@@ -47,6 +47,11 @@ class Copy:
     def __init__(self, root: Path, held: list[socket.socket]) -> None:
         self.av = root / "av"
         shutil.copytree(REPO / "av", self.av, ignore=shutil.ignore_patterns("__pycache__"))
+        # landing.py imports the shared managed merge from skills/ beside av/ (its parents[3]).
+        # board/plans.py imports the shared close reasons from lib/ beside av/ the same way.
+        shutil.copytree(REPO / "skills" / "shared" / "scripts", root / "skills" / "shared" / "scripts",
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(REPO / "lib", root / "lib", ignore=shutil.ignore_patterns("__pycache__"))
         (root / "theme").mkdir()
         shutil.copy(REPO / "theme" / "palette.json", root / "theme")
         self.held = held
@@ -143,7 +148,7 @@ def test_a_running_turn_holds_a_restart_back(tmp_path, monkeypatch):
 
     monkeypatch.setattr(server.restart, "start", start)
     try:
-        acp.start(tmp_path, "p-1", tmp_path, "WAIT on the tests", "devin")
+        acp.start(acp.AgentSpec(tmp_path, "p-1", tmp_path, "devin"), "WAIT on the tests")
         until("the turn runs", lambda: acp.in_flight() == 1)
         server.restart_when_idle(0.1)
         assert started == []
@@ -159,6 +164,9 @@ def test_a_running_turn_holds_a_restart_back(tmp_path, monkeypatch):
 def test_the_code_version_follows_the_content_of_the_servers_code(tmp_path):
     av = tmp_path / "av"
     shutil.copytree(REPO / "av", av, ignore=shutil.ignore_patterns("__pycache__"))
+    # Beside the copy, as in the checkout: the digest covers lib/plan_reasons.py too.
+    (tmp_path / "lib").mkdir()
+    shutil.copy(REPO / "lib" / "plan_reasons.py", tmp_path / "lib" / "plan_reasons.py")
     before = restart.version(av)
     assert before == restart.version(REPO / "av") and len(before) >= 12
     for name in ("av.py", "avlib/core.py"):
@@ -179,6 +187,24 @@ def test_the_code_version_follows_the_content_of_the_servers_code(tmp_path):
     assert restart.version(av) not in seen
 
 
+
+@pytest.mark.pure
+def test_a_change_in_lib_plan_reasons_beside_av_is_a_new_version(tmp_path):
+    av = tmp_path / "av"
+    (av / "avlib").mkdir(parents=True)
+    (av / "av.py").write_text("")
+    (av / "avlib" / "server.py").write_text("HELD = 1\n")
+    without_lib = restart.version(av)
+    (tmp_path / "lib").mkdir()
+    reasons = tmp_path / "lib" / "plan_reasons.py"
+    reasons.write_text("CLOSE = ('done',)\n")
+    with_lib = restart.version(av)
+    assert with_lib != without_lib
+    assert restart.version(av) == with_lib
+    reasons.write_text("CLOSE = ('gone',)\n")
+    assert restart.version(av) != with_lib
+
+
 @pytest.mark.pure
 def test_a_change_in_a_package_of_avlib_is_a_new_version(tmp_path):
     av = tmp_path / "av"
@@ -193,6 +219,7 @@ def test_a_change_in_a_package_of_avlib_is_a_new_version(tmp_path):
 
 
 
+
 def test_a_code_change_brings_up_a_new_process_on_the_same_ports(copy):
     old = copy.start()
     ran = restart.version(copy.av)
@@ -202,6 +229,7 @@ def test_a_code_change_brings_up_a_new_process_on_the_same_ports(copy):
     until("the new version answers", lambda: copy.version() == changed)
     assert copy.restarted(changed) != old
     assert copy.failures() == []
+
 
 
 def get(port: int, path: str, host: str, token: str = "") -> int:
@@ -250,23 +278,31 @@ def test_no_request_is_refused_while_the_server_hands_over(copy, tmp_path):
                 wrong.append(f"port {i}: {status}")
             answered[i] += 1
 
+    def answer_again() -> None:
+        """Wait until each port has answered once more than it had: the asking spans what came before."""
+        since = list(answered)
+        until("every port answers again", lambda: wrong or all(now > then for now, then in zip(answered, since, strict=True)))
+
     asking = [threading.Thread(target=ask, args=(i,)) for i in range(3)]
     for thread in asking:
         thread.start()
     try:
         # Two restarts, one after the other: the second is handed over by a process that was itself handed the ports.
+        # Each port is asked without pause from before a handover until after it, however slow the machine:
+        # a count of answers in a fixed time measured the machine, not the handover.
+        answer_again()
         for text in ("# one change\n", "# another\n"):
             before = copy.pid()
             changed = copy.edit(text)
             copy.serves_alone(changed)
             assert copy.pid() != before
-        time.sleep(0.5)
+            answer_again()
     finally:
         over.set()
         for thread in asking:
             thread.join(15)
     assert wrong == []
-    assert all(count > 20 for count in answered), answered
+
 
 
 def test_new_code_that_cannot_start_leaves_the_old_process_serving(copy):
@@ -281,6 +317,7 @@ def test_new_code_that_cannot_start_leaves_the_old_process_serving(copy):
     assert copy.version() == ran and copy.pid() == old and copy.processes() == [old]
 
 
+
 def test_a_next_process_that_cannot_listen_says_so_and_the_old_one_serves(copy):
     old = copy.start()
     ran = copy.version()
@@ -292,6 +329,7 @@ def test_a_next_process_that_cannot_listen_says_so_and_the_old_one_serves(copy):
     assert copy.version() == ran and copy.pid() == old
 
 
+
 def test_a_next_process_that_never_reports_is_stopped_and_the_old_one_serves(copy):
     patience = copy.av / "avlib" / "restart.py"
     quick = patience.read_text().replace("PATIENCE = 10.0", "PATIENCE = 2.0")
@@ -300,11 +338,12 @@ def test_a_next_process_that_never_reports_is_stopped_and_the_old_one_serves(cop
     old = copy.start()
     ran = copy.version()
     copy.edit("\nimport time\n\ntime.sleep(600)\n")
-    until("the next process is started", lambda: len(copy.processes()) == 2)
+    # The failure is the proof the next process ran: polling for it alive raced its 2 s of patience under load.
     until("the failed start is in the log", copy.failures)
     assert "said nothing" in copy.failures()[0]
     assert copy.processes() == [old]
     assert copy.version() == ran and copy.pid() == old
+
 
 
 def test_a_fixed_code_change_after_a_failed_start_restarts(copy):
@@ -320,6 +359,7 @@ def test_a_fixed_code_change_after_a_failed_start_restarts(copy):
     until("the fixed version answers", lambda: copy.version() == fixed)
     assert copy.restarted(fixed) != old
     assert len(copy.failures()) == 1
+
 
 
 def test_a_page_open_across_a_restart_connects_again_under_the_same_address(copy, tmp_path):
@@ -349,18 +389,23 @@ def test_a_page_open_across_a_restart_connects_again_under_the_same_address(copy
     again.close()
 
 
+
 def test_stop_after_a_restart_stops_the_process_that_serves(copy):
     copy.start()
     changed = copy.edit("# a change\n")
     until("the new version answers", lambda: copy.version() == changed)
     serving = copy.restarted(changed)
     av = [sys.executable, str(copy.av / "av.py"), "server"]
+    # boundary reason: the av CLI itself is invoked as a user runs it
     assert subprocess.run([*av, "status"], capture_output=True, text=True).stdout == "running\n"
+    # boundary reason: the av CLI itself is invoked as a user runs it
     stopped = subprocess.run([*av, "stop"], capture_output=True, text=True)
     assert (stopped.returncode, stopped.stdout) == (0, "stopped\n")
     until("the process that served is gone", lambda: not alive(serving))
     assert copy.version() is None and copy.processes() == []
+    # boundary reason: the av CLI itself is invoked as a user runs it
     assert subprocess.run([*av, "status"], capture_output=True, text=True).stdout == "stopped\n"
+
 
 
 # --- the agents a handover leaves to the next process, in this process ---------------------------------
@@ -388,7 +433,7 @@ class Tasks:
         worktree = self.project / ".worktrees" / bead
         worktree.mkdir(parents=True)
         self.fakes[bead], self.worktrees[bead], self._by_cwd[str(worktree)] = fake, worktree, fake
-        acp.start(self.project, bead, worktree, f"brief {bead}", "devin")
+        acp.start(acp.AgentSpec(self.project, bead, worktree, "devin"), f"brief {bead}")
         until(f"{bead} is idle", lambda: self.statuses().get(bead) == IDLE)
 
     def statuses(self) -> dict:
@@ -400,11 +445,11 @@ class Tasks:
 @pytest.fixture()
 def tasks(tmp_path, monkeypatch):
     from avlib import acp, server
-    from avlib.routes import board_posts
+    from avlib.act import refresher
 
     monkeypatch.setattr(acp, "_HOST", True)
     monkeypatch.setattr(server, "_RETIRED", threading.Event())
-    monkeypatch.setattr(board_posts, "board_changed", lambda project: None)
+    monkeypatch.setattr(refresher, "changed", lambda project: None)
     yield Tasks(tmp_path / "repo", monkeypatch)
     acp.end_all(0.5)
 
@@ -440,6 +485,7 @@ def test_a_restart_reattaches_live_agents(tasks):
         assert fake.prompts() == [f"brief p-{n}"]
 
 
+
 def test_a_session_that_cannot_reattach_shows_stopped_with_the_reason(tasks, capsys):
     from avlib import server
     from fake_acp import FakeAgent
@@ -461,6 +507,7 @@ def test_a_session_that_cannot_reattach_shows_stopped_with_the_reason(tasks, cap
     assert f"its worktree {tasks.worktrees['p-3']} is gone" in said["p-3"] and "Stopped" in said["p-3"]
 
 
+
 @pytest.mark.parametrize("written", ["old", "unparsed", "misshapen"])
 def test_an_old_or_broken_record_starts_no_agent(tasks, written):
     from avlib import acp, server
@@ -480,6 +527,7 @@ def test_an_old_or_broken_record_starts_no_agent(tasks, written):
     assert not record().exists() and tasks.statuses() == {} and len(tasks.fakes["p-1"].spawned) == 1
 
 
+
 def test_leaving_without_a_handover_records_nothing(tasks):
     from avlib import server
     from fake_acp import FakeAgent
@@ -490,6 +538,7 @@ def test_leaving_without_a_handover_records_nothing(tasks):
 
     assert not record().exists() and tasks.statuses() == {}
     assert tasks.fakes["p-1"].process.ended.is_set()
+
 
 
 def test_a_new_server_process_reattaches_what_the_record_names_once_it_serves(copy, tmp_path):
@@ -505,3 +554,4 @@ def test_a_new_server_process_reattaches_what_the_record_names_once_it_serves(co
     until("the record is read", lambda: not record().exists())
     until("the log names the task", lambda: "p-9 was not reattached" in copy.log.read_text())
     assert "'no-such-harness' is no harness av starts over ACP" in copy.log.read_text()
+

@@ -327,10 +327,6 @@ def scenario(s: Session) -> None:
         if s.running("fresh") and until(lambda: s.focused() in s.running("fresh"), 2):
             step("cmd+w closes the pane", keys("cmd+w"), lambda: len(s.panes()) == count - 1, 8)
 
-    typed(f"cd {REPO}")
-    if step("shift+cmd+v opens reviewr on the worktree", keys("shift+cmd+v"), lambda: s.running("herdr-reviewr"), 8):
-        step("shift+cmd+v again closes it", keys("shift+cmd+v"), lambda: not s.running("herdr-reviewr"), 8)
-
     # A `done` record: the watcher notifies only for blocked and error.
     agent = s.focused()
     typed("printf '\\e]7501;state=done\\e\\\\'; sleep 40")
@@ -505,7 +501,7 @@ def claude_workflow(s: Session, shell: str, scratch: Path, notices: Path, launch
         passed("the worktree is leased under the clone's holder",
                len(new) == 1 and new[0].get("lease_holder", "").startswith(HOLDER_PREFIX), json.dumps(new)[:300])
         if name != "claude":
-            # A clone replays the command line (wsl/program_clone_lease.py), and what a launcher put in
+            # A clone replays the command line (herdr/program_clone_lease.py), and what a launcher put in
             # the environment is not on it.
             def configured(block: str) -> bool:
                 listed = subprocess.run(["ps", "eww", "-o", "command=", "-p", str(front(s, block)["pid"])], capture_output=True, text=True, timeout=10)

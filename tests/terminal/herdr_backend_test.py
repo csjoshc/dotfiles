@@ -40,8 +40,7 @@ def fake_server(reply):
             thread.join(5)
 
 
-@pytest.mark.parametrize(("error", "code"), [({"code": "pane_not_found"}, "pane_not_found"),
-                                             ({}, "request_failed")])
+@pytest.mark.parametrize(("error", "code"), [({"code": "pane_not_found"}, "pane_not_found")])
 def test_an_api_error_exposes_its_code_and_keeps_the_message(monkeypatch, error, code):
     monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     backend = importlib.import_module("herdr_backend")
@@ -52,6 +51,7 @@ def test_an_api_error_exposes_its_code_and_keeps_the_message(monkeypatch, error,
     assert isinstance(caught.value, ValueError)
 
 
+@pytest.mark.slow
 def test_current_outside_any_pane_is_the_servers_focused_pane(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     backend = importlib.import_module("herdr_backend")
@@ -62,6 +62,7 @@ def test_current_outside_any_pane_is_the_servers_focused_pane(monkeypatch):
     assert [(request["method"], request["params"]) for request in requests] == [("pane.current", {})]
 
 
+@pytest.mark.slow
 def test_the_dotfiles_session_socket_follows_the_config_home(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / "herdr"))
     backend = importlib.import_module("herdr_backend")

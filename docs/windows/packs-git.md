@@ -39,9 +39,9 @@ Configure native Windows and Linux identities/credentials separately; no identit
 Git LFS and ShellCheck are in the Linux package base.
 `dt hooks` / `-GitHooks` opt into pre-commit installation with working gitleaks.
 The WSL installer also enables the read-only `dt` report after merges and rebases.
-It installs no pre-push hook, unlike macOS and native Linux, so the push gate and the pre-push syntax and coupling checks do not run on a WSL push.
-Git for Windows can share the hooks directory, and the hook records its installer's Python path (`docs/windows/commits.md`).
-WSL is recognised by `microsoft` or `wsl` in the kernel release, the test the rest of the repo uses, so a WSL distro on a custom kernel without those strings is treated as native Linux and gets the pre-push hook.
+In WSL, it installs a shared pre-push dispatcher: WSL Git runs the WSL push gate, while Git for Windows keeps its previous hook or no-hook behavior (`docs/windows/commits.md`).
+WSL detection uses `WSL_INTEROP` when available and falls back to `microsoft` or `wsl` in the kernel release.
+Custom-kernel WSL therefore keeps the WSL push gate when its interop marker is present.
 Installation failures fail setup.
 
 ### Guards and templates

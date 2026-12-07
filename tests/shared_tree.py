@@ -3,6 +3,8 @@
 A tree a script ran in names itself in absolute links and config files, so a clone renames those.
 Shared by tests/bootstrap/conftest.py (the sandbox) and tests/dt/real_repo_test.py (the seeded home);
 skills/todo/scripts/test_todo_git.py takes `built_once` for the one real drive its tests copy.
+`build_once` is the fixture that hands either suite `built_once`: it lives here so a change to it reruns
+those suites, not every test under tests/ (the file that used to hold it was read by all of them).
 """
 
 import ctypes
@@ -11,6 +13,8 @@ import os
 import shutil
 from collections.abc import Callable, Iterable
 from pathlib import Path
+
+import pytest
 
 
 def clone_tree(src: Path, dst: Path) -> None:
@@ -73,3 +77,15 @@ def built_once(shared: Path, name: str, build: Callable[[Path], object]) -> Path
             build(root)
             done.touch()
     return root
+
+
+def build_once_for(tmp_path_factory: pytest.TempPathFactory) -> Callable[[str, Callable[[Path], object]], Path]:
+    """The `build_once` fixture's body: a suite declares the fixture, so only that suite reads this code.
+
+    build_once(name, build) is the path of a tree built once per run, in the temp dir every worker shares.
+    Session scope alone builds once per worker, so a costly tree its cases spread over would be built N times.
+    """
+    base = tmp_path_factory.getbasetemp()
+    # Under xdist each worker's basetemp is a child of the run's.
+    shared = base.parent if os.environ.get("PYTEST_XDIST_WORKER") else base
+    return lambda name, build: built_once(shared, name, build)

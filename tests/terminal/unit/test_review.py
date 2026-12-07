@@ -6,8 +6,19 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
+
+try:
+    import pytest
+except ImportError:  # windows/tests/run.ps1 runs this module under bare unittest
+    pytest = None
+
+pure = pytest.mark.pure if pytest else (lambda cls: cls)
+slow = pytest.mark.slow if pytest else (lambda cls: cls)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -17,6 +28,7 @@ uat = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(uat)
 
 
+@pure
 class UatEvidenceTests(unittest.TestCase):
     def restart_evidence(self):
         before = dict(self.receipt('source', '1', '/dev/pts/1'), started_at='2026-10-27T10:00:00Z')
@@ -144,20 +156,21 @@ class UatEvidenceTests(unittest.TestCase):
             receipt, notification_route={'WEZTERM_PANE': '13', 'WEZTERM_AGENT_STATUS_DIR': '/tmp/status'})),
             'test', '{profile}'))
 
-    @unittest.skipUnless(importlib.util.find_spec('PIL'), 'requires Pillow (tests/terminal/requirements.txt)')
     def test_wezterm_waiting_visual_review_detects_orange_tab_fill(self):
-        from PIL import Image, ImageDraw
-
+        try:
+            import PIL.Image as image_module
+            import PIL.ImageDraw as draw_module
+        except ImportError:
+            raise unittest.SkipTest('requires Pillow for PNG checks') from None
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / 'tab.png'
-            image = Image.new('RGB', (120, 100), '#202020')
-            ImageDraw.Draw(image).rectangle((10, 10, 80, 35), fill='#f5a142')
+            image = image_module.new('RGB', (120, 100), '#202020')
+            draw_module.Draw(image).rectangle((10, 10, 80, 35), fill='#f5a142')
             image.save(path)
             rectangle = dict(x=10, y=10, w=70, h=26)
             capture = dict(x=0, y=0, w=120, h=100)
             self.assertTrue(uat.screenshot_color_in_tab_strip(path, rectangle, capture))
-            image = Image.new('RGB', (120, 100), '#202020')
-            image.save(path)
+            image_module.new('RGB', (120, 100), '#202020').save(path)
             self.assertFalse(uat.screenshot_color_in_tab_strip(path, rectangle, capture))
 
     def test_font_fallback_requires_a_real_fallback_glyph(self):
@@ -251,12 +264,10 @@ class UatEvidenceTests(unittest.TestCase):
             uat.evaluate(report)
         report['cases'] = [dict(id='ctrl-c', evidence=dict(hex='03'))]
         with tempfile.TemporaryDirectory() as temp:
-            import json
-            path = Path(temp)/'report.json'
+            path = Path(temp) / 'report.json'
             path.write_text(json.dumps(report), encoding='utf-8')
-            result = subprocess.run([sys.executable, str(ROOT / 'assertions/review.py'),
-                                     '--review', str(path)], capture_output=True, text=True, timeout=10)
-            self.assertEqual(result.returncode, 1)
+            with patch.object(sys, 'argv', ['review.py', '--review', str(path)]), redirect_stdout(StringIO()):
+                self.assertEqual(uat.main(), 1)
             review = json.loads(path.with_name('review.json').read_text())
             self.assertFalse(review['complete'])
             self.assertIn(dict(id='ctrl-c', status='pass'), review['results'])
@@ -272,12 +283,12 @@ class UatEvidenceTests(unittest.TestCase):
                       dict(operation='ctrl-c', samples_ms=[10,20,30,40,-1])):
             self.assertFalse(uat.check_performance(value))
 
-    def test_receipt_writes_are_atomic_and_nonce_scoped(self):
+    def test_receipt_replaces_previous_json_and_leaves_no_temporary_file(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp)/'source.json'
             value = self.receipt('source', '1', '/dev/pts/1')
+            path.write_text('old receipt')
             uat.write_receipt(path, value)
-            import json
             self.assertEqual(json.loads(path.read_text()), value)
             self.assertEqual(list(Path(temp).glob('*.tmp')), [])
 
@@ -321,23 +332,33 @@ class UatEvidenceTests(unittest.TestCase):
         self.assertFalse(uat.check('move-tab-left', dict(move, tab_ids=move['before_ids']), 'test', '{profile}'))
         self.assertFalse(uat.check('move-tab-left', dict(move, tab_ids=['wrong', 'source']), 'test', '{profile}'))
 
-    @unittest.skipUnless(shutil.which('pwsh'), 'requires PowerShell for static/isolated checks')
-    def test_driver_parses_native_code_compiles_and_definitions_do_not_launch_ui(self):
+
+@slow  # Starts PowerShell and its C# compiler.
+class DriverDefinitionTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('pwsh'), 'requires PowerShell for isolated compiler checks')
+    def test_driver_compiles_and_waits_for_stable_layout_without_opening_ui(self):
+        # Dot-sourcing only defines functions. Every state observation comes from the stub.
         driver = ROOT / 'platforms/windows/run.ps1'
-        native = driver.with_name('input.cs').read_text(encoding='utf-8')
-        with tempfile.TemporaryDirectory() as temp:
-            csharp = Path(temp)/'input.cs'
-            csharp.write_text(native, encoding='utf-8')
-            # Compilation and dot-sourcing only: no user32 calls, desktop launch or worker.
-            code = ("$ErrorActionPreference='Stop'; "
-                    f"Add-Type -Path '{str(csharp).replace(chr(39), chr(39)*2)}'; "
-                    f". '{str(driver.resolve()).replace(chr(39), chr(39)*2)}'; "
-                    "if (-not (Get-Command Capture-UatInput)) {throw 'missing definition'}; "
-                    "$script:samples=0; function Start-Sleep {} ; "
-                    "function Get-UatState { $script:samples++; if ($script:samples -eq 1) { return $null }; "
-                    "@{tabs=1;panes=@(@{x=0;y=0;w=100;h=40;focused=($script:samples -ge 3)})} }; "
-                    "$ready=Wait-UatLayout 1 1; "
-                    "if ($script:samples -lt 6 -or -not $ready.panes[0].focused) {throw 'premature layout readiness'}")
-            result = subprocess.run(['pwsh','-NoProfile','-NonInteractive','-Command',code],
-                                    capture_output=True,text=True,timeout=30)
-            self.assertEqual(result.returncode, 0, result.stderr)
+        native = str(driver.with_name('input.cs')).replace("'", "''")
+        definitions = str(driver).replace("'", "''")
+        code = f"""
+$ErrorActionPreference = 'Stop'
+Add-Type -Path '{native}'
+. '{definitions}'
+if (-not (Get-Command Capture-UatInput)) {{ throw 'missing definition' }}
+$script:samples = 0
+function Start-Sleep {{}}
+function Get-UatState {{
+    $script:samples++
+    if ($script:samples -eq 1) {{ return $null }}
+    @{{tabs=1; panes=@(@{{x=0; y=0; w=100; h=40; focused=($script:samples -ge 3)}})}}
+}}
+$ready = Wait-UatLayout 1 1
+if ($script:samples -lt 6 -or -not $ready.panes[0].focused) {{ throw 'premature layout readiness' }}
+"""
+        # Add-Type compiles C#, and a Pi 400 needs far longer for that than the 10 s a Mac takes.
+        result = subprocess.run(
+            ['pwsh', '-NoProfile', '-NonInteractive', '-Command', code],
+            capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

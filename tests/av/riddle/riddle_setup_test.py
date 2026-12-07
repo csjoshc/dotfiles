@@ -1,6 +1,7 @@
 """riddle/setup.py: whether a note is a riddle note, what its riddle: block says, and its front
 matter with one key set. Pure."""
 
+
 import dataclasses
 
 import pytest
@@ -43,6 +44,12 @@ def test_a_note_is_a_riddle_note_by_its_front_matter_key():
         assert setup.read(note) is None, what
 
 
+def test_a_note_that_is_not_utf8_text_is_no_riddle_note():
+    # Every act refuses such a note, so no page lays it out as one and no delivery asks for a thought on it.
+    assert setup.is_riddle(b"---\nriddle:\n  goal: caf\xe9\n---\n") is False
+
+
+
 def test_read_gives_the_values_and_the_front_matter():
     front = (
         "---\n"
@@ -71,6 +78,7 @@ def test_read_gives_the_values_and_the_front_matter():
         found.lines = "1-2"  # type: ignore[misc]
     # Bytes that are not UTF-8 do not stop a read.
     assert read(b"---\nriddle:\n  goal: caf\xe9\n---\n").values == {"goal": "caf\ufffd"}
+
 
 
 def test_a_block_that_is_not_plain_reads_as_not_editable():
@@ -104,6 +112,7 @@ def test_a_block_that_is_not_plain_reads_as_not_editable():
     assert half.values == {"persona": "engineer"}
 
 
+
 @pytest.mark.parametrize("body", [
     "riddle:\n  goal: first\n  goal: second",
     "riddle:\n  goal: first\nriddle:\n  goal: second",
@@ -113,6 +122,7 @@ def test_ambiguous_setup_must_be_edited_in_the_note(body: str) -> None:
     assert not found.editable
     with pytest.raises(checks.Refused):
         setup.with_key(found.front, "goal", "")
+
 
 
 def test_setting_a_key_changes_only_its_line():
@@ -134,6 +144,7 @@ def test_setting_a_key_changes_only_its_line():
     assert after[:8] + after[9:] == before[:8] + before[9:]
 
 
+
 def test_a_new_key_joins_the_block_and_an_empty_value_leaves_it():
     front = "---\ntitle: Search rewrite\nriddle:\n  persona: engineer\n  # voice: blunt\n\ntags: [search]\n---"
     added = setup.with_key(front, "goal", "Decide by Friday")
@@ -144,6 +155,7 @@ def test_a_new_key_joins_the_block_and_an_empty_value_leaves_it():
     assert setup.with_key("---\nriddle:\n---", "goal", "Decide") == "---\nriddle:\n  goal: Decide\n---"
     assert setup.with_key(added, "goal", "") == front
     assert setup.with_key(front, "voice", "") == front
+
 
 
 def test_any_one_line_value_survives_the_round_trip():
@@ -176,6 +188,7 @@ def test_any_one_line_value_survives_the_round_trip():
     assert setup.with_key(front, "tell", "(aside)") == '---\nriddle:\n  tell: "(aside)"\n---'
 
 
+
 def test_with_key_refuses_what_it_cannot_write():
     front = "---\nriddle:\n  persona: engineer\n---"
     block_scalar = "---\nriddle:\n  goal: |\n    Decide by Friday\n---"
@@ -184,6 +197,9 @@ def test_with_key_refuses_what_it_cannot_write():
         (front, "goal", "Decide\nby Friday", "a setup value is one line"),
         (front, "goal", "Decide by Friday\r", "a setup value is one line"),
         (front, "goal", "x" * 501, "a setup value holds at most 500 characters"),
+        (front, "goal", "ship \x1b[32mgreen", "a setup value holds a character a YAML reader refuses"),
+        (front, "goal", "a form\x0cfeed", "a setup value holds a character a YAML reader refuses"),
+        (front, "goal", "half \ud83d of a pair", "a setup value holds a character a YAML reader refuses"),
         (block_scalar, "persona", "skeptic", "a setup value is a block scalar (| or >)"),
         (block_scalar, "goal", "", "a setup value is a block scalar (| or >)"),
         ("---\ntitle: Search rewrite\n---", "goal", "Decide by Friday", "the front matter has no riddle: block"),
@@ -194,6 +210,29 @@ def test_with_key_refuses_what_it_cannot_write():
         assert str(refusal.value) == sentence, (key, value[:20])
     assert read(block_scalar.encode()).why == "a setup value is a block scalar (| or >)"
     assert setup.with_key(front, "goal", "x" * 500) == f"---\nriddle:\n  persona: engineer\n  goal: {'x' * 500}\n---"
+
+
+
+@pytest.mark.parametrize("value", [
+    pytest.param("a\x7fb", id="DEL"),
+    pytest.param("a\x9bb", id="a C1 control"),
+    pytest.param("a\udc00b", id="the low half of a pair"),
+    pytest.param("a\ufffeb", id="U+FFFE"),
+    pytest.param("a\uffffb", id="U+FFFF"),
+])
+def test_with_key_refuses_each_kind_of_character_a_yaml_reader_refuses(value):
+    # red-first: exempt the check already refuses these; a pattern that took any of them passed its three rows
+    with pytest.raises(checks.Refused, match="^a setup value holds a character a YAML reader refuses$"):
+        setup.with_key("---\nriddle:\n  persona: engineer\n---", "goal", value)
+
+
+
+def test_a_character_above_u_ffff_survives_the_round_trip():
+    # red-first: exempt the check already takes these; no test sent one, so a pattern without that range passed
+    front = setup.with_key("---\nriddle:\n  persona: engineer\n---", "goal", "ship it \U0001f680")
+    assert front == '---\nriddle:\n  persona: engineer\n  goal: "ship it \U0001f680"\n---'
+    assert read((front + "\n\nText.\n").encode()).values["goal"] == "ship it \U0001f680"
+
 
 
 def test_body_line_is_the_front_matters_last_line():
@@ -208,6 +247,7 @@ def test_body_line_is_the_front_matters_last_line():
     assert read(b"---\nriddle:\n---").front == "---\nriddle:\n---"
 
 
+
 def test_a_key_av_does_not_know_is_left_alone():
     front = "---\nriddle:\n  goal: Decide by Friday\n  model:   'opus'\n  persona: engineer\n---"
     found = read(front.encode())
@@ -217,3 +257,4 @@ def test_a_key_av_does_not_know_is_left_alone():
     )
     with pytest.raises(checks.Refused, match="^setup has no key model$"):
         setup.with_key(front, "model", "sonnet")
+

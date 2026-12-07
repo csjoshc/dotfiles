@@ -15,14 +15,16 @@ from pathlib import Path
 from typing import Any
 
 import freebuff_stub
-import mwg_stub
 import pytest
 from secrets_box import Box, load_cli
-from shared_tree import clone_renamed
-from skills_stub import install_step, pin_stub_skill
+from shared_tree import build_once_for, clone_renamed
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "linux/tests/fixtures"))  # link-ok: the shared doubles live with the Linux layer tests
+import mwg_stub  # noqa: E402
+from skills_stub import install_step, pin_stub_skill  # noqa: E402  # link-ok: the shared doubles live with the Linux layer tests
 
 REPO = Path(__file__).resolve().parents[2]
-_spec = importlib.util.spec_from_file_location("impact", REPO / "skills/shared/scripts/impact.py")
+_spec = importlib.util.spec_from_file_location("impact", REPO / "lib/tools/impact.py")  # link-ok: base package owns the repository tooling
 assert _spec and _spec.loader
 impact = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(impact)
@@ -239,6 +241,14 @@ class Phase:
             ["bash", "-c", f"set -euo pipefail; {sources}; {script}", "phase", *args], stdin=subprocess.DEVNULL,
             timeout=TIMEOUT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
             env={**os.environ, "HOME": str(self.home), "REPO": str(self.repo), "DRY": str(int(dry)),
+                 "CC_RULES_SRC": str(self.repo / "config/cc-safety-net/rules"),
+                 "GITCONFIG_SRC": str(self.repo / "git/gitconfig"),
+                 "GH_GUARD_SRC": str(self.repo / "git/gh-guard.sh"),
+                 "VAULT_IGNORE_SRC": str(self.repo / "obsidian/vault.gitignore"),
+                 "FREEBBUFF_BUILD_SRC": str(self.repo / "freebuff/build-herdr.sh"),
+                 "MCP_TEMPLATE_SRC": str(self.repo / "skills/sync/references/mcp.example.json"),
+                 "SKILLS_LIB": "utils/lib/skills.sh",
+                 "PACKS_LIB": str(self.repo / "utils/lib/packs.sh"),
                  "STAMP": "20261104-000000", **(env or {})})
 
     def points_at(self, rel: str) -> str | None:
@@ -253,6 +263,12 @@ def phase(tmp_path: Path) -> Callable[..., Phase]:
     def make(*paths: str, libs: tuple[str, ...]) -> Phase:
         return Phase(tmp_path, libs, paths)
     return make
+
+
+@pytest.fixture(scope="session", name="build_once")
+def build_once_fixture(tmp_path_factory: pytest.TempPathFactory) -> Callable[[str, Callable[[Path], object]], Path]:
+    """The sandbox repo copy is built once per run, however many workers ask for it."""
+    return build_once_for(tmp_path_factory)
 
 
 @pytest.fixture(scope="session")

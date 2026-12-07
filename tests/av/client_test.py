@@ -8,18 +8,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from node_driver import module_session
 
 CAPTURE = Path(__file__).resolve().parents[2] / "av/client/capture.js"
 NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(not NODE, reason="missing: node")
 
-DRIVER = """
-import * as capture from %s
-const [name, calls] = JSON.parse(process.argv[2])
-// JSON carries no function. An argument {counts, otherwise} stands for one: how many elements a selector matches.
-const given = (arg) => (arg && arg.counts ? (selector) => arg.counts[selector] ?? arg.otherwise : arg)
-console.log(JSON.stringify(calls.map((args) => capture[name](...args.map(given)) ?? null)))
-"""
 # The caps a page carries for a comment and for an element today.
 CAPS = {"selection": 500, "prefix": 60, "suffix": 60}
 ELEMENT_CAPS = {
@@ -36,19 +30,9 @@ ELEMENT_CAPS = {
 
 
 @pytest.fixture(scope="module")
-def answers(tmp_path_factory):
-    """answers(name, calls) -> what the function of that name returns for each call's arguments, in one node
-    process; None for a call it returns nothing for."""
-    assert NODE
-    driver = tmp_path_factory.mktemp("client") / "driver.mjs"
-    driver.write_text(DRIVER % json.dumps(str(CAPTURE)))
-
-    def run(name, calls):
-        done = subprocess.run([NODE, str(driver), json.dumps([name, calls])], capture_output=True, text=True, timeout=30)
-        assert done.returncode == 0, done.stderr
-        return json.loads(done.stdout)
-
-    return run
+def answers(tmp_path_factory, request):
+    """answers(name, calls) -> what capture.js's function of that name returns for each call."""
+    return module_session(tmp_path_factory, request, CAPTURE, "capture.js")
 
 
 @pytest.fixture(scope="module")
@@ -57,7 +41,7 @@ def cut(answers):
     return lambda *args: answers("cutPassage", [args])[0]
 
 
-def test_a_passage_is_cut_with_its_context(cut):
+def test_a_passage_is_cut_at_its_offsets_and_caps(answers, subtests):
     # Each side is exactly as long as its cap and no two of its four-character groups are alike, so
     # a context that starts or stops one character off does not equal it.
     before = "".join(f"<{n:02}>" for n in range(15))
@@ -66,7 +50,30 @@ def test_a_passage_is_cut_with_its_context(cut):
     lead, passage = "Text the context must leave out. ", "the passage itself"
     text = lead + before + passage + after + " More text it must leave out."
     start = len(lead + before)
-    assert cut(text, start, start + len(passage), CAPS) == {"exact": passage, "prefix": before, "suffix": after}
+    edge = "Opening words" + after + before + "final close."
+    repeated = "First the marker is set. Later the marker is moved."
+    second = repeated.rindex("marker")
+    cases = [
+        ("context caps", [text, start, start + len(passage), CAPS],
+         {"exact": passage, "prefix": before, "suffix": after}),
+        ("near the start", [edge, 8, 13, CAPS], {"exact": "words", "prefix": "Opening ", "suffix": after}),
+        ("at the start", [edge, 0, 7, CAPS], {"prefix": ""}),
+        ("near the end", [edge, len(edge) - 12, len(edge) - 7, CAPS],
+         {"exact": "final", "prefix": before, "suffix": " close."}),
+        ("at the end", [edge, len(edge) - 6, len(edge), CAPS], {"suffix": ""}),
+        ("selection cap", ["aaaa bbbb cccc dddd eeee ffff gggg hhhh", 5, 29,
+                           {"selection": 10, "prefix": 4, "suffix": 6}],
+         {"exact": "bbbb cccc ", "prefix": "aaa ", "suffix": " gggg "}),
+        ("second occurrence", [repeated, second, second + len("marker"), CAPS],
+         {"exact": "marker", "prefix": "First the marker is set. Later the ", "suffix": " is moved."}),
+    ]
+    results = answers("cutPassage", [args for _, args, _ in cases])
+    for (name, _, expected), result in zip(cases, results, strict=True):
+        with subtests.test(case=name):
+            if len(expected) == 3:
+                assert result == expected
+            else:
+                assert {part: result[part] for part in expected} == expected
 
 
 def test_context_stops_at_the_ends_of_the_document(cut):
@@ -128,50 +135,54 @@ def chosen(answers):
 PAGE = [element("main"), element("body"), element("html")]  # what is above every element below
 
 
-def test_a_selector_is_chosen_in_order_id_identity_attribute_classes_position(chosen):
+def test_a_capture_uses_the_first_unique_usable_selector(answers, subtests):
     button = element("button", id="save", classes=["primary", "wide"], position=2, data_testid="save-profile")
     chain = [button, element("form", id="profile"), *PAGE]
-    # Each row rules out one more candidate: the page holds two elements it matches.
-    in_order = [
-        "#save",
-        'button[data-testid="save-profile"]',
-        "button.primary",
-        "button.primary.wide",
-        "#profile > button:nth-of-type(2)",
-        # No ancestor names itself: the path starts at the page's root.
-        "html > body > main > form > button:nth-of-type(2)",
+    order = [
+        "#save", 'button[data-testid="save-profile"]', "button.primary", "button.primary.wide",
+        "#profile > button:nth-of-type(2)", "html > body > main > form > button:nth-of-type(2)",
     ]
-    ruled_out: dict[str, int] = {}
-    for selector in in_order:
-        assert chosen(chain, matching(ruled_out)) == selector, f"with two elements for each of {list(ruled_out)}"
-        ruled_out[selector] = 2
-    # An ancestor whose own name is not its alone starts no path: the form's id is on two elements.
-    shared = dict.fromkeys([*in_order[:4], "#profile"], 2)
-    assert chosen(chain, matching(shared)) == in_order[-1]
-
-    # The nearest ancestor that names itself starts the path, by its identity attribute or its classes too.
+    cases: list[tuple[str, list[dict], dict, str | None]] = [
+        (f"fallback to {wanted}", chain, matching(dict.fromkeys(order[:index], 2)), wanted)
+        for index, wanted in enumerate(order)
+    ]
     cell = [element("td", position=3), element("tr", position=2), element("tbody")]
-    by_attribute = [*cell, element("table", data_testid="totals"), element("section", id="sales"), *PAGE]
-    assert chosen(by_attribute, matching()) == 'table[data-testid="totals"] > tbody > tr:nth-of-type(2) > td:nth-of-type(3)'
-    by_class = [*cell, element("table", classes=["totals"]), element("section", id="sales"), *PAGE]
-    assert chosen(by_class, matching()) == "table.totals > tbody > tr:nth-of-type(2) > td:nth-of-type(3)"
-
-    # An identity attribute is one the page names an element by: for its tests first, then for itself.
-    field = element("input", name="email", data_cy="email-field", title="Your address", type="email")
-    assert chosen([field, *PAGE], matching()) == 'input[data-cy="email-field"]'
-    assert chosen([field, *PAGE], matching({'input[data-cy="email-field"]': 2})) == 'input[name="email"]'
-    by_name_too = {'input[data-cy="email-field"]': 2, 'input[name="email"]': 2}
-    assert chosen([field, *PAGE], matching(by_name_too)) == "html > body > main > input"
-
-    # A selector is written so that it parses: a name that is no CSS identifier is escaped.
-    assert chosen([element("h2", id="2024.q1 totals"), *PAGE], matching()) == r"#\32 024\.q1\ totals"
-    quoted = element("a", data_testid='say "hi"\\now')
-    assert chosen([quoted, *PAGE], matching()) == r'a[data-testid="say \"hi\"\\now"]'
-    # One over the cap is passed over: half a selector would find nothing.
-    long_id = element("p", id="x" * 1024, classes=["note"])
-    assert chosen([long_id, *PAGE], matching()) == "p.note"
-
-
+    field = [element("input", name="email", data_cy="email-field", title="Your address", type="email"), *PAGE]
+    card = [element("div", classes=["css-1q2w3e", "sc-bdVaJa", "card", "Card_root__3xK2a", "summary"], position=4), *PAGE]
+    hashed = [element("div", classes=["css-1q2w3e", "sc-bdVaJa", "jsx-2871293"], position=4), *PAGE]
+    cases.extend([
+        ("shared ancestor id", chain, matching(dict.fromkeys([*order[:4], "#profile"], 2)), order[-1]),
+        ("ancestor identity", [*cell, element("table", data_testid="totals"), element("section", id="sales"), *PAGE],
+         matching(), 'table[data-testid="totals"] > tbody > tr:nth-of-type(2) > td:nth-of-type(3)'),
+        ("ancestor class", [*cell, element("table", classes=["totals"]), element("section", id="sales"), *PAGE],
+         matching(), "table.totals > tbody > tr:nth-of-type(2) > td:nth-of-type(3)"),
+        ("test identity", field, matching(), 'input[data-cy="email-field"]'),
+        ("field name", field, matching({'input[data-cy="email-field"]': 2}), 'input[name="email"]'),
+        ("ambiguous field identities", field, matching({'input[data-cy="email-field"]': 2, 'input[name="email"]': 2}),
+         "html > body > main > input"),
+        ("CSS id escape", [element("h2", id="2024.q1 totals"), *PAGE], matching(), r"#\32 024\.q1\ totals"),
+        ("CSS string escape", [element("a", data_testid='say "hi"\\now'), *PAGE],
+         matching(), r'a[data-testid="say \"hi\"\\now"]'),
+        ("selector over cap", [element("p", id="x" * 1024, classes=["note"]), *PAGE], matching(), "p.note"),
+        ("skip generated classes", card, matching(), "div.card"),
+        ("qualify a shared class", card, matching({"div.card": 2}), "div.card.summary"),
+        ("generated classes only", hashed, matching(), "html > body > main > div:nth-of-type(4)"),
+        ("no unique candidate", chain, matching(otherwise=2), None),
+        ("no matching candidate", chain, matching(otherwise=0), None),
+        ("only the root matches", chain, matching({"html": 1}, otherwise=2), None),
+        ("path over cap", [element("p", position=2), *[element("div", position=n + 2) for n in range(60)], *PAGE],
+         matching(), None),
+    ])
+    cases.extend(
+        (f"keep authored class {name}", [element("div", classes=["css-1q2w3e", name]), *PAGE], matching(), f"div.{name}")
+        for name in ("btn-primary", "nav__item--active", "navItem", "Sidebar")
+    )
+    results = answers("chooseSelector", [
+        [nodes, matches, ELEMENT_CAPS["selector"]] for _, nodes, matches, _ in cases
+    ])
+    for (name, _, _, expected), result in zip(cases, results, strict=True):
+        with subtests.test(case=name):
+            assert result == expected
 def test_generated_looking_classes_are_skipped(chosen):
     # A build's names beside two a person wrote: a hash after a prefix, and a digit in the name.
     card = element("div", classes=["css-1q2w3e", "sc-bdVaJa", "card", "Card_root__3xK2a", "summary"], position=4)
@@ -210,34 +221,44 @@ SAVE = {
 }
 
 
-def test_an_element_is_described_by_its_role_name_path_heading_and_region(answers):
-    def described(**changed) -> dict:
-        return answers("describeElement", [[SAVE | changed, ELEMENT_CAPS]])[0]
+def test_a_capture_describes_the_element_within_the_page_caps(answers, subtests):
+    def numbered(mark: str, count: int) -> str:
+        return "".join(f"{mark}{n:03}." for n in range(count))
 
-    # White space is a page's layout, not its text: a run of it is one space, and none at the ends.
-    assert described() == {
-        "tag": "button",
-        "text": "Save changes",
-        "role": "button",
-        "name": "Save the profile",
-        "path": "main > form#profile > button.primary",
-        "heading": "Account",
-        "inside": 'form "Profile"',
+    layers = [element("div", id=f"layer-{n:03}") for n in range(60)]
+    custom = "x-" + numbered("t", 14).replace(".", "-")[:68]
+    text, role, name, heading, region = (numbered(mark, 50) for mark in "trnhi")
+    long = {
+        "chain": [element(custom, classes=["primary"]), *layers, *PAGE],
+        "text": text, "role": role, "names": [name], "heading": heading,
+        "inside": {"tag": "form", "names": [region]},
     }
-    # The role the page gives wins over the one the tag has; a tag with none, and no role given, has no role.
-    assert described(role="switch")["role"] == "switch"
-    plain = [element("div"), *PAGE]
-    assert described(chain=plain)["role"] == ""
-    assert described(chain=[element("input"), *PAGE], type="checkbox")["role"] == "checkbox"
-    assert described(chain=[element("input"), *PAGE], type="email")["role"] == "textbox"
-    # Nothing names it, and no region is around it.
-    bare = described(names=["", " \n"], inside=None)
-    assert (bare["name"], bare["inside"]) == ("", "")
-    assert described(inside={"tag": "nav", "names": []})["inside"] == "nav"
-    # The page's two outermost boxes are in no path but their own.
-    assert described(chain=[element("body"), element("html")])["path"] == "body"
-
-
+    path = " > ".join(["main", *(f"div#layer-{n:03}" for n in reversed(range(60))), f"{custom}.primary"])
+    assert len(path) > ELEMENT_CAPS["path"] and len(custom) > ELEMENT_CAPS["tag"]
+    cases: list[tuple[str, dict[str, Any], dict[str, str]]] = [
+        ("normalization", {}, {
+            "tag": "button", "text": "Save changes", "role": "button", "name": "Save the profile",
+            "path": "main > form#profile > button.primary", "heading": "Account", "inside": 'form "Profile"',
+        }),
+        ("explicit role", {"role": "switch"}, {"role": "switch"}),
+        ("no implicit role", {"chain": [element("div"), *PAGE]}, {"role": ""}),
+        ("checkbox role", {"chain": [element("input"), *PAGE], "type": "checkbox"}, {"role": "checkbox"}),
+        ("textbox role", {"chain": [element("input"), *PAGE], "type": "email"}, {"role": "textbox"}),
+        ("no name or region", {"names": ["", " \n"], "inside": None}, {"name": "", "inside": ""}),
+        ("unnamed region", {"inside": {"tag": "nav", "names": []}}, {"inside": "nav"}),
+        ("body path", {"chain": [element("body"), element("html")]}, {"path": "body"}),
+        ("field caps", long, {
+            "tag": custom[:64], "text": text[:200], "role": role[:32], "name": name[:120],
+            "path": path[-512:], "heading": heading[:130], "inside": ('form "' + region)[:80],
+        }),
+    ]
+    results = answers("describeElement", [[SAVE | changed, ELEMENT_CAPS] for _, changed, _ in cases])
+    for (case, _, expected), result in zip(cases, results, strict=True):
+        with subtests.test(case=case):
+            if len(expected) == 7:
+                assert result == expected
+            else:
+                assert {part: result[part] for part in expected} == expected
 def test_an_element_is_described_within_the_caps(answers):
     def numbered(mark: str, count: int) -> str:
         """Text of five-character groups, no two alike: a cut at the wrong end, or one off, does not equal it."""
@@ -407,214 +428,32 @@ def test_a_bridge_message_of_the_wrong_shape_or_over_a_cap_is_dropped(answers):
     assert dict(zip(dropped, checked[len(passed) :], strict=True)) == dict.fromkeys(dropped)
 
 
-# What a board's page carries for a press: the caps of its fields, and the verbs the server runs (act/__init__.py).
-FIXES = ["close", "reclaim", "release", "stop", "resume"]
-STEPS = {"verbs": [*FIXES, "allow", "deny"], "caps": {"verb": 16, "bead": 200, "detail": 2048, "request": 200}}
-# What the shell of a board takes a press by: those caps, and every verb a button may hold, a step's or the merge.
-PRESS = {"verbs": [*STEPS["verbs"], "merge"], "caps": STEPS["caps"]}
-ASK = {"verb": "reclaim", "bead": "p-1", "detail": "bd reclaim --id p-1", "request": ""}
-
-
-def test_a_press_is_kept_in_its_shape_and_is_never_a_request(answers):
-    # red-first: exempt preservation; the behaviour is unchanged, its press now names a verb that is still in the table (claim and unclaim are gone).
-    kept = {"type": "asked", "ask": ASK}
-    passed = {
-        "asked": kept,
-        # What is said beside the ask does not come through: no text the page wrote.
-        "asked with more beside it": {**kept, "text": "a comment the page wrote", "send": True},
-        "an ask with no detail": {"type": "asked", "ask": {**ASK, "detail": ""}},
-        "an ask at its caps": {"type": "asked", "ask": {"verb": "merge", "bead": "b" * 200, "detail": "d" * 2048, "request": "r" * 200}},
-    }
-    dropped = {
-        "an unknown verb": {**ASK, "verb": "delete"},
-        # A name every object has is no verb.
-        "a verb every object holds": {**ASK, "verb": "constructor"},
-        "a verb in capitals": {**ASK, "verb": "Reclaim"},
-        "no verb": {"bead": "p-1", "detail": "", "request": ""},
-        "no bead": {"verb": "reclaim", "detail": "", "request": ""},
-        "an empty bead": {**ASK, "bead": ""},
-        "a bead of white space": {**ASK, "bead": " \n"},
-        "no detail": {"verb": "reclaim", "bead": "p-1", "request": ""},
-        "no request": {"verb": "reclaim", "bead": "p-1", "detail": ""},
-        "a request that is a number": {**ASK, "request": 1001},
-        "a request over its cap": {**ASK, "request": "r" * 201},
-        "a bead that is a number": {**ASK, "bead": 5},
-        "a bead over its cap": {**ASK, "bead": "b" * 201},
-        "a detail over its cap": {**ASK, "detail": "d" * 2049},
-        "more than its shape": {**ASK, "text": "a comment the page wrote"},
-        "a passage in its place": PASSAGE,
-        "a string": "reclaim p-1",
-        "nothing": None,
-    }
-    sent = [*passed.values(), *({"type": "asked", "ask": ask} for ask in dropped.values()), {"type": "asked"}]
-    checked = answers("bridgeMessage", [[message, ARGS, PRESS] for message in sent])
-    assert checked[: len(passed)] == [kept, kept, passed["an ask with no detail"], passed["an ask at its caps"]]
-    assert dict(zip(dropped, checked[len(passed) : -1], strict=True)) == dict.fromkeys(dropped)
-    assert checked[-1] is None
-    # The route the page says it is on comes through, for the shell to hold against the file it opened:
-    # a string within the cap of a comment's route, and a report with any other is dropped.
-    routes = ["/board/index.html", "r" * 2048, "r" * 2049, 5, None]
-    assert answers("bridgeMessage", [[{**kept, "route": route}, ARGS, PRESS] for route in routes]) == [
-        {**kept, "route": "/board/index.html"},
-        {**kept, "route": "r" * 2048},
-        None,
-        None,
-        None,
+def test_a_press_message_is_not_a_bridge_message(answers):
+    # A press on a board button, as the bridge once reported it and as any script of a framed page can still post it.
+    ask = {"verb": "reclaim", "bead": "p-1", "detail": "bd reclaim --id p-1", "request": ""}
+    reports = [
+        {"type": "asked", "ask": ask},
+        {"type": "asked", "ask": ask, "route": "/board/index.html"},
+        {"type": "asked", "ask": {**ask, "verb": "merge", "detail": ""}},
+        {"type": "asked", "ask": {**ask, "verb": "allow", "request": "1001"}},
+        {"type": "asked"},
     ]
-    # A shell that was told of no press takes none: the capture of a doc, and a page that is no board.
-    assert answers("bridgeMessage", [[kept, ARGS], [kept, ARGS, None]]) == [None, None]
-    # Every verb a button may hold is kept so: the steps and the merge.
-    of_each = [{"type": "asked", "ask": {**ASK, "verb": verb}} for verb in ("close", "reclaim", "release", "stop", "resume", "merge")]
-    assert answers("bridgeMessage", [[report, ARGS, PRESS] for report in of_each]) == of_each
-    # No press is a request: the module has nothing that makes one of a report.
+    # Dropped like any type the bridge does not send, so the shell does nothing with it and posts nothing.
+    assert answers("bridgeMessage", [[report, ARGS] for report in reports]) == [None] * len(reports)
+    # Whatever a caller hands over as the verbs and caps of a press: no argument makes the shell take one.
+    press = {"verbs": ["close", "reclaim", "release", "allow", "deny", "merge"], "caps": {"verb": 16, "bead": 200, "detail": 2048, "request": 200}}
+    assert answers("bridgeMessage", [[report, ARGS, press] for report in reports]) == [None] * len(reports)
+    # The bridge is told how to capture and no more: no caps of a press, without which it reports none.
+    [init] = answers("initMessage", [[FRAME, {"text": 1}, "interact", press["caps"]]])
+    assert init["message"] == {"type": "init", "limits": {"text": 1}, "mode": "interact"}
+    # Nothing is left that makes a post, a panel section or an answer for the frame out of a press.
     listing = f"import * as capture from {json.dumps(str(CAPTURE))}; console.log(JSON.stringify(Object.keys(capture)))"
     assert NODE
     names = subprocess.run([NODE, "--input-type=module", "-e", listing], capture_output=True, text=True, timeout=30)
     assert names.returncode == 0, names.stderr
-    exported = json.loads(names.stdout)
-    assert "bridgeMessage" in exported and "askRequest" not in exported
-
-
-def test_a_press_on_a_step_is_posted_as_its_verb_and_bead_only(answers):
-    # red-first: exempt preservation; the behaviour is unchanged, its press now names a verb that is still in the table (claim and unclaim are gone).
-    # A checked report as the shell holds it: the page's route and the command beside the button are in it.
-    forged = "bd close p-1 --reason x --force"
-    reports = [
-        {"type": "asked", "ask": {"verb": verb, "bead": "p-1", "detail": forged, "request": ""}, "route": "/board/index.html?x=--force"}
-        for verb in FIXES
-    ]
-    checked = answers("bridgeMessage", [[report, ARGS, PRESS] for report in reports])
-    assert checked == reports
-    posted = answers("stepBody", [[report] for report in checked])
-    assert posted == [{"verb": verb, "bead": "p-1"} for verb in FIXES]
-    # What the frame is told of the answer: which button, whether bd did it, and bd's words. No address.
-    told = answers("answeredMessage", [[FRAME, posted[0], {"done": False, "said": "<b>no</b>", "more": "dropped"}]])[0]
-    assert told == {
-        "message": {"type": "answered", "verb": "close", "bead": "p-1", "done": False, "said": "<b>no</b>"},
-        "origin": FRAME,
-    }
-    # An answer that is not bd's shape is one bd did not give: not done, with no words of its own.
-    odd = answers("answeredMessage", [[FRAME, posted[0], answer] for answer in ({"done": "yes", "said": 5}, None)])
-    assert [sent["message"] for sent in odd] == [{"type": "answered", "verb": "close", "bead": "p-1", "done": False, "said": ""}] * 2
-    # The bridge of a board is told the caps of a press with its `init`; no other page's is.
-    init = answers("initMessage", [[FRAME, {"text": 1}, "interact", STEPS["caps"]], [FRAME, {"text": 1}, "interact"]])
-    assert [sent["message"] for sent in init] == [
-        {"type": "init", "limits": {"text": 1}, "mode": "interact", "press": STEPS["caps"]},
-        {"type": "init", "limits": {"text": 1}, "mode": "interact"},
-    ]
-
-
-def test_a_permission_press_is_posted_as_its_verb_bead_and_request_only(answers):
-    forged = "allow_always"
-    reports = [
-        {"type": "asked", "ask": {"verb": verb, "bead": "p-1", "detail": forged, "request": "1001"}, "route": "/board/index.html?option=always"}
-        for verb in ("allow", "deny")
-    ]
-    checked = answers("bridgeMessage", [[report, ARGS, PRESS] for report in reports])
-
-    posted = answers("stepBody", [[report] for report in checked])
-
-    assert checked == reports
-    assert posted == [{"verb": "allow", "bead": "p-1", "request": "1001"}, {"verb": "deny", "bead": "p-1", "request": "1001"}]
-
-
-def test_a_confirm_carries_the_bead_and_the_number_the_panel_showed(answers):
-    # red-first: exempt preservation; the behaviour is unchanged, its press now names a verb that is still in the table (claim and unclaim are gone).
-    # A press on Merge as the shell holds it, from a page that names another pull every way a report can.
-    said = {"verb": "merge", "bead": "p-1", "detail": "https://github.com/o/r/pull/8", "request": ""}
-    report = {"type": "asked", "ask": said, "route": "/board/index.html?number=8"}
-    [checked] = answers("bridgeMessage", [[report, ARGS, PRESS]])
-    assert checked == report
-    # What the server answered for the bead's pull: the five things the panel shows, and no more is kept.
-    shown = {"repo": "o/r", "base": "main", "number": 7, "title": "Add <b>the</b> thing", "state": "open"}
-    [merging] = answers("mergeOf", [[checked["ask"]["bead"], {**shown, "head": "5f2c", "said": "dropped"}]])
-    assert merging == {"bead": "p-1", "pull": shown}
-    # Confirm posts the bead and the number shown: nothing else, and nothing the page said.
-    assert answers("confirmBody", [[merging]]) == [{"bead": "p-1", "number": 7}]
-    # An answer that is not a pull's shape opens no Confirm.
-    odd = [
-        {**shown, "number": "7"},
-        {**shown, "number": 0},
-        {**shown, "number": 7.5},
-        {**shown, "title": 5},
-        {**shown, "repo": None},
-        {name: value for name, value in shown.items() if name != "state"},
-        "o/r #7",
-        None,
-    ]
-    assert answers("mergeOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
-
-
-def test_start_trust_start_and_cancel_open_a_section_of_the_panel_and_a_step_opens_none(answers):
-    reports = [{"type": "asked", "ask": {**ASK, "verb": verb}} for verb in ("merge", "start", "trust_start", "cancel", "stop", "reopen")]
-    assert answers("sectionOf", [[report] for report in reports]) == ["merge", "start", "start", "cancel", "", ""]
-
-
-def test_the_start_section_posts_the_harness_picked_and_trust_only_with_the_folder_it_showed(answers):
-    read = {
-        "harnesses": [{"name": "codex", "available": ""}, {"name": "g-omp", "available": "omp is not installed"}],
-        "chosen": "codex",
-        "trust": {"codex": "/r/proj"},
-        "more": "dropped",
-    }
-    [starting] = answers("startPlanOf", [["p-1", read]])
-    assert starting == {"bead": "p-1", "harnesses": read["harnesses"], "chosen": "codex", "trust": {"codex": "/r/proj"}}
-    assert answers("startBody", [[starting, "codex"], [{**starting, "trust": {}}, "codex"], [starting, "devin"]]) == [
-        {"verb": "trust_start", "bead": "p-1", "harness": "codex", "folder": "/r/proj"},
-        {"verb": "start", "bead": "p-1", "harness": "codex"},
-        {"verb": "start", "bead": "p-1", "harness": "devin"},
-    ]
-    odd = [{**read, "harnesses": []}, {**read, "harnesses": [{"name": "codex"}]}, {**read, "chosen": 5}, {**read, "trust": {"codex": 1}},
-           {**read, "trust": None}, "codex", None]
-    assert answers("startPlanOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
-
-
-def test_the_cancel_section_says_what_a_cancel_stops_closes_removes_and_keeps(answers):
-    read = {"agent": True, "pull": {"number": 7, "url": "https://example.test/pull/7"}, "worktree": "/r/.worktrees/p-1", "kept": [],
-            "branch": "task/p-1"}
-    [cancelling] = answers("cancelPlanOf", [["p-1", {**read, "more": "dropped"}]])
-    assert cancelling == {"bead": "p-1", **read}
-    assert answers("cancelSays", [[cancelling]]) == [[
-        "Its agent is stopped.",
-        "Pull request #7 is closed.",
-        "Its worktree at /r/.worktrees/p-1 is removed.",
-        "Its branch task/p-1 stays, here and on GitHub.",
-    ]]
-    kept = {**cancelling, "agent": False, "pull": None, "kept": ["a.py", ".agent-local/n.md"]}
-    assert answers("cancelSays", [[kept], [{**kept, "worktree": "", "branch": "", "kept": []}]]) == [
-        ["No agent runs it.", "It has no open pull request.",
-         "Its worktree at /r/.worktrees/p-1 is kept: it holds files that are not committed: a.py, .agent-local/n.md.",
-         "Its branch task/p-1 stays, here and on GitHub."],
-        ["No agent runs it.", "It has no open pull request.", "It has no worktree."],
-    ]
-    # Confirm posts the verb and the bead, and nothing the section showed.
-    assert answers("cancelBody", [[cancelling]]) == [{"verb": "cancel", "bead": "p-1"}]
-    odd = [{**read, "agent": "yes"}, {**read, "pull": {"number": 0, "url": "u"}}, {**read, "kept": [1]}, {**read, "worktree": None}, None]
-    assert answers("cancelPlanOf", [["p-1", answer] for answer in odd]) == [None] * len(odd)
-
-
-def test_an_asked_report_is_taken_only_from_the_opened_file(answers):
-    opened = "/board/index.html"  # the path of the file the board page was opened for
-    asked = {
-        "the opened file": "/board/index.html",
-        "the opened file, with a query and a fragment of its own": "/board/index.html?lane=ready#p-1",
-        "another file of the directory": "/board/spec-x.html",
-        "a file below the directory": "/board/tickets/index.html",
-        "a file whose name starts as the opened one's": "/board/index.html.bak",
-        "the directory of the opened file": "/board/",
-        # A report that names no route is not the bridge's: it sends one with every ask.
-        "no route": None,
-    }
-    taken = answers("takesAsk", [[route, opened] for route in asked.values()])
-    assert dict(zip(asked, taken, strict=True)) == {
-        "the opened file": True,
-        "the opened file, with a query and a fragment of its own": True,
-        "another file of the directory": False,
-        "a file below the directory": False,
-        "a file whose name starts as the opened one's": False,
-        "the directory of the opened file": False,
-        "no route": False,
-    }
+    exported = set(json.loads(names.stdout))
+    assert "bridgeMessage" in exported
+    assert exported & {"stepBody", "takesAsk", "sectionOf", "answeredMessage", "MERGE", "askRequest"} == set()
 
 
 def test_a_checked_message_becomes_the_request_the_comment_box_is_about(answers):

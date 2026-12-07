@@ -10,6 +10,8 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[2] / "llm/windows_local_llm.ps1"
 
 
+# A real PowerShell start costs 1.3 s each; the installer behaviour runs in the strict tier.
+@pytest.mark.slow
 @pytest.mark.skipif(not shutil.which("pwsh"), reason="PowerShell unavailable")
 def test_auto_up_without_a_model_is_silent(tmp_path):
     (tmp_path / ".wslconfig").write_text("[wsl2]\nnetworkingMode=mirrored\n")
@@ -19,6 +21,7 @@ def test_auto_up_without_a_model_is_silent(tmp_path):
     assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
 
 
+@pytest.mark.slow
 @pytest.mark.skipif(not shutil.which("pwsh"), reason="PowerShell unavailable")
 def test_install_reuses_complete_installation(tmp_path):
     script_dir = tmp_path / "controller"

@@ -34,6 +34,10 @@ _QUOTED = re.compile(r'"((?:[^"\\]|\\["\\])*)"' "|" r"'((?:[^']|'')*)'")
 _COMMENT = re.compile(r"(?:^|[ \t])#")
 # A value written without quotes: nothing in it opens a quote, a comment, a list or a mapping to a YAML reader.
 _BARE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9 _.,'()/-]*[A-Za-z0-9_.,'()/-])?")
+# What a YAML reader refuses anywhere in a document, in quotes too: a control character other than a tab,
+# half a surrogate pair, which no file holds, U+FFFE and U+FFFF. One in a value would cost the note every
+# key of its front matter in any reader but this one.
+_UNREADABLE = re.compile(r"[^\t\x20-\x7e\x85\xa0-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 _SHAPE = "a setup line is not two spaces, a key, a colon and a one-line value"
 
 
@@ -56,7 +60,12 @@ class _Block(NamedTuple):
 
 
 def is_riddle(note: bytes) -> bool:
-    """The note has front matter, and in it a key `riddle` at column 0."""
+    """The note is UTF-8 text with front matter, and in it a key `riddle` at column 0. This is the
+    one test of a riddle note: a note of other bytes is none, since every act refuses it."""
+    try:
+        note.decode()
+    except UnicodeDecodeError:
+        return False
     return read(note) is not None
 
 
@@ -81,6 +90,8 @@ def with_key(front: str, key: str, value: str) -> str:
         raise Refused(f"setup has no key {key}")
     if "\n" in value or "\r" in value:
         raise Refused("a setup value is one line")
+    if _UNREADABLE.search(value):
+        raise Refused("a setup value holds a character a YAML reader refuses")
     if len(value) > _LONGEST:
         raise Refused(f"a setup value holds at most {_LONGEST} characters")
     lines = front.split("\n")

@@ -9,7 +9,7 @@ from contextlib import redirect_stderr
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2] / "herdr"
 SPEC = importlib.util.spec_from_file_location('opencode_session_clone', ROOT / 'opencode_session_clone.py')
 assert SPEC and SPEC.loader
 CLONE = importlib.util.module_from_spec(SPEC)

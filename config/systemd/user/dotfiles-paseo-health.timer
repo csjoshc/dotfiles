@@ -1,0 +1,11 @@
+[Unit]
+Description=Check the Paseo daemon every minute
+
+[Timer]
+# Paseo gets a few minutes to start after boot before the first check.
+OnBootSec=5min
+OnUnitActiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

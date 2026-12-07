@@ -106,3 +106,66 @@ The 128k context is kept on every host because the q8_0 KV cache is only about 1
 The MTP head (speculative decoding, 1.5-2 GiB) is only on hosts with room: on a Mac emulating a 24 GB machine's Metal budget, the memory it added pushed 4 expert layers to the CPU and decode fell from 54 to 13-20 tok/s, while dropping it kept everything on the GPU at 40+ tok/s.
 So the 24 GB Mac and the CUDA tiers run without it, and only the 32 GB-and-up Mac tier uses it.
 Rejected: a smaller 27B dense quant for the 16 GB card before the spill is measured; a per-host context limit; a Q4_0 MTP head for tight tiers (its 1.1 GiB still forces a spill).
+
+## Gitleaks is built from source on arm64 CPUs without LSE atomics (2026-11-20)
+
+Gitleaks 8.30.1 took 45.5 s to scan an empty staged diff on the Pi 400, so every commit there waited on the secret scan.
+Release binaries from 8.22.0 on are built with the `gore2regex` tag and run RE2 as WebAssembly through go-re2 and wazero.
+go-re2 1.9.0 turns on the wasm threads feature, and wazero 1.9.0 compiles a module with threads on arm64 only when the CPU has LSE atomics; without them it interprets the module.
+The Pi 400's Cortex-A72 is ARMv8.0 and has none (`atomics` is absent from `Features` in `/proc/cpuinfo`), so each start interprets RE2 while it compiles the 222 default rules.
+A build without the tag uses Go's `regexp`, starts in under a second on an emulated Cortex-A72, and holds no `wasilibs/go-re2` string, which is how `linux_probe` tells the two builds apart.
+
+`linux_install_packages` therefore builds the newest release from source on such a CPU (`linux_gitleaks_source_install` in `linux/lib/packages.sh`) and refuses a WebAssembly build it finds there.
+The Go toolchain comes from https://go.dev/dl/ and is checked against the SHA256 that list publishes.
+It and its caches live in a directory under `~/.cache` that is removed when the build ends.
+Every other host keeps the release binary.
+
+The table holds median seconds for the hook's call (`gitleaks git --pre-commit --staged --redact --no-banner`), three runs each, in an arm64 Ubuntu 24.04 container on an M4 Max.
+The two Cortex rows are QEMU user-mode CPUs, which run slower than the hardware: the emulated A72 took 80 s where the Pi took 45.5 s.
+Compare builds within a row group, not one CPU with another.
+The Pi was not reachable while this was measured, so timings on the board are still to be taken.
+
+| CPU | Build | Empty | Typical, 72 lines | Large, 1,902 lines | Bulk, 30,086 lines |
+|---|---|---|---|---|---|
+| Cortex-A72, no LSE (emulated) | release 8.30.1 | 79.7 | 94.5 | 72.2 | 131.0 (one run) |
+| | source 8.30.1 | 0.45 | 0.41 | 0.56 | 2.32 |
+| | release 8.21.4 | 0.52 | 0.57 | 0.61 | 2.04 |
+| Cortex-A76, LSE (emulated) | release 8.30.1 | 4.52 | 4.25 | 4.29 | 3.92 |
+| | source 8.30.1 | 0.38 | 0.41 | 0.83 | 1.88 |
+| | release 8.21.4 | 0.54 | 0.39 | 0.46 | 1.05 |
+| M4 Max (native) | release 8.30.1 | 0.51 | 0.76 | 0.76 | 1.48 |
+| | source 8.30.1 | 0.08 | 0.08 | 0.15 | 0.56 |
+| | release 8.21.4 | 0.09 | 0.06 | 0.10 | 0.81 |
+
+Typical and large are sized after this repo's median and 99th-percentile commit by added lines over the last 400 commits on `main`.
+Peak memory on the emulated A72 was 116 to 150 MiB for the release build and 63 to 88 MiB for the source build.
+
+The same nine fixture checks pass on all three builds, and on the source build under the emulated A72.
+Nothing staged passes with a finding in history, and a clean staged file passes beside unstaged and untracked findings.
+A staged finding exits 1 and the output holds no token; with `-v` the secret prints as `REDACTED` and only the staged file is reported.
+The hook entry passes no `-v`, so a blocked commit prints `leaks found: 1` with no file or rule.
+
+In a 4-CPU, 4 GiB arm64 container reporting a Pi 400's `cpuinfo`, the installer built 8.30.1 with Go 1.27.4 in 108 s, 73 s of it in `go install`.
+The build peaked at 374 MiB of anonymous memory and 1.1 GiB of disk under `~/.cache`, and left nothing behind.
+A Pi 400 has four slower cores, so expect several minutes there.
+
+Rejected:
+
+- Release 8.21.4, the last on Go's `regexp`: its assets carry no digest in GitHub's API, which the installer requires, and it lacks 20 of the 222 default rules, among them `anthropic-api-key`, `anthropic-admin-api-key`, `perplexity-api-key`, `notion-api-token`, `1password-secret-key` and both `aws-amazon-bedrock-api-key` rules.
+  No rule was removed in between.
+- Ubuntu's package: 8.16.0 on 24.04 and 26.04, below the 8.20.0 floor and without the `gitleaks git` command the hook calls.
+- Kingfisher: a second scanner and rule set on one host, for a cost that rebuilding the same version removes.
+
+Upstream, https://github.com/gitleaks/gitleaks/issues/2017 asks for release builds on Go's `regexp`, and wazero's `main` branch still requires LSE atomics for threads.
+Drop the source build once a Gitleaks release starts quickly on such a CPU.
+
+### qwen-40 serves Qwen4 on Windows while qwen-38 stays on Qwen3.8 - 2026-12-06
+
+Windows serves the OS-Software Heretic-v2 abliterated Qwen4-35B-A3B UD-Q2_K_XL two-shard quant through pinned PolyStrata v0.2.20-poly.11 on port 8090.
+Mac and non-WSL Linux keep Qwen3.8.
+The two-shard layout keeps a 16.16 GB trunk on the 4070 Ti SUPER and an 11.52 GB n-gram shard in the 63.1 GB host RAM, which is why a Qwen4 quant larger than the old 14.7 GB file still fits.
+Measured on this host: 124.8 tok/s decode on a 222-token edit turn, 3,886 tok/s prefill and 6.9 s TTFT on a 26,920-token prompt, 1,876 tok/s prefill on a fresh 128,336-token prompt with no OOM, 15,209 MiB peak VRAM and 44.8 GB host RAM in use.
+Full-context TTFT was 68 s, above the 15 s target for shorter prompts; this is recorded as a miss, not corrected by an estimate.
+The 2-bit-style tier was chosen over a 4-bit tier because the 4-bit trunk needs about 20 GB of VRAM and a 24 GB RAM floor.
+The shards are downloaded into Windows local storage so the native engine never hashes or streams 27 GB through the WSL mount.
+Rollback is `qwen-40 stop`, remove the link and pin file, then `qwen-38 up`.

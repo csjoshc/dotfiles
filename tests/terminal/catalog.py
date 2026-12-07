@@ -1,17 +1,11 @@
 """Stable suite membership and supported adapters for desktop acceptance."""
 
-from scenarios.appearance import CASES as APPEARANCE_CASES
-from scenarios.macros import MACRO_CASES
-from scenarios.native import CASES
-
-SUITES = {'Native': CASES, 'Macros': MACRO_CASES, 'Appearance': APPEARANCE_CASES}
-# Reports and group manifests record the frontend so evidence names the adapter it came from.
-FRONTENDS = ('WezTerm',)
+from suites import FRONTENDS, SUITES
 
 # Curated production dependency closure for the workflows observed by this harness.
 # Paths are canonical repository-relative POSIX paths, shared with the driver.
 HARNESS_SOURCES = (
-    'tests/terminal/catalog.py', 'tests/terminal/coverage.py',
+    'tests/terminal/catalog.py', 'tests/terminal/coverage.py', 'tests/terminal/suites.py',
     'tests/terminal/scenarios/appearance.py',
     'tests/terminal/platforms/windows/appearance.ps1',
     'tests/terminal/platforms/windows/agent_status.ps1',
@@ -23,23 +17,23 @@ HARNESS_SOURCES = (
     'tests/terminal/platforms/windows/worker.py', 'tests/terminal/platforms/windows/macros.ps1',
     'tests/terminal/platforms/windows/tmux_fixture.py', 'tests/terminal/platforms/windows/group.ps1',
 )
-WSL_SOURCES = ('wsl/zshrc', 'wsl/notify.sh', 'wsl/terminal_target.py',
-               'wsl/inline-image.py', 'wsl/open-image.py', 'wsl/open-file.py', 'wsl/project_label.py', 'wsl/pane-context.py')
-MACRO_SOURCES = ('wsl/tmux.conf', 'wsl/clone.sh', 'wsl/fanout.sh', 'wsl/program_clone_lease.py',
+WSL_SOURCES = ('wsl/zshrc', 'bin/notify-tmux.sh', 'wsl/terminal_target.py',
+               'wsl/inline-image.py', 'wsl/open-image.py', 'wsl/open-file.py', 'lib/project_label.py', 'bin/pane-context.py')
+MACRO_SOURCES = ('wsl/tmux.conf', 'wsl/clone.sh', 'wsl/fanout.sh', 'herdr/program_clone_lease.py',
                  'wsl/jump-agent.py', 'wsl/select-pane.py',
-                 'wsl/quick-select.py', 'wsl/workspace.py', 'wsl/scrollback.py',
-                 'wsl/open-file.py', 'wsl/pane-context.py', 'wsl/pane-command.py',
-                 'wsl/opencode_session_owner.py', 'wsl/opencode_session_clone.py', 'wsl/opencode_session_fanout.py',
-                 'wsl/project_label.py',
-                 'wsl/procinfo.py')
+                 'wsl/quick-select.py', 'wsl/workspace.py', 'herdr/scrollback.py',
+                 'wsl/open-file.py', 'bin/pane-context.py', 'wsl/pane-command.py',
+                 'herdr/opencode_session_owner.py', 'herdr/opencode_session_clone.py', 'herdr/opencode_session_fanout.py',
+                 'lib/project_label.py',
+                 'herdr/procinfo.py')
 WEZTERM_SOURCES = ('wezterm/wezterm.lua', 'wezterm/wsl_bridge.py', 'wezterm/wsl.zsh', 'wezterm/lib/idle_windows.lua',
-                   'harness/claude.py', 'wezterm/notify.sh', 'wezterm/notify.ps1',
+                   'harness/claude.py', 'bin/notify-wezterm.sh', 'wezterm/notify.ps1',
                    'wezterm/lib/shortcuts.lua', 'wezterm/lib/look.lua', 'wezterm/lib/panes.lua',
                    'wezterm/lib/wsl.lua', 'wezterm/lib/broadcast.lua', 'wezterm/lib/agent_status.lua',
                    'wezterm/lib/export.lua', 'wezterm/lib/links.lua', 'wezterm/lib/mouse.lua',
                    'wezterm/lib/platform.lua', 'wezterm/lib/prune.lua', 'wezterm/lib/session.lua',
                    'wezterm/lib/status_files.lua', 'wezterm/lib/util.lua',
-                   'wsl/program_clone_lease.py', 'wsl/opencode_session_owner.py', 'wsl/procinfo.py')
+                   'herdr/program_clone_lease.py', 'herdr/opencode_session_owner.py', 'herdr/procinfo.py')
 
 
 def required_sources(frontend, suite):

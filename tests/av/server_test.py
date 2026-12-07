@@ -1,7 +1,8 @@
 """server.py, the listeners' life: a page's directory watched for changes, a page that takes no event dropped, a
 stale page swept, and the handover onto changed code, which waits for a step or a merge in flight. The routes of
 the three listeners are in routes_*_test.py. In-process servers (the `servers` fixture in conftest.py), no
-subprocess; the request helpers, Bd and Gh are in server_support.py."""
+subprocess; the request helpers are in server_support.py, and Bd, Gh and board_page are in
+server_doubles_support.py."""
 
 import http.client
 import json
@@ -10,14 +11,17 @@ import queue
 import sys
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
-from avlib import act, core, deliver, passkey, registry, restart, server, threads
+from avlib import acp, board, core, deliver, passkey, registry, restart, server, threads
+from fake_bd import answer_writes
 from opened import open_page
-from server_support import STEP, Bd, Gh, address, board_page, health, own_host, page, show, window
+from server_doubles_support import STEP, Bd, Gh, board_page
+from server_support import address, health, own_host, page, show, window
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
-import make_fixtures  # noqa: E402
+import make_fixtures
 
 pytestmark = pytest.mark.pure
 
@@ -30,12 +34,54 @@ def test_a_page_directory_that_links_back_to_itself_is_still_watched(tmp_path):
     assert server._dir_mtime(tmp_path) != before
 
 
+def test_pages_of_one_directory_walk_it_once_a_round_and_each_reloads(tmp_path, monkeypatch):
+    site = tmp_path / "site"
+    site.mkdir()
+    page = site / "index.html"
+    page.write_text("<p>one</p>")
+    told: dict[str, queue.Queue] = {}
+    for page_id in ("a", "b", "c"):
+        registry.save_page(page_id, str(page))
+        told[page_id] = queue.Queue()
+        monkeypatch.setitem(deliver.SUBSCRIBERS, core.sign(page_id), [told[page_id]])
+    walks: list[Path] = []
+    walk = server._dir_mtime
+
+    def counted(path: Path) -> float:
+        walks.append(path)
+        return walk(path)
+
+    monkeypatch.setattr(server, "_dir_mtime", counted)
+    server._watch_pages()  # the first sight only records each page
+    (site / "style.css").write_text("p {}")
+    os.utime(site, (1, 1))
+    server._watch_pages()
+    assert walks == [site, site]
+    assert {page_id: q.get_nowait()[0] for page_id, q in told.items()} == dict.fromkeys(told, "reload")
+
+
+
 def test_a_page_that_takes_no_event_is_dropped_and_keeps_no_more_of_them():
     waiting: queue.Queue = queue.Queue(deliver.BACKLOG)
     deliver.SUBSCRIBERS["asleep"] = [waiting]
     for _ in range(deliver.BACKLOG + 5):
         deliver.publish("asleep", "doc", {"html": "<p>x</p>"})
-    assert deliver.SUBSCRIBERS.pop("asleep") == [] and waiting.qsize() == deliver.BACKLOG
+    assert "asleep" not in deliver.SUBSCRIBERS and waiting.qsize() == deliver.BACKLOG
+
+
+
+def test_unsubscribe_removes_empty_key_from_subscribers():
+    signed = "closed-page"
+    q1 = deliver.subscribe(signed)
+    q2 = deliver.subscribe(signed)
+    deliver.unsubscribe(signed, q1)
+    assert deliver.SUBSCRIBERS[signed] == [q2]
+    deliver.unsubscribe(signed, q2)
+    assert signed not in deliver.SUBSCRIBERS
+    # Unsubscribing an already-removed queue is a safe no-op.
+    deliver.unsubscribe(signed, q2)
+    assert signed not in deliver.SUBSCRIBERS
+
 
 
 def test_a_board_whose_page_was_reaped_gets_an_address_that_then_holds(servers, tmp_path):
@@ -48,6 +94,7 @@ def test_a_board_whose_page_was_reaped_gets_an_address_that_then_holds(servers, 
     assert second["id"] != first["id"] and second["url"] != first["url"]
     assert address(show(servers, path)) == address(second)
     assert list(registry.load_pages()) == [second["id"].partition(".")[0]]
+
 
 
 # --- a restart onto changed code: what holds it back --------------------------------
@@ -84,6 +131,15 @@ def test_a_server_whose_code_did_not_change_starts_no_restart(servers, starts):
     assert health()[0] == 200
 
 
+
+def _the_board() -> str:
+    """The signed id of the one board's page, opened over the hub file."""
+    path = board.hub_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("<html><body><p>The one board.</p></body></html>")
+    return open_page(path)
+
+
 def held_press(route, body, signed):
     """A press posted to a board's shell on a thread of its own: (the thread, its answers)."""
     answers: list[tuple] = []
@@ -101,12 +157,13 @@ def test_a_restart_waits_for_a_step_in_flight_and_its_answer(servers, tmp_path, 
         assert finish.wait(10)
         return 0, "claimed p-1\n"
 
-    monkeypatch.setattr(act.press, "_bd", bd)
+    answer_writes(monkeypatch, bd)
     signed = open_page(board_page(tmp_path / "proj"))
     server.restart_when_idle()
     assert len(changed) == 1  # idle: the changed code is tried, and that version is not tried again
     monkeypatch.setattr(server, "_REFUSED", None)
-    press, answers = held_press("act", STEP, signed)
+    hub, key = _the_board(), signed.partition(".")[0]
+    press, answers = held_press("act", {**STEP, "repo": key}, hub)
     assert running.wait(10)
     server.restart_when_idle()
     assert len(changed) == 1 and server.in_flight() == 1
@@ -122,6 +179,7 @@ def test_a_restart_waits_for_a_step_in_flight_and_its_answer(servers, tmp_path, 
     assert len(said) == 2 and "a test starts no process" in said[1] and server.VERSION in said[1]
 
 
+
 def test_a_restart_waits_for_a_merge_at_its_passkey(servers, tmp_path, monkeypatch, changed):
     gh = Gh(monkeypatch)
     waiting = threading.Event()
@@ -134,8 +192,9 @@ def test_a_restart_waits_for_a_merge_at_its_passkey(servers, tmp_path, monkeypat
     # contract: av/avlib/passkey.py, awaited(ticket) -> the passkey window's answer, or None once the challenge expired.
     monkeypatch.setattr(passkey, "awaited", wait)
     signed = open_page(board_page(tmp_path / "proj"))
-    confirmed = gh.confirm(signed, answer=None)
-    press, answers = held_press("merge", confirmed, signed)
+    hub, key = _the_board(), signed.partition(".")[0]
+    confirmed = gh.confirm(hub, answer=None, repo=key)
+    press, answers = held_press("merge", confirmed, hub)
     assert waiting.wait(10)
     server.restart_when_idle()
     assert changed == [] and gh.merges() == []
@@ -149,6 +208,7 @@ def test_a_restart_waits_for_a_merge_at_its_passkey(servers, tmp_path, monkeypat
     assert len(changed) == 1
 
 
+
 def test_an_open_event_stream_does_not_hold_a_restart_back(servers, tmp_path, changed):
     signed = open_page(board_page(tmp_path / "proj"))
     sse = http.client.HTTPConnection(core.HOST, core.page_port(), timeout=5)
@@ -158,3 +218,150 @@ def test_an_open_event_stream_does_not_hold_a_restart_back(servers, tmp_path, ch
     server.restart_when_idle()
     assert len(changed) == 1
     sse.close()
+
+
+
+def test_serving_is_told_before_any_listener_answers(monkeypatch: pytest.MonkeyPatch):
+    """`serving` writes server.pid: a caller that sees /health and then reads the pid must find it
+    written. Each listener here answers the moment its thread starts, as a fast one does."""
+    told: list[str] = []
+
+    class Listener:
+        def serve_forever(self) -> None:
+            told.append("answered")
+
+    real = threading.Thread
+
+    def started_at_once(**kwargs):
+        # A listener's thread runs at its start, inline; any other thread is a real one.
+        target = kwargs["target"]
+        if getattr(target, "__name__", "") != "serve_forever":
+            return real(**kwargs)
+        return type("Inline", (), {"start": lambda self: target()})()
+
+    retired = threading.Event()
+    monkeypatch.setattr(server, "_RETIRED", retired)
+    monkeypatch.setattr(server, "listen", lambda inherited=(): [Listener(), Listener(), Listener()])
+    for quiet in ("watch_loop", "board_loop", "reattach_agents"):
+        monkeypatch.setattr(server, quiet, lambda *args: None)
+    monkeypatch.setattr(server, "sweep_interrupted", lambda: 0)
+    monkeypatch.setattr(server, "sweep_stale", lambda now: {})
+    # serve() makes this process the agents' host (acp.host); a later test's process is not.
+    monkeypatch.setattr(acp, "_HOST", acp._HOST)
+    monkeypatch.setattr(server.threading, "Thread", started_at_once)
+
+    def serving() -> None:
+        told.append("serving")
+        retired.set()
+
+    server.serve(serving=serving)
+
+    assert told == ["serving", "answered", "answered", "answered"]
+
+
+
+def test_a_failing_page_or_round_costs_that_round_and_the_watch_goes_on(tmp_path, monkeypatch, capsys):
+    """The watch is one daemon thread: a page whose render raises, a sweep or a snapshot round that
+    raises is said in the log, and the other pages and the next round still run. The failing page is
+    tried again next round though its file has not moved since (a cmark timeout passes)."""
+    files = {name: tmp_path / f"{name}.md" for name in ("broken", "fine")}
+    for name, file in files.items():
+        file.write_text(f"# {name}\n")
+        registry.save_page(name, str(file))
+    published: list[str] = []
+    broke = False
+
+    def publish(page_id: str, path: Path) -> None:
+        nonlocal broke
+        if page_id == "broken" and not broke:
+            broke = True
+            raise RuntimeError("cmark-gfm not found")
+        published.append(page_id)
+
+    def fails(*args: object) -> None:
+        raise OSError("gone mid-round")
+
+    rounds = 0
+    retired = threading.Event()
+
+    def look(wait: float) -> None:
+        nonlocal rounds
+        rounds += 1
+        if rounds > 3:
+            retired.set()
+        for name, file in files.items():  # fine moves each round, broken in the first two only
+            if name == "fine" or rounds <= 2:
+                os.utime(file, (rounds, rounds))
+
+    monkeypatch.setattr(server, "_RETIRED", retired)
+    monkeypatch.setattr(server, "restart_when_idle", look)
+    monkeypatch.setattr(server.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(server.doc_edit, "publish", publish)
+    monkeypatch.setattr(server, "sweep_stale", fails)
+    monkeypatch.setattr(server, "_watch_snapshots", fails)
+    server.watch_loop()
+    # The first of four rounds only records each file's time; broken fails in round 2, renders in 3.
+    assert sorted(published) == ["broken", "fine", "fine", "fine"]
+    log = capsys.readouterr().out
+    assert "broken" in log and "cmark-gfm not found" in log and "gone mid-round" in log
+
+
+
+def test_a_handover_leaves_when_the_drain_deadline_passes(monkeypatch, capsys):
+    """A request that never ends must not keep the old process here after its deadline, nor hold the
+    next process from serving."""
+    now = [100.0]
+    retired = threading.Event()
+    monkeypatch.setattr(server, "_RETIRED", retired)
+    monkeypatch.setattr(server, "_LISTENING", [SimpleNamespace(socket=None, shutdown=lambda: None)])
+    monkeypatch.setattr(server, "in_flight", lambda: 0)
+    monkeypatch.setattr(server.restart, "on_disk", lambda: "next")
+    monkeypatch.setattr(server.restart, "start", lambda sockets: None)
+    monkeypatch.setattr(server.common, "flying", lambda: 2)
+    monkeypatch.setattr(server.time, "monotonic", lambda: now[0])
+    sleeps = 0
+
+    def slept(seconds: float) -> None:
+        nonlocal sleeps
+        sleeps += 1
+        assert sleeps <= 10, "the handover drained for good"
+        now[0] += 5
+
+    monkeypatch.setattr(server.time, "sleep", slept)
+    server.restart_when_idle()
+    assert retired.is_set()
+    assert "retiring with 2 requests unanswered" in capsys.readouterr().out
+
+
+def test_the_drain_waits_for_the_requests_the_handover_took(monkeypatch):
+    flying = iter([1, 1, 0])
+    monkeypatch.setattr(server.common, "flying", lambda: next(flying, 0))
+    monkeypatch.setattr(server.time, "monotonic", lambda: 0.0)
+    monkeypatch.setattr(server.time, "sleep", lambda seconds: None)
+    assert server.drain(10.0) == 0
+
+
+def test_a_failing_board_round_is_logged_and_the_loop_goes_on(monkeypatch, capsys):
+    """A boards sweep or a live read that raises is said in the log and the loop's next round still
+    runs."""
+    retired = threading.Event()
+    calls: list[str] = []
+
+    def fails() -> None:
+        calls.append("failed")
+        raise OSError("gone mid-round")
+
+    def fine() -> None:
+        calls.append("fine")
+        retired.set()
+
+    clock = iter([10, 0, 400, 400])
+    monkeypatch.setattr(server, "_RETIRED", retired)
+    monkeypatch.setattr(server.time, "monotonic", lambda: next(clock, 400))
+    monkeypatch.setattr(server, "live_round", fails)
+    monkeypatch.setattr(server, "sweep_boards", fine)
+    server.board_loop()
+
+    assert calls == ["failed", "fine"]
+    assert "gone mid-round" in capsys.readouterr().out
+

@@ -15,6 +15,8 @@ from pathlib import Path
 
 # Linux process/TTY ownership is validated by the shared WSL runtime, not here.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "wsl"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "herdr"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 import appearance  # noqa: E402
 from program_clone_lease import allocate, repository_root, rewrite, rollback, sweep_later
 from project_label import agent_title  # noqa: E402

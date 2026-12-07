@@ -57,6 +57,7 @@ def test_native_setup_previews_then_links_a_headless_home(native):
     assert not (home / ".tmux.conf").exists()
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("kernel,distro,error", [
     ("6.6.87.2-microsoft-standard-WSL2", "ubuntu", "use bootstrap-wsl.sh"),
     ("6.18.0-raspi", "debian", "Ubuntu 24.04 or newer is required"),

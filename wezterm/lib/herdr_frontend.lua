@@ -6,9 +6,9 @@ local M = {}
 function M.shortcut_options(dir)
 	-- bindings.json lives in the shared herdr/ core: dir links into the checkout at wezterm/herdr,
 	-- so the core is two directories up and back down. Windows collapses `..` before it follows the
-	-- junction, so there the path is %USERPROFILE%\.config\herdr, which install.ps1 links too.
+	-- junction, so there the path is %USERPROFILE%\.config\herdr, which install-wezterm.ps1 links too.
 	local file = assert(io.open(dir .. "/../../herdr/bindings.json", "r"),
-		"Herdr configuration missing; run bootstrap.sh (Windows: wezterm\\install.ps1)")
+		"Herdr configuration missing; run bootstrap.sh (Windows: windows\\install-wezterm.ps1)")
 	local bindings = wezterm.json_parse(file:read("*a"))
 	file:close()
 	local actions, codes = {}, {}
@@ -84,7 +84,7 @@ function M.apply(config)
 	local refresh
 	if platform.is_windows then
 		local wsl = require("wsl")
-		local attach = wsl.linux_path(dir .. "/attach.sh")
+		local attach = wsl.script_path("herdr/attach.sh")
 		wsl.configure(config, { "/usr/bin/zsh", "-lc", "exec bash " .. wezterm.shell_join_args({ attach }) })
 		config.default_prog = platform.shell_prog()
 		local env = config.set_environment_variables

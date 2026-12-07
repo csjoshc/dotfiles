@@ -1,0 +1,12 @@
+/* A refused press's line: no wider than a line reads, its close beside its words, in the error's own
+   colours. Loaded after ActionBar.css, which sets the row they sit in; `#toasts` makes these win
+   over its .toast rules whatever the order. The colour tokens fall back to today's palette. */
+#toasts .toast {
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: min(100%, 40rem);
+}
+#toasts .toast[data-state="error"] {
+  border-color: var(--error, var(--err));
+  background: var(--error-tint, var(--bg-raised));
+}

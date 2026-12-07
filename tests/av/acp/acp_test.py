@@ -1,5 +1,6 @@
 """The supervisor (acp/__init__.py) against the in-process fake agent (fake_acp.py). Pure: no process starts."""
 
+
 import threading
 import time
 
@@ -48,6 +49,7 @@ def test_status_follows_the_session_updates(monkeypatch, task):
         acp.end_all(0.5)
 
 
+
 @pytest.mark.parametrize("marker", ["FAIL", "REFUSE", "CRASH"])
 def test_a_failed_turn_is_failed_with_the_agents_own_words(fake, task, marker):
     expected = {
@@ -64,16 +66,18 @@ def test_a_failed_turn_is_failed_with_the_agents_own_words(fake, task, marker):
     assert "\n" not in cause and len(cause) <= 300
 
 
+
 def test_an_agent_that_needs_a_login_fails_the_start_and_says_how(monkeypatch, task):
     fake = FakeAgent(needs_login=True)
     monkeypatch.setattr(acp, "_spawn", fake.spawn)
 
     said = start(task, harness="g-omp")
 
-    assert said == acp.Refusal("Sign in to g-omp in a terminal, then try again.")
-    assert status(task) == {"status": "failed", "cause": "Sign in to g-omp in a terminal, then try again."}
+    assert said == acp.Refusal("Sign in to g-omp in a terminal, then press Try again.")
+    assert status(task) == {"status": "failed", "cause": "Sign in to g-omp in a terminal, then press Try again."}
     assert "authenticate" not in fake.methods()
     assert fake.process.ended.is_set()
+
 
 
 def test_stop_cancels_the_turn_answers_open_requests_and_ends_the_process(fake, task):
@@ -90,6 +94,7 @@ def test_stop_cancels_the_turn_answers_open_requests_and_ends_the_process(fake, 
     assert status(task) is None and not acp.holds(session)
 
 
+
 def test_release_ends_the_hold_before_the_terminal_takes_the_session(fake, task):
     # red-first: exempt preservation; release came with Stop, and Open in terminal now relies on its order and its pid.
     session = start(task, "WAIT on the tests")
@@ -103,6 +108,7 @@ def test_release_ends_the_hold_before_the_terminal_takes_the_session(fake, task)
     assert acp.release(session) == acp.Refusal(f"no agent of this server holds {session}")
 
 
+
 def test_resume_uses_session_resume_else_session_load(monkeypatch, task):
     resumable = FakeAgent()
     monkeypatch.setattr(acp, "_spawn", resumable.spawn)
@@ -110,7 +116,7 @@ def test_resume_uses_session_resume_else_session_load(monkeypatch, task):
     until("the first turn ends", lambda: status(task) == {"status": "idle"})
     acp.stop(session)
 
-    assert acp.resume(task["project"], "p-1", task["worktree"], "sess-1", "devin", "carry on") == ("sess-1", "resume")
+    assert acp.resume(acp.AgentSpec(task["project"], "p-1", task["worktree"], "devin"), "sess-1", "carry on") == ("sess-1", "resume")
     until("the text is prompted", lambda: resumable.prompts() == ["first", "carry on"])
     assert len(resumable.spawned) == 2 and resumable.spawned[1][0].poll() is None
     assert dict(resumable.seen)["session/resume"]["sessionId"] == "sess-1"
@@ -120,7 +126,8 @@ def test_resume_uses_session_resume_else_session_load(monkeypatch, task):
     loadable = FakeAgent(resume=False)
     monkeypatch.setattr(acp, "_spawn", loadable.spawn)
     seen = []
-    resumed = acp.resume(task["project"], "p-1", task["worktree"], "sess-1", "devin", on_change=lambda bead: seen.append(status(task)))
+    resumed = acp.resume(acp.AgentSpec(task["project"], "p-1", task["worktree"], "devin",
+                                acp.Callbacks(on_change=lambda bead: seen.append(status(task)))), "sess-1")
     assert resumed == ("sess-1", "load")
     assert dict(loadable.seen)["session/load"]["sessionId"] == "sess-1"
     assert status(task) == {"status": "idle"}
@@ -128,15 +135,17 @@ def test_resume_uses_session_resume_else_session_load(monkeypatch, task):
     acp.end_all(0.5)
 
 
+
 def test_a_harness_without_resume_or_load_says_so(monkeypatch, task):
     fake = FakeAgent(resume=False, load=False)
     monkeypatch.setattr(acp, "_spawn", fake.spawn)
 
-    said = acp.resume(task["project"], "p-1", task["worktree"], "sess-1", "devin", "carry on")
+    said = acp.resume(acp.AgentSpec(task["project"], "p-1", task["worktree"], "devin"), "sess-1", "carry on")
 
     assert isinstance(said, acp.Refusal) and "cannot continue a conversation" in said.said
     assert fake.methods() == ["initialize"]
     assert fake.process.ended.is_set() and status(task) is None
+
 
 
 def test_a_message_during_a_turn_goes_next(fake, task):
@@ -154,6 +163,7 @@ def test_a_message_during_a_turn_goes_next(fake, task):
     assert fake.turns_at_once == 1 and acp.in_flight() == 0
 
 
+
 def test_a_session_opens_in_its_harness_s_most_permissive_mode(monkeypatch, task):
     monkeypatch.setitem(acp.HARNESSES, "bold", acp.Harness("bold", "bold", mode="bypass"))
     fake = FakeAgent(modes=("default", "bypass"))
@@ -162,13 +172,14 @@ def test_a_session_opens_in_its_harness_s_most_permissive_mode(monkeypatch, task
     session = start(task, "first", harness="bold")
     until("the first turn ends", lambda: status(task) == {"status": "idle"})
     acp.stop(session)
-    assert acp.resume(task["project"], "p-1", task["worktree"], "sess-1", "bold", "again") == ("sess-1", "resume")
+    assert acp.resume(acp.AgentSpec(task["project"], "p-1", task["worktree"], "bold"), "sess-1", "again") == ("sess-1", "resume")
     until("the text is prompted", lambda: fake.prompts() == ["first", "again"])
 
     asked = [m for m in fake.methods() if m in ("session/new", "session/resume", "session/set_mode", "session/prompt")]
     assert asked == ["session/new", "session/set_mode", "session/prompt", "session/resume", "session/set_mode", "session/prompt"]
     assert dict(fake.seen)["session/set_mode"] == {"sessionId": "sess-1", "modeId": "bypass"}
     acp.end_all(0.5)
+
 
 
 def test_an_agent_without_that_mode_opens_in_its_own_and_a_refused_mode_fails_the_start(monkeypatch, task):
@@ -187,6 +198,7 @@ def test_an_agent_without_that_mode_opens_in_its_own_and_a_refused_mode_fails_th
     assert refusing.prompts() == [] and refusing.process.ended.is_set()
 
 
+
 def test_a_session_runs_on_the_newest_model_its_tui_used_that_the_agent_offers(monkeypatch, task):
     used = acp.Harness("picky", "picky", models=lambda: ["gone/old", "gateway/good", "spent/free"])
     monkeypatch.setitem(acp.HARNESSES, "picky", used)
@@ -196,7 +208,7 @@ def test_a_session_runs_on_the_newest_model_its_tui_used_that_the_agent_offers(m
     session = start(task, "first", harness="picky")
     until("the first turn ends", lambda: status(task) == {"status": "idle"})
     acp.stop(session)
-    assert acp.resume(task["project"], "p-1", task["worktree"], "sess-1", "picky", "again") == ("sess-1", "resume")
+    assert acp.resume(acp.AgentSpec(task["project"], "p-1", task["worktree"], "picky"), "sess-1", "again") == ("sess-1", "resume")
     until("the text is prompted", lambda: fake.prompts() == ["first", "again"])
 
     asked = [m for m in fake.methods() if m in ("session/new", "session/resume", "session/set_config_option", "session/prompt")]
@@ -204,6 +216,7 @@ def test_a_session_runs_on_the_newest_model_its_tui_used_that_the_agent_offers(m
                      "session/resume", "session/set_config_option", "session/prompt"]
     assert dict(fake.seen)["session/set_config_option"] == {"sessionId": "sess-1", "configId": "model", "value": "gateway/good"}
     acp.end_all(0.5)
+
 
 
 @pytest.mark.parametrize("used", [[], ["gateway/good"]])
@@ -220,6 +233,7 @@ def test_with_no_model_found_the_agent_keeps_its_own_and_a_failed_start_says_so(
     acp.end_all(0.5)
 
 
+
 def test_reattach_continues_a_session_with_no_prompt(monkeypatch, tmp_path):
     project = tmp_path / "repo"
     worktrees = {bead: project / ".worktrees" / bead for bead in ("p-1", "p-2", "p-3")}
@@ -229,7 +243,7 @@ def test_reattach_continues_a_session_with_no_prompt(monkeypatch, tmp_path):
     try:
         for bead, worktree in worktrees.items():
             worktree.mkdir(parents=True)
-            acp.start(project, bead, worktree, f"brief {bead}", "devin")
+            acp.start(acp.AgentSpec(project, bead, worktree, "devin"), f"brief {bead}")
         until("the briefs end", lambda: acp.statuses(project) == dict.fromkeys(worktrees, {"status": "idle"}))
         assert acp.stop("sess-3") is None  # an agent that ended is not listed
 
@@ -242,7 +256,7 @@ def test_reattach_continues_a_session_with_no_prompt(monkeypatch, tmp_path):
 
         acp.end_all(0.5)
         assert acp.live() == [] and acp.statuses(project) == {}
-        assert acp.reattach(project, "p-1", worktrees["p-1"], "sess-1", "devin") == "resume"
+        assert acp.reattach(acp.AgentSpec(project, "p-1", worktrees["p-1"], "devin"), "sess-1") == "resume"
         fake = fakes["p-1"]
         assert len(fake.spawned) == 2 and fake.spawned[1][0].poll() is None
         assert fake.methods()[-2:] == ["initialize", "session/resume"]
@@ -253,6 +267,7 @@ def test_reattach_continues_a_session_with_no_prompt(monkeypatch, tmp_path):
         assert [held["bead"] for held in acp.live()] == ["p-1"]
     finally:
         acp.end_all(0.5)
+
 
 
 class Forgetful(FakeAgent):
@@ -269,13 +284,14 @@ def test_a_reattach_the_agent_refuses_leaves_the_task_with_no_agent(monkeypatch,
     monkeypatch.setattr(acp, "_spawn", fake.spawn)
     changes = []
 
-    said = acp.reattach(task["project"], "p-1", task["worktree"], "sess-1", "devin",
-                        on_change=lambda bead: changes.append(status(task)))
+    said = acp.reattach(acp.AgentSpec(task["project"], "p-1", task["worktree"], "devin",
+                                   acp.Callbacks(on_change=lambda bead: changes.append(status(task)))), "sess-1")
 
     assert isinstance(said, acp.Refusal) and "Session not found" in said.said
     assert status(task) is None and acp.live() == []
     assert fake.process.ended.is_set() and "session/prompt" not in fake.methods()
     assert changes[-1] is None  # the board's last refresh shows the task Stopped, not Failed
+
 
 
 def test_a_second_agent_for_a_task_is_refused_while_its_first_is_still_being_spawned(fake, task, monkeypatch):
@@ -292,7 +308,7 @@ def test_a_second_agent_for_a_task_is_refused_while_its_first_is_still_being_spa
     first.start()
     assert entered.wait(SOON)
 
-    second = acp.resume(task["project"], task["bead"], task["worktree"], "sess-1", "devin")
+    second = acp.resume(acp.AgentSpec(task["project"], task["bead"], task["worktree"], "devin"), "sess-1")
 
     go.set()
     first.join(SOON)
@@ -300,3 +316,4 @@ def test_a_second_agent_for_a_task_is_refused_while_its_first_is_still_being_spa
     # with nothing holding the first.
     assert isinstance(second, acp.Refusal) and second.said == "an agent already runs p-1"
     assert answers == ["sess-1"] and len(fake.spawned) == 1
+

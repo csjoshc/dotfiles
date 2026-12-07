@@ -87,6 +87,73 @@ def test_apply_patch_reads_the_file_header(repo: Path):
     assert run(exempt, repo)[0] == 0
 
 
+def test_paths_list_blocks_when_any_target_is_non_exempt(repo: Path):
+    mixed = {
+        "tool_name": "multi_edit",
+        "tool_input": {"paths": [str(repo / ".agent-local/plan.md"), str(repo / "BOM.md")]},
+        "cwd": str(repo),
+    }
+    code, err = run(mixed, repo)
+    assert code == 2
+    assert "primary checkout on main" in err
+
+    all_exempt = {
+        "tool_name": "multi_edit",
+        "tool_input": {"paths": [str(repo / ".agent-local/a.md"), str(repo / ".handoff/b.md")]},
+        "cwd": str(repo),
+    }
+    assert run(all_exempt, repo)[0] == 0
+
+
+def test_paths_list_blocks_primary_even_after_worktree_target(repo: Path, tmp_path: Path):
+    work = tmp_path / "work"
+    git(repo, "worktree", "add", "-b", "feat/x", str(work))
+    mixed = {
+        "tool_name": "multi_edit",
+        "tool_input": {"paths": [str(work / "BOM.md"), str(repo / "BOM.md")]},
+        "cwd": str(work),
+    }
+    assert run(mixed, work)[0] == 2
+
+
+def test_apply_patch_multi_file_blocks_when_any_target_is_non_exempt(repo: Path):
+    mixed_patch = (
+        "*** Begin Patch\n"
+        "*** Update File: .agent-local/notes.md\n@@\n-a\n+b\n"
+        "*** Update File: BOM.md\n@@\n-x\n+y\n"
+        "*** End Patch"
+    )
+    mixed = {"tool_name": "apply_patch", "tool_input": {"input": mixed_patch}, "cwd": str(repo)}
+    assert run(mixed, repo)[0] == 2
+
+    new_subdir_patch = (
+        "*** Begin Patch\n"
+        "*** Update File: .agent-local/notes.md\n@@\n-a\n+b\n"
+        "*** Add File: new_sub/file.py\n+x = 1\n"
+        "*** End Patch"
+    )
+    new_subdir = {"tool_name": "apply_patch", "tool_input": {"input": new_subdir_patch}, "cwd": str(repo)}
+    assert run(new_subdir, repo)[0] == 2
+
+    move_patch = (
+        "*** Begin Patch\n"
+        "*** Update File: .agent-local/draft.md\n"
+        "*** Move to: BOM.md\n@@\n-a\n+b\n"
+        "*** End Patch"
+    )
+    move = {"tool_name": "apply_patch", "tool_input": {"input": move_patch}, "cwd": str(repo)}
+    assert run(move, repo)[0] == 2
+
+    exempt_patch = (
+        "*** Begin Patch\n"
+        "*** Update File: .agent-local/notes.md\n@@\n-a\n+b\n"
+        "*** Add File: .handoff/summary.md\n+done\n"
+        "*** End Patch"
+    )
+    exempt = {"tool_name": "apply_patch", "tool_input": {"input": exempt_patch}, "cwd": str(repo)}
+    assert run(exempt, repo)[0] == 0
+
+
 def test_outside_a_repository_nothing_is_blocked(tmp_path: Path):
     assert edit(tmp_path / "x.md", tmp_path)[0] == 0
 
@@ -98,3 +165,100 @@ def test_a_shell_call_is_not_this_guard_s_business(repo: Path):
 
 def test_a_malformed_payload_fails_open(repo: Path):
     assert run("{not json", repo)[0] == 0
+
+
+def test_notebook_edit_reads_notebook_path(repo: Path):
+    blocked = {"tool_name": "notebook_edit", "tool_input": {"notebook_path": str(repo / "nb.ipynb")}, "cwd": str(repo)}
+    code, err = run(blocked, repo)
+    assert code == 2
+    assert "primary checkout on main" in err
+    exempt = {**blocked, "tool_input": {"notebook_path": str(repo / ".agent-local/nb.ipynb")}}
+    assert run(exempt, repo)[0] == 0
+
+
+def test_symlink_in_worktree_pointing_to_primary_is_blocked(repo: Path, tmp_path: Path):
+    work = tmp_path / "work"
+    git(repo, "worktree", "add", "-b", "feat/x", str(work))
+    link = work / "link.md"
+    link.symlink_to(repo / "BOM.md")
+    code, err = edit(link, work)
+    assert code == 2
+    assert "primary checkout on main" in err
+
+
+def test_omp_entries_list_blocks_primary_from_worktree_and_after_exempt(repo: Path, tmp_path: Path):
+    work = tmp_path / "work"
+    git(repo, "worktree", "add", "-b", "feat/x", str(work))
+    from_worktree = {
+        "tool_name": "edit",
+        "tool_input": {"entries": [{"path": str(work / "ok.md")}, {"path": str(repo / "BOM.md")}]},
+        "cwd": str(work),
+    }
+    code, err = run(from_worktree, work)
+    assert code == 2
+    assert "primary checkout on main" in err
+
+    mixed_primary = {
+        "tool_name": "edit",
+        "tool_input": {"path": str(repo / ".agent-local/plan.md"), "entries": [{"path": str(repo / "BOM.md")}]},
+        "cwd": str(repo),
+    }
+    assert run(mixed_primary, repo)[0] == 2
+
+
+def test_opencode_patch_text_blocks_primary_and_exempts_planning_state(repo: Path, tmp_path: Path):
+    work = tmp_path / "work"
+    git(repo, "worktree", "add", "-b", "feat/x", str(work))
+    blocked = {
+        "tool_name": "patch",
+        "tool_input": {"patchText": f"*** Begin Patch\n*** Update File: {repo / 'BOM.md'}\n@@\n-x\n+y\n*** End Patch"},
+        "cwd": str(work),
+    }
+    code, err = run(blocked, work)
+    assert code == 2
+    assert "primary checkout on main" in err
+
+    exempt = {
+        "tool_name": "patch",
+        "tool_input": {"patchText": "*** Begin Patch\n*** Update File: .agent-local/notes.md\n@@\n-x\n+y\n*** End Patch"},
+        "cwd": str(repo),
+    }
+    assert run(exempt, repo)[0] == 0
+
+
+def test_empty_patch_field_does_not_mask_input_patch(repo: Path, tmp_path: Path):
+    work = tmp_path / "work"
+    git(repo, "worktree", "add", "-b", "feat/x", str(work))
+    payload = {
+        "tool_name": "apply_patch",
+        "tool_input": {
+            "patch": "",
+            "input": f"*** Begin Patch\n*** Update File: {repo / 'BOM.md'}\n@@\n-x\n+y\n*** End Patch",
+        },
+        "cwd": str(work),
+    }
+    assert run(payload, work)[0] == 2
+
+
+def test_multi_target_edit_caches_git_probes_and_respects_total_budget(repo: Path, tmp_path: Path):
+    work = tmp_path / "work"
+    git(repo, "worktree", "add", "-b", "feat/x", str(work))
+    patch = "*** Begin Patch\n" + "".join(f"*** Update File: f{i}.py\n" for i in range(10)) + "*** End Patch"
+    payload = {"tool_name": "apply_patch", "tool_input": {"input": patch}, "cwd": str(work)}
+    with mock.patch.object(guard.subprocess, "run", wraps=guard.subprocess.run) as spy:
+        assert run(payload, work)[0] == 0
+        assert spy.call_count <= 2
+
+    with mock.patch.object(guard, "BUDGET", 0.0), mock.patch.object(guard.subprocess, "run") as spy:
+        assert run({"tool_name": "Edit", "tool_input": {"file_path": str(repo / "BOM.md")}, "cwd": str(repo)}, repo)[0] == 0
+        assert spy.call_count == 0
+
+
+def test_delete_file_patch_header_is_blocked(repo: Path):
+    # red-first: exempt pins existing Delete File patch header coverage
+    payload = {
+        "tool_name": "apply_patch",
+        "tool_input": {"input": "*** Begin Patch\n*** Delete File: BOM.md\n*** End Patch"},
+        "cwd": str(repo),
+    }
+    assert run(payload, repo)[0] == 2

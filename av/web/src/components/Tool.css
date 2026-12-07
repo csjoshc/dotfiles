@@ -1,0 +1,89 @@
+/* The header tool and its tooltip. Sizes come from the shell's scale and colours from the palette. */
+.tool {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-1);
+  background: none;
+  color: var(--fg-soft);
+  font: inherit;
+  /* Quieter by weight in light; never under --type-small, which follows the board's text size. */
+  font-size: max(var(--type-small), calc(var(--type-small) * var(--quiet-scale, 1)));
+  font-weight: var(--quiet-weight);
+  line-height: var(--line-tight);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tool:hover,
+.tool[data-popup-open] {
+  background: var(--bg-hi);
+  color: var(--fg);
+}
+.tool:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.tool[aria-disabled="true"] {
+  border-color: var(--line);
+  border-style: dashed;
+  background: none;
+  cursor: not-allowed;
+}
+.tool-icon {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tool-count {
+  min-width: 1.25rem;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--bg-hi);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+/* A count above 0 is what the tool is there to say, so it is the one filled part of the toolbar. */
+.tool[data-count]:not([data-count="0"]) .tool-count:not([data-quiet]) {
+  background: var(--orange);
+  color: var(--bg);
+  font-weight: 700;
+}
+/* What can wait (housekeeping) is counted, unmarked: an outline on the toolbar's own ground, where
+   the soft text keeps its contrast in both themes. */
+.tool-count[data-quiet] {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--fg-soft);
+}
+/* A tip says, it takes no press: a click where it stands reaches the field under it, as the filter
+   bar under the header's tools. */
+.tool-tip-place {
+  pointer-events: none;
+}
+.tool-tip {
+  box-sizing: border-box;
+  max-width: 20rem;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-1);
+  background: var(--bg-raised);
+  color: var(--fg);
+  font-size: var(--type-small);
+  line-height: var(--line-body);
+}
+/* Said for a screen reader alone: a tool's count as it changes. */
+.tool-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

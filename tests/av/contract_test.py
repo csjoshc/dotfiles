@@ -25,12 +25,14 @@ def test_the_page_reads_only_keys_a_thread_snapshot_holds(tmp_path):
     assert set(re.findall(r"\bsnap\.(\w+)", SHELL)) <= sent
 
 
+
 def test_the_page_shows_every_kind_of_entry_a_thread_holds(tmp_path):
     thread = threads.Thread(str(tmp_path / "note.md"))
     request = thread.add_request("chat", "hello")
     thread.phase([request.id], "done")
     assert {entry["type"] for entry in thread.entries} == set(threads.ENTRIES)
     assert set(re.findall(r'\be\.type === "(\w+)"', SHELL)) == set(threads.ENTRIES)
+
 
 
 def test_a_request_has_only_the_statuses_the_page_knows(tmp_path):
@@ -46,5 +48,6 @@ def test_a_request_has_only_the_statuses_the_page_knows(tmp_path):
     thread.interrupt_working()
     assert seen | {request.status} == set(threads.STATUSES)
     # A status the styles colour or the client spells out is one a request can have.
-    assert set(re.findall(r"\.av-tag\.av-([\w-]+)", pages.doc_page("a doc", "", "signed"))) <= set(threads.STATUSES)
+    assert set(re.findall(r"\.av-tag\.av-([\w-]+)", pages.doc_page("a doc", "", "signed", pages.ShellOpts()))) <= set(threads.STATUSES)
     assert set(re.findall(r'\bst === "([\w-]+)"', SHELL)) <= set(threads.STATUSES)
+

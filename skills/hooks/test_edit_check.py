@@ -7,14 +7,15 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[2] / "lib/tools"  # link-ok: base package owns the repository tooling
 sys.path.insert(0, str(HERE))
-import edit_check  # noqa: E402
+import edit_check  # noqa: E402  # link-ok: base package owns the repository tooling
 
 SCRIPT = HERE / "edit_check.py"
 
@@ -69,15 +70,27 @@ def committed(repo: Path, rel: str, text: str) -> Path:
     return path
 
 
-def hook(stdin: str) -> str:
+def hook(stdin: str, tool_timeout: float = 60.0) -> str:
     """main() in this process, returning stdout; it must exit 0 whatever the input."""
     out = io.StringIO()
     with pytest.MonkeyPatch.context() as patch, contextlib.redirect_stdout(out):
         patch.setattr(sys, "stdin", io.StringIO(stdin))
-        # A probe timeout skips the file silently, so a loaded machine must not turn findings into "".
+        # A probe timeout skips the file silently, and a tool timeout replaces its findings with one
+        # line, so a loaded machine must not turn either into "". A test that wants a timeout asks here.
         patch.setattr(edit_check, "PROBE_TIMEOUT", 60.0)
+        patch.setattr(edit_check, "TOOL_TIMEOUT", tool_timeout)
         assert edit_check.main() == 0
     return out.getvalue()
+
+
+def hook_real_budgets(stdin: str) -> tuple[str, float]:
+    """main() at the shipped probe and tool budgets (no raises), timed."""
+    out = io.StringIO()
+    start = time.perf_counter()
+    with pytest.MonkeyPatch.context() as patch, contextlib.redirect_stdout(out):
+        patch.setattr(sys, "stdin", io.StringIO(stdin))
+        assert edit_check.main() == 0
+    return out.getvalue(), time.perf_counter() - start
 
 
 def edit(path: Path) -> str:
@@ -104,6 +117,16 @@ def test_undefined_name_on_changed_line_is_reported(repo: Path) -> None:
     text = context(edit(path))
     assert text.splitlines()[0] == "edit-check found issues on lines you changed:"
     assert "undefined.py:2: F821 Undefined name `missing_name`" in text.splitlines()
+
+
+def test_codex_apply_patch_reports_the_edited_file(repo: Path) -> None:
+    path = repo / "codex_patch.py"
+    path.write_text("print(codex_undefined)\n")
+    payload = {"tool_name": "apply_patch", "cwd": str(repo), "tool_input": {
+        "command": "*** Begin Patch\n*** Add File: codex_patch.py\n+print(codex_undefined)\n*** End Patch",
+    }}
+    assert "codex_patch.py:1: F821 Undefined name `codex_undefined`" in context(hook(json.dumps(payload)))
+    assert hook(json.dumps(dict(payload, tool_name="exec_command"))) == ""
 
 
 def test_untouched_findings_are_counted_not_listed(repo: Path) -> None:
@@ -151,6 +174,24 @@ def test_unconfigured_repo_reports_only_bug_class(repo: Path) -> None:
     path.write_text(f"x = 1\nl = 1\ns = '{'a' * 130}'\nprint(missing_name)\n")
     lines = context(edit(path)).splitlines()
     assert lines[1:] == ["bugclass.py:4: F821 Undefined name `missing_name`"]
+
+
+def test_unconfigured_repo_leaves_no_ruff_cache(tmp_path: Path) -> None:
+    fresh = new_repo(tmp_path / "fresh")
+    path = committed(fresh, "a.py", "x = 1\n")
+    path.write_text("x = 1\nprint(missing_name)\n")
+    assert "a.py:2: F821" in context(edit(path))
+    assert not (fresh / ".ruff_cache").exists()
+
+
+def test_textconv_driver_does_not_shift_changed_lines(tmp_path: Path) -> None:
+    fresh = new_repo(tmp_path / "fresh")
+    (fresh / ".gitattributes").write_text("*.py diff=pad\n")
+    # A textconv that adds two lines on top would move every hunk down two lines.
+    git(fresh, "config", "diff.pad.textconv", "sh -c 'printf \"#\\n#\\n\"; cat \"$0\"'")
+    path = committed(fresh, "a.py", "x = 1\n")
+    path.write_text("x = 1\nprint(missing_name)\n")
+    assert context(edit(path)).splitlines()[1:] == ["a.py:2: F821 Undefined name `missing_name`"]
 
 
 def test_repo_ruff_config_is_used(repo: Path) -> None:
@@ -204,6 +245,13 @@ def test_paths_list_and_absolute_path() -> None:
 @pytest.mark.pure
 def test_unrelated_strings_are_not_paths() -> None:
     tool_input = {"content": "path: x.py", "entries": [{"path": "a.py", "old_string": "file_path", "new_string": "c.py"}]}
+    assert edit_check.edited_paths({"cwd": "/w", "tool_input": tool_input}) == [Path("/w/a.py")]
+
+
+@pytest.mark.pure
+def test_patch_markers_in_content_are_not_paths() -> None:
+    tool_input = {"file_path": "a.py", "content": "*** Update File: other.py\n",
+                  "new_string": "*** Add File: third.py\n"}
     assert edit_check.edited_paths({"cwd": "/w", "tool_input": tool_input}) == [Path("/w/a.py")]
 
 
@@ -268,15 +316,16 @@ def test_missing_ruff_is_silent(repo: Path, git_only_path: Path) -> None:
 
 
 @pytest.mark.slow
-def test_slow_tool_yields_one_line(repo: Path, git_only_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_slow_tool_yields_one_line(repo: Path, git_only_path: Path) -> None:
     # exec, so the timeout kills the process holding the pipes, not a shell parent.
     ruff = git_only_path / "ruff"
     ruff.write_text("#!/bin/sh\nexec /bin/sleep 10\n")
     ruff.chmod(0o755)
-    monkeypatch.setattr(edit_check, "TOOL_TIMEOUT", 0.5)
     path = committed(repo, "slow.py", "x = 1\n")
     path.write_text("x = 1\nprint(missing_name)\n")
-    assert context(edit(path)) == "edit-check: ruff timed out after 0.5 s"
+    payload = json.dumps({"tool_name": "edit", "cwd": str(path.parent),
+                          "tool_input": {"file_path": str(path), "old_string": "a", "new_string": "b"}})
+    assert context(hook(payload, tool_timeout=0.5)) == "edit-check: ruff timed out after 0.5 s"
 
 
 def test_crashing_tool_yields_one_line(repo: Path, git_only_path: Path) -> None:
@@ -350,6 +399,21 @@ def test_mypy_run_leaves_status_unchanged(configured: Path) -> None:
     before = path.read_bytes(), git(configured, "status", "--porcelain")
     assert context(edit(path))
     assert (path.read_bytes(), git(configured, "status", "--porcelain")) == before
+
+
+@needs("mypy")
+def test_hook_mode_mypy_report_completes_inside_the_harness_budget(tmp_path: Path) -> None:
+    # A fresh repo pays mypy's cold start; the shipped budgets must still report the finding
+    # and the whole hook path must finish inside the 15 s the harness allows it.
+    root = new_repo(tmp_path / "latency")
+    (root / "pyproject.toml").write_text("[tool.mypy]\npretty = true\n")
+    path = committed(root, "typed.py", "x: int = 1\n")
+    path.write_text(TYPE_ERROR)
+    payload = json.dumps({"tool_name": "edit", "cwd": str(path.parent),
+                          "tool_input": {"file_path": str(path), "old_string": "a", "new_string": "b"}})
+    out, elapsed = hook_real_budgets(payload)
+    assert context(out).splitlines()[1:] == [f"typed.py:2: {MYPY_LINE}"]
+    assert elapsed < 15.0, f"hook mode took {elapsed:.2f}s"
 
 
 SC2034 = "SC2034 x appears unused. Verify use (or export if used externally)."
@@ -564,7 +628,7 @@ def test_staged_mode_fails_on_a_pyproject_that_does_not_parse(ratcheted: Path, c
     path = committed(ratcheted, "staged.py", "x = 1\n")
     path.write_text(NEW_FUNCTION)
     (ratcheted / "pyproject.toml").write_text("[tool.edit_check\n")
-    git(ratcheted, "add", "staged.py")
+    git(ratcheted, "add", "staged.py", "pyproject.toml")
     assert cli("--staged", path) == (1, "")
     assert "pyproject.toml does not parse" in capsys.readouterr().err
 
@@ -623,3 +687,404 @@ def test_unexpected_error_still_exits_zero(repo: Path, monkeypatch: pytest.Monke
     path = committed(repo, "broken.py", "x = 1\n")
     path.write_text("x = 2\n")
     assert context(edit(path)) == "edit-check: internal error (RuntimeError)"
+
+
+
+WIDE_FUNCTION = ("def wide(first: int, second: int, third: int, fourth: int, fifth: int, sixth: int) -> int:\n"
+                 "    return first\n")
+ACT_HEADER = "from collections.abc import Callable\nfrom pathlib import Path\nfrom typing import Any\n\n\n"
+ACT_BASE = ACT_HEADER + "def step(project: Path) -> None:\n    return None\n"
+ACT_SIGNATURE = ("def step(project: Path, verb: Any, bead: Any, harness: Any = None, folder: Any = None,  # noqa: PLR0913\n"
+                 "         changed: Callable[[Path], None] | None = None, request: Any = None) -> None:\n"
+                 "    return None\n")
+
+
+@pytest.fixture
+def shipped_ratchet(tmp_path: Path) -> Path:
+    """A repo carrying this repo's own pyproject, so the ratchet rules under test are the shipped ones."""
+    root = new_repo(tmp_path / "shipped")
+    shutil.copyfile(Path(__file__).resolve().parents[2] / "pyproject.toml", root / "pyproject.toml")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "base")
+    return root
+
+
+def test_staged_six_arg_def_refused_for_too_many_arguments(shipped_ratchet: Path) -> None:
+    path = committed(shipped_ratchet, "wide.py", "x = 1\n")
+    path.write_text("x = 1\n\n\n" + WIDE_FUNCTION)
+    git(shipped_ratchet, "add", "wide.py")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "wide.py:4: PLR0913" in output
+
+
+def test_staged_wide_def_refused_despite_unstaged_config_weakening(
+        shipped_ratchet: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # The staged lint reads its rules from the index: dropping PLR0913 in the working
+    # tree only (unstaged) cannot let the wide def through, and staging that same
+    # weakening is honoured, because then the index really carries it.
+    path = committed(shipped_ratchet, "wide.py", "x = 1\n")
+    path.write_text("x = 1\n\n\n" + WIDE_FUNCTION)
+    git(shipped_ratchet, "add", "wide.py")
+    config = (shipped_ratchet / "pyproject.toml").read_text()
+    (shipped_ratchet / "pyproject.toml").write_text(config.replace('"PLR0913", "UP"', '"UP"'))
+    assert cli("--staged", path) == (1, "")
+    assert "differs between the index and the working tree" in capsys.readouterr().err
+    git(shipped_ratchet, "add", "pyproject.toml")
+    assert cli("--staged", path) == (0, "")
+
+
+def test_act_step_signature_passes_with_line_noqa(shipped_ratchet: Path) -> None:
+    # red-first: exempt PLR0913 is absent at base, so this cannot fail there; it fails if the rule lands without the noqa
+    path = committed(shipped_ratchet, "step_candidate.py", ACT_BASE)
+    path.write_text(ACT_HEADER + ACT_SIGNATURE)
+    git(shipped_ratchet, "add", "step_candidate.py")
+    assert cli("--staged", path) == (0, "")
+
+
+def test_second_wide_def_refused_in_noqa_file(shipped_ratchet: Path) -> None:
+    # The noqa scopes to step's line only: a second wide def in the same file still refuses.
+    path = committed(shipped_ratchet, "step_candidate.py", ACT_BASE)
+    path.write_text(ACT_HEADER + ACT_SIGNATURE + "\n\n" + WIDE_FUNCTION)
+    git(shipped_ratchet, "add", "step_candidate.py")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "step_candidate.py:11: PLR0913" in output
+    assert "step_candidate.py:6:" not in output
+
+
+def test_staged_missing_ruff_fails_closed_naming_ruff(
+        shipped_ratchet: Path, git_only_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = committed(shipped_ratchet, "wide.py", "x = 1\n")
+    path.write_text("x = 1\n\n\n" + WIDE_FUNCTION)
+    git(shipped_ratchet, "add", "wide.py")
+    assert cli("--staged", path) == (1, "")
+    assert "ruff is missing" in capsys.readouterr().err
+    # An excluded test file needs no ruff run, so a missing ruff stays silent there.
+    helper = committed(shipped_ratchet, "wide_helper_test.py", "x = 1\n")
+    helper.write_text("x = 1\n\n\n" + WIDE_FUNCTION)
+    git(shipped_ratchet, "add", "wide_helper_test.py")
+    assert cli("--staged", helper) == (0, "")
+
+
+def test_staged_wide_test_helper_is_excluded(shipped_ratchet: Path) -> None:
+    # red-first: exempt no PLR0913 at base either; this pins the exclude keeping wide test helpers legal once it lands
+    path = committed(shipped_ratchet, "wide_helper_test.py", "x = 1\n")
+    path.write_text("x = 1\n\n\n" + WIDE_FUNCTION)
+    git(shipped_ratchet, "add", "wide_helper_test.py")
+    assert cli("--staged", path) == (0, "")
+
+
+@pytest.mark.slow
+def test_staged_process_boundary_requires_a_reason_or_tier(repo: Path) -> None:
+    path = committed(repo, "boundary_test.py", "import subprocess\nimport pytest\n")
+    path.write_text(
+        "import subprocess\nimport pytest\n"
+        "def test_unmarked():\n    subprocess.run(['example'], check=True)\n"
+        "@pytest.mark.slow\n"
+        "def test_tiered():\n    subprocess.run(['example'], check=True)\n"
+        "def test_explained():\n"
+        "    # boundary reason: exercise the executable entry point\n"
+        "    subprocess.run(['example'], check=True)\n"
+    )
+    git(repo, "add", "boundary_test.py")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert len(output.splitlines()) == 1
+    assert "boundary_test.py:4: TESTPROC" in output
+
+
+def staged_change(root: Path, rel: str, before: str, after: str) -> Path:
+    path = committed(root, rel, before)
+    path.write_text(after)
+    git(root, "add", rel)
+    return path
+
+
+def test_staged_subprocess_git_ls_files_without_pathspec_refused(repo: Path) -> None:
+    path = staged_change(repo, "scan_argv.py", "import subprocess\n",
+                         "import subprocess\nsubprocess.run(['git', 'ls-files'], check=True)\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_argv.py:2: SCAN" in output
+    assert "git ls-files" in output and "pathspec" in output
+
+
+def test_staged_split_argv_git_ls_files_without_pathspec_refused(repo: Path) -> None:
+    path = staged_change(repo, "scan_split.py", "import subprocess\n",
+                         "import subprocess\nsubprocess.run('git ls-files'.split(), check=True)\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_split.py:2: SCAN" in output
+    assert "git ls-files" in output
+
+
+def test_staged_os_walk_whole_tree_refused(repo: Path) -> None:
+    path = staged_change(repo, "scan_walk.py", "import os\n", "import os\nroots = list(os.walk('.'))\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_walk.py:2: SCAN" in output
+    assert "os.walk" in output
+
+
+def test_staged_path_rglob_whole_tree_refused(repo: Path) -> None:
+    path = staged_change(repo, "scan_rglob.py", "from pathlib import Path\n",
+                         "from pathlib import Path\nfound = list(Path('.').rglob('*.py'))\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_rglob.py:2: SCAN" in output
+    assert "rglob" in output
+
+
+def test_staged_shell_bare_git_ls_files_refused(repo: Path) -> None:
+    path = staged_change(repo, "scan_lines.sh", "echo start\n", "echo start\ngit ls-files\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_lines.sh:2: SCAN" in output
+    assert "git ls-files" in output
+
+
+def test_staged_extensionless_shell_scan_refused(repo: Path) -> None:
+    path = staged_change(repo, "bin/tool", "#!/bin/sh\necho start\n", "#!/bin/sh\necho start\ngit ls-files\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "bin/tool:3: SCAN" in output
+
+
+def test_staged_walk_import_alias_refused(repo: Path) -> None:
+    path = staged_change(repo, "scan_alias.py", "x = 1\n", "from os import walk as w\nw('.')\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_alias.py:2: SCAN" in output
+
+
+def test_staged_glob_keyword_pattern_refused(repo: Path) -> None:
+    path = staged_change(repo, "scan_glob.py", "x = 1\n", "import glob\nglob.glob(pathname='**/*.py')\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_glob.py:2: SCAN" in output
+
+
+def test_staged_subprocess_alias_bare_git_refused(repo: Path) -> None:
+    path = staged_change(repo, "scan_sp.py", "import subprocess as sp\n",
+                         "import subprocess as sp\nsp.run(['git', 'ls-files'], check=True)\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_sp.py:2: SCAN" in output
+    assert "git ls-files" in output
+
+
+def test_staged_from_import_run_bare_git_refused(repo: Path) -> None:
+    path = staged_change(repo, "scan_run.py", "from subprocess import run\n",
+                         "from subprocess import run\nrun(['git', 'ls-files'], check=True)\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_run.py:2: SCAN" in output
+
+
+def test_staged_os_popen_bare_git_refused(repo: Path) -> None:
+    path = staged_change(repo, "scan_popen.py", "import os\n", "import os\nos.popen('git ls-files')\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_popen.py:2: SCAN" in output
+
+
+def test_staged_asyncio_exec_varargs_bare_git_refused(repo: Path) -> None:
+    path = staged_change(repo, "scan_exec.py", "import asyncio\n",
+                         "import asyncio\nasyncio.create_subprocess_exec('git', 'ls-files')\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_exec.py:2: SCAN" in output
+
+
+def test_staged_variable_receiver_glob_refused(repo: Path) -> None:
+    path = staged_change(repo, "scan_var_glob.py", "x = 1\n",
+                         "from pathlib import Path\np = Path('.')\np.glob('**/*.py')\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_var_glob.py:3: SCAN" in output
+
+
+def test_echo_git_argument_passes(repo: Path) -> None:
+    # git as an echo argument is not the command: no scan, in list or shell-string form.
+    path = staged_change(repo, "scan_echo.py", "import os\nimport subprocess\n",
+                         "import os\nimport subprocess\n"
+                         "subprocess.run(['echo', 'git', 'status'], check=True)\n"
+                         "os.system('echo git status')\n")
+    assert cli("--staged", path) == (0, "")
+
+
+def test_env_and_quoted_git_still_refused(repo: Path) -> None:
+    path = staged_change(repo, "scan_env.py", "import subprocess\n",
+                         "import subprocess\nsubprocess.run(['env', 'git', 'ls-files'], check=True)\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_env.py:2: SCAN" in output
+    shell = staged_change(repo, "scan_quoted.sh", "echo start\n", "echo start\n'git' ls-files\n")
+    code, output = cli("--staged", shell)
+    assert code == 1
+    assert "scan_quoted.sh:2: SCAN" in output
+
+
+def test_scan_ok_inside_string_does_not_exempt(repo: Path) -> None:
+    after = "import subprocess\nsubprocess.run(['git', 'ls-files'], input='scan-ok: fake')\n"
+    path = staged_change(repo, "scan_string.py", "import subprocess\n", after)
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_string.py:2: SCAN" in output
+
+
+def test_five_arg_def_passes_the_ratchet(shipped_ratchet: Path) -> None:
+    path = committed(shipped_ratchet, "five.py", "x = 1\n")
+    path.write_text("x = 1\n\n\ndef five(first: int, second: int, third: int, fourth: int, fifth: int) -> int:\n"
+                    "    return first\n")
+    git(shipped_ratchet, "add", "five.py")
+    assert cli("--staged", path) == (0, "")
+
+
+def test_scan_ok_reason_exempts_the_line(repo: Path) -> None:
+    # red-first: exempt no scan runs at base, so exempted lines pass there too; this fails if scan-ok stops exempting
+    path = staged_change(
+        repo, "scan_exempt.py", "import subprocess\n",
+        "import subprocess\nfrom pathlib import Path\n"
+        "subprocess.run(['git', 'ls-files'], check=True)  # scan-ok: list every tracked file on purpose\n"
+        "found = list(Path('.').rglob('*.py'))  # scan-ok: deliberate whole-tree invariant\n")
+    assert cli("--staged", path) == (0, "")
+    shell = staged_change(repo, "scan_exempt.sh", "echo start\n",
+                          "echo start\ngit ls-files  # scan-ok: print the whole index on purpose\n")
+    assert cli("--staged", shell) == (0, "")
+
+
+def test_idiom_inside_string_literal_only_passes(repo: Path) -> None:
+    # red-first: exempt no scan runs at base either; this fails if detection ever flags string literals
+    path = staged_change(repo, "scan_fixture_test.py", "x = 1\n",
+                         "TEXT = \"subprocess.run(['git', 'ls-files'])\"\n"
+                         "WALK = \"os.walk('.')\"\n"
+                         "GLOB = \"Path('.').rglob('*.py')\"\n")
+    assert cli("--staged", path) == (0, "")
+
+
+def test_scan_call_inside_test_file_refused_despite_ratchet_exclude(shipped_ratchet: Path) -> None:
+    path = staged_change(shipped_ratchet, "scan_call_test.py", "import subprocess\n",
+                         "import subprocess\nsubprocess.run(['git', 'ls-files'], check=True)\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "scan_call_test.py:2: SCAN" in output
+
+
+def test_git_ls_files_with_pathspec_passes(repo: Path) -> None:
+    # red-first: exempt no scan runs at base either; this fails if a pathspec stops counting once refusal lands
+    path = staged_change(repo, "scan_pathspec.py", "import subprocess\n",
+                         "import subprocess\n"
+                         "subprocess.run(['git', 'ls-files', 'lib/tools'], check=True)\n"
+                         "subprocess.run(['git', 'status', '--', 'lib/tools'], check=True)\n")
+    assert cli("--staged", path) == (0, "")
+
+
+def test_bare_scan_on_unchanged_line_passes_staged(repo: Path) -> None:
+    # red-first: exempt no scan runs at base either; this fails if staged mode ever flags unchanged lines
+    path = committed(repo, "scan_committed.py",
+                     "import subprocess\nsubprocess.run(['git', 'ls-files'], check=True)\n")
+    path.write_text("import subprocess\nsubprocess.run(['git', 'ls-files'], check=True)\ny = 2\n")
+    git(repo, "add", "scan_committed.py")
+    assert cli("--staged", path) == (0, "")
+
+
+def moved_repo(tmp_path: Path, refs: dict[str, str]) -> Path:
+    """A repo whose oldlib/tool.sh moves to lib/tool.sh; refs are committed before the move."""
+    root = new_repo(tmp_path / "moved")
+    committed(root, "oldlib/tool.sh", "#!/bin/sh\necho tool\n")
+    for rel, text in refs.items():
+        committed(root, rel, text)
+    (root / "lib").mkdir()
+    git(root, "mv", "oldlib/tool.sh", "lib/tool.sh")
+    return root
+
+
+def test_staged_rename_flags_a_stale_glob_over_the_moved_dir(tmp_path: Path) -> None:
+    path = moved_repo(tmp_path, {"run.sh": '#!/bin/sh\nfor s in "$REPO"/oldlib/*.sh; do echo "$s"; done\n'}) / "run.sh"
+    code, output = cli("--staged", "--moved-only", path)
+    assert code == 1
+    assert "run.sh:2: STALE-PATH" in output and "oldlib/tool.sh" in output and "lib/tool.sh" in output
+
+    path.write_text('#!/bin/sh\nfor s in "$REPO"/lib/*.sh; do echo "$s"; done\n')
+    git(path.parent, "add", "run.sh")
+    assert cli("--staged", "--moved-only", path) == (0, "")
+
+
+def test_staged_rename_flags_stale_loop_var_and_split_join(tmp_path: Path) -> None:
+    root = moved_repo(tmp_path, {
+        "loop.sh": '#!/bin/sh\nfor name in "$REPO"/oldlib/$tool; do echo "$name"; done\n',
+        "join.py": 'from pathlib import Path\nTOOL = Path("oldlib") / "tool.sh"\n',
+    })
+    code, output = cli("--staged", "--moved-only", root / "loop.sh")
+    assert code == 1
+    assert "loop.sh:2: STALE-PATH" in output
+    assert "join.py:2: STALE-PATH" in output
+
+
+def test_staged_rename_flags_os_path_join_spellings(tmp_path: Path) -> None:
+    root = moved_repo(tmp_path, {
+        "join.py": "import os\nTOOL = os.path.join('oldlib', 'tool.sh')\n",
+        "nested.py": "import os\nTOOL = os.path.join(os.path.join('oldlib', 'sub'), 'tool.sh')\n",
+    })
+    code, output = cli("--staged", "--moved-only", root / "join.py")
+    assert code == 1
+    assert "join.py:2: STALE-PATH" in output and "nested.py:2: STALE-PATH" in output
+
+
+def test_staged_rename_flags_a_symlink_to_the_old_path(tmp_path: Path) -> None:
+    root = moved_repo(tmp_path, {})
+    link = root / "link.sh"
+    link.symlink_to("oldlib/tool.sh")
+    git(root, "add", "link.sh")
+    code, output = cli("--staged", "--moved-only", link)
+    assert code == 1
+    assert "link.sh:1: STALE-PATH" in output and "oldlib/tool.sh" in output
+
+    link.unlink()
+    link.symlink_to("lib/tool.sh")
+    git(root, "add", "link.sh")
+    assert cli("--staged", "--moved-only", link) == (0, "")
+
+
+def test_a_clean_rename_with_updated_refs_passes(tmp_path: Path) -> None:
+    root = moved_repo(tmp_path, {"run.sh": '#!/bin/sh\n. "$REPO/lib/tool.sh"\n'})
+    # The moved file may still name its old home; only other files' references are stale.
+    (root / "lib/tool.sh").write_text("#!/bin/sh\n# moved from oldlib/tool.sh\necho tool\n")
+    git(root, "add", "-A")
+    assert cli("--staged", "--moved-only", root / "run.sh") == (0, "")
+    assert cli("--base", "HEAD", "--moved-only", root / "run.sh") == (0, "")
+
+
+def test_a_dated_record_naming_the_old_path_passes(tmp_path: Path) -> None:
+    root = moved_repo(tmp_path, {"docs/decisions/record.md": "# Record\n\nKept `oldlib/tool.sh` as it was then.\n"})
+    assert cli("--staged", "--moved-only", root / "docs/decisions/record.md") == (0, "")
+
+
+def test_moved_sweep_with_a_bad_base_fails_closed(tmp_path: Path,
+                                                  capsys: pytest.CaptureFixture[str]) -> None:
+    path = moved_repo(tmp_path, {"run.sh": '#!/bin/sh\n. "$REPO/oldlib/tool.sh"\n'}) / "run.sh"
+    code, output = cli("--base", "no-such-ref-xyz", "--moved-only", path)
+    err = capsys.readouterr().err
+    assert code == 1 and output == ""
+    assert "no-such-ref-xyz" in err and "git diff" in err
+
+
+def test_moved_sweep_with_a_failed_ls_files_fails_closed(tmp_path: Path,
+                                                         capsys: pytest.CaptureFixture[str],
+                                                         monkeypatch: pytest.MonkeyPatch) -> None:
+    path = moved_repo(tmp_path, {"run.sh": '#!/bin/sh\n. "$REPO/oldlib/tool.sh"\n'}) / "run.sh"
+    real_git = edit_check._git
+
+    def broken_ls_files(cwd, *args):
+        if args[:1] == ("ls-files",):
+            return subprocess.CompletedProcess(args=list(args), returncode=1, stdout="",
+                                               stderr="fatal: ls-files boom\n")
+        return real_git(cwd, *args)
+
+    monkeypatch.setattr(edit_check, "_git", broken_ls_files)
+    code, output = cli("--staged", "--moved-only", path)
+    err = capsys.readouterr().err
+    assert code == 1 and output == ""
+    assert "git ls-files" in err and "ls-files boom" in err

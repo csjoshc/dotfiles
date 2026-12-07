@@ -7,6 +7,9 @@
 param([string]$Only, [switch]$Syntax, [switch]$List, [switch]$AllFrontends, [string]$Distro = 'Ubuntu-24.04')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+# Ubuntu has no `python`; the container and a synced checkout keep the test deps in the project venv.
+$venvPython = if ($env:UV_PROJECT_ENVIRONMENT) { Join-Path $env:UV_PROJECT_ENVIRONMENT 'bin/python' } else { Join-Path $repo '.venv/bin/python' }
+$python = if ($IsWindows) { 'python' } elseif (Test-Path $venvPython) { $venvPython } else { 'python3' }
 # The suite's test files, by where each runs. tests/repo/runner_test.py holds test-impact.toml to -List.
 # The checks that need native Windows (dt_platform_test.py, the -AllFrontends files) are not units: the
 # suite's container is Linux.
@@ -30,15 +33,26 @@ function Test-PowerShellSyntax {
     }
     return $true
 }
+# The checks are unittest files that import pytest. On a Linux host `python` is the system interpreter and has
+# none, so prefer the checkout's venv; a tree without one keeps `python`, or `python3` when only that exists
+# (a Pi 400's Ubuntu has no `python`), which a test may stand in for.
+function Resolve-Python {
+    foreach ($candidate in @((Join-Path $repo '.venv/Scripts/python.exe'), (Join-Path $repo '.venv/bin/python'))) {
+        if (Test-Path $candidate) { return $candidate }
+    }
+    if (Get-Command python -ErrorAction SilentlyContinue) { return 'python' }
+    return 'python3'
+}
 if ($Syntax) { exit ([int](-not (Test-PowerShellSyntax))) }
+$python = Resolve-Python
 if ($Only) {
     $Only = $Only -replace '\\', '/'
     if ($own -contains $Only) {
-        python -m unittest discover -s $PSScriptRoot -p (Split-Path $Only -Leaf) -v
+        & $python -m unittest discover -s $PSScriptRoot -p (Split-Path $Only -Leaf) -v
         exit $LASTEXITCODE
     }
     if ($shared -contains $Only) {
-        python -m unittest discover -s $terminalDir -p (Split-Path $Only -Leaf) -v
+        & $python -m unittest discover -s $terminalDir -p (Split-Path $Only -Leaf) -v
         exit $LASTEXITCODE
     }
     [Console]::Error.WriteLine("windows/tests/run.ps1: no check runs $Only")
@@ -48,17 +62,29 @@ if ($Only) {
 if ($env:TEST_IMPACT_READS -and $env:TEST_IMPACT_ROOT -and
         ([IO.Path]::GetFullPath($env:TEST_IMPACT_ROOT).TrimEnd('/') -eq $repo)) {
     Set-Location $repo
-    python3 -B skills/shared/scripts/impact.py run --inside windows
+    python3 -B lib/tools/impact.py run --inside windows  # link-ok: base package owns the repository tooling
     exit $LASTEXITCODE
 }
 if (-not (Test-PowerShellSyntax)) { exit 1 }
-python -m unittest discover -s $PSScriptRoot -p 'test_*.py' -v
-$failures = [int]($LASTEXITCODE -ne 0)
-python -m unittest discover -s $terminalDir -p 'test_*.py' -v
-if ($LASTEXITCODE -ne 0) { $failures++ }
+# Each file in its own process, four at a time: one discover per directory paid every file's module import
+# and every PowerShell start serially (192 s of file time on ext4, 2026-12-04). Files share no port or
+# directory, and a failure keeps its file name in the order the log lists them.
+$results = @($own + $shared) | ForEach-Object -ThrottleLimit 4 -Parallel {
+    $file = $_
+    $dir = if ($file.StartsWith('windows/')) { Join-Path $using:repo 'windows/tests' } else { Join-Path $using:repo 'tests/terminal/unit' }
+    $ran = & $using:python -m unittest discover -s $dir -p (Split-Path $file -Leaf) 2>&1
+    [pscustomobject]@{ File = $file; Status = $LASTEXITCODE; Output = ($ran -join "`n") }
+}
+$failures = 0
+foreach ($result in $results) {
+    if ($result.Status -eq 0) { Write-Host "pass $($result.File)"; continue }
+    $failures++
+    Write-Host "FAIL $($result.File)"
+    Write-Host $result.Output
+}
 # Off Windows this would repeat the Linux run wsl/tests/run.sh already does.
 if ($IsWindows) {
-    python -B (Join-Path $PSScriptRoot '../../tests/dt/dt_platform_test.py') -v
+    & $python -B (Join-Path $PSScriptRoot '../../tests/dt/dt_platform_test.py') -v
     if ($LASTEXITCODE -ne 0) { $failures++ }
 }
 if ($AllFrontends) {
@@ -73,7 +99,7 @@ if ($AllFrontends) {
     $savedBridgeDistro = $env:BOOTSTRAP_TEST_DISTRO
     try {
         $env:BOOTSTRAP_TEST_DISTRO = $Distro
-        & python (Join-Path $PSScriptRoot 'wsl_bridge.py') -v
+        & $python (Join-Path $PSScriptRoot 'wsl_bridge.py') -v
         if ($LASTEXITCODE -ne 0) { $failures++ }
     } finally { $env:BOOTSTRAP_TEST_DISTRO = $savedBridgeDistro }
     $linuxRoot = (& wsl.exe --distribution $Distro --exec wslpath -u $repo).Trim()

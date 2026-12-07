@@ -1,5 +1,5 @@
 """act/hooks.py: the four lists of listeners and who tells each: a status change, a task's end at a Cancel or a
-merge, a Reopen and a look at the board; with the modules wired into them, `act.using` and act/sent.py. The agents
+merge, a Reopen and a look at the board; with the modules wired into them and act/sent.py. The agents
 and the worktrees are kept in memory (Host), and a test that takes `agents` runs acp itself over a fake agent."""
 
 import threading
@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 from act_support import Agents, Host, Tracker, opened, owners_passkey
-from avlib import act, board
+from avlib import act, board, procs
+from fake_bd import answer_writes
 
 pytestmark = pytest.mark.pure
 
@@ -74,6 +75,7 @@ def test_a_slow_status_listener_holds_no_agent_and_hears_changes_in_order(tracke
     assert heard[-2:] == [HELD, None]
 
 
+
 def test_a_status_list_replaced_while_the_teller_waits_hears_the_next_change(tmp_path: Path,
                                                                             monkeypatch: pytest.MonkeyPatch):
     old: list[str] = []
@@ -103,6 +105,7 @@ def test_a_status_list_replaced_while_the_teller_waits_hears_the_next_change(tmp
     assert "three" not in old, old
 
 
+
 def test_a_cancel_tells_the_ended_listeners_in_order(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
     told: list[tuple] = []
 
@@ -127,6 +130,7 @@ def test_a_cancel_tells_the_ended_listeners_in_order(tracker: Tracker, host: Hos
     assert (answer.done, answer.said) == (True, f"{own} The first heard the end. It had more to say. The second heard the end.")
 
 
+
 def test_a_merge_tells_the_ended_listeners_after_the_fast_forward(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
     told: list[tuple] = []
 
@@ -143,7 +147,8 @@ def test_a_merge_tells_the_ended_listeners_after_the_fast_forward(tracker: Track
     # The clean-up removed the worktree, and the fast-forward asked its first question, which finds no checkout here.
     assert told == [(tracker.project, bead, "merge", "", {}, ["git", "worktree", "list", "--porcelain"])]
     assert answer.done and answer.said.startswith("Merged pull request #7. Its agent was stopped. ")
-    assert answer.said.endswith("primary checkout: fatal: not a git repository. The listener heard the merge.")
+    assert answer.said.endswith("primary checkout: not a git repository. The listener heard the merge.")
+
 
 
 @pytest.mark.parametrize(
@@ -173,7 +178,7 @@ def test_kept_says_why_the_worktree_stayed(tracker: Tracker, host: Host, monkeyp
     if stayed == "a process works in it":
         host.users[worktree] = [("zsh", 5150)]
     elif stayed == "its processes cannot be listed":
-        monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: "av could not list the processes that work in it")
+        monkeypatch.setattr(procs, "users", lambda worktree: "av could not list the processes that work in it")
     elif stayed == "files are not committed":
         host.dirty[worktree] = ["lib/half.py"]
     elif stayed == "its agent would not end":
@@ -187,6 +192,7 @@ def test_kept_says_why_the_worktree_stayed(tracker: Tracker, host: Host, monkeyp
     assert (worktree in host.worktrees) == bool(stayed)
 
 
+
 def test_a_press_that_ended_nothing_tells_no_one(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
     told: list[str] = []
 
@@ -197,21 +203,20 @@ def test_a_press_that_ended_nothing_tells_no_one(tracker: Tracker, host: Host, m
     monkeypatch.setattr(act.hooks, "ENDED", [heard])
     bead = opened(tracker, host, monkeypatch)
     # gh refuses the merge: nothing merged.
-    run = host.run
-    refused = (1, "X Pull request #7 is not mergeable\n")
-    monkeypatch.setattr(act.press, "_run", lambda cwd, argv, timeout: refused if argv[:3] == ["gh", "pr", "merge"] else run(cwd, argv, timeout))
+    host.merge_refused = "X Pull request #7 is not mergeable"
     merged = act.merge(tracker.project, bead, 7, owners_passkey())
-    assert (merged.done, merged.said) == (False, "Not merged. gh said: X Pull request #7 is not mergeable")
+    assert (merged.done, merged.said) == (False, "Not merged. X Pull request #7 is not mergeable")
     # bd refuses the close: the task is not cancelled, whatever the Cancel did before it.
-    bd = act.press._bd
-    monkeypatch.setattr(act.press, "_bd", lambda project, argv: (1, "the database is locked") if argv[1] == "close" else bd(project, argv))
+    bd = tracker.run
+    answer_writes(monkeypatch, lambda project, argv: (1, "the database is locked") if argv[1] == "close" else bd(project, argv))
     cancelled = act.step(tracker.project, "cancel", bead)
     assert not cancelled.done and cancelled.said.endswith(" The task was not closed: the database is locked")
 
     assert told == [] and tracker.bd.beads[bead]["status"] == "in_progress"
     # The listener was there all along: a Cancel that closes its task is the first end it hears of.
-    monkeypatch.setattr(act.press, "_bd", bd)
+    answer_writes(monkeypatch, bd)
     assert act.step(tracker.project, "cancel", tracker.bd.create("other task")).done and told == ["cancel"]
+
 
 
 def test_a_reopen_tells_the_reopened_listeners(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
@@ -242,6 +247,7 @@ def test_a_reopen_tells_the_reopened_listeners(tracker: Tracker, host: Host, mon
     assert said[never].said == f"{never} is open again and Ready: it never started. The listener heard the reopen."
 
 
+
 def test_a_look_reaches_the_looked_listeners_through_seen(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
     looked: list[tuple] = []
     monkeypatch.setattr(act.hooks, "LOOKED", [lambda project, data, changed: looked.append((project, data, changed))])
@@ -262,6 +268,7 @@ def test_a_look_reaches_the_looked_listeners_through_seen(tracker: Tracker, host
     [(project, data, handed)] = looked
     assert project == tracker.project and data is shaped[0] and handed is changed
     assert [i["id"] for i in data["issues"]] == [bead] and data["agents"] == {bead: {"status": "working"}}
+
 
 
 def test_a_listener_that_raises_changes_no_answer_and_is_logged(tracker: Tracker, agents: Agents, monkeypatch: pytest.MonkeyPatch,
@@ -309,18 +316,14 @@ def test_a_listener_that_raises_changes_no_answer_and_is_logged(tracker: Tracker
         assert any(name in line and "the listener broke" in line for line in logged), (name, logged)
 
 
+
 def test_the_package_wires_the_listeners_in_one_order():
     assert act.hooks.STATUS == [act.sent.status, act.review.status, act.autocontinue.status]
-    assert act.hooks.ENDED == [act.review.ended, act.behind.ended, act.plans.ended, act.owed.ended]
+    assert act.hooks.ENDED == [act.review.ended, act.behind.ended, act.plans.ended, act.owed.ended, act.sent.ended]
     assert act.hooks.REOPENED == [act.plans.reopened, act.owed.reopened]
     assert act.hooks.LOOKED == [act.takeback.looked, act.owed.looked]
 
 
-def test_using_is_the_check_tests_replace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    users = {tmp_path / "one": [("zsh", 5150), ("codex", 5151)], tmp_path / "two": "av could not list the processes that work in it"}
-    monkeypatch.setattr(act.lifecycle, "_using", lambda worktree: users[worktree])
-    assert act.using(tmp_path / "one") == [("zsh", 5150), ("codex", 5151)]
-    assert act.using(tmp_path / "two") == "av could not list the processes that work in it"
 
 
 def test_sent_keeps_the_last_text_of_each_task(tmp_path: Path):
@@ -330,3 +333,14 @@ def test_sent_keeps_the_last_text_of_each_task(tmp_path: Path):
     assert (act.sent.last(tmp_path, "t-1"), act.sent.last(tmp_path, "t-2")) == ("a reply", "another brief")
     # Another task, and the same bead of another project, have none.
     assert act.sent.last(tmp_path, "t-3") is None and act.sent.last(tmp_path / "other", "t-1") is None
+
+
+
+def test_a_merge_drops_the_kept_text_and_failure_of_its_task(tracker: Tracker, host: Host):
+    # The end's listener of sent.py is wired too: a failure kept for Try again goes with the merged task.
+    bead = tracker.bd.create("one task")
+    act.sent.keep(tracker.project, bead, "do the thing")
+    act.sent.status(tracker.project, bead, {"status": "failed", "cause": "boom"})
+    act.hooks.task_ended(tracker.project, tracker.bd.beads[bead], "merge", "")
+    assert (act.sent.last(tracker.project, bead), act.sent.cause(tracker.project, bead)) == (None, "")
+

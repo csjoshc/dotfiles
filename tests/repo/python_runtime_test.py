@@ -1,9 +1,10 @@
 """One tooling interpreter: lib/python_runtime.py names it, platform.lua and the manifest agree."""
 import json
-import re
+import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -30,58 +31,56 @@ def test_lua_and_manifest_name_the_same_interpreter_as_the_python_helper():
 
 
 @pytest.mark.pure
-def test_path_is_uv_managed_on_a_mac_and_the_distro_interpreter_on_linux(tmp_path):
-    assert python_runtime.tooling_python("darwin", tmp_path) == str(tmp_path / ".local/bin" / f"python{python_runtime.VERSION}")
+def test_tooling_python_resolves_the_platform_path(tmp_path):
+    assert python_runtime.tooling_python("darwin", tmp_path) == str(
+        tmp_path / ".local/bin" / f"python{python_runtime.VERSION}"
+    )
     assert python_runtime.tooling_python("linux", tmp_path) == "/usr/bin/python3"
 
 
-def test_check_reports_missing_then_wrong_version_then_nothing(tmp_path):  # the probe is a real process, so not pure
-    path, uv = tmp_path / f"python{python_runtime.VERSION}", f"uv python install {python_runtime.VERSION}"
-    assert python_runtime.check(str(path), "darwin") == [f"MISSING  {path} ({uv})"]
-    path.write_text("#!/bin/sh\necho 3.9\n")
-    path.chmod(0o755)
-    assert python_runtime.check(str(path), "darwin") == [f"DRIFT    {path} is Python 3.9, want {python_runtime.VERSION} ({uv})"]
-    # A Linux drift names apt, not uv: the distro owns the interpreter and nothing here can change it.
-    assert python_runtime.check(str(path), "linux") == [
-        f"DRIFT    {path} is Python 3.9, want 3.12 or newer ({python_runtime.remedy('linux')})"]
-    assert "apt" in python_runtime.remedy("linux")
-    path.write_text(f"#!/bin/sh\necho {python_runtime.VERSION}\n")
-    assert python_runtime.check(str(path), "darwin") == []
-
-
-def test_linux_accepts_newer_distro_python_but_macos_keeps_its_pin(tmp_path):
+@pytest.mark.pure
+@pytest.mark.parametrize(("platform", "version", "expected", "remedy"), [
+    ("darwin", None, "MISSING  {path} ({remedy})", f"uv python install {python_runtime.VERSION}"),
+    ("darwin", "3.9", "DRIFT    {path} is Python 3.9, want {pin} ({remedy})",
+     f"uv python install {python_runtime.VERSION}"),
+    ("darwin", python_runtime.VERSION, "", ""),
+    ("darwin", "3.14", "DRIFT    {path} is Python 3.14, want {pin} ({remedy})",
+     f"uv python install {python_runtime.VERSION}"),
+    ("linux", "3.9", "DRIFT    {path} is Python 3.9, want {pin} or newer ({remedy})",
+     "apt owns it; use a supported Ubuntu release"),
+    ("linux", "3.14", "", ""),
+])
+def test_check_reports_platform_interpreter_problems(tmp_path, monkeypatch, platform, version, expected, remedy):
     path = tmp_path / "python3"
-    path.write_text("#!/bin/sh\necho 3.14\n")
-    path.chmod(0o755)
-    assert python_runtime.check(str(path), "linux") == []
-    assert python_runtime.check(str(path), "darwin")
-
-
-def test_install_runs_uv_on_a_mac_and_only_checks_on_linux(monkeypatch, tmp_path):
-    """dt up on WSL must not claim success while the check still fails, and must never call uv there."""
-    calls: list[list[str]] = []
-    real_run = subprocess.run
+    if version is not None:
+        path.touch(mode=0o755)
 
     def run(argv, **kwargs):
-        calls.append(list(argv))
-        return subprocess.CompletedProcess(argv, 0) if argv[0] == "uv" else real_run(argv, **kwargs)
+        assert version is not None
+        assert argv[0] == str(path) and argv[1] == "-c"
+        return subprocess.CompletedProcess(argv, 0, stdout=version + "\n")
 
     monkeypatch.setattr(python_runtime.subprocess, "run", run)
-    expected = python_runtime.tooling_python("darwin", tmp_path)
-    assert python_runtime.install("darwin", tmp_path) == [f"MISSING  {expected} ({python_runtime.remedy('darwin')})"]
-    assert calls == [["uv", "python", "install", python_runtime.VERSION]]
-    calls.clear()
-    assert python_runtime.install("linux", tmp_path) == python_runtime.check("/usr/bin/python3", "linux")
-    assert "uv" not in {argv[0] for argv in calls}
+    assert python_runtime.check(str(path), platform) == (
+        [expected.format(path=path, pin=python_runtime.VERSION, remedy=remedy)] if expected else []
+    )
 
 
 @pytest.mark.pure
-def test_rendered_commands_never_trust_a_bare_python3():
-    """The consumers the component exists for: the Herdr macro renderer and the harness hook chokepoint."""
-    herdr = (REPO / "wezterm/herdr/config.py").read_text()
-    assert "tooling_python(home=home)" in herdr and '"python3"' not in herdr
-    for name in ("harnesslib.py", "claude.py", "codex.py"):
-        text = (REPO / "harness" / name).read_text()
-        assert not re.search(r'command\("python3"', text), name
-    panes = (REPO / "wezterm/lib/panes.lua").read_text()
-    assert "platform.python" in panes and '"python3"' not in panes
+@pytest.mark.parametrize(("platform", "downloads"), [("darwin", True), ("linux", False)])
+def test_install_checks_the_interpreter_and_only_downloads_on_mac(tmp_path, monkeypatch, platform, downloads):
+    calls: list[list[str]] = []
+    path = str(tmp_path / ".local/bin" / f"python{python_runtime.VERSION}") if downloads else "/usr/bin/python3"
+
+    def missing(candidate, mode):
+        assert candidate == path and mode == os.X_OK
+        return False
+
+    def run(argv, **kwargs):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(python_runtime, "os", SimpleNamespace(access=missing, X_OK=os.X_OK))
+    monkeypatch.setattr(python_runtime.subprocess, "run", run)
+    assert python_runtime.install(platform, tmp_path) == [f"MISSING  {path} ({python_runtime.remedy(platform)})"]
+    assert calls == ([["uv", "python", "install", python_runtime.VERSION]] if downloads else [])

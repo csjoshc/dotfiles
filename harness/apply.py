@@ -4,11 +4,11 @@
 Usage: apply.py [--check | --dry-run] [--profile mac|wsl|linux] [--stamp S] [PART ...]
 A PART is a harness (claude, codex, devin, opencode, omp) or one of its parts (claude.notify,
 claude.gate, claude.safety, claude.deny, claude.background, claude.lint, claude.reply, claude.av, claude.inbound, codex.gate,
-codex.reply, codex.safety, codex.notify, codex.provider, devin.attribution, devin.imports, devin.gate, devin.safety, devin.lint, devin.unattended, devin.deny, devin.av, opencode.permissions, opencode.provider, opencode.gate,
+codex.lint, codex.reply, codex.safety, codex.notify, codex.provider, devin.attribution, devin.imports, devin.gate, devin.safety, devin.lint, devin.unattended, devin.deny, devin.av, opencode.permissions, opencode.provider, opencode.gate,
 opencode.safety, opencode.lint, omp.gate, omp.safety, omp.lint, omp.reply, omp.notify, omp.herdr, omp.av, omp.provider, omp.defaults).
 No PART means every part.
 A safety part points the agent at the global cc-safety-net install and skips when it is absent.
-A lint part runs skills/hooks/edit_check.py from this checkout after the agent's file-edit tools.
+A lint part runs lib/tools/edit_check.py from this checkout after the agent's file-edit tools.
 An installed agent gets its config directory (and any pack profile's) created first, so its keys,
 the merge gate above all, are in place before its first launch; an agent that is not installed is
 skipped. omp.defaults also skips when omp is not installed.
@@ -23,11 +23,11 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "utils" / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 import claude
 import codex  # noqa: E402
 import devin  # noqa: E402
-import host_platform  # link-ok: the profile default is dt's own runtime classifier
+import host_platform  # link-ok: lib/ owns the profile default's runtime classifier
 import omp  # noqa: E402
 import opencode  # noqa: E402
 from harnesslib import GATE, PROBLEMS, Conflict, Context, Result, ensure_roots  # noqa: E402
@@ -83,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
             results.append(Result(f"{name}.root", "conflict", str(exc)))
     for result in results:
         print(result.line())
-    hooks = {"codex.gate", "codex.reply", "codex.safety", "codex.notify"}
+    hooks = {"codex.gate", "codex.lint", "codex.reply", "codex.safety", "codex.notify"}
     if any(r.part in hooks and r.action == "changed" for r in results):
         print("next     run /hooks once in a Codex session; an untrusted hook is skipped silently")
     return int(any(r.action in PROBLEMS for r in results))

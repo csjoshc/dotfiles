@@ -1,6 +1,7 @@
-"""`av board`: the rules a feature adds from a module of its own (`board/state.py`'s `LABELS` and
-`OFFERS`, `board/plans.py` and `board/reviews.py`), the board's public reads (`state_word`, `plan_of`,
+"""`av board`: the rules a feature adds from a module of its own (`state`'s `LABELS` and
+`OFFERS`, `plans` and `reviews`), the board's public reads (`state_word`, `plan_of`,
 `task_kept`, `export`, `attended`), and the `reviews` key `shape` answers. Pure."""
+
 
 import importlib.util
 import json
@@ -8,8 +9,8 @@ from pathlib import Path
 
 import pytest
 from avlib import acp, act, board, pulls
-from avlib.board import plans, reviews
 from board_support import _every_state, _issue, _shape, _started
+from fake_bd import answer_reads
 
 pytestmark = pytest.mark.pure
 
@@ -49,6 +50,7 @@ def test_label_rules_are_asked_in_order_then_the_plain_word(monkeypatch: pytest.
     assert board.label(task, data, "ready") == "Ready"
 
 
+
 def test_offer_rules_are_a_chain(monkeypatch: pytest.MonkeyPatch):
     data = _every_state()
     task = next(i for i in data["issues"] if i["id"] == "p-working")
@@ -67,10 +69,11 @@ def test_offer_rules_are_a_chain(monkeypatch: pytest.MonkeyPatch):
     assert seen == [("reply", "diff", "terminal", "stop", "cancel"), ("one",)]
 
 
+
 def test_a_rule_modules_action_joins_the_boards_actions(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setitem(plans.ACTIONS, "plan_step", ("Plan step", "What a press on it does."))
+    monkeypatch.setitem(board.plans.ACTIONS, "plan_step", ("Plan step", "What a press on it does."))
     # A second copy is loaded by path: panel.py and the package hold the real ACTIONS by name.
-    spec = importlib.util.spec_from_file_location(
+    spec = importlib.util.spec_from_file_location(  # link-ok: second-copy load is the behavior under test
         "board_state_second", Path(__file__).resolve().parents[2] / "av" / "avlib" / "board" / "state.py"
     )
     assert spec is not None and spec.loader is not None
@@ -80,10 +83,11 @@ def test_a_rule_modules_action_joins_the_boards_actions(monkeypatch: pytest.Monk
     assert second.ACTIONS["start"] == board.ACTIONS["start"]
 
 
+
 def test_a_press_on_an_action_a_rule_removed_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     issues = [_issue("p-1", status="in_progress", **_started("task/work"))]
     answers = {"export": "\n".join(json.dumps(i) for i in issues), "ready": "[]"}
-    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: answers.get(args[0]))
+    answer_reads(monkeypatch, lambda project, *args: answers.get(args[0]))
     monkeypatch.setattr(acp, "statuses", lambda project: {"p-1": {"status": "working"}})
     monkeypatch.setattr(pulls, "_gh", lambda project: "[]")
     ran: list[list[str]] = []
@@ -92,11 +96,12 @@ def test_a_press_on_an_action_a_rule_removed_is_refused(tmp_path: Path, monkeypa
         ran.append(argv)
         return 0, ""
 
-    monkeypatch.setattr(act.press, "_run", no_run)
+    monkeypatch.setattr(act.press, "call", no_run)
     monkeypatch.setattr(board.state, "OFFERS", (lambda i, data, name, so_far: tuple(a for a in so_far if a != "stop"),))
     with pytest.raises(act.Refused, match="^p-1 is Working now; Stop is not one of its actions$"):
         act.step(tmp_path, "stop", "p-1")
     assert ran == []
+
 
 
 def test_the_live_children_rule_is_plans_offers(monkeypatch: pytest.MonkeyPatch):
@@ -105,11 +110,12 @@ def test_the_live_children_rule_is_plans_offers(monkeypatch: pytest.MonkeyPatch)
         ready=["p-epic"],
     )
     epic = next(i for i in data["issues"] if i["id"] == "p-epic")
-    assert board.state.OFFERS == (plans.offers, reviews.offers)
+    assert board.state.OFFERS == (board.plans.offers, board.reviews.offers)
     assert board.actions(epic, data) == ("cancel",)
     # With no rule in the chain the built-in answer stands: the rule that spoke is plans.offers.
     monkeypatch.setattr(board.state, "OFFERS", ())
     assert board.actions(epic, data) == ("start", "cancel")
+
 
 
 def test_the_boards_public_names_import_from_the_package():
@@ -118,8 +124,7 @@ def test_the_boards_public_names_import_from_the_package():
     assert board.plan_of is board.plans.plan_of
     assert board.attended is board.live.attended
     assert board.task_kept is board.paths.task_kept
-    assert board.export is board.inputs.export
-    for name in ("label", "state_word", "plan_of", "attended", "task_kept", "export"):
+    for name in ("label", "state_word", "plan_of", "attended", "task_kept"):
         assert name in board.__all__
     assert board.state_word("ready") == "Ready"
     assert board.plan_of({}, {}) == ""
@@ -127,9 +132,9 @@ def test_the_boards_public_names_import_from_the_package():
     assert board.shape("", "[]")["reviews"] == {}
 
 
-def test_task_kept_and_export_answer_what_their_callers_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+
+def test_task_kept_answers_what_its_callers_read(tmp_path: Path):
     kept = board.task_kept(tmp_path, "p-1")
     assert kept.name == "p-1.kept.json"
     assert kept.parent == Path(board.task_subject(tmp_path, "p-1")).parent
-    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: "the export" if args == ("export",) else None)
-    assert board.export(tmp_path) == "the export"
+

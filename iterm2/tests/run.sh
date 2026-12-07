@@ -9,8 +9,8 @@
 # makes each test file a unit that way. A file no section runs is an error, so a new one has to be added here.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-. "$here/../../tests/host_env.sh"
-. "$here/../../tests/failure_names.sh"
+. "$here/../../lib/host_env.sh"
+. "$here/../../lib/failure_names.sh"
 only=${1-} ran=0 status=0
 # Dark mode unless a test writes the file, as in wezterm/tests/run.sh: with the terminal toggled to light,
 # the mapping test read the live appearance file and failed on the Mocha background.

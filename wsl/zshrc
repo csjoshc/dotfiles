@@ -1,6 +1,7 @@
 # Linux shell; keep machine-specific settings in ~/.zshrc.d/*.zsh.
 typeset -U path PATH
-path=("$HOME/.local/bin" "$HOME/.opencode/bin" $path)
+# build-herdr.sh installs bun into ~/.bun on WSL and native Linux; Homebrew's copy is already on PATH.
+path=("$HOME/.local/bin" "$HOME/.opencode/bin" "$HOME/.bun/bin" $path)
 [[ -r $HOME/.cargo/env ]] && source "$HOME/.cargo/env"
 # Resolve the default alias without loading nvm on every new pane. Quoted alias
 # paths also follow nvm's literal lts/* file; bound traversal handles cycles.
@@ -38,6 +39,8 @@ alias ..='cd ..'
 # On the primary checkout of main it claims a worktree first, so the session starts isolated.
 alias fbs='freebuff-worktree'
 autoload -Uz compinit && compinit
+# bun's installer writes its zsh completions here; compinit has to run first.
+[[ -r $HOME/.bun/_bun ]] && source "$HOME/.bun/_bun"
 command -v starship >/dev/null && eval "$(starship init zsh)"
 command -v fzf >/dev/null && source <(fzf --zsh)
 command -v zoxide >/dev/null && eval "$(zoxide init zsh)"
@@ -57,7 +60,7 @@ autoload -Uz add-zsh-hook
 # prompt redraws never launch the metadata helpers.
 # Resolve through the live zshrc symlink once, rather than spawning readlink
 # for every prompt. The metadata helper already bounds Git/tmux operations.
-_bootstrap_pane_context_script="${${(%):-%x}:A:h}/pane-context.py"
+_bootstrap_pane_context_script="${${(%):-%x}:A:h}/../bin/pane-context.py"  # link-ok: pane-context moved beside notify-tmux in bin/
 # Read only Git's small HEAD file at prompts; metadata subprocesses run only
 # when its path/content changes. Linked worktrees and submodules use a gitdir file.
 _bootstrap_git_context_key() {

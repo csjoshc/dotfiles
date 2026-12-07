@@ -22,8 +22,13 @@ The built-in rule `secret.pattern.env-variant` takes a word that starts with `.e
 | `yq '.env.TRUFFLEHOG_IMAGE' file.yml` | `yq '.["env"].TRUFFLEHOG_IMAGE' file.yml` |
 | A `<<EOF` heredoc whose text holds the word `.env.` | `<<'EOF'`, the right delimiter for text anyway |
 
+Release 2.9 stopped blocking the heredoc case, so `dt guard update` ends that one; the yq filter still blocks on 2.9.1 (checked 2026-12-03).
+
 Its only switch turns the rule off for real files such as `.env.production` too, so it stays on.
 `tests/bootstrap/secrets_gates_test.py` pins both cases and fails when upstream narrows the rule.
+
+The built-in rule `secret.ext-pattern.key` treats any word ending in `.key` as a key file, which caught JavaScript property access in `av/` (`repo.key`, `event.key`, `lane.key`).
+`config/cc-safety-net/policy.json` exempts those three basenames under `~/dotfiles` via `secret_protection.allow_paths` (`~/dotfiles/**/<name>`), keeping other `.key` files, paths outside `~/dotfiles` (including out-of-repo worktrees such as `treehouse`), and `deny_paths` blocked.
 
 ### When the guard cannot run
 
@@ -40,8 +45,12 @@ They deny Freebuff's sign-in token, `~/.config/manicode/credentials.json`, the s
 
 ## Update and verify
 
+The guard follows npm's `latest` tag, so a release is taken on purpose rather than on a pull.
+`dt guard update` installs it when missing, moves it to the latest release, copies the rulebooks in again and proves the guard still blocks.
+It exits non-zero when the new one does not, and the rig will still not stop a command in the meantime.
+
 ```sh
-npm update -g --prefix ~/.local cc-safety-net   # then run dt
+dt guard update                                 # latest guard, rulebooks re-synced, blocking proved
 python3 harness/apply.py --check                # DRIFT means hooks need a refresh after a Node move
 ```
 

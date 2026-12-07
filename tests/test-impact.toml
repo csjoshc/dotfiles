@@ -1,0 +1,288 @@
+# What `test-impact run` runs here, and so what a push needs (lib/tools/push_gate.py): each unit is skipped
+# while every file its last passing run read is unchanged. lib/tools/impact.py says how.
+# `tests/run.sh --fast` runs exactly the stale set, and the push gate takes no other evidence; a file that
+# names no unit here is never rerun for its own change, so a new suite of tests belongs in a unit.
+# pytest's exit 5 is "nothing collected": a file whose tests are all e2e or timing has nothing to run.
+# At most half this host's CPUs run a unit at once: a 4-core Pi 400 runs two.
+jobs = 4
+# uv's environment is rebuilt from uv.lock, which every `uv run` reads; anything else a unit leaves in its clone goes.
+keep = [".venv"]
+
+# pyproject.toml and uv.lock are read by every `uv run` just to start, so a change to either would rerun every
+# unit. Instead it reruns the stamp unit, which rebuilds the environment from the lock (`--frozen` fails when the
+# lock and pyproject disagree). The units that read those files as data keep them; `radius` shows at most five.
+[stamp]
+files = ["pyproject.toml", "uv.lock"]
+unit = "env stamp"
+except = [
+  "skills/shared/scripts/test_impact.py",
+  "skills/todo/scripts/test_todo_contract.py",
+  "tests/repo/tiers_test.py",
+  "tests/repo/timing_marker_test.py",  # link-ok: this test holds the filter the units pass to pytest
+]
+
+[[unit]]
+name = "env stamp"
+run = "uv sync --frozen"
+
+# A pytest unit that marks itself `batch = true` may run several of one directory's stale files in one
+# process: every start pays the imports again, and on the Pi that is most of a full run. A batch records each
+# file with its siblings' own files left out of its reads, so a later edit still reruns only what reads it.
+# The av files that start a server run solo in the unit after the segregated repo unit below;
+# tests/repo/impact_batch_test.py keeps that list to the files whose tests start one.
+[batch]
+least = 4   # fewer stale files than this in a directory run one process each, as a targeted run wants
+most = 20   # files per process: a directory's whole module graph in one interpreter is memory on the Pi
+
+[env]
+PYTHONPYCACHEPREFIX = "{scratch}/pyc"
+
+# This check stats top-level config targets without listing them.
+[inputs]
+"tests/repo/windows_reach_test.py" = ["./"]
+
+# The browser proof a pushed commit or managed merge candidate with av/web/src changes needs. Both gates
+# read board_source and board_smoke through impact, from the candidate or pushed tree's own file here;
+# the merge one requires a passing log for the candidate tree, nothing skipped.
+[managed_merge]
+board_source = "av/web/src/"
+board_smoke = ["uv", "run", "pytest", "-q", "-n", "4", "tests/av/board_ui", "-m", "board_smoke"]
+# `riddle_smoke` (pyproject.toml) is the riddle journeys' marker; its runner joins the gate beside the
+# board's when those journeys carry it. Naming a riddle path here today would add a root-to-tests
+# folder link the coupling budget has no ceiling for, and the pytest unit below already selects every
+# riddle test file a change reaches.
+
+[[unit]]
+files = ["tests/**/*_test.py", "tests/**/test_*.py", "harness/tests/test_*.py", "skills/**/test_*.py", "work_template/tests/*_test.py"]
+exclude = [
+  "tests/av/app_cli_test.py",
+  "tests/av/board_api_test.py",
+  "tests/av/board_events_test.py",
+  "tests/av/board_kept_test.py",
+  "tests/av/board_live_test.py",
+  "tests/av/board_one_test.py",
+  "tests/av/board_seed_test.py",
+  "tests/av/board_web_test.py",
+  "tests/av/cli_hook_test.py",
+  "tests/av/cli_test.py",
+  "tests/av/conftest_test.py",
+  "tests/av/content_test.py",
+  "tests/av/controls_test.py", # link-ok: its whole-tree reads stay out of the batch unit's records
+  "tests/av/doc_edit_client/client_api_test.py",
+  "tests/av/doc_edit_events_test.py",
+  "tests/av/doc_edit_page_test.py",
+  "tests/av/doc_edit_publish_test.py",
+  "tests/av/doc_edit_routes_test.py",
+  "tests/av/panel_retired_test.py",
+  "tests/av/refusal_contract_test.py",
+  "tests/av/restart_test.py",
+  "tests/av/riddle/riddle_components_test.py",
+  "tests/av/riddle/riddle_doc_event_test.py",
+  "tests/av/riddle/riddle_image_routes_test.py",
+  "tests/av/riddle/riddle_layout_test.py",
+  "tests/av/riddle/riddle_routes_faults_test.py",
+  "tests/av/riddle/riddle_routes_test.py",
+  "tests/av/riddle/riddle_security_test.py",
+  "tests/av/riddle/riddle_thought_api_test.py",
+  "tests/av/riddle/riddle_thought_cli_test.py",
+  "tests/av/routes_api_app_test.py",
+  "tests/av/routes_api_test.py",
+  "tests/av/routes_board_posts_test.py",
+  "tests/av/routes_board_table_test.py",
+  "tests/av/routes_errors_test.py",
+  "tests/av/routes_frame_test.py",
+  "tests/av/routes_matrix_test.py",
+  "tests/av/routes_middleware_test.py",
+  "tests/av/routes_shell/access_test.py",
+  "tests/av/routes_shell/filing_test.py",
+  "tests/av/routes_shell/passkey_test.py",
+  "tests/av/routes_shell/theme_test.py",
+  "tests/av/routes_tb_test.py",
+  "tests/av/server_test.py",
+  "tests/av/state_test.py",
+  "tests/av/styles_test.py", # link-ok: its whole-tree reads stay out of the batch unit's records
+  "tests/av/transport/document_test.py",
+  "tests/av/transport/listeners_test.py",
+  "tests/av/transport/request_test.py",
+  "tests/av/transport/websocket_test.py",
+  "tests/repo/caller_env_test.py",
+  "tests/repo/clone_lease_boundary_test.py",
+  "tests/repo/live_test_bar_test.py",
+  "tests/repo/palette_test.py",
+  "tests/repo/secrets_shape_test.py",
+  "tests/repo/timing_marker_test.py",
+  "tests/repo/wezterm_watcher_test.py",
+  "skills/shared/scripts/test_impact.py",
+]
+batch = true
+# A basetemp of its own: pytest runs that share one race on its `pytest-current` link and delete each other's dirs.
+run = 'uv run -q -- python -B -m pytest -q -p no:xdist -p no:cacheprovider --basetemp {scratch}/pytest -m "not e2e and not timing" {file} || [ $? -eq 5 ]'
+
+# 52 cases, each waiting out a filesystem settle: serial they are the fast tier's long pole. They share no
+# port, server or cwd, so they run at four workers (83 s to 25 s here, 2026-12-04).
+[[unit]]
+files = ["skills/shared/scripts/test_impact.py"]
+run = 'uv run -q -- python -B -m pytest -q -n 4 -p no:cacheprovider --basetemp {scratch}/pytest -m "not e2e and not timing" {file} || [ $? -eq 5 ]'
+
+# Whole-tree checks keep their reads out of the other pytest units' records.
+[[unit]]
+files = [
+  "tests/av/controls_test.py",
+  "tests/av/styles_test.py",
+  "tests/repo/caller_env_test.py",
+  "tests/repo/clone_lease_boundary_test.py",
+  "tests/repo/live_test_bar_test.py",
+  "tests/repo/palette_test.py",
+  "tests/repo/secrets_shape_test.py",
+  "tests/repo/timing_marker_test.py",
+  "tests/repo/wezterm_watcher_test.py",
+]
+run = 'uv run -q -- python -B -m pytest -q -p no:xdist -p no:cacheprovider --basetemp {scratch}/pytest -m "not e2e and not timing" {file} || [ $? -eq 5 ]'
+
+# The av files whose tests start a server: batched, a chunk's reads would be credited to every file in it,
+# so they run alone and their records name only what they read (tests/repo/impact_batch_test.py).
+[[unit]]
+files = [
+  "tests/av/app_cli_test.py",
+  "tests/av/board_api_test.py",
+  "tests/av/board_events_test.py",
+  "tests/av/board_kept_test.py",
+  "tests/av/board_live_test.py",
+  "tests/av/board_one_test.py",
+  "tests/av/board_seed_test.py",
+  "tests/av/board_web_test.py",
+  "tests/av/cli_hook_test.py",
+  "tests/av/cli_test.py",
+  "tests/av/conftest_test.py",
+  "tests/av/content_test.py",
+  "tests/av/doc_edit_client/client_api_test.py",
+  "tests/av/doc_edit_events_test.py",
+  "tests/av/doc_edit_page_test.py",
+  "tests/av/doc_edit_publish_test.py",
+  "tests/av/doc_edit_routes_test.py",
+  "tests/av/panel_retired_test.py",
+  "tests/av/refusal_contract_test.py",
+  "tests/av/restart_test.py",
+  "tests/av/riddle/riddle_doc_event_test.py",
+  "tests/av/riddle/riddle_image_routes_test.py",
+  "tests/av/riddle/riddle_layout_test.py",
+  "tests/av/riddle/riddle_routes_faults_test.py",
+  "tests/av/riddle/riddle_routes_test.py",
+  "tests/av/riddle/riddle_security_test.py",
+  "tests/av/riddle/riddle_thought_api_test.py",
+  "tests/av/riddle/riddle_thought_cli_test.py",
+  "tests/av/routes_api_app_test.py",
+  "tests/av/routes_api_test.py",
+  "tests/av/routes_board_posts_test.py",
+  "tests/av/routes_board_table_test.py",
+  "tests/av/routes_errors_test.py",
+  "tests/av/routes_frame_test.py",
+  "tests/av/routes_matrix_test.py",
+  "tests/av/routes_middleware_test.py",
+  "tests/av/routes_shell/access_test.py",
+  "tests/av/routes_shell/filing_test.py",
+  "tests/av/routes_shell/passkey_test.py",
+  "tests/av/routes_shell/theme_test.py",
+  "tests/av/routes_tb_test.py",
+  "tests/av/server_test.py",
+  "tests/av/state_test.py",
+  "tests/av/transport/document_test.py",
+  "tests/av/transport/listeners_test.py",
+  "tests/av/transport/request_test.py",
+  "tests/av/transport/websocket_test.py",
+]
+run = 'uv run -q -- python -B -m pytest -q -p no:xdist -p no:cacheprovider --basetemp {scratch}/pytest -m "not e2e and not timing" {file} || [ $? -eq 5 ]'
+
+# The aggregate riddle wrapper still runs in the full suite. Each impact clone reads just one Vitest
+# file and its imports, including shared setup and Vite configuration.
+[[unit]]
+files = ["av/web/src/**/*.test.js", "av/web/src/**/*.test.jsx"]
+run = "av/web/test-components.sh {file}"
+
+[[unit]]
+name = "dt lint"
+run = "env -u DT_REPO -u DT_MANIFEST python3 -B utils/tools/dt.py lint"
+
+# Each test file of the iterm2 and wezterm suites is a unit: its suite's runner takes the file and runs that
+# section alone, and fails for a file it has no section for. WEZTERM_TEST_STRICT: a section that skips for a
+# missing app or engine has passed nothing.
+[[unit]]
+files = ["iterm2/tests/*_test.py", "iterm2/tests/*_test.sh"]
+run = "iterm2/tests/run.sh {file}"
+
+[[unit]]
+files = [
+  "wezterm/omp/e2e_test.py",
+  "wezterm/omp/notify_test.mjs",
+  "wezterm/opencode/test.mjs",
+  "wezterm/tests/*_test.lua",
+  "wezterm/tests/*_test.py",
+  "wezterm/tests/*_test.sh",
+]
+run = "WEZTERM_TEST_STRICT=1 wezterm/tests/run.sh {file}"
+
+# The container suites. --strict: a suite that skips for a missing engine has passed nothing.
+# Off Linux they run in the container, which reports what they read there (tests/container/run.sh);
+# the checks of each are units inside it (below), so one container run reruns only those whose inputs changed.
+[[unit]]
+name = "wsl"
+timeout = 1200  # the image build on a cold cache comes before the run
+run = "tests/run.sh --strict --wsl"
+
+# The wsl suite's checks are units where it runs: started in the unit's clone, wsl/tests/run.sh hands over to
+# `test-impact run --inside wsl`, so one container run reruns only the checks whose inputs changed.
+# `wsl/tests/run.sh --list` names the files; tests/repo/unit_registry_test.py fails when these globs miss one.
+[[unit]]
+inside = "wsl"
+name = "shell syntax"
+run = "wsl/tests/run.sh --strict --syntax"
+
+[[unit]]
+inside = "wsl"
+files = [
+  "tests/bootstrap/commit_msg_guard_test.py",
+  "tests/bootstrap/link_helpers_test.py",
+  "tests/bootstrap/notes_store_test.py",
+  "tests/dt/dt_platform_test.py",
+  "tests/git/*_test.py",
+  "tests/terminal/tmux_conf_test.py",
+  "tests/terminal/tmux_wsl_test.py",
+  "wsl/tests/test_*.py",
+]
+run = "wsl/tests/run.sh --strict {file}"
+
+# The linux layer tests moved out of wsl/tests: same container unit, their own runner.
+# `linux/tests/run.sh --list` names them; tests/repo/unit_registry_test.py fails when this glob misses one.
+[[unit]]
+inside = "wsl"
+files = ["linux/tests/test_*.py"]
+run = "linux/tests/run.sh --strict {file}"
+
+[[unit]]
+name = "windows"
+timeout = 1200
+run = "tests/run.sh --strict --windows"
+
+# The windows suite's checks are units where it runs, like the wsl suite's: started in the unit's clone,
+# windows/tests/run.ps1 hands over to `test-impact run --inside windows`, so one container run reruns only
+# the checks whose inputs changed. `run.ps1 -List` names the files; tests/repo/unit_registry_test.py fails when
+# these globs miss one. The checks that need native Windows (dt_platform_test.py, the -AllFrontends files)
+# have no unit: the suite's container is Linux.
+[[unit]]
+inside = "windows"
+name = "powershell syntax"
+run = "pwsh -NoProfile -File windows/tests/run.ps1 -Syntax"
+
+[[unit]]
+inside = "windows"
+files = [
+  "tests/terminal/unit/test_*.py",
+  "windows/tests/test_*.py",
+]
+run = "pwsh -NoProfile -File windows/tests/run.ps1 {file}"
+
+# The OMP and OpenCode adapter tests, on the runtime each host loads them with. A missing host exits 3, so the unit
+# fails: a skip has passed nothing.
+[[unit]]
+files = ["skills/hooks/adapters/omp/*.test.ts", "skills/hooks/adapters/opencode/*.test.ts"]
+run = "skills/hooks/adapters/test.sh {file}"

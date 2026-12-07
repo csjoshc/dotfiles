@@ -1,0 +1,305 @@
+/* The Board view: the lanes and their five columns, the cards, the heads, the summary popover, the
+   selection bar and the quick-add. Colours come from the palette and the --st-<state> tokens, sizes
+   and spacing from the tokens board.css sets on the root. */
+
+.board-canvas {
+  min-width: min-content;
+}
+
+/* A lane: its band over one grid row of the five columns. The band spans the board: fold, title,
+   progress and counts on the left, Done's fold and the add on the right. A folded lane is its band. */
+.lane {
+  margin-bottom: var(--space-3);
+}
+.lane-head {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-1);
+  background: var(--bg-raised);
+}
+.lane.folded .lane-head {
+  margin-bottom: 0;
+}
+.lane-open {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lane-meta {
+  flex: none;
+  white-space: nowrap;
+}
+.lane-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  margin-left: auto;
+}
+.lane-done {
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+  white-space: nowrap;
+}
+.lane-add-open,
+.lanes-fold,
+.col-more {
+  padding: 0 var(--space-2);
+  min-height: 1.5rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-1);
+  background: var(--bg-raised);
+  color: var(--fg-soft);
+  font: inherit;
+  font-size: var(--type-small);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.lane-add-open:hover,
+.lanes-fold:hover,
+.col-more:hover {
+  border-color: var(--accent);
+  color: var(--fg);
+}
+.lane-add-open:focus-visible,
+.lanes-fold:focus-visible,
+.col-more:focus-visible,
+.col-fold:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.col-more {
+  align-self: flex-start;
+}
+.lane-add {
+  width: 16rem;
+}
+.lane-add .quick-add {
+  margin-bottom: 0;
+}
+.lane-title,
+.lane-open {
+  margin: 0;
+  font-size: var(--type-body);
+  font-weight: 600;
+}
+.lane-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+.lane-open:hover {
+  color: var(--accent);
+}
+/* The lane's fold: a chevron that points down while the lane is open. */
+.lane-toggle {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-1);
+  background: none;
+  color: var(--fg-soft);
+  cursor: pointer;
+}
+.lane-toggle svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.15s;
+}
+.lane-toggle[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.lane-toggle:hover {
+  background: var(--bg-hi);
+  color: var(--fg);
+}
+.lane-toggle:focus-visible,
+.lane-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.lane-progress {
+  flex: none;
+  width: 8rem;
+  height: 0.375rem;
+  border-radius: var(--radius-pill);
+  background: var(--bg-hi);
+  overflow: hidden;
+}
+.lane-progress i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+.lane-meta {
+  color: var(--fg-soft);
+  font-size: var(--type-body);
+  font-weight: var(--quiet-weight);
+}
+
+/* The five columns of a lane. A column can grow long, so the canvas is as wide as they need and the
+   view scrolls sideways on a narrow window. The columns stretch to the tallest, so each one's sticky
+   head stays in sight while any of them scrolls past. */
+/* The canvas sets --lane-cols: a column with no card is a 2.5rem rail and the others share the rest,
+   each at least --col-min. */
+.board-canvas {
+  --col-min: 12rem;
+  --col-max: 30rem;
+}
+.lane-cols {
+  display: grid;
+  grid-template-columns: var(--lane-cols, repeat(5, minmax(var(--col-min), 1fr)));
+  gap: var(--space-3);
+  align-items: stretch;
+}
+/* A desktop window keeps each column wide enough for a title's words: with the drawer open the
+   board scrolls sideways under it before a column narrows past this. */
+@media (min-width: 64rem) {
+  .board-canvas {
+    --col-min: 13.75rem;
+  }
+}
+.lane-cols[hidden] {
+  display: none;
+}
+.col-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-1) var(--space-2);
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+  font-weight: 600;
+  cursor: default;
+}
+.col-heads {
+  align-items: start;
+  margin-bottom: var(--space-2);
+}
+/* The first wide head shares its cell with the board's Expand all / Collapse all. */
+.col-head-cell {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+/* A rail's head: its name and count on their side, read top to bottom, in the rail's width. */
+.col-head.rail {
+  writing-mode: vertical-rl;
+  justify-self: center;
+  padding: var(--space-1) 0;
+  white-space: nowrap;
+}
+.col-head.rail .col-bar {
+  width: 0.875rem;
+  height: 3px;
+}
+.col-wrap.rail .col-fold {
+  writing-mode: vertical-rl;
+}
+.col-wrap.rail .fold-note {
+  padding: 0;
+}
+/* On a desktop window a column's head, and on a grouped board the one row of them over every lane,
+   is sticky at the top of the board's view, on the view's own ground so the cards scroll under it.
+   A sticky box keeps clear of its scroller's padding: the negative offset takes the view's own
+   padding back, so the head meets the view's top edge and no card shows above it. */
+@media (min-width: 64rem) {
+  .col-head,
+  .col-heads {
+    position: sticky;
+    top: calc(-1 * var(--space-4));
+    z-index: 2;
+    background: var(--bg);
+  }
+  .col-heads .col-head {
+    position: static;
+  }
+}
+.col-bar {
+  width: 3px;
+  height: 0.875rem;
+  border-radius: var(--radius-pill);
+}
+.col-head[data-col="todo"] .col-bar {
+  background: var(--st-ready);
+}
+.col-head[data-col="working"] .col-bar {
+  background: var(--st-working);
+}
+.col-head[data-col="needs_you"] .col-bar {
+  background: var(--st-needs_you);
+}
+.col-head[data-col="in_review"] .col-bar {
+  background: var(--st-in_review);
+}
+.col-head[data-col="done"] .col-bar {
+  background: var(--st-done);
+}
+.col-count {
+  color: var(--fg-soft);
+  font-weight: var(--quiet-weight);
+}
+/* A column's tip, drawn by the library in the page's top layer: never wider than the window. */
+.col-tip {
+  box-sizing: border-box;
+  max-width: min(15rem, calc(100vw - var(--space-4)));
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-1);
+  background: var(--bg-raised);
+  color: var(--fg);
+  font-size: var(--type-small);
+  line-height: var(--line-body);
+}
+/* A head scrolled out of the view takes its tip with it. */
+[data-anchor-hidden] > .col-tip {
+  visibility: hidden;
+}
+.col-fold {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--type-small);
+  cursor: pointer;
+}
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: var(--space-4);
+}
+/* A virtual column wraps each card in .virt-item; the padding is the gap the plain columns get
+   from `gap`, which does not reach inside Virtuoso's own element. */
+.virt-item {
+  padding-bottom: var(--space-2);
+}
+.fold-note {
+  margin: 0;
+  padding: 0 var(--space-1);
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+  font-weight: var(--quiet-weight);
+}

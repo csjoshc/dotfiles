@@ -1,10 +1,23 @@
 """Validate supported desktop adapters and fresh acceptance evidence."""
+import hashlib
 import importlib.util
 import json
+import runpy
+import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
+
+try:
+    import pytest
+except ImportError:  # windows/tests/run.ps1 runs this module under bare unittest
+    pytest = None
+
+pure = pytest.mark.pure if pytest else (lambda cls: cls)
 
 SPEC = importlib.util.spec_from_file_location('terminal_acceptance', Path(__file__).resolve().parents[1] / 'coverage.py')
 assert SPEC is not None and SPEC.loader is not None
@@ -12,11 +25,9 @@ coverage = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(coverage)
 
 
+@pure
 class CoverageTests(unittest.TestCase):
     def test_desktop_suite_matrix_accepts_only_the_wezterm_frontend(self):
-        import subprocess
-        import sys
-
         from catalog import suite_matrix
 
         self.assertEqual(suite_matrix('WezTerm', 'Appearance'),
@@ -28,16 +39,19 @@ class CoverageTests(unittest.TestCase):
                 suite_matrix(frontend, 'Native')
         with self.assertRaisesRegex(ValueError, 'Unknown frontend'):
             coverage.required_sources('Terminal', 'Native')
-        result = subprocess.run(
-            [sys.executable, str(Path(__file__).resolve().parents[1] / 'catalog.py'),
-             '--matrix', '--frontend', 'Terminal', '--suite', 'Native'],
-            capture_output=True, text=True, timeout=10)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("invalid choice: 'Terminal'", result.stderr)
+        catalog = Path(__file__).resolve().parents[1] / 'catalog.py'
+        argv = [str(catalog), '--matrix', '--frontend', 'Terminal', '--suite', 'Native']
+        error_output = StringIO()
+        with (patch.object(sys, 'argv', argv), redirect_stderr(error_output),
+              self.assertRaises(SystemExit) as invalid):
+            runpy.run_path(str(catalog), run_name='__main__')
+        self.assertEqual(invalid.exception.code, 2)
+        self.assertIn("invalid choice: 'Terminal'", error_output.getvalue())
 
+
+@pure
 class EvidenceGateTests(unittest.TestCase):
     def setUp(self):
-        from unittest.mock import patch
         # These tests exercise aggregation; PNG decoding has its own image boundary.
         self.capture = patch('assertions.review.screenshot_visible',
                              side_effect=lambda path: path.is_file() and path.read_bytes() == b'visible')
@@ -48,8 +62,9 @@ class EvidenceGateTests(unittest.TestCase):
         sources = coverage.required_sources('WezTerm', 'Macros')
         self.assertIn('wezterm/wezterm.lua', sources)
         self.assertIn('wsl/clone.sh', sources)
-        self.assertIn('wsl/notify.sh', sources)
+        self.assertIn('bin/notify-tmux.sh', sources)
         self.assertIn('wsl/inline-image.py', sources)
+        self.assertIn('tests/terminal/suites.py', sources)
         native = coverage.required_sources('WezTerm', 'Native')
         self.assertIn('wsl/open-image.py', native)
         self.assertIn('wezterm/wsl_bridge.py', native)
@@ -63,8 +78,7 @@ class EvidenceGateTests(unittest.TestCase):
         self.assertTrue(coverage.acceptance_errors([], coverage.ROOT))
         self.assertEqual(coverage.MATRIX, {('WezTerm', suite) for suite in ('Native', 'Macros', 'Appearance')})
 
-    def test_fresh_review_checks_three_image_frames_and_driver_failures(self):
-        from unittest.mock import patch
+    def test_fresh_review_requires_all_three_image_frames(self):
 
         from assertions.review import review_report
         report = dict(frontend='WezTerm', suite='Macros', nonce='test', profile='p',
@@ -89,7 +103,6 @@ class EvidenceGateTests(unittest.TestCase):
                                       if row['id'] == 'macro-image-redraw')['status'], 'fail')
 
     def test_background_status_review_requires_each_captured_focus_state(self):
-        from unittest.mock import patch
 
         from assertions import review
 
@@ -122,20 +135,22 @@ class EvidenceGateTests(unittest.TestCase):
 
     def make_reports(self, directory):
         """Small real receipt cases isolate run selection from scenario implementation."""
-        import hashlib
-
         root = directory / 'repo'
         root.mkdir()
         reports = []
+        source_digests: dict[str, str] = {}
         for frontend, suite in sorted(coverage.MATRIX):
             run = directory / (frontend + suite)
             run.mkdir()
             hashes = {}
             for name in coverage.required_sources(frontend, suite):
-                path = root / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text('fixture production source: ' + name, encoding='utf-8')
-                hashes[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+                if name not in source_digests:
+                    path = root / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    data = ('fixture production source: ' + name).encode()
+                    path.write_bytes(data)
+                    source_digests[name] = hashlib.sha256(data).hexdigest()
+                hashes[name] = source_digests[name]
             (run / 'case.png').write_bytes(b'visible')
             settings = {'wezterm-config': 'a' * 64, 'wezterm-local': 'absent'}
             case, evidence = {
@@ -171,7 +186,6 @@ class EvidenceGateTests(unittest.TestCase):
                     self.assertIn('Missing or invalid tested commit', coverage.provenance_errors(report, root))
 
     def test_explicit_matrix_uses_current_evidence_and_rejects_cherry_picking(self):
-        from unittest.mock import patch
         with tempfile.TemporaryDirectory() as temp:
             root, runs = self.make_reports(Path(temp))
             with patch.dict(coverage.SUITES, {'Native': ('ctrl-c',), 'Macros': ('shell-delete-line',),
@@ -218,7 +232,6 @@ class EvidenceGateTests(unittest.TestCase):
             self.assertTrue(coverage.provenance_errors(report, root))
 
     def test_missing_blank_artifacts_bad_performance_and_restore_errors_fail_closed(self):
-        from unittest.mock import patch
 
         with tempfile.TemporaryDirectory() as temp:
             root, runs = self.make_reports(Path(temp))
@@ -242,7 +255,6 @@ class EvidenceGateTests(unittest.TestCase):
                 self.assertFalse(coverage.review_report(report, run)['complete'])
 
     def test_catalog_keeps_registered_cases_and_rejects_malformed_members(self):
-        from unittest.mock import patch
         self.assertEqual({suite: len(cases) for suite, cases in coverage.SUITES.items()},
                          {'Native':44, 'Macros':23, 'Appearance':1})
         self.assertEqual(coverage.catalog_errors(), [])
@@ -258,7 +270,6 @@ class EvidenceGateTests(unittest.TestCase):
             overlay = root / 'wezterm/local.lua'
             overlay.write_text('-- added after capture', encoding='utf-8')
             self.assertTrue(coverage.provenance_errors(report, root))
-            import hashlib
             digest = hashlib.sha256(overlay.read_bytes()).hexdigest()
             report['settings_hashes']['wezterm-local'] = digest
             report['settings_hashes_end']['wezterm-local'] = digest

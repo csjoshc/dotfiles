@@ -4,7 +4,7 @@
 # Usage: tests/container/run.sh <command...>. Exit 3: no docker engine, and only that; suites report
 # it as a skip. Otherwise the command's status, with its own 3 mapped to 1. A command still running after
 # $CONTAINER_TEST_TIMEOUT seconds (600) is stopped with its container, and fails.
-# On the clone a test-impact unit runs in ($TEST_IMPACT_ROOT, skills/shared/scripts/impact.py) the run also
+# On the clone a test-impact unit runs in ($TEST_IMPACT_ROOT, lib/tools/impact.py) the run also
 # tells which files it read: test-impact takes reads from access times and sees none of the container's.
 # A command that passed there fails with 1 when that list cannot be copied out of the container.
 # The directory test-impact keeps its records in is mounted then, for a command that runs units of its own
@@ -13,7 +13,7 @@ set -uo pipefail
 (($#)) || { echo "usage: tests/container/run.sh <command...>" >&2; exit 2; }
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-. "$repo/tests/host_env.sh"
+. "$repo/lib/host_env.sh"
 # Not for a repository one of the unit's tests made: that one is no clone of test-impact's.
 traced=""
 [[ -n ${TEST_IMPACT_READS-} && $repo -ef ${TEST_IMPACT_ROOT-} ]] && traced=1
@@ -24,9 +24,9 @@ if [[ -z ${_DOTFILES_CONTAINER_GATE-} ]]; then
     exit 3
   fi
   # One run per host across worktrees and agents: concurrent runs slow every test.
-  # gate_lock.py execs this script again with the lock held; exec keeps $$, so the label stays true.
+  # gate_lock.py execs this script again with the lock held; exec keeps $$, so the label stays true.  link-ok: base package owns the repository tooling
   # A fixed path, not $TMPDIR: harness sandboxes set their own, which would make a second gate.
-  _DOTFILES_CONTAINER_GATE=1 exec python3 -B -I "$repo/skills/shared/scripts/gate_lock.py" \
+  _DOTFILES_CONTAINER_GATE=1 exec python3 -B -I "$repo/lib/tools/gate_lock.py" \
     "/tmp/dotfiles-container-gate-$(id -u).lock" "container gate" "$repo pid $$" "$here/run.sh" "$@"
 fi
 unset _DOTFILES_CONTAINER_GATE
@@ -52,13 +52,16 @@ done
 # A throwaway identity: stash create makes a commit even where the caller has none configured.
 # A sha, not HEAD, so the build and the run read one commit even if HEAD moves in between.
 # test-impact's clone has every file committed, and stash create would read its index: every file name, to it.
+# The refresh first: stash create exits 1 with no output when a file's stat changed but its content did not.
 tree=""
-[[ -n $traced ]] ||
+if [[ -z $traced ]]; then
+  git -C "$repo" update-index -q --refresh >/dev/null
   tree=$(git -C "$repo" -c user.name=container-gate -c user.email=container-gate@localhost stash create) || exit
+fi
 [[ -n $tree ]] || tree=$(git -C "$repo" rev-parse --verify HEAD) || exit
 
 # The build context is only what the Dockerfile copies, not the repo.
-context=(tests/container/Dockerfile pyproject.toml uv.lock linux/lib/packages.sh wsl/packages.tsv)
+context=(tests/container/Dockerfile pyproject.toml uv.lock lib/platform/packages.sh wsl/packages.tsv)  # link-ok: base package owns the platform library
 # Held, not -q: -q drops the failing step's output, which is what names the cause.
 if ! build_log=$(git -C "$repo" archive "$tree" -- "${context[@]}" |
     docker build -t dotfiles-test -f tests/container/Dockerfile - 2>&1); then
