@@ -548,6 +548,23 @@ def test_a_waiting_thought_whose_thread_ended_is_reconciled_on_boot(tmp_path, mo
 # --- one owner: the server lock, the status fields, and who restarts -------------------
 
 
+def test_server_log_rotation_cap(tmp_path, monkeypatch):
+    """A log past its cap moves to .1 at the start of the next server; the path status prints is the
+    one launchd keeps writing, and a log under the cap is left alone."""
+    import runtime
+
+    monkeypatch.setattr(runtime, "log_path", lambda: tmp_path / "server.log")
+    log = runtime.log_path()
+    log.write_text("x" * (runtime.LOG_CAP + 1))
+    runtime.rotate_log()
+    assert runtime.log_path() == log
+    assert not log.exists()
+    assert log.with_name("server.log.1").stat().st_size == runtime.LOG_CAP + 1
+    log.write_text("small")
+    runtime.rotate_log()
+    assert log.read_text() == "small"
+
+
 def test_one_server_holds_the_lock_for_its_life():
     """A second open of the lock is refused while the first holds it: the lock is what makes one server."""
     assert core.claim_server()

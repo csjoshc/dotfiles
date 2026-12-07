@@ -12,6 +12,7 @@ from __future__ import annotations
 import errno
 import io
 import json
+import secrets
 import socket
 import threading
 import time
@@ -267,6 +268,7 @@ class Handler(BaseHTTPRequestHandler):
     _counted = False
     _waited: float | None = None  # the connection's timeout outside the head's read
     _begun = False  # whether the head of an answer went out
+    _request_ref: str | None = None  # the id of a request this handler failed, in its log and its 500
 
     def log_message(self, *args: Any) -> None:
         pass
@@ -277,6 +279,7 @@ class Handler(BaseHTTPRequestHandler):
         # a process that left with one mid-answer would cut it.
         # peek, not a read of the socket: what a client sent ahead on a kept connection is in rfile already.
         cast(io.BufferedReader, self.rfile).peek(1)
+        self._request_ref = None
         self._counted = True
         _flight(1)
         # The head is read under HEAD_WAIT: a read that times out ends the request in the base class,
@@ -318,7 +321,9 @@ class Handler(BaseHTTPRequestHandler):
         """A route raised what it does not catch: it is said once in the log, with its trace, and answered
         500 in two words, none of them the cause's. Left to the base class the request got no answer at all.
         An answer whose head went out already ends where it stood."""
-        print(f"av: a {self.command} request failed\n{traceback.format_exc()}", end="", flush=True)
+        # The id ties the answer to its one log line: a report of a 500 can name the trace to read.
+        self._request_ref = secrets.token_hex(4)
+        print(f"av: a {self.command} request failed [{self._request_ref}]\n{traceback.format_exc()}", end="", flush=True)
         if not self._begun:
             cast(Any, self)._headers_buffer = []  # the head the route had begun and did not send
             self._reject(500, "internal error")
@@ -351,5 +356,7 @@ class Handler(BaseHTTPRequestHandler):
     def _reject(self, code: int, msg: str) -> None:
         self.send_response(code)
         self.send_header("Content-Type", "text/plain")
+        if self._request_ref:
+            self.send_header("X-AV-Request-Id", self._request_ref)
         self.end_headers()
         self.wfile.write(msg.encode())
