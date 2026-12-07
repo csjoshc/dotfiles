@@ -210,6 +210,7 @@ def test_thread_reply_in_place_diff(show, page, tmp_path):
     target = tmp_path / "diff.html"
     target.write_text(diff.page(diff.parse(DIFF), "git diff", "repo on main"))
     page.goto(show(target))
+    assert not page.locator("#av-reply-to").is_visible(), "the reply line starts hidden"
     subject = deliver.canonical(str(target))
     page.locator("#av-input").fill("is the date right?")
     page.locator("#av-form button").click()
@@ -223,6 +224,12 @@ def test_thread_reply_in_place_diff(show, page, tmp_path):
     reply = wait_for(lambda: list(threads.Thread(subject).requests.values())[1:] or None, "the reply to be filed")[0]
     assert reply.reply_to == first.id
     wait_for(lambda: "it ships today" in page.locator("#av-entries").inner_text(), "the reply to be listed in the thread")
+    wait_for(lambda: not page.locator("#av-reply-to").is_visible(), "the reply line to hide once filed")
+    # Cancel puts it away too: an inline display would keep an empty row on screen.
+    page.locator(f'[data-req-entry="{first.id}"]').get_by_role("button", name="Reply").click()
+    assert page.locator("#av-reply-to").is_visible()
+    page.locator("#av-reply-to").get_by_role("button", name="Cancel").click()
+    assert not page.locator("#av-reply-to").is_visible(), "Cancel hides the reply line"
 
 
 def panel_width(page) -> float:

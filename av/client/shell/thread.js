@@ -25,7 +25,8 @@ export function mountThread({ pageId, entriesEl, reqs, statuses, summary, input 
   const replyLine = document.createElement("div");
   replyLine.id = "av-reply-to";
   replyLine.hidden = true;
-  replyLine.style.cssText = "display: flex; gap: 6px; align-items: center; padding: 6px 8px 0; font-size: 12px; color: var(--ink2);";
+  // No display here: an inline one would beat [hidden]. setReplyTo adds flex only while shown.
+  replyLine.style.cssText = "gap: 6px; align-items: center; padding: 6px 8px 0; font-size: 12px; color: var(--ink2);";
   const replyAbout = document.createElement("span");
   replyAbout.style.cssText = "flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;";
   const replyCancel = document.createElement("button");
@@ -41,6 +42,7 @@ export function mountThread({ pageId, entriesEl, reqs, statuses, summary, input 
   function setReplyTo(id) {
     replyTarget = id;
     replyLine.hidden = id === null;
+    replyLine.style.display = id === null ? "" : "flex";
     if (id === null) {
       replyAbout.textContent = "";
       input.placeholder = placeholder;
