@@ -54,8 +54,6 @@ setopt SHARE_HISTORY HIST_IGNORE_DUPS HIST_IGNORE_SPACE
 [[ -d /Applications/WezTerm.app/Contents/MacOS ]] && export PATH="$PATH:/Applications/WezTerm.app/Contents/MacOS"
 
 alias ..='cd ..'
-# gh-dash: PR, issue and notification dashboard (config/gh-dash/config.yml).
-alias ghd='gh dash'
 # Freebuff with the subagent agent from ~/.agents; freebuff-worktree also loads this repo's .agents/mcp.json.
 # On the primary checkout of main it claims a worktree first, so the session starts isolated.
 alias fbs='freebuff-worktree'

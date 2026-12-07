@@ -43,6 +43,18 @@ installed() {
   [[ $(cat "$STAMP" 2>/dev/null) == "$release $TARGET $PATCH_SHA" ]]
 }
 
+# Freebuff is optional: with no launcher and no build of this script's, there is nothing to patch,
+# and installing Freebuff is the user's call, not this build's.
+present() {
+  command -v freebuff >/dev/null 2>&1 || [[ -x $BINARY ]]
+}
+
+# What the bootstraps and dt ask first: silent, exit 0 only when there is a Freebuff here.
+if [[ ${1:-} == --present ]]; then
+  present
+  exit
+fi
+
 # The newest release npm has carried for RELEASE_MIN_AGE_DAYS, when it is newer than $1, the installed
 # one. Nothing when npm cannot answer or every release is too young, so a caller keeps what it has.
 target_release() {
@@ -86,6 +98,10 @@ if [[ ${1:-} == --check ]]; then
   if [[ -z $target ]]; then echo "installed: $BINARY reports to Herdr ($current)"; exit 0; fi
   echo "stale: Freebuff $target has been out $RELEASE_MIN_AGE_DAYS days, the build is $current"
   exit 1
+fi
+if ! present; then
+  echo "skip: Freebuff is not installed (install it, then dt setup)"
+  exit 0
 fi
 # The release this run builds: the newest one the week rule allows, or the installed one when only a
 # patch changed. FREEBUFF_RELEASE pins a release by hand.

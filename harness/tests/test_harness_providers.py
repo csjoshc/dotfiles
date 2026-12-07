@@ -318,7 +318,7 @@ class OmpProviderTests(HarnessCase):
         self.assertIn("conflict omp.provider", result.stdout)
         self.assertEqual(self.models.read_text(), "providers: [broken\n")
         shutil.rmtree(self.agent)
-        self.assertIn("skip     omp.provider", self.apply("omp.provider").stdout)
+        self.assertIn("skip     omp: omp is not installed", self.apply("omp.provider").stdout)
 
     def test_provider_conflicts_without_yq(self):
         self.opt_in()
@@ -446,7 +446,7 @@ class OmpDefaultsTests(HarnessCase):
         (self.home / "bin/omp").unlink()
         result = self.apply("omp.defaults")
         self.assertEqual(result.returncode, 0)
-        self.assertIn("skip     omp.defaults: omp is not installed", result.stdout)
+        self.assertIn("skip     omp: omp is not installed", result.stdout)
         self.assertFalse((self.home / ".omp").exists())
 
     def test_a_pack_profile_gets_the_gate_but_never_the_defaults(self):

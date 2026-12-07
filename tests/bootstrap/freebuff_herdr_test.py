@@ -136,6 +136,8 @@ def test_a_mac_without_bun_is_sent_to_the_brewfile_and_downloads_nothing(tmp_pat
     env = host(tmp_path, "Darwin", "arm64", path="/usr/bin:/bin")
     (tmp_path / "bin/python3").symlink_to(sys.executable)
     (tmp_path / ".config/manicode").mkdir(parents=True)
+    # The build only runs for an installed Freebuff; the machine's own binary is that evidence.
+    stub(tmp_path / ".config/manicode/freebuff", "# report-agent 7501;\nexit 0")
     stamp(tmp_path, "darwin-arm64")
     stub(tmp_path / "bin/npm", "exit 0")
     stub(tmp_path / "bin/curl", f"touch '{tmp_path}/downloaded'")

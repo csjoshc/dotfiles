@@ -111,16 +111,6 @@ if ! run brew bundle --no-upgrade --file="$REPO/packages/Brewfile"; then
   INCOMPLETE=1
 fi
 
-# gh-dash is a gh extension, not a formula; its config is linked from config/gh-dash/. Installing needs
-# a logged-in gh, so a new Mac without one skips it until `gh auth login` and a rerun.
-if gh auth status >/dev/null 2>&1; then
-  if ! grep -q 'dlvhdr/gh-dash' < <(gh extension list 2>/dev/null); then
-    run gh extension install dlvhdr/gh-dash || INCOMPLETE=1
-  fi
-else
-  echo "skip     gh-dash (gh is not logged in; run gh auth login, then dt setup)"
-fi
-
 if (( WEZTERM )); then
   if [[ -d /Applications/WezTerm.app ]]; then echo "ok       WezTerm installed"; else run brew install --cask wezterm@nightly; fi
 fi
@@ -139,9 +129,11 @@ if ! omp_status >/dev/null; then
   fi
 fi
 
-# Freebuff has no hook host, so its Herdr reporting lives in a locally built binary (BOM.md).
+# Freebuff is optional: the build only patches an installed Freebuff (BOM.md).
 # A failed build leaves the launcher's own download in place, which reports nothing.
-if ! bash "$REPO/freebuff/build-herdr.sh" --installed >/dev/null; then
+if ! bash "$REPO/freebuff/build-herdr.sh" --present; then
+  echo "skip     freebuff (not installed)"
+elif ! bash "$REPO/freebuff/build-herdr.sh" --installed >/dev/null; then
   if (( DRY )); then echo "[dry-run] build Freebuff with the Herdr reporter"
   elif ! bash "$REPO/freebuff/build-herdr.sh"; then
     echo "freebuff: Herdr build failed; see the error above" >&2

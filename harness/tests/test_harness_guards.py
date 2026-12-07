@@ -111,8 +111,8 @@ class GateTests(HarnessCase):
     def test_default_run_skips_every_harness_that_is_not_installed(self):
         self.settings()
         result = self.apply("--check")
-        self.assertIn("skip     codex.gate", result.stdout)
-        self.assertIn("skip     omp.gate", result.stdout)
+        self.assertIn("skip     codex: codex is not installed", result.stdout)
+        self.assertIn("skip     omp: omp is not installed", result.stdout)
         self.assertFalse((self.home / ".codex").exists() or (self.home / ".omp").exists())
 
     def test_opencode_wrong_link_is_repointed_and_a_real_file_is_kept(self):
