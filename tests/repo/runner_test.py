@@ -77,7 +77,7 @@ case $1 in
 esac
 """)
     env = {**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}", "TESTS_SCOPE": "0",
-           "_DOTFILES_CONTAINER_GATE": "1"}
+           "_DOTFILES_CONTAINER_GATE": "1", "DT_FULL_SUITE_OK": "1"}
     output = tools / "runner.log"
     with output.open("w") as stream, subprocess.Popen(
         [repo / "tests/run.sh", "--windows"], env=env, stdout=stream, stderr=subprocess.STDOUT,
@@ -335,12 +335,17 @@ def scoped(scoped_template, tmp_path):
     (bin_dir / "uv").write_text(f'#!/bin/sh\necho "$*" >> "{log}"\necho "1 passed"\n')
     (bin_dir / "uv").chmod(0o755)
 
-    def run_sh(*args: str, **extra_env: str) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
-        """run.sh's output and its uv calls, keyed by the suite that made each."""
+    def run_sh(*args: str, **extra_env: str | None) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
+        """run.sh's output and its uv calls, keyed by the suite that made each.
+
+        DT_FULL_SUITE_OK is set by default (a full or --strict run refuses without it); pass it as
+        None to run without it.
+        """
         log.unlink(missing_ok=True)
+        env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+               "TESTS_SCOPE": "0", "DT_FULL_SUITE_OK": "1", **extra_env}
         result = subprocess.run([str(repo / "tests/run.sh"), *args],
-                                env={**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-                                     "TESTS_SCOPE": "0", **extra_env},
+                                env={k: v for k, v in env.items() if v is not None},
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120, check=False)
         calls = log.read_text().splitlines() if log.exists() else []
         # A suite may run pytest more than once (bootstrap keeps the e2e tier in its own pass); keep every
@@ -424,6 +429,46 @@ def test_invalid_runner_modes_stop_before_any_suite(scoped):
         assert (result.returncode, uv_calls) == (2, {}), (args, result.stdout)
         assert has_line(r"^usage: tests/run\.sh ", result.stdout), (args, result.stdout)
         assert "--changed" not in result.stdout, result.stdout
+
+
+def test_a_full_or_strict_run_refuses_without_the_owner_token(scoped):
+    # A branch cannot self-authorize: a file named for the token grants nothing, only the environment does.
+    repo, run_sh = scoped
+    select_suites(repo, "bootstrap")
+    (repo / "DT_FULL_SUITE_OK").write_text("1\n")
+    for args in ((), ("--strict",)):
+        result, uv_calls = run_sh(*args, DT_FULL_SUITE_OK=None)
+        assert result.returncode == 2, result.stdout
+        assert "refused: a full or --strict suite run needs the owner's token DT_FULL_SUITE_OK=1" in result.stdout, result.stdout
+        assert "AGENTS.md" in result.stdout, result.stdout
+        assert uv_calls == {}, "a refused run started a suite"
+    audit = (repo / ".agent-local/logs/cost-guard.log").read_text().splitlines()
+    assert len(audit) == 2, audit
+    for line, flag in zip(audit, ("", "--strict"), strict=True):
+        assert "result=refused token=unset" in line, line
+        assert line.rstrip().endswith("tests/run.sh" + (f" {flag}" if flag else "")), line
+
+
+def test_a_full_run_with_the_owner_token_runs_and_audits(scoped):
+    repo, run_sh = scoped
+    select_suites(repo, "bootstrap")
+    result, _ = run_sh(DT_FULL_SUITE_OK="1")
+    assert result.returncode == 0, result.stdout
+    assert has_line(r"^pass bootstrap [0-9]+s$", result.stdout), result.stdout
+    audit = (repo / ".agent-local/logs/cost-guard.log").read_text().splitlines()
+    assert len(audit) == 1 and "result=accepted token=1" in audit[0], audit
+    assert audit[0].rstrip().endswith("tests/run.sh"), audit
+
+
+@pytest.mark.parametrize("args", [("--fast", "--all"), ("--strict", "--bootstrap")], ids=["fast", "suite"])
+def test_scoped_runs_stay_out_of_the_guard(scoped, args):
+    # --fast and an explicit suite target (what the impact registry runs strictly) are scoped, not full runs.
+    repo, run_sh = scoped
+    select_suites(repo, "bootstrap")
+    result, _ = run_sh(*args, DT_FULL_SUITE_OK=None)
+    assert result.returncode == 0, result.stdout
+    assert has_line(r"^pass bootstrap [0-9]+s$", result.stdout), result.stdout
+    assert not (repo / ".agent-local/logs/cost-guard.log").exists()
 
 
 def fs_answer(repo: Path, fs: str) -> None:
