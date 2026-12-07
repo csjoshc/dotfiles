@@ -30,24 +30,6 @@ follow_up = "lengthen or event-drive the wait in wezterm/tests/tmux_frontend_tes
 review_by = 2026-12-15
 [[failure]]
 kind = "test"
-match = "skills/shared/scripts/test_impact.py::test_a_copy_of_the_checkout_is_no_read_and_what_is_read_in_the_copy_is"
-why = "one-second boundary: report_reads compares a file's mtime second with the clone's commit second, so the test's append to data/one.txt is unseen when both land in the same second (fails about 1 run in 3 here, passes alone and on rerun)"
-follow_up = "compare the copy's content with the clone's for a file whose mtime equals the commit second in impact.report_reads; remove this entry in that fix"
-review_by = 2026-12-15
-[[failure]]
-kind = "test"
-match = "skills/shared/scripts/test_impact.py::test_a_new_file_reruns_a_unit_that_listed_its_directory_and_one_that_asked_git"
-why = "load flake in fast runs on 2026-11-15 and 2026-11-18, the second beside two other tests on the seeded fixture (test_stale_and_why_name_..., test_a_record_whose_list_...); no traceback was kept, and 8 parallel runs of the pair and 4 concurrent -n 4 runs of the file at load 22 all passed, so the cause is not known"
-follow_up = "keep the traceback of the next failure (the run's kept temp dir names the clone) and fix the timing it shows in impact.py or the seeded fixture; remove this entry in that fix"
-review_by = 2026-12-24
-[[failure]]
-kind = "test"
-match = "skills/shared/scripts/test_impact.py::test_stale_and_why_name_the_input_that_changed_and_inputs_lists_what_a_unit_read"
-why = "the same undiagnosed seeded-fixture load flake as test_a_new_file_reruns_... above, seen in the fast run of 2026-11-18"
-follow_up = "as for test_a_new_file_reruns_... above; remove this entry in that fix"
-review_by = 2026-12-24
-[[failure]]
-kind = "test"
 match = "skills/hooks/test_edit_check.py::test_mypy_error_on_changed_line_is_reported"
 why = "Pre-existing suite flake, unrelated to this diff: mypy misses edit_check's 5 s tool budget inside the skills suite, while the test passes alone in under 5 s and passed in an earlier run of the same suite."
 follow_up = "Find what the suite changes before these run or raise the mypy budget, then remove both entries."
