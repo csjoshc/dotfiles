@@ -54,7 +54,7 @@ def machine(tmp_path, monkeypatch):
         venv = Path(env["UV_PROJECT_ENVIRONMENT"])
         (venv / "bin").mkdir(parents=True, exist_ok=True)
         (venv / "bin" / "python").write_text("")
-        (venv / "pyvenv.cfg").write_text(f"version_info = {runtime._tooling().VERSION}.0\n")
+        (venv / "pyvenv.cfg").write_text(f"version_info = {runtime._tooling().VERSION}\n")
         site = venv / "lib" / f"python{runtime._tooling().VERSION}" / "site-packages"
         (site / f"cryptography-{LOCKED}.dist-info").mkdir(parents=True, exist_ok=True)
         return 0, ""
