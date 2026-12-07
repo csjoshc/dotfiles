@@ -26,8 +26,13 @@ A board with an attended task is read each minute (live_round), even if its own 
 
 from __future__ import annotations
 
+import argparse
+import contextlib
+import fcntl
 import json
+import os
 import socket
+import sys
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -284,10 +289,40 @@ def sweep_stale(now: float) -> dict[str, int]:
     return {"sessions": len(dead), "pages": len(pages_dead), "journals": journals, "copies": copies}
 
 
+# --- one starter at a time ----------------------------------------------------------
+
+STARTFILE = "server.start.lock"
+_STARTING = threading.Lock()
+
+
+@contextlib.contextmanager
+def starting():
+    """One starter at a time around a spawn and its wait for health, yielding whether another starter
+    held the lock first. The lock across processes is the flock; the one across this process's threads
+    is the mutex, as flock does not contend between two opens of the same process on every platform.
+    A starter that waited checks health again before it spawns."""
+    waited = not _STARTING.acquire(blocking=False)
+    if waited:
+        _STARTING.acquire()
+    fd = os.open(core.state_dir() / STARTFILE, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            waited = True
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        yield waited
+    finally:
+        os.close(fd)
+        _STARTING.release()
+
+
 # --- a restart onto changed code ---------------------------------------------------
 
 # A version whose start failed. It is not tried again; a further change of the code is another version.
 _REFUSED: str | None = None
+# Whether launchd owns this server (serve()'s caller says so): it then restarts the code, not this process.
+_SUPERVISED = False
 # The listeners of this process, as listen() left them, and whether it has handed them over.
 _LISTENING: list[ThreadingHTTPServer] = []
 _RETIRED = threading.Event()
@@ -324,9 +359,16 @@ def restart_when_idle(wait: float = 0.0) -> None:
         if time.monotonic() >= until:
             return
         time.sleep(0.005)
+    if _SUPERVISED:
+        # launchd owns the restart: leave cleanly (recording the agents) and let it start the new code.
+        _RETIRED.set()
+        return
+    # The next process takes the lock in its serving(); this one serves on if that start fails.
+    core.release_server()
     reason = restart.start([httpd.socket for httpd in _LISTENING])
     if reason:
         _REFUSED = found
+        core.claim_server()
         print(f"av: restart onto {found} failed: {reason}; still serving {VERSION}", flush=True)
         return
     for httpd in _LISTENING:
@@ -450,9 +492,12 @@ def listen(inherited: Sequence[int] = ()) -> list[ThreadingHTTPServer]:
     return bound
 
 
-def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: None) -> None:
+def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: None, supervised: bool = False) -> None:
     """Serve until stopped, or until a restart handed over. `serving` is called once the listeners are bound, before they answer.
-    Leaving ends every agent this process holds; a handover leaves them to the next process (`leave`)."""
+    Leaving ends every agent this process holds; a handover leaves them to the next process (`leave`).
+    `supervised` says launchd owns starting and restarting this server, so a code change leaves to it."""
+    global _SUPERVISED
+    _SUPERVISED = supervised
     acp.host()
     # The board page's listener: every agent's activity entry is published as it lands. The live
     # round's attended boards come from what a refresh persists (`refresher.attended`), not from a
@@ -486,3 +531,37 @@ def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: N
         while board_stream.looked in act.hooks.LOOKED:
             act.hooks.LOOKED.remove(board_stream.looked)
         leave()
+
+
+def serve_command(listening: Sequence[int] = (), ready: int | None = None, supervised: bool = False) -> None:
+    """The server process, as `av server run` and launchd's job both start it: claim the pidfile, serve, and
+    report a start failure on the ready pipe a handing-over process listens on."""
+    def serving() -> None:
+        # Only now, its listeners bound and about to answer: server.pid names the one that serves, and
+        # the lock it holds keeps a second starter from serving too.
+        if not core.claim_server():
+            raise RuntimeError("another av server is already serving")
+        if ready is not None:
+            restart.say(ready, restart.SERVING)
+
+    try:
+        serve(listening, serving, supervised=supervised)
+    except RuntimeError as e:
+        if ready is not None:
+            restart.say(ready, str(e))
+        raise
+
+
+def _command(argv: list[str] | None = None) -> int:
+    """`python -m avlib.server`, the launchd job's entry: the same server `av server run` starts, with
+    launchd as its supervisor. The job runs it from av/, so avlib is importable."""
+    parser = argparse.ArgumentParser(prog="avlib.server")
+    parser.add_argument("--listening", type=int, nargs=3, default=())
+    parser.add_argument("--ready", type=int)
+    args = parser.parse_args(argv)
+    serve_command(args.listening, args.ready, supervised=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(_command())
