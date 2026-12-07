@@ -7,7 +7,10 @@ import pytest
 
 pytestmark = pytest.mark.pure
 
-SHELL = (Path(__file__).resolve().parents[2] / "av/client/shell.js").read_text()
+SHELL = "\n".join(
+    (Path(__file__).resolve().parents[2] / path).read_text()
+    for path in ("av/client/shell.js", "av/client/shell/help.js")
+)
 
 
 def test_the_shell_names_the_shared_events():

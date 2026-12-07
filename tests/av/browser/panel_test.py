@@ -5,7 +5,7 @@ import json
 import shutil
 
 import pytest
-from avlib import deliver, kinds, threads
+from avlib import deliver, diff, kinds, threads
 from browser_support import (
     PANEL_LINE,
     api_post,
@@ -190,6 +190,46 @@ def test_requests_are_labelled_by_kind_and_the_text_fields_stop_at_the_text_cap(
     labels = '[...document.querySelectorAll("#av-entries .av-meta")].map((meta) => meta.firstChild.textContent.trim())'
     wait_for(lambda: len(page.evaluate(labels)) == 2, "both requests to be listed")
     assert page.evaluate(labels) == ["you", "comment"]
+
+
+# One file with one changed line, enough for a real diff page.
+DIFF = """diff --git a/plan.md b/plan.md
+index 1111111..2222222 100644
+--- a/plan.md
++++ b/plan.md
+@@ -1,3 +1,3 @@
+ # Plan
+-Shipping soon.
++Shipping today.
+ Keep it.
+"""
+
+
+def test_thread_reply_in_place_diff(show, page, tmp_path):
+    # browser reason: the Reply button of a painted panel entry, and the reply it files
+    target = tmp_path / "diff.html"
+    target.write_text(diff.page(diff.parse(DIFF), "git diff", "repo on main"))
+    page.goto(show(target))
+    assert not page.locator("#av-reply-to").is_visible(), "the reply line starts hidden"
+    subject = deliver.canonical(str(target))
+    page.locator("#av-input").fill("is the date right?")
+    page.locator("#av-form button").click()
+    [first] = wait_for(lambda: list(threads.Thread(subject).requests.values()), "the message to be filed")
+    entry = page.locator(f'[data-req-entry="{first.id}"]')
+    entry.get_by_role("button", name="Reply").click()
+    assert page.locator("#av-reply-to").is_visible()
+    assert "Replying to your message" in page.locator("#av-reply-to").inner_text()
+    page.locator("#av-input").fill("it ships today")
+    page.locator("#av-form button").click()
+    reply = wait_for(lambda: list(threads.Thread(subject).requests.values())[1:] or None, "the reply to be filed")[0]
+    assert reply.reply_to == first.id
+    wait_for(lambda: "it ships today" in page.locator("#av-entries").inner_text(), "the reply to be listed in the thread")
+    wait_for(lambda: not page.locator("#av-reply-to").is_visible(), "the reply line to hide once filed")
+    # Cancel puts it away too: an inline display would keep an empty row on screen.
+    page.locator(f'[data-req-entry="{first.id}"]').get_by_role("button", name="Reply").click()
+    assert page.locator("#av-reply-to").is_visible()
+    page.locator("#av-reply-to").get_by_role("button", name="Cancel").click()
+    assert not page.locator("#av-reply-to").is_visible(), "Cancel hides the reply line"
 
 
 def panel_width(page) -> float:
