@@ -9,6 +9,7 @@ control plane: any local process could drive it.
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import hmac
 import json
@@ -17,6 +18,7 @@ import re
 import secrets
 import socket
 import subprocess
+import threading
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -134,7 +136,74 @@ def verify(signed: str) -> str | None:
     page_id, _, sig = signed.rpartition(".")
     if not page_id or not sig:
         return None
-    return page_id if hmac.compare_digest(sig.encode(), _sig(page_id).encode()) else None
+    if not hmac.compare_digest(sig.encode(), _sig(page_id).encode()):
+        return None
+    return None if revoked(page_id) else page_id
+
+
+# --- revoked page ids --------------------------------------------------------------------------------
+
+# One revoke at a time in this process; the flock orders processes too.
+_REVOKING = threading.Lock()
+
+
+def revoked_path() -> Path:
+    """The file of revoked page ids, one per line: a page's signed URL is a capability, and a line takes it back."""
+    return state_dir() / "revoked"
+
+
+def _revoked_ids(path: Path) -> set[str]:
+    """What the denylist holds; none when there is no file. Raises for one that is there and cannot be read:
+    a revoke must not write over it with less than it held, and a verify must refuse rather than resurrect."""
+    try:
+        held = path.read_text()
+    except FileNotFoundError:
+        return set()
+    return {line.strip() for line in held.splitlines() if line.strip()}
+
+
+def revoked(page_id: str) -> bool:
+    """Whether `page_id` was revoked. A denylist that cannot be read counts as holding every page: a
+    damaged file refuses a capability, it never brings one back."""
+    try:
+        return page_id in _revoked_ids(revoked_path())
+    except (OSError, ValueError):
+        return True
+
+
+def _page_id_of(named: str) -> str:
+    """The page id a name holds: a page URL (the signed id after /p/), a signed id, or a page id itself.
+    Raises Refused for anything else."""
+    if not isinstance(named, str) or not named.strip():
+        raise Refused("a page is named by its URL or its id")
+    name = named.strip()
+    part = name.split("/p/", 1)[1] if "/p/" in name else name
+    part = part.split("/", 1)[0].split("?", 1)[0]
+    page_id = part.rpartition(".")[0] if "." in part else part
+    if not page_id or any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in page_id):
+        raise Refused(f"{named!r} names no page: give its URL, its signed id or its id")
+    return page_id
+
+
+def revoke(named: str) -> str:
+    """Take back the capability `named` holds - a page URL, a signed id or a page id - and answer the page id.
+    The denylist is replaced whole, atomically, under a lock every process shares: a reader sees the old list
+    or the new one, never part of one, so a torn write cannot resurrect a revoked URL. Revoking twice is one
+    revoke."""
+    page_id = _page_id_of(named)
+    path = revoked_path()
+    with _REVOKING:
+        fd = os.open(path.with_name(path.name + ".lock"), os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            try:
+                held = _revoked_ids(path)
+            except (OSError, ValueError) as error:
+                raise Refused(f"{path} cannot be read: fix or remove it ({error})") from error
+            atomic.write(path, "".join(f"{one}\n" for one in sorted(held | {page_id})), 0o600)
+        finally:
+            os.close(fd)
+    return page_id
 
 
 def scrub_session_env(env: dict[str, str]) -> dict[str, str]:

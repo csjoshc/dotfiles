@@ -324,6 +324,7 @@ class Page(Handler):
         self.send_header("Connection", "keep-alive")
         self.end_headers()
         q: queue.Queue | None = None
+        page_id = signed.rpartition(".")[0]
         try:
             q = deliver.subscribe(signed)
             if board_repos.is_board(subject):
@@ -332,7 +333,8 @@ class Page(Handler):
             snap = deliver.thread_snapshot(subject)
             snap["replay"] = True
             q.put_nowait(("thread", snap))
-            while q in deliver.SUBSCRIBERS.get(signed, []):
+            # A revoke closes a stream opened before it: checked per event and per ping.
+            while q in deliver.SUBSCRIBERS.get(signed, []) and not core.revoked(page_id):
                 try:
                     event, data = q.get(timeout=25)
                     self.wfile.write(f"event: {event}\ndata: {json.dumps(data)}\n\n".encode())

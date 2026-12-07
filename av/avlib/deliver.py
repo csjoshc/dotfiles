@@ -336,9 +336,12 @@ def _kept_page(row: str) -> str | None:
         return None
     path = Path(read.path)
     if board.is_hub(path):
-        return board.hub_page()
-    project = board.project_of(path)
-    return board.registered().get(project) if project else None
+        kept = board.hub_page()
+    else:
+        project = board.project_of(path)
+        kept = board.registered().get(project) if project else None
+    # A revoked id is never handed back: the next opening mints a fresh one and rebinds it.
+    return None if kept and core.revoked(kept) else kept
 
 
 def show(
