@@ -216,3 +216,11 @@ def test_a_fold_of_mixed_findings_keeps_the_decision_on_the_row_that_needs_one(b
     })()""")
     assert got == {"summary": "2 tasks: pull request merged, task not closed", "sides": ["Needs a decision.", "Finish"]}, got
 
+
+def test_the_read_only_seed_refuses_seed_arguments(read_only_seeded, board_at_readonly):
+    # Silently serving the default board for seeded(repos=...) would run the wrong board while looking right.
+    with pytest.raises(TypeError, match="repos"):
+        read_only_seeded(repos=1)
+    with pytest.raises(TypeError, match="tasks"):
+        board_at_readonly(tasks=1)
+

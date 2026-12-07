@@ -69,7 +69,8 @@ test-impact.toml at the root of the repo, or alone in a direct subdirectory (thi
 test-impact run [--all] [UNIT...]  run the stale units, the slowest first, or every one with --all; exit 1
                                    when a unit fails
 test-impact stale [--tree REV]     the stale units, each with the first input that changed; with --tree, for
-                                   that commit and its own root or dotfiles test-impact.toml (what a push gate asks)
+                                   that commit and its own selected test-impact.toml (at the root, else alone
+                                   in a direct subdirectory) (what a push gate asks)
 test-impact why UNIT               every input of one unit that changed
 test-impact inputs UNIT            what its last passing run read
 test-impact radius                 how many units a change to one file reruns, and the files that rerun most
@@ -808,9 +809,10 @@ def config_path(root: Path, tree: str | None = None) -> str:
     the folder that owns the config. A tree with a root config keeps the root contract.
     """
     if tree:
-        shown = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "--name-only", tree],
+        # -z: git quotes names with non-ASCII or special bytes, which would hide a nested config.
+        shown = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "-z", "--name-only", tree],
                                capture_output=True, check=False)
-        names = shown.stdout.decode(errors="replace").splitlines() if shown.returncode == 0 else []
+        names = [name for name in shown.stdout.decode(errors="replace").split("\0") if name] if shown.returncode == 0 else []
         nested = [name for name in names if name.count("/") == 1 and name.endswith("/" + CONFIG)]
         return CONFIG if CONFIG in names or len(nested) != 1 else nested[0]
     if (root / CONFIG).is_file():
@@ -840,7 +842,7 @@ def _managed_merge_value(root: Path, tree: str | None, key: str) -> object:
     section = tomllib.loads(text).get("managed_merge") if text else None
     value = section.get(key) if isinstance(section, dict) else None
     if not value:
-        raise ValueError(f"{CONFIG}: [managed_merge] {key} is missing, so the board gate cannot be checked")
+        raise ValueError(f"{config_label(root, tree)}: [managed_merge] {key} is missing, so the board gate cannot be checked")
     return value
 
 
@@ -849,7 +851,7 @@ def board_smoke(root: Path, tree: str | None = None) -> list[str]:
     selected test-impact.toml. The push gate and the managed merge both demand it, so a change to the rule lands here once."""
     configured = _managed_merge_value(root, tree, "board_smoke")
     if not isinstance(configured, list):
-        raise ValueError(f"{CONFIG}: [managed_merge] board_smoke is not a command list")
+        raise ValueError(f"{config_label(root, tree)}: [managed_merge] board_smoke is not a command list")
     return [str(word) for word in configured]
 
 
@@ -858,7 +860,7 @@ def board_source(root: Path, tree: str | None = None) -> str:
     the one spelling both gates diff and name."""
     configured = _managed_merge_value(root, tree, "board_source")
     if not isinstance(configured, str):
-        raise ValueError(f"{CONFIG}: [managed_merge] board_source is not a path")
+        raise ValueError(f"{config_label(root, tree)}: [managed_merge] board_source is not a path")
     return configured
 
 

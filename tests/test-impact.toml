@@ -231,7 +231,7 @@ run = "tests/run.sh --strict --wsl"
 
 # The wsl suite's checks are units where it runs: started in the unit's clone, wsl/tests/run.sh hands over to
 # `test-impact run --inside wsl`, so one container run reruns only the checks whose inputs changed.
-# `wsl/tests/run.sh --list` names the files; tests/repo/runner_test.py fails when these globs miss one.
+# `wsl/tests/run.sh --list` names the files; tests/repo/unit_registry_test.py fails when these globs miss one.
 [[unit]]
 inside = "wsl"
 name = "shell syntax"
@@ -252,7 +252,7 @@ files = [
 run = "wsl/tests/run.sh --strict {file}"
 
 # The linux layer tests moved out of wsl/tests: same container unit, their own runner.
-# `linux/tests/run.sh --list` names them; tests/repo/runner_test.py fails when this glob misses one.
+# `linux/tests/run.sh --list` names them; tests/repo/unit_registry_test.py fails when this glob misses one.
 [[unit]]
 inside = "wsl"
 files = ["linux/tests/test_*.py"]
@@ -265,7 +265,7 @@ run = "tests/run.sh --strict --windows"
 
 # The windows suite's checks are units where it runs, like the wsl suite's: started in the unit's clone,
 # windows/tests/run.ps1 hands over to `test-impact run --inside windows`, so one container run reruns only
-# the checks whose inputs changed. `run.ps1 -List` names the files; tests/repo/runner_test.py fails when
+# the checks whose inputs changed. `run.ps1 -List` names the files; tests/repo/unit_registry_test.py fails when
 # these globs miss one. The checks that need native Windows (dt_platform_test.py, the -AllFrontends files)
 # have no unit: the suite's container is Linux.
 [[unit]]

@@ -164,6 +164,9 @@ def test_a_running_turn_holds_a_restart_back(tmp_path, monkeypatch):
 def test_the_code_version_follows_the_content_of_the_servers_code(tmp_path):
     av = tmp_path / "av"
     shutil.copytree(REPO / "av", av, ignore=shutil.ignore_patterns("__pycache__"))
+    # Beside the copy, as in the checkout: the digest covers lib/plan_reasons.py too.
+    (tmp_path / "lib").mkdir()
+    shutil.copy(REPO / "lib" / "plan_reasons.py", tmp_path / "lib" / "plan_reasons.py")
     before = restart.version(av)
     assert before == restart.version(REPO / "av") and len(before) >= 12
     for name in ("av.py", "avlib/core.py"):
@@ -183,6 +186,23 @@ def test_the_code_version_follows_the_content_of_the_servers_code(tmp_path):
     two.write_bytes(held)
     assert restart.version(av) not in seen
 
+
+
+@pytest.mark.pure
+def test_a_change_in_lib_plan_reasons_beside_av_is_a_new_version(tmp_path):
+    av = tmp_path / "av"
+    (av / "avlib").mkdir(parents=True)
+    (av / "av.py").write_text("")
+    (av / "avlib" / "server.py").write_text("HELD = 1\n")
+    without_lib = restart.version(av)
+    (tmp_path / "lib").mkdir()
+    reasons = tmp_path / "lib" / "plan_reasons.py"
+    reasons.write_text("CLOSE = ('done',)\n")
+    with_lib = restart.version(av)
+    assert with_lib != without_lib
+    assert restart.version(av) == with_lib
+    reasons.write_text("CLOSE = ('gone',)\n")
+    assert restart.version(av) != with_lib
 
 
 @pytest.mark.pure

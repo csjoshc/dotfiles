@@ -16,7 +16,7 @@ Grow it: when a suite of a type is measured, add its numbers or correct its sect
 - Wall is process starts plus the longest single test, not CPU work.
 - Count starts first (`spawn_profile.py`), then wall: a test that spends 5 s inside two subprocesses and one that spends 5 s parsing need different fixes.
 - Measure serial and parallel with `--durations=0`.
-- Measure through the runner, not a bare `pytest` call. `TEST_IMPACT_ROOT` and `TEST_IMPACT_READS` switch a test's copy of the checkout from per-file copies to `git archive`: `wsl/tests/test_layers.py` is 32.1 s bare and 5.3 s inside a unit (2026-12-02, 8 tests).
+- Measure through the runner, not a bare `pytest` call. `TEST_IMPACT_ROOT` and `TEST_IMPACT_READS` switch a test's copy of the checkout from per-file copies to `git archive`: `linux/tests/test_layers.py` is 32.1 s bare and 5.3 s inside a unit (2026-12-02, 8 tests).
 - Compare failing test ids, not counts: a suite that fails earlier looks faster.
 - Report a speedup only from one machine, and name what else moved with it.
 
