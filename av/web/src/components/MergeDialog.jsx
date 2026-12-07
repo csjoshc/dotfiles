@@ -3,7 +3,7 @@
 // and a passkey.
 import { useEffect, useRef, useState } from "react";
 import * as api from "../api.js";
-import { confirmBody, mergeOf } from "../confirm.js";
+import { confirmBody, ENROL_SAID, mergeOf } from "../confirm.js";
 import { confirmId } from "../ids.js";
 import { settled } from "../state/store.js";
 import { answered, Frame, plain, refusal, saidBy, useGuard, useMounted } from "./dialogFrame.jsx";
@@ -66,7 +66,7 @@ export function Merge({ task, dispatch }) {
     setRead(pull);
     if (after) setSaid(after);
     else if (!step || step.ready) setSaid(plain(step?.ready || "The server did not say how a merge is confirmed."));
-    else if (!step.registered) setSaid(plain("A merge needs your passkey, and none is registered yet."));
+    else if (!step.registered) setSaid(plain(`A merge needs your passkey, and ${ENROL_SAID}.`));
     else setSaid(plain("Nothing merges until you press Confirm merge and use your passkey."));
     guard.arm();
     setPhase("ready");

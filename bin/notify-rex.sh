@@ -12,7 +12,7 @@ case ${1-} in
   *) exit 0 ;;
 esac
 # Hooks capture stdout and have no tty of their own, so the pane's tty comes from an ancestor, the
-# same walk as bin/notify-wezterm.sh. REX_NOTIFY_TTY overrides the lookup: the tests, and the opencode
+# same walk as lib/notify-wezterm.sh. REX_NOTIFY_TTY overrides the lookup: the tests, and the opencode
 # plugin under its shared service, which is no process of the pane's and reads the tty from Rex.
 # The walk also names the agent, the nearest ancestor that is one: the harnesses of
 # harness/managed.json (tests/terminal/rex_test.py keeps the two lists in step), found the way

@@ -4,7 +4,7 @@ import { RULES, view } from "../test-views.js";
 import { parseQuery } from "./query.js";
 import {
   NONE, NOW as URGENT_RULES, RULES as SWEEP_RULES, TIMES, arranged, attentionCount, columns,
-  elementOf, facets, filterTasks, lanes, needsYou, order, related, shownRepos, totals, urgentCount,
+  elementOf, facets, filterTasks, lanes, listGroups, needsYou, order, related, shownRepos, totals, urgentCount,
 } from "./selectors.js";
 
 // Noon, local time, so "today" starts six hours back in any time zone.
@@ -360,8 +360,9 @@ describe("order", () => {
     expect(ids("board", "epic")).toEqual(["t2", "w", "t1", "d-new"]);
   });
 
-  it("follows the list by workflow, then by the last change", () => {
-    expect(ids("list", "epic")).toEqual(["w", "t2", "t1", "tour", "d-new", "d-old"]);
+  it("follows the list in bd ready order, the id breaking a tie", () => {
+    // Every task here is unblocked, of one priority and made at one time: the id orders them.
+    expect(ids("list", "epic")).toEqual(["d-new", "d-old", "t1", "t2", "tour", "w"]);
   });
 
   it("follows the graph layer by layer", () => {
@@ -369,5 +370,43 @@ describe("order", () => {
     // server's, so t2 keeps its place whether the filter shows it or not.
     expect(ids("graph", "none")).toEqual(["d-old", "t1", "t2", "tour", "w", "d-new"]);
     expect(ids("graph", "none", [tasks[0], tasks[1]])).toEqual(["t1", "w"]);
+  });
+});
+
+describe("the List's groups", () => {
+  const tasks = [
+    task("p1", "a", { priority: 2, state: "ready", epic: "board" }),
+    task("p1", "b", { priority: 0, state: "working", epic: "tour" }),
+    task("p1", "c", { priority: 2, state: "ready" }),
+    task("p1", "d", { priority: null, state: "waiting", epic: "board" }),
+  ];
+  const shape = (groups) => groups.map(({ key, title, tasks: list }) => [key, title, uids(list)]);
+
+  it("is one flat group when nothing is asked", () => {
+    expect(shape(listGroups(tasks, "none", EPICS))).toEqual([["all", "", uids(tasks)]]);
+  });
+
+  it("groups by priority, highest first, with no priority last", () => {
+    expect(shape(listGroups(tasks, "priority", EPICS))).toEqual([
+      ["p0", "P0", ["p1/b"]],
+      ["p2", "P2", ["p1/a", "p1/c"]],
+      ["p-none", "P?", ["p1/d"]],
+    ]);
+  });
+
+  it("groups by epic in the epics' order, then the tasks with none", () => {
+    expect(shape(listGroups(tasks, "epic", EPICS))).toEqual([
+      ["board", "Board redesign", ["p1/a", "p1/d"]],
+      ["tour", "Onboarding tour", ["p1/b"]],
+      [NONE, "No epic", ["p1/c"]],
+    ]);
+  });
+
+  it("groups by state in the workflow's order", () => {
+    expect(shape(listGroups(tasks, "state", EPICS))).toEqual([
+      ["working", "working", ["p1/b"]],
+      ["ready", "ready", ["p1/a", "p1/c"]],
+      ["waiting", "waiting", ["p1/d"]],
+    ]);
   });
 });

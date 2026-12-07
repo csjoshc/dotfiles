@@ -38,7 +38,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 REPO = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO / "lib"))
+sys.path.insert(0, str(REPO / "llm"))
 from qwen_endpoint import endpoint_path, read_endpoint, write_endpoint  # noqa: E402
 
 CONFIG = json.loads((REPO / "llm/models.json").read_text(encoding="utf-8"))

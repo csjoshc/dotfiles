@@ -6,6 +6,9 @@ Skills marked *(typed)* are user-invoked: they fire only when you type their nam
 Each skill's SKILL.md is authoritative; this file only routes.
 Before stating what a skill does or advising that a step be skipped, read that skill's SKILL.md; the notes here are for orientation only.
 
+A capability an existing skill's trigger can honestly claim becomes a verb in that skill, not a new skill: add the verb to its SKILL.md, give it a companion when it needs one, and name the verb in the description and in its row above.
+Add a row only when no existing trigger covers the request; a skill whose only job is routing to other skills is a row here.
+
 | You're about to... | Use | Notes |
 |---|---|---|
 | Start a change, or decide where code belongs | `controls` | Plan mode cites the governing rule and measures the reader set before the first edit. |
@@ -23,6 +26,7 @@ Before stating what a skill does or advising that a step be skipped, read that s
 | Review someone else's PR | `pr-review` | Posts evidence-backed inline comments. |
 | Address review comments | `pr-fix` | One comment at a time. |
 | Audit a repo, package or directory | `cleanup` | For whole trees; branch diffs go to code review. |
+| Explain why code or a decision is shaped a certain way | `docs` (`why`) | Reads commits, PR discussion and `docs/decisions/`; cites authors and marks inference. |
 | Strip unused template packages | `prune` | Run before `cleanup`. |
 | Document a fork | `/fork-audit` *(typed)* | |
 | Sync skills or MCP servers across tools | `/sync` *(typed)* | |

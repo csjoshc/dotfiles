@@ -61,8 +61,8 @@ describe("the List's default order", () => {
   ];
   const list = (sort) => tails(order("list", "none", tasks, [], 0, RULES, { sort }));
 
-  it("runs Needs you, Working, In review, Ready, Waiting, Done", () => {
-    expect(list()).toEqual(["ask", "asked", "work", "review", "ready", "wait", "done"]);
+  it("runs in bd ready order by default, the id breaking a tie", () => {
+    expect(list()).toEqual(["ask", "asked", "done", "ready", "review", "wait", "work"]);
   });
 
   it("runs the other way when the State header is pressed again", () => {

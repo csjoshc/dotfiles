@@ -71,6 +71,32 @@ def test_dependencies_include_done_tasks():
 
 
 
+def test_a_task_view_carries_priority_labels_ready_and_live_blockers():
+    data = _shape(
+        [
+            _issue("p-blocker"),
+            _issue("p-blocker-2"),
+            _issue("p-done", status="closed", close_reason="landed"),
+            _issue(
+                "p-task",
+                priority=1,
+                labels=["ticket", "new"],
+                deps=[("p-blocker", "blocks"), ("p-blocker-2", "blocks"), ("p-done", "blocks")],
+            ),
+        ],
+        ready=["p-blocker"],
+    )
+    by_id = {i["id"]: i for i in data["issues"]}
+    view = views.task_view(by_id["p-task"], data, "dot")
+    assert view["priority"] == 1
+    assert view["labels"] == ["ticket", "new"]
+    assert view["ready"] is False
+    # A closed prerequisite is no blocker: only the two live tasks count.
+    assert view["blocked"] == 2
+    assert view["blocked_by"] == "dot/p-blocker"
+    assert views.task_view(by_id["p-blocker"], data, "dot")["ready"] is True
+
+
 def test_short_ids_stay_unique_across_repos():
     one = _shape([_issue("aa-1.2"), _issue("aa-9.3")])
     two = _shape([_issue("bb-1.2")])

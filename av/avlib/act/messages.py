@@ -25,7 +25,6 @@ resume a Reply makes (`continue_session`), and autocontinue, whose count a Reply
 from __future__ import annotations
 
 import json
-import subprocess
 import unicodedata
 from collections.abc import Callable
 from pathlib import Path
@@ -34,7 +33,7 @@ from typing import Any
 from avlib import acp, board, deliver, diff, kinds, runs
 from avlib.act import autocontinue, press
 from avlib.act.lifecycle import continue_session
-from avlib.act.press import NOT_OPEN, SAID_CAP, TIMEOUT, Answer, Press, Refused, ask, named, offered, show
+from avlib.act.press import NOT_OPEN, Answer, Press, Refused, ask, named, offered, show
 
 TITLE_CAP = 200  # characters of a new task's title
 DETAILS_CAP = kinds.TEXT_CAP  # characters of a new task's details: as many as any text a page files
@@ -167,31 +166,27 @@ def create(project: Path, title: Any, details: Any, harness: Any = None, parent:
     return {"done": True, "said": f"Created {bead}: it shows Ready on the board.{chosen}", "bead": bead}
 
 
-# git's diff as `av diff` asks for it (av.py, cmd_diff): fixed prefixes and no colour or external tool, whatever
-# the user's git config says, so the output is the shape diff.parse reads.
-_DIFF = ["git", "-c", "core.quotePath=false", "-c", "diff.suppressBlankEmpty=false", "diff", "--no-color",
-         "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/"]
-
-
 def _nothing(why: str) -> dict:
     return {"done": False, "said": f"Nothing to show: {why}.", "url": ""}
 
 
-def _changed(run: runs.Run) -> list[diff.File] | str:
-    """The files the run's worktree changed against the merge base of its branch and origin's base, what is
-    not committed included, or why there are none to show."""
-    worktree = Path(run.worktree)
+def _changed(run: runs.Run, page: Path, title: str) -> diff.Built | str:
+    """The run's worktree diffed against the merge base of its branch and origin's base, what is not
+    committed and what git does not track included, written as the page; or why there is none to show."""
+    request = diff.Request(
+        worktree=Path(run.worktree),
+        root=Path(run.worktree),
+        page=page,
+        title=title,
+        subject=f"{run.branch} against origin/{run.base}, with what is not committed yet",
+        merge_base=f"origin/{run.base}",
+        untracked=True,
+    )
     try:
-        status, said = press.call(worktree, ["git", "merge-base", "HEAD", f"origin/{run.base}"], TIMEOUT)
-        if status == 0:
-            status, said = press.call(worktree, [*_DIFF, said.strip()], TIMEOUT)
-    except subprocess.TimeoutExpired:
-        return f"git did not answer within {TIMEOUT} seconds"
-    except OSError as e:
-        return f"git could not be started: {e.strerror or e}"
-    if status:
-        return f"git could not diff {run.branch} against origin/{run.base}: {said.strip()[:SAID_CAP]}"
-    return diff.parse(said) or f"{run.branch} has no changes against origin/{run.base} yet"
+        made = diff.build(request, run=press.call)
+    except diff.Error as e:
+        return str(e)
+    return made if made.files else f"{run.branch} has no changes against origin/{run.base} yet"
 
 
 def view_changes(project: Path, bead: Any) -> dict:
@@ -209,18 +204,13 @@ def view_changes(project: Path, bead: Any) -> dict:
         return _nothing(f"{bead} was not started from the board, so it has no worktree")
     if not Path(run.worktree).is_dir():
         return _nothing(f"the worktree of {bead} is gone; Resume brings it back from {run.branch}")
-    files = _changed(run)
-    if isinstance(files, str):
-        return _nothing(files)
     subject = board.task_subject(project, bead)
     page = Path(subject).with_name(f"{bead}-diff.html")
     title = f"Changes of {bead}: {issue.get('title') or '(untitled)'}"
-    try:
-        page.parent.mkdir(parents=True, exist_ok=True)
-        page.write_text(diff.page(files, title, f"{run.branch} against origin/{run.base}, with what is not committed yet"))
-    except OSError as e:
-        return _nothing(f"the page could not be written: {e.strerror or e}")
+    built = _changed(run, page, title)
+    if isinstance(built, str):
+        return _nothing(built)
     url, session = deliver.show_bound(page, subject)
     goes = "go to its agent" if session else "wait for an agent: none was bound to it"
-    noun = "file" if len(files) == 1 else "files"
-    return {"done": True, "said": f"The changes of {bead} ({len(files)} {noun}) open in a new tab; comments on them {goes}.", "url": url}
+    noun = "file" if len(built.files) == 1 else "files"
+    return {"done": True, "said": f"The changes of {bead} ({len(built.files)} {noun}) open in a new tab; comments on them {goes}.", "url": url}

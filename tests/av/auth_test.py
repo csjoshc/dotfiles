@@ -3,6 +3,7 @@
 
 import hashlib
 import hmac
+import importlib
 import os
 
 import pytest
@@ -132,4 +133,33 @@ def test_signed_page_id_tamper_rejected():
     assert core.verify("abc123.forged") is None
     assert core.verify("nosignature") is None
     assert core.verify("") is None
+
+
+def test_revoke_survives_restart():
+    signed = core.sign("abc123")
+    assert core.verify(signed) == "abc123"
+    assert core.revoke(f"http://127.0.0.1:{core.page_port()}/p/{signed}/") == "abc123"
+    path = core.revoked_path()
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert path.read_text() == "abc123\n"
+    # A fresh process over the same state dir holds nothing of this one's memory: a reload is that.
+    importlib.reload(core)
+    assert core.verify(signed) is None
+    # Only that page: another signed id still verifies.
+    assert core.verify(core.sign("def456")) == "def456"
+
+
+def test_a_revoke_that_cannot_be_written_leaves_the_old_denylist(monkeypatch):
+    core.revoke("abc123")
+
+    def torn(*_args, **_kwargs):
+        raise OSError("no space left")
+
+    monkeypatch.setattr(core.atomic.os, "replace", torn)
+    with pytest.raises(OSError):
+        core.revoke("def456")
+    # The failed replace left the old list whole: the first revoke still refuses, the second never landed.
+    assert core.verify(core.sign("abc123")) is None
+    assert not core.revoked("def456")
+    assert not [p for p in core.state_dir().iterdir() if p.name.endswith(".av-tmp")]
 

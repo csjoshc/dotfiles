@@ -50,6 +50,10 @@ linux_git_hooks() { # dt hooks, through utils/lib/admin.sh, which names the prof
     linux_layer_failure "pre-commit install failed in $REPO"; return 1
   elif [[ ${1:-} == wsl ]]; then
     linux_wsl_wrap_pre_push || { linux_layer_failure "cannot install WSL/Windows-safe pre-push dispatcher in $REPO"; return 1; }
+  elif ! python3 "$REPO/lib/tools/apply_prepush_guard.py" "$REPO"; then
+    # pre-commit regenerated pre-push and dropped the shared guard (onboard 0g). A hook it did
+    # not write is the script's to refuse: say so, but do not fail the hook install over it.
+    echo "hook: the pre-push guard was not integrated (the reason is above)"
   fi
 }
 

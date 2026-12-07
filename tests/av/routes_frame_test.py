@@ -77,6 +77,18 @@ def test_the_shell_of_an_html_page_frames_it_from_the_content_port(servers, tmp_
 
 
 
+def test_a_revoked_page_is_refused_by_the_content_port_too(servers, tmp_path):
+    # The page id is inside the revoked URL, so the frame host must not keep serving it.
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "index.html").write_text("<html><body>hi</body></html>")
+    signed = open_page(site / "index.html")
+    host = f"{signed.partition('.')[0]}.localhost:{core.content_port()}"
+    assert send(core.content_port(), "GET", "/index.html", host, {})[0] == 200
+    core.revoke(signed)
+    assert send(core.content_port(), "GET", "/index.html", host, {})[0] == 403
+
+
 def test_the_shell_of_an_app_frames_it_from_the_content_port(servers, tmp_path):
     opened = open_app(servers, tmp_path, f"{APP}/settings?tab=2&q=a%20b#billing")
     signed = opened["id"]

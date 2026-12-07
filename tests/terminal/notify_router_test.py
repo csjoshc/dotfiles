@@ -1,7 +1,7 @@
 """bin/agent-notify.sh, behind wezterm-notify and bootstrap-notify, hands each event to exactly one backend.
 
-The router runs from a copy in a temp checkout whose bin/notify-tmux.sh, bin/notify-wezterm.sh and
-bin/notify-rex.sh are recording stubs beside it, and a python3 stub on PATH stands in for the WSL bridge.
+The router runs from a copy in a temp checkout whose bin/notify-tmux.sh, lib/notify-wezterm.sh and
+bin/notify-rex.sh are recording stubs, and a python3 stub on PATH stands in for the WSL bridge.
 Each call goes through an installed-style symlink, so the router has to find its own directory from its
 real path.
 """
@@ -22,7 +22,7 @@ TMUX_RECORD = RECORD + 'printf "%s" "${{BOOTSTRAP_TMUX_FRONTEND-<unset>}}" > "$F
 def tree(tmp_path_factory):
     root = tmp_path_factory.mktemp("router")
     for rel, body in (("checkout/bin/notify-tmux.sh", TMUX_RECORD.format(name="tmux")),
-                      ("checkout/bin/notify-wezterm.sh", RECORD.format(name="gui")),
+                      ("checkout/lib/notify-wezterm.sh", RECORD.format(name="gui")),
                       ("checkout/bin/notify-rex.sh", RECORD.format(name="rex")),
                       ("tools/python3", RECORD.format(name="python3"))):
         path = root / rel

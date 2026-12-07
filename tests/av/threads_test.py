@@ -5,9 +5,11 @@ import json
 import shutil
 import threading
 from pathlib import Path
+from typing import cast
 
 import pytest
-from avlib import subjects, threads
+from avlib import core, pages, registry, subjects, threads
+from avlib.routes import shell
 
 pytestmark = pytest.mark.pure
 
@@ -287,5 +289,76 @@ def test_path_lock_entries_do_not_accumulate(tmp_path):
         threads.Thread(str(tmp_path / f"note-{i}.md")).add_request("chat", f"hi {i}")
     gc.collect()
     assert len(threads._PATH_LOCKS) == 0
+
+
+class _Refused(Exception):
+    """What the stub handler raises where the listener would send a refusal."""
+
+
+class _Ask:
+    """One shell request, as routes.shell.Page._subject reads it: its method, target and Host."""
+
+    def __init__(self, method: str, path: str, host: str):
+        self.command = method
+        self.path = path
+        self.headers = {"Host": host}
+
+    _rest = shell.Page._rest
+
+    def _reject(self, status: int, said: str) -> None:
+        raise _Refused(status, said)
+
+
+def _admitted(method: str, path: str, host: str) -> tuple[str, str] | None:
+    """What the shell admits a request as, (signed id, subject), or None when it refuses it."""
+    try:
+        return shell.Page._subject(cast(shell.Page, _Ask(method, path, host)))
+    except _Refused:
+        return None
+
+
+# The shell's routes by verb family: the page itself, its event stream, a doc's write routes (read the
+# source, save a block), a filed request and a theme. Every one is admitted through _subject.
+FAMILIES = (
+    ("GET", "/"),
+    ("GET", "/events"),
+    ("GET", "/source"),
+    ("POST", "/request"),
+    ("POST", "/save"),
+    ("POST", "/theme"),
+)
+
+
+def test_revoke_refuses_immediately(tmp_path):
+    subject = tmp_path / "note.md"
+    subject.write_text("# note\n")
+    page_id = "0123456789abcdef01234567"
+    registry.save_page(page_id, str(subject))
+    signed = core.sign(page_id)
+    host = f"{core.HOST}:{core.page_port()}"
+    for method, route in FAMILIES:
+        assert _admitted(method, f"/p/{signed}{route}", host) == (signed, str(subject))
+    assert core.revoke(f"http://{host}/p/{signed}/") == page_id
+    # No restart, no reload: the very next request of every family is refused, doc-write included.
+    for method, route in FAMILIES:
+        assert _admitted(method, f"/p/{signed}{route}", host) is None
+
+
+def test_the_threads_verb_revokes_a_page_url(surfaces, capsys):
+    cli, record, _ = surfaces
+    signed = core.sign("0123456789abcdef01234567")
+    cli("threads", "revoke", f"http://{core.HOST}:{core.page_port()}/p/{signed}/")
+    assert capsys.readouterr().out == "revoked 0123456789abcdef01234567\n"
+    assert core.verify(signed) is None
+    assert record["started"] == []  # the denylist is in the state dir: revoke needs no server
+
+
+def test_doc_write_capability_labelled():
+    signed = core.sign("0123456789abcdef01234567")
+    writable = pages.doc_page("note.md", "<p>One.</p>", signed, pages.ShellOpts(rev="a" * 64))
+    read_only = pages.doc_page("note.md", "<p>One.</p>", signed, pages.ShellOpts())
+    header = writable.split("</header>", 1)[0]
+    assert 'class="av-capability"' in header and "can write this file" in header
+    assert '<span class="av-capability"' not in read_only
 
 

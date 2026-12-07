@@ -2,9 +2,9 @@
 # Agent hooks flag their pane through here: it picks the one backend that owns the pane, first match wins.
 #   tmux pane (no explicit id)        bin/notify-tmux.sh: pane options, tint, banner (Mac and WSL)
 #   Rex pane (no explicit id)         bin/notify-rex.sh: a program status record (OSC 7501); REX_BLOCK or TERM_PROGRAM=rex
-#   iTerm2 session                    bin/notify-wezterm.sh
+#   iTerm2 session                    lib/notify-wezterm.sh
 #   WezTerm WSL pane                  the bridge the frontend exports as WEZTERM_WSL_BRIDGE (status file)
-#   native WezTerm pane               bin/notify-wezterm.sh
+#   native WezTerm pane               lib/notify-wezterm.sh
 # Installed as wezterm-notify (Mac) and bootstrap-notify (WSL); a silent no-op anywhere else and in Herdr.
 #
 # Usage: wezterm-notify|bootstrap-notify waiting|done|ready|processing|idle|error|clear [pane id]
@@ -39,10 +39,10 @@ if [[ $pane =~ ^[0-9]+$ ]]; then
   if [[ -n ${WEZTERM_WSL_BRIDGE-} && -n ${WEZTERM_AGENT_STATUS_DIR-} ]]; then
     exec python3 "$WEZTERM_WSL_BRIDGE" notify "$state" "$pane"
   fi
-  exec bash "$HERE/notify-wezterm.sh" "$state" ${explicit:+"$explicit"}
+  exec bash "$HERE/../lib/notify-wezterm.sh" "$state" ${explicit:+"$explicit"}
 fi
 # iTerm2: its own session, or a session id passed as the pane (opencode does).
 if [[ -n ${ITERM_SESSION_ID-} || $pane == *:* ]]; then
-  exec bash "$HERE/notify-wezterm.sh" "$state" ${explicit:+"$explicit"}
+  exec bash "$HERE/../lib/notify-wezterm.sh" "$state" ${explicit:+"$explicit"}
 fi
 exit 0

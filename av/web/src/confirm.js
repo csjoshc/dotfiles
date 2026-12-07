@@ -2,6 +2,12 @@
 // each, and what it posts for each. A pure module: it imports nothing and reads no page.
 
 const isText = (value) => typeof value === "string";
+// Whether a Start plan says a passkey is registered: only an explicit false blocks it.
+const passkeyRegistered = (answer) => answer?.passkey?.registered !== false;
+
+// What a Start or a Merge says when a press needs a passkey and none is registered: where one comes
+// from, both in a terminal and from the board's own merge dialog.
+export const ENROL_SAID = "none is registered yet: run `av passkey register` in a terminal, or register one from a merge dialog";
 
 // What a Start is picked from: the task's bead, and what the server read for it (act.start_plan): each
 // harness with why it cannot start here ("" when it can), the one chosen first, and the folder each
@@ -17,7 +23,8 @@ export function startPlanOf(bead, answer) {
   const verbs = answer.verbs && typeof answer.verbs === "object" ? answer.verbs : null;
   if (!verbs || !["start", "trust_start"].every((verb) => isText(verbs[verb]?.label) && isText(verbs[verb]?.tip))) return null;
   return { bead, harnesses, chosen: answer.chosen, trust: { ...trust },
-    verbs: { start: { ...verbs.start }, trust_start: { ...verbs.trust_start } } };
+    verbs: { start: { ...verbs.start }, trust_start: { ...verbs.trust_start } },
+    passkey: { registered: passkeyRegistered(answer) } };
 }
 
 // What a Start posts for the harness picked: Trust and start, with the folder the plan named, when

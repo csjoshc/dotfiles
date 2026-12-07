@@ -173,6 +173,10 @@ def _css() -> str:
 .av-status {{ margin: 0; padding: var(--space-2); border: 1px solid var(--s0); border-radius: var(--radius-2);
   color: {_QUIET_INK}; font-size: var(--type-small); line-height: var(--line-body); overflow-wrap: anywhere; }}
 .av-status[data-state="error"] {{ border-color: var(--err); color: var(--fg); }}
+/* A capability a page's URL grants, beside its kind: a doc page's URL writes its file. */
+.av-capability {{ display: inline-flex; align-items: center; align-self: center; padding: 0 var(--space-2);
+  border: 1px solid var(--s0); border-radius: var(--radius-pill); color: {_QUIET_INK};
+  font-size: var(--type-small); font-weight: var(--quiet-weight); line-height: 1.5; }}
 @media (pointer: coarse) {{
   .av-button {{ min-height: 2.75rem; }}
 }}
@@ -362,6 +366,9 @@ _PANEL_HTML = """
 # What the empty panel says: how to begin, and where what is sent goes. A doc that can be edited says Edit too.
 _GUIDE = "Press Comment, then point at the page to comment; comments go to the agent."
 _GUIDE_EDIT = "Press Comment and select text to comment, or press Edit to change a block; comments go to the agent."
+# The label a doc page carries while its URL can write the file: the capability is the URL's, so the page
+# says it, not only the Edit control it lets through.
+_WRITE_LABEL = '<span class="av-capability" title="This page\'s URL can write this file">write</span>'
 
 
 def _client(signed_id: str) -> str:
@@ -489,7 +496,8 @@ def doc_page(title: str, body_html: str, signed_id: str, opts: ShellOpts) -> str
         subject = f'<main class="av-doc"{marked}>{body_html}</main><div class="av-marks"></div>'
         shell = _shell(
             title, subject, signed_id,
-            ShellOpts(chat=opts.chat, theme=opts.theme, guide=_GUIDE if opts.rev is None else _GUIDE_EDIT),
+            ShellOpts(chat=opts.chat, theme=opts.theme, guide=_GUIDE if opts.rev is None else _GUIDE_EDIT,
+                      tools="" if opts.rev is None else _WRITE_LABEL),
         )
         if opts.rev is None:
             return shell

@@ -24,7 +24,10 @@ class Content(Handler):
         """(page id, stored subject) of the page the Host header names, when it names one."""
         known = registry.load_pages()
         page_id = content.named_page(self.headers.get("Host", ""), known, core.content_port())
-        return (page_id, known[page_id]) if page_id else None
+        # The page id is inside a revoked URL, so the content port must refuse it too.
+        if not page_id or core.revoked(page_id):
+            return None
+        return (page_id, known[page_id])
 
     def _forward(self, page_id: str, spelling: str, app: subjects.App) -> None:
         self._uncount()

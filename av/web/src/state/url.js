@@ -3,17 +3,17 @@
 // that anyone can type, so decode answers the default for what it does not know. Of the client it
 // imports only the time filter's values and the List's sorts, which the selectors own.
 //
-//   view=list&group=epic&sort=-title&graph-done=1&graph-fit=1&state=needs_you&repo=<key>&epic=<key>&agent=<harness>&time=created-7d
-//   &q=<text>&task=<uid>&part=permission
+//   view=list&group=epic&sort=-title&graph-done=1&graph-fit=1&state=needs_you&repo=<key>&epic=<key>
+//   &agent=<harness>&time=created-7d&q=<text>&task=<uid>&part=permission
 //
-// A default is left out; the first of each list is its default. The grouping is the one exception:
-// the address always names it, so a pick is kept and a link shows the grouping its sender saw. An
-// address that names none decodes to no `group` key at all, and the store's default stands. The
-// List's sort is its column's name, after a minus when it runs descending; by state ascending is
-// the default, and a name the List does not sort by is dropped. `graph-done=1` shows the Graph's
-// done tasks, which it hides by default, and `graph-fit=1` fits the Graph to its view.
+// A default is left out; the first of each list is its default. The board grouping is the one
+// exception: the address always names it, so a pick is kept and a link shows the grouping its
+// sender saw. An address that names none decodes to no `group` key at all, and the store's default
+// stands. The List's sort is its column's name, after a minus when it runs descending; bd ready
+// order is the default, and a name the List does not sort by is dropped. `graph-done=1` shows the
+// Graph's done tasks, which it hides by default, and `graph-fit=1` fits the Graph to its view.
 
-import { LIST_SORTS, TIMES } from "./selectors.js";
+import { LIST_SORT, LIST_SORTS, TIMES } from "./selectors.js";
 
 const VIEWS = ["board", "list", "graph"];
 /** The board's groupings: the first is no grouping. */
@@ -39,7 +39,7 @@ export function encode(state) {
   if (state.view !== VIEWS[0]) put("view", state.view);
   put("group", state.group);
   const sort = state.listSort;
-  if (sort && !(sort.by === "state" && sort.way === "ascending")) {
+  if (sort && !(sort.by === LIST_SORT.by && sort.way === LIST_SORT.way)) {
     put("sort", `${sort.way === "descending" ? "-" : ""}${sort.by}`);
   }
   if (state.graphDone) put("graph-done", "1");
