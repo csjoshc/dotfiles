@@ -10,7 +10,10 @@ from avlib import deliver, pages, threads
 
 pytestmark = pytest.mark.pure
 
-SHELL = (Path(__file__).resolve().parents[2] / "av/client/shell.js").read_text()
+# The shell's own script and the module the theme listener lives in, read by name: a directory
+# listing would make every module in it an input of this test.
+CLIENT = Path(__file__).resolve().parents[2] / "av/client"
+SHELL = "".join((CLIENT / rel).read_text() for rel in ("shell.js", "shell/theme.js"))
 OWN = {"open", "error"}  # the stream's own events, which no server names
 
 

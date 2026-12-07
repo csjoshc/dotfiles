@@ -207,8 +207,7 @@ def theme() -> str:
 
 def choose_theme(body: dict[str, Any]) -> dict[str, Any]:
     """Keep the theme a shell posted, for every page served from now on; "" forgets the choice. Raises
-    ValueError, having changed nothing, for anything else. No page is told: an open one takes the
-    choice at its next load."""
+    ValueError, having changed nothing, for anything else. The route tells the open pages."""
     chosen = body.get("theme")
     if chosen == "":
         theme_path().unlink(missing_ok=True)

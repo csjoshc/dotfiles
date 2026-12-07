@@ -32,7 +32,7 @@ BACKLOG = 64
 # The events a page is sent. Its client (client/shell.js) listens for each by name, and
 # tests/av/contract_test.py holds the two lists equal. The board page's client listens for
 # views.EVENTS instead: publish takes them too, and no other name.
-EVENTS = ("thread", "doc", "reload", "thoughts")
+EVENTS = ("thread", "doc", "reload", "thoughts", "theme")
 
 
 def publish(signed: str, event: str, data: dict[str, Any]) -> None:
@@ -46,6 +46,15 @@ def publish(signed: str, event: str, data: dict[str, Any]) -> None:
         except queue.Full:
             # Dropped: its stream ends at its next write, and the page connects again to a whole snapshot.
             unsubscribe(signed, q)
+
+
+def publish_all(event: str, data: dict[str, Any]) -> None:
+    """Tell every open page, for a choice that is one for all of them (the theme): each page's queue
+    gets it through publish, which names an event no page listens for."""
+    with LOCK:
+        signed = list(SUBSCRIBERS)
+    for page in signed:
+        publish(page, event, data)
 
 
 def subscribe(signed: str) -> queue.Queue:

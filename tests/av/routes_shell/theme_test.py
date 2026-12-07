@@ -2,7 +2,7 @@
 across a restart, and refused when it is not the shell's own post. In-process servers, no subprocess."""
 
 import pytest
-from avlib import core
+from avlib import core, deliver
 from avlib.routes import common
 from fake_bd import answer_reads
 from opened import open_page
@@ -37,6 +37,22 @@ def test_a_theme_chosen_on_one_page_is_served_to_every_page(two_pages, listeners
     stop()
     start()
     assert [served_theme(shell) for shell in two_pages] == ["dark", "dark"]
+
+
+def test_theme_broadcast_over_sse(two_pages):
+    doc, report = two_pages
+    queues = {signed: deliver.subscribe(signed) for signed, _ in (doc, report)}
+    try:
+        assert choose(doc, "light") == 200
+        for signed in queues:
+            assert queues[signed].get_nowait() == ("theme", {"theme": "light"})
+        # Forgetting the choice is published too, so every open page goes back to the system's.
+        assert choose(report, "") == 200
+        for signed in queues:
+            assert queues[signed].get_nowait() == ("theme", {"theme": ""})
+    finally:
+        for signed, q in queues.items():
+            deliver.unsubscribe(signed, q)
 
 
 def test_a_forgotten_theme_choice_leaves_pages_on_the_systems(two_pages):

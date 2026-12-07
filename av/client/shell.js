@@ -11,6 +11,7 @@ import {
 } from "./capture.js";
 import { mountHelp } from "./shell/help.js";
 import { mountTextSize } from "./shell/text_size.js";
+import { mountTheme } from "./shell/theme.js";
 import { mountThread } from "./shell/thread.js";
 
 // The server serves this file from /p/<signed id>/client/, so its own URL names the page it
@@ -340,36 +341,8 @@ const servedHere = (url) => {
     && target.pathname.startsWith("/p/"));
 };
 
-// The theme toggle: light or dark, whatever the system says. The choice is one for every page: the
-// server holds it and serves each shell with it on the root, where the palette's variables read it,
-// and a press posts it there. Each page has an origin of its own, so no store of the browser would
-// reach them all. A page that is open takes a choice made on another at its next load. A press that
-// lands on the system's own setting forgets the choice, so the pages follow the system again. A frame
-// is told the choice: a page av wrote follows it, and the frame's own `color-scheme` passes it to a
-// page that asks the browser which scheme is preferred.
-const THEMES = ["light", "dark"];
-const systemDark = matchMedia("(prefers-color-scheme: dark)");
-let theme = THEMES.find((name) => name === document.documentElement.dataset.avTheme) ?? "";
-const showTheme = () => {
-  const root = document.documentElement;
-  if (theme) root.dataset.avTheme = theme; else delete root.dataset.avTheme;
-  root.dataset.avShown = theme || (systemDark.matches ? "dark" : "light");
-  document.querySelector("#av-theme").setAttribute("aria-label", `Switch to ${root.dataset.avShown === "dark" ? "light" : "dark"} theme`);
-  if (!frame) return;
-  frame.style.colorScheme = theme;
-  if (frame.contentWindow) tellFrame(themeMessage(frameOrigin, theme));
-};
-document.querySelector("#av-theme").addEventListener("click", () => {
-  const next = document.documentElement.dataset.avShown === "dark" ? "light" : "dark";
-  theme = next === (systemDark.matches ? "dark" : "light") ? "" : next;
-  showTheme();
-  // A choice the server did not take holds on this page until its next load.
-  fetch(`${base}/theme`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ theme }),
-  }).catch(() => {});
-});
-systemDark.addEventListener("change", showTheme);
-showTheme();
+// The toggle keeps the current choice, which the frame is told again whenever it loads.
+const themeOf = mountTheme({ base, frame, frameOrigin, say, es });
 
 // The header's height, for what stands under it: the panel, the board and a frame fill the rest of the
 // window (pages.py). Measured, since a narrow window wraps the header onto more rows.
@@ -626,7 +599,7 @@ if (frame) {
       if (waiting) { clearTimeout(waiting); waiting = 0; } else unmatched = true;
       unavailable.hidden = true;
       tellFrame(initMessage(frameOrigin, limits, picking ? "pick" : "interact"));
-      tellFrame(themeMessage(frameOrigin, theme));
+      tellFrame(themeMessage(frameOrigin, themeOf()));
     } else if (message.type === "escape") {
       // Esc in the page turns the toggle off and closes no box: nothing a page says discards a comment.
       setPicking(false);
