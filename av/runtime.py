@@ -104,7 +104,7 @@ def _venv_version() -> str | None:
     """The version of cryptography installed in the venv for the tooling Python, read from its metadata."""
     try:
         config = (venv() / "pyvenv.cfg").read_text()
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return None
     version = re.search(r"^version_info = (\d+\.\d+)(?:\.\d+)?", config, re.M)
     if not version:

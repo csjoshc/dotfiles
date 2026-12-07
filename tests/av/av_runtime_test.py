@@ -128,6 +128,14 @@ def test_the_adapter_pins_are_exact_and_locked():
 
 
 
+def test_an_undecodable_pyvenv_cfg_is_drift_not_a_crash(npm, uv, tmp_path, capsys):
+    assert runtime.main(["--install"]) == 0
+    capsys.readouterr()
+    (tmp_path / "venv" / "pyvenv.cfg").write_bytes(b"version_info = 3.12\n\xff\xfe garbage\n")
+    assert runtime.main(["--check"]) == 1
+    assert f"DRIFT av server venv: cryptography missing for tooling Python, pinned {LOCKED}: run dt up av-runtime" in capsys.readouterr().out
+
+
 def test_linux_runtime_accepts_the_supported_distro_python(npm, uv, tmp_path, monkeypatch, capsys):
     assert runtime.main(["--install"]) == 0
     capsys.readouterr()
