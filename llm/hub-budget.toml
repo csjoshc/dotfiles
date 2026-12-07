@@ -11,10 +11,11 @@ hub = [
 { path = "llm/hub-budget.toml", kind = "classified", readers = 52, reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "llm/local_llm.py", kind = "classified", readers = 75, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "llm/models.json", kind = "classified", readers = 74, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "llm/qwen_endpoint.py", kind = "classified", readers = 80, reason = "widely read file; hold the reader count at landing and narrow any new read; moved from lib/ 2026-12-07: the local-llm launcher and harness writers are its only readers" }, # link-ok: entry names the hub file it caps
 { path = "llm/provider.json", kind = "classified", readers = 78, reason = "widely read file; hold the reader count at landing and narrow any new read; converted cap to classified 2026-12-07: read via the conftest/import chain, so counted per unit" }, # link-ok: entry names the hub file it caps
 { path = "llm/windows_local_llm.ps1", kind = "classified", readers = 51, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 ]
 
 dirs = [
-{ path = "llm/", kind = "classified", readers = 103, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed; recounted 2026-12-07 on newest records at stack head" }, # link-ok: entry names the listing it caps
+{ path = "llm/", kind = "classified", readers = 103, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed; recounted 2026-12-07 on newest records at stack head; recounted 2026-12-07 at S5 landing after qwen_endpoint moved in" }, # link-ok: entry names the listing it caps
 ]
