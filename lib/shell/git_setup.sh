@@ -1,12 +1,12 @@
 # shellcheck shell=bash
 # git: ~/.gitconfig as a real local file with a managed block, and this repo's pre-commit hooks.
-# Needs REPO, DRY, STAMP and run().
+# Needs REPO, DRY, STAMP, run(), GITCONFIG_SRC (the tracked gitconfig to include) and GH_GUARD_SRC (the gh guard to skip).
 
 # ~/.gitconfig stays a real local file; only its managed block is regenerated and backed up.
 git_global_block() {
   local gh key=$HOME/.ssh/id_ed25519.pub url
   gh=$(type -ap gh | while IFS= read -r candidate; do
-    [[ $candidate -ef "$REPO/git/gh-guard.sh" ]] && continue
+    [[ $candidate -ef "$GH_GUARD_SRC" ]] && continue
     printf '%s\n' "$candidate"
     break
   done)
@@ -15,7 +15,7 @@ git_global_block() {
     printf '[gpg]\n\tformat = ssh\n[gpg "ssh"]\n\tallowedSignersFile = ~/.ssh/allowed_signers\n'
     printf '[commit]\n\tgpgsign = true\n[user]\n\tsigningkey = %s\n' "$key"
   fi
-  printf '[include]\n\tpath = %s/git/gitconfig\n' "$REPO"
+  printf '[include]\n\tpath = %s\n' "$GITCONFIG_SRC"
   if [[ -n $gh ]]; then
     # Absolute path: GUI apps start git with a minimal PATH that lacks Homebrew.
     for url in https://github.com https://gist.github.com; do
@@ -26,9 +26,10 @@ git_global_block() {
 }
 
 git_global_setup() {
+  if [[ -z ${GITCONFIG_SRC-} || -z ${GH_GUARD_SRC-} ]]; then echo "git_global_setup: GITCONFIG_SRC and GH_GUARD_SRC must be set by the caller" >&2; return 1; fi
   local dst=$HOME/.gitconfig new rest
   # A tracked-file link must become a real file before machine settings are added.
-  if [[ -L $dst && $dst -ef "$REPO/git/gitconfig" ]]; then
+  if [[ -L $dst && $dst -ef "$GITCONFIG_SRC" ]]; then
     echo "unlink   $dst (was a link into this repo)"
     run rm "$dst"
   elif [[ -L $dst ]]; then

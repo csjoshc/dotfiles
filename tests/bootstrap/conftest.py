@@ -241,6 +241,9 @@ class Phase:
             ["bash", "-c", f"set -euo pipefail; {sources}; {script}", "phase", *args], stdin=subprocess.DEVNULL,
             timeout=TIMEOUT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
             env={**os.environ, "HOME": str(self.home), "REPO": str(self.repo), "DRY": str(int(dry)),
+                 "CC_RULES_SRC": str(self.repo / "config/cc-safety-net/rules"),
+                 "GITCONFIG_SRC": str(self.repo / "git/gitconfig"),
+                 "GH_GUARD_SRC": str(self.repo / "git/gh-guard.sh"),
                  "STAMP": "20261104-000000", **(env or {})})
 
     def points_at(self, rel: str) -> str | None:

@@ -18,7 +18,7 @@ import mwg_stub  # noqa: E402
 CHECK = REPO / "utils/lib/check.sh"
 SYSTEM_PATH = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 # Each BASE_LINKS pair, source made absolute, then the gh-gate rulebook guard_status compares.
-LINKED_HOME = ('DRY=0 STAMP=test; . utils/lib/common.sh; . utils/lib/links.sh; guard_rules_sync >/dev/null\n'
+LINKED_HOME = ('DRY=0 STAMP=test; . lib/shell/common.sh; . utils/lib/links.sh; guard_rules_sync >/dev/null\n'
                'for ((i=0; i<${#BASE_LINKS[@]}; i+=2)); do\n'
                '  abs_src "${BASE_LINKS[i]}"; printf "%s\\0%s\\0" "$REPLY" "${BASE_LINKS[i+1]}"\n'
                'done')
@@ -50,7 +50,7 @@ class World:
         self.home.mkdir()
         # link_target_matches reads absolute links as healthy.
         pairs = subprocess.run(["bash", "-c", LINKED_HOME], cwd=REPO, capture_output=True, text=True, check=True,
-                               env={"REPO": str(REPO), "HOME": str(self.home), "PATH": SYSTEM_PATH}).stdout
+                               env={"REPO": str(REPO), "HOME": str(self.home), "PATH": SYSTEM_PATH, "CC_RULES_SRC": str(REPO / "config/cc-safety-net/rules")}).stdout
         fields = pairs.split("\0")[:-1]
         for src, dst in zip(fields[::2], fields[1::2], strict=True):
             Path(dst).parent.mkdir(parents=True, exist_ok=True)

@@ -1,7 +1,7 @@
-"""The modern-web-guidance release mwg_status wants (MWG_VERSION in utils/lib/common.sh), for a stub of the CLI.
+"""The modern-web-guidance release mwg_status wants: the pinned version, for a stub of the CLI.
 
 Every seeded home needs one: without it the modern-web-guidance component reports drift.
-"""
+The pin is MWG_VERSION in lib/shell/common.sh."""  # link-ok: the version pin lives in the shared shell library
 import re
 from pathlib import Path
 
@@ -9,8 +9,8 @@ REPO = Path(__file__).resolve().parents[3]
 
 
 def version() -> str:
-    found = re.search(r"^MWG_VERSION=(\S+)", (REPO / "utils/lib/common.sh").read_text(), re.M)
-    assert found, "utils/lib/common.sh sets no MWG_VERSION"
+    found = re.search(r"^MWG_VERSION=(\S+)", (REPO / "lib/shell/common.sh").read_text(), re.M)
+    assert found, "lib/shell/common.sh sets no MWG_VERSION"
     return found[1]
 
 

@@ -224,12 +224,13 @@ mwg_install() {
 }
 
 # cc-safety-net reads rule files only as real files: it treats a symlink as an unsafe path and then
-# applies no custom rules, without a word. So config/cc-safety-net/rules is copied, never linked.
+# applies no custom rules, without a word. So the rules directory the caller names in CC_RULES_SRC is copied, never linked.
 # Each <book>/rulebook.json is this repo's and is refreshed. rule.json also lists the user's own
 # rulebooks, so an existing one keeps its entries and gains the repo's books it does not list yet:
 # kept as it was, a book added after a pull would never go live.
 guard_rules_sync() {
-  local src=$REPO/config/cc-safety-net/rules dst=${CC_SAFETY_NET_HOME:-$HOME/.cc-safety-net}/rules file books=()
+  if [[ -z ${CC_RULES_SRC-} ]]; then echo "guard_rules_sync: CC_RULES_SRC is not set (the caller names the rules directory)" >&2; return 1; fi
+  local src=$CC_RULES_SRC dst=${CC_SAFETY_NET_HOME:-$HOME/.cc-safety-net}/rules file books=()
   for file in "$src"/*/rulebook.json; do
     file=${file%/rulebook.json}
     books+=("${file##*/}")
@@ -306,7 +307,7 @@ guard_denies() {
 }
 
 # One command each rulebook blocks, as <book>:<command>. tests/bootstrap/gh_gate_rulebook_test.py
-# fails when a book in config/cc-safety-net/rules has no line here.
+# fails when a book in the rules directory has no line here.
 GUARD_PROBES=(
   "gh-gate:gh pr merge 1"
   "misc:security dump-keychain"
@@ -316,6 +317,7 @@ GUARD_PROBES=(
 # A rulebook's probe catches a book that is missing, invalid, unlisted or a symlink: cc-safety-net
 # drops its rules silently then. dt calls this through utils/lib/check.sh; the installer hint names setup commands.
 guard_status() {
+  if [[ -z ${CC_RULES_SRC-} ]]; then echo "guard_status: CC_RULES_SRC is not set (the caller names the rules directory)" >&2; return 1; fi
   local entry book installed
   if ! guard_denies "git reset --hard"; then
     echo "DRIFT    cc-safety-net is missing or does not block (run dt setup)"
@@ -329,7 +331,7 @@ guard_status() {
     fi
     # The probe passes on an old copy too, so a rule added after a pull would never go live.
     installed=${CC_SAFETY_NET_HOME:-$HOME/.cc-safety-net}/rules/$book/rulebook.json
-    if ! cmp -s "$REPO/config/cc-safety-net/rules/$book/rulebook.json" "$installed"; then
+    if ! cmp -s "$CC_RULES_SRC/$book/rulebook.json" "$installed"; then
       echo "DRIFT    $installed is stale (run dt setup)"
       return 1
     fi

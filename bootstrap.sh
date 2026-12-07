@@ -45,14 +45,18 @@ while (( $# )); do
 done
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-. "$REPO/utils/lib/common.sh"
-. "$REPO/utils/lib/git_setup.sh"
+. "$REPO/lib/shell/common.sh"  # link-ok: base package owns the shared shell library
+. "$REPO/lib/shell/git_setup.sh"  # link-ok: base package owns the shared shell library
 . "$REPO/utils/lib/packs.sh"
 . "$REPO/utils/lib/vscode.sh"
 . "$REPO/utils/lib/links.sh"
 . "$REPO/utils/lib/rex.sh"
 . "$REPO/utils/lib/orca.sh"
 . "$REPO/utils/lib/status.sh"
+# The base libraries name no folder's files; the root caller names the ones they install.
+CC_RULES_SRC=$REPO/config/cc-safety-net/rules  # link-ok: the root installer names the rules the base library copies
+GITCONFIG_SRC=$REPO/git/gitconfig
+GH_GUARD_SRC=$REPO/git/gh-guard.sh
 
 
 # git_global_block turns on SSH commit signing only when this key exists, so a new Mac without one
@@ -235,7 +239,7 @@ agent_sync() {
     return
   fi
   (( DRY )) && seed_flag=(--dry-run) || seed_flag=()
-  seed_out=$(python3 "$REPO/utils/lib/mcp_seed.py" ${seed_flag[@]+"${seed_flag[@]}"} "$template" "$master" 2>&1) ||
+  seed_out=$(python3 "$REPO/lib/shell/mcp_seed.py" ${seed_flag[@]+"${seed_flag[@]}"} "$template" "$master" 2>&1) ||  # link-ok: base package owns the shared shell library
     { echo "WARN     sync: $seed_out" >&2; INCOMPLETE=1; return; }
   [[ -z $seed_out ]] || echo "$seed_out"
   if (( DRY )) && [[ ! -e $master && ! -L $master ]]; then return; fi

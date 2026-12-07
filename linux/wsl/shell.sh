@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Caller provides REPO, DRY, STAMP, INCOMPLETE and utils/lib/common.sh.
+# Caller provides REPO, DRY, STAMP, INCOMPLETE and lib/shell/common.sh.
 . "$REPO/linux/lib/shell.sh"
 . "$REPO/utils/lib/links.sh"
 wsl_default_shell_status() { linux_default_shell_status "$@"; }

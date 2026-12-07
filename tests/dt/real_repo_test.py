@@ -365,7 +365,7 @@ class RealRepoTests(unittest.TestCase):
 
     def test_common_sh_edit_marks_link_owners(self):
         self.notify_setup()
-        with open(self.repo / "utils/lib/common.sh", "a") as fh:
+        with open(self.repo / "lib/shell/common.sh", "a") as fh:  # link-ok: base package owns the shared shell library
             fh.write("# edited\n")
         states = self.states()
         self.assertEqual((states["git"], states["agent-links"], states["vscode"]), ("changed", "changed", "ok"))

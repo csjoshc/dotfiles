@@ -237,7 +237,7 @@ def test_links_into_another_checkout_are_foreign_and_left_alone(sandbox):
     assert str(old) not in (home / ".gitconfig").read_text()
 
 
-LIBS = ("utils/lib/common.sh", "utils/lib/links.sh")
+LIBS = ("lib/shell/common.sh", "utils/lib/links.sh")  # link-ok: base package owns the shared shell library
 
 
 def installed(box) -> dict[str, Path]:
@@ -384,7 +384,7 @@ def test_a_second_full_run_on_a_fresh_home_changes_nothing_and_the_install_works
 @pytest.mark.slow
 def test_base_links_install_makes_every_link_and_the_claude_pointer_and_a_second_run_changes_nothing(phase):
     # Not a full run: the phase alone, on a REPO that holds no sources (link_to never needs one to exist).
-    box = phase(libs=("utils/lib/common.sh", "utils/lib/links.sh"))
+    box = phase(libs=("lib/shell/common.sh", "utils/lib/links.sh"))
     table = box.run('printf "%s\\n" "${BASE_LINKS[@]}"').stdout.splitlines()
     pairs = list(zip(table[::2], table[1::2], strict=True))
     assert len(pairs) == N

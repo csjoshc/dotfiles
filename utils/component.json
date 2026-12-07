@@ -10,8 +10,6 @@
     "bootstrap.sh",
     "git/**",
     "utils/lib/admin.sh",
-    "utils/lib/common.sh",
-    "utils/lib/git_setup.sh",
     "utils/lib/links.sh"
    ],
    "check": "base-links",
@@ -38,7 +36,6 @@
     "freebuff/**",
     "theme/claude-orange.json",
     "utils/lib/admin.sh",
-    "utils/lib/common.sh",
     "utils/lib/links.sh",
     "utils/tools/dt.py",
     "utils/tools/dt_admin.py",
@@ -275,7 +272,6 @@
  ],
  "unowned": [
   "utils/lib/check.sh",
-  "utils/lib/mcp_seed.py",
   "utils/lib/status.sh",
   "utils/tools/**"
  ]

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-LIBS = ("utils/lib/common.sh", "utils/lib/status.sh", "utils/lib/rex.sh")
+LIBS = ("lib/shell/common.sh", "utils/lib/status.sh", "utils/lib/rex.sh")  # link-ok: base package owns the shared shell library
 CLI = "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
 SETUP = 'INCOMPLETE=0; rex_setup; echo "incomplete=$INCOMPLETE"'
 

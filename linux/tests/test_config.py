@@ -91,7 +91,7 @@ class ConfigTests(unittest.TestCase):
         python = self.base / "bin/python3"
         python.write_text(
             '#!/bin/sh\n'
-            'case "$*" in *"/lib/mcp_seed.py "*) printf "%s\\n" "$*" >> "$HOME/python-calls"; exit 0;; esac\n'
+            'case "$*" in *"/lib/shell/mcp_seed.py "*) printf "%s\\n" "$*" >> "$HOME/python-calls"; exit 0;; esac\n'  # link-ok: base package owns the shared shell library
             f'exec {shlex.quote(sys.executable)} "$@"\n')
         python.chmod(0o755)
         script = (
@@ -116,7 +116,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(calls("skillshare"), synced)
         seeded = calls("python")
         self.assertEqual(len(seeded), 1, seeded)
-        self.assertIn("/lib/mcp_seed.py --dry-run ", seeded[0])
+        self.assertIn("/lib/shell/mcp_seed.py --dry-run ", seeded[0])  # link-ok: base package owns the shared shell library
         self.assertFalse((self.home / ".secrets/mcp.json").exists())
 
         skipped = invoke("linux/wsl/agents.sh", "wsl_agent_sync", sync=0)
@@ -171,7 +171,7 @@ fi
         linux = run("linux/lib/config.sh")
         self.assertEqual(linux.returncode, 0, linux.stdout + linux.stderr)
         # A dry run installs no base links, so linux_configure_shared echoes its harness-apply call
-        # instead of running it (dt_record's pattern in utils/lib/common.sh).
+        # instead of running it (dt_record's pattern in lib/shell/common.sh).
         shared = ["packs", "guard-install", "mwg-install", "guard-rules",
                   "[dry-run] harness-apply --profile wsl --stamp test --dry-run claude.gate claude.deny "
                   "devin.deny codex.gate devin.gate opencode.gate opencode.permissions omp.gate omp.defaults "
@@ -497,7 +497,7 @@ fi
         self.assertEqual(json.loads((vault / ".obsidian/plugins/tasknotes/data.json").read_text()),
                          {"editorWidth": 480, "lastNotifiedReleaseVersion": "4.13.10"})
         loop = '''set -euo pipefail
-. "%s/utils/lib/common.sh"; . "%s/linux/wsl/packs.sh"; . "%s/utils/lib/vaults.sh"
+. "%s/lib/shell/common.sh"; . "%s/linux/wsl/packs.sh"; . "%s/utils/lib/vaults.sh"  # link-ok: base package owns the shared shell library
 VAULT='%s'
 while IFS=$'\\t' read -r rel src; do
   if ! vault_same "$rel" "$src" "$VAULT/.obsidian/$rel"; then

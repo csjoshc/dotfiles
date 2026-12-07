@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Portable Ubuntu login-shell and Git integration.
-# Caller provides REPO, DRY and the run()/link helpers from utils/lib/common.sh.
+# Caller provides REPO, DRY and the run()/link helpers from lib/shell/common.sh.
 linux_default_shell_status() {
   local user entry
   user=$(id -un) || return

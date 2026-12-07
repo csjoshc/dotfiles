@@ -4,9 +4,10 @@
 # Usage: utils/lib/check.sh <name> [args]. Names are listed in the usage line.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-# shellcheck disable=SC2034  # read by utils/lib/common.sh
+CC_RULES_SRC=$REPO/config/cc-safety-net/rules
+# shellcheck disable=SC2034  # read by lib/shell/common.sh  # link-ok: base package owns the shared shell library
 STAMP=none DRY=0
-. "$REPO/utils/lib/common.sh"
+. "$REPO/lib/shell/common.sh"
 if [[ $(uname -s) == Linux ]]; then
   . "$REPO/linux/wsl/packs.sh"
 else
