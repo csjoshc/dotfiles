@@ -322,9 +322,42 @@ const routeOf = (data, cap) => {
   return typeof data.route === "string" && data.route.length <= cap ? { route: data.route } : null;
 };
 
+// The farthest a page's rect may reach from its window's corner: a window is far under it, so a value
+// past it is the page's own. It bounds what a bridge message carries, and is no cap of a request.
+const RECT_CAP = 100_000;
+
+// A rectangle a page reports of what the user pointed at, in its own window, as four whole numbers
+// within RECT_CAP: {left, top, width, height}, a width and a height never below zero. Anything else
+// is null, and the shell then places the comment box as it did before.
+export function cappedRect(value) {
+  const held = value && typeof value === "object" &&
+    ["left", "top", "width", "height"].every((field) => Number.isFinite(value[field]));
+  if (!held) return null;
+  const whole = (number, low) => Math.min(Math.max(Math.round(number), low), RECT_CAP);
+  return {
+    left: whole(value.left, -RECT_CAP), top: whole(value.top, -RECT_CAP),
+    width: whole(value.width, 0), height: whole(value.height, 0),
+  };
+}
+
+// A `selected` message as the shell takes it: the passage cut to the comment's caps, the route it was
+// made on, and the rect of it in the page when one was given. Null when it is no passage the agent
+// could find, or the route is no string within its cap.
+const selectedMessage = (data, caps) => {
+  const { selection, prefix, suffix } = caps.comment;
+  const passage = strings(data.passage, ["exact", "prefix", "suffix"], { exact: selection, prefix, suffix });
+  const route = routeOf(data, caps.comment.route);
+  // Where it was in the page: only the shell's placement of the box reads it, never a request.
+  const rect = cappedRect(data.rect);
+  // White space alone is nothing the agent could find.
+  return passage && passage.exact.trim() && route
+    ? { type: "selected", passage, ...route, ...(rect ? { rect } : {}) } : null;
+};
+
 // A message from a framed page as the shell takes it, or null for one it drops. Any script in the
 // frame can post one, so a message is page data: it is one of the six types the bridge sends, each
-// value it holds is a string within its cap, and only the fields of its shape come through. `caps`
+// value it holds is a string within its cap (or, for a selection's rect, four capped numbers), and
+// only the fields of its shape come through. `caps`
 // is what the kinds registry allows each kind: {comment: {selection, prefix, suffix, route}, element: {...}}.
 // No type names a press on a button of the page: a frame has the shell post nothing and run nothing.
 export function bridgeMessage(data, caps) {
@@ -335,13 +368,7 @@ export function bridgeMessage(data, caps) {
     // it is what the shell checks against its own before it moves, not a destination it takes.
     return typeof data.url === "string" && data.url.length <= caps.comment.route ? { type: "open", url: data.url } : null;
   }
-  if (data.type === "selected") {
-    const { selection, prefix, suffix } = caps.comment;
-    const passage = strings(data.passage, ["exact", "prefix", "suffix"], { exact: selection, prefix, suffix });
-    const route = routeOf(data, caps.comment.route);
-    // White space alone is nothing the agent could find.
-    return passage && passage.exact.trim() && route ? { type: "selected", passage, ...route } : null;
-  }
+  if (data.type === "selected") return selectedMessage(data, caps);
   if (data.type !== "picked") return null;
   const target = strings(data.target, TARGET, caps.element);
   const description = strings(data.description, DESCRIPTION, caps.element);

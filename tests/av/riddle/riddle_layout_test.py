@@ -22,6 +22,9 @@ from server_support import page
 
 REPO = Path(__file__).resolve().parents[3]
 SHELL = (REPO / "av/client/shell.js").read_text()
+PICKING = (REPO / "av/client/shell/picking.js").read_text()
+# The shell's own code and the module the Comment toggle moved to, read as one text by the patterns below.
+SOURCES = f"{SHELL}\n{PICKING}"
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(not NODE, reason="missing: node")
 needs_cmark = pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
@@ -397,7 +400,10 @@ const run = ({ riddle, does }) => {
   });
   const document = Object.assign(new EventTarget(), {
     body: { classList: { contains: (name) => riddle && name === "av-riddle" } },
-    querySelector: (selector) => ({ ".av-doc": text, "#av-pick": toggle })[selector],
+    createElement: () => ({ dataset: {}, hidden: false }),
+    querySelector: (selector) => ({
+      ".av-doc": text, "#av-pick": toggle, "#av-head": { after() {} },
+    })[selector],
   });
   for (const name of ["thread", "doc"]) document.addEventListener(`av:${name}`, (event) => got[name].push(event.detail));
   const stood = {
@@ -424,16 +430,23 @@ RIDDLE_PAGE = r'^const \w+ = document\.body\.classList\.contains\("av-riddle"\);
 THREAD = r'^es\.addEventListener\("thread",.*?^\}\);$'
 DOC = r'^es\.addEventListener\("doc",.*?^\}\);$'
 HANDED_ON = r'^document\.addEventListener\("av:doc",.*?^\}\);$'
-TOGGLE = r'^const toggle = document\.querySelector\("#av-pick"\);$.*?^document\.addEventListener\("keydown",.*?^\}\);$'
+# The toggle, its line and the keys are the picking module's now: its two functions, then the call
+# that mounts them with the page's own parts.
+LINE = r'^(function mountPickingLine\(.*?^}$)'
+TOGGLE = r'^export (function mountPicking\(.*?^}$)'
+MOUNT = ('const { picking, setPicking } = mountPicking({ riddlePage, frame, frameOrigin: "", '
+         'tellFrame() {}, doc: null, mark() {}, resetHover() {} });')
 
 
 @pytest.fixture()
 def shell(tmp_path):
-    """shell(patterns, cases) -> what each case's page was left with, by one node process that runs the lines
-    of shell.js the patterns find, in the file's order."""
+    """shell(patterns, cases, setup) -> what each case's page was left with, by one node process that runs
+    the lines of the shell's modules the patterns find, in the files' order, then `setup`."""
 
-    def run(patterns: list[str], cases: list[dict]) -> list[dict]:
-        code = "\n".join(lines for pattern in patterns for lines in re.findall(pattern, SHELL, flags=re.M | re.S))
+    def run(patterns: list[str], cases: list[dict], setup: str = "") -> list[dict]:
+        code = "\n".join(lines for pattern in patterns for lines in re.findall(pattern, SOURCES, flags=re.M | re.S))
+        if setup:
+            code += f"\n{setup}"
         driver = tmp_path / "driver.mjs"
         driver.write_text(DRIVER % json.dumps((REPO / "av/client/capture.js").as_uri()))
         assert NODE
@@ -458,7 +471,7 @@ def test_the_shell_hands_the_thread_event_on(shell):
 def test_the_comment_toggle_stays_off_on_a_riddle_page(shell):
     presses = [[["key", "c"]], [["click", None]], [["key", "c"], ["click", None]], [["click", None], ["key", "Escape"]]]
     cases = [{"riddle": riddle, "does": does} for riddle in (True, False) for does in presses]
-    states = [left["pressed"] for left in shell([RIDDLE_PAGE, TOGGLE], cases)]
+    states = [left["pressed"] for left in shell([RIDDLE_PAGE, LINE, TOGGLE], cases, setup=MOUNT)]
 
     assert states[:4] == [["false"], ["false"], ["false", "false"], ["false", "false"]]
     # On any other page each turns picking on, a second press turns it off, and so does Esc: as it was.

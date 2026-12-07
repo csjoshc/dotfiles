@@ -7,7 +7,9 @@
 // That is all it can do: a frame has no way to file a request or to have the server run anything,
 // and the shell treats each message as page data.
 
-import { cutPassage, drawMarks, onMoved, pickKey, pickTarget, readElement, sameTarget, shownText } from "./capture.js";
+import {
+  cappedRect, cutPassage, drawMarks, onMoved, pickKey, pickTarget, readElement, sameTarget, shownText,
+} from "./capture.js";
 
 // The overlay: a layer over the window where the marks are drawn. It is in a shadow tree, so the
 // page's styles do not reach it, its own do not reach the page, and no element of the page is
@@ -48,8 +50,13 @@ const SHELL_URL = /^http:\/\/(127\.0\.0\.1|[\w-]+\.localhost):\d+\/p\//;
 let shell = null;
 let caps = null;
 // How the page takes clicks, as the shell says in `init` and `mode`. While picking, a click points
-// at an element and does not reach the page.
+// at an element and does not reach the page, and the cursor says a click points.
 let picking = false;
+const setMode = (value) => {
+  picking = value === "pick";
+  if (!picking) hovered = null;
+  document.documentElement.style.cursor = picking ? "crosshair" : "";
+};
 // What was reported last, as {target, at}: the passage or the element as the shell was told of it,
 // and the range or the element it is in the page. A draft is made of this, if of anything.
 let last = null;
@@ -72,12 +79,11 @@ window.addEventListener("message", (event) => {
   if (type === "init") {
     shell = event.origin;
     caps = event.data.limits.args;
-    picking = event.data.mode === "pick";
+    setMode(event.data.mode);
   } else if (event.origin !== shell) {
     return;
   } else if (type === "mode") {
-    picking = event.data.value === "pick";
-    if (!picking) hovered = null;
+    setMode(event.data.value);
   } else if (type === "theme") {
     // Said on the page's root and on the marks' host. A page av wrote takes its colours from it
     // (pages.colour_variables); any other page may read it, and is left as it is when it does not.
@@ -130,7 +136,9 @@ window.addEventListener("mouseup", () => {
   // A double-click between words selects only white space: nothing the agent could find.
   if (!passage.exact.trim()) return;
   last = { target: passage, at: seen };
-  tell({ type: "selected", passage, route: route(caps.comment.route) });
+  // Where the passage is in the frame's window, for the shell to open the comment box at it.
+  const rect = cappedRect(seen.getBoundingClientRect());
+  tell({ type: "selected", passage, route: route(caps.comment.route), ...(rect ? { rect } : {}) });
 }, true);
 
 // First of all the listeners a click meets, so that none of the page's hears a click made to point.

@@ -241,6 +241,21 @@ def fold_button(page) -> tuple[str, ...]:
     return tuple(page.locator("#av-fold").get_attribute(name) for name in ("aria-expanded", "aria-label"))
 
 
+def test_picking_banner_and_crosshair(page, report_page):
+    # browser reason: the framed page's painted cursor, and the banner while comment mode is on
+    banner = "#av-picking"
+    assert picking(page)
+    assert page.locator(banner).is_visible()
+    assert "Picking" in page.locator(banner).inner_text()
+    frame = page.frame_locator(".av-frame")
+    cursor = "el => getComputedStyle(el).cursor"
+    assert wait_for(lambda: frame.locator("html").evaluate(cursor) == "crosshair", "the frame's crosshair cursor")
+    page.keyboard.press("Escape")
+    assert wait_for(lambda: not picking(page), "Esc to leave picking")
+    assert not page.locator(banner).is_visible()
+    assert wait_for(lambda: frame.locator("html").evaluate(cursor) != "crosshair", "the frame's own cursor")
+
+
 @pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
 def test_the_fold_button_folds_the_panel_to_a_rail_and_a_reload_keeps_the_choice(show, page, tmp_path):
     # browser reason: the panel's painted width and the width the doc gains
