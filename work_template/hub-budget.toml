@@ -1,0 +1,18 @@
+# Reader ceilings for the files in this folder that many test units read (the push gate and
+# the managed merge read every folder's budget file together). Each entry has exactly: path,
+# kind = "cap" or "classified", readers = the held reader count at landing, and reason.
+# A cap entry refuses any reader past its count; a classified entry refuses readers past its
+# count unless this same change updates the count and reason together. Counts come from
+# impact.reader_counts over held records for the pushed tree. One entry per line.
+
+hub = [
+{ path = "work_template/Brewfile", kind = "classified", readers = 72, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "work_template/README.md", kind = "classified", readers = 70, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "work_template/git/gitconfig.local.example", kind = "classified", readers = 72, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "work_template/mcp/mcp.example.json", kind = "classified", readers = 73, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "work_template/obsidian/plugins/obsidian-git/data.json", kind = "classified", readers = 73, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "work_template/shell/example.zsh", kind = "classified", readers = 74, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "work_template/skills/example-skill/SKILL.md", kind = "classified", readers = 70, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "work_template/tests/example_tool_test.py", kind = "classified", readers = 75, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "work_template/wezterm/local.lua", kind = "classified", readers = 73, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+]

@@ -27,6 +27,7 @@ limit with no entry refuses. The managed merge shares this one hub evaluation ov
 """
 
 import fnmatch
+import json
 import os
 import re
 import shlex
@@ -54,9 +55,8 @@ FETCH_TIMEOUT = 30
 # reruns 23 units, seconds rather than minutes; a machine that has lagged main for days needs the retry.
 REPAIR_WAIT = 300
 ALLOWLIST = "lib/tools/known-failures.toml"
-# Found in the pushed tree by name (at the root, else alone in a direct subdirectory), never
-# spelled with its folder: the entries name files in every folder, so the file lives with the
-# test tree and this base-package tool must not read that folder to reach it.
+# Found in the pushed tree by name: one budget file per folder at the root or in a direct
+# subdirectory, each naming only its own folder's files, so no folder reads another for it.
 HUB_BUDGET = "hub-budget.toml"
 HUB_KEYS = {"path", "kind", "readers", "reason"}
 HUB_KINDS = ("cap", "classified")
@@ -492,21 +492,26 @@ def allowlist_at(root: Path, sha: str) -> str:
 
 
 def hub_budget_at(root: Path, rev: str) -> str:
-    """The pushed tree's hub budget text, found by name as impact finds its config: at the root,
-    else alone in a direct subdirectory. A tree carrying none, or several, has no entries."""
+    """The pushed tree's hub budget, merged from every budget file the tree carries by name:
+    at the root and alone in each direct subdirectory, one per folder. Each folder's file names
+    only that folder's files, so the budget never makes one folder read another in the graph.
+    A tree carrying none has no entries."""
     listed = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "--name-only", "-z", rev],
                             capture_output=True, text=True)
     if listed.returncode != 0:
         return ""
-    names = [name for name in listed.stdout.split("\0")
-             if name == HUB_BUDGET or (name.count("/") == 1 and name.endswith("/" + HUB_BUDGET))]
-    nested = sorted({name for name in names if "/" in name})
-    path = HUB_BUDGET if HUB_BUDGET in names else nested[0] if len(nested) == 1 else None
-    if path is None:
-        return ""
-    shown = subprocess.run(["git", "-C", str(root), "show", f"{rev}:{path}"],
-                           capture_output=True, text=True)
-    return shown.stdout if shown.returncode == 0 else ""
+    names = sorted(name for name in listed.stdout.split("\0")
+                   if name == HUB_BUDGET or (name.count("/") == 1 and name.endswith("/" + HUB_BUDGET)))
+    entries: list[dict[str, Any]] = []
+    for path in names:
+        shown = subprocess.run(["git", "-C", str(root), "show", f"{rev}:{path}"],
+                               capture_output=True, text=True)
+        if shown.returncode == 0:
+            entries += hub_entries(shown.stdout)
+    lines = ["{ path = %s, kind = %s, readers = %d, reason = %s }" % (
+        json.dumps(entry["path"]), json.dumps(entry["kind"]), entry["readers"],
+        json.dumps(entry["reason"])) for entry in entries]
+    return "hub = [\n" + "\n".join(lines) + "\n]\n" if lines else ""
 
 
 def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], bool] = fetch_main,
