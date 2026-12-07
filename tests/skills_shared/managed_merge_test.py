@@ -261,8 +261,8 @@ def test_board_candidate_requires_smoke_evidence(repo, monkeypatch):
 def test_candidate_over_a_cap_hub_entry_is_refused(repo, monkeypatch):
     (repo["root"] / "tests" / "b_test.py").write_text("def test_b():\n    assert True\n")
     (repo["root"] / "tests" / "c_test.py").write_text("def test_c():\n    assert True\n")
-    budget = repo["root"] / "lib" / "tools"
-    budget.mkdir(parents=True)
+    budget = repo["root"] / "tests"
+    budget.mkdir(parents=True, exist_ok=True)
     (budget / "hub-budget.toml").write_text(
         '[[hub]]\npath = "src/app.py"\nkind = "cap"\nreaders = 2\nreason = "keep this fan-out bounded"\n')
     git_in(repo["root"], "add", "-A")

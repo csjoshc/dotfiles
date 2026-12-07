@@ -54,7 +54,10 @@ FETCH_TIMEOUT = 30
 # reruns 23 units, seconds rather than minutes; a machine that has lagged main for days needs the retry.
 REPAIR_WAIT = 300
 ALLOWLIST = "lib/tools/known-failures.toml"
-HUB_BUDGET = "lib/tools/hub-budget.toml"  # link-ok: the gate reads its own budget file in this folder
+# Found in the pushed tree by name (at the root, else alone in a direct subdirectory), never
+# spelled with its folder: the entries name files in every folder, so the file lives with the
+# test tree and this base-package tool must not read that folder to reach it.
+HUB_BUDGET = "hub-budget.toml"
 HUB_KEYS = {"path", "kind", "readers", "reason"}
 HUB_KINDS = ("cap", "classified")
 # An unlisted file past this many held readers needs an entry saying why, or a narrower read.
@@ -130,14 +133,14 @@ def entries(text: str, today: date) -> list[dict[str, Any]]:
 
 
 def hub_entries(text: str) -> list[dict[str, Any]]:
-    """The hub budget: [[hub]] tables with exactly a path, a kind, a positive reader count and a
+    """The hub budget: hub entries with exactly a path, a kind, a positive reader count and a
     reason, each path listed once. Anything else is refused naming the entry, fail-closed."""
     try:
         listed = tomllib.loads(text).get("hub", [])
     except tomllib.TOMLDecodeError as error:
         raise ValueError(f"{HUB_BUDGET}: malformed hub budget: {error}") from error
     if not isinstance(listed, list) or not all(isinstance(entry, dict) for entry in listed):
-        raise ValueError(f"{HUB_BUDGET}: hubs are [[hub]] tables, one per entry")
+        raise ValueError(f"{HUB_BUDGET}: hubs are hub entries, one per entry")
     for entry in listed:
         named = entry.get("path", entry)
         if set(entry) != HUB_KEYS:
@@ -489,8 +492,19 @@ def allowlist_at(root: Path, sha: str) -> str:
 
 
 def hub_budget_at(root: Path, rev: str) -> str:
-    """The pushed tree's hub budget text; a tree carrying none has no entries."""
-    shown = subprocess.run(["git", "-C", str(root), "show", f"{rev}:{HUB_BUDGET}"],
+    """The pushed tree's hub budget text, found by name as impact finds its config: at the root,
+    else alone in a direct subdirectory. A tree carrying none, or several, has no entries."""
+    listed = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "--name-only", "-z", rev],
+                            capture_output=True, text=True)
+    if listed.returncode != 0:
+        return ""
+    names = [name for name in listed.stdout.split("\0")
+             if name == HUB_BUDGET or (name.count("/") == 1 and name.endswith("/" + HUB_BUDGET))]
+    nested = sorted({name for name in names if "/" in name})
+    path = HUB_BUDGET if HUB_BUDGET in names else nested[0] if len(nested) == 1 else None
+    if path is None:
+        return ""
+    shown = subprocess.run(["git", "-C", str(root), "show", f"{rev}:{path}"],
                            capture_output=True, text=True)
     return shown.stdout if shown.returncode == 0 else ""
 
