@@ -57,6 +57,7 @@ def test_a_corrupt_partial_is_removed(tmp_path, monkeypatch):
 
 
 def test_endpoint_and_usage_do_not_need_windows(capsys, monkeypatch):
+    monkeypatch.setattr(qwen40.sys, "platform", "linux")
     monkeypatch.setitem(qwen40.os.environ, "WSL_INTEROP", "/run/WSL/1_interop")
     assert qwen40.main(["endpoint"]) == 0
     assert capsys.readouterr().out.strip() == "http://127.0.0.1:8090/v1"
@@ -65,6 +66,7 @@ def test_endpoint_and_usage_do_not_need_windows(capsys, monkeypatch):
 
 
 def test_wsl_detection_uses_sockets_when_env_is_missing(monkeypatch, tmp_path):
+    monkeypatch.setattr(qwen40.sys, "platform", "linux")
     monkeypatch.setattr(qwen40, "Path", lambda value: tmp_path if value == "/run/WSL" else Path(value))
     monkeypatch.delenv("WSL_INTEROP", raising=False)
     assert not qwen40.is_windows_wsl()
