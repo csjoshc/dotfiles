@@ -24,17 +24,19 @@ More: [shared/TEST_ANTI_PATTERNS.md](../shared/TEST_ANTI_PATTERNS.md).
 Four properties, each checkable in any language:
 
 - **Hermetic, so parallel-safe.** A test writes only inside a temp root it created and reads nothing from the home directory or a global config: no network, no shared ports or sockets, no writes into the checkout.
-  Then any order and any parallelism give the same result.
-  A test that needs a real service is an integration test: give each worker its own instance or a separate suite.
+  Then any order or parallelism gives the same result.
+  A test needing a real service is integration: give each worker its own instance or suite.
   Prove it in parallel and in random order; a test that passes only serially has a hidden shared resource.
 - **Checked like production code.** Tests live in a language the repo lints and type-checks, under the same gates, with a runner that reports each test by name.
   A counting gate gets the same proof: [TEST_CRAFT.md](TEST_CRAFT.md#suite-gates-and-ratchets).
-  A hand-rolled harness counting exit codes (`grep -q` helpers) turns a typo, an unset variable or a missing tool into a silent pass or one opaque failure.
-- **Selectable.** Each test runs alone by path and name, and its setup lives in fixtures, never in an earlier test, so the loop runs only what a change touches.
+  A hand-rolled `grep -q` harness turns a typo, unset variable or missing tool into a silent pass or one opaque failure.
+- **Selectable.** Each test runs alone by path and name; setup lives in fixtures, never an earlier test, so the loop runs only what a change touches.
   A changed-files mode reruns the tests whose inputs changed; take the inputs from what each test read when it last passed (`test-impact`), not from a hand-kept map of paths to tests, which drifts and goes wide.
   Time the loop on a source edit, not a test-only edit: under such a map a broad `git/*` cover sent a one-file `git/tidy.py` edit to every shell suite and the 166 s skills run (https://github.com/csjoshc/dotfiles/pull/118).
-- **Fast, budgeted in the processes a test starts.** Wall time goes to starting processes, not CPU work, so a review counts them.
+- **Fast, budgeted in the processes a test starts.** Wall time is process starts, not CPU, so reviews count them.
   Figures: [TEST_CRAFT.md](TEST_CRAFT.md#fast-suites); levers by test type: [FAST.md](FAST.md).
+
+Judgment and hybrid rules are dispositioned in the [Gate map](TEST_CRAFT.md#gate-map).
 
 ## A slow or sprawling suite
 
