@@ -393,13 +393,21 @@ After a change to WezTerm's chords or `herdr/bindings.json`, run `python3 utils/
 
 Agents can also run straight in Orca's own terminals, with no Herdr client; the shortcut preset and the plugin do not go with that.
 With the plugin on, a forwarded chord pressed in a workspace that has no Herdr terminal fails, and the preset has taken Orca's own shortcut off that chord.
-For plain terminals skip `dt setup --orca`.
-After a run, undo those two parts: `orca plugin disable local.dotfiles-herdr`, then put back the shortcut file the merge kept as `keybindings.json.pre-bootstrap.<time>`, or move the merged one aside when there was none before.
-Then set two lines by hand, under `platforms.darwin` in `~/.orca/keybindings.json`:
+For plain terminals install the app (`brew install --cask orca`) and skip the rest of `dt setup --orca`.
+If a run already did it, undo those two parts: `orca plugin dev unload ~/dotfiles/orca/plugin`, then put back the shortcut file the merge kept as `keybindings.json.pre-bootstrap.<time>`, or move the merged one aside when there was none before.
+Then put two entries by hand under `platforms.darwin` in `~/.orca/keybindings.json`, merged into the arrays already there; with no file yet, this is the whole one:
 
 ```json
-"worktree.navigateUp": ["Mod+ArrowUp", "Mod+Shift+ArrowUp"],
-"worktree.navigateDown": ["Mod+ArrowDown", "Mod+Shift+ArrowDown"]
+{
+  "version": 1,
+  "keybindings": {},
+  "platforms": {
+    "darwin": {
+      "worktree.navigateUp": ["Mod+ArrowUp", "Mod+Shift+ArrowUp"],
+      "worktree.navigateDown": ["Mod+ArrowDown", "Mod+Shift+ArrowDown"]
+    }
+  }
+}
 ```
 
 They put Orca's previous and next worktree on Cmd+Up and Cmd+Down, the chords that walk the agent list under Herdr, and keep Orca's own Cmd+Shift+Up and Cmd+Shift+Down (`PARITY.md`, "Orca (opt-in host)", the plain terminals row).
