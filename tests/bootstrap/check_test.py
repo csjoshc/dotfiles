@@ -73,9 +73,15 @@ def test_base_links_is_silent_on_a_linked_home(world: World) -> None:
     assert (result.returncode, result.stdout + result.stderr) == (0, "")
 
 
+def stub_has_model(world: World) -> None:
+    # local_llm.py dispatches on its first argument and is silent on success for both commands.
+    stub(world.bin / "python3", 'case "$2" in\n  has-model|check) exit 0 ;;\n  *) exit 1 ;;\nesac')
+
+
 def test_local_llm_accepts_mac_home_without_linux_alias(world: World) -> None:
     link = world.home / ".local/bin/qwen-38"
     link.symlink_to(REPO / "llm/local_llm.py")
+    stub_has_model(world)  # has-model passes first, so the mac alias branch below is reached
     result = world.run("local-llm")
     assert (result.returncode, result.stdout) == (0, ""), result.stderr
 
@@ -85,8 +91,13 @@ def test_local_llm_installed_needs_the_model_not_just_the_client_link(world: Wor
     link = world.home / ".local/bin/qwen-38"
     link.symlink_to(REPO / "llm/local_llm.py")
     assert world.run("local-llm-installed").returncode == 1
-    stub(world.bin / "python3", "exit 0")  # has-model: a host with the weights
+    stub_has_model(world)  # has-model: a host with the weights
     assert world.run("local-llm-installed").returncode == 0
+    link.unlink()  # weights present, link absent: still installed, but the check names the link
+    assert world.run("local-llm-installed").returncode == 0
+    result = world.run("local-llm")
+    want = f"WRONG    {link} does not link to {REPO}/llm/local_llm.py\n"
+    assert (result.returncode, result.stdout) == (1, want), result.stderr
 
 
 
