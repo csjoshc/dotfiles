@@ -7,7 +7,7 @@
 // the keyboard: a draw takes that block out of the page, and nothing in the page says where it was.
 
 import { forKey, forPointer } from "../state/derive.js";
-import { blockOf, caretAt } from "../lib/pick.js";
+import { blockOf, caretAt, cellRange } from "../lib/pick.js";
 import { textAt, vscodeLink } from "../state/file.js";
 import { el, on, watch } from "./dom.js";
 
@@ -36,6 +36,9 @@ const RULES = `
   font-size: var(--type-small); line-height: var(--line-tight); white-space: nowrap; text-decoration: none; }
 #av-edit-link:hover { border-color: var(--accent); }
 #av-edit-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The first block of an empty file: a place to click, since the doc renders no block. */
+#av-edit-first { margin: var(--space-4) 0; padding: var(--space-3); color: var(--dim);
+  border: 1px dashed var(--s1); border-radius: var(--radius-2); }
 @media (prefers-reduced-motion: reduce) {
   .av-doc [data-sourcepos] { transition: none; }
 }
@@ -46,6 +49,14 @@ const span = (lines) => {
   const [first, last = first] = lines.split("-").map(Number);
   return [first, last];
 };
+
+// The lines of a file's text, as the box counts them: a final LF starts none.
+const lineCount = (text) => (text === "" ? 0 : text.replace(/\n$/, "").split("\n").length);
+
+// The cell a pick names, and the offsets of its words in a row: null when the pick is no cell.
+const cellOf = (found) => found.cell ?? null;
+const range = (row, cell) => (cell === null ? null : cellRange(row, cell));
+const words = (row, cell) => (cell === null ? row : row.slice(cell.start, cell.end));
 
 export function mount(store, io) {
   const doc = io.document;
@@ -69,27 +80,39 @@ export function mount(store, io) {
   };
   // What a screen reader says after a block's own words. Never shown: each block refers to it.
   const hint = el("p", { id: "av-edit-hint", hidden: true, textContent: "Press Enter to edit this block." });
+  // An empty file renders no block, so Edit on offers the first one: a place on line 1, clicked
+  // or reached by Tab like any other block, that opens a box whose text is added before line 1.
+  const first = el("div", {
+    id: "av-edit-first",
+    "data-sourcepos": "1:1-1:1",
+    "data-av-chrome": "",
+    textContent: "This file is empty. Click here to write its first block.",
+  });
   doc.body.append(link, hint);
 
   // What `blockOf` answers for the chain of elements above `element` up to the doc's root: the
   // element a press there opens, with the lines of the file it is on; null when `element` is
   // outside the doc or no element of the chain has source lines. The open box stands in its
   // block's place, inside the list or the quote around that block: a place in the box is in none.
-  const pickAt = (element) => {
+  // `cells` false reads a table whole: a click names a cell to edit, while the Tab stops, the VS
+  // Code link and the saved tint belong to the table as one block, since every cell shares its
+  // row's line and a large table would otherwise be a Tab stop per cell.
+  const pickAt = (element, cells = true) => {
     if (element === null || !root.contains(element) || element.closest("#av-edit-box")) return null;
     const chain = [];
     for (let at = element; at !== root; at = at.parentElement) chain.push(at);
     const found = blockOf(
       chain.map((at) => ({ tag: at.localName, sourcepos: at.getAttribute("data-sourcepos") })),
+      cells,
     );
-    return found && { element: chain[found.index], lines: found.lines };
+    return found && { element: chain[found.index], lines: found.lines, cell: cellOf(found) };
   };
 
   // The blocks of the doc: the elements `blockOf` answers for their own chain, a list and a block
   // quote among them, as {element, lines}.
   const blocks = () =>
     [...root.querySelectorAll("[data-sourcepos]")]
-      .map((element) => ({ element, pick: pickAt(element) }))
+      .map((element) => ({ element, pick: pickAt(element, false) }))
       .filter(({ element, pick }) => pick !== null && pick.element === element)
       .map(({ element, pick }) => ({ element, lines: pick.lines }));
 
@@ -111,12 +134,12 @@ export function mount(store, io) {
   const hoveredBlock = () => {
     const over = root.querySelectorAll(":hover");
     const under = over[over.length - 1];
-    return under ? pickAt(under) : null;
+    return under ? pickAt(under, false) : null;
   };
 
   // `element` when it is a block of the doc — the keyboard rests on a block itself, not inside one.
   const pickFocus = (element) => {
-    const pick = pickAt(element);
+    const pick = pickAt(element, false);
     return pick && pick.element === element ? pick : null;
   };
 
@@ -249,10 +272,13 @@ export function mount(store, io) {
     });
     if (pick === null || (word !== "open" && word !== "move" && word !== "refuse")) return;
     event.preventDefault();
+    // A cell's words are the field's text, so the caret counts inside them.
+    const row = textAt(state, pick.lines);
+    const cell = range(row, pick.cell);
     // The clicked word is read before the box opens: the box then stands in the block's place, and
     // the click's point is on the box.
-    const caret = caretAt(clickedWord(event), textAt(state, pick.lines));
-    store.dispatch(store.actions.blockOpened(pick.lines));
+    const caret = caretAt(clickedWord(event), words(row, cell));
+    store.dispatch(store.actions.blockOpened(pick.lines, cell));
     // The box's field is in the page by the time dispatch returns, when this client's box draws it.
     const field = doc.querySelector("#av-edit-field");
     if (field === null) return;
@@ -297,7 +323,8 @@ export function mount(store, io) {
     });
     if (pick === null || (word !== "open" && word !== "move" && word !== "refuse")) return;
     event.preventDefault();
-    store.dispatch(store.actions.blockOpened(pick.lines));
+    const row = textAt(store.getState(), pick.lines);
+    store.dispatch(store.actions.blockOpened(pick.lines, range(row, pick.cell)));
     if (word === "refuse") doc.querySelector("#av-edit-field")?.focus();
   });
 
@@ -359,12 +386,30 @@ export function mount(store, io) {
   on(view, "scroll", endTint);
   on(doc, "click", endTint);
 
+  // An empty file has no block to click: Edit on offers a first one, out of the way of a box. A
+  // file of white space alone offers it after its last line, so the offer never replaces that text.
+  const offer = (state, editing) => {
+    const text = state.file.text ?? "";
+    const blank = editing && state.block === null && text.trim() === "";
+    if (!blank) {
+      first.remove();
+      return;
+    }
+    const line = lineCount(text) + 1;
+    first.setAttribute("data-sourcepos", `${line}:1-${line}:1`);
+    first.textContent = text === ""
+      ? "This file is empty. Click here to write its first block."
+      : "This file holds only white space. Click here to write a block.";
+    if (!first.isConnected) root.append(first);
+  };
+
   // Put on the doc what the state says. `redrawn` says the doc's own tree changed, which a draw of
   // the shell does: the element the link was shown from may be out of the page.
   const draw = (redrawn) => {
     const state = store.getState();
     const editing = state.mode.name === "edit";
     root.classList.toggle("can-edit", editing);
+    offer(state, editing);
     const all = blocks();
     // The notice's lines are the block to tint: the lines a save wrote, or the line the block after
     // removed lines now starts on.

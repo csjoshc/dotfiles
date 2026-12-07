@@ -391,6 +391,100 @@ def test_closing_a_box_leaves_the_blocks_tab_stops_alone(doc, page):
 
 
 
+# A table, its header on line 6 and its body row on line 8: the cell `one` is 8:2-8:6.
+TABLE = "---\ntitle: plan\n---\n# Plan\n\n| a | bb |\n| --- | --- |\n| one | two |\n"
+
+
+def test_table_cell_edit_isolated(doc, page, agent_writes, on_disk, wait_for_rev):
+    wait_for_rev(agent_writes(TABLE))
+    page("click", "#av-edit")
+    wait_for(lambda: page("get", "attr", "#av-edit", "aria-pressed")["value"] == "true", "Edit to turn on")
+
+    page("click", ".av-doc td[data-sourcepos='8:2-8:6']")
+    until(
+        page,
+        "document.querySelector('#av-edit-field')?.value === 'one'",
+        "the box's field to hold the cell's words alone",
+        seconds=30,
+    )
+    page("fill", "#av-edit-field", "first")
+    page("press", "Control+Enter")
+
+    wait_for(lambda: on_disk() != TABLE.encode(), "the save to reach the file")
+    wait_for_rev()
+    # Only the cell's words changed: the row keeps its spaces and pipes, and every other line is as it was.
+    assert on_disk() == TABLE.replace("| one | two |", "| first | two |").encode()
+
+
+def test_save_and_next_queue(doc, page, on_disk, wait_for_rev):
+    open_box(page, wait_for_rev, "6-7", OLD)
+    page("fill", "#av-edit-field", NEW)
+    # A second block is clicked while the first box holds changes: it is saved, then that block opens.
+    page("click", ".av-doc p[data-sourcepos^='9:']")
+
+    wait_for(lambda: on_disk() == SAVED, "the first box's save to reach the file")
+    wait_for_rev()
+    until(
+        page,
+        "document.querySelector('#av-edit-field')?.value === 'Then review the **beta** step.'",
+        "the queued block to open once the save landed",
+        seconds=30,
+    )
+    assert "line 9" in page("get", "text", "#av-edit-box .be-head")["text"]
+
+
+# A one-line save in place of the two lines above the queued block: it moves up one line.
+SHORT = "Ship the `gamma` step first."
+SAVED_SHORT = b"---\ntitle: plan\n---\n# Plan\n\nShip the `gamma` step first.\n\nThen review the **beta** step.\n"
+
+
+def test_save_and_next_follows_a_save_that_changes_the_line_count(doc, page, on_disk, wait_for_rev):
+    open_box(page, wait_for_rev, "6-7", OLD)
+    page("fill", "#av-edit-field", SHORT)
+    page("click", ".av-doc p[data-sourcepos^='9:']")
+
+    wait_for(lambda: on_disk() == SAVED_SHORT, "the shortened save to reach the file")
+    wait_for_rev()
+    # The click named line 9 of the text before the save; the block is line 8 after it.
+    until(
+        page,
+        "document.querySelector('#av-edit-field')?.value === 'Then review the **beta** step.'",
+        "the queued block to open on the text the save made",
+        seconds=30,
+    )
+    assert "line 8" in page("get", "text", "#av-edit-box .be-head")["text"]
+
+
+def test_first_block_after_white_space(doc, page, agent_writes, on_disk, wait_for_rev):
+    wait_for_rev(agent_writes(" \n\t\n"))
+    page("click", "#av-edit")
+    until(page, "document.querySelector('#av-edit-first') !== null", "the first block's place to show", seconds=30)
+
+    page("click", "#av-edit-first")
+    until(page, "document.querySelector('#av-edit-field') !== null", "the first box to open", seconds=30)
+    # The offer is the block after the white space: its box starts empty rather than replacing it.
+    assert page("get", "value", "#av-edit-field")["value"] == ""
+    page("fill", "#av-edit-field", "Block")
+    page("press", "Control+Enter")
+
+    wait_for(lambda: on_disk() == b" \n\t\nBlock\n", "the block to reach the file after its white space")
+    wait_for_rev()
+
+
+def test_first_block_in_empty_file(doc, page, agent_writes, on_disk, wait_for_rev):
+    wait_for_rev(agent_writes(""))
+    page("click", "#av-edit")
+    until(page, "document.querySelector('#av-edit-first') !== null", "the first block's place to show", seconds=30)
+
+    page("click", "#av-edit-first")
+    until(page, "document.querySelector('#av-edit-field') !== null", "the first box to open", seconds=30)
+    page("fill", "#av-edit-field", "# First\n\nA block.")
+    page("press", "Control+Enter")
+
+    wait_for(lambda: on_disk() == b"# First\n\nA block.\n", "the first block to reach the empty file")
+    wait_for_rev()
+
+
 def test_a_mark_is_right_after_a_draw_around_a_box(doc, page, agent_writes, wait_for_rev):
     wait_for_rev(agent_writes(listed(0, 0)))
     open_box(page, wait_for_rev, "7", ITEM)

@@ -105,6 +105,11 @@ def said(held):
     return {**held, "said": HELD}
 
 
+def queued(held, lines):
+    """A box that holds a change, with the block a click on another one queued behind its save."""
+    return {**held, "next": {"lines": lines, "cell": None}}
+
+
 STORED = box("2", "b", "B")
 
 # The table: a row is its name, the mode, the call, and its cell under each column in the order
@@ -114,9 +119,9 @@ TABLE = [
         "blockOpened on another block, Edit on",
         "edit",
         ["blockOpened", "5"],
-        [box("5", "e", "e"), box("5", "e", "e"), said(MINE)]
-        + [said(ASKED_OPEN), said(ASKED_FAILED), said(ASKED_STALE), said(ASKED_GONE)]
-        + [said(SAVING), said(FAILED), said(STALE), said(GONE)],
+        [box("5", "e", "e"), box("5", "e", "e"), queued(SAVING, "5")]
+        + [said(queued(ASKED_OPEN, "5")), said(queued(ASKED_FAILED, "5")), said(queued(ASKED_STALE, "5")), said(queued(ASKED_GONE, "5"))]
+        + [queued(SAVING, "5"), queued(SAVING, "5"), said(queued(STALE, "5")), said(queued(GONE, "5"))],
     ),
     ("blockOpened, Edit off", "none", ["blockOpened", "5"], [SAME] * 11),
     (
@@ -509,9 +514,7 @@ def test_opening_a_block_takes_its_lines_from_the_text_the_page_holds(run_node):
 
 
 @pytest.mark.slow
-def test_a_click_on_another_block_moves_a_clean_box_and_is_refused_by_one_that_holds_changes(run_node):
-    stale = state(box("3", "c", "C", "stale", disk="x"), text="a\nb\nx\nd\ne\n")
-    gone = state(box("3", "c", "C", "gone"), text="a\nb\nd\ne\n")
+def test_a_click_on_another_block_moves_a_clean_box_and_queues_behind_one_that_holds_changes(run_node):
     answers = run_node(
         BLOCK,
         [
@@ -519,25 +522,19 @@ def test_a_click_on_another_block_moves_a_clean_box_and_is_refused_by_one_that_h
             {"state": state(box("3", "c", "c")), "calls": [["blockOpened", "5"]]},
             # A draft typed back to the old text is no change: the box moves and says nothing there.
             {"state": state(box("3", "c", "C", said=HELD)), "calls": [["blockTyped", "c"], ["blockOpened", "1-2"]]},
-            # A box that holds a change stays on its block with its draft, and says why.
+            # A box that holds a change keeps its draft and queues the clicked block, saved now
+            # where Save can be asked; one that must be answered first queues it and says so.
             {"state": state(box("3", "c", "C")), "calls": [["blockOpened", "5"]]},
-            {"state": state(box("3", "c", "C", "asking", asked="open")), "calls": [["blockOpened", "5"]]},
             {"state": state(box("3", "c", "C", "failed", said=NOT_SAVED)), "calls": [["blockOpened", "5"]]},
-            {"state": stale, "calls": [["blockOpened", "5"]]},
-            {"state": gone, "calls": [["blockOpened", "4"]]},
-            # So does a box whose save is on its way.
             {"state": state(box("3", "c", "C", "saving")), "calls": [["blockOpened", "5"]]},
+            {"state": state(box("3", "c", "C", "asking", asked="open")), "calls": [["blockOpened", "5"]]},
+            {"state": state(box("3", "c", "C", "stale", disk="x"), text="a\nb\nx\nd\ne\n"), "calls": [["blockOpened", "5"]]},
+            {"state": state(box("3", "c", "C", "gone"), text="a\nb\nd\ne\n"), "calls": [["blockOpened", "4"]]},
         ],
     )
     assert [calls[-1]["block"] for calls in answers] == [
-        box("5", "e", "e"),
-        box("1-2", "a\nb", "a\nb"),
-        box("3", "c", "C", said=HELD),
-        box("3", "c", "C", "asking", asked="open", said=HELD),
-        box("3", "c", "C", "failed", said=HELD),
-        box("3", "c", "C", "stale", said=HELD, disk="x"),
-        box("3", "c", "C", "gone", said=HELD),
-        box("3", "c", "C", "saving", said=HELD),
+        box("5", "e", "e"), box("1-2", "a\nb", "a\nb"), queued(SAVING, "5"), queued(SAVING, "5"),
+        queued(SAVING, "5"), said(queued(ASKED_OPEN, "5")), said(queued(STALE, "5")), said(queued(GONE, "4")),
     ]
 
 
