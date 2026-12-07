@@ -66,10 +66,15 @@ def _fixtures(tree: ast.Module) -> dict[str, Fixture]:
 
 def _dynamic(node: ast.AST) -> list[str]:
     """Fixture names a `getfixturevalue("...")` call in `node` reaches without naming a param."""
-    return [hit.args[0].value for hit in ast.walk(node)
-            if isinstance(hit, ast.Call) and isinstance(hit.func, ast.Attribute)
-            and hit.func.attr == "getfixturevalue" and hit.args
-            and isinstance(hit.args[0], ast.Constant) and isinstance(hit.args[0].value, str)]
+    found: list[str] = []
+    for hit in ast.walk(node):
+        if isinstance(hit, ast.Call) and isinstance(hit.func, ast.Attribute) \
+                and hit.func.attr == "getfixturevalue":
+            named = [keyword.value for keyword in hit.keywords if keyword.arg == "argname"]
+            for value in [*hit.args[:1], *named]:
+                if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                    found.append(value.value)
+    return found
 
 
 def _usefixtures(*nodes: ast.AST) -> list[str]:
@@ -249,6 +254,12 @@ def test_a_new_file_reaching_a_server_implicitly_would_be_solo(tmp_path: Path):
     # The same reach made directly in the test body.
     (av / "dynamic_test_test.py").write_text(
         "def test_uses_it_directly(request):\n    request.getfixturevalue('wrapped')\n")
+    # The keyword form of the same reach, in a fixture and in a test body.
+    (av / "keyword_fixture_test.py").write_text(
+        "import pytest\n\n\n@pytest.fixture()\ndef page_at(request):\n"
+        "    return request.getfixturevalue(argname='wrapped')\n\n\ndef test_uses_page_at(page_at):\n    pass\n")
+    (av / "keyword_test_test.py").write_text(
+        "def test_uses_it_directly(request):\n    request.getfixturevalue(argname='wrapped')\n")
     # An autouse fixture runs for a test that names nothing.
     (av / "autouse_test.py").write_text(
         "import pytest\n\n\n@pytest.fixture(autouse=True)\ndef guard(wrapped):\n    pass\n\n\n"
@@ -259,4 +270,5 @@ def test_a_new_file_reaching_a_server_implicitly_would_be_solo(tmp_path: Path):
     (av / "plain_test.py").write_text("def test_plain():\n    pass\n")
     assert server_starting(tmp_path) == {
         "tests/av/dynamic_fixture_test.py", "tests/av/dynamic_test_test.py",
+        "tests/av/keyword_fixture_test.py", "tests/av/keyword_test_test.py",
         "tests/av/autouse_test.py", "tests/av/marked_test.py"}
