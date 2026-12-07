@@ -34,7 +34,7 @@ const alerted = (...alerts) => ({ alerts, alert: alerts.at(-1)?.said ?? "" });
 describe("the state of the page", () => {
   it("starts with nothing loaded and the bar on the whole note", () => {
     assert.deepEqual(initial(), {
-      thoughts: [], rev: "", gen: 0, drawn: 0, setup: null, said: "", agentConnected: null,
+      thoughts: [], rev: "", gen: 0, drawn: 0, setup: null, said: "", unreadKind: "", agentConnected: null,
       target: { kind: "note" }, drafts: [], sending: false, alert: "", alerts: [], status: "", saidAt: 0, undo: null, lit: null, shown: [], fresh: [],
     });
   });

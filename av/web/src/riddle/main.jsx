@@ -71,7 +71,7 @@ export function reading({ store, api }) {
     // Said while the page has no thoughts: ones a live event or a turn brought were read, and stay
     // as they are shown.
     const said = answer.said ?? words.unread();
-    if (!taken && store.get().gen === 0 && store.get().said !== said) store.send({ type: "unread", said });
+    if (!taken && store.get().gen === 0 && store.get().said !== said) store.send({ type: "unread", said, kind: answer.kind });
     if (heard) read();
     else if (waited < WAITS.length) timer = setTimeout(read, WAITS[waited++]);
   };
@@ -101,11 +101,11 @@ export function hearing(page, shell = document) {
     if (fit) page.store.send({ type: "thoughts", thoughts, rev });
     return fit;
   });
-  hear("av:doc", ({ thoughts, thoughtsRev, said }) => {
+  hear("av:doc", ({ thoughts, thoughtsRev, said, kind }) => {
     // A re-render may come with no thoughts, or with null and why they could not be read. The text
     // was drawn again whatever came with it, so the views are told though its thoughts are left out.
     const fit = thoughts === undefined || thoughts === null || areThoughts(thoughts);
-    page.store.send({ type: "doc", thoughts: fit ? thoughts : undefined, thoughtsRev, said });
+    page.store.send({ type: "doc", thoughts: fit ? thoughts : undefined, thoughtsRev, said, kind });
     return fit;
   });
   hear("av:thread", ({ agentConnected }) => {

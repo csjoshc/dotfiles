@@ -3,6 +3,7 @@ Send. The other views are not drawn here, so what they would do is sent to the p
 a turn filed is read from the note's thoughts file."""
 
 import json
+import urllib.request
 
 import pytest
 from journey_support import held as sent_said
@@ -395,6 +396,39 @@ def test_the_bar_is_made_of_the_shared_controls(riddle):
         ["alert", UNANSWERED], ["status", "A status"],
     ]
 
+
+
+def test_foreign_and_newer_offer_download_and_start_fresh(riddle):
+    opened(riddle)
+    # Something in the file before it is refused, and a draft that is the page's, not the file's.
+    riddle.say({"text": "A thought filed before the file was refused."})
+    add(riddle, "A draft that must survive")
+    assert riddle.stored()["thoughts"]
+
+    for kind, refused in (
+        ("foreign", "{not json\n"),
+        ("newer", json.dumps({"version": 2, "thoughts": []}) + "\n"),
+    ):
+        riddle.kept.write_text(refused)
+        # The live path, as the page is open: the shell hands on a doc event whose thoughts could not
+        # be read, with the refusal's kind. No reload. (The server's event is tested where it is made.)
+        detail = {"thoughts": None, "said": f"{riddle.kept.name} could not be read", "kind": kind}
+        riddle.js(f"document.dispatchEvent(new CustomEvent('av:doc', {{detail: {json.dumps(detail)}}})), true")
+        riddle.wait(f'riddlePage.store.get().unreadKind === "{kind}"', f"the {kind} refusal to reach the open page")
+
+        # The bar offers the refused file as a download, and it serves the file as it is.
+        assert one(riddle, '#rd-bar a[download]', 'part.getAttribute("href")').endswith("/thoughts-file")
+        with urllib.request.urlopen(f"{riddle.url.rstrip('/')}/thoughts-file", timeout=5) as answer:
+            assert answer.read().decode() == refused
+        # Start fresh sets the refused file aside, and the draft the page held is still there.
+        riddle.js('([...document.querySelectorAll("#rd-bar button")].find((button) => button.textContent === "Start fresh")).click(), true')
+        riddle.wait('riddlePage.store.get().unreadKind === ""', "the fresh file to be taken")
+
+        backups = list(riddle.note.parent.glob("*.riddle.json.*.backup"))
+        # By time: two backups of one second are told apart by a suffix, which sorts before the first.
+        assert backups and max(backups, key=lambda one: one.stat().st_mtime_ns).read_text() == refused
+        assert riddle.stored() == {"version": 1, "thoughts": []}
+        assert listed(riddle) == ["Chat A draft that must survive"]
 
 
 def test_a_draft_and_a_text_kept_over_avs_cap_do_not_come_back_whole(riddle):

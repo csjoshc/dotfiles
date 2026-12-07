@@ -118,6 +118,8 @@ class Spec:
     page: str = ""
     rest: str = ""
     query: dict[str, str] = field(default_factory=dict)
+    # A World method run before the valid request: the state it needs first (a refused thoughts file).
+    before: str = ""
     body: dict[str, Any] | None = None
     writes: bool = False
     others: dict[str, int] = field(default_factory=dict)
@@ -153,7 +155,11 @@ SPECS: dict[str, Spec] = {
     # An agent's answer on a note's thoughts: it names the note by its path, and the server is the one writer.
     "api POST /api/thought": Spec(
         body={"path": "@noted", "act": "resolve", "thought": 1}, writes=True, said=("answer",),
-        also=({"act": "say", "thought": None, "answer": {"text": "At the tail."}},),
+        also=(
+            {"act": "say", "thought": None, "answer": {"text": "At the tail."}},
+            {"act": "say-many", "thought": None, "answers": [{"text": "At the tail."}]},
+            {"act": "check", "thought": None, "answers": [{"text": "At the tail."}]},
+        ),
     ),
     "api GET /api/agents": Spec(query={"block": "b1"}, free=("block",)),
     "api GET /api/pending": Spec(query={"path": "@plan"}),
@@ -199,6 +205,8 @@ SPECS: dict[str, Spec] = {
     ),
     "shell POST /thought": Spec("note", body={"id": 1, "act": "resolve"}, writes=True, said=("id", "act"), others=_NOT_A_DOC),
     "shell POST /turn": Spec("note", body={"calls": [_CALL]}, writes=True, others=_NOT_A_DOC),
+    # The file is refused first: a start-fresh of one that can be read is refused by design.
+    "shell POST /start-fresh": Spec("note", before="refused_note", writes=True, others=_NOT_A_DOC),
     "shell POST /request": Spec(
         "doc", body={"kind": "chat", "text": "Tighten it."}, writes=True,
         also=(_ANSWER, {"requests": [{"kind": "chat", "text": "One of a turn."}]}),

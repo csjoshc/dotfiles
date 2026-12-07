@@ -340,22 +340,27 @@ def _answered(
     raise checks.Refused(f"no waiting request {request}")
 
 
-def _said(answer: Any, takes: tuple[str, ...], request: Any, stamp: dict[str, Any]) -> dict[str, Any]:
+def _said(answer: Any, takes: tuple[str, ...], request: Any, stamp: dict[str, Any]) -> tuple[dict[str, Any], str]:
     """riddle's message of an answer: its text, `stamp`, the request it answers ("" is none), and its
-    sketch as stored.
+    sketch as stored; and the text that stood before its quote, as a thought keeps it ("" is none).
 
     First the whole answer is checked for what cannot be written, down to a quote the act will
-    not use. So no sentence below names a key that cannot be written.
+    not use. So no sentence below names a key that cannot be written. `lines` and `prefix` are
+    where a quote stands and what stood before it, the same as a call's; each is checked when it
+    is there, and both are kept with the thought, not the message.
     """
     _writable(answer, "an answer")
     checks.keys(answer, "an answer", ("text",), takes)
     text = checks.text(answer["text"], "an answer's text", kinds.TEXT_CAP)
+    if "lines" in answer:
+        _lines(answer["lines"], "an answer")
+    prefix = _prefix(answer["prefix"], "an answer's prefix") if "prefix" in answer else ""
     message: dict[str, Any] = {"by": "riddle", "text": text, **stamp}
     if request != "":
         message["request"] = _request(request)
     if "sketch" in answer:
         message["sketch"] = _sketch(answer["sketch"])
-    return message
+    return message, prefix
 
 
 def _retire(thoughts: list[dict[str, Any]], resolved: list[int] | None = None) -> None:
@@ -392,10 +397,12 @@ def say(
     `resolved` collects the ids of the thoughts the new one retires, when it is given.
     """
     data = kept(data)
-    message = _said(answer, ("quote", "sketch"), request, _new_stamp(stamp))
+    message, prefix = _said(answer, ("quote", "lines", "prefix", "sketch"), request, _new_stamp(stamp))
     quote = answer.get("quote")
     if quote is not None:
         checks.text(quote, "an answer's quote", LONGEST_QUOTE)
+    if quote is None and prefix:
+        raise checks.Refused("an answer on the whole note takes no prefix")
     if request != "":
         thought, _, waited = _answered(data["thoughts"], request)
         # A wait cleared by reconciliation leaves the owner message; a later answer does not reopen
@@ -406,9 +413,32 @@ def say(
     elif found is None:
         raise checks.Refused("the quote is not in the note: copy the words from the note")
     else:
-        thought = _opened(data, found.words, found.lines, message)
+        thought = _opened(data, found.words, found.lines, message, prefix)
         _retire(data["thoughts"], resolved)
     return data, thought["id"]
+
+
+def preview(
+    data: Any, answers: list[Any], founds: list[anchor.Found | None], stamp: Stamp = Stamp(), request: str = ""
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """What `say` would make of each answer of a batch, checked as it checks them, and nothing kept.
+
+    Answers the data the accepted answers would make, and one result for each answer in order:
+    {"ok": True, "thought": id} or {"ok": False, "kind", "said"}. A refused answer changes nothing
+    of its own, and the answers after it are still checked. The `data` handed in is left as it was:
+    each answer works on what the one before it accepted, and a refusal keeps the one before it.
+    `request`, when given, is the first answer's, as a `say` names one beside its answer.
+    """
+    data, owed = kept(data), []
+    for index, (answer, found) in enumerate(zip(answers, founds, strict=True)):
+        asked = request if index == 0 and request else (answer.get("request", "") if isinstance(answer, dict) else "")
+        try:
+            data, number = say(data, answer, found, asked, stamp=stamp)
+        except checks.Refused as refusal:
+            owed.append({"ok": False, "kind": refusal.kind, "said": str(refusal)})
+            continue
+        owed.append({"ok": True, "thought": number})
+    return data, owed
 
 
 def reply(
@@ -420,7 +450,7 @@ def reply(
     there is refused as it is for `say`, so an answer sent twice is stored once.
     """
     data = kept(data)
-    message = _said(answer, ("sketch",), request, _new_stamp(stamp))
+    message, _ = _said(answer, ("sketch",), request, _new_stamp(stamp))
     thought = _there(data, thought_id)
     if request != "":
         _answered([thought], request)
@@ -438,12 +468,12 @@ def none(data: Any, request: Any) -> dict[str, Any]:
     return data
 
 
-def _prefix(value: Any) -> str:
-    """The text that stood before a call's quote, as a thought keeps it: at most LONGEST_PREFIX
+def _prefix(value: Any, what: str = "a call's prefix") -> str:
+    """The text that stood before a quote, as a thought keeps it: at most LONGEST_PREFIX
     characters. One of white space alone says nothing of where the quote stands, and is ""."""
     if value is None or (isinstance(value, str) and not value.strip()):
         return ""
-    return checks.text(value, "a call's prefix", LONGEST_PREFIX)
+    return checks.text(value, what, LONGEST_PREFIX)
 
 
 def _asked(call: Any, stamp: dict[str, Any]) -> tuple[dict[str, Any], str | None, str, int | None, str]:

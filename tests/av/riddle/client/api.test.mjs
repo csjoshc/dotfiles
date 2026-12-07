@@ -37,6 +37,14 @@ describe("the page's requests", () => {
     ]);
   });
 
+  it("names the refused thoughts file and starts fresh with a POST", async () => {
+    const { asked, fetch } = standIn(200, JSON.stringify({ ok: true, thoughts: [], rev: "r1", backup: "a.riddle.json.20260101T000000Z.backup" }));
+    const page = api(BASE, fetch);
+    assert.equal(page.thoughtsFileUrl(), "/p/abc.def/thoughts-file");
+    assert.deepEqual(await page.startFresh(), { ok: true, thoughts: [], rev: "r1", backup: "a.riddle.json.20260101T000000Z.backup" });
+    assert.deepEqual(asked, [{ address: "/p/abc.def/start-fresh", method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }]);
+  });
+
   it("answers a refusal as the server sent it", async () => {
     const refusal = { ok: false, kind: "stale", said: "plan.md: the thoughts changed" };
     assert.deepEqual(await api(BASE, standIn(200, JSON.stringify(refusal)).fetch).press(1, "dismiss"), refusal);

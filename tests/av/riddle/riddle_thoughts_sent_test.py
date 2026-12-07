@@ -102,8 +102,6 @@ ANSWERS = [
     ("an answer that is nothing", None, "an answer must be an object"),
     ("no text", {"sketch": chart()}, "an answer needs text"),
     ("a key av does not know", {"text": "Look.", "colour": "red"}, "an answer does not take colour"),
-    # Only a call of the owner's names the text before its quote: of riddle's quote the first place is taken.
-    ("the text before a quote", {"text": "Look.", "prefix": "In the beta, "}, "an answer does not take prefix"),
     ("a text that is a number", {"text": 5}, "an answer's text must be text"),
     ("a text that is nothing", {"text": None}, "an answer's text must be text"),
     ("an empty text", {"text": ""}, "an answer's text must be text"),
@@ -179,6 +177,18 @@ def test_a_reply_takes_no_quote():
     said = file(thought(1, None, "", "open", riddles("First.")))
     answer = {"text": "More.", "quote": "p50 latency"}
     assert refusal(thoughts.reply, said, 1, answer) == "an answer does not take quote"
+
+
+def test_a_say_takes_the_lines_and_the_text_before_its_quote():
+    said = file(thought(1, None, "", "open", riddles("First.")))
+    # Both are checked when they are there, used or not, as a call's are.
+    assert refusal(thoughts.say, said, {"text": "Look.", "lines": 8}, None) == "an answer's lines must be like 12 or 12-14, or empty"
+    assert refusal(thoughts.say, said, {"text": "Look.", "prefix": 8}, None) == "an answer's prefix must be text"
+    assert refusal(thoughts.say, said, {"text": "Look.", "prefix": "In the beta, "}, None) == (
+        "an answer on the whole note takes no prefix"
+    )
+    # A reply names no place of its own: its thought has one.
+    assert refusal(thoughts.reply, said, 1, {"text": "Look.", "prefix": "In the beta, "}) == "an answer does not take prefix"
 
 
 

@@ -15,6 +15,7 @@ import unicodedata
 import weakref
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -121,6 +122,43 @@ def _folder_lock(folder: Path, mine: _Folder) -> Iterator[None]:
 def path(note: Path) -> Path:
     """`plan.md` has `plan.md.riddle.json` beside it: the whole name, so `plan.txt` has a file of its own."""
     return note.with_name(f"{note.name}.riddle.json")
+
+
+@contextmanager
+def locked(note: Path) -> Iterator[None]:
+    """The note's lock and its folder's, held together as a write holds them.
+
+    A caller that reads the thoughts file and replaces it as one step needs both: the first keeps
+    this process's threads apart, the second every other process. Both are reentrant here, so a
+    `write` inside is a nested write, not a deadlock.
+    """
+    file = path(note)
+    lock, folder = _locks(file)
+    with lock, _folder_lock(file.parent, folder):
+        yield
+
+
+def set_aside(note: Path) -> Path | None:
+    """Move the thoughts file beside itself under a backup name, and answer that path, or None.
+
+    The backup keeps the whole name and a UTC time, so a second one of the same second is told
+    apart. It is done under `locked`, so no other process writes or makes a backup meanwhile: the
+    name is chosen and taken in one step.
+    """
+    file = path(note)
+    with locked(note):
+        try:
+            file.stat()
+        except FileNotFoundError:
+            return None
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        backup = file.with_name(f"{file.name}.{stamp}.backup")
+        number = 1
+        while backup.exists():
+            backup = file.with_name(f"{file.name}.{stamp}-{number}.backup")
+            number += 1
+        os.replace(file, backup)
+        return backup
 
 
 def _foreign(file: Path, why: object) -> checks.Refused:

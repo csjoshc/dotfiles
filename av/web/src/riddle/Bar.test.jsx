@@ -380,6 +380,62 @@ describe("the bar's two lines of words", () => {
   });
 });
 
+describe("a thoughts file the page cannot read", () => {
+  const BACKUP = "search.md.riddle.json.20260101T000000Z.backup";
+
+  it.each([
+    ["foreign", "was not written by av"],
+    ["newer", "written by a newer av"],
+  ])("offers the download of a %s file and a start-fresh that keeps it as a backup", async (kind, says) => {
+    const { store, api, user, getByRole, getByText } = bar({
+      state: { unreadKind: kind, said: "The file was refused." },
+      api: { startFresh: { ok: true, thoughts: [], rev: "r1", backup: BACKUP } },
+    });
+
+    const download = getByRole("link", { name: "Download the thoughts file" });
+    expect(download).toHaveAttribute("href", "/p/test/thoughts-file");
+    expect(download).toHaveAttribute("download");
+    expect(getByText(new RegExp(says))).toBeVisible();
+
+    await user.click(getByRole("button", { name: "Start fresh" }));
+
+    expect(api.startFresh).toHaveBeenCalledTimes(1);
+    expect(store.get().unreadKind).toBe("");
+    expect(store.get().thoughts).toEqual([]);
+    expect(getByRole("status")).toHaveTextContent(`Started fresh. The old file is kept as ${BACKUP}.`);
+  });
+
+  it("offers nothing for a refusal that is no file's, or a read that failed", () => {
+    const { queryByRole, queryByText } = bar({ state: { unreadKind: "", said: "No answer came." } });
+
+    expect(queryByRole("link", { name: "Download the thoughts file" })).toBeNull();
+    expect(queryByText("Start fresh")).toBeNull();
+  });
+});
+
+describe("a refused turn", () => {
+  it("names the draft the server's sentence is about, in the alert and on its row", async () => {
+    const said = "launch.md: no thought 1";
+    const { user, getByRole, send } = bar({
+      state: { thoughts: [thought()], drafts: [reply(1, "And then?", 1)] },
+      api: { turn: { ok: false, kind: "invalid", said } },
+    });
+    await user.click(send());
+
+    expect(getByRole("alert")).toHaveTextContent(`And then?: ${said}`);
+    expect(document.querySelector(".rd-bar-refused")).toHaveTextContent(said);
+  });
+
+  it("says the sentence alone when it names no draft", async () => {
+    const said = "a turn must list one call or more";
+    const { user, getByRole, send } = bar({ state: { drafts: [draft(1)] }, api: { turn: { ok: false, kind: "invalid", said } } });
+    await user.click(send());
+
+    expect(getByRole("alert")).toHaveTextContent(said);
+    expect(document.querySelector(".rd-bar-refused")).toBeNull();
+  });
+});
+
 describe("the look of the bar", () => {
   it("is made of av's own button, field and line of words, with Send its one primary action", () => {
     const { container, field, send, getAllByRole, getByRole } = bar({ state: { target: PASSAGE, drafts: [draft(1)], alert: "No answer came.", status: "Copied." } });

@@ -60,6 +60,10 @@ export function api(base, fetch) {
     thoughts: () => ask(fetch, `${base}/thoughts`),
     turn: (calls) => ask(fetch, `${base}/turn`, { calls }),
     press: (id, act) => ask(fetch, `${base}/thought`, { id, act }),
+    // The refused thoughts file as it is, for the owner to keep: a read, of no thought.
+    thoughtsFileUrl: () => `${base}/thoughts-file`,
+    // Sets the refused file aside as a backup and writes an empty one in its place.
+    startFresh: () => ask(fetch, `${base}/start-fresh`, {}),
     exported: async (withThoughts) => {
       try {
         const answer = await fetch(`${base}/export?thoughts=${withThoughts ? 1 : 0}`, limited());
@@ -96,5 +100,5 @@ export function inTurn(api, now) {
     last = asked.then(() => undefined, () => undefined);
     return asked;
   };
-  return { ...api, thoughts: queued(api.thoughts), turn: queued(api.turn), press: queued(api.press) };
+  return { ...api, thoughts: queued(api.thoughts), turn: queued(api.turn), press: queued(api.press), startFresh: queued(api.startFresh) };
 }

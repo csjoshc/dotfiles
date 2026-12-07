@@ -536,10 +536,11 @@ def cmd_pending(args: argparse.Namespace) -> None:
         print(json.dumps(req))
 
 
-def thought_answer(source: str, svg: str | None) -> dict:
+def thought_answer(source: str, svg: str | None, lines: str | None = None, prefix: str | None = None) -> dict:
     """The answer `av thought` posts: the JSON object in the file `source`, or on standard input for `-`.
     The text of the file `svg` becomes its sketch, a drawing; an answer has one sketch, so one that has
-    its own is the caller's mistake."""
+    its own is the caller's mistake. `lines` and `prefix` place its quote, when given: the lines a block
+    names, and the text that stood before it."""
     try:
         answer = json.loads(sys.stdin.read() if source == "-" else Path(source).read_text())
         drawing = None if svg is None else Path(svg).read_text()
@@ -551,24 +552,44 @@ def thought_answer(source: str, svg: str | None) -> dict:
         if "sketch" in answer:
             die("the answer has a sketch already, and --svg would be a second one")
         answer["sketch"] = {"kind": "drawing", "svg": drawing}
+    if lines is not None:
+        answer["lines"] = lines
+    if prefix is not None:
+        answer["prefix"] = prefix
     return answer
 
 
+def said_result(number: int, result: dict, check: bool) -> bool:
+    """One line of a batch's answer: what became of it. False when it was refused."""
+    if result.get("ok"):
+        print(f"{number}: {'would store in' if check else 'stored in'} thought {result.get('thought')}")
+        return True
+    print(f"{number}: av: {result.get('said')}", file=sys.stderr)
+    return False
+
+
 def cmd_thought(args: argparse.Namespace) -> None:
-    """`av thought`: one act on a riddle note's thoughts, posted to the server, which alone writes them."""
+    """`av thought`: one act on a riddle note's thoughts, posted to the server, which alone writes them.
+    With `--check` on say, the answer is validated and rendered, and nothing is filed."""
     body: dict = {"path": str(Path(args.note).resolve()), "act": args.act}
     if args.act in ("reply", "resolve"):
         body["thought"] = args.thought
     if args.act in ("say", "reply"):
-        body["answer"] = thought_answer(args.answer, args.svg)
+        body["answer"] = thought_answer(args.answer, args.svg, getattr(args, "lines", None), getattr(args, "prefix", None))
     if getattr(args, "request", None) is not None:
         body["request"] = args.request
+    if getattr(args, "check", False):
+        # The answer is checked as it would be sent, with the request a say names beside it.
+        body = {"path": body["path"], "act": "check", "answers": [body["answer"]], **({"request": body["request"]} if "request" in body else {})}
     ensure()
     answered = checked(api_post("/api/thought", body))
     if not answered.get("ok"):
         die(answered["said"])  # a refusal: nothing was written, and its sentence says why
     if args.act == "show":
         print(json.dumps(answered))
+    elif body["act"] == "check":
+        if not said_result(1, answered["results"][0], check=True):
+            raise SystemExit(1)
     elif answered.get("already"):
         print("already stored")
     else:
@@ -577,6 +598,52 @@ def cmd_thought(args: argparse.Namespace) -> None:
         if answered.get("resolved"):
             line += f"; resolved {', '.join(map(str, answered['resolved']))}"
         print(line)
+
+
+def answer_line(number: int, line: str) -> tuple[int, dict | None, str]:
+    """One JSONL line as (its number, the answer, why not). A batch holds answer objects, so a
+    scalar line is no answer, as one that is no JSON is none."""
+    try:
+        answer = json.loads(line)
+    except ValueError as e:
+        return number, None, f"the answer is not JSON: {e}"
+    if not isinstance(answer, dict):
+        return number, None, "the answer must be a JSON object"
+    return number, answer, ""
+
+
+def cmd_thought_many(args: argparse.Namespace) -> None:
+    """`av thought say-many`: a batch of answers, one JSONL line each, filed in one call.
+
+    Lines that are not JSON are answered here, one by one; the rest are sent together, and each is
+    answered with what became of it. `--check` validates and renders them instead of filing them.
+    """
+    try:
+        text = sys.stdin.read() if args.answers == "-" else Path(args.answers).read_text()
+    except OSError as e:
+        die(f"the answers cannot be read: {e}")
+    entries: list[tuple[int, dict | None, str]] = []
+    for number, line in enumerate(text.splitlines(), 1):
+        if line.strip():
+            entries.append(answer_line(number, line))
+    sent = [answer for _, answer, wrong in entries if not wrong]
+    if not sent:
+        for number, _, wrong in entries:
+            print(f"{number}: av: {wrong}", file=sys.stderr)
+        raise SystemExit(1)
+    ensure()
+    act = "check" if args.check else "say-many"
+    answered = checked(api_post("/api/thought", {"path": str(Path(args.note).resolve()), "act": act, "answers": sent}, timeout=60))
+    results = iter(answered.get("results") or [])
+    ok = True
+    for number, _, wrong in entries:
+        if wrong:
+            print(f"{number}: av: {wrong}", file=sys.stderr)
+            ok = False
+        else:
+            ok = said_result(number, next(results, {"ok": False, "said": "no answer came for this line"}), args.check) and ok
+    if not ok:
+        raise SystemExit(1)
 
 
 def cmd_threads(args: argparse.Namespace) -> None:
@@ -1226,9 +1293,18 @@ def main() -> None:
         if act in ("say", "reply"):
             one.add_argument("answer", metavar="answer.json", help="a file of the answer as JSON, or - for standard input")
             one.add_argument("--svg", metavar="file", help="a drawing, which becomes the answer's sketch")
+            one.add_argument("--lines", metavar="N", help="the lines the quote is on, as 12 or 12-14")
+            one.add_argument("--prefix", metavar="text", help="the text that stood before the quote")
+        if act == "say":
+            one.add_argument("--check", action="store_true", help="validate and render the answer without filing it")
         if act in ("say", "reply", "none"):
             one.add_argument("--request", metavar="id", required=act == "none")
         one.set_defaults(fn=cmd_thought)
+    many = tsub.add_parser("say-many", help="file a batch of answers, one JSONL line each, in one call")
+    many.add_argument("note")
+    many.add_argument("answers", nargs="?", default="-", metavar="answers.jsonl", help="a file of answers as JSON lines, or - (default) for standard input")
+    many.add_argument("--check", action="store_true", help="validate and render the answers without filing them")
+    many.set_defaults(fn=cmd_thought_many)
 
     hook = sub.add_parser("hook")
     hsub = hook.add_subparsers(dest="kind", required=True)

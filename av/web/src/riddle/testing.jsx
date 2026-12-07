@@ -37,6 +37,8 @@ function standIn(given = {}) {
     press: asked(given.press),
     exported: asked(given.exported),
     exportUrl: vi.fn(given.exportUrl ?? real.exportUrl),
+    thoughtsFileUrl: vi.fn(given.thoughtsFileUrl ?? real.thoughtsFileUrl),
+    startFresh: asked(given.startFresh),
     drawingUrl: vi.fn(given.drawingUrl ?? real.drawingUrl),
   };
 }

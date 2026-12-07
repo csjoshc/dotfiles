@@ -29,7 +29,7 @@ class Server:
         self.posted: list[tuple[str, dict[str, Any]]] = []
         self.answer: dict[str, Any] = {"ok": True, "thoughts": [], "rev": "", "thought": 1}
 
-    def post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+    def post(self, path: str, body: dict[str, Any], timeout: float = 5) -> dict[str, Any]:
         self.posted.append((path, body))
         return self.answer
 
@@ -84,6 +84,51 @@ def test_say_posts_the_answer_with_its_drawing_and_request(server, tmp_path, mon
         status, out, err = thought(monkeypatch, capsys, "say", "launch.md", unread)
         assert (status, out) == (1, "") and err.startswith("av: the answer ") and len(err.splitlines()) == 1
     assert len(server.posted) == 2
+
+
+@pytest.mark.pure
+def test_say_many_jsonl_batch(server, monkeypatch, capsys):
+    note = str(Path("launch.md").resolve())
+    one = {"text": "Faster at the middle?", "quote": SHOWN}
+    two = {"text": "And the tail?"}
+    lines = "\n".join([json.dumps(one), "", "{not json", json.dumps(two)])
+    server.answer = {
+        "ok": True, "thoughts": [], "rev": "r1",
+        "results": [{"ok": True, "thought": 3}, {"ok": False, "kind": "invalid", "said": "launch.md: no thought 9"}],
+    }
+
+    status, out, err = thought(monkeypatch, capsys, "say-many", "launch.md", stdin=lines)
+
+    # One call holds every line that is JSON, in order; the bad ones answer alone.
+    assert server.posted == [("/api/thought", {"path": note, "act": "say-many", "answers": [one, two]})]
+    assert status == 1
+    assert out.splitlines() == ["1: stored in thought 3"]
+    assert err.splitlines()[0].startswith("3: av: the answer is not JSON: ")
+    assert err.splitlines()[1] == "4: av: launch.md: no thought 9"
+
+    # --check validates and renders the same lines, and files nothing.
+    server.posted.clear()
+    server.answer = {"ok": True, "thoughts": [], "rev": "r1", "results": [{"ok": True, "thought": 3}]}
+    assert thought(monkeypatch, capsys, "say-many", "launch.md", "--check", stdin=json.dumps(two)) == (
+        0, "1: would store in thought 3\n", "",
+    )
+    assert server.posted == [("/api/thought", {"path": note, "act": "check", "answers": [two]})]
+
+    # say takes the lines, the prefix and the request, and checks one answer the same way.
+    server.posted.clear()
+    server.answer = {"ok": True, "thoughts": [], "rev": "r1", "results": [{"ok": True, "thought": 2}]}
+    assert thought(monkeypatch, capsys, "say", "launch.md", "answer.json", "--lines", "8-9", "--prefix", "The new search is ", "--request", "r1", "--check")[0] == 0
+    [_, body] = server.posted[0]
+    assert body == {
+        "path": note, "act": "check", "request": "r1",
+        "answers": [{"text": ASKS, "quote": SHOWN, "lines": "8-9", "prefix": "The new search is "}],
+    }
+
+    # A check that refuses renders the refusal, files nothing, and exits 1.
+    server.posted.clear()
+    server.answer = {"ok": True, "thoughts": [], "rev": "r1", "results": [{"ok": False, "kind": "invalid", "said": "launch.md: no thought 9"}]}
+    assert thought(monkeypatch, capsys, "say", "launch.md", "answer.json", "--check") == (1, "", "1: av: launch.md: no thought 9\n")
+    assert len(server.posted) == 1
 
 
 @pytest.mark.pure

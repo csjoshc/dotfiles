@@ -96,4 +96,13 @@ describe("what the status line says", () => {
     const unread = after(held, { type: "unread", said: "The thoughts could not be read." });
     assert.deepEqual(unread, { ...initial(), ...held, said: "The thoughts could not be read." });
   });
+
+  it("keeps the refusal's kind, so a foreign or newer file offers a way out, and clears it with the next thoughts", () => {
+    const held = { thoughts: [thought(1)], rev: "r1" };
+    assert.equal(after(held, { type: "unread", said: "Refused.", kind: "foreign" }).unreadKind, "foreign");
+    assert.equal(after(held, { type: "unread", said: "Refused.", kind: "newer" }).unreadKind, "newer");
+    assert.equal(after(held, { type: "unread", said: "No answer came." }).unreadKind, "");
+    const refused = { ...held, unreadKind: "foreign" };
+    assert.equal(after(refused, { type: "thoughts", thoughts: [thought(2)], rev: "r2" }).unreadKind, "");
+  });
 });
