@@ -1,6 +1,15 @@
 """Live smoke of av's ACP client against plain `opencode acp`, and the proof the ACP session id is the
 TUI's resume id: a session started over ACP shows in the project's `session list`, and `run --session`
-continues it. Run by tests/live.sh; it spends a few tokens and needs the user's opencode login."""
+continues it. Run by tests/live.sh; it spends a few tokens and needs the user's opencode login.
+
+Scheduled re-runs go through longrun, from this checkout:
+
+    lib/tools/longrun.sh start av-live -- tests/live.sh tests/av/live
+
+On a shared 4 GiB host add `--serial ubuntu-heavy:1` (UBUNTU.md), as the Pi queues do. Run this module
+through tests/live.sh or `python3 -m unittest` in this directory, not pytest: pytest isolates HOME, so
+opencode's state file of recent models is not read and the session starts on its default model instead.
+"""
 
 import subprocess
 import tempfile

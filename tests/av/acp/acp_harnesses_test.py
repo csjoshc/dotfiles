@@ -24,6 +24,17 @@ def test_the_opencode_row_reads_the_models_its_tui_last_used(monkeypatch, tmp_pa
     assert models() == []
 
 
+def test_plain_opencode_row_replaces_g_opencode():
+    # The launcher row is gone, not shadowed: the plain row runs `opencode acp` itself and hands the
+    # session back to the TUI by the same id, so there is no second opencode row to pick by mistake.
+    assert "g-opencode" not in acp.HARNESSES
+    row = acp.HARNESSES["opencode"]
+    assert (row.binary, row.args) == ("opencode", ("acp",))
+    assert (row.launcher, row.adapter, row.binary_env) == ("", "", "")
+    assert row.resume == ("opencode", "--session", "{session}")
+    assert row.models is not None and row.gate
+
+
 def _repository(top: Path) -> Path:
     """A main checkout with a linked worktree, laid out as git lays them out: (the worktree)."""
     (top / ".git" / "worktrees" / "p-1").mkdir(parents=True)
