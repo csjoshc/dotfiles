@@ -100,6 +100,7 @@ def _plugin_fixtures(path: Path, tree: ast.Module, av: Path,
             candidates = [path.parent / f"{module}.py"]
             if not candidates[0].exists():
                 candidates = sorted(av.glob(f"*/{module}.py"))
+            assert candidates, f"pytest_plugins names {module!r}, which is not beside {path} or one folder under {av}"
             if candidates:
                 resolved = candidates[0]
                 cache.setdefault(resolved, _fixtures(ast.parse(resolved.read_text())))

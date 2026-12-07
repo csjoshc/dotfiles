@@ -19,6 +19,7 @@ Each rule is a function of the files' text, so the tests run it on scratch files
 """
 
 import ast
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -157,20 +158,9 @@ def styles(path: Path) -> str:
 
 
 def _files_under(directory: Path) -> list[Path]:
-    # A passed tree's files, walked under it alone: a symlinked folder is never descended,
-    # as the glob this replaces did not descend one either.
-    found: list[Path] = []
-    pending = [directory]
-    while pending:
-        current = pending.pop()
-        if not current.is_dir():
-            continue
-        for entry in current.iterdir():
-            if entry.is_dir() and not entry.is_symlink():
-                pending.append(entry)
-            elif entry.is_file():
-                found.append(entry)
-    return found
+    # A passed tree's files, walked under it alone: os.walk does not descend a symlinked
+    # folder either, the rule the glob this replaces had.
+    return [Path(base, name) for base, _dirs, names in os.walk(directory) for name in names]
 
 
 def _source_paths(root: Path) -> list[Path]:
@@ -186,9 +176,10 @@ def _source_paths(root: Path) -> list[Path]:
                                 capture_output=True, text=True, timeout=30)
         if listed.returncode == 0 and listed.stdout.strip():
             return [root / name for name in listed.stdout.split("\0") if name]
-    found = [path for path in _files_under(root / "av/avlib") if path.name.endswith(".py")]
-    found += _files_under(root / "av/client")
-    found += _files_under(root / "av/web/src")
+    found = []
+    for pattern in SOURCES:
+        base, _, name = pattern.partition("/**/")
+        found += [path for path in _files_under(root / base) if path.match(name)]
     return sorted(found)
 
 
