@@ -43,7 +43,8 @@ def test_install_reuses_a_complete_installation(tmp_path):
         with (model_dir / shard["name"]).open("wb") as handle:
             handle.truncate(shard["size"])
     root = tmp_path / f"data/local-llm/qwen40/polystrata/{pin['engine']['tag']}"
-    for name in ("START-HERE.bat", "engine-poly/strata-poly.exe", ".venv/Scripts/python.exe", "serve/server.py"):
+    for name in ("START-HERE.bat", "terminal/engine-poly/strata-poly.exe", "terminal/.venv/Scripts/python.exe",
+                 "terminal/serve/server.py"):
         target = root / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.touch()

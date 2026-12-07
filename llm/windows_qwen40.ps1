@@ -8,6 +8,7 @@ $pin = Get-Content (Join-Path $PSScriptRoot 'qwen40.json') -Raw | ConvertFrom-Js
 $release = $pin.engine
 $model = $pin.model
 $root = Join-Path $env:LOCALAPPDATA "local-llm/qwen40/polystrata/$($release.tag)"
+$runtime = Join-Path $root 'terminal'
 $data = Join-Path $env:LOCALAPPDATA 'local-llm/qwen40/models'
 $state = Join-Path $env:LOCALAPPDATA 'local-llm/qwen40/state'
 $pidFile = Join-Path $state 'server.pid'
@@ -73,11 +74,23 @@ function Invoke-VerifiedDownload([string]$url, [string]$expected, [string]$desti
     }
 }
 
+function Get-Python {
+    $pinned = Join-Path $runtime '.venv/Scripts/python.exe'
+    if (Test-Path -LiteralPath $pinned) { return $pinned }
+    return Join-Path $root '.venv/Scripts/python.exe'
+}
+
+function Get-CudaLibs {
+    $pinned = Join-Path $runtime '.venv/Lib/site-packages/nvidia/cu13/bin/x86_64'
+    if (Test-Path -LiteralPath $pinned) { return $pinned }
+    return Join-Path $root '.venv/Lib/site-packages/nvidia/cu13/bin/x86_64'
+}
+
 function Test-Installed {
     if (-not ((Test-Path -LiteralPath (Join-Path $root 'START-HERE.bat')) -and
-              (Test-Path -LiteralPath (Join-Path $root 'engine-poly/strata-poly.exe')) -and
-              (Test-Path -LiteralPath (Join-Path $root '.venv/Scripts/python.exe')) -and
-              (Test-Path -LiteralPath (Join-Path $root 'serve/server.py')) -and
+              (Test-Path -LiteralPath (Join-Path $runtime 'engine-poly/strata-poly.exe')) -and
+              (Test-Path -LiteralPath (Get-Python)) -and
+              (Test-Path -LiteralPath (Join-Path $runtime 'serve/server.py')) -and
               (Test-Path -LiteralPath $config))) { return $false }
     try {
         $settings = Get-Content $config -Raw | ConvertFrom-Json
@@ -94,7 +107,7 @@ function Set-RuntimeSettings {
     $settings.aliases = @($alias)
     $settings.idle_unload_s = $pin.idle_seconds
     if (-not $settings.ContainsKey('env')) { $settings.env = @{} }
-    $settings.lib_dirs = @((Join-Path $root '.venv/Lib/site-packages/nvidia/cu13/bin/x86_64'))
+    $settings.lib_dirs = @((Get-CudaLibs))
     $settings | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $config -Encoding utf8NoBOM
 }
 
@@ -103,9 +116,9 @@ function Test-OwnedRuntime {
     $id = 0
     if (-not [int]::TryParse((Get-Content $pidFile -Raw), [ref]$id)) { return $false }
     $proc = Get-CimInstance Win32_Process -Filter "ProcessId = $id" -ErrorAction SilentlyContinue
-    return $proc -and (Test-Path -LiteralPath (Join-Path $root '.venv/Scripts/python.exe')) -and
+    return $proc -and (Test-Path -LiteralPath (Get-Python)) -and
         [string]::Equals([IO.Path]::GetFullPath($proc.ExecutablePath),
-            [IO.Path]::GetFullPath((Join-Path $root '.venv/Scripts/python.exe')), [StringComparison]::OrdinalIgnoreCase) -and
+            [IO.Path]::GetFullPath((Get-Python)), [StringComparison]::OrdinalIgnoreCase) -and
         $proc.CommandLine -like "*$configName*"
 }
 
@@ -145,13 +158,14 @@ function Install-Runtime {
         $proc = Start-Process -FilePath $env:ComSpec -ArgumentList (@('/d', '/c', "`"$setup`"") + $arguments) `
             -WorkingDirectory $root -Wait -PassThru -NoNewWindow
         if ($proc.ExitCode -ne 0) { throw "PolyStrata setup failed with exit code $($proc.ExitCode)." }
-        $python = Join-Path $root '.venv/Scripts/python.exe'
-        $cudaLibs = Join-Path $root '.venv/Lib/site-packages/nvidia/cu13/bin/x86_64'
+        $python = Get-Python
+        $cudaLibs = Get-CudaLibs
         if (-not (Test-Path $cudaLibs)) {
             & $python -m pip install --disable-pip-version-check 'nvidia-cublas==13.0.2.14' 'nvidia-cuda-runtime==13.0.96'
             if ($LASTEXITCODE -ne 0) { throw 'Could not install the pinned NVIDIA CUDA 13 runtime libraries.' }
         }
-        $generated = Get-ChildItem -LiteralPath $root -Filter 'strata-*.json' -File |
+        $generated = @(Get-ChildItem -LiteralPath $root -Filter 'strata-*.json' -File) +
+            @(Get-ChildItem -LiteralPath $runtime -Filter 'strata-*.json' -File -ErrorAction SilentlyContinue) |
             Where-Object { $_.Name -ne $configName } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
         if (-not $generated) { throw 'PolyStrata setup did not produce a run config.' }
         Copy-Item -LiteralPath $generated.FullName -Destination $config -Force
@@ -178,8 +192,8 @@ function Start-Runtime {
     }
     if (-not (Test-Installed)) { throw 'qwen-40 installation is incomplete; run qwen-40 install.' }
     if (-not (Test-Shards)) { throw 'Qwen4 shards missing; run qwen-40 pull.' }
-    $python = Join-Path $root '.venv/Scripts/python.exe'
-    $server = Join-Path $root 'serve/server.py'
+    $python = Get-Python
+    $server = Join-Path $runtime 'serve/server.py'
     $proc = Start-Process -FilePath $python -ArgumentList @($server, '--engine', 'strata', '--config', $config,
         '--port', "$port", '--host', '127.0.0.1') -WorkingDirectory $root -PassThru -WindowStyle Hidden
     Set-Content -LiteralPath $pidFile -Value $proc.Id -NoNewline
@@ -197,7 +211,7 @@ function Stop-Runtime {
     $proc = Get-CimInstance Win32_Process -Filter "ProcessId = $id" -ErrorAction SilentlyContinue
     if (-not $proc -or -not $proc.ExecutablePath -or
         -not [string]::Equals([IO.Path]::GetFullPath($proc.ExecutablePath),
-            [IO.Path]::GetFullPath((Join-Path $root '.venv/Scripts/python.exe')), [StringComparison]::OrdinalIgnoreCase) -or
+            [IO.Path]::GetFullPath((Get-Python)), [StringComparison]::OrdinalIgnoreCase) -or
         $proc.CommandLine -notlike "*$configName*") {
         Remove-Item -LiteralPath $pidFile -Force
         Write-Output 'qwen-40 is not running'; return
