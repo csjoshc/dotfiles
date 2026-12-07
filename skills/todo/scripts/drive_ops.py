@@ -137,7 +137,11 @@ def remote_divergence(primary: Path, branch: str, tip: str) -> str:
         return ""
     if not remote or not tip or remote == tip:
         return ""
-    base = run(primary, "merge-base", tip, remote, allowed=(0, 1)).strip()
+    try:
+        base = run(primary, "merge-base", tip, remote, allowed=(0, 1)).strip()
+    except TodoError:
+        return (f"Feature-Branch {branch} has diverged from its remote (local {tip[:12]}, remote {remote[:12]}); "
+                "fetch and merge before pushing")
     if base == remote:
         return ""
     if base == tip:

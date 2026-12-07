@@ -290,6 +290,11 @@ def brief_name(ticket: Ticket) -> str:
     return f"{'spike' if ticket.spike else 'build'}-{ticket.id}.md"
 
 
+def _emit(out: Path | None, parts: list[tuple[str, str]], fallback: str) -> str:
+    """Briefs to files when asked and there are any; the fallback text otherwise (a --check's OK lines)."""
+    return write_briefs(out, parts) if out and parts else fallback
+
+
 def write_briefs(out: Path, parts: list[tuple[str, str]]) -> str:
     """Write each brief to its own file under out and list the paths, so an agent is pointed at a
     file and the orchestrator never pastes a brief."""
@@ -2197,8 +2202,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 parts = briefs(facts, args.kind, args.ids)
                 output = "\n".join(text for _, text in parts)
-            if args.out:
-                output = write_briefs(args.out, parts)
+            output = _emit(args.out, parts, output)
     except (TodoError, OSError) as exc:
         print(f"todo: {exc}", file=sys.stderr)
         return 1
