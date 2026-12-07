@@ -8,6 +8,7 @@ import pytest
 from avlib import deliver, threads
 from browser_support import (
     PAGE_AT,
+    ROW,
     WIDTH,
     api_post,
     at,
@@ -127,7 +128,10 @@ def test_an_element_and_a_passage_reach_the_session_as_one_message(show, page, i
 
     button, passage = threads.Thread(subject).requests.values()
     assert (button.kind, button.text) == ("element", "make this the secondary style")
-    assert button.args == {
+    observed = {name: button.args[name] for name in ("geometry", "snippet")}
+    assert observed["geometry"].startswith(f"{WIDTH}x{ROW} at ")
+    assert observed["snippet"].startswith("<button") and 'id="save"' in observed["snippet"]
+    assert {name: value for name, value in button.args.items() if name not in observed} == {
         "selector": "#save",
         "tag": "button",
         "text": "Save changes",

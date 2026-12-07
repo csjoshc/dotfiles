@@ -24,7 +24,7 @@ ELEMENT_CAPS = {
     "name": 120,
     "path": 512,
     "heading": 130,
-    "inside": 80,
+    "inside": 80, "geometry": 160, "snippet": 400,
     "route": 2048,
 }
 
@@ -313,7 +313,7 @@ DESCRIPTION = {
     "name": "Save the profile",
     "path": "main > form#profile > button#save",
     "heading": "Account",
-    "inside": 'form "Profile"',
+    "inside": 'form "Profile"', "geometry": "600x40 at 0,0", "snippet": "<button>Save</button>",
 }
 PICKED = {"type": "picked", "target": TARGET, "description": DESCRIPTION}
 # The caps of a comment and of an element, as a page carries them to its client.
@@ -405,7 +405,7 @@ def test_a_bridge_message_of_the_wrong_shape_or_over_a_cap_is_dropped(answers):
         "a description that is null": {**PICKED, "description": None},
         # A passage's shape under an element's type.
         "an element with a passage for its target": {**PICKED, "target": PASSAGE},
-        **{f"an element with no {name}": picked(**{name: None}) for name in (*TARGET, *DESCRIPTION)},
+        **{f"an element with no {name}": picked(**{name: None}) for name in (*TARGET, *DESCRIPTION) if name not in ("geometry", "snippet")},
         **{f"an element's {name} over its cap": picked(**{name: "x" * (ELEMENT_CAPS[name] + 1)}) for name in (*TARGET, *DESCRIPTION)},
         "a selector that is a number": picked(selector=5),
         "a tag that is a list": picked(tag=["button"]),
@@ -457,7 +457,7 @@ def test_a_press_message_is_not_a_bridge_message(answers):
 
 
 def test_a_checked_message_becomes_the_request_the_comment_box_is_about(answers):
-    asked = [SELECTED, PICKED, picked(selector="", name="", heading="", inside="")]
+    asked = [SELECTED, PICKED, picked(selector="", name="", heading="", inside="", geometry="", snippet="")]
     assert answers("requestFor", [[message] for message in asked]) == [
         {"kind": "comment", "args": {"selection": "the passage", "prefix": "before ", "suffix": " after"}},
         {"kind": "element", "args": {**TARGET, **DESCRIPTION}},

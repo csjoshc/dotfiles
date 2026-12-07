@@ -228,7 +228,8 @@ def test_a_message_after_the_click_does_not_change_what_send_now_files(page, swa
     page.locator("#av-comment .av-now").click()
     wait_for(lambda: not box_is_open(page), "the box to close once the server took the comment")
     [filed] = threads.Thread(subject).requests.values()
-    assert (filed.kind, filed.text, filed.args) == ("element", "Delete this paragraph", ON_THE_FIRST)
+    assert (filed.kind, filed.text) == ("element", "Delete this paragraph")
+    assert {name: value for name, value in filed.args.items() if name not in ("geometry", "snippet")} == ON_THE_FIRST
     assert shown == [FIRST, FIRST], "what the box said it was about, before and after the comment was typed"
 
 
@@ -241,7 +242,8 @@ def test_a_message_after_the_click_does_not_change_what_add_comment_drafts(page,
     page.locator("#av-drafts .av-send-all").click()
     wait_for(lambda: drafts(page) == [], "the drafts to clear once the server took them")
     [filed] = threads.Thread(deliver.canonical(str(swap_page))).requests.values()
-    assert (filed.kind, filed.text, filed.args) == ("element", "Delete this paragraph", ON_THE_FIRST)
+    assert (filed.kind, filed.text) == ("element", "Delete this paragraph")
+    assert {name: value for name, value in filed.args.items() if name not in ("geometry", "snippet")} == ON_THE_FIRST
 
 
 # Posts one well-formed message to the shell from three windows that are not its frame, and keeps the origin of

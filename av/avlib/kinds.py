@@ -77,13 +77,20 @@ def _passage_data(args: dict[str, Any]) -> list[str]:
 
 def _element_data(args: dict[str, Any]) -> list[str]:
     selector, tag, text, path = (args.get(name) or "" for name in ("selector", "tag", "text", "path"))
+    geometry, snippet = (args.get(name) or "" for name in ("geometry", "snippet"))
     # The tag stands where the selector would when no selector matched the element alone. The first
     # value is always the one of those two, so a request with neither still says which is its text.
     found_by = selector or tag
     element = [f"element: {_quoted(found_by)}" + (f" {_quoted(text)}" if text else "")] if found_by or text else []
     labelled = {"role": "role", "name": "name", "inside": "inside", "under heading": "heading"}
     about = " · ".join(f"{label}: {_quoted(args[name])}" for label, name in labelled.items() if args.get(name))
-    return element + ([about] if about else []) + ([f"path: {_quoted(path)}"] if path else [])
+    return (
+        element
+        + ([about] if about else [])
+        + ([f"path: {_quoted(path)}"] if path else [])
+        + ([f"geometry: {_quoted(geometry)}"] if geometry else [])
+        + ([f"snippet: {_quoted(snippet)}"] if snippet else [])
+    )
 
 
 def _riddle_data(args: dict[str, Any]) -> list[str]:
@@ -115,6 +122,8 @@ KINDS = {
             "path": 512,
             "heading": 130,
             "inside": 80,
+            "geometry": 160,
+            "snippet": 400,
             "route": 2048,
         },
         # An element no selector matches alone is filed without one, and is found by its text.

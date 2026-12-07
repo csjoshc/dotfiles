@@ -197,18 +197,39 @@ export function describeElement(facts, caps) {
   };
 }
 
-// What a click on `clicked` points at in `page`, or null for the page's own background. In an SVG
-// drawing a shape says nothing by itself: the click points at the nearest group that holds text, a
-// box with its label, or else at the drawing as a whole.
+// What a person means by a click: the control it lands in, not the span or icon inside it. A role
+// counts only when it makes an element act like one; a plain paragraph is not promoted.
+const CONTROL = [
+  "a[href]", "button", "input", "label", "select", "summary", "textarea",
+  "[contenteditable]:not([contenteditable='false'])", "[tabindex]:not([tabindex='-1'])", "[onclick]",
+  "[role=button]", "[role=link]", "[role=checkbox]", "[role=radio]", "[role=switch]", "[role=tab]",
+  "[role=menuitem]", "[role=menuitemcheckbox]", "[role=menuitemradio]", "[role=option]",
+  "[role=combobox]", "[role=textbox]", "[role=searchbox]", "[role=slider]", "[role=spinbutton]",
+].join(", ");
+
+// What a click on `clicked` points at in `page`, or null for the page's own background. A click on
+// something inside a control points at the control: the agent is to edit the element meant. In an
+// SVG drawing a shape says nothing by itself: the click points at the nearest group that holds
+// text, a box with its label, or else at the drawing as a whole.
 export function pickTarget(clicked, page) {
   if (clicked === page || !page.contains(clicked)) return null;
-  let drawing = clicked.closest("svg");
-  if (!drawing) return clicked;
+  const control = clicked.closest?.(CONTROL);
+  const target = control && page.contains(control) ? control : clicked;
+  let drawing = target.closest("svg");
+  if (!drawing) return target;
   for (let outer = drawing; outer; outer = outer.parentElement.closest("svg")) drawing = outer;
-  for (let part = clicked; part !== drawing; part = part.parentElement) {
+  for (let part = target; part !== drawing; part = part.parentElement) {
     if (part.localName === "g" && part.textContent.trim()) return part;
   }
   return drawing;
+}
+
+// What a click points at, across shadow trees: composedPath names every element the event went
+// through, the ones inside a shadow tree included. The innermost one the page's document holds is
+// the element to read: a selector is found in the document, which a shadow tree hides from it.
+export function pickEvent(event, page) {
+  const path = event.composedPath().filter((node) => node.nodeType === 1);
+  return pickTarget(path.find((node) => page.contains(node)) ?? event.target, page);
 }
 
 // A part of a page with a name of its own, which says where an element in it is.
@@ -229,11 +250,29 @@ const namesOf = (element) => {
   ].map((name) => name ?? "");
 };
 
+// A value cut to its cap, with the marker the panel uses for a cut value.
+const cut = (text, cap) => (text.length > cap ? `${text.slice(0, cap - 1)}…` : text);
+
+// Where an element is, and where it was clicked, as a person reads them: whole pixels, cut to the
+// caps. A canvas has no text, so the point in it is what says what was pointed at.
+const observed = (element, point, caps) => {
+  const box = element.getBoundingClientRect();
+  const where = `${Math.round(box.width)}x${Math.round(box.height)} at ${Math.round(box.left)},${Math.round(box.top)}`;
+  const clicked = point ? ` click ${Math.round(point.x)},${Math.round(point.y)}` : "";
+  return {
+    geometry: cut(where + clicked, caps.geometry),
+    // outerHTML is built whole before it is cut: the cap checks what is sent, it is no parse limit.
+    snippet: cut(element.outerHTML ?? "", caps.snippet),
+  };
+};
+
 // The adapter: reads an element of a page for chooseSelector and describeElement, and returns the
 // two parts of a `picked` message. The shell calls it on a doc and the bridge on a framed page, each
 // with its own `neverShown` (see shownText). `caps` is what the kinds registry allows an element.
+// `point` is where a canvas was clicked, in it: a canvas has no text, so the point is what the click
+// pointed at, and it is kept with the element's geometry.
 // No decision is made here: what is read goes to the two functions as it is.
-export function readElement(element, neverShown, caps) {
+export function readElement(element, neverShown, caps, point = null) {
   const page = element.ownerDocument;
   const chain = [];
   for (let step = element; step; step = step.parentElement) {
@@ -263,7 +302,10 @@ export function readElement(element, neverShown, caps) {
     heading: above.at(-1)?.textContent ?? "",
     inside: region ? { tag: region.localName, names: namesOf(region) } : null,
   }, caps);
-  return { target: { selector: chooseSelector(chain, matches, caps.selector) ?? "", tag, text }, description };
+  return {
+    target: { selector: chooseSelector(chain, matches, caps.selector) ?? "", tag, text },
+    description: { ...description, ...observed(element, point, caps) },
+  };
 }
 
 // Draws the marks of an overlay: a box over each target a draft is about, and an outline around
@@ -302,16 +344,24 @@ export function onMoved(root, draw) {
 }
 
 // The two parts of a `picked` message, and the fields of each: what finds the element, and what is
-// said of it.
+// said of it. Geometry and the markup snippet are observed from the page, and a page that does not
+// know them leaves them out; every other field is required.
 const TARGET = ["selector", "tag", "text"];
-const DESCRIPTION = ["role", "name", "path", "heading", "inside"];
+const DESCRIPTION = ["role", "name", "path", "heading", "inside", "geometry", "snippet"];
+const OBSERVED = ["geometry", "snippet"];
 
 // The fields of one part of a message, when the part holds each of them as a string within its
-// cap in `caps`; null when it does not.
-const strings = (part, fields, caps) => {
+// cap in `caps`; null when it does not. A field in `optional` may be left out, and is then left
+// out of the answer too, so a page says nothing of what it does not know.
+const strings = (part, fields, caps, optional = []) => {
   if (!part || typeof part !== "object") return null;
-  const within = fields.every((field) => typeof part[field] === "string" && part[field].length <= caps[field]);
-  return within ? Object.fromEntries(fields.map((field) => [field, part[field]])) : null;
+  const kept = {};
+  for (const field of fields) {
+    if (optional.includes(field) && part[field] === undefined) continue;
+    if (typeof part[field] !== "string" || part[field].length > caps[field]) return null;
+    kept[field] = part[field];
+  }
+  return kept;
 };
 
 // The route a message says its page was on, as the part of the checked message that holds it: {route}
@@ -344,7 +394,7 @@ export function bridgeMessage(data, caps) {
   }
   if (data.type !== "picked") return null;
   const target = strings(data.target, TARGET, caps.element);
-  const description = strings(data.description, DESCRIPTION, caps.element);
+  const description = strings(data.description, DESCRIPTION, caps.element, OBSERVED);
   const route = routeOf(data, caps.element.route);
   // An element with neither a selector nor text is one the agent could not find, and the registry
   // would not file.
@@ -389,14 +439,13 @@ export function requestFor(message) {
 // re-renders, so a reply that names only its phase loses what it was about. `summaries` is the
 // kinds registry's {kind: [arg names]}: the first arg a request holds is its summary.
 export function quoteRequest(request, summaries) {
-  const clip = (text, cap) => (text.length > cap ? `${text.slice(0, cap - 1)}…` : text);
   const args = request.args || {};
   const names = summaries[request.kind] || [];
   const about = names.map((name) => args[name]).find((value) => typeof value === "string" && value) || "";
   const where = [about, args.inside, args.heading, args.route]
     .filter((value) => typeof value === "string" && value.trim())
-    .map((value) => clip(value.replace(/\s+/g, " ").trim(), 80));
-  const said = clip((request.text || "").replace(/\s+/g, " ").trim(), 160);
+    .map((value) => cut(value.replace(/\s+/g, " ").trim(), 80));
+  const said = cut((request.text || "").replace(/\s+/g, " ").trim(), 160);
   return `"${said}"` + (where.length ? ` — ${[...new Set(where)].join(" · ")}` : "");
 }
 

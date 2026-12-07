@@ -193,6 +193,8 @@ def test_a_served_page_carries_the_registry_limits(servers, tmp_path, monkeypatc
                     "path": 512,
                     "heading": 130,
                     "inside": 80,
+                    "geometry": 160,
+                    "snippet": 400,
                     "route": 2048,
                 },
                 "riddle": {"call": 16, "selection": 3000, "prefix": 60, "suffix": 60, "lines": 32, "thought": 16},
