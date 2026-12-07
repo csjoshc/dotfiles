@@ -6,14 +6,16 @@ it, text that already stands at its lines, or around its old text where that is 
 before, and nothing is written: the file's final line ending counts there as a blank last line. No lines are
 removed from such a file, where an identical block may have moved up into their place.
 
-With no other writer, a save sent again writes nothing. With another writer, before the first send or between
-two sends, the cases above make the common shapes land once. Beyond them no promise is made, because the file
-is the only state.
+With no other writer, a save sent again writes nothing. With another writer, the cases above make the common
+shapes land once. Beyond them no promise is made, because the file is the only state.
 
 A refused save changes nothing on disk. The path is checked to name a regular file and to be its own real
 path before it is read and again right before the rename, and the rename replaces the path itself, so what a
 link at the path names is never written. Before the first write of a file in a server run its bytes are
 copied under the state directory, and never through a link there.
+
+A save gives the file it writes the owner and the mode of the one it replaces, refuses more than one hard
+link, and keeps the bytes it replaced as a restore point that `history` lists and `restore` puts back.
 
 The module knows no page and no route: `path` is a file's canonical path. A line ends at CRLF, at a lone CR
 or at LF alone, as cmark-gfm counts lines. A block's text is its lines joined by LF.
@@ -32,8 +34,9 @@ import threading
 import weakref
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from avlib import atomic, core
 
@@ -49,8 +52,8 @@ _GUARD = threading.Lock()
 
 
 class _PathLock:
-    """A path's lock, held weakly by `_LOCKS`: a long run saves many paths, and an idle one leaves the map.
-    A save keeps the holder on its stack while it holds the lock, so the entry cannot go under it."""
+    """A path's lock, held weakly by `_LOCKS`. A save keeps the holder on its stack while it holds the lock,
+    so the entry cannot go under it, and an idle path leaves the map."""
 
     __slots__ = ("lock", "__weakref__")
 
@@ -82,6 +85,16 @@ class _Unreadable(Exception):
     """The file, or a directory above it, gives no permission to read it."""
 
 
+class _Loaded(NamedTuple):
+    """A file as `_load` read it: its bytes and the facts of the file they came from."""
+
+    data: bytes
+    mode: int
+    uid: int
+    gid: int
+    links: int
+
+
 @dataclass(frozen=True)
 class _File:
     """A file split into its lines and their endings, as `_parts` reads them."""
@@ -103,10 +116,10 @@ class _Edit:
 def read(path: Path) -> dict[str, Any]:
     """A doc as its page takes it, all from one read: `text` with LF line ends and no byte-order mark, `rev`
     (the SHA-256 of the bytes the text came from), `editable`, and `why` when it is not. A path that is gone,
-    that fails the check of the path, or that gives no permission to read it, is answered with no text and
-    no revision, never raised for."""
+    fails the check of the path, or gives no permission to read it, is answered with no text and no
+    revision, never raised for."""
     try:
-        data, _ = _load(path)
+        data = _load(path).data
         why = "read-only on disk" if _read_only(path) else ""
     except _Gone:
         return {"text": None, "rev": "", "editable": False, "why": "gone from disk"}
@@ -127,31 +140,37 @@ def put_block(path: Path, lines: str, was: str, text: str, rev: str) -> dict[str
     removes the lines. `rev` is the revision of the file as the page drew it: a file that still has it is
     what the page showed, and one that has another changed since, by this save landing earlier or by
     another writer, and no lines are removed from it. Answers {"ok": True, "lines", "rev"}, where `lines`
-    names the lines the text now stands on, or {"ok": False, "changed", "said"}: a refusal, which changes
-    nothing on disk. Raises ValueError for `lines` of any other shape, and for a `rev` that is not 64 hex
-    digits."""
+    names the lines the text now stands on, or {"ok": False, "changed", "said"}: a refusal that changes
+    nothing on disk. Raises ValueError for other shapes of `lines` or a `rev` that is not 64 hex digits."""
     first, last = _span(lines)
     drawn = _drawn(rev)
     edit = _Edit(first, last, _lines(was), _lines(text))
     with _lock(path):
         try:
             return _save(path, edit, drawn)
-        except _Gone:
-            return _refused(f"{path.name} is gone from disk")
-        except _Link:
-            return _refused(f"{path.name} is now a link or a folder")
-        except _Unreadable:
-            return _refused("read-only on disk")
-        except _ChangedDuringSave:
-            return _refused("the file changed while saving", changed=True)
-        except OSError as error:
-            return _refused(f"{path.name} could not be written: {error.strerror or error}")
+        except (_Gone, _Link, _Unreadable, _ChangedDuringSave, OSError) as error:
+            return _refusal(path, error)
+
+
+def _refusal(path: Path, error: BaseException) -> dict[str, Any]:
+    """The answer a save or a restore gives for what stopped it."""
+    if isinstance(error, _Gone):
+        return _refused(f"{path.name} is gone from disk")
+    if isinstance(error, _Link):
+        return _refused(f"{path.name} is now a link or a folder")
+    if isinstance(error, _Unreadable):
+        return _refused("read-only on disk")
+    if isinstance(error, _ChangedDuringSave):
+        return _refused("the file changed while saving", changed=True)
+    if not isinstance(error, OSError):
+        raise error
+    return _refused(f"{path.name} could not be written: {error.strerror or error}")
 
 
 def sweep_copies(before: float) -> int:
     """Delete each copy whose modification time is older than `before`, a time in seconds since the epoch,
-    and answer how many went. Only a name of a copy's shape is deleted, only in a directory that is no link,
-    and nothing is raised: the caller sweeps every hour, whether or not a save ever made the directory."""
+    and answer how many went. Only a copy's shape in a directory that is no link is deleted, and nothing is
+    raised: the caller sweeps every hour, whether or not a save ever made the directory."""
     try:
         copies = _copies()
         if not stat.S_ISDIR(os.lstat(copies).st_mode):
@@ -161,6 +180,47 @@ def sweep_copies(before: float) -> int:
     except OSError:
         return 0
     return sum(_swept(copy, before) for copy in listed)
+
+
+def history(path: Path) -> list[dict[str, Any]]:
+    """The restore point kept for a file, as {"name", "at"} entries: the copy of its bytes from before a
+    run's first write. One at a time, swept after 30 days, so it is a point and not a history."""
+    copy = _copies() / _copy_name(path)
+    with contextlib.suppress(OSError):
+        held = os.lstat(copy)
+        if stat.S_ISREG(held.st_mode):
+            return [{"name": copy.name, "at": datetime.fromtimestamp(held.st_mtime, timezone.utc).isoformat()}]
+    return []
+
+
+def restore(path: Path, name: str, drawn: str = "") -> dict[str, Any]:
+    """Put the file's restore point back exactly as it was kept: its bytes replace the file's through the
+    same guarded write, which rechecks the bytes and links and keeps the owner and mode. `drawn` is the
+    revision the page saw: a file that moved since is refused as changed, inside the write's lock."""
+    copy = _copies() / _copy_name(path)
+    if name != copy.name:
+        return _refused("no such restore point")
+    try:
+        with open(copy, "rb", opener=_open_copy) as held:
+            if not stat.S_ISREG(os.fstat(held.fileno()).st_mode):
+                raise OSError(errno.EINVAL, "restore point is not a regular file")
+            data = held.read()
+    except OSError as error:
+        return _refused(f"the restore point could not be read: {error.strerror or error}")
+    with _lock(path):
+        try:
+            loaded = _load(path)
+            if drawn and hashlib.sha256(loaded.data).hexdigest() != drawn.lower():
+                return _refused("the file changed on disk", changed=True)
+            if _read_only(path):
+                return _refused("read-only on disk")
+            if loaded.links > 1:
+                return _refused(f"{path.name} has {loaded.links} hard links: a restore would change only this name")
+            if data != loaded.data:
+                _write(path, loaded.data, data, loaded.mode, keep=False)
+        except (_Gone, _Link, _Unreadable, _ChangedDuringSave, OSError) as error:
+            return _refusal(path, error)
+    return {"ok": True, "lines": "", "rev": hashlib.sha256(data).hexdigest()}
 
 
 def _swept(copy: os.DirEntry[str], before: float) -> bool:
@@ -215,13 +275,15 @@ def _refused(said: str, changed: bool = False) -> dict[str, Any]:
 
 
 def _save(path: Path, edit: _Edit, drawn: str) -> dict[str, Any]:
-    """A save, under the lock of its path. Raises what the path has become (_Gone, _Link, _Unreadable), or
-    the OSError of a write the system refused."""
-    data, mode = _load(path)
+    """A save, under the lock of its path. Raises what the path became (_Gone, _Link, _Unreadable), or a write's OSError."""
+    loaded = _load(path)
+    data, mode = loaded.data, loaded.mode
     if _decoded(data) is None:
         return _refused("not UTF-8")
     if _read_only(path):
         return _refused("read-only on disk")
+    if loaded.links > 1:
+        return _refused(f"{path.name} has {loaded.links} hard links: a save would change only this name")
     body = data.removeprefix(codecs.BOM_UTF8)
     file = _File(*_parts(body))
     place = _place(file, edit, fresh=hashlib.sha256(data).hexdigest() == drawn)
@@ -235,8 +297,8 @@ def _save(path: Path, edit: _Edit, drawn: str) -> dict[str, Any]:
 
 
 def _check(path: Path) -> None:
-    """The check of the path: it names a regular file and is its own real path. Each half is needed: a link to
-    itself is its own real path, and a file under a directory that is now a link is a regular file."""
+    """The check of the path: a regular file that is its own real path. Both halves: a link to itself is its
+    own real path, and a file under a directory that is now a link is a regular file."""
     try:
         found = os.lstat(path)
     except OSError as error:
@@ -256,10 +318,10 @@ def _told(error: OSError) -> Exception:
     return error
 
 
-def _load(path: Path) -> tuple[bytes, int]:
-    """The file's bytes and its mode, from one open file, read only while the path passes the check of the
-    path. The file is opened with no link followed and judged by its descriptor, so a link put at the path
-    after the check is not read through; the check after the read does the same for a directory above."""
+def _load(path: Path) -> _Loaded:
+    """The file's bytes and the facts of the file they came from, from one open file, read only while the
+    path passes the check of the path. No link is followed, and the descriptor is judged too, so a link put
+    at the path after the check is not read through; the check after the read covers a directory above."""
     _check(path)
     try:
         # O_NONBLOCK: a pipe put at the path must not hold the read.
@@ -275,7 +337,7 @@ def _load(path: Path) -> tuple[bytes, int]:
     finally:
         os.close(opened)
     _check(path)
-    return data, stat.S_IMODE(found.st_mode)
+    return _Loaded(data, stat.S_IMODE(found.st_mode), found.st_uid, found.st_gid, found.st_nlink)
 
 
 def _decoded(data: bytes) -> str | None:
@@ -288,8 +350,8 @@ def _decoded(data: bytes) -> str | None:
 
 def _read_only(path: Path) -> bool:
     """Whether the file or its directory gives no permission to write. The file's own permission too: a rename
-    replaces a file without it when its directory allows writing. The system says the same of a path that
-    went, or became a link, since it was read, so that is told apart, and raised."""
+    replaces a file without it when its directory allows writing. A path that went, or became a link, is told
+    apart and raised."""
     if os.access(path, os.W_OK) and os.access(path.parent, os.W_OK):
         return False
     _check(path)
@@ -297,8 +359,7 @@ def _read_only(path: Path) -> bool:
 
 
 def _parts(body: bytes) -> tuple[list[bytes], list[bytes]]:
-    """A file's lines without their endings, and the ending of each. bytes.splitlines breaks at CRLF, at a lone
-    CR and at LF alone, as cmark-gfm counts lines; str.splitlines would also break at U+2028 and a form feed."""
+    """A file's lines without their endings, and each ending: splitlines breaks where cmark-gfm counts lines."""
     bare, ends = [], []
     for row in body.splitlines(keepends=True):
         end = next((end for end in _ENDS if row.endswith(end)), b"")
@@ -309,8 +370,8 @@ def _parts(body: bytes) -> tuple[list[bytes], list[bytes]]:
 
 def _place(file: _File, edit: _Edit, fresh: bool) -> tuple[int, int] | None:
     """Where a save puts its text: the index of its first line and how many lines it takes the place of, or
-    None for a save refused as changed. `fresh` says the file is what the page drew. Text that is put in its
-    own place, or no text in the place of no line, writes nothing."""
+    None for a save refused as changed. `fresh` says the file is what the page drew; text already in its
+    place, or no text in the place of no line, writes nothing."""
     at = edit.first - 1
     if not edit.was and edit.first == edit.last:
         return _added(file.bare, file.ends, at, edit.text, fresh)
@@ -321,8 +382,7 @@ def _place(file: _File, edit: _Edit, fresh: bool) -> tuple[int, int] | None:
 
 
 def _added(bare: list[bytes], ends: list[bytes], at: int, text: list[bytes], fresh: bool) -> tuple[int, int] | None:
-    """The insert form: the text goes before a line, from the first to one past the last. In a file that
-    changed since the page drew it, text that already stands there was added by this save sent before."""
+    """The insert form: the text goes before a line. In a changed file, text already there was added before."""
     if not text:
         return 0, 0
     if not fresh and _holds(bare, ends, at, text):
@@ -332,9 +392,8 @@ def _added(bare: list[bytes], ends: list[bytes], at: int, text: list[bytes], fre
 
 def _in_a_changed_file(file: _File, edit: _Edit) -> tuple[int, int] | None:
     """A save against a file that changed since the page drew it, by the first case that applies. The order
-    is what keeps a save that landed, and is sent again after a lost answer, from being written twice: text
-    that already stands at its lines, or around its old text where that is found, is that save. No removal is
-    written here: lines are removed only from the file the page showed."""
+    keeps a save that landed, and is sent again after a lost answer, from being written twice: text that
+    already stands at its lines, or around its old text, is that save. No removal is written here."""
     at = edit.first - 1
     stands = edit.last - at == len(edit.was) and file.bare[at : edit.last] == edit.was
     if edit.text and _holds(file.bare, file.ends, at, edit.text):
@@ -354,9 +413,8 @@ def _in_a_changed_file(file: _File, edit: _Edit) -> tuple[int, int] | None:
 
 
 def _holds(bare: list[bytes], ends: list[bytes], at: int, text: list[bytes]) -> bool:
-    """Whether a save's text already stands at `at`. The file's final line ending counts as a blank last line
-    here: text that ends with a blank line, put as the last lines of a file with no final newline, was written
-    as that ending, and sent again it must be found."""
+    """Whether a save's text already stands at `at`. The file's final line ending counts as a blank last line:
+    text ending with a blank line, put last in a file with no final newline, was written as that ending."""
     seen = bare + [b""] if ends and ends[-1] else bare
     return seen[at : at + len(text)] == text
 
@@ -389,9 +447,8 @@ def _spliced(bare: list[bytes], ends: list[bytes], at: int, count: int, text: li
 
 def _endings(ends: list[bytes], at: int, count: int, new: int) -> list[bytes]:
     """The ending of every line once `new` lines stand in the place of the `count` lines at `at`. A line keeps
-    the ending its place had. A new line takes the ending of the line above it, of the line below it when it
-    is the first line, and LF when the file has no line ending at all. The final newline or its absence is the
-    file's: without one, the last line has no ending, whichever line that now is."""
+    the ending its place had. A new line takes the ending above it, else below it, else LF. The final newline
+    or its absence is the file's: without one, the last line has no ending, whichever line that now is."""
     full = ends
     if ends and not ends[-1]:
         # Lines added after a last line with no ending give it one, by the rule for a new line.
@@ -415,23 +472,27 @@ def _name(first: int, count: int) -> str:
     return f"{first}-{first + count - 1}"
 
 
-def _write(path: Path, old: bytes, new: bytes, mode: int) -> None:
+def _write(path: Path, old: bytes, new: bytes, mode: int, keep: bool = True) -> None:
     """Replace the file's bytes by a rename, so a reader sees the old bytes whole or the new bytes whole. The
-    rename replaces the path itself, never what a link names. What refuses the write is raised, after the
-    temporary file and the copy are removed by the names they were made under. The temporary file is removed
-    in the directory it was made in, held open, so one renamed during the save keeps none."""
+    rename replaces the path itself, never what a link names. The staged file takes the owner and the mode
+    of the file it replaces. What refuses the write is raised, after the temporary file and the copy are
+    removed where they were made, the temporary file by the directory held open."""
     folder = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
     try:
         staged = atomic.staged(path, new, mode)
         try:
-            with _copy_kept(path, old):
+            # A restore reads the point it puts back: keeping a copy of the restore would replace it.
+            with _copy_kept(path, old) if keep else contextlib.nullcontext():
                 # Recheck after staging and backup creation so intervening external edits are not overwritten.
-                current, current_mode = _load(path)
-                if current != old:
+                current = _load(path)
+                if current.data != old:
                     raise _ChangedDuringSave
-                if current_mode != mode:
-                    os.chmod(staged, current_mode)
+                # Chown can clear the set-user-id bits, so the mode is set after it, not before the owner.
+                _chown(staged, current.uid, current.gid)
+                os.chmod(staged, current.mode)
                 _copy_metadata(path, staged)
+                if current.links > 1:  # last check before the rename; a link made after it is the path's race
+                    raise _ChangedDuringSave
                 os.replace(staged, path)
         except (FileNotFoundError, NotADirectoryError):
             atomic.drop(staged, folder)
@@ -442,6 +503,18 @@ def _write(path: Path, old: bytes, new: bytes, mode: int) -> None:
             raise
     finally:
         os.close(folder)
+
+
+def _chown(path: Path, uid: int, gid: int) -> None:
+    """The one place a save gives its file an owner: the source's uid and gid, asked only when they differ.
+    A port, so a test reads what is asked for without a second uid on the runner."""
+    held = os.stat(path, follow_symlinks=False)
+    if (held.st_uid, held.st_gid) == (uid, gid):
+        return
+    try:
+        os.chown(path, uid, gid)
+    except OSError as error:
+        raise OSError(error.errno, f"its owner uid {uid} and gid {gid} could not be kept") from error
 
 
 class _ChangedDuringSave(Exception):
@@ -462,8 +535,7 @@ def _copy_metadata(source: Path, staged: Path) -> None:
 
 @contextlib.contextmanager
 def _copy_kept(path: Path, old: bytes) -> Iterator[None]:
-    """Around the first write of a file in this run: the copy of its bytes stands at its name before the
-    write, and is taken back when the write is refused, so that a refused save makes none."""
+    """Around the first write of a file in this run: its copy stands before the write and goes if it is refused."""
     if _copy_name(path) in _COPIED:
         yield
         return
@@ -499,8 +571,8 @@ def _copies() -> Path:
 
 
 def _copy_path(path: Path) -> Path:
-    """Where the copy of a file's bytes is kept, in a directory this makes: one copy a file, keyed by its path.
-    A link that stands where the directory would is refused as a file there is: no copy goes through a link."""
+    """Where a file's copy is kept, in a directory this makes: one copy a file, keyed by its path. A link where
+    the directory would be is refused as a file is: no copy goes through a link."""
     copies = _copies()
     try:
         copies.mkdir(mode=0o700)
