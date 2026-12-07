@@ -5,7 +5,7 @@
 wsl_default_shell_status() { linux_default_shell_status "$@"; }
 wsl_default_shell() { linux_default_shell "$@"; }
 wsl_git_setup() { linux_git_setup; }
-# The WSL list: the shared rows and the WSL-only ones from utils/lib/links.sh, sources made absolute.
+# The WSL list: the shared rows and the WSL-only ones from the root links.sh tables (through utils/lib/links.sh), sources made absolute.
 wsl_base_links() {
   local i rows=("${SHARED_LINKS[@]}" "${WSL_LINKS[@]}")
   WSL_BASE_LINKS=()

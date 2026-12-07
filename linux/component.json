@@ -11,6 +11,7 @@
     "bootstrap-linux.sh",
     "git/**",
     "lib/platform/**",
+    "links.sh",
     "linux/native/**",
     "utils/lib/links.sh",
     "wsl/zshrc",
