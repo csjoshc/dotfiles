@@ -551,6 +551,11 @@ def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: N
 def serve_command(listening: Sequence[int] = (), ready: int | None = None, supervised: bool = False) -> None:
     """The server process, as `av server run` and launchd's job both start it: claim the pidfile, serve, and
     report a start failure on the ready pipe a handing-over process listens on."""
+    # runtime.py is av/'s own module beside this package; the job appends to one log for the machine's life.
+    from runtime import rotate_log
+
+    rotate_log()
+
     def serving() -> None:
         # Only now, its listeners bound and about to answer: server.pid names the one that serves, and
         # the lock it holds keeps a second starter from serving too.

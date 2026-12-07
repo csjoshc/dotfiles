@@ -3,12 +3,13 @@ lacks; any other failure, an OSError included, is 500 "internal error" on every 
 the server's log and none of its text in the answer. In-process servers (the `servers` fixture)."""
 
 import http.client
+import json
 
 import pytest
 from avlib import core, deliver, render
 from avlib.routes import common, riddle_read, shell
 from opened import open_page
-from server_support import call, page
+from server_support import as_the_shell, call, page
 
 pytestmark = pytest.mark.pure
 
@@ -59,6 +60,22 @@ def _failing(error: Exception):
         raise error
 
     return fail
+
+
+def test_500_carries_request_id_echoed(servers, tmp_path, monkeypatch, capsys):
+    doc = tmp_path / "doc.md"
+    doc.write_text("# Doc\n")
+    signed = open_page(doc)
+    monkeypatch.setattr(deliver, "submit_requests", _failing(RuntimeError(SECRET)))
+    host = f"{core.HOST}:{core.page_port()}"
+    c = http.client.HTTPConnection(core.HOST, core.page_port(), timeout=5)
+    c.request("POST", f"/p/{signed}/request", json.dumps({"kind": "chat", "text": "x"}), as_the_shell(host))
+    r = c.getresponse()
+    body = r.read()
+    ref = r.getheader("X-AV-Request-Id")
+    assert (r.status, body) == (500, b"internal error")
+    # The same id names the one log line, so a report of the 500 can name the trace to read.
+    assert ref and ref in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("error", [KeyError(SECRET), IndexError(SECRET), OSError(5, "I/O error", SECRET), RuntimeError(SECRET)],

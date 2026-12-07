@@ -103,6 +103,22 @@ def log_path() -> Path:
     return Path.home() / ".local" / "state" / "av" / "server.log"
 
 
+# The log is read for the last failure, not kept as a history: launchd appends for the machine's life.
+LOG_CAP = 5 * 1024 * 1024
+
+
+def rotate_log() -> None:
+    """Move a server log past LOG_CAP to `<name>.1`, replacing the last one: the path status prints is
+    still the one launchd writes, and the failure read there is recent. Nothing to rotate is no error."""
+    log = log_path()
+    try:
+        if log.stat().st_size <= LOG_CAP:
+            return
+        log.replace(log.with_name(log.name + ".1"))
+    except OSError:
+        return
+
+
 def _domain() -> str:
     return f"gui/{os.getuid()}"
 

@@ -9,6 +9,7 @@ import {
   bridgeMessage, cutPassage, drawMarks, highlightMessage, initMessage, keepsRoute, linesOf, onMoved,
   pickTarget, quoteRequest, readElement, requestFor, routedAddress, servedHere, shownText, themeMessage,
 } from "./capture.js";
+import { failedLine } from "./shell/failure.js";
 import { frameWatch } from "./shell/frame.js";
 import { mountHelp } from "./shell/help.js";
 import { mountTags } from "./shell/tags.js";
@@ -94,8 +95,7 @@ const say = (line) => {
 // How long a turn waits for the server's answer. Past it the request is given up, so that no button
 // stays pending on a server that hangs.
 const SEND_TIMEOUT_MS = 30000;
-// Files one turn of requests, and says so in the panel when the server did not take it. `kept` is
-// where the user still has what they wrote. Resolves to whether the server took the turn.
+// Files one turn, says so when the server did not take it; `kept` is where the user's words stay.
 const file = async (requests, kept) => {
   failedEl.hidden = noteEl.hidden = true;
   let failed;
@@ -112,7 +112,7 @@ const file = async (requests, kept) => {
     let reason = "";
     try { reason = JSON.parse(body)?.said ?? ""; } catch { /* not the refusal shape */ }
     reason = reason || body;
-    failed = reason ? `${reason}. ${kept}.` : `the server answered ${r.status}. ${kept}; send again.`;
+    failed = reason ? `${reason}. ${kept}.` : failedLine(r.status, r.headers.get("X-AV-Request-Id"), kept);
   } catch (error) {
     // The wait ran out. The server may hold the turn all the same, so the line does not say it was not sent.
     if (error.name === "TimeoutError") {
