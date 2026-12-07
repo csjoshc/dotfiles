@@ -15,24 +15,22 @@ It counts once two instances appear, in any of these:
 
 ## Gather
 
-Read the local checkout first; the refs are already there.
+Read the local checkout first; the refs are already there, but fetch when they may be stale.
+`<ref>` is the one the user named, else the default branch; `<date>` is 90 days ago unless they name one.
 
-    git log --oneline --since=<date> --grep=Revert
-    git log --oneline --since=<date> -- <path>            # a path under suspicion
-    git log --name-only --since=<date> | sort | uniq -c | sort -rn | head -30
-    git log -p --since=<date> -- <file>                   # the workaround comments
-    gh pr list --state merged --limit 100 --json number,title,body
+    git log <ref> --oneline --since=<date> --grep=Revert
+    git log <ref> --oneline --since=<date> -- <path>      # a path under suspicion
+    git log <ref> --name-only --since=<date> | grep -v '^$' | sort | uniq -c | sort -rn | head -30
+    git log <ref> -p --since=<date> -- <file>             # the workaround comments
+    gh pr list --state merged --limit 100 --json number,title,body  # the cap: page with gh api for older ones
     gh pr view <n> --comments
 
 Stop when each class has two named instances, or the top paths by touch count are read.
 Done when every class carries a commit SHA or PR number and a one-line quote.
 
-## Judge, in order
+## Judge
 
-1. Would a different structure make the mistake unwritable? Name it concretely ("one function owns the path table"), or drop to the next level.
-2. Is the bad shape still expressible in the types, and can a check name the replacement in its message?
-3. Is there one behaviour a test would have caught? Name the test.
-4. Only if the three above fail: a standards line.
+Take the fix ladder in [SKILL.md](SKILL.md) ("Where each fix goes"), 1 first, and name the level in the finding.
 
 A class that only happens under deadline pressure is a scope problem; say so instead of adding a check.
 
@@ -40,15 +38,15 @@ A class that only happens under deadline pressure is a scope problem; say so ins
 
 A check is proven when it fails on the commit that made the mistake:
 
-    git worktree add ../retro-red <bad-sha>
+    git worktree add --detach .worktrees/retro-red <bad-sha>
     <the new check>                  # expect red
-    git worktree remove ../retro-red
+    git worktree remove --force .worktrees/retro-red  # forced: the check may leave files behind
 
 A check that passes on the bad commit catches nothing, whatever it does on a pattern written afterwards.
 
 ## Guards
 
 - Two instances make a class; one is a single finding, reported and left alone.
-- A configured check that misses the instance is the finding: read the lint, hook and test config before proposing another.
-- Ship a ratchet that fails on new instances, then burn the backlog down in later changes rather than blocking this one.
-- Keep the proof in the finding. A class whose red run was never shown is Deferred, not Checked.
+- A configured check that misses the instance is the finding: read the existing config before proposing another ([SKILL.md](SKILL.md)).
+- A ratchet fails on new instances and leaves the backlog for later changes rather than blocking this one ([SKILL.md](SKILL.md), level 2).
+- Keep the proof in the finding. A class whose red run was never shown is unproven: report it and ask the user to accept it as Deferred, rather than marking it Checked.

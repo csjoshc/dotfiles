@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Retro
 
-Find what in the environment (files, checks, steering, tools) made the session slower or wrong, and propose where each fix lives.
+Find what in the environment (files, checks, steering, tools) made the session or the repo's history slower or wrong, and propose where each fix lives.
 Adapted from Matt Pocock's `retro` skill (MIT).
 
 ## Source
@@ -35,13 +35,14 @@ Before proposing a check, read the repo's own check command (lint, typecheck, te
 
 Sort every finding once:
 
-- **Mechanical** (a fixed pattern, banned API, import shape, file location): the highest level below that stops the mistake.
+- **Mechanical** (a fixed pattern, banned API, import shape, file location): the strongest level below that stops the mistake, 1 first.
 - **Judgement call** (consistency, fit with surrounding code): a standards file, because review is where it is enforced.
+  The numbered ladder below orders mechanical findings only.
 
 1. **Architecture.** One owner per piece of state, one supported way to do the task, old way deleted.
    The wrong import fails, the stale copy is gone, the hand-synced list is the one source of truth.
    A lint that bans a copy leaves the copy for the next agent to find; deleting it does not.
-   Homes: `standards/LAYERS.md`, `standards/MODULARITY.md`, `standards/FACETS.md`.
+   Homes: `../standards/LAYERS.md`, `../standards/MODULARITY.md`, `../standards/FACETS.md`.
 2. **Types, then a check whose message names the fix.** Make the bad state unwritable; where the shape cannot express it, a lint, hook or CI job that names the file, type or function to use instead.
    In `~/dotfiles/skills`, `hooks/` or `skillsmith/scripts/skill_audit.py`.
    Where the pattern is already widespread, fail only on additions and leave the backlog: [ratchets](../tdd/TEST_CRAFT.md#suite-gates-and-ratchets).
@@ -60,8 +61,8 @@ fixing the one instance — it is resolved only when a deterministic check will
 catch the next instance. For each mechanical finding, the outcome must be one
 of, in order of preference:
 
-1. **Checked** — a lint rule, commit hook, CI job, or audit-script assertion
-   now fails on the pattern. Prove it on the real mistake: run the check over
+1. **Checked** — a lint rule, commit hook, CI job, audit-script assertion or
+   test now fails on the pattern. Prove it on the real mistake: run the check over
    the commit, file or diff that caused the correction and show it fail (red),
    then pass once the fix lands (green). A pattern you invent afterwards proves
    the pattern, not the occurrence.
@@ -71,6 +72,7 @@ of, in order of preference:
 "Noted" and "fixed by hand" are not valid outcomes for a mechanical finding.
 Judgement-call findings are exempt: they go to a standards file and are
 enforced at review time, not by a check.
+Level 4 of the ladder is judgement-only, so it takes that exemption too.
 
 A correction against a rule that is already written is a repeat: the rule did
 not hold, so move it to a higher level in the same change instead of restating it.
