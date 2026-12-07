@@ -88,14 +88,15 @@ def spellings(tree: ast.Module) -> Spellings:
             found += [(alias.name, 0) for alias in node.names]
         elif isinstance(node, ast.ImportFrom):
             module = node.module or ""
-            # `from pkg import name` is pkg/name.py when there is one, else the file of pkg.
+            # `from pkg import name` can reach pkg/name.py and is always pkg itself, so both are counted.
             found += [(name, node.level) for alias in node.names
                       for name in (f"{module}.{alias.name}".lstrip("."), module)]
     return tuple(found)
 
 
 def digest(text: str) -> str:
-    return hashlib.sha1(text.encode("utf-8", "surrogatepass")).hexdigest()
+    # A cache fingerprint, never a security hash.
+    return hashlib.sha1(text.encode("utf-8", "surrogatepass"), usedforsecurity=False).hexdigest()
 
 
 def cache_file(root: Path) -> Path | None:
@@ -170,6 +171,19 @@ class Parsed:
             base = posixpath.normpath(posixpath.join(here, *[".."] * (level - 1))) if level else here
             if path := self.named(name, base, level):
                 found.add(path)
+                found.update(self.packages(path))
+        return found
+
+    def packages(self, path: str) -> set[str]:
+        """The `__init__.py` of each folder above a module: `import a.b` runs a's package too, so
+        growth there belongs to the importing tree's closure."""
+        found = set()
+        folder = posixpath.dirname(path)
+        while folder:
+            init = posixpath.join(folder, "__init__.py")
+            if init in self.repo.files:
+                found.add(init)
+            folder = posixpath.dirname(folder)
         return found
 
 

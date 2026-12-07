@@ -59,7 +59,7 @@ def test_a_new_import_grows_a_test_tree_and_fails(tree: Path):
     git(tree, "add", "-A")
     result = run(tree, "--base", "HEAD")
     assert result.returncode == 1, result.stdout + result.stderr
-    assert "FAIL tests/unit/: 1 -> 2, grew by 1: pkg/b.py" in result.stdout, result.stdout
+    assert "FAIL tests/unit/: 2 -> 3, grew by 1: pkg/b.py" in result.stdout, result.stdout
 
 
 def test_an_unchanged_or_smaller_closure_passes(tree: Path):
@@ -100,7 +100,18 @@ def test_a_shared_test_helper_counts_a_package_module_once(tree: Path):
     write(tree, "tests/unit/test_y.py", "from pkg.a import VALUE\n")
     commit(tree)
     result = run(tree, "--base", "HEAD")
-    assert reached(result) == 1, result.stdout
+    assert reached(result) == 2, result.stdout
+
+
+def test_a_package_init_import_counts_for_a_tree_that_reaches_it(tree: Path):
+    # `from pkg.a import VALUE` runs pkg/__init__.py too, so growth there is the tree's growth.
+    write(tree, "tests/unit/test_x.py", "from pkg.a import VALUE\n")
+    commit(tree)
+    write(tree, "pkg/__init__.py", "import pkg.b\n")
+    git(tree, "add", "-A")
+    result = run(tree, "--base", "HEAD")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "pkg/b.py" in result.stdout, result.stdout
 
 
 def test_staged_judges_the_index_not_the_working_tree(tree: Path):
