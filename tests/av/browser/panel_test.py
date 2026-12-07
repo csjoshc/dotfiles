@@ -448,3 +448,76 @@ def test_the_panels_edge_is_dragged_over_a_framed_page(page, report_page):
     assert is_about(panel_width(page), 480), panel_width(page)
     frame_width = page.evaluate('document.querySelector(".av-frame").getBoundingClientRect().width')
     assert is_about(frame_width, 800), frame_width
+
+
+@pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
+def test_reopen_same_file_keeps_panel_state(show, page, tmp_path):
+    # browser reason: a real drag, fold and draft survive a second opening of the same file
+    doc = tmp_path / "plan.md"
+    doc.write_text("# Plan\n\nShip the `alpha` step first.\n")
+    page.set_viewport_size({"width": 1280, "height": 800})
+    url = show(doc)
+    page.goto(url)
+    drag(page, panel_edge(page), (800, 400))
+    assert is_about(panel_width(page), 480), panel_width(page)
+    page.locator("#av-fold").click()
+    assert fold_button(page)[0] == "false"
+    # Reopening the same file answers the same page id and URL, and the width and fold are kept.
+    again = show(doc)
+    assert again == url
+    page.goto(again)
+    wait_for(lambda: fold_button(page)[0] == "false", "the panel's fold to be kept")
+    page.locator("#av-fold").click()
+    wait_for(lambda: is_about(panel_width(page), 480), "the panel's width to be kept")
+    # Comment mode works with the panel folded: the toggle is out of sight, not out of use.
+    page.keyboard.press("c")
+    comment_on(page, ".av-doc code", "name the owner")
+    # The draft opens the panel to show it: folded again, the draft is kept too.
+    wait_for(lambda: fold_button(page)[0] == "true", "the panel to open for the draft")
+    page.locator("#av-fold").click()
+    assert fold_button(page)[0] == "false"
+    page.goto(show(doc))
+    wait_for(lambda: len(drafts(page)) == 1, "the draft to be kept")
+    # A draft opens a folded panel, so it is shown; the width is still the one dragged.
+    assert fold_button(page)[0] == "true" and is_about(panel_width(page), 480)
+
+
+@pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
+def test_a_narrow_window_badges_a_draft_instead_of_unfolding(show, page, tmp_path):
+    # browser reason: the count painted on the folded rail's fold button
+    doc = tmp_path / "plan.md"
+    doc.write_text("# Plan\n\nShip the `alpha` step first.\n")
+    page.set_viewport_size({"width": 600, "height": 800})
+    page.goto(show(doc))
+    # No room for panel and page: the page gets the width, and the panel is a rail.
+    assert fold_button(page)[0] == "false"
+    page.keyboard.press("c")
+    comment_on(page, ".av-doc code", "name the owner")
+    wait_for(lambda: page.locator("#av-fold").get_attribute("data-badge") == "1", "the fold button to badge the draft")
+    assert fold_button(page) == ("false", "Show the panel: 1 draft")
+    assert not page.locator("#av-drafts").is_visible()
+
+
+@pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")
+def test_two_tabs_of_one_file_keep_their_own_panel_width(show, page, tmp_path):
+    # browser reason: two real tabs, each dragged and reloaded
+    doc = tmp_path / "plan.md"
+    doc.write_text("# Plan\n\nShip it.\n")
+    page.set_viewport_size({"width": 1280, "height": 800})
+    url = show(doc)
+    page.goto(url)
+    other = page.context.new_page()
+    try:
+        other.set_viewport_size({"width": 1280, "height": 800})
+        other.goto(url)
+        drag(page, panel_edge(page), (800, 400))
+        drag(other, panel_edge(other), (1000, 400))
+        assert is_about(panel_width(page), 480), panel_width(page)
+        assert is_about(panel_width(other), 280), panel_width(other)
+        # Each tab's width is its own: a reload does not read the other tab's.
+        page.reload()
+        other.reload()
+        wait_for(lambda: is_about(panel_width(page), 480), "the first tab's width")
+        wait_for(lambda: is_about(panel_width(other), 280), "the second tab's width")
+    finally:
+        other.close()

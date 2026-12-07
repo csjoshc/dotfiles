@@ -350,9 +350,25 @@ def pane_session(rex_block: str, agent: str | None) -> tuple[str | None, list[st
     return registry.resolve_pane(rex_block, agent)
 
 
+def _opened_page(path: Path) -> str | None:
+    """The page a file was last opened under, if one is still registered and not revoked.
+
+    A file is one page: reopening it answers the id it already has, so the client's state kept
+    under that id (the panel's width, its fold, the drafts waiting in it) is there again. The
+    registry's rows are the list, in the order they were written, so a later row is a later opening;
+    a revoked one is skipped, never handed back."""
+    real = os.path.realpath(path)
+    for page_id, row in reversed(list(registry.load_pages().items())):
+        read = subjects.read(row)
+        if isinstance(read, subjects.File) and os.path.realpath(read.path) == real and not core.revoked(page_id):
+            return page_id
+    return None
+
+
 def _kept_page(row: str) -> str | None:
-    """The page a board or the hub already has, when `row` is one: each is one page, so its address
-    is the same at every opening. Any other subject gets a page per opening."""
+    """The page a subject already has, when it is one: the hub and each board keep their one page,
+    and a file keeps the page it was last opened under, so its address is the same at every opening
+    and what its client kept of the panel survives a reopen. An app gets a page per opening."""
     read = subjects.read(row)
     if not isinstance(read, subjects.File):
         return None
@@ -362,6 +378,8 @@ def _kept_page(row: str) -> str | None:
     else:
         project = board.project_of(path)
         kept = board.registered().get(project) if project else None
+    if kept is None and not board.is_hub(path) and not board.is_page(path):
+        kept = _opened_page(path)
     # A revoked id is never handed back: the next opening mints a fresh one and rebinds it.
     return None if kept and core.revoked(kept) else kept
 
@@ -375,7 +393,8 @@ def show(
     """Register a page, bind its thread to a session, return the signed URL. `row` is what the page
     shows, as it is stored: a file's path, or an app with its address as it was opened. `route` is
     where in an app the page's frame opens. `agent` names the session a pane resolves to, as
-    `--agent` does. A board is registered once: an opening answers its page."""
+    `--agent` does. A board, the hub and a file are registered once: an opening answers their page,
+    so the client's state under that page id survives a reopen. An app gets a page per opening."""
     subject = thread_key(row)
     sid: str | None = None
     if identity and identity.session_id:
