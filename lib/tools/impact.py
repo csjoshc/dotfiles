@@ -117,7 +117,7 @@ import tempfile
 import threading
 import time
 import tomllib
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from functools import cache
 from pathlib import Path
@@ -141,10 +141,32 @@ SETTLE = 1.25 if sys.platform == "darwin" else 0.0
 # Seconds one unit may run unless the config says otherwise, and the seconds it then has to end when asked.
 TIMEOUT, GRACE = 600.0, 10.0
 SCRAMBLED = b"\0test-impact prove: this file is not an input of the unit under proof\n"
+# Git hooks export these naming the caller's repo. Leaked into a unit's `git init` they
+# initialise the leaked gitdir instead and set its core.bare=true there.
+GIT_STEERING_VARS = frozenset({
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_WORK_TREE",
+})
+
+
+def cleaned_env(base: Mapping[str, str] | None = None,
+                overrides: Mapping[str, str] | None = None) -> dict[str, str]:
+    """`base` (else os.environ) plus `overrides`, with every git-steering variable taken out."""
+    env = {name: value for name, value in (os.environ if base is None else base).items()
+           if name not in GIT_STEERING_VARS}
+    env.update({name: value for name, value in (overrides or {}).items()
+                if name not in GIT_STEERING_VARS})
+    return env
 
 
 def git(root: Path, *args: str) -> str:
-    return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True).stdout
+    return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True,
+                          env=cleaned_env()).stdout
 
 
 def regular(root: Path, name: str) -> bool:
@@ -648,7 +670,7 @@ def _slot_healthy(slot: Path) -> bool:
     if not slot.is_dir():
         return False
     resolved = subprocess.run(["git", "-C", str(slot), "rev-parse", "--absolute-git-dir"],
-                              capture_output=True, text=True, check=False)
+                              capture_output=True, text=True, check=False, env=cleaned_env())
     if resolved.returncode != 0:
         return False
     git_dir = Path(resolved.stdout.strip())
@@ -656,7 +678,7 @@ def _slot_healthy(slot: Path) -> bool:
         return False
     return any(
         (verified := subprocess.run(["git", "-C", str(slot), "rev-parse", "-q", "--verify", ref],
-                                     capture_output=True, text=True, check=False)).returncode == 0
+                                     capture_output=True, text=True, check=False, env=cleaned_env())).returncode == 0
         and verified.stdout.strip()
         for ref in ("HEAD", BASE))
 
@@ -675,7 +697,7 @@ def _sync_once(slot: Path, root: Path, files: list[str], keep: list[str], now: d
         try:
             # No template: the machine's hooks have no place in a clone that only runs tests.
             subprocess.run(["git", "clone", "-q", "--shared", "--no-checkout", "--template=", str(root),
-                            str(building)], check=True)
+                            str(building)], check=True, env=cleaned_env())
             # A reset access time moves the change time, and git would read every file to see what changed.
             git(building, "config", "core.trustctime", "false")
             # Background maintenance after a fetch or a checkout reads the index while a unit is being traced.
@@ -689,7 +711,8 @@ def _sync_once(slot: Path, root: Path, files: list[str], keep: list[str], now: d
             shutil.rmtree(building, ignore_errors=True)
             raise
     head = git(root, "rev-parse", "HEAD").strip()
-    was = subprocess.run(["git", "-C", str(slot), "rev-parse", "-q", "--verify", BASE], capture_output=True, text=True, check=False)
+    was = subprocess.run(["git", "-C", str(slot), "rev-parse", "-q", "--verify", BASE], capture_output=True,
+                         text=True, check=False, env=cleaned_env())
     moved = fresh or was.stdout.strip() != head
     common = (root / git(root, "rev-parse", "--git-common-dir").strip()).resolve()
     git(slot, "fetch", "-q", "--no-tags", str(common), "+refs/remotes/origin/*:refs/remotes/origin/*")
@@ -713,7 +736,8 @@ def _sync_once(slot: Path, root: Path, files: list[str], keep: list[str], now: d
     # The caller can edit the checkout between selecting units and preparing a slot.
     if blobs(slot, "HEAD") != {name: now[name] for name in file_names}:
         raise SnapshotChanged("checkout changed while preparing the test clone")
-    subprocess.run(["git", "-C", str(slot), "update-index", "-q", "--refresh"], check=False, capture_output=True)
+    subprocess.run(["git", "-C", str(slot), "update-index", "-q", "--refresh"], check=False, capture_output=True,
+                   env=cleaned_env())
 
 
 def sync(slot: Path, root: Path, files: list[str], keep: list[str], now: dict[str, str]) -> None:
@@ -805,8 +829,9 @@ def copy_checkout(root: Path, copy: Path) -> None:
             (copy / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(root / name, copy / name, follow_symlinks=False)
         return
-    with subprocess.Popen(["git", "-C", str(root), "archive", "HEAD"], stdout=subprocess.PIPE) as archive:
-        subprocess.run(["tar", "-x", "-C", str(copy)], stdin=archive.stdout, check=True)
+    with subprocess.Popen(["git", "-C", str(root), "archive", "HEAD"], stdout=subprocess.PIPE,
+                          env=cleaned_env()) as archive:
+        subprocess.run(["tar", "-x", "-C", str(copy)], stdin=archive.stdout, check=True, env=cleaned_env())
     if archive.returncode:
         raise subprocess.CalledProcessError(archive.returncode, archive.args)
 
@@ -840,7 +865,7 @@ def copy_written(root: Path, copy: Path, name: str, stamp: os.stat_result, head:
     if os.path.islink(path) or mode == "120000":
         try:
             target = subprocess.run(["git", "-C", str(root), "show", f"HEAD:{name}"],
-                                    capture_output=True, check=True).stdout.decode()
+                                    capture_output=True, check=True, env=cleaned_env()).stdout.decode()
             return os.readlink(path) != target
         except (OSError, subprocess.CalledProcessError, UnicodeDecodeError):
             return True
@@ -892,7 +917,8 @@ def scramble(slot: Path, root: Path, keep: set[str], files: list[str]) -> set[st
                 target.write_bytes(SCRAMBLED)
                 os.utime(target, (OLD, OLD + 2))  # not the second git writes its index in, or git reads it to check
     commit_all(slot, "prove: every file that is not an input, scrambled")
-    subprocess.run(["git", "-C", str(slot), "update-index", "-q", "--refresh"], check=False, capture_output=True)
+    subprocess.run(["git", "-C", str(slot), "update-index", "-q", "--refresh"], check=False, capture_output=True,
+                   env=cleaned_env())
     return scrambled
 
 
@@ -904,7 +930,8 @@ def limit(config: dict, name: str) -> float:
 
 def descendants(root: int) -> list[int]:
     """The processes started under `root`, by what ps says of each one's parent."""
-    listed = subprocess.run(["ps", "-axo", "pid=,ppid="], capture_output=True, text=True, check=False).stdout
+    listed = subprocess.run(["ps", "-axo", "pid=,ppid="], capture_output=True, text=True, check=False,
+                            env=cleaned_env()).stdout
     children: dict[int, list[int]] = {}
     for pid, parent in (map(int, line.split()) for line in listed.splitlines() if len(line.split()) == 2):
         children.setdefault(parent, []).append(pid)
@@ -929,6 +956,7 @@ def ended(command: str, seconds: float, **given: Any) -> int:
     """The exit status of a shell command, 124 when it is stopped for running past `seconds`. It is asked to
     end first, so a runner's own trap can stop what it started; a unit that hangs would hold its slot's lock
     for good, and later runs with it."""
+    given["env"] = cleaned_env(given["env"]) if given.get("env") is not None else cleaned_env()
     with subprocess.Popen(command, shell=True, **given) as process:
         def stop() -> None:
             # Everything under the shell, listed while it still has a parent to be found by: a test left
@@ -987,7 +1015,8 @@ def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log:
             given = {key: value.replace("{scratch}", scratch.name) for key, value in env.items()}
             start = time.monotonic()
             code = ended(command.replace("{scratch}", scratch.name), seconds, cwd=slot, stdout=out, stderr=subprocess.STDOUT,
-                         env={**os.environ, **given, "TEST_IMPACT_READS": str(reported), "TEST_IMPACT_ROOT": str(slot)})
+                         env=cleaned_env(overrides={**given, "TEST_IMPACT_READS": str(reported),
+                                                    "TEST_IMPACT_ROOT": str(slot)}))
             seconds = time.monotonic() - start
             said = {line.strip() for line in reported.read_text().split("\n")} - {""}
     finally:
@@ -1187,7 +1216,7 @@ def config_path(root: Path, tree: str | None = None) -> str:
     if tree:
         # -z: git quotes names with non-ASCII or special bytes, which would hide a nested config.
         shown = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "-z", "--name-only", tree],
-                               capture_output=True, check=False)
+                               capture_output=True, check=False, env=cleaned_env())
         names = [name for name in shown.stdout.decode(errors="replace").split("\0") if name] if shown.returncode == 0 else []
         nested = [name for name in names if name.count("/") == 1 and name.endswith("/" + CONFIG)]
         return CONFIG if CONFIG in names or len(nested) != 1 else nested[0]
@@ -1201,7 +1230,8 @@ def settings(root: Path, tree: str | None = None) -> str | None:
     """The selected config text in the checkout, or in commit `tree`; None when there is none."""
     if tree:
         path = config_path(root, tree)
-        shown = subprocess.run(["git", "-C", str(root), "show", f"{tree}:{path}"], capture_output=True, text=True, check=False)
+        shown = subprocess.run(["git", "-C", str(root), "show", f"{tree}:{path}"], capture_output=True, text=True,
+                               check=False, env=cleaned_env())
         return shown.stdout if shown.returncode == 0 else None
     path = config_path(root)
     return (root / path).read_text() if (root / path).is_file() else None
@@ -1351,7 +1381,8 @@ def job_alive(log: Path) -> bool:
         pass
     if len(fields) < 4:
         return True
-    started = subprocess.run(["ps", "-o", "lstart=", "-p", fields[0]], capture_output=True, text=True).stdout
+    started = subprocess.run(["ps", "-o", "lstart=", "-p", fields[0]], capture_output=True, text=True,
+                             env=cleaned_env()).stdout
     return started.split() == fields[3].split()
 
 
@@ -1379,7 +1410,7 @@ def start(root: Path) -> Path | None:
     """Start `impact run` through longrun and give its log; None when longrun would not start one."""
     done = subprocess.run([str(LONGRUN), "start", "impact", "--", sys.executable, "-B",
                            str(Path(__file__).resolve()), "run"],
-                          cwd=root, capture_output=True, text=True, check=False)
+                          cwd=root, capture_output=True, text=True, check=False, env=cleaned_env())
     found = re.search(r"log=(\S+)", done.stdout)
     return Path(found[1]) if found else None
 
@@ -1387,7 +1418,7 @@ def start(root: Path) -> Path | None:
 def primary(root: Path) -> bool:
     """False in a linked worktree, whose branch content is its own business; dt's hook uses the same rule."""
     out = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-dir",
-                          "--git-common-dir"], capture_output=True, text=True)
+                          "--git-common-dir"], capture_output=True, text=True, env=cleaned_env())
     dirs = out.stdout.splitlines()
     return out.returncode != 0 or len(dirs) != 2 or os.path.realpath(dirs[0]) == os.path.realpath(dirs[1])
 
@@ -1572,7 +1603,8 @@ def report(args: argparse.Namespace, root: Path, config: dict, store: Store, now
 
 def main(argv: list[str]) -> int:
     parser, args = arguments(argv)
-    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False)
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False,
+                         env=cleaned_env())
     root = Path(top.stdout.strip())
     if args.action in ("copy", "reads"):
         if top.returncode != 0 or len(args.names) != 1:

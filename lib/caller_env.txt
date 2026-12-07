@@ -24,6 +24,16 @@ CODEX_THREAD_ID
 OPENCODE_SESSION_ID
 AV_*
 
+# Git-dir steering a hook exports for the caller's repo: leaked into a test it overrides -C
+# discovery, and a plain `git init` in a tmp dir initialises the leaked gitdir as bare.
+GIT_DIR
+GIT_WORK_TREE
+GIT_NAMESPACE
+GIT_INDEX_FILE
+GIT_OBJECT_DIRECTORY
+GIT_ALTERNATE_OBJECT_DIRECTORIES
+GIT_COMMON_DIR
+
 # Locations that win over HOME. A fake HOME leaves them pointing at the real machine, so a sandboxed
 # bootstrap.sh wrote its hooks into the live ~/.g-claude (CLAUDE_CONFIG_DIR, set by a gateway launcher).
 CLAUDE_CONFIG_DIR

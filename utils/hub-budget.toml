@@ -36,5 +36,5 @@ hub = [
 dirs = [
 { path = "utils/", kind = "classified", readers = 79, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed" }, # link-ok: entry names the listing it caps
 { path = "utils/lib/", kind = "classified", readers = 78, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed" }, # link-ok: entry names the listing it caps
-{ path = "utils/tools/", kind = "classified", readers = 114, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed" }, # link-ok: entry names the listing it caps
+{ path = "utils/tools/", kind = "classified", readers = 115, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed; recounted 2026-12-07 after the impact_bare_slot unit's first record landed" }, # link-ok: entry names the listing it caps
 ]
