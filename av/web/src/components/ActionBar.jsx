@@ -140,6 +140,17 @@ function startWhy(plan, none) {
   return "";
 }
 
+// No action area says why, in one line; one that only answers keeps quiet, since the permission card
+// offers Reply.
+function EmptyActions(task, answers) {
+  if (answers) return null;
+  return (
+    <div className="action-bar" role="group" aria-label="Actions">
+      <p className="action-why action-none">No action is available: {task.label || task.state}.</p>
+    </div>
+  );
+}
+
 export function ActionBar({ state, task }) {
   const root = useRef(null);
   const line = useNoneAlone();
@@ -147,6 +158,7 @@ export function ActionBar({ state, task }) {
   const [picked, setPicked] = useState(""); // the harness chosen in the select
   const { on: copied, flash: flashCopied } = useFlash();
   const running = state.pending[task.uid] ?? [];
+  const answers = task.actions.filter(({ verb }) => ANSWERS.includes(verb));
   const actions = task.actions.filter(({ verb }) => !ANSWERS.includes(verb));
   const starting = actions.find(({ verb }) => STARTS.includes(verb))?.verb ?? "";
 
@@ -157,7 +169,7 @@ export function ActionBar({ state, task }) {
     setPicked("");
   }, [task.uid, task.harness, starting]);
 
-  if (!actions.length) return null;
+  if (!actions.length) return EmptyActions(task, answers.length);
   const able = plan ? startable(plan) : [];
   const harness = picked || able[0] || task.harness;
   const none = plan && !able.length

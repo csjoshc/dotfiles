@@ -1,4 +1,18 @@
-// How views name a task in little room. A pure module: it imports nothing.
+// How views name a task in little room, and the states each board column holds. A pure module: it
+// imports nothing.
+
+/**
+ * The states each column of the board holds, in the board's words: the visible key over the columns.
+ * The server's `rules` names the columns; this map is the one copy of what each column holds, so the
+ * board's heads and their tooltips cannot drift apart.
+ */
+export const COLUMN_STATES = {
+  todo: ["Ready", "Waiting", "Held"],
+  working: ["Starting", "Working"],
+  needs_you: ["Needs you", "Failed", "Stopped"],
+  in_review: ["In review"],
+  done: ["Done", "Cancelled"],
+};
 
 /** Whether more than one repo is shown (no repo filter active and the board holds several). */
 export const severalRepos = (state) => !state.filters?.repo && (state.repos?.length ?? 0) > 1;

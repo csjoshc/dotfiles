@@ -182,6 +182,24 @@ describe("epic lanes on a long board", () => {
     expect(lane("over").querySelector(".lane-cols").hidden).toBe(true);
   });
 
+  it("shows the column state key and captions older done work in a grouped lane", () => {
+    // Both closed outside the rules' Done window: the lane's Done holds them as older work.
+    draw(
+      [
+        view("idle-0", { epic: "idle" }),
+        done("idle-1", { epic: "idle", closed: day(10) }),
+        done("idle-2", { epic: "idle", closed: day(9) }),
+      ],
+      [epic("idle", "Idle epic")],
+    );
+    expect(document.getElementById("col-todo-head").querySelector(".col-states").textContent).toBe(
+      "Ready · Waiting · Held",
+    );
+    fireEvent.click(document.getElementById("lane-idle-toggle"));
+    fireEvent.click(within(lane("idle").querySelector(".lane-head")).getByRole("button", { name: "Show" }));
+    expect(lane("idle").querySelector(".lane-done").textContent).toContain("2 older in the List");
+  });
+
   it("unfolding a lane's Done draws its cards and the Done column leaves its rail", () => {
     draw(board(), epics);
     fireEvent.click(document.getElementById("lane-idle-toggle"));
