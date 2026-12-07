@@ -3,7 +3,7 @@
 The mod hears a key as a command and starts this once per press, naming the focused terminal and pane.
 Each mode drives the window through `herdr-app do` and the terminals through `hc`, the two CLIs the
 app documents, and prints one JSON object; its `notice` is shown as a toast.
-The lease, agent-exit, scrollback and review rules are the ones Rex uses (rex_commands.py).
+The lease, agent-exit and scrollback rules are the ones Rex uses (rex_commands.py).
 """
 from __future__ import annotations
 
@@ -15,8 +15,12 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "herdr"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "rex"))
 import appearance
 import program_clone_lease as leases
 import rex_commands as shared
@@ -24,7 +28,7 @@ import rex_commands as shared
 Env = dict[str, str]
 Node = dict[str, Any]
 USAGE = ("usage: herdr_app_commands.py clone right|down TERMINAL | fan-out TERMINAL PANE | close TERMINAL PANE | "
-         "to-tab TERMINAL | to-space TERMINAL | scrollback TERMINAL | review TERMINAL | "
+         "to-tab TERMINAL | to-space TERMINAL | scrollback TERMINAL | "
          "resize left|right|up|down PANE | appearance")
 # The app's binary when herdr-app is not on PATH, as the Homebrew cask installs it.
 APP = "/Applications/Herdr.app/Contents/MacOS/Herdr"
@@ -37,7 +41,6 @@ HISTORY = 100_000
 # What one resize press moves a divider by, as a share of its row or column, and the least a pane keeps.
 RESIZE_STEP = {"row": .04, "column": .07}
 RESIZE_FLOOR = .08
-REVIEW = "herdr-reviewr"
 
 
 class ToolError(ValueError):
@@ -377,25 +380,6 @@ def save_scrollback(tools: Tools, terminal: str) -> dict[str, object]:
     return dict(notice=f"scrollback saved, path {'copied' if saved['copied'] else 'not copied'}: {saved['path']}")
 
 
-def review(tools: Tools, terminal: str) -> dict[str, object]:
-    """Toggle reviewr beside the pane, on the worktree of the pane's cwd; the same program Rex runs."""
-    here = placed(tools, terminal)
-    if here is None:
-        raise ToolError("the terminal has no pane")
-    names = {listed["address"]: listed.get("agent") for listed in tools.hc("ls")["terminals"]}
-    beside = [shown for space in tools.spaces() for tab in space["tabs"] if tab["id"] == here["tab"] for shown in tab["terminals"]]
-    open_reviews = [shown["pane"] for shown in beside if names.get(shown["terminal"]) == REVIEW]
-    for pane in open_reviews:
-        tools.app("pane.close", pane=pane)
-    if open_reviews:
-        return {}
-    plan = shared.review(tools.hc("get", terminal)["foreground"]["cwd"], tools.env)
-    if not plan:
-        return dict(notice="review: the pane is not in a git worktree")
-    split(tools, plan, "right", here["pane"])
-    return {}
-
-
 def run(arguments: list[str], tools: Tools) -> dict[str, object]:
     match arguments:
         case ["clone", "right" | "down" as direction, terminal]:
@@ -410,8 +394,6 @@ def run(arguments: list[str], tools: Tools) -> dict[str, object]:
             return to_space(tools, terminal)
         case ["scrollback", terminal]:
             return save_scrollback(tools, terminal)
-        case ["review", terminal]:
-            return review(tools, terminal)
         case ["resize", "left" | "right" | "up" | "down" as direction, pane]:
             return resize(tools, pane, direction)
         case ["appearance"]:

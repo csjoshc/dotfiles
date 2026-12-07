@@ -15,7 +15,6 @@ const HELPED = {
   "to-tab": (f) => ["to-tab", f.terminal],
   "to-space": (f) => ["to-space", f.terminal],
   "scrollback": (f) => ["scrollback", f.terminal],
-  "review": (f) => ["review", f.terminal],
   "resize-left": (f) => ["resize", "left", f.pane],
   "resize-right": (f) => ["resize", "right", f.pane],
   "resize-up": (f) => ["resize", "up", f.pane],

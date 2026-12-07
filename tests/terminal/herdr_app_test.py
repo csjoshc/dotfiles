@@ -337,20 +337,6 @@ def test_a_move_that_stops_after_the_pane_left_says_how_to_show_the_terminal_aga
 
 
 @pytest.mark.pure
-def test_review_opens_beside_the_pane_and_a_second_press_closes_it(commands, monkeypatch):
-    monkeypatch.setattr(commands.shared, "review", lambda cwd, env: {"cwd": "/repo", "command": ["/bin/herdr-reviewr", "/repo"]})
-    window = Window(commands, {"t1": terminal()})
-    window.names = {"t1": "claude"}
-    assert commands.review(window, "t1") == {}
-    assert window.did("terminal.open") == [{"place": "right", "folder": "/repo", "argv": ["/bin/herdr-reviewr", "/repo"]}]
-    window.names["t2"] = "herdr-reviewr"
-    assert commands.review(window, "t1") == {}
-    assert window.did("pane.close") == [{"pane": "p2"}] and len(window.did("terminal.open")) == 1
-    monkeypatch.setattr(commands.shared, "review", lambda cwd, env: {})
-    assert "not in a git worktree" in commands.review(Window(commands, {"t1": terminal()}), "t1")["notice"]
-
-
-@pytest.mark.pure
 def test_scrollback_asks_for_the_whole_history_and_says_where_it_went(commands, monkeypatch):
     saved = []
 

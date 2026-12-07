@@ -83,7 +83,6 @@
     "cmd-shift-b": "dotfiles.to-tab",
     "cmd-shift-n": "dotfiles.to-space",
     "cmd-shift-s": "dotfiles.scrollback",
-    "cmd-shift-v": "dotfiles.review",
 
     "cmd-down": "agent.next",
     "cmd-up": "agent.prev"

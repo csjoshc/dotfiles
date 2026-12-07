@@ -93,8 +93,10 @@ class Setup:
             self.wrote: dict[str, str] = json.loads((self.home / WROTE).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             self.wrote = {}
+        if not isinstance(self.wrote, dict):
+            self.wrote = {}
 
-    def write(self, target: Path, text: str) -> None:
+    def write(self, target: Path, text: str, note: str = "") -> None:
         """Put text at target; a file this did not write goes aside as <name>.before-dotfiles-<stamp>-*."""
         name = str(target.relative_to(self.home))
         before = target.read_text(encoding="utf-8") if target.is_file() else None
@@ -103,7 +105,7 @@ class Setup:
         if before == text:
             print(f"ok       {target}")
             return
-        print(f"write    {target}")
+        print(f"write    {target}" + (f" ({note})" if note else ""))
         if self.dry:
             return
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -114,6 +116,14 @@ class Setup:
         scratch = target.with_name(f".{target.name}.dotfiles-tmp")
         scratch.write_text(text, encoding="utf-8")
         scratch.replace(target)
+
+    def appearance_word(self) -> str:
+        """The light or dark word the terminals share; dark when nothing wrote it yet."""
+        try:
+            word = appearance_file(self.env).read_text(encoding="utf-8").strip()
+        except FileNotFoundError:
+            return "dark"
+        return "light" if word == "light" else "dark"
 
     def settings(self) -> bool:
         """Only the keys herdr-app/settings.json names, and the light or dark word the terminals share."""
@@ -126,16 +136,12 @@ class Setup:
             print(f"SKIP     {target} is not a JSON object; fix it and rerun")
             return False
         wanted = json.loads((SOURCE / "settings.json").read_text(encoding="utf-8"))
-        try:
-            word = appearance_file(self.env).read_text(encoding="utf-8").strip()
-        except FileNotFoundError:
-            word = "dark"
-        wanted["appearance"] = "light" if word == "light" else "dark"
-        if all(now.get(key) == value for key, value in wanted.items()):
+        wanted["appearance"] = self.appearance_word()
+        changed = ", ".join(key for key, value in wanted.items() if now.get(key) != value)
+        if not changed:
             print(f"ok       {target}")
             return True
-        print(f"merge    {target}: {', '.join(key for key, value in wanted.items() if now.get(key) != value)}")
-        self.write(target, json.dumps({**now, **wanted}, indent=2) + "\n")
+        self.write(target, json.dumps({**now, **wanted}, indent=2) + "\n", note=changed)
         return True
 
     def layout(self) -> bool:
@@ -184,6 +190,7 @@ class Setup:
         if not isinstance(now, dict):
             now = {}
         managed = json.loads((SOURCE / "settings.json").read_text(encoding="utf-8"))
+        managed["appearance"] = self.appearance_word()
         stale += [f"settings.json {key}" for key, value in managed.items() if now.get(key) != value]
         try:
             layout = json.loads((self.home / "layouts" / f"{LAYOUT}.json").read_text(encoding="utf-8"))
