@@ -164,7 +164,7 @@ It also refuses a repo-rooted enumeration (`iterdir`, `os.listdir`/`os.scandir`,
 `skills/hooks/complexity_ratchet.py` at commit rejects a staged function over its prior complexity score and a watched file over its line ceiling growing past HEAD.
 `lib/tools/push_gate.py` at push refuses stale test-impact units for the pushed tree.
 Staleness still uses held records, but it judges a `dir/` or `:names` listing input by coverage: the listing reruns its unit only when the record depended on that listing.
-The same push gate judges the hub budget over each unit's newest record for the pushed tree, and the managed merge shares that one evaluation.
+The same push gate judges the hub budget over each unit's newest record for the pushed tree, for file entries and directory listings alike, and the managed merge shares that one evaluation.
 
 Skills advise how to structure decoupled systems and modules for low NCCD and low cycles, where no hook can settle the shape.
 This map, TEST_CRAFT, cleanup and the pr-review codes carry that advice.

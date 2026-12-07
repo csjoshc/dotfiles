@@ -8,7 +8,7 @@
 
 hub = [
 { path = "zsh/appearance.zsh", kind = "classified", readers = 72, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "zsh/component.json", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "zsh/component.json", kind = "classified", readers = 57, reason = "widely read file; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 on newest records at stack head; recounted 2026-12-07 after the apply_prepush_guard unit's first record landed" }, # link-ok: entry names the hub file it caps
 { path = "zsh/hub-budget.toml", kind = "classified", readers = 53, reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "zsh/paste-rejoin.zsh", kind = "classified", readers = 72, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "zsh/paste_rejoin.py", kind = "classified", readers = 72, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
@@ -18,5 +18,5 @@ hub = [
 ]
 
 dirs = [
-{ path = "zsh/", kind = "classified", readers = 79, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed" }, # link-ok: entry names the listing it caps
+{ path = "zsh/", kind = "classified", readers = 80, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed; recounted 2026-12-07 on newest records at stack head" }, # link-ok: entry names the listing it caps
 ]

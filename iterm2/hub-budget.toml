@@ -8,9 +8,9 @@
 
 hub = [
 { path = "iterm2/agent.py", kind = "classified", readers = 55, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "iterm2/component.json", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "iterm2/component.json", kind = "classified", readers = 57, reason = "widely read file; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 on newest records at stack head; recounted 2026-12-07 after the apply_prepush_guard unit's first record landed" }, # link-ok: entry names the hub file it caps
 { path = "iterm2/hub-budget.toml", kind = "classified", readers = 52, reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "iterm2/install.sh", kind = "classified", readers = 55, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "iterm2/install.sh", kind = "classified", readers = 58, reason = "widely read file; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 on newest records at stack head; recounted 2026-12-07 after the apply_prepush_guard unit's first record landed" }, # link-ok: entry names the hub file it caps
 { path = "iterm2/lib/__init__.py", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "iterm2/lib/agent.py", kind = "classified", readers = 57, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "iterm2/lib/iterm_profile.py", kind = "classified", readers = 57, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
@@ -23,7 +23,7 @@ hub = [
 ]
 
 dirs = [
-{ path = "iterm2/", kind = "classified", readers = 80, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed" }, # link-ok: entry names the listing it caps
-{ path = "iterm2/lib/", kind = "classified", readers = 82, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed" }, # link-ok: entry names the listing it caps
-{ path = "iterm2/tests/", kind = "classified", readers = 82, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed" }, # link-ok: entry names the listing it caps
+{ path = "iterm2/", kind = "classified", readers = 81, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed; recounted 2026-12-07 on newest records at stack head" }, # link-ok: entry names the listing it caps
+{ path = "iterm2/lib/", kind = "classified", readers = 83, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed; recounted 2026-12-07 on newest records at stack head" }, # link-ok: entry names the listing it caps
+{ path = "iterm2/tests/", kind = "classified", readers = 83, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed; recounted 2026-12-07 on newest records at stack head" }, # link-ok: entry names the listing it caps
 ]

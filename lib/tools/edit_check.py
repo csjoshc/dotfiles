@@ -775,7 +775,8 @@ def _repo_rooted(expr: ast.expr, names: set[str]) -> bool:
     a tmp_path or a fixture repo. A `Path(__file__)` chain is the checkout too, as is a name
     this file assigns from any of those (collected whole-file, like the import aliases)."""
     if isinstance(expr, ast.Name):
-        return expr.id in names or expr.id.isupper()
+        # __file__ is this checkout's own path, whatever a helper does with it.
+        return expr.id == "__file__" or expr.id in names or expr.id.isupper()
     if isinstance(expr, ast.Attribute):
         return expr.attr.isupper() or _repo_rooted(expr.value, names)
     if isinstance(expr, ast.BinOp) and isinstance(expr.op, (ast.Div, ast.Add)):
@@ -785,8 +786,8 @@ def _repo_rooted(expr: ast.expr, names: set[str]) -> bool:
     if isinstance(expr, ast.Call):
         if _is_file_path_call(expr):
             return True
-        if isinstance(expr.func, ast.Attribute):
-            return _repo_rooted(expr.func.value, names)
+        if isinstance(expr.func, ast.Attribute) and _repo_rooted(expr.func.value, names):
+            return True
         return any(_repo_rooted(arg, names) for arg in expr.args)
     return False
 

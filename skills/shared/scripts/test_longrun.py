@@ -490,3 +490,22 @@ def test_the_eta_history_counts_the_run_and_not_the_queue_wait(jobs, tmp_path, q
     # Relative, not "<= 1 s": host load stretches the run itself. The queue wait must be missing.
     assert total - [int(line.split("\t")[1]) for line in history][-1] >= 2, history
 
+
+def test_a_leaked_git_dir_does_not_steer_the_job(tmp_path):
+    leaked = tmp_path / "g"
+    leaked.mkdir()
+    target = tmp_path / "x"
+    target.mkdir()
+    env = {**os.environ, **{name: str(leaked) for name in (
+        "GIT_DIR", "GIT_WORK_TREE", "GIT_NAMESPACE", "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR")}}
+    r = longrun("start", "bareflip", "--dir", str(tmp_path / "logs"), "--",
+                *GIT, "init", "-q", str(target), env=env, cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    found = re.search(r"log=(\S+)", r.stdout)
+    assert found, r.stdout
+    log = found.group(1)
+    assert longrun("wait", log, "--max", "0", env=env).returncode == 0
+    assert (target / ".git" / "config").is_file()
+    assert list(leaked.iterdir()) == []
+

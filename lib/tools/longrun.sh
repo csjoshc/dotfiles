@@ -22,6 +22,9 @@
 # Runs on macOS /bin/bash 3.2: no setsid, timeout, mapfile or GNU-only date/stat flags.
 set -u
 unset CDPATH # an exported CDPATH makes cd print the dir, which corrupts $(cd ... && pwd)
+# A git hook exports GIT_DIR and friends for its repo; leaked here they steer this script's
+# and the job's git calls into that gitdir (a plain `git init` there writes core.bare=true).
+unset GIT_DIR GIT_WORK_TREE GIT_NAMESPACE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR
 
 self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 here=$(dirname "$self")
