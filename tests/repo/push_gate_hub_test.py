@@ -78,3 +78,16 @@ def test_a_budget_file_below_a_folder_refuses_naming_it(tmp_path):
 def test_hub_budget_at_an_unknown_rev_refuses(tmp_path):
     hub_repo(tmp_path / "repo", CAP)
     with pytest.raises(ValueError, match="cannot list the tree"): push_gate.hub_budget_at(tmp_path / "repo", "no-such-rev")
+
+
+def test_hub_budget_reads_the_committed_tree_not_the_worktree_or_index(tmp_path):
+    # A raise to 99 held only in the working tree, or only in the index, must not clear the
+    # committed cap of 2 over 3 readers: hub_budget_at reads the pushed tree by git show.
+    root = tmp_path / "repo"
+    rev = hub_repo(root, CAP)
+    assert len(hub_tree_problems(root, rev)) == 1 and "src/hub.py" in hub_tree_problems(root, rev)[0]
+    (root / "src" / "hub-budget.toml").write_text(CAP.replace("readers = 2", "readers = 99"))
+    assert "src/hub.py" in hub_tree_problems(root, rev)[0]
+    git_in(root, "add", "src/hub-budget.toml")
+    assert "src/hub.py" in hub_tree_problems(root, rev)[0]
+    assert "readers = 2" in push_gate.hub_budget_at(root, rev)
