@@ -123,6 +123,7 @@ OLD = 946684800  # 2000-01-01: a read moves an access time that is older than th
 NAMES = ":names"  # the input that stands for the list of file names, for a unit that read git's index
 KEPT = 8  # passing records kept per unit, so switching between branches does not rerun what passed there
 TRACE = 4  # previous clones could record a pass under a file mode they did not test
+SLOTS = 64  # slot numbers one checkout hands out at once; probing past this many held locks refuses
 BASE = "refs/test-impact/base"  # in a clone: the checkout's commit, under the commit of its uncommitted files
 # On macOS a file that was written, put in place by a rename, or mapped into memory (git maps its index) has
 # its access time moved once more, up to about a second later (measured on APFS: 1.03 s at most), which would
@@ -390,22 +391,64 @@ def sync_file(source: Path, target: Path, blob: str) -> float:
     return mtime
 
 
-def sync(slot: Path, root: Path, files: list[str], keep: list[str], now: dict[str, str]) -> None:
-    """Make the clone at `slot` match the checkout: its commit, its refs, and every uncommitted file, which a
-    commit on top holds, so that a unit can take any file from git (`git archive HEAD`) without reading it.
-    A checkout that is a unit's clone has every file committed already, and is not read: a read there would
-    count as that unit's."""
+def _discard_slot(slot: Path) -> None:
+    """Remove a slot clone whole: a half-synced clone cannot be trusted field by field."""
+    if slot.is_dir() and not slot.is_symlink():
+        shutil.rmtree(slot)
+    elif os.path.lexists(slot):
+        slot.unlink()
+
+
+def _slot_healthy(slot: Path) -> bool:
+    """Whether an existing slot can be synced where it stands.
+
+    Healthy means git resolves its directory, HEAD or BASE verifies, and no index or HEAD lock sits
+    there. The caller holds this slot's lock and owns its git, so a lock file here is a crashed
+    holder's, never a live one's; anything unhealthy is discarded and rebuilt by the caller.
+    """
+    if not slot.is_dir():
+        return False
+    resolved = subprocess.run(["git", "-C", str(slot), "rev-parse", "--absolute-git-dir"],
+                              capture_output=True, text=True, check=False)
+    if resolved.returncode != 0:
+        return False
+    git_dir = Path(resolved.stdout.strip())
+    if (git_dir / "index.lock").exists() or (git_dir / "HEAD.lock").exists():
+        return False
+    return any(
+        (verified := subprocess.run(["git", "-C", str(slot), "rev-parse", "-q", "--verify", ref],
+                                     capture_output=True, text=True, check=False)).returncode == 0
+        and verified.stdout.strip()
+        for ref in ("HEAD", BASE))
+
+
+def _sync_once(slot: Path, root: Path, files: list[str], keep: list[str], now: dict[str, str]) -> None:
+    """One sync attempt: discard an unhealthy slot on sight, build a missing one atomically, then match it."""
     file_names = files
-    fresh = not (slot / ".git").exists()
+    if os.path.lexists(slot) and not _slot_healthy(slot):
+        _discard_slot(slot)
+    fresh = not os.path.lexists(slot)
     if fresh:
         slot.parent.mkdir(parents=True, exist_ok=True)
-        # No template: the machine's hooks have no place in a clone that only runs tests.
-        subprocess.run(["git", "clone", "-q", "--shared", "--no-checkout", "--template=", str(root), str(slot)], check=True)
-        # A reset access time moves the change time, and git would read every file to see what changed.
-        git(slot, "config", "core.trustctime", "false")
-        # Background maintenance after a fetch or a checkout reads the index while a unit is being traced.
-        git(slot, "config", "gc.auto", "0")
-        git(slot, "config", "maintenance.auto", "false")
+        # Build beside the slot and rename in only when complete, so a crash mid-clone leaves .tmp
+        # litter for sync() to remove, never a canonical slot whose .git alone looked finished.
+        building = slot.parent / f".tmp-{slot.name}-{os.getpid()}-{time.time_ns()}"
+        try:
+            # No template: the machine's hooks have no place in a clone that only runs tests.
+            subprocess.run(["git", "clone", "-q", "--shared", "--no-checkout", "--template=", str(root),
+                            str(building)], check=True)
+            # A reset access time moves the change time, and git would read every file to see what changed.
+            git(building, "config", "core.trustctime", "false")
+            # Background maintenance after a fetch or a checkout reads the index while a unit is being traced.
+            git(building, "config", "gc.auto", "0")
+            git(building, "config", "maintenance.auto", "false")
+            # Only this slot's holder builds here, so a slot appearing now is debris to replace.
+            if os.path.lexists(slot):
+                _discard_slot(slot)
+            os.rename(building, slot)
+        except BaseException:
+            shutil.rmtree(building, ignore_errors=True)
+            raise
     head = git(root, "rev-parse", "HEAD").strip()
     was = subprocess.run(["git", "-C", str(slot), "rev-parse", "-q", "--verify", BASE], capture_output=True, text=True, check=False)
     moved = fresh or was.stdout.strip() != head
@@ -432,6 +475,53 @@ def sync(slot: Path, root: Path, files: list[str], keep: list[str], now: dict[st
     if blobs(slot, "HEAD") != {name: now[name] for name in file_names}:
         raise SnapshotChanged("checkout changed while preparing the test clone")
     subprocess.run(["git", "-C", str(slot), "update-index", "-q", "--refresh"], check=False, capture_output=True)
+
+
+def sync(slot: Path, root: Path, files: list[str], keep: list[str], now: dict[str, str]) -> None:
+    """Make the clone at `slot` match the checkout, discarding a corrupt clone and retrying once.
+
+    The match is the checkout's commit, its refs, and every uncommitted file, which a commit on top
+    holds, so a unit can take any file from git (`git archive HEAD`) without reading it. A checkout
+    that is a unit's clone has every file committed already, and is not read: a read there would
+    count as that unit's. A git failure discards the slot and retries the whole sync once from a
+    fresh clone, so corruption heals itself; a second failure propagates chained from the first, so
+    both commands stay visible in the traceback, and a checkout that changed mid-sync
+    (`SnapshotChanged`) is no corruption and is never retried.
+    """
+    # Litter from a process killed mid-clone. Only this slot's: another run may be building another
+    # number in the same directory, and its half-built clone is not this holder's to remove.
+    if slot.parent.is_dir():
+        for litter in slot.parent.glob(f".tmp-{slot.name}-*"):
+            with contextlib.suppress(OSError):
+                _discard_slot(litter)
+    first_failure: subprocess.CalledProcessError | None = None
+    for attempt in range(2):
+        try:
+            _sync_once(slot, root, files, keep, now)
+            return
+        except subprocess.CalledProcessError as error:
+            if attempt:
+                raise error from first_failure
+            first_failure = error
+            _discard_slot(slot)
+
+
+def acquire_slot(slots: Path) -> tuple[int, Any]:
+    """The lowest free slot number and the handle holding its lock, to close when its tenure ends.
+
+    Probing with LOCK_NB needs no allocator lock: the kernel hands each number to one holder.
+    flock is released by the OS when the holder dies, so a crashed run leaves no stale lock to clear.
+    """
+    for number in range(SLOTS):
+        handle = (slots / f"{number}.lock").open("a+")
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            handle.close()
+            continue
+        return number, handle
+    raise RuntimeError(f"test-impact: all {SLOTS} slots in {slots} are in use; "
+                       "wait for a run holding one to finish")
 
 
 def set_back(paths: list[Path], still: float = 0.15) -> None:
@@ -598,8 +688,8 @@ def alive(pid: int) -> bool:
 
 def ended(command: str, seconds: float, **given: Any) -> int:
     """The exit status of a shell command, 124 when it is stopped for running past `seconds`. It is asked to
-    end first, so a runner's own trap can stop what it started; a unit that hangs would hold the run's lock
-    for good, and every later run with it."""
+    end first, so a runner's own trap can stop what it started; a unit that hangs would hold its slot's lock
+    for good, and later runs with it."""
     with subprocess.Popen(command, shell=True, **given) as process:
         def stop() -> None:
             # Everything under the shell, listed while it still has a parent to be found by: a test left
@@ -791,56 +881,61 @@ def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dic
     queue = iter(planned)
     failed: list[str] = []
 
-    def worker(number: int) -> None:
+    def worker() -> None:
+        # No run-wide lock: a worker holds only its own slot's lock from here to its exit, so two
+        # runs in one checkout overlap on disjoint numbers. Leftover slots past this run's numbers
+        # stay harmless: health-checked on their next use.
+        number, held_handle = acquire_slot(slots)
         slot = slots / str(number)
         quiet = None  # when the clone is as the checkout: the time by which no access time in it moves by itself
-        for job in queue:
-            name = job.names[0]
-            if quiet is None:
-                sync(slot, root, files, keep, now)
-                quiet = time.monotonic() + SETTLE
-            log = store.dir / "logs" / f"{slots.name}-{store.path(name, job.command).stem}.log"
-            if prove:
-                inputs = set((held(store.records(name, wanted[name]), now, store) or {"inputs": {}})["inputs"])
-                # A stamped file is only read to start the unit: kept, since scrambling it would stop the run itself.
-                scrambled = scramble(slot, root, inputs | store.stamp_files, files)
-                quiet = time.monotonic() + SETTLE
-            time.sleep(max(0.0, quiet - time.monotonic()))
-            code, read, seconds, wrote = traced(slot, files, job.command, env, log, max(limit(config, n) for n in job.names))
-            if any(not path.endswith("/") for path in wrote):
-                quiet = None  # the next unit gets the files back as they were
-            else:
-                sweep(slot, names, keep)
-                if wrote or NAMES in read:  # something was left in a directory, or git's index was read
+        try:
+            for job in queue:
+                name = job.names[0]
+                if quiet is None:
+                    sync(slot, root, files, keep, now)
                     quiet = time.monotonic() + SETTLE
-            if prove:
-                # Only a scrambled file counts. A directory holds the names it held, so a listing the record
-                # lacks is nothing this run can judge, and on macOS a directory's time was seen to move in a
-                # unit that lists none.
-                strays = sorted(scrambled.intersection(read))
-                if code == 0 and not strays:
-                    print(f"proved {name} {seconds:.1f}s", flush=True)
-                    continue
-                failed.append(name)
-                why = f"read what its record does not list: {', '.join(strays[:10])}" if strays else "read nothing new"
-                tail = "\n".join(log.read_text(errors="replace").splitlines()[-30:]) if code else ""
-                print(f"unproved {name} (exit {code}, {why}){'; the end of ' + str(log) + ':' if code else ''}\n{tail}".rstrip(), flush=True)
-            elif code == 0:
-                record(store, wanted, job, read, seconds, now)
-            else:
-                failed.extend(job.names)
-                tail = "\n".join(log.read_text(errors="replace").splitlines()[-30:])
-                print(f"fail {name} {seconds:.1f}s{sharing(job)} (exit {code}); the end of {log}:\n{tail}", flush=True)
+                log = store.dir / "logs" / f"{slots.name}-{store.path(name, job.command).stem}.log"
+                if prove:
+                    inputs = set((held(store.records(name, wanted[name]), now, store) or {"inputs": {}})["inputs"])
+                    # A stamped file is only read to start the unit: kept, since scrambling it would stop the run itself.
+                    scrambled = scramble(slot, root, inputs | store.stamp_files, files)
+                    quiet = time.monotonic() + SETTLE
+                time.sleep(max(0.0, quiet - time.monotonic()))
+                code, read, seconds, wrote = traced(slot, files, job.command, env, log, max(limit(config, n) for n in job.names))
+                if any(not path.endswith("/") for path in wrote):
+                    quiet = None  # the next unit gets the files back as they were
+                else:
+                    sweep(slot, names, keep)
+                    if wrote or NAMES in read:  # something was left in a directory, or git's index was read
+                        quiet = time.monotonic() + SETTLE
+                if prove:
+                    # Only a scrambled file counts. A directory holds the names it held, so a listing the record
+                    # lacks is nothing this run can judge, and on macOS a directory's time was seen to move in a
+                    # unit that lists none.
+                    strays = sorted(scrambled.intersection(read))
+                    if code == 0 and not strays:
+                        print(f"proved {name} {seconds:.1f}s", flush=True)
+                        continue
+                    failed.append(name)
+                    why = f"read what its record does not list: {', '.join(strays[:10])}" if strays else "read nothing new"
+                    tail = "\n".join(log.read_text(errors="replace").splitlines()[-30:]) if code else ""
+                    print(f"unproved {name} (exit {code}, {why}){'; the end of ' + str(log) + ':' if code else ''}\n{tail}".rstrip(), flush=True)
+                elif code == 0:
+                    record(store, wanted, job, read, seconds, now)
+                else:
+                    failed.extend(job.names)
+                    tail = "\n".join(log.read_text(errors="replace").splitlines()[-30:])
+                    print(f"fail {name} {seconds:.1f}s{sharing(job)} (exit {code}); the end of {log}:\n{tail}", flush=True)
+        finally:
+            held_handle.close()  # releases the slot flock; the OS does the same if this process dies
 
-    with (slots / "lock").open("w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)  # one run per checkout: its clones are not shared
-        # Each clone runs its own unit's subprocesses: half the host's CPUs keeps a 4-core Pi 400 at
-        # two, where four made a pwsh start and a popup's 5 s poll miss under the load (issue #961).
-        cpus = max(os.cpu_count() or 1, 1)
-        jobs = max(1, min(int(config.get("jobs", 4)), max(len(planned), 1), cpus // 2))
-        with ThreadPoolExecutor(max_workers=max(jobs, 1)) as pool:
-            for outcome in [pool.submit(worker, number) for number in range(jobs)]:
-                outcome.result()
+    # Each clone runs its own unit's subprocesses: half the host's CPUs keeps a 4-core Pi 400 at
+    # two, where four made a pwsh start and a popup's 5 s poll miss under the load (issue #961).
+    cpus = max(os.cpu_count() or 1, 1)
+    jobs = max(1, min(int(config.get("jobs", 4)), max(len(planned), 1), cpus // 2))
+    with ThreadPoolExecutor(max_workers=max(jobs, 1)) as pool:
+        for outcome in [pool.submit(worker) for _ in range(jobs)]:
+            outcome.result()
     return len(failed)
 
 

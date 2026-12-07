@@ -1,6 +1,7 @@
 """impact.py on a throwaway repo whose tests are plain `sh` files: what reruns after a change, and what does not."""
 
 import contextlib
+import fcntl
 import hashlib
 import io
 import os
@@ -179,6 +180,13 @@ def seeded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seeded_repo: Path) -
             alternate.write_text(f"{root / '.git/objects'}\n")
     monkeypatch.chdir(root)
     return root
+
+
+def slot_dir(root: Path) -> Path:
+    """The slots directory run() names for this checkout, as the seeded fixture renames it."""
+    root = Path(root).resolve()
+    name = hashlib.blake2b(str(root).encode(), digest_size=6).hexdigest()
+    return root / ".git/test-impact/slots" / name
 
 
 def ran(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, list[str], str]:
@@ -472,6 +480,115 @@ def test_a_checkout_that_changes_during_sync_cannot_record_a_pass(repo, capsys, 
     assert impact.main(["run", "checks/sum.check"]) == 2
     assert "checkout changed while preparing the test clone" in capsys.readouterr().err
     assert (impact.stale_units(repo) or {})["checks/sum.check"] == []
+
+
+def test_a_half_built_slot_is_discarded_and_rebuilt(repo, capsys):
+    # A clone killed between creating .git and finishing left an empty .git behind, and `fresh` then
+    # stayed false forever: every sync died in checkout until a human removed the slot by hand.
+    slots = slot_dir(repo)
+    slot = slots / "0"
+    (slot / ".git").mkdir(parents=True)
+    litter = slots / ".tmp-0-999-killed"
+    litter.mkdir()
+    (litter / "partial").write_text("x\n")
+    # Another slot's litter may be a concurrent run's live build, never this holder's to remove.
+    other = slots / ".tmp-1-999-building"
+    other.mkdir()
+    (other / "partial").write_text("x\n")
+    assert ran(capsys, "run", "checks/greet.check")[:2] == (0, ["pass checks/greet.check"])
+    assert not litter.exists(), "the killed clone's litter is cleaned on sight, only for this slot"
+    assert (other / "partial").is_file(), "slot 1's in-progress build survives a slot 0 sync"
+    assert (slot / ".git" / "HEAD").is_file()
+    # A lock left by a crashed holder is stale in the same way, and is discarded with the slot.
+    (slot / ".git" / "index.lock").write_text("")
+    (slot / ".git" / "HEAD.lock").write_text("")
+    assert ran(capsys, "run", "--all", "checks/greet.check")[:2] == (0, ["pass checks/greet.check"])
+
+
+def test_a_corrupt_index_discards_the_slot_and_retries_the_sync_once(repo, capsys):
+    # The healthy-looking slot (HEAD verifies, no lock files) fails in fetch on its garbage index:
+    # sync quarantines it and retries from a fresh clone instead of killing the run.
+    assert ran(capsys, "run", "checks/greet.check")[:2] == (0, ["pass checks/greet.check"])
+    slot = slot_dir(repo) / "0"
+    (slot / ".git" / "index").write_bytes(b"garbage-not-an-index")
+    assert ran(capsys, "run", "--all", "checks/greet.check")[:2] == (0, ["pass checks/greet.check"])
+    assert (slot / ".git" / "index").is_file()
+
+
+@pytest.mark.pure
+def test_a_second_sync_failure_propagates_chained_from_the_first(tmp_path, monkeypatch):
+    # The wrapper retries a git failure once from a discarded slot; the second failure propagates,
+    # chained from the first so a differently-failing rebuild keeps both commands in the traceback.
+    # The seam is _sync_once, the attempt the wrapper retries: patching sync itself cannot tell
+    # one attempt from two.
+    slot = tmp_path / "0"
+    first = subprocess.CalledProcessError(1, ["git", "first-attempt"])
+    second = subprocess.CalledProcessError(1, ["git", "second-attempt"])
+    failures = [first, second]
+    seen = []
+
+    def fail(slot, *_args):
+        seen.append(slot.exists())
+        slot.mkdir(exist_ok=True)
+        raise failures.pop(0)
+
+    monkeypatch.setattr(impact, "_sync_once", fail)
+    with pytest.raises(subprocess.CalledProcessError) as caught:
+        impact.sync(slot, tmp_path, [], [], {})
+    assert caught.value is second
+    assert caught.value.__cause__ is first
+    assert seen == [False, False], "the slot a failed attempt built is discarded before the retry"
+
+
+@pytest.mark.pure
+def test_a_changed_checkout_aborts_sync_without_a_retry(tmp_path, monkeypatch):
+    # SnapshotChanged is no corruption, so the wrapper must not discard-and-retry it: exactly one
+    # attempt, and the same exception object propagates. Raised at the _sync_once seam, where the
+    # retry decision is made; the existing checkout-changed test patches sync itself and passes either way.
+    changed = impact.SnapshotChanged("checkout changed while preparing the test clone")
+    attempts = []
+
+    def fail(*args):
+        attempts.append(args[0])
+        raise changed
+
+    monkeypatch.setattr(impact, "_sync_once", fail)
+    with pytest.raises(impact.SnapshotChanged) as caught:
+        impact.sync(tmp_path / "0", tmp_path, [], [], {})
+    assert caught.value is changed
+    assert len(attempts) == 1
+
+
+def test_a_run_uses_another_slot_when_slot_zero_is_held_elsewhere(repo, capsys):
+    # The push gate's catch-up and a manual run in one checkout used to serialise on one run-wide
+    # lock; now each worker holds only its slot's lock, so this run allocates around a held zero.
+    slots = slot_dir(repo)
+    slots.mkdir(parents=True, exist_ok=True)
+    with (slots / "0.lock").open("w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        assert ran(capsys, "run", "checks/greet.check")[:2] == (0, ["pass checks/greet.check"])
+    assert (slots / "1").is_dir() and not (slots / "0").exists()
+
+
+@pytest.mark.pure
+def test_slot_allocation_probes_lowest_free_and_refuses_past_its_bound(tmp_path):
+    slots = tmp_path / "slots"
+    slots.mkdir()
+    held = {}
+    try:
+        for expected in range(3):
+            number, held[number] = impact.acquire_slot(slots)
+            assert number == expected
+        held.pop(0).close()  # a released number is the lowest free one again
+        number, held[number] = impact.acquire_slot(slots)
+        assert number == 0
+        while len(held) < impact.SLOTS:
+            number, held[number] = impact.acquire_slot(slots)
+        with pytest.raises(RuntimeError, match=f"all {impact.SLOTS} slots"):
+            impact.acquire_slot(slots)
+    finally:
+        for handle in held.values():
+            handle.close()
 
 
 def test_a_reported_path_tracks_missing_files_and_mode_only_changes(repo, capsys):
