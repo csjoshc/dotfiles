@@ -189,6 +189,7 @@ if (( ORCA )); then orca_setup; fi
 
 # Keep the inference endpoint profile available on every machine; model files remain opt-in.
 link_to "$REPO/llm/local_llm.py" "$HOME/.local/bin/qwen-38" backup
+link_to "$REPO/llm/qwen40.py" "$HOME/.local/bin/qwen-40" backup
 
 # Only with --local-llm; model files are large and remote clients do not need them.
 if (( LOCAL_LLM )); then
