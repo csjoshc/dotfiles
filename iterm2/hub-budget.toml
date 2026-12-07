@@ -6,17 +6,17 @@
 # impact.reader_counts over held records for the pushed tree. One entry per line.
 
 hub = [
-{ path = "iterm2/agent.py", kind = "classified", readers = 56, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "iterm2/agent.py", kind = "classified", readers = 55, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "iterm2/component.json", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "iterm2/hub-budget.toml", kind = "classified", readers = 53, reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "iterm2/hub-budget.toml", kind = "classified", readers = 52, reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "iterm2/install.sh", kind = "classified", readers = 55, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "iterm2/lib/__init__.py", kind = "classified", readers = 55, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "iterm2/lib/agent.py", kind = "classified", readers = 58, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "iterm2/lib/iterm_profile.py", kind = "classified", readers = 58, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "iterm2/tests/daemon_test.py", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "iterm2/tests/fake_iterm2.py", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "iterm2/lib/__init__.py", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "iterm2/lib/agent.py", kind = "classified", readers = 57, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "iterm2/lib/iterm_profile.py", kind = "classified", readers = 57, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "iterm2/tests/daemon_test.py", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "iterm2/tests/fake_iterm2.py", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "iterm2/tests/install_test.sh", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "iterm2/tests/logic_test.py", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "iterm2/tests/logic_test.py", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "iterm2/tests/notify_test.sh", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "iterm2/tests/run.sh", kind = "classified", readers = 57, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 ]
