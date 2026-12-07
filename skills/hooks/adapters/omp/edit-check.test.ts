@@ -1,5 +1,5 @@
 // The OMP adapter runs edit_check.py after a file edit and returns its findings as additionalContext.
-// Run with the runtime OMP itself uses: BUN_BE_BUN=1 omp test skills/hooks/adapters/omp
+// Run with the runtime OMP itself uses: skills/hooks/adapters/test.sh (BUN_BE_BUN=1 omp test on a compiled omp)
 import { spawnSync } from "node:child_process"
 import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -8,7 +8,7 @@ import { join } from "node:path"
 import { HANG, loadAdapter } from "../test-support"
 
 const ADAPTER = join(import.meta.dir, "edit-check.ts")
-const HOOK = join(import.meta.dir, "..", "..", "edit_check.py")
+const HOOK = join(import.meta.dir, "..", "..", "..", "..", "lib", "tools", "edit_check.py")  // link-ok: base package owns the repository tooling
 const originalPath = process.env.PATH
 const roots: string[] = []
 
@@ -26,9 +26,9 @@ function tempDir(prefix: string): string {
   return dir
 }
 
-/** Loads a copy of the adapter whose ../../edit_check.py is `hook`; returns a result runner. */
+/** Loads a copy of the adapter whose lib/tools/edit_check.py is `hook`; returns a result runner. */
 async function load(hook: string, timeoutMs?: number) {
-  const { module: extension, root } = await loadAdapter(ADAPTER, "omp", hook, "edit_check.py")
+  const { module: extension, root } = await loadAdapter(ADAPTER, "omp", hook, "edit_check.py", "lib/tools")
   roots.push(root)
   let handler: Handler = async () => undefined
   extension({ on: (_name: string, fn: Handler) => { handler = fn } }, timeoutMs)

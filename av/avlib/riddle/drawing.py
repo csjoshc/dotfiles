@@ -8,10 +8,12 @@ caller hands it. Neither reads a file or starts a process.
 
 from __future__ import annotations
 
+import functools
 import re
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping
 from dataclasses import dataclass
+from urllib.parse import unquote_to_bytes
 
 from avlib.riddle import checks
 
@@ -29,9 +31,15 @@ DIMMED = "0.25"
 # How deep a drawing may nest. ElementTree writes a tree by recursion, so one about a thousand deep
 # would end in RecursionError, which is no refusal. A drawing by hand is a few levels deep.
 DEEPEST = 32
+# How large a drawing may be, in bytes as UTF-8, and how many steps it may have. `frames` answers
+# the whole drawing once a step, so what it answers and the time it takes grow with one times the
+# other. A drawing by hand is a few thousand bytes and a handful of steps.
+LARGEST = 65536
+MOST_STEPS = 12
 # Shapes and text only: nothing that runs or loads may pass.
+# No marker: a browser draws one at each point of a path, so a chain of them multiplies as uses of uses do.
 TAGS = frozenset(
-    "svg g path line polyline polygon rect circle ellipse text tspan title desc defs marker use".split()
+    "svg g path line polyline polygon rect circle ellipse text tspan title desc defs use".split()
 )
 # A value that could reach outside the drawing: a CSS escape (it can spell url( or //), an absolute
 # or protocol-relative address, a script address, or a url() that is not a #fragment.
@@ -139,10 +147,44 @@ def _staged(root: ET.Element) -> None:
         seen.add(step)
         if element.attrib.get("data-caption"):
             captioned.add(step)
+    if max(seen, default=0) > MOST_STEPS:
+        raise checks.Refused(f"a drawing has at most {MOST_STEPS} steps")
     if seen != set(range(1, len(seen) + 1)):
         raise checks.Refused(f"steps must run 1..N with no gap, got {sorted(seen)}")
     if missing := sorted(seen - captioned):
         raise checks.Refused(f"each step needs a data-caption, missing on {missing}")
+
+
+def _pointed(href: str) -> set[str]:
+    """The ids a use's `href` may name: what follows the #, in each way a browser reads it."""
+    # As it is written, and as an address, which is how Chrome reads it: tabs and line ends
+    # dropped, then the spaces at the end, and each %xx a byte of UTF-8 or, where the bytes are
+    # not UTF-8, of Latin-1. So "#%70air" and "#pair " both point at pair there.
+    octets = unquote_to_bytes(re.sub(r"[\t\n\r]", "", href).rstrip(" ")[1:])
+    return {href[1:], octets.decode(errors="replace"), octets.decode("latin-1")}
+
+
+def _unchained(root: ET.Element) -> None:
+    """Refuses a use that points at a part that holds a use, or that is one.
+
+    A use draws its part again, so uses of uses multiply: 28 levels that each point twice at the
+    level below are a few lines, and ask a browser for 2^28 shapes. It reads a tree `_staged`
+    passed, where each use is SVG's and each href starts with #.
+    """
+    above = {child: parent for parent in root.iter() for child in parent}
+    holders: set[ET.Element] = set()
+    named: set[str] = set()
+    for use in root.iter(f"{{{SVG}}}use"):
+        for href in (use.get("href"), use.get(f"{{{XLINK}}}href")):
+            if href is not None:
+                named |= _pointed(href)
+        # The use and each part above it. Above a part that is among them, every part is too.
+        part: ET.Element | None = use
+        while part is not None and part not in holders:
+            holders.add(part)
+            part = above.get(part)
+    if named & {part.get("id") for part in holders}:
+        raise checks.Refused("a use must not point at a part that holds a use")
 
 
 def _write(root: ET.Element) -> str:
@@ -154,9 +196,14 @@ def _write(root: ET.Element) -> str:
 
 def _kept(svg: str) -> str:
     """The drawing in `svg` written back from its parsed tree, once every rule holds for it."""
+    # Held before the parser is handed the text. A lone surrogate has no UTF-8 form: it counts as
+    # three bytes here, and the parser refuses it.
+    if len(svg.encode("utf-8", "surrogatepass")) > LARGEST:
+        raise checks.Refused(f"a drawing holds at most {LARGEST} bytes")
     root = _parse(svg)
     _shallow(root)
     _staged(root)
+    _unchained(root)
     return _write(root)
 
 
@@ -166,7 +213,14 @@ def check(svg: str) -> str:
     Written back from the parsed tree: an HTML parser reads comments and CDATA unlike the XML
     parser that checked them, so the text as given could carry what the check never saw.
     """
-    written = _kept(checks.text(svg, "a drawing's svg"))
+    return checked(checks.text(svg, "a drawing's svg"))
+
+
+@functools.lru_cache(maxsize=256)
+def checked(svg: str) -> str:
+    """`check` of text, remembered by the text: every read of a thoughts file checks each drawing it
+    holds again, and what a check answers for one text never changes."""
+    written = _kept(svg)
     # `frames` and the next check read what is answered here, not what was given. So the rules are
     # held to it as well, and it must be written back as it is: checking it again changes nothing.
     if _kept(written) != written:
@@ -233,12 +287,19 @@ def frames(svg: str, inks: Mapping[str, str]) -> list[Frame]:
     `inks` gives each name of INKS a colour as #rrggbb. Anything else is the caller's mistake: a
     ValueError that names the ink, not a refusal.
     """
-    checked = check(svg)
+    drawn = check(svg)
     for name in INKS:
         colour = inks.get(name)
         if not isinstance(colour, str) or not COLOUR.fullmatch(colour):
             raise ValueError(f"the ink {name!r} must be a colour as #rrggbb, got {colour!r}")
-    parts = [element for element in ET.fromstring(checked).iter() if "data-step" in element.attrib]
+    return list(_framed(drawn, tuple((name, inks[name]) for name in INKS)))
+
+
+@functools.lru_cache(maxsize=64)
+def _framed(drawn: str, inks: tuple[tuple[str, str], ...]) -> tuple[Frame, ...]:
+    """The frames of a checked drawing, remembered: a page asks for one image a step and theme, and
+    each ask would make every frame of the drawing again."""
+    parts = [element for element in ET.fromstring(drawn).iter() if "data-step" in element.attrib]
     last = max(map(_at, parts), default=0)
     # With no step there is one image, of step 0: every part is in it.
-    return [_frame(checked, parts, reached, inks) for reached in range(1, last + 1) or (0,)]
+    return tuple(_frame(drawn, parts, reached, dict(inks)) for reached in range(1, last + 1) or (0,))

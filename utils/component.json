@@ -10,8 +10,6 @@
     "bootstrap.sh",
     "git/**",
     "utils/lib/admin.sh",
-    "utils/lib/common.sh",
-    "utils/lib/git_setup.sh",
     "utils/lib/links.sh"
    ],
    "check": "base-links",
@@ -36,9 +34,9 @@
     "bootstrap.sh",
     "config/**",
     "freebuff/**",
+    "links.sh",
     "theme/claude-orange.json",
     "utils/lib/admin.sh",
-    "utils/lib/common.sh",
     "utils/lib/links.sh",
     "utils/tools/dt.py",
     "utils/tools/dt_admin.py",
@@ -46,9 +44,7 @@
     "utils/tools/dt_process.py",
     "utils/tools/dt_remote.py",
     "utils/tools/dt_setup.py",
-    "utils/tools/host_platform.py",
-    "wezterm/codex-notify.sh",
-    "wezterm/notify.sh"
+    "wezterm/codex-notify.sh"
    ],
    "check": "base-links",
    "apply": [
@@ -224,7 +220,6 @@
     "wsl"
    ],
    "owns": [
-    "utils/lib/vaults.sh"
    ],
    "check": "vaults",
    "activate": {
@@ -276,8 +271,8 @@
   }
  ],
  "unowned": [
+  "utils/hub-budget.*",
   "utils/lib/check.sh",
-  "utils/lib/mcp_seed.py",
   "utils/lib/status.sh",
   "utils/tools/**"
  ]

@@ -51,8 +51,9 @@ Use a table row only where the file already tables its decisions:
 
 Name the file for what it holds. `ADR.md` reads as a numbered ADR directory, and
 a `DESIGN.md` containing only decisions misnames the design document a later run
-will want. Write the entry before implementation and commit it with the
-increment, so the reason outlives the run. `.agent-local/` stays gitignored
+will want. Write the entry before implementation; the orchestrator commits it
+on the feature branch before the wave's dispatch, so every worktree of the
+wave starts from it and the reason outlives the run. `.agent-local/` stays gitignored
 planning state; the record belongs in the repo.
 
 ### Keeping the record current

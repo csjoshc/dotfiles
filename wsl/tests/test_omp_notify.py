@@ -49,7 +49,7 @@ for (const event of ['session_switch']) {
 }
 '''
         env = dict(self.env, TEST_MODULE=(support.ROOT / 'wsl/omp/bootstrap-notify.js').as_uri(),
-                   TEST_SOCKET=self.socket, BOOTSTRAP_NOTIFY_BIN=str(support.ROOT / 'wsl/notify.sh'))
+                   TEST_SOCKET=self.socket, BOOTSTRAP_NOTIFY_BIN=str(support.ROOT / 'bin' / 'notify-tmux.sh'))
         result = subprocess.run([node, '--input-type=module', '-e', script], env=env,
                                 capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -81,7 +81,7 @@ await handlers.get('agent_start')({},ctx);
 assert.equal(option('@bootstrap_agent'),'processing');
 '''
         env = dict(self.env, TEST_MODULE=(support.ROOT / 'wsl/omp/bootstrap-notify.js').as_uri(),
-                   TEST_SOCKET=self.socket, BOOTSTRAP_NOTIFY_BIN=str(support.ROOT / 'wsl/notify.sh'))
+                   TEST_SOCKET=self.socket, BOOTSTRAP_NOTIFY_BIN=str(support.ROOT / 'bin' / 'notify-tmux.sh'))
         result = subprocess.run([node, '--input-type=module', '-e', script], env=env,
                                 capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -104,7 +104,7 @@ await handlers.get('agent_start')({}, {hasUI:true});
 assert.equal(state(), 'processing', 'delivery queue must recover after a synchronous spawn error');
 '''
         env = dict(self.env, TEST_MODULE=(support.ROOT / 'wsl/omp/bootstrap-notify.js').as_uri(),
-                   TEST_SOCKET=self.socket, BOOTSTRAP_NOTIFY_BIN=str(support.ROOT / 'wsl/notify.sh'))
+                   TEST_SOCKET=self.socket, BOOTSTRAP_NOTIFY_BIN=str(support.ROOT / 'bin' / 'notify-tmux.sh'))
         result = subprocess.run([node, '--input-type=module', '-e', script], env=env,
                                 capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -128,7 +128,7 @@ await handlers.get('session_start')({}, {hasUI:false,getPendingPlanReview:()=>as
 assert.equal(state(),'processing');
 '''
         env = dict(self.env, TEST_MODULE=(support.ROOT / 'wsl/omp/bootstrap-notify.js').as_uri(),
-                   TEST_SOCKET=self.socket, BOOTSTRAP_NOTIFY_BIN=str(support.ROOT / 'wsl/notify.sh'))
+                   TEST_SOCKET=self.socket, BOOTSTRAP_NOTIFY_BIN=str(support.ROOT / 'bin' / 'notify-tmux.sh'))
         result = subprocess.run([node, '--input-type=module', '-e', script], env=env,
                                 capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -181,7 +181,7 @@ await handlers.get('agent_start')({type: 'agent_start'}, {hasUI: true, mode: 'tu
 console.log('OMP real tmux processing regression passed');
 '''
         env = dict(self.env, TEST_MODULE=(support.ROOT / 'wsl/omp/bootstrap-notify.js').as_uri(),
-                   TEST_SOCKET=self.socket, BOOTSTRAP_NOTIFY_BIN=str(support.ROOT / 'wsl/notify.sh'))
+                   TEST_SOCKET=self.socket, BOOTSTRAP_NOTIFY_BIN=str(support.ROOT / 'bin' / 'notify-tmux.sh'))
         result = subprocess.run([node, '--input-type=module', '-e', script], env=env,
                                 capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -219,7 +219,7 @@ assert.equal(state(), 'done');
 console.log('OMP real tmux completion regression passed');
 '''
         env = dict(self.env, TEST_MODULE=(support.ROOT / 'wsl/omp/bootstrap-notify.js').as_uri(),
-                   TEST_SOCKET=self.socket, BOOTSTRAP_NOTIFY_BIN=str(support.ROOT / 'wsl/notify.sh'))
+                   TEST_SOCKET=self.socket, BOOTSTRAP_NOTIFY_BIN=str(support.ROOT / 'bin' / 'notify-tmux.sh'))
         result = subprocess.run([node, '--input-type=module', '-e', script], env=env,
                                 capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

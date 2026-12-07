@@ -1,6 +1,7 @@
-"""Setup entry points must reject retired status flags before loading setup modules."""
 import os
 import subprocess
+
+"""Setup entry points must reject retired status flags before loading setup modules."""
 
 
 def test_mac_setup_rejects_status_without_touching_the_home(sandbox):
@@ -24,12 +25,15 @@ def test_mac_setup_rejects_the_admin_flags_dt_took_over_without_touching_the_hom
     assert sorted(p.relative_to(home) for p in home.rglob('*')) == before
 
 
+
 def test_wsl_setup_rejects_status_before_loading_configuration(sandbox):
+    # boundary reason: bootstrap-wsl.sh itself is the thing under test (a retired entry point)
     result = subprocess.run(['bash', str(sandbox.repo / 'bootstrap-wsl.sh'), '--status'],
                             env={**os.environ, 'HOME': str(sandbox.home('retired-wsl'))},
                             capture_output=True, text=True, timeout=10)
     assert result.returncode == 2, result.stdout + result.stderr
     assert 'dt' in result.stderr
+
 
 
 def test_secrets_check_reports_problems_without_running_env_file_code(sandbox):
@@ -47,3 +51,4 @@ def test_secrets_check_reports_problems_without_running_env_file_code(sandbox):
     assert 'is mode 644' in result.stdout and 'secrets encrypt work' in result.stdout
     assert not marker.exists()
     assert secret_file.read_bytes() == before
+

@@ -8,10 +8,10 @@
    ],
    "owns": [
     "herdr/herdr_backend.py",
-    "wezterm/lib/**",
-    "wsl/opencode_session_owner.py",
-    "wsl/procinfo.py",
-    "wsl/program_clone_lease.py"
+    "herdr/opencode_session_owner.py",
+    "herdr/procinfo.py",
+    "herdr/program_clone_lease.py",
+    "wezterm/lib/**"
    ],
    "check": "base-links",
    "apply": null,
@@ -45,32 +45,6 @@
    "risk": "safe"
   },
   {
-   "id": "herdr-reviewr",
-   "title": "Herdr reviewr plugin (manual install)",
-   "platforms": [
-    "mac",
-    "wsl"
-   ],
-   "installed": [
-    "python3",
-    "-B",
-    "herdr/reviewr_plugin.py",
-    "--installed"
-   ],
-   "owns": [],
-   "check": [
-    "python3",
-    "-B",
-    "herdr/reviewr_plugin.py"
-   ],
-   "apply": null,
-   "activate": {
-    "kind": "none",
-    "safe": true,
-    "hint": "report only: dt up never installs it; run the printed command yourself (BOM.md, WezTerm)"
-   }
-  },
-  {
    "id": "wezterm-tmux",
    "title": "WezTerm tmux backend",
    "platforms": [
@@ -97,6 +71,7 @@
    "platforms": [
     "mac"
    ],
+   "installed": "app WezTerm.app",
    "owns": [
     "wezterm/wezterm.lua"
    ],
@@ -134,6 +109,7 @@
   "wezterm/*.zsh",
   "wezterm/docs/**",
   "wezterm/export_bindings.lua",
+  "wezterm/hub-budget.*",
   "wezterm/omp/**",
   "wezterm/opencode/test.mjs",
   "wezterm/tests/**"

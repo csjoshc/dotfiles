@@ -10,9 +10,9 @@ from avlib import acp
 pytestmark = pytest.mark.pure
 
 
-def test_the_g_opencode_row_reads_the_models_its_tui_last_used(monkeypatch, tmp_path):
+def test_the_opencode_row_reads_the_models_its_tui_last_used(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
-    models = acp.HARNESSES["g-opencode"].models
+    models = acp.HARNESSES["opencode"].models
     assert models is not None and models() == []
 
     state = tmp_path / ".local" / "state" / "opencode" / "model.json"
@@ -47,11 +47,12 @@ def test_codex_trust_is_offered_only_for_an_untrusted_repository_and_nothing_is_
 
     assert codex.trust_offer(worktree) is None
     assert codex.trust_offer(untrusted) == {"folder": str(other)}
-    said = acp.start(other, "p-1", untrusted, "brief", "codex")
+    said = acp.start(acp.AgentSpec(other, "p-1", untrusted, "codex"), "brief")
     assert isinstance(said, acp.Refusal) and str(other) in said.said
     assert fake.spawned == []
-    assert acp.start(other, "p-1", untrusted, "brief", "codex", trust=True) == "sess-1"
+    assert acp.start(acp.AgentSpec(other, "p-1", untrusted, "codex"), "brief", trust=True) == "sess-1"
     assert config.read_bytes() == before
+
 
 
 def test_available_says_why_a_harness_cannot_start(monkeypatch, tmp_path):
@@ -73,16 +74,49 @@ def test_available_says_why_a_harness_cannot_start(monkeypatch, tmp_path):
     unproven = acp.Harness("omp", "omp", ("acp",))
     assert unproven.missing() == "" and unproven.available() == acp.UNPROVEN.format("omp")
     assert dataclasses.replace(unproven, gate=True).available() == ""
-    # A launcher row starts only through the launcher the user's zsh defines.
+    # A launcher row starts only through the launcher the user's zsh defines: node and the adapter
+    # pass here, so the launcher is what decides.
+    monkeypatch.setattr(acp.harnesses, "_NODE", None)
+    monkeypatch.setattr(acp.harnesses.shutil, "which", lambda name: "/usr/bin/node" if name == "node" else None)
     monkeypatch.setattr(acp.harnesses, "_DEFINED", {})
-    monkeypatch.setattr(acp.harnesses, "_ask", lambda argv: "g-opencode: none")
-    assert acp.HARNESSES["g-opencode"].missing() == "g-opencode is not defined in your zsh"
+    monkeypatch.setattr(acp.harnesses, "_ask", lambda argv: "v22.1.0" if argv[-1] == "--version" else "g-claude: none")
+    assert acp.HARNESSES["g-claude"].missing() == "g-claude is not defined in your zsh"
     monkeypatch.setattr(acp.harnesses, "_DEFINED", {})
-    monkeypatch.setattr(acp.harnesses, "_ask", lambda argv: "g-opencode: function")
-    assert acp.HARNESSES["g-opencode"].missing() == ""
+    monkeypatch.setattr(acp.harnesses, "_ask", lambda argv: "v22.1.0" if argv[-1] == "--version" else "g-claude: function")
+    assert acp.HARNESSES["g-claude"].missing() == ""
+    # The plain opencode row starts `opencode acp` with no launcher: installed means startable.
+    assert acp.HARNESSES["opencode"].missing() == ""
+    assert acp.HARNESSES["opencode"].available() == ""
+    assert acp.HARNESSES["opencode"].launch()[0][:2] == ["/opt/bin/opencode", "acp"]
+
+
+
+def test_a_run_stored_as_g_opencode_reads_as_the_opencode_row(monkeypatch):
+    # A run started under the deleted launcher row keeps its ACP session in metadata: both stored
+    # reads resolve the old name to the plain row, so Resume and Copy attach treat it as opencode.
+    from avlib import board, runs
+    from avlib.act import lifecycle
+
+    issue = {"id": "wb-1", "metadata": {"av_worktree": "/tmp/wb-1", "av_branch": "task/wb-1",
+                                        "av_base": "main", "av_harness": "g-opencode",
+                                        "av_session": "ses-1"}}
+    assert board.harness(issue) == "opencode"
+    run = runs.read(issue)
+    assert run is not None and run.harness == "opencode"
+
+    monkeypatch.setattr(acp.harnesses, "_find", lambda name: f"/opt/bin/{name}")
+    row, why = lifecycle.harness_row(run.harness)
+    assert why == "" and row is acp.HARNESSES["opencode"]
+
+    record = board.run_record(issue)
+    assert record is not None and record["av_harness"] == "opencode"
+    assert board.no_terminal(issue, {"runs": {"wb-1": record}}) == ""
+    assert board.no_terminal(issue, {"runs": {}}) == ""
 
 
 def test_every_row_is_a_harness_av_knows():
-    from avlib import harness
+    from avlib import board, harness
 
-    assert {row.binary for row in acp.HARNESSES.values()} <= set(harness.NAMES) and acp.DEFAULT in acp.HARNESSES
+    # The board's default harness is a row too: a task that names none still has one to start.
+    assert {row.binary for row in acp.HARNESSES.values()} <= set(harness.NAMES) and board.DEFAULT_HARNESS in acp.HARNESSES
+

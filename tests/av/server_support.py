@@ -1,8 +1,7 @@
 """What server_test.py and the routes_*_test.py files share that is not a fixture: requests sent to a listener
 as the `av` command sends them (api, call, show, health, open_app), as a page's shell does (page, as_the_shell,
-own_host) and as the passkey window does (window); the requests a page files (comment, element); what a served
-page holds (tags, carried); and a board's page (board_page) with its tracker for a step (Bd) or the pull request
-its task tracks (Gh).
+own_host) and as the passkey window does (window); the requests a page files (comment, element); and what a served
+page holds (tags, carried). The board and pull doubles are in server_doubles_support.py.
 
 The listeners that answer are the `servers` fixture's, in conftest.py.
 """
@@ -10,15 +9,14 @@ The listeners that answer are the `servers` fixture's, in conftest.py.
 import http.client
 import json
 import socket
-import sys
 from html.parser import HTMLParser
 from pathlib import Path
 
-import pytest
-from avlib import act, board, core, passkey, pulls, runs
-
-sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
-import make_fixtures
+# Only core at top level: this module is imported by most routes/board units, and an aggregate
+# import here (act, board, pulls, passkey, runs) makes every such unit record the whole server
+# stack as its input. The helpers that need those modules import them where they run, as
+# conftest.py's fixtures do.
+from avlib import core
 
 
 def api(
@@ -95,6 +93,15 @@ def page(
     return send(core.page_port(), method, path, host, {**as_the_shell(host), **(headers or {})}, body)
 
 
+def refused(answer: tuple[int, str | None, bytes]) -> dict:
+    """The body the one refusal shape answers: 400 JSON of `done` and `said`."""
+    status, content_type, body = answer
+    assert (status, content_type) == (400, "application/json"), answer
+    got = json.loads(body)
+    assert got["done"] is False, got
+    return got
+
+
 def tags(html: str, name: str) -> list[dict]:
     """The attributes of each `name` element of a document, in document order."""
     found: list[dict] = []
@@ -106,106 +113,6 @@ def tags(html: str, name: str) -> list[dict]:
 
     Tags().feed(html)
     return found
-
-
-def board_page(project: Path) -> Path:
-    """The file a project's board is written to, holding a page: `av board` writes it there."""
-    path = board.page_path(project)
-    path.parent.mkdir(parents=True)
-    path.write_text("<html><body><p>The board.</p></body></html>")
-    return path
-
-
-class Bd:
-    """A project's tracker for a step: one bead, `p-1`, and every call the runner got."""
-
-    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        self.calls: list[tuple[Path, list[str]]] = []
-        self.answer = (0, "claimed p-1\n")
-        # contract: av/avlib/board/inputs.py, _bd(project, *args) -> str | None: bd's output, here of `bd export`.
-        # It answers nothing else, so the refresh a step makes finds no tracker and leaves the test's page.
-        exported = json.dumps({"_type": "issue", "id": "p-1"}) + "\n"
-        monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: exported if args == ("export",) else None)
-        # contract: av/avlib/act/press.py, _bd(project, argv) -> (exit status, what bd printed).
-        monkeypatch.setattr(act.press, "_bd", self.run)
-
-    def run(self, project: Path, argv: list[str]) -> tuple[int, str]:
-        self.calls.append((project, argv))
-        return self.answer
-
-
-STEP = {"verb": "reclaim", "bead": "p-1"}
-
-
-HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
-
-
-class Gh:
-    """A project whose tracker holds `p-1`, tracking pull 7, with gh and git as act reaches them: `reads` is
-    the numbers gh was asked to show, `calls` every call the runner got. Every check of a merge holds, and
-    the project is no git checkout, so nothing is fast-forwarded after one (act_landing_test.py has the rest).
-    Given a `run` (the bead's metadata), `p-1` was started from the board and has no ref: gh lists pull 7
-    on its run's branch, and the git calls of its worktree's teardown reach the same runner."""
-
-    def __init__(self, monkeypatch: pytest.MonkeyPatch, run: dict | None = None) -> None:
-        self.calls: list[tuple[Path, list[str]]] = []
-        self.reads: list[int] = []
-        self.pull = {
-            "number": 7,
-            "title": "Add <b>the</b> thing",
-            "state": "OPEN",
-            "isDraft": False,
-            "mergeable": "MERGEABLE",
-            "baseRefName": "main",
-            "headRefOid": HEAD,
-            "url": "https://github.com/o/r/pull/7",
-        }
-        bead = {"_type": "issue", "id": "p-1", **({"metadata": run} if run else {"external_ref": "gh-7"})}
-        if run:
-            listed = [{"number": 7, "state": "OPEN", "isDraft": False, "url": self.pull["url"], "title": "t", "headRefName": run["av_branch"]}]
-            # contract: av/avlib/pulls.py, _gh(project) -> str | None: what `gh pr list` printed.
-            monkeypatch.setattr(pulls, "_gh", lambda project: json.dumps(listed))
-            # contract: av/avlib/runs.py, _run(cwd, argv, timeout) -> (exit status, what the call printed).
-            monkeypatch.setattr(runs, "_run", self.run)
-        # contract: av/avlib/board/inputs.py, _bd(project, *args) -> str | None: bd's output, here of `bd export`.
-        # It answers nothing else, so the refresh a merge makes finds no tracker and asks gh for no list.
-        monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: json.dumps(bead) + "\n" if args == ("export",) else None)
-        # contract: av/avlib/pulls.py, _view(project, number) -> str | None: what `gh pr view` printed.
-        monkeypatch.setattr(pulls, "_view", self.view)
-        # contract: av/avlib/act/press.py, _run(project, argv, timeout) -> (exit status, what the call printed).
-        monkeypatch.setattr(act.press, "_run", self.run)
-        # The owner's passkey is the fixtures' test key, registered for the passkey window's origin: what
-        # each check of a passkey decides is passkey_test.py's and act_landing_test.py's.
-        self.count = 0
-        ticket = passkey.challenge("register")["publicKey"]["challenge"]
-        assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
-
-    def confirm(self, signed: str, answer: object = "owner") -> dict:
-        """What the panel's Confirm posts after its read of the pull, with `answer` handed to the passkey
-        window's challenge first: the owner's assertion unless a test says otherwise (None hands nothing)."""
-        ticket = json.loads(page("POST", f"/p/{signed}/pull", {"bead": "p-1"}, own_host(signed))[2])["passkey"]["ticket"]
-        if answer == "owner":
-            self.count += 1
-            answer = make_fixtures.assertion(ticket, origin=passkey.origin(), count=self.count)
-        if answer is not None:
-            assert window("POST", ticket, answer)[0] == 200
-        return {**CONFIRM, "ticket": ticket}
-
-    def view(self, project: Path, number: int) -> str:
-        self.reads.append(number)
-        return json.dumps(self.pull)
-
-    def run(self, project: Path, argv: list[str], timeout: float) -> tuple[int, str]:
-        self.calls.append((project, argv))
-        if argv[:3] == ["git", "worktree", "list"]:
-            return 128, "fatal: not a git repository\n"
-        return 0, "merged it\n" if argv[0] == "gh" else ""
-
-    def merges(self) -> list[tuple[Path, list[str]]]:
-        return [(project, argv) for project, argv in self.calls if argv[0] == "gh"]
-
-
-CONFIRM = {"bead": "p-1", "number": 7}
 
 
 def window(method: str, ticket: str, body: object = None, headers: dict | None = None) -> tuple[int, str | None, bytes]:

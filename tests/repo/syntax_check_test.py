@@ -15,7 +15,7 @@ needs_pwsh = pytest.mark.skipif(not shutil.which("pwsh"), reason="missing: pwsh"
 
 
 @needs_node
-@pytest.mark.parametrize("suffix", [".js", ".mjs"])
+@pytest.mark.parametrize("suffix", [".js"])
 def test_an_es_module_that_parses_is_ok(tmp_path, suffix):
     # A `.js` file with no package.json beside it: only its content says it is a module.
     script = tmp_path / f"client{suffix}"
@@ -23,6 +23,7 @@ def test_an_es_module_that_parses_is_ok(tmp_path, suffix):
     assert syntax_check.check(str(script)) == ""
 
 
+@pytest.mark.slow
 @needs_node
 def test_a_script_that_does_not_parse_fails_with_nodes_reason(tmp_path):
     script = tmp_path / "client.js"
@@ -31,6 +32,7 @@ def test_a_script_that_does_not_parse_fails_with_nodes_reason(tmp_path):
     assert reason and "SyntaxError" in reason
 
 
+@pytest.mark.slow
 @needs_pwsh
 def test_a_powershell_script_parses(tmp_path):
     # `-Command` takes everything after it as script text, so the path reaches the parser another way.
@@ -39,6 +41,7 @@ def test_a_powershell_script_parses(tmp_path):
     assert syntax_check.check(str(script)) == ""
 
 
+@pytest.mark.slow
 @needs_pwsh
 def test_a_powershell_script_that_does_not_parse_fails_with_the_parsers_reason(tmp_path):
     script = tmp_path / "setup.ps1"

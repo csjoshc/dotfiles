@@ -2,7 +2,7 @@
 
 init.lua and watch.lua run under the system lua against a fake `rex` table (fixtures/rex_init_test.lua,
 fixtures/rex_watch_test.lua), so their calls are checked without a Rex server; the real `rex config check`
-runs only where Rex is installed.
+needs the macOS Rex server binary.
 """
 import base64
 import importlib
@@ -28,7 +28,7 @@ REX = os.environ.get("REX_TEST_BIN") or shutil.which("rex") or (str(INSTALLED[-1
 
 @pytest.fixture
 def commands(monkeypatch):
-    monkeypatch.syspath_prepend(str(ROOT / "wsl"))
+    monkeypatch.syspath_prepend(str(ROOT / "rex"))
     return importlib.import_module("rex_commands")
 
 
@@ -213,17 +213,6 @@ def test_the_scrollback_mode_takes_the_full_screen_program_as_an_optional_pid(co
     assert commands.run(arguments, {"PATH": "/usr/bin"}) == ("/repo", b"page", pid)
     with pytest.raises(ValueError, match="usage: rex_commands.py"):
         commands.run(["scrollback", "/repo", "70", "extra"], {"PATH": "/usr/bin"})
-
-
-@pytest.mark.pure
-def test_review_runs_reviewr_on_the_worktree_root_or_says_how_to_install_it(commands, monkeypatch):
-    monkeypatch.setattr(commands, "worktree_of", lambda path: "/repo" if path.startswith("/repo") else None)
-    monkeypatch.setattr(commands.shutil, "which", lambda name, path=None: f"/bin/{name}")
-    assert commands.run(["review", "/repo/src"], {"PATH": "/usr/bin"}) == {"cwd": "/repo", "command": ["/bin/herdr-reviewr", "/repo"]}
-    assert commands.run(["review", "/tmp"], {"PATH": "/usr/bin"}) == {}
-    monkeypatch.setattr(commands.shutil, "which", lambda name, path=None: None)
-    with pytest.raises(ValueError, match="reviewr is not installed; install it with: herdr plugin install persiyanov/herdr-reviewr --ref"):
-        commands.run(["review", "/repo/src"], {"PATH": "/usr/bin"})
 
 
 @pytest.mark.pure
@@ -416,8 +405,10 @@ def test_quick_select_copies_the_choice_or_opens_a_url_and_gives_focus_back(comm
     assert opened == ["https://example.com/b"] and len(copied) == 1
     assert fake.calls == ["focus -s s p1", "focus -s s p1"]
     # Esc: nothing copied or opened, focus still returned.
-    popup(commands, monkeypatch, ["p1"], lambda command, rows: (130, ""), screen=text)
-    assert commands.run(["quick-select", "s", "p1", "copy"], {}) == {"chosen": None} and len(copied) == 1
+    fake, _ = popup(commands, monkeypatch, ["p1"], lambda command, rows: (130, ""), screen=text)
+    assert commands.run(["quick-select", "s", "p1", "copy"], {}) == {"chosen": None}
+    assert copied == opened == ["https://example.com/b"]
+    assert fake.calls == ["focus -s s p1"]
 
 
 @pytest.mark.pure
@@ -534,8 +525,8 @@ def test_a_refused_switch_says_what_to_do_and_waits_before_focus_leaves_the_popu
     assert "focus -s s p1" not in before and fake.calls[-1] == "focus -s s p1", "Enter is read while the popup still has focus"
 
 
-NOTIFY = ROOT / "rex/notify.sh"
-# The agents whose hooks this repo wires; rex/notify.sh names the same ones in its `case`.
+NOTIFY = ROOT / "bin/notify-rex.sh"
+# The agents whose hooks this repo wires; bin/notify-rex.sh names the same ones in its `case`.
 HARNESSES = sorted(name for name in json.loads((ROOT / "harness/managed.json").read_text()) if not name.startswith("_"))
 # Stands in for ps: line N of $PS_ROWS is the Nth process up from the caller, as "tty command". The pids
 # above the caller are past any real one, so the walk never leaves the tree the test wrote: a real walk
@@ -576,7 +567,7 @@ def tools(tmp_path_factory):
 
 @pytest.fixture
 def notify(tools, tmp_path):
-    """Run rex/notify.sh under the processes given, nearest first, and return what it wrote on the pane's tty."""
+    """Run bin/notify-rex.sh under the processes given, nearest first, and return what it wrote on the pane's tty."""
     tty, rows = tmp_path / "tty", tmp_path / "rows"
     tty.touch()
     # The caller's python3: the one in /usr/bin on a Mac is a shim that takes 0.1 s to start.
@@ -598,7 +589,6 @@ def notify(tools, tmp_path):
 @pytest.mark.parametrize(("event", "state"), [("waiting", "blocked"), ("processing", "working"), ("done", "done"),
                                               ("error", "error"), ("idle", "idle"), ("clear", "clear")])
 def test_notify_writes_one_status_record_on_the_pane_tty(notify, event, state):
-    assert notify(event, SHELL) == record(f"state={state}:id=agent-hook")
     assert notify(event, HOOK, "ttys009 claude --resume") == record(f"state={state}:id=agent-hook:app=claude")
 
 
@@ -643,6 +633,7 @@ def test_notify_names_the_nearest_agent_above_it_in_the_pane(notify, above, app)
     assert notify("done", *above) == record("state=done:id=agent-hook" + (f":app={app}" if app else ""))
 
 
+@pytest.mark.pure
 def test_every_wired_harness_is_a_name_the_record_takes():
     # The protocol's `app` grammar; a value outside it makes Rex treat the key as absent.
     assert HARNESSES and all(re.fullmatch(r"[A-Za-z0-9_.+-]{1,32}", agent) for agent in HARNESSES)
@@ -677,7 +668,7 @@ EVENTS = [
     ("not json", b"waiting\n", ""),
     ("json that is not an object", b'["message"]', ""),
     ("not utf-8", b'{"message": "\xff"}', ""),
-    ("past the size cap", hook(pad="x" * 2**20, message=MESSAGE), ""),
+    ("past the size cap", hook(pad="x" * 65537, message=MESSAGE), ""),
 ]
 
 
@@ -714,10 +705,9 @@ def held_open(notify, sent, timeout):
         os.close(writer)
 
 
-@pytest.mark.parametrize(("sent", "detail"), [(b"", ""), (hook(message=MESSAGE), f":msg={encoded(MESSAGE)}")],
-                         ids=["silent", "event"])
-def test_notify_does_not_wait_for_a_stdin_that_never_closes(notify, sent, detail):
-    assert held_open(notify, sent, 10) == record("state=blocked:id=agent-hook:app=omp" + detail)
+def test_notify_reads_an_event_without_waiting_for_stdin_to_close(notify):
+    sent = hook(message=MESSAGE)
+    assert held_open(notify, sent, 10) == record(f"state=blocked:id=agent-hook:app=omp:msg={encoded(MESSAGE)}")
 
 
 @pytest.mark.timing

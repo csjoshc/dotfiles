@@ -11,11 +11,15 @@ __pycache__/
 .cursor/rules/master
 .mypy_cache/
 .ruff_cache/
+.coverage
 wezterm/local.lua
 
 # The board client's packages and build, left by an npm install or vite build run by hand in av/web
 av/web/node_modules/
 av/web/dist/
+
+# Harness attachment cache
+.codex-remote-attachments/
 
 # Skills repo local files
 skills/__pycache__/
@@ -24,6 +28,8 @@ skills/codex-primary-runtime/
 skills/.system/
 skills/*/evals/runs/
 skills/.trash/
+# A packaged third-party skill installed for local use, not one this repo authors
+skills/archify/
 
 # This fixture tests how the cleanup audit reports tracked ignored paths.
 !skills/cleanup/evals/files/.agent-local/
@@ -34,5 +40,6 @@ skills/.trash/
 .dolt/
 *.db
 .beads-credential-key
-.beads/proxieddb/
+# No trailing slash: beads links the directory in as a symlink, which a `dir/` pattern does not match.
+.beads
 *.gate.lock*

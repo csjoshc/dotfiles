@@ -28,13 +28,14 @@ import hashlib
 import os
 import re
 import stat
-import tempfile
 import threading
+import weakref
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from avlib import core
+from avlib import atomic, core
 
 # CRLF first: it ends in LF too.
 _ENDS = (b"\r\n", b"\n", b"\r")
@@ -45,7 +46,25 @@ _COPY = re.compile(r"[0-9a-f]{16}-.+", re.DOTALL)
 # Held for a moment: to find a path's lock, and to change what stands under backups/, so that a sweep
 # cannot delete a copy a save has just put at its name.
 _GUARD = threading.Lock()
-_LOCKS: dict[Path, threading.Lock] = {}
+
+
+class _PathLock:
+    """A path's lock, held weakly by `_LOCKS`: a long run saves many paths, and an idle one leaves the map.
+    A save keeps the holder on its stack while it holds the lock, so the entry cannot go under it."""
+
+    __slots__ = ("lock", "__weakref__")
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+
+    def __enter__(self) -> None:
+        self.lock.acquire()
+
+    def __exit__(self, *exc: object) -> None:
+        self.lock.release()
+
+
+_LOCKS: weakref.WeakValueDictionary[Path, _PathLock] = weakref.WeakValueDictionary()
 # The names of the copies this server run has made and no sweep has deleted since: a new process, or a reload
 # of this module, starts with none. A name and not the doc's path, so the sweep can take one back.
 _COPIED: set[str] = set()
@@ -61,6 +80,24 @@ class _Link(Exception):
 
 class _Unreadable(Exception):
     """The file, or a directory above it, gives no permission to read it."""
+
+
+@dataclass(frozen=True)
+class _File:
+    """A file split into its lines and their endings, as `_parts` reads them."""
+
+    bare: list[bytes]
+    ends: list[bytes]
+
+
+@dataclass(frozen=True)
+class _Edit:
+    """One save as `put_block` parsed it: the lines it names, its old text and its new text."""
+
+    first: int
+    last: int
+    was: list[bytes]
+    text: list[bytes]
 
 
 def read(path: Path) -> dict[str, Any]:
@@ -95,10 +132,10 @@ def put_block(path: Path, lines: str, was: str, text: str, rev: str) -> dict[str
     digits."""
     first, last = _span(lines)
     drawn = _drawn(rev)
-    old, new = _lines(was), _lines(text)
+    edit = _Edit(first, last, _lines(was), _lines(text))
     with _lock(path):
         try:
-            return _save(path, first, last, old, new, drawn)
+            return _save(path, edit, drawn)
         except _Gone:
             return _refused(f"{path.name} is gone from disk")
         except _Link:
@@ -164,17 +201,20 @@ def _lines(text: str) -> list[bytes]:
     return text.encode().split(b"\n") if text else []
 
 
-def _lock(path: Path) -> threading.Lock:
-    """The one lock of a path, held for a save's read, check and write."""
+def _lock(path: Path) -> _PathLock:
+    """The one lock of a path, held for a save's read, check and write; forgotten once no save holds it."""
     with _GUARD:
-        return _LOCKS.setdefault(path, threading.Lock())
+        found = _LOCKS.get(path)
+        if found is None:
+            found = _LOCKS[path] = _PathLock()
+        return found
 
 
 def _refused(said: str, changed: bool = False) -> dict[str, Any]:
     return {"ok": False, "changed": changed, "said": said}
 
 
-def _save(path: Path, first: int, last: int, was: list[bytes], text: list[bytes], drawn: str) -> dict[str, Any]:
+def _save(path: Path, edit: _Edit, drawn: str) -> dict[str, Any]:
     """A save, under the lock of its path. Raises what the path has become (_Gone, _Link, _Unreadable), or
     the OSError of a write the system refused."""
     data, mode = _load(path)
@@ -183,15 +223,15 @@ def _save(path: Path, first: int, last: int, was: list[bytes], text: list[bytes]
     if _read_only(path):
         return _refused("read-only on disk")
     body = data.removeprefix(codecs.BOM_UTF8)
-    bare, ends = _parts(body)
-    place = _place(bare, ends, first, last, was, text, fresh=hashlib.sha256(data).hexdigest() == drawn)
+    file = _File(*_parts(body))
+    place = _place(file, edit, fresh=hashlib.sha256(data).hexdigest() == drawn)
     if place is None:
         return _refused("the lines changed on disk", changed=True)
     at, count = place
-    after = data[: len(data) - len(body)] + _spliced(bare, ends, at, count, text)
+    after = data[: len(data) - len(body)] + _spliced(file.bare, file.ends, at, count, edit.text)
     if after != data:
         _write(path, data, after, mode)
-    return {"ok": True, "lines": _name(at + 1, len(text)), "rev": hashlib.sha256(after).hexdigest()}
+    return {"ok": True, "lines": _name(at + 1, len(edit.text)), "rev": hashlib.sha256(after).hexdigest()}
 
 
 def _check(path: Path) -> None:
@@ -267,19 +307,17 @@ def _parts(body: bytes) -> tuple[list[bytes], list[bytes]]:
     return bare, ends
 
 
-def _place(
-    bare: list[bytes], ends: list[bytes], first: int, last: int, was: list[bytes], text: list[bytes], fresh: bool
-) -> tuple[int, int] | None:
+def _place(file: _File, edit: _Edit, fresh: bool) -> tuple[int, int] | None:
     """Where a save puts its text: the index of its first line and how many lines it takes the place of, or
     None for a save refused as changed. `fresh` says the file is what the page drew. Text that is put in its
     own place, or no text in the place of no line, writes nothing."""
-    at = first - 1
-    if not was and first == last:
-        return _added(bare, ends, at, text, fresh)
-    stands = last - at == len(was) and bare[at:last] == was
+    at = edit.first - 1
+    if not edit.was and edit.first == edit.last:
+        return _added(file.bare, file.ends, at, edit.text, fresh)
+    stands = edit.last - at == len(edit.was) and file.bare[at : edit.last] == edit.was
     if fresh:
-        return (at, len(was)) if stands else None
-    return _in_a_changed_file(bare, ends, at, was, text, stands)
+        return (at, len(edit.was)) if stands else None
+    return _in_a_changed_file(file, edit)
 
 
 def _added(bare: list[bytes], ends: list[bytes], at: int, text: list[bytes], fresh: bool) -> tuple[int, int] | None:
@@ -292,26 +330,26 @@ def _added(bare: list[bytes], ends: list[bytes], at: int, text: list[bytes], fre
     return (at, 0) if at <= len(bare) else None
 
 
-def _in_a_changed_file(
-    bare: list[bytes], ends: list[bytes], at: int, was: list[bytes], text: list[bytes], stands: bool
-) -> tuple[int, int] | None:
+def _in_a_changed_file(file: _File, edit: _Edit) -> tuple[int, int] | None:
     """A save against a file that changed since the page drew it, by the first case that applies. The order
     is what keeps a save that landed, and is sent again after a lost answer, from being written twice: text
     that already stands at its lines, or around its old text where that is found, is that save. No removal is
     written here: lines are removed only from the file the page showed."""
-    if text and _holds(bare, ends, at, text):
-        return at, len(text)
-    if not text:
+    at = edit.first - 1
+    stands = edit.last - at == len(edit.was) and file.bare[at : edit.last] == edit.was
+    if edit.text and _holds(file.bare, file.ends, at, edit.text):
+        return at, len(edit.text)
+    if not edit.text:
         # Old text that is gone from its lines is this removal, landed before. Old text that stands there may
         # be an identical block that moved up into its place, so it is refused. No other place is searched.
         return None if stands else (0, 0)
-    place = (at, len(was)) if stands else _elsewhere(bare, was)
+    place = (at, len(edit.was)) if stands else _elsewhere(file.bare, edit.was)
     if place:
         # The save landed here before, and its old text still stands inside it: at its start, its end or the
         # middle. So the text is looked for around the old text, at the save's own lines as at another place.
-        for above in range(min(place[0], max(len(text) - len(was), 0)) + 1):
-            if _holds(bare, ends, place[0] - above, text):
-                return place[0] - above, len(text)
+        for above in range(min(place[0], max(len(edit.text) - len(edit.was), 0)) + 1):
+            if _holds(file.bare, file.ends, place[0] - above, edit.text):
+                return place[0] - above, len(edit.text)
     return place
 
 
@@ -380,32 +418,37 @@ def _name(first: int, count: int) -> str:
 def _write(path: Path, old: bytes, new: bytes, mode: int) -> None:
     """Replace the file's bytes by a rename, so a reader sees the old bytes whole or the new bytes whole. The
     rename replaces the path itself, never what a link names. What refuses the write is raised, after the
-    temporary file and the copy are removed by the names they were made under."""
-    staged = _staged(path, new, mode)
+    temporary file and the copy are removed by the names they were made under. The temporary file is removed
+    in the directory it was made in, held open, so one renamed during the save keeps none."""
+    folder = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        with _copy_kept(path, old):
-            # Recheck after staging and backup creation so intervening external edits are not overwritten.
-            current, current_mode = _load(path)
-            if current != old:
-                raise _ChangedDuringSave
-            if current_mode != mode:
-                os.chmod(staged, current_mode)
-            _copy_metadata(path, staged)
-            os.replace(staged, path)
-    except (FileNotFoundError, NotADirectoryError):
-        _drop(staged)
-        _check(path)
-        raise
-    except BaseException:
-        _drop(staged)
-        raise
+        staged = atomic.staged(path, new, mode)
+        try:
+            with _copy_kept(path, old):
+                # Recheck after staging and backup creation so intervening external edits are not overwritten.
+                current, current_mode = _load(path)
+                if current != old:
+                    raise _ChangedDuringSave
+                if current_mode != mode:
+                    os.chmod(staged, current_mode)
+                _copy_metadata(path, staged)
+                os.replace(staged, path)
+        except (FileNotFoundError, NotADirectoryError):
+            atomic.drop(staged, folder)
+            _check(path)
+            raise
+        except BaseException:
+            atomic.drop(staged, folder)
+            raise
+    finally:
+        os.close(folder)
 
 
 class _ChangedDuringSave(Exception):
     """The file changed after the save was planned."""
 
 
-def _copy_metadata(source: Path, staged: str) -> None:
+def _copy_metadata(source: Path, staged: Path) -> None:
     """Preserve extended attributes when the platform exposes xattr operations."""
     listxattr = getattr(os, "listxattr", None)
     getxattr = getattr(os, "getxattr", None)
@@ -438,7 +481,7 @@ def _copy_kept(path: Path, old: bytes) -> Iterator[None]:
         yield
     except BaseException:
         if earlier is None:
-            _drop(copy)
+            atomic.drop(copy)
         else:
             # Whatever stops the return of the earlier copy must not hide why the save was refused.
             with contextlib.suppress(OSError):
@@ -473,31 +516,12 @@ def _copy_name(path: Path) -> str:
 
 def _put(copy: Path, data: bytes, *, times: tuple[int, int] | None = None) -> None:
     """Put `data` at a copy's name, whole, with mode 0600."""
-    staged = _staged(copy, data, 0o600)
+    staged = atomic.staged(copy, data, 0o600)
     try:
         if times is not None:
             os.utime(staged, ns=times)
         with _GUARD:
             os.replace(staged, copy)
     except BaseException:
-        _drop(staged)
+        atomic.drop(staged)
         raise
-
-
-def _staged(target: Path, data: bytes, mode: int) -> str:
-    """A temporary file beside `target` that holds `data` with `mode`, to be renamed over it."""
-    handle, name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".av-tmp", dir=target.parent)
-    try:
-        with os.fdopen(handle, "wb") as out:
-            out.write(data)
-            os.fchmod(handle, mode)
-    except BaseException:
-        _drop(name)
-        raise
-    return name
-
-
-def _drop(name: str | Path) -> None:
-    # Whatever stops the removal must not hide why the save was refused.
-    with contextlib.suppress(OSError):
-        os.unlink(name)

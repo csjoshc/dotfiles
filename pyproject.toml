@@ -7,9 +7,14 @@ requires-python = ">=3.12"
 
 [dependency-groups]
 # `uv run pytest` installs these into .venv/ and pins them in uv.lock.
-dev = ["pytest>=9", "pytest-xdist>=3", {include-group = "av"}]
+dev = [
+    "playwright>=1",
+    "pytest>=9",
+    "pytest-xdist>=3",
+    {include-group = "av"},
+]
 # The av server's one runtime dependency: a merge's passkey is checked with it (av/avlib/passkey.py).
-# av/runtime.py installs this group alone into av's own venv; dev includes it so the tests have it.
+# av/runtime.py installs this group alone into av's own venv; dev includes it so suites have it.
 av = ["cryptography>=46"]
 
 [tool.uv]
@@ -22,16 +27,21 @@ python-preference = "only-system"
 exclude-newer = "1 week"
 
 [tool.pytest.ini_options]
-# tests/ names files *_test.py; tests/terminal/unit and harness/tests use test_*.py.
+# tests/ names files *_test.py; tests/terminal/unit and harness/tests use test_*.py.  link-ok: the template's own test runs under the repo's pytest config
 # run.sh passes skills/ by path.
 python_files = ["*_test.py", "test_*.py"]
-testpaths = ["tests", "harness/tests"]
+testpaths = ["tests", "harness/tests", "work_template/tests"]
+# tests/ holds the suites' shared modules (shared_tree.py, repo_scan.py); without a tests/conftest.py to put
+# it on the path, pytest does, so each suite reads only its own fixtures.
+pythonpath = ["tests"]
 # A failed test keeps its throwaway HOME under pytest's basetemp for inspection.
 tmp_path_retention_policy = "failed"
 # A pure test runs in-process and starts no process, so `-m pure` is cheap enough for every edit; the root
 # conftest.py fails one that starts a process. Unmarked is the middle tier; slow and e2e follow. `tests/run.sh --fast` runs
 # neither; a test-impact unit keeps slow and leaves out e2e and timing; a plain run keeps all.
 markers = [
+  "board_smoke: browser journeys required for an AV web source push",
+  "riddle_smoke: browser journeys required for a push that changes av/web/src/riddle",
   "e2e: a full bootstrap.sh run or a real external tool; runs in the full run, not in a test-impact unit",
   "slow: needs real git hooks, a tmux or mux server or a wall-clock timeout; runs when the code it covers changes, not on every edit",
   "timing: depends on wall-clock load; listed in tests/timing-tests.toml, left out of test-impact's units, run by tests/run.sh",
@@ -42,9 +52,9 @@ markers = [
 line-length = 120
 target-version = "py312"
 # git tidy runs on whichever python3 is on PATH, which can be macOS's 3.9.
-# todo.py runs on the python3 an agent finds, which BOM.md allows to be 3.11. Under py312 the edit
-# ratchet (UP047) asks for a type parameter list; under py311 ruff reports one as invalid syntax.
-per-file-target-version = { "git/tidy.py" = "py39", "skills/todo/scripts/todo.py" = "py311" }
+# todo.py and its sibling scripts run on the python3 an agent finds, which BOM.md allows to be 3.11.
+# Under py312 the edit ratchet (UP047) asks for a type parameter list; under py311 ruff reports one as invalid syntax.
+per-file-target-version = { "git/tidy.py" = "py39", "skills/todo/scripts/*.py" = "py311" }
 
 [tool.ruff.lint]
 # E7 (one statement per line) is off: the WezTerm harness scripts use compact one-liners on purpose.
@@ -59,15 +69,17 @@ select = ["E4", "E9", "F", "I", "B"]
 "wezterm/tests/lifecycle/stress.py" = ["B007", "B008", "B905"]
 
 [tool.edit_check]
-# Ratchet: stricter rules only changed lines must pass (skills/hooks/edit_check.py, per edit and at commit).
+# Ratchet: stricter rules only changed lines must pass (lib/tools/edit_check.py, per edit and at commit).
 # Annotations on new function signatures, modern syntax for target-version, and no stale noqa comments.
-ruff-select = ["ANN001", "ANN201", "ANN202", "UP", "RUF100"]
+# PLR0913 caps new signatures at ruff's default five arguments; test files inherit the exclude
+# below, so wide test helpers stay legal.
+ruff-select = ["ANN001", "ANN201", "ANN202", "PLR0913", "UP", "RUF100"]
 # Tests take fixtures and parametrized args whose annotations add noise, not safety.
 # *_live.py are the installed-agent tests run by tests/live.sh.
 exclude = ["**/test_*.py", "**/*_test.py", "**/*_live.py", "**/conftest.py"]
 # Also report an edit that adds a link between top-level folders: a new loop, a link inside a loop that
 # exists, a fourth folder read, a first outside read of a file; and a new loop between files inside one
-# folder (skills/hooks/coupling.py; the `coupling` pre-commit hook fails the new loops).
+# folder (lib/tools/coupling.py; the `coupling` pre-commit hook fails the new loops).
 coupling = true
 
 [tool.mypy]
@@ -76,7 +88,7 @@ explicit_package_bases = true
 # wezterm/herdr/config.py is imported as `config`; the root config/ folder must not shadow it.
 mypy_path = "wezterm/herdr:herdr:av"
 ignore_missing_imports = true
-files = ["av", "git", "harness", "herdr", "iterm2", "lib", "skills", "tests", "wezterm", "wsl", "windows", "utils/tools"]
+files = ["av", "git", "harness", "herdr", "iterm2", "lib", "skills", "tests", "wezterm", "wsl", "windows", "utils/tools", "work_template/tests"]
 # mypy skips unannotated bodies by default, which would leave most tests and scripts unchecked.
 check_untyped_defs = true
 

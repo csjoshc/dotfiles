@@ -9,7 +9,8 @@ tools. It never calls `authenticate`: an agent that wants a login fails the star
 
 A task's status is read from its session, never stored: `starting` until `session/new` answers,
 `working` while a prompt runs (with the tool call or plan step in progress), `waiting` while a
-permission request is open, `idle` after a turn ends, `failed` with the agent's own words. A process
+permission request is open or the turn has had no word from its agent for `client.SILENT` (`silent`),
+`idle` after a turn ends (with `asks` or the stop `reason`), `failed` with the agent's own words. A process
 that exits between turns leaves the task with no agent. A permission request is drawn as the board's
 card (`card`, permissions.py) and answered once only (`answer`); one the board cannot show whole is denied at once,
 and a turn's end or a Stop withdraws one left open. `statuses` answers from this process in the
@@ -41,7 +42,7 @@ import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -50,55 +51,30 @@ from avlib.acp.client import (
     _OPENING,
     _TABLE,
     _TASKS,
-    AUTH_REQUIRED,
     CANCEL_WAIT,
-    CAUSE_CAP,
-    FINISHED,
-    LINE_CAP,
     PROTOCOL,
-    REFUSED,
-    SIGN_IN,
     TERM_WAIT,
     Agent,
+    AgentSpec,
+    Callbacks,
     _forget,
-    _key,
     _listen,
+    project_key,
 )
-from avlib.acp.harnesses import (
-    DEFAULT,
-    HARNESSES,
-    NODE_CACHE,
-    NODE_MAJOR,
-    PLACES,
-    SESSION_MARKERS,
-    UNPROVEN,
-    Harness,
-    trust_root,
-)
-from avlib.acp.permissions import CARD_CAP, card, invisible
+from avlib.acp.harnesses import HARNESSES, UNPROVEN, Harness
+from avlib.acp.permissions import card
 
 # What other code reads as `acp.<name>`: the public names defined below, and those the modules of this
 # package define, re-exported.
 __all__ = [
-    "AUTH_REQUIRED",
     "Agent",
+    "AgentSpec",
     "CANCEL_WAIT",
-    "CARD_CAP",
-    "CAUSE_CAP",
-    "DEFAULT",
-    "FINISHED",
+    "Callbacks",
     "HARNESSES",
     "Harness",
-    "LINE_CAP",
-    "NODE_CACHE",
-    "NODE_MAJOR",
-    "PLACES",
-    "PROTOCOL",
-    "REFUSED",
     "Refusal",
-    "SESSION_MARKERS",
     "SETUP_WAIT",
-    "SIGN_IN",
     "STATUSES",
     "TERM_WAIT",
     "UNPROVEN",
@@ -110,11 +86,11 @@ __all__ = [
     "holds",
     "host",
     "in_flight",
-    "invisible",
     "last_message",
     "listen",
     "live",
     "offers",
+    "project_key",
     "reattach",
     "release",
     "resume",
@@ -123,7 +99,6 @@ __all__ = [
     "status",
     "statuses",
     "stop",
-    "trust_root",
 ]
 
 SETUP_WAIT = 120.0  # seconds initialize, session/new, session/load or session/resume are given
@@ -131,8 +106,12 @@ STATUSES = ("starting", "working", "waiting", "idle", "failed")
 
 
 @dataclass(frozen=True)
-class Refusal:
-    said: str  # why nothing was done
+class Refusal(core.Refusal):
+    """Why nothing was done (`said`, the core.Refusal every module shares), plus `gone` for resume
+    only: the conversation itself cannot be continued, so the caller starts fresh. Left out of
+    equality: it is what a refusal means, not what was said."""
+
+    gone: bool = field(default=False, compare=False)
 
 
 def offers(project: Path) -> dict[str, dict[str, str]]:
@@ -180,33 +159,32 @@ def host() -> None:
     _HOST = True
 
 
-def _holding(session: str) -> Agent | None:
+def holding(session: str) -> Agent | None:
     with _TABLE:
         agents = list(_TASKS.values())
     return next((a for a in agents if a.session == session and session and not a.ended.is_set()), None)
 
 
-def _open(project: Path, bead: str, harness: str, worktree: Path, on_change: Callable[[str], None] | None,
-          on_alive: Callable[[str], None] | None) -> Agent | Refusal:
+def _open(spec: AgentSpec) -> Agent | Refusal:
     """A new agent process for a task, initialized, or why there is none."""
-    row = HARNESSES.get(harness)
+    row = HARNESSES.get(spec.harness)
     if row is None:
-        return Refusal(f"{harness!r} is no harness av starts over ACP")
-    key = (_key(project), bead)
+        return Refusal(f"{spec.harness!r} is no harness av starts over ACP")
+    key = (project_key(spec.project), spec.bead)
     # The task is taken under the lock, before its process starts: of two presses that both found it with no
     # agent, the second is refused rather than start a process on the same session that nothing would hold.
     with _TABLE:
         held = _TASKS.get(key)
         if key in _OPENING or (held and not held.ended.is_set()):
-            return Refusal(f"an agent already runs {bead}")
+            return Refusal(f"an agent already runs {spec.bead}")
         _OPENING.add(key)
     try:
-        process = _spawn(row, Path(worktree))
-        agent = Agent(key[0], bead, harness, str(worktree), process, on_change, on_alive)
+        process = _spawn(row, Path(spec.worktree))
+        agent = Agent(spec, process)
         with _TABLE:
             _TASKS[key] = agent
     except OSError as e:
-        return Refusal(f"{harness} could not start: {e.strerror or e}")
+        return Refusal(f"{spec.harness} could not start: {e.strerror or e}")
     finally:
         with _TABLE:
             _OPENING.discard(key)
@@ -223,12 +201,12 @@ def _open(project: Path, bead: str, harness: str, worktree: Path, on_change: Cal
     return agent
 
 
-def _failed(agent: Agent, answer: dict[str, Any]) -> Refusal:
+def _failed(agent: Agent, answer: dict[str, Any], gone: bool = False) -> Refusal:
     """A start that did not get a session: the task is failed with why, and the process ended."""
     if not answer.get("exited"):
         agent._fail(agent.failure(answer))
     agent.end(cancel=False)
-    return Refusal(agent.state.get("cause") or "the agent did not start")
+    return Refusal(agent.state.get("cause") or "the agent did not start", gone)
 
 
 def _permissive(agent: Agent, opened: Any) -> dict[str, Any] | None:
@@ -258,18 +236,17 @@ def _permissive(agent: Agent, opened: Any) -> dict[str, Any] | None:
     return None
 
 
-def start(project: Path, bead: str, worktree: Path, brief: str, harness: str, trust: bool = False,
-          on_change: Callable[[str], None] | None = None, on_alive: Callable[[str], None] | None = None) -> str | Refusal:
+def start(spec: AgentSpec, brief: str, trust: bool = False) -> str | Refusal:
     """Start a task's agent in its worktree and prompt the brief: the session id, or why not. A harness
     that asks for trust first (`trust_offer`) starts only with `trust`, the user's press."""
-    row = HARNESSES.get(harness)
-    offer = row.trust_offer(Path(worktree)) if row else None
+    row = HARNESSES.get(spec.harness)
+    offer = row.trust_offer(Path(spec.worktree)) if row else None
     if offer and not trust:
-        return Refusal(f"{harness} does not trust {offer['folder']} yet: Trust and start asks first")
-    agent = _open(project, bead, harness, Path(worktree), on_change, on_alive)
+        return Refusal(f"{spec.harness} does not trust {offer['folder']} yet: Trust and start asks first")
+    agent = _open(spec)
     if isinstance(agent, Refusal):
         return agent
-    answer = agent.request("session/new", {"cwd": str(worktree), "mcpServers": []}, SETUP_WAIT)
+    answer = agent.request("session/new", {"cwd": str(spec.worktree), "mcpServers": []}, SETUP_WAIT)
     session = (answer.get("result") or {}).get("sessionId") if isinstance(answer.get("result"), dict) else None
     if not isinstance(session, str) or not session:
         return _failed(agent, answer)
@@ -281,13 +258,43 @@ def start(project: Path, bead: str, worktree: Path, brief: str, harness: str, tr
     return session
 
 
-def resume(project: Path, bead: str, worktree: Path, session: str, harness: str, text: str = "",
-           on_change: Callable[[str], None] | None = None,
-           on_alive: Callable[[str], None] | None = None) -> tuple[str, str] | Refusal:
-    """Continue a task's session in a new process: (session, "resume" or "load"), or why not. With
-    neither advertised nothing is left running, and the caller starts fresh. `text`, when given, is
-    prompted once the session is back."""
-    agent = _open(project, bead, harness, Path(worktree), on_change, on_alive)
+# ACP's resource-not-found: the session an agent was asked to resume or load is one it does not have.
+SESSION_GONE = -32002
+
+
+def _codex_gone(error: dict[str, Any], session: str) -> bool:
+    """What codex-acp (2.6.0) answers to a resume of a session it does not have: an internal error whose
+    data.details names the thread it found no rollout for."""
+    data = error.get("data")
+    if not isinstance(data, dict):
+        data = {}
+    return error.get("code") == -32603 and data.get("details") == f"no rollout found for thread id {session}"
+
+
+# Each harness's own answer for a session it does not have, as a predicate on the error, never on free
+# text alone. SESSION_GONE is the protocol default for every harness.
+_GONE_BY: dict[str, Callable[[dict[str, Any], str], bool]] = {
+    "codex": _codex_gone,
+}
+
+
+def _gone(harness: str, session: str, answer: dict[str, Any]) -> bool:
+    """Whether the agent's answer to session/resume or session/load says the conversation is gone."""
+    error = answer.get("error")
+    if not isinstance(error, dict):
+        return False
+    if error.get("code") == SESSION_GONE:
+        return True
+    predicate = _GONE_BY.get(harness)
+    return predicate(error, session) if predicate is not None else False
+
+
+def resume(spec: AgentSpec, session: str, text: str = "") -> tuple[str, str] | Refusal:
+    """Continue a task's session in a new process: (session, "resume" or "load"), or why not. The
+    refusal's `gone` says the conversation cannot be continued — the harness offers no way, or the
+    agent answered it has no such session — so the caller starts fresh; any other refusal keeps it.
+    `text`, when given, is prompted once the session is back."""
+    agent = _open(spec)
     if isinstance(agent, Refusal):
         return agent
     how = "resume" if (agent.caps.get("sessionCapabilities") or {}).get("resume") is not None else (
@@ -295,11 +302,11 @@ def resume(project: Path, bead: str, worktree: Path, session: str, harness: str,
     if not how:
         agent.end(cancel=False)
         _forget(agent)
-        return Refusal(f"{harness} cannot continue a conversation: Resume starts a fresh agent")
-    params = {"sessionId": session, "cwd": str(worktree), "mcpServers": []}
+        return Refusal(f"{spec.harness} cannot continue a conversation: Resume starts a fresh agent", gone=True)
+    params = {"sessionId": session, "cwd": str(spec.worktree), "mcpServers": []}
     answer = agent.request(f"session/{how}", params, SETUP_WAIT, replay=how == "load")
     if "error" in answer or answer.get("exited"):
-        return _failed(agent, answer)
+        return _failed(agent, answer, gone=_gone(spec.harness, session, answer))
     agent.session = session
     refused = _permissive(agent, answer.get("result"))
     if refused:
@@ -310,26 +317,25 @@ def resume(project: Path, bead: str, worktree: Path, session: str, harness: str,
     return session, how
 
 
-def reattach(project: Path, bead: str, worktree: Path, session: str, harness: str,
-             on_change: Callable[[str], None] | None = None,
-             on_alive: Callable[[str], None] | None = None) -> str | Refusal:
+def reattach(spec: AgentSpec, session: str) -> str | Refusal:
     """Continue a session a server that handed over held (`live`), as `resume` does with no text: "resume"
     or "load", or why not. A session that cannot be continued leaves its task with no agent, so it shows
     Stopped, as it would have after the restart, and Resume continues it as before."""
-    got = resume(project, bead, worktree, session, harness, "", on_change, on_alive)
+    # Bare `resume`, looked up here at call time: tests rebind this module's name (see the docstring).
+    got = resume(spec, session)
     if not isinstance(got, Refusal):
         return got[1]
     with _TABLE:
-        agent = _TASKS.get((_key(project), bead))
+        agent = _TASKS.get((project_key(spec.project), spec.bead))
     if agent and agent.ended.is_set():
         _forget(agent)
-        agent._call(on_change)
+        agent._call(spec.callbacks.on_change)
     return got
 
 
 def send(session: str, text: str) -> Refusal | None:
     """Prompt a held session; during a turn the text goes next."""
-    agent = _holding(session)
+    agent = holding(session)
     if agent is None:
         return Refusal(f"no agent of this server holds {session}")
     agent.texts.put(text)
@@ -338,7 +344,7 @@ def send(session: str, text: str) -> Refusal | None:
 
 def answer(session: str, request: Any, option_id: str) -> Refusal | None:
     """Answer an open permission request with one of the options it offered, never allow_always."""
-    agent = _holding(session)
+    agent = holding(session)
     held = agent.requests.get(request) if agent else None
     if agent is None or held is None:
         return Refusal("the permission request is no longer open")
@@ -354,7 +360,7 @@ def answer(session: str, request: Any, option_id: str) -> Refusal | None:
 
 def release(session: str) -> int | Refusal:
     """End a held session's process as `stop` does: the pid that ended."""
-    agent = _holding(session)
+    agent = holding(session)
     if agent is None:
         return Refusal(f"no agent of this server holds {session}")
     pid = agent.end()
@@ -395,11 +401,11 @@ def live() -> list[dict[str, str]]:
 
 
 def holds(session: str) -> bool:
-    return _holding(session) is not None
+    return holding(session) is not None
 
 
 def status(session: str) -> dict[str, Any] | None:
-    agent = _holding(session)
+    agent = holding(session)
     return dict(agent.state) if agent else None
 
 
@@ -412,7 +418,7 @@ def in_flight() -> int:
 
 def held(project: Path | str) -> dict[str, dict[str, Any]]:
     """{bead: status} of the agents this process holds for a project: a live one, or one that failed."""
-    key = _key(project)
+    key = project_key(project)
     with _TABLE:
         agents = [a for (p, _), a in _TASKS.items() if p == key]
     return {a.bead: dict(a.state) for a in agents if not a.ended.is_set() or a.state["status"] == "failed"}
@@ -420,9 +426,17 @@ def held(project: Path | str) -> dict[str, dict[str, Any]]:
 
 def activity(project: Path | str, bead: str) -> list[dict[str, Any]]:
     """A copy of the agent's recent activity entries, oldest first; [] when this process holds no agent
-    for the task. Entries are kept in memory only: a server restart loses them."""
+    for the task. Entries are kept in memory only: a server restart loses them.
+
+    An entry is `{id, at, kind, text}`. `kind` is one of you (a prompt sent), agent (its message, the
+    chunks joined), tool (the call's title), plan (the step in progress), permission (the asked call's
+    title, and in an entry of its own allowed, denied or withdrawn) and turn (the stop reason, `ended`
+    when it has none, or `failed: <cause>`). A tool entry also holds `tool`: `{id, kind, status}`, the call's id and the
+    agent's own words for its kind and status, neither checked. An update changes an entry in place:
+    `id` and `at` stay as first given, so a reader replaces the entry of that `id`. `text` is the
+    first `client.ENTRY_CAP` characters."""
     with _TABLE:
-        agent = _TASKS.get((_key(project), bead))
+        agent = _TASKS.get((project_key(project), bead))
     if agent is None:
         return []
     entries = []
@@ -446,17 +460,17 @@ def last_message(project: Path | str, bead: str) -> str:
     call, plan update or permission request, joined, its last 2000 characters. "" when the turn ended on
     something else, when no turn has ended, or this process holds no agent for the task."""
     with _TABLE:
-        agent = _TASKS.get((_key(project), bead))
+        agent = _TASKS.get((project_key(project), bead))
     return agent.message if agent is not None else ""
 
 
 def statuses(project: Path | str) -> dict[str, dict[str, Any]]:
     """{bead: status} for a project's tasks: this process's own in the server, else the server's, asked
     over its API. No answer means no agent."""
-    return held(project) if _HOST else _asked(project)
+    return held(project) if _HOST else _from_server(project)
 
 
-def _asked(project: Path | str) -> dict[str, dict[str, Any]]:
+def _from_server(project: Path | str) -> dict[str, dict[str, Any]]:
     # No token means no server ever ran with this state: nothing to ask.
     if not (core.state_dir() / "token").exists():
         return {}

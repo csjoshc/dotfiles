@@ -10,16 +10,21 @@ is only ever lost by a crash between socket write and journal append — never r
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import secrets
+import threading
 import time
+import weakref
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
 from avlib import core, kinds, subjects
+from avlib.riddle import setup
 
 PHASES = ("start", "progress", "reply", "done", "needs-reply", "error")
 DONE = ("done", "error", "interrupted")
@@ -27,6 +32,8 @@ DONE = ("done", "error", "interrupted")
 # name them too (client/shell.js, pages.py); tests/av/contract_test.py fails when one side moves alone.
 STATUSES = ("held", "waiting", "working", "done", "needs-reply", "error", "interrupted")
 ENTRIES = ("request", "phase")
+# The third line of a message for a riddle note: its requests are answered as thoughts, not on the page.
+RIDDLE_NOTE = "This is a riddle note: answer with the riddle skill, through av thought."
 
 
 @dataclass
@@ -57,6 +64,31 @@ def journal_path(subject: str) -> Path:
     return core.state_dir() / "threads" / (sha256(subject.encode()).hexdigest() + ".jsonl")
 
 
+class _PathLock:
+    """Weakrefable wrapper around a Lock so idle journal paths do not accumulate in _PATH_LOCKS."""
+
+    __slots__ = ("lock", "__weakref__")
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+
+
+_LOCKS_GUARD = threading.Lock()
+_PATH_LOCKS: weakref.WeakValueDictionary[Path, _PathLock] = weakref.WeakValueDictionary()
+
+
+@contextlib.contextmanager
+def _path_lock(path: Path) -> Iterator[None]:
+    """Serialize intra-process appends to the same journal file (e.g. respond vs interrupt_working)."""
+    with _LOCKS_GUARD:
+        holder = _PATH_LOCKS.get(path)
+        if holder is None:
+            holder = _PathLock()
+            _PATH_LOCKS[path] = holder
+    with holder.lock:
+        yield
+
+
 class Thread:
     """One subject's thread. `subject` is the subject as it is stored (subjects.spell): a file's
     canonical path, or an app with its project and its origin in one spelling (subjects.one)."""
@@ -78,48 +110,74 @@ class Thread:
                 ev = json.loads(line)
             except ValueError:
                 continue  # a write cut short by a kill: one lost event, not a thread that never loads again
+            if ev["type"] == "request" and ev["id"] in self.requests:
+                # Two servers that wrote during a restart can each file one sent id. The first is the request:
+                # it may be delivered or answered by now, and a second would list it again as new.
+                continue
             self._apply(ev)
+
+    def _apply_request(self, ev: dict[str, Any]) -> None:
+        req = Request(ev["id"], ev["kind"], ev["text"], ev.get("args") or {}, ev["at"], ev.get("replyTo"))
+        self.requests[req.id] = req
+        self.order.append(req.id)
+        self.entries.append(
+            {"type": "request", **{k: getattr(req, k) for k in ("id", "kind", "text", "args", "at")}}
+        )
+
+    def _apply_delivered(self, ev: dict[str, Any]) -> None:
+        for rid in ev["ids"]:
+            if rid in self.requests:
+                self.requests[rid].delivered = True
+
+    def _apply_phase(self, ev: dict[str, Any]) -> None:
+        for rid in ev["ids"]:
+            if rid in self.requests:
+                self.requests[rid].phases.append({"phase": ev["phase"], "text": ev.get("text"), "at": ev["at"]})
+        self.entries.append(
+            {"type": "phase", "ids": ev["ids"], "phase": ev["phase"], "text": ev.get("text"), "at": ev["at"]}
+        )
+
+    def _apply_interrupted(self, ev: dict[str, Any]) -> None:
+        for rid in ev["ids"]:
+            if rid in self.requests:
+                self.requests[rid].phases.append({"phase": "interrupted", "text": None, "at": ev["at"]})
 
     def _apply(self, ev: dict[str, Any]) -> None:
         t = ev["type"]
         if t == "request":
-            req = Request(ev["id"], ev["kind"], ev["text"], ev.get("args") or {}, ev["at"], ev.get("replyTo"))
-            self.requests[req.id] = req
-            self.order.append(req.id)
-            self.entries.append(
-                {"type": "request", **{k: getattr(req, k) for k in ("id", "kind", "text", "args", "at")}}
-            )
+            self._apply_request(ev)
         elif t == "delivered":
-            for rid in ev["ids"]:
-                if rid in self.requests:
-                    self.requests[rid].delivered = True
+            self._apply_delivered(ev)
         elif t == "phase":
-            for rid in ev["ids"]:
-                if rid in self.requests:
-                    self.requests[rid].phases.append({"phase": ev["phase"], "text": ev.get("text"), "at": ev["at"]})
-            self.entries.append(
-                {"type": "phase", "ids": ev["ids"], "phase": ev["phase"], "text": ev.get("text"), "at": ev["at"]}
-            )
+            self._apply_phase(ev)
         elif t == "interrupted":
-            for rid in ev["ids"]:
-                if rid in self.requests:
-                    self.requests[rid].phases.append({"phase": "interrupted", "text": None, "at": ev["at"]})
+            self._apply_interrupted(ev)
 
     def _append(self, ev: dict[str, Any]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("ab+") as f:
-            # A write cut short left no newline: start a new line, or this event joins the torn one.
-            f.seek(max(f.seek(0, os.SEEK_END) - 1, 0))
-            torn = f.read(1) not in (b"", b"\n")
-            f.write(b"\n" * torn + json.dumps(ev).encode() + b"\n")
-        self._apply(ev)
+        with _path_lock(self.path):
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("ab+") as f:
+                # A write cut short left no newline: start a new line, or this event joins the torn one.
+                f.seek(max(f.seek(0, os.SEEK_END) - 1, 0))
+                torn = f.read(1) not in (b"", b"\n")
+                f.write(b"\n" * torn + json.dumps(ev).encode() + b"\n")
+            self._apply(ev)
 
     def add_request(
-        self, kind: str, text: str, args: dict[str, Any] | None = None, reply_to: str | None = None
+        self,
+        kind: str,
+        text: str,
+        args: dict[str, Any] | None = None,
+        reply_to: str | None = None,
+        rid: str | None = None,
     ) -> Request:
+        """File a request. `rid` is the id its sender made for it; with none, one is made here. A request
+        whose id the thread has was sent before: nothing is written, and the one that is there is the answer."""
         if kind not in kinds.NAMES:
-            raise ValueError(f"kind must be one of {kinds.NAMES}")
-        rid = secrets.token_hex(12)
+            raise core.Refused(f"kind must be one of {kinds.NAMES}")
+        if rid in self.requests:
+            return self.requests[rid]
+        rid = rid or secrets.token_hex(12)
         self._append(
             {
                 "type": "request",
@@ -139,11 +197,12 @@ class Thread:
 
     def phase(self, ids: list[str], phase: str, text: str | None = None) -> None:
         if phase not in PHASES:
-            raise ValueError(f"phase must be one of {PHASES}")
+            raise core.Refused(f"phase must be one of {PHASES}")
         self._append({"type": "phase", "ids": ids, "phase": phase, "text": text, "at": _now()})
 
     def held(self) -> list[Request]:
-        return [r for r in self.requests.values() if not r.delivered]
+        # One that was answered before it was sent (the agent found it by asking what waits) is closed: it is not sent later.
+        return [r for r in self.requests.values() if not r.delivered and r.status not in DONE]
 
     def unfinished(self) -> list[Request]:
         return [r for r in self.requests.values() if r.status not in DONE]
@@ -167,14 +226,31 @@ class Thread:
         }
 
 
+def _is_riddle_note(subject: str) -> bool:
+    """The subject is a file of UTF-8 text whose front matter has a `riddle:` key. One that cannot be
+    read is no riddle note, and neither is one of other bytes: every thought act refuses it."""
+    read = subjects.read(subject)
+    if not isinstance(read, subjects.File):
+        return False
+    try:
+        raw = Path(read.path).read_bytes()
+        raw.decode()
+    except (OSError, UnicodeDecodeError):
+        return False
+    return setup.is_riddle(raw)
+
+
 def outgoing(th: Thread, label: str) -> str:
     """The message carrying every undelivered request, oldest first: its header, the line that
-    says which lines are data, then the requests."""
+    says which lines are data, for a riddle note the line that says how to answer, then the requests."""
     verb = "Doc" if label == "doc" else "Page"
     shown, argument = subjects.names(th.subject)
     lines = [
         f"{verb} requests for {shown} (answer on the page with av message respond {argument} <phase> <request ids>):",
         kinds.WHAT_IS_DATA,
     ]
+    # Only a markdown file is a note: an HTML page has the other label.
+    if label == "doc" and _is_riddle_note(th.subject):
+        lines.append(RIDDLE_NOTE)
     lines += [kinds.render(r) for r in th.held()]
     return "\n".join(lines)

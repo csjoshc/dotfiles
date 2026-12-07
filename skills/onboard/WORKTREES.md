@@ -44,7 +44,7 @@ During `/onboard`, ensure:
 - **No exception for quick, one-off, or corrective tasks.** A single `git checkout`/`git switch`/`git reset --hard` in the shared primary checkout is exactly as disruptive whether the task is large or small. If a task needs a different branch checked out, even briefly, cut a worktree for it.
 - Prefer harness-native isolation when already present; otherwise `git worktree add`. Full playbook: skill companion `onboard/WORKTREES.md` (or repo docs that mirror it).
 - `.agent-local/` is per checkout: handoffs, tickets, plans and `memory.md` belong in the primary checkout, and a worktree's copy dies with it (`git tidy` keeps such a worktree and names the files). The notes vault resolves through the primary's link (`notes-store-check`). Details: `onboard/WORKTREES.md`, "Local state and build output".
-- `/todo` waves give each ticket its own worktree, cut by the orchestrator from the feature branch tip; only the orchestrator writes the plan and tickets in `.agent-local/`, and builders commit on their own branch and report back. Harness subagent isolation is not relied on (`onboard/WORKTREES.md`, Subagent rules).
+- `/todo` waves give each ticket its own worktree, cut by the orchestrator from the feature branch tip; once spec has written them, only the orchestrator writes the plan and tickets in `.agent-local/`, and builders commit on their own branch and report back. Harness subagent isolation is not relied on (`onboard/WORKTREES.md`, Subagent rules).
 ```
 
 Verify ignore before any later `git worktree add`:
@@ -96,8 +96,6 @@ Point **that** agent session’s working directory / workspace root at the workt
 Two write sessions both rooted at `<repo>/` will still collide even if worktrees exist unused.
 
 Where `herdr-worktree` is on PATH, run `herdr-worktree <path>` after claiming a worktree so Herdr's sidebar shows it; a subagent, or an orchestrator cutting one for a builder, adds `--extra`, and `--release <path>` or `--clear` drops it (a no-op outside Herdr).
-The claim also picks what the review chord (Cmd+Shift+V) opens reviewr on: the pane's first claim, else its cwd, which for a session bound only by `cd` is the primary on `main`.
-
 ### Keep primary clean
 
 - Primary checkout stays on `main` (or one declared integration branch); never switch, checkout or `gh pr checkout` it off that branch without the user's approval.

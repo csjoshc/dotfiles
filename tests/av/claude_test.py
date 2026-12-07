@@ -42,6 +42,7 @@ def test_dead_pid_ignored(tmp_path, monkeypatch):
     assert claude.processes() == []
 
 
+
 def test_malformed_files_skipped(tmp_path, monkeypatch):
     cfg = tmp_path / ".claude"
     sessions = cfg / "sessions"
@@ -52,11 +53,13 @@ def test_malformed_files_skipped(tmp_path, monkeypatch):
     assert claude.processes() == []
 
 
+
 def test_a_session_in_a_reported_config_dir_is_found(tmp_path, monkeypatch):
     """A launcher's CLAUDE_CONFIG_DIR never reaches the server's own environment."""
     cfg = tmp_path / "profile"
     write_session(cfg, os.getpid(), "sess-1")
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     assert claude.socket_for("sess-1") is None
-    registry.note_session("sess-1", "claude", config_dir=str(cfg))
+    registry.note_session(registry.SessionIdentity("sess-1", "claude", config_dir=str(cfg)))
     assert claude.socket_for("sess-1") == "/tmp/sess-1.sock"
+

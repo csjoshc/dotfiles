@@ -240,6 +240,7 @@ A finding means the diff contradicts, or exposes a gap in, the linked plan's `AR
 **Check for:**
 
 - Upward/sideways imports or cycles contradicting a declared layer topology
+- A coupling measure that fell for the wrong reason, so the diff should not claim it: fewer folders from nesting siblings, a read moved into a folder the reader already reached, a hub left out of scope, or an installed name in place of a checkout path whose copy semantics differ. The test is whether the knowledge moved or only the path string (`../../cleanup/TREE.md` step 4)
 - Public APIs leaking implementation types where domain types were specified
 - Authorization logic scattered despite a "single policy layer" decision
 - Validation at the wrong boundary relative to the plan
@@ -249,7 +250,7 @@ A finding means the diff contradicts, or exposes a gap in, the linked plan's `AR
 
 - Decisions the plan explicitly delegated to the implementing engineer
 - Violations another lens already caught (dedup in the report phase)
-- Anything when `plan_present: false`; instead note in the summary that architectural drift cannot be assessed without a linked plan
+- Anything when `plan_present: false`, unless the code alone shows the violation (an obviously broken layer import); then `proof:` says `no-plan-available`. Otherwise note in the summary that architectural drift cannot be assessed without a linked plan
 - Code shapes that *look* architectural but are style (Standards lens)
 
 **Checklist — report only if 4 of 5 are YES:**
@@ -303,10 +304,11 @@ In doubt, validate rather than dismiss.
    - Bug
    - Error Handling
    - Architectural Drift
+   - Modularity
    - Operational Hygiene
    - Standards
    - Test Gap
-   - Scope/Traceability
+   - Scope
 
    Lens 7 (Operational Hygiene) and Lens 6 (Architectural Drift) on the same artifact: prefer Drift if a plan link is present and the plan made a topology decision; prefer Operational Hygiene if the divergence is between the base config and an override file with no plan involved.
 4. Findings with contradictory fixes: [`standards/FACETS.md#conflicting-advice`](../../standards/FACETS.md#conflicting-advice).

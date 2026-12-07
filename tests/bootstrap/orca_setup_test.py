@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-LIBS = ("utils/lib/common.sh", "utils/lib/status.sh", "utils/lib/orca.sh")
+LIBS = ("lib/shell/common.sh", "utils/lib/status.sh", "utils/lib/orca.sh")  # link-ok: base package owns the shared shell library
 FILES = ("orca/keybindings.json", "orca/defaults.json", "orca/plugin", "utils/tools/orca_plugin.py",
          "docs/terminal-bindings.json", "herdr/bindings.json")
 SETUP = 'INCOMPLETE=0; orca_setup; echo "incomplete=$INCOMPLETE"'
@@ -69,6 +69,7 @@ def test_a_machine_without_orca_would_install_it_and_writes_nothing_in_a_dry_run
     assert not (box.home / ".orca").exists()
 
 
+
 def test_an_app_installed_without_its_command_gets_the_shortcuts_and_is_left_incomplete(box):
     env = bare(box)
     (box.root / "Applications/Orca.app").mkdir()
@@ -78,6 +79,7 @@ def test_an_app_installed_without_its_command_gets_the_shortcuts_and_is_left_inc
     # A file made here has the shape of one Orca made: its three platforms.
     made = json.loads((box.home / ".orca/keybindings.json").read_text())
     assert list(made["platforms"]) == ["darwin", "linux", "win32"] and made["platforms"]["darwin"]["tab.close"] == []
+
 
 
 def test_the_preset_is_merged_and_the_users_other_shortcuts_stay(box):
@@ -102,6 +104,7 @@ def test_the_preset_is_merged_and_the_users_other_shortcuts_stay(box):
     assert keys.stat().st_mode & 0o777 == 0o600 and [path.name for path in keys.parent.glob("*.tmp")] == []
 
 
+
 def test_orcas_hooks_are_turned_off_and_the_plugin_is_loaded_but_never_approved(box):
     env = orca(box)
     result = box.run(SETUP, env=env)
@@ -114,11 +117,13 @@ def test_orcas_hooks_are_turned_off_and_the_plugin_is_loaded_but_never_approved(
     assert f"to approve, run: orca plugin dev load {plugin} --approve ap1-{'0' * 32}" in result.stdout
 
 
+
 def test_an_approved_plugin_is_reported_loaded_and_nothing_is_asked_again(box):
     result = box.run(SETUP, env=orca(box, load=f"cat {APPROVED}"))
     assert result.returncode == 0 and "incomplete=0" in result.stdout, result.stdout
     assert f"ok       orca plugin loaded from {box.repo / 'orca/plugin'}" in result.stdout
     assert "to approve, run" not in result.stdout and "runs nothing until" not in result.stdout
+
 
 
 def test_a_second_run_changes_nothing_and_keeps_no_backup(box):
@@ -131,12 +136,14 @@ def test_a_second_run_changes_nothing_and_keeps_no_backup(box):
     assert "merged" not in result.stdout and list(keys.parent.glob("keybindings.json.pre-bootstrap.*")) == []
 
 
+
 def test_a_closed_app_leaves_the_run_incomplete_with_orcas_reason(box):
     refused = "echo 'Orca is not running' >&2; exit 1"
     result = box.run(SETUP, env=orca(box, hooks_off=refused, load="echo 'not json'; exit 1"))
     assert result.returncode == 0 and "incomplete=1" in result.stdout, result.stdout
     assert "agent status hooks not turned off: Orca is not running" in result.stdout
     assert "plugin not loaded: not json" in result.stdout
+
 
 
 def test_a_shortcut_file_that_is_not_orcas_is_left_as_it_is(box):
@@ -146,3 +153,4 @@ def test_a_shortcut_file_that_is_not_orcas_is_left_as_it_is(box):
     result = box.run(SETUP, env=orca(box))
     assert "left as it is" in result.stdout and "incomplete=1" in result.stdout, result.stdout
     assert keys.read_text() == "not json" and list(keys.parent.glob("keybindings.json.*")) == []
+

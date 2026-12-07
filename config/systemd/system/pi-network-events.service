@@ -1,0 +1,15 @@
+[Unit]
+Description=Record changes to IP links, addresses, and routes
+After=systemd-journald.socket
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/stdbuf -oL /usr/bin/ip -ts monitor link address route
+Restart=always
+RestartSec=5s
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

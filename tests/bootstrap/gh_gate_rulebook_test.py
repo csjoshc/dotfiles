@@ -25,9 +25,9 @@ needs_guard = pytest.mark.skipif(REAL is None, reason="cc-safety-net is not inst
 
 
 def shell(home: Path, script: str) -> subprocess.CompletedProcess[str]:
-    """Runs `script` with utils/lib/common.sh sourced, as `home`'s user, against the real cc-safety-net."""
-    env = {**os.environ, "HOME": str(home), "PATH": PATH, "REPO": str(REPO), "DRY": "0"}
-    return subprocess.run(["bash", "-c", f". '{REPO}/utils/lib/common.sh'; {script}"], env=env,
+    """Runs `script` with lib/shell/common.sh sourced, as `home`'s user, against the real cc-safety-net."""  # link-ok: base package owns the shared shell library
+    env = {**os.environ, "HOME": str(home), "PATH": PATH, "REPO": str(REPO), "DRY": "0", "CC_RULES_SRC": str(RULES)}
+    return subprocess.run(["bash", "-c", f". '{REPO}/lib/shell/common.sh'; {script}"], env=env,
                           capture_output=True, text=True, timeout=60, check=False)
 
 
@@ -37,11 +37,12 @@ def verdict(home: Path, command: str) -> str:
     run = subprocess.run([str(REAL), "hook", "--coding-cli"], input=json.dumps(payload), cwd=home,
                          env={**os.environ, "HOME": str(home)}, capture_output=True, text=True,
                          timeout=60, check=False)
+    assert run.returncode == 0, run.stderr
     return "deny" if '"deny"' in run.stdout else "allow"
 
 
 def test_bootstrap_copies_the_rulebook_as_real_files_and_keeps_the_users_rule_json(phase) -> None:
-    box = phase("config/cc-safety-net/rules", libs=("utils/lib/common.sh",))
+    box = phase("config/cc-safety-net/rules", libs=("lib/shell/common.sh",))
     home = box.home
     rules = home / ".cc-safety-net/rules"
 
@@ -63,19 +64,53 @@ def test_bootstrap_copies_the_rulebook_as_real_files_and_keeps_the_users_rule_js
     assert [line for line in third.stdout.splitlines() if line.startswith(("copy     ", "update   "))] == []
 
 
+@pytest.mark.slow
+@needs_guard
+def test_installed_rulebooks_verify_and_apply_through_the_hook(tmp_path: Path, subtests) -> None:
+    installed = shell(tmp_path, "guard_rules_sync")
+    assert installed.returncode == 0, installed.stdout + installed.stderr
+    checked = subprocess.run(
+        [str(REAL), "rule", "verify"],
+        cwd=tmp_path,
+        env={**os.environ, "HOME": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert checked.returncode == 0, checked.stdout + checked.stderr
+
+    checks = [
+        ("gh pr list --state merged", "allow"),
+        ("sudo ~/.local/bin/gh pr merge 5", "deny"),
+        ("security find-generic-password -ws svc", "deny"),
+    ]
+    # The verifier exercises v2 fixtures only; the hook must drive the v1 cases.
+    answers = {"blocked": "deny", "allowed": "allow"}
+    for source in sorted(RULES.glob("*/rulebook.json")):
+        book = json.loads(source.read_text())
+        if book["rulebook_version"] == 1:
+            checks.extend((case["command"], answers[case["expect"]]) for case in book["tests"])
+    for command, answer in checks:
+        with subtests.test(command=command):
+            assert verdict(tmp_path, command) == answer
+
+
+@pytest.mark.slow
 def test_sync_leaves_a_rule_json_it_cannot_read_and_says_so(phase) -> None:
-    box = phase("config/cc-safety-net/rules", libs=("utils/lib/common.sh",))
+    box = phase("config/cc-safety-net/rules", libs=("lib/shell/common.sh",))
     listing = box.home / ".cc-safety-net/rules/rule.json"
     listing.parent.mkdir(parents=True)
     listing.write_text("{not json\n")
-
+#
     run = box.run("guard_rules_sync")
     assert run.returncode != 0 and str(listing) in run.stdout, run.stdout
     assert listing.read_text() == "{not json\n"
 
 
+@pytest.mark.slow
 def test_a_dry_run_names_the_rulebook_it_would_list_and_writes_nothing(phase) -> None:
-    box = phase("config/cc-safety-net/rules", libs=("utils/lib/common.sh",))
+    box = phase("config/cc-safety-net/rules", libs=("lib/shell/common.sh",))
     listing = box.home / ".cc-safety-net/rules/rule.json"
     listing.parent.mkdir(parents=True)
     listing.write_text('{"version": 1, "rules": ["gh-gate"]}\n')
@@ -85,12 +120,14 @@ def test_a_dry_run_names_the_rulebook_it_would_list_and_writes_nothing(phase) ->
     assert listing.read_text() == '{"version": 1, "rules": ["gh-gate"]}\n'
 
 
+@pytest.mark.slow
 def test_every_shipped_rulebook_has_a_status_probe(tmp_path: Path) -> None:
     # guard_status probes one blocked command per rulebook; a book without one could go dead unseen.
     books = shell(tmp_path, 'printf "%s\\n" "${GUARD_PROBES[@]%%:*}"').stdout.split()
     assert sorted(books) == ["gh-gate", "misc"] == sorted(book.parent.name for book in RULES.glob("*/rulebook.json"))
 
 
+@pytest.mark.slow
 @needs_guard
 def test_the_rulebook_verifies_and_its_fixtures_hold(tmp_path: Path) -> None:
     assert shell(tmp_path, "guard_rules_sync").returncode == 0
@@ -99,6 +136,7 @@ def test_the_rulebook_verifies_and_its_fixtures_hold(tmp_path: Path) -> None:
     assert run.returncode == 0, run.stdout + run.stderr
 
 
+@pytest.mark.slow
 @needs_guard
 @pytest.mark.parametrize("case", FIXTURES)
 def test_the_hook_answers_each_rulebook_fixture(tmp_path: Path, case: dict[str, str]) -> None:
@@ -107,6 +145,7 @@ def test_the_hook_answers_each_rulebook_fixture(tmp_path: Path, case: dict[str, 
     assert verdict(tmp_path, case["command"]) == {"blocked": "deny", "allowed": "allow"}[case["expect"]]
 
 
+@pytest.mark.slow
 @needs_guard
 @pytest.mark.parametrize(("command", "answer"), [
     ("gh gist create notes.md", "deny"),
@@ -124,12 +163,14 @@ def test_the_hook_denies_a_public_publish_and_a_keychain_print(tmp_path: Path, c
     assert verdict(tmp_path, command) == answer
 
 
+@pytest.mark.slow
 @needs_guard
 def test_the_hook_unwraps_sudo_before_applying_the_rulebook(tmp_path: Path) -> None:
     assert shell(tmp_path, "guard_rules_sync").returncode == 0
     assert verdict(tmp_path, "sudo ~/.local/bin/gh pr merge 5") == "deny"
 
 
+@pytest.mark.slow
 @needs_guard
 def test_status_reports_a_rulebook_the_guard_cannot_use(tmp_path: Path) -> None:
     # Without the rulebook the guard still blocks git reset --hard, which is all the old probe asked.
@@ -151,6 +192,7 @@ def test_status_reports_a_rulebook_the_guard_cannot_use(tmp_path: Path) -> None:
     assert shell(tmp_path, "guard_status").returncode == 0
 
 
+@pytest.mark.slow
 @needs_guard
 def test_status_reports_a_rulebook_rule_json_does_not_list_and_sync_lists_it(tmp_path: Path) -> None:
     assert shell(tmp_path, "guard_rules_sync").returncode == 0
@@ -162,6 +204,7 @@ def test_status_reports_a_rulebook_rule_json_does_not_list_and_sync_lists_it(tmp
     assert shell(tmp_path, "guard_status").returncode == 0
 
 
+@pytest.mark.slow
 @needs_guard
 @pytest.mark.parametrize("book", ["gh-gate", "misc"])
 def test_status_reports_a_stale_rulebook_copy_and_sync_refreshes_it(tmp_path: Path, book: str) -> None:

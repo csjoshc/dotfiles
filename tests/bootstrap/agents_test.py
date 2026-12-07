@@ -14,7 +14,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 # Each harness reads its own name for the one memory file; all of them go through ~/AGENTS.md.
-BASE = ("utils/lib/common.sh", "utils/lib/links.sh")
+BASE = ("lib/shell/common.sh", "utils/lib/links.sh")  # link-ok: base package owns the shared shell library
 POINTERS = (".codex/AGENTS.md", ".config/opencode/AGENTS.md", ".AGENTS.md")
 
 

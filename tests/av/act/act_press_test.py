@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from act_support import Host, Tracker
 from avlib import act
+from fake_bd import answer_writes
 
 pytestmark = pytest.mark.pure
 
@@ -37,13 +38,14 @@ def test_a_bd_that_is_missing_or_times_out_is_an_answer(tracker: Tracker, monkey
     def slow(project: Path, argv: list[str]) -> tuple[int, str]:
         raise subprocess.TimeoutExpired(argv, act.TIMEOUT)
 
-    monkeypatch.setattr(act.press, "_bd", missing)
+    answer_writes(monkeypatch, missing)
     answer = act.step(tracker.project, "close", bead)
     assert not answer.done and "bd could not be started" in answer.said
-    monkeypatch.setattr(act.press, "_bd", slow)
+    answer_writes(monkeypatch, slow)
     answer = act.step(tracker.project, "close", bead)
     assert (answer.done, answer.said) == (False, f"bd did not answer within {act.TIMEOUT} seconds")
     assert tracker.bd.beads[bead]["status"] == "open"
+
 
 
 def test_a_press_outside_the_tasks_state_runs_nothing_and_names_the_state(tracker: Tracker, host: Host):
@@ -63,3 +65,4 @@ def test_a_press_outside_the_tasks_state_runs_nothing_and_names_the_state(tracke
         act.step(tracker.project, "cancel", ready)
     assert tracker.bd.beads[bead] == before[bead] and len(tracker.calls) == calls
     assert host.worktrees == worktrees and list(host.agents) == agents and host.ran == []
+

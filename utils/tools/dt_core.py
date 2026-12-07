@@ -12,7 +12,6 @@ from typing import Any
 SCHEMA = 1
 ACTIVATE_KINDS = ("none", "reload", "rerun", "restart", "newshell")
 RISKS = ("safe", "ask")
-SHARED_SCRIPTS = ("utils/lib/check.sh",)  # the check dispatcher belongs to no single component
 OUTPUT_LIMIT = 2048  # bytes of non-problem check output kept in the plan
 # Keep Homebrew bundle diagnostics and nested WSL planner problems visible.
 PROBLEM_LINE = re.compile(r"(FAIL|WARN|ERROR|DRIFT|MISSING|BROKEN|WRONG|conflict|SHADOW|REPLACED|BUILD|LONG|→|"
@@ -29,7 +28,14 @@ def _argv(value: Any) -> bool:
     return isinstance(value, list) and bool(value) and all(isinstance(a, str) for a in value)
 
 
-def _validate_entry(raw: Any, where: str) -> dict[str, Any]:
+def _shared_script(shared_scripts: tuple[str, ...]) -> str:
+    """The dispatcher path the adapter supplied; the pure core names no folder itself."""
+    if not shared_scripts:
+        raise ManifestError("a check.sh dispatch string needs a shared script")
+    return shared_scripts[0]
+
+
+def _validate_entry(raw: Any, where: str, shared_scripts: tuple[str, ...]) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise ManifestError(f"{where}: entry must be an object")
     cid = raw.get("id")
@@ -42,15 +48,15 @@ def _validate_entry(raw: Any, where: str) -> dict[str, Any]:
     platforms = raw.get("platforms", ["mac"])
     if not isinstance(platforms, list) or not all(isinstance(p, str) for p in platforms):
         raise ManifestError(f"{name}: platforms must be a list of strings")
-    # A string installed or check runs the shared dispatcher: "check": "base-links" is
-    # ["utils/lib/check.sh", "base-links"], so a folder's fragment spells no path for it.
+    # A string installed or check runs the shared dispatcher the adapter supplied: "check": "base-links" is
+    # ["utils/lib/check.sh", "base-links"] spelled by the adapter, so a folder's fragment spells no path for it.
     probes = {}
     for key in ("installed", "check", "apply"):
         value = raw.get(key)
         if isinstance(value, str) and key in ("installed", "check"):
             if not value.split():
                 raise ManifestError(f"{name}: {key} names no check.sh action")
-            value = [SHARED_SCRIPTS[0], *value.split()]
+            value = [_shared_script(shared_scripts), *value.split()]
         if value is not None and not _argv(value):
             what = "an argv list or a check.sh dispatch string" if key in ("installed", "check") else "an argv list, not a string"
             raise ManifestError(f"{name}: {key} must be {what}")
@@ -78,13 +84,13 @@ def _validate_entry(raw: Any, where: str) -> dict[str, Any]:
             "check_timeout": raw.get("check_timeout")}
 
 
-def validate_manifest(data: Any) -> list[dict[str, Any]]:
+def validate_manifest(data: Any, shared_scripts: tuple[str, ...] = ()) -> list[dict[str, Any]]:
     if not isinstance(data, dict) or not isinstance(data.get("components"), list):
         raise ManifestError("manifest must be an object with a components list")
     seen: set[str] = set()
     entries = []
     for i, raw in enumerate(data["components"]):
-        entry = _validate_entry(raw, f"components[{i}]")
+        entry = _validate_entry(raw, f"components[{i}]", shared_scripts)
         if entry["id"] in seen:
             raise ManifestError(f"duplicate id '{entry['id']}'")
         seen.add(entry["id"])
@@ -101,7 +107,7 @@ def validate_unowned(data: Any) -> list[str]:
 
 
 def lint(manifest: list[dict[str, Any]], unowned: list[str], files: list[str],
-         sourced: dict[str, list[str]] | None = None) -> list[str]:
+         sourced: dict[str, list[str]] | None = None, shared_scripts: tuple[str, ...] = ()) -> list[str]:
     """Problems that would let dt go silently stale: unowned files, dead globs, scripts outside owns.
 
     sourced maps a repo script to the repo files it sources (the adapter scans the text); a file an
@@ -122,7 +128,7 @@ def lint(manifest: list[dict[str, Any]], unowned: list[str], files: list[str],
         for key in ("check", "apply"):
             for arg in entry[key] or []:
                 script = arg.removeprefix("./")
-                if script in tracked and script not in SHARED_SCRIPTS and not owned_files([script], entry["owns"]):
+                if script in tracked and script not in shared_scripts and not owned_files([script], entry["owns"]):
                     problems.append(f"component '{entry['id']}' {key} runs {script}, outside its owns")
     accounted = [g for e in manifest for g in e["owns"]] + unowned
     sourced = sourced or {}
@@ -207,14 +213,14 @@ def _classify(entry: dict[str, Any], ledger: dict[str, Any], repo: str, obs: dic
     check = obs.get("check")
     if obs.get("skip"):
         return "skip", obs["skip"]
+    if obs.get("error") or (entry["owns"] and obs.get("hash") is None):
+        return "unknown", obs.get("error") or "owned files could not be hashed"
     if not entry["owns"]:
         if check is None:
             return "ok", "check not run"
         if check["timed_out"]:
             return "drift", "check timed out"
         return ("ok", "check passed") if check["ok"] else ("drift", "check failed")
-    if obs.get("hash") is None:
-        return "unknown", obs.get("error") or "owned files could not be hashed"
     if ledger["status"] != "ok":
         return "unknown", ledger["detail"]
     if ledger["repo"] != repo:

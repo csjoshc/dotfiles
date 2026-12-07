@@ -6,21 +6,24 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 
 import freebuff_stub
-import mwg_stub
 import pytest
 from dtcase import ROOT, real_manifest
-from shared_tree import clone_renamed
-from skills_stub import STUB_SKILL, install_step, pin_stub_skill, pinned
+from shared_tree import build_once_for, clone_renamed
+
+sys.path.insert(0, str(ROOT / "linux/tests/fixtures"))  # link-ok: the shared doubles live with the Linux layer tests
+import mwg_stub  # noqa: E402
+from skills_stub import STUB_SKILL, install_step, pin_stub_skill, pinned  # noqa: E402  # link-ok: the shared doubles live with the Linux layer tests
 
 # The class setup runs utils/lib/admin.sh fix-links on a copy of this checkout.
 pytestmark = pytest.mark.e2e
 
 ANY_STATE = {"ok", "skip"}
 # Built on the machine by `dt up`, outside the repo, so a freshly seeded home has none of them.
-BUILT_BY_DT_UP = ("av-runtime",)
+BUILT_BY_DT_UP = ("av-client", "av-runtime")
 
 
 def copy_checkout(dst: Path) -> None:
@@ -82,6 +85,9 @@ def build_seed(base: Path) -> None:
     # The check reads (`bundle check`, `bundle list`); any other `bundle` call is the apply.
     stub(bin_dir, "brew", 'case "$1 $2" in "bundle check"|"bundle list") ;; bundle*) touch "$DT_TEST_BREW_MARK" ;; esac; exit 0')
     stub(bin_dir, "code", "exit 0")
+    # freebuff's --check asks npm for the newest due release; the seed's 0.0.1 is stale against the real
+    # registry on a networked machine, so the view answers only the stub release (old enough, not newer).
+    stub(bin_dir, "npm", 'case "$1 $2" in "view freebuff") echo \'{"0.0.1":"2020-01-01T00:00:00.000Z"}\' ;; *) exit 0 ;; esac')
     stub(bin_dir, "defaults", "echo 0")
     stub(bin_dir, "dscl", 'echo "NFSHomeDirectory: $HOME"')
     stub(bin_dir, "modern-web-guidance", mwg_stub.body())
@@ -117,6 +123,12 @@ def build_seed(base: Path) -> None:
     # Once for the seed; each test's home is a clone of it (the harness reads no per-test variable).
     subprocess.run(["python3", "harness/apply.py", "--profile", "mac"], cwd=repo, env=build, check=True,
                    capture_output=True, stdin=subprocess.DEVNULL)
+
+
+@pytest.fixture(scope="session", name="build_once")
+def build_once_fixture(tmp_path_factory: pytest.TempPathFactory) -> Callable[[str, Callable[[Path], object]], Path]:
+    """The seed is built once per run, however many workers ask for it."""
+    return build_once_for(tmp_path_factory)
 
 
 @unittest.skipUnless(sys.platform == "darwin", "the seeded HOME and stubs model a Mac; Linux and WSL: "
@@ -215,6 +227,7 @@ class RealRepoTests(unittest.TestCase):
         bad = {c["id"]: c["state"] for c in json.loads(result.stdout)["components"] if c["state"] not in ANY_STATE}
         self.assertEqual(bad, {})
 
+
     def test_what_dt_up_builds_reads_as_drift_in_a_seeded_home_and_names_the_fix(self):
         self.restrict(*BUILT_BY_DT_UP)
         self.stamp_all()
@@ -225,10 +238,12 @@ class RealRepoTests(unittest.TestCase):
                 self.assertEqual(row["state"], "drift", row["reason"])
                 self.assertIn(f"run dt up {cid}", row["check_output"])
 
+
     def test_brew_shadow_names_only_the_fixture_stubs(self):
         self.restrict("brew-shadow")
         out = self.by_id()["brew-shadow"]["check_output"]
         self.assertEqual([line for line in out.splitlines() if str(self.bin) not in line], [], out)
+
 
     def test_a_removed_link_reaches_dt_as_drift(self):
         """utils/lib/check.sh's classes are owned by tests/bootstrap/check_test.py; this row runs one through dt."""
@@ -245,6 +260,18 @@ class RealRepoTests(unittest.TestCase):
         (self.apps / "iTerm.app").mkdir()
         self.assertNotEqual(self.by_id()["iterm2"]["state"], "skip")
 
+    def test_wezterm_entry_component_is_skip_without_the_app(self):
+        self.restrict("wezterm-entry", "opencode-plugin")
+        rows = self.by_id()
+        self.assertEqual(rows["wezterm-entry"]["state"], "skip")
+        self.assertIsNone(rows["wezterm-entry"]["current_hash"])
+        # The notify plugin flags iTerm2 and Rex panes too, so it hashes with no WezTerm.app.
+        self.assertIsNotNone(rows["opencode-plugin"]["current_hash"])
+        (self.apps / "WezTerm.app").mkdir()
+        rows = self.by_id()
+        self.assertNotEqual(rows["wezterm-entry"]["state"], "skip")
+        self.assertIsNotNone(rows["wezterm-entry"]["current_hash"])
+
     def test_header_reports_dirty_count(self):
         self.restrict("omp")
         self.assertEqual(self.plan()["dirty"], 0)
@@ -255,6 +282,7 @@ class RealRepoTests(unittest.TestCase):
         self.assertEqual(self.plan()["dirty"], 3)
         self.assertEqual(self.dt().stdout.splitlines()[0], "dirty: 3")
 
+
     def test_real_manifest_brew_is_ask(self):
         self.restrict("brew")
         self.assertEqual(self.by_id()["brew"]["risk"], "ask")
@@ -262,6 +290,7 @@ class RealRepoTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("skipped", result.stdout)
         self.assertFalse(Path(self.env["DT_TEST_BREW_MARK"]).exists(), "brew bundle ran without --yes brew")
+
 
     def test_skills_component_checks_and_applies_through_skillshare(self):
         """The real manifest's skills row: utils/lib/check.sh skills and utils/lib/skills.sh apply, both through skillshare.
@@ -282,6 +311,7 @@ class RealRepoTests(unittest.TestCase):
         self.assertEqual(calls.read_text().splitlines(), ["diff -g --json", "install -g", "sync -g", "diff -g --json"])
         self.assertEqual(self.by_id(env)["skills"]["state"], "ok")
         self.assertEqual((self.repo / "skills" / names[0] / "SKILL.md").read_text(), STUB_SKILL)
+
 
     # Notify-only owners.
     NOTIFY_SET = ("vscode", "obsidian", "vaults", "git", "agent-links", "zsh")
@@ -310,6 +340,7 @@ class RealRepoTests(unittest.TestCase):
         self.assertEqual(states.pop("vscode"), "changed")
         self.assertEqual(set(states.values()), {"ok"}, states)
 
+
     def test_notify_only_component_stays_pending_after_up(self):
         self.notify_setup()
         (self.repo / "vscode/settings.json").write_text('{"edited": true}\n')
@@ -319,6 +350,7 @@ class RealRepoTests(unittest.TestCase):
         comp = self.by_id()["vscode"]
         self.assertEqual(comp["state"], "pending-activation")
         self.assertIn("docs/dt.md#settings-migration", comp["hint"])
+
 
     def test_activate_records_notify_only_without_writing(self):
         self.notify_setup()
@@ -330,6 +362,7 @@ class RealRepoTests(unittest.TestCase):
         self.assertEqual(self.by_id()["vscode"]["state"], "ok")
         self.assertEqual(self.tree_snapshot(), before, "activation wrote a file outside the ledger")
 
+
     def test_obsidian_edit_marks_obsidian_changed(self):
         self.notify_setup()
         vaults_before = self.by_id()["vaults"]
@@ -340,26 +373,36 @@ class RealRepoTests(unittest.TestCase):
         self.assertEqual(by_id["vaults"]["check_output"], vaults_before["check_output"])
         self.assertEqual(by_id["vaults"]["state"], vaults_before["state"])
 
+
     def test_common_sh_edit_marks_link_owners(self):
         self.notify_setup()
-        with open(self.repo / "utils/lib/common.sh", "a") as fh:
+        with open(self.repo / "lib/shell/common.sh", "a") as fh:  # link-ok: base package owns the shared shell library
             fh.write("# edited\n")
         states = self.states()
         self.assertEqual((states["git"], states["agent-links"], states["vscode"]), ("changed", "changed", "ok"))
 
-    def test_dt_link_installed_by_fix_links_resolves_repo(self):
+
+    def test_dt_installs_its_own_name_and_fix_links_leaves_it_alone(self):
         link = self.home / ".local/bin/dt"
-        self.assertTrue(link.is_symlink(), "admin.sh fix-links did not link dt")
+        # dt is not a links.sh row: naming it there made links -> dt, half of the utils cycle.
+        self.assertFalse(os.path.lexists(link), "admin.sh fix-links still links dt; dt owns its installed name")
+        self.restrict("omp")
+        recorded = self.dt("up", "--record")
+        self.assertEqual(recorded.returncode, 0, recorded.stdout + recorded.stderr)
+        self.assertTrue(link.is_symlink(), "dt up did not install its own name")
         self.assertEqual(link.resolve(), (self.repo / "utils/tools/dt.py").resolve())
         self.restrict("omp")
         env = {k: v for k, v in self.env.items() if k != "DT_REPO"}
+        # boundary reason: the installed dt link itself is run, as a user runs it
         result = subprocess.run([str(link), "--json"], cwd=str(self.base), env=env, stdin=subprocess.DEVNULL,
                                 text=True, capture_output=True)
         self.assertIn(result.returncode, (0, 1), result.stdout + result.stderr)
         self.assertEqual(json.loads(result.stdout)["repo"], str(self.repo.resolve()))
 
+
     def test_bootstrap_reminder_names_missing_dt_hook(self):
         def reminder():
+            # link-ok: bootstrap.sh itself is the thing under test, run in a sandbox clone
             out = subprocess.run(["./bootstrap.sh", "--dry-run"], cwd=self.repo, env=self.env, text=True,
                                  stdin=subprocess.DEVNULL, capture_output=True)
             return out.stdout + out.stderr
@@ -370,6 +413,7 @@ class RealRepoTests(unittest.TestCase):
         finally:
             (self.repo / ".git/hooks/post-rewrite").write_text("#!/bin/sh\nexit 0\n")
         self.assertRegex(text, r"(?m)dt post-merge.*: dt hooks$")
+
 
 
 if __name__ == "__main__":

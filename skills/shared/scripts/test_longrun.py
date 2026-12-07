@@ -12,7 +12,7 @@ import pytest
 # Real git, pytest and background processes: seconds a test, so --fast leaves them out.
 pytestmark = pytest.mark.slow
 
-SCRIPT = Path(__file__).with_name("longrun.sh")
+SCRIPT = Path(__file__).resolve().parents[3] / "lib/tools/longrun.sh"  # link-ok: base package owns the repository tooling
 # macOS ships bash 3.2 here; running it directly keeps the script honest about portability.
 BASH = "/bin/bash"
 GIT = ["git", "-c", "commit.gpgsign=false", "-c", "user.name=lr-test", "-c", "user.email=test@invalid"]
@@ -138,6 +138,77 @@ def test_wait_max_on_a_running_job_exits_75_and_leaves_it_running(jobs, tmp_path
     assert alive(job_pid(log))
     release.touch()
     assert longrun("wait", log, "--max", "0").returncode == 0
+
+
+def test_wait_reports_a_dead_job_while_its_pid_is_still_a_zombie(tmp_path):
+    log = tmp_path / "interrupted.log"
+    log.write_text("state=test\n")
+    with subprocess.Popen(["true"]) as child:
+        for _ in range(50):
+            words = subprocess.check_output(
+                ["ps", "-o", "stat=", "-o", "lstart=", "-p", str(child.pid)], text=True, timeout=3
+            ).split()
+            if words[0].startswith("Z"):
+                break
+            time.sleep(0.02)
+        assert words[0].startswith("Z"), words
+        Path(f"{log}.pid").write_text(f"{child.pid} 1 interrupted {' '.join(words[1:])}\n")
+
+        waited = longrun("wait", str(log), "--max", "1")
+
+        assert waited.returncode == 1 and "exit=died" in waited.stdout, waited
+        assert not Path(f"{log}.exit").exists()
+
+
+def test_wait_watches_the_checks_group_after_its_leader_dies(jobs, tmp_path):
+    release = tmp_path / "release"
+    log, _ = jobs("orphaned", HOLD, tmp_path / "logs", RELEASE=str(release))
+    for _ in range(50):
+        if "\nheld\n" in Path(log).read_text():
+            break
+        time.sleep(0.02)
+    assert "\nheld\n" in Path(log).read_text()
+    os.kill(job_pid(log), signal.SIGKILL)
+
+    assert longrun("wait", log, "--max", "1").returncode == 75
+    assert log in longrun("status", "--dir", str(tmp_path / "logs")).stdout
+    stopped = longrun("stop", log)
+    assert stopped.returncode == 2 and "the leader is gone" in stopped.stderr, stopped
+    release.touch()
+    waited = longrun("wait", log, "--max", "5")
+    assert waited.returncode == 1 and "exit=died" in waited.stdout, waited
+    assert not Path(f"{log}.exit").exists()
+
+
+def test_interrupted_start_does_not_run_the_unpublished_job(tmp_path, monkeypatch):
+    ps = tmp_path / "ps"
+    ps.write_text('#!/bin/sh\nfor last do :; done\nprintf "%s\\n" "$last" >"$PUBLISHING"\n'
+                  'while [ ! -e "$RELEASE" ]; do sleep .02; done\n')
+    ps.chmod(0o755)
+    publishing, release, ran = (tmp_path / name for name in ("publishing", "release", "ran"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}",
+           "PUBLISHING": str(publishing), "RELEASE": str(release)}
+    argv = [BASH, str(SCRIPT), "start", "interrupted", "--dir", str(tmp_path / "logs"), "--", "touch", str(ran)]
+    with subprocess.Popen(argv, cwd=tmp_path, env=env) as launcher:
+        try:
+            for _ in range(100):
+                if publishing.exists() and publishing.read_text().strip():
+                    break
+                time.sleep(.02)
+            leader = publishing.read_text().strip()
+            launcher.kill()
+            launcher.wait(timeout=5)
+        finally:
+            release.touch()
+    for _ in range(100):
+        state = subprocess.run(["ps", "-o", "stat=", "-p", leader], capture_output=True, text=True, timeout=3)
+        if not state.stdout.strip() or state.stdout.strip().startswith("Z"):
+            break
+        time.sleep(.02)
+    assert not state.stdout.strip() or state.stdout.strip().startswith("Z")
+    assert not ran.exists()
+    assert not list((tmp_path / "logs").glob("*.pid"))
 
 
 def test_jobs_with_the_same_command_in_different_dirs_never_see_each_other(jobs, tmp_path):

@@ -52,8 +52,6 @@ M.ACTIONS = {
 	-- detached, where the next window's attach.sh prunes and adopts it.
 	["space.previous"] = false,
 	["space.next"] = false,
-	-- reviewr is a Herdr plugin; not ported to tmux by request.
-	["review.toggle"] = false,
 }
 
 -- WezTerm defaults that would act on WezTerm's own single pane; shortcuts.lua binds these keys
@@ -111,7 +109,7 @@ function M.apply(config)
 	config.window_close_confirmation = "NeverPrompt"
 	if platform.is_windows then
 		local wsl = require("wsl")
-		local attach = wsl.linux_path(dir .. "/attach.sh")
+		local attach = wsl.script_path("tmux/attach.sh")
 		-- Login zsh supplies Linux PATH and the same tool setup as the native WSL shell.
 		wsl.configure(config, { "/usr/bin/zsh", "-lc", "exec bash " .. wezterm.shell_join_args({ attach }) })
 		config.default_prog = platform.shell_prog()

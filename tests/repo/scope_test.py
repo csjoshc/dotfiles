@@ -1,6 +1,8 @@
 """tests/scope.py: the test files a ticket's Files must name, from test-impact's records."""
 
+import ast
 import sys
+import tomllib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -8,8 +10,59 @@ sys.path.insert(0, str(REPO / "tests"))
 import scope  # noqa: E402
 
 
+def _marked(node: ast.AST, name: str) -> bool:
+    """Whether `node` is a decorator `pytest.mark.<name>`, called or bare."""
+    call = node.func if isinstance(node, ast.Call) else node
+    return (
+        isinstance(call, ast.Attribute)
+        and call.attr == name
+        and isinstance(call.value, ast.Attribute)
+        and call.value.attr == "mark"
+    )
+
+
+def test_strict_xfails_tracked_with_reason():
+    """An xfail that passes unexpectedly fails a strict run, so each one names its reason: the gap is
+    tracked, or it was fixed and the mark removed."""
+    missing = []
+    for path in sorted((REPO / "tests/av").rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                continue
+            for deco in node.decorator_list:
+                if _marked(deco, "xfail") and not any(kw.arg == "reason" for kw in getattr(deco, "keywords", [])):
+                    missing.append(f"{path.relative_to(REPO)}::{node.name}")
+    assert not missing, f"xfail without a reason: {missing}"
+
+
+def test_riddle_smoke_unit_selected_by_scope():
+    """The riddle journeys' marker is registered, and the pytest unit already selects every riddle
+    test file a change reaches; the runner that will carry the marker joins the gate with the tests."""
+    markers = tomllib.loads((REPO / "pyproject.toml").read_text())["tool"]["pytest"]["ini_options"]["markers"]
+    assert any(marker.startswith("riddle_smoke:") for marker in markers), "the marker pytest runs is registered"
+    impact = tomllib.loads((REPO / "tests/test-impact.toml").read_text())
+    [unit] = [unit for unit in impact["unit"] if "tests/**/*_test.py" in unit.get("files", ())]
+    excluded = [path for path in unit.get("exclude", []) if path.startswith("tests/av/riddle")]
+    # The server-starting riddle files run solo in test-impact records, outside the batch unit.
+    solo = [
+        "tests/av/riddle/riddle_components_test.py",
+        "tests/av/riddle/riddle_doc_event_test.py",
+        "tests/av/riddle/riddle_image_routes_test.py",
+        "tests/av/riddle/riddle_layout_test.py",
+        "tests/av/riddle/riddle_routes_faults_test.py",
+        "tests/av/riddle/riddle_routes_test.py",
+        "tests/av/riddle/riddle_security_test.py",
+        "tests/av/riddle/riddle_thought_api_test.py",
+        "tests/av/riddle/riddle_thought_cli_test.py",
+    ]
+    assert excluded == solo, "the server-starting riddle files run solo, outside the batch unit"
+    assert (REPO / "tests/av/riddle").is_dir()
+    assert "riddle_smoke" in (REPO / "tests/test-impact.toml").read_text(), "the gate's intent is recorded where it is wired"
+
+
 def test_it_names_the_test_files_that_read_a_path_by_kind(monkeypatch, capsys):
-    everything = [path.relative_to(REPO).as_posix() for path in (REPO / "skills").rglob("*.md")]
+    # Synthetic wide names: tracked_files is stubbed below, so no real skills file is read or listed.
+    everything = [f"skills/s{i}/page.md" for i in range(scope.WIDE * 2)]
     page = "av/avlib/pages.py"
     wide = {p: "h" for p in everything} | {page: "h"}
     inputs = {"dt lint": {page: "h"}, "skills/hooks/test_edit_check.py": {page: "h"},

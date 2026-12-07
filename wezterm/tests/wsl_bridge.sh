@@ -7,7 +7,7 @@
 # is given a name, for the push gate.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-. "$here/../../tests/failure_names.sh"
+. "$here/../../lib/failure_names.sh"
 file=wezterm/tests/wsl_bridge_test.py
 if [[ ${TESTS_FAST:-0} == 1 ]]; then
   echo "== WSL bridge and zsh hook: left out under --fast (container); tests/run.sh without it runs it"

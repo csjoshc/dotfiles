@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from avlib import board
 from board_support import _NOON, _collected, _issue, _pull, _tracked
+from fake_bd import answer_reads
 
 pytestmark = pytest.mark.pure
 
@@ -29,6 +30,7 @@ def test_a_pull_that_merges_moves_the_snapshot(tmp_path: Path, monkeypatch):
     os.utime(tmp_path / "out" / ".pulls.json", (old, old))
     after, data, _ = _tracked(tmp_path, monkeypatch, issues, [_pull(417, "MERGED")])
     assert after != before and data["pulls"]["p-1"]["state"] == "merged"
+
 
 
 def test_a_ticket_has_landed_when_its_stage_says_complete(tmp_path: Path):
@@ -58,23 +60,26 @@ def test_a_ticket_has_landed_when_its_stage_says_complete(tmp_path: Path):
     }
 
 
+
 def test_the_board_reads_a_landing_as_todo_writes_it(tmp_path: Path):
-    # The two fields are todo.py's to write. Its own writer makes the ticket here, so a change to how
-    # it writes them fails this test before a landed ticket's task stops closing.
+    # Todo's writer makes the ticket here, so a change to how it writes the two fields fails this
+    # test first, before a landed ticket's task stops closing.
     import importlib.util
     import sys
 
-    spec = importlib.util.spec_from_file_location("todo_for_the_board", Path(__file__).resolve().parents[2] / "skills/todo/scripts/todo.py")
+    # link-ok: todo's writer is the behavior under test, and it loads standalone.
+    spec = importlib.util.spec_from_file_location("plan_io_for_the_board", Path(__file__).resolve().parents[2] / "skills/todo/scripts/plan_io.py")
     assert spec is not None and spec.loader is not None
-    todo = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = todo
-    spec.loader.exec_module(todo)
+    plan_io = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = plan_io
+    spec.loader.exec_module(plan_io)
     source = "---\nid: A\ntitle: A\nStage: NEW\nDepends-On: []\nFiles:\n  - action: MODIFY\n    path: source.py\n---\n## Scope\nTest\n"
-    ticket = todo.Ticket("A", tmp_path / "a.md", todo.parse_ticket(source), text=source)
+    ticket = plan_io.Ticket("A", tmp_path / "a.md", plan_io.parse_ticket(source), text=source)
     landed = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567 on feat/x"
-    ticket.path.write_text(todo.updated_text(ticket, {"Landed": landed, "Stage": todo.Stage.COMPLETE}))
+    ticket.path.write_text(plan_io.updated_text(ticket, {"Landed": landed, "Stage": plan_io.Stage.COMPLETE}))
     issues = [_issue("p-1", spec_id="a.md")]
     assert board.landed(board.spec_files(tmp_path, issues), issues) == {"a.md": landed}
+
 
 
 def _old_closed(tmp_path: Path, monkeypatch, issues, takes=None) -> dict:
@@ -107,6 +112,25 @@ def test_old_beads_are_exported_to_a_file_before_their_prune_is_handed_over(tmp_
     assert found["command"] == "bd export -o .agent-local/archive/beads/2026-11-16-3.jsonl"
 
 
+
+def test_the_last_export_is_the_last_one_named_not_the_last_one_touched(tmp_path: Path, monkeypatch):
+    # WSL stamps two writes made in the same clock tick with one mtime, so the newest export there was
+    # picked at random. archive_path only ever makes a higher name: the name says which came later.
+    old = _issue("p-1", status="closed", closed_at="2026-01-01T00:00:00Z", comment_count=1)
+    issues = [_issue("p-live"), old]
+    archive = tmp_path / ".agent-local" / "archive" / "beads"
+    archive.mkdir(parents=True)
+    first, second = archive / "2026-11-16.jsonl", archive / "2026-11-16-2.jsonl"
+    first.write_text("".join(json.dumps(i) + "\n" for i in issues))
+    second.write_text("not json\n")
+    # The older name touched later: the newest export is still the one named -2, and it holds nothing.
+    os.utime(second, (1, 1))
+    os.utime(first, (2, 2))
+    found = _old_closed(tmp_path, monkeypatch, issues, takes=1)
+    assert found["command"] == "bd export -o .agent-local/archive/beads/2026-11-16-3.jsonl"
+
+
+
 def test_from_a_worktree_the_export_goes_to_the_checkout_that_holds_the_tracker(tmp_path: Path, monkeypatch):
     # A linked worktree has no tracker of its own: bd reads the main checkout's. An export kept in the
     # worktree would go when the worktree does, with the beads a prune had deleted since.
@@ -117,7 +141,7 @@ def test_from_a_worktree_the_export_goes_to_the_checkout_that_holds_the_tracker(
     issues = [_issue("p-live"), _issue("p-1", status="closed", closed_at="2026-01-01T00:00:00Z")]
     answers = {"export": "\n".join(json.dumps(i) for i in issues), "ready": "[]", "prune": json.dumps({"prune_count": 1})}
     answers["where"] = json.dumps({"path": str(main / ".agent-local" / "beads")})
-    monkeypatch.setattr(board.inputs, "_bd", lambda project, *args: answers[args[0]])
+    answer_reads(monkeypatch, lambda project, *args: answers[args[0]])
     got = board.collect(worktree, worktree / "out" / "index.html", _NOON)
     assert got is not None
     [found] = got[1]["findings"]
@@ -132,6 +156,7 @@ def test_from_a_worktree_the_export_goes_to_the_checkout_that_holds_the_tracker(
     assert found["command"] == "bd prune --older-than 90d --force"
 
 
+
 def test_bd_is_asked_what_a_prune_would_take_only_when_a_bead_is_old_enough(tmp_path: Path, monkeypatch):
     calls: list[tuple[str, ...]] = []
     old = _issue("p-1", status="closed", closed_at="2026-01-01T00:00:00Z")
@@ -141,7 +166,7 @@ def test_bd_is_asked_what_a_prune_would_take_only_when_a_bead_is_old_enough(tmp_
         calls.append(args)
         return answers[args[0]]
 
-    monkeypatch.setattr(board.inputs, "_bd", read)
+    answer_reads(monkeypatch, read)
     assert board.collect(tmp_path, tmp_path / "out" / "index.html", _NOON) is not None
     assert calls == [("export",), ("ready", "--json")]
     # One bead of that age: bd says how many a prune would take, by the preview that deletes nothing.
@@ -153,6 +178,44 @@ def test_bd_is_asked_what_a_prune_would_take_only_when_a_bead_is_old_enough(tmp_
     assert not (tmp_path / ".agent-local" / "archive").exists()
 
 
+
+def test_collect_callers_unchanged_shape(tmp_path: Path, monkeypatch):
+    """The shaped dict gained a revision and nothing else moved: every caller's keys and values are
+    the ones collect shaped before it, so a read layer consumer needs no rewriting."""
+    issues = [_issue("p-1"), _issue("p-2", deps=[("p-1", "blocks")])]
+    _, data = _collected(tmp_path, monkeypatch, issues, _NOON)
+    assert set(data) == {
+        "issues", "by_id", "children", "prerequisites", "dependents", "ready", "runs", "agents",
+        "trust", "blocked", "parents", "edges", "layers", "specs", "landed", "pulls", "reviews",
+        "prunable", "archive", "findings", "prefix", "merge", "revision",
+    }
+    assert data["revision"] == 0
+    assert [i["id"] for i in data["issues"]] == ["p-1", "p-2"]
+    assert data["prerequisites"] == {"p-2": ["p-1"]} and data["blocked"] == {"p-2": ["p-1"]}
+    assert data["parents"] == {} and data["children"] == {} and data["runs"] == {}
+    assert data["ready"] == set() and data["agents"] == {}
+    assert data["layers"] == {"p-1": 0, "p-2": 1}
+
+
+def test_trim_closed_hook(tmp_path: Path, monkeypatch):
+    """A closed bead outside the Done window leaves every lookup, open and recent beads keep their
+    objects, and the shaped dict handed in is not changed: a caller keeps the full board."""
+    issues = [
+        _issue("p-open"),
+        _issue("p-recent", status="closed", closed_at="2026-11-14T00:00:00Z"),
+        _issue("p-old", status="closed", closed_at="2026-11-01T00:00:00Z"),
+    ]
+    _, data = _collected(tmp_path, monkeypatch, issues, _NOON)
+    trimmed = board.trim_closed(data, _NOON)
+    assert [i["id"] for i in trimmed["issues"]] == ["p-open", "p-recent"]
+    assert set(trimmed["by_id"]) == {"p-open", "p-recent"} and trimmed["layers"] == {"p-open": 0, "p-recent": 0}
+    # The open bead is the same object, with what it held, and the original is untouched.
+    assert trimmed["by_id"]["p-open"] is data["by_id"]["p-open"]
+    assert [i["id"] for i in data["issues"]] == ["p-open", "p-recent", "p-old"]
+    # Nothing older than the window: the dict comes back itself, so a read can trim every time.
+    assert board.trim_closed(trimmed, _NOON) is trimmed
+
+
 def test_a_finding_that_time_creates_moves_the_snapshot(tmp_path: Path, monkeypatch):
     issues = [_issue("p-1", status="in_progress", updated_at="2026-11-15T12:00:00Z")]
     before, data = _collected(tmp_path, monkeypatch, issues, _NOON)
@@ -161,3 +224,4 @@ def test_a_finding_that_time_creates_moves_the_snapshot(tmp_path: Path, monkeypa
     assert _collected(tmp_path, monkeypatch, issues, _NOON + timedelta(hours=1))[0] == before
     after, data = _collected(tmp_path, monkeypatch, issues, _NOON + timedelta(days=1))
     assert after != before and [f["rule"] for f in data["findings"]] == ["stale-claim"]
+

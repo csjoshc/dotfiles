@@ -2,7 +2,7 @@
 
 Subagent briefs. Pointers, not pasted ticket bodies.
 `todo.py dispatch` and `todo.py brief` fill these templates from the DAG and ticket fields.
-Each generated brief binds skill references to the helper's skill tree, including references inside linked instructions such as the build steps used by a resume brief.
+Each generated brief binds skill paths, linked ones included, to the helper's skill tree.
 Send the generated text unchanged through either harness runner; do not write a second brief.
 
 ## Contents
@@ -25,7 +25,7 @@ the source of truth, and it is read only to you.
 **Worktree:** <absolute path; every edit, shell command and git command runs here>
 **Branch:** <your ticket branch, checked out in Worktree>
 **Base:** <full sha of the feature-branch tip your work starts from>
-**Baseline log:** <absolute path to the base's covering-suite log; its failures are not yours>
+**Baseline log:** <absolute path to the feature branch's covering-suite baseline log; its failures are not yours>
 **Report:** <absolute path of .agent-local/reviews/<id>-report.md inside Worktree>
 
 If a skill tool is unavailable, read `~/dotfiles/skills/tdd/SKILL.md` and
@@ -37,18 +37,17 @@ If a skill tool is unavailable, read `~/dotfiles/skills/tdd/SKILL.md` and
    Carry its authoring contract from the ticket into implementation and the report.
 2. Create and edit files only inside Worktree: nothing else in the primary
    checkout and nothing in a sibling worktree. Never edit a ticket or plan
-   file: the orchestrator is their only writer, and it records Worktree,
-   Branch, Base and Report on the ticket
-   (`~/dotfiles/skills/shared/TICKET_CONTRACT.md#fields-the-orchestrator-writes`).
+   file; the orchestrator is their only writer.
    Run git only in Worktree and commit only to Branch: never `git -C` another
    path, and never checkout, switch, reset, rebase, stash, merge, cherry-pick,
    push, delete a branch, or add or remove a worktree.
    If the change must write a `VERIFY` path or a file outside the ticket's Files, stop and report it:
    parallel builds rely on disjoint written paths.
 3. Invoke tdd. Phase 0 writes `<Worktree>/.agent-local/tickets/tdd/toq-<id>.yaml`
-   with Base as its diff_base; do not skip it. No user confirms the TOQ, so
-   proceed with it. Then red-green against the ticket ACs; for a text-only AC,
-   red is its check failing before the edit. Keep the first red output.
+   with Base as its diff_base; do not skip it. No user confirms the TOQ
+   (tdd's Planning step), so proceed with it. Then red-green against the
+   ticket ACs; for a text-only AC, red is its check failing before the edit.
+   Keep the first red output.
    If the ticket changes frontend UI, invoke `/ui` for visual implementation
    and browser review within ticket scope; keep `/tdd` as owner of AC order.
 4. When ACs are green, run the project's lint and type checks
@@ -57,25 +56,23 @@ If a skill tool is unavailable, read `~/dotfiles/skills/tdd/SKILL.md` and
    <Base> replaced by Base, and the suites covering the files you changed
    since Base (in ~/dotfiles: `test-impact run`).
    Run pre-commit and each suite through
-   `~/dotfiles/skills/shared/scripts/longrun.sh` with
+   `~/dotfiles/lib/tools/longrun.sh` with
    `--dir <Worktree>/.agent-local/logs`, so each log starts with the `state=`
    of the tree it tested; wait on each per
    `~/dotfiles/skills/shared/LONG_RUNNING_CHECKS.md` and never end your turn
-   while one runs. Never run the project's full suite; it runs at most once
-   per PR, outside the tickets. If Verify runs the full suite, run the covering
-   suites instead and name that deviation in your report.
+   while one runs. Never run the project's full suite; if Verify does, run the
+   covering suites instead and say so in your report.
    Compare failing test ids with Baseline log: an id it lists is pre-existing,
    so report it separately; every other failure is yours.
+   Re-verify base-relative gates on the landing tree after rebase past Base.
    In Cursor, read logs through the shell; its Read tool refuses `*.log` when
    `.cursorignore` lists it.
 5. Review the final diff (`git diff <Base>` plus untracked files) against the
    contract, then invoke verify. Do not claim done until it passes.
 6. Commit the change on Branch as one commit with a conventional-commit
    subject built from the ticket title (`feat: <ticket title>`, or `fix:`,
-   `docs:`, `test:`, `chore:`). No ticket or planning id (this plan's ticket
-   ids, `ADR-` or `AP-` numbers) in subject or body: those stay local, and
-   `todo.py` refuses a commit that names one. No agent trailers (co-author or
-   "generated with" lines). Fix what the commit hooks flag in your own files.
+   `docs:`, `test:`, `chore:`). No ticket or planning id (`todo.py` refuses);
+   no agent trailers. Fix what the commit hooks flag in your own files.
 7. Write the report to Report: the concise account of the change (not the
    ticket repeated or a file inventory), per-AC evidence (command + result),
    the red output, each log's path with its first line (`state=...`),
@@ -89,7 +86,8 @@ If a skill tool is unavailable, read `~/dotfiles/skills/tdd/SKILL.md` and
    Do not start another ticket.
    Also write that final message to `<result-file>`.
 
-If tdd or verify fails, end with the BUILD or FAILED line and name the blocker.
+If tdd or verify fails, write the report anyway (step 7), then end with the
+BUILD or FAILED line naming the blocker.
 
 Stop and report an unresolved consequential decision that exceeds the
 ticket's authorization; reuse approved decisions and project rules.
@@ -135,8 +133,8 @@ Do not re-derive scope or rewrite already-passing code.
 ## evidence-review
 
 ```
-You are the evidence reviewer for the tickets below. Every ticket, worktree
-and file is read only to you.
+You are the evidence reviewer for the tickets below. Every ticket and source
+file is read only to you.
 
 Per ticket:
 
@@ -157,7 +155,8 @@ Per ticket:
    `state=` line or an exit status; `todo.py record` refuses the review
    otherwise. End with one verdict line per ticket, all together:
    # VERDICT <id>: VERIFIED | DRIFT-DETECTED | EVIDENCE-INSUFFICIENT
-   Also write the reply to `<result-file>`, the one file you may write.
+   Also write the reply to `<result-file>`, the one file you may write besides
+   rerun logs.
 ```
 
 ## slice-gate-review
@@ -169,12 +168,15 @@ The gate ticket is NEW. Every ticket is read only to you.
 **Gate ticket:** <absolute path>
 **Slice tickets:** <absolute paths>
 **Feature worktree:** <absolute path> at <tip sha>
+**Baseline log:** <absolute path>
 **PRD parity / demo policy:** <absolute path of PRD.md in the DAG's folder> (if present)
 
-1. Collect the evidence named by the gate, including any required artifacts.
-   Run every gate check, log read and `state=` comparison in Feature worktree; the integrated code is checked out only there.
+1. Collect the evidence the gate names.
+   Run every gate check, log read and `state=` comparison in Feature worktree, where the integrated code is.
    Read each gate's log and exit code per `~/dotfiles/skills/shared/LONG_RUNNING_CHECKS.md`.
    A log counts only when its `state=` equals what `longrun.sh state` prints in Feature worktree; re-run a missing or stale one.
+   Before and after, `git status --porcelain` there is empty and HEAD is the tip; a check that changes a file is a FAIL.
+   A failing test id Baseline log lists is a known failure.
 2. Independent review (subagent or fresh session; inline only if needed,
    mark run: inline):
    - Every gate AC has named evidence, including any required artifact.
@@ -188,7 +190,6 @@ The gate ticket is NEW. Every ticket is read only to you.
    Then end your final message with exactly one of these as its last line:
    GATE <gate-id>: PASS
    GATE <gate-id>: FAIL
-   The orchestrator sets Stage from your report.
    Do not start the next slice.
    Also write that message to `<result-file>`.
 ```

@@ -23,7 +23,7 @@ class AppsTests(unittest.TestCase):
     def run_ps(self, body):
         code = ("$ErrorActionPreference='Stop'; . (Join-Path $env:APP_REPO 'windows/lib/host.ps1'); "
                 ". (Join-Path $env:APP_REPO 'windows/lib/apps.ps1'); " + body)
-        return subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", code],
+        return subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", code],
                               env=self.env, capture_output=True, text=True)
 
     def test_vscode_dry_run_and_missing_status_do_not_create_files(self):
@@ -119,12 +119,32 @@ class AppsTests(unittest.TestCase):
         self.assertEqual(self.run_ps(cmd).returncode, 0)
         for key, expected in [("user.name", "Native Person"), ("credential.helper", "keep")]:
             value = subprocess.check_output(["git", "config", "--file", str(path), "--get", key],
-                                            env=self.env, text=True).strip()
+                                            cwd=self.root, env=self.env, text=True).strip()
             self.assertEqual(value, expected)
         includes = subprocess.check_output(["git", "config", "--file", str(path), "--get-all", "include.path"],
-                                           env=self.env, text=True).splitlines()
-        self.assertEqual(includes, [(ROOT / "git/gitconfig").as_posix()])
+                                           cwd=self.root, env=self.env, text=True).splitlines()
+        self.assertEqual(len(includes), 1)
+        self.assertEqual(Path(includes[0]).read_bytes(), shared)
         self.assertEqual((ROOT / "git/gitconfig").read_bytes(), shared)
+
+    @unittest.skipUnless(
+        os.name == "nt" and ROOT.drive.lower().strip(chr(92)).partition(chr(92))[0] in ("wsl.localhost", "wsl$"),
+        "requires a source checkout on the Windows WSL share",
+    )
+    def test_native_git_migrates_only_the_old_dotfiles_include(self):
+        path = self.root / "home/.gitconfig"
+        old = self.root / "home/dotfiles/git/gitconfig"
+        other = self.root / "keep.gitconfig"
+        path.write_text(f'[include]\n path = "{old.as_posix()}"\n path = "{other.as_posix()}"\n')
+        cmd = "Set-BootstrapNativeGit -RepoRoot $env:APP_REPO"
+        for suffix in ("", "", " -Status"):
+            result = self.run_ps(cmd + suffix)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        installed = self.root / "home/.config/git/dotfiles.gitconfig"
+        self.assertEqual(installed.read_bytes(), (ROOT / "git/gitconfig").read_bytes())
+        includes = subprocess.check_output(["git", "config", "--file", str(path), "--get-all", "include.path"],
+                                           cwd=self.root, env=self.env, text=True).splitlines()
+        self.assertEqual(includes, [installed.as_posix(), other.as_posix()])
 
     def test_extension_failure_is_not_reported_as_success(self):
         stub = "function global:code { if ($args[0] -eq '--list-extensions') { 'ms-vscode-remote.remote-wsl'; $global:LASTEXITCODE=0 } else { $global:LASTEXITCODE=9 } }; "
@@ -165,7 +185,7 @@ class AppsTests(unittest.TestCase):
     def test_apps_owner_runs_each_native_owner_once_in_dry_run_and_status(self):
         # Stubs keep the run off real apps; each owner has its own tests above.
         owners = ["Set-BootstrapNativeGit", "Set-BootstrapVSCodeDefaults", "Set-BootstrapVSCodeKeybindings",
-                  "Install-BootstrapVSCodeExtensions", "Invoke-BootstrapObsidianVaults"]
+                  "Set-BootstrapRexKeymap", "Install-BootstrapVSCodeExtensions", "Invoke-BootstrapObsidianVaults"]
         stubs = "".join(f"function {name} {{ param($RepoRoot, $Distro, [switch]$DryRun, [switch]$Status) "
                         f"'{name} dry=' + $DryRun + ' status=' + $Status }}; " for name in owners)
         stubs += ("function Get-BootstrapObsidianExecutable { (Get-Process -Id $PID).Path }; "

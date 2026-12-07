@@ -2,8 +2,10 @@
 """dt: show what changed in this checkout since it was last applied on this machine.
 
 `dt` and `dt --json` are read-only. `dt up` applies what changed and is the only writer of the ledger.
+`dt up` and `dt setup` also recreate `~/.local/bin/dt` when it is missing or points at this checkout's
+other copies, so dt ensures its own installed name instead of utils/lib/links.sh owning it.
 `dt setup` reruns this platform's bootstrap script, which ends by recording through `dt up --record`.
-`dt pack`, `dt repo`, `dt vault` and `dt hooks` run one utils/lib/admin.sh action (dt_admin.py).
+`dt guard`, `dt pack`, `dt repo`, `dt vault` and `dt hooks` run one utils/lib/admin.sh action (dt_admin.py).
 
 Adapters live here (git-aware hasher, ledger reader, check runner, render); the rules live in dt_core.
 Never run this file with python3 -I: that drops the script directory from sys.path and dt_core
@@ -49,10 +51,15 @@ import dt_admin
 import dt_core
 import dt_process
 import dt_setup
-import host_platform
 from dt_process import run
 
+# lib/ is on sys.path for host_platform below.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "lib"))
+import host_platform  # link-ok: lib/ owns the host runtime classifier
+
 CHECK_TIMEOUT = 30.0
+# The check dispatcher belongs to no single component; the adapter supplies its path to the pure core.
+SHARED_SCRIPTS = ("utils/lib/check.sh",)
 # Checks are what dt waits on: 19 processes, over 4 s one after another on an idle M4 Max, under 2 s
 # overlapped. Spawn throughput here stops scaling past 8 workers (docs/decisions.md, 2026-11-04).
 CHECK_WORKERS = 8
@@ -64,6 +71,78 @@ def repo_root() -> str:
     if env:
         return os.path.realpath(env)
     return os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+
+
+def _checkout_roots(repo: str) -> list[str]:
+    """repo plus the worktrees git lists for it: the shell link helper's adopt set (repo_roots)."""
+    roots = [repo]
+    try:
+        out = subprocess.run(["git", "-C", repo, "worktree", "list", "--porcelain"],
+                             capture_output=True, text=True)
+    except OSError:
+        return roots
+    if out.returncode == 0:
+        roots += [os.path.realpath(line[len("worktree "):]) for line in out.stdout.splitlines()
+                  if line.startswith("worktree ")]
+    return roots
+
+
+def _link_is_ours(target: str, roots: list[str]) -> bool:
+    """True when a link's destination lies in one of roots: the nearest .git around it decides, as
+    link_to's adopt does, so a nested clone inside a checkout stays foreign."""
+    dir_ = target
+    while dir_ and not os.path.lexists(os.path.join(dir_, ".git")):
+        parent = os.path.dirname(dir_)
+        if parent == dir_:
+            dir_ = ""
+            break
+        dir_ = parent
+    if dir_:
+        return os.path.realpath(dir_) in roots
+    return any(target == root or target.startswith(root + os.sep) for root in roots)
+
+
+def ensure_dt_link() -> bool:
+    """Recreate ~/.local/bin/dt pointing at this file: missing is made, a link into this checkout or
+    its worktrees is relinked, anything else is reported and left alone (link_to's adopt protections).
+    True afterwards when the installed name resolves here, and on Windows, where it does not exist."""
+    if sys.platform == "win32":
+        return True
+    src = os.path.realpath(__file__)
+    dst = os.path.expanduser("~/.local/bin/dt")
+    try:
+        if os.path.islink(dst) and os.path.realpath(dst) == src:
+            return True
+        if os.path.islink(dst):
+            repo = os.path.dirname(os.path.dirname(os.path.dirname(src)))
+            if not _link_is_ours(os.path.realpath(dst), _checkout_roots(repo)):
+                print(f"dt: {dst} links elsewhere; leaving it alone (dt up cannot repair it)", file=sys.stderr)
+                return False
+            tmp = f"{dst}.tmp-link.{os.getpid()}"
+            os.symlink(src, tmp)
+            try:
+                os.replace(tmp, dst)
+            except BaseException:
+                if os.path.lexists(tmp):
+                    os.unlink(tmp)
+                raise
+            return True
+        if os.path.lexists(dst):
+            print(f"dt: {dst} is a real file; leaving it alone (remove it, then dt up recreates the link)",
+                  file=sys.stderr)
+            return False
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        os.symlink(src, dst)
+        return True
+    except OSError as exc:
+        print(f"dt: cannot ensure {dst}: {exc}", file=sys.stderr)
+        return False
+
+
+def ensure_dt_link_from_primary(repo: str, *, dry_run: bool = False) -> None:
+    """Recreate the installed name only from the primary checkout: a worktree must never claim it."""
+    if not dry_run and is_primary_checkout(repo):
+        ensure_dt_link()
 
 
 def is_primary_checkout(path: str) -> bool:
@@ -192,7 +271,7 @@ def load_manifest_data(repo: str) -> Any:
 
 
 def load_manifest(repo: str) -> list[dict[str, Any]]:
-    return dt_core.validate_manifest(load_manifest_data(repo))
+    return dt_core.validate_manifest(load_manifest_data(repo), shared_scripts=SHARED_SCRIPTS)
 
 
 def check_timeout(entry: dict[str, Any]) -> float:
@@ -206,9 +285,19 @@ def observe_entry(entry: dict[str, Any], repo: str, fast: bool, list_files: Any)
     if here not in entry["platforms"]:
         obs["skip"] = f"platform {here} is not in {entry['platforms']}"
         return obs
-    if entry["installed"] and not run(entry["installed"], repo, check_timeout(entry))["ok"]:
-        obs["skip"] = "not installed on this machine"
-        return obs
+    if entry["installed"]:
+        probe = run(entry["installed"], repo, check_timeout(entry))
+        if not probe["ok"]:
+            # A clean silent refusal is "not installed"; a timeout or any output means the probe itself
+            # failed (hanging source, usage error, could not run), which must not read as absent.
+            if not probe["timed_out"] and not probe["output"]:
+                obs["skip"] = "not installed on this machine"
+            else:
+                detail = probe["output"].strip()
+                head = (f"installed probe timed out after {check_timeout(entry):g}s" if probe["timed_out"]
+                        else "installed probe failed")
+                obs["error"] = f"{head}: {detail}" if detail else head
+            return obs
     if entry["owns"]:
         try:
             obs["hash"] = hash_files(repo, dt_core.owned_files(list_files(), entry["owns"]))
@@ -476,6 +565,8 @@ def up_main(argv: list[str]) -> int:
     try:
         if not check_repo_guard(up, args.adopt_repo):
             return 1
+        # A linked worktree must not claim the installed name: dt up there is a normal edit-loop step.
+        ensure_dt_link_from_primary(repo, dry_run=args.dry_run)
         seen = observe(manifest, repo, False)
         by_id = {c["id"]: c for c in dt_core.plan(manifest, up.ledger, seen, repo)["components"]}
         for entry in manifest:
@@ -517,8 +608,9 @@ def lint_main(argv: list[str]) -> int:
         repo = repo_root()
         data = load_manifest_data(repo)
         files = repo_files(repo)
-        problems = dt_core.lint(dt_core.validate_manifest(data), dt_core.validate_unowned(data), files,
-                                sourced_files(repo, files))
+        problems = dt_core.lint(dt_core.validate_manifest(data, shared_scripts=SHARED_SCRIPTS),
+                                dt_core.validate_unowned(data), files,
+                                sourced_files(repo, files), shared_scripts=SHARED_SCRIPTS)
     except dt_core.ManifestError as exc:
         print(f"dt: manifest: {exc}", file=sys.stderr)
         return 2
@@ -568,13 +660,15 @@ def main(argv: list[str]) -> int:
         return lint_main(argv[1:])
     here = host_platform.current_host()["runtime"]
     if argv[:1] == ["setup"]:
+        ensure_dt_link_from_primary(repo_root(), dry_run="--dry-run" in argv)
         return dt_setup.main(argv[1:], here, repo_root, is_primary_checkout)
-    if argv[:1] in (["pack"], ["repo"], ["vault"], ["hooks"], ["remote"]):
+    if argv[:1] in (["guard"], ["pack"], ["repo"], ["vault"], ["hooks"], ["remote"]):
         return dt_admin.main(argv, here, repo_root, is_primary_checkout)
     parser = main_parser()
     args = parser.parse_args(argv)
     if args.hook_args and not args.hook:  # only the git hook passes words, so this one is a mistyped command
-        parser.error(f"unexpected '{args.hook_args[0]}': the first word is up, lint, setup, pack, repo, vault, hooks or remote")
+        parser.error(f"unexpected '{args.hook_args[0]}': the first word is up, lint, setup, guard, pack, repo, "
+                     "vault, hooks or remote")
     if args.hook:
         try:
             silent = hook_is_silent(args.hook_args, repo_root())

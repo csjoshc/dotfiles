@@ -8,10 +8,11 @@ Before stating what a skill does or advising that a step be skipped, read that s
 
 | You're about to... | Use | Notes |
 |---|---|---|
+| Start a change, or decide where code belongs | `controls` | Plan mode cites the governing rule and measures the reader set before the first edit. |
 | Make a small, scoped change | implement directly, `tdd` if you want test-first | No pipeline needed. |
 | Fix a bug | `tdd` (Prove-It path) | Reproduce with a failing test first. |
-| Build a defined feature (a few tickets) | `/todo` or `/todo spec <feature>` *(typed)* | Bare `/todo` drives spec then subagent builds. |
-| Build something risky, contested or large | `/todo start <feature>` *(typed)* | challenge runs Fast Mode first and escalates only if needed. |
+| Build a defined feature (a few tickets) | `/todo` or `/todo <feature>` *(typed)* | Bare `/todo` drives spec then subagent builds. |
+| Build something risky, contested or large | `/todo <feature>` *(typed)* | challenge runs Fast Mode first and escalates only if needed. |
 | Be asked before each build decision | `/todo ask <feature>` *(typed)* | Drives like `/todo`, pauses before each increment on open decisions, and records each answer in the repo's decision record. |
 | Explore a fuzzy idea | `challenge` | Quick check by default; ask for the full plan to get a PRD. |
 | Resume or hand off mid-pipeline | `/todo`, `/todo handoff` *(typed)* | Reads state from `.agent-local/plan/` and `.agent-local/tickets/`. Bare `/todo` drives. |

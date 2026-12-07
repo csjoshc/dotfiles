@@ -39,6 +39,7 @@ def test_a_files_stored_spelling_is_its_path_and_an_apps_is_never_one():
     assert subjects.spell(shop) != subjects.spell(subjects.App("/code/shop", "http://localhost:5174"))
 
 
+@pytest.mark.slow
 def test_an_app_is_one_subject_under_every_spelling_of_its_origin():
     shop = "/Users/reviewer/code/my shop"
     opened = [subjects.App(shop, f"http://{host}:5173") for host in ("localhost", "127.0.0.1", "[::1]")]

@@ -15,15 +15,16 @@ export const DENY = "import sys\nsys.stdin.read()\nprint('BLOCKED [merge-gate]: 
 export const SLOW = "import sys, time\nsys.stdin.read()\ntime.sleep(0.4)\n"
 export const HANG = "import time\ntime.sleep(30)\n"
 
-/** Imports a copy of `adapter` from hooks/adapters/<name>/ in a fresh tree whose ../../<script> holds
- * `gate`, the layout the adapters resolve their Python hook by. The caller removes `root`. */
-export async function loadAdapter(adapter: string, name: string, gate: string, script = "merge-gate.py") {
+/** Imports an adapter from its checkout layout with a stub hook. The caller removes root. */
+export async function loadAdapter(adapter: string, name: string, gate: string, script = "merge-gate.py", directory = "skills/hooks") {
   const root = mkdtempSync(join(tmpdir(), `${script.replace(/\.py$/, "")}-${name}-`))
-  const holder = join(root, "hooks", "adapters", name)
+  const holder = join(root, "skills", "hooks", "adapters", name)
   mkdirSync(holder, { recursive: true })
   const copy = join(holder, basename(adapter))
   copyFileSync(adapter, copy)
-  const target = join(root, "hooks", script)
+  const hookDir = join(root, directory)
+  mkdirSync(hookDir, { recursive: true })
+  const target = join(hookDir, script)
   writeFileSync(target, gate)
   chmodSync(target, 0o755)
   return { module: (await import(pathToFileURL(copy).href)).default, root }
@@ -42,8 +43,8 @@ class Corpus:
             params = getattr(getattr(item, "callspec", None), "params", {})
             if isinstance(params.get("cmd"), str):
                 self.commands.append(params["cmd"])
-            elif {"gh", "args"} <= params.keys():  # test_gh_in_any_spelling_is_blocked joins them
-                self.commands.append(f"{params['gh']} {params['args']}")
+            elif {"gh", "blocked", "allowed"} <= params.keys():
+                self.commands.extend(f"{params['gh']} {params[key]}" for key in ("blocked", "allowed"))
 
 corpus = Corpus()
 code = pytest.main(["--collect-only", "-q", "-p", "no:cacheprovider", "--import-mode=importlib",
@@ -58,7 +59,10 @@ export function corpusCommands(repo: string): string[] {
   const run = spawnSync("uv", ["run", "-q", "--", "python", "-B", "-c", COLLECT, out,
     join(HOOKS, "test_merge_gate.py")], { cwd: REPO, encoding: "utf8" })
   if (run.status !== 0) throw new Error(`corpus collection failed: ${run.error ?? run.stdout + run.stderr}`)
-  return JSON.parse(readFileSync(out, "utf8")).map((cmd: string) => cmd.replaceAll("{repo}", repo))
+  const commands: string[] = JSON.parse(readFileSync(out, "utf8"))
+  // Match the Python filter's sanity floor for reading the corpus.
+  if (commands.length <= 100) throw new Error(`gate corpus collection returned only ${commands.length} commands`)
+  return commands.map((cmd) => cmd.replaceAll("{repo}", repo))
 }
 
 /** The gate's MCP tool names (MCP_KNOWN), read from the gate itself. */

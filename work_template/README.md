@@ -35,6 +35,7 @@ Every later `dt setup` re-installs the registered shared drop-ins and reports pr
 | `obsidian/<path>` | `<vault>/.obsidian/<path>` when a vault is seeded (BOM.md), over the base file | Obsidian overrides; the example makes obsidian-git commit without pushing |
 | `BOM.md` | read by an agent after the base `BOM.md` | the pack's own facts: extra tools, links, overlays, secret names |
 | `pack.sh` (optional) | run last, gets `--dry-run` | anything the layout cannot express |
+| `tests/example_tool_test.py` | stays in the pack repo, never linked | example test of the credential launcher in `shell/example.zsh`; replace or delete it with the other examples |
 
 `pack.sh` runs with `BOOTSTRAP_DIR`, `PACK_DIR`, `PACK_NAME` and `PACK_ORDER` set.
 
@@ -52,7 +53,7 @@ Every later `dt setup` re-installs the registered shared drop-ins and reports pr
 - It never prints a secret value.
   Keep values outside the pack; existing file-backed readers use `~/.config/secrets/work.env` or `~/.config/secrets/personal.env`, mode 600.
   Existing value lines stay intact; onboarding reports misplaced names for the owner to reconcile privately, verify, then remove from the old file by hand.
-  Consumers load only named variables via `~/dotfiles/skills/shared/credential_exec.py`, as in `shell/example.zsh`; never source either file into a global shell.
+  Consumers load only named variables via `~/dotfiles/lib/credential_exec.py`, as in `shell/example.zsh`; never source either file into a global shell.
   There is no fallback between sources.
 - Keep the pack's own repo private.
   Names of services, hosts and accounts belong here and never in `~/dotfiles`.

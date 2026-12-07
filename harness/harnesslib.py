@@ -35,7 +35,7 @@ ADAPTERS = REPO / "skills/hooks/adapters"
 GATE_MARK = "merge-gate"
 WORKTREE_GUARD = REPO / "skills/hooks/worktree-guard.py"
 GUARD_MARK = "worktree-guard"
-EDIT_CHECK = REPO / "skills/hooks/edit_check.py"
+EDIT_CHECK = REPO / "lib/tools/edit_check.py"  # link-ok: base package owns the repository tooling
 LINT_MARK = "edit_check"
 UNATTENDED = REPO / "skills/hooks/unattended-prompt.py"
 UNATTENDED_MARK = "unattended-prompt"
@@ -453,7 +453,7 @@ def merge_av(data: dict[str, Any], hook: str, events: list[str]) -> str | None:
 
 
 class Guard:
-    """The one cc-safety-net install (utils/lib/common.sh guard_install) every agent's safety part points at."""
+    """The one cc-safety-net install (lib/shell/common.sh guard_install) every agent's safety part points at."""
 
     def __init__(self, binary: Path, package: Path):
         self.binary = binary  # the PATH entry, so a node upgrade that moves it shows as drift

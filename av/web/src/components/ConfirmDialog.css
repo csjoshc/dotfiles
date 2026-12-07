@@ -1,0 +1,154 @@
+/* The Cancel and Merge dialogs. The library draws them in the page's top layer, above the header by
+   the header's own rule; what is here is the dialog's box and what it holds. Its buttons and its line
+   of status are the shell's controls (.av-button, .av-status), and colours, spacing and type come
+   from the shell's variables. */
+
+/* The board behind is dimmed, and takes no press. */
+.confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  background: color-mix(in srgb, var(--bg-sunk) 70%, transparent);
+  /* The ground's own colour barely shows over Night's dark board: what lies under is darkened too,
+     the drawer as much as the board. */
+  backdrop-filter: brightness(0.6);
+}
+/* One box in the middle of the window, never wider or higher than it: a long list scrolls inside. */
+.confirm {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: min(32rem, calc(100vw - 2 * var(--space-4)));
+  max-height: calc(100dvh - 2 * var(--space-4));
+  padding: var(--space-4);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-3);
+  background: var(--bg-raised);
+  color: var(--fg);
+  font-size: var(--type-body);
+  line-height: var(--line-body);
+  overflow-wrap: anywhere;
+}
+.confirm:focus {
+  outline: none; /* the box only takes the focus on its way to the button inside */
+}
+.confirm :is(h2, p, ul, dl) {
+  margin: 0;
+}
+.confirm-title {
+  font-size: var(--type-title);
+  line-height: var(--line-tight);
+}
+.confirm-task,
+.confirm-note,
+.confirm-facts dt {
+  color: var(--fg-soft);
+  font-size: calc(1em * var(--quiet-scale, 1));
+  font-weight: var(--quiet-weight, inherit);
+}
+/* What a cancel will do: one short sentence a line. */
+.confirm-effects {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-left: var(--space-4);
+}
+/* The pull request: each fact's name beside what it says. */
+.confirm-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-3);
+}
+.confirm-facts dd {
+  margin: 0;
+  min-width: 0;
+}
+/* What a merge came to: a few lines, a step left undone said as a warning, and the server's whole
+   answer behind Details. */
+.confirm-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-left: var(--space-4);
+}
+.confirm-summary li[data-warns] {
+  list-style: none;
+  margin-left: calc(-1 * var(--space-4));
+  padding: var(--space-1) var(--space-2);
+  border-left: 3px solid var(--warn);
+  border-radius: var(--radius-1);
+  background: color-mix(in srgb, var(--warn) 10%, var(--bg-raised));
+}
+.confirm-warn {
+  font-weight: 600;
+}
+.confirm-details > summary {
+  min-height: 1.5rem;
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+  cursor: pointer;
+}
+.confirm-details > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.confirm-details > .confirm-said {
+  margin-top: var(--space-2);
+  white-space: pre-wrap;
+}
+/* The buttons: the choice that runs nothing first, the confirm at the row's end. */
+.confirm-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.confirm .av-button {
+  flex: 0 1 auto;
+  height: auto;
+  min-height: calc(var(--space-6) + var(--space-1));
+  padding-block: var(--space-1);
+  line-height: var(--line-tight);
+  white-space: normal;
+}
+/* The confirm is filled: in the primary colour, and a cancel, which a second press does not undo,
+   in the destructive one. */
+.confirm .av-button[data-variant="primary"] {
+  border-color: var(--btn-primary, var(--btn));
+  background: var(--btn-primary, var(--btn));
+  color: var(--on-btn);
+}
+.confirm .av-button[data-variant="danger"] {
+  border-color: var(--btn-danger, var(--err));
+  background: var(--btn-danger, var(--err));
+  color: var(--bg);
+}
+/* Held for the moment the dialog takes to read: the same fill, fainter, and no press yet. */
+.confirm .av-button[data-held] {
+  opacity: 0.55;
+  cursor: wait;
+}
+/* Off for a reason that stays: still a stop of the keyboard, with its reason on the line above.
+   Not dimmed: it is read. */
+.confirm .av-button[aria-disabled="true"]:not([data-held]) {
+  border-style: dashed;
+  border-color: var(--line-strong);
+  background: none;
+  color: var(--fg-soft);
+  cursor: not-allowed;
+  filter: none;
+}
+
+/* A phone's width: every press is a finger's size. */
+@media (max-width: 37.5rem) {
+  .confirm .av-button {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+}

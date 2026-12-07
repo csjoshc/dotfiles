@@ -24,7 +24,7 @@ class ClaudeHookFixture(support.ClaudeInputFixture):
     def launch_options(self, config):
         binary = Path(self.env['HOME']) / '.local/bin/bootstrap-notify'
         binary.parent.mkdir(parents=True)
-        binary.symlink_to(support.ROOT / 'wsl/notify.sh')
+        binary.symlink_to(support.ROOT / 'bin' / 'notify-tmux.sh')
         settings = config / 'settings.json'
         initial = self.initial_settings()
         settings.write_text(json.dumps(initial) + '\n')

@@ -88,3 +88,10 @@ skillshare sync
 Claude Desktop gets its copy the same way, with `--target claude --skills-mode copy`; rerun `skillshare sync` when the shared skills tree changes.
 Do not create a whole-store `.skills` symlink: it hides native entries and cannot be reported as a conflict.
 Windows is unverified; the same commands apply once skillshare reads the checkout's `config/skillshare.yaml` ([sync/SKILLS.md](../sync/SKILLS.md)).
+
+## Repairing a link
+
+A tool that recreates its own installed name proves the link is its before replacing it: resolve the destination and accept it only when the nearest `.git` above it is this checkout or one of its worktrees, so a nested clone stays foreign.
+A real file or a link into another checkout is reported and left alone, with the command that would replace it named for the user.
+Replace by writing a temporary link and renaming it over the old one, so a failed repair never leaves the name missing.
+Only the primary checkout repairs the installed name; a linked worktree is a normal edit loop and must not claim it.

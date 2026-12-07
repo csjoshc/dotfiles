@@ -1,7 +1,7 @@
-"""The installer's --installed contract, which bootstrap and dt both trust, and how bootstrap.sh uses it."""
-import hashlib
+"""The installer's --installed and --check contract, which bootstrap and dt both trust, and how
+bootstrap.sh uses it."""
+import datetime
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -12,12 +12,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "freebuff/build-herdr.sh"
 DRY_LINE = "[dry-run] build Freebuff with the Herdr reporter"
-
-
-def release() -> str:
-    match = re.search(r"^RELEASE=(\S+)$", SCRIPT.read_text(), re.M)
-    assert match
-    return match[1]
+RELEASE = freebuff_stub.RELEASE
 
 
 def stub(path: Path, body: str) -> None:
@@ -37,9 +32,13 @@ def installed(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["bash", str(SCRIPT), "--installed"], env=env, capture_output=True, text=True, timeout=60)
 
 
+def check(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["bash", str(SCRIPT), "--check"], env=env, capture_output=True, text=True, timeout=60)
+
+
 def stamp(home: Path, target: str, digest: str | None = None) -> None:
     digest = digest or freebuff_stub.patches_digest()
-    (home / ".config/manicode/freebuff-herdr.stamp").write_text(f"{release()} {target} {digest}\n")
+    (home / ".config/manicode/freebuff-herdr.stamp").write_text(f"{RELEASE} {target} {digest}\n")
 
 
 def test_installed_requires_binary_metadata_and_stamp(tmp_path):
@@ -55,7 +54,7 @@ def test_installed_requires_binary_metadata_and_stamp(tmp_path):
     assert installed(env).returncode == 1
 
     (config / "freebuff-metadata.json").write_text(
-        f'{{\n  "version": "{release()}",\n  "target": "linux-x64"\n}}\n'
+        f'{{\n  "version": "{RELEASE}",\n  "target": "linux-x64"\n}}\n'
     )
     assert installed(env).returncode == 1
 
@@ -69,6 +68,34 @@ def test_installed_requires_binary_metadata_and_stamp(tmp_path):
     assert installed(env).returncode == 1
 
 
+def test_a_release_is_taken_only_once_it_has_been_out_a_week(tmp_path):
+    # A release pulled or fixed inside its first week never reaches the build, and --installed stays
+    # network-free, so only dt's --check looks upstream.
+    env = host(tmp_path, "Linux", "x86_64")
+    config = tmp_path / ".config/manicode"
+    config.mkdir(parents=True)
+    stub(config / "freebuff", "# report-agent 7501;\nexit 0")
+    (config / "freebuff-metadata.json").write_text(
+        f'{{\n  "version": "{RELEASE}",\n  "target": "linux-x64"\n}}\n'
+    )
+    stamp(tmp_path, "linux-x64")
+    assert installed(env).returncode == 0
+
+    def upstream(days: int) -> None:
+        when = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)
+        stub(tmp_path / "bin/npm", "cat <<'JSON'\n"
+             f'{{"created": "{when.isoformat()}", "modified": "{when.isoformat()}",'
+             f' "0.0.1": "{when.isoformat()}", "1.0.0": "{when.isoformat()}"}}\nJSON')
+
+    upstream(2)
+    assert check(env).returncode == 0
+
+    upstream(9)
+    result = check(env)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "stale" in result.stdout and "1.0.0" in result.stdout
+
+
 @pytest.mark.parametrize(("system", "machine", "target", "other"), [
     ("Linux", "x86_64", "linux-x64", "darwin-x64"),
     ("Linux", "aarch64", "linux-arm64", "darwin-arm64"),
@@ -79,11 +106,11 @@ def test_a_host_accepts_only_the_build_for_its_own_target(tmp_path, system, mach
     env = host(tmp_path, system, machine)
     config = tmp_path / ".config/manicode"
     stub(config / "freebuff", "# report-agent 7501;\nexit 0")
-    (config / "freebuff-metadata.json").write_text(f'{{\n  "version": "{release()}",\n  "target": "{target}"\n}}\n')
-
+    (config / "freebuff-metadata.json").write_text(f'{{\n  "version": "{RELEASE}",\n  "target": "{target}"\n}}\n')
+#
     stamp(tmp_path, other)
     assert installed(env).returncode == 1
-
+#
     stamp(tmp_path, target)
     result = installed(env)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -93,10 +120,8 @@ def test_a_build_made_before_a_patch_was_added_is_not_installed(tmp_path):
     env = host(tmp_path, "Darwin", "arm64")
     config = tmp_path / ".config/manicode"
     stub(config / "freebuff", "# report-agent 7501;\nexit 0")
-    (config / "freebuff-metadata.json").write_text(f'{{\n  "version": "{release()}",\n  "target": "darwin-arm64"\n}}\n')
-    reporters = hashlib.sha256((REPO / "freebuff/patches/herdr-agent-state.patch").read_bytes()).hexdigest()
-
-    stamp(tmp_path, "darwin-arm64", reporters)
+    (config / "freebuff-metadata.json").write_text(f'{{\n  "version": "{RELEASE}",\n  "target": "darwin-arm64"\n}}\n')
+    stamp(tmp_path, "darwin-arm64", "0" * 64)
     assert installed(env).returncode == 1
 
 
@@ -110,9 +135,12 @@ def test_a_mac_without_bun_is_sent_to_the_brewfile_and_downloads_nothing(tmp_pat
     # No Homebrew bin on PATH, so no bun is found; npm, curl and git are stubs, so nothing reaches the network.
     env = host(tmp_path, "Darwin", "arm64", path="/usr/bin:/bin")
     (tmp_path / "bin/python3").symlink_to(sys.executable)
+    (tmp_path / ".config/manicode").mkdir(parents=True)
+    stamp(tmp_path, "darwin-arm64")
     stub(tmp_path / "bin/npm", "exit 0")
     stub(tmp_path / "bin/curl", f"touch '{tmp_path}/downloaded'")
     stub(tmp_path / "bin/git", "exit 1")
+    # boundary reason: verify the installer refuses before trying a download
     result = subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=60)
     assert result.returncode == 1, result.stdout + result.stderr
     assert "bun is missing" in result.stderr and "Brewfile" in result.stderr, result.stderr
@@ -124,3 +152,4 @@ def test_bootstrap_builds_only_when_the_reporter_is_missing(sandbox):
     assert DRY_LINE not in sandbox.run(home, "--dry-run")
     (home / ".config/manicode/freebuff-herdr.stamp").unlink()
     assert DRY_LINE in sandbox.run(home, "--dry-run")
+

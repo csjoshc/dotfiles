@@ -1,10 +1,13 @@
+"""side-pane.sh through its fake CLIs: which terminal wins, what is typed, and what refuses.
+
+Four classes, one seam each: WezTerm, tmux, Rex and a Mac shell with no terminal to split.
+side_pane_backend_test.py covers what side_pane.py decides before a CLI is called.
+"""
+
 import subprocess
 import tempfile
-import time
 import unittest
 from pathlib import Path
-
-import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "skills/shared/scripts/side-pane.sh"
@@ -33,14 +36,11 @@ class SidePaneWezTermTests(unittest.TestCase):
                     "CALLS": str(self.calls), "HOME": str(self.root)}
 
     def launch(self, mode):
-        start = time.monotonic()
-        result = subprocess.run(["bash", str(SCRIPT), mode, "echo hi"], cwd=self.root, env=self.env,
-                                capture_output=True, text=True, timeout=10)
-        return result, time.monotonic() - start
+        return subprocess.run(["bash", str(SCRIPT), mode, "echo hi"], cwd=self.root, env=self.env,
+                              capture_output=True, text=True, timeout=10)
 
     def test_focus_returns_before_the_staged_pane_is_typed_into(self):
-        # red-first: exempt preservation; only the shared fake changed
-        result, _ = self.launch("stage")
+        result = self.launch("stage")
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.calls.read_text().split()
         self.assertLess(calls.index("activate-pane"), calls.index("get-text"), calls)
@@ -48,25 +48,20 @@ class SidePaneWezTermTests(unittest.TestCase):
 
     def test_a_drawn_prompt_ends_the_wait_at_once(self):
         # One poll means the wait ended on the prompt; a clock bound here flaked under load.
-        result, _ = self.launch("stage")
+        result = self.launch("stage")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls.read_text().split().count("get-text"), 1)
 
-    @pytest.mark.slow
-    def test_a_drawn_prompt_returns_before_the_give_up(self):
-        _, elapsed = self.launch("stage")
-        self.assertLess(elapsed, 3.0)
-
     def test_a_wezterm_exe_alone_does_not_count_as_a_cli(self):
-        # red-first: exempt preservation; pins the WSL fallback in docs/windows/verification-results.md,
-        # so adding wezterm.exe to the branch turns this into a failed split.
+        # Pins the WSL fallback in docs/windows/verification-results.md: adding wezterm.exe to the
+        # branch would turn this into a failed split, not a printed command.
         (self.root / "wezterm").unlink()
         (self.root / "wezterm.exe").write_text(FAKE_WEZTERM)
         (self.root / "wezterm.exe").chmod(0o755)
         # A WSL shell reports Linux; on a Mac host the clipboard fallback would run the real pbcopy.
         (self.root / "uname").write_text("#!/bin/sh\necho Linux\n")
         (self.root / "uname").chmod(0o755)
-        result, _ = self.launch("stage")
+        result = self.launch("stage")
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("no supported terminal", result.stderr)
         self.assertIn("echo hi", result.stderr)
@@ -115,12 +110,12 @@ class SidePaneTmuxTests(unittest.TestCase):
         self.assertIn("send-keys -t 42 -l { echo a || echo b; } && echo c",
                       self.calls.read_text())
 
-    def stage_merge(self, state, behind_by="0", merge="gh pr merge 12 --squash --body-file b"):
-        # gh pr view answers the PR's state, base and head; gh api the compare of head against base.
+    def stage_merge(self, state, behind_by="0", merge="gh pr merge 12 --body-file b"):
+        # gh pr view answers the PR's state, base repo, base and head; gh api the compare of head against base.
         gh = self.root / "gh"
         gh.write_text("#!/bin/bash\necho \"$*\" >> \"$CALLS\"\ncase $* in\n"
-                      f"  api*) echo '{behind_by}' ;;\n  *'--jq .mergeable') echo {state} ;;\n"
-                      f"  *) echo 'csjoshc/dotfiles main {'f' * 40}' ;;\nesac\n")
+                      f"  api*) echo '{behind_by}' ;;\n"
+                      f"  *) echo '{state} csjoshc/dotfiles main {'f' * 40}' ;;\nesac\n")
         gh.chmod(0o755)
         self.env["SIDE_PANE_MERGEABLE_WAIT"] = "0"
         return self.stage(merge)
@@ -129,9 +124,12 @@ class SidePaneTmuxTests(unittest.TestCase):
         result = self.stage_merge("MERGEABLE")
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = self.calls.read_text()
-        self.assertIn("pr view 12 --json mergeable", calls)
+        self.assertEqual(calls.count("pr view"), 1, calls)
+        self.assertIn("pr view 12 --json mergeable,url,baseRefName,headRefOid", calls)
         self.assertIn(f"api repos/csjoshc/dotfiles/compare/main...{'f' * 40}", calls)
-        self.assertIn("send-keys -t 42 -l gh pr merge 12", calls)
+        # A staged `gh pr merge` becomes the shared managed merge, so its lock and re-check run.
+        self.assertIn("send-keys -t 42 -l python3 ", calls)
+        self.assertIn("managed_merge.py merge 12", calls)
 
     def test_a_merge_behind_its_base_is_not_staged(self):
         # GitHub can merge it cleanly, but the merged main is one the branch's tests never ran on.
@@ -142,9 +140,10 @@ class SidePaneTmuxTests(unittest.TestCase):
         self.assertNotIn("split-window", self.calls.read_text())
 
     def test_the_base_is_read_from_the_repo_the_merge_names(self):
-        result = self.stage_merge("MERGEABLE", merge="gh pr merge -R csjoshc/dotfiles 12 --squash")
+        result = self.stage_merge("MERGEABLE", merge="gh pr merge -R csjoshc/dotfiles 12")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("pr view -R csjoshc/dotfiles 12 --json url,baseRefName,headRefOid", self.calls.read_text())
+        self.assertIn("pr view -R csjoshc/dotfiles 12 --json mergeable,url,baseRefName,headRefOid",
+                      self.calls.read_text())
 
     def test_an_unanswered_compare_is_never_staged(self):
         result = self.stage_merge("MERGEABLE", behind_by="")
@@ -175,25 +174,24 @@ REX_ORIGIN = "block:01a1cd2a-0000-7000-8000-000000000002"
 REX_NEW = "block:01a1cd2a-d6ae-792f-8ea2-a7b1d15b1467"
 
 # A fake rex CLI: logs each call with its arguments split by \x1f, so a test sees the exact argv.
-# The split reply names the anchor before the new block, as the real one does, and the first
-# capture shows only the login(1) line a Rex shell prints before its prompt.
+# The split reply names the anchor before the new block, as the real one does.
 FAKE_REX = f"""#!/bin/bash
 (IFS=$'\\x1f'; echo "$*") >> "$CALLS"
 case $1 in
-  split)
-    [ -z "${{REX_SPLIT_FAILS:-}}" ] || {{ echo 'Error: block target not found' >&2; exit 3; }}
-    echo "${{REX_REPLY:-{{ \\"anchor_id\\": \\"{REX_ORIGIN}\\", \\"block_ids\\": [
-      \\"{REX_NEW}\\" ], \\"revision\\": 2 }}}}" ;;
-  capture)
-    echo 'Last login: Wed Nov 11 17:44:05 on ttys012'
-    if [ -e "$CALLS.polled" ]; then echo '$ '; fi
-    touch "$CALLS.polled" ;;
-  block) echo "Error: block target \\"$5\\" not found" >&2; exit 3 ;;
+  split) echo '{{ "anchor_id": "{REX_ORIGIN}", "block_ids": [ "{REX_NEW}" ], "revision": 2 }}' ;;
+  block)
+    if [ "$2" = inspect ] && [ "$3" = "{REX_ORIGIN}" ]; then
+      echo '{{ "session_id": "{REX_SESSION}", "block": {{ "block_id": "{REX_ORIGIN}" }} }}'; exit 0
+    fi
+    echo "Error: block target \\"$5\\" not found" >&2; exit 3 ;;
 esac
 """
 
 
 class SidePaneRexTests(unittest.TestCase):
+    """The shell's Rex branch: routing, and that a close passes only an id. side_pane.py's rex()
+    argv and reply handling are covered in process by side_pane_backend_test.py."""
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -223,19 +221,7 @@ class SidePaneRexTests(unittest.TestCase):
         result = self.launch("run", "echo hi")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, f"side-pane: Rex pane {REX_NEW} (run)\n")
-        self.assertEqual(self.argvs(), [[
-            "split", "-s", REX_SESSION, "-b", REX_ORIGIN, "--split=right", "--ratio", "50", "--focus=false",
-            "--cwd", str(self.root), "--json", "--", "/bin/sh", "-lc", "echo hi; exec /bin/sh"]])
-
-    def test_stage_types_one_argument_after_the_prompt_and_presses_nothing(self):
-        result = self.launch("stage", "-n x", "echo 'a  b'")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, f"side-pane: Rex pane {REX_NEW} (stage)\n")
-        split, *polls, send = self.argvs()
-        self.assertEqual(split[-4:], ["--focus=false", "--cwd", str(self.root), "--json"])
-        # Two polls: the login line alone did not count as a prompt.
-        self.assertEqual(polls, [["capture", "-s", REX_SESSION, "-b", REX_NEW, "--trim"]] * 2)
-        self.assertEqual(send, ["send", "-s", REX_SESSION, "-b", REX_NEW, "--", "-n x && echo 'a  b'"])
+        self.assertEqual([argv[0] for argv in self.argvs()], ["split"])
 
     def test_close_closes_the_block_and_a_missing_one_is_quiet(self):
         # The fake answers every close as the real CLI answers a block that is gone: an error, exit 3.
@@ -250,23 +236,6 @@ class SidePaneRexTests(unittest.TestCase):
                 result = self.launch("close", pane)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
                 self.assertEqual(self.argvs(), [])
-
-    def test_a_failed_split_prints_the_command_and_exits_1(self):
-        self.env["REX_SPLIT_FAILS"] = "1"
-        for mode in ("run", "stage"):
-            with self.subTest(mode=mode):
-                result = self.launch(mode, "echo hi")
-                self.assertEqual((result.returncode, result.stdout), (1, ""))
-                self.assertIn("block target not found", result.stderr)
-                self.assertIn("rex split failed; run this yourself:\n  echo hi\n", result.stderr)
-                self.assertEqual({argv[0] for argv in self.argvs()}, {"split"})
-
-    def test_the_anchor_block_is_never_taken_for_the_new_pane(self):
-        self.env["REX_REPLY"] = f'{{"anchor_id": "{REX_ORIGIN}", "block_ids": []}}'
-        result = self.launch("stage", "echo hi")
-        self.assertEqual((result.returncode, result.stdout), (1, ""))
-        self.assertIn("no block id", result.stderr)
-        self.assertEqual([argv[0] for argv in self.argvs()], ["split"])
 
     def test_tmux_inside_a_rex_pane_gets_the_tmux_pane(self):
         self.fake("tmux", FAKE_TMUX)
@@ -286,6 +255,33 @@ class SidePaneRexTests(unittest.TestCase):
         self.assertEqual(result.stdout, f"side-pane: Rex pane {REX_NEW} (run)\n")
         self.launch("close", REX_NEW)
         self.assertEqual([argv[0] for argv in self.argvs()], ["split", "block"])
+
+    def test_a_harness_shell_that_kept_only_the_block_still_opens_and_closes(self):
+        # A harness shell can lose REX_SESSION; rex resolves it from the block id, so no -s goes.
+        del self.env["REX_SESSION"]
+        result = self.launch("run", "echo hi")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        argvs = self.argvs()
+        self.assertEqual(argvs[0][:3], ["block", "inspect", REX_ORIGIN])
+        self.assertEqual(argvs[1][:3], ["split", "-b", REX_ORIGIN])
+        self.launch("close", REX_NEW)
+        self.assertEqual(self.argvs()[2], ["block", "close", REX_NEW])
+
+    def test_a_dead_block_falls_back_to_the_focused_one(self):
+        # The id a launcher exported can name a pane that is gone; rex then has no such anchor.
+        del self.env["REX_SESSION"]
+        self.env["REX_BLOCK"] = "block:01a1cd2a-0000-7000-8000-00000000dead"
+        result = self.launch("run", "echo hi")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.argvs()[1][:2], ["split", "--split=right"])
+
+    def test_a_launcher_that_kept_only_term_program_splits_the_focused_block(self):
+        # bin/agent-notify.sh makes the same allowance when REX_BLOCK is dropped.
+        del self.env["REX_SESSION"], self.env["REX_BLOCK"]
+        self.env["TERM_PROGRAM"] = "rex"
+        result = self.launch("run", "echo hi")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.argvs()[0][:2], ["split", "--split=right"])
 
 
 class SidePaneNoTerminalTests(unittest.TestCase):
@@ -317,7 +313,7 @@ class SidePaneNoTerminalTests(unittest.TestCase):
         self.assertFalse(self.calls.exists(), "no app was asked to open anything")
 
     def test_stage_copies_the_command_for_pasting(self):
-        # red-first: exempt preservation; the clipboard fallback stays when the Terminal.app one goes
+        # The clipboard fallback stays when the Terminal.app split path goes: there is no pane at all.
         result = self.launch("stage")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("copied to clipboard", result.stdout)

@@ -16,8 +16,13 @@ import os
 import re
 import secrets
 import socket
+import subprocess
+from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
+from typing import Any
+
+from avlib import atomic
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 7530
@@ -81,27 +86,44 @@ def state_dir() -> Path:
     return state
 
 
-def token() -> str:
-    path = state_dir() / "token"
-    try:
-        return path.read_text().strip()
-    except FileNotFoundError:
-        pass
-    value = secrets.token_hex(32)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(value + "\n")
+# Every secret here (the API token, the page-link key): 32 random bytes, as hex.
+_TOKEN = re.compile(r"[0-9a-f]{64}")
+
+
+def _secret(name: str) -> str:
+    """The secret `name` is kept as: created under the state directory at 0o600 on its first ask. A
+    file that holds no secret (an empty one a crash left, say) counts as none and is made again: an
+    empty key would admit `Bearer ` and sign with a key anyone can compute."""
+    path = state_dir() / name
+    value = atomic.create(path, lambda: secrets.token_hex(32) + "\n", lambda held: bool(_TOKEN.fullmatch(held)))
+    if not value:
+        raise RuntimeError(f"av: no secret in {path}")
     return value
+
+
+def token() -> str:
+    """The API's bearer token, which signs no page link."""
+    return _secret("token")
+
+
+def link_key() -> str:
+    """The secret page links are signed with, beside the token: it answers no bearer."""
+    return _secret("link-key")
 
 
 def check_bearer(header: str | None) -> bool:
     if not header or not header.startswith("Bearer "):
         return False
-    return hmac.compare_digest(header[7:].strip(), token())
+    key = token()
+    # As bytes: compare_digest raises on text that is not ASCII, and a header can hold any.
+    return bool(key) and hmac.compare_digest(header[7:].strip().encode(), key.encode())
 
 
 def _sig(page_id: str) -> str:
-    return hmac.new(token().encode(), page_id.encode(), hashlib.sha256).hexdigest()[:24]
+    key = link_key()
+    if not key:  # an empty key signs with one anyone can compute
+        raise RuntimeError(f"av: no page-link key in {state_dir() / 'link-key'}")
+    return hmac.new(key.encode(), page_id.encode(), hashlib.sha256).hexdigest()[:24]
 
 
 def sign(page_id: str) -> str:
@@ -112,7 +134,7 @@ def verify(signed: str) -> str | None:
     page_id, _, sig = signed.rpartition(".")
     if not page_id or not sig:
         return None
-    return page_id if hmac.compare_digest(sig, _sig(page_id)) else None
+    return page_id if hmac.compare_digest(sig.encode(), _sig(page_id).encode()) else None
 
 
 def scrub_session_env(env: dict[str, str]) -> dict[str, str]:
@@ -132,3 +154,33 @@ def pid_alive(pid: int) -> bool:
 def page_ids_path() -> Path:
     """page id -> subject file, so a signed id resolves to its file across restarts."""
     return state_dir() / "pages.json"
+
+
+def run(argv: list[str], timeout: float, cwd: Path | None = None) -> tuple[int, str]:
+    """Run one call: its exit status, and its stdout on success, else its stderr or stdout. The one
+    process helper a module that is not runs, act or terminal goes through (`pickup` is the first);
+    it takes no input, and bytes that are not text are replaced, never raised."""
+    out = subprocess.run(argv, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
+    printed = out.stdout if out.returncode == 0 else out.stderr or out.stdout
+    return out.returncode, printed.decode(errors="replace")
+
+
+@dataclass(frozen=True)
+class Refusal:
+    """Why nothing was done: the one refusal every module answers with, where runs, terminal and acp
+    each defined a look-alike of their own. acp's is a subclass of this, adding `gone`."""
+
+    said: str
+
+
+class Refused(ValueError):
+    """A request refused on purpose, raised with the sentence the user is told. Every listener answers
+    it the same way: a 4xx {"done": false, "said": the sentence}, `status` choosing which 4xx and
+    `extra` the body's further fields. Any other exception, a ValueError included, is av's own and
+    answers the shared 500: a bug can no longer pose as a refusal, so a refusal may still be raised
+    as the ValueError every caller it passed expected."""
+
+    def __init__(self, said: str, status: int = 400, **extra: Any) -> None:
+        super().__init__(said)
+        self.status = status
+        self.extra = extra

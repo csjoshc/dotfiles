@@ -1,8 +1,8 @@
-"""The private MCP master: utils/lib/mcp_seed.py in-process, then two bootstrap.sh runs for its wiring.
+"""The private MCP master, in-process, then two bootstrap.sh runs for its wiring.
 
 In the sandbox copy, mcp_sync.py is a stub that records its argv, and conftest.py's skillshare stub
 records what utils/lib/skills.sh asks of it. Nothing real is touched.
-"""
+The module under test is lib/shell/mcp_seed.py."""  # link-ok: base package owns the shared shell library
 
 import importlib.util
 import json
@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-SPEC = importlib.util.spec_from_file_location("mcp_seed", REPO / "utils/lib/mcp_seed.py")
+SPEC = importlib.util.spec_from_file_location("mcp_seed", REPO / "lib/shell/mcp_seed.py")
 assert SPEC is not None and SPEC.loader is not None
 mcp_seed = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(mcp_seed)
@@ -70,6 +70,7 @@ def test_a_dry_run_previews_the_starter_and_writes_nothing(tmp_path, template):
     assert not (tmp_path / "home").exists()
 
 
+@pytest.mark.slow
 @pytest.mark.pure
 def test_the_starter_keeps_the_examples_disabled_and_serves_nothing(tmp_path, template):
     master = tmp_path / ".secrets/mcp.json"
@@ -78,6 +79,7 @@ def test_the_starter_keeps_the_examples_disabled_and_serves_nothing(tmp_path, te
     assert starter(master) == STARTER
 
 
+@pytest.mark.slow
 @pytest.mark.pure
 def test_the_starter_and_its_directory_are_private(tmp_path, template):
     master = tmp_path / ".secrets/mcp.json"
@@ -85,6 +87,7 @@ def test_the_starter_and_its_directory_are_private(tmp_path, template):
     assert (mode(master.parent), mode(master)) == ("0o700", "0o600")
 
 
+@pytest.mark.slow
 @pytest.mark.pure
 def test_an_existing_config_keeps_its_bytes_and_mode(tmp_path, template):
     master = tmp_path / ".secrets/mcp.json"
@@ -96,6 +99,7 @@ def test_an_existing_config_keeps_its_bytes_and_mode(tmp_path, template):
     assert (master.read_text(), mode(master)) == (body, "0o640")
 
 
+@pytest.mark.slow
 @pytest.mark.pure
 def test_a_dangling_config_link_is_kept_and_reported(tmp_path, template, capsys):
     # main() is what bootstrap.sh runs; its exit status is what marks the run incomplete.
@@ -117,6 +121,7 @@ def skillshare_calls(home: Path) -> list[str]:
     return (home / "skillshare-calls").read_text().splitlines()
 
 
+@pytest.mark.slow
 def test_a_run_seeds_the_master_from_the_template_and_installs_skills(sandbox):
     stub_sync(sandbox)
     home = sandbox.home("fresh")
@@ -131,6 +136,7 @@ def test_a_run_seeds_the_master_from_the_template_and_installs_skills(sandbox):
     assert not (home / "mcp-call").exists()
 
 
+@pytest.mark.slow
 def test_a_dry_run_previews_the_master_and_the_skill_sync(sandbox):
     stub_sync(sandbox)
     home = sandbox.home("dry")
@@ -141,6 +147,7 @@ def test_a_dry_run_previews_the_master_and_the_skill_sync(sandbox):
     assert not (home / "mcp-call").exists()
 
 
+@pytest.mark.slow
 def test_a_dangling_master_link_marks_the_run_incomplete(sandbox):
     stub_sync(sandbox)
     home = sandbox.home("dangling")

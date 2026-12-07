@@ -1,0 +1,79 @@
+"""routes/shell.py, the passkey window: a challenge answered only under localhost, once, by its own
+script, and the passkey a board registers through it. In-process servers, no subprocess."""
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+# This file names the webauthn fixtures itself: run alone (not in a batch whose earlier files put
+# the path here), importing make_fixtures first would fail before server_support gets its turn.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fixtures" / "webauthn"))
+import make_fixtures
+from avlib import board, core, passkey
+from opened import open_page
+from server_doubles_support import Gh, board_page
+from server_support import own_host, page, send, window
+
+pytestmark = pytest.mark.pure
+
+
+def _hub_and_repo(tmp_path) -> tuple[str, str]:
+    """The one board's signed id and the key a post on it names its repo by."""
+    path = board.hub_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("<html><body><p>The one board.</p></body></html>")
+    return open_page(path), open_page(board_page(tmp_path / "proj")).partition(".")[0]
+
+
+def test_the_passkey_window_answers_under_localhost_alone(servers, tmp_path, monkeypatch):
+    Gh(monkeypatch)
+    signed, repo = _hub_and_repo(tmp_path)
+    ticket = json.loads(page("POST", f"/p/{signed}/pull", {"repo": repo, "bead": "p-1"}, own_host(signed))[2])[
+        "passkey"
+    ]["ticket"]
+    status, content_type, body = window("GET", ticket)
+    assert (status, content_type) == (200, "text/html; charset=utf-8")
+    # It says which merge a touch confirms, and carries the options its script asks the browser with.
+    assert b"Merge pull request #7 of o/r at 5f2c1e0" in body and ticket.encode() in body
+    # Only its own script posts the answer.
+    for header in (
+        {"Origin": f"http://{own_host(signed)}"},
+        {"Sec-Fetch-Site": "cross-site"},
+        {"Content-Type": "text/plain"},
+    ):
+        assert window("POST", ticket, {"id": "x"}, header)[0] == 403
+    # The same routes under another host, and other routes under localhost, answer nothing.
+    assert send(core.page_port(), "GET", f"/passkey/{ticket}", own_host(signed), {})[0] == 403
+    assert send(core.page_port(), "GET", f"/p/{signed}/", f"localhost:{core.page_port()}", {})[0] == 404
+    assert window("GET", "nope")[0] == 404
+    # One answer per challenge; once answered, its page is gone.
+    assert window("POST", ticket, {"id": "x"})[0] == 200
+    assert window("POST", ticket, {"id": "y"})[0] == 400 and window("GET", ticket)[0] == 404
+
+
+def test_a_passkey_is_registered_from_the_window_for_the_panels_challenge(servers, tmp_path, monkeypatch):
+    Gh(monkeypatch)
+    passkey.store_path().unlink()
+    signed, repo = _hub_and_repo(tmp_path)
+    step = json.loads(page("POST", f"/p/{signed}/pull", {"repo": repo, "bead": "p-1"}, own_host(signed))[2])["passkey"]
+    assert step["registered"] is False and passkey.bound(step["register"]) == ("register", None)
+    answer = {"credential": make_fixtures.registration(step["register"], origin=passkey.origin()), "assertion": None}
+    assert window("POST", step["register"], answer)[0] == 200
+    status, _, body = page(
+        "POST", f"/p/{signed}/register", {"repo": repo, "ticket": step["register"]}, own_host(signed)
+    )
+    assert (status, json.loads(body)) == (200, {"done": True, "said": "Passkey registered."})
+    assert passkey.registered()
+    # A browser that cannot use a passkey here says so through the window, and the panel is told.
+    ticket = passkey.challenge("register")["publicKey"]["challenge"]
+    assert window("POST", ticket, {"error": "SecurityError: no"})[0] == 200
+    said = json.loads(page("POST", f"/p/{signed}/register", {"repo": repo, "ticket": ticket}, own_host(signed))[2])[
+        "said"
+    ]
+    assert said == "No passkey was registered: this browser cannot use a passkey here (SecurityError: no)."
+    # Registration is a board's: another page's shell is refused.
+    doc = tmp_path / "plan.md"
+    doc.write_text("# Plan\n")
+    assert page("POST", f"/p/{open_page(doc)}/register", {"ticket": ticket})[0] == 400

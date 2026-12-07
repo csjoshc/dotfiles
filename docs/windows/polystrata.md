@@ -38,3 +38,18 @@ The server listens on Windows loopback.
 `qwen-38-llama` controls the WSL llama.cpp alternative.
 Stop the active runtime before you start the other one.
 If startup fails, check the message and the log in the runtime folder.
+
+## qwen-40 (opt-in abliterated Qwen4)
+
+`qwen-40` is a separate endpoint and does not change `qwen-38`.
+
+1. Run `qwen-40 plan` in WSL to print the pinned repo, both shards and endpoint.
+2. Run `qwen-40 pull` to download and verify the 16.16 GB trunk shard and 11.52 GB n-gram shard straight into Windows local storage.
+3. Run `qwen-40 install` to install the pinned PolyStrata v0.2.20-poly.11 runtime and generate its config from `--custom-gguf`.
+4. Run `qwen-40 up`, then `qwen-40 status` and `curl http://127.0.0.1:8090/v1/models`.
+5. Run `qwen-40 stop` when you finish.
+
+The runtime, model shards and state live under `%LOCALAPPDATA%\local-llm\qwen40\`.
+The server aliases the model as `qwen-40`; clients must point at port 8090.
+The n-gram shard stays in host RAM and the engine streams experts that do not fit in VRAM.
+If startup fails, the engine message names the rejected file; stop and report it instead of switching engines silently.

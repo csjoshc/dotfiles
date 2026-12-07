@@ -102,6 +102,10 @@
    "flag": "--codex",
    "timeout": 30
   },
+  "lint": {
+   "matcher": "^apply_patch$",
+   "timeout": 15
+  },
   "reply": {
    "_why": "As claude.reply, whose max_words it uses.",
    "timeout": 5

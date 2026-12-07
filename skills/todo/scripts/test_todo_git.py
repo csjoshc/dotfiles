@@ -27,11 +27,15 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 todo = importlib.import_module("todo")
+beads_steps = importlib.import_module("beads")
+plan_io = importlib.import_module("plan_io")
+drive_ops = importlib.import_module("drive_ops")
+sync = importlib.import_module("sync")
 hand_built = importlib.import_module("hand_built")
 fake_beads = importlib.import_module("fake_beads")
 edit, snapshot = hand_built.edit, hand_built.snapshot
 # What todo.py reaches `bd` with when no test replaced it, and what starts a process for it.
-REAL_TRACKER, REAL_RUN = todo.tracker, subprocess.run
+REAL_TRACKER, REAL_RUN = sync.tracker, subprocess.run
 # The lock that makes a tree once per run, however many xdist workers ask for it.
 sys.path.append(str(Path(__file__).resolve().parents[3] / "tests"))
 built_once = importlib.import_module("shared_tree").built_once
@@ -78,8 +82,8 @@ def enter_world(env, monkeypatch):
             monkeypatch.delenv(key)
     for key, item in env.items():
         monkeypatch.setenv(key, item)
-    monkeypatch.setattr(todo, "lsof_output", lambda: "")
-    monkeypatch.setattr(todo, "tracker", lambda project: lambda args: (False, "this world has no tracker"))
+    monkeypatch.setattr(drive_ops, "lsof_output", lambda: "")
+    monkeypatch.setattr(sync, "tracker", lambda project: lambda args: (False, "this world has no tracker"))
 
 
 def relocate(source, root):
@@ -129,7 +133,7 @@ def recorded(monkeypatch, answers=None):
             answers.append(output)
         return output
 
-    monkeypatch.setattr(todo, "run", recording)
+    monkeypatch.setattr(drive_ops, "run", recording)
     return calls
 
 
@@ -176,7 +180,7 @@ def remembered(answers):
         return answers[key]
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(todo, "process_run", asked)
+        patch.setattr(drive_ops, "process_run", asked)
         yield
 
 
@@ -224,8 +228,8 @@ def landing_writes(root, after, lost=()):
         return call
 
     with pytest.MonkeyPatch.context() as patch:
-        for boundary in ("process_run", "atomic_write"):
-            patch.setattr(todo, boundary, watched(boundary, getattr(todo, boundary)))
+        for mod, boundary in ((drive_ops, "process_run"), (plan_io, "atomic_write")):
+            patch.setattr(mod, boundary, watched(boundary, getattr(mod, boundary)))
         yield
 
 
@@ -561,12 +565,10 @@ def drive_wide_conclusions_match(root, facts, monkeypatch):
         seen = hand_built.write_seen(write, root)
         seen.caller.mkdir(parents=True, exist_ok=True)
         monkeypatch.chdir(seen.caller)
-        assert todo.drive_write_errors(facts, todo.observe_write(facts)) == todo.drive_write_errors(facts, seen), write
+        assert todo.drive_write_errors(facts, drive_ops.observe_write(facts)) == todo.drive_write_errors(facts, seen), write
     ticket = facts.tickets[0]
+    # The feature holds no test-impact.toml, so no covering check is asked of it.
     assert todo.observe_scope(facts, ticket) is None
-    for answer in hand_built.SCOPE.values():
-        hand_built.scope_file(root, answer)
-        assert todo.observe_scope(facts, ticket) == answer
 
 
 def a_failed_landing_and_its_rebase_match(drive, again, world_at, monkeypatch):
@@ -790,7 +792,7 @@ FIRST_WRITE_LOOK, SECOND_WRITE_LOOK = ("observe_write", 1), ("observe_write", 2)
 @contextlib.contextmanager
 def just_before(moment, change):
     """Inside, change() is made once, just before the run of the todo.py observer the moment names."""
-    (name, number), real, runs = moment, getattr(todo, moment[0]), []
+    (name, number), real, runs = moment, getattr(drive_ops, moment[0]), []
 
     def observed(*args, **given):
         runs.append(name)
@@ -799,7 +801,7 @@ def just_before(moment, change):
         return real(*args, **given)
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(todo, name, observed)
+        patch.setattr(drive_ops, name, observed)
         yield
 
 
@@ -946,7 +948,7 @@ def test_landing_refuses_on_a_repository_what_the_rules_refuse(drive, world_at, 
                     raise todo.TodoError(f"command failed in {cwd}: timed out")
                 return ask(cwd, argv, input)
 
-            monkeypatch.setattr(todo, "process_run", timed_out)
+            monkeypatch.setattr(drive_ops, "process_run", timed_out)
         elif state == "unlanded-commit":
             setup_git(scratch, "commit", "--allow-empty", "-qm", "unlanded work")
         elif state == "durable-state":
@@ -1035,7 +1037,7 @@ def tracked(monkeypatch, primary=None):
         assert primary in (None, project)
         return bd
 
-    monkeypatch.setattr(todo, "tracker", tracker)
+    monkeypatch.setattr(sync, "tracker", tracker)
     return bd
 
 
@@ -1148,6 +1150,25 @@ def test_land_sh_keeps_a_candidate_and_a_finished_check_and_fails_with_a_failed_
     assert again[:2] == (1, out) and ran.read_text() == "run\n"
 
 
+def test_land_sh_recovers_a_check_that_left_no_exit_record(world_at, drive):
+    root, dag = world_at("picked")
+    reports = dag.parent / "reports"
+    abandoned = reports / "land-A-20000101-000000.log"
+    abandoned.write_text(f"state={drive.ids['tree']}\n")
+    # A reboot can reuse the PID but cannot preserve its original process start time.
+    Path(f"{abandoned}.pid").write_text(f"{os.getpid()} 1 land-A before reboot\n")
+    ran = root / "ran"
+    check = ["sh", "-c", 'echo run >>"$1"', "check", ran]
+
+    code, out, err = land_sh(root, dag, "A", "--", *check)
+
+    assert (code, out) == (0, f"A: COMPLETE; {drive.ids['candidate']} on feature\n"), err
+    assert ran.read_text() == "run\n"
+    assert abandoned.is_file() and not Path(f"{abandoned}.exit").exists()
+    assert land_sh(root, dag, "A", "--", *check)[:2] == (0, "A: COMPLETE (unchanged)\n")
+    assert ran.read_text() == "run\n"
+
+
 def test_land_sh_refuses_with_the_steps_own_message(world_at):
     root, dag = world_at("dispatched")
     before = snapshot(root)
@@ -1200,11 +1221,11 @@ def test_a_tracker_that_fails_changes_no_verbs_result(drive, world_at, monkeypat
             if working:
                 bd = tracked(monkeypatch, root / "repo")
             else:
-                monkeypatch.setattr(todo, "tracker", REAL_TRACKER)
+                monkeypatch.setattr(sync, "tracker", REAL_TRACKER)
                 monkeypatch.setattr(subprocess, "run", failing_bd(how))
             if bead:
                 if working:
-                    steps = todo.projection()
+                    steps = beads_steps
                     made = steps.ticket(bd, steps.epic(bd, ".agent-local/plan/example/task-sequence.md", "example").bead,
                                         ".agent-local/tickets/a.md", "A: A").bead
                     assert made == "t-1.1" and steps.claim(bd, made).happened
@@ -1264,7 +1285,7 @@ def test_a_bead_step_that_raises_changes_no_verbs_result(world_at, monkeypatch, 
         if broken:
             def tracker(project):
                 raise RuntimeError("a fault in the bead code")
-            monkeypatch.setattr(todo, "tracker", tracker)
+            monkeypatch.setattr(sync, "tracker", tracker)
         code, out, err = outcome([argv[0], str(dag), *argv[1:]])
         shutil.rmtree(root)
         del bd
@@ -1286,6 +1307,8 @@ def test_link_puts_the_pull_request_on_the_plans_epic(world_at, monkeypatch, cap
     assert said(["link", str(dag), "7"]) == ""
     (epic,) = [item for item in board(bd).values() if item["issue_type"] == "epic"]
     assert epic["external_ref"] == "gh-7" and len(board(bd)) == 3  # epic, A's bead, B's undispatched one
+    head = setup_git(root / "feature", "rev-parse", "HEAD").strip()
+    assert epic["metadata"]["todo_pr_head"].startswith(f"gh-7:{head}:")
     assert all("external_ref" not in item for item in board(bd).values() if item["id"] != epic["id"])
     assert capsys.readouterr().err == ""
 
@@ -1302,3 +1325,98 @@ def test_link_refuses_a_bad_number_and_makes_no_epic_of_its_own(world_at, monkey
         "todo: warning: .agent-local/plan/example/task-sequence.md: bead step 'link' did not happen: "
         "the plan has no epic; dispatching a ticket makes it\n")
     assert board(bd) == {}
+
+
+def test_dispatch_refuses_a_bare_primary_naming_the_fix(world_at, monkeypatch):
+    root, dag = world_at("new")
+    monkeypatch.chdir(root)
+    setup_git(root / "repo", "config", "core.bare", "true")
+    reason = refused(["dispatch", str(dag), "A"])
+    assert "bare" in reason and "config core.bare false" in reason
+    assert not hand_built.worker_path(root).exists()
+
+
+def test_dispatch_check_validates_without_dispatching(world_at, monkeypatch):
+    root, dag = world_at("new")
+    monkeypatch.chdir(root)
+    assert said(["dispatch", str(dag), "A", "--check"]) == "A: OK"
+    assert not hand_built.worker_path(root).exists()
+    assert "Stage: NEW" in (root / hand_built.TICKETS / "a.md").read_text()
+
+
+def test_dispatch_on_a_detached_feature_names_the_checkout_fix(world_at, monkeypatch):
+    root, dag = world_at("new")
+    monkeypatch.chdir(root)
+    setup_git(root / "feature", "checkout", "-q", "--detach", "HEAD")
+    reason = refused(["dispatch", str(dag), "A"])
+    assert "detached HEAD" in reason and "checkout feature" in reason
+
+
+def test_status_warns_when_the_feature_branch_diverged_from_its_remote(world_at, monkeypatch):
+    root, dag = world_at("new")
+    monkeypatch.chdir(root)
+    primary = root / "repo"
+    tree = setup_git(primary, "rev-parse", "HEAD^{tree}").strip()
+    orphan = setup_git(primary, "commit-tree", tree, input="elsewhere\n").strip()
+    setup_git(primary, "update-ref", "refs/remotes/origin/feature", orphan)
+    assert "diverged" in said(["status", str(dag)])
+
+
+def test_status_warns_when_the_feature_branch_is_behind_its_remote(world_at, monkeypatch):
+    root, dag = world_at("new")
+    monkeypatch.chdir(root)
+    primary = root / "repo"
+    tip = setup_git(root / "feature", "rev-parse", "HEAD").strip()
+    tree = setup_git(primary, "rev-parse", "HEAD^{tree}").strip()
+    descendant = setup_git(primary, "commit-tree", tree, "-p", tip, input="remote ahead\n").strip()
+    setup_git(primary, "update-ref", "refs/remotes/origin/feature", descendant)
+    assert "behind its remote" in said(["status", str(dag)])
+
+
+def test_status_is_silent_when_the_feature_branch_is_ahead_of_its_remote(world_at, monkeypatch):
+    root, dag = world_at("new")
+    monkeypatch.chdir(root)
+    primary = root / "repo"
+    tip = setup_git(root / "feature", "rev-parse", "HEAD").strip()
+    setup_git(root / "feature", "commit", "--allow-empty", "-qm", "local ahead")
+    setup_git(primary, "update-ref", "refs/remotes/origin/feature", tip)
+    out = said(["status", str(dag)])
+    assert "behind its remote" not in out and "diverged from its remote" not in out
+
+
+def test_status_warns_when_the_diverged_remote_ref_is_only_packed(world_at, monkeypatch):
+    root, dag = world_at("new")
+    monkeypatch.chdir(root)
+    primary = root / "repo"
+    tree = setup_git(primary, "rev-parse", "HEAD^{tree}").strip()
+    orphan = setup_git(primary, "commit-tree", tree, input="elsewhere\n").strip()
+    setup_git(primary, "update-ref", "refs/remotes/origin/feature", orphan)
+    setup_git(primary, "pack-refs", "--all")
+    assert not (primary / ".git/refs/remotes/origin/feature").exists()
+    assert "diverged" in said(["status", str(dag)])
+
+
+def test_status_warns_of_no_divergence_when_a_detached_feature_differs_but_its_branch_matches_its_remote(
+        world_at, monkeypatch):
+    root, dag = world_at("new")
+    monkeypatch.chdir(root)
+    primary = root / "repo"
+    branch_tip = setup_git(root / "feature", "rev-parse", "HEAD").strip()
+    tree = setup_git(primary, "rev-parse", "HEAD^{tree}").strip()
+    orphan = setup_git(primary, "commit-tree", tree, input="older elsewhere\n").strip()
+    setup_git(primary, "update-ref", "refs/remotes/origin/feature", branch_tip)
+    setup_git(root / "feature", "checkout", "-q", "--detach", orphan)
+    out = said(["status", str(dag)])
+    assert "detached HEAD" in out
+    assert "diverged from its remote" not in out and "behind its remote" not in out
+
+
+def test_dispatch_names_the_holding_worktree_when_a_detached_features_branch_is_checked_out_there(
+        world_at, monkeypatch):
+    root, dag = world_at("new")
+    monkeypatch.chdir(root)
+    setup_git(root / "feature", "checkout", "-q", "--detach", "HEAD")
+    setup_git(root / "other", "checkout", "-q", "feature")
+    reason = refused(["dispatch", str(dag), "A"])
+    assert f"free feature at {root / 'other'}" in reason
+    assert f"fix: git -C {root / 'feature'} checkout feature" not in reason

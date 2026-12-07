@@ -1,49 +1,35 @@
-import fcntl
 import importlib.util
 import json
 import os
-import pty
-import select
 import shlex
 import shutil
-import signal
 import socket
-import struct
 import subprocess
 import sys
 import tempfile
-import termios
 import time
 import tomllib
-from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
+from herdr_support import (
+    BINARY,
+    ROOT,
+    api,
+    client_drain,
+    client_exited,
+    client_session,
+    client_wait,
+    load_backend,
+    popup_is_open,
+    render_bindings,
+    resolve,
+    sized_client,
+    wait_for,
+    workspace_panes,
+)
 
-ROOT = Path(__file__).resolve().parents[2]
-BINARY = os.environ.get("HERDR_TEST_BIN") or shutil.which("herdr")
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not BINARY, reason="Herdr runtime not installed")]
-
-
-def api(path, method, params=None):
-    with socket.socket(socket.AF_UNIX) as client:
-        client.settimeout(5)
-        client.connect(str(path))
-        client.sendall(json.dumps({"id": "test", "method": method, "params": params or {}}).encode() + b"\n")
-        with client.makefile("rb") as stream:
-            response = json.loads(stream.readline())
-        assert "result" in response, response
-        return response["result"]
-
-
-def wait_for(check, timeout=5):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        result = check()
-        if result:
-            return result
-        time.sleep(.05)
-    pytest.fail("Herdr fixture condition timed out")
 
 
 @pytest.fixture(scope="module")
@@ -89,48 +75,6 @@ manifest_check = false
                     except OSError:
                         process.terminate()
                 process.wait(timeout=10)
-
-
-def load_backend():
-    sys.path.insert(0, str(ROOT / "herdr"))
-    spec = importlib.util.spec_from_file_location("herdr_backend", ROOT / "herdr/herdr_backend.py")
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def resolve(backend, terminal_id):
-    matches = [pane for pane in backend.call("pane.list")["panes"] if pane["terminal_id"] == terminal_id]
-    assert len(matches) == 1, matches
-    return matches[0]
-
-
-@contextmanager
-def sized_client(env, width, height):
-    pid, fd = pty.fork()
-    if pid == 0:
-        try:
-            os.execvpe(str(BINARY), [str(BINARY)], env)
-        finally:
-            os._exit(127)
-    os.set_blocking(fd, False)
-    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", height, width, 0, 0))
-
-    def drain():
-        while select.select([fd], [], [], 0)[0]:
-            try:
-                if not os.read(fd, 65536):
-                    break
-            except (OSError, BlockingIOError):
-                break
-
-    try:
-        yield drain
-    finally:
-        os.close(fd)
-        os.kill(pid, signal.SIGKILL)
-        wait_for(lambda: os.waitpid(pid, os.WNOHANG)[0], timeout=5)
 
 
 @pytest.fixture
@@ -207,6 +151,7 @@ def test_exact_argv_launch_preserves_process_identity_and_split_geometry(herdr):
     backend.close(current["pane_id"])
 
 
+@pytest.mark.e2e
 def test_attach_reuses_the_owned_session_without_restarting_its_processes(herdr):
     home, _, base_env = herdr
     directory = home / "attach"
@@ -240,15 +185,13 @@ def test_attach_reuses_the_owned_session_without_restarting_its_processes(herdr)
         assert toggled.returncode == 0, toggled.stderr
         generated = tomllib.loads(Path(launched_env["HERDR_CONFIG_PATH"]).read_text())
         assert generated["theme"]["name"] == "catppuccin-latte"
-        # The reviewr config link (BOM.md) points here, so its pane follows the same toggle.
-        reviewr = Path(launched_env["HERDR_CONFIG_PATH"]).with_name("reviewr.toml")
-        assert tomllib.loads(reviewr.read_text())["theme"] == "catppuccin-latte"
         assert api(path, "pane.process_info", {"pane_id": first[0]["pane_id"]})["process_info"]["shell_pid"] == pid
     finally:
         if path.exists():
             api(path, "server.stop")
 
 
+@pytest.mark.e2e
 def test_shared_side_pane_stages_one_sequence_in_herdr_not_inherited_backends(herdr):
     home, path, env = herdr
     origin = api(path, "workspace.create", {"cwd": str(home), "focus": True})["root_pane"]["pane_id"]
@@ -307,6 +250,7 @@ def test_full_history_uses_revision_guarded_selection_without_truncation(herdr):
     assert api(path, "pane.current")["pane"]["pane_id"] == origin
 
 
+@pytest.mark.e2e
 def test_existing_clone_entrypoint_replays_the_herdr_foreground_not_outer_tmux(herdr):
     home, path, env = herdr
     origin = api(path, "workspace.create", {"cwd": str(home), "focus": True})["root_pane"]["pane_id"]
@@ -328,6 +272,7 @@ def test_existing_clone_entrypoint_replays_the_herdr_foreground_not_outer_tmux(h
     assert backend.get(source)["pane_id"] == source
 
 
+@pytest.mark.e2e
 def test_macro_entrypoint_selects_inner_tabs_and_moves_the_original_process(herdr):
     home, path, env = herdr
     first = api(path, "workspace.create", {"cwd": str(home), "focus": True})["root_pane"]
@@ -345,6 +290,7 @@ def test_macro_entrypoint_selects_inner_tabs_and_moves_the_original_process(herd
     assert backend.get(sibling)["tab_id"] == first["tab_id"]
 
 
+@pytest.mark.e2e
 def test_shared_scrollback_export_writes_the_inner_repository_and_copies_its_path(herdr, clipboard_env):
     home, path, env = herdr
     repo = home / "export-repo"
@@ -355,7 +301,7 @@ def test_shared_scrollback_export_writes_the_inner_repository_and_copies_its_pat
     wait_for(lambda: "OWNED_HISTORY" in api(path, "pane.read", {"pane_id": pane, "source": "visible"})["read"]["text"])
     copied = Path(clipboard_env["COPY_PATH"])
     environment = dict(clipboard_env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=pane)
-    result = subprocess.run([sys.executable, str(ROOT / "wsl/scrollback.py")], env=environment,
+    result = subprocess.run([sys.executable, str(ROOT / "herdr/scrollback.py")], env=environment,
                             capture_output=True, text=True, timeout=8)
     assert result.returncode == 0, result.stderr
     saved = Path(result.stdout.strip())
@@ -366,6 +312,7 @@ def test_shared_scrollback_export_writes_the_inner_repository_and_copies_its_pat
                           env=env, capture_output=True).returncode == 0
 
 
+@pytest.mark.e2e
 def test_macro_pickers_stay_inside_the_tab_and_use_native_workspace_focus(herdr):
     fzf = shutil.which("fzf") or ""
     if not fzf:
@@ -390,6 +337,7 @@ def test_macro_pickers_stay_inside_the_tab_and_use_native_workspace_focus(herdr)
     assert api(path, "pane.current")["pane"]["workspace_id"] == outside["workspace_id"]
 
 
+@pytest.mark.e2e
 def test_project_picker_reuses_its_owned_workspace(herdr):
     fzf = shutil.which("fzf") or ""
     if not fzf:
@@ -415,6 +363,7 @@ def test_project_picker_reuses_its_owned_workspace(herdr):
         assert api(path, "pane.current")["pane"]["cwd"] == str(project.resolve())
 
 
+@pytest.mark.e2e
 def test_quick_select_copies_a_visible_inner_pane_token_without_executing_it(herdr, clipboard_env):
     fzf = shutil.which("fzf") or ""
     if not fzf:
@@ -434,6 +383,7 @@ def test_quick_select_copies_a_visible_inner_pane_token_without_executing_it(her
     assert Path(environment["COPY_PATH"]).read_text() == "src/ü.py:12:3"
 
 
+@pytest.mark.e2e
 def test_scroll_and_close_macros_operate_on_the_pinned_inner_pane(herdr):
     home, path, env = herdr
     origin = api(path, "workspace.create", {"cwd": str(home), "focus": True})["root_pane"]["pane_id"]
@@ -454,6 +404,7 @@ def test_scroll_and_close_macros_operate_on_the_pinned_inner_pane(herdr):
     assert api(path, "pane.current")["pane"]["pane_id"] == origin
 
 
+@pytest.mark.e2e
 def test_close_requests_a_codex_style_process_to_save_before_its_pane_disappears(herdr):
     node = shutil.which("node")
     if not node:
@@ -482,6 +433,7 @@ def test_close_requests_a_codex_style_process_to_save_before_its_pane_disappears
     assert backend.get(origin)["pane_id"] == origin
 
 
+@pytest.mark.e2e
 def test_macro_menu_dispatches_the_binding(herdr, clipboard_env):
     fzf = shutil.which("fzf") or ""
     if not fzf:
@@ -509,13 +461,7 @@ with open(sys.argv[1], "ab", buffering=0) as record:
 
 def test_broadcast_chord_relays_typing_to_every_pane_of_its_tab_in_each_panes_modes(herdr, request):
     home, path, env = herdr
-    config = home / ".config/herdr/config.toml"
-    original = config.read_text()
-    spec = importlib.util.spec_from_file_location("herdr_broadcast_config", ROOT / "wezterm/herdr/config.py")
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    config.write_text(module.render(home=home) + original[original.index("[terminal]"):])
+    config, original = render_bindings(home)
     api(path, "server.reload_config")
     recorder = home / "recorder.py"
     recorder.write_text(RECORDER)
@@ -532,144 +478,57 @@ def test_broadcast_chord_relays_typing_to_every_pane_of_its_tab_in_each_panes_mo
         api(path, "pane.send_input", {"pane_id": pane, "text": command, "keys": ["Enter"]})
         wait_for(records[name].exists)
     api(path, "pane.focus", {"pane_id": origin["pane_id"]})
-    pid, fd = pty.fork()
-    if pid == 0:
-        try:
-            os.execvpe(str(BINARY), [str(BINARY)], env)
-        finally:
-            os._exit(127)
-    output = bytearray()
-    os.set_blocking(fd, False)
-    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 200, 0, 0))
-
-    def drain(seconds=.3):
-        deadline = time.monotonic() + seconds
-        while time.monotonic() < deadline:
-            if select.select([fd], [], [], .05)[0]:
-                try:
-                    output.extend(os.read(fd, 65536))
-                except (OSError, BlockingIOError):
-                    return
-
-    def popup_open():
-        with socket.socket(socket.AF_UNIX) as client:
-            client.connect(str(path))
-            client.sendall(b'{"id":"probe","method":"popup.close","params":{}}\n')
-            with client.makefile("rb") as stream:
-                return "error" not in json.loads(stream.readline())
-
-    try:
-        wait_for(lambda: drain(.1) or b"\x1b[?2026l" in output)
+    with client_session(env, request, config, original, path, 200, 50) as (_, fd, output):
+        wait_for(lambda: client_drain(fd, output, .1) or b"\x1b[?2026l" in output)
         os.write(fd, b"\x02B")
-        wait_for(lambda: drain(.1) or b"Broadcasting" in output)
+        wait_for(lambda: client_drain(fd, output, .1) or b"Broadcasting" in output)
         for keys in (b"ab", b"\r", b"\x7f", b"\x03", b"\x1b[A", b"\t", b"\x1b", "é".encode(),
                      b"\x1b[200~p\x1bq\r\nz\x1b[201~", b"\x1b[H", b"\x02c", b"\x02B"):
             os.write(fd, keys)
-            drain()
+            client_drain(fd, output, .3)
         typed = b"ab\r\x7f\x03%s\t\x1b\xc3\xa9%s\x1b[H"
         paste = b"p\x1bq\r\nz"
         wait_for(lambda: records["moded"].read_bytes().endswith(b"\x1b[H"))
         assert records["plain"].read_bytes() == typed % (b"\x1b[A", paste)
         assert records["moded"].read_bytes() == typed % (b"\x1bOA", b"\x1b[200~" + paste + b"\x1b[201~")
         assert records["other"].read_bytes() == b""
-        assert not popup_open()
-    finally:
-        if sys.exc_info()[0]:
-            request.node.add_report_section("call", "Herdr client", repr(output[-1200:]))
-        os.close(fd)
-        os.kill(pid, signal.SIGKILL)
-        wait_for(lambda: os.waitpid(pid, os.WNOHANG)[0], timeout=5)
-        config.write_text(original)
-        api(path, "server.reload_config")
+        assert not popup_is_open(path)
 
 
 def test_real_client_keys_reach_native_splits_and_macros_then_detach_keeps_processes(herdr, request):
     home, path, env = herdr
-    config = home / ".config/herdr/config.toml"
-    original = config.read_text()
-    spec = importlib.util.spec_from_file_location("herdr_client_config", ROOT / "wezterm/herdr/config.py")
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    config.write_text(module.render(home=home) + original[original.index("[terminal]"):])
+    config, original = render_bindings(home)
     api(path, "server.reload_config")
     origin = api(path, "workspace.create", {"cwd": str(home), "focus": True})["root_pane"]
     backend = load_backend().Client(dict(env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=origin["pane_id"]))
     process = backend.process_id(origin["pane_id"])
     directory = home / "keyboard cwd"
     directory.mkdir()
-    pid, fd = pty.fork()
-    if pid == 0:
-        try:
-            os.execvpe(str(BINARY), [str(BINARY)], env)
-        finally:
-            os._exit(127)
-    alive = True
-    output = bytearray()
-    os.set_blocking(fd, False)
-    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 55, 420, 0, 0))
-
-    def drain():
-        while select.select([fd], [], [], 0)[0]:
-            try:
-                chunk = os.read(fd, 65536)
-            except (OSError, BlockingIOError):
-                return
-            if not chunk:
-                return
-            output.extend(chunk)
-            del output[:-65536]
-
-    def observe(check):
-        def ready():
-            drain()
-            return check()
-        return wait_for(ready)
-
-    def panes():
-        return [pane for pane in api(path, "pane.list")["panes"] if pane["workspace_id"] == origin["workspace_id"]]
-
-    try:
-        observe(lambda: b"\x1b[?2026l" in output and backend.dimensions(origin["pane_id"])[0] >= 200)
+    with client_session(env, request, config, original, path, 420, 55) as (pid, fd, output):
+        client_wait(fd, output, lambda: b"\x1b[?2026l" in output and backend.dimensions(origin["pane_id"])[0] >= 200)
         os.write(fd, b"\x02v")
-        observe(lambda: len(panes()) == 2)
-        source = next(pane["pane_id"] for pane in panes() if pane["pane_id"] != origin["pane_id"])
+        client_wait(fd, output, lambda: len(workspace_panes(path, origin["workspace_id"])) == 2)
+        source = next(pane["pane_id"] for pane in workspace_panes(path, origin["workspace_id"])
+                      if pane["pane_id"] != origin["pane_id"])
         os.write(fd, ("cd " + shlex.quote(str(directory)) + "\r").encode())
-        observe(lambda: backend.get(source).get("foreground_cwd") == str(directory.resolve()))
+        client_wait(fd, output, lambda: backend.get(source).get("foreground_cwd") == str(directory.resolve()))
         os.write(fd, b"\x02e")
-        observe(lambda: len(panes()) == 3)
-        cloned = next(pane for pane in panes() if pane["pane_id"] not in {origin["pane_id"], source})
+        client_wait(fd, output, lambda: len(workspace_panes(path, origin["workspace_id"])) == 3)
+        cloned = next(pane for pane in workspace_panes(path, origin["workspace_id"])
+                      if pane["pane_id"] not in {origin["pane_id"], source})
         assert cloned["cwd"] == str(directory.resolve())
         os.write(fd, b"\x02G")
-        observe(lambda: len(panes()) == 4)
+        client_wait(fd, output, lambda: len(workspace_panes(path, origin["workspace_id"])) == 4)
         assert backend.process_id(origin["pane_id"]) == process
-        assert {pane["cwd"] for pane in panes() if pane["pane_id"] != origin["pane_id"]} == {
-            str(directory.resolve())}
+        assert {pane["cwd"] for pane in workspace_panes(path, origin["workspace_id"])
+                if pane["pane_id"] != origin["pane_id"]} == {str(directory.resolve())}
         os.write(fd, b"\x02q")
-
-        def detached():
-            nonlocal alive
-            finished, status = os.waitpid(pid, os.WNOHANG)
-            if finished:
-                alive = False
-                assert os.waitstatus_to_exitcode(status) == 0
-                return True
-            return False
-
-        observe(detached)
+        client_wait(fd, output, lambda: client_exited(pid))
         assert backend.process_id(origin["pane_id"]) == process
-        assert len(panes()) == 4
-    finally:
-        if sys.exc_info()[0]:
-            request.node.add_report_section("call", "Herdr client", repr(output[-1200:]))
-        os.close(fd)
-        if alive:
-            os.kill(pid, signal.SIGKILL)
-            wait_for(lambda: os.waitpid(pid, os.WNOHANG)[0], timeout=5)
-        config.write_text(original)
-        api(path, "server.reload_config")
+        assert len(workspace_panes(path, origin["workspace_id"])) == 4
 
 
+@pytest.mark.e2e
 def test_linked_worktree_helper_reaches_pane_get_and_its_sidebar_row_passes_config_check(herdr, tmp_path):
     home, path, env = herdr
     git_env = dict(env, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="Test",
@@ -701,6 +560,7 @@ def test_linked_worktree_helper_reaches_pane_get_and_its_sidebar_row_passes_conf
     assert checked.returncode == 0 and "config: ok" in checked.stdout, checked.stdout + checked.stderr
 
 
+@pytest.mark.e2e
 def test_gui_edit_macro_opens_the_claimed_worktrees_file_beside_the_focused_pane(herdr, tmp_path):
     home, path, env = herdr
     git_env = dict(env, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="Test",
@@ -737,43 +597,6 @@ def test_gui_edit_macro_opens_the_claimed_worktrees_file_beside_the_focused_pane
     assert (layout["first"]["pane_id"], layout["second"]["pane_id"]) == (origin, pane)
     assert api(path, "pane.current")["pane"]["pane_id"] == pane, "the editor pane takes focus"
     load_backend().Client(dict(env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=origin)).close(pane)
-
-
-@pytest.mark.slow
-@pytest.mark.skipif(not os.environ.get("REVIEWR_HERDR_TEST_PLUGIN"),
-                    reason="opt-in: REVIEWR_HERDR_TEST_PLUGIN names an installed reviewr plugin checkout")
-def test_review_opens_the_claimed_worktree_not_the_agents_checkout_and_toggles_it_off(herdr, tmp_path):
-    _, path, env = herdr
-    git_env = dict(env, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="Test",
-                   GIT_COMMITTER_NAME="Test", GIT_AUTHOR_EMAIL="test@example.invalid",
-                   GIT_COMMITTER_EMAIL="test@example.invalid")
-    repo = tmp_path / "repo"
-    tree = repo / ".worktrees/feature"
-    for args in (["init", "-q", "-b", "main", "--template=", str(repo)],
-                 ["-C", str(repo), "commit", "-qm", "initial", "--allow-empty"],
-                 ["-C", str(repo), "worktree", "add", "-q", "-b", "feature", str(tree)]):
-        subprocess.run(["git", *args], env=git_env, check=True, capture_output=True, timeout=5)
-    # Linking a built checkout skips the plugin's networked build step.
-    api(path, "plugin.link", {"path": os.environ["REVIEWR_HERDR_TEST_PLUGIN"]})
-    workspace = api(path, "workspace.create", {"cwd": str(repo), "focus": True})["workspace"]["workspace_id"]
-    agent = api(path, "pane.list", {"workspace_id": workspace})["panes"][0]["pane_id"]
-    pane_env = dict(git_env, HERDR_SOCKET_PATH=str(path), HERDR_PANE_ID=agent)
-    claim = subprocess.run([sys.executable, str(ROOT / "herdr/herdr_worktree.py"), str(tree)], env=pane_env,
-                           cwd=repo, capture_output=True, text=True, timeout=10)
-    assert claim.returncode == 0, claim.stderr
-
-    def reviewing():
-        return [Path(item["cwd"]).resolve() for pane in api(path, "pane.list", {"workspace_id": workspace})["panes"]
-                for item in api(path, "pane.process_info", {"pane_id": pane["pane_id"]})["process_info"].get(
-                    "foreground_processes", [])
-                if Path((item.get("argv") or [""])[0]).name == "herdr-reviewr"]
-
-    # The agent pane sits at the primary checkout; the first press reviews its claim, the second closes it.
-    for expected in ([tree.resolve()], []):
-        result = subprocess.run([sys.executable, str(ROOT / "wezterm/herdr/macros.py"), "review"], env=pane_env,
-                                capture_output=True, text=True, timeout=30)
-        assert result.returncode == 0, result.stderr
-        wait_for(lambda expected=expected: reviewing() == expected)
 
 
 def test_session_owner_snapshot_pins_herdr_terminal_and_process_generations(herdr):
@@ -882,6 +705,7 @@ def test_uncertain_herdr_launch_retains_its_real_lease_and_running_process(herdr
                 "--if-lease-holder=" + held[0]["lease_holder"]], env, repo)
 
 
+@pytest.mark.e2e
 @pytest.mark.skipif(not os.environ.get("OPENCODE_HERDR_TEST_BIN"),
                     reason="opt-in private OpenCode service acceptance")
 def test_resumed_opencode_forks_and_rolls_back_with_real_herdr_ownership(herdr, private_git, monkeypatch, tmp_path):

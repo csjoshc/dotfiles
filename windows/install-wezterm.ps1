@@ -4,8 +4,9 @@
 #   2. %USERPROFILE%\.config\wezterm becomes a directory junction to <checkout>\wezterm, so
 #      editing the repo edits the live config. A junction needs no developer mode or admin, which
 #      a symlink does. An existing real directory is moved aside, never deleted.
-#      %USERPROFILE%\.config\herdr and \wsl become junctions to <checkout>\herdr and \wsl too: a
-#      junction's `..` is lexical on Windows, so the config reaches those folders only through them.
+#      %USERPROFILE%\.config\herdr becomes a junction to <checkout>\herdr too: a
+#      junction's `..` is lexical on Windows, so the config reaches that folder only through it.
+#      For a WSL checkout, the junctions point to assets installed on Windows.
 #   3. A local.lua is created for per-machine overrides if there is none.
 #   4. -AgentHooks: the Windows side of harness/claude.py (same managed.json data). Adds Claude Code's Notification (waiting),
 #      StopFailure (error) and Stop (done) hooks running notify.ps1 to %USERPROFILE%\.claude\
@@ -23,25 +24,89 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$config = Join-Path $repoRoot 'wezterm'
+. (Join-Path $PSScriptRoot 'lib/host.ps1')
+$wslSource = Test-BootstrapWslCheckout -RepoRoot $repoRoot
+$installed = $repoRoot
+if ($wslSource) {
+    $parts = $repoRoot.TrimStart('\') -split '\\', 3
+    $sourceDistro = $parts[1]
+    $sourcePath = '/' + $parts[2].Replace('\', '/')
+    $installed = Join-Path $env:LOCALAPPDATA 'dotfiles/terminal'
+}
+$config = Join-Path $installed 'wezterm'
 $notify = Join-Path $config 'notify.ps1'
 $target = Join-Path $HOME '.config\wezterm'
 # Top-level folders the config climbs to with `..` (tests/repo/windows_reach_test.py holds this to the Lua).
-$siblings = 'herdr', 'wsl'
+$siblings = 'herdr'
 $links = [ordered]@{ $target = $config }
-foreach ($name in $siblings) { $links[(Join-Path $HOME ".config\$name")] = Join-Path $repoRoot $name }
+foreach ($name in $siblings) { $links[(Join-Path $HOME ".config\$name")] = Join-Path $installed $name }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $problems = 0
 
 # A feature worktree can disappear; it must never become the owner of live links or hooks.
-if (-not $DryRun -and -not $Check) {
-    . (Join-Path $PSScriptRoot 'lib/host.ps1')
-    Assert-BootstrapPrimaryCheckout -RepoRoot $repoRoot
-}
+if (-not $DryRun -and -not $Check) { Assert-BootstrapPrimaryCheckout -RepoRoot $repoRoot }
 
 function Say($line) { Write-Output $line }
 function Run($what, [scriptblock] $block) {
     if ($DryRun) { Say "[dry-run] $what" } else { Say $what; & $block }
+}
+
+# The GUI must read its config before it can start WSL. Linux helpers stay in the checkout.
+if ($wslSource) {
+    $assets = @(
+        'herdr/bindings.json', 'herdr/herdr_backend.py', 'herdr/opencode_session_owner.py',
+        'herdr/procinfo.py', 'herdr/program_clone_lease.py',
+        'wezterm/notify.ps1', 'wezterm/wezterm.lua'
+    )
+    $assets += Get-ChildItem -LiteralPath (Join-Path $repoRoot 'wezterm/lib') -Filter '*.lua' -File |
+        ForEach-Object { "wezterm/lib/$($_.Name)" }
+    $sourceRecord = "$sourceDistro`n$sourcePath"
+}
+
+function Test-WslAssets {
+    $record = Join-Path $config 'wsl-source'
+    if (-not (Test-Path -LiteralPath $record -PathType Leaf)) { return $false }
+    if ((Get-Content -LiteralPath $record -Raw).TrimEnd() -cne $sourceRecord) { return $false }
+    foreach ($asset in $assets) {
+        if (-not (Test-BootstrapSameFile -Left (Join-Path $installed $asset) -Right (Join-Path $repoRoot $asset))) {
+            return $false
+        }
+    }
+    return $true
+}
+
+function Install-WslAssets {
+    if (Test-WslAssets) { return }
+    $existing = Get-Item -LiteralPath $installed -Force -ErrorAction SilentlyContinue
+    if ($existing -and ($existing.LinkType -or -not (Test-Path -LiteralPath (Join-Path $config 'wsl-source') -PathType Leaf))) {
+        throw "Windows terminal asset destination exists and differs; preserved: $installed"
+    }
+    $staged = "$installed.$([guid]::NewGuid().ToString('N')).tmp"
+    $backup = "$staged.previous"
+    try {
+        foreach ($asset in $assets) {
+            $file = Join-Path $staged $asset
+            New-Item -ItemType Directory -Path (Split-Path -Parent $file) -Force | Out-Null
+            Copy-Item -LiteralPath (Join-Path $repoRoot $asset) -Destination $file
+        }
+        $stagedConfig = Join-Path $staged 'wezterm'
+        foreach ($name in 'local.lua', 'frontend', 'native') {
+            $file = Join-Path $target $name
+            if (Test-Path -LiteralPath $file -PathType Leaf) {
+                Copy-Item -LiteralPath $file -Destination (Join-Path $stagedConfig $name)
+            }
+        }
+        Set-Content -LiteralPath (Join-Path $stagedConfig 'wsl-source') -Value $sourceRecord -Encoding utf8NoBOM
+        if (Test-Path -LiteralPath $installed) { Move-Item -LiteralPath $installed -Destination $backup }
+        try { Move-Item -LiteralPath $staged -Destination $installed }
+        catch {
+            if (Test-Path -LiteralPath $backup) { Move-Item -LiteralPath $backup -Destination $installed }
+            throw
+        }
+        if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force }
+    } finally {
+        if (Test-Path -LiteralPath $staged) { Remove-Item -LiteralPath $staged -Recurse -Force }
+    }
 }
 
 # WezTerm reads this file first if it exists and would shadow the linked config.
@@ -52,7 +117,9 @@ function Link-State($link, $want) {
     if (-not $item) { return 'MISSING' }
     if ($item.LinkType -in @('Junction', 'SymbolicLink')) {
         $dest = ($item.Target | Select-Object -First 1)
-        if ($dest -and ((Resolve-Path $dest).Path -eq (Resolve-Path $want).Path)) { return 'ok' }
+        $actual = if ($dest) { Resolve-Path -LiteralPath $dest -ErrorAction SilentlyContinue }
+        $expected = Resolve-Path -LiteralPath $want -ErrorAction SilentlyContinue
+        if ($actual -and $expected -and $actual.Path -eq $expected.Path) { return 'ok' }
         return "WRONG -> $dest"
     }
     return 'REPLACED (real directory)'
@@ -80,15 +147,20 @@ function Ensure-Link($link, $want) {
 $settingsPath = Join-Path $HOME '.claude\settings.json'
 $matcher = $null
 $hookCommands = [ordered]@{}
+$oldHookCommands = @{}
 
 # Only the hook paths need harness/managed.json, so link install and -Check work without it.
 function Load-Managed {
     try {
         $managed = (Get-Content -LiteralPath (Join-Path $repoRoot 'harness\managed.json') -Raw | ConvertFrom-Json).claude
-        $notifyBase = $managed.notify.windows.command.Replace('{checkout}', $repoRoot)
+        $notifyBase = $managed.notify.windows.command.Replace('{checkout}', $installed)
+        $previousNotify = if ($wslSource) {
+            $managed.notify.windows.command.Replace('{checkout}', (Join-Path $HOME 'dotfiles'))
+        }
         $script:matcher = $managed.notification_matcher
         foreach ($entry in $managed.notify.windows.events.PSObject.Properties) {
             $script:hookCommands[$entry.Name] = "$notifyBase $($entry.Value)"
+            if ($previousNotify) { $script:oldHookCommands[$entry.Name] = "$previousNotify $($entry.Value)" }
         }
     } catch {
         throw "cannot read harness/managed.json: $($_.Exception.Message)"
@@ -112,7 +184,30 @@ function Has-Hook($settings, $event, $cmd) {
 
 # Appends our hook as a new group, as harness/claude.py does; returns whether anything changed.
 function Ensure-Hook($settings, $event, $cmd) {
-    if (Has-Hook $settings $event $cmd) { return $false }
+    $current = Has-Hook $settings $event $cmd
+    $old = $oldHookCommands[$event]
+    if ($old -and (Has-Hook $settings $event $old)) {
+        $want = Want-Matcher $event
+        foreach ($group in @($settings.hooks.$event)) {
+            $match = if ($group.PSObject.Properties['matcher']) { $group.matcher }
+            if ($match -ne $want -or -not $group.PSObject.Properties['hooks']) { continue }
+            $group.hooks = @(
+                foreach ($hook in @($group.hooks)) {
+                    if ($hook.command -ne $old) { $hook; continue }
+                    if (-not $current) {
+                        $hook.command = $cmd
+                        $hook
+                        $current = $true
+                    }
+                }
+            )
+        }
+        $settings.hooks.$event = @($settings.hooks.$event | Where-Object {
+            -not $_.PSObject.Properties['hooks'] -or $_.hooks.Count -gt 0
+        })
+        if ($current) { return $true }
+    }
+    if ($current) { return $false }
     if (-not ($settings.PSObject.Properties.Name -contains 'hooks') -or $null -eq $settings.hooks) {
         $settings | Add-Member -NotePropertyName hooks -NotePropertyValue ([pscustomobject]@{}) -Force
     }
@@ -142,6 +237,7 @@ if ($Check) {
         if (Get-Command $exe -ErrorAction SilentlyContinue) { Say "ok       $exe on PATH" }
         else { Say "MISSING  $exe not on PATH"; $problems++ }
     }
+    if ($wslSource -and -not (Test-WslAssets)) { Say "DRIFT    Windows assets at $installed"; $problems++ }
     foreach ($link in $links.Keys) {
         $state = Link-State $link $links[$link]
         if ($state -eq 'ok') { Say "ok       $link -> $($links[$link])" } else { Say "$state  $link (want a junction to $($links[$link]))"; $problems++ }
@@ -203,6 +299,7 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     }
 } else { Say 'ok       git installed' }
 
+if ($wslSource) { Run "install Windows assets at $installed" { Install-WslAssets } }
 foreach ($link in $links.Keys) { Ensure-Link $link $links[$link] }
 
 if (Test-Path -LiteralPath $shadow) {

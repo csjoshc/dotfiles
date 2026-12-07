@@ -1,4 +1,4 @@
-// OMP adapter for hooks/edit_check.py: lint findings on the lines an edit changed, as model context.
+// OMP adapter for lib/tools/edit_check.py: lint findings on the lines an edit changed, as model context.
 // All policy lives in the Python hook. This file only translates OMP's tool_result event into the
 // hook's PostToolUse payload and its additionalContext back. Link it, do not copy:
 //   ln -s ~/dotfiles/skills/hooks/adapters/omp/edit-check.ts ~/.omp/agent/extensions/edit-check.ts
@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 
 const TIMEOUT_MS = 15_000; // the hook's own budget in every harness; OMP waits 30 s per handler
-const HOOK = join(dirname(realpathSync(fileURLToPath(import.meta.url))), "..", "..", "edit_check.py");
+const HOOK = join(dirname(realpathSync(fileURLToPath(import.meta.url))), "..", "..", "..", "..", "lib", "tools", "edit_check.py");
 const PYTHON = process.platform === "win32" ? ["py", "-3"] : ["python3"];
 const FILE_TOOLS = new Set(["edit", "write", "ast_edit"]);
 

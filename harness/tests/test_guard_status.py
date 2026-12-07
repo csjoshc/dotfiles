@@ -1,4 +1,5 @@
 """Status checks registrations without starting installed agents or user callbacks."""
+
 import json
 import os
 import shlex
@@ -7,14 +8,15 @@ import sys
 from unittest import mock
 
 import pytest
-import test_harness
+import test_harness_guards
 from guard_probe_common import isolated_env
-from test_harness import HARNESS, HarnessCase
+from harness_case import HarnessCase
+from harnesslib import HARNESS
 
 
 class TestGuardStatus(HarnessCase):
     def test_selecting_default_omp_leaves_named_profiles_untouched(self):
-        test_harness.SafetyTests.guard(self)
+        test_harness_guards.SafetyTests.guard(self)
         self.install('omp')
         stale = self.home / '.omp/profiles/work/agent'
         self.env['OMP_PROFILE'] = 'default'
@@ -24,7 +26,7 @@ class TestGuardStatus(HarnessCase):
         self.assertFalse(stale.exists())
 
     def test_isolated_profile_excludes_callbacks_settings_and_credentials(self):
-        test_harness.SafetyTests.guard(self)
+        test_harness_guards.SafetyTests.guard(self)
         self.settings({'hooks': {'SessionStart': [{'hooks': [{'type': 'command', 'command': 'exit 7'}]}]},
                        'env': {'NODE_OPTIONS': '--require /unwanted'}})
         scratch = self.home / 'isolated'
@@ -47,7 +49,7 @@ class TestGuardStatus(HarnessCase):
         self.assertFalse((scratch / 'home/.claude/.credentials.json').exists())
 
     def test_named_omp_profile_is_repaired_in_its_own_directory(self):
-        test_harness.SafetyTests.guard(self)
+        test_harness_guards.SafetyTests.guard(self)
         self.install('omp')
         self.env['OMP_PROFILE'] = 'work'
         installed = self.apply('omp.gate', 'omp.safety', profile='wsl')
@@ -67,7 +69,7 @@ class TestGuardStatus(HarnessCase):
 
     @pytest.mark.slow
     def test_status_never_starts_agents_even_with_unrelated_callbacks(self):
-        test_harness.SafetyTests.guard(self)
+        test_harness_guards.SafetyTests.guard(self)
         (self.home / 'dotfiles').symlink_to(HARNESS.parent, target_is_directory=True)
         self.env['PATH'] = str(self.home / '.local/bin') + ':' + self.env['PATH']
         marker = self.home / 'agent-started'

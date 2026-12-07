@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -166,17 +167,22 @@ class ConfTests(unittest.TestCase):
     @unittest.skipUnless(TMUX, "tmux is required")
     def test_every_config_parses(self):
         # A parse error drops the whole file silently: an unquoted {end} once unloaded every binding.
-        server, env = f"conf-test-{os.getpid()}", {k: v for k, v in os.environ.items() if k != "TMUX"}
-        subprocess.run([TMUX, "-L", server, "-f", "/dev/null", "new-session", "-d", "sleep 30"], env=env,
-                       check=True, timeout=10)
-        try:
-            for conf in CONFS:
-                with self.subTest(conf=conf.relative_to(ROOT)):
-                    run = subprocess.run([TMUX, "-L", server, "source-file", "-n", str(conf)], env=env,
-                                         capture_output=True, text=True, timeout=10)
-                    self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        finally:
-            subprocess.run([TMUX, "-L", server, "kill-server"], env=env, capture_output=True, timeout=10)
+        env = {k: v for k, v in os.environ.items() if k != "TMUX"}
+        with tempfile.TemporaryDirectory() as root:
+            prefix = [TMUX, "-S", str(Path(root) / "socket")]
+            # boundary reason: tmux must parse these files with its actual command parser
+            subprocess.run([*prefix, "-f", "/dev/null", "new-session", "-d", "sleep 30"],
+                           env=env, check=True, timeout=10)
+            try:
+                for conf in CONFS:
+                    with self.subTest(conf=conf.relative_to(ROOT)):
+                        # boundary reason: parse each frontend configuration in one private server
+                        run = subprocess.run([*prefix, "source-file", "-n", str(conf)], env=env,
+                                             capture_output=True, text=True, timeout=10)
+                        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            finally:
+                # boundary reason: stop the same private tmux server
+                subprocess.run([*prefix, "kill-server"], env=env, capture_output=True, timeout=10)
 
 
 if __name__ == "__main__":

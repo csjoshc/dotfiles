@@ -67,6 +67,7 @@
     "opencode.safety",
     "omp.safety",
     "claude.lint",
+    "codex.lint",
     "devin.lint",
     "omp.lint",
     "opencode.lint"
@@ -92,6 +93,7 @@
     "opencode.safety",
     "omp.safety",
     "claude.lint",
+    "codex.lint",
     "devin.lint",
     "omp.lint",
     "opencode.lint"
@@ -135,6 +137,7 @@
     "opencode.safety",
     "omp.safety",
     "claude.lint",
+    "codex.lint",
     "devin.lint",
     "omp.lint",
     "opencode.lint"
@@ -159,6 +162,7 @@
     "opencode.safety",
     "omp.safety",
     "claude.lint",
+    "codex.lint",
     "devin.lint",
     "omp.lint",
     "opencode.lint"

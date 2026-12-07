@@ -44,6 +44,7 @@ def test_every_folder_the_config_climbs_to_has_a_junction_and_no_junction_is_unu
     assert all((REPO / name).is_dir() for name in linked())
 
 
+@pytest.mark.slow
 @pytest.mark.pure
 def test_the_herdr_configuration_missing_error_names_an_installer_that_exists():
     lua = (REPO / "wezterm/lib/herdr_frontend.lua").read_text(encoding="utf-8")

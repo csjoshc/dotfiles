@@ -1,0 +1,225 @@
+// The open task, beside the board. The nine parts in order — head, actions, permission, description,
+// ticket, fields, activity, reply, history — with the four that are components of their own mounted
+// in theirs, and task.json fetched once for the task and handed to the store. The drawer reads like
+// a page and is not a modal: the board beside it stays usable, Esc closes it, and the arrows step it
+// through the tasks the view's order shows. It follows the task's live changes; one that leaves the
+// board closes it with a notice.
+import { useCallback, useEffect, useRef, useState } from "react";
+import * as api from "../api.js";
+import { MOVES, shells, stepFrom, typing } from "../keys.js";
+import { elementOf } from "../state/selectors.js";
+import { drawerPart, drawerRoot } from "../ids.js";
+import { closeDrawer, detail, openDrawer, select, settled, taskOf } from "../state/store.js";
+import { ActionBar } from "./ActionBar.jsx";
+import { ActivityFeed, feedEntries } from "./ActivityFeed.jsx";
+import { DrawerFields } from "./DrawerFields.jsx";
+import { DrawerHead, MissingDrawerHead } from "./DrawerHead.jsx";
+import { DrawerDescription, DrawerEmpties, DrawerHistory, DrawerTicket } from "./DrawerParts.jsx";
+import { PermissionCard } from "./PermissionCard.jsx";
+import { ReplyBox, useQuietReply } from "./ReplyBox.jsx";
+import "./Drawer.css";
+
+// task.json carries what no live event does (description, ticket, history), and every event for the
+// open task swaps its view. Reading on each one re-POSTs on chatter, so a burst reads once after it
+// settles; a switch to another task reads at once.
+const DETAIL_QUIET = 150;
+
+/** Fetch task.json for the open task, aborting superseded reads and reporting failure for Retry. */
+function useTaskDetail(task, uid, dispatch) {
+  const [failed, setFailed] = useState(false);
+  const abortDetail = useRef(null);
+  const run = useRef(0);
+  const fetchDetail = useCallback(() => {
+    if (!task) return;
+    abortDetail.current?.abort();
+    const controller = new AbortController();
+    abortDetail.current = controller;
+    const at = ++run.current;
+    api.task(task, { signal: controller.signal }).then(
+      (json) => {
+        if (run.current === at) dispatch(detail(uid, json));
+      },
+      () => {
+        if (run.current === at && !controller.signal.aborted) setFailed(true);
+      },
+    );
+  }, [task, uid, dispatch]);
+  const shown = useRef(null);
+  useEffect(() => {
+    setFailed(false);
+    const switched = shown.current !== uid;
+    shown.current = uid;
+    const timer = switched ? null : setTimeout(fetchDetail, DETAIL_QUIET);
+    if (switched) fetchDetail();
+    return () => {
+      clearTimeout(timer);
+      // The read still out is the view this effect saw; a newer event starts its own.
+      run.current++;
+      abortDetail.current?.abort();
+    };
+  }, [fetchDetail, uid]);
+  return { failed, fetchDetail };
+}
+
+/** Esc closes the drawer; arrows / j / k step through the current view's order. */
+function useDrawerKeys(state, dispatch, tasks, now, uid) {
+  const latest = useRef({ state, dispatch, tasks, now, uid });
+  latest.current = { state, dispatch, tasks, now, uid };
+  useEffect(() => {
+    const pressed = (event) => {
+      const { state: s, dispatch: send, tasks: list, now: at, uid: current } = latest.current;
+      // An Esc that was the shell's — it left comment mode — closes nothing of the board.
+      if (s.dialog || shells(event) || typing(event.target)) return;
+      if (event.key === "Escape") {
+        send(closeDrawer());
+        return;
+      }
+      const step = MOVES[event.key];
+      // A move is the plain key alone: a modified press is the browser's, not the drawer's.
+      if (!step || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      const next = stepFrom(s, list, at, current, step);
+      if (next === undefined) return;
+      event.preventDefault();
+      send(select(next));
+      send(openDrawer(next));
+    };
+    document.addEventListener("keydown", pressed);
+    return () => document.removeEventListener("keydown", pressed);
+  }, []);
+}
+
+/** Manage focus entry, opener restoration, removal detection on unmount, and part scroll. */
+function useDrawerFocus(box, state, dispatch, tasks, task, now, uid, root) {
+  const inside = useRef(false);
+  const opener = useRef(null);
+  const last = useRef({ uid, name: "", element: "" });
+  const drawn = Boolean(task) || state.repos.length > 0;
+
+  useEffect(() => {
+    if (!box.current) return;
+    if (opener.current === null && !box.current.contains(document.activeElement)) {
+      opener.current = document.activeElement === document.body ? null : document.activeElement;
+    }
+    box.current.focus();
+  }, [box, uid, drawn]);
+
+  useEffect(() => {
+    if (!box.current?.contains(document.activeElement)) {
+      opener.current = document.activeElement === document.body ? null : document.activeElement;
+    }
+    last.current = { uid, name: task?.title || task?.id || uid, element: elementOf(state, tasks, task, now) };
+  });
+
+  useEffect(
+    () => () => {
+      const { uid: gone, name, element } = last.current;
+      if (element && !document.getElementById(element)) {
+        api.board().then(
+          ({ tasks: held }) => {
+            if (!held.some((view) => view.uid === gone)) {
+              dispatch(settled(gone, "removed", `${name} was removed from the board`, false));
+            }
+          },
+          () => {},
+        );
+      }
+      if (inside.current) {
+        (document.getElementById(element) ?? opener.current)?.focus?.();
+      }
+    },
+    [dispatch],
+  );
+
+  useEffect(() => {
+    const part = state.drawer.part && document.getElementById(drawerPart(root, state.drawer.part));
+    (part ?? box.current)?.scrollIntoView();
+  }, [box, root, state.drawer]);
+
+  return {
+    onFocus: () => {
+      inside.current = true;
+    },
+    onBlur: (event) => {
+      inside.current = box.current?.contains(event.relatedTarget) ?? false;
+    },
+  };
+}
+
+export function Drawer({ state, dispatch, tasks, now }) {
+  const uid = state.drawer.uid;
+  const task = taskOf(state, uid);
+  const data = state.detail;
+  const [doc, setDoc] = useState("");
+  const box = useRef(null);
+  const root = drawerRoot(task?.short ?? uid.split("/").pop());
+
+  const { failed, fetchDetail } = useTaskDetail(task, uid, dispatch);
+  useEffect(() => setDoc(""), [uid, task]);
+  useDrawerKeys(state, dispatch, tasks, now, uid);
+  const focus = useDrawerFocus(box, state, dispatch, tasks, task, now, uid, root);
+
+  const quietReply = useQuietReply(task);
+  const close = () => dispatch(closeDrawer());
+  if (!task) {
+    if (!state.repos.length) return null;
+    return (
+      <aside id={root} className="drawer" role="complementary" aria-label={`Task ${uid}`} ref={box} tabIndex={-1} {...focus}>
+        <MissingDrawerHead root={root} uid={uid} onClose={close} />
+      </aside>
+    );
+  }
+
+  const openDoc = () => {
+    api.post("/ticket", { task }).then((answer) => {
+      if (answer?.url) window.open(answer.url, "_blank", "noopener");
+      else setDoc(answer?.said || "The ticket could not be opened");
+    });
+  };
+  // A link a rendered document carries opens in a tab of its own, never in place of the board.
+  const follow = (event) => {
+    const link = event.target.closest?.("a[href]");
+    if (!link || !box.current.contains(link)) return;
+    event.preventDefault();
+    window.open(link.href, "_blank", "noopener");
+  };
+
+  const part = { state, dispatch, task };
+  const draft = task.pr?.state === "draft";
+  const quiet = {
+    description: Boolean(data) && !data.description_html && !data.notes_html,
+    activity: Boolean(data) && feedEntries(state, task).length === 0,
+    reply: Boolean(data) && quietReply,
+    history: Boolean(data) && !data.history?.length,
+  };
+
+  return (
+    <aside id={root} className="drawer" role="complementary" aria-label={`Task ${task.id}`} ref={box} tabIndex={-1} onClick={follow} {...focus}>
+      <DrawerHead root={root} task={task} draft={draft} onClose={close} />
+      <section id={`${root}-actions`} className="drawer-actions">
+        <ActionBar {...part} />
+      </section>
+      <section id={`${root}-permission`} aria-live="polite">
+        {task.request && <PermissionCard key={task.uid} {...part} />}
+      </section>
+      {!quiet.description && <DrawerDescription root={root} data={data} failed={failed} onRetry={fetchDetail} />}
+      {(data ? Boolean(data.ticket) : task.ticket) && (
+        <DrawerTicket root={root} data={data} failed={failed} doc={doc} onOpenDoc={openDoc} />
+      )}
+      <DrawerFields root={root} state={state} dispatch={dispatch} task={task} data={data} draft={draft} />
+      {!quiet.activity && (
+        <section id={`${root}-activity`} className="drawer-part">
+          <h3 className="drawer-name">Activity</h3>
+          <ActivityFeed {...part} />
+        </section>
+      )}
+      {!quiet.reply && (
+        <section id={`${root}-reply`} className="drawer-part">
+          <h3 className="drawer-name">Reply</h3>
+          <ReplyBox {...part} />
+        </section>
+      )}
+      {!quiet.history && <DrawerHistory root={root} data={data} failed={failed} />}
+      <DrawerEmpties root={root} quiet={quiet} part={part} />
+    </aside>
+  );
+}

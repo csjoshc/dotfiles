@@ -62,6 +62,7 @@ def test_options_without_a_file_are_refused(stand_in):
     assert not (stand_in / "vitest-started").exists()
 
 
+
 @pytest.mark.slow
 def test_one_test_can_be_run_by_name(real_home, tmp_path):
     clone = tmp_path / "av" / "web"
@@ -76,9 +77,11 @@ def test_one_test_can_be_run_by_name(real_home, tmp_path):
     assert whole.returncode != 0
 
 
+
 def test_a_missing_second_file_does_not_run_a_partial_suite(stand_in, tmp_path):
     unit = tmp_path / "unit.test.js"
     unit.touch()
     done = run(WEB / "test.sh", stand_in, str(unit), "absent.test.js", cwd=tmp_path)
     assert done.returncode != 0 and "absent.test.js" in done.stderr
     assert not (stand_in / "vitest-started").exists()
+

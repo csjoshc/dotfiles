@@ -6,6 +6,7 @@ Nothing here starts a process; tidy_git_test.py runs the same code against real 
 import os
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -39,47 +40,51 @@ def lines(f, evidence=None):
     return [s.line if isinstance(s, tidy.Keep) else s for s in tidy.plan(f, evidence or {})]
 
 
-# The decision table, one row per reason a worktree goes or stays.
+# The decision table: one row per reason a linked worktree goes or stays. held_back() answers in
+# this order, and plan() drops a merged one only when it was pushed from here.
 
-@pytest.mark.parametrize("branch, evidence", [
-    pytest.param(pushed("a", ancestor=True), {}, id="every commit in base"),
-    pytest.param(pushed("a"), {"a": tidy.Evidence(patches_in_base=True)}, id="squash of one commit"),
-    pytest.param(pushed("a"), {"a": tidy.Evidence(in_merged_pr=True)}, id="merged PR holds the tip"),
-    # Pushed without -u, so no branch.<name>.remote: the work is in base all the same.
-    pytest.param(pushed("a", remote=False, upstream=""), {"a": tidy.Evidence(in_merged_pr=True)},
-                 id="never pushed from here, merged PR holds the tip"),
-    pytest.param(pushed("a", remote=False, upstream=""), {"a": tidy.Evidence(patches_in_base=True)},
-                 id="never pushed from here, base has the patch"),
+@pytest.mark.parametrize("branch, f, evidence, expected", [
+    pytest.param(pushed("a", ancestor=True), {}, {}, tidy.Drop("/r/wt-a", "a", "h-a"), id="merged"),
+    pytest.param(pushed("a"), {}, {}, "keep /r/wt-a: a not merged into origin/main", id="not merged"),
+    pytest.param(pushed("a"), {"cwds": ("/r/wt-a/sub",)}, {},
+                 "keep /r/wt-a: you are in it (this shell or a parent process)", id="a caller is in it"),
+    pytest.param(pushed("a", ancestor=True), {"others": (tidy.Process(7, 1, "claude", "/r/wt-a/sub"),)}, {},
+                 "keep /r/wt-a: in use by claude (pid 7)", id="another process is in it"),
+    pytest.param(pushed("a", ancestor=True, worktree="/h/.treehouse/1/repo"), {}, {},
+                 "keep /h/.treehouse/1/repo: treehouse worktree, use treehouse prune", id="treehouse slot"),
+    pytest.param(pushed("a", ancestor=True), {"dirty": frozenset({"/r/wt-a"})}, {},
+                 "keep /r/wt-a: uncommitted work", id="uncommitted work"),
+    pytest.param(pushed("a", ancestor=True, committed=NOW - 599), {}, {},
+                 "keep /r/wt-a: committed in the last 10 min", id="fresh commit"),
+    pytest.param(pushed("a", ancestor=True), {"durable": {"/r/wt-a": ("handoff/", "memory.md")}}, {},
+                 f"keep /r/wt-a: .agent-local has handoff/, memory.md; move them to {PRIMARY}/.agent-local"
+                 " or delete them", id="durable agent state"),
+    # mv of a real notes/ onto the primary's link fails; its files belong in the vault the link reaches.
+    pytest.param(pushed("a", ancestor=True), {"durable": {"/r/wt-a": ("handoff/", "notes/")}}, {},
+                 f"keep /r/wt-a: .agent-local has handoff/, notes/; move handoff/ to {PRIMARY}/.agent-local"
+                 " and merge notes/ into the vault or delete them", id="durable notes copy"),
+    pytest.param(pushed("a", ancestor=True), {"durable": {"/r/wt-a": ("notes/",)}}, {},
+                 "keep /r/wt-a: .agent-local has notes/; merge notes/ into the vault or delete them",
+                 id="notes copy alone"),
+    # treehouse prune --yes deletes the slot with whatever it holds.
+    pytest.param(pushed("a", ancestor=True, worktree="/h/.treehouse/1/repo"),
+                 {"durable": {"/h/.treehouse/1/repo": ("handoff/",)}}, {},
+                 "keep /h/.treehouse/1/repo: treehouse worktree, use treehouse prune; .agent-local has handoff/;"
+                 f" move them to {PRIMARY}/.agent-local first", id="treehouse slot with durable state"),
+    pytest.param(pushed("a", ancestor=True, remote=False, upstream=""), {}, {},
+                 "keep /r/wt-a: never pushed", id="never pushed"),
+    pytest.param(pushed("a", remote=False, upstream=""), {}, {}, "keep /r/wt-a: never pushed",
+                 id="never pushed, commits not in base"),
+    pytest.param(pushed("a", ancestor=True, upstream="origin/main"), {}, {}, "keep /r/wt-a: never pushed",
+                 id="cut from base"),
+    pytest.param(pushed("a", ancestor=True), {"base_exists": False}, {},
+                 "keep /r/wt-a: a not merged into origin/main", id="no base at all"),
 ])
-def test_a_merged_worktree_goes_with_its_branch(branch, evidence):
-    assert lines(facts(branch), evidence) == [tidy.Drop("/r/wt-a", "a", "h-a")]
+def test_the_decision_table(branch, f, evidence, expected):
+    assert lines(facts(branch, **f), evidence) == [expected]
 
 
-@pytest.mark.parametrize("branch, f, why", [
-    pytest.param(pushed("a"), {}, "a not merged into origin/main", id="pushed, not merged"),
-    pytest.param(pushed("a"), {"cwds": ("/r/wt-a/sub",)}, "you are in it (this shell or a parent process)",
-                 id="a caller is in it"),
-    pytest.param(pushed("a", ancestor=True), {"others": (tidy.Process(7, 1, "claude", "/r/wt-a/sub"),)},
-                 "in use by claude (pid 7)", id="another process is in it"),
-    pytest.param(pushed("a", ancestor=True, worktree="/h/.treehouse/1/repo"), {},
-                 "treehouse worktree, use treehouse prune", id="treehouse slot"),
-    pytest.param(pushed("a", ancestor=True), {"dirty": frozenset({"/r/wt-a"})}, "uncommitted work", id="dirty"),
-    pytest.param(pushed("a", ancestor=True, committed=NOW - 599), {}, "committed in the last 10 min",
-                 id="fresh commit"),
-    pytest.param(pushed("a", ancestor=True), {"durable": {"/r/wt-a": ("handoff/", "memory.md")}},
-                 f".agent-local has handoff/, memory.md; move them to {PRIMARY}/.agent-local or delete them",
-                 id="durable agent state"),
-    pytest.param(pushed("a", ancestor=True, remote=False, upstream=""), {}, "never pushed", id="never pushed"),
-    pytest.param(pushed("a", remote=False, upstream=""), {}, "never pushed", id="never pushed, commits not in base"),
-    pytest.param(pushed("a", ancestor=True, upstream="origin/main"), {}, "never pushed", id="cut from base"),
-    pytest.param(pushed("a", ancestor=True), {"base_exists": False}, "a not merged into origin/main",
-                 id="no base at all"),
-])
-def test_a_kept_worktree_says_why(branch, f, why):
-    assert lines(facts(branch, **f)) == [f"keep {branch.worktree}: {why}"]
-
-
-def test_a_branch_with_no_commits_of_its_own_is_not_merged_whatever_its_tip_reads():
+def test_a_branch_with_no_commits_of_its_own_is_never_merged_whatever_its_tip_reads():
     """A session cut from base sits at a commit some merged PR contains; only a push says it is done."""
     fresh = pushed("a", ancestor=True, remote=False, upstream="")
     assert lines(facts(fresh), {"a": tidy.Evidence(in_merged_pr=True, patches_in_base=True)}) == [
@@ -93,8 +98,8 @@ def test_a_worktree_holding_another_is_kept():
 
 
 def test_a_worktree_on_a_branch_with_no_commits_is_kept():
-    f = facts(detached=())
-    f = tidy.Facts(**{**f.__dict__, "worktrees": (*f.worktrees, tidy.Worktree("/r/wt-new", "new"))})
+    f = facts()
+    f = replace(f, worktrees=(*f.worktrees, tidy.Worktree("/r/wt-new", "new")))
     assert lines(f) == ["keep /r/wt-new: new has no commits yet, check by hand"]
 
 
@@ -117,7 +122,7 @@ def test_the_first_reason_wins():
     assert lines(f) == ["keep /r/wt-a: you are in it (this shell or a parent process)"]
 
 
-def test_branches_checked_out_nowhere_go_when_merged_and_say_why_otherwise():
+def test_loose_branches_go_when_merged_and_say_why_otherwise():
     f = facts(pushed("old", ancestor=True, worktree=""), pushed("open", worktree=""),
               pushed("local", worktree="", remote=False, upstream=""),
               stashes=("stash stash@{0} (2 hours ago): On main: parked",))
@@ -136,7 +141,7 @@ def test_ancestors_stop_before_init():
     assert tidy.ancestors(40, {40: 30, 30: 20, 20: 1}.get) == [40, 30, 20]
 
 
-def test_tidy_and_its_parents_are_the_caller_and_every_other_process_is_another():
+def test_split_cwds_separates_the_caller_chain_from_other_processes():
     procs = {p.pid: p for p in (
         tidy.Process(1, 0, "launchd", "/"), tidy.Process(20, 1, "claude", "/r/wt-a"),
         tidy.Process(30, 20, "zsh", "/r/wt-a/sub"), tidy.Process(41, 30, "python3", PRIMARY),
@@ -196,6 +201,29 @@ def test_durable_entries_count_regular_files_only(tmp_path):
     assert tidy.durable_entries(str(tmp_path / "full")) == tidy.DURABLE
     assert tidy.durable_entries(str(tmp_path / "links")) == ()
     assert tidy.durable_entries(str(tmp_path / "none")) == ()
+
+
+def test_a_seeded_notes_file_is_not_a_notes_copy(tmp_path):
+    # treehouse writes .agent-local/notes as a file naming the vault; only a real directory is a copy.
+    (tmp_path / ".agent-local").mkdir()
+    (tmp_path / ".agent-local/notes").write_text("/vault/repo\n")
+    assert tidy.durable_entries(str(tmp_path)) == ()
+
+
+def test_a_file_at_another_folder_entry_is_still_held(tmp_path):
+    # Only the seeded notes file is exempt; a regular file named handoff, plan or tickets is state.
+    (tmp_path / ".agent-local").mkdir()
+    for name in ("handoff", "plan", "tickets"):
+        (tmp_path / ".agent-local" / name).write_text("state")
+    assert tidy.durable_entries(str(tmp_path)) == ("handoff/", "plan/", "tickets/")
+
+
+def test_an_agent_local_that_is_a_link_holds_nothing(tmp_path):
+    (tmp_path / "primary/.agent-local/handoff").mkdir(parents=True)
+    (tmp_path / "primary/.agent-local/handoff/h.md").write_text("state")
+    (tmp_path / "wt").mkdir()
+    (tmp_path / "wt/.agent-local").symlink_to(tmp_path / "primary/.agent-local")
+    assert tidy.durable_entries(str(tmp_path / "wt")) == ()
 
 
 def test_a_toq_alone_is_not_durable(tmp_path):

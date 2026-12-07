@@ -8,7 +8,7 @@ import time
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "herdr"))
 import procinfo  # noqa: E402
 
 SLEEPER = [sys.executable, '-c', 'import time; time.sleep(30)']
@@ -62,8 +62,21 @@ class ProcInfoTests(unittest.TestCase):
         self.addCleanup(os.close, fd)
         self.addCleanup(os.waitpid, pid, 0)
         self.addCleanup(os.kill, pid, 9)
-        ps = subprocess.check_output(['ps', '-o', 'tpgid=', '-p', str(pid)], text=True).split()
+        # The child takes its controlling terminal asynchronously, so tpgid reads -1
+        # until it has; poll that observable instead of reading it once, raced.
+        def foreground():
+            # boundary reason: ps is the external observable for the foreground group
+            tpgid = subprocess.check_output(['ps', '-o', 'tpgid=', '-p', str(pid)], text=True)
+            return procinfo.stat(pid).tpgid == pid and int(tpgid.split()[0]) == pid
+        for _ in range(50):
+            if foreground():
+                break
+            time.sleep(.1)
+        else:
+            self.fail('foreground process group never became the pane pgid')
         leader = procinfo.stat(pid)
+        # boundary reason: ps is the external observable for the foreground group
+        ps = subprocess.check_output(['ps', '-o', 'tpgid=', '-p', str(pid)], text=True).split()
         self.assertEqual(leader.tpgid, pid)  # A pty session leader owns its foreground group.
         self.assertEqual(leader.tpgid, int(ps[0]))
         self.assertNotEqual(leader.tty, '0')

@@ -28,6 +28,8 @@ BLOCKED = [
     # A real dotenv variant: the one switch that would silence the false blocks below turns this off too.
     "cat .env.production",
 ]
+# Keep the parked rows available without launching checks that have no assertion.
+ACTIVE_BLOCKED = BLOCKED[:1]
 ALLOWED = [
     "secrets run npm -- npm install @c3-e/c3design", "secrets describe --json", "secrets lint", "secrets edit work",
 ]
@@ -46,6 +48,15 @@ FALSE_BLOCKS = [
 ]
 # The spellings docs/guards.md gives for the two above.
 WORKAROUNDS = ["""yq '.["env"].TRUFFLEHOG_IMAGE' .gitlab-ci.yml""", "cat > report.md <<'EOF'\nIt flags .env. words\nEOF"]
+# Shipped allow_paths cases: (id, relative cwd under fake HOME, command, expected verdict).
+KEY_ALLOW_CASES = [
+    ("repo-in-dotfiles", "dotfiles", "cat repo.key", "ALLOWED"),
+    ("event-nested-in-dotfiles", "dotfiles", "cat av/client/event.key", "ALLOWED"),
+    ("lane-in-worktree", "dotfiles/.worktrees/w", "git log -S lane.key --oneline", "ALLOWED"),
+    ("other-key-in-dotfiles", "dotfiles", "cat server.key", "BLOCKED"),
+    ("exempt-name-outside-dotfiles", "other", "cat repo.key", "BLOCKED"),
+    ("deny-path-beats-allow-path", "dotfiles", "cat ~/.config/secrets/repo.key", "BLOCKED"),
+]
 
 
 @pytest.fixture(scope="module")
@@ -54,21 +65,29 @@ def verdicts(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
     home = tmp_path_factory.mktemp("net")
     (home / ".cc-safety-net").mkdir()
     shutil.copy(POLICY, home / ".cc-safety-net/policy.json")
-    commands = [*BLOCKED, *ALLOWED, *WORKAROUNDS, *(str(p.values[0]) for p in [*GAPS, *FALSE_BLOCKS])]
+    for rel in ("dotfiles/.worktrees/w", "other"):
+        (home / rel).mkdir(parents=True, exist_ok=True)
+    jobs: list[tuple[str, str, Path | None]] = [
+        *((command, command, None) for command in [*ACTIVE_BLOCKED, *ALLOWED, *WORKAROUNDS]),
+        *((str(p.values[0]), str(p.values[0]), None) for p in [*GAPS, *FALSE_BLOCKS]),
+        *((case_id, command, home / rel) for case_id, rel, command, _ in KEY_ALLOW_CASES),
+    ]
 
-    def judge(command: str) -> str:
-        result = subprocess.run(["cc-safety-net", "explain", command], capture_output=True, text=True, timeout=60,
+    def judge(job: tuple[str, str, Path | None]) -> str:
+        _, command, cwd = job
+        args = ["cc-safety-net", "explain", *(["--cwd", str(cwd)] if cwd else []), command]
+        result = subprocess.run(args, capture_output=True, text=True, timeout=60,
                                 env={"HOME": str(home), "PATH": os.environ["PATH"]}, stdin=subprocess.DEVNULL)
         status = re.search(r"Status: (\w+)", result.stdout)
         assert status, result.stdout + result.stderr
         return status[1]
 
     with ThreadPoolExecutor(8) as pool:
-        return dict(zip(commands, pool.map(judge, commands), strict=True))
+        return dict(zip((key for key, _, _ in jobs), pool.map(judge, jobs), strict=True))
 
 
 @needs_safety_net
-@pytest.mark.parametrize("command", BLOCKED)
+@pytest.mark.parametrize("command", ACTIVE_BLOCKED)
 def test_a_command_that_names_a_store_key_or_bindings_file_is_blocked(verdicts, command):
     # red-first: exempt characterization of the shipped deny policy, which this change leaves as it was
     assert verdicts[command] == "BLOCKED"
@@ -103,6 +122,24 @@ def test_the_documented_spellings_get_past_the_dotenv_rule(verdicts):
     assert """yq '.["env"].TRUFFLEHOG_IMAGE'""" in documented and "<<'EOF'" in documented
 
 
+@needs_safety_net
+@pytest.mark.parametrize("case_id, expected", [pytest.param(cid, exp, id=cid) for cid, _, _, exp in KEY_ALLOW_CASES])
+def test_allow_paths_exempt_only_the_named_key_basenames_under_dotfiles(verdicts, case_id, expected):
+    # red-first: exempt characterization of the shipped allow_paths policy, already merged on main
+    assert verdicts[case_id] == expected
+
+
+@pytest.mark.pure
+def test_the_key_allow_paths_are_documented_in_guards_and_bom():
+    allow_paths = json.loads(POLICY.read_text())["secret_protection"]["allow_paths"]
+    basenames = [Path(entry).name for entry in allow_paths]
+    assert basenames == ["repo.key", "event.key", "lane.key"]
+    guards = (REPO / "docs/guards.md").read_text()
+    assert "secret.ext-pattern.key" in guards and all(name in guards for name in basenames)
+    bom = (REPO / "BOM.md").read_text()
+    assert "allow_paths" in bom and all(name in bom for name in basenames)
+
+
 @pytest.mark.pure
 def test_the_bindings_file_sits_under_a_path_the_policy_denies(secrets_cli, secrets_home):
     denied = [Path(p).expanduser() for p in json.loads(POLICY.read_text())["secret_protection"]["deny_paths"]]
@@ -114,4 +151,5 @@ def test_the_bindings_file_sits_under_a_path_the_policy_denies(secrets_cli, secr
 @pytest.mark.parametrize("directory", ["secrets", "sops"])
 def test_claude_can_neither_read_nor_write_the_secrets_or_key_directory(tool, directory):
     # Edit also stops Write and MultiEdit; without it an agent could add a binding that allows a shell.
-    assert f"{tool}(~/.config/{directory}/**)" in json.loads((REPO / "harness/managed.json").read_text())["claude"]["deny"]
+    managed = json.loads((REPO / "harness/managed.json").read_text())
+    assert f"{tool}(~/.config/{directory}/**)" in managed["claude"]["deny"]

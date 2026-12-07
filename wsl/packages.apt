@@ -31,6 +31,8 @@ zsh-syntax-highlighting
 python3
 python3-venv
 python3-dev
+# av renders a page with cmark-gfm (above), and wslu's wslview opens it in the Windows browser.
+wslu
 # Chrome for Testing used by agent-browser needs these even on headless WSL.
 libnspr4
 libnss3

@@ -3,6 +3,7 @@ validates, owns what it runs and ships, and runs every utils/lib/check.sh name."
 import os
 import re
 import sys
+from functools import cache
 
 import pytest
 from dtcase import ROOT, load_dt, real_manifest
@@ -13,13 +14,15 @@ import dt_core  # noqa: E402
 pytestmark = pytest.mark.pure
 
 
+@cache
 def manifest() -> dict:
     return real_manifest()
 
 
+@cache
 def entries() -> list[dict]:
     """Validated entries: a string check or installed is expanded to its check.sh argv."""
-    return dt_core.validate_manifest(manifest())
+    return dt_core.validate_manifest(manifest(), shared_scripts=load_dt().SHARED_SCRIPTS)
 
 
 def test_real_manifest_validates():
@@ -35,6 +38,16 @@ def test_av_runtime_can_be_checked_and_repaired_on_its_supported_hosts(monkeypat
         result = dt.observe_entry(by_id[name], str(ROOT), True, lambda: [])
         assert ("skip" not in result) == supported
     assert by_id["av-runtime"]["apply"] == ["python3", "-B", "av/runtime.py", "--install"]
+
+
+def test_wezterm_own_config_rows_wait_for_the_app():
+    """WezTerm is opt-in on Mac, so only its entry file skips without the app; the notify plugin also
+    flags iTerm2 and Rex panes, and the shared runtime rows stay checked because WSL, Herdr and Rex
+    read those files."""
+    by_id = {entry["id"]: entry for entry in manifest()["components"]}
+    assert by_id["wezterm-entry"]["installed"] == "app WezTerm.app"
+    for cid in ("opencode-plugin", "wezterm-herdr", "wezterm-lib", "wezterm-tmux"):
+        assert not by_id[cid].get("installed")
 
 
 def test_real_manifest_argv_scripts_inside_owns():
@@ -62,10 +75,13 @@ def test_runtime_files_a_component_ships_or_runs_are_owned_by_it():
 
     assert_owned("av-runtime", "av/client/capture.js")
     conf = (ROOT / "wezterm/tmux/tmux.conf").read_text()
-    wsl_run = set(re.findall(r'BOOTSTRAP_WSL/([\w.-]+)', conf))
+    wsl_run = set(re.findall(r'BOOTSTRAP_WSL/([\w-][\w.-]*)', conf))
     assert len(wsl_run) >= 5
-    for name in wsl_run | {"project_label.py", "tmux.conf"}:  # bar.py imports project_label
+    for name in wsl_run | {"tmux.conf"}:
         assert_owned("wezterm-tmux", f"wsl/{name}")
+    # A helper the tmux config runs from beside the wsl folder, as scrollback is.
+    for name in re.findall(r'BOOTSTRAP_WSL/\.\./herdr/([\w.-]+\.py)', conf):
+        assert_owned("wsl-base", f"herdr/{name}")
     for name in re.findall(r'wsl/([\w.-]+\.py)', (ROOT / "wezterm/lib/panes.lua").read_text()):
         assert_owned("wezterm-lib", f"wsl/{name}")
     shipped = re.findall(r'\$HERE/\.\./wsl/|lib/([\w]+\.py)', (ROOT / "iterm2/install.sh").read_text())
@@ -74,23 +90,16 @@ def test_runtime_files_a_component_ships_or_runs_are_owned_by_it():
     for cid in ("wezterm-herdr", "windows-wezterm", "wsl-base"):
         for name in ("attach.py", "config.py", "macros.py"):
             assert_owned(cid, f"wezterm/herdr/{name}")
-        for name in ("bindings.json", "launch.py", "herdr-plugin.toml", "reviewr_plugin.py"):
+        for name in ("bindings.json", "launch.py", "herdr-plugin.toml"):
             assert_owned(cid, f"herdr/{name}")
     assert_owned("wezterm-herdr", "herdr/herdr_backend.py")
-    assert_owned("wezterm-herdr", "wsl/herdr_commands.py")
-
-
-def test_reviewr_install_stays_a_reported_manual_step():
-    """The install runs a networked third-party build, so dt up must never run it."""
-    entry = next(e for e in manifest()["components"] if e["id"] == "herdr-reviewr")
-    assert (entry["owns"], entry["apply"], entry["platforms"]) == ([], None, ["mac", "wsl"])
-    assert entry["check"] == ["python3", "-B", "herdr/reviewr_plugin.py"]
+    assert_owned("wezterm-herdr", "herdr/herdr_commands.py")
 
 
 def bootstrap_parts(profile: str) -> list[str]:
     """The harness parts linux_configure_shared applies for one profile: the base list plus
     the extras each `[[ $profile == <not-this> ]] || parts+=(...)` line keeps out."""
-    config = (ROOT / "linux/lib/config.sh").read_text()
+    config = (ROOT / "lib/platform/config.sh").read_text()  # link-ok: base package owns the platform library
     part = re.compile(r"\b[a-z]+\.[a-z_]+\b")
     base = re.search(r"local parts=\(([^)]*)\)", config)
     assert base, "linux_configure_shared part list not found"
@@ -101,21 +110,20 @@ def bootstrap_parts(profile: str) -> list[str]:
     return applied
 
 
-@pytest.mark.parametrize("profile,cid,count", [("wsl", "wsl-harness", 19), ("linux", "linux-harness", 18)])
-def test_harness_parts_match_bootstrap(profile, cid, count):
+@pytest.mark.parametrize("profile", ["wsl", "linux"])
+def test_harness_parts_match_bootstrap(profile):
     """The parts dt checks for a profile are the ones linux_configure_shared applies there."""
-    part = re.compile(r"\b[a-z]+\.[a-z_]+\b")
-    entry = next(e for e in manifest()["components"] if e["id"] == cid)
-    listed = []
-    for cmd in (entry["check"], entry["apply"]):
-        found = part.findall(" ".join(cmd))
-        found.remove("apply.py")
-        listed.append(found)
-    applied = bootstrap_parts(profile)
-    assert len(set(applied)) == count
-    # Order already differs between check and apply inside components.json, so compare sorted.
-    assert [sorted(l) for l in listed] == [sorted(applied)] * 2
-
+    entry = next(e for e in manifest()["components"] if e["id"] == f"{profile}-harness")
+    parts = bootstrap_parts(profile)
+    assert parts and len(set(parts)) == len(parts)
+    prefixes = {
+        "check": ["python3", "-B", "harness/apply.py", "--check", "--profile", profile],
+        "apply": ["python3", "harness/apply.py", "--profile", profile],
+    }
+    for action, prefix in prefixes.items():
+        argv = entry[action]
+        assert argv[:len(prefix)] == prefix, action
+        assert sorted(argv[len(prefix):]) == sorted(parts), action
 
 def test_every_check_sh_name_is_run_by_a_component():
     usage = re.search(r'^names="([^"]*)"', (ROOT / "utils/lib/check.sh").read_text(), re.M)
@@ -139,7 +147,7 @@ def test_no_hint_or_title_sends_the_user_to_a_bootstrap_script():
 
 
 def test_linux_host_rows_are_read_only():
-    ids = {"linux-host", "linux-paseo", "linux-rex", "linux-tailscale"}
+    ids = {"linux-deadman", "linux-host", "linux-paseo", "linux-rex", "linux-tailscale", "linux-watchdog"}
     rows = {row["id"]: row for row in manifest()["components"] if row["id"] in ids}
     assert rows.keys() == ids
     for row in rows.values():

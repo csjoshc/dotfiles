@@ -17,7 +17,7 @@ SYSTEM_PATH = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 RTP, LTP, LTM = "relative_link_target", "link_target_path", "link_target_matches"
 # NUL-separated <helper> <cwd> <arg> <arg> records in, <status> <stdout> out. The cd is logical,
 # so $PWD keeps the alias spelling while the physical cwd does not.
-DRIVER = r""". utils/lib/common.sh
+DRIVER = r""". lib/shell/common.sh
 while IFS= read -r -d '' fn && IFS= read -r -d '' dir && IFS= read -r -d '' a && IFS= read -r -d '' b; do
   cd "$dir" || exit
   out=$("$fn" "$a" "$b"); printf '%s\0%s\0' "$?" "$out"
@@ -202,13 +202,14 @@ def test_helpers_match_os_path_on_every_case(tmp_path: Path, monkeypatch: pytest
     assert bad == [], "\n".join(detail)
 
 
+@pytest.mark.slow
 def test_helpers_leave_the_shell_where_it_was(tmp_path: Path) -> None:
     # red-first: exempt guard: the helpers resolve a symlinked parent by moving the shell there and
     # back, where a subshell used to; the caller's logical and physical cwd must both survive.
     alias = deep_alias(tmp_path)
     (alias / "l").symlink_to("../x")
     (tmp_path / "here").symlink_to("deep")
-    script = """. utils/lib/common.sh
+    script = """. lib/shell/common.sh
 cd "$1" || exit
 before="$PWD $(pwd -P) ${OLDPWD-}"
 relative_link_target "$2" "$3/new" >/dev/null; link_target_path "$3/l" >/dev/null
@@ -219,12 +220,13 @@ link_target_matches "$3/l" "$2"; link_target_matches "$3/l" "$3/../x"
     assert (run.returncode, run.stdout) == (0, ""), run.stdout + run.stderr
 
 
+@pytest.mark.slow
 def test_link_to_under_a_dangling_parent_fails_and_creates_nothing(tmp_path: Path) -> None:
     # red-first: exempt characterization of the python3 helpers the bash ones replace
     (tmp_path / "repo").mkdir()
     (tmp_path / "repo/f").write_text("")
     (tmp_path / "dl").symlink_to(tmp_path / "gone")
-    run = subprocess.run(["/bin/bash", "-c", 'DRY=0 STAMP=t; . utils/lib/common.sh; link_to "$1" "$2" backup', "-",
+    run = subprocess.run(["/bin/bash", "-c", 'DRY=0 STAMP=t; . lib/shell/common.sh; link_to "$1" "$2" backup', "-",
                           str(tmp_path / "repo/f"), str(tmp_path / "dl/x")],
                          cwd=REPO, env=bash_env(tmp_path), capture_output=True, text=True, timeout=120)
     assert run.returncode != 0, run.stdout + run.stderr
@@ -256,12 +258,14 @@ class LinkedHome:
                               capture_output=True, text=True, timeout=300)
 
 
+@pytest.mark.slow
 def test_base_links_starts_no_python_on_a_linked_home(tmp_path: Path) -> None:
     home = LinkedHome(tmp_path)
     result = home.base_links()
     assert (result.returncode, result.stdout + result.stderr, home.log.read_text()) == (0, "", "")
 
 
+@pytest.mark.slow
 def test_base_links_starts_no_python_on_a_broken_home(tmp_path: Path) -> None:
     home = LinkedHome(tmp_path)
     (home.home / "AGENTS.md").unlink()

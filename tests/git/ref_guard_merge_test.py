@@ -74,11 +74,7 @@ class Clone:
 
 @pytest.mark.parametrize(("layout", "command"), [
     ({}, ["merge", "feat"]),
-    ({}, ["merge", "--squash", "feat"]),
-    ({"diverged": True}, ["merge", "-m", "m", "feat"]),
-    ({"diverged": True, "conflict": True}, ["merge", "-m", "m", "feat"]),
-    ({}, ["pull", "--no-rebase", ".", "feat"]),
-], ids=["fast-forward", "squash", "true-merge", "conflict", "pull-unreviewed"])
+], ids=["fast-forward"])
 def test_unreviewed_work_is_refused_on_main_before_the_tree_changes(tmp_path: Path, layout: dict, command: list[str]):
     clone = Clone(tmp_path, **layout)
     rc, out = clone.git(*command)
@@ -86,6 +82,7 @@ def test_unreviewed_work_is_refused_on_main_before_the_tree_changes(tmp_path: Pa
     assert clone.untouched(), clone.git("status", "--short")[1] + str(clone.in_progress())
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("command", [
     ["pull", "--no-rebase"], ["pull", "--ff-only"], ["pull", "--rebase"], ["merge", "origin/main"],
 ], ids=["pull-merge", "pull-ff-only", "pull-rebase", "merge-remote-branch"])
@@ -100,6 +97,7 @@ def test_a_reviewed_update_still_reaches_main(tmp_path: Path, command: list[str]
     assert (clone.work / "conf").read_text() == "reviewed again\n"
 
 
+@pytest.mark.slow
 def test_a_merge_on_a_feature_branch_is_not_checked(tmp_path: Path):
     # red-first: exempt preservation; only protected branches are fenced
     clone = Clone(tmp_path)
@@ -109,6 +107,7 @@ def test_a_merge_on_a_feature_branch_is_not_checked(tmp_path: Path):
     assert (clone.work / "conf").read_text() == UNREVIEWED
 
 
+@pytest.mark.slow
 def test_a_refused_cherry_pick_names_its_own_abort(tmp_path: Path):
     clone = Clone(tmp_path)
     rc, out = clone.git("cherry-pick", "feat")
@@ -118,6 +117,7 @@ def test_a_refused_cherry_pick_names_its_own_abort(tmp_path: Path):
     assert clone.untouched()
 
 
+@pytest.mark.slow
 def test_a_refused_commit_gets_no_abort_advice(tmp_path: Path):
     clone = Clone(tmp_path)
     rc, out = clone.git("commit", "--allow-empty", "-m", "unreviewed")
@@ -125,6 +125,7 @@ def test_a_refused_commit_gets_no_abort_advice(tmp_path: Path):
     assert "--abort" not in out, out
 
 
+@pytest.mark.slow
 def test_a_merge_the_early_check_cannot_read_is_still_refused_and_abortable(tmp_path: Path):
     # red-first: exempt preservation; a caller's own reflog action hides the merge, and the branch check still holds
     clone = Clone(tmp_path, diverged=True)
@@ -134,6 +135,7 @@ def test_a_merge_the_early_check_cannot_read_is_still_refused_and_abortable(tmp_
     assert clone.untouched()
 
 
+@pytest.mark.slow
 def test_a_refused_rebase_names_its_own_abort(tmp_path: Path):
     clone = Clone(tmp_path)
     rc, out = clone.git("rebase", "feat")

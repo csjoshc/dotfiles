@@ -48,7 +48,7 @@ class SetupTests(DtCase):
 
     def test_an_option_this_platform_does_not_take_exits_2_and_runs_nothing(self):
         for platform, args in (("darwin", ["--no-packages"]), ("darwin", ["--agent-hooks"]),
-                               ("linux", ["--wezterm"]), ("linux", ["--rex"]), ("linux", ["--orca"]),
+                               ("linux", ["--wezterm"]), ("linux", ["--orca"]),
                                ("darwin", ["--git-hooks"]), ("darwin", ["--add-pack", "x"]), ("darwin", ["extra"])):
             with self.subTest(platform=platform, args=args):
                 result = self.setup(platform, *args)
@@ -76,6 +76,7 @@ class SetupTests(DtCase):
 
     @pytest.mark.skipif(THIS_PLATFORM not in ("mac", "wsl", "linux"), reason="needs a bash bootstrap")
     def test_bootstrap_output_reaches_the_terminal(self):
+        # boundary reason: verify the executable forwards bootstrap stdout
         result = subprocess.run([sys.executable, "-B", str(DT), "setup"], cwd=str(self.base), text=True,
                                 capture_output=True, timeout=30, env={**self.env, "PATH": os.environ["PATH"]})
         self.assertEqual(result.returncode, 0, result.stderr)

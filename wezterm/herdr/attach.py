@@ -48,13 +48,12 @@ def start_server(command, env, cwd, log_path):
 
 
 def prepare(environment, *, start=True):
-    from config import render, reviewr
+    from config import render
 
     sys.path.insert(0, str(ROOT.parents[1] / "herdr"))
-    sys.path.insert(0, str(ROOT.parents[1] / "wsl"))
+    sys.path.insert(0, str(ROOT.parents[1] / "lib"))
     from appearance import read_mode
     from herdr_backend import runtime_directory, session_socket
-    from reviewr_plugin import link_config
 
     env = dict(environment)
     binary = shutil.which("herdr", path=env.get("PATH"))
@@ -70,7 +69,7 @@ def prepare(environment, *, start=True):
         env.pop(key, None)
     env.update(HERDR_CONFIG_PATH=str(config), HERDR_SOCKET_PATH=str(socket_path),
                DOTFILES_HERDR_ROOT=str(ROOT.parents[1] / "herdr"),
-               # Panes refresh through this (wsl/herdr_commands.py appearance) so no wsl/ path
+               # Panes refresh through this (herdr/herdr_commands.py appearance) so no wsl/ path
                # ever names the wezterm/ adapter.
                DOTFILES_HERDR_ATTACH=str(ROOT / "attach.sh"))
     command = [binary, "--session", "dotfiles"]
@@ -89,14 +88,6 @@ def prepare(environment, *, start=True):
                 stream.write("dark\n")
         mode = read_mode(appearance)
         write_config(config, render(mode, home))
-        # reviewr's config link points here. Its macOS watcher misses an atomic replace
-        # behind the link, so write in place; a torn read lasts only until the write's own event.
-        theme, content = directory / "reviewr.toml", reviewr(mode)
-        if not theme.exists() or theme.read_text() != content:
-            fd = os.open(theme, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
-            with os.fdopen(fd, "w") as stream:
-                stream.write(content)
-        link_config(env, theme)
         checked = subprocess.run([*command, "config", "check"], env=env, capture_output=True,
                                  text=True, timeout=10)
         if checked.returncode:

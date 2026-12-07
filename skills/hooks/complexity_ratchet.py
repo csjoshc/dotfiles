@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Reject staged functions whose Ruff cyclomatic complexity exceeds their prior score.
+"""Reject staged functions whose cyclomatic complexity exceeds their prior score.
 
+Python files are scored by Ruff C901; JS/JSX/MJS/CJS files are scored by a stdlib tokenizer.
 With --max-lines N and --lines-path GLOB, also reject a staged file matching a glob that has more than
 N lines and more than at HEAD: a file already over N may shrink or keep its length, never grow.
 """
@@ -13,6 +14,19 @@ import re
 import subprocess
 import sys
 from fnmatch import fnmatchcase
+
+from js_complexity import JS_EXTENSIONS
+from js_complexity import analyze as _js_analyze
+
+COMPLEXITY_LIMIT = 10
+
+
+def _is_js(path: str) -> bool:
+    return path.endswith(JS_EXTENSIONS)
+
+
+def _supported(path: str) -> bool:
+    return path.endswith(".py") or _is_js(path)
 
 
 def names(source: str) -> dict[int, tuple[str, int]]:
@@ -33,6 +47,8 @@ def names(source: str) -> dict[int, tuple[str, int]]:
 
 
 def scores(path: str, source: str) -> dict[tuple[str, int], int]:
+    if _is_js(path):
+        return _js_analyze(path, source, COMPLEXITY_LIMIT)[0]
     functions = names(source)
     command = ["ruff", "check", "--isolated", "--select", "C901", "--output-format", "json",
                "--stdin-filename", path, "-"]
@@ -60,15 +76,22 @@ def asts(source: str) -> dict[tuple[str, int], str]:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
 
 
+def fingerprints(path: str, text: str) -> dict[tuple[str, int], str]:
+    """Each function's position-free fingerprint, under the key scores() gives it."""
+    if _is_js(path):
+        return _js_analyze(path, text)[1]
+    return asts(text)
+
+
 def touched_scores() -> dict[tuple[tuple[str, int], str], list[int]]:
-    """Lendable HEAD scores of functions that left a Python file the commit touches.
+    """Lendable HEAD scores of functions that left a supported file the commit touches.
 
     Pre-commit names only the staged paths that still exist, so the deleted ones are listed here.
     Without rename detection a rename is its source deleted, which is the path HEAD has.
     A HEAD function lends its score only when it left its file: the staged version of that path
-    holds neither a complex function under that key nor the same AST, and a deleted file has no
+    holds neither a complex function under that key nor the same fingerprint, and a deleted file has no
     staged version, so each of its functions has left.
-    The dict answered holds a list of scores for each function key and AST, so two files that
+    The dict answered holds a list of scores for each function key and fingerprint, so two files that
     lose identical functions lend two scores, and each run of main() takes scores out of its own
     copy of those lists.
     """
@@ -78,18 +101,18 @@ def touched_scores() -> dict[tuple[tuple[str, int], str], list[int]]:
         raise RuntimeError(f"cannot list staged changes: {run.stderr.strip()}")
     result: dict[tuple[tuple[str, int], str], list[int]] = {}
     for path in run.stdout.split("\0"):
-        if not path.endswith(".py"):
+        if not _supported(path):
             continue
         previous = source(f"HEAD:{path}")
         if previous is None:
             raise RuntimeError(f"cannot read HEAD file: {path}")
-        ast_of = asts(previous)
+        print_of = fingerprints(path, previous)
         staged = source(f":{path}")
-        held = asts(staged) if staged is not None else {}
+        held = fingerprints(path, staged) if staged is not None else {}
         kept = scores(path, staged) if staged is not None else {}
         for key, score in scores(path, previous).items():
-            if key not in kept and held.get(key) != ast_of[key]:
-                result.setdefault((key, ast_of[key]), []).append(score)
+            if key not in kept and held.get(key) != print_of[key]:
+                result.setdefault((key, print_of[key]), []).append(score)
     return result
 
 
@@ -122,8 +145,10 @@ def main(argv: list[str]) -> int:
             raise RuntimeError(f"cannot read staged file: {path}")
         previous = source(f"HEAD:{path}")
         failed |= too_long(path, staged, previous, args.max_lines, args.lines_path)
+        if not _supported(path):
+            continue
         before = scores(path, previous) if previous is not None else {}
-        staged_asts: dict[tuple[str, int], str] | None = None
+        staged_prints: dict[tuple[str, int], str] | None = None
         for (name, ordinal), score in scores(path, staged).items():
             old = before.get((name, ordinal))
             if old is None:
@@ -131,10 +156,10 @@ def main(argv: list[str]) -> int:
                 # The pop spends it, so a second staged copy in this run is held to 10.
                 if pool is None:
                     pool = touched_scores()
-                if staged_asts is None:
-                    staged_asts = asts(staged)
-                lent = pool.get(((name, ordinal), staged_asts[name, ordinal]))
-                old = lent.pop() if lent else 10
+                if staged_prints is None:
+                    staged_prints = fingerprints(path, staged)
+                lent = pool.get(((name, ordinal), staged_prints[name, ordinal]))
+                old = lent.pop() if lent else COMPLEXITY_LIMIT
             if score > old:
                 print(f"{path}: {name} complexity increased from {old} to {score} (limit 10)")
                 failed = True

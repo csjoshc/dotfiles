@@ -71,6 +71,9 @@ exit $result
 
 @unittest.skipUnless(shutil.which('pwsh'), 'requires PowerShell')
 class CombinedRunnerTests(unittest.TestCase):
+    """The gate runs each check file once, in its own process, and keeps going after a failure. The files
+    run at four workers, so their start order is no contract; each one's presence and the exit code are."""
+
     # The wsl suite runs dt_platform_test.py on Linux, so run.ps1 runs it only on native Windows.
     DT = ['dt-native'] if os.name == 'nt' else []
 
@@ -82,37 +85,53 @@ class CombinedRunnerTests(unittest.TestCase):
             native.mkdir(parents=True)
             wezterm.mkdir(parents=True)
             (root / 'tests/terminal/unit').mkdir(parents=True)
+            # One check per directory: the gate runs each file in its own process, so a directory with no
+            # file would start none, and the probe would assert nothing.
+            (native / 'test_here.py').write_text('', encoding='utf-8')
+            (root / 'tests/terminal/unit/test_there.py').write_text('', encoding='utf-8')
             shutil.copyfile(Path(__file__).with_name('run.ps1'), native / 'run.ps1')
             (wezterm / 'run.ps1').write_text("$global:calls.Add('wezterm'); exit 7\n", encoding='utf-8')
             script = root / 'probe.ps1'
+            # A `python` executable on PATH records each start: the gate runs its files in its own
+            # runspaces, so a PowerShell function of the caller's is not what it calls.
             script.write_text("""param([switch]$AllFrontends)
 $global:calls=[Collections.Generic.List[string]]::new()
-function python {
-    $global:calls.Add($(if ($args[0] -like '*wsl_bridge.py') { 'windows-wsl' }
-        elseif (($args -join ' ') -like '*terminal*unit*') { 'terminal-offline' }
-        elseif (($args -join ' ') -like '*dt_platform_test.py*') { 'dt-native' } else { 'native' }))
-    $global:LASTEXITCODE=0
-}
 function wsl.exe {
     if ($args -contains 'wslpath') { '/mnt/c/fixture' }
     else { $global:calls.Add('wsl'); }
     $global:LASTEXITCODE=0
 }
+$bin = Join-Path $PSScriptRoot 'bin'
+New-Item -ItemType Directory -Path $bin -Force | Out-Null
+$receipts = Join-Path $PSScriptRoot 'python-calls.txt'
+$body = if ($IsWindows) { '@echo %* >> "' + $receipts + '"' + "`r`nexit /b 0" } else { "#!/bin/sh`necho `"`$*`" >> '$receipts'`nexit 0" }
+$name = if ($IsWindows) { 'python.cmd' } else { 'python' }
+Set-Content -LiteralPath (Join-Path $bin $name) -Value $body
+if (-not $IsWindows) { & chmod +x (Join-Path $bin $name) }
+$env:PATH = "$bin$([IO.Path]::PathSeparator)$env:PATH"
 & "$PSScriptRoot/windows/tests/run.ps1" -AllFrontends:$AllFrontends
 $result=$LASTEXITCODE
-ConvertTo-Json -Compress -InputObject $global:calls.ToArray()
+$starts = if (Test-Path $receipts) { @(Get-Content $receipts) } else { @() }
+[pscustomobject]@{ starts = $starts; calls = $global:calls.ToArray() } | ConvertTo-Json -Compress
 exit $result
 """, encoding='utf-8')
             result = subprocess.run(['pwsh', '-NoProfile', '-File', str(script), *switches],
-                                    capture_output=True, text=True, timeout=30)
-            return result, json.loads(result.stdout.strip())
+                                    capture_output=True, text=True, timeout=60)
+            # The gate prints one line per file before the probe's own JSON, its last line.
+            answer = json.loads(result.stdout.strip().splitlines()[-1])
+            ran = ['terminal-offline' if 'terminal' in line and 'unit' in line
+                   else 'dt-native' if 'dt_platform_test.py' in line
+                   else 'windows-wsl' if 'wsl_bridge.py' in line else 'native' for line in answer['starts']]
+            return result, sorted(ran), answer['calls']
 
     def test_all_frontends_runs_all_boundaries_and_preserves_failure(self):
-        result, calls = self.run_probe('-AllFrontends')
-        self.assertEqual(calls, ['native', 'terminal-offline', *self.DT, 'wezterm', 'windows-wsl', 'wsl'])
+        result, ran, calls = self.run_probe('-AllFrontends')
+        self.assertEqual(ran, ['native', 'terminal-offline', 'windows-wsl', *self.DT])
+        self.assertEqual(calls, ['wezterm', 'wsl'])
         self.assertNotEqual(result.returncode, 0, result.stderr)
 
     def test_the_default_gate_runs_the_dt_check_only_on_windows(self):
-        result, calls = self.run_probe()
-        self.assertEqual(calls, ['native', 'terminal-offline', *self.DT])
+        result, ran, calls = self.run_probe()
+        self.assertEqual(ran, ['native', 'terminal-offline', *self.DT])
+        self.assertEqual(calls, [])
         self.assertEqual(result.returncode, 0, result.stderr)

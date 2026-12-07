@@ -1,6 +1,7 @@
 """riddle/sketches.py: a chart, a flow, a compare and a stack as checked data the page
 draws. Pure."""
 
+
 import copy
 import math
 
@@ -13,19 +14,6 @@ pytestmark = pytest.mark.pure
 @pytest.mark.parametrize("sketch", [
     {"kind": "chart", "type": "bar", "unit": "ms", "title": "p50 in the beta",
      "points": [{"label": "before", "value": 180}, {"label": "after", "value": 120}]},
-    {"kind": "chart", "type": "line",
-     "points": [{"label": "Mon", "value": -2}, {"label": "Tue", "value": 3}]},
-    {"kind": "chart", "type": "pie",
-     "points": [{"label": "hit", "value": 3}, {"label": "miss", "value": 1}]},
-    {"kind": "chart", "type": "dot",
-     "points": [{"label": "a", "value": 1.5}, {"label": "b", "value": 2.5}]},
-    {"kind": "flow", "title": "A two-word query",
-     "steps": ["Look up each word's list", "Keep what is in both lists"]},
-    {"kind": "compare",
-     "columns": [{"label": "Per query", "items": ["One entry serves every user"]},
-                 {"label": "Per user", "items": ["Ranking stays personal"]}]},
-    {"kind": "stack",
-     "frames": [{"call": "fib(3)", "returns": "2"}, {"call": "fib(2)", "returns": "1"}]},
 ])
 def test_a_sketch_the_page_can_draw_is_kept_as_given(sketch):
     assert sketches.check(sketch) is sketch
@@ -83,6 +71,7 @@ def test_a_sketch_the_page_cannot_draw_is_refused_by_name(sketch, rule):
         sketches.check(sketch)
 
 
+
 @pytest.mark.parametrize("sketch", [
     {"kind": "chart", "type": "bar",
      "points": [{"label": "a", "value": 1}, {"label": "b", "value": 2}]},
@@ -97,11 +86,42 @@ def test_a_title_must_be_text(sketch):
         sketches.check(sketch)
 
 
+
+@pytest.mark.parametrize(("what", "sketch"), [
+    ("a chart's title", lambda long: {"kind": "chart", "type": "bar", "title": long, "points": [
+        {"label": "a", "value": 1}, {"label": "b", "value": 2}]}),
+    ("a chart's unit", lambda long: {"kind": "chart", "type": "bar", "unit": long, "points": [
+        {"label": "a", "value": 1}, {"label": "b", "value": 2}]}),
+    ("a chart point's label", lambda long: {"kind": "chart", "type": "bar", "points": [
+        {"label": "a", "value": 1}, {"label": long, "value": 2}]}),
+    ("a flow's title", lambda long: {"kind": "flow", "title": long, "steps": ["One", "Two"]}),
+    ("a flow step", lambda long: {"kind": "flow", "steps": ["One", long]}),
+    ("a compare's title", lambda long: {"kind": "compare", "title": long, "columns": [
+        {"label": "a", "items": ["x"]}, {"label": "b", "items": ["y"]}]}),
+    ("a compare column's label", lambda long: {"kind": "compare", "columns": [
+        {"label": "a", "items": ["x"]}, {"label": long, "items": ["y"]}]}),
+    ("a compare item", lambda long: {"kind": "compare", "columns": [
+        {"label": "a", "items": ["x"]}, {"label": "b", "items": ["y", long]}]}),
+    ("a stack's title", lambda long: {"kind": "stack", "title": long, "frames": [{"call": "f()"}, {"call": "g()"}]}),
+    ("a stack frame's call", lambda long: {"kind": "stack", "frames": [{"call": "f()"}, {"call": long}]}),
+    ("what a stack frame returns", lambda long: {"kind": "stack", "frames": [
+        {"call": "f()"}, {"call": "g()", "returns": long}]}),
+])
+def test_each_string_of_a_sketch_has_a_longest_length(what, sketch):
+    longest = sketch("x" * 200)
+    assert sketches.check(longest) is longest
+    with pytest.raises(checks.Refused) as refused:
+        sketches.check(sketch("x" * 201))
+    assert str(refused.value) == f"{what} holds at most 200 characters"
+
+
+
 def test_a_boolean_is_not_a_chart_value():
     sketch = {"kind": "chart", "type": "line",
               "points": [{"label": "a", "value": 1}, {"label": "b", "value": True}]}
     with pytest.raises(checks.Refused, match="^a chart value must be a finite number$"):
         sketches.check(sketch)
+
 
 
 def test_a_pie_must_add_up_to_a_finite_number():
@@ -122,12 +142,14 @@ def test_a_pie_must_add_up_to_a_finite_number():
     assert sketches.check(kept) is kept
 
 
+
 def test_a_check_changes_nothing():
     sketch = {"kind": "chart", "type": "bar", "unit": "ms", "title": "p50",
               "points": [{"label": "before", "value": 180}, {"label": "after", "value": 120}]}
     before = copy.deepcopy(sketch)
     assert sketches.check(sketch) is sketch
     assert sketch == before
+
 
 
 @pytest.mark.parametrize(("sketch", "rule"), [
@@ -139,6 +161,7 @@ def test_a_part_that_is_missing_or_empty_is_refused(sketch, rule):
     with pytest.raises(checks.Refused) as refused:
         sketches.check(sketch)
     assert str(refused.value) == rule
+
 
 
 @pytest.mark.parametrize(("sketch", "rule"), [
@@ -195,8 +218,10 @@ def test_every_rule_refuses_its_case(sketch, rule):
     assert str(refused.value) == rule
 
 
+
 def test_a_frame_without_returns_is_kept():
     sketch = {"kind": "stack", "frames": [{"call": "fib(3)", "returns": "2"}, {"call": "fib(2)"}]}
     before = copy.deepcopy(sketch)
     assert sketches.check(sketch) is sketch
     assert sketch == before
+

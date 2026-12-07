@@ -1,0 +1,1367 @@
+#!/usr/bin/env python3
+"""test-impact: rerun only the tests whose inputs changed, in any git repo and for any language.
+
+A unit is one command: a test file, or a whole suite. When a unit passes, the files it read are recorded with
+their modes and content hashes, and it is skipped for as long as every one of them is unchanged. A read is taken from
+file access times, not from parsing code: each unit runs in a private clone of the checkout whose access
+times were set back, and a file or directory is an input when its time moved. A unit's inputs can only grow
+through a change to an input it already has, and that change reruns it, so a skipped unit would pass again.
+A unit that asks git what the checkout holds (`git ls-files`, `git status`) reads the index, so the list of
+file names is an input of that unit too. A `dir/` input's hash is of the names in the directory, so a file
+that is removed or renamed reruns the units that read it or a directory whose list of names it was in (a
+directory removed whole likewise reaches the units that read it, what was under it, or the list of names it
+was in); a new file reaches the same units the same way.
+Access times miss inputs outside the checkout (tool versions, the network, the clock), reads answered by
+a cache, and paths checked only with stat. Declare stat-only paths as described below.
+On macOS execve() of a file moves its directory's
+access time, so a directory that holds a script a unit runs is an input of it whether the unit listed it or
+only ran the script — telling the two apart is impossible at the access-time level, and a removal under
+such a directory reruns the unit anyway. Turn such caches off under [env]; a full run stays the backstop.
+
+Two kinds of test read files where access times in the clone do not show it, and each has to say so.
+A unit's command finds the clone in $TEST_IMPACT_ROOT, and the file to say it in in $TEST_IMPACT_READS:
+- One that runs elsewhere (a container): it writes the paths it read there, one per line (`dir/` for a
+  directory it listed, `:names` for git's index), to that file. Report a path tested for existence the same
+  way, including when it is missing. `[inputs]` declares such paths by unit name for checks that cannot report.
+- One that works in a copy of the checkout: the clone's HEAD holds every file, uncommitted ones too, so the
+  copy can come from git (`git archive HEAD`), which reads none of them; what is then read in the copy has to
+  be told. `test-impact copy DIR` makes such a copy and `test-impact reads DIR` tells, before the copy is
+  removed; in Python, copy_checkout(), mark_unread() and report_reads() here.
+The push gate, tests/scope.py and todo.py import this file too: stale_units(), and readers() with Store and CONFIG.
+`test-impact prove` checks all of this: it runs each unit with every file its record does not list replaced
+by text no test can use, and the unit must pass without reading one of them.
+
+A suite that runs elsewhere as one unit (a container) can have its test files as units there: they carry
+`inside = "<that unit>"`, and its command runs `test-impact run --inside <that unit>` where it runs. That
+run keeps its records with this one's ($TEST_IMPACT_STORE), reruns only its stale units, and tells this one
+every input of all of them; `prove` reaches them the same way.
+
+test-impact.toml at the root of the repo, or alone in a direct subdirectory (this repo):
+  jobs = 4                        # clones that run units at the same time, at most half the host's CPUs
+  timeout = 600                   # seconds a unit may run before it is stopped and fails; a named unit may set its own
+  keep = [".venv"]                # what a unit may leave in its clone for the next one; anything else it leaves is
+                                  # removed, since a cache (a .pyc) answers a read without the file being read
+  [stamp]                         # files every unit reads to start (`uv run` reads pyproject and uv.lock): a change
+  files = ["pyproject.toml"]      # to one reruns only the unit named here, which must keep them as inputs
+  unit = "env stamp"              # (a named unit, with [inputs] naming the files too)
+  [batch]                         # a `[[unit]]` with `batch = true` runs one directory's stale files together
+  least = 4                       # ... once at least this many of that directory are stale (else one process each)
+  most = 20                       # ... at most this many files in one process, since they share an interpreter
+  [env]                           # set for every unit; {scratch}, here and in `run`, is a directory made for that one run
+  PYTHONPYCACHEPREFIX = "{scratch}/pyc"   # a cached .pyc answers an import without the source being read
+  [[unit]]
+  files = ["tests/*_test.py"]     # one unit per tracked file that matches; `*` stays within a path
+                                  # segment, `**` crosses `/` (tests/**/*_test.py reaches every depth)
+  exclude = ["tests/slow/*"]      # but not these
+  batch = true                    # its `run` names the file once, so the directory's files share one start
+  run = "python3 -m pytest -q {file}"
+  [[unit]]
+  name = "lint"
+  run = "make lint"
+  [[unit]]
+  name = "linux"                  # one unit here: a container that runs the units inside it
+  run = "container/run.sh test-impact run --inside linux"
+  [[unit]]
+  inside = "linux"
+  files = ["linux/tests/*_test.py"]
+  run = "python3 -m pytest -q {file}"
+
+test-impact run [--all] [UNIT...]  run the stale units, the slowest first, or every one with --all; exit 1
+                                   when a unit fails
+test-impact stale [--tree REV]     the stale units, each with the first input that changed; with --tree, for
+                                   that commit and its own selected test-impact.toml (at the root, else alone
+                                   in a direct subdirectory) (what a push gate asks)
+test-impact why UNIT               every input of one unit that changed
+test-impact inputs UNIT            what its last passing run read
+test-impact radius                 how many units a change to one file reruns, and the files that rerun most
+test-impact radius --base REV [--tree REV]
+                                   affected units by scope, with missing baseline evidence shown separately;
+                                   without --tree the destination is the working tree
+test-impact readers PATH...        the units whose last passing run read one of these files, one per line
+test-impact prove [UNIT...]        rerun each unit with the files it is not recorded to read scrambled; exit 1
+                                   when one fails or reads one of them, so its record misses an input
+test-impact run|stale|prove --inside UNIT   the same for the units that run inside UNIT
+test-impact copy DIR               a copy of the checkout for a test to work in (see above)
+test-impact reads DIR              tell which files of that copy were read
+Records live under the repo's git directory (test-impact/), shared by its worktrees; a change to [env] or
+`keep` starts them over, since it changes what a trace can see.
+
+Porting to another repo: commit test-impact.toml and ignore nothing for the tool itself — everything it
+makes lives under .git/test-impact/. The workflow's own dirs do want .gitignore entries: .agent-local/
+(run logs) and .worktrees/ (linked checkouts). This repo also gets .agent-local/ from the user's global
+gitignore, so a new repo needs the line where that file does not reach (CI, other machines, other users).
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import errno
+import fcntl
+import filecmp
+import fnmatch
+import hashlib
+import json
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import tomllib
+from collections.abc import Iterable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from functools import cache
+from pathlib import Path
+from typing import Any, NamedTuple
+
+CONFIG = "test-impact.toml"
+OLD = 946684800  # 2000-01-01: a read moves an access time that is older than the modification time
+NAMES = ":names"  # the input that stands for the list of file names, for a unit that read git's index
+KEPT = 8  # passing records kept per unit, so switching between branches does not rerun what passed there
+TRACE = 4  # previous clones could record a pass under a file mode they did not test
+SLOTS = 64  # slot numbers one checkout hands out at once; probing past this many held locks refuses
+BASE = "refs/test-impact/base"  # in a clone: the checkout's commit, under the commit of its uncommitted files
+# On macOS a file that was written, put in place by a rename, or mapped into memory (git maps its index) has
+# its access time moved once more, up to about a second later (measured on APFS: 1.03 s at most), which would
+# read as the next unit's doing. So a unit waits this long after such a file was last touched. Linux moves the
+# time when the file is read and not again.
+SETTLE = 1.25 if sys.platform == "darwin" else 0.0
+# Seconds one unit may run unless the config says otherwise, and the seconds it then has to end when asked.
+TIMEOUT, GRACE = 600.0, 10.0
+SCRAMBLED = b"\0test-impact prove: this file is not an input of the unit under proof\n"
+
+
+def git(root: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True).stdout
+
+
+def regular(root: Path, name: str) -> bool:
+    """Whether `name` in `root` is a file or a symlink and not a directory. An untracked nested checkout
+    is listed by git as one directory entry, and it holds nothing of this checkout."""
+    path = root / name
+    return os.path.lexists(path) and (path.is_symlink() or not path.is_dir())
+
+
+def listed(root: Path) -> list[str]:
+    """Every file of the checkout that git tracks or would track, as it is on disk."""
+    names = git(root, "ls-files", "-co", "--exclude-standard", "-z").split("\0")
+    return sorted({name for name in names if name and regular(root, name)})
+
+
+def file_id(root: Path, name: str, indexed_mode: str | None) -> str:
+    """A file's mode and the id git gives its content, so a chmod reruns its readers as a rewrite does."""
+    path = root / name
+    if path.is_symlink():
+        data = os.fsencode(os.readlink(path))
+        return "120000:" + hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
+    mode = indexed_mode or ("100755" if path.stat().st_mode & 0o100 else "100644")
+    return f"{mode}:{git(root, 'hash-object', f'--path={name}', '--', name).strip()}"
+
+
+def blobs(root: Path, tree: str | None = None) -> dict[str, str]:
+    """Each file's mode and content id: of commit `tree`, or of the checkout as it is on disk."""
+    if tree:
+        rows = (row.split("\t", 1) for row in git(root, "ls-tree", "-r", "-z", tree).split("\0") if row)
+        return {name: f"{meta.split()[0]}:{meta.split()[2]}" for meta, name in rows
+                if meta.split()[1] == "blob"}  # a gitlink's mode and sha say nothing of a file's content
+    rows = (row.split("\t", 1) for row in git(root, "ls-files", "-s", "-z").split("\0") if row)
+    found = {name: f"{meta.split()[0]}:{meta.split()[1]}" for meta, name in rows if meta.split()[0] != "160000"}
+    edited = git(root, "diff-files", "--name-only", "-z").split("\0") + git(root, "ls-files", "-o", "--exclude-standard", "-z").split("\0")
+    edits = sorted(set(filter(None, edited)))
+    tracks_mode = not edits or git(root, "config", "--type=bool", "--default=true", "--get", "core.filemode").strip() == "true"
+    for name in edits:
+        if not os.path.lexists(root / name):
+            found[name] = ""
+        elif regular(root, name):
+            indexed_mode = None if tracks_mode else (found.get(name, "100644").split(":", 1)[0])
+            found[name] = file_id(root, name, indexed_mode)
+        else:
+            found.pop(name, None)  # a nested checkout is no file of this tree
+    return {name: found[name] for name in sorted(found) if found[name]}
+
+
+def state(found: dict[str, str]) -> dict[str, str]:
+    """The blob ids, and per directory (`dir/`) a hash of the names in it, so a file added or removed changes
+    the list of names of the directory that held it."""
+    files = sorted(found)
+    found = dict(found)
+    children: dict[str, set[str]] = {}
+    for name in files:
+        parts = name.split("/")
+        for depth in range(len(parts)):
+            children.setdefault("/".join(parts[:depth]) + "/", set()).add(parts[depth])
+    for folder, names in children.items():
+        found[folder.lstrip("/") or "./"] = hashlib.blake2b("\0".join(sorted(names)).encode(), digest_size=16).hexdigest()
+    found[NAMES] = hashlib.blake2b("\0".join(files).encode(), digest_size=16).hexdigest()
+    return found
+
+
+def match(path: str, glob: str) -> bool:
+    """Standard glob semantics: `*` and `?` match within a `/`-separated segment, `**` crosses it.
+    fnmatch lets `*` cross, which surprised a second repo: `tests/test_*.py` matched
+    `tests/test_utils/__init__.py`. A `**` that shares its segment is a `*`."""
+    @cache
+    def take(rest: tuple[str, ...], left: tuple[str, ...]) -> bool:
+        if not left:
+            return not rest
+        if left[0] == "**":
+            return take(rest, left[1:]) or (bool(rest) and take(rest[1:], left))
+        return bool(rest) and fnmatch.fnmatchcase(rest[0], left[0]) and take(rest[1:], left[1:])
+
+    return take(tuple(path.split("/")), tuple(glob.split("/")))
+
+
+def units(config: dict, files: list[str], inside: str | None = None) -> dict[str, str]:
+    """Each unit's name and command; a `files` entry makes one unit per matching file, named after it.
+    Only the units that run inside the unit named `inside`, or with none, only the ones that run here."""
+    found: dict[str, str] = {}
+    for entry in config.get("unit", []):
+        if entry.get("inside") != inside:
+            continue
+        if "files" in entry:
+            for name in files:
+                if (any(match(name, glob) for glob in entry["files"])
+                        and not any(match(name, glob) for glob in entry.get("exclude", ()))):
+                    found[name] = entry["run"].replace("{file}", shlex.quote(name))
+        else:
+            found[entry["name"]] = entry["run"]
+    return found
+
+
+class Store:
+    """The passing records of each unit: what it read, with the hash each input had."""
+
+    def __init__(self, root: Path, config: dict) -> None:
+        common = (root / git(root, "rev-parse", "--git-common-dir").strip()).resolve()
+        self.dir = common / "test-impact"
+        # Windows-mounted Git directories often use noatime; trace clones on the user's state filesystem.
+        if not times_move(common):
+            state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+            key = hashlib.blake2b(os.fsencode(common), digest_size=12).hexdigest()
+            self.dir = state / "test-impact" / key
+        # A run a unit started (`run --inside`) keeps its records where that unit's run keeps its own: its
+        # checkout is a clone, or a container, that does not last. Its clones and logs stay with it.
+        outer = os.environ.get("TEST_IMPACT_STORE") if in_unit(root) else None
+        self.kept = Path(outer) if outer else self.dir
+        (self.dir / "records").mkdir(parents=True, exist_ok=True)
+        (self.kept / "records").mkdir(parents=True, exist_ok=True)
+        (self.dir / ".metadata_never_index").touch()  # Spotlight reads what it indexes, which would count as a read
+        self.gone: dict[tuple[str, str], list[str]] = {}
+        self.inputs: dict[str, list[str]] = config.get("inputs", {})
+        # Files every unit reads just to start: a change is a rebuild, and the stamp unit is the one that reruns.
+        stamp = config.get("stamp", {})
+        self.stamp_files: set[str] = set(stamp.get("files", ()))
+        self.stamp_unit: str | None = stamp.get("unit")
+        # Units that read a stamped file as data keep it: their change must still rerun them.
+        self.stamp_kept: set[str] = set(stamp.get("except", ()))
+        # A record holds only for the way it was traced: one made before a cache was turned off under [env],
+        # or by an older trace that missed a kind of read, lacks inputs, and would keep its unit skipped.
+        self.traced = json.dumps([TRACE, config.get("env", {}), config.get("keep", [])], sort_keys=True)
+
+    def path(self, name: str, command: str) -> Path:
+        key = f"{self.traced}\0{name}\0{command}"
+        if declared := self.inputs.get(name):
+            key += "\0" + json.dumps(sorted(set(declared)))
+        return self.kept / "records" / (hashlib.blake2b(key.encode(), digest_size=10).hexdigest() + ".json")
+
+    def records(self, name: str, command: str) -> list[dict]:
+        try:
+            return json.loads(self.path(name, command).read_text())
+        except (OSError, ValueError):
+            return []
+
+    def add(self, name: str, command: str, inputs: dict[str, str | None], seconds: float, now: dict[str, str]) -> None:
+        """Record a pass: the inputs with their hashes, and the file names there were, kept once per list."""
+        (self.kept / "names").mkdir(exist_ok=True)
+        names = self.kept / "names" / now[NAMES]
+        if not names.exists():
+            # Whole or not there: a list cut short would hide the files a later change removes.
+            scratch = names.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")  # units end side by side
+            scratch.write_text("\0".join(path for path in now if not path.endswith("/") and path != NAMES))
+            scratch.replace(names)
+        target = self.path(name, command)
+        # Linked worktrees share records but hold separate locks while running tests.
+        with target.with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            record = {"inputs": inputs, "seconds": round(seconds, 2), "names": now[NAMES]}
+            kept = [record, *self.records(name, command)][:KEPT]
+            scratch = target.with_suffix(f".{os.getpid()}.tmp")
+            scratch.write_text(json.dumps(kept))
+            scratch.replace(target)
+
+    def removed(self, record: dict, now: dict[str, str]) -> list[str]:
+        """The files there were when this record passed that are gone now."""
+        key = (record.get("names", ""), now[NAMES])
+        if key not in self.gone:
+            try:
+                had = (self.kept / "names" / key[0]).read_text().split("\0")
+            except OSError:
+                # The list exists to name a removed file as the reason a `dir/` input changed; a list that
+                # is gone loses that naming, and the inputs alone still decide.
+                had = []
+            self.gone[key] = sorted(path for path in had if path and path not in now)
+        return self.gone[key]
+
+
+def holders(path: str) -> Iterator[str]:
+    """Each directory (`dir/`, keyed as `now` keys them) whose list of names holds the file `path`."""
+    yield "./"
+    parts = path.split("/")[:-1]
+    for depth in range(1, len(parts) + 1):
+        yield "/".join(parts[:depth]) + "/"
+
+
+def changed(record: dict, now: dict[str, str], store: Store) -> list[str]:
+    """The inputs that changed since this record passed, and — as the clearer reason — the files that went
+    away from a directory it read, which is why that `dir/` input changed. A removed file reruns no unit
+    that read neither it nor a directory that held it."""
+    moved = {path for path, was in record["inputs"].items() if now.get(path) != was}
+    why = [f"{path} (removed)" if path not in now else path for path in moved]
+    if any(path.endswith("/") for path in moved):
+        why += [f"{path} (removed)" for path in store.removed(record, now)
+                if path not in record["inputs"] and any(d in moved for d in holders(path))]
+    return sorted(why)
+
+
+def stale(records: list[dict], now: dict[str, str], store: Store) -> list[str] | None:
+    """None when a record still holds; else what changed for the newest record ([] for no record)."""
+    if any(not changed(record, now, store) for record in records):
+        return None
+    return changed(records[0], now, store) if records else []
+
+
+def times_move(folder: Path) -> bool:
+    """Check both content reads and directory listings before trusting access times."""
+    with tempfile.TemporaryDirectory(dir=folder) as directory:
+        listing = Path(directory)
+        probe = listing / "probe"
+        probe.write_bytes(b"probe")
+        os.utime(probe, (OLD, probe.stat().st_mtime))
+        os.utime(listing, (OLD, listing.stat().st_mtime))
+        probe.read_bytes()
+        list(listing.iterdir())
+        return was_read(probe) and was_read(listing)
+
+
+def commit_all(slot: Path, message: str) -> None:
+    """Commit what the clone holds beyond its HEAD, with no hook, signature or identity of the machine's."""
+    git(slot, "add", "-A")
+    if git(slot, "status", "--porcelain"):
+        git(slot, "-c", "user.name=test-impact", "-c", "user.email=test-impact@localhost", "-c", "commit.gpgsign=false",
+            "-c", "core.hooksPath=/dev/null", "commit", "-q", "--no-verify", "-m", message)
+
+
+def sweep(slot: Path, names: set[str], keep: list[str]) -> None:
+    """Remove from the clone what is not a file of the checkout, ignored files too: a cache one unit left
+    (a .pyc) would answer the next unit's read with no file being read. `keep` names what may stay."""
+    folders = {str(parent) for name in names for parent in Path(name).parents}
+    for folder, subfolders, files in os.walk(slot):
+        inside = Path(folder).relative_to(slot)
+        for name in [*subfolders, *files]:
+            path = (inside / name).as_posix()
+            if path == ".git" or any(match(path, glob) for glob in keep):
+                subfolders[:] = [sub for sub in subfolders if sub != name]
+            elif path not in names and path not in folders:  # a tracked link to a directory is a name
+                target = slot / path
+                shutil.rmtree(target) if target.is_dir() and not target.is_symlink() else target.unlink()
+                subfolders[:] = [sub for sub in subfolders if sub != name]
+
+
+class SnapshotChanged(RuntimeError):
+    pass
+
+
+def sync_file(source: Path, target: Path, blob: str) -> float:
+    mtime = 0.0
+    if source.is_symlink() or not target.is_file() or target.is_symlink() or not filecmp.cmp(source, target, shallow=False):
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if os.path.lexists(target):
+            target.unlink()
+        shutil.copy2(source, target, follow_symlinks=False)
+        mtime = os.lstat(target).st_mtime
+    if not target.is_symlink():
+        mode = target.stat().st_mode
+        wanted = mode | 0o100 if blob.startswith("100755:") else mode & ~0o111
+        if mode != wanted:
+            target.chmod(wanted)
+    return mtime
+
+
+def _discard_slot(slot: Path) -> None:
+    """Remove a slot clone whole: a half-synced clone cannot be trusted field by field."""
+    if slot.is_dir() and not slot.is_symlink():
+        shutil.rmtree(slot)
+    elif os.path.lexists(slot):
+        slot.unlink()
+
+
+def _slot_healthy(slot: Path) -> bool:
+    """Whether an existing slot can be synced where it stands.
+
+    Healthy means git resolves its directory, HEAD or BASE verifies, and no index or HEAD lock sits
+    there. The caller holds this slot's lock and owns its git, so a lock file here is a crashed
+    holder's, never a live one's; anything unhealthy is discarded and rebuilt by the caller.
+    """
+    if not slot.is_dir():
+        return False
+    resolved = subprocess.run(["git", "-C", str(slot), "rev-parse", "--absolute-git-dir"],
+                              capture_output=True, text=True, check=False)
+    if resolved.returncode != 0:
+        return False
+    git_dir = Path(resolved.stdout.strip())
+    if (git_dir / "index.lock").exists() or (git_dir / "HEAD.lock").exists():
+        return False
+    return any(
+        (verified := subprocess.run(["git", "-C", str(slot), "rev-parse", "-q", "--verify", ref],
+                                     capture_output=True, text=True, check=False)).returncode == 0
+        and verified.stdout.strip()
+        for ref in ("HEAD", BASE))
+
+
+def _sync_once(slot: Path, root: Path, files: list[str], keep: list[str], now: dict[str, str]) -> None:
+    """One sync attempt: discard an unhealthy slot on sight, build a missing one atomically, then match it."""
+    file_names = files
+    if os.path.lexists(slot) and not _slot_healthy(slot):
+        _discard_slot(slot)
+    fresh = not os.path.lexists(slot)
+    if fresh:
+        slot.parent.mkdir(parents=True, exist_ok=True)
+        # Build beside the slot and rename in only when complete, so a crash mid-clone leaves .tmp
+        # litter for sync() to remove, never a canonical slot whose .git alone looked finished.
+        building = slot.parent / f".tmp-{slot.name}-{os.getpid()}-{time.time_ns()}"
+        try:
+            # No template: the machine's hooks have no place in a clone that only runs tests.
+            subprocess.run(["git", "clone", "-q", "--shared", "--no-checkout", "--template=", str(root),
+                            str(building)], check=True)
+            # A reset access time moves the change time, and git would read every file to see what changed.
+            git(building, "config", "core.trustctime", "false")
+            # Background maintenance after a fetch or a checkout reads the index while a unit is being traced.
+            git(building, "config", "gc.auto", "0")
+            git(building, "config", "maintenance.auto", "false")
+            # Only this slot's holder builds here, so a slot appearing now is debris to replace.
+            if os.path.lexists(slot):
+                _discard_slot(slot)
+            os.rename(building, slot)
+        except BaseException:
+            shutil.rmtree(building, ignore_errors=True)
+            raise
+    head = git(root, "rev-parse", "HEAD").strip()
+    was = subprocess.run(["git", "-C", str(slot), "rev-parse", "-q", "--verify", BASE], capture_output=True, text=True, check=False)
+    moved = fresh or was.stdout.strip() != head
+    common = (root / git(root, "rev-parse", "--git-common-dir").strip()).resolve()
+    git(slot, "fetch", "-q", "--no-tags", str(common), "+refs/remotes/origin/*:refs/remotes/origin/*")
+    if moved:
+        git(slot, "checkout", "-q", "-f", "--detach", head)
+        git(slot, "update-ref", BASE, head)
+    else:
+        git(slot, "reset", "-q", "--soft", head)  # the last run's commit on top goes; its files stay to be compared
+    sweep(slot, set(files), keep)
+    newest = time.time() if moved else 0.0
+    if in_unit(root):
+        if git(slot, "status", "--porcelain"):
+            git(slot, "reset", "-q", "--hard", head)
+            newest = time.time()
+        files = []
+    for name in files:
+        newest = max(newest, sync_file(root / name, slot / name, now[name]))
+    # Files written in the same second as git's index look changed to it, and it reads them to check.
+    time.sleep(max(0.0, min(1.1, newest + 1.1 - time.time())))
+    commit_all(slot, "the checkout's uncommitted files")
+    # The caller can edit the checkout between selecting units and preparing a slot.
+    if blobs(slot, "HEAD") != {name: now[name] for name in file_names}:
+        raise SnapshotChanged("checkout changed while preparing the test clone")
+    subprocess.run(["git", "-C", str(slot), "update-index", "-q", "--refresh"], check=False, capture_output=True)
+
+
+def sync(slot: Path, root: Path, files: list[str], keep: list[str], now: dict[str, str]) -> None:
+    """Make the clone at `slot` match the checkout, discarding a corrupt clone and retrying once.
+
+    The match is the checkout's commit, its refs, and every uncommitted file, which a commit on top
+    holds, so a unit can take any file from git (`git archive HEAD`) without reading it. A checkout
+    that is a unit's clone has every file committed already, and is not read: a read there would
+    count as that unit's. A git failure discards the slot and retries the whole sync once from a
+    fresh clone, so corruption heals itself; a second failure propagates chained from the first, so
+    both commands stay visible in the traceback, and a checkout that changed mid-sync
+    (`SnapshotChanged`) is no corruption and is never retried.
+    """
+    # Litter from a process killed mid-clone. Only this slot's: another run may be building another
+    # number in the same directory, and its half-built clone is not this holder's to remove.
+    if slot.parent.is_dir():
+        for litter in slot.parent.glob(f".tmp-{slot.name}-*"):
+            with contextlib.suppress(OSError):
+                _discard_slot(litter)
+    first_failure: subprocess.CalledProcessError | None = None
+    for attempt in range(2):
+        try:
+            _sync_once(slot, root, files, keep, now)
+            return
+        except subprocess.CalledProcessError as error:
+            if attempt:
+                raise error from first_failure
+            first_failure = error
+            _discard_slot(slot)
+
+
+def acquire_slot(slots: Path) -> tuple[int, Any]:
+    """The lowest free slot number and the handle holding its lock, to close when its tenure ends.
+
+    Probing with LOCK_NB needs no allocator lock: the kernel hands each number to one holder.
+    flock is released by the OS when the holder dies, so a crashed run leaves no stale lock to clear.
+    """
+    for number in range(SLOTS):
+        handle = (slots / f"{number}.lock").open("a+")
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            handle.close()
+            continue
+        return number, handle
+    raise RuntimeError(f"test-impact: all {SLOTS} slots in {slots} are in use; "
+                       "wait for a run holding one to finish")
+
+
+def set_back(paths: list[Path], still: float = 0.15) -> None:
+    """Give each path an access time that a read will move."""
+    # A time that SETTLE did not wait out moves again shortly after, so set the times back until they stay
+    # back for `still` seconds.
+    for _ in range(20):
+        for path in paths:
+            with contextlib.suppress(OSError):
+                os.utime(path, (OLD, os.lstat(path).st_mtime), follow_symlinks=False)
+        time.sleep(still)
+        paths = [path for path in paths if was_read(path)]
+        if not paths:
+            break
+
+
+def was_read(path: Path) -> bool:
+    return os.path.lexists(path) and os.lstat(path).st_atime > OLD + 1
+
+
+def in_unit(root: Path) -> bool:
+    """Whether `root` is the clone a unit is running in: a repository one of its tests made is not."""
+    clone = os.environ.get("TEST_IMPACT_ROOT")
+    return bool(clone and os.environ.get("TEST_IMPACT_READS") and os.path.exists(clone) and os.path.samefile(root, clone))
+
+
+def committed(root: Path) -> list[str]:
+    """Every file and directory (`dir/`) of the checkout's commit, asked of git in a way that reads no file and no index."""
+    names = [name for name in git(root, "ls-tree", "-r", "-z", "--name-only", "HEAD").split("\0") if name]
+    return sorted({*names, *(str(parent) + "/" for name in names for parent in Path(name).parents)})
+
+
+def copy_checkout(root: Path, copy: Path) -> None:
+    """A copy at `copy` of what `git add -A` would commit of the checkout at `root`, for a test that runs in one.
+
+    Inside a unit the files come from git, so the copy is not a read of every file; mark_unread() and
+    report_reads() then tell which of them the test read. Outside one, they are copied as they are on disk.
+    """
+    copy.mkdir(parents=True, exist_ok=True)
+    if not in_unit(root):
+        for name in listed(root):
+            (copy / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(root / name, copy / name, follow_symlinks=False)
+        return
+    with subprocess.Popen(["git", "-C", str(root), "archive", "HEAD"], stdout=subprocess.PIPE) as archive:
+        subprocess.run(["tar", "-x", "-C", str(copy)], stdin=archive.stdout, check=True)
+    if archive.returncode:
+        raise subprocess.CalledProcessError(archive.returncode, archive.args)
+
+
+def mark_unread(root: Path, copy: Path) -> None:
+    """From here on a read in the copy counts. Call it once the copy is set up: after a step that reads all of
+    it for no result of its own (`git add`), and before the first step whose reads a test depends on."""
+    if in_unit(root):
+        # Every file of the copy was written a moment ago, so the late moves get longer to stop than in a clone.
+        time.sleep(SETTLE)
+        set_back([copy / name for name in committed(root)], still=SETTLE / 2.5 or 0.15)
+
+
+class Head(NamedTuple):
+    """The commit a copy was taken from: its second, and each file's mode and content id there."""
+
+    taken: int
+    blobs: dict[str, str]
+
+
+def copy_written(root: Path, copy: Path, name: str, stamp: os.stat_result, head: Head) -> bool:
+    """Whether the test wrote this copy file: its mtime left the commit's second, or, in that second,
+    its content or mode is no longer the commit's."""
+    if int(stamp.st_mtime) != head.taken:
+        return True
+    entry = head.blobs.get(name)
+    if entry is None:
+        return False
+    mode, blob = entry.split(":", 1)
+    path = copy / name
+    if os.path.islink(path) or mode == "120000":
+        try:
+            target = subprocess.run(["git", "-C", str(root), "show", f"HEAD:{name}"],
+                                    capture_output=True, check=True).stdout.decode()
+            return os.readlink(path) != target
+        except (OSError, subprocess.CalledProcessError, UnicodeDecodeError):
+            return True
+    if not path.is_file() or bool(stamp.st_mode & 0o100) != (mode == "100755"):
+        return True
+    digest = hashlib.sha1(usedforsecurity=False)
+    digest.update(b"blob %d\0" % stamp.st_size)
+    try:
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1 << 20), b""):
+                digest.update(chunk)
+    except OSError:
+        return True
+    return digest.hexdigest() != blob
+
+
+def report_reads(root: Path, copy: Path) -> None:
+    """Tell test-impact what was read in the copy since it was made or marked; call it before the copy goes."""
+    if in_unit(root):
+        # A file the test wrote in the copy counts too: what it holds now came from the checkout's file. Every
+        # other file still has the time of the commit it was taken from. In that commit's own second the
+        # mtime cannot tell a written file from an untouched one, so there the content decides.
+        taken = int(git(root, "show", "-s", "--format=%ct", "HEAD"))
+        names = committed(root)
+        # Snapshot first: comparing contents below reads copy files, which would move their access times.
+        stamps = {name: os.lstat(copy / name) for name in names if os.path.lexists(copy / name)}
+        head = Head(taken, blobs(root, "HEAD"))
+        read = [name for name in names if name in stamps and (stamps[name].st_atime > OLD + 1
+                or (not name.endswith("/") and copy_written(root, copy, name, stamps[name], head)))]
+        with open(os.environ["TEST_IMPACT_READS"], "a") as out:
+            out.write("".join(f"{name}\n" for name in read))
+
+
+def scramble(slot: Path, root: Path, keep: set[str], files: list[str]) -> set[str]:
+    """For `prove`: in the clone, every file outside `keep` gets content no unit can use, and HEAD holds that.
+    Returns the files that now hold it."""
+    scrambled = set()
+    for name in files:
+        target = slot / name
+        # git's own files stay: a clone that ignores nothing would commit the caches a unit left in it.
+        if target.is_symlink() or Path(name).name in (".gitignore", ".gitattributes"):
+            continue
+        if name in keep:
+            if not filecmp.cmp(root / name, target, shallow=False):
+                shutil.copy2(root / name, target)
+        else:
+            scrambled.add(name)
+            if target.read_bytes() != SCRAMBLED:
+                target.write_bytes(SCRAMBLED)
+                os.utime(target, (OLD, OLD + 2))  # not the second git writes its index in, or git reads it to check
+    commit_all(slot, "prove: every file that is not an input, scrambled")
+    subprocess.run(["git", "-C", str(slot), "update-index", "-q", "--refresh"], check=False, capture_output=True)
+    return scrambled
+
+
+def limit(config: dict, name: str) -> float:
+    """The seconds a unit may run: its own `timeout` when it is a named unit, else the config's, else TIMEOUT."""
+    own = next((entry["timeout"] for entry in config.get("unit", []) if entry.get("name") == name and "timeout" in entry), None)
+    return float(own if own is not None else config.get("timeout", TIMEOUT))
+
+
+def descendants(root: int) -> list[int]:
+    """The processes started under `root`, by what ps says of each one's parent."""
+    listed = subprocess.run(["ps", "-axo", "pid=,ppid="], capture_output=True, text=True, check=False).stdout
+    children: dict[int, list[int]] = {}
+    for pid, parent in (map(int, line.split()) for line in listed.splitlines() if len(line.split()) == 2):
+        children.setdefault(parent, []).append(pid)
+    found, queue = [], [root]
+    while queue:
+        found += (below := children.get(queue.pop(), []))
+        queue += below
+    return found
+
+
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def ended(command: str, seconds: float, **given: Any) -> int:
+    """The exit status of a shell command, 124 when it is stopped for running past `seconds`. It is asked to
+    end first, so a runner's own trap can stop what it started; a unit that hangs would hold its slot's lock
+    for good, and later runs with it."""
+    with subprocess.Popen(command, shell=True, **given) as process:
+        def stop() -> None:
+            # Everything under the shell, listed while it still has a parent to be found by: a test left
+            # running would go on reading and writing in a clone the next unit is given. The command keeps
+            # the caller's session and process group: in one of its own, access times in the clone moved
+            # late and units were recorded as reading files they had not (seen on macOS, cause not found).
+            doomed = [process.pid, *descendants(process.pid)]
+            for sig in (signal.SIGTERM, signal.SIGKILL):
+                for pid in doomed:
+                    with contextlib.suppress(ProcessLookupError, PermissionError):
+                        os.kill(pid, sig)
+                until = time.monotonic() + GRACE
+                while time.monotonic() < until and (process.poll() is None or any(alive(pid) for pid in doomed[1:])):
+                    time.sleep(0.05)
+
+        try:
+            return process.wait(timeout=seconds)
+        except subprocess.TimeoutExpired:
+            stop()
+            given["stdout"].write(f"\ntest-impact: stopped, no end in {seconds:g} s\n")
+            return 124
+
+
+def removed(scratch: tempfile.TemporaryDirectory[str]) -> None:
+    """Remove a unit's scratch directory as TemporaryDirectory does, which gives back the write permission a
+    unit took from what it left. A process the unit started can outlive its shell and still be
+    writing there (a server, a .pyc under PYTHONPYCACHEPREFIX), more so when runs overlap and the machine is
+    slow, so removal can find a directory refilled between listing it and removing it. That one error is
+    retried until GRACE runs out, then what is left stays for the system's temp cleanup; any other error is raised."""
+    until = time.monotonic() + GRACE
+    while True:
+        try:
+            scratch.cleanup()
+            return
+        except OSError as error:
+            if error.errno != errno.ENOTEMPTY:
+                raise
+            if time.monotonic() >= until:
+                return
+            time.sleep(0.05)
+
+
+def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log: Path, seconds: float = float("inf")) -> tuple[int, list[str], float, list[str]]:
+    """Run one unit in its clone, which holds `names`, for at most `seconds`: its exit status, the paths it
+    read, the seconds it took, and the files and directories (`dir/`) of the clone it wrote to or removed."""
+    folders = sorted({str(parent) + "/" for name in names for parent in Path(name).parents})
+    index = slot / ".git/index"  # no git call here: git maps its index into memory, and that moves the time again later
+    paths = [slot / name for name in [*names, *folders]]
+    set_back([index, *paths])
+    written = [os.lstat(path).st_mtime_ns if os.path.lexists(path) else 0 for path in paths]
+    scratch = tempfile.TemporaryDirectory(prefix="test-impact-")
+    try:
+        with log.open("w") as out:
+            reported = Path(scratch.name) / "reads"
+            reported.touch()
+            given = {key: value.replace("{scratch}", scratch.name) for key, value in env.items()}
+            start = time.monotonic()
+            code = ended(command.replace("{scratch}", scratch.name), seconds, cwd=slot, stdout=out, stderr=subprocess.STDOUT,
+                         env={**os.environ, **given, "TEST_IMPACT_READS": str(reported), "TEST_IMPACT_ROOT": str(slot)})
+            seconds = time.monotonic() - start
+            said = {line.strip() for line in reported.read_text().split("\n")} - {""}
+    finally:
+        removed(scratch)
+    read = {name for name in [*names, *folders] if was_read(slot / name)}
+    if was_read(index):
+        read.add(NAMES)
+    wrote = [name for name, path, was in zip([*names, *folders], paths, written, strict=True)
+             if was != (os.lstat(path).st_mtime_ns if os.path.lexists(path) else 0)]
+    return code, sorted(read | {name if name == "./" else name.removeprefix("./") for name in said}), seconds, wrote
+
+
+def held(records: list[dict], now: dict[str, str], store: Store) -> dict | None:
+    """The record that still holds for the checkout, if one does."""
+    return next((record for record in records if not changed(record, now, store)), None)
+
+
+def unit_inputs(store: Store, name: str, read: Iterable[str]) -> set[str]:
+    """What a passing unit records: what it read and declared, less the files it only started on.
+
+    A stamped file is read by every unit's `uv run`, and a change reruns the stamp unit, so recording it here
+    would make every unit stale for a pyproject or uv.lock edit. A unit that reads it as data declares it.
+    """
+    inputs = set(read).union(store.inputs.get(name, ()))
+    if name != store.stamp_unit and name not in store.stamp_kept:
+        inputs -= store.stamp_files
+    return inputs
+
+
+# Not a dataclass: tests/bootstrap/conftest.py loads this file by spec without putting it in sys.modules,
+# and dataclass looks itself up there. A NamedTuple has what a job needs (equality, fields) without that.
+class Job(NamedTuple):
+    """One process: a single unit, or the units of one directory sharing its command."""
+
+    names: tuple[str, ...]
+    command: str
+
+
+def batch_templates(config: dict, files: list[str], inside: str | None = None) -> dict[str, tuple[str, str]]:
+    """Each unit that may share a process with its directory's siblings: name -> (before the file, after it).
+
+    A unit opts in with `batch = true` and names its file once, as `{file}`. Everything else runs one unit per
+    process, which is what keeps a targeted record exact. `prove` does not batch: it scrambles per unit.
+    """
+    found: dict[str, tuple[str, str]] = {}
+    for entry in config.get("unit", []):
+        if entry.get("inside") != inside or not entry.get("batch") or "files" not in entry:
+            continue
+        before, sep, after = entry["run"].partition("{file}")
+        if not sep:
+            continue
+        for name in files:
+            if (any(match(name, glob) for glob in entry["files"])
+                    and not any(match(name, glob) for glob in entry.get("exclude", ()))):
+                found[name] = (before, after)
+    return found
+
+
+def scheduled(wanted: dict[str, str], templates: dict[str, tuple[str, str]], config: dict) -> list[Job]:
+    """The processes a run starts: one per unit, unless enough batchable units of one directory share a command."""
+    policy = config.get("batch", {})
+    least, most = int(policy.get("least", 4)), int(policy.get("most", 20))
+    jobs: list[Job] = []
+    groups: dict[tuple[str, str, str], list[str]] = {}
+    for name, command in wanted.items():
+        if name in templates:
+            before, after = templates[name]
+            groups.setdefault((str(Path(name).parent), before, after), []).append(name)
+        else:
+            jobs.append(Job((name,), command))
+    for group in groups.values():
+        group.sort()
+        for start in range(0, len(group), most) if len(group) >= least else ():
+            chunk = group[start:start + most]
+            if len(chunk) < 2:
+                jobs.extend(Job((name,), wanted[name]) for name in chunk)
+                continue
+            before, after = templates[chunk[0]]
+            jobs.append(Job(tuple(chunk), before + " ".join(shlex.quote(name) for name in chunk) + after))
+        if len(group) < least:
+            jobs.extend(Job((name,), wanted[name]) for name in group)
+    return jobs
+
+
+def plan(config: dict, wanted: dict[str, str], store: Store, files: list[str], prove: bool) -> list[Job]:
+    """The processes a run starts, slowest first; `prove` judges one unit's reads, so it never batches them."""
+    templates = {} if prove else batch_templates(config, files)
+
+    def slowest(job: Job) -> float:
+        """The longest its members have taken; a job with a unit never timed goes first."""
+        return max((next(iter(store.records(name, wanted[name])), {}).get("seconds", float("inf"))
+                    for name in job.names), default=float("inf"))
+
+    return sorted(scheduled(wanted, templates, config), key=lambda job: (-slowest(job), job.names[0]))
+
+
+def record(store: Store, wanted: dict[str, str], job: Job, read: Iterable[str], seconds: float,
+           now: dict[str, str]) -> None:
+    """One record per member of a passing job, its siblings' own files left out of its reads.
+
+    A batch imports its siblings, so their files are not this unit's reads: keeping them would make every
+    sibling edit rerun the batch. `prove` catches one that is both a sibling and a file the unit opens.
+    """
+    siblings = set(job.names)
+    for member in job.names:
+        inputs = unit_inputs(store, member, set(read) - (siblings - {member}))
+        store.add(member, wanted[member], {path: now.get(path) for path in sorted(inputs)}, seconds, now)
+        print(f"pass {member} {seconds:.1f}s", flush=True)
+
+
+def sharing(job: Job) -> str:
+    """How many more units a failed batch's log covers."""
+    return f" (and {len(job.names) - 1} more in one process)" if len(job.names) > 1 else ""
+
+
+def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dict[str, str], files: list[str],
+        prove: bool = False) -> int:
+    """Run each unit in a clone and record a pass; or, to prove, run it with every file its record does not
+    list scrambled, which it must not notice. Returns how many failed."""
+    slots = store.dir / "slots" / hashlib.blake2b(str(root).encode(), digest_size=6).hexdigest()
+    (store.dir / "logs").mkdir(exist_ok=True)
+    slots.mkdir(parents=True, exist_ok=True)
+    # For a unit that runs units of its own (`run --inside`): where to keep their records, and whether to prove them.
+    env = {**{key: str(value) for key, value in config.get("env", {}).items()},
+           "TEST_IMPACT_STORE": str(store.kept), "TEST_IMPACT_PROVE": "1" if prove else ""}
+    keep, names = list(config.get("keep", [])), set(files)
+    # The slowest first, so the last worker to finish is not one that started a long job late. One iterator,
+    # shared by the workers: each takes the next job, and next() on an iterator is atomic.
+    planned = plan(config, wanted, store, files, prove)
+    queue = iter(planned)
+    failed: list[str] = []
+
+    def worker() -> None:
+        # No run-wide lock: a worker holds only its own slot's lock from here to its exit, so two
+        # runs in one checkout overlap on disjoint numbers. Leftover slots past this run's numbers
+        # stay harmless: health-checked on their next use.
+        number, held_handle = acquire_slot(slots)
+        slot = slots / str(number)
+        quiet = None  # when the clone is as the checkout: the time by which no access time in it moves by itself
+        try:
+            for job in queue:
+                name = job.names[0]
+                if quiet is None:
+                    sync(slot, root, files, keep, now)
+                    quiet = time.monotonic() + SETTLE
+                log = store.dir / "logs" / f"{slots.name}-{store.path(name, job.command).stem}.log"
+                if prove:
+                    inputs = set((held(store.records(name, wanted[name]), now, store) or {"inputs": {}})["inputs"])
+                    # A stamped file is only read to start the unit: kept, since scrambling it would stop the run itself.
+                    scrambled = scramble(slot, root, inputs | store.stamp_files, files)
+                    quiet = time.monotonic() + SETTLE
+                time.sleep(max(0.0, quiet - time.monotonic()))
+                code, read, seconds, wrote = traced(slot, files, job.command, env, log, max(limit(config, n) for n in job.names))
+                if any(not path.endswith("/") for path in wrote):
+                    quiet = None  # the next unit gets the files back as they were
+                else:
+                    sweep(slot, names, keep)
+                    if wrote or NAMES in read:  # something was left in a directory, or git's index was read
+                        quiet = time.monotonic() + SETTLE
+                if prove:
+                    # Only a scrambled file counts. A directory holds the names it held, so a listing the record
+                    # lacks is nothing this run can judge, and on macOS a directory's time was seen to move in a
+                    # unit that lists none.
+                    strays = sorted(scrambled.intersection(read))
+                    if code == 0 and not strays:
+                        print(f"proved {name} {seconds:.1f}s", flush=True)
+                        continue
+                    failed.append(name)
+                    why = f"read what its record does not list: {', '.join(strays[:10])}" if strays else "read nothing new"
+                    tail = "\n".join(log.read_text(errors="replace").splitlines()[-30:]) if code else ""
+                    print(f"unproved {name} (exit {code}, {why}){'; the end of ' + str(log) + ':' if code else ''}\n{tail}".rstrip(), flush=True)
+                elif code == 0:
+                    record(store, wanted, job, read, seconds, now)
+                else:
+                    failed.extend(job.names)
+                    tail = "\n".join(log.read_text(errors="replace").splitlines()[-30:])
+                    print(f"fail {name} {seconds:.1f}s{sharing(job)} (exit {code}); the end of {log}:\n{tail}", flush=True)
+        finally:
+            held_handle.close()  # releases the slot flock; the OS does the same if this process dies
+
+    # Each clone runs its own unit's subprocesses: half the host's CPUs keeps a 4-core Pi 400 at
+    # two, where four made a pwsh start and a popup's 5 s poll miss under the load (issue #961).
+    cpus = max(os.cpu_count() or 1, 1)
+    jobs = max(1, min(int(config.get("jobs", 4)), max(len(planned), 1), cpus // 2))
+    with ThreadPoolExecutor(max_workers=max(jobs, 1)) as pool:
+        for outcome in [pool.submit(worker) for _ in range(jobs)]:
+            outcome.result()
+    return len(failed)
+
+
+def config_path(root: Path, tree: str | None = None) -> str:
+    """The config's own location: at the root, else alone in a direct subdirectory.
+
+    This generic tool cannot name that subdirectory: spelling it would make this base module read
+    the folder that owns the config. A tree with a root config keeps the root contract.
+    """
+    if tree:
+        # -z: git quotes names with non-ASCII or special bytes, which would hide a nested config.
+        shown = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "-z", "--name-only", tree],
+                               capture_output=True, check=False)
+        names = [name for name in shown.stdout.decode(errors="replace").split("\0") if name] if shown.returncode == 0 else []
+        nested = [name for name in names if name.count("/") == 1 and name.endswith("/" + CONFIG)]
+        return CONFIG if CONFIG in names or len(nested) != 1 else nested[0]
+    if (root / CONFIG).is_file():
+        return CONFIG
+    nested = sorted(path.relative_to(root).as_posix() for path in root.glob(f"*/{CONFIG}"))
+    return nested[0] if len(nested) == 1 else CONFIG
+
+
+def settings(root: Path, tree: str | None = None) -> str | None:
+    """The selected config text in the checkout, or in commit `tree`; None when there is none."""
+    if tree:
+        path = config_path(root, tree)
+        shown = subprocess.run(["git", "-C", str(root), "show", f"{tree}:{path}"], capture_output=True, text=True, check=False)
+        return shown.stdout if shown.returncode == 0 else None
+    path = config_path(root)
+    return (root / path).read_text() if (root / path).is_file() else None
+
+
+def config_label(root: Path, tree: str | None = None) -> str:
+    return config_path(root, tree)
+
+
+def _managed_merge_value(root: Path, tree: str | None, key: str) -> object:
+    """[managed_merge] `key` in the selected config, in the checkout or in commit `tree`. A missing key
+    is a refusal naming it: the board gate has no rule to check against, so it must not pass."""
+    text = settings(root, tree)
+    section = tomllib.loads(text).get("managed_merge") if text else None
+    value = section.get(key) if isinstance(section, dict) else None
+    if not value:
+        raise ValueError(f"{config_label(root, tree)}: [managed_merge] {key} is missing, so the board gate cannot be checked")
+    return value
+
+
+def board_smoke(root: Path, tree: str | None = None) -> list[str]:
+    """The command whose log proves the board: [managed_merge] board_smoke in the tree's own
+    selected test-impact.toml. The push gate and the managed merge both demand it, so a change to the rule lands here once."""
+    configured = _managed_merge_value(root, tree, "board_smoke")
+    if not isinstance(configured, list):
+        raise ValueError(f"{config_label(root, tree)}: [managed_merge] board_smoke is not a command list")
+    return [str(word) for word in configured]
+
+
+def board_source(root: Path, tree: str | None = None) -> str:
+    """The board's source path: [managed_merge] board_source in the tree's own test-impact config,
+    the one spelling both gates diff and name."""
+    configured = _managed_merge_value(root, tree, "board_source")
+    if not isinstance(configured, str):
+        raise ValueError(f"{config_label(root, tree)}: [managed_merge] board_source is not a path")
+    return configured
+
+
+def stale_units(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
+    """Each stale unit of the checkout, or of commit `tree`, with its changed inputs; None without a config,
+    or with one whose units name no file there is: no unit is stale then, and nothing was tested either."""
+    text = settings(root, tree)
+    if text is None:
+        return None
+    found = blobs(root, tree)
+    config = tomllib.loads(text)
+    files = sorted(found)
+    all_units = units(config, files)
+    return pending(config, all_units, Store(root, config), state(found), files) if all_units else None
+
+
+def reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
+    """Each tracked file of the checkout or of commit `tree` mapped to the sorted top-level units
+    whose held record for that tree reads it; None without a config, exactly as stale_units.
+    A unit counts as a reader of its own file, and a unit with no held record for the tree is
+    skipped rather than guessed at: its reads are unknown until it runs."""
+    text = settings(root, tree)
+    if text is None:
+        return None
+    found = blobs(root, tree)
+    config = tomllib.loads(text)
+    files = sorted(found)
+    all_units = units(config, files)
+    if not all_units:
+        return None
+    store = Store(root, config)
+    now = state(found)
+    counts: dict[str, list[str]] = {name: [] for name in files}
+    for name, command in sorted(all_units.items()):
+        record = held(store.records(name, command), now, store)
+        if record is None:
+            continue
+        if name in counts:
+            counts[name].append(name)
+        for path in record["inputs"]:
+            if path in counts and path != name:
+                counts[path].append(name)
+    return {path: sorted(units_) for path, units_ in counts.items()}
+
+
+# The runner that keeps a long job out of the terminal, and the line it writes for one. A catch-up is a job
+# of its own, so two pushes never run the same units twice.
+LONGRUN = Path(__file__).resolve().with_name("longrun.sh")
+STARTED = re.compile(r"^longrun: impact in (.+?): .*impact\.py\b.* run\b")
+
+
+def log_dir(root: Path) -> Path:
+    """This checkout's longrun log directory, resolved as longrun.sh does: $LONGRUN_DIR, else the toplevel."""
+    return Path(os.environ.get("LONGRUN_DIR") or root / ".agent-local/logs")
+
+
+def job_alive(log: Path) -> bool:
+    """longrun.sh's own test, so a job it would report dead is dead here too: <log>.pid holds the pid and
+    the start time ps gave it; a killed job never writes .exit, and its pid may be reused since."""
+    pid_file = log.with_name(log.name + ".pid")
+    fields = pid_file.read_text(errors="replace").split(maxsplit=3) if pid_file.is_file() else []
+    if len(fields) < 3 or not fields[0].isdigit():
+        return False
+    try:
+        os.kill(int(fields[0]), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    if len(fields) < 4:
+        return True
+    started = subprocess.run(["ps", "-o", "lstart=", "-p", fields[0]], capture_output=True, text=True).stdout
+    return started.split() == fields[3].split()
+
+
+def running(root: Path) -> tuple[Path, str] | None:
+    """The newest `impact run` longrun started in this checkout and is still running, with its state line;
+    None when the newest one there ended, so a caller can start a fresh run."""
+    logs = log_dir(root)
+    if not logs.is_dir():
+        return None
+    for log in sorted(logs.glob("impact-*.log"), key=lambda path: path.stat().st_mtime, reverse=True):
+        try:
+            state_line, command = log.read_text(errors="replace").splitlines()[:2]
+        except (OSError, ValueError):
+            continue
+        match = STARTED.match(command)
+        if not match or os.path.realpath(match[1]) != os.path.realpath(root):
+            continue
+        if log.with_name(log.name + ".exit").is_file() or not job_alive(log):
+            return None
+        return log, state_line
+    return None
+
+
+def start(root: Path) -> Path | None:
+    """Start `impact run` through longrun and give its log; None when longrun would not start one."""
+    done = subprocess.run([str(LONGRUN), "start", "impact", "--", sys.executable, "-B",
+                           str(Path(__file__).resolve()), "run"],
+                          cwd=root, capture_output=True, text=True, check=False)
+    found = re.search(r"log=(\S+)", done.stdout)
+    return Path(found[1]) if found else None
+
+
+def primary(root: Path) -> bool:
+    """False in a linked worktree, whose branch content is its own business; dt's hook uses the same rule."""
+    out = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-dir",
+                          "--git-common-dir"], capture_output=True, text=True)
+    dirs = out.stdout.splitlines()
+    return out.returncode != 0 or len(dirs) != 2 or os.path.realpath(dirs[0]) == os.path.realpath(dirs[1])
+
+
+def catch_up(root: Path) -> int:
+    """Start the queued run when this checkout has stale units, so a later push meets records and not a wall
+    of units another merge invalidated. Silent when there is nothing to do, and one job at a time."""
+    if not primary(root):
+        return 0
+    stale = stale_units(root)
+    if not stale:
+        return 0
+    job = running(root)
+    if job:
+        print(f"test-impact: {len(stale)} unit(s) stale; the catch-up started earlier is still running ({job[0]})")
+        return 0
+    log = start(root)
+    print(f"test-impact: {len(stale)} unit(s) stale; started the catch-up ({log})" if log else
+          f"test-impact: {len(stale)} unit(s) stale; longrun could not start the catch-up")
+    return 0
+
+
+def reasons(all_units: dict[str, str], store: Store, now: dict[str, str]) -> Iterator[tuple[str, list[str]]]:
+    for name, command in sorted(all_units.items()):
+        why = stale(store.records(name, command), now, store)
+        if why is not None:
+            yield name, why
+
+
+def subscopes(config: dict) -> list[str]:
+    return sorted({entry["inside"] for entry in config.get("unit", []) if "inside" in entry})
+
+
+def pending(config: dict, picked: dict[str, str], store: Store, now: dict[str, str],
+            files: list[str], inside: str | None = None) -> dict[str, list[str]]:
+    why = dict(reasons(picked, store, now))
+    if inside is None:
+        for suite in subscopes(config):
+            if suite in picked and suite not in why:
+                children = reasons(units(config, files, suite), store, now)
+                if first := next(children, None):
+                    name, inputs = first
+                    why[suite] = [f"nested unit {name}: {inputs[0] if inputs else 'no passing run recorded'}"]
+    return dict(sorted(why.items()))
+
+
+def readers(config: dict, store: Store, files: list[str], paths: list[str]) -> dict[str, list[str]]:
+    """The units whose newest record lists one of `paths`, or that are one of them, each with what it read:
+    every unit, the ones inside another too, and stale or not, since a stale unit still read what it read."""
+    insides = [None, *subscopes(config)]
+    everywhere = {name: command for inside in insides for name, command in units(config, files, inside).items()}
+    found = {}
+    for name, command in sorted(everywhere.items()):
+        read: dict[str, str] = next(iter(store.records(name, command)), {"inputs": {}})["inputs"]
+        if name in paths or any(path in read for path in paths):
+            found[name] = sorted(read)
+    return found
+
+
+def radius(all_units: dict[str, str], store: Store, files: list[str]) -> str:
+    """How far one file's change reaches, from each unit's newest record: the sign of a suite that is
+    turning back into "run everything"."""
+    reruns = dict.fromkeys(files, 0)
+    unknown = 0
+    for name, command in all_units.items():
+        records = store.records(name, command)
+        unknown += not records
+        for path in records[0]["inputs"] if records else ():
+            if path in reruns:
+                reruns[path] += 1
+    if not reruns:
+        return f"{len(all_units)} units; no files in this tree"
+    counts = sorted(reruns.values())
+    middle = counts[len(counts) // 2] if len(counts) % 2 else (counts[len(counts) // 2 - 1] + counts[len(counts) // 2]) / 2
+    wide = sorted(((count, path) for path, count in reruns.items() if count > len(all_units) / 2), reverse=True)
+    lines = [f"{len(all_units)} units; a change to one file reruns {sum(counts) / len(counts):.1f} of them on average (median {middle:g})"]
+    if wide:
+        lines += ["files that rerun more than half of the units:", *(f"  {count:4d}  {path}" for count, path in wide)]
+    if unknown:
+        lines.append(f"{unknown} units have no passing record; counts use recorded reads only")
+    return "\n".join(lines)
+
+
+def changed_units(revisions: tuple[tuple[Store, dict[str, str]], tuple[Store, dict[str, str]]],
+                  previous: dict[str, str], current: dict[str, str]) -> tuple[dict[str, str], set[str]]:
+    (before_store, before), (store, now) = revisions
+    affected: dict[str, str] = {}
+    missing: set[str] = set()
+    for name, command in sorted(current.items()):
+        if name not in previous or before_store.path(name, previous[name]) != store.path(name, command):
+            affected[name] = "new or changed unit configuration"
+            continue
+        baseline = [record for record in store.records(name, command) if not changed(record, before, store)]
+        why = stale(baseline, now, store)
+        if why:
+            affected[name] = ", ".join(why)
+        elif why == []:
+            missing.add(name)
+    return affected, missing
+
+
+def revision_radius(root: Path, base: str, config: dict, store: Store, now: dict[str, str],
+                    files: list[str], inside: str | None) -> str:
+    before_config = tomllib.loads(settings(root, base) or "")
+    before_store = Store(root, before_config)
+    before_blobs = blobs(root, base)
+    before_files = sorted(before_blobs)
+    revisions = ((before_store, state(before_blobs)), (store, now))
+    scopes = [inside] if inside is not None else [*subscopes(config), None]
+    reports: dict[str | None, list[str]] = {}
+    nested: dict[str, str | None] = {}
+    for scope in scopes:
+        previous = units(before_config, before_files, scope)
+        current = units(config, files, scope)
+        affected, missing = changed_units(revisions, previous, current)
+        if scope is None:
+            for suite, reason in nested.items():
+                if suite in current and suite not in affected:
+                    if reason:
+                        affected[suite] = reason
+                    else:
+                        missing.add(suite)
+            missing.difference_update(affected)
+        elif affected or missing:
+            nested[scope] = f"nested unit {next(iter(affected))} affected" if affected else None
+        label = "top-level" if scope is None else f"inside {scope}"
+        reports[scope] = [f"{label}: {len(affected)} affected, {len(missing)} without baseline evidence, {len(current)} total",
+                          *(f"  {name}: {reason}" for name, reason in sorted(affected.items())),
+                          *(f"  {name}: no passing baseline record" for name in sorted(missing))]
+    return "\n".join(line for scope in reversed(scopes) for line in reports[scope])
+
+
+def arguments(argv: list[str]) -> tuple[argparse.ArgumentParser, argparse.Namespace]:
+    parser = argparse.ArgumentParser(prog="test-impact", description=(__doc__ or "").split("\n", 1)[0])
+    parser.add_argument("action", choices=("run", "stale", "why", "inputs", "radius", "readers", "prove", "copy",
+                                           "reads", "catch-up"))
+    parser.add_argument("names", nargs="*", metavar="UNIT")
+    parser.add_argument("--all", action="store_true", help="run: every unit, stale or not")
+    parser.add_argument("--tree", metavar="REV", help="stale: judge this commit, not the checkout")
+    parser.add_argument("--base", metavar="REV", help="radius: compare against passing records for this revision")
+    parser.add_argument("--inside", metavar="UNIT", help="the units that run inside this one, for its command to run")
+    # An option may sit between the action and its units (`run --all one.check`).
+    args = parser.parse_intermixed_args(argv)
+    if args.tree and args.action not in {"stale", "why", "inputs", "radius", "readers"}:
+        parser.error("--tree is only supported by read-only commands")
+    if args.base and (args.action != "radius" or args.names):
+        parser.error("--base requires radius without unit names")
+    return parser, args
+
+
+def resolve_revisions(root: Path, parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    for option in ("base", "tree"):
+        if revision := getattr(args, option):
+            try:
+                setattr(args, option, git(root, "rev-parse", "--verify", "--end-of-options", f"{revision}^{{tree}}").strip())
+            except subprocess.CalledProcessError:
+                parser.error(f"--{option}: cannot resolve {revision!r} to a Git tree")
+
+
+def report(args: argparse.Namespace, root: Path, config: dict, store: Store, now: dict[str, str],
+           files: list[str], all_units: dict[str, str]) -> int | None:
+    """The actions that print a report and finish before a unit runs; None means a unit is picked."""
+    if args.action == "readers":
+        print("".join(f"{name}\n" for name in readers(config, store, files, args.names)), end="")
+        return 0
+    unknown = sorted(set(args.names) - set(all_units))
+    if unknown:
+        print(f"test-impact: no unit named {', '.join(unknown)}", file=sys.stderr)
+        return 2
+    if args.action == "radius":
+        print(revision_radius(root, args.base, config, store, now, files, args.inside) if args.base
+              else radius(all_units, store, files))
+        return 0
+    if args.action == "inputs":
+        picked = {name: all_units[name] for name in args.names} if args.names else all_units
+        for name, command in picked.items():
+            record: dict[str, Any] = next(iter(store.records(name, command)), {"inputs": {}})
+            print("".join(f"{path}\n" for path in sorted(record["inputs"])), end="")
+        return 0
+    return None
+
+
+def main(argv: list[str]) -> int:
+    parser, args = arguments(argv)
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False)
+    root = Path(top.stdout.strip())
+    if args.action in ("copy", "reads"):
+        if top.returncode != 0 or len(args.names) != 1:
+            parser.error(f"{args.action} takes one directory, inside a git checkout")
+        if args.action == "reads":
+            report_reads(root, Path(args.names[0]))
+        else:
+            copy_checkout(root, Path(args.names[0]))
+            mark_unread(root, Path(args.names[0]))
+        return 0
+    if args.action == "catch-up":
+        if top.returncode != 0:
+            print(f"test-impact: no {config_label(root)} in this git checkout", file=sys.stderr)
+            return 2
+        return catch_up(root)
+    if top.returncode == 0:
+        resolve_revisions(root, parser, args)
+    text = settings(root, args.tree) if top.returncode == 0 else None
+    if text is None:
+        print(f"test-impact: no {config_label(root)} in this git checkout", file=sys.stderr)
+        return 2
+    config = tomllib.loads(text)
+    # Run by a unit, in its clone: every file is committed there, and asking git's index would count as that unit's read.
+    nested = args.inside is not None and in_unit(root)
+    found = blobs(root, "HEAD" if nested else args.tree)
+    files = sorted(found)
+    all_units, store, now = units(config, files, args.inside), Store(root, config), state(found)
+    done = report(args, root, config, store, now, files, all_units)
+    if done is not None:
+        return done
+    picked = {name: all_units[name] for name in args.names} if args.names else all_units
+    why = pending(config, picked, store, now, files, args.inside)
+    if args.action in ("stale", "why"):
+        for name, paths in why.items():
+            shown = paths if args.action == "why" else paths[:1]
+            more = f" and {len(paths) - 1} more" if len(paths) > 1 and args.action == "stale" else ""
+            print(f"{name}: {', '.join(shown) + more if paths else 'no passing run recorded'}")
+        return 0
+    return run_selected(args, root, config, store, picked, now, files, why, nested)
+
+
+def run_selected(args: argparse.Namespace, root: Path, config: dict, store: Store, picked: dict[str, str],
+                 now: dict[str, str], files: list[str], why: dict[str, list[str]], nested: bool) -> int:
+    if not times_move(store.dir):
+        print("test-impact: this filesystem does not move access times (mounted noatime?), so reads cannot be seen", file=sys.stderr)
+        return 2
+    start = time.monotonic()
+    proving = args.action == "prove" or (nested and bool(os.environ.get("TEST_IMPACT_PROVE")))
+    if proving:
+        for name in why:
+            print(f"stale {name}: run it first")
+        wanted = {name: picked[name] for name in picked if name not in why}
+    else:
+        wanted = picked if args.all else {name: picked[name] for name in why}
+    try:
+        failures = run(root, config, store, wanted, now, files, prove=proving) if wanted else 0
+    except SnapshotChanged as error:
+        print(f"test-impact: {error}", file=sys.stderr)
+        return 2
+    if proving:
+        print(f"test-impact: {len(wanted) - failures} proved, {failures + len(why)} not in {time.monotonic() - start:.0f}s")
+        return 1 if failures or why else 0
+    print(f"test-impact: {len(wanted) - failures} passed, {failures} failed, {len(picked) - len(wanted)} unchanged "
+          f"in {time.monotonic() - start:.0f}s")
+    if nested and not failures:
+        # What the unit that runs this depends on: every input of every unit inside, run just now or not.
+        records = (held(store.records(name, command), now, store) for name, command in units(config, files, args.inside).items())
+        with open(os.environ["TEST_IMPACT_READS"], "a") as out:
+            out.write("".join(f"{path}\n" for record in records if record for path in record["inputs"]))
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

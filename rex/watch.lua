@@ -6,6 +6,21 @@
 --
 -- Seams for tests and trial runs: REX_WATCH_NOTIFIER names a program to run with the title and the
 -- body in place of osascript, for every notice, and REX_WATCH_APPEARANCE=off stops the appearance follow.
+-- REX_PLATFORM is what init.lua passes to the copy it starts; a copy run by hand asks uname.
+
+-- The Mac client gets the desktop notice and follows the shared appearance file. A Linux server
+-- serves a client on another machine: that client posts its own notices, and this host's appearance
+-- file says nothing about the app's theme, so neither runs here.
+local function on_mac()
+	if os.getenv("REX_PLATFORM") then
+		return os.getenv("REX_PLATFORM") ~= "linux"
+	end
+	local result = rex.exec({ "uname", "-s" }, { timeout = 5 })
+	return not (result and result.ok) or (result.stdout or ""):gsub("%s+$", "") ~= "Linux"
+end
+if not on_mac() then
+	return
+end
 
 local NOTIFIER = os.getenv("REX_WATCH_NOTIFIER")
 local APP = "com.superlogical.rex"
@@ -72,7 +87,7 @@ rex.on("terminal.program_status_changed", function(ctx, ev)
 	if not notice or before == record.state then
 		return
 	end
-	-- Devin reports on the root record itself and its hook writes `agent-hook` (rex/notify.sh): two
+	-- Devin reports on the root record itself and its hook writes `agent-hook` (bin/notify-rex.sh): two
 	-- records enter the state for one question, and the pane has already been announced.
 	for other, state in pairs(records) do
 		if other ~= id and state == record.state then
@@ -104,7 +119,7 @@ rex.on("block_closed", function(_, ev)
 	states[ev.block_id] = nil
 end)
 
--- The word the other terminals share (wsl/appearance.py): Rex's own Cmd+Shift+T writes it and
+-- The word the other terminals share (lib/appearance.py): Rex's own Cmd+Shift+T writes it and
 -- switches the app, and this makes the app follow a toggle made anywhere else.
 local state_home = os.getenv("XDG_STATE_HOME")
 local APPEARANCE = ((state_home and state_home ~= "") and state_home or os.getenv("HOME") .. "/.local/state") .. "/dotfiles/appearance"

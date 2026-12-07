@@ -174,6 +174,7 @@ def test_no_chat_hides_the_panel_and_keeps_where_the_frame_opens(cli, upstream):
     assert ['<aside id="av-panel" class="av-hidden">' in shell for shell in shells] == [False, True]
 
 
+
 def test_a_url_that_is_not_an_allowed_upstream_opens_without_comments(cli, upstream):
     # A command that opened no app at all would pass the rest of this test, so it opens one first.
     cli.page(upstream.origin)
@@ -193,6 +194,7 @@ def test_a_url_that_is_not_an_allowed_upstream_opens_without_comments(cli, upstr
     assert upstream.accepted() == asked
 
 
+
 def test_a_loopback_url_that_does_not_answer_with_html_opens_without_comments(cli, upstream):
     upstream.answers["/api/items"] = Answer(headers=[("Content-Type", "application/json")], body=b"[]")
     upstream.answers["/logo.svg"] = Answer(headers=[("Content-Type", "image/svg+xml")], body=b"<svg/>")
@@ -204,6 +206,7 @@ def test_a_loopback_url_that_does_not_answer_with_html_opens_without_comments(cl
     # The same app's HTML page opens with comments: it was the answers that were refused.
     cli.page(upstream.origin)
     assert len(registry.load_pages()) == 1
+
 
 
 def test_a_loopback_url_that_redirects_to_another_origin_opens_without_comments(cli, upstream):
@@ -218,6 +221,7 @@ def test_a_loopback_url_that_redirects_to_another_origin_opens_without_comments(
         assert other.accepted() == 0
     assert [asked.target for asked in upstream.requests] == ["/out", "/login", "/sso"]
     assert registry.load_pages() == {}
+
 
 
 @pytest.mark.slow  # the silent app is waited on for the probe's two seconds
@@ -250,6 +254,7 @@ def test_a_loopback_url_that_does_not_answer_in_time_opens_without_comments(cli)
     assert registry.load_pages() == {}
 
 
+
 def test_a_redirect_within_the_origin_is_followed_to_its_html_page(cli, upstream, tmp_path):
     upstream.answers["/"] = Answer(302, [("Location", "/login?next=%2F")])
     # The app names itself by another spelling of its host, as a dev server does.
@@ -262,11 +267,13 @@ def test_a_redirect_within_the_origin_is_followed_to_its_html_page(cli, upstream
     assert printed.netloc == f"{page_id}.localhost:{core.page_port()}"
 
 
+
 def test_the_project_is_the_git_top_level_or_else_the_directory(cli, upstream, tmp_path):
     checkout, plain = tmp_path / "checkout", tmp_path / "plain"
     below = checkout / "web" / "src"
     for directory in (below, plain):
         directory.mkdir(parents=True)
+    # boundary reason: a real git repository is the test's subject
     made = subprocess.run(["git", "init", "-q", str(checkout)], capture_output=True, text=True, timeout=30)
     assert made.returncode == 0, made.stderr
     at_the_top, _, outside = (cli.page(upstream.origin, cwd=cwd) for cwd in (checkout, below, plain))
@@ -282,6 +289,7 @@ def test_the_project_is_the_git_top_level_or_else_the_directory(cli, upstream, t
     assert [json.loads(line)["id"] for line in out.splitlines()] == [filed]
 
 
+
 def test_respond_by_url_records_the_phase_on_the_projects_app_thread(cli, upstream, tmp_path):
     filed = file_in(cli.page(upstream.origin), "the button is cut off")
     said = ("--text", "fixed in the stylesheet")
@@ -289,6 +297,7 @@ def test_respond_by_url_records_the_phase_on_the_projects_app_thread(cli, upstre
     [request] = threads.Thread(thread_of(tmp_path, upstream.port)).requests.values()
     assert (request.id, request.status) == (filed, "done")
     assert [(phase["phase"], phase["text"]) for phase in request.phases] == [("done", "fixed in the stylesheet")]
+
 
 
 def test_pending_by_url_lists_the_unfinished_requests_of_the_projects_app_thread(cli, upstream):
@@ -299,6 +308,7 @@ def test_pending_by_url_lists_the_unfinished_requests_of_the_projects_app_thread
     assert (status, err) == (0, "")
     [line] = out.splitlines()
     assert json.loads(line) == {"id": unfinished, "kind": "chat", "status": "held", "text": "still to do", "args": {}}
+
 
 
 def test_a_url_with_no_thread_in_this_project_fails_and_lists_the_threads_of_its_origin(cli, upstream, tmp_path):
@@ -325,6 +335,7 @@ def test_a_url_with_no_thread_in_this_project_fails_and_lists_the_threads_of_its
     assert [journal.read_bytes() for journal in journals] == written
 
 
+
 def test_the_loopback_spellings_of_one_origin_name_one_thread(cli, upstream, tmp_path):
     port = upstream.port
     as_an_address, by_name = cli.page(f"http://127.0.0.1:{port}"), cli.page(f"http://localhost:{port}/")
@@ -336,3 +347,4 @@ def test_the_loopback_spellings_of_one_origin_name_one_thread(cli, upstream, tmp
     assert (status, err) == (0, "")
     assert [json.loads(line)["id"] for line in out.splitlines()] == filed
     assert sorted(journal_of(tmp_path, port).parent.iterdir()) == [journal_of(tmp_path, port)]
+

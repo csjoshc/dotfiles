@@ -1,0 +1,602 @@
+#!/usr/bin/env python3
+"""Pre-push gate: a pushed branch needs proof that the tests its change can reach passed on its content.
+
+A commit passes when no test-impact unit is stale for it: every unit has a passing run whose inputs are the
+files of that commit (lib/tools/impact.py). There is no second way in. A whole-tree log does not
+stand in for a unit, so the scoped run and this gate read the same records and cannot disagree;
+`tests/run.sh --fast` runs exactly the units below and nothing else.
+
+pre-commit runs this at the pre-push stage. It reads git's ref list itself and hands the hook only the
+first pushed ref, as PRE_COMMIT_* variables; run as a plain git pre-push hook, it reads every ref on stdin.
+It never runs a unit itself: when units are stale it starts the queued `impact run` for this tree, waits a
+bounded REPAIR_WAIT, and passes the push when the records land; past that it names the running log to retry
+against. A checkout holding content other than the pushed commit cannot be repaired that way, and keeps the
+old refusal with the command.
+
+The common ancestor with origin/main determines which paths the feature changed. A change under av/web/src
+also needs a log of the board UI smoke tests, whose command impact.board_smoke selects from the pushed tree.
+Those are e2e browser journeys, which no unit runs and the scoped fast run therefore never covers. Its logs
+are longrun.sh logs in this checkout's .agent-local/logs; one that fails still counts when every failure it
+shows is listed in the pushed tree's lib/tools/known-failures.toml by an entry whose review_by is not past, and it
+shows as many as pytest counted. When the fetch fails, the local origin/main stands in with a warning. The
+passing evidence always applies to the pushed commit.
+
+The pushed tree's hub budget is judged the same way over held records
+for the pushed tree: a file over its cap entry, over its classified entry, or over the reader
+limit with no entry refuses. The managed merge shares this one hub evaluation over its candidate.
+"""
+
+import fnmatch
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tomllib
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import impact
+
+ZERO = "0" * 40
+# The merge gate and branch protection own these.
+OPEN = ("refs/heads/main", "refs/heads/master")
+RUN_IMPACT = "~/dotfiles/lib/tools/longrun.sh start impact -- python3 -B lib/tools/impact.py run"
+# The board UI is the one surface only these browser tests drive; a change to its source needs their log.
+# Its source and command are impact.board_source's and impact.board_smoke's: the pushed tree's [managed_merge] keys.
+BOARD_RUN = "~/dotfiles/lib/tools/longrun.sh start board-ui -- "
+# An offline fetch can stall on DNS; past this the local origin/main stands in.
+FETCH_TIMEOUT = 30
+# How long a push waits for the queued run it started, before it asks for a retry instead. The median merge
+# reruns 23 units, seconds rather than minutes; a machine that has lagged main for days needs the retry.
+REPAIR_WAIT = 300
+ALLOWLIST = "lib/tools/known-failures.toml"
+# Found in the pushed tree by name: one budget file per folder at the root or in a direct
+# subdirectory, each naming only its own folder's files, except tests/, which also carries
+# the av/ and harness/ entries (see hub_budget_at).
+HUB_BUDGET = "hub-budget.toml"
+HUB_KEYS = {"path", "kind", "readers", "reason"}
+HUB_KINDS = ("cap", "classified")
+# An unlisted file past this many held readers needs an entry saying why, or a narrower read.
+HUB_LIMIT = 50
+KINDS = ("test",)
+KEYS = {"kind", "match", "why", "follow_up", "review_by"}
+TEXT = ("match", "why", "follow_up")
+# The furthest review date an entry may carry, so each one is looked at again within a month.
+HORIZON = timedelta(days=30)
+# A match names a test file (a directory with no wildcard, then a file name that starts with a letter of its
+# own, up to `.py::`) or a module (up to its first dot), so no entry excuses a directory: not `wsl/*`.
+NAMED = re.compile(r"(?:[^*?\[]*/)?[^*?\[/][^/]*\.py::|[^*?\[/.]+\.")
+RUNNING, DIED = "running", "died"
+
+SUITE = re.compile(r"^(pass|fail|skip) ([a-z0-9_]+)\b")
+STRICT_SKIP = re.compile(r"^strict: ([a-z0-9_]+) skipped")
+MISSING = re.compile(r"^skip ([a-z0-9_]+): (missing: .+?)(?: \d+s)?$")
+LONGRUN = re.compile(r"^longrun: \S+ in (.+?): (.*)$")
+PYTEST = re.compile(r"^(?:FAILED|ERROR|SUBFAILED\([^)]*\)) (\S+::\S+)")
+UNITTEST = re.compile(r"^(?:FAIL|ERROR): \S+ \(([^)]+)\)")
+# pytest's last line (`2 failed, 9 passed, 1 error in 4.2s`); a suite naming fewer ids than it counts
+# cut its output short, and the ids it dropped could be anything.
+STATS = re.compile(r"^=*\s*((?:\d+ \w+(?: \w+)*(?:, )?)+) in \d+\.\d+s")
+# A run whose summary shows no passed test (all skipped, e.g. its prerequisite was missing) ran nothing.
+PASSED = re.compile(r"\b\d+ passed\b")
+SKIPPED = re.compile(r"\b[1-9]\d* skipped\b")
+COUNTED = re.compile(r"(\d+) (?:failed|errors?)\b")
+# unittest's last line (`FAILED (failures=2, errors=1)`), counted the same way.
+UNITTEST_STATS = re.compile(r"^FAILED \((.+)\)$")
+UNITTEST_COUNTED = re.compile(r"(?:failures|errors)=(\d+)")
+
+
+def git(cwd: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def pushed(env: dict[str, str], stdin: str, cwd: Path = Path()) -> list[tuple[str, str]]:
+    """(remote ref, local sha) of each pushed ref that needs a log."""
+    if "PRE_COMMIT_REMOTE_BRANCH" in env:
+        # A push that starts at a root commit gets no TO_REF from pre-commit.
+        sha = env.get("PRE_COMMIT_TO_REF") or git(cwd, "rev-parse", env["PRE_COMMIT_LOCAL_BRANCH"])
+        refs = [(env["PRE_COMMIT_REMOTE_BRANCH"], sha)]
+    else:
+        refs = [(parts[2], parts[1]) for line in stdin.splitlines() if len(parts := line.split()) == 4]
+    return [(ref, sha) for ref, sha in refs
+            if sha != ZERO and ref not in OPEN and not ref.startswith("refs/tags/")]
+
+
+def entries(text: str, today: date) -> list[dict[str, Any]]:
+    """The allowlist: [[failure]] tables with exactly a kind, a match naming a file or module, a reason,
+    a follow-up and a review_by date at most HORIZON after today, each match listed once. Anything else is
+    refused, since a lax entry could excuse a failure nobody reviewed, and a second copy would outlive the
+    fix that removes the first. A past review_by still loads: check() stops it excusing failures."""
+    listed = tomllib.loads(text).get("failure", [])
+    if not isinstance(listed, list) or not all(isinstance(entry, dict) for entry in listed):
+        raise ValueError(f"{ALLOWLIST}: failures are [[failure]] tables, one per entry")
+    for entry in listed:
+        # tomllib gives a datetime, a date subclass, for a timestamp; review_by is a bare date.
+        if (set(entry) != KEYS or entry["kind"] not in KINDS or type(entry["review_by"]) is not date
+                or not all(isinstance(entry[key], str) and entry[key].strip() for key in TEXT)):
+            absent = f" (missing {', '.join(sorted(KEYS - set(entry)))})" if KEYS - set(entry) else ""
+            raise ValueError(f"{ALLOWLIST}: each entry has exactly kind ({' or '.join(KINDS)}), match, why, "
+                             f"follow_up, none blank, and review_by, an unquoted YYYY-MM-DD date{absent}: {entry}")
+        if entry["review_by"] > today + HORIZON:
+            raise ValueError(f"{ALLOWLIST}: review_by is at most {HORIZON.days} days after today ({today}): "
+                             f"{entry['match']!r} has {entry['review_by']}")
+        if not NAMED.match(entry["match"]):
+            raise ValueError(f"{ALLOWLIST}: match names a test file or module before any wildcard: {entry['match']!r}")
+    matches = [entry["match"] for entry in listed]
+    if twice := sorted({match for match in matches if matches.count(match) > 1}):
+        raise ValueError(f"{ALLOWLIST}: match listed twice: {', '.join(map(repr, twice))}")
+    return listed
+
+
+def checked_hub_entry(entry: dict[str, Any]) -> None:
+    """One hub entry, or a refusal naming it: exactly the four keys, a path, a kind, a positive
+    reader count and a reason."""
+    named = entry.get("path", entry)
+    if set(entry) != HUB_KEYS:
+        absent = ", ".join(sorted(HUB_KEYS - set(entry))) or "none"
+        extra = ", ".join(sorted(set(entry) - HUB_KEYS)) or "none"
+        raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} has exactly path, kind, readers and "
+                         f"reason (missing {absent}; unknown {extra}): {entry}")
+    if not isinstance(entry["path"], str) or not entry["path"].strip():
+        raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} needs a non-empty path: {entry}")
+    if entry["kind"] not in HUB_KINDS:
+        raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} kind is cap or classified: {entry}")
+    if type(entry["readers"]) is not int or entry["readers"] <= 0:
+        raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} readers is a positive count: {entry}")
+    if not isinstance(entry["reason"], str) or not entry["reason"].strip():
+        raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} needs a non-empty reason: {entry}")
+
+
+def hub_entries(text: str) -> list[dict[str, Any]]:
+    """The hub budget: hub entries with exactly a path, a kind, a positive reader count and a
+    reason, each path listed once. Anything else is refused naming the entry, fail-closed.
+    Blank text is no budget at all (a tree with no budget file); any other text must carry
+    exactly the hub key, so a misspelled key or an empty list can never drop every entry."""
+    if not text.strip():
+        return []
+    try:
+        parsed = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        raise ValueError(f"{HUB_BUDGET}: malformed hub budget: {error}") from error
+    if set(parsed) != {"hub"}:
+        found = ", ".join(sorted(parsed)) or "nothing"
+        raise ValueError(f"{HUB_BUDGET}: top level is exactly one hub = [...] table (found {found}); "
+                         "a misspelled or absent hub key would silently drop every entry")
+    listed = parsed["hub"]
+    if not isinstance(listed, list) or not listed or not all(isinstance(entry, dict) for entry in listed):
+        raise ValueError(f"{HUB_BUDGET}: hubs are hub entries, one per entry")
+    for entry in listed:
+        checked_hub_entry(entry)
+    paths = [entry["path"] for entry in listed]
+    if twice := sorted({path for path in paths if paths.count(path) > 1}):
+        raise ValueError(f"{HUB_BUDGET}: hub entry {twice[0]!r} is listed twice: {', '.join(map(repr, twice))}")
+    return listed
+
+
+def hub_problems(counts: Mapping[str, Sequence[str]] | None,
+                 listed: list[dict[str, Any]]) -> list[str]:
+    """Why held reader counts refuse against the budget, or [] when they do not. Absolute against
+    the pushed tree's entries: no delta against a base and no rename detection, because held
+    records already use pushed paths and a moved entry travels with its file. Counts of None
+    (no config) judge nothing."""
+    if counts is None:
+        return []
+    entries = {entry["path"]: entry for entry in listed}
+    problems: list[str] = []
+    for path in sorted(entries):
+        entry = entries[path]
+        # Counts holds every tracked file of the tree, so an absent path was typoed, ./-prefixed,
+        # or renamed away: the entry caps nothing and must not pass silently.
+        if path not in counts:
+            problems.append(f"{path} has a hub entry but is not a file of this tree; "
+                            "fix its path or remove the entry")
+            continue
+        readers = sorted(counts[path])
+        if len(readers) <= entry["readers"]:
+            continue
+        if entry["kind"] == "cap":
+            past = ", ".join(readers[entry["readers"]:])
+            problems.append(f"{path} has {len(readers)} held readers, over its cap entry "
+                            f"({entry['readers']}); readers past its count: {past}; "
+                            "narrow the read by removing or narrowing a reader")
+        else:
+            problems.append(f"{path} has {len(readers)} held readers, over its classified entry "
+                            f"({entry['readers']}); update its count and reason together in the "
+                            "same change")
+    for path in sorted(counts):
+        if path not in entries and len(counts[path]) > HUB_LIMIT:
+            problems.append(f"{path} has {len(counts[path])} held readers and no hub entry; "
+                            "add a classified entry with its disposition, or narrow the read")
+    return problems
+
+
+def refresh(root: Path, tree: str) -> tuple[bool, str]:
+    """Make this tree's records current before a push is refused: start the queued run when the checkout
+    holds exactly that tree, wait REPAIR_WAIT for it, and say whether to re-read the records. The second
+    value is a note for the refusal, naming a run still going or a checkout that holds other content."""
+    state = subprocess.run([str(impact.LONGRUN), "state"], cwd=root, capture_output=True, text=True).stdout.strip()
+    if state != f"state={tree}":
+        return False, ("push-gate: the checkout holds content other than this commit, so a run here would record "
+                       "that instead; commit or stash it, then run the command above.")
+    job = impact.running(root)
+    if job and job[1] != state:
+        return False, ("push-gate: another test-impact run is still going in this checkout; retry the push "
+                       "when it finishes.")
+    log = job[0] if job else impact.start(root)
+    if log is None:
+        return False, ""
+    code = subprocess.run([str(impact.LONGRUN), "wait", str(log), "--max", str(REPAIR_WAIT)],
+                          capture_output=True, text=True, check=False).returncode
+    if code == 75:
+        return False, (f"push-gate: started the test-impact catch-up and waited {REPAIR_WAIT}s; it is still "
+                       f"running in the background ({log}). Retry the push when it finishes.")
+    if code:
+        return True, f"push-gate: the catch-up run finished at {log} with failing units; read it, then retry."
+    return True, ""
+
+
+Accepts = Callable[[list[str], Path], bool]
+
+
+def exactly(wanted: list[str]) -> Accepts:
+    """A log whose argv is exactly this command's."""
+    def accepts(argv: list[str], _: Path) -> bool:
+        return argv == wanted
+    return accepts
+
+
+def run_logs(root: Path, tree: str, accepts: Accepts) -> Iterator[tuple[Path, int | str]]:
+    """Newest first: each log of a command `accepts` takes, run from this checkout on this tree, with its
+    exit code once finished, else RUNNING or DIED."""
+    logs = root / ".agent-local/logs"
+    if not logs.is_dir():
+        return
+    for log in sorted(logs.glob("*.log"), key=lambda path: path.stat().st_mtime, reverse=True):
+        with log.open(errors="replace") as stream:
+            state, command = stream.readline().strip(), stream.readline().rstrip("\n")
+        match = LONGRUN.match(command)
+        if state != f"state={tree}" or not match:
+            continue
+        try:
+            argv = shlex.split(match[2])
+        except ValueError:  # an unrelated command line that does not parse is not a strict run
+            continue
+        here = Path(match[1])
+        if os.path.realpath(here) != os.path.realpath(root) or not accepts(argv, root):
+            continue
+        sidecar = log.with_name(log.name + ".exit")
+        code = sidecar.read_text().strip() if sidecar.is_file() else ""
+        if re.fullmatch(r"-?\d+", code):
+            yield log, int(code)
+        else:
+            yield log, RUNNING if impact.job_alive(log) else DIED
+
+
+def failures(text: str, code: int) -> list[tuple[str, str]]:
+    """(kind, id) of each failure inside a failing suite's output; a failing suite with none it can
+    name, one naming fewer than pytest counted, a suite --strict failed for being skipped, or a nonzero
+    exit with no failing suite is a failure of its own that no entry matches. So is a suite the run
+    skipped for a missing prerequisite and --strict did not already fail."""
+    found: list[tuple[str, str]] = []
+    block: list[tuple[str, str]] = []
+    counted = 0
+    failed_suite = False
+    missing: dict[str, str] = {}
+    strict_skipped: set[str] = set()
+    for line in text.splitlines():
+        if match := SUITE.match(line):
+            if match[1] == "fail":
+                failed_suite = True
+                if not block:
+                    found.append(("suite", f"suite {match[2]} failed with no test id it names"))
+                elif len(block) < counted:
+                    found.append(("suite", f"suite {match[2]} names {len(block)} of {counted} failed tests: "
+                                  "its log cut the output short"))
+                found += block
+            elif skipped := MISSING.match(line):
+                missing[skipped[1]] = skipped[2]
+            block, counted = [], 0
+        elif match := STRICT_SKIP.match(line):
+            failed_suite = True
+            strict_skipped.add(match[1])
+            found.append(("suite", f"suite {match[1]} skipped under --strict"))
+        elif match := PYTEST.match(line) or UNITTEST.match(line):
+            block.append(("test", match[1]))
+        elif match := STATS.match(line):
+            counted += sum(int(n) for n in COUNTED.findall(match[1]))
+        elif match := UNITTEST_STATS.match(line):
+            counted += sum(int(n) for n in UNITTEST_COUNTED.findall(match[1]))
+    found += [("suite", f"suite {name} skipped ({reason})") for name, reason in missing.items()
+              if name not in strict_skipped]
+    if code and not failed_suite:
+        found.append(("run", f"exit {code} with no failing suite"))
+    return found
+
+
+def listed(failure: tuple[str, str], allowed: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The first entry that matches this failure, if any."""
+    kind, name = failure
+    return next((entry for entry in allowed if entry["kind"] == kind and fnmatch.fnmatchcase(name, entry["match"])),
+                None)
+
+
+def expired_note(entry: dict[str, Any]) -> str:
+    return f"{entry['match']!r} expired on {entry['review_by']} (follow-up: {entry['follow_up']})"
+
+
+def pytest_suite_result(text: str, code: int, suite: str) -> str:
+    """Wrap a standalone pytest log with the suite lines the gate reads."""
+    summaries = [match[1] for line in text.splitlines() if (match := STATS.match(line))]
+    ran = any(PASSED.search(summary) for summary in summaries)
+    if not code and not ran:
+        return f"\nskip {suite}: missing: a prerequisite; no test passed\n"
+    skipped = next((match[0] for summary in summaries if (match := SKIPPED.search(summary))), "")
+    missing = f"\nskip {suite}: missing: {skipped}\n" if skipped else ""
+    result = "fail" if code else "pass"
+    return f"{missing}\n{result} {suite}\n"
+
+
+def judge(root: Path, tree: str, accepts: Accepts, allowed: list[dict[str, Any]], expired: list[dict[str, Any]],
+          suite: str = "", required_suites: frozenset[str] = frozenset()
+          ) -> tuple[bool, tuple[Path, list[str], list[str]] | None, dict[str, Path]]:
+    """Whether a finished log of this tree passes or fails only on allowed entries; else the newest failing
+    log with what no entry excuses and the expired entries that alone matched, and the unfinished logs.
+    A log of one pytest run, which prints no suite lines, is read as one `suite` that ends with the run;
+    a code-0 run whose summary shows no passed test reads as the suite skipped for a missing prerequisite."""
+    unfinished: dict[str, Path] = {}
+    unexplained: tuple[Path, list[str], list[str]] | None = None
+    for log, code in run_logs(root, tree, accepts):
+        if isinstance(code, str):
+            unfinished.setdefault(code, log)
+            continue
+        missing: list[str] = []
+        lapsed_matches: list[str] = []
+        text = log.read_text(errors="replace")
+        if suite:
+            text += pytest_suite_result(text, code, suite)
+        if required_suites:
+            ran = {match[2] for line in text.splitlines() if (match := SUITE.match(line)) and match[1] != "skip"}
+            missing.extend(f"suite {name} did not run" for name in sorted(required_suites - ran))
+        for failure in failures(text, code):
+            if listed(failure, allowed):
+                continue
+            lapsed = listed(failure, expired)
+            missing.append(f"{failure[1]}: entry {expired_note(lapsed)}" if lapsed else failure[1])
+            lapsed_matches += [lapsed["match"]] if lapsed else []
+        if not missing:
+            return True, None, unfinished
+        unexplained = unexplained or (log, missing, lapsed_matches)
+    return False, unexplained, unfinished
+
+
+def refusal(ref: str, root: Path, tree: str, label: str, run: str,
+            unexplained: tuple[Path, list[str], list[str]] | None, unfinished: dict[str, Path]) -> str:
+    """Why no log of `label` vouches for this tree, and the command that makes one."""
+    if unexplained:
+        log, missing, _ = unexplained
+        return (f"push-gate: {ref}: the `{label}` log for this tree fails on entries "
+                f"{ALLOWLIST} does not excuse:\n  " + "\n  ".join(missing) + f"\n  ({log})\n"
+                "Fix them, or list each with a reason, follow-up and a review_by date "
+                "(renewing an expired one), then run:\n  " + run)
+    waiting = (f"One is still running: {unfinished[RUNNING]}; wait for it.\n" if RUNNING in unfinished
+               else f"One died without finishing: {unfinished[DIED]}; start a new run.\n" if DIED in unfinished
+               else "")
+    return (f"push-gate: {ref}: no finished `{label}` log for tree {tree} "
+            f"in {root / '.agent-local/logs'}.\n{waiting}Run:\n  {run}\nA passing log for this tree unblocks the push.")
+
+
+def clear(sha: str, stale: dict[str, list[str]], stale_of: Callable[[str], dict[str, list[str]] | None] | None,
+          repair: Callable[[str], tuple[bool, str]] | None) -> tuple[dict[str, list[str]], str]:
+    """The stale units a refusal names after `repair` tried to clear them, and the note to print under it."""
+    if not repair or not stale_of:
+        return stale, ""
+    done, note = repair(sha)
+    return ((stale_of(sha) or {}) if done else stale), note
+
+
+def stale_problem(ref: str, stale: dict[str, list[str]], note: str = "") -> str:
+    """The refusal: each stale unit with why it is stale, the command that runs them, and `note`."""
+    units = "\n  ".join(f"{name}: {', '.join(why[:2]) or 'no passing run recorded'}"
+                         for name, why in sorted(stale.items())[:20])
+    more = f"\n  and {len(stale) - 20} more" if len(stale) > 20 else ""
+    return (f"push-gate: {ref}: {len(stale)} test-impact unit(s) have no passing run on this commit's "
+            f"content:\n  {units}{more}\nRun:\n  {RUN_IMPACT}" + (f"\n{note}" if note else ""))
+
+
+def warn_expired(expired: list[dict[str, Any]], cited: list[str]) -> None:
+    """Tell the person about an entry past its review date that no refusal already names."""
+    for entry in expired:
+        if entry["match"] not in cited:
+            print(f"push-gate: warning: {ALLOWLIST}: entry {expired_note(entry)}; it excuses no failure now, "
+                  "renew or remove it", file=sys.stderr)
+
+
+def stale_web_problems(ref: str, stale: dict[str, list[str]], source: str) -> list[str]:
+    """The fast fallback leaves out Vitest, so web pushes need these impact records."""
+    units = sorted(name for name in stale if name.startswith(source)
+                   and name.endswith((".test.js", ".test.jsx")))
+    if not units:
+        return []
+    return [f"push-gate: {ref}: stale Vitest units need a passing run.\n"
+            f"Run:\n  {RUN_IMPACT} {shlex.join(units)}"]
+
+
+def hub_refusals(ref: str, sha: str,
+                 hubs_of: Callable[[str], Mapping[str, Sequence[str]] | None] | None,
+                 hub_budget_of: Callable[[str], str] | None) -> list[str]:
+    """The hub refusals for one sha, prefixed for the push gate; the pair is both or neither."""
+    if (hubs_of is None) != (hub_budget_of is None):
+        raise ValueError("push-gate: hubs_of and hub_budget_of are both or neither")
+    if hubs_of is None or hub_budget_of is None:
+        return []
+    return [f"push-gate: {ref}: {problem}" for problem in
+            hub_problems(hubs_of(sha), hub_entries(hub_budget_of(sha)))]
+
+
+def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str],
+          allowlist_of: Callable[[str], str],
+          stale_of: Callable[[str], dict[str, list[str]] | None] | None = None,
+          today: Callable[[], date] = date.today,
+          touches_board: Callable[[str], bool] | None = None,
+          smoke_of: Callable[[str], list[str]] | None = None,
+          source_of: Callable[[str], str] | None = None,
+          hubs_of: Callable[[str], Mapping[str, Sequence[str]] | None] | None = None,
+          hub_budget_of: Callable[[str], str] | None = None,
+          repair: Callable[[str], tuple[bool, str]] | None = None) -> str:
+    """Empty when every ref may be pushed, else why not and what to run.
+    `stale_of` gives the test-impact units with no passing run on a sha's content, None without a config.
+    `touches_board` says whether a sha changes its board source compared with its branch baseline; such a sha needs a
+    log of the board smoke command, which `smoke_of` gives for a sha and `source_of` its source. Both are
+    required for a board sha: without them there is no rule to check against, so check refuses by raising.
+    `repair` tries to clear a sha's stale units before they are refused: (True, note) says re-read them, and
+    a note is printed under the refusal either way.
+    An allowlist entry whose review_by is before `today` excuses nothing: a failure it alone matches is
+    refused naming it, and one that matched no failure is a warning on stderr.
+    `hubs_of` gives a sha's held reader counts and `hub_budget_of` its budget text; both or
+    neither, and the hub refusal is judged before the empty-stale continue below."""
+    problems = []
+    for ref, sha in dict.fromkeys(refs):
+        stale = stale_of(sha) if stale_of else None
+        board = bool(touches_board and touches_board(sha))
+        if stale == {} and not board:
+            problems.extend(hub_refusals(ref, sha, hubs_of, hub_budget_of))
+            continue
+        now = today()
+        tree, allowlist = tree_of(sha), entries(allowlist_of(sha), now)
+        allowed = [entry for entry in allowlist if entry["review_by"] >= now]
+        expired = [entry for entry in allowlist if entry["review_by"] < now]
+        cited: list[str] = []  # expired entries the refusal names, so they are not warned about twice
+        if stale is None:
+            problems.append(f"push-gate: {ref}: no {impact.config_label(root, tree)} to say what this change reaches, and no "
+                            "other evidence is taken")
+        elif stale:
+            stale, note = clear(sha, stale, stale_of, repair)
+            if stale:
+                problems.append(stale_problem(ref, stale, note))
+        problems.extend(hub_refusals(ref, sha, hubs_of, hub_budget_of))
+        if board:
+            if smoke_of is None or source_of is None:
+                raise ValueError("push-gate: a board change needs its smoke command and source, but check() "
+                                 "was given no smoke_of/source_of")
+            smoke, source = smoke_of(sha), source_of(sha)
+            problems.extend(stale_web_problems(ref, stale or {}, source))
+            passed, unexplained, unfinished = judge(root, tree, exactly(smoke), allowed, expired, suite="board_ui")
+            if not passed:
+                problems.append(f"push-gate: {ref}: it changes {source}, so it needs the board UI smoke tests.\n"
+                                + refusal(ref, root, tree, shlex.join(smoke), BOARD_RUN + shlex.join(smoke),
+                                          unexplained, unfinished))
+                cited += unexplained[2] if unexplained else []
+        warn_expired(expired, cited)
+    return "\n".join(problems)
+
+
+def fetch_main(root: Path) -> bool:
+    """Update origin/main from the remote; False when the remote cannot be reached in time."""
+    try:
+        return subprocess.run(["git", "-C", str(root), "fetch", "-q", "--no-tags", "--no-write-fetch-head", "origin",
+                               "+refs/heads/main:refs/remotes/origin/main"], capture_output=True,
+                              timeout=FETCH_TIMEOUT).returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
+
+
+def allowlist_at(root: Path, sha: str) -> str:
+    """The pushed tree's failure list; older trees carry it at the previous location."""
+    for path in (ALLOWLIST, "utils/tools/known-failures.toml"):
+        shown = subprocess.run(["git", "-C", str(root), "show", f"{sha}:{path}"], capture_output=True, text=True)
+        if shown.returncode == 0:
+            return shown.stdout
+    return ""
+
+
+def hub_budget_at(root: Path, rev: str) -> str:
+    """The pushed tree's hub budget, merged from every budget file the tree carries by name:
+    at the root and alone in each direct subdirectory, one per folder. Each folder's file names
+    only that folder's files, so the budget never makes one folder read another in the graph.
+    One exception: tests/hub-budget.toml also carries the av/ and harness/ entries, because a
+    budget file inside either folder raised that folder's internal coupling past its ceiling
+    (av 1.76 and harness 1.70 measured) and neither folder carries a file of its own. A tree
+    carrying none has no entries; a budget file below a folder, an empty one, or one whose
+    top level is not exactly hub refuses, as does any listing or reading failure."""
+    listed = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "--name-only", "-z", rev],
+                            capture_output=True, text=True)
+    if listed.returncode != 0:
+        raise ValueError(f"{HUB_BUDGET}: cannot list the tree at {rev}: {listed.stderr.strip()}")
+    all_names = [name for name in listed.stdout.split("\0") if name]
+    # A budget file below a folder is never read, so it caps nothing; refuse it by name
+    # rather than letting it look filed.
+    deep = sorted(name for name in all_names
+                  if name.count("/") > 1 and name.endswith("/" + HUB_BUDGET))
+    if deep:
+        raise ValueError(f"{HUB_BUDGET}: budget files below a folder are never read and cap nothing: "
+                         f"{', '.join(deep)}; move each to its folder root")
+    names = sorted(name for name in all_names
+                   if name == HUB_BUDGET or (name.count("/") == 1 and name.endswith("/" + HUB_BUDGET)))
+    entries: list[dict[str, Any]] = []
+    for path in names:
+        shown = subprocess.run(["git", "-C", str(root), "show", f"{rev}:{path}"],
+                               capture_output=True, text=True)
+        if shown.returncode != 0:
+            raise ValueError(f"{path}: cannot read the hub budget in this tree: {shown.stderr.strip()}")
+        if not shown.stdout.strip():
+            raise ValueError(f"{path}: hub budget file is empty, so it caps nothing; "
+                             "add its entries or remove the file")
+        try:
+            entries += hub_entries(shown.stdout)
+        except ValueError as error:
+            raise ValueError(f"{path}: {error}") from error
+    lines = [f'{{ path = {json.dumps(entry["path"])}, kind = {json.dumps(entry["kind"])}, '
+             f'readers = {entry["readers"]}, reason = {json.dumps(entry["reason"])} }},'
+             for entry in entries]
+    return "hub = [\n" + "\n".join(lines) + "\n]\n" if lines else ""
+
+
+def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], bool] = fetch_main,
+         refresh_tree: Callable[[Path, str], tuple[bool, str]] = refresh) -> int:
+    root = Path(git(cwd, "rev-parse", "--show-toplevel"))
+
+    try:
+        refs = pushed(env, stdin, root)
+        if not refs:
+            return 0
+        if not fetch(root):
+            print("push-gate: warning: could not fetch origin main; using the local origin/main for the board diff",
+                  file=sys.stderr)
+        main_tip = git(root, "rev-parse", "--verify", "refs/remotes/origin/main^{commit}")
+
+        def touches_board(sha: str) -> bool:
+            bases = subprocess.run(["git", "-C", str(root), "merge-base", "--all", main_tip, sha],
+                                   check=False, capture_output=True, text=True)
+            if bases.returncode or len(bases.stdout.splitlines()) != 1:
+                raise ValueError(f"cannot establish a unique merge base for {sha} and origin/main")
+            source = impact.board_source(root, sha)
+            code = subprocess.run(["git", "-C", str(root), "diff", "--quiet", bases.stdout.strip(), sha, "--",
+                                   source], capture_output=True).returncode
+            if code > 1:
+                raise ValueError(f"cannot diff {sha} against its merge base with origin/main")
+            return code == 1
+
+        message = check(refs, root, lambda sha: git(root, "rev-parse", f"{sha}^{{tree}}"),
+                        lambda sha: allowlist_at(root, sha),
+                        lambda sha: impact.stale_units(root, sha), touches_board=touches_board,
+                        smoke_of=lambda sha: impact.board_smoke(root, sha),
+                        source_of=lambda sha: impact.board_source(root, sha),
+                        hubs_of=lambda sha: impact.reader_counts(root, sha),
+                        hub_budget_of=lambda sha: hub_budget_at(root, sha),
+                        repair=lambda sha: refresh_tree(root, git(root, "rev-parse", f"{sha}^{{tree}}")))
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        message = f"push-gate: cannot check this push: {error}"
+    if message:
+        print(message, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    # A terminal stdin means `pre-commit run` by hand, which has no refs to hand over.
+    sys.exit(main(dict(os.environ), "" if sys.stdin.isatty() else sys.stdin.read(), Path.cwd()))

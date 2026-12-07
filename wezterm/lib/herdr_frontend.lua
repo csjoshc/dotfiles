@@ -84,7 +84,7 @@ function M.apply(config)
 	local refresh
 	if platform.is_windows then
 		local wsl = require("wsl")
-		local attach = wsl.linux_path(dir .. "/attach.sh")
+		local attach = wsl.script_path("herdr/attach.sh")
 		wsl.configure(config, { "/usr/bin/zsh", "-lc", "exec bash " .. wezterm.shell_join_args({ attach }) })
 		config.default_prog = platform.shell_prog()
 		local env = config.set_environment_variables

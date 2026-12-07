@@ -41,7 +41,7 @@ class ClaudeLinkedMod(support.ClaudeApprovalInterrupt):
 
         notifier = Path(self.env['HOME']) / '.local/bin/bootstrap-notify'
         notifier.parent.mkdir(parents=True)
-        notifier.symlink_to(terminal.ROOT / 'wsl/notify.sh')
+        notifier.symlink_to(terminal.ROOT / 'bin' / 'notify-tmux.sh')
         script = ('set -euo pipefail; REPO=$1; DRY=0; STAMP=linked; HOOKS=1; '
                   'source "$2/linux/wsl/agents.sh"; wsl_agent_hooks')
         result = subprocess.run(['bash', '-c', script, 'test', str(private_repo), str(terminal.ROOT)],

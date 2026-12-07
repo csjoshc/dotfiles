@@ -55,6 +55,7 @@ class RuntimeTests(unittest.TestCase):
         output = self.shell('printf "NODE="; node --version')
         self.assertIn("NODE=v20.19.0", output)
 
+
     def test_entering_and_leaving_project_selects_its_node(self):
         output = self.shell('cd "$HOME/project"\nprintf "PROJECT="; node --version\n'
                             'cd "$HOME"\nprintf "GLOBAL="; node --version')
@@ -73,6 +74,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn("NVM=unset", output)
         self.assertNotIn("OLD_FUNCTION", output)
         self.assertNotIn(str(old_bin), output)
+
 
 
 if __name__ == "__main__":

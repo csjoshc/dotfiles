@@ -44,24 +44,6 @@ def test_generated_configuration_keeps_native_attention_and_all_macro_bindings()
     assert config["keys"]["next_workspace"] == ["prefix+ctrl+]", "prefix+)"]
     assert config["keys"]["switch_tab"] == ""
     assert config["keys"]["detach"] == "prefix+q"
-    # A macro, not type = "plugin_action": Herdr ignores that key silently when the plugin is missing.
-    assert commands["prefix+r"]["type"] == "shell" and commands["prefix+r"]["command"].endswith(" review")
-
-
-@pytest.mark.pure
-def test_reviewr_theme_is_the_herdr_theme_for_each_appearance():
-    spec = importlib.util.spec_from_file_location("herdr_config", ROOT / "herdr/config.py")
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    for mode in ("dark", "light"):
-        herdr = tomllib.loads(module.render(mode))["theme"]["name"]
-        # Agents commit every turn, so the uncommitted scope is usually empty; branch shows the work.
-        assert tomllib.loads(module.reviewr(mode)) == {"theme": herdr, "default_scope": "branch"}
-    with pytest.raises(ValueError):
-        module.reviewr("invalid")
-
-
 @pytest.mark.pure
 def test_generated_theme_follows_shared_manual_appearance_not_host_os_detection():
     spec = importlib.util.spec_from_file_location("herdr_config", ROOT / "herdr/config.py")
@@ -101,3 +83,10 @@ def test_active_pane_stands_out_against_dimmed_inactive_borders():
     # The current space and focused agent rows in the sidebar need the same visible focus.
     assert dark["theme"]["custom"]["active_row_bg"] == palette["catppuccin_mocha"]["surface1"]
     assert light["theme"]["custom"]["active_row_bg"] == palette["catppuccin_latte"]["surface1"]
+    for rendered, table in ((dark, "catppuccin_mocha"), (light, "catppuccin_latte")):
+        rows = rendered["ui"]["sidebar"]["agents"]["rows"]
+        assert rows[:3] == [
+            ["state_icon", "machine", "workspace", "tab"],
+            ["agent"],
+            [{"token": "$worktree", "fg": palette[table]["mauve"]}],
+        ]

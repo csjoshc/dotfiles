@@ -1,68 +1,60 @@
 """The board's state model: bd's answers shaped into the board's data (`shape`), the one state a task
 is in (`task_state`), what its chip says (`label`), the actions that state offers (`actions`), and the
-order and views tasks are listed in (`layers`, `ordered`, `runs`, `months`). It follows from a bead and
+order tasks are listed in (`layers`, `ordered`). It follows from a bead and
 that data alone: nothing here starts a process or reads a file. `label` and `actions` end by asking the
 rules of `LABELS` and `OFFERS`, which the rule modules plans.py and reviews.py hold. Of the board's
-modules it imports only paths, plans and reviews.
+modules it imports only paths, plans and reviews; the run record is read through avlib.runs, its owner.
 """
 
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Callable
 
-from avlib import acp, sweep
+from avlib import acp, runs, sweep
 from avlib.board import plans, reviews
-from avlib.board.paths import _INDEX, month_page_name
 
-_META = ("description", "notes", "design", "acceptance_criteria")
 _LIVE = sweep.LIVE
-# A task's run record: the keys a start from the board writes into the bead's metadata, one at a time
-# so other keys there survive: its worktree, branch, base, harness and ACP session id. A bead has a run
-# when `av_branch` is set; `av_harness` may be set before one, to choose the task's harness.
-RUN_KEYS = ("av_worktree", "av_branch", "av_base", "av_harness", "av_session")
-# Set beside the run record when a task's conversation was handed to a terminal (Copy attach command, act/handoff.py),
-# until Resume takes it back. Its value is "copied"; an older av kept the terminal tab it opened there.
-TERMINAL = "av_terminal"
 DEFAULT_HARNESS = "codex"
-# The header's New task button: its verb, and the word it holds where a task's button holds its bead. A New task
-# names no task, but the shell takes a press only with a bead (capture.js bridgeMessage), and finds the button
-# to tell what came of it by the two together.
-NEW_TASK = "new_task"
-NEW_BEAD = "new"
 # The close reason the board's Cancel writes. It alone tells Cancelled from Done: every other close,
 # a landing, a merge, one made by hand, is Done.
 CANCEL_REASON = "Cancelled from the board"
-_CHECK = re.compile(r"^\s*[-*] \[([ xX])\]", re.M)
+# How many days the board keeps a closed task before its history is trimmed away (`inputs.trim_closed`).
+# `views.DONE_DAYS` is the same window the client folds its Done column by.
+DONE_DAYS = 7
 
 
-def _run_of(i: dict) -> dict | None:
-    """The run record in a bead's metadata (`RUN_KEYS` and `TERMINAL`, the ones set), or None when it has
-    no branch: then the task was never started from the board."""
-    meta = i.get("metadata")
-    if not isinstance(meta, dict) or not isinstance(meta.get("av_branch"), str) or not meta["av_branch"]:
+def run_record(i: dict) -> dict | None:
+    """The run record in a bead's metadata, read as `avlib.runs` reads it: its keys that are set, each
+    held as the text it was written as, and its marks. None when it has no branch: then the task was
+    never started from the board."""
+    run = runs.read(i)
+    if run is None:
         return None
-    return {key: meta[key] for key in (*RUN_KEYS, TERMINAL) if isinstance(meta.get(key), str)}
+    fields = {key: text for key in runs.RUN_KEYS if (text := getattr(run, key.removeprefix("av_")))}
+    return fields | runs.marks(i)
 
 
 def handed(i: dict) -> bool:
-    """Whether the task's conversation was handed to a terminal (`TERMINAL`) and not taken back."""
-    meta = i.get("metadata")
-    return isinstance(meta, dict) and isinstance(meta.get(TERMINAL), str) and bool(meta[TERMINAL])
+    """Whether the task's conversation was handed to a terminal (`runs.TERMINAL`) and not taken back."""
+    return bool(runs.marker(i))
 
 
 def harness(i: dict) -> str:
-    """The harness that runs this task: the one its metadata names, else the default."""
+    """The harness that runs this task: the one its metadata names (a legacy name resolved to the
+    row it now is, as `runs.read` resolves it), else the default."""
     meta = i.get("metadata")
-    named = meta.get("av_harness") if isinstance(meta, dict) else None
-    return named if isinstance(named, str) and named else DEFAULT_HARNESS
+    named = meta.get(runs.HARNESS) if isinstance(meta, dict) else None
+    return runs.current_harness(named) if isinstance(named, str) and named else DEFAULT_HARNESS
 
 
 def shape(exported: str, ready: str) -> dict:
     """The board's data out of the two bd answers: issues, the ready set, open blockers, parents, and
     each started task's run record. `agents` (bead -> its live agent, or None) and `trust` (harness ->
-    its trust offer, empty when none is needed) start empty: `collect` fills them from acp."""
+    its trust offer, empty when none is needed) start empty: `collect` fills them from acp. The lookups
+    every task's rules ask are built here once: `by_id`, `children` (parent -> its children, in issue
+    order), and `prerequisites` and `dependents` (bead -> the other end of its blocks edges, closed
+    ones included), so that shaping a board's views stays linear in its issues."""
     issues = [
         i
         for i in (json.loads(line) for line in exported.splitlines() if line.strip())
@@ -73,6 +65,8 @@ def shape(exported: str, ready: str) -> dict:
     blocked: dict[str, list[str]] = {}
     parents: dict[str, str] = {}
     edges: list[tuple[str, str, str]] = []  # (before, after, kind): a blocker or a parent comes before
+    prerequisites: dict[str, list[str]] = {}
+    dependents: dict[str, list[str]] = {}
     for i in issues:
         for d in i.get("dependencies") or []:
             other, kind = d.get("depends_on_id", ""), d.get("type")
@@ -81,12 +75,22 @@ def shape(exported: str, ready: str) -> dict:
             edges.append((other, i["id"], kind))
             if kind == "parent-child":
                 parents[i["id"]] = other
-            elif other in live:
+                continue
+            prerequisites.setdefault(i["id"], []).append(other)
+            dependents.setdefault(other, []).append(i["id"])
+            if other in live:
                 blocked.setdefault(i["id"], []).append(other)
+    children: dict[str, list[str]] = {}
+    for child, parent in parents.items():
+        children.setdefault(parent, []).append(child)
     return {
         "issues": issues,
+        "by_id": {i["id"]: i for i in issues},
+        "children": children,
+        "prerequisites": prerequisites,
+        "dependents": dependents,
         "ready": {r["id"] for r in json.loads(ready)},
-        "runs": {i["id"]: run for i in issues if (run := _run_of(i))},
+        "runs": {i["id"]: run for i in issues if (run := run_record(i))},
         "agents": {},
         "trust": {},
         "blocked": blocked,
@@ -101,14 +105,23 @@ def shape(exported: str, ready: str) -> dict:
         "archive": {"path": "", "held": ""},
         "findings": [],
         "prefix": _shared_prefix(known),
+        # The sequence a board's views are kept under (`routes/board_stream.py`); 0 until it is published.
+        "revision": 0,
     }
 
 
 def _shared_prefix(ids: set[str]) -> str:
     """The project prefix every bead id starts with ("dotfiles-"), or nothing when they differ. The
     board shows ids without it; bd takes the short form too."""
-    heads = {i.partition("-")[0] + "-" if "-" in i else "" for i in ids}
+    heads = {_id_prefix(i) for i in ids}
     return heads.pop() if len(heads) == 1 else ""
+
+
+def _id_prefix(bead: str) -> str:
+    """An id's project prefix with its dash ("web-app-" of "web-app-a3f2"), or "" for none. bd
+    prefixes may hold a hyphen, the rest of an id never does, so it ends at the last '-'."""
+    head, dash, _ = bead.rpartition("-")
+    return head + dash
 
 
 def layers(ids: set[str], edges: list[tuple[str, str, str]]) -> dict[str, int]:
@@ -153,17 +166,24 @@ def task_state(i: dict, data: dict) -> str:
     """The state of one task, out of the bead and the board's shaped `data` alone: its run record
     (`data["runs"]`), its pull request (`data["pulls"]`) and its live agent (`data["agents"]`). The
     first rule that holds decides: closed; a pull open or a draft; started from the board, where the
-    agent's status speaks, and no agent is Stopped (a run's state wins over what it waits on); held by
-    someone else; waiting on a live blocker or deferred; else ready. Starts no process."""
+    agent's status speaks, a drive's run on a live bead is Working, and no agent is Stopped (a run's
+    state wins over what it waits on); held by someone else; waiting on a live blocker or deferred;
+    else ready. Starts no process."""
     bead, status = i["id"], i.get("status", "open")
     if status not in _LIVE:
-        return "cancelled" if i.get("close_reason") == CANCEL_REASON else "done"
+        return "cancelled" if i.get("close_reason") == CANCEL_REASON or plans.plan_cancelled(i) else "done"
     pull = data["pulls"].get(bead)
     if pull and pull["state"] in ("open", "draft"):
         return "in_review"
     if bead in data["runs"]:
-        agent = data["agents"].get(bead)
-        return _AGENT_STATES[agent["status"]] if agent else "stopped"
+        # A drive's run counts only while its bead is in progress: its own agent holds it, whatever the
+        # server's table says. On a bead it let go, the record is ignored and the status decides.
+        if data["runs"][bead].get(runs.DRIVER) == runs.TODO_DRIVE:
+            if status == "in_progress":
+                return "working"
+        else:
+            agent = data["agents"].get(bead)
+            return _AGENT_STATES[agent["status"]] if agent else "stopped"
     if status == "in_progress":
         return "held"
     if bead in data["blocked"] or status == "deferred":
@@ -178,19 +198,37 @@ def state_word(state: str) -> str:
 
 # The rules of `label` and `actions`, one per rule module, in the order they are asked: a label rule
 # is handed `(i, data, name)` and its words are said when it answers any; an offer rule is handed
-# `(i, data, name, so_far)` and what the last rule answers is the answer.
+# `(i, data, name, so_far)` and what the last rule answers is the answer. One that empties the offer
+# has the last word at once: `actions` asks no rule after it, so a task a rule leaves with nothing -
+# a plan's child, which the drive moves - stays at that whatever a later rule would add.
 LABELS: tuple[Callable[[dict, dict, str], str], ...] = (plans.label, reviews.label)
 OFFERS: tuple[Callable[[dict, dict, str, tuple[str, ...]], tuple[str, ...]], ...] = (plans.offers, reviews.offers)
 
 
 def label(i: dict, data: dict, name: str) -> str:
     """What a task's chip says: its state's word, with what it waits on, who holds it, what its agent
-    is doing, or why the agent failed. The built-in rules speak first; when none did, each rule of
+    is doing, why the agent failed, or that a merge left a Stopped task behind main (the run's mark
+    `runs.BEHIND`). The built-in rules speak first; when none did, each rule of
     `LABELS` is asked in order and the first words one answers are said."""
+    if name not in ("done", "cancelled") and plans.unavailable(i, data):
+        return "Plan files unavailable in this checkout"
     for rule in (_builtin_label, *LABELS):
         if said := rule(i, data, name):
             return said
     return _STATES[name]
+
+
+def waiting_on(i: dict, needs: list[str]) -> str:
+    """What a task waiting on `needs` says: its first live blocker, plus " +N" for the others.
+    Drops the task's own prefix when they share one and the short id is not all digits (so
+    "north-2" is not read "2" as a count); another repo's blocker stays whole."""
+    if not needs:
+        return ""
+    own = _id_prefix(i["id"])
+    first = needs[0]
+    short = first.removeprefix(own) if _id_prefix(first) == own else first
+    shown = first if short.isdigit() else short
+    return f"Waiting on {shown}" + (f" +{len(needs) - 1}" if len(needs) > 1 else "")
 
 
 def _builtin_label(i: dict, data: dict, name: str) -> str:
@@ -198,21 +236,33 @@ def _builtin_label(i: dict, data: dict, name: str) -> str:
     agent = data["agents"].get(i["id"]) or {}
     if name == "waiting":
         if needs := data["blocked"].get(i["id"]):
-            return "Waiting on " + ", ".join(n.removeprefix(data["prefix"]) for n in needs)
+            return waiting_on(i, needs)
         until = (i.get("defer_until") or "")[:10]
         return f"Waiting, deferred until {until}" if until else "Waiting, deferred"
     if name == "held":
         return f"Held by {i.get('assignee') or 'someone'}"
     if name == "stopped" and handed(i):
         return "Handed to a terminal"
+    if name == "stopped" and (data["runs"].get(i["id"]) or {}).get(runs.BEHIND):
+        return "Stopped, behind main"
     if name == "working" and agent.get("detail"):
         return f"Working: {agent['detail']}"
     if name == "failed" and agent.get("cause"):
         return f"Failed: {agent['cause']}"
-    if name == "in_review" and _request(agent):
+    if name == "in_review" and request_of(agent):
         return "In review, its agent asks a permission"
     if name == "in_review" and agent.get("status") == "failed":
         return "In review, its agent failed" + (f": {agent['cause']}" if agent.get("cause") else "")
+    return ""
+
+
+def substate(i: dict, data: dict, name: str) -> str:
+    """The finer state a Stopped task is in (`"handed"` or `"behind"`), or `""` for plain Stopped
+    and every other state, so views distinguish them without parsing `label`."""
+    if name == "stopped" and handed(i):
+        return "handed"
+    if name == "stopped" and (data["runs"].get(i["id"]) or {}).get(runs.BEHIND):
+        return "behind"
     return ""
 
 
@@ -258,9 +308,11 @@ ACTIONS = {
     "cancel": (
         "Cancel",
         "After a confirm panel, stops the agent, closes any PR, removes the worktree and keeps the branch on GitHub and "
-        "on this machine. A worktree with uncommitted files is kept, and the files named. Reopen brings the task back.",
+        "on this machine. A worktree with uncommitted files is kept, and the files named. A plan's epic closes its live "
+        "tickets first. Reopen brings the task back, and a plan's epic the tickets its Cancel closed.",
     ),
     "reopen": ("Reopen", "Puts the cancelled task back to Stopped (its branch exists) or Ready (it never started)."),
+    "release": ("Release", "Gives the claim back: the task returns to Ready. Its holder is not told."),
 } | plans.ACTIONS | reviews.ACTIONS
 # One plain dict, built when the module loads: a rule module holds the entries of the actions it adds.
 # What Resume says on a task handed to a terminal, in place of its own sentence.
@@ -270,17 +322,18 @@ TAKE_BACK = ("Takes the conversation back from the terminal: quit it in the term
 _OFFERS = {
     "starting": ("cancel",),
     "waiting": ("cancel",),
-    "held": (),
+    "held": ("release",),
     "working": ("reply", "diff", "terminal", "stop", "cancel"),
     "failed": ("try_again", "diff", "cancel"),
     "stopped": ("resume", "reply", "diff", "terminal", "cancel"),
     "done": (),
     "cancelled": ("reopen",),
 }
-# The filled buttons of each state: what moves the task on. Starting, Waiting, Held and Done have none,
+# The filled buttons of each state: what moves the task on. Starting, Waiting and Done have none,
 # and a Reply is filled only where it is what the agent waits for.
-_PRIMARY = {
+PRIMARY = {
     "ready": ("start", "trust_start"),
+    "held": ("release",),
     "working": ("reply",),
     "needs_you": ("allow", "deny", "reply"),
     "failed": ("try_again",),
@@ -292,7 +345,7 @@ _PRIMARY = {
 
 def actions(i: dict, data: dict) -> tuple[str, ...]:
     """The actions a task in its state allows, primary first, out of the bead and `data` alone, then
-    each rule of `OFFERS` in order. Ready offers Trust and start in Start's place when the task's
+    each rule of `OFFERS` in order until one empties the offer. Ready offers Trust and start in Start's place when the task's
     harness needs the folder trusted. Needs you offers Allow and Deny when the agent asks a
     permission, else Reply. In review offers no Merge for a draft, which GitHub does not merge, and
     Copy attach command while an agent runs, else Resume, beside it when the task was handed to a terminal.
@@ -305,12 +358,12 @@ def actions(i: dict, data: dict) -> tuple[str, ...]:
         start = "trust_start" if data["trust"].get(harness(i)) else "start"
         so_far = (start, "cancel")
     elif name == "needs_you":
-        request = _request(agent)
+        request = request_of(agent)
         answer = tuple(a for a in ("allow", "deny") if request[a]) if request else ("reply",)
         so_far = (*answer, "diff", "terminal", "stop", "cancel")
     elif name == "in_review":
         merge = () if data["pulls"][bead]["state"] == "draft" else ("merge",)
-        if request := _request(agent):
+        if request := request_of(agent):
             so_far = (*(a for a in ("allow", "deny") if request[a]), *merge, "diff", "terminal", "cancel")
         elif agent and agent.get("status") == "failed":
             so_far = (*merge, "diff", "try_again", "cancel")
@@ -320,19 +373,33 @@ def actions(i: dict, data: dict) -> tuple[str, ...]:
         so_far = _OFFERS[name]
     for rule in OFFERS:
         so_far = rule(i, data, name, so_far)
+        if not so_far:
+            break  # an emptied offer is the last word: no later rule adds to it
     return so_far
+
+
+def release_refusal(i: dict) -> str:
+    """"" when Release can give this task's claim back, else why not, in the one wording the board's
+    disabled button and the server's refusal share. Release sets the status back whoever is named on
+    the task, so it is for a task in progress alone (on a closed one it would open it again), and a
+    claim with a lease is bd's reaper's to take, once its worker is gone."""
+    if i.get("status") != "in_progress":
+        return "It is not in progress: there is nothing to release"
+    if i.get("lease_expires_at"):
+        return "It is claimed with a lease: bd reclaim takes it once the lease is dead"
+    return ""
 
 
 def no_terminal(i: dict, data: dict) -> str:
     """"" when Copy attach command can hand this task's conversation to a terminal, else why not: the task's
     harness has no command that continues a conversation in one. The board shows the button disabled with it,
     and the server refuses a press with it."""
-    name = (data["runs"].get(i["id"]) or {}).get("av_harness") or harness(i)
+    name = (data["runs"].get(i["id"]) or {}).get(runs.HARNESS) or harness(i)
     row = acp.HARNESSES.get(name)
     return "" if row and row.resume else f"{name} has no command that continues this conversation in a terminal"
 
 
-def _request(agent: dict | None) -> dict | None:
+def request_of(agent: dict | None) -> dict | None:
     """The permission request a live agent waits on (acp.card), or None."""
     request = agent.get("request") if agent else None
     return request if isinstance(request, dict) else None
@@ -359,76 +426,10 @@ def ordered(data: dict, ids: set[str]) -> list[tuple[dict, int]]:
     return out
 
 
-DONE_SHOWN = 50  # the Done view lists this many, the last closed first
-
-
-def runs(data: dict) -> list[tuple[str, str, set[str]]]:
-    """The views of the board as (id, title, issue ids). `all` holds what is live and what touches it;
-    `attention` is there when the sweep found something, and holds the tasks it found it on; each parent that is still live gets a view of its own with everything under it, done or not; `done`
-    is the last of what was closed, so a finished task leaves the other views and is still found.
-    With nothing live, `all` holds everything; once that is more than `done` lists, `done` stands in its place."""
-    by_id = {i["id"]: i for i in data["issues"]}
-    live = {i for i, x in by_id.items() if x.get("status") in _LIVE}
-    touching = {n for a, b, _ in data["edges"] if a in live or b in live for n in (a, b)}
-    done = ("done", "Done", {i["id"] for i in _closed(data)[:DONE_SHOWN]})
-    attention = [("attention", "Needs attention", {f["bead"] for f in data["findings"] if f["bead"]})] if data["findings"] else []
-    if not live and len(by_id) > DONE_SHOWN:
-        # One list of every task the tracker ever closed grows without end: the board opens on the last closed.
-        return [done, *attention]
-    out = [("all", "All tasks", (live | touching) or set(by_id)), *attention]
-    under: dict[str, set[str]] = {}
-    for child in data["parents"]:
-        top, seen = child, {child}
-        while (up := data["parents"].get(top)) and up not in seen:
-            top = up
-            seen.add(up)
-        under.setdefault(top, {top}).add(child)
-    for top in sorted(under, key=lambda t: _key(data)(by_id[t])):
-        if top in live:
-            out.append((top, by_id[top].get("title") or top, under[top]))
-    if live and len(live) < len(by_id):
-        out.append(done)
-    return out
-
-
-def _closed(data: dict) -> list[dict]:
-    """What is closed, the last closed first."""
-    shut = [i for i in data["issues"] if i.get("status") not in _LIVE]
-    return sorted(shut, key=lambda i: i.get("closed_at") or i.get("updated_at") or "", reverse=True)
-
-
-def _month(i: dict) -> str:
-    """The month a task closed in, as "2026-11": by its close time, or its last move when bd kept none."""
-    stamp = (i.get("closed_at") or i.get("updated_at") or "")[:7]
-    return stamp if re.fullmatch(r"\d{4}-\d{2}", stamp) else "undated"
-
-
-def months(data: dict) -> dict[str, list[dict]]:
-    """What is closed, by the month it closed in, the latest month and the last closed first. Each month
-    is a page beside the board (`month_page_name`), so a task the Done view leaves out is still listed.
-    Empty while that view lists all that is closed: no page is needed then."""
-    shut = _closed(data)
-    out: dict[str, list[dict]] = {}
-    for i in shut if len(shut) > DONE_SHOWN else []:
-        out.setdefault(_month(i), []).append(i)
-    return out
-
-
-def homes(data: dict) -> dict[str, str]:
-    """bead -> the file that lists it, for a link from another page: the board for what its views hold,
-    else the page of the month the task closed in."""
-    out = {bead: _INDEX for _, _, ids in runs(data) for bead in ids}
-    for month, shut in months(data).items():
-        for i in shut:
-            out.setdefault(i["id"], month_page_name(month))
-    return out
-
-
-def progress(i: dict, data: dict) -> tuple[int, int] | None:
-    """(done, of): closed children for a parent, else the ticked boxes of the issue's own checklists."""
-    by_id = {x["id"]: x for x in data["issues"]}
-    kids = [by_id[c] for c, p in data["parents"].items() if p == i["id"]]
-    if kids:
-        return sum(k.get("status") not in _LIVE for k in kids), len(kids)
-    boxes = [m for k in _META for m in _CHECK.findall(i.get(k) or "")]
-    return (sum(b != " " for b in boxes), len(boxes)) if boxes else None
+def issue_of(data: dict | None, bead: object) -> dict | None:
+    """The issue row `bead` names in shaped board `data`, or None."""
+    if not data or not isinstance(bead, str):
+        return None
+    if by_id := data.get("by_id"):
+        return by_id.get(bead)
+    return next((i for i in data.get("issues", ()) if i["id"] == bead), None)

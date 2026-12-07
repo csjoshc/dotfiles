@@ -6,10 +6,11 @@ tags: [footguns, tests]
 Known traps that cause repeated mistakes.
 Not decisions: things to check before acting.
 
-## tmux `test_tmux_exit` flakes ~1 in 5
+## tmux `test_tmux_exit` waits on the dead pane, not the exit status
 
-A dead pane's process is never reaped (tmux 3.4), so no exit status arrives.
-Rerun before debugging.
+A dead pane's process may never be reaped (tmux 3.4), so no exit status arrives.
+The tests therefore wait on `pane_dead` and assert the retained pane, not the status value.
+A failure there is usually load; check the tmux version before debugging.
 
 ## Process start cost inflates parallel test time
 

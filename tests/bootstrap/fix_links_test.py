@@ -30,11 +30,11 @@ DRIFTED = {
 
 def base_link_count() -> int:
     """Entries in BASE_LINKS (SHARED_LINKS then MAC_LINKS), so adding a link does not break the counts below."""
-    text = (REPO / "utils/lib/links.sh").read_text()
+    text = (REPO / "links.sh").read_text()
     count = 0
     for name in ("SHARED_LINKS", "MAC_LINKS"):
         table = re.search(rf"^{name}=\(\n(.*?)^\)", text, re.MULTILINE | re.DOTALL)
-        assert table, f"{name} not found in utils/lib/links.sh"
+        assert table, f"{name} not found in links.sh"
         count += len(re.findall(r"^  [^#]", table.group(1), re.MULTILINE))
     return count
 
@@ -149,6 +149,7 @@ def test_a_dry_run_names_the_missing_links_and_creates_nothing(sandbox, healthy)
     assert [p for p in missing if os.path.lexists(p)] == []
 
 
+@pytest.mark.slow
 def test_missing_links_come_back_relative_and_the_base_links_check_passes(sandbox, healthy):
     missing = drift(healthy)
     result = sandbox.admin(healthy, "fix-links")
@@ -162,6 +163,7 @@ def test_missing_links_come_back_relative_and_the_base_links_check_passes(sandbo
     assert status.returncode == 0 and status.stdout == "", status.stdout
 
 
+@pytest.mark.slow
 def test_an_absolute_managed_link_becomes_relative_without_a_backup(sandbox, healthy):
     link = healthy / ".local/bin/git-tidy"
     link.unlink()
@@ -174,6 +176,7 @@ def test_an_absolute_managed_link_becomes_relative_without_a_backup(sandbox, hea
     assert status.returncode == 0, status.stdout
 
 
+@pytest.mark.slow
 def test_an_absolute_directory_link_is_relinked_without_writing_into_its_target(sandbox, healthy):
     link = healthy / ".config/wezterm/tmux"
     link.unlink()
@@ -185,6 +188,7 @@ def test_an_absolute_directory_link_is_relinked_without_writing_into_its_target(
     assert porcelain(sandbox.repo) == ""
 
 
+@pytest.mark.slow
 def test_a_second_fix_links_changes_nothing(sandbox, healthy):
     drift(healthy)
     sandbox.admin(healthy, "fix-links")
@@ -193,6 +197,7 @@ def test_a_second_fix_links_changes_nothing(sandbox, healthy):
     assert re.findall(r"^(?:link|relink|backup) .*", result.stdout, re.MULTILINE) == []
 
 
+@pytest.mark.slow
 def test_a_real_file_or_a_foreign_link_is_skipped_and_fails_the_run(sandbox, healthy):
     mine, foreign = healthy / ".config/git/protect-refs", healthy / ".local/bin/git-tidy"
     missing = healthy / ".config/git/warn-leave-main"
@@ -210,6 +215,7 @@ def test_a_real_file_or_a_foreign_link_is_skipped_and_fails_the_run(sandbox, hea
     assert list(mine.parent.glob("protect-refs.pre-bootstrap.*")) == []
 
 
+@pytest.mark.slow
 def test_links_into_another_checkout_are_foreign_and_left_alone(sandbox):
     home = new_home(sandbox, "legacy")
     old = home / "bootstrap"
@@ -231,7 +237,7 @@ def test_links_into_another_checkout_are_foreign_and_left_alone(sandbox):
     assert str(old) not in (home / ".gitconfig").read_text()
 
 
-LIBS = ("utils/lib/common.sh", "utils/lib/links.sh")
+LIBS = ("lib/shell/common.sh", "utils/lib/links.sh")  # link-ok: base package owns the shared shell library
 
 
 def installed(box) -> dict[str, Path]:
@@ -241,6 +247,7 @@ def installed(box) -> dict[str, Path]:
     return {src: Path(dst) for src, dst in zip(table[::2], table[1::2], strict=True) if not src.startswith("/")}
 
 
+@pytest.mark.slow
 def test_a_link_into_this_checkout_or_a_worktree_in_it_is_relinked_and_anything_else_is_left(phase):
     box = phase(libs=LIBS)
     links = installed(box)
@@ -284,6 +291,7 @@ def test_a_link_into_this_checkout_or_a_worktree_in_it_is_relinked_and_anything_
     assert not has_line(r"^relink ", box.run("fix_links").stdout), "the second run finds nothing to relink"
 
 
+@pytest.mark.slow
 def test_a_git_that_cannot_list_worktrees_is_named_and_a_relink_that_fails_is_counted_apart(phase):
     box = phase(libs=LIBS)
     tidy = installed(box)["git/tidy.sh"]
@@ -301,6 +309,7 @@ def test_a_git_that_cannot_list_worktrees_is_named_and_a_relink_that_fails_is_co
     assert os.readlink(tidy) == str(box.repo / "old/tidy.sh"), "a failed relink leaves the link as it was"
 
 
+@pytest.mark.slow
 def test_a_link_into_a_worktree_git_lists_outside_the_checkout_is_relinked_and_a_dry_run_changes_nothing(phase):
     box = phase("zsh/zshrc", libs=LIBS)
     git = ("git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(box.repo))
@@ -321,6 +330,7 @@ def test_a_link_into_a_worktree_git_lists_outside_the_checkout_is_relinked_and_a
     assert zshrc.samefile(box.repo / "zsh/zshrc")
 
 
+@pytest.mark.slow
 def test_a_second_full_run_on_a_fresh_home_changes_nothing_and_the_install_works(sandbox):
     # The rerun covers a pack and its Claude profile; without git/ and mcp/ the closing check still holds.
     pack = sandbox.root / "packs/acme-pack"
@@ -371,9 +381,10 @@ def test_a_second_full_run_on_a_fresh_home_changes_nothing_and_the_install_works
     assert [f for f in (".secrets", ".gitconfig.local", ".config/secrets/work.env") if os.path.lexists(home / f)] == []
 
 
+@pytest.mark.slow
 def test_base_links_install_makes_every_link_and_the_claude_pointer_and_a_second_run_changes_nothing(phase):
     # Not a full run: the phase alone, on a REPO that holds no sources (link_to never needs one to exist).
-    box = phase(libs=("utils/lib/common.sh", "utils/lib/links.sh"))
+    box = phase(libs=("lib/shell/common.sh", "utils/lib/links.sh"))
     table = box.run('printf "%s\\n" "${BASE_LINKS[@]}"').stdout.splitlines()
     pairs = list(zip(table[::2], table[1::2], strict=True))
     assert len(pairs) == N

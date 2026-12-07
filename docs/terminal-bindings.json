@@ -1,27 +1,18 @@
 {
-  "definition_sha256": {
-    "iterm2/lib/iterm_profile.py": "03f35cd2a5a0052bfc57b0fe4779fab8d89ca57437ad2a2927d515690abc87f4",
-    "wezterm/lib/shortcuts.lua": "4088062137a589075e0e10355c4a5ab51cbe27357c6002736086d968965100d2",
-    "wezterm/lib/platform.lua": "496300f15145ad7b158bcc951ed8e5fab5e5b8e81720495fd55d1448b92f0935",
-    "wezterm/export_bindings.lua": "2e980e0de47e9956beb757bd6d60eb8e483570082206030bc8e2c526bdd6e536",
-    "wezterm/lib/herdr_frontend.lua": "56c3c0f57ede1cd74c77b092e43d8c2b385e198f8b4d18c15b1aef183d99b9e1",
-    "herdr/bindings.json": "05db6449d19dc5a59c46a8192e0fa1fccf5fe390dfe9a5108bcafa174f7fc8d1",
-    "utils/tools/terminal-binding-gaps.json": "a1ed6b31a0149954e15f8b07746180093cbad30af4bcf9dc91e3ad455656cac1"
-  },
   "schema_version": 1,
   "scope": "Every repo-defined shortcut plus defaults explicitly surfaced by the shortcut helpers; WezTerm describes the Herdr default, not the tmux/native backups. Modal key tables and mouse bindings are outside this table.",
   "verification": "Configuration inspection only; no live GUI behavior verified.",
   "sources": {
     "iterm2-mac": {
-      "path": "iterm2/lib/iterm_profile.py",
+      "source": "iTerm2 dynamic profile",
       "version": "not inspected"
     },
     "wezterm-mac": {
-      "path": "wezterm/lib/shortcuts.lua",
+      "source": "WezTerm binding export",
       "platform": "aarch64-apple-darwin"
     },
     "wezterm-windows": {
-      "path": "wezterm/lib/shortcuts.lua",
+      "source": "WezTerm binding export",
       "platform": "x86_64-pc-windows-msvc"
     }
   },
@@ -1729,50 +1720,6 @@
           "group": "Panes",
           "id": "pane.zoom",
           "key": "Enter",
-          "mods": "ALT|SHIFT",
-          "requires": [],
-          "status": "configured"
-        }
-      }
-    },
-    {
-      "id": "review.toggle",
-      "targets": {
-        "iterm2-mac": {
-          "id": "review.toggle",
-          "chord": "",
-          "status": "unsupported",
-          "description": "reviewr is a Herdr plugin; iTerm2 has no Herdr panes to host it",
-          "requires": []
-        },
-        "wezterm-mac": {
-          "bindings": [
-            {
-              "key": "v",
-              "mods": "CMD|SHIFT"
-            }
-          ],
-          "chord": "⇧⌘V",
-          "description": "Toggle the reviewr diff pane (Herdr plugin)",
-          "group": "Panes",
-          "id": "review.toggle",
-          "key": "v",
-          "mods": "CMD|SHIFT",
-          "requires": [],
-          "status": "configured"
-        },
-        "wezterm-windows": {
-          "bindings": [
-            {
-              "key": "v",
-              "mods": "ALT|SHIFT"
-            }
-          ],
-          "chord": "Alt+Shift+V",
-          "description": "Toggle the reviewr diff pane (Herdr plugin)",
-          "group": "Panes",
-          "id": "review.toggle",
-          "key": "v",
           "mods": "ALT|SHIFT",
           "requires": [],
           "status": "configured"
