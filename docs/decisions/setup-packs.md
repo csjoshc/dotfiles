@@ -158,3 +158,14 @@ Rejected:
 
 Upstream, https://github.com/gitleaks/gitleaks/issues/2017 asks for release builds on Go's `regexp`, and wazero's `main` branch still requires LSE atomics for threads.
 Drop the source build once a Gitleaks release starts quickly on such a CPU.
+
+### qwen-40 serves Qwen4 on Windows while qwen-38 stays on Qwen3.8 - 2026-12-06
+
+Windows serves the OS-Software Heretic-v2 abliterated Qwen4-35B-A3B UD-Q2_K_XL two-shard quant through pinned PolyStrata v0.2.20-poly.11 on port 8090.
+Mac and non-WSL Linux keep Qwen3.8.
+The two-shard layout keeps a 16.16 GB trunk on the 4070 Ti SUPER and an 11.52 GB n-gram shard in the 63.1 GB host RAM, which is why a Qwen4 quant larger than the old 14.7 GB file still fits.
+Measured on this host: 124.8 tok/s decode on a 222-token edit turn, 3,886 tok/s prefill and 6.9 s TTFT on a 26,920-token prompt, 1,876 tok/s prefill on a fresh 128,336-token prompt with no OOM, 15,209 MiB peak VRAM and 44.8 GB host RAM in use.
+Full-context TTFT was 68 s, above the 15 s target for shorter prompts; this is recorded as a miss, not corrected by an estimate.
+The 2-bit-style tier was chosen over a 4-bit tier because the 4-bit trunk needs about 20 GB of VRAM and a 24 GB RAM floor.
+The shards are downloaded into Windows local storage so the native engine never hashes or streams 27 GB through the WSL mount.
+Rollback is `qwen-40 stop`, remove the link and pin file, then `qwen-38 up`.

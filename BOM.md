@@ -74,6 +74,7 @@ States, activation and platform limits: [drift detection](docs/dt.md).
 
 Normal bootstrap installs the small client profile and CLI, but not the model weights.
 The Mac and WSL bootstraps link the `qwen-38` inference CLI and reconcile its OpenCode, Codex and OMP profiles.
+They also link the opt-in `qwen-40` CLI; it is not configured into any agent client.
 `dt setup --local-llm` is the model-host opt-in; on a fresh Mac pass `--local-llm` to the bootstrap script, or use `bootstrap.ps1 -LocalLlm` on Windows.
 Mac and non-WSL Linux use llama.cpp; Windows uses pinned native PolyStrata as `qwen-38` and keeps the WSL llama.cpp runtime as `qwen-38-llama`.
 Windows setup uses WSL mirrored networking so WSL clients can reach the native loopback server; when `.wslconfig` is absent, setup adds that setting and reports that WSL must restart before it takes effect.
@@ -94,6 +95,9 @@ Serve runs independently of `qwen-38 stop`; to remove the Qwen mapping, substitu
 `qwen-38` only starts and manages the inference server; it never launches an agent or opens a remote development session.
 To stop serving the model locally, run `qwen-38 stop` and remove its weights under `~/.local/share/local-llm/`; the client profile remains available for a configured remote endpoint.
 `llm/models.json` holds the tiers and pins each file by revision, size and sha256.
+`llm/qwen40.json` holds the separate `qwen-40` pins: the OS-Software Heretic-v2 abliterated Qwen4-35B-A3B UD-Q2_K_XL two-shard quant (16.16 GB trunk plus 11.52 GB n-gram shard) and PolyStrata v0.2.20-poly.11.
+`qwen-40` serves it on `http://127.0.0.1:8090/v1` with model id `qwen-40` and 131072 context; the trunk experts stay in VRAM and the n-gram shard stays in host RAM.
+`qwen-38` keeps port 8089, its model id and its client wiring; only one of the two servers should be up during a benchmark.
 A tier names a host kind, the least memory it needs and the `llama-server` flags that place the model; the largest tier the host fits wins, and `qwen-38 plan` says when none does.
 - `mac`, 32 GB or more: `-ngl 99` with the Q8_0 MTP head; about 17.8 GB resident, 54-57 tok/s short and about 33 tok/s at 40k tokens of context on an M4 Max.
 - `mac`, 24 GB: no MTP head, `--fit on --fit-target 256`.
@@ -109,6 +113,8 @@ Mirrored networking lets WSL clients reach the native loopback listener without 
 Windows keeps llama.cpp available as `qwen-38-llama`; Mac and non-WSL Linux keep llama.cpp as `qwen-38`.
 The native install pins PolyStrata v0.1.45-poly.8 and reuses the verified model through a hard link when it is on the same volume.
 Today's model is the IsValorum abliterated APEX-I MiniPlus V2.1 quant of the Qwen3.8-35B-A3B distill (14.7 GB, 3B active parameters) with its MTP draft head and chat template, under `~/.local/share/local-llm/`.
+On the Windows host, `qwen-40` measured 124.8 tok/s decode on a 222-token multi-file edit turn, 3,886 tok/s prefill and 6.9 s TTFT on a 26,920-token prompt, and 1,876 tok/s prefill on a fresh 128,336-token prompt with no OOM; full-context TTFT was 68 s, which is above the 15 s short-prompt target.
+Peak GPU memory was 15,209 MiB of 16,376 MiB and the Windows host used 44.8 GB of 63.1 GB RAM after the run.
 `llm/provider.json` is the one place for the port (8089), model id (`qwen-38`) and context (131072); `harness/apply.py` merges it as `opencode.provider` (a `{"@file": ...}` leaf in `managed.json`) and writes it as `providers.llamacpp`.
 `codex.provider` derives from that same spec: `harness/apply.py` writes `model_providers.llamacpp` into `~/.codex/config.toml` (`wire_api = "responses"`: current Codex rejects `chat`, and llama-server serves `/v1/responses`) and `model`/`model_provider` into `~/.codex/local-qwen.config.toml`, the file `codex --profile local-qwen` layers over the base config.
 `omp.provider` derives from it too: omp's implicit llama.cpp discovery probes port 8080, so `harness/apply.py` writes a `providers."llama.cpp"` discovery entry in `~/.omp/agent/models.yml` pointed at 8089, and omp lists whatever the server aliases as `llama.cpp/qwen-38`.

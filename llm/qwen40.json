@@ -1,0 +1,32 @@
+{
+  "_why": "Pins for qwen-40, an abliterated Qwen4-35B-A3B served by pinned PolyStrata on Windows. Kept separate from models.json and provider.json so qwen-38 never changes. The asset name comes from the GitHub release API; the rendered release page names a different file for this tag.",
+  "alias": "qwen-40",
+  "port": 8090,
+  "context": 131072,
+  "idle_seconds": 900,
+  "model": {
+    "repo": "OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v2-GGUF",
+    "revision": "9453bed061d2ff6e46a0546c129c7469c18dee45",
+    "shards": [
+      {
+        "name": "Qwen4-35B-A3B-Uncensored-Heretic-v2-UD-Q2_K_XL-00001-of-00002.gguf",
+        "size": 16161538144,
+        "sha256": "9c7c4134fb27795f842fd1fcf8b75bedb07453dee230e8808f5f5105d07f1149"
+      },
+      {
+        "name": "Qwen4-35B-A3B-Uncensored-Heretic-v2-UD-Q2_K_XL-00002-of-00002.gguf",
+        "size": 11520258240,
+        "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+      }
+    ]
+  },
+  "engine": {
+    "tag": "v0.2.20-poly.11",
+    "source_url": "https://github.com/simplexai-labs/PolyStrata/archive/refs/tags/v0.2.20-poly.11.zip",
+    "source_size": 56750151,
+    "source_sha256": "27f11cf4351536184686864e2f5cbe2baf2f90bf2f779ba6da5b8349ebdddefb",
+    "asset": "strata-poly-windows-x64-2b4f42c548a8bd87.zip",
+    "size": 90339077,
+    "sha256": "a15a184b385a1c84d26f7cbbe066ce39b2781100b4e61cc7a23bb6bc797c1b93"
+  }
+}
