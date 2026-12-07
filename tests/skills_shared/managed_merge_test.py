@@ -326,3 +326,63 @@ def test_validate_prints_an_isolated_checkout_and_writes_nothing(repo, monkeypat
     assert managed.validate(repo["root"], "7", directory=repo["root"].parent / "candidate") == 1
     assert "worktree add --detach" in capsys.readouterr().out
     assert git_in(repo["root"], "status", "--porcelain") == before
+
+
+@pytest.mark.pure
+def test_git_and_gh_calls_drop_the_leaked_git_dir_vars(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    seen: list[dict] = []
+
+    def fake_run(argv, **kwargs):
+        seen.append(kwargs.get("env") or {})
+        return subprocess.CompletedProcess(argv, 0, stdout="ok\n")
+
+    for name in impact.GIT_STEERING_VARS:
+        monkeypatch.setenv(name, "/leaked")
+    monkeypatch.setattr(managed.subprocess, "run", fake_run)
+    assert managed.git(tmp_path, "rev-parse", "HEAD") == "ok"
+    assert managed.gh(tmp_path, "repo", "view").stdout.strip() == "ok"
+    assert seen and all(not set(env) & impact.GIT_STEERING_VARS for env in seen)
+    assert all(env["PATH"] == os.environ["PATH"] for env in seen)
+
+
+def _leak_and_capture(monkeypatch: pytest.MonkeyPatch, replies) -> list[dict]:
+    seen: list[dict] = []
+
+    def fake_run(argv, **kwargs):
+        seen.append(kwargs.get("env") or {})
+        code, stdout = replies(argv)
+        return subprocess.CompletedProcess(argv, code, stdout=stdout)
+
+    for name in impact.GIT_STEERING_VARS:
+        monkeypatch.setenv(name, "/leaked")
+    monkeypatch.setattr(managed.subprocess, "run", fake_run)
+    return seen
+
+
+@pytest.mark.pure
+def test_candidate_tree_merge_tree_drops_the_leaked_git_dir_vars(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    seen = _leak_and_capture(monkeypatch, lambda argv: (0, "tree-sha\n"))
+    assert managed.candidate_tree(tmp_path, "base", "head") == "tree-sha"
+    assert seen and all(not set(env) & impact.GIT_STEERING_VARS for env in seen)
+    assert all(env["PATH"] == os.environ["PATH"] for env in seen)
+
+
+@pytest.mark.pure
+def test_board_changed_diff_drops_the_leaked_git_dir_vars(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    seen = _leak_and_capture(monkeypatch, lambda argv: (1, ""))
+    monkeypatch.setattr(managed.impact, "board_source", lambda root, rev: "src/")
+    assert managed.board_changed(tmp_path, "base", "tree")
+    assert seen and all(not set(env) & impact.GIT_STEERING_VARS for env in seen)
+    assert all(env["PATH"] == os.environ["PATH"] for env in seen)
+
+
+@pytest.mark.pure
+def test_submit_gh_calls_drop_the_leaked_git_dir_vars(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    seen = _leak_and_capture(monkeypatch, lambda argv: (0, "merged\n"))
+    monkeypatch.setattr(managed, "on_terminal", lambda: True)
+    assert managed.submit(tmp_path, "7", "main", "a" * 40).merged
+    monkeypatch.setattr(managed, "on_terminal", lambda: False)
+    assert managed.submit(tmp_path, "7", "main", "a" * 40).merged
+    assert len(seen) == 2
+    assert all(not set(env) & impact.GIT_STEERING_VARS for env in seen)
+    assert all(env["PATH"] == os.environ["PATH"] for env in seen)

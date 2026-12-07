@@ -93,7 +93,8 @@ UNITTEST_COUNTED = re.compile(r"(?:failures|errors)=(\d+)")
 
 
 def git(cwd: Path, *args: str) -> str:
-    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True).stdout.strip()
+    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True,
+                          env=impact.cleaned_env()).stdout.strip()
 
 
 def pushed(env: dict[str, str], stdin: str, cwd: Path = Path()) -> list[tuple[str, str]]:
@@ -298,7 +299,8 @@ def refresh(root: Path, tree: str) -> tuple[bool, str]:
     """Make this tree's records current before a push is refused: start the queued run when the checkout
     holds exactly that tree, wait REPAIR_WAIT for it, and say whether to re-read the records. The second
     value is a note for the refusal, naming a run still going or a checkout that holds other content."""
-    state = subprocess.run([str(impact.LONGRUN), "state"], cwd=root, capture_output=True, text=True).stdout.strip()
+    state = subprocess.run([str(impact.LONGRUN), "state"], cwd=root, capture_output=True, text=True,
+                           env=impact.cleaned_env()).stdout.strip()
     if state != f"state={tree}":
         return False, ("push-gate: the checkout holds content other than this commit, so a run here would record "
                        "that instead; commit or stash it, then run the command above.")
@@ -310,7 +312,7 @@ def refresh(root: Path, tree: str) -> tuple[bool, str]:
     if log is None:
         return False, ""
     code = subprocess.run([str(impact.LONGRUN), "wait", str(log), "--max", str(REPAIR_WAIT)],
-                          capture_output=True, text=True, check=False).returncode
+                          capture_output=True, text=True, check=False, env=impact.cleaned_env()).returncode
     if code == 75:
         return False, (f"push-gate: started the test-impact catch-up and waited {REPAIR_WAIT}s; it is still "
                        f"running in the background ({log}). Retry the push when it finishes.")
@@ -596,7 +598,7 @@ def fetch_main(root: Path) -> bool:
     try:
         return subprocess.run(["git", "-C", str(root), "fetch", "-q", "--no-tags", "--no-write-fetch-head", "origin",
                                "+refs/heads/main:refs/remotes/origin/main"], capture_output=True,
-                              timeout=FETCH_TIMEOUT).returncode == 0
+                              timeout=FETCH_TIMEOUT, env=impact.cleaned_env()).returncode == 0
     except subprocess.TimeoutExpired:
         return False
 
@@ -604,7 +606,8 @@ def fetch_main(root: Path) -> bool:
 def allowlist_at(root: Path, sha: str) -> str:
     """The pushed tree's failure list; older trees carry it at the previous location."""
     for path in (ALLOWLIST, "utils/tools/known-failures.toml"):
-        shown = subprocess.run(["git", "-C", str(root), "show", f"{sha}:{path}"], capture_output=True, text=True)
+        shown = subprocess.run(["git", "-C", str(root), "show", f"{sha}:{path}"], capture_output=True, text=True,
+                               env=impact.cleaned_env())
         if shown.returncode == 0:
             return shown.stdout
     return ""
@@ -630,7 +633,7 @@ def hub_budget_at(root: Path, rev: str) -> str:
     top level is not hub and dirs, or one listing a path twice across files refuses, as does
     any listing or reading failure."""
     listed = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "--name-only", "-z", rev],
-                            capture_output=True, text=True)
+                            capture_output=True, text=True, env=impact.cleaned_env())
     if listed.returncode != 0:
         raise ValueError(f"{HUB_BUDGET}: cannot list the tree at {rev}: {listed.stderr.strip()}")
     all_names = [name for name in listed.stdout.split("\0") if name]
@@ -646,7 +649,7 @@ def hub_budget_at(root: Path, rev: str) -> str:
     entries, listings = [], []
     for path in names:
         shown = subprocess.run(["git", "-C", str(root), "show", f"{rev}:{path}"],
-                               capture_output=True, text=True)
+                               capture_output=True, text=True, env=impact.cleaned_env())
         if shown.returncode != 0:
             raise ValueError(f"{path}: cannot read the hub budget in this tree: {shown.stderr.strip()}")
         if not shown.stdout.strip():
@@ -689,12 +692,12 @@ def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], boo
 
         def touches_board(sha: str) -> bool:
             bases = subprocess.run(["git", "-C", str(root), "merge-base", "--all", main_tip, sha],
-                                   check=False, capture_output=True, text=True)
+                                   check=False, capture_output=True, text=True, env=impact.cleaned_env())
             if bases.returncode or len(bases.stdout.splitlines()) != 1:
                 raise ValueError(f"cannot establish a unique merge base for {sha} and origin/main")
             source = impact.board_source(root, sha)
             code = subprocess.run(["git", "-C", str(root), "diff", "--quiet", bases.stdout.strip(), sha, "--",
-                                   source], capture_output=True).returncode
+                                   source], capture_output=True, env=impact.cleaned_env()).returncode
             if code > 1:
                 raise ValueError(f"cannot diff {sha} against its merge base with origin/main")
             return code == 1

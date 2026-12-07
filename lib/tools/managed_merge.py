@@ -95,7 +95,8 @@ class Result:
 
 
 def git(root: Path, *args: str, timeout: float = GIT_TIMEOUT) -> str:
-    proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=timeout)
+    proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=timeout,
+                          env=impact.cleaned_env())
     if proc.returncode:
         raise Refused(f"git {' '.join(args)} failed: {proc.stderr.strip()[:300]}")
     return proc.stdout.strip()
@@ -103,7 +104,8 @@ def git(root: Path, *args: str, timeout: float = GIT_TIMEOUT) -> str:
 
 def gh(root: Path, *args: str, timeout: float = GH_TIMEOUT) -> subprocess.CompletedProcess[str]:
     # gh reads the repository from its working directory; unlike git, it has no `-C` flag.
-    return subprocess.run(["gh", *args], cwd=str(root), capture_output=True, text=True, timeout=timeout)
+    return subprocess.run(["gh", *args], cwd=str(root), capture_output=True, text=True, timeout=timeout,
+                          env=impact.cleaned_env())
 
 
 def slug(project: Path, repo: str | None = None) -> str:
@@ -189,7 +191,7 @@ def fetch(project: Path, base: str, pr: str) -> tuple[str, str]:
 def candidate_tree(project: Path, base: str, head: str) -> str:
     """Git's merge tree of the two tips; a conflict refuses with git's own words."""
     proc = subprocess.run(["git", "-C", str(project), "merge-tree", "--write-tree", "--messages", base, head],
-                          capture_output=True, text=True, timeout=GIT_TIMEOUT)
+                          capture_output=True, text=True, timeout=GIT_TIMEOUT, env=impact.cleaned_env())
     if proc.returncode == 1:
         conflicts = " ".join(line.split(maxsplit=1)[-1] for line in proc.stdout.splitlines()[1:] if line.strip())
         raise Refused(f"the candidate has merge conflicts: {conflicts[:400] or 'git named none'}")
@@ -206,7 +208,7 @@ def board_changed(project: Path, base: str, tree: str) -> bool:
     except ValueError as error:
         raise Refused(str(error)) from error
     code = subprocess.run(["git", "-C", str(project), "diff", "--quiet", base, tree, "--", source],
-                          capture_output=True).returncode
+                          capture_output=True, env=impact.cleaned_env()).returncode
     if code > 1:
         raise Refused("git could not compare the candidate with its base")
     return code == 1
@@ -330,7 +332,8 @@ def submit(project: Path, pr: str, base: str, head: str) -> Result:
         if terminal:
             # gh-guard.sh confirms a merge only on a terminal it can prompt on: gh keeps this one, so
             # the typed answer works, and the outcome is read from the pull, not a captured stdout.
-            code = subprocess.run(["gh", *args], cwd=str(project), timeout=GH_TIMEOUT).returncode
+            code = subprocess.run(["gh", *args], cwd=str(project), timeout=GH_TIMEOUT,
+                                  env=impact.cleaned_env()).returncode
             said = ""
         else:
             proc = gh(project, *args)
