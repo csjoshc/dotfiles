@@ -526,7 +526,15 @@ def cmd_thought(args: argparse.Namespace) -> None:
         print({"say": stored, "reply": "stored", "none": "noted", "resolve": "resolved"}[args.act])
 
 
-def cmd_threads(_args: argparse.Namespace) -> None:
+def cmd_threads(args: argparse.Namespace) -> None:
+    if getattr(args, "action", None) == "revoke":
+        if not getattr(args, "page", None):
+            die("revoke names the page: av threads revoke <url|id>")
+        try:
+            print(f"revoked {core.revoke(args.page)}")
+        except (core.Refused, OSError) as refused:
+            die(str(refused))
+        return
     ensure()
     rows = checked(api_get("/api/threads"))["threads"]
     if not rows:
@@ -918,7 +926,9 @@ def main() -> None:
     srv.add_argument("--ready", type=int, help=argparse.SUPPRESS)
     srv.set_defaults(fn=cmd_server)
 
-    th = sub.add_parser("threads")
+    th = sub.add_parser("threads", help="list the threads; revoke takes back one page's URL")
+    th.add_argument("action", nargs="?", choices=["revoke"])
+    th.add_argument("page", nargs="?", metavar="page", help="with revoke: the page's URL, signed id or id")
     th.set_defaults(fn=cmd_threads)
 
     tb = sub.add_parser("tb", help="list the repo's live tasks; `av tb take <id>` binds this session to one")
