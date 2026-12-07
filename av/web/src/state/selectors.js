@@ -183,6 +183,12 @@ export function needsYou(tasks) {
  * names)`, "" for none; state's is the board's column order) and the way a first press sorts.
  */
 export const LIST_SORTS = {
+  // bd ready order: what nothing blocks first, then priority, then the oldest.
+  priority: {
+    // The id breaks a tie, so the order does not depend on the board's own order.
+    value: (task) => [task.blocked ? 1 : 0, task.priority ?? 5, Date.parse(task.created || "") || 0, task.id],
+    first: "ascending",
+  },
   state: { value: null, first: "ascending" }, // by WORKFLOW
   id: { value: (task) => task.id, first: "ascending" },
   title: { value: (task) => task.title, first: "ascending" },
@@ -191,8 +197,44 @@ export const LIST_SORTS = {
   agent: { value: (task) => task.agent?.label ?? "", first: "ascending" },
   activity: { value: (task) => Date.parse(task.updated || "") || 0, first: "descending" },
 };
-/** The List's sort on a fresh page: by state, in the order of the work (`WORKFLOW`). */
-export const LIST_SORT = { by: "state", way: "ascending" };
+/** The List's sort on a fresh page: bd ready order, so what can start comes first. */
+export const LIST_SORT = { by: "priority", way: "ascending" };
+
+/** The List's groupings, the first being the flat list it shows by default. */
+export const LIST_GROUPS = ["none", "priority", "epic", "state"];
+
+/**
+ * The List's rows grouped for display, as `{key, title, tasks}`: by priority (`P0`-`P4`, then `P?`),
+ * by epic (the epics' titles in their order, then the tasks with none), or by state (the workflow's
+ * order). `none` is one group with every row, so the flat list is the same shape.
+ */
+export function listGroups(tasks, by, epics) {
+  if (by === "none") return [{ key: "all", title: "", tasks }];
+  const titles = keyed(epics, "title");
+  const groups = new Map();
+  const add = (key, title, task) => {
+    if (!groups.has(key)) groups.set(key, { key, title, tasks: [] });
+    groups.get(key).tasks.push(task);
+  };
+  for (const task of tasks) {
+    if (by === "priority") {
+      const at = task.priority;
+      add(at == null ? "p-none" : `p${at}`, at == null ? "P?" : `P${at}`, task);
+    } else if (by === "epic") {
+      const key = task.epic ?? NONE;
+      add(key, key === NONE ? "No epic" : titles.get(key) ?? key, task);
+    } else {
+      add(task.state, task.state, task);
+    }
+  }
+  const order = (group) => {
+    if (by === "priority") return group.key === "p-none" ? 99 : Number(group.key.slice(1));
+    if (by === "epic") return group.key === NONE ? 1e9 : [...titles.keys()].indexOf(group.key);
+    // The workflow's states first, then the rest the board knows.
+    return [...WORKFLOW, "starting", "held", "stopped", "failed", "cancelled"].indexOf(group.key);
+  };
+  return [...groups.values()].sort((a, b) => order(a) - order(b));
+}
 
 /**
  * The List's order by state: what waits on the owner, then what runs, what is in review, what is
@@ -205,8 +247,18 @@ const workflow = (task) => {
   return WORKFLOW.indexOf(task.column);
 };
 
-const compare = (a, b) =>
-  typeof a === "number" ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
+const compare = (a, b) => {
+  // A sort value may be a tuple (priority sorts by blocked, then priority, then age): compare it in order.
+  if (Array.isArray(a) || Array.isArray(b)) {
+    const [left, right] = [Array.isArray(a) ? a : [a], Array.isArray(b) ? b : [b]];
+    for (let at = 0; at < Math.max(left.length, right.length); at += 1) {
+      const step = compare(left[at] ?? 0, right[at] ?? 0);
+      if (step) return step;
+    }
+    return 0;
+  }
+  return typeof a === "number" ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
+};
 
 /**
  * The List's rows in the order its header asks, from rows in board order: that order (or its
@@ -242,7 +294,7 @@ export const arranged = (state, graphWidth = state.graphWidth ?? 0) => ({
 /**
  * The uids of the tasks given, in the order a view shows them, for the keys that step through tasks.
  * The board runs down each column, lane by lane when `group` is "epic"; the list runs by the sort
- * its header holds (`on.sort`; by WORKFLOW, then by the last change, newest first, by default); the
+ * its header holds (`on.sort`; bd ready order by default); the
  * graph runs as Tab walks it: in a roomy one (`on.graphWidth` at least ROOMY) the linked columns,
  * then the unlinked rows, and in a narrow one layer by layer, without the done tasks when
  * `on.hideDone`.
