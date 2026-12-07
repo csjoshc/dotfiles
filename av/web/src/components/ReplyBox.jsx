@@ -1,27 +1,59 @@
 // Where the owner writes to the task's agent. The text goes as one reply on a press of Send or on
-// Cmd or Ctrl+Enter; a plain Enter adds a line. A draft is kept for the task while the page lives, so
-// a closed drawer loses nothing, and neither a refusal nor a server that does not answer loses the
-// text — the box says what the server said instead. A second press while a reply is out sends
-// nothing, and an Enter an input method is still composing does not either. Over the server's cap
-// the box says how far over and Send is off: nothing is cut without a word. Where the task offers
-// no reply the part is one line that says so; a box that holds a draft, or the focus, when the
-// task stops offering one stays, off, and says so in words tied to the field.
+// Cmd or Ctrl+Enter; a plain Enter adds a line. A draft is kept for the task while the page lives and
+// in localStorage between visits, so a closed drawer and a reload lose nothing; only a landed send
+// clears it. Neither a refusal nor a server that does not answer loses the text — the box says what the
+// server said instead. A second press while a reply is out sends nothing, and an Enter an input
+// method is still composing does not either. Over the server's cap the box says how far over and
+// Send is off: nothing is cut without a word. Where the task offers no reply the part is one line
+// that says so; a box that holds a draft, or the focus, when the task stops offering one stays, off,
+// and says so in words tied to the field.
 import { useCallback, useEffect, useId, useRef, useSyncExternalStore } from "react";
 import { sendReply } from "../actions.js";
 import { textCap } from "../rules.js";
+import { forgetDraft, readDraft, saveDraft } from "../state/replyDrafts.js";
 import { Tip } from "./Tool.jsx";
 import "./ActivityFeed.css";
 
 // A reply belongs to its task for the life of the page, including while its drawer is closed.
 const replies = new Map();
 const listeners = new Set();
-const empty = { text: "", busy: false, said: "", focused: false };
+const empty = { text: "", busy: false, said: "", sent: false, focused: false };
 const replyOf = (uid) => replies.get(uid) ?? empty;
 function setReply(uid, changes) {
   const next = { ...replyOf(uid), ...changes };
-  if (next.text || next.busy || next.said || next.focused) replies.set(uid, next);
+  if (next.text || next.busy || next.said || next.sent || next.focused) replies.set(uid, next);
   else replies.delete(uid);
   for (const tell of listeners) tell();
+}
+// A kept draft read once for a task the page has not drawn yet: a reload opens its box with it.
+function useKeptDraft(uid) {
+  useEffect(() => {
+    if (replies.has(uid)) return;
+    const draft = readDraft(uid);
+    if (draft) setReply(uid, { text: draft });
+  }, [uid]);
+}
+// A sent confirmation is quiet news; a refusal interrupts.
+const noteRole = (sent) => (sent ? "status" : "alert");
+// What an answer leaves in the box: the sent text and its draft go, a newer draft and a refusal
+// stay, and the note says which.
+function applyAnswer(uid, answer, text) {
+  const current = replyOf(uid).text;
+  const done = Boolean(answer?.done) && current === text;
+  const said = answer?.done ? (done ? "Sent" : "") : answer?.said || "The server did not answer";
+  setReply(uid, { busy: false, text: done ? "" : current, said, sent: done });
+  if (done) forgetDraft(uid);
+}
+// The task left the board while the reply was out: a landed send takes the box with it, and a
+// reply that did not land keeps the draft it was typed from.
+function settleGone(uid, answer, text) {
+  const current = replyOf(uid).text;
+  if (answer?.done && current === text) {
+    setReply(uid, { busy: false, text: "", said: "", sent: false, focused: false });
+    forgetDraft(uid);
+  } else {
+    setReply(uid, { busy: false, focused: false });
+  }
 }
 function subscribe(tell) {
   listeners.add(tell);
@@ -33,6 +65,8 @@ export function pruneReplies(live) {
   let changed = false;
   for (const [uid, entry] of replies) {
     if (!live.has(uid) && !entry.busy) {
+      // A task that left with no unsent text has no draft to bring back; one with text keeps it.
+      if (!entry.text) forgetDraft(uid);
       replies.delete(uid);
       changed = true;
     }
@@ -56,10 +90,10 @@ export function useQuietReply(task) {
   return reply === empty;
 }
 
-export function ReplyBox({ state, task }) {
+export function ReplyBox({ state, task, chord = "" }) {
   const { uid } = task;
   const offered = task.actions.some((action) => action.verb === "reply");
-  const { text, busy, said, focused } = useSyncExternalStore(subscribe, () => replyOf(uid));
+  const { text, busy, said, sent, focused } = useSyncExternalStore(subscribe, () => replyOf(uid));
   const area = useRef(null);
   const held = useRef(uid);
   held.current = uid;
@@ -69,6 +103,7 @@ export function ReplyBox({ state, task }) {
   const whyId = `${ids}-why`;
   const saidId = `${ids}-said`;
   const overId = `${ids}-over`;
+  useKeptDraft(uid);
 
   useEffect(() => {
     if (state.repos.length > 0) pruneReplies(state.index);
@@ -114,22 +149,21 @@ export function ReplyBox({ state, task }) {
   // only what comes before it, so no sentence runs into another.
   const none = `${task.label.split(":")[0]}: this task offers no reply.`;
 
-  const change = (event) => setReply(uid, { text: event.target.value, said: "" });
+  const change = (event) => {
+    const { value } = event.target;
+    setReply(uid, { text: value, said: "", sent: false });
+    saveDraft(uid, value);
+  };
 
   const send = () => {
     if (!canSend || replyOf(uid).busy) return;
-    setReply(uid, { busy: true, said: "" });
+    setReply(uid, { busy: true, said: "", sent: false });
     sendReply(task, text).then((answer) => {
       if (latest.current.repos.length > 0 && !latest.current.index.has(uid)) {
-        setReply(uid, { busy: false, text: "", said: "", focused: false });
+        settleGone(uid, answer, text);
         return;
       }
-      const current = replyOf(uid).text;
-      setReply(uid, {
-        busy: false,
-        text: answer?.done && current === text ? "" : current,
-        said: answer?.done ? "" : answer?.said || "The server did not answer",
-      });
+      applyAnswer(uid, answer, text);
       if (held.current === uid) area.current?.focus();
     });
   };
@@ -186,13 +220,14 @@ export function ReplyBox({ state, task }) {
         >
           {busy ? "Sending…" : "Send"}
         </button>
+        <kbd className="reply-chord">{chord}</kbd>
         {!offered && (
           <p className="reply-why" id={whyId}>
             {none}
           </p>
         )}
         {said && (
-          <p className="reply-said" id={saidId} role="alert">
+          <p className="reply-said" id={saidId} role={noteRole(sent)}>
             {said}
           </p>
         )}
@@ -207,8 +242,8 @@ export function ReplyBox({ state, task }) {
   );
 
   // A task that takes no reply, with nothing typed for it and no one in its box: one line says so.
-  const kept = text !== "" || said !== "" || busy || focused;
-  if (!offered && !kept) {
+  const boxHasContent = text !== "" || said !== "" || busy || focused;
+  if (!offered && !boxHasContent) {
     return (
       <p className="reply-none" id={whyId}>
         {none}

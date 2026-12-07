@@ -164,6 +164,12 @@
   align-items: baseline;
   gap: var(--space-1) var(--space-2);
 }
+/* The chord that sends, printed beside Send so the box says it without opening the help. */
+.reply-chord {
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+  font-family: inherit;
+}
 .reply-said,
 .reply-over,
 .reply-why {

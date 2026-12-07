@@ -6,7 +6,7 @@ import * as api from "../api.js";
 import { initialState, reducer, removed, snapshot } from "../state/store.js";
 import { ReplyBox, pruneReplies, useQuietReply } from "./ReplyBox.jsx";
 
-vi.mock("../api.js", () => ({ post: vi.fn() }));
+vi.mock("../api.js", () => ({ post: vi.fn(), task: vi.fn(() => new Promise(() => {})), board: () => new Promise(() => {}) }));
 
 const RULES = { columns: ["todo", "working", "needs_you", "in_review", "done"], done_days: 7, text_cap: 10_000 };
 const REPO = { key: "r1", name: "dotfiles", error: "", findings: [] };
@@ -33,10 +33,72 @@ function Probe({ state, task }) {
 }
 
 describe("ReplyBox", () => {
-  beforeEach(() => api.post.mockReset());
+  beforeEach(() => {
+    api.post.mockReset();
+    localStorage.clear();
+  });
   afterEach(() => {
     cleanup();
+    act(() => pruneReplies(new Set()));
+    localStorage.clear();
     vi.restoreAllMocks();
+  });
+
+  it("sent confirmation clears draft", async () => {
+    const uid = "r1/sent-1";
+    const task = taskView(uid, true);
+    const state = reducer(initialState(), snapshot({ version: 1, repos: [REPO], tasks: [task], epics: [], rules: RULES }));
+    api.post.mockResolvedValue({ done: true });
+    render(<Probe state={state} task={task} />);
+
+    const area = screen.getByLabelText("Reply to the agent");
+    fireEvent.change(area, { target: { value: "ship it" } });
+    expect(localStorage.getItem(`av-reply:${uid}`)).toBe("ship it");
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("Sent")).toBeTruthy();
+    expect(area.value).toBe("");
+    expect(localStorage.getItem(`av-reply:${uid}`)).toBeNull();
+  });
+
+  it("keeps the draft when the send is refused", async () => {
+    const uid = "r1/refused-1";
+    const task = taskView(uid, true);
+    const state = reducer(initialState(), snapshot({ version: 1, repos: [REPO], tasks: [task], epics: [], rules: RULES }));
+    api.post.mockResolvedValue({ done: false, said: "Session closed" });
+    render(<Probe state={state} task={task} />);
+
+    const area = screen.getByLabelText("Reply to the agent");
+    fireEvent.change(area, { target: { value: "still mine" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Session closed");
+    expect(area.value).toBe("still mine");
+    expect(localStorage.getItem(`av-reply:${uid}`)).toBe("still mine");
+  });
+
+  it("keys a draft by uid, so one bead id in two repos shares none", () => {
+    const first = taskView("r1/shared-1", true);
+    const second = { ...taskView("r2/shared-1", true), repo: "r2" };
+    const repos = [REPO, { ...REPO, key: "r2", name: "other" }];
+    const state = reducer(
+      initialState(),
+      snapshot({ version: 1, repos, tasks: [first, second], epics: [], rules: RULES }),
+    );
+
+    const one = render(<Probe state={state} task={first} />);
+    fireEvent.change(screen.getByLabelText("Reply to the agent"), { target: { value: "mine" } });
+    one.unmount();
+
+    render(<Probe state={state} task={second} />);
+    expect(screen.getByLabelText("Reply to the agent").value).toBe("");
   });
 
   it("tracks focus reactively so blurring collapses useQuietReply without reading document.activeElement", () => {
