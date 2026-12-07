@@ -1,11 +1,20 @@
 ---
 name: docs
-description: "Writes and tightens internal technical docs summary-first with hub-and-spoke navigation. Use when writing or trimming wiki pages, docs/ pages, or onboarding overviews."
+description: "Writes and tightens internal technical docs summary-first with hub-and-spoke navigation, and answers why code or a decision is shaped a certain way from commits, PR discussion and docs/decisions. Use when writing or trimming wiki pages, docs/ pages or onboarding overviews, or asked for the reason behind a design, threshold or regression."
 ---
 
 # docs
 
 Apply this skill when producing or editing **short, scannable** technical docs—**one screen of value up front**, detail on demand.
+
+## Verbs
+
+| Verb | Runs |
+|------|------|
+| `docs` (no verb) | Write or tighten a page: the workflow below |
+| `docs why <topic>` | Explain why a choice is shaped the way it is, from the record: [WHY.md](WHY.md) |
+
+A `why` run ends at its answer and writes no page.
 
 ## Before writing
 
