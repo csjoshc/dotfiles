@@ -665,7 +665,7 @@ class SessionTests(unittest.TestCase):
                 return False
             try:
                 now = {}
-                for path in sorted(home.rglob("*")):
+                for path in sorted(home.rglob("*")):  # scan-ok: walk the throwaway test home for post-kill writes
                     if path.is_file():
                         info = path.stat()
                         now[str(path)] = (info.st_size, info.st_mtime_ns)
