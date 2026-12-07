@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import tomllib
 from collections.abc import Iterator
 from pathlib import Path
@@ -81,6 +82,16 @@ def hook(stdin: str, tool_timeout: float = 60.0) -> str:
         patch.setattr(edit_check, "TOOL_TIMEOUT", tool_timeout)
         assert edit_check.main() == 0
     return out.getvalue()
+
+
+def hook_real_budgets(stdin: str) -> tuple[str, float]:
+    """main() at the shipped probe and tool budgets (no raises), timed."""
+    out = io.StringIO()
+    start = time.perf_counter()
+    with pytest.MonkeyPatch.context() as patch, contextlib.redirect_stdout(out):
+        patch.setattr(sys, "stdin", io.StringIO(stdin))
+        assert edit_check.main() == 0
+    return out.getvalue(), time.perf_counter() - start
 
 
 def edit(path: Path) -> str:
@@ -389,6 +400,21 @@ def test_mypy_run_leaves_status_unchanged(configured: Path) -> None:
     before = path.read_bytes(), git(configured, "status", "--porcelain")
     assert context(edit(path))
     assert (path.read_bytes(), git(configured, "status", "--porcelain")) == before
+
+
+@needs("mypy")
+def test_hook_mode_mypy_report_completes_inside_the_harness_budget(tmp_path: Path) -> None:
+    # A fresh repo pays mypy's cold start; the shipped budgets must still report the finding
+    # and the whole hook path must finish inside the 15 s the harness allows it.
+    root = new_repo(tmp_path / "latency")
+    (root / "pyproject.toml").write_text("[tool.mypy]\npretty = true\n")
+    path = committed(root, "typed.py", "x: int = 1\n")
+    path.write_text(TYPE_ERROR)
+    payload = json.dumps({"tool_name": "edit", "cwd": str(path.parent),
+                          "tool_input": {"file_path": str(path), "old_string": "a", "new_string": "b"}})
+    out, elapsed = hook_real_budgets(payload)
+    assert context(out).splitlines()[1:] == [f"typed.py:2: {MYPY_LINE}"]
+    assert elapsed < 15.0, f"hook mode took {elapsed:.2f}s"
 
 
 SC2034 = "SC2034 x appears unused. Verify use (or export if used externally)."

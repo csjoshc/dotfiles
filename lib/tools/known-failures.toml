@@ -28,21 +28,3 @@ match = "__main__.SessionTests.test_focus_hook_does_not_run_a_directory_name"
 why = "load flake: the focus hook's file did not appear inside the test's wait under concurrent strict runs (load 24 on 16 CPUs); passed alone three times straight after"
 follow_up = "lengthen or event-drive the wait in wezterm/tests/tmux_frontend_test.py; remove this entry in that fix"
 review_by = 2026-12-15
-[[failure]]
-kind = "test"
-match = "skills/hooks/test_edit_check.py::test_mypy_error_on_changed_line_is_reported"
-why = "Pre-existing suite flake, unrelated to this diff: mypy misses edit_check's 5 s tool budget inside the skills suite, while the test passes alone in under 5 s and passed in an earlier run of the same suite."
-follow_up = "Find what the suite changes before these run or raise the mypy budget, then remove both entries."
-review_by = 2026-12-20
-[[failure]]
-kind = "test"
-match = "skills/hooks/test_edit_check.py::test_mypy_runs_only_with_repo_config"
-why = "Same pre-existing suite flake as the test_mypy_error_on_changed_line entry: passes alone, misses the budget inside the suite."
-follow_up = "Same fix as the test_mypy_error_on_changed_line entry; remove both together."
-review_by = 2026-12-20
-[[failure]]
-kind = "test"
-match = "skills/hooks/test_edit_check.py::test_mypy_run_leaves_status_unchanged"
-why = "Same pre-existing suite flake as the test_mypy_error_on_changed_line entry: passes alone, misses edit_check's 5 s mypy budget inside the concurrent fast suite."
-follow_up = "Same fix as the test_mypy_error_on_changed_line entry; remove the three entries together."
-review_by = 2026-12-20
