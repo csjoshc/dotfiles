@@ -226,13 +226,13 @@ def reconciled(data: dict[str, Any], unfinished: Iterable[str]) -> dict[str, Any
     """`data`, as `thoughts.kept` answered it, with what the note's thread still has under way made
     to wait, and nothing else.
 
-    `unfinished` is the request ids the thread still holds (`threads.Thread.unfinished`): the union
-    of those and the file's waiting messages is what waits, so a wait lost between the two writes is
-    put back. A message that waits on none was left by a thread that ended (done, interrupted or
-    error), or by a request never filed: its `waiting` is dropped, so its thought is not stranded,
-    and a later answer to it is accepted instead of refused as already answered
-    (`thoughts._answered`). A declined message (`none`) never waits, so it stays distinct from a
-    waiting one, and a message riddle answered keeps its answer.
+    `unfinished` is the request ids the thread still holds (`threads.Thread.unfinished`): a message
+    waits only while its request is unfinished, it is not declined (`none`) and no riddle message
+    answers it, so a wait lost between the two writes is put back. A message that waits on none was
+    left by a thread that ended (done, interrupted or error), or by a request never filed: its
+    `waiting` is dropped, so its thought is not stranded, and a later answer to it is accepted
+    instead of refused as already answered (`thoughts._answered`). A declined message never waits,
+    so it stays distinct from a waiting one, and a message riddle answered keeps its answer.
     """
     live = set(unfinished)
     for thought in data["thoughts"]:

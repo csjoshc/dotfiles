@@ -228,9 +228,8 @@ def board_loop() -> None:
 
 def _reconciled(note: Path, thread: threads.Thread) -> None:
     """Reconcile one note's thoughts, and say it in the log if it cannot: one file must not stop the sweep."""
-    live = {request.id for request in thread.unfinished()}
     try:
-        acts.reconcile(note, live)
+        acts.reconcile(note, {request.id for request in thread.unfinished()})
     except (core.Refused, OSError) as refused:
         print(f"av: could not reconcile the thoughts of {note.name}: {refused}")
 
@@ -241,12 +240,18 @@ def sweep_interrupted() -> int:
     ended, or never reached the thread, is un-waited here at startup rather than only when answered.
     Journal files are keyed by a hash of the subject, so this covers registered pages."""
     rows = list(registry.load_pages().values())
-    held = {key: threads.Thread(key) for key in {deliver.thread_key(row) for row in rows}}
+    held: dict[str, threads.Thread] = {}
+    for key in {deliver.thread_key(row) for row in rows}:
+        try:
+            held[key] = threads.Thread(key)
+        except (core.Refused, OSError):
+            continue  # one unreadable journal must not stop the sweep
     interrupted = sum(thread.interrupt_working() for thread in held.values())
     for row in rows:
         subject = subjects.read(row)
-        if isinstance(subject, subjects.File):
-            _reconciled(Path(subject.path), held[deliver.thread_key(row)])
+        thread = held.get(deliver.thread_key(row))
+        if isinstance(subject, subjects.File) and thread is not None:
+            _reconciled(Path(subject.path), thread)
     return interrupted
 
 
