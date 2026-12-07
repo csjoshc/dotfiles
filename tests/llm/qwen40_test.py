@@ -64,6 +64,14 @@ def test_endpoint_and_usage_do_not_need_windows(capsys, monkeypatch):
     assert "usage: qwen-40" in capsys.readouterr().err
 
 
+def test_wsl_detection_uses_sockets_when_env_is_missing(monkeypatch, tmp_path):
+    monkeypatch.setattr(qwen40, "Path", lambda value: tmp_path if value == "/run/WSL" else Path(value))
+    monkeypatch.delenv("WSL_INTEROP", raising=False)
+    assert not qwen40.is_windows_wsl()
+    (tmp_path / "7_interop").touch()
+    assert qwen40.is_windows_wsl()
+
+
 def test_windows_command_uses_the_pinned_script(monkeypatch):
     seen = {}
 

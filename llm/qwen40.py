@@ -122,12 +122,18 @@ def windows(argv: list[str]) -> int:
         return 1
 
 
+def is_windows_wsl() -> bool:
+    # Some WSL sessions expose the interop sockets but never export WSL_INTEROP.
+    return sys.platform == "linux" and (bool(os.environ.get("WSL_INTEROP"))
+                                        or any(Path("/run/WSL").glob("*_interop")))
+
+
 def main(argv: list[str]) -> int:
     cmd = argv[0] if argv else "up"
     if cmd == "endpoint":
         print(URL)
         return 0
-    if sys.platform != "linux" or not os.environ.get("WSL_INTEROP"):
+    if not is_windows_wsl():
         return print("qwen-40 runs on Windows through WSL", file=sys.stderr) or 1
     if cmd == "pull":
         if not present():
