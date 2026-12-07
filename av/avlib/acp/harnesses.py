@@ -22,7 +22,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import runtime
-
 from avlib import core
 
 NODE_MAJOR = 22  # the oldest node the adapters run on
@@ -100,7 +99,7 @@ class Harness:
         if self.launcher:
             # The launcher runs `binary` by name, its own flags after it, and inside it that name is this
             # function: the ACP server starts with the environment the launcher made, its flags dropped
-            # (g-opencode's --standalone and --auto are its TUI's; `opencode acp` runs a private server
+            # (a TUI's --standalone and --auto are its own; `opencode acp` runs a private server
             # anyway). Nothing of av's own environment is passed on; the launcher keeps only what it keeps.
             named = f"{self.binary_env}=$av[1] " if self.adapter else ""
             script = f'av=("$@"); {self.binary}() {{ {named}exec "${{(@)av[2,-1]}}" }}; {self.launcher}'
@@ -114,8 +113,8 @@ class Harness:
 
 def _opencode_models() -> list[str]:
     """The models the opencode TUI last used, newest first, as `provider/model`, from the state file it
-    keeps them in; [] when unread. g-opencode's TUI keeps them there too: its launcher drops
-    XDG_STATE_HOME, so the file is always under ~/.local/state."""
+    keeps them in; [] when unread. The file is always under ~/.local/state, whatever XDG_STATE_HOME
+    a launcher drops."""
     try:
         recent = json.loads((Path.home() / ".local" / "state" / "opencode" / "model.json").read_text()).get("recent")
     except (OSError, ValueError, AttributeError):
@@ -127,14 +126,15 @@ def _opencode_models() -> list[str]:
 HARNESSES = {
     row.name: row
     for row in (
-        # Resume: the ACP session id is Codex's thread id (codex-acp 2.6.0) and a Claude Code session id
-        # (claude-agent-acp 0.106.0), so their TUIs take it; g-claude's must start in its launcher, whose
-        # config dir holds the session. opencode, omp and devin take an id, but whether their ACP ids are
-        # those ids is not shown yet, so they have none.
+        # Resume: the ACP session id is Codex's thread id (codex-acp 2.6.0), a Claude Code session id
+        # (claude-agent-acp 0.106.0), and an opencode session id (`opencode acp`, shown live in
+        # 2026-12: session/new, session list, and `run --session` continuing it), so their TUIs take
+        # it; g-claude's must start in its launcher, whose config dir holds the session. omp and devin
+        # take an id, but whether their ACP ids are those ids is not shown yet, so they have none.
         # Modes, from each agent's session/new answer: codex-acp's full access is approval "never" with
         # no sandbox; opencode's ACP server offers no bypass mode (--auto is its TUI's).
         # Gate shown in these modes (tests/live.sh logs): codex and devin (live-20261118-202614), g-claude
-        # (live-20261118-213025), g-opencode and g-omp (live-20261118-214442; omp offers only "default").
+        # (live-20261118-213025), opencode and g-omp (live-20261118-214442; omp offers only "default").
         Harness("codex", "codex", adapter="codex-acp", binary_env="CODEX_PATH", trusts=True, mode="agent-full-access", gate=True,
                 resume=("codex", "resume", "{session}", "{prompt}")),
         # `--process-model in-process` keeps the agent in the process av owns, so Stop ends it; the
@@ -142,10 +142,13 @@ HARNESSES = {
         Harness("devin", "devin", ("acp", "--process-model", "in-process"), mode="bypass", gate=True),
         Harness("g-claude", "claude", adapter="claude-agent-acp", binary_env="CLAUDE_CODE_EXECUTABLE", launcher="g-claude",
                 mode="bypassPermissions", gate=True, resume=("zsh", "-ic", 'g-claude --resume "$1"', "zsh", "{session}")),
-        # opencode's ACP server picks its first configured model (a spent key here), not the one the
-        # g-opencode TUI uses, so a session takes the model that TUI last used from opencode's own state
-        # (_opencode_models). No model id is named here: it is the user's setup, not the repo's.
-        Harness("g-opencode", "opencode", ("acp",), launcher="g-opencode", models=_opencode_models, gate=True),
+        # opencode's ACP server picks its first configured model, not the one the TUI last used, so a
+        # session takes that model from opencode's own state (_opencode_models). No model id is named
+        # here: it is the user's setup, not the repo's. The TUI continues an ACP session by its id
+        # (`opencode --session`); the row carries no {prompt} word, so a hand-off that cut a turn
+        # pastes the plain continue command and the turn is picked up by hand.
+        Harness("opencode", "opencode", ("acp",), models=_opencode_models, gate=True,
+                resume=("opencode", "--session", "{session}")),
         Harness("g-omp", "omp", ("acp",), launcher="g-omp", gate=True),
     )
 }
