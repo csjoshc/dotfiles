@@ -81,6 +81,9 @@ ROLES = {
     "zsh/starship.toml": {"blue", "mauve", "overlay0", "red", "yellow"}
     | {f"latte.{n}" for n in ("blue", "mauve", "red", "subtext0")} | {"ink.yellow"},
     **{path: set(names.split()) for path, names in REX_THEMES.items()},
+    # The Herdr app's themes: the terminal slots as WezTerm fills them, then its panel colours and status dots.
+    "herdr-app/themes/catppuccin-mocha.json": ANSI | {"crust", "mantle", "overlay0", "sky", "tab.waiting"},  # link-ok: every colour file is listed here
+    "herdr-app/themes/catppuccin-latte.json": LATTE_ANSI | {f"latte.{n}" for n in ("crust", "mantle", "overlay0", "overlay2")},  # link-ok: as above
 }
 # Not terminal colours: the palette itself, tools that keep their own theme on purpose (AGENTS.md),
 # diagram render themes, and test fixtures, which may use any colour.

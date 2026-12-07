@@ -7,7 +7,7 @@
 
 hub = [
 { path = "lib/appearance.py", kind = "classified", readers = 71, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "lib/caller_env.txt", kind = "classified", readers = 448, reason = "every test runner sources it to scrub caller environment variables; a deliberate harness invariant" }, # link-ok: entry names the hub file it caps
+{ path = "lib/caller_env.txt", kind = "classified", readers = 449, reason = "every test runner sources it to scrub caller environment variables; a deliberate harness invariant" }, # link-ok: entry names the hub file it caps
 { path = "lib/component.json", kind = "classified", readers = 55, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "lib/credential_exec.py", kind = "cap", readers = 74, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
 { path = "lib/failure_names.sh", kind = "classified", readers = 105, reason = "shared harness or config catalogue read wholesale by the checks that guard it; record growth in the same change" }, # link-ok: entry names the hub file it caps

@@ -18,6 +18,35 @@
  ],
  "components": [
   {
+   "id": "herdr-app",
+   "title": "Herdr app frontend (opt-in: brew install --cask herdr-app)",
+   "platforms": [
+    "mac"
+   ],
+   "installed": "app Herdr.app",
+   "owns": [
+    "herdr-app/**",
+    "utils/tools/herdr_app_setup.py",
+    "wsl/herdr_app_commands.py"
+   ],
+   "check": [
+    "python3",
+    "-B",
+    "utils/tools/herdr_app_setup.py",
+    "--check"
+   ],
+   "apply": [
+    "python3",
+    "-B",
+    "utils/tools/herdr_app_setup.py"
+   ],
+   "activate": {
+    "kind": "none",
+    "safe": true
+   },
+   "risk": "safe"
+  },
+  {
    "id": "rex",
    "title": "Rex frontend (opt-in: dt setup --rex)",
    "platforms": [
