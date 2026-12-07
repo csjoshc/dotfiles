@@ -71,6 +71,15 @@ TAKEN = "taken"
 DRIVER = run_record.DRIVER  # what drives the task when the board does not
 TODO_DRIVE = run_record.TODO_DRIVE
 BEHIND = "av_behind"  # the number of the pull request that moved main
+# What a task behind its base is told. The number and the base are gh's answer, never a task's words.
+UPDATE_TEXT = (
+    "Main moved: pull request #{number} merged into {base}. Bring your branch up to date: git fetch origin, "
+    "then git merge origin/{base} (no rebase, no force push). Rerun your tests, and push if your branch has a "
+    "pull request. If a conflict needs a decision you cannot make, stop and ask the user."
+)
+# The base is part of a git command the agent is told to run: words of letters, digits, dots, dashes and
+# underscores joined by slashes, and nothing a shell or a reader could take for more than a name.
+_BASE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*")
 CLEANUP = "av_cleanup"  # how the task ended, one of CLEANUPS
 CLEANUPS = ("merge", "cancel")
 # What a restarted server must still know about a task's agent: when its conversation was handed to a
@@ -146,6 +155,12 @@ def _cut(printed: str) -> str:
 def is_bead(text: object) -> bool:
     """Whether `text` is, whole, a bead id as bd prints one."""
     return isinstance(text, str) and _BEAD.fullmatch(text) is not None
+
+
+def is_plain_branch(name: str) -> bool:
+    """A base branch's name as a merge's message may carry it: the name's characters, and no longer than a
+    name is - 255 characters; gh's answer reaches an agent's instructions as words, never a page of them."""
+    return bool(_BASE.fullmatch(name)) and len(name) <= 255
 
 
 # The record, in the bead's metadata.

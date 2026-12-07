@@ -491,14 +491,56 @@ def mark_unread(root: Path, copy: Path) -> None:
         set_back([copy / name for name in committed(root)], still=SETTLE / 2.5 or 0.15)
 
 
+class Head(NamedTuple):
+    """The commit a copy was taken from: its second, and each file's mode and content id there."""
+
+    taken: int
+    blobs: dict[str, str]
+
+
+def copy_written(root: Path, copy: Path, name: str, stamp: os.stat_result, head: Head) -> bool:
+    """Whether the test wrote this copy file: its mtime left the commit's second, or, in that second,
+    its content or mode is no longer the commit's."""
+    if int(stamp.st_mtime) != head.taken:
+        return True
+    entry = head.blobs.get(name)
+    if entry is None:
+        return False
+    mode, blob = entry.split(":", 1)
+    path = copy / name
+    if os.path.islink(path) or mode == "120000":
+        try:
+            target = subprocess.run(["git", "-C", str(root), "show", f"HEAD:{name}"],
+                                    capture_output=True, check=True).stdout.decode()
+            return os.readlink(path) != target
+        except (OSError, subprocess.CalledProcessError, UnicodeDecodeError):
+            return True
+    if not path.is_file() or bool(stamp.st_mode & 0o100) != (mode == "100755"):
+        return True
+    digest = hashlib.sha1(usedforsecurity=False)
+    digest.update(b"blob %d\0" % stamp.st_size)
+    try:
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1 << 20), b""):
+                digest.update(chunk)
+    except OSError:
+        return True
+    return digest.hexdigest() != blob
+
+
 def report_reads(root: Path, copy: Path) -> None:
     """Tell test-impact what was read in the copy since it was made or marked; call it before the copy goes."""
     if in_unit(root):
         # A file the test wrote in the copy counts too: what it holds now came from the checkout's file. Every
-        # other file still has the time of the commit it was taken from.
+        # other file still has the time of the commit it was taken from. In that commit's own second the
+        # mtime cannot tell a written file from an untouched one, so there the content decides.
         taken = int(git(root, "show", "-s", "--format=%ct", "HEAD"))
-        read = [name for name in committed(root) if was_read(copy / name) or (
-            not name.endswith("/") and os.path.lexists(copy / name) and os.lstat(copy / name).st_mtime_ns != taken * 10**9)]
+        names = committed(root)
+        # Snapshot first: comparing contents below reads copy files, which would move their access times.
+        stamps = {name: os.lstat(copy / name) for name in names if os.path.lexists(copy / name)}
+        head = Head(taken, blobs(root, "HEAD"))
+        read = [name for name in names if name in stamps and (stamps[name].st_atime > OLD + 1
+                or (not name.endswith("/") and copy_written(root, copy, name, stamps[name], head)))]
         with open(os.environ["TEST_IMPACT_READS"], "a") as out:
             out.write("".join(f"{name}\n" for name in read))
 

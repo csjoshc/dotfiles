@@ -464,6 +464,13 @@ def cuts(links: Graph, nodes: list[str]) -> dict[tuple[str, str], int]:
     return {(a, b): total - ccd({**links, a: links[a] - {b}}, nodes) for a in links for b in links[a]}
 
 
+def print_cuts(drops: Mapping[tuple[str, str], int], weight: Mapping[tuple[str, str], int]) -> None:
+    """The ten links whose cutting alone lowers CCD most, with the reads behind each, drop first."""
+    print("CCD drop from cutting one link (drop, link, reads behind it):")
+    for a, b in sorted(drops, key=lambda link: (-drops[link], weight[link], link))[:10]:
+        print(f"  {drops[(a, b)]:3d}  {a} -> {b}  ({weight[(a, b)]})")
+
+
 def way_out(ring: list[str], weight: Mapping[tuple[str, str], int]) -> tuple[list[str], list[tuple[str, str]]]:
     """The cheapest way out of a cycle: an order of its folders, top first, and the links that point up it,
     picked so that the fewest reads stand behind those links. Exact, over every subset of the cycle, so
@@ -782,6 +789,8 @@ def main(argv: list[str]) -> int:
         wide = sorted((src for src in files if len(files[src]) > 3), key=lambda src: (-len(files[src]), src))
         if wide:
             print("reads more than three: " + ", ".join(f"{src} {len(files[src])}" for src in wide))
+        weight = {(a, b): 1 for a, links in files.items() for b in links}
+        print_cuts(cuts(files, sorted(files)), weight)
         return 0
     found = crossings(repo)
     if argv:
@@ -803,10 +812,7 @@ def main(argv: list[str]) -> int:
     pairs = sorted(f"{a}-{b}" for a, b in weight if a < b and (b, a) in weight)
     print(f"two-way pairs {len(pairs)}: {' '.join(pairs)}")
     print("children: " + ", ".join(f"{a} {len(links[a])}" for a in sorted(links, key=lambda a: (-len(links[a]), a))))
-    print("CCD drop from cutting one link (drop, link, reads behind it):")
-    drops = cuts(links, nodes)
-    for a, b in sorted(drops, key=lambda link: (-drops[link], weight[link], link))[:10]:
-        print(f"  {drops[(a, b)]:3d}  {a} -> {b}  ({weight[(a, b)]})")
+    print_cuts(cuts(links, nodes), weight)
     return 0
 
 

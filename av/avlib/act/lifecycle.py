@@ -6,12 +6,13 @@ last sent is sent.py's. `_now` is read here by that name, so a test replaces it 
 step's `press` argument hides the module of that name inside the step: `_fresh_brief`, which takes
 none, is the one that reads `press.call`. A status change tells its listeners (hooks.py). A /todo plan's
 epic is handed to plans.py where it differs from a task: the worktree its Start works in and its brief. A
-task a merge left behind main (behind.py) is told so with what its agent is continued with
-(`continue_session`). Of the act modules it imports behind, press, hooks, plans, sent and teardown.
+task a merge left behind main is told so with what its agent is continued with
+(`continue_session`, `owed`). Of the act modules it imports hooks, plans, press, sent and teardown.
 """
 
 from __future__ import annotations
 
+import re
 import subprocess
 import threading
 from collections.abc import Callable
@@ -20,8 +21,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, board, procs, registry, runs
-from avlib.act import behind, hooks, plans, press, sent, teardown
+from avlib import acp, board, procs, pulls, registry, runs
+from avlib.act import hooks, plans, press, sent, teardown
 from avlib.act.press import (
     MISMATCH,
     TIMEOUT,
@@ -144,7 +145,7 @@ def _brief(project: Path, issue: dict, run: runs.Run) -> str:
 
 def _fresh_brief(project: Path, issue: dict, run: runs.Run, update: str = "") -> str:
     """The brief of a fresh agent on a task whose conversation is gone: the brief, then the task's notes
-    and what its branch changed against its base, and `update`, what a task behind main is owed (behind.owed)."""
+    and what its branch changed against its base, and `update`, what a task behind main is owed (`owed` below)."""
     out = [_brief(project, issue, run).rstrip(), "", "An agent worked on this task before you; its conversation could not be continued."]
     if issue.get("notes"):
         out += ["", "The task's notes:", issue["notes"]]
@@ -313,14 +314,46 @@ def _launch(launch: _Launch) -> Answer:
     return Answer(True, f"{run.harness} is working on {bead} in {run.worktree}, on the branch {run.branch}.")
 
 
+# A pull request's number as a mark holds one: gh is asked about nothing else a bead could hold there.
+_NUMBER = re.compile(r"[1-9][0-9]{0,8}")
+
+
+def owed(project: Path, issue: dict) -> tuple[str, str]:
+    """`(update, said)` for a task marked behind (`runs.BEHIND`) that is continued: `runs.UPDATE_TEXT` for the
+    pull request its mark names, and "" to say. "" each for a task with no mark, a mark that is no number,
+    and a pull request gh does not show merged into the branch the task was cut from: such a mark is not
+    sent, and stays. When gh gives no answer at all the mark stays too, and `said` is the sentence for the
+    continuer's answer - the update could not be read and is told at the next Resume - which the log is
+    told once here."""
+    mark, run = runs.marks(issue).get(runs.BEHIND, ""), runs.read(issue)
+    if run is None or not _NUMBER.fullmatch(mark):
+        return "", ""
+    pull = pulls.one(project, int(mark))
+    if pull is None:
+        print(f"av: {issue['id']}: its update could not be read: it stays marked Behind main "
+              "and is told at the next Resume", flush=True)
+        return "", " The update it is owed could not be read; it is told at the next Resume."
+    if pull["state"] == "merged" and runs.is_plain_branch(pull["base"]) and pull["base"] == run.base:
+        return runs.UPDATE_TEXT.format(number=pull["number"], base=pull["base"]), ""
+    return "", ""
+
+
+def after(text: str, update: str) -> str:
+    """`text` with `update` (`owed`) after it, or `update` alone. `text` as it is when nothing is owed, or
+    it carries `update` already: a kept text that Try again sends again."""
+    if not update or update in text:
+        return text
+    return f"{text}\n\n{update}" if text else update
+
+
 def continue_session(project: Path, issue: dict, run: runs.Run, text: str, changed: Callable[[Path], None]) -> Answer:
     """Continue the task's session in its own harness with `text`; when the conversation is gone, a
     fresh agent briefed from the task's notes and its changes. While a process outside this server
     works in the worktree, or the resume is refused and the conversation kept, nothing new starts.
     The worktree is brought back first when it is gone. A task a merge left behind main is sent what
-    it is owed (behind.owed) after `text`, or alone when there is none, and in a fresh agent's brief;
+    it is owed (`owed`) after `text`, or alone when there is none, and in a fresh agent's brief;
     once its session is back the mark goes (`_caught_up`), so it is told once. When the update could
-    not be read, behind.owed's second part is the sentence this answer joins."""
+    not be read, `owed`'s second part is the sentence this answer joins."""
     bead = issue["id"]
     row, why = harness_row(run.harness or board.harness(issue))
     if row is None:
@@ -336,8 +369,8 @@ def continue_session(project: Path, issue: dict, run: runs.Run, text: str, chang
         return Answer(False, f"{restored}Nothing resumed: {users}.")
     if users:
         return Answer(False, f"{restored}Nothing resumed: {teardown.still(users, run.worktree)}: quit it there, then Resume.")
-    update, unread = behind.owed(project, issue)
-    text = behind.after(text, update)
+    update, unread = owed(project, issue)
+    text = after(text, update)
     said = "the task has no session yet"
     if run.session:
         sent.keep(project, bead, text)
@@ -364,7 +397,7 @@ def continue_session(project: Path, issue: dict, run: runs.Run, text: str, chang
 
 
 def _caught_up(project: Path, bead: str, update: str, back: object, refused: acp.Refusal | None) -> acp.Refusal | None:
-    """A task that was behind main was sent `update` (behind.owed), and its agent is `back`: its session, or
+    """A task that was behind main was sent `update` (`owed`), and its agent is `back`: its session, or
     a fresh start that took. Unless `_bound` `refused` the session, the mark goes (runs.BEHIND), so the chip
     says so no longer and nothing sends the text again. Answers `refused`, for the resume that asked."""
     if update and back and not refused and (kept := runs.forget(project, bead, [runs.BEHIND])):

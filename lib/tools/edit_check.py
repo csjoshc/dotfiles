@@ -19,9 +19,14 @@ rules, skipping files that match its `exclude` globs.
 Coupling: with `coupling = true` in that table, an edit that adds a link between top-level folders, or a
 loop between files inside one, is reported too, whatever the file's language (coupling.py beside this file
 says what counts).
-CLI mode (any argument): only the ratchet, on the changed lines of the given files, as plain
-`path:line: code message` lines, exit 1 on any. `--staged` lints the index against HEAD (pre-commit);
-otherwise the working tree is diffed against `--base` (default HEAD).
+Scan: a changed line holding a bare whole-tree scan is reported too, and refused in CLI and staged mode: a
+subprocess git ls-files/status with no pathspec, an os.walk, rglob or recursive `**` glob call, or the shell
+form of the git pair. A scan-ok: <reason> comment on the line exempts it, for a deliberate whole-tree scan.
+CLI mode (any argument): only the ratchet and the scan check, on the changed lines of the given files, as plain
+`path:line: code message` lines, exit 1 on any. `--staged` lints the index against HEAD (pre-commit),
+reads the ratchet table from the index and refuses when a ruff config differs between the index and
+the working tree, and fails closed when ruff is missing but a ratchet run is required; hook mode and `--base` report
+nothing without ruff, as before. Otherwise the working tree is diffed against `--base` (default HEAD).
 """
 from __future__ import annotations
 
@@ -32,6 +37,7 @@ import io
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tokenize
@@ -173,6 +179,12 @@ def staged_source(root: Path, rel: Path) -> tuple[str, set[int]] | None:
     return show.stdout, changed
 
 
+def _index_text(root: Path, path: str) -> str | None:
+    """The staged text of path, None when the index does not hold it."""
+    proc = _git(root, "show", f":{path}")
+    return proc.stdout if proc is not None and proc.returncode == 0 else None
+
+
 def run_tool(cmd: list[str], root: Path, ok: tuple[int, ...],
              stdin: str | None = None) -> subprocess.CompletedProcess[str] | None:
     """The tool's result, None when it is not installed, ToolFailed on a crash or timeout."""
@@ -217,12 +229,18 @@ def has_config(root: Path, rel: Path, tool: str, files: tuple[str, ...], setup_c
     return False
 
 
-def _ruff(args: list[str], root: Path, rel: Path, source: str | None = None) -> list[Finding]:
-    """ruff check's findings for rel; source, when given, is linted in place of the file on disk."""
+def _ruff(args: list[str], root: Path, rel: Path, source: str | None = None,
+          require_ruff: bool = False) -> list[Finding]:
+    """ruff check's findings for rel; source, when given, is linted in place of the file on disk.
+
+    require_ruff turns a missing ruff into a failure instead of no findings (the staged ratchet).
+    """
     cmd = ["ruff", "check", "--output-format", "json", "--no-fix", "--force-exclude", *args]
     cmd += [rel.as_posix()] if source is None else ["--stdin-filename", rel.as_posix(), "-"]
     proc = run_tool(cmd, root, ok=(0, 1), stdin=source)
     if proc is None:
+        if require_ruff:
+            raise ToolFailed("edit-check: ruff is missing; the staged ratchet cannot run without it")
         return []
     try:
         return [Finding(rel.as_posix(), int(item["location"]["row"]), str(item.get("code") or ""),
@@ -240,12 +258,49 @@ def ruff_findings(root: Path, rel: Path) -> list[Finding]:
     return _ruff(args, root, rel)
 
 
-def ratchet_rules(root: Path, rel: Path) -> list[str]:
-    """[tool.edit_check] ruff-select from the root pyproject; [] without the table or when exclude matches rel."""
+def _staged_config_drift(root: Path, rel: Path) -> None:
+    """Refuse when a ruff config the staged run would discover differs from the index.
+
+    Ruff reads its config from disk, so an unstaged edit there (dropping a rule from
+    ruff-select, say) must not change what the staged lint enforces. The root configs
+    are always compared; a nested one only when the working tree has such a file.
+    """
+    folders = [root]
+    folder = root
+    for part in rel.parent.parts:
+        folder /= part
+        folders.append(folder)
+    for folder in folders:
+        for name in ("pyproject.toml", "ruff.toml", ".ruff.toml"):
+            config = folder / name
+            if folder != root and not config.is_file():
+                continue
+            relname = config.relative_to(root).as_posix()
+            try:
+                worktree_text: str | None = config.read_text()
+            except (OSError, UnicodeDecodeError):
+                worktree_text = None
+            if _index_text(root, relname) != worktree_text:
+                raise ToolFailed(f"edit-check: {relname} differs between the index and the working tree; "
+                                 "stage it or restore it so the staged ratchet reads the committed config")
+
+
+def ratchet_rules(root: Path, rel: Path, staged: bool = False) -> list[str]:
+    """[tool.edit_check] ruff-select from the root pyproject; [] without the table or when exclude matches rel.
+
+    Staged mode reads the pyproject from the index, not the working tree, so an
+    unstaged config edit cannot weaken the rules a staged lint runs under.
+    """
     try:
-        table = tomllib.loads((root / "pyproject.toml").read_text()).get("tool", {}).get("edit_check")
+        text = _index_text(root, "pyproject.toml") if staged else (root / "pyproject.toml").read_text()
     except OSError:
         return []
+    except UnicodeDecodeError as exc:
+        raise ToolFailed(f"edit-check: pyproject.toml does not parse ({exc})") from None
+    if text is None:
+        return []
+    try:
+        table = tomllib.loads(text).get("tool", {}).get("edit_check")
     except ValueError as exc:  # read as no table, a pyproject that does not parse would turn the ratchet off
         raise ToolFailed(f"edit-check: pyproject.toml does not parse ({exc})") from None
     if table is None:
@@ -263,13 +318,16 @@ def ratchet_rules(root: Path, rel: Path) -> list[str]:
     return select
 
 
-def ratchet_findings(root: Path, rel: Path, source: str | None = None) -> list[Finding]:
+def ratchet_findings(root: Path, rel: Path, source: str | None = None,
+                     require_ruff: bool = False, staged: bool = False) -> list[Finding]:
     """Findings for the repo's ratchet rules only; source as in _ruff."""
-    rules = ratchet_rules(root, rel)
+    rules = ratchet_rules(root, rel, staged=staged)
     if not rules:
         return []
+    if staged:
+        _staged_config_drift(root, rel)
     # --extend-select, not --select: under --select, RUF100 flags every noqa for a base rule as non-enabled.
-    found = _ruff(["--extend-select", ",".join(rules)], root, rel, source)
+    found = _ruff(["--extend-select", ",".join(rules)], root, rel, source, require_ruff=require_ruff)
     return [f for f in found if f.code.startswith(tuple(rules))]
 
 
@@ -333,9 +391,12 @@ def selene_findings(root: Path, rel: Path) -> list[Finding]:
 
 PROCESS_CALLS = {
     "subprocess.run", "subprocess.Popen", "subprocess.call", "subprocess.check_call",
-    "subprocess.check_output", "os.system", "asyncio.create_subprocess_exec",
+    "subprocess.check_output", "os.system", "os.popen", "asyncio.create_subprocess_exec",
     "asyncio.create_subprocess_shell",
 }
+SUBPROCESS_ATTRS = {"run", "Popen", "call", "check_call", "check_output"}
+OS_PROCESS_ATTRS = {"system", "popen"}
+ASYNCIO_ATTRS = {"create_subprocess_exec", "create_subprocess_shell"}
 PROCESS_TIERS = {"pytest.mark.slow", "pytest.mark.timing", "pytest.mark.e2e"}
 BOUNDARY_REASON = re.compile(r"# boundary reason:\s*\S")
 
@@ -384,12 +445,379 @@ def edited_process_findings(root: Path, rel: Path) -> list[Finding]:
     return process_findings(rel, (root / rel).read_text(encoding="utf-8")) if pytest_file(rel) else []
 
 
+SCAN_OK = re.compile(r"scan-ok:\s*\S")
+QUOTED_SPAN = re.compile(r"'[^']*'|\"[^\"]*\"")
+SHELL_OPERATORS = {"&&", "||", ";", "|", ">", ">>", "<", "2>", "2>>", "&", "#", "(", ")"}
+GIT_SCAN_SUBCOMMANDS = {"ls-files", "status"}
+GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
+
+
+def _dotted_name(func: ast.expr) -> str:
+    parts: list[str] = []
+    node: ast.expr = func
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if isinstance(node, ast.Name):
+        parts.append(node.id)
+        return ".".join(reversed(parts))
+    return ""
+
+
+def _split_tokens(text: str) -> list[str | None] | None:
+    try:
+        return list(shlex.split(text))
+    except ValueError:
+        return None
+
+
+def _literal_argv(node: ast.expr) -> list[str | None] | None:
+    """The statically known argv tokens of node, None elements for unknown ones; None when unknowable."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return _split_tokens(node.value)  # a shell-form call (os.system and kin) carries one string
+    if isinstance(node, (ast.List, ast.Tuple)):
+        tokens: list[str | None] = []
+        for elt in node.elts:
+            if isinstance(elt, ast.Constant) and isinstance(elt.value, str):
+                tokens.append(elt.value)
+                continue
+            nested = _literal_argv(elt) if isinstance(elt, ast.Call) else None
+            tokens += nested if nested is not None else [None]
+        return tokens
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "split" \
+            and isinstance(node.func.value, ast.Constant) and isinstance(node.func.value.value, str):
+        text = node.func.value.value
+        split: list[str | None] = []
+        if not node.args:
+            split += text.split()
+        elif len(node.args) == 1 and isinstance(node.args[0], ast.Constant) \
+                and isinstance(node.args[0].value, str):
+            split += text.split(node.args[0].value)
+        else:
+            return None
+        return split
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left, right = _literal_argv(node.left), _literal_argv(node.right)
+        return left + right if left is not None and right is not None else None
+    return None
+
+
+ENV_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+
+
+def _substitution_rest(candidate: str) -> str | None:
+    """What follows a '$(' or '`' opener in candidate, None when it is not a bare opener.
+
+    A token holding a space or a closing paren is a whole argv element (echo's
+    argument), not the opener a shell string was split at.
+    """
+    if candidate.startswith("$("):
+        rest = candidate[2:]
+    elif candidate.startswith("`"):
+        rest = candidate[1:]
+    else:
+        return None
+    return None if ")" in rest or any(ch.isspace() for ch in rest) else rest
+
+
+def _is_env_prefix(tok: str, after_env: bool) -> bool:
+    """An env option or assignment between `env` and the command it runs."""
+    return after_env and (tok.startswith("-") or ENV_ASSIGNMENT.match(tok) is not None)
+
+
+def _prefix_after_env(tok: str, name: str, after_env: bool) -> bool | None:
+    """The after-env state when tok is consumed as a command prefix, else None (it is the command)."""
+    if _is_env_prefix(tok, after_env):
+        return True
+    if name in ("env", "command"):
+        return True
+    if ENV_ASSIGNMENT.match(tok):
+        return after_env
+    return None
+
+
+def _command_git_index(tokens: list[str | None]) -> int | None:
+    """Index of the first git token in command position, or None.
+
+    Command position is the start of the argv, after a shell operator or a command
+    substitution, or after an env assignment / env / command prefix at the start of
+    a command. A git token anywhere else is an argument (echo git status), not the
+    command. An unknown token spends the command position, so an unknowable argv
+    is never refused for a later token.
+    """
+    at_command = True
+    after_env = False
+    for index, tok in enumerate(tokens):
+        if tok is None:
+            at_command = False
+            after_env = False
+            continue
+        candidate = tok.strip("'\"")
+        if (rest := _substitution_rest(candidate)) is not None:
+            at_command = True
+            after_env = False
+            if Path(rest.strip("'\"")).name == "git":
+                return index
+            continue
+        if tok in SHELL_OPERATORS:
+            at_command = True
+            after_env = False
+            continue
+        if not at_command:
+            if tok.endswith(";"):
+                at_command = True
+            continue
+        name = Path(candidate).name
+        if name == "git":
+            return index
+        prefix = _prefix_after_env(tok, name, after_env)
+        if prefix is not None:
+            after_env = prefix
+            continue
+        at_command = tok.endswith(";")
+    return None
+
+
+def _bare_git_subcommand(tokens: list[str | None]) -> str | None:
+    """The ls-files/status subcommand in tokens when no pathspec follows it, else None.
+
+    Only a git token in command position counts (see _command_git_index).
+    A pathspec is a non-option argument after the subcommand, or any argument after a `--` separator.
+    An unknown token counts as a possible pathspec, so an unknowable argv is never refused.
+    """
+    index = _command_git_index(tokens)
+    if index is None:
+        return None
+    subcommand, rest = _git_scan_rest(tokens, index + 1)
+    if subcommand is None or _has_pathspec(_scoped_tokens(rest)):
+        return None
+    return subcommand
+
+
+def _git_scan_rest(tokens: list[str | None], start: int) -> tuple[str | None, list[str | None]]:
+    """The scan subcommand at or after start and what follows it; (None, []) for any other subcommand."""
+    i = start
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok is None:
+            return None, []
+        cleaned = tok.rstrip(");")
+        if cleaned in GIT_SCAN_SUBCOMMANDS:
+            return cleaned, tokens[i + 1:]
+        if cleaned in GIT_VALUE_OPTIONS:
+            i += 2
+            continue
+        if tok.startswith("-"):
+            i += 1
+            continue
+        return None, []  # some other subcommand; this check only names the two scan forms
+    return None, []
+
+
+def _scoped_tokens(rest: list[str | None]) -> list[str | None]:
+    """Tokens after the subcommand, cut at the first shell operator (a string argv may carry one)."""
+    scoped: list[str | None] = []
+    for tok in rest:
+        if tok in SHELL_OPERATORS:
+            break
+        scoped.append(tok)
+    return scoped
+
+
+def _has_pathspec(scoped: list[str | None]) -> bool:
+    if "--" in scoped:
+        return any(tok is not None for tok in scoped[scoped.index("--") + 1:])
+    return any(tok is None or not tok.startswith("-") for tok in scoped)
+
+
+def _scan_aliases(tree: ast.Module) -> tuple[set[str], set[str], set[str], set[str], set[str], set[str], set[str]]:
+    """Local names bound to os.walk, glob functions, the os/subprocess/asyncio modules, and process callables.
+
+    The last two sets are bare names from from-imports: every process callable, and the
+    subset bound to asyncio.create_subprocess_exec, whose argv is its varargs.
+    """
+    walk_names: set[str] = set()
+    glob_names: set[str] = set()
+    os_names: set[str] = set()
+    subprocess_names: set[str] = set()
+    asyncio_names: set[str] = set()
+    process_names: set[str] = set()
+    exec_names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "os":
+            walk_names |= {alias.asname or alias.name for alias in node.names if alias.name == "walk"}
+            process_names |= {alias.asname or alias.name for alias in node.names if alias.name in OS_PROCESS_ATTRS}
+        elif isinstance(node, ast.ImportFrom) and node.module == "glob":
+            glob_names |= {alias.asname or alias.name for alias in node.names
+                           if alias.name in ("glob", "iglob")}
+        elif isinstance(node, ast.ImportFrom) and node.module == "subprocess":
+            process_names |= {alias.asname or alias.name for alias in node.names if alias.name in SUBPROCESS_ATTRS}
+        elif isinstance(node, ast.ImportFrom) and node.module == "asyncio":
+            process_names |= {alias.asname or alias.name for alias in node.names if alias.name in ASYNCIO_ATTRS}
+            exec_names |= {alias.asname or alias.name for alias in node.names
+                           if alias.name == "create_subprocess_exec"}
+        elif isinstance(node, ast.Import):
+            os_names |= {alias.asname or alias.name for alias in node.names if alias.name == "os"}
+            subprocess_names |= {alias.asname or alias.name for alias in node.names if alias.name == "subprocess"}
+            asyncio_names |= {alias.asname or alias.name for alias in node.names if alias.name == "asyncio"}
+    return walk_names, glob_names, os_names, subprocess_names, asyncio_names, process_names, exec_names
+
+
+def _is_process_call(func: ast.expr, subprocess_names: set[str], os_names: set[str],
+                     asyncio_names: set[str], process_names: set[str]) -> bool:
+    """A process launch by literal dotted name, a module alias, or a from-imported callable."""
+    if _dotted_name(func) in PROCESS_CALLS:
+        return True
+    if isinstance(func, ast.Name):
+        return func.id in process_names
+    if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+        if func.value.id in subprocess_names:
+            return func.attr in SUBPROCESS_ATTRS
+        if func.value.id in os_names:
+            return func.attr in OS_PROCESS_ATTRS
+        if func.value.id in asyncio_names:
+            return func.attr in ASYNCIO_ATTRS
+    return False
+
+
+def _is_exec_call(func: ast.expr, asyncio_names: set[str], exec_names: set[str]) -> bool:
+    """create_subprocess_exec by any of its spellings; its argv arrives as varargs."""
+    if _dotted_name(func) == "asyncio.create_subprocess_exec":
+        return True
+    if isinstance(func, ast.Name):
+        return func.id in exec_names
+    return isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) \
+        and func.value.id in asyncio_names and func.attr == "create_subprocess_exec"
+
+
+def _vararg_tokens(node: ast.Call) -> list[str | None]:
+    """The statically known tokens of an exec call's varargs; None for an unknown argument."""
+    tokens: list[str | None] = []
+    for arg in node.args:
+        literal = _literal_argv(arg)
+        if literal is None:
+            tokens.append(None)
+        else:
+            tokens += literal
+    return tokens
+
+
+def _process_scan_message(node: ast.Call, is_exec: bool) -> str | None:
+    """The bare-git message for a process call, or None when its argv is no bare scan."""
+    tokens: list[str | None] | None
+    if is_exec:
+        # create_subprocess_exec takes the argv as varargs, not one list.
+        tokens = _vararg_tokens(node)
+    else:
+        argv_node = node.args[0] if node.args else next(
+            (kw.value for kw in node.keywords if kw.arg in ("args", "command")), None)
+        tokens = _literal_argv(argv_node) if argv_node is not None else None
+    subcommand = _bare_git_subcommand(tokens) if tokens is not None else None
+    if subcommand is None:
+        return None
+    return (f"bare `git {subcommand}` with no pathspec scans the whole tree; add a pathspec, "
+            "or add a scan-ok: <reason> comment for a deliberate whole-tree scan")
+
+
+def _python_scan_findings(rel: Path, source: str, tree: ast.Module) -> list[Finding]:
+    try:
+        explained = {
+            token.start[0] for token in tokenize.generate_tokens(io.StringIO(source).readline)
+            if token.type == tokenize.COMMENT and SCAN_OK.search(token.string)
+        }
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        explained = set()
+    walk_names, glob_names, os_names, subprocess_names, asyncio_names, process_names, exec_names = \
+        _scan_aliases(tree)
+    found: list[Finding] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) \
+                or not explained.isdisjoint(range(node.lineno, (node.end_lineno or node.lineno) + 1)):
+            continue
+        func = node.func
+        attr = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+        is_walk = (isinstance(func, ast.Name) and func.id in walk_names) \
+            or _dotted_name(func) in {f"{name}.walk" for name in os_names}
+        # Any receiver: a variable holding a Path is the common spelling, and a '**'
+        # pattern on some other object's glob method still scans recursively.
+        is_glob = (isinstance(func, ast.Name) and func.id in glob_names) \
+            or (isinstance(func, ast.Attribute) and attr in ("glob", "iglob"))
+        is_process = _is_process_call(func, subprocess_names, os_names, asyncio_names, process_names)
+        is_exec = _is_exec_call(func, asyncio_names, exec_names)
+        message: str | None = None
+        if is_walk:
+            message = ("whole-tree `os.walk` scan; narrow the walk to the subtree you need, "
+                       "or add a scan-ok: <reason> comment for a deliberate whole-tree scan")
+        elif attr == "rglob":
+            message = ("whole-tree `rglob` scan; narrow the walk to the subtree you need, "
+                       "or add a scan-ok: <reason> comment for a deliberate whole-tree scan")
+        elif is_glob and any(isinstance(arg, ast.Constant) and isinstance(arg.value, str) and "**" in arg.value
+                             for arg in [*node.args, *(kw.value for kw in node.keywords)]):
+            message = ("recursive `**` glob scan; narrow the glob to the subtree you need, "
+                       "or add a scan-ok: <reason> comment for a deliberate whole-tree scan")
+        elif is_process:
+            message = _process_scan_message(node, is_exec)
+        if message is not None:
+            found.append(Finding(rel.as_posix(), node.lineno, "SCAN", message))
+    return sorted(found, key=lambda finding: finding.line)
+
+
+def _shell_scan_findings(rel: Path, source: str) -> list[Finding]:
+    found: list[Finding] = []
+    for lineno, line in enumerate(source.splitlines(), 1):
+        stripped = line.strip()
+        # Quoted spans are arguments, not comments: only an unquoted scan-ok explains the line.
+        if not stripped or stripped.startswith("#") or SCAN_OK.search(QUOTED_SPAN.sub("", line)):
+            continue
+        prepared = line.replace("$(", " $( ").replace("`", " ` ")
+        try:
+            raw = shlex.split(prepared, comments=True)
+        except ValueError:
+            raw = prepared.split()
+        # Keep a trailing ';' (or a lone one) as its own token: stripping it everywhere
+        # would hide the command that follows it, which is in command position.
+        tokens: list[str | None] = []
+        for tok in raw:
+            core = tok.rstrip(");")
+            if core.endswith(("&&", "||")):
+                tokens += [piece for piece in (core[:-2], core[-2:]) if piece]
+                continue
+            if core:
+                tokens.append(core)
+            if ";" in tok[len(core):]:
+                tokens.append(";")
+        subcommand = _bare_git_subcommand(tokens)
+        if subcommand is not None:
+            found.append(Finding(rel.as_posix(), lineno, "SCAN",
+                                 f"bare `git {subcommand}` with no pathspec scans the whole tree; "
+                                 "add a pathspec, or add a scan-ok: <reason> comment "
+                                 "for a deliberate whole-tree scan"))
+    return found
+
+
+def scan_findings(rel: Path, source: str) -> list[Finding]:
+    """Flag bare whole-tree scans: Python by AST call, shell by line. Mirrors process_findings."""
+    if rel.suffix == ".py":
+        try:
+            tree = ast.parse(source)
+        except SyntaxError:
+            return []  # The Python syntax check owns parse errors.
+        return _python_scan_findings(rel, source, tree)
+    if rel.suffix in (".sh", ".bash", ""):
+        return _shell_scan_findings(rel, source)
+    return []
+
+
+def edited_scan_findings(root: Path, rel: Path) -> list[Finding]:
+    return scan_findings(rel, (root / rel).read_text(encoding="utf-8"))
+
+
 Checker = Callable[[Path, Path], list[Finding]]
 # One function per tool, keyed by extension, so a new language adds an entry, not a branch.
 CHECKERS: dict[str, tuple[Checker, ...]] = {
-    ".py": (ruff_findings, ratchet_findings, mypy_findings, edited_process_findings),
-    ".sh": (shellcheck_findings,),
-    ".bash": (shellcheck_findings,),
+    ".py": (ruff_findings, ratchet_findings, mypy_findings, edited_process_findings, edited_scan_findings),
+    ".sh": (shellcheck_findings, edited_scan_findings),
+    ".bash": (shellcheck_findings, edited_scan_findings),
     ".lua": (luac_findings, selene_findings),
 }
 
@@ -479,8 +907,11 @@ def report(paths: list[Path]) -> str:
 
 
 def ratchet_changes(path: Path, staged: bool, base: str) -> list[Finding]:
-    """Ratchet findings on the changed lines of one file: the index against HEAD, or the file against base."""
-    located = locate(path) if path.suffix == ".py" else None
+    """Ratchet and scan findings on the changed lines of one file: the index against HEAD, or the file against base.
+
+    The scan check runs outside the ratchet exclude, so test code is in scope for scans.
+    """
+    located = locate(path) if path.suffix in (".py", ".sh", ".bash") or not path.suffix else None
     if located is None:
         return []
     root, rel = located
@@ -490,9 +921,18 @@ def ratchet_changes(path: Path, staged: bool, base: str) -> list[Finding]:
         if staged_file is None:
             return []
         source, changed = staged_file
-        found = ratchet_findings(root, rel, source) + process_findings(rel, source)
+        first_line = source.splitlines()[0] if source.splitlines() else ""
+        scan_applies = rel.suffix in (".py", ".sh", ".bash") \
+            or bool(SHELL_SHEBANG.match(first_line))
+        found = scan_findings(rel, source) if scan_applies else []
+        if rel.suffix == ".py":
+            found = ratchet_findings(root, rel, source, require_ruff=True, staged=True) \
+                + process_findings(rel, source) + found
     else:
-        found = ratchet_findings(root, rel) + edited_process_findings(root, rel) if path.is_file() else []
+        found = edited_scan_findings(root, rel) \
+            if path.is_file() and (rel.suffix in (".py", ".sh", ".bash") or checkers_for(path)) else []
+        if rel.suffix == ".py" and path.is_file():
+            found = ratchet_findings(root, rel) + edited_process_findings(root, rel) + found
         if not found:
             return []
         # lines_changed reads a failed diff as "every line", so a mistyped ref would flag the whole file.

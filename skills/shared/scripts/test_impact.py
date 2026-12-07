@@ -594,9 +594,11 @@ TOOL = f"{sys.executable} -B {HERE / 'impact.py'}"
 
 
 def test_a_copy_of_the_checkout_is_no_read_and_what_is_read_in_the_copy_is(seeded, capsys):
+    # touch -r puts the append's mtime exactly on the commit second, as a one-second store would: the
+    # mtime alone then cannot tell the appended file from an untouched one.
     (seeded / "checks/copy.check").write_text(
         f'c=$(mktemp -d) && {TOOL} copy "$c/copy" && . "$c/copy/src/sum.sh" && [ "$(total 2 3)" = 5 ] && '
-        f'echo 2 >> "$c/copy/data/one.txt" && {TOOL} reads "$c/copy"\n'
+        f'echo 2 >> "$c/copy/data/one.txt" && touch -r "$c/copy/src/greet.sh" "$c/copy/data/one.txt" && {TOOL} reads "$c/copy"\n'
         's=$?; rm -rf "$c"; exit $s\n')
     assert ran(capsys)[0] == 0
     assert impact.main(["inputs", "checks/copy.check"]) == 0

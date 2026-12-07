@@ -71,7 +71,9 @@ select = ["E4", "E9", "F", "I", "B"]
 [tool.edit_check]
 # Ratchet: stricter rules only changed lines must pass (lib/tools/edit_check.py, per edit and at commit).
 # Annotations on new function signatures, modern syntax for target-version, and no stale noqa comments.
-ruff-select = ["ANN001", "ANN201", "ANN202", "UP", "RUF100"]
+# PLR0913 caps new signatures at ruff's default five arguments; test files inherit the exclude
+# below, so wide test helpers stay legal.
+ruff-select = ["ANN001", "ANN201", "ANN202", "PLR0913", "UP", "RUF100"]
 # Tests take fixtures and parametrized args whose annotations add noise, not safety.
 # *_live.py are the installed-agent tests run by tests/live.sh.
 exclude = ["**/test_*.py", "**/*_test.py", "**/*_live.py", "**/conftest.py"]
