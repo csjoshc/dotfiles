@@ -103,6 +103,14 @@ class Setup:
         scratch.write_text(text, encoding="utf-8")
         scratch.replace(target)
 
+    def appearance_word(self) -> str:
+        """The light or dark word the terminals share; dark when nothing wrote it yet."""
+        try:
+            word = appearance_file(self.env).read_text(encoding="utf-8").strip()
+        except FileNotFoundError:
+            return "dark"
+        return "light" if word == "light" else "dark"
+
     def settings(self) -> None:
         """Only the keys herdr-app/settings.json names, and the light or dark word the terminals share."""
         target = self.home / "settings.json"
@@ -112,11 +120,7 @@ class Setup:
             print(f"SKIP     {target} is not JSON; fix it and rerun")
             return
         wanted = json.loads((SOURCE / "settings.json").read_text(encoding="utf-8"))
-        try:
-            word = appearance_file(self.env).read_text(encoding="utf-8").strip()
-        except FileNotFoundError:
-            word = "dark"
-        wanted["appearance"] = "light" if word == "light" else "dark"
+        wanted["appearance"] = self.appearance_word()
         if all(now.get(key) == value for key, value in wanted.items()):
             print(f"ok       {target}")
             return
@@ -171,8 +175,17 @@ class Setup:
         except (OSError, ValueError):
             now = {}
         managed = json.loads((SOURCE / "settings.json").read_text(encoding="utf-8"))
+        managed["appearance"] = self.appearance_word()
         stale += [f"settings.json {key}" for key, value in managed.items() if now.get(key) != value]
-        if not (self.home / "layouts" / f"{LAYOUT}.json").is_file():
+        # Compare the layout to what run() would write, not just its existence: the app's shipped
+        # layout changes when it updates, and the personal one is then stale too.
+        shipped, target = self.home / "layouts" / f"{BASE}.json", self.home / "layouts" / f"{LAYOUT}.json"
+        try:
+            made = with_mod(json.loads(shipped.read_text(encoding="utf-8")))
+            expected: str | None = json.dumps(made, indent=2) + "\n"
+        except (OSError, ValueError):
+            expected = None
+        if expected is None or not target.is_file() or target.read_text(encoding="utf-8") != expected:
             stale.append(f"layouts/{LAYOUT}.json")
         for name in stale:
             print(f"DRIFT    {self.home}: {name} (run dt up, or utils/tools/herdr_app_setup.py)")

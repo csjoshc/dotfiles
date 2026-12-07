@@ -108,6 +108,7 @@ export default class Dotfiles extends View {
     const list = panes().filter((p) => p.tab === f?.tab);
     if (list.length < 2) return;
     const at = list.findIndex((p) => p.pane === f.pane);
+    if (at < 0) return;
     run("pane.focus", { pane: list[(at + step + list.length) % list.length].pane });
   }
 
@@ -131,7 +132,10 @@ export default class Dotfiles extends View {
 
   async follow() {
     if (!this.paths?.appearance) return;
-    const word = ((await readTextFile(this.paths.appearance)) ?? "").trim() === "light" ? "light" : "dark";
+    // A tick that rejects would repeat every 2 s; a file that went away follows nothing.
+    let text;
+    try { text = await readTextFile(this.paths.appearance); } catch { return; }
+    const word = (text ?? "").trim() === "light" ? "light" : "dark";
     if (word !== this.mode) await this.appearance(word);
   }
 
