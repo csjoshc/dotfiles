@@ -59,7 +59,7 @@ class ExampleToolTests(unittest.TestCase):
              'source "$1"; shift; example-tool "$@"; rc=$?; '
              '[[ $EXAMPLE_TOKEN == fake-inherited && -z ${UNRELATED_TOKEN+x} ]] || exit 99; '
              'exit "$rc"',
-             "example-test", str(REPO / "work_template/shell/example.zsh"),  # link-ok: the test verifies the template itself, so it must read it
+             "example-test", str(Path(__file__).resolve().parents[1] / "shell/example.zsh"),
              "two words", "", "*.txt", "$(echo not-executed)"],
             cwd=self.home, env=self.env, text=True, capture_output=True, timeout=15,
         )

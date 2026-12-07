@@ -40,6 +40,7 @@ repos:
           --lines-path 'tests/*_test.py' --lines-path 'tests/test_*.py'
           --lines-path 'tests/*/test_*.py'
           --lines-path 'harness/tests/*.py'
+          --lines-path 'work_template/tests/*.py'
         language: python
         types_or: [python, javascript, jsx]
         require_serial: true

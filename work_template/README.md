@@ -35,6 +35,7 @@ Every later `dt setup` re-installs the registered shared drop-ins and reports pr
 | `obsidian/<path>` | `<vault>/.obsidian/<path>` when a vault is seeded (BOM.md), over the base file | Obsidian overrides; the example makes obsidian-git commit without pushing |
 | `BOM.md` | read by an agent after the base `BOM.md` | the pack's own facts: extra tools, links, overlays, secret names |
 | `pack.sh` (optional) | run last, gets `--dry-run` | anything the layout cannot express |
+| `tests/example_tool_test.py` | stays in the pack repo, never linked | example test of the credential launcher in `shell/example.zsh`; replace or delete it with the other examples |
 
 `pack.sh` runs with `BOOTSTRAP_DIR`, `PACK_DIR`, `PACK_NAME` and `PACK_ORDER` set.
 

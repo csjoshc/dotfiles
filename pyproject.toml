@@ -14,7 +14,7 @@ dev = [
     {include-group = "av"},
 ]
 # The av server's one runtime dependency: a merge's passkey is checked with it (av/avlib/passkey.py).
-# av/runtime.py installs this group alone into av's own venv; dev includes it so the tests have it.
+# av/runtime.py installs this group alone into av's own venv; dev includes it so suites have it.
 av = ["cryptography>=46"]
 
 [tool.uv]
@@ -27,10 +27,10 @@ python-preference = "only-system"
 exclude-newer = "1 week"
 
 [tool.pytest.ini_options]
-# tests/ names files *_test.py; tests/terminal/unit and harness/tests use test_*.py.
+# tests/ names files *_test.py; tests/terminal/unit and harness/tests use test_*.py.  link-ok: the template's own test runs under the repo's pytest config
 # run.sh passes skills/ by path.
 python_files = ["*_test.py", "test_*.py"]
-testpaths = ["tests", "harness/tests"]
+testpaths = ["tests", "harness/tests", "work_template/tests"]
 # tests/ holds the suites' shared modules (shared_tree.py, repo_scan.py); without a tests/conftest.py to put
 # it on the path, pytest does, so each suite reads only its own fixtures.
 pythonpath = ["tests"]
@@ -86,7 +86,7 @@ explicit_package_bases = true
 # wezterm/herdr/config.py is imported as `config`; the root config/ folder must not shadow it.
 mypy_path = "wezterm/herdr:herdr:av"
 ignore_missing_imports = true
-files = ["av", "git", "harness", "herdr", "iterm2", "lib", "skills", "tests", "wezterm", "wsl", "windows", "utils/tools"]
+files = ["av", "git", "harness", "herdr", "iterm2", "lib", "skills", "tests", "wezterm", "wsl", "windows", "utils/tools", "work_template/tests"]
 # mypy skips unannotated bodies by default, which would leave most tests and scripts unchecked.
 check_untyped_defs = true
 
