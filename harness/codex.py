@@ -36,7 +36,11 @@ from harnesslib import (
 )
 
 SPEC = MANAGED["codex"]
-NOTIFY_CALLBACK = {"wsl": REPO / "wsl/codex_notify.py", "mac": REPO / "wezterm/codex_hook.py"}
+NOTIFY_CALLBACK = {"wsl": REPO / "herdr/codex_notify.py", "mac": REPO / "wezterm/codex_hook.py"}  # link-ok: the WSL notify callback lives in herdr beside program_clone_lease, which it imports
+# The wsl callback lived in wsl/ before the folder-cycle exit; installs that still name it
+# there hold a dead hook once the file moves, so merge_notify treats it as ours to replace.
+# Derived from the live path so the old location is spelled once, and only here.
+LEGACY_NOTIFY_CALLBACK = {"wsl": Path(str(NOTIFY_CALLBACK["wsl"]).replace("/herdr/", "/wsl/"))}
 
 
 def merge_gate(data: dict[str, Any]) -> str | None:
@@ -58,26 +62,37 @@ def merge_gate(data: dict[str, Any]) -> str | None:
                   replace_group(groups, guard, runs_guard)])
 
 
-def _callback_on_other_interpreter(entry: dict[str, Any], script: str) -> bool:
+def _callback_on_other_interpreter(entry: dict[str, Any], scripts: set[str], legacy: set[str]) -> bool:
     """An earlier apply wrote this callback on whatever `python3` meant then; the current form
-    pins the tooling interpreter, and the old entry would run the same hook a second time."""
+    pins the tooling interpreter, and the old entry would run the same hook a second time.
+    A legacy script path is ours on any interpreter: only an earlier apply of ours wrote a
+    command naming that repo file, pinned tooling interpreter included."""
     words = str(entry.get("command", "")).split()
-    return len(words) == 2 and words[1] == script and words[0].split("/")[-1] in ("python", "python3")
+    return (
+        len(words) == 2
+        and words[1] in scripts
+        and (words[1] in legacy or words[0].split("/")[-1] in ("python", "python3"))
+    )
 
 
 def merge_notify(data: dict[str, Any], profile: str) -> str | None:
     events: dict[str, int] = SPEC["notify_hooks"][profile]
     hook = python_command(str(NOTIFY_CALLBACK[profile]))
     script = str(NOTIFY_CALLBACK[profile])
+    legacy = {str(LEGACY_NOTIFY_CALLBACK[profile])} if profile in LEGACY_NOTIFY_CALLBACK else set()
+    scripts = {script} | legacy
     labels = []
     for event, timeout in events.items():
         groups = hook_groups(data, event)
-        if any(h.get("command") == hook for group in groups for h in group.get("hooks", [])):
-            continue
         stale = [group for group in groups
-                 if group.get("hooks") and all(_callback_on_other_interpreter(h, script) for h in group["hooks"])]
+                 if group.get("hooks") and all(h.get("command") != hook and _callback_on_other_interpreter(h, scripts, legacy)
+                                               for h in group["hooks"])]
         for group in stale:
             groups.remove(group)
+        if any(h.get("command") == hook for group in groups for h in group.get("hooks", [])):
+            if stale:
+                labels.append("DRIFT")
+            continue
         groups.append({"hooks": [{"type": "command", "command": hook, "timeout": timeout}]})
         labels.append("DRIFT" if stale else "MISSING")
     return worst(labels)

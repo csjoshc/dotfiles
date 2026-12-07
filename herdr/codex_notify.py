@@ -8,7 +8,7 @@ import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT.parent / "herdr"))
+sys.path.insert(0, str(ROOT))
 import procinfo  # noqa: E402 - isolated hook entry point
 from program_clone_lease import local_mode, process  # noqa: E402
 
