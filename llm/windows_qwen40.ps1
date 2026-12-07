@@ -14,7 +14,7 @@ $state = Join-Path $env:LOCALAPPDATA 'local-llm/qwen40/state'
 $pidFile = Join-Path $state 'server.pid'
 $configName = 'strata-qwen40.json'
 $config = Join-Path $root $configName
-$logFile = Join-Path $state 'server.log'
+$logFile = Join-Path $root 'strata-qwen40.log'
 $port = $pin.port
 $context = $pin.context
 $alias = $pin.alias
@@ -202,6 +202,7 @@ function Start-Runtime {
     if (-not (Test-Shards)) { throw 'Qwen4 shards missing; run qwen-40 pull.' }
     $python = Get-Python
     $server = Join-Path $runtime 'serve/server.py'
+    # PowerShell's redirected process pipes keep WSL interop open until the server exits; the engine writes $logFile.
     $proc = Start-Process -FilePath $python -ArgumentList @($server, '--engine', 'strata', '--config', $config,
         '--port', "$port", '--host', '127.0.0.1') -WorkingDirectory $root -PassThru -WindowStyle Hidden
     Set-Content -LiteralPath $pidFile -Value $proc.Id -NoNewline
