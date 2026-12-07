@@ -10,7 +10,10 @@ from avlib import deliver, pages, threads
 
 pytestmark = pytest.mark.pure
 
-SHELL = (Path(__file__).resolve().parents[2] / "av/client/shell.js").read_text()
+_CLIENT = Path(__file__).resolve().parents[2] / "av/client"
+# Every module the shell loads, not just its entry: a status literal that moves into shell/ is still
+# held to the server's vocabulary.
+SHELL = "\n".join(p.read_text() for p in [_CLIENT / "shell.js", *sorted((_CLIENT / "shell").glob("*.js"))])  # scan-ok: the shell's whole module set is what the contract holds
 OWN = {"open", "error"}  # the stream's own events, which no server names
 
 
