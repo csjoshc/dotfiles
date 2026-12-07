@@ -842,6 +842,9 @@ class _PasskeyWindow(BaseHTTPRequestHandler):
     page = b""
     answer: dict = {}
     port = 0
+    # Seconds one request may take: the accept timeout alone would let a silent client block
+    # handle_request past the TTL deadline.
+    timeout = 1
 
     def log_message(self, format: str, *args: object) -> None:
         pass  # one page and one answer: a browser's requests are not a person's to read
