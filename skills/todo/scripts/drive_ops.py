@@ -31,6 +31,7 @@ def owned_worktree(arg: str, cwd: Path) -> bool:
 GitToken = str | Callable[[str, Path], bool]
 GIT_SHAPES: tuple[tuple[GitToken, ...], ...] = (
     ("rev-parse", any_ref),
+    ("rev-parse", "--is-bare-repository"),
     ("rev-parse", "--verify", any_ref),
     ("rev-list", "--parents", any_ref),
     ("rev-list", "--count", any_ref),
@@ -102,6 +103,57 @@ def run(cwd: Path, *args: str, allowed: tuple[int, ...] = (0,), input: str | Non
     return result.stdout
 
 
+def _remote_ref_exists(primary: Path, branch: str) -> bool:
+    """Whether the remote-tracking ref is on disk, loose or packed. File reads only, so a
+    hand-built record or a repo that never fetched the branch costs no process."""
+    gitdir = primary / ".git"
+    if gitdir.is_file():
+        text = gitdir.read_text().strip()
+        gitdir = Path(text.removeprefix("gitdir:").strip())
+        if not gitdir.is_absolute():
+            gitdir = primary / gitdir
+    common = gitdir
+    commondir = gitdir / "commondir"
+    if commondir.is_file():
+        pointed = commondir.read_text().strip()
+        common = Path(pointed) if Path(pointed).is_absolute() else (gitdir / pointed).resolve()
+    ref = f"refs/remotes/origin/{branch}"
+    if (common / ref).exists():
+        return True
+    packed = common / "packed-refs"
+    return packed.is_file() and f" {ref}\n" in packed.read_text(errors="replace")
+
+
+def _commit_tip(primary: Path, ref: str) -> str:
+    """A ref's commit in the primary, or "" when Git cannot read it there."""
+    try:
+        return run(primary, "rev-parse", "--verify", f"{ref}^{{commit}}", allowed=(0, 1)).strip()
+    except TodoError:
+        return ""
+
+
+def remote_divergence(primary: Path, branch: str, tip: str) -> str:
+    """Why the feature branch moved against its remote-tracking ref, or "" when it has not.
+    Local ahead is ordinary work in flight; behind or diverged means another session pushed.
+    A primary Git cannot read (a hand-built record, a plain directory) warns of nothing."""
+    if not tip or not _remote_ref_exists(primary, branch):
+        return ""
+    remote = _commit_tip(primary, f"refs/remotes/origin/{branch}")
+    if not remote or remote == tip:
+        return ""
+    diverged = (f"Feature-Branch {branch} has diverged from its remote (local {tip[:12]}, remote {remote[:12]}); "
+                "fetch and merge before pushing")
+    try:
+        base = run(primary, "merge-base", tip, remote, allowed=(0, 1)).strip()
+    except TodoError:
+        return diverged
+    if base == remote:
+        return ""
+    if base == tip:
+        return f"Feature-Branch {branch} is behind its remote ({remote[:12]}); fetch and integrate before pushing"
+    return diverged
+
+
 def tree_state(path: Path) -> tuple[str, str, bool]:
     """A worktree's branch ("" when HEAD is detached), its commit and whether anything in it is changed
     or untracked, from one status call."""
@@ -145,7 +197,10 @@ def observe_drive(dag: Path, header: dict[str, str]) -> tuple[list[dict[str, str
     if not seen.is_dir:
         return worktrees, seen
     branch, tip, dirty = tree_state(feature)
-    return worktrees, replace(seen, branch=branch, tip=tip, dirty=dirty)
+    # Divergence is the branch dispatch will push, not a detached worktree's HEAD.
+    branch_tip = _commit_tip(primary, f"refs/heads/{header['Feature-Branch']}")
+    return worktrees, replace(seen, branch=branch, tip=tip, dirty=dirty,
+                              divergence=remote_divergence(primary, header["Feature-Branch"], branch_tip))
 
 
 def gather(dag: Path) -> Facts:
@@ -161,6 +216,9 @@ def observe_write(facts: Facts) -> WriteSeen:
     baseline log's exit sidecar."""
     caller = Path.cwd().resolve()
     plan_io.recorded_worktrees(facts)  # a relative recorded Worktree refuses before anything is probed
+    if run(facts.primary, "rev-parse", "--is-bare-repository").strip() == "true":
+        raise TodoError(f"primary checkout {facts.primary} is bare (core.bare=true), so no write verb can run there; "
+                        f"fix: git -C {facts.primary} config core.bare false")
     probes = {str(facts.primary / name / "todo-ignore-probe"): name for name in OWNED_DIRS}
     listed = run(facts.primary, "check-ignore", "--no-index", "--stdin", "-z", allowed=(0, 1),
                  input="\0".join(probes)).split("\0")

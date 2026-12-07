@@ -393,6 +393,7 @@ class FeatureSeen:
     branch: str | None = None  # "" when HEAD is detached
     tip: str | None = None
     dirty: bool | None = None
+    divergence: str = ""  # why status warns the branch moved against its remote, or "" when it has not
 
 
 @dataclass(frozen=True)
@@ -506,6 +507,7 @@ class Facts:
     header: dict[str, str] = field(default_factory=dict)
     feature_errors: tuple[str, ...] = ()
     feature_tip: str = ""
+    divergence: str = ""
     default_ref: str = ""
     prd: Path | None = None
     templates: str = ""
@@ -754,7 +756,17 @@ def primary_checkout(dag: Path, worktrees: list[dict[str, str]]) -> Path:
     return primary
 
 
-def feature_errors(header: dict[str, str], primary: Path, seen: FeatureSeen) -> tuple[str, ...]:
+def _holding_worktree(worktrees: list[dict[str, str]], branch: str, feature: Path) -> Path | None:
+    """The listed worktree holding branch, when another worktree has it checked out."""
+    for item in worktrees:
+        path = Path(item.get("worktree", "")).resolve()
+        if item.get("branch") == f"refs/heads/{branch}" and path != feature:
+            return path
+    return None
+
+
+def feature_errors(header: dict[str, str], primary: Path, seen: FeatureSeen,
+                   worktrees: list[dict[str, str]] | None = None) -> tuple[str, ...]:
     """Why the feature worktree is not the one the DAG names. status prints these; write verbs refuse on them."""
     branch = header["Feature-Branch"]
     feature = absolute(header["Feature-Worktree"], "Feature-Worktree").resolve()
@@ -765,8 +777,13 @@ def feature_errors(header: dict[str, str], primary: Path, seen: FeatureSeen) -> 
         errors.append(f"Feature-Worktree {feature} is not a linked worktree of {primary}")
     else:
         if seen.branch != branch:
+            holder = _holding_worktree(worktrees or [], branch, feature)
+            fix = (f"fix: free {branch} at {holder} first (switch that worktree to another branch or remove it), "
+                   f"then git -C {feature} checkout {branch}") if holder is not None else \
+                f"fix: git -C {feature} checkout {branch}"
             errors.append(
-                f"Feature-Branch {branch} is not checked out at {feature} (found {seen.branch or 'detached HEAD'})")
+                f"Feature-Branch {branch} is not checked out at {feature} (found {seen.branch or 'detached HEAD'}); "
+                f"{fix}")
         if seen.dirty:
             errors.append(f"Feature-Worktree {feature} is not clean")
     return tuple(errors)
@@ -797,7 +814,9 @@ def drive_facts(dag: Path, header: dict[str, str], entries: list[tuple[str, str 
     prd = dag.parent / "PRD.md"
     facts = Facts(
         tickets=load_tickets(primary, entries), primary=primary, dag=dag, header=header,
-        feature_errors=feature_errors(header, primary, seen), feature_tip=seen.tip or "", default_ref=seen.default,
+        feature_errors=feature_errors(header, primary, seen, worktrees), feature_tip=seen.tip or "",
+        divergence=seen.divergence,
+        default_ref=seen.default,
         prd=prd if prd.is_file() else None, worktrees=worktrees,
     )
     for ticket in facts.tickets:

@@ -198,7 +198,9 @@ PREFLIGHT = {
     "gate": "B: a gate is reviewed with brief gate, not dispatched",
     "foreign-branch": "B: worker ownership differs: expected {root}/repo/.worktrees/example-b on feature-b",
     "dirty-feature": "Feature-Worktree {root}/feature is not clean",
-    "wrong-feature": "Feature-Branch other is not checked out at {root}/feature (found feature)",
+    "wrong-feature": "Feature-Branch other is not checked out at {root}/feature (found feature); "
+                      "fix: free other at {root}/other first (switch that worktree to another branch or remove it), "
+                      "then git -C {root}/feature checkout other",
     "primary-feature": "Feature-Worktree {root}/repo is not a linked worktree of {root}/repo",
     "not-ignored": ".worktrees/ must be ignored",
     "path-collision": "B: foreign worker path: {root}/repo/.worktrees/example-b",

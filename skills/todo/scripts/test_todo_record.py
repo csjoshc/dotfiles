@@ -146,7 +146,9 @@ def test_record_adds_the_build_line_to_a_refusal_before_it_plans(root):
 BOUNDARIES = {
     "worker-caller": "caller is inside recorded worker {worker}",
     "dirty-feature": "Feature-Worktree {root}/feature is not clean",
-    "wrong-feature": "Feature-Branch other is not checked out at {root}/feature (found feature)",
+    "wrong-feature": "Feature-Branch other is not checked out at {root}/feature (found feature); "
+                      "fix: free other at {root}/other first (switch that worktree to another branch or remove it), "
+                      "then git -C {root}/feature checkout other",
 }
 
 

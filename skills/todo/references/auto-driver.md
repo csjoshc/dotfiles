@@ -83,7 +83,8 @@ Bare `/todo` and `/todo auto` use this loop. `/todo auto <N>` caps tickets;
      Those paths resolve to the helper's own skills checkout, including when testing a branch.
 5. **Review.** Give the reviewer in `~/dotfiles/skills/shared/EVIDENCE_REVIEWER.md`
    the brief from `python3 ~/dotfiles/skills/todo/scripts/todo.py brief <dag> review <id>...`;
-   it checks each ticket on its own worktree's diff from its base.
+   it checks each ticket on its own worktree's diff from its base. Restate the
+   result-file path in the spawn prompt.
    Record the reviewer's final message, whole, the same way; `record` refuses one that fails `reviews/validate.py --skill evidence-review`.
    A failed review halts for the user's decision; recording VERIFIED does not land anything.
    Each builder's own logs are its evidence, since no other ticket's edits are in its worktree;
