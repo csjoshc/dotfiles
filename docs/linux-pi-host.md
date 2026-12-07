@@ -47,7 +47,7 @@ Charging reclaimable page cache against the budget had handed the bootstrap suit
 - `dt` platform tokens come from `host_platform.classify_host()`: `mac`, `wsl`, `linux`, `windows`.
 - `bootstrap-linux.sh` with `--dry-run` and the `linux/native/` layer install the links, packages and harness parts, and refuse a WSL kernel and unsupported distros.
 - Codex, OpenCode and the Paseo CLI install from npm into `~/.local/bin` under a minimum-release-age window.
-- Freebuff builds from source in the bootstrap (`freebuff/build-herdr.sh`), with its launcher in `~/.local/bin` and its agent templates linked into `~/.agents`.
+- Freebuff is optional: when it is installed, the bootstrap builds it from source (`freebuff/build-herdr.sh`) and links its agent templates into `~/.agents`; it does not install the launcher.
 - `linux-base`, `linux-harness` and `python-tooling` are the `dt` components for the host.
 - `dt setup` writes and enables `paseo.service` when configured.
 - `dt remote` opens the AV tunnel from a tailnet client.

@@ -80,8 +80,8 @@ On an arm64 CPU without LSE atomics, such as the Pi 400's Cortex-A72, the bootst
 That build downloads a Go toolchain into `~/.cache`, compiles for a few minutes, and removes the toolchain when it ends.
 A host that already holds the release binary shows it as incompatible in `dt`: remove `~/.local/bin/gitleaks`, then run `dt setup`.
 Bootstrap installs Codex and OpenCode from their official npm packages into `~/.local/bin` and configures their hooks.
-It also builds Freebuff from source with its status reporters ([BOM](../BOM.md), `freebuff/build-herdr.sh`) and links its agent templates into `~/.agents`.
-The first build clones the public mirror, downloads bun and compiles; `--no-packages` skips it.
+Freebuff is optional: when it is installed, it is built from source with its status reporters ([BOM](../BOM.md), `freebuff/build-herdr.sh`) and its agent templates are linked into `~/.agents`; installing it is your step.
+That build clones the public mirror, downloads bun and compiles; `--no-packages` skips it.
 Setup links the Linux shell and shared configuration, preserves the local Git identity and credentials, and backs up differing files before linking.
 Start `zsh -l` to use the shell setup. Changing the account's login shell is optional.
 Check `dt` after later pulls and run `dt up` to apply components that offer automatic reconciliation.
