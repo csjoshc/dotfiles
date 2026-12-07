@@ -23,5 +23,5 @@ max_disabled_cases = 0
 # they are judged against. Per-folder ceilings list only the folders over the standard.
 max_nccd = 1.73
 [nccd_folders]
-av = 1.62
+av = 1.61
 harness = 1.62

@@ -9,7 +9,9 @@ import {
   bridgeMessage, cutPassage, drawMarks, highlightMessage, initMessage, keepsRoute, linesOf, modeMessage, onMoved,
   pickKey, pickTarget, quoteRequest, readElement, requestFor, shownText, themeMessage,
 } from "./capture.js";
+import { mountHelp } from "./shell/help.js";
 import { mountTextSize } from "./shell/text_size.js";
+import { mountThread } from "./shell/thread.js";
 
 // The server serves this file from /p/<signed id>/client/, so its own URL names the page it
 // belongs to. The signed id is the page's whole capability: every call goes under it.
@@ -42,6 +44,8 @@ const summary = (request) => {
   const held = (summaries[request.kind] || []).find((name) => typeof args[name] === "string" && args[name]);
   return held ? args[held] : "";
 };
+// Reply, Resolve and Reopen on the panel's entries (shell/thread.js), shared by every shell.
+const thread = mountThread({ pageId, entriesEl, reqs, statuses, summary, input });
 
 function addEntry(e) {
   const div = document.createElement("div");
@@ -52,12 +56,14 @@ function addEntry(e) {
     div.innerHTML = `<div class="av-meta">${esc(reqLabel(e))} <span class="av-tag" data-req="${e.id}"></span></div>${sel}<div class="av-text">${esc(e.text)}</div>`;
     div.dataset.reqEntry = e.id;
     reqs.set(e.id, e);
+    thread.entry(div, e);
   } else if (e.type === "phase") {
     div.classList.add("av-phase");
     const quotes = (e.ids || []).map((id) => reqs.get(id)).filter(Boolean)
       .map((r) => `<div class="av-sel">${esc(quoteRequest(r, summaries))}</div>`).join("");
     const txt = e.text ? `<div class="av-text">${esc(e.text)}</div>` : "";
     div.innerHTML = `<div class="av-meta">agent · ${esc(e.phase)}</div>${quotes}${txt}`;
+    thread.phase(div, e);
   }
   entriesEl.appendChild(div);
   entriesEl.scrollTop = entriesEl.scrollHeight;
@@ -69,6 +75,7 @@ function refreshTags() {
     t.textContent = st === "waiting" ? "sent" : st || "";
     t.className = "av-tag" + (st ? " av-" + st : "");
   });
+  thread.state();
 }
 
 // The panel has one line for what went wrong. It sits above the form, outside the drafts list, so
@@ -221,6 +228,7 @@ const send = async () => {
   const text = input.value.trim();
   if (!text || sendButton.getAttribute("aria-busy") === "true") return;
   input.value = "";
+  const answers = thread.answers();
   sendButton.setAttribute("aria-busy", "true");
   const says = setTimeout(() => {
     sendButton.textContent = SENDING;
@@ -230,14 +238,14 @@ const send = async () => {
       noteEl.hidden = false;
     }
   }, SAYS_AFTER_MS);
-  const taken = await file([{ kind: "chat", text }], "Your message is back in its box");
+  const taken = await file([{ kind: "chat", text, replyTo: answers }], "Your message is back in its box");
   clearTimeout(says);
   sendButton.removeAttribute("aria-busy");
   sendButton.textContent = sendLabel;
   // The status line's words go with the send, unless something else was said there meanwhile. Where the
   // send failed, the alert has taken the line's place already.
   if (noteEl.textContent === SENDING) { noteEl.hidden = true; noteEl.textContent = ""; }
-  if (taken) return;
+  if (taken) { thread.filed(answers); return; }
   // Ahead of whatever was typed while the request was out.
   input.value = input.value ? `${text}\n${input.value}` : text;
 };
@@ -370,37 +378,7 @@ const measureBar = () => document.documentElement.style.setProperty("--av-bar-h"
 new ResizeObserver(measureBar).observe(bar);
 measureBar();
 
-// The one help of every page, a modal the header's help button opens (pages.py). A page whose client has
-// help of its own hears the press as `av:help`, takes it with preventDefault, and fills the help's body
-// itself (web/src/components/HelpOverlay.jsx). Every other page shows the shell's keys there.
-const helpDialog = document.querySelector("#av-help-dialog");
-const helpBody = helpDialog.querySelector("#av-help-body");
-const SHELL_KEYS = [
-  ["c", "Turn Comment on or off: point at a passage or an element to comment on it"],
-  ["Esc", "Turn Comment off, and close the comment box"],
-  ["Enter", "Send the message you typed"],
-  ["Shift+Enter", "A new line in the message"],
-  ["Cmd/Ctrl+Enter", "Add the comment you typed to the drafts"],
-];
-const keyTable = (rows) => {
-  const table = document.createElement("dl");
-  table.className = "av-keys";
-  for (const [press, label] of rows) {
-    const key = document.createElement("dt");
-    key.append(Object.assign(document.createElement("kbd"), { textContent: press }));
-    table.append(key, Object.assign(document.createElement("dd"), { textContent: label }));
-  }
-  return table;
-};
-document.querySelector("#av-help").addEventListener("click", () => {
-  if (!document.dispatchEvent(new CustomEvent("av:help", { cancelable: true }))) return;
-  helpDialog.querySelector("#av-help-title").textContent = "Keyboard shortcuts";
-  helpBody.replaceChildren(keyTable(SHELL_KEYS));
-  helpDialog.showModal();
-});
-helpDialog.querySelector(".av-help-close").addEventListener("click", () => helpDialog.close());
-// A press on the scrim, which is the dialog's own box outside its content, closes it.
-helpDialog.addEventListener("click", (e) => { if (e.target === helpDialog) helpDialog.close(); });
+mountHelp();
 
 // The header's text size: the root's font size as a per cent, 80 to 150 in steps of 10, kept in the
 // page origin's storage. Every size of a page's text is in rem, so it follows; the panel, in px, is
