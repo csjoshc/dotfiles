@@ -14,8 +14,9 @@ ROOT = Path(__file__).resolve().parents[2]
 pytestmark = pytest.mark.pure
 
 
-def load_helper(name):
-    spec = importlib.util.spec_from_file_location(name.replace('-', '_'), ROOT / 'wsl' / f'{name}.py')
+def load_helper(relative):
+    path = ROOT / relative
+    spec = importlib.util.spec_from_file_location(path.stem.replace('-', '_'), path)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -31,7 +32,7 @@ def launch(monkeypatch):
 
 
 def test_mac_image_uses_native_association_with_literal_path(tmp_path, monkeypatch, launch):
-    helper = load_helper('open-image')
+    helper = load_helper('herdr/open-image.py')  # link-ok: the open-* helpers live with quick-select in herdr/
     monkeypatch.setattr(helper.sys, 'platform', 'darwin')
     image = tmp_path / "-漢字 'quote’ $(touch bad).PNG"
     image.write_bytes(b'image fixture')
@@ -42,7 +43,7 @@ def test_mac_image_uses_native_association_with_literal_path(tmp_path, monkeypat
 
 
 def test_mac_url_uses_native_association_without_shell(monkeypatch, launch):
-    helper = load_helper('open-url')
+    helper = load_helper('herdr/open-url.py')  # link-ok: the open-* helpers live with quick-select in herdr/
     monkeypatch.setattr(helper.sys, 'platform', 'darwin')
     target = "https://example.com/漢字?q=a'b‘quoted’&literal=$();#section"
 
@@ -53,7 +54,7 @@ def test_mac_url_uses_native_association_without_shell(monkeypatch, launch):
 
 @pytest.fixture
 def renderer(monkeypatch):
-    helper = load_helper('inline-image')
+    helper = load_helper('wsl/inline-image.py')  # link-ok: the renderer under test is wsl's inline-image, which resolves images through herdr's opener
     for key in ('HERDR_ENV', 'HERDR_SOCKET_PATH', 'TERM_PROGRAM', 'DOTFILES_HERDR_HOST', 'TMUX', 'TMUX_PANE'):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(helper.os, 'get_terminal_size', Mock(return_value=os.terminal_size((80, 24))))
@@ -123,7 +124,7 @@ def test_ctrl_c_mid_render_exits_130_without_traceback(renderer, monkeypatch, la
 
     with pytest.raises(SystemExit) as exited:
         try:
-            runpy.run_path(str(ROOT / 'wsl/inline-image.py'), run_name='__main__')
+            runpy.run_path(str(ROOT / 'wsl/inline-image.py'), run_name='__main__')  # link-ok: run the wsl renderer as main to prove Ctrl-C exits 130 without a traceback
         except KeyboardInterrupt:
             pytest.fail('Ctrl-C escaped the CLI handler as a traceback')
 
@@ -143,7 +144,7 @@ def test_non_herdr_sixel_transport_is_preserved(renderer, launch, passthrough):
 @pytest.mark.parametrize('target', ['', 'file:///tmp/a', 'javascript:alert(1)', 'https:///missing',
                                     'https://example.com/a b', 'https://example.com/\nnext'])
 def test_invalid_url_never_launches(platform, target, monkeypatch, launch):
-    helper = load_helper('open-url')
+    helper = load_helper('herdr/open-url.py')  # link-ok: invalid-URL rejection before any launch is open-url's contract, loaded from its herdr home
     monkeypatch.setattr(helper.sys, 'platform', platform)
     with pytest.raises(ValueError):
         helper.open_url(target)
@@ -153,7 +154,7 @@ def test_invalid_url_never_launches(platform, target, monkeypatch, launch):
 @pytest.mark.parametrize('platform', ['darwin', 'linux'])
 @pytest.mark.parametrize('target', ['missing.png', '.', 'text.txt', 'bad\n.png', '-a', 'image.png:12'])
 def test_invalid_image_never_launches(platform, target, tmp_path, monkeypatch, launch):
-    helper = load_helper('open-image')
+    helper = load_helper('herdr/open-image.py')  # link-ok: raster-image validation before any launch is open-image's contract, loaded from its herdr home
     monkeypatch.setattr(helper.sys, 'platform', platform)
     (tmp_path / 'text.txt').write_text('not an image')
     (tmp_path / 'image.png').write_bytes(b'image fixture')
@@ -162,15 +163,15 @@ def test_invalid_image_never_launches(platform, target, tmp_path, monkeypatch, l
     launch.assert_not_called()
 
 
-@pytest.mark.parametrize('name', ['open-image', 'open-url'])
-def test_wsl_hands_media_to_the_windows_adapter(name, tmp_path, monkeypatch, launch):
+@pytest.mark.parametrize('relative', ['herdr/open-image.py', 'herdr/open-url.py'])
+def test_wsl_hands_media_to_the_windows_adapter(relative, tmp_path, monkeypatch, launch):
     # The launch fixture fails any wslpath or powershell.exe call made around the adapter.
-    helper = load_helper(name)
+    helper = load_helper(relative)  # link-ok: the parametrized open-* helper handed to the Windows adapter, from its herdr home
     monkeypatch.setattr(helper.sys, 'platform', 'linux')
     opened = Mock()
     monkeypatch.setattr(helper.windows_interop, 'open_media', opened)
     target = "https://example.com/漢字?q=a'b‘quoted’&literal=$();#section"
-    if name == 'open-image':
+    if relative == 'herdr/open-image.py':
         image = tmp_path / "漢字 'quote’.png"
         image.write_bytes(b'image fixture')
         converted = Mock(return_value=r'C:\images\漢字 quote.png')
@@ -185,7 +186,7 @@ def test_wsl_hands_media_to_the_windows_adapter(name, tmp_path, monkeypatch, lau
 
 
 def test_mac_native_failure_propagates(monkeypatch, launch):
-    helper = load_helper('open-url')
+    helper = load_helper('herdr/open-url.py')  # link-ok: Mac /usr/bin/open failure propagation is open-url's contract, loaded from its herdr home
     monkeypatch.setattr(helper.sys, 'platform', 'darwin')
     launch.side_effect = subprocess.CalledProcessError(1, '/usr/bin/open')
     with pytest.raises(subprocess.CalledProcessError):

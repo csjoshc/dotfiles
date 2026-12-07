@@ -119,22 +119,6 @@ def test_a_missing_app_is_a_skip_that_only_strict_fails(scoped):
 
 
 
-BRIDGE = RUN.parents[1] / "wezterm/tests/wsl_bridge.sh"
-
-
-def test_the_wsl_bridge_check_without_an_engine_is_a_note_that_only_strict_fails(tmp_path):
-    log = tmp_path / "docker.log"
-    stub(tmp_path / "docker", f'echo "$*" >> "{log}"\nexit 1')
-    env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"}
-    for strict in ("0", "1"):
-        result = subprocess.run([BRIDGE], env={**env, "TESTS_FAST": "0", "WEZTERM_TEST_STRICT": strict},
-                                capture_output=True, text=True, timeout=60, check=False)
-        assert result.returncode == int(strict), result.stdout + result.stderr
-        assert result.stdout.count("missing: docker") == 1, result.stdout
-        assert has_line(r"^WSL BRIDGE: missing: docker \(", result.stdout), result.stdout
-    assert log.read_text().splitlines() == ["info", "info"]
-
-
 ITERM2, WEZTERM = (RUN.parents[1] / name / "tests/run.sh" for name in ("iterm2", "wezterm"))
 ADAPTERS = RUN.parents[1] / "skills/hooks/adapters/test.sh"
 
@@ -306,7 +290,7 @@ def test_wsl_runner_runs_parallel_pytest_then_every_ubuntu_check(wsl_runner, che
     assert [[c[0], c[1]] for c in calls[1:]] == [
         ["uv", ["run", "-q", "--", "python", "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider",
                 "-n", "auto", "--maxprocesses", "8"]],
-        ["python3", ["-B", "-I", "tests/terminal/tmux_wsl_test.py"]], *ubuntu_checks], calls
+        ["python3", ["-B", "-I", "wezterm/tests/tmux_wsl_test.py"]], *ubuntu_checks], calls  # link-ok: the wsl runner's recorded call names the wezterm-owned overlay test
     command, args, cwd, strict = calls[0]
     assert command == "uv", calls
     assert args[:11] == ["run", "-q", "--", "python", "-B", "-m", "pytest", "-q",
@@ -396,7 +380,6 @@ def test_fast_all_runs_only_fast_tiers_without_starting_container_or_adapter_hos
         assert has_line(r"^left out: e2e and slow tests \(--fast\)", result.stdout), result.stdout
         for suite in ("wsl", "windows", "adapters"):
             assert has_line(rf"^skip {suite}: left out under --fast .* [0-9]+s$", result.stdout), result.stdout
-        assert "WSL bridge and zsh hook: left out under --fast" in result.stdout, result.stdout
         assert not calls.exists(), result.stdout
         if host == "Linux":
             assert has_line(r"^pass wezterm [0-9]+s$", result.stdout), result.stdout
@@ -423,7 +406,7 @@ def test_fast_all_runs_only_fast_tiers_without_starting_container_or_adapter_hos
 def copy_wezterm_runner(repo: Path) -> Path:
     suite = repo / "wezterm/tests"
     suite.mkdir(parents=True)
-    for filename in ("run.sh", "run_dispatch.sh", "wsl_bridge.sh"):
+    for filename in ("run.sh", "run_dispatch.sh"):
         shutil.copy2(ROOT / "wezterm/tests" / filename, suite / filename)
     stub(suite / "reap.sh", "")
     return suite

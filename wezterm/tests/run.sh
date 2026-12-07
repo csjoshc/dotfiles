@@ -12,17 +12,14 @@
 #   script_test.py   notify.sh against real panes in an isolated headless mux server
 #   tmux_route_test.py  notify.sh inside tmux publishes to the tmux pane
 #   tmux_frontend_test.py  the tmux default: config switch, key map, tab bar, sessions (macOS frontend)
-#   tests/terminal/tmux_wsl_test.py  the overlay over lib/tmux/base.conf: Meta keys reach programs,
-#                                    no root Alt macros (cross-folder, lives in tests/)
+#   tmux_wsl_test.py  the overlay over lib/tmux/base.conf: Meta keys reach programs,
+#                     no root Alt macros (also run in WSL by wsl/tests/run.sh and run.ps1)
 #   codex_notify_test.sh  codex-notify.sh against a fake wezterm-notify and chained client
-#   wsl_bridge.sh  runs wsl_bridge_test.py (wsl_bridge.py and wsl.zsh) in tests/container/run.sh's Ubuntu
-#                  image; no engine is a note, a failure when WEZTERM_TEST_STRICT=1
 #   omp/e2e_test.py  production WezTerm config, zsh launcher and the live OMP profile contract
 #   opencode/test.mjs  the opencode plugin against a fake opencode (needs node)
 #   omp/notify_test.mjs  the OMP notify extension's verb mapping (needs node)
 # TESTS_FAST=1 (tests/run.sh --fast) skips the slow tier: script_test.py, tmux_route_test.py and the two tmux
 # frontend files, which start a real mux server or tmux servers and take about half a minute together.
-# It also leaves out wsl_bridge_test.py, so --fast starts no container.
 # The app sections (Lua tests, callback ids, script_test.py, the OMP end-to-end check) drive the WezTerm
 # app and need it, python3, jq, node and omp on PATH. The tmux, Herdr, notify and node tests need
 # python3, node and tmux. Without the app, or WEZTERM_BIN, the app sections print a note and the rest
@@ -154,11 +151,10 @@ if want tests/tmux_frontend_test.py && ! slow "tmux frontend"; then
     echo "== tmux frontend: skipped (macOS frontend)"
   fi
 fi
-# The overlay test lives in tests/terminal/ (it reads wsl/ and wezterm/ both); its selector is the full path.
-if [[ -z $only || $only == tests/terminal/tmux_wsl_test.py ]] && ! slow "tmux WSL overlay"; then
-  ran=1
+# The overlay test reads wezterm/tmux and bin/agent-notify; it lives here with the suite that owns the overlay.
+if want tests/tmux_wsl_test.py && ! slow "tmux WSL overlay"; then
   echo "== tmux WSL overlay"
-  named tests/terminal/tmux_wsl_test.py python3 -B -I "$here/../../tests/terminal/tmux_wsl_test.py" || status=1
+  named wezterm/tests/tmux_wsl_test.py python3 -B -I "$here/tmux_wsl_test.py" || status=1
 fi
 
 if want tests/codex_notify_test.sh; then
@@ -166,11 +162,6 @@ if want tests/codex_notify_test.sh; then
   out=$("$here/codex_notify_test.sh" 2>&1)
   echo "$out" | tail -4
   grep -q " 0 failed" <<<"$out" || fail wezterm/tests/codex_notify_test.sh
-fi
-
-# Its own script, so tests/repo/runner_test.py can drive its no-engine, strict and --fast paths alone.
-if want tests/wsl_bridge_test.py; then
-  "$here/wsl_bridge.sh" || status=1
 fi
 
 if want omp/e2e_test.py; then

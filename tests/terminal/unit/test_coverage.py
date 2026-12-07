@@ -66,9 +66,9 @@ class EvidenceGateTests(unittest.TestCase):
         self.assertIn('wsl/inline-image.py', sources)
         self.assertIn('tests/terminal/suites.py', sources)
         native = coverage.required_sources('WezTerm', 'Native')
-        self.assertIn('wsl/open-image.py', native)
+        self.assertIn('herdr/open-image.py', native)  # link-ok: the open-* helpers live with quick-select in herdr/
         self.assertIn('wezterm/wsl_bridge.py', native)
-        self.assertIn('wsl/open-file.py', native)
+        self.assertIn('herdr/open-file.py', native)  # link-ok: the open-* helpers live with quick-select in herdr/
         self.assertIn('wezterm/lib/look.lua', coverage.required_sources('WezTerm', 'Appearance'))
         self.assertTrue(all((coverage.ROOT / name).is_file() for name in sources))
         with self.assertRaises(ValueError):

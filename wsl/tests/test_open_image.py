@@ -20,8 +20,8 @@ ROOT = Path(__file__).resolve().parents[2]
 @unittest.skipUnless(shutil.which('powershell.exe') and shutil.which('wslpath'), 'requires Windows/WSL interop')
 class OpenImageTests(unittest.TestCase):
     def setUp(self):
-        self.assertTrue((ROOT / 'wsl/open-image.py').is_file(), 'missing image opener')
-        spec = cast("ModuleSpec", importlib.util.spec_from_file_location('open_image', ROOT / 'wsl/open-image.py'))
+        self.assertTrue((ROOT / 'herdr/open-image.py').is_file(), 'missing image opener')  # link-ok: the open-* helpers live with quick-select in herdr/
+        spec = cast("ModuleSpec", importlib.util.spec_from_file_location('open_image', ROOT / 'herdr/open-image.py'))  # link-ok: load the image opener module from its herdr home for the Windows-validation contract
         self.module = importlib.util.module_from_spec(spec)
         cast("Loader", spec.loader).exec_module(self.module)
         self.tmp = tempfile.TemporaryDirectory(prefix='bootstrap images ')

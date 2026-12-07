@@ -18,11 +18,11 @@ HARNESS_SOURCES = (
     'tests/terminal/platforms/windows/tmux_fixture.py', 'tests/terminal/platforms/windows/group.ps1',
 )
 WSL_SOURCES = ('wsl/zshrc', 'bin/notify-tmux.sh', 'lib/terminal_target.py',
-               'wsl/inline-image.py', 'wsl/open-image.py', 'wsl/open-file.py', 'lib/project_label.py', 'bin/pane-context.py')
+               'wsl/inline-image.py', 'herdr/open-image.py', 'herdr/open-file.py', 'lib/project_label.py', 'bin/pane-context.py')  # link-ok: the open-* helpers live with quick-select in herdr/
 MACRO_SOURCES = ('lib/tmux/base.conf', 'herdr/clone.sh', 'herdr/fanout.sh', 'herdr/program_clone_lease.py',
                  'herdr/jump-agent.py', 'herdr/select-pane.py',
                  'herdr/quick-select.py', 'herdr/workspace.py', 'herdr/scrollback.py',
-                 'wsl/open-file.py', 'bin/pane-context.py', 'herdr/pane-command.py',
+                 'herdr/open-file.py', 'bin/pane-context.py', 'herdr/pane-command.py',
                  'herdr/opencode_session_owner.py', 'herdr/opencode_session_clone.py', 'herdr/opencode_session_fanout.py',
                  'lib/project_label.py',
                  'herdr/procinfo.py')

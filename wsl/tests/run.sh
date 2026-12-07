@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Offline contracts by default; --acceptance additionally builds against real tools.
 # --strict fails (instead of skipping) when node is missing; tests/run.sh --strict passes it.
-# --no-shared leaves out the Linux runs of tests other suites own (the Ubuntu checks below, tmux_wsl_test.py
-# aside); tests/run.sh passes it on native Linux, where its bootstrap suite runs those files already.
+# --no-shared leaves out the Linux runs of tests other suites own (the Ubuntu checks below, the overlay
+# check aside); tests/run.sh passes it on native Linux, where its bootstrap suite runs those files already.
 # One test file (wsl/tests/test_appearance.py), or --syntax for the shell syntax gate, runs that check alone, and
 # --list prints the files. test-impact.toml makes each a unit inside the `wsl` unit: started in that unit's
 # clone with no file, this script hands over to `test-impact run --inside wsl`, which runs only the checks
@@ -28,7 +28,7 @@ shopt -s nullglob  # globstar only in the gate: --list also runs on the Mac, who
 # The suite's test files, by how each runs. tests/repo/runner_test.py holds test-impact.toml to --list.
 own=(wsl/tests/test_*.py)
 # The wezterm suite owns this one, and that suite never runs on Linux, so it stays under --no-shared.
-overlay=tests/terminal/tmux_wsl_test.py
+overlay=wezterm/tests/tmux_wsl_test.py  # link-ok: the wezterm suite owns the overlay test; this suite only runs it on Linux
 # Ubuntu-only checks: Ubuntu's tmux is older than the Mac's, WSL sources lib/shell/common.sh
 # (bash 5, GNU readlink), and git-tidy reads /proc on Linux.
 conf=tests/terminal/tmux_conf_test.py

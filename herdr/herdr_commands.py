@@ -18,11 +18,9 @@ from herdr_backend import Client, HerdrError, identity, runtime_directory, sessi
 from opencode_session_fanout import grid
 from opencode_session_owner import explicit_session
 
-ROOT = Path(__file__).resolve().parents[1] / "wsl"
-
 
 def foreground(client, pane):
-    return runpy.run_path(str(ROOT.parent / "herdr" / "pane-command.py"))["foreground"](pane, client.env)
+    return runpy.run_path(str(Path(__file__).resolve().parent / "pane-command.py"))["foreground"](pane, client.env)
 
 
 def pane_environment(env, pane, origin=None):
@@ -51,7 +49,7 @@ def clone(client, direction, argv):
     argv = list(argv or detected)
     try:
         if argv and Path(argv[0]).name == "opencode" and explicit_session(argv, required=False):
-            result = subprocess.run([sys.executable, str(ROOT.parent / "herdr" / "opencode_session_clone.py"), *argv],
+            result = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "opencode_session_clone.py"), *argv],
                                     env=dict(pane_environment(client.env, origin), BOOTSTRAP_CLONE_DIRECTION=direction),
                                     cwd=cwd, capture_output=True, text=True, check=True, timeout=30)
             return result.stdout.strip()
@@ -67,7 +65,7 @@ def fanout(client, argv):
     cwd, detected = foreground(client, origin)
     argv = list(argv or detected)
     if argv and Path(argv[0]).name == "opencode" and explicit_session(argv, required=False):
-        subprocess.run([sys.executable, str(ROOT.parent / "herdr" / "opencode_session_fanout.py"), *argv], check=True,
+        subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "opencode_session_fanout.py"), *argv], check=True,
                        cwd=cwd, env=pane_environment(client.env, origin), timeout=180)
         leases.sweep_later(client.env, cwd)
         return
@@ -280,12 +278,12 @@ def to_space(client):
 
 
 def scrollback(client):
-    print(runpy.run_path(str(ROOT.parent / "herdr/scrollback.py"))["save"]())
+    print(runpy.run_path(str(Path(__file__).resolve().parent / "scrollback.py"))["save"]())
 
 
 def quick_select(client, kind):
     mode = "open" if kind == "file" else kind
-    runpy.run_path(str(ROOT.parent / "herdr" / "quick-select.py"))["choose"](client.current()["pane_id"], mode)
+    runpy.run_path(str(Path(__file__).resolve().parent / "quick-select.py"))["choose"](client.current()["pane_id"], mode)
 
 
 def scroll(client, direction):
@@ -297,7 +295,7 @@ def scroll(client, direction):
 
 
 def menu(client):
-    bindings = json.loads((ROOT.parent / "herdr/bindings.json").read_text())
+    bindings = json.loads((Path(__file__).resolve().parent / "bindings.json").read_text())
     choices = {}
     for binding in bindings:
         macro = binding.get("macro")
@@ -356,7 +354,7 @@ def edit(client: Client, editor: str, target: str) -> str:
     """Open the clicked text in editor, split right of the current pane and started in its worktree."""
     pane = client.current()
     cwd, root = pane_cwd(pane), worktree_root(client, pane)
-    resolve = runpy.run_path(str(ROOT / "open-file.py"))["resolve_target"]
+    resolve = runpy.run_path(str(Path(__file__).resolve().parent / "open-file.py"))["resolve_target"]
     for base in search_bases(root, cwd):
         try:
             path, location = resolve(target, base)

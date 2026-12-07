@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 @unittest.skipUnless(shutil.which('powershell.exe') and shutil.which('wslpath'), 'requires real WSL interop')
 class OpenUrl(unittest.TestCase):
     def test_exact_unicode_url_reaches_native_shell_execute_boundary(self):
-        helper = runpy.run_path(str(ROOT / 'wsl/open-url.py'))
+        helper = runpy.run_path(str(ROOT / 'herdr/open-url.py'))  # link-ok: the open-* helpers live with quick-select in herdr/
         original = subprocess.run
         records = []
         def native_boundary(argv, **kwargs):
@@ -39,7 +39,7 @@ verb=$StartInfo.Verb;arguments=$StartInfo.Arguments} | ConvertTo-Json -Compress
         self.assertEqual(records, [{'url': target, 'shell': True, 'verb': 'open', 'arguments': ''}])
 
     def test_invalid_urls_fail_before_invoking_windows(self):
-        helper = runpy.run_path(str(ROOT / 'wsl/open-url.py'))
+        helper = runpy.run_path(str(ROOT / 'herdr/open-url.py'))  # link-ok: invalid URLs must fail before any Windows launch, open-url's contract from its herdr home
         for target in ('file:///tmp/a', 'javascript:alert(1)', 'https:///missing',
                        'https://example.com/a b', 'https://example.com/\nnext', ''):
             with self.subTest(target=target), patch.object(subprocess, 'run') as launch:

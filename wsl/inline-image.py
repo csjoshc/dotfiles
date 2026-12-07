@@ -20,7 +20,7 @@ def render_image(target, cwd, watch=False):
         raise ValueError('--watch requires terminal input; press q or Escape to exit')
     if watch and os.ttyname(sys.stdin.fileno()) != os.ttyname(sys.stdout.fileno()):
         raise ValueError('viewer output terminal does not match input')
-    resolver = runpy.run_path(str(Path(__file__).resolve().with_name('open-image.py')))
+    resolver = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'herdr/open-image.py'))  # link-ok: the resolver lives with quick-select in herdr/
     image = resolver['resolve_image'](target, cwd)
     if watch:
         # Termination must unwind both the terminal and temporary pane option.

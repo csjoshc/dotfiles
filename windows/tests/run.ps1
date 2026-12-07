@@ -11,8 +11,8 @@ $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $venvPython = if ($env:UV_PROJECT_ENVIRONMENT) { Join-Path $env:UV_PROJECT_ENVIRONMENT 'bin/python' } else { Join-Path $repo '.venv/bin/python' }
 $python = if ($IsWindows) { 'python' } elseif (Test-Path $venvPython) { $venvPython } else { 'python3' }
 # The suite's test files, by where each runs. tests/repo/runner_test.py holds test-impact.toml to -List.
-# The checks that need native Windows (dt_platform_test.py, the -AllFrontends files) are not units: the
-# suite's container is Linux.
+# The checks that run only here (dt_platform_test.py, terminal_bindings_test.py, the -AllFrontends files)
+# are not units: the suite's container is Linux.
 $own = @(Get-ChildItem -Path $PSScriptRoot -Filter 'test_*.py' | ForEach-Object { "windows/tests/$($_.Name)" })
 $terminalDir = Join-Path $repo 'tests/terminal/unit'
 $shared = @(Get-ChildItem -Path $terminalDir -Filter 'test_*.py' | ForEach-Object { "tests/terminal/unit/$($_.Name)" })
@@ -85,6 +85,8 @@ foreach ($result in $results) {
 # Off Windows this would repeat the Linux run wsl/tests/run.sh already does.
 if ($IsWindows) {
     & $python -B (Join-Path $PSScriptRoot '../../tests/dt/dt_platform_test.py') -v
+    if ($LASTEXITCODE -ne 0) { $failures++ }
+    & $python -X utf8 -B -I (Join-Path $repo 'tests/terminal_bindings_test.py')
     if ($LASTEXITCODE -ne 0) { $failures++ }
 }
 if ($AllFrontends) {

@@ -143,7 +143,7 @@ Every suite ends `pass`, `fail` or `skip <suite>: <reason>`; `--strict` turns a 
 The `wsl` (`wsl/tests/run.sh`) and `windows` (`windows/tests/run.ps1`) suites run natively on Linux; elsewhere they run in a throwaway Ubuntu container (`tests/container/run.sh`), one at a time across agents through a host-wide lock.
 The container needs a running Docker engine, which `--strict` requires; the scoped `--fast` starts it only when the change reaches a wsl or windows unit.
 Native-only Windows tests and the `wsl.exe` boundary still run by hand on Windows.
-Pytest and xdist come from the `dev` group in `pyproject.toml` and run on the system `python3`: `uv run pytest` runs the testpaths there (`tests/`, `harness/tests/`, `work_template/tests/`), `-n auto` for parallel, `--lf` to rerun failures.
+Pytest and xdist come from the `dev` group in `pyproject.toml` and run on the system `python3`: `uv run pytest` runs the testpaths there (`tests/`, `harness/tests/`), `-n auto` for parallel, `--lf` to rerun failures.
 New bootstrap tests are `tests/bootstrap/*_test.py` files on the `sandbox` fixture in `tests/bootstrap/conftest.py`, not new `*_test.sh`; `run_bootstrap` collects them with no edit.
 Terminal-agnostic tests go in `tests/`, never under a terminal's folder.
 Runtime integration tests need mise and zsh; they use local synthetic Node installs, not downloads.

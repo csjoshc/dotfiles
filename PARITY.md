@@ -523,5 +523,6 @@ Evidence, 2026-11-17: `orca terminal send` drove a scratch Herdr session in Orca
    In Herdr these helpers must do nothing; exercise real agent prompts and completions to check Herdr's native detection, attention and notifications instead.
    On Windows, use the desktop probe for the native backup notification path.
    Existing WSL tint tests cover the explicit tmux backup, not Herdr.
-4. On Windows, `pwsh -File wezterm/tests/run.ps1` covers the Windows-to-WSL crossing: argument quoting through `wsl.exe`, UNC files, Git, scrollback export, status files and the zsh hook.
-   It cannot see key presses, rendering or toasts; check those by hand.
+4. On Windows, `pwsh -File wezterm/tests/run.ps1` covers argument quoting through `wsl.exe`: the tmux overlay and click tests run inside WSL from that gate.
+   The bridge and its zsh hook are checked by `wsl/tests/test_wsl_bridge.py` on Linux (the container from a Mac, WSL under `windows/tests/run.ps1 -AllFrontends` from Windows), including status files, appearance and clone leasing.
+   Neither sees key presses, rendering or toasts; check those by hand.

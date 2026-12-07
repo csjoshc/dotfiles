@@ -82,8 +82,6 @@ try {
             $output | Where-Object { "$_" -match 'ERROR|error' } | Write-Output
         } else { Write-Output $summary.Trim() }
     }
-    & python -X utf8 -B -I (Join-Path (Split-Path -Parent $root) 'tests/terminal_bindings_test.py')
-    if ($LASTEXITCODE -ne 0) { $failures++ }
     # The native prerequisites are Python 3 and PowerShell, not uv; the root conftest runs on
     # the system pytest as well as the pinned dev version.
     & python -m pytest -q -p no:xdist `
@@ -93,11 +91,7 @@ try {
     if ($LASTEXITCODE -ne 0) { $failures++ }
     & python -B (Join-Path $PSScriptRoot 'windows_tmux_test.py')
     if ($LASTEXITCODE -ne 0) { $failures++ }
-    $linuxTest = (& wsl.exe --distribution $distro --exec wslpath -u "$root/tests/wsl_bridge_test.py").Trim()
-    if ($LASTEXITCODE -ne 0) { throw 'Could not resolve Linux test path' }
-    & wsl.exe --distribution $distro --exec python3 $linuxTest
-    if ($LASTEXITCODE -ne 0) { $failures++ }
-    $linuxTmuxTest = (& wsl.exe --distribution $distro --exec wslpath -u "$(Split-Path -Parent $root)/tests/terminal/tmux_wsl_test.py").Trim()
+    $linuxTmuxTest = (& wsl.exe --distribution $distro --exec wslpath -u "$root/tests/tmux_wsl_test.py").Trim()
     if ($LASTEXITCODE -ne 0) { throw 'Could not resolve WSL tmux test path' }
     & wsl.exe --distribution $distro --exec python3 -B $linuxTmuxTest
     if ($LASTEXITCODE -ne 0) { $failures++ }

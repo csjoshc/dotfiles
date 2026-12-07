@@ -42,7 +42,7 @@ def setup(directory, nonce):
     scripts = {'clone': 'herdr/clone.sh', 'fanout': 'herdr/fanout.sh',
                'jump-agent': 'herdr/jump-agent.py', 'select-pane': 'herdr/select-pane.py',
                'quick-select': 'herdr/quick-select.py', 'workspace': 'herdr/workspace.py',
-               'save-scrollback': 'herdr/scrollback.py', 'open-file': 'wsl/open-file.py'}
+               'save-scrollback': 'herdr/scrollback.py', 'open-file': 'herdr/open-file.py'}  # link-ok: the open-* helpers live with quick-select in herdr/
     for name, source in scripts.items():
         (bindir / ('bootstrap-' + name)).symlink_to(ROOT / source)
     treehouse = shutil.which('treehouse') or str(Path.home() / '.local/bin/treehouse')

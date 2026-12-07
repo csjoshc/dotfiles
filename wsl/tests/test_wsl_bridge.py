@@ -12,8 +12,10 @@ import unittest
 from pathlib import Path
 from typing import IO, cast
 
-BRIDGE = Path(__file__).resolve().parents[1] / "wsl_bridge.py"
-HOOK = Path(__file__).resolve().parents[1] / "wsl.zsh"
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "wezterm" / "tests"))  # link-ok: the acceptance helper lives with the WezTerm suite it exercises
+BRIDGE = REPO / "wezterm/wsl_bridge.py"  # link-ok: the bridge under test lives in wezterm/
+HOOK = REPO / "wezterm/wsl.zsh"  # link-ok: the zsh hook under test lives in wezterm/
 
 
 class WslBridgeTests(unittest.TestCase):
@@ -36,7 +38,7 @@ class WslBridgeTests(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import patch
 
-        import windows_wsl_test as acceptance
+        import windows_wsl_test as acceptance  # link-ok: the acceptance helper lives with the WezTerm suite it exercises
 
         copy_only = """local act = wezterm.action
 return {

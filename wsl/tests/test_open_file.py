@@ -12,7 +12,7 @@ from unittest.mock import patch
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[2]
-HELPER = ROOT / 'wsl/open-file.py'
+HELPER = ROOT / 'herdr/open-file.py'  # link-ok: the open-* helpers live with quick-select in herdr/
 
 
 class OpenFileTests(unittest.TestCase):
