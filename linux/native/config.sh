@@ -9,7 +9,7 @@ LINUX_PACKAGE_DIR=$REPO/linux/native
 # utils/lib/links.sh keeps the name BASE_LINKS for the Mac list; this one stays NATIVE_BASE_LINKS.
 NATIVE_BASE_LINKS=("${SHARED_LINKS[@]}"
   git/gh-guard.sh "$HOME/.local/bin/gh"
-  wsl/zshrc "$HOME/.zshrc"
+  linux/zshrc "$HOME/.zshrc"
 )
 
 native_linux_platform() {

@@ -271,8 +271,9 @@ def test_base_links_starts_no_python_on_a_broken_home(tmp_path: Path) -> None:
     (home.home / "AGENTS.md").unlink()
     (home.home / ".config/starship.toml").unlink()
     (home.home / ".config/starship.toml").symlink_to("/nowhere")
-    (home.home / ".config/wezterm/wezterm.lua").unlink()
-    (home.home / ".config/wezterm/wezterm.lua").write_text("return {}\n")
+    # A shared row, not a Mac-only one: off Darwin MAC_LINKS are not judged at all.
+    (home.home / ".config/git/ignore").unlink()
+    (home.home / ".config/git/ignore").write_text("edited\n")
     result = home.base_links()
     words = {line.split()[0] for line in result.stdout.splitlines()}
     assert (result.returncode, words, home.log.read_text()) == (1, {"BROKEN", "MISSING", "WRONG", "REPLACED"}, "")

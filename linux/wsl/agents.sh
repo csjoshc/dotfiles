@@ -15,7 +15,7 @@ wsl_agent_hooks() {
   if ((DRY)); then
     echo '[dry-run] install local Claude interruption-status mod when supported'
   else
-    python3 "$REPO/wsl/claude-status/install.py" || {
+    python3 "$REPO/linux/wsl/claude-status/install.py" || {
       wsl_layer_failure 'Claude interruption-status mod install failed'; return 1;
     }
   fi

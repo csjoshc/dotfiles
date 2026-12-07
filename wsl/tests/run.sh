@@ -33,8 +33,8 @@ overlay=wezterm/tests/tmux_wsl_test.py  # link-ok: the wezterm suite owns the ov
 # (bash 5, GNU readlink), and git-tidy reads /proc on Linux.
 conf=tests/terminal/tmux_conf_test.py
 platform=tests/dt/dt_platform_test.py  # link-ok: base package owns the platform library
-shared=(tests/bootstrap/commit_msg_guard_test.py tests/bootstrap/link_helpers_test.py tests/git)
-shared_files=("${shared[@]:0:2}" tests/git/*_test.py)
+shared=(tests/bootstrap/commit_msg_guard_test.py tests/bootstrap/link_helpers_test.py tests/bootstrap/linux_entry_test.py tests/bootstrap/linux_entrypoint_test.py tests/git)
+shared_files=("${shared[@]:0:4}" tests/git/*_test.py)
 notes=tests/bootstrap/notes_store_test.py
 if [[ $ONLY == --list ]]; then
   printf '%s\n' "${own[@]}" "$overlay" "$conf" "$platform" "${shared_files[@]}" "$notes"

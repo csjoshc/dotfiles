@@ -3,7 +3,7 @@
 # utils/lib/status.sh and linux/wsl/shell.sh. Needs REPO.
 
 # Every link the installs own, as source then target: SHARED_LINKS on all three (the Mac, WSL and native
-# Linux), MAC_LINKS on the Mac (bootstrap.sh) and WSL_LINKS on WSL (linux/wsl/shell.sh). The install and dt
+# Linux) and MAC_LINKS on the Mac (bootstrap.sh). The WSL rows live in wsl/links_tables.sh. The install and dt
 # both read these lists, so a new link is checked the moment it is added.
 # Each is sorted by source, then target (tests/repo/registry_format_test.py). Order carries no meaning:
 # link_to never needs its source to exist, so a link may point at one made later in the loop.
@@ -76,24 +76,6 @@ MAC_LINKS=(
   wezterm/wezterm.lua               "$HOME/.config/wezterm/wezterm.lua"
   zsh/zprofile                      "$HOME/.zprofile"
   zsh/zshrc                         "$HOME/.zshrc"
-)
-# shellcheck disable=SC2034  # read by linux/wsl/shell.sh
-WSL_LINKS=(
-  bin/agent-notify.sh               "$HOME/.local/bin/bootstrap-notify"
-  herdr/clone.sh                    "$HOME/.local/bin/bootstrap-clone"
-  herdr/fanout.sh                   "$HOME/.local/bin/bootstrap-fanout"
-  herdr/jump-agent.py               "$HOME/.local/bin/bootstrap-jump-agent"
-  herdr/open-file.py                "$HOME/.local/bin/bootstrap-open-file"  # link-ok: the open-* helpers live with quick-select in herdr/
-  herdr/open-image.py               "$HOME/.local/bin/bootstrap-open-image"  # link-ok: the open-* helpers live with quick-select in herdr/
-  herdr/quick-select.py             "$HOME/.local/bin/bootstrap-quick-select"
-  herdr/scrollback.py               "$HOME/.local/bin/bootstrap-save-scrollback"
-  herdr/select-pane.py              "$HOME/.local/bin/bootstrap-select-pane"
-  herdr/workspace.py                "$HOME/.local/bin/bootstrap-workspace"
-  lib/tmux/base.conf                "$HOME/.tmux.conf"
-  wsl/inline-image.py               "$HOME/.local/bin/bootstrap-inline-image"
-  wsl/omp/bootstrap-notify.js       "$HOME/.omp/agent/extensions/bootstrap-notify.js"
-  wsl/opencode/bootstrap-notify.js  "$HOME/.config/opencode/plugins/bootstrap-notify.js"
-  wsl/zshrc                         "$HOME/.zshrc"
 )
 # The Mac list; bootstrap.sh and utils/lib/status.sh read only this name.
 # shellcheck disable=SC2034  # read by bootstrap.sh and utils/lib/status.sh

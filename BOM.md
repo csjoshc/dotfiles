@@ -192,7 +192,7 @@ Link targets are relative to each destination where the platform supports it.
 | `bin/guard/reject-agent-trailer.sh` | `~/.config/git/reject-agent-trailer` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `git/template` | `~/.config/git/template` | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `git/tidy.sh` | `~/.local/bin/git-tidy` (run as `git tidy`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
-| `utils/tools/dt.py` | `~/.local/bin/dt` | `bootstrap.sh` / `bootstrap-wsl.sh` / `bootstrap-linux.sh`; deleted or moved, `dt up` / `dt setup` recreates it (it ensures its own link, so the root `links.sh` tables do not name it) |
+| `utils/tools/dt.py` | `~/.local/bin/dt` | `bootstrap.sh` / `bootstrap-wsl.sh` / `bootstrap-linux.sh`; deleted or moved, `dt up` / `dt setup` recreates it (it ensures its own link, so the `utils/lib/links_tables.sh` tables do not name it) |
 | `harness/apply.py` | `~/.local/bin/harness-apply` (llm connect/disconnect re-render the provider parts through this name) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `config/skillshare.yaml` | `~/.config/skillshare/config.yaml` (hand-written; never `skillshare init`) | `bootstrap.sh` / `bootstrap-wsl.sh` |
 | `config/gh-dash/config.yml` | `~/.config/gh-dash/config.yml` | `bootstrap.sh` |
@@ -654,7 +654,7 @@ Register it once with `dt vault add ~/notes`; a vault per project also registers
   It is one npm install under `~/.local`, pinned by `MWG_VERSION` in `lib/shell/common.sh` (`mwg_install`, run by `bootstrap.sh` and the Linux setup); `dt` reports a missing install or another version, and `dt setup` installs the pin.
   A bump is an edit to `MWG_VERSION` in a PR, to a release at least 7 days old.
   Its upstream skill and agent plugins are not installed: they run `npx modern-web-guidance@latest` on every query, so nothing stays pinned, and add a second always-on frontend skill beside `ui`.
-  It sends each search query, guide id and the detected agent to Google unless `DISABLE_TELEMETRY=1`, which `zsh/zshrc` and `wsl/zshrc` export; a harness started outside those shells does not get it.
+  It sends each search query, guide id and the detected agent to Google unless `DISABLE_TELEMETRY=1`, which `zsh/zshrc` and `linux/zshrc` export; a harness started outside those shells does not get it.
 - `gh` has two accounts on the reference machine; details in `~/.agent-local/memory.md`, never here.
 
 ## Secrets

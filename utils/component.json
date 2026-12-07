@@ -34,10 +34,10 @@
     "bootstrap.sh",
     "config/**",
     "freebuff/**",
-    "links.sh",
     "theme/claude-orange.json",
     "utils/lib/admin.sh",
     "utils/lib/links.sh",
+    "utils/lib/links_tables.sh",
     "utils/tools/dt.py",
     "utils/tools/dt_admin.py",
     "utils/tools/dt_core.py",
@@ -201,7 +201,7 @@
     "wsl"
    ],
    "owns": [
-    "linux/wsl/packs.sh",
+    "lib/platform/packs.sh",
     "utils/lib/packs.sh"
    ],
    "check": "packs",

@@ -1,8 +1,8 @@
 # shellcheck shell=bash
-# Link installation and repair helpers. The root links.sh owns the source/target tables.
+# Link installation and repair helpers. The source/target tables live beside this file in links_tables.sh.
 
-# shellcheck disable=SC1090  # the tables are root-owned data beside this library's folder
-. "${BASH_SOURCE[0]%/*}/../../links.sh"  # link-ok: the link tables are root-owned data
+# shellcheck disable=SC1090  # the table file is data beside this library
+. "${BASH_SOURCE[0]%/*}/links_tables.sh"
 
 # Answers in REPLY, like the helpers in lib/shell/common.sh: a $(...) per link forked 33 times in base-links.
 abs_src() { if [[ $1 == /* ]]; then REPLY=$1; else REPLY=$REPO/$1; fi; }

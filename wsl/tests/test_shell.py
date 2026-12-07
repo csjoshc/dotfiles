@@ -54,7 +54,6 @@ class BaseTests(unittest.TestCase):
         for name in ["wsl", "linux", "utils", "lib", "git", "zsh", "bin", "config", "fresh", "freebuff",
                      "herdr"]:
             shutil.copytree(ROOT / name, self.repo / name)
-        shutil.copy2(ROOT / "links.sh", self.repo / "links.sh")
         # The files the base links take from skills/, av/ and harness/, without the rest of those trees.
         for name in ["lib/tools/coupling.py", "lib/tools/impact.py", "skills/tdd/scripts/tdd.py", "av/av.py", "av/av_attach.py", "harness/apply.py"]:  # link-ok: a fixture copy; every link run requires both av files (utils/lib/links.sh)
             (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
@@ -97,7 +96,7 @@ class BaseTests(unittest.TestCase):
         result = self.run_base()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.home / ".zshrc.pre-bootstrap.test").read_text(), "old shell\n")
-        self.assertEqual((self.home / ".zshrc").resolve(), (self.repo / "wsl/zshrc").resolve())
+        self.assertEqual((self.home / ".zshrc").resolve(), (self.repo / "linux/zshrc").resolve())
         self.assertEqual((self.home / "AGENTS.md").resolve(), (self.repo / "config/global-agent-rules.md").resolve())
         self.assertFalse(os.path.isabs(os.readlink(self.home / ".zshrc")))
         self.assertFalse(os.path.isabs(os.readlink(self.home / ".codex/AGENTS.md")))
@@ -148,7 +147,7 @@ class BaseTests(unittest.TestCase):
         result = self.run_base()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertFalse(checkout.is_symlink())
-        self.assertTrue((checkout / 'wsl/zshrc').is_file())
+        self.assertTrue((checkout / 'linux/zshrc').is_file())
         self.assertFalse((self.home / 'bootstrap.pre-bootstrap.test').exists())
         self.assertEqual(self.run_base().returncode, 0)
         self.assertEqual(self.run_base('wsl_shell_status').returncode, 0)
@@ -162,7 +161,7 @@ class BaseTests(unittest.TestCase):
         result = self.run_base()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertFalse(shortcut.is_symlink())
-        self.assertTrue((checkout / 'wsl/zshrc').is_file())
+        self.assertTrue((checkout / 'linux/zshrc').is_file())
         self.assertFalse((self.home / 'bootstrap.pre-bootstrap.test').exists())
         self.assertEqual(self.run_base('wsl_shell_status').returncode, 0)
 
@@ -374,7 +373,7 @@ class BaseTests(unittest.TestCase):
             ("herdr/select-pane.py", "~/.local/bin/bootstrap-select-pane"),
             ("lib/tmux/base.conf", "~/.tmux.conf"),
             ("herdr/workspace.py", "~/.local/bin/bootstrap-workspace"),
-            ("wsl/zshrc", "~/.zshrc"),
+            ("linux/zshrc", "~/.zshrc"),
             ("zsh/starship.toml", "~/.config/starship.toml"),
             ("~/AGENTS.md", "~/.AGENTS.md"),
             ("~/AGENTS.md", "~/.codex/AGENTS.md"),
@@ -440,7 +439,7 @@ class BaseTests(unittest.TestCase):
             with self.subTest(default=default):
                 (nvm / 'alias/default').write_text(default + '\n')
                 (self.home / 'nvm-loads').unlink(missing_ok=True)
-                result = subprocess.run(['zsh', '-dfc', command, 'test', str(ROOT / 'wsl/zshrc')],
+                result = subprocess.run(['zsh', '-dfc', command, 'test', str(ROOT / 'linux/zshrc')],
                                         env=dict(self.env, PATH='/usr/bin:/bin'), capture_output=True, text=True, timeout=20)
                 self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
                 self.assertEqual(result.stdout.splitlines(), ['node-ready', 'nvm:use default', 'nvm:current'])
@@ -453,7 +452,7 @@ class BaseTests(unittest.TestCase):
         (nvm / 'alias/cycle').write_text('default\n')
         (nvm / 'nvm.sh').write_text('print should-not-load\n')
         result = subprocess.run(['zsh', '-dfc', 'source "$1"; print shell-ready',
-                                 'test', str(ROOT / 'wsl/zshrc')], env=dict(self.env, PATH='/usr/bin:/bin'),
+                                 'test', str(ROOT / 'linux/zshrc')], env=dict(self.env, PATH='/usr/bin:/bin'),
                                 capture_output=True, text=True, timeout=5)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), 'shell-ready')
@@ -480,7 +479,7 @@ class BaseTests(unittest.TestCase):
             init = 'module_path=(' + shlex.quote(prefix + '/usr/lib/x86_64-linux-gnu/zsh/5.9') + ' $module_path); fpath=(' + shlex.quote(prefix + '/usr/share/zsh/functions/Completion') + ' $fpath); '
         command = (init + 'source "$1"; print -r -- "$PROMPT_READY|$FZF_READY|$ZOXIDE_READY|$OVERLAY_PROMPT|$HISTSIZE"; '
                    '(( ${+functions[omp]} == 0 )) || exit 41; omp \'one two\' \'$literal;[value]\'')
-        result = subprocess.run(["zsh", "-dfc", command, "test", str(ROOT / "wsl/zshrc")],
+        result = subprocess.run(["zsh", "-dfc", command, "test", str(ROOT / "linux/zshrc")],
                                 env=env, capture_output=True, text=True, input="", timeout=20)
         self.assertIn("1|1|1|1|100000", result.stdout)
         self.assertEqual(result.returncode, 23, result.stderr)

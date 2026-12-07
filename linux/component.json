@@ -11,14 +11,15 @@
     "bootstrap-linux.sh",
     "git/**",
     "lib/platform/**",
-    "links.sh",
+    "linux/check.sh",
     "linux/native/**",
+    "linux/zshrc",
     "utils/lib/links.sh",
-    "wsl/zshrc",
+    "utils/lib/links_tables.sh",
     "zsh/appearance.zsh",
     "zsh/paste-rejoin.zsh"
    ],
-   "check": "linux-base",
+   "check": ["linux/check.sh", "linux-base"],
    "apply": null,
    "activate": {
     "kind": "none",
@@ -33,7 +34,7 @@
     "linux"
    ],
    "owns": [],
-   "check": "linux-host",
+   "check": ["linux/check.sh", "linux-host"],
    "apply": null,
    "activate": {
     "kind": "none",
@@ -48,8 +49,11 @@
     "linux"
    ],
    "owns": [],
-   "installed": "linux-paseo-installed",
-   "check": "linux-paseo",
+   "installed": [
+    "linux/check.sh",
+    "linux-paseo-installed"
+   ],
+   "check": ["linux/check.sh", "linux-paseo"],
    "apply": null,
    "activate": {
     "kind": "none",
@@ -64,8 +68,11 @@
     "linux"
    ],
    "owns": [],
-   "installed": "linux-rex-installed",
-   "check": "linux-rex",
+   "installed": [
+    "linux/check.sh",
+    "linux-rex-installed"
+   ],
+   "check": ["linux/check.sh", "linux-rex"],
    "apply": null,
    "activate": {
     "kind": "none",
@@ -80,8 +87,11 @@
     "linux"
    ],
    "owns": [],
-   "installed": "linux-tailscale-installed",
-   "check": "linux-tailscale",
+   "installed": [
+    "linux/check.sh",
+    "linux-tailscale-installed"
+   ],
+   "check": ["linux/check.sh", "linux-tailscale"],
    "apply": null,
    "activate": {
     "kind": "none",
@@ -96,8 +106,11 @@
     "linux"
    ],
    "owns": [],
-   "installed": "linux-watchdog-installed",
-   "check": "linux-watchdog",
+   "installed": [
+    "linux/check.sh",
+    "linux-watchdog-installed"
+   ],
+   "check": ["linux/check.sh", "linux-watchdog"],
    "apply": null,
    "activate": {
     "kind": "none",
@@ -112,8 +125,11 @@
     "linux"
    ],
    "owns": [],
-   "installed": "linux-deadman-installed",
-   "check": "linux-deadman",
+   "installed": [
+    "linux/check.sh",
+    "linux-deadman-installed"
+   ],
+   "check": ["linux/check.sh", "linux-deadman"],
    "apply": null,
    "activate": {
     "kind": "none",

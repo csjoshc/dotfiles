@@ -242,6 +242,8 @@ inside = "wsl"
 files = [
   "tests/bootstrap/commit_msg_guard_test.py",
   "tests/bootstrap/link_helpers_test.py",
+  "tests/bootstrap/linux_entry_test.py",
+  "tests/bootstrap/linux_entrypoint_test.py",
   "tests/bootstrap/notes_store_test.py",
   "tests/dt/dt_platform_test.py",
   "tests/git/*_test.py",

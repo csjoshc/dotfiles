@@ -127,16 +127,22 @@ def test_harness_parts_match_bootstrap(profile):
         assert sorted(argv[len(prefix):]) == sorted(parts), action
 
 def test_every_check_sh_name_is_run_by_a_component():
-    usage = re.search(r'^names="([^"]*)"', (ROOT / "utils/lib/check.sh").read_text(), re.M)
-    assert usage
+    adapters = ("utils/lib/check.sh", "linux/check.sh")
+    declared = {}
+    for adapter in adapters:
+        usage = re.search(r'^names="([^"]*)"', (ROOT / adapter).read_text(), re.M)
+        assert usage, adapter
+        declared[adapter] = set(usage[1].split())
     run = set()
     for entry in entries():
         for key in ("check", "installed"):
             argv = entry.get(key) or []
             argv = argv[1:] if argv[:1] == ["bash"] else argv
-            if argv[:1] == ["utils/lib/check.sh"]:
+            if argv and argv[0] in adapters:
+                # The dispatcher a component names must accept the subcommand it passes it.
+                assert argv[1] in declared[argv[0]], f"{entry['id']} {key} names {argv[1]} not in {argv[0]}"
                 run.add(argv[1])
-    assert run == set(usage[1].split()) - {"<bundle>"}
+    assert run == set().union(*declared.values()) - {"<bundle>"}
 
 
 def test_no_hint_or_title_sends_the_user_to_a_bootstrap_script():

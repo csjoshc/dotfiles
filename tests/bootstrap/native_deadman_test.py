@@ -340,7 +340,7 @@ def test_row_skips_the_node_key_on_a_host_without_tailscale(host: Deadman) -> No
         executable = shutil.which(name, path=SYSTEM_PATH)
         assert executable
         (host.bin / name).symlink_to(executable)
-    result = run_check(REPO / "utils/lib/check.sh", host.home, "linux-deadman",
+    result = run_check(REPO / "linux/check.sh", host.home, "linux-deadman",
                        env={**host.env(), "PATH": str(host.bin)})
     assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
 

@@ -15,8 +15,8 @@ class ClaudeLinkedMod(support.ClaudeApprovalInterrupt):
     def launch_options(self, config):
         options = call.ClaudeMcpCallFixture.launch_options(self, config)
         private_repo = self.root / 'private source'
-        source = private_repo / 'wsl/claude-status'
-        shutil.copytree(terminal.ROOT / 'wsl/claude-status', source,
+        source = private_repo / 'linux/wsl/claude-status'
+        shutil.copytree(terminal.ROOT / 'linux/wsl/claude-status', source,
                         ignore=shutil.ignore_patterns('types', 'tsconfig.json', '__pycache__'))
         # Hook reconciliation reads both mergers from $REPO, including this private source.
         shutil.copytree(terminal.ROOT / 'harness', private_repo / 'harness',
