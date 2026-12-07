@@ -138,7 +138,7 @@ export default function(pi) {
                     time.sleep(.05)
             self.addCleanup(stop_server)
             args = [*tmux, '-f',
-                    str(Path(__file__).resolve().parents[2] / 'wsl/tmux.conf'),
+                    str(Path(__file__).resolve().parents[2] / 'lib/tmux/base.conf'),
                     'new-session', '-s', 'images', shlex.join(args)]
         self.proc = subprocess.Popen(args, env=env, cwd=self.root,
                                      stdin=slave, stdout=slave, stderr=slave, start_new_session=True,

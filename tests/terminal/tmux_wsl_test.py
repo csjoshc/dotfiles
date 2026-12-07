@@ -29,7 +29,7 @@ class TmuxFrontendTests(unittest.TestCase):
 
     def test_shared_config_binds_no_root_alt_macros(self):
         # Meta chords must reach programs, so shared actions stay behind the prefix.
-        self.tmux("source-file", str(ROOT / "wsl/tmux.conf"))
+        self.tmux("source-file", str(ROOT / "lib/tmux/base.conf"))
         keys = self.tmux("list-keys", "-T", "root").stdout
         meta = [k for k in re.findall(r"^bind-key\s+(?:-r\s+)?-T root\s+(M-\S+)", keys, re.M)
                 if not re.search("Mouse|Wheel", k)]

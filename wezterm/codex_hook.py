@@ -2,7 +2,8 @@
 
 Codex runs hooks in its shared background server unless the TUI was started with --no-daemon, and that
 server's WEZTERM_PANE and ITERM_SESSION_ID name the pane it started in, not the pane that asks.
-wsl/codex_notify.py holds the same rule for tmux on WSL.
+wsl/codex_notify.py holds the same publish rule for tmux on WSL; both use local_mode from
+herdr/program_clone_lease.py.
 """
 import json
 import os
@@ -11,11 +12,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT.parent / "wsl"))
 sys.path.insert(0, str(ROOT.parent / "herdr"))
 import procinfo  # noqa: E402 - isolated hook entry point
-from codex_notify import local_mode  # noqa: E402
-from program_clone_lease import process  # noqa: E402
+from program_clone_lease import local_mode, process  # noqa: E402
 
 LIMIT = 4 * 1024 * 1024
 

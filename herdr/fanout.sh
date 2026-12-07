@@ -5,7 +5,7 @@ set -euo pipefail
 fail() { echo "fanout: $*" >&2; exit 1; }
 if [[ -n ${HERDR_SOCKET_PATH:-} && -n ${HERDR_ACTIVE_PANE_ID:-${HERDR_PANE_ID:-}} ]]; then
   script_dir=$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")
-  exec python3 "$script_dir/../herdr/herdr_commands.py" fanout "$@"
+  exec python3 "$script_dir/herdr_commands.py" fanout "$@"
 fi
 [[ -n ${TMUX-} && ${TMUX_PANE-} =~ ^%[0-9]+$ ]] || fail 'run inside tmux'
 script_dir=$(dirname "$(realpath -- "${BASH_SOURCE[0]}")")
@@ -18,8 +18,8 @@ if (( $# == 0 )); then
   set -- "${detected[@]:1}"
 fi
 if [[ ${1-} == opencode || ${1-} == */opencode ]] &&
-    python3 "$script_dir/../herdr/opencode_session_fanout.py" --has-explicit-session "$@"; then
-  exec python3 "$script_dir/../herdr/opencode_session_fanout.py" "$@"
+    python3 "$script_dir/opencode_session_fanout.py" --has-explicit-session "$@"; then
+  exec python3 "$script_dir/opencode_session_fanout.py" "$@"
 fi
 read -r width height < <(tmux display-message -p -t "$TMUX_PANE" '#{pane_width} #{pane_height}')
 [[ $width =~ ^[0-9]+$ && $height =~ ^[0-9]+$ ]] || fail 'cannot read pane dimensions'
@@ -38,13 +38,13 @@ rollback() {
     # The +alternate form: bash 3.2 under set -u rejects an empty array.
     for pane in ${created[@]+"${created[@]}"}; do tmux kill-pane -t "$pane" 2>/dev/null || true; done
     for ((index=${#receipts[@]}-1; index>=0; index--)); do
-      printf '%s' "${receipts[index]}" | python3 "$script_dir/../herdr/program_clone_lease.py" --rollback || true
+      printf '%s' "${receipts[index]}" | python3 "$script_dir/program_clone_lease.py" --rollback || true
     done
     echo 'fanout: failed; new-resource cleanup attempted; retained allocations are reported above' >&2
   fi
 }
 # Once per grid, not per cell: a sweep during the grid's own leases would contend for the pool.
-sweep() { python3 "$script_dir/../herdr/program_clone_lease.py" --sweep-later "$PWD" || true; }
+sweep() { python3 "$script_dir/program_clone_lease.py" --sweep-later "$PWD" || true; }
 trap 'rollback; sweep' EXIT
 clone_to() {
   local target=$1 direction=$2 percent=$3
@@ -58,7 +58,7 @@ clone_to() {
     created+=("$last_pane")
   else
     receipts+=("$receipt")
-    last_pane=$(printf '%s' "$receipt" | python3 "$script_dir/../herdr/program_clone_lease.py" --pane) || return 1
+    last_pane=$(printf '%s' "$receipt" | python3 "$script_dir/program_clone_lease.py" --pane) || return 1
   fi
   [[ $last_pane =~ ^%[0-9]+$ ]] || fail 'clone did not return a pane id'
 }

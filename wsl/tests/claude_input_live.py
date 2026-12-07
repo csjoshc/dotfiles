@@ -105,7 +105,7 @@ class ClaudeInputFixture(unittest.TestCase):
                         GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_NOSYSTEM='1')
         self.socket = str(self.root / 'tmux.sock')
         options = self.launch_options(config)
-        self.tmux('-f', str(ROOT / 'wsl/tmux.conf'), 'new-session', '-d', '-s', 'input',
+        self.tmux('-f', str(ROOT / 'lib/tmux/base.conf'), 'new-session', '-d', '-s', 'input',
                   '-x', '160', '-y', '60', '-c', str(self.root), binary,
                   *(['--bare'] if self.bare else []),
                   '--model', 'claude-sonnet-4-6', '--tools', self.tool_names, '--setting-sources', '', *options)

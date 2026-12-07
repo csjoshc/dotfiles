@@ -10,36 +10,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT.parent / "herdr"))
 import procinfo  # noqa: E402 - isolated hook entry point
-from program_clone_lease import CODEX_VALUE_OPTIONS, codex_arg_start, process  # noqa: E402
+from program_clone_lease import local_mode, process  # noqa: E402
 
-NONINTERACTIVE = {'agents', 'exec', 'e', 'review', 'login', 'logout', 'mcp', 'plugin',
-                  'app-server', 'remote-control', 'completion', 'update', 'doctor',
-                  'sandbox', 'debug', 'apply', 'a', 'queue', 'archive', 'delete',
-                  'migrate-rollouts', 'unarchive', 'cloud', 'exec-server', 'features',
-                  'help', 'app'}
 STATES = {'UserPromptSubmit': 'processing', 'Interrupt': 'clear', 'Stop': 'done',
           'PermissionRequest': 'waiting'}
-
-
-def local_mode(argv):
-    index = codex_arg_start(argv)
-    if index is None:
-        return False
-    local = False
-    while index < len(argv):
-        token = argv[index]
-        if token == '--':
-            return local
-        if not token.startswith('-'):
-            return local and token not in NONINTERACTIVE
-        if token in CODEX_VALUE_OPTIONS:
-            index += 2
-        elif token == '--no-daemon':
-            local = True
-            index += 1
-        else:
-            index += 1
-    return local
 
 
 def snapshot(pane, env):

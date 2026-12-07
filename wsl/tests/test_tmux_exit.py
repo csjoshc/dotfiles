@@ -30,7 +30,7 @@ class TmuxExitTests(unittest.TestCase):
 
     def tmux(self, *args, check=True):
         return subprocess.run(
-            ['tmux', '-L', self.socket, '-f', str(ROOT / 'wsl/tmux.conf'), *args],
+            ['tmux', '-L', self.socket, '-f', str(ROOT / 'lib/tmux/base.conf'), *args],
             env=self.env, text=True, capture_output=True, check=check, timeout=8)
 
     def panes(self):

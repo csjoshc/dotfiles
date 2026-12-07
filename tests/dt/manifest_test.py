@@ -75,13 +75,14 @@ def test_runtime_files_a_component_ships_or_runs_are_owned_by_it():
 
     assert_owned("av-runtime", "av/client/capture.js")
     conf = (ROOT / "wezterm/tmux/tmux.conf").read_text()
-    wsl_run = set(re.findall(r'BOOTSTRAP_WSL/([\w-][\w.-]*)', conf))
-    assert len(wsl_run) >= 5
-    for name in wsl_run | {"tmux.conf"}:
-        assert_owned("wezterm-tmux", f"wsl/{name}")
-    # A helper the tmux config runs from beside the wsl folder, as scrollback is.
-    for name in re.findall(r'BOOTSTRAP_WSL/\.\./herdr/([\w.-]+\.py)', conf):
-        assert_owned("wsl-base", f"herdr/{name}")
+    # BOOTSTRAP_WSL names the herdr/ folder the overlay's helpers moved to; the shared base
+    # config it sources first lives in lib/tmux/.
+    helper_run = set(re.findall(r'BOOTSTRAP_WSL/([\w-][\w.-]*)', conf))
+    assert len(helper_run) >= 5
+    for name in helper_run:
+        assert_owned("wezterm-tmux", f"herdr/{name}")
+    assert_owned("wezterm-tmux", "lib/tmux/base.conf")
+    assert_owned("windows-wezterm", "lib/terminal_target.py")
     for name in re.findall(r'wsl/([\w.-]+\.py)', (ROOT / "wezterm/lib/panes.lua").read_text()):
         assert_owned("wezterm-lib", f"wsl/{name}")
     shipped = re.findall(r'\$HERE/\.\./wsl/|lib/([\w]+\.py)', (ROOT / "iterm2/install.sh").read_text())

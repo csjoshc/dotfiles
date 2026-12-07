@@ -52,7 +52,7 @@ class OpenCodeCloneLive(unittest.TestCase):
                                   capture_output=True, text=True, check=check, timeout=5)
 
         self.addCleanup(lambda: tmux('kill-server', check=False))
-        tmux('-f', str(ROOT / 'wsl/tmux.conf'), 'new-session', '-d', '-s', 'clone',
+        tmux('-f', str(ROOT / 'lib/tmux/base.conf'), 'new-session', '-d', '-s', 'clone',
              '-x', '160', '-y', '44', 'sleep 120')
         repo = root / 'source repo'
         lease = root / 'leased worktree'
@@ -89,7 +89,7 @@ class OpenCodeCloneLive(unittest.TestCase):
         clone_env = dict(env, TMUX=tmux('display-message', '-p', '#{socket_path},#{pid},0').stdout.strip(),
                          TMUX_PANE=source, PATH=str(root) + ':' + env['PATH'], LEASE=str(lease),
                          TREEHOUSE_ROOT=str(root / 'pool'))
-        result = subprocess.run(['bash', str(ROOT / ('wsl/fanout.sh' if fanout else 'wsl/clone.sh'))], cwd=root,
+        result = subprocess.run(['bash', str(ROOT / ('herdr/fanout.sh' if fanout else 'herdr/clone.sh'))], cwd=root,
                                 env=clone_env, capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
         if fanout:
@@ -97,7 +97,7 @@ class OpenCodeCloneLive(unittest.TestCase):
             self.assertEqual(len(created), 3)
             directories = set()
             for pane in created:
-                fields = subprocess.check_output(['python3', str(ROOT / 'wsl/pane-command.py'), pane], env=clone_env).split(b'\0')
+                fields = subprocess.check_output(['python3', str(ROOT / 'herdr/pane-command.py'), pane], env=clone_env).split(b'\0')
                 directory = Path(os.fsdecode(fields[0]))
                 self.assertTrue(directory.is_relative_to(root / 'pool'))
                 directories.add(str(directory))
@@ -117,7 +117,7 @@ class OpenCodeCloneLive(unittest.TestCase):
         clone = result.stdout.strip()
         wait_location(lease, clone)
         for pane, directory in ((source, repo), (clone, lease)):
-            fields = subprocess.check_output(['python3', str(ROOT / 'wsl/pane-command.py'), pane],
+            fields = subprocess.check_output(['python3', str(ROOT / 'herdr/pane-command.py'), pane],
                                              env=clone_env).split(b'\0')
             if minimal:
                 self.assertEqual(os.fsdecode(fields[0]), str(directory))

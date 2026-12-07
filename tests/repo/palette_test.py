@@ -69,8 +69,8 @@ ROLES = {
     "wezterm/lib/broadcast.lua": {"crust", "red"},
     "bin/notify-wezterm.sh": TAB | TINT | TINT_LIGHT,
     "wezterm/wsl_bridge.py": TINT | TINT_LIGHT,
-    "wsl/theme-dark.conf": TAB | {"base", "blue", "crust", "mantle", "overlay1", "surface1", "surface2", "text"},
-    "wsl/theme-light.conf": {f"latte.{n}" for n in ("base", "blue", "mantle", "red", "subtext0", "surface1", "surface2", "text")} | {"ink.green", "ink.yellow"},
+    "lib/tmux/theme-dark.conf": TAB | {"base", "blue", "crust", "mantle", "overlay1", "surface1", "surface2", "text"},
+    "lib/tmux/theme-light.conf": {f"latte.{n}" for n in ("base", "blue", "mantle", "red", "subtext0", "surface1", "surface2", "text")} | {"ink.green", "ink.yellow"},
     "bin/notify-tmux.sh": TINT,
     "wezterm/tmux/tmux.conf": TAB | {"crust"},
     "wezterm/tmux/theme-dark.conf": TINT | {"base", "blue", "crust", "mantle", "overlay0", "subtext0", "surface1",
@@ -158,7 +158,7 @@ class PaletteTests(unittest.TestCase):
     @pytest.mark.slow
     def test_scan_catches_every_native_format(self):
         self.assertIn("#1e1e2e", colours("iterm2/lib/iterm_profile.py"))
-        self.assertIn("#89b4fa", colours("wsl/theme-dark.conf"))
+        self.assertIn("#89b4fa", colours("lib/tmux/theme-dark.conf"))
 
     def test_agent_status_colours_match_on_every_frontend(self):
         tab, tint = STATUS["tab"], STATUS["tint"]
@@ -176,9 +176,9 @@ class PaletteTests(unittest.TestCase):
             self.assertEqual(theme, dict(want), mode)
         bridge = read("wezterm/wsl_bridge.py")
         self.assertEqual(kind_colours(bridge, "colors ="), dict(tint))
-        summary = {k: c for c, k in re.findall(r"#\[fg=(#[0-9a-f]{6})\]#\{E:@agents_(\w+)\}", read("wsl/theme-dark.conf"))}
+        summary = {k: c for c, k in re.findall(r"#\[fg=(#[0-9a-f]{6})\]#\{E:@agents_(\w+)\}", read("lib/tmux/theme-dark.conf"))}
         self.assertEqual(summary, {k: tab[k] for k in ("waiting", "done", "processing", "error")})
-        tmux = dict(re.findall(r"@bootstrap_agent\},(\w+)\},#\[fg=(#[0-9a-f]{6})\]", read("wsl/theme-dark.conf")))
+        tmux = dict(re.findall(r"@bootstrap_agent\},(\w+)\},#\[fg=(#[0-9a-f]{6})\]", read("lib/tmux/theme-dark.conf")))
         self.assertEqual({k: tmux.get(k) for k in kinds}, {k: tab[k] for k in kinds})
         pill = dict(re.findall(r"#\{==:#\{E:@bar_kind\},(\w+)\},(#[0-9a-f]{6})", read("wezterm/tmux/tmux.conf")))
         self.assertEqual(pill, {k: tab[k] for k in kinds})

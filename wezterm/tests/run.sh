@@ -12,7 +12,7 @@
 #   script_test.py   notify.sh against real panes in an isolated headless mux server
 #   tmux_route_test.py  notify.sh inside tmux publishes to the tmux pane
 #   tmux_frontend_test.py  the tmux default: config switch, key map, tab bar, sessions (macOS frontend)
-#   tests/terminal/tmux_wsl_test.py  the overlay over wsl/tmux.conf: Meta keys reach programs,
+#   tests/terminal/tmux_wsl_test.py  the overlay over lib/tmux/base.conf: Meta keys reach programs,
 #                                    no root Alt macros (cross-folder, lives in tests/)
 #   codex_notify_test.sh  codex-notify.sh against a fake wezterm-notify and chained client
 #   wsl_bridge.sh  runs wsl_bridge_test.py (wsl_bridge.py and wsl.zsh) in tests/container/run.sh's Ubuntu

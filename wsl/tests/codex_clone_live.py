@@ -28,7 +28,7 @@ class CodexClone(unittest.TestCase):
         self.process_env = {key: os.environ[key] for key in ('PATH', 'LANG') if key in os.environ}
         self.process_env.update(HOME=str(self.home), CODEX_HOME=str(self.home / '.codex'),
                                 TERM='xterm-256color')
-        self.tmux('-f', str(support.ROOT / 'wsl/tmux.conf'), 'new-session', '-d', '-s', 'test',
+        self.tmux('-f', str(support.ROOT / 'lib/tmux/base.conf'), 'new-session', '-d', '-s', 'test',
                   '-x', '160', '-y', '60', 'sleep', '120')
         self.addCleanup(lambda: self.tmux('kill-server', check=False))
         self.pane = self.tmux('display-message', '-p', '#{pane_id}').stdout.strip()
@@ -40,7 +40,7 @@ class CodexClone(unittest.TestCase):
                               text=True, capture_output=True, check=check)
 
     def foreground(self, pane):
-        result = subprocess.run(['python3', str(support.ROOT / 'wsl/pane-command.py'), pane],
+        result = subprocess.run(['python3', str(support.ROOT / 'herdr/pane-command.py'), pane],
                                 env=self.env, capture_output=True)
         if result.returncode:
             return []

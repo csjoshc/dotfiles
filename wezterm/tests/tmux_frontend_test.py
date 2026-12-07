@@ -611,7 +611,7 @@ class SessionTests(unittest.TestCase):
         self.server = f"wezterm-test-{os.getpid()}"
         # WezTerm's default TERM. Agent shells often have none, and the tmux client then won't attach.
         self.env = dict(os.environ, TERM="xterm-256color", WEZTERM_TMUX_SERVER=self.server, WEZTERM_TMUX_BIN=TMUX,
-                        BOOTSTRAP_WSL=str(WEZ.parent / "wsl"))
+                        BOOTSTRAP_WSL=str(WEZ.parent / "herdr"))
         self.env.pop("TMUX", None)
         self.addCleanup(lambda: self.tmux("kill-server"))
 
@@ -724,7 +724,7 @@ class SessionTests(unittest.TestCase):
         self.env["WEZTERM_UNIX_SOCKET"] = "/gui.sock"
         self.window(5)
         self.wait(lambda: any(s[1] == "1" for s in self.sessions()), "no attach")
-        # wsl/workspace.py makes its sessions with new-session -d, never through attach.sh.
+        # herdr/workspace.py makes its sessions with new-session -d, never through attach.sh.
         pane = self.tmux("new-session", "-d", "-P", "-F", "#{pane_id}", "-s", "picked", "sleep 300").strip()
         socket = self.tmux("display-message", "-p", "#{socket_path}").strip()
         with tempfile.TemporaryDirectory() as tmp:

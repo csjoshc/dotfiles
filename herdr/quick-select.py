@@ -48,54 +48,56 @@ def candidates(text, *, files=False):
     return result
 
 
-def choose(pane, mode='copy'):
-    if mode not in {'copy', 'open', 'image', 'url'}:
-        raise ValueError('unknown picker action')
+def _opener(helper):
+    # The open-* helpers stay in wsl/ (they sit beside windows_interop); load them by name.
+    return runpy.run_path(str(Path(__file__).resolve().parents[1] / 'wsl' / helper))
+
+
+def _screen_text(pane):
+    """The (client, current, screen text) for a pane, from Herdr when active, else tmux."""
     client = Client() if active(os.environ) else None
     if client:
         current = client.get(pane)
         screen = client.call("pane.read", pane_id=pane, source="visible")["read"]["text"]
-    else:
-        if not re.fullmatch(r'%\d+', pane):
-            raise ValueError('invalid originating pane')
-        screen = subprocess.check_output(['tmux', 'capture-pane', '-p', '-t', pane], text=True)
-    tokens = candidates(screen, files=mode in {'open', 'image'})
-    if mode == 'url':
-        opener = runpy.run_path(str(Path(__file__).resolve().with_name('open-url.py')))
-        web_urls = []
-        for token in tokens:
-            try:
-                opener['validate_url'](token)
-                web_urls.append(token)
-            except ValueError:
-                continue
-        tokens = web_urls
-    if mode in {'open', 'image'}:
-        helper = 'open-image.py' if mode == 'image' else 'open-file.py'
-        opener = runpy.run_path(str(Path(__file__).resolve().with_name(helper)))
-        resolve = opener['resolve_image' if mode == 'image' else 'resolve_target']
-        cwd = ((current.get('foreground_cwd') or current['cwd']) if client else
-               subprocess.check_output(['tmux', 'display-message', '-p', '-t', pane,
-                                        '#{pane_current_path}'], text=True).rstrip('\n'))
-        existing = []
-        for token in tokens:
-            try:
-                resolve(token, cwd)
-                existing.append(token)
-            except (OSError, ValueError, subprocess.SubprocessError):
-                continue
-        tokens = existing
-    if not tokens:
-        return
-    prompt = {'open': 'Open file> ', 'image': 'Open image> ', 'copy': 'Copy token> ', 'url': 'Open URL> '}[mode]
-    result = subprocess.run(['fzf', '--no-multi', '--prompt', prompt, '--layout=reverse'],
-                            input='\n'.join(tokens) + '\n', text=True, stdout=subprocess.PIPE)
-    if result.returncode in {1, 130}:
-        return
-    result.check_returncode()
-    selected = result.stdout.removesuffix('\n')
-    if selected not in tokens:
-        raise ValueError('picker returned an unknown token')
+        return client, current, screen
+    if not re.fullmatch(r'%\d+', pane):
+        raise ValueError('invalid originating pane')
+    screen = subprocess.check_output(['tmux', 'capture-pane', '-p', '-t', pane], text=True)
+    return client, None, screen
+
+
+def _url_tokens(tokens):
+    """Keep only tokens the URL opener accepts, with the opener for the chosen one."""
+    opener = _opener('open-url.py')
+    valid = []
+    for token in tokens:
+        try:
+            opener['validate_url'](token)
+            valid.append(token)
+        except ValueError:
+            continue
+    return opener, valid
+
+
+def _file_tokens(pane, mode, client, current, tokens):
+    """Keep only tokens that resolve to a file or image, with the opener and the pane cwd."""
+    opener = _opener('open-image.py' if mode == 'image' else 'open-file.py')
+    resolve = opener['resolve_image' if mode == 'image' else 'resolve_target']
+    cwd = ((current.get('foreground_cwd') or current['cwd']) if client else
+           subprocess.check_output(['tmux', 'display-message', '-p', '-t', pane,
+                                    '#{pane_current_path}'], text=True).rstrip('\n'))
+    existing = []
+    for token in tokens:
+        try:
+            resolve(token, cwd)
+            existing.append(token)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            continue
+    return opener, cwd, existing
+
+
+def _deliver(pane, mode, opener, selected, cwd, client, current):
+    """Open or copy the picked token; a Herdr pane must still be the one that was read."""
     if client and client.get(pane)["terminal_id"] != current["terminal_id"]:
         raise ValueError('Herdr terminal changed while choosing')
     if mode == 'url':
@@ -110,6 +112,30 @@ def choose(pane, mode='copy'):
         copy_text(selected)
     else:
         subprocess.run(['tmux', 'set-buffer', '-w', '--', selected], check=True)
+
+
+def choose(pane, mode='copy'):
+    if mode not in {'copy', 'open', 'image', 'url'}:
+        raise ValueError('unknown picker action')
+    client, current, screen = _screen_text(pane)
+    tokens = candidates(screen, files=mode in {'open', 'image'})
+    opener = cwd = None
+    if mode == 'url':
+        opener, tokens = _url_tokens(tokens)
+    if mode in {'open', 'image'}:
+        opener, cwd, tokens = _file_tokens(pane, mode, client, current, tokens)
+    if not tokens:
+        return
+    prompt = {'open': 'Open file> ', 'image': 'Open image> ', 'copy': 'Copy token> ', 'url': 'Open URL> '}[mode]
+    result = subprocess.run(['fzf', '--no-multi', '--prompt', prompt, '--layout=reverse'],
+                            input='\n'.join(tokens) + '\n', text=True, stdout=subprocess.PIPE)
+    if result.returncode in {1, 130}:
+        return
+    result.check_returncode()
+    selected = result.stdout.removesuffix('\n')
+    if selected not in tokens:
+        raise ValueError('picker returned an unknown token')
+    _deliver(pane, mode, opener, selected, cwd, client, current)
 
 
 if __name__ == '__main__':

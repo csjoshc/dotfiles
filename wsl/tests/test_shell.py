@@ -120,7 +120,7 @@ class BaseTests(unittest.TestCase):
         result = self.run_base()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(helper.is_symlink())
-        self.assertEqual(helper.resolve(), (self.repo / 'wsl/workspace.py').resolve())
+        self.assertEqual(helper.resolve(), (self.repo / 'herdr/workspace.py').resolve())
         self.assertEqual(Path(str(helper) + '.pre-bootstrap.test').read_text(), '# prior workspace helper\n')
         self.assertEqual(self.run_base().returncode, 0)
         self.assertEqual(self.run_base('wsl_shell_status').returncode, 0)
@@ -360,20 +360,20 @@ class BaseTests(unittest.TestCase):
             ("lib/tools/coupling.py", "~/.local/bin/coupling"),
             ("lib/tools/impact.py", "~/.local/bin/test-impact"),
             ("skills/tdd/scripts/tdd.py", "~/.local/bin/tdd"),
-            ("wsl/clone.sh", "~/.local/bin/bootstrap-clone"),
-            ("wsl/fanout.sh", "~/.local/bin/bootstrap-fanout"),
+            ("herdr/clone.sh", "~/.local/bin/bootstrap-clone"),
+            ("herdr/fanout.sh", "~/.local/bin/bootstrap-fanout"),
             ("herdr/herdr_worktree.py", "~/.local/bin/herdr-worktree"),
             ("wsl/inline-image.py", "~/.local/bin/bootstrap-inline-image"),
-            ("wsl/jump-agent.py", "~/.local/bin/bootstrap-jump-agent"),
+            ("herdr/jump-agent.py", "~/.local/bin/bootstrap-jump-agent"),
             ("wsl/omp/bootstrap-notify.js", "~/.omp/agent/extensions/bootstrap-notify.js"),
             ("wsl/open-file.py", "~/.local/bin/bootstrap-open-file"),
             ("wsl/open-image.py", "~/.local/bin/bootstrap-open-image"),
             ("wsl/opencode/bootstrap-notify.js", "~/.config/opencode/plugins/bootstrap-notify.js"),
-            ("wsl/quick-select.py", "~/.local/bin/bootstrap-quick-select"),
+            ("herdr/quick-select.py", "~/.local/bin/bootstrap-quick-select"),
             ("herdr/scrollback.py", "~/.local/bin/bootstrap-save-scrollback"),
-            ("wsl/select-pane.py", "~/.local/bin/bootstrap-select-pane"),
-            ("wsl/tmux.conf", "~/.tmux.conf"),
-            ("wsl/workspace.py", "~/.local/bin/bootstrap-workspace"),
+            ("herdr/select-pane.py", "~/.local/bin/bootstrap-select-pane"),
+            ("lib/tmux/base.conf", "~/.tmux.conf"),
+            ("herdr/workspace.py", "~/.local/bin/bootstrap-workspace"),
             ("wsl/zshrc", "~/.zshrc"),
             ("zsh/starship.toml", "~/.config/starship.toml"),
             ("~/AGENTS.md", "~/.AGENTS.md"),
@@ -514,9 +514,9 @@ class TmuxTests(unittest.TestCase):
         self.addCleanup(remove_tree, self.tmp)
         self.root = Path(self.tmp.name)
         self.socket = str(self.root / "socket")
-        self.tmux("-f", str(ROOT / "wsl/tmux.conf"), "new-session", "-d", "-s", "test", "sleep 120")
+        self.tmux("-f", str(ROOT / "lib/tmux/base.conf"), "new-session", "-d", "-s", "test", "sleep 120")
         self.addCleanup(lambda: self.tmux("kill-server", check=False))
-        self.tmux('source-file', str(ROOT / 'wsl/tmux.conf'))  # Syntax errors must fail, not silently leave defaults.
+        self.tmux('source-file', str(ROOT / 'lib/tmux/base.conf'))  # Syntax errors must fail, not silently leave defaults.
         self.pane = self.tmux("display-message", "-p", "#{pane_id}").stdout.strip()
         self.env = dict(os.environ, TMUX=self.tmux("display-message", "-p", "#{socket_path},#{pid},0").stdout.strip(), TMUX_PANE=self.pane)
 
@@ -524,7 +524,7 @@ class TmuxTests(unittest.TestCase):
         return subprocess.run(["tmux", "-S", self.socket, *args], text=True, capture_output=True, check=check)
 
     def helper(self, name, *args, env=None, cwd=None):
-        path = ROOT / name if "/" in name else ROOT / "wsl" / name
+        path = ROOT / name if "/" in name else ROOT / "herdr" / name
         return subprocess.run(["bash", str(path), *args], env=env or self.env, cwd=cwd, text=True, capture_output=True)
 
     def test_notify_targets_only_current_pane_and_clears(self):

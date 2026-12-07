@@ -127,9 +127,9 @@ if shell_identity(worker) != identity or shell_identity(parent) != (start, tty):
     raise ValueError('Process identity changed during independent observation')
 print(json.dumps(value))
 '@
-    $wslSources=(& wsl.exe -d $script:Distro --exec wslpath -u (Join-Path $script:repo 'wsl')).Trim()
+    $libSources=(& wsl.exe -d $script:Distro --exec wslpath -u (Join-Path $script:repo 'lib')).Trim()
     if ($LASTEXITCODE -ne 0) { throw 'Cannot translate process observer import path' }
-    $raw=& wsl.exe -d $script:Distro --exec python3 -c $code ([string]$Receipt.pid) $wslSources
+    $raw=& wsl.exe -d $script:Distro --exec python3 -c $code ([string]$Receipt.pid) $libSources
     if ($LASTEXITCODE -ne 0) { throw 'Cannot independently observe worker shell identity' }
     return $raw | ConvertFrom-Json -AsHashtable
 }

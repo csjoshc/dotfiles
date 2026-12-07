@@ -1,7 +1,7 @@
 """Every caller of herdr/program_clone_lease.py passes only flags its parser declares.
 
-The callers span folders (wezterm/lib/panes.lua drives the GUI fan-out, wsl/fanout.sh and
-wsl/clone.sh the installed names), so this contract lives with the cross-folder tests.
+The callers span folders (wezterm/lib/panes.lua drives the GUI fan-out, herdr/fanout.sh and
+herdr/clone.sh the installed names), so this contract lives with the cross-folder tests.
 """
 import importlib.util
 import re
@@ -26,7 +26,7 @@ def caller_flags():
     lua = (REPO / 'wezterm/lib/panes.lua').read_text()
     flags = {'lua': {flag for call in re.findall(r'lease_script,([^}]*)\}', lua)
                      for flag in re.findall(r'"(--[a-z-]+)"', call)}}
-    for script in ('wsl/fanout.sh', 'wsl/clone.sh'):
+    for script in ('herdr/fanout.sh', 'herdr/clone.sh'):
         flags[script] = set(re.findall(r'program_clone_lease\.py"? +(--[a-z-]+)', (REPO / script).read_text()))
     return flags
 
@@ -34,8 +34,8 @@ def caller_flags():
 def test_every_caller_flag_is_declared():
     flags = caller_flags()
     assert flags['lua'] >= {'--holder', '--native-argv', '--repository-root', '--sweep'}, flags
-    assert flags['wsl/fanout.sh'] >= {'--pane', '--rollback', '--sweep-later'}, flags
-    assert flags['wsl/clone.sh'] >= {'--single'}, flags
+    assert flags['herdr/fanout.sh'] >= {'--pane', '--rollback', '--sweep-later'}, flags
+    assert flags['herdr/clone.sh'] >= {'--single'}, flags
     parser = LEASE.build_parser()
     for flag in set().union(*flags.values()):
         parser.parse_args([flag, *FLAG_VALUES[flag]])
