@@ -28,7 +28,7 @@ import procinfo
 import program_clone_lease as leases
 import scrollback
 from herdr_backend import copy_text, read_text
-from herdr_commands import agent_quit_command, choose, label, project_directories, search_bases, worktree_of
+from herdr_commands import HERDR, agent_quit_command, choose, label, project_directories, search_bases, worktree_of
 
 Env = dict[str, str]
 SHELLS = frozenset(("sh", "bash", "zsh", "dash", "fish", "ksh"))
@@ -245,8 +245,8 @@ def screen_paths(lines: list[str], bases: list[str]) -> dict[str, str]:
     What counts as a path and how one resolves are the Herdr quick-select's.
     A name is tried in each base in turn; a file named more than once is listed where it last appeared.
     """
-    candidates = runpy.run_path(str(Path(__file__).resolve().parents[1] / "herdr/quick-select.py"))["candidates"]  # link-ok: open-path reuses quick-select's screen-token extraction, the Herdr picker's own path rule
-    resolve = runpy.run_path(str(Path(__file__).resolve().parents[1] / "herdr/open-file.py"))["resolve_target"]  # link-ok: the open-* helpers live with quick-select in herdr/
+    candidates = runpy.run_path(str(HERDR / "quick-select.py"))["candidates"]  # link-ok: open-path reuses quick-select's screen-token extraction, the Herdr picker's own path rule
+    resolve = runpy.run_path(str(HERDR / "open-file.py"))["resolve_target"]  # link-ok: the open-* helpers live with quick-select in herdr/
     found: dict[str, str] = {}
     for line in reversed(lines):
         for token in candidates(line, files=True):
@@ -286,13 +286,13 @@ def open_path(session: str, origin: str, env: Env) -> dict[str, object]:
 def quick_select(session: str, origin: str, kind: str, env: Env) -> dict[str, object]:
     """Pick a path, hash or URL the origin pane shows: copy it, or for a URL open it (Herdr's quick-select)."""
     history = rex(["capture", "-s", session, "-b", origin, "--trim", "--unwrap"], env, text=True)
-    tokens = runpy.run_path(str(Path(__file__).resolve().parents[1] / "herdr/quick-select.py"))["candidates"]("\n".join(history.splitlines()[-RECENT_LINES:]))  # link-ok: the copy/URL picker reuses quick-select's token extraction, as screen_paths does above
+    tokens = runpy.run_path(str(HERDR / "quick-select.py"))["candidates"]("\n".join(history.splitlines()[-RECENT_LINES:]))  # link-ok: the copy/URL picker reuses quick-select's token extraction, as screen_paths does above
     if kind == "url":
         tokens = [token for token in tokens if token.startswith(("http://", "https://"))]
     # Newest first, as the eye reads up from the prompt.
     chosen = choose({token: token for token in reversed(tokens)}, "Open URL> " if kind == "url" else "Copy> ", env=env)
     if chosen and kind == "url":
-        runpy.run_path(str(Path(__file__).resolve().parents[1] / "herdr/open-url.py"))["open_url"](chosen)  # link-ok: the open-* helpers live with quick-select in herdr/
+        runpy.run_path(str(HERDR / "open-url.py"))["open_url"](chosen)  # link-ok: the open-* helpers live with quick-select in herdr/
     elif chosen:
         copy_text(chosen)
     focus(session, origin, env)
