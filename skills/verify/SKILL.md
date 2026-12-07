@@ -36,8 +36,7 @@ Reuse or re-run it by the rule in [EVIDENCE_REVIEWER.md](../shared/EVIDENCE_REVI
 ### The one safety fact
 
 Name the single fact the change's safety depends on, in one sentence.
-Prove it by running the real code, not by citing the line it lives on; rank the proof by [these levels](references/safety-fact.md), and say where it stopped.
-A fact that stops at a citation is unproven: add it to the gap table.
+Prove it on the real code, not by citing the line it lives on: rank the proof by [these levels](references/safety-fact.md), say where it stopped, and add an unproven fact to the gap table.
 
 For a bug fix or new behavior, show a check that fails without the change and passes with it; the procedure is in [references/regression-test.md](references/regression-test.md).
 For preservation or refactoring, unchanged outcomes on both versions are expected.

@@ -4,7 +4,7 @@
 - **Format:** Google style ([reference](https://google.github.io/styleguide/pyguide.html#38-comments-and-docstrings))
 - **Required for:** public functions, classes and modules whose purpose is not obvious from the name.
 - **Enforced:** not by a linter today. `pyproject.toml` selects `E4,E9,F,I,B`, and the edit ratchet adds `ANN001`, `ANN201`, `ANN202`, `PLR0913`, `UP` and `RUF100`; neither checks docstrings.
-- **If adopting:** add `D` to `[tool.ruff.lint].select` with `convention = "google"`, fix the tree, then turn it on.
+- **If adopting:** add `D` to `[tool.ruff.lint].select`, set `convention = "google"` in `[tool.ruff.lint.pydocstyle]`, fix the tree, then turn it on.
 
 **JavaScript/TypeScript:**
 - **Format:** JSDoc with TypeScript annotations, on exported functions, classes and types.
@@ -12,7 +12,7 @@
 - **If adopting:** add ESLint with `eslint-plugin-jsdoc` to a pre-commit hook first, then keep only the guidance the rule cannot express.
 
 **When to document:**
-- Every public function/method (including test helpers)
+- Every public function/method (including test helpers) whose purpose is not obvious from the name
 - Classes with non-trivial state
 - Complex business logic
 - API route handlers (brief summary + params)

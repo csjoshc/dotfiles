@@ -7,10 +7,10 @@ Use for "why does X work this way", "why did we pick Y", a data-backed threshold
 
 Read the sources the topic touches:
 
-- `docs/decisions/` holds the decision records, one file per topic in this repo; `docs/decisions.md` where a repo keeps one file.
+- The repo's decision records: `docs/decisions.md` is the index and `docs/decisions/` holds one file per topic (a repo may keep only one of the two).
 - `git log --follow -p -- <path>` finds the commit that introduced the code, and `git log -S'<symbol>'` the one that introduced a behaviour.
 - `gh pr list --search '<topic>' --state all`, then `gh pr view <number> --comments`, holds the discussion a commit message dropped.
-- `BOM.md`, `PARITY.md` and the area's own doc carry constraints that shaped the choice.
+- The repo's facts and parity docs (here `BOM.md`, `PARITY.md`) and the area's own doc carry constraints that shaped the choice.
 
 Done when every source is either read or ruled out, and the answer says which one carried the reason.
 

@@ -6,7 +6,7 @@ Skills marked *(typed)* are user-invoked: they fire only when you type their nam
 Each skill's SKILL.md is authoritative; this file only routes.
 Before stating what a skill does or advising that a step be skipped, read that skill's SKILL.md; the notes here are for orientation only.
 
-A capability an existing skill's trigger can honestly claim becomes a verb in that skill, not a new row: add the verb to its SKILL.md, give it a companion when it needs one, and name the verb in the description.
+A capability an existing skill's trigger can honestly claim becomes a verb in that skill, not a new skill: add the verb to its SKILL.md, give it a companion when it needs one, and name the verb in the description and in its row above.
 Add a row only when no existing trigger covers the request; a skill whose only job is routing to other skills is a row here.
 
 | You're about to... | Use | Notes |
