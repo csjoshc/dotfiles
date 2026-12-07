@@ -162,7 +162,8 @@ def _refusal(path: Path, error: BaseException) -> dict[str, Any]:
         return _refused("read-only on disk")
     if isinstance(error, _ChangedDuringSave):
         return _refused("the file changed while saving", changed=True)
-    assert isinstance(error, OSError)
+    if not isinstance(error, OSError):
+        raise error
     return _refused(f"{path.name} could not be written: {error.strerror or error}")
 
 
@@ -182,7 +183,8 @@ def sweep_copies(before: float) -> int:
 
 
 def history(path: Path) -> list[dict[str, Any]]:
-    """The restore points kept for a file, as {"name", "at"} entries: the copy of its bytes from before a run's first write."""
+    """The restore point kept for a file, as {"name", "at"} entries: the copy of its bytes from before a
+    run's first write. One at a time, swept after 30 days, so it is a point and not a history."""
     copy = _copies() / _copy_name(path)
     with contextlib.suppress(OSError):
         held = os.lstat(copy)
@@ -212,8 +214,10 @@ def restore(path: Path, name: str, drawn: str = "") -> dict[str, Any]:
                 return _refused("the file changed on disk", changed=True)
             if _read_only(path):
                 return _refused("read-only on disk")
+            if loaded.links > 1:
+                return _refused(f"{path.name} has {loaded.links} hard links: a restore would change only this name")
             if data != loaded.data:
-                _write(path, loaded.data, data, loaded.mode)
+                _write(path, loaded.data, data, loaded.mode, keep=False)
         except (_Gone, _Link, _Unreadable, _ChangedDuringSave, OSError) as error:
             return _refusal(path, error)
     return {"ok": True, "lines": "", "rev": hashlib.sha256(data).hexdigest()}
@@ -468,7 +472,7 @@ def _name(first: int, count: int) -> str:
     return f"{first}-{first + count - 1}"
 
 
-def _write(path: Path, old: bytes, new: bytes, mode: int) -> None:
+def _write(path: Path, old: bytes, new: bytes, mode: int, keep: bool = True) -> None:
     """Replace the file's bytes by a rename, so a reader sees the old bytes whole or the new bytes whole. The
     rename replaces the path itself, never what a link names. The staged file takes the owner and the mode
     of the file it replaces. What refuses the write is raised, after the temporary file and the copy are
@@ -477,7 +481,8 @@ def _write(path: Path, old: bytes, new: bytes, mode: int) -> None:
     try:
         staged = atomic.staged(path, new, mode)
         try:
-            with _copy_kept(path, old):
+            # A restore reads the point it puts back: keeping a copy of the restore would replace it.
+            with _copy_kept(path, old) if keep else contextlib.nullcontext():
                 # Recheck after staging and backup creation so intervening external edits are not overwritten.
                 current = _load(path)
                 if current.data != old:
@@ -579,12 +584,6 @@ def _copy_path(path: Path) -> Path:
 
 def _copy_name(path: Path) -> str:
     return f"{hashlib.sha256(os.fsencode(path)).hexdigest()[:16]}-{path.name}"
-
-
-def _block_text(text: str) -> str:
-    """A file's text as a block's: LF ends, and no final LF, which the file's own ending stands for."""
-    text = text.replace("\r\n", "\n").replace("\r", "\n")
-    return text[:-1] if text.endswith("\n") else text
 
 
 def _put(copy: Path, data: bytes, *, times: tuple[int, int] | None = None) -> None:
