@@ -70,7 +70,7 @@ Record the command's output, never a summary of it.
 |---|---|
 | `python3 -B lib/tools/coupling.py --against origin/main --budget tests/suite-budget.toml` | exit 0: no new loop, no NCCD above the ceiling, and each new link carries a `link-ok:` reason |
 | `test-impact stale` | empty, or the listed units are the ones this change expects; then `test-impact run` |
-| `tdd budget` | the commented-out count did not grow |
+| `tdd --budget tests/suite-budget.toml budget` | the commented-out count did not grow |
 | `pre-commit run --files <paths>` | every hook passes |
 | `python3 -B tests/scope.py --paths <paths>` | the reader set matches the one named in plan |
 
@@ -89,7 +89,8 @@ The distinction is the reason this skill exists.
 | Control | Enforced by | Moment |
 |---|---|---|
 | New loop, NCCD rise, fan-out, first cross-folder interface read | `lib/tools/coupling.py`, pre-commit and pre-push | edit and push |
-| Commented-out test growth, fast-tier time | `tdd budget`, `tests/suite-budget.toml` | push |
+| Commented-out test growth | `tdd --budget tests/suite-budget.toml budget`, `tests/suite-budget.toml` | push |
+| Fast-tier time | `tdd --budget tests/suite-budget.toml --runner tests/run.sh fast` (manual run, not a push hook) | local check |
 | Lint, types, shellcheck, edit ratchet | pre-commit hooks | commit |
 | Stale test units, missing `origin/main` | `lib/tools/push_gate.py` | push |
 | Board UI smoke for `av/web/src/` | `lib/tools/managed_merge.py` | merge |
