@@ -112,11 +112,11 @@ def test_an_acp_refusal_leaves_the_post_undelivered(monkeypatch):
         harness.post(SESSION, {"harness": "codex"}, "hi")
 
 
-@pytest.mark.slow
 def test_a_harness_with_no_resume_command_offers_no_attach(monkeypatch):
     """The failure side of the opencode spike: a row whose ACP id was not shown to resume in its TUI
     carries no resume command, so the board refuses the hand-off instead of copying a form that opens
-    nothing. opencode's own row keeps the TUI continue command the live test proved."""
+    nothing. opencode's own row keeps its TUI continue command; the live test proved the ACP id is
+    the TUI's session id, not the TUI command itself."""
     from avlib import board
 
     issue = {"id": "wb-1", "metadata": {"av_harness": "opencode"}}
