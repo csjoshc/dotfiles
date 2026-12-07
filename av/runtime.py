@@ -104,12 +104,13 @@ def _venv_version() -> str | None:
     """The version of cryptography installed in the venv for the tooling Python, read from its metadata."""
     try:
         config = (venv() / "pyvenv.cfg").read_text()
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return None
-    version = re.search(r"^version_info = (\d+\.\d+)\.", config, re.M)
+    version = re.search(r"^version_info = (\d+\.\d+)(?:\.\d+)?", config, re.M)
     if not version:
         return None
-    # Ubuntu's tooling Python may be newer than the Mac pin; uv records the venv's actual version.
+    # Ubuntu's tooling Python may be newer than the Mac pin; uv records the venv's actual version, whose
+    # patch newer uv leaves out (uv 0.13.13 writes `version_info = 3.12`).
     site = venv() / "lib" / f"python{version[1]}" / "site-packages"
     found = sorted(site.glob("cryptography-*.dist-info"))
     return found[-1].name.removeprefix("cryptography-").removesuffix(".dist-info") if found else None

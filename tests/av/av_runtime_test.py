@@ -59,7 +59,7 @@ def uv(tmp_path, monkeypatch):
         venv = Path(env["UV_PROJECT_ENVIRONMENT"])
         (venv / "bin").mkdir(parents=True, exist_ok=True)
         (venv / "bin" / "python").write_text("")
-        (venv / "pyvenv.cfg").write_text(f"version_info = {runtime._tooling().VERSION}.0\n")
+        (venv / "pyvenv.cfg").write_text(f"version_info = {runtime._tooling().VERSION}\n")
         (venv / "lib" / f"python{runtime._tooling().VERSION}" / "site-packages" / f"cryptography-{LOCKED}.dist-info").mkdir(parents=True)
         return 0, ""
 
@@ -128,13 +128,38 @@ def test_the_adapter_pins_are_exact_and_locked():
 
 
 
+def test_an_undecodable_pyvenv_cfg_is_drift_not_a_crash(npm, uv, tmp_path, capsys):
+    assert runtime.main(["--install"]) == 0
+    capsys.readouterr()
+    (tmp_path / "venv" / "pyvenv.cfg").write_bytes(b"version_info = 3.12\n\xff\xfe garbage\n")
+    assert runtime.main(["--check"]) == 1
+    assert f"DRIFT av server venv: cryptography missing for tooling Python, pinned {LOCKED}: run dt up av-runtime" in capsys.readouterr().out
+
+
+def test_a_missing_or_malformed_pyvenv_cfg_is_drift_when_python_exists(npm, uv, tmp_path, capsys):
+    assert runtime.main(["--install"]) == 0
+    capsys.readouterr()
+    config = tmp_path / "venv" / "pyvenv.cfg"
+    drift = f"DRIFT av server venv: cryptography missing for tooling Python, pinned {LOCKED}: run dt up av-runtime"
+    config.unlink()
+    assert runtime.interpreter() == str(tmp_path / "venv" / "bin" / "python")
+    assert runtime.main(["--check"]) == 1
+    assert drift in capsys.readouterr().out
+    for written in ("", "garbage\n"):
+        config.write_text(written)
+        assert runtime.main(["--check"]) == 1
+        assert drift in capsys.readouterr().out
+
+
 def test_linux_runtime_accepts_the_supported_distro_python(npm, uv, tmp_path, monkeypatch, capsys):
     assert runtime.main(["--install"]) == 0
     capsys.readouterr()
     venv = tmp_path / "venv"
     (venv / "lib" / f"python{runtime._tooling().VERSION}").rename(venv / "lib" / "python3.14")
-    (venv / "pyvenv.cfg").write_text("version_info = 3.14.0\n")
     monkeypatch.setattr(runtime.sys, "platform", "linux")
-    assert runtime.main(["--check"]) == 0
-    assert "DRIFT" not in capsys.readouterr().out
+    # uv 0.13.13 writes major.minor only; older uv wrote the patch too.
+    for written in ("3.14", "3.14.0"):
+        (venv / "pyvenv.cfg").write_text(f"version_info = {written}\n")
+        assert runtime.main(["--check"]) == 0
+        assert "DRIFT" not in capsys.readouterr().out
 
