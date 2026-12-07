@@ -978,3 +978,49 @@ def test_reader_counts_skip_units_without_a_held_record_for_the_tree(repo, tmp_p
     empty = tmp_path / "empty"
     empty.mkdir()
     assert impact.reader_counts(empty) is None
+
+
+def bare_value(root: Path) -> tuple[str, str]:
+    config = subprocess.run(["git", "-C", str(root), "config", "--bool", "core.bare"],
+                            capture_output=True, text=True, check=True).stdout.strip()
+    is_bare = subprocess.run(["git", "-C", str(root), "rev-parse", "--is-bare-repository"],
+                             capture_output=True, text=True, check=True).stdout.strip()
+    return config, is_bare
+
+
+@pytest.mark.slow  # starts git to clone a slot from a bare-flagged source
+def test_slot_cloned_from_bare_source_is_a_working_clone(repo):
+    # Pin, not red-first: git 2.56 clone --shared --no-checkout already yields a non-bare slot
+    # from a bare source (measured), and sync sets no core.bare itself. This pins that contract.
+    files, now = impact.listed(repo), impact.state(impact.blobs(repo))
+    git(repo, "config", "core.bare", "true")
+    slot = repo / ".git/test-impact/slots/bare-source/0"
+    impact.sync(slot, repo, files, [], now)
+    assert bare_value(slot) == ("false", "false")
+    assert (slot / "src/greet.sh").read_text() == FILES["src/greet.sh"]
+    assert subprocess.run(["git", "-C", str(slot), "status", "--porcelain", "--", "."],
+                          capture_output=True, text=True, check=True).stdout == ""
+    assert bare_value(repo)[0] == "true", "sync heals its slot, not the checkout it cloned from"
+
+
+@pytest.mark.slow  # starts git to clone slots and flip a reused one bare
+def test_sync_heals_a_bare_slot(repo):
+    # A reused slot left bare (its config flipped in the slot) must not fail every later sync at checkout.
+    slot = repo / ".git/test-impact/slots/bare-heal/0"
+    impact.sync(slot, repo, impact.listed(repo), [], impact.state(impact.blobs(repo)))
+    git(slot, "config", "core.bare", "true")
+    (repo / "data/two.txt").write_text("2\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "advance")
+    impact.sync(slot, repo, impact.listed(repo), [], impact.state(impact.blobs(repo)))
+    assert bare_value(slot) == ("false", "false")
+    assert (slot / "data/two.txt").read_text() == "2\n"
+    shown = subprocess.run(["git", "-C", str(slot), "show", "HEAD:data/two.txt"],
+                           capture_output=True, text=True, check=True).stdout
+    assert shown == "2\n"
+    # The other bare shape: the slot itself is a bare gitdir, with no .git directory to checkout from.
+    layout = repo / ".git/test-impact/slots/bare-layout/0"
+    subprocess.run(["git", "clone", "-q", "--bare", "--template=", str(repo), str(layout)], check=True)
+    impact.sync(layout, repo, impact.listed(repo), [], impact.state(impact.blobs(repo)))
+    assert bare_value(layout) == ("false", "false")
+    assert (layout / "data/two.txt").read_text() == "2\n"
