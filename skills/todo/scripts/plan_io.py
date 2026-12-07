@@ -393,6 +393,7 @@ class FeatureSeen:
     branch: str | None = None  # "" when HEAD is detached
     tip: str | None = None
     dirty: bool | None = None
+    divergence: str = ""  # why status warns the branch moved against its remote, or "" when it has not
 
 
 @dataclass(frozen=True)
@@ -506,6 +507,7 @@ class Facts:
     header: dict[str, str] = field(default_factory=dict)
     feature_errors: tuple[str, ...] = ()
     feature_tip: str = ""
+    divergence: str = ""
     default_ref: str = ""
     prd: Path | None = None
     templates: str = ""
@@ -766,7 +768,8 @@ def feature_errors(header: dict[str, str], primary: Path, seen: FeatureSeen) -> 
     else:
         if seen.branch != branch:
             errors.append(
-                f"Feature-Branch {branch} is not checked out at {feature} (found {seen.branch or 'detached HEAD'})")
+                f"Feature-Branch {branch} is not checked out at {feature} (found {seen.branch or 'detached HEAD'}); "
+                f"fix: git -C {feature} checkout {branch}")
         if seen.dirty:
             errors.append(f"Feature-Worktree {feature} is not clean")
     return tuple(errors)
@@ -797,7 +800,8 @@ def drive_facts(dag: Path, header: dict[str, str], entries: list[tuple[str, str 
     prd = dag.parent / "PRD.md"
     facts = Facts(
         tickets=load_tickets(primary, entries), primary=primary, dag=dag, header=header,
-        feature_errors=feature_errors(header, primary, seen), feature_tip=seen.tip or "", default_ref=seen.default,
+        feature_errors=feature_errors(header, primary, seen), feature_tip=seen.tip or "", divergence=seen.divergence,
+        default_ref=seen.default,
         prd=prd if prd.is_file() else None, worktrees=worktrees,
     )
     for ticket in facts.tickets:

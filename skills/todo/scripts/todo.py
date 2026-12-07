@@ -226,6 +226,17 @@ def review_block(facts: Facts, ticket: Ticket, states: dict[str, TicketState], i
     return fill_labels(inputs, values)
 
 
+def dispatch_run(facts: Facts, args: argparse.Namespace) -> tuple[str, list[tuple[str, str]]]:
+    """Plan the wave, then act on it unless --check asked only for the validation."""
+    gather_write(facts, args.ids)
+    changes = plan_dispatch(facts, args.ids, args.gone)
+    if args.check:
+        return "\n".join(f"{change.ticket.id}: OK" for change in changes), []
+    output = act_dispatch(facts, changes)
+    sync.dispatch_beads(facts, changes)
+    return output, [(brief_name(change.ticket), change.output) for change in changes]
+
+
 def briefs(facts: Facts, kind: str, ids: list[str]) -> list[tuple[str, str]]:
     """Each brief's file name and text: one review brief covers all its tickets, a gate brief one gate.
     Every brief names a result file under the plan's reports/ for its agent's final message."""
@@ -1893,11 +1904,14 @@ def spike_warnings(facts: Facts) -> list[str]:
 
 def status(facts: Facts, baseline: BaselineSeen | None = None) -> str:
     """The drive as text. baseline is what observe_baseline() read of the Baseline-Log; None, as when
-    the log was not looked at, warns of nothing."""
+    the log was not looked at, warns of nothing. facts.divergence was observed by gather(), so this
+    stays pure."""
     lines = [f"Primary: {facts.primary}", *(f"{key}: {facts.header[key]}" for key in HEADER_KEYS)]
     lines.append("Feature identity: " + ("FAIL: " + "; ".join(facts.feature_errors) if facts.feature_errors else "OK"))
     if warning := baseline_warning(facts, baseline):
         lines.append(f"WARNING: {warning}")
+    if facts.divergence:
+        lines.append(f"WARNING: {facts.divergence}")
     lines.extend(f"WARNING: {ticket.id}: dispatched with no Bead, so it is not on the board; a dispatch gives it one "
                  "(dispatch --gone once its builder is gone)" for ticket in in_flight(facts) if not ticket.fields.get("Bead"))
     lines.extend(spike_warnings(facts))
@@ -2108,6 +2122,8 @@ def build_parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
     dispatch_parser.add_argument("dag", type=Path)
     dispatch_parser.add_argument("ids", nargs="+")
     dispatch_parser.add_argument("--gone", action="store_true")
+    dispatch_parser.add_argument("--check", action="store_true",
+                                 help="validate the wave (form, dependencies, covering records) without dispatching")
     for item in (brief_parser, dispatch_parser):
         item.add_argument("--out", type=Path, metavar="DIR", help="write one file per brief there and print the paths")
     record_parser = commands.add_parser("record")
@@ -2177,11 +2193,7 @@ def main(argv: list[str] | None = None) -> int:
             references = Path(__file__).resolve().parents[1] / "references"
             facts.templates = "\n".join(plan_io.read(references / name) for name in TEMPLATE_FILES)
             if args.verb == "dispatch":
-                gather_write(facts, args.ids)
-                changes = plan_dispatch(facts, args.ids, args.gone)
-                output = act_dispatch(facts, changes)
-                sync.dispatch_beads(facts, changes)
-                parts = [(brief_name(change.ticket), change.output) for change in changes]
+                output, parts = dispatch_run(facts, args)
             else:
                 parts = briefs(facts, args.kind, args.ids)
                 output = "\n".join(text for _, text in parts)

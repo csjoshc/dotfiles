@@ -64,15 +64,15 @@ If a skill tool is unavailable, read `~/dotfiles/skills/tdd/SKILL.md` and
    covering suites instead and say so in your report.
    Compare failing test ids with Baseline log: an id it lists is pre-existing,
    so report it separately; every other failure is yours.
+   Re-verify base-relative gates on the landing tree after rebase past Base.
    In Cursor, read logs through the shell; its Read tool refuses `*.log` when
    `.cursorignore` lists it.
 5. Review the final diff (`git diff <Base>` plus untracked files) against the
    contract, then invoke verify. Do not claim done until it passes.
 6. Commit the change on Branch as one commit with a conventional-commit
    subject built from the ticket title (`feat: <ticket title>`, or `fix:`,
-   `docs:`, `test:`, `chore:`). No ticket or planning id (`ADR-` or `AP-`
-   numbers too) in subject or body; `todo.py` refuses one. No agent trailers (co-author or
-   "generated with" lines). Fix what the commit hooks flag in your own files.
+   `docs:`, `test:`, `chore:`). No ticket or planning id (`todo.py` refuses);
+   no agent trailers. Fix what the commit hooks flag in your own files.
 7. Write the report to Report: the concise account of the change (not the
    ticket repeated or a file inventory), per-AC evidence (command + result),
    the red output, each log's path with its first line (`state=...`),

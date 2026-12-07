@@ -1325,3 +1325,38 @@ def test_link_refuses_a_bad_number_and_makes_no_epic_of_its_own(world_at, monkey
         "todo: warning: .agent-local/plan/example/task-sequence.md: bead step 'link' did not happen: "
         "the plan has no epic; dispatching a ticket makes it\n")
     assert board(bd) == {}
+
+
+def test_dispatch_refuses_a_bare_primary_naming_the_fix(world_at, monkeypatch):
+    root, dag = world_at("new")
+    monkeypatch.chdir(root)
+    setup_git(root / "repo", "config", "core.bare", "true")
+    reason = refused(["dispatch", str(dag), "A"])
+    assert "bare" in reason and "config core.bare false" in reason
+    assert not hand_built.worker_path(root).exists()
+
+
+def test_dispatch_check_validates_without_dispatching(world_at, monkeypatch):
+    root, dag = world_at("new")
+    monkeypatch.chdir(root)
+    assert said(["dispatch", str(dag), "A", "--check"]) == "A: OK"
+    assert not hand_built.worker_path(root).exists()
+    assert "Stage: NEW" in (root / hand_built.TICKETS / "a.md").read_text()
+
+
+def test_dispatch_on_a_detached_feature_names_the_checkout_fix(world_at, monkeypatch):
+    root, dag = world_at("new")
+    monkeypatch.chdir(root)
+    setup_git(root / "feature", "checkout", "-q", "--detach", "HEAD")
+    reason = refused(["dispatch", str(dag), "A"])
+    assert "detached HEAD" in reason and "checkout feature" in reason
+
+
+def test_status_warns_when_the_feature_branch_diverged_from_its_remote(world_at, monkeypatch):
+    root, dag = world_at("new")
+    monkeypatch.chdir(root)
+    primary = root / "repo"
+    tree = setup_git(primary, "rev-parse", "HEAD^{tree}").strip()
+    orphan = setup_git(primary, "commit-tree", tree, input="elsewhere\n").strip()
+    setup_git(primary, "update-ref", "refs/remotes/origin/feature", orphan)
+    assert "diverged" in said(["status", str(dag)])

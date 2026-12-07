@@ -41,8 +41,10 @@ def build(root, state="healthy", feature_tip="", **differs):
 IDENTITY = {
     "healthy": "",
     "primary-as-feature": "Feature-Worktree {root}/repo is not a linked worktree of {root}/repo",
-    "another-branch": "Feature-Branch feature is not checked out at {root}/feature (found elsewhere)",
-    "detached": "Feature-Branch feature is not checked out at {root}/feature (found detached HEAD)",
+    "another-branch": "Feature-Branch feature is not checked out at {root}/feature (found elsewhere); "
+                      "fix: git -C {root}/feature checkout feature",
+    "detached": "Feature-Branch feature is not checked out at {root}/feature (found detached HEAD); "
+                "fix: git -C {root}/feature checkout feature",
     "dirty": "Feature-Worktree {root}/feature is not clean",
     "default-branch": "Feature-Branch feature is a default branch",
     "never-added": "Feature-Worktree {root}/absent is not a linked worktree of {root}/repo",
