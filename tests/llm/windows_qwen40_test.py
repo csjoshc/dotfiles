@@ -45,8 +45,10 @@ def complete_install(tmp_path, shard_state="good"):
         target = root / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.touch()
+    cuda_libs = root / "terminal/.venv/Lib/site-packages/nvidia/cu13/bin/x86_64"
+    cuda_libs.mkdir(parents=True)
     (root / "strata-qwen40.json").write_text(json.dumps(
-        {"host": "127.0.0.1", "port": 8090, "context": 131072}))
+        {"host": "127.0.0.1", "port": 8090, "context": 131072, "lib_dirs": [str(cuda_libs)]}))
     env = dict(os.environ, LOCALAPPDATA=str(tmp_path / "data"))
     return script, env
 

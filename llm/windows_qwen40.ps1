@@ -99,10 +99,12 @@ function Test-Installed {
               (Test-Path -LiteralPath (Join-Path $runtime 'engine-poly/strata-poly.exe')) -and
               (Test-Path -LiteralPath (Get-Python)) -and
               (Test-Path -LiteralPath (Join-Path $runtime 'serve/server.py')) -and
+              (Test-Path -LiteralPath (Get-CudaLibs)) -and
               (Test-Path -LiteralPath $config))) { return $false }
     try {
         $settings = Get-Content $config -Raw | ConvertFrom-Json
-        return $settings.host -eq '127.0.0.1' -and $settings.port -eq $port -and $settings.context -eq $context
+        return $settings.host -eq '127.0.0.1' -and $settings.port -eq $port -and $settings.context -eq $context -and
+            @($settings.lib_dirs).Count -gt 0 -and (Test-Path -LiteralPath $settings.lib_dirs[0])
     }
     catch { return $false }
 }
