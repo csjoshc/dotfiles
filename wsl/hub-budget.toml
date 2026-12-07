@@ -16,6 +16,7 @@ hub = [
 { path = "wsl/codex_notify.py", kind = "classified", readers = 68, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "wsl/component.json", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "wsl/fanout.sh", kind = "classified", readers = 69, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "wsl/hub-budget.toml", kind = "classified", readers = 53, reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "wsl/inline-image.py", kind = "classified", readers = 68, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "wsl/jump-agent.py", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "wsl/media.ps1", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps

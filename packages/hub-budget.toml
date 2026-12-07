@@ -7,4 +7,5 @@
 
 hub = [
 { path = "packages/Brewfile", kind = "classified", readers = 72, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "packages/hub-budget.toml", kind = "classified", readers = 53, reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
 ]

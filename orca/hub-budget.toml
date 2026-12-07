@@ -7,6 +7,7 @@
 
 hub = [
 { path = "orca/defaults.json", kind = "cap", readers = 88, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
+{ path = "orca/hub-budget.toml", kind = "classified", readers = 53, reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "orca/keybindings.json", kind = "cap", readers = 88, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
 { path = "orca/plugin/forward.mjs", kind = "cap", readers = 88, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
 { path = "orca/plugin/main.mjs", kind = "cap", readers = 88, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps

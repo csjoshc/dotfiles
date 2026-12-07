@@ -12,6 +12,7 @@ hub = [
 { path = "herdr/herdr_broadcast.py", kind = "classified", readers = 69, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "herdr/herdr_commands.py", kind = "classified", readers = 69, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "herdr/herdr_worktree.py", kind = "cap", readers = 89, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/hub-budget.toml", kind = "classified", readers = 54, reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "herdr/launch.py", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "herdr/opencode_session_clone.py", kind = "classified", readers = 69, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "herdr/opencode_session_fanout.py", kind = "classified", readers = 69, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps

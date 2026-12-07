@@ -12,6 +12,7 @@ hub = [
 { path = "bin/guard/protect-refs.sh", kind = "cap", readers = 88, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
 { path = "bin/guard/reject-agent-trailer.sh", kind = "classified", readers = 74, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "bin/guard/warn-leave-main.sh", kind = "classified", readers = 74, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "bin/hub-budget.toml", kind = "classified", readers = 53, reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "bin/memory-context.sh", kind = "classified", readers = 74, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "bin/notes-store-check.sh", kind = "classified", readers = 74, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "bin/notify-rex.sh", kind = "classified", readers = 69, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps

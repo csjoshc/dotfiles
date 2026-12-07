@@ -140,6 +140,7 @@ hub = [
 { path = "skills/hooks/test_worktree_guard.py", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "skills/hooks/unattended-prompt.py", kind = "classified", readers = 64, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "skills/hooks/worktree-guard.py", kind = "cap", readers = 84, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
+{ path = "skills/hub-budget.toml", kind = "classified", readers = 53, reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "skills/memory/SKILL.md", kind = "classified", readers = 71, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "skills/onboard/AGENTS_BLOCKS.md", kind = "classified", readers = 71, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "skills/onboard/CURSORIGNORE_BLOCKS.md", kind = "classified", readers = 71, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
