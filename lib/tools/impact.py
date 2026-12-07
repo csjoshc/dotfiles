@@ -484,8 +484,9 @@ def sync(slot: Path, root: Path, files: list[str], keep: list[str], now: dict[st
     holds, so a unit can take any file from git (`git archive HEAD`) without reading it. A checkout
     that is a unit's clone has every file committed already, and is not read: a read there would
     count as that unit's. A git failure discards the slot and retries the whole sync once from a
-    fresh clone, so corruption heals itself; a second failure propagates as it came, and a checkout
-    that changed mid-sync (`SnapshotChanged`) is no corruption and is never retried.
+    fresh clone, so corruption heals itself; a second failure propagates chained from the first, so
+    both commands stay visible in the traceback, and a checkout that changed mid-sync
+    (`SnapshotChanged`) is no corruption and is never retried.
     """
     # Litter from a process killed mid-clone. Only this slot's: another run may be building another
     # number in the same directory, and its half-built clone is not this holder's to remove.
@@ -493,13 +494,15 @@ def sync(slot: Path, root: Path, files: list[str], keep: list[str], now: dict[st
         for litter in slot.parent.glob(f".tmp-{slot.name}-*"):
             with contextlib.suppress(OSError):
                 _discard_slot(litter)
+    first_failure: subprocess.CalledProcessError | None = None
     for attempt in range(2):
         try:
             _sync_once(slot, root, files, keep, now)
             return
-        except subprocess.CalledProcessError:
+        except subprocess.CalledProcessError as error:
             if attempt:
-                raise
+                raise error from first_failure
+            first_failure = error
             _discard_slot(slot)
 
 
