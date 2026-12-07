@@ -444,42 +444,62 @@ def _tool_args(tokens: list[str]) -> tuple[str, list[str]] | None:
     return None
 
 
-def _parsed_args(args: list[str], spec: DocCommand) -> tuple[set[str], list[str], list[str]]:
-    """(flags present, positionals, unknown flags) of an invocation, value flags consuming theirs."""
+def _parsed_args(args: list[str], spec: DocCommand) -> tuple[set[str], list[str], list[str], list[str]]:
+    """(flags present, positionals, unknown flags, value flags with no value) of an invocation.
+
+    A value flag consumes the next token as its value unless it carries --flag=value, wherever it
+    appears: tdd's parser takes --budget/--runner before or after the subcommand, and argparse
+    rejects the flag with no following value (or an equals-empty one) as "expected one argument".
+    """
     present: set[str] = set()
     positionals: list[str] = []
     unknown: list[str] = []
+    missing: list[str] = []
     index = 0
     while index < len(args):
         token = args[index]
-        flag, eq, _ = token.partition("=")
+        flag, eq, value = token.partition("=")
         if token.startswith("-") and token not in ("-",):
             if flag in ("-h", "--help"):
                 present.add(flag)
             elif flag in spec.value_flags:
                 present.add(flag)
-                index += 0 if eq else 1
+                if eq:
+                    if not value:
+                        missing.append(flag)
+                else:
+                    following = args[index + 1] if index + 1 < len(args) else None
+                    if following is not None and (not following.startswith("-") or following == "-"):
+                        index += 1
+                    else:
+                        missing.append(flag)
             else:
                 unknown.append(token)
         else:
             positionals.append(token)
         index += 1
-    return present, positionals, unknown
+    return present, positionals, unknown, missing
 
 
 def _doc_command_problem(name: str, spec: DocCommand, args: list[str]) -> str | None:
     """Why an invocation of a checked tool exits 2 as spelled, or None when it parses."""
     if not args or any(arg in ("-h", "--help") for arg in args):
         return None
-    present, positionals, unknown = _parsed_args(args, spec)
+    present, positionals, unknown, missing = _parsed_args(args, spec)
+    if missing:
+        return f"passes {missing[0]} with no value; {name} exits 2 naming it"
     if unknown:
         return f"passes unknown {unknown[0]} to {name}, which exits 2 on it"
     if spec.subcommands:
-        sub = next((token for token in positionals if token in spec.subcommands), None)
-        if positionals and sub is None:
+        # The subcommand is the first positional (value flags have consumed theirs); any later
+        # positional is one tdd's subparser rejects as unrecognized, as real tdd exits 2 on it.
+        if positionals and positionals[0] not in spec.subcommands:
             return f"passes {positionals[0]!r} as its subcommand; {name} takes one of {', '.join(spec.subcommands)}"
-        if sub is None:
+        if not positionals:
             return f"names no subcommand; {name} requires one of {', '.join(spec.subcommands)}"
+        sub = positionals[0]
+        if len(positionals) > 1:
+            return f"passes unexpected {positionals[1]!r} after its {sub} subcommand; {name} exits 2 on it"
         needed = [flag for sub_name, flags in spec.per_sub if sub_name == sub for flag in flags]
     else:
         needed = []
