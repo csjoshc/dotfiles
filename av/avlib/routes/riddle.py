@@ -312,10 +312,10 @@ def _still_refused(note: Path) -> None:
         raise
     try:
         thoughts.kept(stored)
-    except checks.Refused as refusal:
-        if refusal.kind == checks.NEWER:
-            return
-        raise
+    except checks.Refused:
+        # Every kind the page showed as unreadable may be moved aside (acts._kept), newer included:
+        # only a file that can be read now is refused below.
+        return
     raise checks.Refused(f"{store.path(note).name} can be read now: there is nothing to start fresh from", checks.STALE)
 
 
