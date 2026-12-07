@@ -47,6 +47,16 @@ class CodexNotifyTests(HarnessCase):
         self.assertNotEqual(commands[0], f"python3 {script}")
         self.assertEqual(self.apply("--check", "codex.notify", profile="wsl").returncode, 0)
 
+    def test_a_pinned_python3_callback_is_not_stale_on_linux(self):
+        # On Linux the tooling interpreter is /usr/bin/python3, whose basename matches the bare
+        # form: the current hook must not be read as an earlier apply's and rewritten every run.
+        with mock.patch("harnesslib.tooling_python", return_value="/usr/bin/python3"):
+            self.apply("codex.notify", profile="wsl")
+            before = self.hooks.read_text()
+            self.assertEqual(self.apply("--check", "codex.notify", profile="wsl").returncode, 0)
+            self.apply("codex.notify", profile="wsl")
+            self.assertEqual(self.hooks.read_text(), before)
+
     def test_a_legacy_wsl_path_hook_is_replaced_in_both_wild_forms(self):
         # Before the herdr move the callback lived in wsl/; an install naming it there holds a
         # dead hook unless apply replaces that entry (bare and pinned forms) instead of appending.

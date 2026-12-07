@@ -84,7 +84,7 @@ def merge_notify(data: dict[str, Any], profile: str) -> str | None:
     for event, timeout in events.items():
         groups = hook_groups(data, event)
         stale = [group for group in groups
-                 if group.get("hooks") and all(_callback_on_other_interpreter(h, scripts, legacy)
+                 if group.get("hooks") and all(h.get("command") != hook and _callback_on_other_interpreter(h, scripts, legacy)
                                                for h in group["hooks"])]
         for group in stale:
             groups.remove(group)
