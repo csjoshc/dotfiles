@@ -67,9 +67,6 @@ select = ["E4", "E9", "F", "I", "B"]
 "tests/repo/line_endings_test.py" = ["B023"]
 # Stress harness: env-driven default and a repeat-count loop are intended.
 "wezterm/tests/lifecycle/stress.py" = ["B007", "B008", "B905"]
-# act.step takes 7 arguments as the deliberate validation boundary for untrusted page values.
-# The ignore is file-wide for PLR0913, so keep any future wide def out of this file.
-"av/avlib/act/__init__.py" = ["PLR0913"]
 
 [tool.edit_check]
 # Ratchet: stricter rules only changed lines must pass (lib/tools/edit_check.py, per edit and at commit).

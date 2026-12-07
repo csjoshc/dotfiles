@@ -143,7 +143,7 @@ ACTIONS = ("start", "trust_start", "stop", "resume", "try_again", "allow", "deny
 _REQUEST_CAP = 200
 
 
-def step(project: Path, verb: Any, bead: Any, harness: Any = None, folder: Any = None,
+def step(project: Path, verb: Any, bead: Any, harness: Any = None, folder: Any = None,  # noqa: PLR0913
          changed: Callable[[Path], None] | None = None, request: Any = None) -> Answer:
     """Run `verb` on `bead` in `project`, and answer what came of it. Raises Refused, having run
     nothing, for a verb that is neither a task's action nor a fix, when the tracker cannot be read, and

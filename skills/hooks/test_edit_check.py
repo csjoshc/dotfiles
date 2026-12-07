@@ -8,7 +8,6 @@ import shutil
 import subprocess
 import sys
 import time
-import tomllib
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -695,7 +694,7 @@ WIDE_FUNCTION = ("def wide(first: int, second: int, third: int, fourth: int, fif
                  "    return first\n")
 ACT_HEADER = "from collections.abc import Callable\nfrom pathlib import Path\nfrom typing import Any\n\n\n"
 ACT_BASE = ACT_HEADER + "def step(project: Path) -> None:\n    return None\n"
-ACT_SIGNATURE = ("def step(project: Path, verb: Any, bead: Any, harness: Any = None, folder: Any = None,\n"
+ACT_SIGNATURE = ("def step(project: Path, verb: Any, bead: Any, harness: Any = None, folder: Any = None,  # noqa: PLR0913\n"
                  "         changed: Callable[[Path], None] | None = None, request: Any = None) -> None:\n"
                  "    return None\n")
 
@@ -708,14 +707,6 @@ def shipped_ratchet(tmp_path: Path) -> Path:
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "base")
     return root
-
-
-def ignored_path(root: Path) -> str:
-    # The one per-file-ignored path, read from the copied config instead of spelled here:
-    # a literal would record this folder reading the folder that owns the file.
-    config = tomllib.loads((root / "pyproject.toml").read_text())
-    ignores = config["tool"]["ruff"]["lint"]["per-file-ignores"]
-    return next(path for path, codes in ignores.items() if codes == ["PLR0913"])
 
 
 def test_staged_six_arg_def_refused_for_too_many_arguments(shipped_ratchet: Path) -> None:
@@ -743,23 +734,23 @@ def test_staged_wide_def_refused_despite_unstaged_config_weakening(
     assert cli("--staged", path) == (0, "")
 
 
-def test_act_step_signature_line_passes_under_per_file_ignore(shipped_ratchet: Path) -> None:
-    # red-first: exempt PLR0913 is absent at base, so this cannot fail there; it fails if the rule lands without the ignore
-    act_rel = ignored_path(shipped_ratchet)
-    path = committed(shipped_ratchet, act_rel, ACT_BASE)
+def test_act_step_signature_passes_with_line_noqa(shipped_ratchet: Path) -> None:
+    # red-first: exempt PLR0913 is absent at base, so this cannot fail there; it fails if the rule lands without the noqa
+    path = committed(shipped_ratchet, "step_candidate.py", ACT_BASE)
     path.write_text(ACT_HEADER + ACT_SIGNATURE)
-    git(shipped_ratchet, "add", act_rel)
+    git(shipped_ratchet, "add", "step_candidate.py")
     assert cli("--staged", path) == (0, "")
 
 
-def test_six_arg_def_in_other_file_refused_despite_act_ignore(shipped_ratchet: Path) -> None:
-    committed(shipped_ratchet, ignored_path(shipped_ratchet), ACT_BASE)
-    path = committed(shipped_ratchet, "other.py", "x = 1\n")
-    path.write_text("x = 1\n\n\n" + WIDE_FUNCTION)
-    git(shipped_ratchet, "add", "other.py")
+def test_second_wide_def_refused_in_noqa_file(shipped_ratchet: Path) -> None:
+    # The noqa scopes to step's line only: a second wide def in the same file still refuses.
+    path = committed(shipped_ratchet, "step_candidate.py", ACT_BASE)
+    path.write_text(ACT_HEADER + ACT_SIGNATURE + "\n\n" + WIDE_FUNCTION)
+    git(shipped_ratchet, "add", "step_candidate.py")
     code, output = cli("--staged", path)
     assert code == 1
-    assert "other.py:4: PLR0913" in output
+    assert "step_candidate.py:11: PLR0913" in output
+    assert "step_candidate.py:6:" not in output
 
 
 def test_staged_missing_ruff_fails_closed_naming_ruff(
