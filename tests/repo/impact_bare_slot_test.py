@@ -1,4 +1,4 @@
-"""A leaked GIT_DIR must not steer impact's git calls or a unit's `git init` (bare flip, T-71).
+"""A leaked GIT_DIR must not steer impact's git calls or a unit's `git init` (the bare flip).
 
 The probe this pins: `GIT_DIR=<tmp/g> git init <tmp/x>` leaves core.bare=true in tmp/g
 and creates no .git in x, so a hook-exported GIT_DIR pointed at the primary gitdir flips

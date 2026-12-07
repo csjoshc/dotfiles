@@ -19,6 +19,7 @@ Each rule is a function of the files' text, so the tests run it on scratch files
 """
 
 import ast
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -156,10 +157,17 @@ def styles(path: Path) -> str:
     return text
 
 
+def _files_under(directory: Path) -> list[Path]:
+    # A passed tree's files, walked under it alone: os.walk does not descend a symlinked
+    # folder either, the rule the glob this replaces had.
+    return [Path(base, name) for base, _dirs, names in os.walk(directory) for name in names]
+
+
 def _source_paths(root: Path) -> list[Path]:
     # In a checkout, git names the tracked files from its index, so no directory under the sources
     # is listed (and recorded as an input); `:(glob)` makes a pathspec mean what a Python glob did.
-    # A scratch tree is not a checkout, so its files are found by glob, as before.
+    # A scratch tree is not a checkout, so its files are found by walking the passed tree:
+    # every .py under av/avlib, and every file under av/client and av/web/src.
     top = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel"],
                          capture_output=True, text=True, timeout=30)
     if top.returncode == 0 and Path(top.stdout.strip()).resolve() == root.resolve():
@@ -168,7 +176,11 @@ def _source_paths(root: Path) -> list[Path]:
                                 capture_output=True, text=True, timeout=30)
         if listed.returncode == 0 and listed.stdout.strip():
             return [root / name for name in listed.stdout.split("\0") if name]
-    return sorted(path for pattern in SOURCES for path in root.glob(pattern) if path.is_file())
+    found = []
+    for pattern in SOURCES:
+        base, _, name = pattern.partition("/**/")
+        found += [path for path in _files_under(root / base) if path.match(name)]
+    return sorted(found)
 
 
 def sources(root: Path = ROOT) -> dict[str, str]:
@@ -310,7 +322,7 @@ def test_each_offence_is_refused_by_its_file_and_by_what_it_does(tmp_path):
 
 
 @pytest.mark.slow
-def test_an_empty_index_scratch_repo_is_scanned_by_glob(tmp_path):
+def test_an_empty_index_scratch_repo_is_still_scanned(tmp_path):
     # red-first: exempt it checks this file's own scan on a scratch tree; no code of av changes what it finds.
     root = tmp_path / "scratch"
     root.mkdir()
