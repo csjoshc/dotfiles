@@ -199,7 +199,7 @@ def _waiting(tmp_path: Path, harness: str, pid: int | None) -> tuple[str, str]:
 
 
 def test_unpulled_entry_never_claims_sent(tmp_path: Path):
-    """AC-2: a waiting entry whose harness never pulls again. Its session row is gone (SessionEnd),
+    """A waiting entry whose harness never pulls again. Its session row is gone (SessionEnd),
     the binding is all that is left, and the panel still reads held to next turn: no state claims
     delivery, and the banner's flag is the harness's, not the dead session's reachability."""
     subject, rid = _waiting(tmp_path, "freebuff", 12345)

@@ -47,6 +47,8 @@ def label(status: str, pull: bool) -> str:
     if pull and status in ("held", "waiting"):
         return NEXT_TURN
     return "sent" if status == "waiting" else status
+
+
 # The third line of a message for a riddle note: its requests are answered as thoughts, not on the page.
 RIDDLE_NOTE = "This is a riddle note: answer with the riddle skill, through av thought."
 

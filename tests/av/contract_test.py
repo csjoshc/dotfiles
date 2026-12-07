@@ -52,5 +52,5 @@ def test_a_request_has_only_the_statuses_the_page_knows(tmp_path):
     assert seen | {request.status} == set(threads.STATUSES)
     # A status the styles colour or the client spells out is one a request can have.
     assert set(re.findall(r"\.av-tag\.av-([\w-]+)", pages.doc_page("a doc", "", "signed", pages.ShellOpts()))) <= set(threads.STATUSES)
-    assert set(re.findall(r'\bst === "([\w-]+)"', SHELL)) <= set(threads.STATUSES)
+    assert set(re.findall(r'(?:\bst|\.status) === "([\w-]+)"', SHELL)) <= set(threads.STATUSES)
 
