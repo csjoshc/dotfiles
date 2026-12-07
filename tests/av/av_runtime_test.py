@@ -2,6 +2,8 @@
 npm and uv stood in for. Pure. What install and check do for the board client is in av_runtime_web_test.py."""
 
 import json
+import os
+import plistlib
 import re
 import sys
 from pathlib import Path
@@ -14,6 +16,20 @@ pytestmark = pytest.mark.pure
 PINS = Path(__file__).resolve().parents[2] / "av" / "acp"
 ADAPTERS = {"@agentclientprotocol/claude-agent-acp", "@agentclientprotocol/codex-acp"}
 LOCKED = re.search(r'name = "cryptography"\nversion = "([^"]+)"', (PINS.parents[1] / "uv.lock").read_text())[1]  # type: ignore[index]
+
+
+@pytest.fixture(autouse=True)
+def launchd(tmp_path, monkeypatch):
+    """No test touches this machine's launchd: its calls are recorded, and the job lives under tmp_path."""
+    calls: list[tuple[str, ...]] = []
+
+    def run(*args: str) -> tuple[int, str]:
+        calls.append(args)
+        return 0, ""
+
+    monkeypatch.setattr(runtime, "_launchctl", run)
+    monkeypatch.setattr(runtime, "launch_agents", lambda: tmp_path / "LaunchAgents")
+    return calls
 
 
 @pytest.fixture()
@@ -162,4 +178,60 @@ def test_linux_runtime_accepts_the_supported_distro_python(npm, uv, tmp_path, mo
         (venv / "pyvenv.cfg").write_text(f"version_info = {written}\n")
         assert runtime.main(["--check"]) == 0
         assert "DRIFT" not in capsys.readouterr().out
+
+
+# --- the launchd job that owns the server on Mac -------------------------------------
+
+
+def test_the_server_is_a_throttled_launchd_job(launchd, uv, monkeypatch):
+    """The job runs the server on its own interpreter, keeps it running, throttles restarts, and logs
+    where the server logs."""
+    monkeypatch.setattr(runtime.sys, "platform", "darwin")
+
+    assert runtime.install_launchd() is None
+
+    job = plistlib.loads(runtime.plist_path().read_bytes())
+    assert job["Label"] == runtime.LABEL
+    assert job["ProgramArguments"] == [runtime.interpreter(), "-m", "avlib.server"]
+    assert job["WorkingDirectory"] == str(runtime.REPO / "av")
+    assert job["RunAtLoad"] is True and job["KeepAlive"] is True
+    assert job["ThrottleInterval"] == runtime.THROTTLE
+    assert job["StandardOutPath"] == job["StandardErrorPath"] == str(runtime.log_path())
+    domain = f"gui/{os.getuid()}"
+    assert ("bootout", f"{domain}/{runtime.LABEL}") in launchd
+    assert ("bootstrap", domain, str(runtime.plist_path())) in launchd
+    assert ("kickstart", f"{domain}/{runtime.LABEL}") in launchd
+
+
+def test_supervised_ensure_kickstarts_only(monkeypatch):
+    """A supervised install with a dead server is started by launchd, never by a second spawn."""
+    import av
+
+    monkeypatch.setattr(runtime, "supervised", lambda: True)
+    kicked: list[int] = []
+    monkeypatch.setattr(runtime, "kickstart", lambda: kicked.append(1))
+    up = iter([False, True])
+    monkeypatch.setattr(av, "healthy", lambda: next(up))
+    monkeypatch.setattr(av.subprocess, "Popen", lambda *args, **kwargs: pytest.fail("a second starter"))
+
+    av.ensure()
+
+    assert kicked == [1]
+
+
+def test_an_overridden_instance_is_not_launchds(monkeypatch):
+    """An instance on another state directory or port is another server: launchd's job does not own it."""
+    monkeypatch.setattr(runtime.sys, "platform", "darwin")
+    monkeypatch.delenv("AV_STATE", raising=False)
+    monkeypatch.delenv("AV_PORT", raising=False)
+    assert runtime.supervised() is True
+    monkeypatch.setenv("AV_STATE", "/tmp/another-av")
+    assert runtime.supervised() is False
+
+
+def test_the_job_pid_is_read_from_launchctl(monkeypatch):
+    monkeypatch.setattr(runtime, "_launchctl", lambda *args: (0, '{\n\t"Label" = "x";\n\t"PID" = 4321;\n}'))
+    assert runtime.job_pid() == 4321
+    monkeypatch.setattr(runtime, "_launchctl", lambda *args: (0, '{\n\t"Label" = "x";\n}'))
+    assert runtime.job_pid() is None
 

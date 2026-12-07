@@ -220,6 +220,57 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
+# --- the server's ownership of its state: one pidfile, one lock held for the serving process's life ---
+
+# server.pid names the process that serves, written whole; the lock beside it is held for that process's
+# life and is what makes it the only server, however many starters race for it.
+PIDFILE = "server.pid"
+LOCKFILE = "server.lock"
+_LOCKFD: int | None = None
+
+
+def pidfile() -> Path:
+    return state_dir() / PIDFILE
+
+
+def read_pid() -> int | None:
+    """The pid server.pid names, or None when it holds no number."""
+    try:
+        return int(pidfile().read_text().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def record_pid(pid: int) -> None:
+    """Write `pid` to server.pid whole: a reader sees the old pid or the new one, never part of one."""
+    atomic.write(pidfile(), f"{pid}\n")
+
+
+def claim_server() -> bool:
+    """Take the server lock for this process's life and record its pid. False when another server holds
+    it: the lock is the one owner, so a second starter can never serve as well."""
+    global _LOCKFD
+    if _LOCKFD is not None:
+        return True
+    fd = os.open(state_dir() / LOCKFILE, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        return False
+    _LOCKFD = fd
+    record_pid(os.getpid())
+    return True
+
+
+def release_server() -> None:
+    """Give up the server lock: the next process may claim it. A process that exits releases it anyway."""
+    global _LOCKFD
+    if _LOCKFD is not None:
+        os.close(_LOCKFD)
+        _LOCKFD = None
+
+
 def page_ids_path() -> Path:
     """page id -> subject file, so a signed id resolves to its file across restarts."""
     return state_dir() / "pages.json"

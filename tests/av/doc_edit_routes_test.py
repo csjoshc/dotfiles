@@ -536,6 +536,23 @@ def test_a_save_through_the_route_keeps_the_copy(servers, tmp_path):
 
 
 
+def test_a_restore_puts_a_history_point_back_and_a_stale_one_is_refused(servers, tmp_path):
+    doc = a_doc(tmp_path / "work")
+    signed = open_page(doc)
+    assert save(signed, a_save(drew(signed))) == LANDED
+    status, answer = source(signed)
+    assert status == 200
+    [point] = answer["history"]
+    # A restore of a revision the file no longer has is refused as changed, and writes nothing.
+    stale = save(signed, {"restore": point["name"], "rev": rev(PLAN)})
+    assert stale == (400, {"done": False, "changed": True, "said": "the file changed on disk"})
+    assert doc.read_bytes() == WRITTEN
+    # The revision the page drew now restores the point's bytes exactly.
+    restored = save(signed, {"restore": point["name"], "rev": answer["rev"]})
+    assert restored == (200, {"ok": True, "lines": "", "rev": rev(PLAN)})
+    assert doc.read_bytes() == PLAN
+
+
 def test_a_save_on_a_doc_opened_through_a_link_writes_the_file_the_link_names(servers, tmp_path):
     work = tmp_path / "work"
     named = a_doc(work / "kept")

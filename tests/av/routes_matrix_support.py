@@ -176,6 +176,7 @@ class World:
         monkeypatch.setattr(deliver, "publish", published)
         self._tracker()
         self._pages()
+        self.enrolled()
 
     def _tracker(self) -> None:
         self.project = self.tmp / "proj"
@@ -240,6 +241,11 @@ class World:
 
     # What a route's valid request needs first, made when it is asked for.
 
+    def enrolled(self) -> None:
+        """Register the owner's passkey, as a first board visit's window does: the board's Start needs one."""
+        ticket = passkey.challenge("register")["publicKey"]["challenge"]
+        assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
+
     def stopped(self) -> str:
         """A task that was started and stopped: the state `av tb take` takes one in."""
         bead = self.tracker.bd.create("A task that was stopped")
@@ -249,6 +255,16 @@ class World:
     def rev(self) -> str:
         """The revision of the doc's file, as its page drew it."""
         return edit.read(self.plan)["rev"]
+
+    def copy(self) -> str:
+        """A restore point of the doc, named as `restore` takes it: a save keeps its bytes, and a restore
+        puts them back, so the doc, and the revision a page drew of it, are as they were."""
+        before = self.rev()
+        assert edit.put_block(self.plan, "1", "# Plan", "# The plan", before)["ok"]
+        point = edit.history(self.plan)[0]["name"]
+        assert edit.restore(self.plan, point, edit.read(self.plan)["rev"])["ok"]
+        assert self.rev() == before
+        return point
 
     def edited(self) -> str:
         """The running task, with git answering as for a worktree that holds one change."""
@@ -265,9 +281,14 @@ class World:
         return opened(self.tracker, self.host, self.monkeypatch)
 
     def registration(self) -> str:
-        """A registration challenge the passkey window has answered with a new passkey."""
-        ticket = passkey.challenge("register")["publicKey"]["challenge"]
-        answer = {"credential": make_fixtures.registration(ticket, origin=passkey.origin()), "assertion": None}
+        """A registration challenge the passkey window has answered with a new passkey: with the owner's
+        assertion while one is registered, so the post stores it."""
+        options = passkey.challenge("register")
+        ticket = options["publicKey"]["challenge"]
+        made = make_fixtures.registration(ticket, origin=passkey.origin(), signer=make_fixtures.key("another passkey"))
+        answer: dict[str, object] = {"credential": made, "assertion": None}
+        if options.get("enrol"):
+            answer["assertion"] = make_fixtures.assertion(options["enrol"]["challenge"], origin=passkey.origin(), count=1)
         assert passkey.deliver(ticket, answer) == ""
         return ticket
 

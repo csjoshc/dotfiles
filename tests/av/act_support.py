@@ -423,8 +423,9 @@ def opened(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch) -> str
     bead = tracker.bd.create("one task")
     assert act.step(tracker.project, "start", bead).done
     publish_pull(host, bead, monkeypatch)
-    ticket = passkey.challenge("register")["publicKey"]["challenge"]
-    assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
+    if not passkey.registered():
+        ticket = passkey.challenge("register")["publicKey"]["challenge"]
+        assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
     return bead
 
 

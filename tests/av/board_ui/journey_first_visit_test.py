@@ -208,6 +208,19 @@ def test_a_first_task_goes_from_nothing_to_working(board_at, subtests):
         start = f"card-{view['short']}-action-start"
         assert _in_page(page, start) and "Start" in _text(page, start)
 
+    with subtests.test("Start waits for a passkey"):
+        # The drawer's bar is where the block is said whole: Start is off, and the prompt names the
+        # CLI. A passkey registered in the server's store (as a merge dialog's window does) frees it.
+        page("click", f"#card-{view['short']}")
+        root = f"drawer-{view['short']}"
+        shown(page, root + "-start-why", "the enrolment prompt")
+        assert "av passkey register" in _text(page, root + "-start-why")
+        assert _attr(page, root + "-action-start", "aria-disabled") == "true"
+        ticket = passkey.challenge("register")["publicKey"]["challenge"]
+        assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
+        page("press", "Escape")
+        gone(page, root, "the drawer to close")
+
     with subtests.test("one press starts it"):
         assert _column_of(page, view) == "todo" and _state(page, "state.dialog") is None
         _js(page, "window.avKept = 'kept'; 1")
