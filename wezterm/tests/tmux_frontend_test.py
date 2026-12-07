@@ -647,6 +647,37 @@ class SessionTests(unittest.TestCase):
             time.sleep(0.1)
         self.fail(what)
 
+    def stop_server(self, home):
+        """Kill the server, then wait until it stops answering and the home tree stops changing.
+
+        kill-server only asks; the server and its panes can still write into the test home
+        while they shut down, so removing it at once races the writes (Directory not empty).
+        The socket file alone is no signal: it stays behind, stale, after a kill with a
+        client attached, so the settled condition is the server not answering commands.
+        """
+        self.tmux("kill-server")
+        seen: dict[str, dict[str, tuple[int, int]]] = {}
+
+        def settled():
+            answering = subprocess.run([TMUX, "-L", self.server, "list-sessions"],
+                                       capture_output=True, text=True, timeout=10)
+            if answering.returncode == 0:
+                return False
+            try:
+                now = {}
+                for path in sorted(home.rglob("*")):
+                    if path.is_file():
+                        info = path.stat()
+                        now[str(path)] = (info.st_size, info.st_mtime_ns)
+            except OSError:
+                return False
+            if seen.get("now") != now:
+                seen["now"] = now
+                return False
+            return True
+
+        self.wait(settled, "tmux server still writing into the test home after kill-server")
+
     def test_cold_start_close_and_reopen_keep_one_session(self):
         first = self.window(30)
         # One sessions() per poll: a second call can find the list emptied and raise IndexError.
@@ -664,7 +695,7 @@ class SessionTests(unittest.TestCase):
     def test_user_programs_are_available_after_cold_start_and_stale_server_reattach(self):
         with ExitStack() as cleanup:
             home = Path(cleanup.enter_context(tempfile.TemporaryDirectory()))
-            cleanup.callback(self.tmux, "kill-server")
+            cleanup.callback(self.stop_server, home)
             bindir = home / ".local/bin"
             bindir.mkdir(parents=True)
             program = bindir / "user-agent"
@@ -865,7 +896,15 @@ class SessionTests(unittest.TestCase):
             pane = self.tmux("split-window", "-P", "-F", "#{pane_id}", "-t", "a:",
                              f"bash {shlex.quote(str(agent))} {shlex.quote(str(typed))}").strip()
             pid = int(self.tmux("display-message", "-p", "-t", pane, "#{pane_pid}"))
-            self.wait(lambda: procinfo.argv(pid)[:1] == ["claude"], "agent did not start")
+
+            def agent_started():
+                # The argv read fails with EIO while the process is mid-exec; that is
+                # "not started yet" for this wait, not a reason to error out of it.
+                try:
+                    return procinfo.argv(pid)[:1] == ["claude"]
+                except OSError:
+                    return False
+            self.wait(agent_started, "agent did not start")
             self.assertNotEqual(self.tmux("display-message", "-p", "-t", pane, "#{pane_current_command}").strip(), "claude")
             socket = self.tmux("display-message", "-p", "#{socket_path}").strip()
             subprocess.run(["bash", str(TMUX_DIR / "close-pane.sh"), socket, pane], env=self.env, timeout=15, check=True)
@@ -887,8 +926,18 @@ class SessionTests(unittest.TestCase):
             self.tmux("split-window", "-t", "q:", "-c", str(root))
             self.window(5)
             self.wait(lambda: any(s[1] == "1" for s in self.sessions()), "no attach")
-            self.tmux("select-pane", "-t", "q:", "-U")
-            self.wait(lambda: seen.exists() and seen.read_text() == str(evil), "focus hook did not get the directory")
+            # One select can land before focus settles and fire no pane-focus-in at all, so
+            # re-drive one focus change per poll, checking the hook file before the next:
+            # toggling back inside the same poll would overwrite the file being waited for.
+            up = [True]
+
+            def hook_seen():
+                if seen.exists() and seen.read_text() == str(evil):
+                    return True
+                self.tmux("select-pane", "-t", "q:", "-U" if up[0] else "-D")
+                up[0] = not up[0]
+                return False
+            self.wait(hook_seen, "focus hook did not get the directory")
             self.assertFalse(marker.exists(), "a directory name ran as a command")
 
 

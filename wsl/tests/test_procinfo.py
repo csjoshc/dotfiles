@@ -62,8 +62,19 @@ class ProcInfoTests(unittest.TestCase):
         self.addCleanup(os.close, fd)
         self.addCleanup(os.waitpid, pid, 0)
         self.addCleanup(os.kill, pid, 9)
-        ps = subprocess.check_output(['ps', '-o', 'tpgid=', '-p', str(pid)], text=True).split()
+        # The child takes its controlling terminal asynchronously, so tpgid reads -1
+        # until it has; poll that observable instead of reading it once, raced.
+        def foreground():
+            return procinfo.stat(pid).tpgid == pid and \
+                int(subprocess.check_output(['ps', '-o', 'tpgid=', '-p', str(pid)], text=True).split()[0]) == pid
+        for _ in range(50):
+            if foreground():
+                break
+            time.sleep(.1)
+        else:
+            self.fail('foreground process group never became the pane pgid')
         leader = procinfo.stat(pid)
+        ps = subprocess.check_output(['ps', '-o', 'tpgid=', '-p', str(pid)], text=True).split()
         self.assertEqual(leader.tpgid, pid)  # A pty session leader owns its foreground group.
         self.assertEqual(leader.tpgid, int(ps[0]))
         self.assertNotEqual(leader.tty, '0')

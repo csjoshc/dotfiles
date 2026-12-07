@@ -4,27 +4,4 @@
 # review_by = a TOML date at most 30 days ahead. Past that date the entry no longer excuses its failure.
 # Renew the date after re-checking the entry; remove it in the change that fixes it. The gate reads the
 # list from the pushed tree.
-[[failure]]
-kind = "test"
-match = "wsl/tests/test_tmux_exit.py::*"
-why = "documented flake: fails about 1 run in 5 on tmux 3.4, a dead pane's process is never reaped so no exit status arrives (AGENTS.md, Notes)"
-follow_up = "diagnose the tmux 3.4 reap race; remove this entry in that fix"
-review_by = 2026-12-15
-[[failure]]
-kind = "test"
-match = "__main__.SessionTests.test_user_programs_are_available_after_cold_start_and_stale_server_reattach"
-why = "load flake: TemporaryDirectory.cleanup() raced the still-shutting-down tmux server writing into the test tempdir (OSError 66 Directory not empty) under concurrent strict runs"
-follow_up = "make the test wait for the server socket/log writes before teardown; remove this entry in that fix"
-review_by = 2026-12-15
-[[failure]]
-kind = "test"
-match = "wsl/tests/test_procinfo.py::ProcInfoTests::test_terminal_foreground_group_and_tty_identity"
-why = "load flake in the container suite: the foreground process group read raced and returned -1 vs the pane's pgid under concurrent strict runs; unrelated to the diff (harness-only change)"
-follow_up = "retry the pgid read or extend its window in the test; remove this entry in that fix"
-review_by = 2026-12-15
-[[failure]]
-kind = "test"
-match = "__main__.SessionTests.test_focus_hook_does_not_run_a_directory_name"
-why = "load flake: the focus hook's file did not appear inside the test's wait under concurrent strict runs (load 24 on 16 CPUs); passed alone three times straight after"
-follow_up = "lengthen or event-drive the wait in wezterm/tests/tmux_frontend_test.py; remove this entry in that fix"
-review_by = 2026-12-15
+failure = []
