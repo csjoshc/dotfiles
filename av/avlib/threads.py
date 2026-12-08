@@ -32,6 +32,23 @@ DONE = ("done", "error", "interrupted")
 # name them too (client/shell.js, pages.py); tests/av/contract_test.py fails when one side moves alone.
 STATUSES = ("held", "waiting", "working", "done", "needs-reply", "error", "interrupted")
 ENTRIES = ("request", "phase")
+# What the panel says of a request a pull harness has taken, or not yet: the hook takes it for the
+# agent's next turn, and the agent reading it is the turn itself.
+NEXT_TURN = "held to next turn"
+
+
+def label(status: str, pull: bool) -> str:
+    """The word the panel shows for a request of this status, bound to a harness that pulls or not.
+
+    A pull harness's hook taking a request is not the agent reading it: a held or waiting one is
+    held to the next turn, never sent, however the hook recorded it. Any other harness is sent once
+    the post reaches it (`waiting`); before that it is held, and after the agent starts its own phase
+    is the word."""
+    if pull and status in ("held", "waiting"):
+        return NEXT_TURN
+    return "sent" if status == "waiting" else status
+
+
 # The third line of a message for a riddle note: its requests are answered as thoughts, not on the page.
 RIDDLE_NOTE = "This is a riddle note: answer with the riddle skill, through av thought."
 

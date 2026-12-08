@@ -2,6 +2,7 @@
 test names with `# browser reason:` the one assertion a component or route test cannot make."""
 
 import json
+import os
 import shutil
 
 import pytest
@@ -9,6 +10,8 @@ from avlib import deliver, diff, kinds, threads
 from browser_support import (
     PANEL_LINE,
     api_post,
+    html_page,
+    line,
     wait_for,
 )
 from page_support import (
@@ -173,6 +176,46 @@ def test_a_comment_sent_now_that_nothing_answers_stays_in_its_box(page, report_p
     assert (filed.kind, filed.args["selection"], filed.text) == ("comment", "March", "say by how much")
     wait_for(lambda: not page.locator("#av-comment").is_visible(), "the box to close once the server took it")
     assert not page.locator(PANEL_LINE).is_visible()
+
+
+def test_pull_harness_comment_held_not_sent(page, show, tmp_path):
+    # browser reason: the painted tag and held banner of a comment filed on a pull harness's page
+    site = tmp_path / "site"
+    site.mkdir()
+    target = site / "report.html"
+    target.write_text(html_page(line(0, "Sales by month"), line(MARCH, "March")))
+    # A pull harness bound for real: freebuff takes requests at its turn boundaries, never by a post.
+    page.goto(show(target, harness="freebuff", session_id="freebuff-test", pid=os.getpid()))
+    comment_mode(page)
+    select_row(page, MARCH)
+    page.locator("#av-comment textarea").fill("say by how much")
+    page.locator("#av-comment .av-now").click()
+    tag = page.locator("#av-entries [data-req]").first
+    wait_for(lambda: tag.inner_text() == "held to next turn", "the tag to say held to next turn")
+    assert "sent" not in tag.inner_text()
+    # The age is the filing time, kept as it is however the hook later records the request.
+    assert tag.get_attribute("title").startswith("Filed ")
+    held = page.locator("#av-held")
+    assert held.is_visible() and "next turn" in held.inner_text()
+    # The held banner takes the guide's place: the panel no longer says how to begin.
+    assert not page.locator("#av-guide").is_visible()
+
+
+def test_a_dead_pull_harness_still_shows_held(page, show, tmp_path):
+    # browser reason: the painted tag and banner when the pull harness's process is gone
+    site = tmp_path / "site"
+    site.mkdir()
+    target = site / "report.html"
+    target.write_text(html_page(line(0, "Sales by month"), line(MARCH, "March")))
+    # A row the server keeps, with a pid no process has: unreachable, still a pull harness.
+    page.goto(show(target, harness="freebuff", session_id="freebuff-dead", pid=2**31 - 1))
+    comment_mode(page)
+    select_row(page, MARCH)
+    page.locator("#av-comment textarea").fill("say by how much")
+    page.locator("#av-comment .av-now").click()
+    tag = page.locator("#av-entries [data-req]").first
+    wait_for(lambda: tag.inner_text() == "held to next turn", "the tag to say held to next turn")
+    assert page.locator("#av-held").is_visible(), "the banner follows the harness, not the dead process"
 
 
 def test_requests_are_labelled_by_kind_and_the_text_fields_stop_at_the_text_cap(page, report_page):

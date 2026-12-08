@@ -345,7 +345,13 @@ def test_the_thoughts_file_is_its_owners_alone_whoever_makes_it(servers, note, f
         # Every write puts a new file there: the next one, by the other writer, is as closed.
         with file.open("rb") as previous:
             made = os.fstat(previous.fileno()).st_ino
-            assert json.loads(page("POST", f"/p/{signed}/thought", {"id": 1, "act": "resolve"})[2])["ok"] is True
+            pressed = json.loads(page("POST", f"/p/{signed}/thought", {"id": 1, "act": "resolve"})[2])
+            # A thought that waits refuses a resolve: the refusal writes nothing, and its file stays closed.
+            if first == "the owner's turn":
+                assert "ok" not in pressed
+                assert pressed["said"].endswith(": it cannot be resolved until the wait clears")
+            else:
+                assert pressed["ok"] is True
             agent(servers, note, "say", answer={"text": "And the tail?", "quote": SHOWN})
             assert file.stat().st_ino != made and stat.S_IMODE(file.stat().st_mode) == 0o600
     finally:

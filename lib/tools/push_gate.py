@@ -38,7 +38,7 @@ import tomllib
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, TypedDict
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import impact
@@ -60,8 +60,14 @@ ALLOWLIST = "lib/tools/known-failures.toml"
 # subdirectory, each naming only its own folder's files and listings, except tests/, which
 # also carries the av/ and harness/ entries and listings (see hub_budget_at).
 HUB_BUDGET = "hub-budget.toml"
-HUB_KEYS = {"path", "kind", "readers", "reason"}
+HUB_KEYS = {"path", "kind", "readers", "reason", "plan"}
 HUB_KINDS = ("cap", "classified")
+# The stored count of a classified entry, which sync drops: two branches adding a reader
+# would otherwise edit this one token and conflict.
+HUB_READERS = re.compile(r"\breaders\s*=\s*\d+\s*,?\s*")
+# A classified reason's old count notes ("; recounted 2026-12-07 ...") describe a number the
+# file no longer stores; sync drops them with the count.
+HUB_REASON_TAIL = re.compile(r"; recounted \d{4}-\d{2}-\d{2}[^;\"]*")
 # An unlisted file past this many readers needs an entry saying why, or a narrower read.
 HUB_LIMIT = 50
 KINDS = ("test",)
@@ -136,15 +142,16 @@ def entries(text: str, today: date) -> list[dict[str, Any]]:
 
 
 def checked_hub_entry(entry: dict[str, Any], dirs: bool = False) -> None:
-    """One hub entry, or a refusal naming it: exactly the four keys, a path, a kind, a positive
-    reader count and a reason. A `dirs` entry's path is a listing: `folder/`, `./` for the root
-    listing, or `:names` for the repo-wide name list."""
+    """One hub entry, or a refusal naming it: path, kind and reason, plus a positive reader ceiling
+    for a cap. A `dirs` entry's path is a listing: `folder/`, `./` for the root listing, or `:names`
+    for the repo-wide name list. A classified entry may omit readers: its count is a measurement
+    the gate derives from the newest records, so storing it only makes two branches edit one line."""
     named = entry.get("path", entry)
-    if set(entry) != HUB_KEYS:
-        absent = ", ".join(sorted(HUB_KEYS - set(entry))) or "none"
+    if not {"path", "kind", "reason"} <= set(entry) or not set(entry) <= HUB_KEYS:
+        absent = ", ".join(sorted({"path", "kind", "reason"} - set(entry))) or "none"
         extra = ", ".join(sorted(set(entry) - HUB_KEYS)) or "none"
-        raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} has exactly path, kind, readers and "
-                         f"reason (missing {absent}; unknown {extra}): {entry}")
+        raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} has path, kind and reason, and at most "
+                         f"readers (missing {absent}; unknown {extra}): {entry}")
     if not isinstance(entry["path"], str) or not entry["path"].strip():
         raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} needs a non-empty path: {entry}")
     if dirs and entry["path"] != impact.NAMES and not entry["path"].endswith("/"):
@@ -152,10 +159,14 @@ def checked_hub_entry(entry: dict[str, Any], dirs: bool = False) -> None:
                          f"in '/', or {impact.NAMES!r}): {entry}")
     if entry["kind"] not in HUB_KINDS:
         raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} kind is cap or classified: {entry}")
-    if type(entry["readers"]) is not int or entry["readers"] <= 0:
+    if entry["kind"] == "cap" and "readers" not in entry:
+        raise ValueError(f"{HUB_BUDGET}: cap entry {named!r} needs its readers ceiling: {entry}")
+    if "readers" in entry and (type(entry["readers"]) is not int or entry["readers"] <= 0):
         raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} readers is a positive count: {entry}")
     if not isinstance(entry["reason"], str) or not entry["reason"].strip():
         raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} needs a non-empty reason: {entry}")
+    if "plan" in entry and (not isinstance(entry["plan"], str) or not entry["plan"].strip()):
+        raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} plan is a non-empty split plan: {entry}")
 
 
 def _hub_lists(text: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -232,14 +243,13 @@ def _file_hub_problems(counts: Mapping[str, Sequence[str]], listed: list[dict[st
                             "fix its path or remove the entry")
             continue
         readers = sorted(counts[path])
+        if entry["kind"] != "cap":
+            # A classified entry documents a shared file; its count is derived and printed by
+            # hub_budget.py, never stored, so two branches adding a reader edit no line here.
+            continue
         if len(readers) <= entry["readers"]:
             continue
-        if entry["kind"] == "cap":
-            problems.append(_cap_problem(path, readers, entry, base_counts, "read"))
-        else:
-            problems.append(f"{path} has {len(readers)} readers, over its classified entry "
-                            f"({entry['readers']}); update its count and reason together in the "
-                            "same change")
+        problems.append(_cap_problem(path, readers, entry, base_counts, "read"))
     for path in sorted(counts):
         if path not in entries and len(counts[path]) > HUB_LIMIT:
             problems.append(f"{path} has {len(counts[path])} readers and no hub entry; "
@@ -259,14 +269,12 @@ def _dir_hub_problems(dir_counts: Mapping[str, Sequence[str]], listed_dirs: Sequ
                             "fix its path or remove the entry")
             continue
         readers = sorted(dir_counts[path])
+        if entry["kind"] != "cap":
+            # Derived and printed, as the file half: a classified listing stores no count.
+            continue
         if len(readers) <= entry["readers"]:
             continue
-        if entry["kind"] == "cap":
-            problems.append(_cap_problem(path, readers, entry, base_dir_counts, "listing read"))
-        else:
-            problems.append(f"{path} has {len(readers)} readers, over its classified dir entry "
-                            f"({entry['readers']}); update its count and reason together in the "
-                            "same change, or narrow the listing read")
+        problems.append(_cap_problem(path, readers, entry, base_dir_counts, "listing read"))
     return problems
 
 
@@ -277,6 +285,23 @@ class DirBudget(NamedTuple):
     counts: Mapping[str, Sequence[str]] | None
     entries: Sequence[dict[str, Any]]
     base_counts: Mapping[str, Sequence[str]] | None
+
+
+def _growth_notes(counts: Mapping[str, Sequence[str]] | None, listed: Sequence[dict[str, Any]],
+                  base_counts: Mapping[str, Sequence[str]] | None) -> list[str]:
+    """Non-blocking notes for classified entries whose derived count grew against the base: the
+    disposition is unchanged, but the growth is said rather than silently accepted."""
+    if counts is None or base_counts is None:
+        return []
+    notes = []
+    for entry in listed:
+        if entry["kind"] != "classified":
+            continue
+        path = entry["path"]
+        was, now = len(base_counts.get(path, ())), len(counts.get(path, ()))
+        if now > was:
+            notes.append(f"note: {path} grew {was} -> {now} readers, classified (disposition unchanged)")
+    return notes
 
 
 def hub_problems(counts: Mapping[str, Sequence[str]] | None,
@@ -293,6 +318,84 @@ def hub_problems(counts: Mapping[str, Sequence[str]] | None,
     if dirs is not None and dirs.counts is not None:
         problems += _dir_hub_problems(dirs.counts, dirs.entries, dirs.base_counts)
     return problems
+
+
+class HubRow(TypedDict):
+    """One budget entry's derived state: what it documents and how many units read it now."""
+
+    section: str
+    path: str
+    kind: str
+    ceiling: int | None
+    readers: int
+    reason: str
+
+
+def hub_budget_files(root: Path) -> list[str]:
+    """Every hub-budget file git tracks, relative to root, in path order."""
+    done = subprocess.run(["git", "-C", str(root), "ls-files", "--", f"*{HUB_BUDGET}"], capture_output=True,
+                          text=True, check=True, env=impact.cleaned_env())
+    return sorted(path for path in done.stdout.splitlines() if path)
+
+
+def hub_rows(root: Path, tree: str) -> list[HubRow]:
+    """One row per budget entry at `tree`: section, path, kind, stored ceiling, derived readers."""
+    text = hub_budget_at(root, tree)
+    hubs, dirs = hub_entries(text), dir_entries(text)
+    counts = impact.reader_counts(root, tree) or {}
+    dir_counts = impact.dir_reader_counts(root, tree) or {}
+    found: list[HubRow] = []
+    for section, entries, measured in (("hub", hubs, counts), ("dirs", dirs, dir_counts)):
+        for entry in entries:
+            found.append({"section": section, "path": entry["path"], "kind": entry["kind"],
+                          "ceiling": entry.get("readers"), "readers": len(measured.get(entry["path"], ())),
+                          "reason": entry["reason"]})
+    return found
+
+
+def hub_sync_file(path: Path, check: bool) -> list[str]:
+    """This file with classified entries' counts and stale recount notes removed (written unless
+    `check`); returns the paths of every line it changed, so check and sync agree. A cap line is left
+    byte for byte, and a classified line that already stores neither is left alone."""
+    lines = path.read_text().splitlines(keepends=True)
+    out, changed = [], []
+    for line in lines:
+        original = line
+        if 'kind = "classified"' in line:
+            line = HUB_REASON_TAIL.sub("", line)
+            if HUB_READERS.search(line):
+                line = HUB_READERS.sub("", line, count=1)
+            if line != original:
+                name = re.search(r'path\s*=\s*"([^"]+)"', original)
+                changed.append(name.group(1) if name else original.strip()[:60])
+        out.append(line)
+    if changed and not check:
+        path.write_text("".join(out))
+    return changed
+
+
+def hub_sync(root: Path, paths: list[str], check: bool) -> dict[str, list[str]]:
+    """The classified counts each named budget file still stores (and drops unless `check`)."""
+    targets = paths or hub_budget_files(root)
+    result: dict[str, list[str]] = {}
+    for relative in targets:
+        path = root / relative
+        if not path.is_file():
+            raise ValueError(f"{HUB_BUDGET}: no budget file at {relative}")
+        changed = hub_sync_file(path, check)
+        if changed:
+            result[relative] = changed
+    return result
+
+
+def render_hub_rows(found: list[HubRow]) -> str:
+    """The counts as an aligned table, a cap showing its ceiling beside the count."""
+    width = max((len(row["path"]) for row in found), default=4)
+    lines = []
+    for row in found:
+        ceiling = f" ceiling {row['ceiling']}" if row["kind"] == "cap" else ""
+        lines.append(f"{row['path']:<{width}}  {row['kind']:<10}{ceiling}  readers {row['readers']}")
+    return "\n".join(lines)
 
 
 def refresh(root: Path, tree: str) -> tuple[bool, str]:
@@ -524,11 +627,18 @@ def hub_refusals(ref: str, sha: str,
     if hubs_of is None or hub_budget_of is None:
         return []
     hubs, listings = _hub_lists(hub_budget_of(sha))
+    base_hubs = hub_base_of(sha) if hub_base_of else None
+    base_listings = dir_base_of(sha) if dir_base_of else None
+    notes = _growth_notes(hubs_of(sha), hubs, base_hubs)
+    if dirs_of:
+        notes += _growth_notes(dirs_of(sha), listings, base_listings)
+    for note in notes:
+        # A note, not a refusal: the classification is the acknowledgment, this only shows it.
+        print(f"push-gate: {ref}: {note}", file=sys.stderr)
     return [f"push-gate: {ref}: {problem}" for problem in
             hub_problems(hubs_of(sha), hubs,
-                         base_counts=hub_base_of(sha) if hub_base_of else None,
-                         dirs=DirBudget(dirs_of(sha) if dirs_of else None, listings,
-                                        dir_base_of(sha) if dir_base_of else None))]
+                         base_counts=base_hubs,
+                         dirs=DirBudget(dirs_of(sha) if dirs_of else None, listings, base_listings))]
 
 
 def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str],
@@ -621,6 +731,21 @@ def _require_unique(section: str, listed: list[dict[str, Any]]) -> None:
                          f"one budget file: {', '.join(map(repr, twice))}")
 
 
+def _hub_section_lines(listed: list[dict[str, Any]]) -> list[str]:
+    """Each entry as one line, keeping only the fields it has: a cap's readers, a new shared
+    interface's plan, and never a classified entry's derived count."""
+    rows = []
+    for entry in listed:
+        parts = [f'path = {json.dumps(entry["path"])}', f'kind = {json.dumps(entry["kind"])}']
+        if "readers" in entry:
+            parts.append(f'readers = {entry["readers"]}')
+        if "plan" in entry:
+            parts.append(f'plan = {json.dumps(entry["plan"])}')
+        parts.append(f'reason = {json.dumps(entry["reason"])}')
+        rows.append("{ " + ", ".join(parts) + " },")
+    return rows
+
+
 def hub_budget_at(root: Path, rev: str) -> str:
     """The pushed tree's hub budget, merged from every budget file the tree carries by name:
     at the root and alone in each direct subdirectory, one per folder. Each folder's file names
@@ -664,15 +789,10 @@ def hub_budget_at(root: Path, rev: str) -> str:
     _require_unique("hub", entries)
     _require_unique("dirs", listings)
 
-    def section_lines(listed: list[dict[str, Any]]) -> list[str]:
-        return [f'{{ path = {json.dumps(entry["path"])}, kind = {json.dumps(entry["kind"])}, '
-                f'readers = {entry["readers"]}, reason = {json.dumps(entry["reason"])} }},'
-                for entry in listed]
-
     text = ""
-    if lines := section_lines(entries):
+    if lines := _hub_section_lines(entries):
         text += "hub = [\n" + "\n".join(lines) + "\n]\n"
-    if lines := section_lines(listings):
+    if lines := _hub_section_lines(listings):
         text += "dirs = [\n" + "\n".join(lines) + "\n]\n"
     return text
 
