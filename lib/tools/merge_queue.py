@@ -328,6 +328,8 @@ def base_budget(root: Path, base: str, budget: Path | None) -> str | None:
     if budget is None:
         return None
     path = Path(budget)
+    if not path.is_absolute():
+        path = root / path
     try:
         relative = path.relative_to(root).as_posix()
     except ValueError:
@@ -415,6 +417,11 @@ def reconcile(root: Path, worktree: Path, base: str, merged: list[dict[str, Any]
                                         "pulls": contributing(worktree, merged, name)}
     if outcome["raised"] or not outcome["lowered"]:
         return outcome
+    try:
+        batch.relative_to(worktree)
+    except ValueError:
+        # The budget lives outside the batch: report the drop, never rewrite the caller's file.
+        return outcome
     text = batch.read_text()
     batch.write_text(rewritten(text, {name: entry["measured"] for name, entry in outcome["lowered"].items()}))
     git(worktree, "add", "--", str(batch))
@@ -426,8 +433,9 @@ def reconcile(root: Path, worktree: Path, base: str, merged: list[dict[str, Any]
                "A ceiling left above today's measure blocks every later push, so it moves down with the "
                "measure; the pulls whose files read there are "
                + (", ".join(f"#{number}" for number in pulls) or "none named") + ".")
+    # Scratch-only: this commit lives and dies in the batch worktree, so the installed hooks are skipped.
     git(worktree, "-c", "user.name=merge-queue", "-c", "user.email=merge-queue@localhost",
-        "commit", "-q", "-m", message)
+        "commit", "-q", "--no-verify", "-m", message)
     outcome["commit"] = git(worktree, "rev-parse", "HEAD").stdout.strip()
     return outcome
 
@@ -471,7 +479,10 @@ def strict_check(worktree: Path, runner: Path) -> dict[str, Any]:
         return {"name": "strict", "ok": False, "code": 3,
                 "detail": f"longrun did not start the strict run: {(started.stderr or started.stdout).strip()[:300]}"}
     # The line is shell-quoted (a path may hold spaces), so unquote it as the shell would.
-    log = shlex.split(found[0])[0].partition("=")[2]
+    try:
+        log = shlex.split(found[0])[0].partition("=")[2]
+    except ValueError:
+        return {"name": "strict", "ok": False, "code": 3, "detail": f"cannot read the log path: {found[0][:300]}"}
     try:
         waited = subprocess.run([str(impact.LONGRUN), "wait", log, "--max", "0"], cwd=str(worktree),
                                capture_output=True, text=True, timeout=VALIDATE_TIMEOUT, env=impact.cleaned_env())
