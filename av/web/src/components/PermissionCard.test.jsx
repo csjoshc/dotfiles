@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 
 import { view } from "../test-views.js";
 import { GUARD } from "./guard.js";
-import { PermissionCard } from "./PermissionCard.jsx";
+import { PermissionCard, SHOWN_CAP } from "./PermissionCard.jsx";
 
 const state = { pending: {} };
 const deny = { verb: "deny", label: "Deny" };
@@ -23,6 +23,24 @@ describe("PermissionCard", () => {
     expect(block.tagName).toBe("PRE");
     expect([...block.children].map(({ tagName }) => tagName)).toEqual(["CODE"]);
     expect(block.textContent).toBe(command);
+  });
+
+  it("cuts over-cap text at a block boundary with a marker, and keeps the command whole", () => {
+    const command = `git status\n${"y".repeat(30)}`;
+    const content = Array.from({ length: 300 }, (_, index) => `line-${index} ${"z".repeat(40)}`).join("\n");
+    const { rerender } = render(<PermissionCard state={state} task={taskWith(`\`\`\`\n${command}\n\n${content}\n\`\`\``)} />);
+    const block = screen.getByLabelText("What the agent asks to do");
+    const [kept, marker] = block.textContent.split("\n\n[");
+    expect(kept).toBe(command);
+    expect(kept.length).toBeLessThanOrEqual(SHOWN_CAP);
+    expect(Number(marker.split(" ")[0])).toBe(command.length + content.length + 2 - kept.length);
+    expect(marker).toMatch(/^\d+ characters not shown\]$/);
+    expect(block.textContent).not.toContain("line-299");
+
+    // A first block past the cap is drawn whole: the command is not cut to fit the card.
+    const long = `run ${"w".repeat(SHOWN_CAP)}`;
+    rerender(<PermissionCard state={state} task={taskWith(long)} />);
+    expect(screen.getByLabelText("What the agent asks to do").textContent).toBe(long);
   });
 
   it("shows only Deny when the agent requires permanent permission", () => {

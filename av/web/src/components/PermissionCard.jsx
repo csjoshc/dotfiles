@@ -12,6 +12,11 @@ import { GUARD } from "./guard.js";
 
 // What the two answers say of themselves until then.
 const HELD = "Just shown: read the request, then answer.";
+// Characters of a request the card draws before it marks the rest as not shown. The cut is at a blank
+// line, so a block (the command, or a diff) is never left half drawn.
+export const SHOWN_CAP = 4000;
+// The line a cut request ends with, inside the block: the card's own words, as the server's are not.
+const notShown = (left) => `[${left} characters not shown]`;
 const stamp = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 /**
  * The request without the fence the server draws it in: a line of backticks above and below, longer
@@ -23,6 +28,17 @@ function unfenced(shown) {
   const fence = lines[0];
   const fenced = lines.length > 1 && fence.length >= 3 && fence === lines.at(-1) && !fence.replaceAll("`", "");
   return fenced ? lines.slice(1, -1).join("\n") : shown;
+}
+
+/**
+ * The request as the card draws it: cut at a blank line at or before `SHOWN_CAP`, ending with how much
+ * of it is not shown. A request whose first block runs past the cap is drawn whole, since a command
+ * nobody can read in full is one nobody can answer.
+ */
+function within(shown) {
+  if (shown.length <= SHOWN_CAP) return shown;
+  const cut = shown.lastIndexOf("\n\n", SHOWN_CAP);
+  return cut > 0 ? `${shown.slice(0, cut)}\n\n${notShown(shown.length - cut)}` : shown;
 }
 
 export function PermissionCard({ state, task }) {
@@ -52,6 +68,7 @@ export function PermissionCard({ state, task }) {
     };
   }, []);
 
+  const drawn = within(unfenced(request.shown));
   const asked = new Date(request.asked_at ?? "");
   const when = Number.isNaN(asked.getTime()) ? null : asked;
 
@@ -72,7 +89,7 @@ export function PermissionCard({ state, task }) {
         </p>
       )}
       <pre className="permission-shown" id={`${id}-shown`} tabIndex={0} aria-label="What the agent asks to do">
-        <code>{unfenced(request.shown)}</code>
+        <code>{drawn}</code>
       </pre>
       {request.note && <p className="permission-note">{request.note}</p>}
       {/* Said anew for each request that takes the card: the answers under it are another request's now. */}
