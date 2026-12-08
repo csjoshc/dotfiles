@@ -1,4 +1,5 @@
-"""`pulls`: the repo's pull requests as gh tells them, asked at most once a minute. Pure."""
+"""`pulls`: the repo's pull requests as gh tells them, asked at most once a minute. Pure. The
+pull-harness cases at the end read the snapshot a page renders for a waiting entry."""
 
 import json
 import os
@@ -6,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from avlib import pulls
+from avlib import core, deliver, pulls, registry, threads
 
 pytestmark = pytest.mark.pure
 
@@ -210,3 +211,46 @@ def test_a_pull_gh_cannot_read_is_no_pull(tmp_path: Path, monkeypatch, answer):
         monkeypatch.setattr(pulls.subprocess, "run", gh)
         assert pulls.one(tmp_path, 7) is None
 
+
+
+def _waiting(tmp_path: Path, harness: str, pid: int | None) -> tuple[str, str]:
+    """A page bound to a session of `harness`, with one request a hook already took (delivered)."""
+    subject = str(tmp_path / "note.md")
+    registry.note_session(registry.SessionIdentity("s", harness, pid=pid))
+    registry.bind(subject, "s")
+    thread = threads.Thread(subject)
+    request = thread.add_request("chat", "hello")
+    thread.mark_delivered([request.id])
+    return subject, request.id
+
+
+def test_unpulled_entry_never_claims_sent(tmp_path: Path):
+    """A waiting entry whose harness never pulls again. Its session row is gone (SessionEnd),
+    the binding is all that is left, and the panel still reads held to next turn: no state claims
+    delivery, and the banner's flag is the harness's, not the dead session's reachability."""
+    subject, rid = _waiting(tmp_path, "freebuff", 12345)
+    registry.drop_session("s")
+    snap = deliver.thread_snapshot(subject)
+    assert snap["requests"][rid]["status"] == "waiting"
+    assert snap["requests"][rid]["state"] == threads.NEXT_TURN
+    assert snap["harnessPulls"] is True
+    assert snap["agentPulls"] is False
+
+
+def test_a_dead_pull_harness_still_holds_its_entry(tmp_path: Path, monkeypatch):
+    """The row is there and the process is dead: tag and banner both stay held, because the harness
+    still takes requests at its next turn."""
+    subject, rid = _waiting(tmp_path, "freebuff", 12345)
+    monkeypatch.setattr(core, "pid_alive", lambda pid: False)
+    snap = deliver.thread_snapshot(subject)
+    assert snap["requests"][rid]["state"] == threads.NEXT_TURN
+    assert snap["harnessPulls"] is True
+    assert snap["agentPulls"] is False
+
+
+def test_a_post_harness_calls_a_waiting_entry_sent(tmp_path: Path):
+    """A harness that posts delivers at once: a waiting entry is sent, and no banner claims a pull."""
+    subject, rid = _waiting(tmp_path, "claude", None)
+    snap = deliver.thread_snapshot(subject)
+    assert snap["requests"][rid]["state"] == "sent"
+    assert snap["harnessPulls"] is False

@@ -263,10 +263,11 @@ def _opened(
     return thought
 
 
-def _joined(thought: dict[str, Any], message: dict[str, Any]) -> dict[str, Any]:
-    """`thought` with `message` added. It is open again."""
+def _joined(thought: dict[str, Any], message: dict[str, Any], reopen: bool = True) -> dict[str, Any]:
+    """`thought` with `message` added. It is open again, unless `reopen` is false."""
     thought["messages"].append(message)
-    thought["state"] = "open"
+    if reopen:
+        thought["state"] = "open"
     return thought
 
 
@@ -309,19 +310,33 @@ def _request(value: Any) -> str:
     return value
 
 
-def _answered(thoughts: list[dict[str, Any]], request: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The owner's message among `thoughts` that waits with that request, and its thought. It waits no more.
+def _answered_by(messages: list[dict[str, Any]], request: str) -> bool:
+    """A message of riddle's in `messages` answers that request."""
+    return any(held["by"] == "riddle" and held.get("request") == request for held in messages)
+
+
+def _answered(
+    thoughts: list[dict[str, Any]], request: str
+) -> tuple[dict[str, Any], dict[str, Any], bool]:
+    """The owner's message among `thoughts` that waits with that request, its thought, and whether it
+    still waited. It waits no more.
 
     One that carries the request and does not wait was answered or declined before. That refusal
     has a kind of its own, so a caller can tell an answer sent twice from a request nobody filed.
+    One whose wait was cleared because its thread ended (reconciled) is taken again: the answer is
+    accepted, though nothing sends the request again.
     """
     for thought in thoughts:
         for message in thought["messages"]:
-            if message["by"] == "you" and message.get("request") == request:
-                if "waiting" not in message:
-                    raise checks.Refused(f"request {request} is already answered", checks.ANSWERED)
+            if message["by"] != "you" or message.get("request") != request:
+                continue
+            if "waiting" in message:
                 del message["waiting"]
-                return thought, message
+                return thought, message, True
+            answered = _answered_by(thought["messages"], request)
+            if "none" in message or answered:
+                raise checks.Refused(f"request {request} is already answered", checks.ANSWERED)
+            return thought, message, False
     raise checks.Refused(f"no waiting request {request}")
 
 
@@ -343,19 +358,27 @@ def _said(answer: Any, takes: tuple[str, ...], request: Any, stamp: dict[str, An
     return message
 
 
-def _retire(thoughts: list[dict[str, Any]]) -> None:
+def _retire(thoughts: list[dict[str, Any]], resolved: list[int] | None = None) -> None:
     """Past OPEN open thoughts under quotes, resolves the oldest that hold no message of the owner's.
 
     The oldest is the first in the file. The last is the one `say` just opened, and it is never resolved.
+    `resolved` collects their ids, oldest first, when it is given.
     """
     placed = [thought for thought in thoughts if thought["quote"] is not None and thought["state"] == "open"]
     unanswered = [held for held in placed[:-1] if all(message["by"] != "you" for message in held["messages"])]
     for thought in unanswered[: max(0, len(placed) - OPEN)]:
         thought["state"] = "resolved"
+        if resolved is not None:
+            resolved.append(thought["id"])
 
 
 def say(
-    data: Any, answer: Any, found: anchor.Found | None, request: Any = "", stamp: Stamp = Stamp()
+    data: Any,
+    answer: Any,
+    found: anchor.Found | None,
+    request: Any = "",
+    stamp: Stamp = Stamp(),
+    resolved: list[int] | None = None,
 ) -> tuple[dict[str, Any], int]:
     """riddle says a thought. Answers the new data and the id of the thought that holds the message.
 
@@ -366,6 +389,7 @@ def say(
 
     `stamp` is when the answer was written and the harness that answered. The message carries
     each of its `at` and `agent` that is not "". The caller reads the clock: no function here does.
+    `resolved` collects the ids of the thoughts the new one retires, when it is given.
     """
     data = kept(data)
     message = _said(answer, ("quote", "sketch"), request, _new_stamp(stamp))
@@ -373,14 +397,17 @@ def say(
     if quote is not None:
         checks.text(quote, "an answer's quote", LONGEST_QUOTE)
     if request != "":
-        thought = _joined(_answered(data["thoughts"], request)[0], message)
+        thought, _, waited = _answered(data["thoughts"], request)
+        # A wait cleared by reconciliation leaves the owner message; a later answer does not reopen
+        # a thought the owner closed after that.
+        _joined(thought, message, reopen=waited or thought["state"] == "open")
     elif quote is None:
         thought = _opened(data, None, "", message)
     elif found is None:
         raise checks.Refused("the quote is not in the note: copy the words from the note")
     else:
         thought = _opened(data, found.words, found.lines, message)
-        _retire(data["thoughts"])
+        _retire(data["thoughts"], resolved)
     return data, thought["id"]
 
 
@@ -404,7 +431,7 @@ def reply(
 def none(data: Any, request: Any) -> dict[str, Any]:
     """riddle has nothing to add to a request. Dismiss the thought only if riddle never spoke and no request still waits."""
     data = kept(data)
-    thought, mine = _answered(data["thoughts"], _request(request))
+    thought, mine, _ = _answered(data["thoughts"], _request(request))
     mine["none"] = True
     if all(message["by"] != "riddle" and not message.get("waiting") for message in thought["messages"]):
         thought["state"] = "dismissed"
@@ -456,14 +483,26 @@ def _places(calls: Any, found: list[anchor.Found | None] | None) -> list[anchor.
     return found
 
 
+def _surfaced(data: dict[str, Any], kind: str, words: str | None, prefix: str) -> dict[str, Any] | None:
+    """The open thought a challenge on the same passage would only duplicate, if one is there."""
+    if kind != "challenge":
+        return None
+    for held in data["thoughts"]:
+        same = held["state"] == "open" and held["quote"] == words and held.get("prefix", "") == prefix
+        if same and any(m["by"] == "you" and m.get("call") == "challenge" for m in held["messages"]):
+            return held
+    return None
+
+
 def filed(data: Any, calls: Any, found: list[anchor.Found | None] | None = None, *, at: Any = "") -> dict[str, Any]:
     """A turn of the owner's: each call is their message, which waits, in the thought it replies to or in a new one.
 
     A reply joins its thought, which is open again. A chat opens a thought on the whole note, and a
-    challenge, an ask and a draw one under their quote. A call whose request a message already
-    carries is left out once it is checked, so a turn filed twice is filed once. Two calls of one
-    turn that carry one request are refused, as av's own check of a turn refuses them: a retry sends
-    a turn again, never one call of it twice. One call refused is the turn refused.
+    challenge, an ask and a draw one under their quote; a duplicate challenge joins its open thought.
+    A call whose request a message already carries is left out once it is checked, so a turn filed
+    twice is filed once. Two calls of one turn that carry one request are refused, as av's own check
+    of a turn refuses them: a retry sends a turn again, never one call of it twice. One call refused
+    is the turn refused.
 
     `found` holds for each call what `anchor.find` answered for its quote, or None. A thought under
     a quote is filed with the words and lines found, and with the call's own when none were. The
@@ -495,16 +534,30 @@ def filed(data: Any, calls: Any, found: list[anchor.Found | None] | None = None,
             _opened(data, None, "", message)
         else:
             words, on = (place.words, place.lines) if place else (quote, lines)
-            _opened(data, words, on, message, prefix)
+            same = _surfaced(data, kind, words, prefix)
+            if same is not None:
+                _joined(same, message)
+            else:
+                _opened(data, words, on, message, prefix)
     return data
 
 
 def press(data: Any, thought_id: Any, act: Any) -> dict[str, Any]:
-    """The owner's press on a thought: its state changes and nothing else."""
+    """The owner's press on a thought: its state changes and nothing else.
+
+    A thought that waits cannot be resolved or dismissed until its request is answered or declined,
+    and the refusal names it. Reopen and restore take it whatever it waits on.
+    """
     data = kept(data)
     if not isinstance(act, str) or act not in _PRESSES:
         raise checks.Refused(f"a press must be one of {', '.join(_PRESSES)}")
-    _there(data, thought_id)["state"] = _PRESSES[act]
+    thought = _there(data, thought_id)
+    waiting = [message["request"] for message in thought["messages"] if message.get("waiting")]
+    closed = {"resolve": "resolved", "dismiss": "dismissed"}.get(act) if waiting else None
+    if closed is not None:
+        raise checks.Refused(
+            f"thought {thought['id']} waits on {', '.join(waiting)}: it cannot be {closed} until the wait clears")
+    thought["state"] = _PRESSES[act]
     return data
 
 
