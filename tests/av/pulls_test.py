@@ -175,6 +175,16 @@ def test_the_checks_are_read_as_pass_fail_or_pending(tmp_path: Path):
     assert _one(tmp_path, 7, lambda *_: _viewed(statusCheckRollup={"name": "x"}))["checks"] == []
 
 
+def test_every_check_is_kept_so_a_late_failure_still_gates_the_merge(tmp_path: Path):
+    """The preflight reads this list, so a check ranked past any display limit must stay in it."""
+    rollup = [{"__typename": "CheckRun", "name": f"job {at}", "status": "COMPLETED", "conclusion": "SUCCESS"}
+              for at in range(60)]
+    rollup.append({"__typename": "CheckRun", "name": "last fails", "status": "COMPLETED", "conclusion": "FAILURE"})
+    checks = _one(tmp_path, 7, lambda *_: _viewed(statusCheckRollup=rollup))["checks"]
+    assert len(checks) == 61
+    assert checks[-1] == {"name": "last fails", "state": "fail"}
+
+
 
 @pytest.mark.parametrize(
     "answer",

@@ -29,8 +29,7 @@ _REF = re.compile(r"gh-(\d+)", re.I)
 _LIST = ("pr", "list", "--state", "all", "--limit", "1000", "--json", "number,state,isDraft,url,title,headRefName")
 # What is read of one pull request: what the panel shows before a merge, and what a merge is checked by.
 _FIELDS = "number,title,state,isDraft,mergeable,baseRefName,headRefOid,url,statusCheckRollup"
-# The most checks the panel lists, and the longest name it shows of one.
-MOST_CHECKS = 50
+# The longest check name the panel shows of one.
 CHECK_NAME = 100
 # What a check came to in one word: a completed run's conclusions, and the older statuses' states.
 _PASSED = ("SUCCESS", "NEUTRAL", "SKIPPED")
@@ -124,7 +123,7 @@ def now(project: Path, run: Callable[[Path], str | None] | None = None) -> dict[
 
 def _check_state(check: dict) -> str:
     """What one check of gh's rollup came to: pass, fail, or pending while it still runs."""
-    if check.get("__typename") == "StatusContext" or "conclusion" not in check:
+    if check.get("__typename") == "StatusContext" or "state" in check:
         state = str(check.get("state", "")).upper()
         return "pass" if state == "SUCCESS" else "pending" if state in _RUNNING else "fail"
     if str(check.get("status", "")).upper() != "COMPLETED":
@@ -133,12 +132,13 @@ def _check_state(check: dict) -> str:
 
 
 def _checks(rollup: object) -> list[dict]:
-    """gh's status checks as the panel lists them: {name, state}, state pass, fail or pending. An entry
-    gh did not shape is left out, and a pull with no rollup has no checks."""
+    """gh's status checks as {name, state}, state pass, fail or pending. An entry gh did not shape is
+    left out, and a pull with no rollup has no checks. Every check is kept: the merge preflight gates
+    on this list, so a display limit here would hide a failure from the guard."""
     if not isinstance(rollup, list):
         return []
     kept = []
-    for check in rollup[:MOST_CHECKS]:
+    for check in rollup:
         if not isinstance(check, dict):
             continue
         name = check.get("name", check.get("context"))
