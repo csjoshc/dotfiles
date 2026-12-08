@@ -249,6 +249,7 @@ def test_a_press_while_the_server_is_down_leaves_the_card_as_it_was_and_works_on
 
 
 
+@pytest.mark.riddle_smoke
 def test_a_stream_that_drops_and_returns_loads_the_page_again_with_the_same_thoughts(riddle):
     riddle.say({"text": "By how much at p99?", "quote": P50, "sketch": {"kind": "flow", "steps": ["Measure", "Compare"]}})
     riddle.say({"text": "Only on a sorted list.", "quote": BINARY})
