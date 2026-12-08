@@ -51,7 +51,7 @@ repos:
         # The line limit sits on this entry, not in pyproject.toml: every test unit reads that file,
         # so a change to the limit there would rerun them all.
         entry: >-
-          python -B skills/hooks/complexity_ratchet.py --max-lines 600
+          python -B lib/tools/complexity_ratchet.py --max-lines 600
           --lines-path 'av/avlib/*.py' --lines-path 'av/web/src/*.js'
           --lines-path 'av/web/src/*.jsx' --lines-path 'av/client/*.js'
           --lines-path 'tests/*_test.py' --lines-path 'tests/test_*.py'

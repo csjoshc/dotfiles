@@ -1,11 +1,13 @@
 import ast
+
+# ruff: noqa: F401, F811 - fixtures are imported for pytest to discover, and a test may shadow one
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-HOOK = Path(__file__).with_name("complexity_ratchet.py")
+HOOK = Path(__file__).resolve().parents[2] / "lib/tools/complexity_ratchet.py"  # link-ok: base package owns the repository tooling
 sys.path.insert(0, str(HOOK.parent))
 import complexity_ratchet  # noqa: E402
 

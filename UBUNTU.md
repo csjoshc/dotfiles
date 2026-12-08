@@ -103,7 +103,7 @@ systemctl --user enable --now dotfiles-longrun-retention.timer
 ```
 
 Read the report with `journalctl --user -u dotfiles-longrun-retention.service`.
-For a custom log directory, run `python3 ~/dotfiles/skills/shared/scripts/longrun_retention.py --dir <path>`.
+For a custom log directory, run `python3 ~/dotfiles/lib/tools/longrun_retention.py --dir <path>`.
 Before reviewing a report for manual cleanup, put an empty `<job>.log.keep` beside evidence for an open PR or incident.
 Keep the log, PID sidecar and exit sidecar together.
 Preserve session history and service journals under their own retention policies.

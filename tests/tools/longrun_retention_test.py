@@ -1,4 +1,6 @@
 import os
+
+# ruff: noqa: F401, F811 - fixtures are imported for pytest to discover, and a test may shadow one
 import runpy
 import shutil
 import subprocess
@@ -9,7 +11,7 @@ from typing import Any
 
 import pytest
 
-SCRIPT = Path(__file__).with_name("longrun_retention.py")
+SCRIPT = Path(__file__).resolve().parents[2] / "lib/tools/longrun_retention.py"  # link-ok: base package owns the repository tooling
 
 
 def test_report_only_lists_old_finished_unpinned_bundles(tmp_path: Path) -> None:
