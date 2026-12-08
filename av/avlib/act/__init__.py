@@ -94,6 +94,7 @@ from avlib.act.press import (
     named,
     offered,
     show,
+    task,
 )
 
 # What other code reads as `act.<name>`: the public names defined below, and those the modules of this
@@ -122,6 +123,7 @@ __all__ = [
     "settle",
     "start_plan",
     "step",
+    "task",
     "view_changes",
 ]
 

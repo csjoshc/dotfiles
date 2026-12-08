@@ -47,6 +47,7 @@ export const initialState = (fromUrl = {}) => ({
   filters: { state: "", repo: "", epic: "", agent: "", time: "" }, // "" filters nothing
   query: "",
   selected: null, // a uid
+  bulk: [], // uids checked for a bulk action
   hovered: null, // a uid
   drawer: null, // {uid, part}: part is the drawer part to scroll to, or null
   dialog: null, // {name, uid}: name is new-task, cancel, merge, help or attention
@@ -66,6 +67,13 @@ const places = (tasks) => new Map(tasks.map((view, at) => [view.uid, at]));
 // A task's view by its uid, or undefined: the address can name a task before the board has loaded.
 export const taskOf = (state, uid) => state.tasks[state.index.get(uid)];
 
+// One task checked or unchecked for a bulk action, and all of them cleared.
+const checkBulk = (state, uid) => {
+  const at = state.bulk.indexOf(uid);
+  return put(state, "bulk", at < 0 ? [...state.bulk, uid] : state.bulk.filter((each) => each !== uid));
+};
+const clearAllBulk = (state) => (state.bulk.length ? put(state, "bulk", []) : state);
+
 // The same state when nothing changed, so React draws nothing again.
 const put = (state, key, value) => (state[key] === value ? state : { ...state, [key]: value });
 
@@ -75,6 +83,15 @@ const upsert = (state, view) => {
   if (at !== undefined) return { ...state, tasks: state.tasks.with(at, view) };
   const index = new Map(state.index).set(view.uid, state.tasks.length);
   return { ...state, tasks: [...state.tasks, view], index };
+};
+
+// A permission event: the task's new view, and a notice only when it holds a request it did not
+// already. A snapshot's requests never are news.
+const withPermission = (state, view) => {
+  const asked = view.request?.id;
+  const next = upsert(state, view);
+  if (asked == null || asked === taskOf(state, view.uid)?.request?.id) return next;
+  return { ...next, notices: [...next.notices, { uid: view.uid, requestId: asked }] };
 };
 
 // The task uid of either a plain task key or a findingKey (`<repo>|<uid>|<rule>`).
@@ -104,6 +121,7 @@ const pruneFindingRefusals = (refusals, repos) => {
 // Clear references to tasks the board lost, not a deep link it has never seen.
 const forget = (state, gone) => ({
   selected: gone(state.selected) ? null : state.selected,
+  bulk: state.bulk.filter((uid) => !gone(uid)),
   hovered: gone(state.hovered) ? null : state.hovered,
   drawer: gone(state.drawer?.uid) ? null : state.drawer,
   detail: gone(state.drawer?.uid) ? null : state.detail,
@@ -137,14 +155,8 @@ function reducer(state, action) {
     case "task":
     case "agent":
       return upsert(state, action.payload.task);
-    case "permission": {
-      // News only when this task did not hold the request already: a snapshot's requests never are.
-      const view = action.payload.task;
-      const asked = view.request?.id;
-      const next = upsert(state, view);
-      if (asked == null || asked === taskOf(state, view.uid)?.request?.id) return next;
-      return { ...next, notices: [...next.notices, { uid: view.uid, requestId: asked }] };
-    }
+    case "permission":
+      return withPermission(state, action.payload.task);
     case "removed": {
       const { uid } = action.payload;
       if (!state.index.has(uid)) return state;
@@ -193,6 +205,10 @@ function reducer(state, action) {
       return put(state, "query", action.query);
     case "select":
       return put(state, "selected", action.uid);
+    case "toggleBulk":
+      return checkBulk(state, action.uid);
+    case "clearBulk":
+      return clearAllBulk(state);
     case "hover":
       return put(state, "hovered", action.uid);
     case "openDrawer": {
@@ -276,6 +292,8 @@ export const setGraphWidth = (width) => ({ type: "setGraphWidth", width });
 export const setFilter = (field, value) => ({ type: "setFilter", field, value });
 export const setQuery = (query) => ({ type: "setQuery", query });
 export const select = (uid) => ({ type: "select", uid });
+export const toggleBulk = (uid) => ({ type: "toggleBulk", uid });
+export const clearBulk = () => ({ type: "clearBulk" });
 export const hover = (uid) => ({ type: "hover", uid });
 export const openDrawer = (uid, part) => ({ type: "openDrawer", uid, part });
 export const closeDrawer = () => ({ type: "closeDrawer" });

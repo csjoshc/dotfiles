@@ -109,7 +109,7 @@ export function ColumnHeads({ cols, rails, fold }) {
   );
 }
 
-function Column({ col, dispatch, chain, linked, selected, relating, scrollParent, quickAdd, colPrefix, headed, epicTitles, marks, rail, capped, unfolded, onFold }) {
+function Column({ col, dispatch, chain, linked, selected, relating, scrollParent, quickAdd, colPrefix, headed, epicTitles, marks, rail, capped, unfolded, onFold, bulk, onBulk }) {
   const { key, list, hidden, count } = col;
   const [more, setMore] = useState(false);
   const own = useRef(null);
@@ -129,6 +129,8 @@ function Column({ col, dispatch, chain, linked, selected, relating, scrollParent
     dimmed: Boolean(relating && task.uid !== selected && !linked.has(task.uid)),
     epic: epicTitles?.get(task.epic) ?? "",
     mark: marks.get(task.uid),
+    checked: bulk?.has(task.uid) ?? false,
+    onBulk,
   });
   // A lane's column draws CAP cards, and as many more as reach the selected one, so a key that steps
   // onto a card past the cap finds it drawn.
@@ -227,6 +229,8 @@ export function Lane({
   onToggle,
   doneOpen,
   onDone,
+  bulk,
+  onBulk,
 }) {
   const { key, title, done, total, fraction } = lane;
   // The tail of the lane's ids. An epic's lane takes the short of the epic's own bead, which names
@@ -263,6 +267,8 @@ export function Lane({
           capped={grouped}
           unfolded={doneOpen}
           onFold={grouped ? null : onDone}
+          bulk={bulk}
+          onBulk={onBulk}
         />
       ))}
     </div>

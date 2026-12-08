@@ -160,6 +160,11 @@ export function Drawer({ state, dispatch, tasks, now }) {
 
   const quietReply = useQuietReply(task);
   const close = () => dispatch(closeDrawer());
+  // One task write for the drawer's forms: the write service's answer, in the shape they read.
+  const write = async (body) => {
+    const answer = await api.post("/task", { task, ...body });
+    return { done: answer?.ok ?? answer?.done ?? false, said: answer?.said || "" };
+  };
   if (!task) {
     if (!state.repos.length) return null;
     return (
@@ -205,7 +210,7 @@ export function Drawer({ state, dispatch, tasks, now }) {
       {(data ? Boolean(data.ticket) : task.ticket) && (
         <DrawerTicket root={root} data={data} failed={failed} doc={doc} onOpenDoc={openDoc} />
       )}
-      <DrawerFields root={root} state={state} dispatch={dispatch} task={task} data={data} draft={draft} />
+      <DrawerFields root={root} state={state} dispatch={dispatch} task={task} data={data} draft={draft} write={write} />
       {!quiet.activity && (
         <section id={`${root}-activity`} className="drawer-part">
           <h3 className="drawer-name">Activity</h3>

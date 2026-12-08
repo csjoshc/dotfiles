@@ -32,6 +32,9 @@ export const createTask = (body, options) => api.post("/create", body, options);
 /** Send a reply to a task's agent. */
 export const sendReply = (task, text, options) => api.post("/reply", { task, text }, options);
 
+/** Post one act verb for a task without a button's own plan or dialog (a bulk Cancel confirms inline). */
+export const actNow = (task, verb, options) => api.post("/act", { task, verb }, options);
+
 /**
  * What the server reads before a Start of `task`: `{plan}`, each harness with why it cannot start
  * here, the one chosen first and the folders to trust, or `{said}` when the server refuses.

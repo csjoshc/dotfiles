@@ -6,10 +6,10 @@
 // nothing. Finished and idle epics start folded; each lane's fold is kept in localStorage.
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { createTask } from "../actions.js";
+import { actNow, createTask, runAction } from "../actions.js";
 import { severalRepos, shortId } from "../state/names.js";
 import { NONE, busyEpics, columns, laneOpened, lanes, related, shownRepos } from "../state/selectors.js";
-import { saveFolds, select, setFolds, taskOf } from "../state/store.js";
+import { clearBulk, saveFolds, select, setFolds, taskOf, toggleBulk } from "../state/store.js";
 import { ColumnHeads, Lane, drawnOf } from "./Lane.jsx";
 import "./BoardView.css";
 import "./BoardCards.css";
@@ -127,6 +127,66 @@ function SelectionBar({ task, chain, dispatch }) {
   );
 }
 
+// The checked tasks' actions: each runs the same press a card would, one at a time, and every item
+// keeps its own answer, so one refusal does not hide the ones that ran. Cancel asks again inline.
+function BulkBar({ state, dispatch }) {
+  const tasks = state.bulk.map((uid) => taskOf(state, uid)).filter(Boolean);
+  const [answers, setAnswers] = useState([]);
+  const [cancel, setCancel] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const run = async (verb) => {
+    setBusy(true);
+    setAnswers([]);
+    const out = [];
+    for (const task of tasks) {
+      const answer = verb === "cancel" ? await actNow(task, verb) : await runAction(task, verb);
+      out.push({ id: task.id, done: answer?.done === true, said: answer?.said || (answer?.done ? "" : "No answer") });
+      setAnswers([...out]);
+    }
+    setBusy(false);
+    setCancel(false);
+  };
+  return (
+    <div id="bulk-bar">
+      <strong>{tasks.length} selected</strong>
+      <button id="bulk-start" type="button" className="av-button" disabled={busy} onClick={() => run("start")}>
+        Start
+      </button>
+      <button id="bulk-stop" type="button" className="av-button" disabled={busy} onClick={() => run("stop")}>
+        Stop
+      </button>
+      {cancel ? (
+        <button id="bulk-cancel-confirm" type="button" className="av-button" disabled={busy} onClick={() => run("cancel")}>
+          Confirm cancel {tasks.length}
+        </button>
+      ) : (
+        <button id="bulk-cancel" type="button" className="av-button" disabled={busy} onClick={() => setCancel(true)}>
+          Cancel
+        </button>
+      )}
+      <button id="bulk-clear" type="button" onClick={() => dispatch(clearBulk())}>
+        Clear
+      </button>
+      {answers.length > 0 && (
+        <ul id="bulk-answers" aria-live="polite">
+          {answers.map((each) => (
+            <li key={each.id} data-ok={each.done}>
+              <code>{each.id}</code> {each.done ? "done" : each.said}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+// The bulk bar in the page's foot slot, or over the board when there is no slot: nothing for no check.
+function BulkFoot({ state, dispatch, foot }) {
+  if (!state.bulk.length) return null;
+  const bar = <BulkBar state={state} dispatch={dispatch} />;
+  return foot ? createPortal(bar, foot) : bar;
+}
+
 export function BoardView({ state, dispatch, tasks, now, foot = null }) {
   const canvas = useRef(null);
   // The scroller the virtual columns render against: the board view's own element.
@@ -137,6 +197,7 @@ export function BoardView({ state, dispatch, tasks, now, foot = null }) {
 
   const all = state.tasks;
   const { group, selected, epics, repos, filters, query, rules } = state;
+  const bulk = useMemo(() => new Set(state.bulk), [state.bulk]);
   const chain = useMemo(() => (selected ? related(all, selected) : EMPTY_CHAIN), [all, selected]);
   const linked = useMemo(() => new Set([...chain.needs, ...chain.dependents]), [chain]);
   const entries = useMemo(() => new Map(epics.map((entry) => [entry.key, entry])), [epics]);
@@ -308,6 +369,8 @@ export function BoardView({ state, dispatch, tasks, now, foot = null }) {
             onToggle={() => fold([lane.key], !opened(lane))}
             doneOpen={doneOpen.has(lane.key)}
             onDone={() => flipDone(lane.key)}
+            bulk={bulk}
+            onBulk={(uid) => dispatch(toggleBulk(uid))}
           />
         );
       })}
@@ -317,6 +380,7 @@ export function BoardView({ state, dispatch, tasks, now, foot = null }) {
         </p>
       )}
       {bar && (foot ? createPortal(bar, foot) : bar)}
+      <BulkFoot state={state} dispatch={dispatch} foot={foot} />
     </div>
   );
 }
