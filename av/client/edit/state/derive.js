@@ -110,7 +110,9 @@ const cancelOff = (working, phase) => working || phase === "asking";
 function restoreLine(state, phase) {
   const point = state.file.history?.[0];
   if (point === undefined) return null;
-  return { name: point.name, age: pointAge(point.at, Date.now()), busy: phase === "restoring" };
+  // `busy` is the label; `off` is the press, which the restore reducer takes only in RESTS.
+  return { name: point.name, age: pointAge(point.at, Date.now()), busy: phase === "restoring",
+           off: onItsWay(phase) || phase === "asking" };
 }
 
 // What the open box shows, or null while none is open. The box's view copies the answer into its

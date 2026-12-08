@@ -74,7 +74,7 @@ const span = (lines) => {
 function restorePressed(store, io) {
   const view = boxView(store.getState());
   const point = view === null ? null : view.restore;
-  if (point === null || point.busy) return;
+  if (point === null || point.off) return;
   const question = `Restore ${point.name}? This puts the file's text back to that point.`;
   if (io.ask === undefined || !io.ask(question)) return;
   store.dispatch(store.actions.restoreAsked(point.name));
@@ -86,7 +86,7 @@ function drawRestore(row, line, button, point) {
   if (point === null) return;
   put(line, "textContent", `${point.name} · ${point.age}`);
   put(button, "textContent", point.busy ? "Restoring" : "Restore");
-  put(button, "disabled", point.busy);
+  put(button, "disabled", point.off);
 }
 
 export function mount(store, io) {
