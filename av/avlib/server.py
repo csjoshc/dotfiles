@@ -125,6 +125,7 @@ def watch_loop() -> None:
     while not _RETIRED.is_set():
         time.sleep(1.0)
         _logged("the restart check", restart_when_idle, IDLE_WATCH)
+        _logged("the restart notice", board_stream.visibility, restart.notice(), common.serving_versions())
         now = time.time()
         if now - swept >= SWEEP_EVERY:
             swept = now
@@ -334,8 +335,6 @@ def starting():
 
 # --- a restart onto changed code ---------------------------------------------------
 
-# A version whose start failed. It is not tried again; a further change of the code is another version.
-_REFUSED: str | None = None
 # Whether launchd owns this server (serve()'s caller says so): it then restarts the code, not this process.
 _SUPERVISED = False
 # The listeners of this process, as listen() left them, and whether it has handed them over.
@@ -364,28 +363,34 @@ def restart_when_idle(wait: float = 0.0) -> None:
     listening sockets, and this one serves until that one says it serves: then it accepts nothing more,
     answers what it had taken, and leaves; that one continues its agents (`leave`). A start that fails is said once in the log, and this
     process stays as it was. With requests in flight it looks again for `wait` seconds, for the moment
-    between two of them: pages that ask without pause would otherwise hold a restart back for good."""
-    global _REFUSED
+    between two of them: pages that ask without pause would otherwise hold a restart back for good.
+    A version whose start failed is tried again after restart.RETRY, not dropped for good."""
     found = restart.on_disk()
-    if found in (None, VERSION, _REFUSED):
+    if found == VERSION:
+        restart.settled()
+        return
+    if found is None or not restart.may_try(found):
         return
     until = time.monotonic() + wait
     while in_flight():
+        restart.waiting(found)
         if time.monotonic() >= until:
             return
         time.sleep(0.005)
     if _SUPERVISED:
         # launchd owns the restart: leave cleanly (recording the agents) and let it start the new code.
+        restart.settled()
         _RETIRED.set()
         return
     # The next process takes the lock in its serving(); this one serves on if that start fails.
     core.release_server()
     reason = restart.start([httpd.socket for httpd in _LISTENING])
     if reason:
-        _REFUSED = found
         core.claim_server()
+        restart.failed(found, reason)
         print(f"av: restart onto {found} failed: {reason}; still serving {VERSION}", flush=True)
         return
+    restart.settled()
     for httpd in _LISTENING:
         httpd.shutdown()  # the socket stays open: what queues on it is the next process's to accept
     time.sleep(LAST_REQUEST)
@@ -523,6 +528,7 @@ def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: N
     # Told before any listener answers: it writes server.pid, which a caller that saw /health then reads.
     # A connection made meanwhile waits in the bound socket's backlog.
     serving()
+    common.record_serving()
     for s in listeners:
         threading.Thread(target=s.serve_forever, daemon=True).start()
     # Taken over from a process that is still leaving: its record of the agents comes within its patience.

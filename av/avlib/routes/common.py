@@ -27,6 +27,17 @@ from avlib import atomic, content, core, kinds, proxy, restart
 # The version of the code this process runs: read once, here, as the code is loaded.
 VERSION = restart.version()
 
+
+def record_serving() -> None:
+    """Note that this process's VERSION serves, for the skew a handover's two versions make."""
+    restart.record_served(core.state_dir(), VERSION)
+
+
+def serving_versions() -> list[str]:
+    """The versions that served recently: more than one is a page and its data from two versions."""
+    return restart.served_versions(core.state_dir())
+
+
 # The page client: plain files, served as they are under /p/<signed>/client/ on the shell port and
 # under content.PREFIX on the content port.
 CLIENT = Path(__file__).resolve().parents[2] / "client"

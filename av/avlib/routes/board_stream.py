@@ -43,6 +43,24 @@ _FILL_WAIT = 20.0
 # The epic lanes last published: an epic's first child makes a lane, and the client is told of it
 # without a reload.
 _EPICS: list[dict[str, Any]] = []
+# What the board page was last told of a restart and of the versions serving: a restart event when it
+# changes, and in every opening snapshot.
+_VISIBLE: dict[str, Any] = {"restart": {"state": "idle", "version": "", "reason": ""}, "serving": []}
+
+
+def visibility(notice: dict[str, str], serving: list[str]) -> None:
+    """The restart notice and the versions serving now, from the server's watch: kept for the next
+    opening snapshot, and published to the board page as one `restart` event when it changed."""
+    global _VISIBLE
+    now = {"restart": notice, "serving": serving}
+    if now == _VISIBLE:
+        return
+    _VISIBLE = now
+    signed = _signed()
+    if signed:
+        deliver.publish(signed, "restart", now)
+
+
 # Gathers of a fallback snapshot tried before the last one stands, so churn on the board cannot loop.
 FALLBACK_TRIES = 3
 
@@ -134,13 +152,14 @@ def _opening_snapshot(found: dict[Path, str]) -> dict[str, Any]:
                     "epics": views.epics(tasks),
                     "rules": views.rules(),
                     "revision": views.revision(),
+                    **_VISIBLE,
                 }
             revision = views.revision()
         gathered = {**views.snapshot(joined.gather()), "rules": views.rules()}
         with _LOCK:
             if views.revision() == revision:
-                return {**gathered, "revision": revision}
-    return {**gathered, "revision": views.revision()}
+                return {**gathered, "revision": revision, **_VISIBLE}
+    return {**gathered, "revision": views.revision(), **_VISIBLE}
 
 
 def _fill(found: dict[Path, str]) -> None:

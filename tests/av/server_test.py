@@ -258,7 +258,7 @@ def starts(monkeypatch):
 
     # contract: av/avlib/restart.py, start(listening sockets) -> None once the next process serves, or why it failed.
     monkeypatch.setattr(restart, "start", start)
-    monkeypatch.setattr(server, "_REFUSED", None)
+    monkeypatch.setattr(restart, "_REFUSED", None)
     return made
 
 
@@ -307,7 +307,7 @@ def test_a_restart_waits_for_a_step_in_flight_and_its_answer(servers, tmp_path, 
     signed = open_page(board_page(tmp_path / "proj"))
     server.restart_when_idle()
     assert len(changed) == 1  # idle: the changed code is tried, and that version is not tried again
-    monkeypatch.setattr(server, "_REFUSED", None)
+    monkeypatch.setattr(restart, "_REFUSED", None)
     hub, key = _the_board(), signed.partition(".")[0]
     press, answers = held_press("act", {**STEP, "repo": key}, hub)
     assert running.wait(10)
@@ -610,7 +610,7 @@ def test_a_supervised_restart_is_left_to_launchd(monkeypatch):
     retired = threading.Event()
     monkeypatch.setattr(server, "_RETIRED", retired)
     monkeypatch.setattr(server, "_SUPERVISED", True)
-    monkeypatch.setattr(server, "_REFUSED", None)
+    monkeypatch.setattr(restart, "_REFUSED", None)
     monkeypatch.setattr(server.restart, "on_disk", lambda: "changed")
     monkeypatch.setattr(server.restart, "start", lambda listening: pytest.fail("a handover under launchd"))
 

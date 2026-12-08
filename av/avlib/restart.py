@@ -114,3 +114,98 @@ def say(pipe: int, line: str) -> None:
     """What the next process tells the one that started it: SERVING, or why it does not serve."""
     with os.fdopen(pipe, "wb") as out:
         out.write(line.replace("\n", " ").encode() + b"\n")
+
+
+# --- what the board is told of a restart, and how often a refused version is tried again -----------
+
+# Seconds a version whose start failed waits before it is tried again. Without a bound it was dropped
+# for the life of the process, and a fix committed under the same digest was never picked up.
+RETRY = 30.0
+
+# The version a start last failed on, and the monotonic time it may be tried again from.
+_REFUSED: tuple[str, float] | None = None
+
+# What a board shows of a restart: "idle" (nothing to do), "pending" (wanted, held by work in
+# flight) or "failed" (the last start's reason), the version it is about and a failure's reason.
+_NOTICE: dict[str, str] = {"state": "idle", "version": "", "reason": ""}
+
+
+def notice() -> dict[str, str]:
+    """The restart as the board shows it: its state, the version it is about, a failure's reason."""
+    return dict(_NOTICE)
+
+
+def waiting(version: str) -> None:
+    """A restart onto `version` is wanted but held: a request or an agent's turn is in flight."""
+    _NOTICE.update(state="pending", version=version, reason="")
+
+
+def failed(version: str, reason: str) -> None:
+    """The start onto `version` failed: keep its reason for the board, and leave that version alone
+    until RETRY has passed, so the same code is tried again instead of being dropped forever."""
+    global _REFUSED
+    _NOTICE.update(state="failed", version=version, reason=reason)
+    _REFUSED = (version, time.monotonic() + RETRY)
+
+
+def settled() -> None:
+    """Nothing waits to restart: this process runs the code on disk, or a start onto it succeeded."""
+    _NOTICE.update(state="idle", version="", reason="")
+
+
+def may_try(version: str, now: float | None = None) -> bool:
+    """Whether a start onto `version` may be tried now: at once, unless it failed within RETRY. The
+    refusal is forgotten once it has passed, so the next look tries that version again."""
+    global _REFUSED
+    if _REFUSED is None or _REFUSED[0] != version:
+        return True
+    if (time.monotonic() if now is None else now) < _REFUSED[1]:
+        return False
+    _REFUSED = None
+    return True
+
+
+# The versions that served recently, one file per version under this directory of the state dir,
+# holding the epoch second it last served. Two processes serve at once during a handover, so a page
+# can come from one version and its data from another: the board and `av threads` name that skew.
+SERVED = "served"
+# Seconds a version counts as serving: a handover is over in far less, and a page kept open is not
+# another version's page.
+SERVED_WINDOW = 300.0
+
+
+def record_served(state: Path, version: str, now: float | None = None) -> None:
+    """Note in `state` that `version` served. A directory that cannot be written is no reason to stop
+    serving, so an OSError here is ignored."""
+    folder = state / SERVED
+    when = time.time() if now is None else now
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / version).write_text(str(when))
+    except OSError:
+        pass
+
+
+def served_versions(state: Path, now: float | None = None, within: float = SERVED_WINDOW) -> list[str]:
+    """The versions that served within `within` seconds of now, oldest name first. A version past the
+    window is dropped as it is read, so the directory stays as small as the handovers that made it."""
+    folder = state / SERVED
+    when = time.time() if now is None else now
+    try:
+        paths = list(folder.iterdir())
+    except OSError:
+        return []
+    kept: list[str] = []
+    for path in paths:
+        try:
+            served = float(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if when - served <= within:
+            kept.append(path.name)
+        else:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+    return sorted(kept)

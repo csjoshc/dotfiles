@@ -17,7 +17,7 @@ from typing import Any
 import avlib.pickup
 from avlib import acp, core, deliver, harness, kinds, registry
 from avlib.routes import riddle
-from avlib.routes.common import VERSION, Handler, host_ok, read_body
+from avlib.routes.common import VERSION, Handler, host_ok, read_body, serving_versions
 
 # What a body says of the caller's session that `av` sends as null when it does not know it: a hook of a
 # harness that reports no session id, a shell outside Rex, a command given no --agent.
@@ -86,7 +86,8 @@ class Api(Handler):
                 }
             )
         if parsed.path == "/api/threads":
-            return self._ok({"threads": deliver.thread_rows()})
+            # The versions serving now: `av threads` names the skew a handover leaves behind.
+            return self._ok({"threads": deliver.thread_rows(), "serving": serving_versions()})
         if parsed.path == "/api/tasks":
             return self._ok(acp.held(_query(qs, "project")))
         if parsed.path == "/api/tb":

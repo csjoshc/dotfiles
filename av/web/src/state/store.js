@@ -57,6 +57,8 @@ export const initialState = (fromUrl = {}) => ({
   pending: {}, // uid -> the verbs pressed and not yet answered
   refusals: [], // {uid, verb, said}: presses the server refused, in the server's words
   notices: [], // {uid, requestId}: permission requests not yet shown as a notification
+  restart: { state: "idle", version: "", reason: "" }, // what the server says of a restart
+  serving: [], // versions that served recently: more than one is a page and its data apart
   ...fromUrl,
 });
 
@@ -136,14 +138,14 @@ const forget = (state, gone) => ({
 // A snapshot's replacement: only what the server holds changes, so a reconnect replays it and the
 // owner's place stays.
 function snapshotInto(state, payload) {
-  const { repos, tasks, epics, rules = state.rules } = payload;
+  const { repos, tasks, epics, rules = state.rules, restart = state.restart, serving = state.serving } = payload;
   const index = places(tasks);
   // An address names its state filter before any column is known: one the rules lack filters nothing.
   const named = !rules || !state.filters.state || columnsOf(rules).includes(state.filters.state);
   const filters = named ? state.filters : { ...state.filters, state: "" };
   const gone = forget(state, (uid) => state.index.has(uid) && !index.has(uid));
   const refusals = pruneFindingRefusals(gone.refusals, repos);
-  return { ...state, repos, tasks, epics, rules, filters, index, ...gone, refusals };
+  return { ...state, repos, tasks, epics, rules, filters, index, restart, serving, ...gone, refusals };
 }
 
 // A filter or search typed by hand is a new context: the one Needs you kept is no longer what to restore.
@@ -279,6 +281,11 @@ function reducer(state, action) {
 // news than an event that landed while it was in flight, so it is dropped. Anything applied carries
 // the server's sequence forward.
 function revisioned(state, action) {
+  switch (action.type) {
+    // The restart notice and the versions serving are not board data: each event replaces both whole.
+    case "restart":
+      return { ...state, restart: action.payload.restart, serving: action.payload.serving };
+  }
   const { revision } = action.payload ?? {};
   if (action.type === "snapshot" && state.revision > 0 && Number.isFinite(revision) && revision <= state.revision) {
     return state;
@@ -298,6 +305,7 @@ export const removed = event("removed");
 export const repo = event("repo");
 export const activity = event("activity");
 export const epics = event("epics");
+export const restart = event("restart");
 // task.json as answered for `uid`.
 export const detail = (uid, json) => ({ type: "detail", uid, detail: json });
 

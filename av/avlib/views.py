@@ -6,9 +6,10 @@ and holds no copy of a state, label or action rule. The client's own rules (`rul
 Done window, the reply cap) are stated here once and sent with every snapshot. The event names the
 server's publisher and the client's listener share are `EVENTS`; `snapshot` is the answer to the
 `snapshot` event, `task`, `agent` and `permission` carry `{"task": <a task's view>}`, `removed` is
-`{"uid": uid}`, `repo` is `{"repo": <a snapshot repo entry>}` and `activity` is `{"uid": uid, "entry":
-{at, kind, text}}` with `tool: {id, kind, status}` in the entry of a tool call and `who: "reviewer"` in
-an entry of the task's reviewer.
+`{"uid": uid}`, `repo` is `{"repo": <a snapshot repo entry>}`, `epics` is `{"epics": [<lane>]}`,
+`activity` is `{"uid": uid, "entry": {at, kind, text}}` with `tool: {id, kind, status}` in the entry of
+a tool call and `who: "reviewer"` in an entry of the task's reviewer, and `restart` is
+`{"restart": <notice>, "serving": [<version>]}`.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from typing import Any
 from avlib import board, kinds, runs, sweep
 from avlib.board import state
 
-EVENTS = ("snapshot", "task", "agent", "permission", "removed", "repo", "activity", "epics")
+EVENTS = ("snapshot", "task", "agent", "permission", "removed", "repo", "activity", "epics", "restart")
 
 # The sequence the board's published views are kept under: the stream takes the next one for each
 # change it publishes, and `board.json` stamps itself with the last, so a client drops older news.
