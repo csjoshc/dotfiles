@@ -37,7 +37,22 @@ function subState(task) {
   }
 }
 
-export const Card = memo(function Card({ task, dispatch, tag = "", picked = false, dimmed = false, epic = "", mark = ALONE }) {
+// The bulk check, when the board offers one: a press of it never opens the card.
+function BulkCheck({ task, checked, onBulk }) {
+  if (!onBulk) return null;
+  return (
+    <input
+      type="checkbox"
+      className="card-bulk"
+      checked={checked}
+      aria-label={`Select ${task.id}`}
+      onClick={(event) => event.stopPropagation()}
+      onChange={() => onBulk(task.uid)}
+    />
+  );
+}
+
+export const Card = memo(function Card({ task, dispatch, tag = "", picked = false, dimmed = false, epic = "", mark = ALONE, checked = false, onBulk = null }) {
   const [open, setOpen] = useState(false);
   const summaryId = `summary-${task.short}`;
   const sub = subState(task);
@@ -89,6 +104,7 @@ export const Card = memo(function Card({ task, dispatch, tag = "", picked = fals
       onKeyDown={keyed}
       onKeyUp={releaseSpace}
     >
+      <BulkCheck task={task} checked={checked} onBulk={onBulk} />
       <span className="card-title">{task.title}</span>
       <span className="card-meta">
         <i className="card-dot" aria-hidden="true" />

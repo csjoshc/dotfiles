@@ -55,6 +55,8 @@ GRACE = timedelta(minutes=10)  # how long bd's reaper lets a dead lease be: `bd 
 MISMATCH = 13
 # The release of a bead in progress that carries no lease, after the bead: the board hands it over.
 RELEASE = ("--status", "open", "--assignee", "", "--force")
+# The fields an edit writes, as the write service's `bd update` flags them.
+_FIELDS = ("--title", "--description", "--priority", "--parent", "--spec-id", "--external-ref")
 
 # The tracker the script runs on: (name, type, parent), then (later, earlier) for "later waits on earlier".
 SCAFFOLD = [("epic", "epic", None), ("a", "task", "epic"), ("b", "task", "epic")]
@@ -341,12 +343,9 @@ class FakeBd:
             "defer": self._defer,
             "undefer": self._undefer,
         }.get(verb)
-        if verb == "update" and rest[1:] == ["--claim"]:
-            return self._claim(rest[0])
-        if verb == "update" and rest[1:2] in (["--set-metadata"], ["--unset-metadata"]) and rest[0] in self.beads:
-            return self._metadata(self.beads[rest[0]], rest[1:])
-        if verb == "update" and rest[1:2] == ["--status"] and rest[0] in self.beads:
-            return self._status(self.beads[rest[0]], rest[2:])
+        written = self._write(verb, rest)
+        if written is not None:
+            return written
         if verb == "reclaim" and rest[:1] == ["--id"] and len(rest) == 2 and rest[1] in self.beads:
             return self._reclaim(self.beads[rest[1]])
         if verb == "prune" and len(rest) == 3 and (rest[0], rest[2]) == ("--older-than", "--force"):
@@ -492,6 +491,121 @@ class FakeBd:
             else:
                 b.pop("metadata", None)
             self._touch(b)
+        return 0
+
+    def _write(self, verb: str, rest: list[str]) -> int | None:
+        """The update and dep calls of a bead, or None when this is another verb."""
+        if verb == "update":
+            return self._update(rest)
+        if verb == "dep":
+            return self._dep_call(rest)
+        return None
+
+    def _update(self, rest: list[str]) -> int | None:
+        """`bd update <bead> ...`: a claim, metadata, a status or the fields of an edit, or None for a
+        bead it does not hold (bd's refusal) and for flags none of these read."""
+        if not rest:
+            return None
+        bead = rest[0]
+        if bead not in self.beads:
+            self.printed = f"Error: issue {bead} not found\n"  # bd's refusal, on stderr
+            return 1
+        b = self.beads[bead]
+        if rest[1:] == ["--claim"]:
+            return self._claim(bead)
+        if rest[1:2] in (["--set-metadata"], ["--unset-metadata"]):
+            return self._metadata(b, rest[1:])
+        if rest[1:2] == ["--status"]:
+            return self._status(b, rest[2:])
+        if any(flag in rest[1:] for flag in (*_FIELDS, "--set-metadata", "--unset-metadata")):
+            return self._fields(b, rest[1:])
+        return None
+
+    def _dep_call(self, rest: list[str]) -> int | None:
+        """`bd dep add|remove <bead> <other>`: the dependency change, or a refusal for a bead or other
+        the tracker does not hold. None for another dep call."""
+        if len(rest) != 3:
+            return None
+        action, bead, other = rest
+        if action not in ("add", "remove"):
+            return None
+        if bead not in self.beads or other not in self.beads:
+            missing = bead if bead not in self.beads else other
+            self.printed = f"Error: issue {missing} not found\n"
+            return 1
+        return self._dep(action, bead, other)
+
+    def _fields(self, b: dict, rest: list[str]) -> int:
+        """`bd update` of a bead's own fields, the write service's edit: each flag takes the next word,
+        and `--parent` moves the bead under that epic ("" takes it out). A parent the tracker does not
+        hold is refused, as bd refuses it, and nothing is written."""
+        given, metadata = self._parse_fields(rest)
+        parent = given.get("--parent")
+        if parent and parent not in self.beads:
+            self.printed = f"Error: parent issue {parent} not found\n"
+            return 1
+        self._apply_fields(b, given, parent)
+        if metadata and self._metadata(b, metadata):
+            return 1
+        self._touch(b)
+        return 0
+
+    @staticmethod
+    def _parse_fields(rest: list[str]) -> tuple[dict[str, str], list[str]]:
+        """The flags of an edit as (fields, metadata tokens): each takes the word after it."""
+        given: dict[str, str] = {}
+        metadata: list[str] = []
+        rest = list(rest)
+        while rest:
+            flag = rest.pop(0)
+            if flag in ("--set-metadata", "--unset-metadata") and rest:
+                metadata += [flag, rest.pop(0)]
+            elif flag in _FIELDS and rest and flag not in given:
+                given[flag] = rest.pop(0)
+            else:
+                raise ValueError(f"FakeBd does not know update with {flag!r}")
+        return given, metadata
+
+    def _apply_fields(self, b: dict, given: dict[str, str], parent: str | None) -> None:
+        """Write the fields an edit named, moving the bead's parent when one is given."""
+        if "--title" in given:
+            b["title"] = given["--title"]
+        if "--description" in given:
+            if given["--description"]:
+                b["description"] = given["--description"]
+            else:
+                b.pop("description", None)
+        if "--priority" in given:
+            b["priority"] = int(given["--priority"])
+        if "--spec-id" in given:
+            b["spec_id"] = given["--spec-id"]
+        if "--external-ref" in given:
+            b["external_ref"] = given["--external-ref"]
+        if "--parent" in given:
+            b["dependencies"] = [d for d in b["dependencies"] if d["type"] != "parent-child"]
+            if parent:
+                self._depend(b["id"], parent, "parent-child")
+
+    def _dep(self, action: str, bead: str, other: str) -> int:
+        """`bd dep add <bead> <other>` (bead waits on other) or `remove`. A cycle is refused with bd's
+        own kind of sentence, and nothing is written."""
+        if action == "remove":
+            b = self.beads[bead]
+            b["dependencies"] = [d for d in b["dependencies"] if not (d["type"] == "blocks" and d["depends_on_id"] == other)]
+            self._touch(b)
+            return 0
+        seen, stack = set(), [other]
+        while stack:
+            at = stack.pop()
+            if at == bead:
+                self.printed = f"Error: dependency cycle: {bead} cannot wait on {other}\n"
+                return 1
+            if at in seen or at not in self.beads:
+                continue
+            seen.add(at)
+            stack += [d["depends_on_id"] for d in self.beads[at]["dependencies"] if d["type"] == "blocks"]
+        self._depend(bead, other, "blocks")
+        self._touch(self.beads[bead])
         return 0
 
     def _note(self, b: dict, rest: list[str]) -> int:

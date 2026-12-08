@@ -4,7 +4,8 @@ Each POST takes the page's stored row and the post's body and answers a JSON obj
 the shell handler's table of POSTs holds, names them by route: a step (`_step`), what the panel shows before a Start or
 a Cancel (`_plan`) and before a New task (`_create_plan`), the pull request before a merge with its
 passkey step (`_pull`), the merge (`_merge`), the registration of a passkey (`_register`), a Reply
-(`_reply`), View changes (`_changes`) and New task (`_create`). Only the one board's page accepts them; a post on a
+(`_reply`), View changes (`_changes`), New task (`_create`) and a task write (`_task`, the drawer's
+edit, dependency and bulk forms over avlib.tasks). Only the one board's page accepts them; a post on a
 repo's own board page is refused, not answered for that repo. Each post names its repo by the key the one board shows,
 and act checks the bead, the task's state and any passkey requirements.
 
@@ -18,7 +19,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from avlib import act, core
+from avlib import act, core, tasks
 from avlib.act import refresher
 from avlib.routes import board_repos
 
@@ -128,10 +129,45 @@ def _create_plan(row: str, body: dict[str, Any]) -> dict[str, Any]:
     return act.create_plan()
 
 
+def _task(row: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Have the write service change a board task's fields or dependencies, or run a bulk request,
+    and answer its own object (`{ok, verb, bead, said}`, or `{ok, items}` for a bulk one). Only the
+    bead, the verb, the fields of an edit, the other bead of a dependency and a bulk request's items
+    are read; the service checks each against its rules and bd answers the rest. The board is
+    refreshed after a call, as a press's is, so the open page shows what changed. Raises ValueError
+    when the page is no board, and the service's refusal for what av can check before a call."""
+    project = _board_project(row, body)
+    if project is None:
+        raise core.Refused("only a board page writes a task")
+    verb = body.get("verb")
+    if verb in ("edit", "dep_add", "dep_remove"):
+        # A bead the tracker does not hold is refused before bd is asked to write it.
+        bead = act.named(body.get("bead"))
+        act.task(project, bead)
+    if verb == "edit":
+        answer = tasks.edit(project, bead, **{name: body[name] for name in tasks.FIELDS if name in body})
+    elif verb in ("dep_add", "dep_remove"):
+        answer = tasks.dep(project, bead, body.get("other"), verb == "dep_add")
+    elif verb == "bulk":
+        items = body.get("items")
+        if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+            raise core.Refused("a bulk request is a list of items, each an object naming a verb")
+        answer = tasks.apply(project, items)
+    else:
+        raise core.Refused("a task write is edit, dep_add, dep_remove or bulk")
+    refresher.refresh(project, seen=True)
+    # One write's refusal is the route's: the same sentence, as a refusal rather than a done answer.
+    # A bulk request keeps its per-item answers, since the ones that ran did.
+    if verb != "bulk" and not answer["ok"]:
+        raise core.Refused(answer["said"])
+    return answer
+
+
 # What the one board's shell posts, by route: each reads the page's row and the post's body and answers a
 # JSON object. The shell listener's table of POSTs holds these, beside the posts of any page.
 POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
     "/act": _step,
+    "/task": _task,
     "/cancel-plan": lambda row, body: _plan(row, body, act.cancel_plan),
     "/create": _create,
     "/create-plan": _create_plan,

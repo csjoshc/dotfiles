@@ -1,6 +1,6 @@
 // The drawer drawn alone over a store state: which parts lead, what a related task's line says, and
 // how the head's Copy reads. task.json is never fetched: the test hands the detail to the store.
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import * as api from "../api.js";
@@ -25,7 +25,10 @@ function drawn(tasks, open, json, repos = [repo("r1")]) {
 }
 
 describe("Drawer", () => {
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.clearAllMocks();
+  });
 
   it("folds every empty part into one quiet line after the parts that say something", () => {
     const task = view(1);
@@ -124,6 +127,42 @@ describe("Drawer", () => {
     expect(aside.lastElementChild).toBe(reply);
     expect(reply.classList.contains("drawer-reply-footer")).toBe(true);
     expect(reply.textContent).toContain("Cmd/Ctrl + Enter");
+  });
+  it("saves edited fields through the task write service", async () => {
+    const task = view(1);
+    const json = {
+      ...empty(task),
+      title: "The old title",
+      fields: { description: "The old details", epic: "", priority: 2, harness: "" },
+    };
+    api.post.mockResolvedValue({ ok: true, said: "Changed north-1: title, details." });
+    const { container } = drawn([task], task, json);
+    fireEvent.change(container.querySelector("#drawer-1-edit-title"), { target: { value: "The new title" } });
+    fireEvent.change(container.querySelector("#drawer-1-edit-details"), { target: { value: "The new details" } });
+    fireEvent.click(container.querySelector("#drawer-1-edit-save"));
+    await waitFor(() => expect(container.querySelector("#drawer-1-edit-said").textContent).toBe("Saved."));
+    expect(api.post).toHaveBeenCalledWith(
+      "/task",
+      expect.objectContaining({
+        task,
+        verb: "edit",
+        title: "The new title",
+        details: "The new details",
+        epic: "",
+        priority: "2",
+        harness: "",
+      }),
+    );
+  });
+
+  it("shows bd's refusal when a dependency is refused", async () => {
+    const task = view(1);
+    api.post.mockResolvedValue({ done: false, said: "Error: dependency cycle: north-1 cannot wait on north-2" });
+    const { container } = drawn([task], task, empty(task));
+    fireEvent.change(container.querySelector("#drawer-1-dep-other"), { target: { value: "north-2" } });
+    fireEvent.click(container.querySelector("#drawer-1-dep-add"));
+    await waitFor(() => expect(container.querySelector("#drawer-1-deps-said").textContent).toContain("dependency cycle"));
+    expect(container.querySelector("#drawer-1-deps-said").getAttribute("role")).toBe("alert");
   });
 
   it("copies by an icon button that names itself in its label", () => {
