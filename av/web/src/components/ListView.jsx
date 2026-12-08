@@ -118,10 +118,14 @@ const NoMatch = ({ state, dispatch }) => {
   return (
     <div id="list-no-match" className="board-state">
       <p>{said.length ? `No task matches the filter: ${said.join(", ")}.` : "No task matches the filter."}</p>
+      {/* Announced as it changes, like the board's: a filter that leaves nothing says so unasked. */}
+      <span id="list-no-match-totals" aria-live="polite">
+        0 of {state.tasks.length} tasks
+      </span>
       <button type="button" id="list-clear" onClick={() => clearFilters(state, dispatch)}>
         Clear
       </button>
-      {(state.query || said.length > 1) && (
+      {said.length > 1 && (
         <button type="button" id="list-widen" onClick={() => widen(state, dispatch)}>
           Widen
         </button>
