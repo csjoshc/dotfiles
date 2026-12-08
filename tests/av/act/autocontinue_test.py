@@ -11,8 +11,8 @@ from pathlib import Path
 
 import make_fixtures
 import pytest
-from act_support import HEAD, URL, Agents, Host, Tracker, meta, opened, publish_pull, shown
-from avlib import acp, act, board, passkey, pulls
+from act_support import HEAD, URL, Agents, Host, Tracker, meta, opened, publish_pull, shown, shown_view
+from avlib import acp, act, board, passkey, pulls, runs
 from avlib.acp import client
 from fake_acp import FakeAgent
 from fake_bd import answer_reads
@@ -25,6 +25,7 @@ def continues(host: Host, monkeypatch: pytest.MonkeyPatch) -> int:
     """The continue on at the real cap of three: the shared host left it at 0 for every test that
     does not ask."""
     monkeypatch.setattr(act.autocontinue, "AUTO_CONTINUES", 3)
+    monkeypatch.setattr(runs, "CONTINUES_CAP", 3, raising=False)  # the board's chip reads the same cap
     return 3
 
 
@@ -79,6 +80,28 @@ def test_the_fourth_quiet_end_needs_you(tracker: Tracker, host: Host, agents: Ag
     assert len(fake.prompts()) == 4
     assert all(act.autocontinue.AUTO_CONTINUE_TEXT in prompt for prompt in fake.prompts()[1:])
 
+
+
+def test_exhaustion_chip_carries_last_message(tracker: Tracker, host: Host, agents: Agents, continues: int):
+    bead = tracker.bd.create("REPORT progress")
+    agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={"REPORT": _said("Half of it is done.")})
+    assert act.step(tracker.project, "start", bead).done
+
+    # The fourth quiet end sends nothing; the feed says why, carrying the last message and the count.
+    agents.until("the cap is labelled", lambda: any(
+        entry["kind"] == "turn" and "exhausted" in entry["text"]
+        for entry in acp.activity(tracker.project, bead)))
+    [chip] = [entry["text"] for entry in acp.activity(tracker.project, bead)
+              if entry["kind"] == "turn" and "exhausted" in entry["text"]]
+
+    assert runs.continues(tracker.bd.beads[bead]) == continues
+    assert "Half of it is done." in chip
+    assert str(continues) in chip
+
+    # And the drawer head's chip, not the feed alone, carries both.
+    agents.until("the head chip says it", lambda: "continues exhausted" in shown_view(tracker.project, bead)["label"])
+    assert shown_view(tracker.project, bead)["label"] == (
+        f"Needs you, continues exhausted ({continues}): Half of it is done.")
 
 
 def _merge(tracker: Tracker, bead: str) -> act.Answer:

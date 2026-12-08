@@ -202,12 +202,15 @@ def _action(i: dict, data: dict, name: str, verb: str, primary: str) -> dict:
 
 
 def _task_line(i: dict, data: dict, name: str, agent: dict | None) -> str:
-    """The card's short line: the agent's activity, its failure's cause, or what a waiting task waits
-    on; "" when there is none."""
+    """The card's short line: the agent's activity, its failure's cause, what a waiting task waits
+    on, or why an exhausted task stopped; "" when there is none."""
     if agent and agent.get("status") == "failed":
         return " ".join(str(agent.get("cause") or "").split())
     if text := line(agent):
         return text
+    if name == "needs_you" and (count := state.exhausted(i, agent)):
+        message = agent.get("message") if agent and isinstance(agent.get("message"), str) else ""
+        return f"Continues exhausted ({count})" + (f": {message}" if message else "")
     if name == "waiting" and (needs := data["blocked"].get(i["id"])):
         return state.waiting_on(i, needs)
     return ""

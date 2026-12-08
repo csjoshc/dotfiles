@@ -12,6 +12,8 @@ import pytest
 from act_support import URL, Agents, Host, Tracker, meta, shown
 from avlib import acp, act, board, core, deliver, registry, tasks, threads
 from avlib import tracker as avlib_tracker
+from avlib.acp import client
+from fake_acp import FakeAgent
 from fake_bd import answer_writes
 from git_support import git, kept_to
 
@@ -30,6 +32,20 @@ def test_allow_and_deny_answer_the_open_request(tracker: Tracker, agents: Agents
     request = agents.waiting(bead)
     assert act.step(tracker.project, "deny", bead, request=str(request["id"])).done
     assert agents.answers(bead)[1:] == [{"outcome": {"outcome": "selected", "optionId": "no"}}]
+
+
+def test_still_working_clears_a_silent_turn(tracker: Tracker, agents: Agents, monkeypatch: pytest.MonkeyPatch):
+    # The drawer's Still working button: offered on a silent turn, and its press restarts the count.
+    monkeypatch.setattr(client, "SILENT", 0.05)
+    bead = tracker.bd.create("HANG on the first line")
+    agents.fakes[bead] = FakeAgent(session=f"sess-{bead}")
+    assert act.step(tracker.project, "start", bead).done
+    agents.until("the turn is silent", lambda: "silent" in (agents.status(bead) or {}))
+
+    answer = act.step(tracker.project, "still", bead)
+
+    assert answer.done
+    agents.until("the flag clears", lambda: agents.status(bead) == {"status": "working"})
 
 
 def test_a_permission_asked_once_the_pull_is_open_is_still_answered(tracker: Tracker, host: Host, agents: Agents):

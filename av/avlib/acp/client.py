@@ -336,6 +336,9 @@ class Agent:
         except Exception as e:
             print(f"av: a listener for {self.bead} failed: {e!r}", flush=True)
 
+    def annotate(self, kind: str, text: str) -> None:
+        self._tell(self._note(kind, text))  # a judgement outside the turn says why in the feed
+
     def _logged_call(self, update: dict[str, Any]) -> dict[str, Any] | None:
         """The call's tool entry: a new one for `tool_call`; the same id's, updated in place, for
         `tool_call_update` (or a new one when none is held), so an update adds nothing to the log. None
@@ -461,8 +464,10 @@ class Agent:
                 else:
                     marked = now
                     minutes = int(elapsed // 60)
+                    tool = next((e["text"] for e in reversed(self.log) if e.get("kind") == "tool" and e.get("text")), "")
+                    said = f"No word from the agent for {minutes} minutes"
                     self.state = {"status": "waiting", "silent": minutes,
-                                  "detail": f"No word from the agent for {minutes} minutes"}
+                                  "detail": f"{said} (last: {tool})" if tool else said}
                     changed, left = True, min(SILENT, 0.25)
             if changed:
                 self._call(self.on_change)
@@ -472,6 +477,16 @@ class Agent:
                 return
             self._heard.wait(left)
             self._heard.clear()
+
+    def still_working(self) -> bool:
+        """A press that says the turn is still going: the silence count starts again and the mark clears."""
+        with self._lock:
+            if not self.turn or "silent" not in self.state:
+                return False
+            self._heard_at = time.monotonic()
+            self._heard.set()
+        permissions.asking(self)
+        return True
 
     def answer(self, request: Any, outcome: dict[str, Any]) -> bool:
         return permissions.answer(self, request, outcome)

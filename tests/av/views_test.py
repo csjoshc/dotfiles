@@ -338,3 +338,14 @@ def test_substate_names_handed_and_behind_stopped_tasks():
         "p-ready": "",
     }
 
+
+
+def test_an_exhausted_task_names_its_count_and_last_message():
+    data = _shape([_issue("p-1", status="in_progress", **_started("task/p-1", av_continues="3"))])
+    [task] = data["issues"]
+    data["agents"] = {"p-1": {"status": "idle", "message": "Half of it is done."}}
+
+    view = views.task_view(task, data, "dot")
+
+    assert view["label"] == "Needs you, continues exhausted (3): Half of it is done."
+    assert view["line"] == "Continues exhausted (3): Half of it is done."

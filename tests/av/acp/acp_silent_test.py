@@ -34,6 +34,31 @@ def test_a_silent_turn_waits_on_the_user(silent, fake, task):
     assert acp.in_flight() == 1  # still the agent's turn: it may come back
 
 
+def test_silent_turn_names_last_tool(silent, fake, task):
+    # The last tool call stays beside the elapsed silence: a turn wedged after one says what it was
+    # doing, not just that it went quiet.
+    start(task, "WAIT on the tests")
+
+    until("the turn is marked silent", lambda: "silent" in (status(task) or {}))
+    assert status(task) == {"status": "waiting", "silent": 0,
+                            "detail": "No word from the agent for 0 minutes (last: Run the tests again)"}
+
+
+def test_still_working_resets_heard_at(silent, fake, task):
+    # The drawer's still-working press: the silence count starts again from the press, so the flag
+    # does not re-mark at the next poll, and the mark is gone now.
+    session = start(task, "HANG on the first line")
+    until("the turn is marked silent", lambda: "silent" in (status(task) or {}))
+    agent = acp.holding(session)
+    assert agent is not None
+    before = agent._heard_at
+
+    assert agent.still_working() is True
+    assert agent._heard_at > before  # the count restarts, not just the mark clearing
+    until("the flag clears", lambda: status(task) == {"status": "working"})
+    assert agent.still_working() is False  # nothing silent is left to clear
+
+
 def test_a_silent_turn_that_speaks_again_is_working(silent, monkeypatch, task):
     speak = threading.Event()
 
