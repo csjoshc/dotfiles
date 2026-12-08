@@ -71,9 +71,9 @@ log_dir() { # log_dir <--dir value or empty>
 }
 
 # The strict suite is the owner's call: a PR runs only its blast-radius units (test-impact), so the queue
-# refuses a strict start without DT_FULL_SUITE_OK=1. The token comes from the environment only, never a
-# repo file, so a branch cannot self-authorize. Every attempt is appended to cost-guard.log in the log dir
-# for post-merge or `dt` to surface; logging never blocks, and tests/run.sh refuses the same run itself.
+# refuses a strict start without DT_FULL_SUITE_OK=1. It is an accident brake, not authorization: the token
+# is read from the environment only, and anything that can set the environment can set it. Every attempt
+# is appended to cost-guard.log in the log dir; logging never blocks, and tests/run.sh refuses the same run.
 cost_guard() { # cost_guard <log dir> <name> <argv...>
   local dir=$1 name=$2 result token
   shift 2

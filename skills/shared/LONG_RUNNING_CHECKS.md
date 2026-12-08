@@ -11,7 +11,7 @@ Run it through [`longrun.sh`](../../lib/tools/longrun.sh); its header documents 
 lr=~/dotfiles/lib/tools/longrun.sh
 "$lr" start impact --dir <scratchpad dir> -- test-impact run           # prints the log path and an ETA
 "$lr" wait <log> --max 0                                                # 0 pass, 1 fail, 75 still running
-"$lr" start strict --serial strict:2 -- tests/run.sh --strict           # one of two host-wide slots
+DT_FULL_SUITE_OK=1 "$lr" start strict --serial strict:2 -- tests/run.sh --strict  # one of two host-wide slots
 ```
 
 - Claude Code: run `longrun.sh wait <log> --max 0` with `run_in_background`; its completion notice wakes you.
