@@ -118,9 +118,18 @@ def on_session_end(listener: Callable[[str], None]) -> None:
     _ENDED.append(listener)
 
 
-def drop_session(session_id: str) -> None:
+def _ended(session_id: str) -> None:
+    """Tell every listener the session ended. A failing listener cannot keep the session, or the
+    listeners after it, from being told and dropped."""
     for listener in tuple(_ENDED):
-        listener(session_id)
+        try:
+            listener(session_id)
+        except Exception:  # a listener's failure is its own; the session still goes
+            continue
+
+
+def drop_session(session_id: str) -> None:
+    _ended(session_id)
     with _locked():
         data = load()
         data["sessions"].pop(session_id, None)
@@ -131,6 +140,9 @@ def drop_session(session_id: str) -> None:
 def reap(sessions: set[str], subjects: set[str], page_ids: set[str]) -> None:
     """Drop dead state in one write: sessions (their picks and bindings go with them),
     subjects' bindings and page ids. server.sweep_stale composes the sets."""
+    # A reaped session ended too; it just never said so, so the give-back runs here as well.
+    for session_id in sessions:
+        _ended(session_id)
     with _locked():
         data = load()
         for session_id in sessions:
