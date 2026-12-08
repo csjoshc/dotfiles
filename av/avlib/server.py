@@ -558,7 +558,6 @@ def serve_command(listening: Sequence[int] = (), ready: int | None = None, super
             raise RuntimeError("another av server is already serving")
         # runtime.py is av/'s own module beside this package. Rotated after the claim, so only the one
         # serving process touches the log the others may still be writing.
-        import runtime
         if runtime.rotate_log():
             # A rename moves the name, not our fds: they would keep writing to the rotated file.
             fresh = os.open(runtime.log_path(), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
