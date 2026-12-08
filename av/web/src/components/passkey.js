@@ -11,6 +11,11 @@ import { useMounted } from "./dialogFrame.jsx";
 const WATCH = 250;
 const GRACE = 1000;
 
+// The board's passkey windows are Chrome-only (BOM.md): Chromium has WebAuthn, and no other browser
+// is supported. The dialog says the floor up front, and none is opened where it cannot be answered.
+export const CHROME_FLOOR = "Merging from the board needs Chrome.";
+export const canPasskey = () => Boolean(window.PublicKeyCredential && navigator.credentials?.get);
+
 /**
  * Ask the server whether the passkey window answered `ticket`. The window is the server's own page
  * on another origin and tells this page nothing, so the server is asked: `/register` answers once
@@ -118,6 +123,8 @@ export function usePasskey(task) {
      * window had closed. False when the browser opened no window.
      */
     open(ticket, heard) {
+      // A browser without WebAuthn can answer no challenge: open none for it.
+      if (!canPasskey()) return false;
       const waiting = held.current.ticket === ticket;
       // A second press while the window is open shows it: one challenge has one window.
       if (waiting && held.current.win && !held.current.win.closed) {

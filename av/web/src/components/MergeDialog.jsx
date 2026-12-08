@@ -7,7 +7,7 @@ import { confirmBody, ENROL_SAID, mergeOf } from "../confirm.js";
 import { confirmId } from "../ids.js";
 import { settled } from "../state/store.js";
 import { answered, Frame, plain, refusal, saidBy, useGuard, useMounted } from "./dialogFrame.jsx";
-import { usePasskey } from "./passkey.js";
+import { CHROME_FLOOR, canPasskey, usePasskey } from "./passkey.js";
 
 // A sentence of a merge's answer that says a step after the merge was left undone or went wrong
 // (act/landing.py): the worktree kept or nothing removed (runs.teardown), a branch not deleted, the
@@ -115,7 +115,9 @@ export function Merge({ task, dispatch }) {
     setSaid(
       opened
         ? plain(registers ? "Register your passkey in the window that opened." : IN_WINDOW)
-        : refusal(`The browser opened no passkey window. Allow pop-ups for this page, then press ${label} again.`),
+        : refusal(canPasskey()
+          ? `The browser opened no passkey window. Allow pop-ups for this page, then press ${label} again.`
+          : `${CHROME_FLOOR} This browser cannot use a passkey: open this board in Chrome.`),
     );
   };
   const unanswered = passkey.phase === "unanswered" && phase === "ready";
@@ -142,6 +144,9 @@ export function Merge({ task, dispatch }) {
         }
       }
     >
+      <p id={confirmId("merge", "floor")} className="confirm-note">
+        {CHROME_FLOOR}
+      </p>
       {read && (
         <>
           <dl id={confirmId("merge", "pull")} className="confirm-facts">
