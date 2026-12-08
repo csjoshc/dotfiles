@@ -170,6 +170,18 @@ def test_say_many_files_a_batch_in_one_write(servers, note):
     assert [one["id"] for one in said["thoughts"]] == [1, 2]
 
 
+def test_say_many_answers_the_requests_its_answers_name(servers, note):
+    assert waits(note).requests[CALL].status == "held"
+
+    said = post(servers, note, "say-many", answers=[{"text": ASKS, "request": CALL}, {"text": "And the tail?"}])
+
+    assert [one["ok"] for one in said["results"]] == [True, True]
+    assert said["results"][0]["thought"] == 1
+    kept, _rev = stored(note)
+    assert kept["thoughts"][0]["messages"][-1] == riddles(ASKS, request=CALL)
+    assert threads.Thread(str(note)).requests[CALL].status == "done"
+
+
 def test_a_batch_is_bounded_as_a_turn_is(servers, note):
     over = [{"text": f"Answer {number}."} for number in range(kinds.TURN_CAP + 1)]
 
@@ -216,6 +228,15 @@ def test_a_refused_thoughts_file_is_downloaded_and_started_fresh(servers, note):
     backups = sorted(note.parent.glob("*.riddle.json.*.backup"))
     assert [one.read_bytes() for one in backups] == [refused]
     assert json.loads(file.read_text()) == {"version": 1, "thoughts": []}
+
+
+def test_a_thoughts_file_that_is_a_directory_is_a_refusal_in_words(servers, note):
+    signed = show(servers, note)["id"]
+    note.with_name(f"{note.name}.riddle.json").mkdir()
+
+    status, content_type, body = page("GET", f"/p/{signed}/thoughts-file")
+
+    assert status == 409 and content_type == "text/plain; charset=utf-8" and body
 
 
 def test_start_fresh_refuses_a_file_that_can_be_read_now(servers, note):

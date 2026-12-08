@@ -99,12 +99,15 @@ function refusalOf(drafts, said, thoughts) {
 // Sets a refused thoughts file aside and takes the fresh one the route answers. The page's drafts
 // and field are its own, and stay; a refusal is said in the status.
 async function startFresh(api, store) {
+  const { gen, setup } = store.get();
   const answer = await api.startFresh();
   if (!answer.ok) {
     store.send({ type: "say", status: answer.said ?? words.unanswered() });
     return;
   }
-  store.send({ type: "thoughts", thoughts: answer.thoughts, rev: answer.rev });
+  // Through the gen-guarded `loaded`, not the live `thoughts`: a live event counted since the
+  // request began is newer than this answer, and its thoughts stay.
+  store.send({ type: "loaded", gen: answer.gen ?? gen, setup, thoughts: answer.thoughts, rev: answer.rev });
   store.send({ type: "say", status: words.startedFresh(answer.backup) });
 }
 

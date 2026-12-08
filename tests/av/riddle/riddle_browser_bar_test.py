@@ -405,6 +405,7 @@ def test_foreign_and_newer_offer_download_and_start_fresh(riddle):
     add(riddle, "A draft that must survive")
     assert riddle.stored()["thoughts"]
 
+    refused_seen: list[str] = []
     for kind, refused in (
         ("foreign", "{not json\n"),
         ("newer", json.dumps({"version": 2, "thoughts": []}) + "\n"),
@@ -425,8 +426,10 @@ def test_foreign_and_newer_offer_download_and_start_fresh(riddle):
         riddle.wait('riddlePage.store.get().unreadKind === ""', "the fresh file to be taken")
 
         backups = list(riddle.note.parent.glob("*.riddle.json.*.backup"))
-        # By time: two backups of one second are told apart by a suffix, which sorts before the first.
-        assert backups and max(backups, key=lambda one: one.stat().st_mtime_ns).read_text() == refused
+        # Every refused file is kept: two backups of one second are told apart by a suffix, and
+        # neither start-fresh replaces the backup a refused file before it left.
+        refused_seen.append(refused)
+        assert sorted(one.read_text() for one in backups) == sorted(refused_seen)
         assert riddle.stored() == {"version": 1, "thoughts": []}
         assert listed(riddle) == ["Chat A draft that must survive"]
 

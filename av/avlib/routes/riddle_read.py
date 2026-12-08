@@ -81,13 +81,15 @@ def _thoughts_file(note: Path) -> Answer:
     """`GET /p/<signed>/thoughts-file`: the thoughts file's bytes as they are, as a download.
 
     It is offered when the file cannot be read as one av wrote, so it is served whatever it holds,
-    and its name is the note's own file name. A file that is not there is a refusal in words.
+    and its name is the note's own file name. A file that is not there, or not readable, is a refusal in words.
     """
     file = store.path(note)
     try:
         raw = file.read_bytes()
     except FileNotFoundError:
         return _in_words(note, checks.Refused(f"{file.name} is not there", checks.MISSING))
+    except OSError as refused:
+        return _in_words(note, refused)
     name = urllib.parse.quote(file.name, safe="")
     download = f"attachment; filename*=UTF-8''{name}"
     return 200, {"Content-Type": "application/json", "Content-Disposition": download}, raw

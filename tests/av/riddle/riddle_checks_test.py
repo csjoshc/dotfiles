@@ -5,7 +5,7 @@ words its refusals with. Pure."""
 import math
 
 import pytest
-from avlib.riddle import checks, thoughts
+from avlib.riddle import acts, checks, thoughts
 
 pytestmark = pytest.mark.pure
 
@@ -108,7 +108,7 @@ def test_check_mode_refuses_without_filing():
     assert held == {"version": 1, "thoughts": []}
 
     # A draft that would refuse leaves the file as it was, and the drafts after it are still checked.
-    data, results = thoughts.preview(held, [{"text": "And the tail?"}, not_there, {"text": "Again"}], [None] * 3)
+    data, results = acts.preview(held, [{"text": "And the tail?"}, not_there, {"text": "Again"}], [None] * 3)
     assert results == [
         {"ok": True, "thought": 1},
         {"ok": False, "kind": checks.INVALID, "said": "the quote is not in the note: copy the words from the note"},

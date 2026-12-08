@@ -192,6 +192,32 @@ def _answers(answers: Any) -> list[Any]:
     return answers
 
 
+def preview(
+    data: Any, answers: list[Any], founds: list[anchor.Found | None], stamp: thoughts.Stamp = _EMPTY_STAMP, request: str = ""
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """What `say` would make of each answer of a batch, checked as it checks them, and nothing kept.
+
+    Answers the data the accepted answers would make, and one result for each answer in order:
+    {"ok": True, "thought": id} or {"ok": False, "kind", "said"}. A refused answer changes nothing
+    of its own, and the answers after it are still checked. The `data` handed in is left as it was:
+    each answer works on what the one before it accepted, and a refusal keeps the one before it.
+    `request`, when given, is the first answer's, as a `say` names one beside its answer; a batch
+    answer's own `request` is that answer's, stripped before `say` sees it, since `say` takes its
+    request beside the answer and refuses it in one.
+    """
+    data, owed = thoughts.kept(data), []
+    for index, (answer, found) in enumerate(zip(answers, founds, strict=True)):
+        asked = request if index == 0 and request else (answer.get("request", "") if isinstance(answer, dict) else "")
+        mine = {key: value for key, value in answer.items() if key != "request"} if isinstance(answer, dict) else answer
+        try:
+            data, number = thoughts.say(data, mine, found, asked, stamp=stamp)
+        except checks.Refused as refusal:
+            owed.append({"ok": False, "kind": refusal.kind, "said": str(refusal)})
+            continue
+        owed.append({"ok": True, "thought": number})
+    return data, owed
+
+
 def say_many(
     note: Path, answers: Any, *, at: str | None = None, agent: str = ""
 ) -> dict[str, Any]:
@@ -208,7 +234,7 @@ def say_many(
     results: list[dict[str, Any]] = []
 
     def said(data: dict[str, Any]) -> dict[str, Any]:
-        data, owed = thoughts.preview(data, batch, found, stamp)
+        data, owed = preview(data, batch, found, stamp)
         results.extend(_named(note, owed))
         return data
 
@@ -228,7 +254,7 @@ def check_many(note: Path, answers: Any, request: str = "") -> dict[str, Any]:
     stored, rev = store.read(note)
     data = _kept(note, stored)
     found = [_found(blocks, answer) for answer in batch]
-    data, owed = thoughts.preview(data, batch, found, thoughts.Stamp(), request)
+    data, owed = preview(data, batch, found, thoughts.Stamp(), request)
     return {"thoughts": thoughts.shown(data, blocks), "rev": rev, "results": _named(note, owed)}
 
 

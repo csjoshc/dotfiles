@@ -605,7 +605,7 @@ def answer_line(number: int, line: str) -> tuple[int, dict | None, str]:
     scalar line is no answer, as one that is no JSON is none."""
     try:
         answer = json.loads(line)
-    except ValueError as e:
+    except (ValueError, RecursionError) as e:
         return number, None, f"the answer is not JSON: {e}"
     if not isinstance(answer, dict):
         return number, None, "the answer must be a JSON object"
@@ -620,7 +620,7 @@ def cmd_thought_many(args: argparse.Namespace) -> None:
     """
     try:
         text = sys.stdin.read() if args.answers == "-" else Path(args.answers).read_text()
-    except OSError as e:
+    except (OSError, ValueError) as e:
         die(f"the answers cannot be read: {e}")
     entries: list[tuple[int, dict | None, str]] = []
     for number, line in enumerate(text.splitlines(), 1):

@@ -418,29 +418,6 @@ def say(
     return data, thought["id"]
 
 
-def preview(
-    data: Any, answers: list[Any], founds: list[anchor.Found | None], stamp: Stamp = Stamp(), request: str = ""
-) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """What `say` would make of each answer of a batch, checked as it checks them, and nothing kept.
-
-    Answers the data the accepted answers would make, and one result for each answer in order:
-    {"ok": True, "thought": id} or {"ok": False, "kind", "said"}. A refused answer changes nothing
-    of its own, and the answers after it are still checked. The `data` handed in is left as it was:
-    each answer works on what the one before it accepted, and a refusal keeps the one before it.
-    `request`, when given, is the first answer's, as a `say` names one beside its answer.
-    """
-    data, owed = kept(data), []
-    for index, (answer, found) in enumerate(zip(answers, founds, strict=True)):
-        asked = request if index == 0 and request else (answer.get("request", "") if isinstance(answer, dict) else "")
-        try:
-            data, number = say(data, answer, found, asked, stamp=stamp)
-        except checks.Refused as refusal:
-            owed.append({"ok": False, "kind": refusal.kind, "said": str(refusal)})
-            continue
-        owed.append({"ok": True, "thought": number})
-    return data, owed
-
-
 def reply(
     data: Any, thought_id: Any, answer: Any, request: Any = "", stamp: Stamp = Stamp()
 ) -> dict[str, Any]:

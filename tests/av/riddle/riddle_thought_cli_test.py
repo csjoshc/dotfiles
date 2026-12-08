@@ -132,6 +132,28 @@ def test_say_many_jsonl_batch(server, monkeypatch, capsys):
 
 
 @pytest.mark.pure
+def test_say_many_answers_a_line_too_deep_to_parse(server, monkeypatch, capsys):
+    server.answer = {"ok": True, "thoughts": [], "rev": "r1", "results": [{"ok": True, "thought": 3}]}
+
+    status, out, err = thought(monkeypatch, capsys, "say-many", "launch.md", stdin="[" * 100000 + "\n" + json.dumps({"text": "And the tail?"}))
+
+    assert status == 1
+    assert out.splitlines() == ["2: stored in thought 3"]
+    assert err.splitlines()[0].startswith("1: av: the answer is not JSON: ")
+
+
+@pytest.mark.pure
+def test_say_many_an_answers_file_it_cannot_read_is_said(server, monkeypatch, capsys):
+    Path("answers.jsonl").write_bytes(b"\xff\xfe\n")
+
+    status, out, err = thought(monkeypatch, capsys, "say-many", "launch.md", "answers.jsonl")
+
+    assert (status, out) == (1, "")
+    assert err.startswith("av: the answers cannot be read: ") and len(err.splitlines()) == 1
+    assert server.posted == []
+
+
+@pytest.mark.pure
 def test_the_command_says_what_the_server_answered(server, monkeypatch, capsys):
     def says(*argv: str) -> tuple[int, str, str]:
         return thought(monkeypatch, capsys, *argv)

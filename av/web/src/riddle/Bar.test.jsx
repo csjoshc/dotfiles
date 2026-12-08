@@ -426,6 +426,19 @@ describe("a refused turn", () => {
     expect(document.querySelector(".rd-bar-refused")).toHaveTextContent(said);
   });
 
+  it("blames thought 11 and not thought 1 when the sentence names 11 whole", async () => {
+    const said = "launch.md: no thought 11";
+    const { user, getByRole, send } = bar({
+      state: { thoughts: [thought()], drafts: [reply(1, "And then?", 1), reply(2, "Later?", 11)] },
+      api: { turn: { ok: false, kind: "invalid", said } },
+    });
+    await user.click(send());
+
+    expect(getByRole("alert")).toHaveTextContent(`Later?: ${said}`);
+    expect(getByRole("alert")).not.toHaveTextContent("And then?");
+    expect(document.querySelectorAll(".rd-bar-refused")).toHaveLength(1);
+  });
+
   it("says the sentence alone when it names no draft", async () => {
     const said = "a turn must list one call or more";
     const { user, getByRole, send } = bar({ state: { drafts: [draft(1)] }, api: { turn: { ok: false, kind: "invalid", said } } });
