@@ -567,7 +567,10 @@ def cmd_thought(args: argparse.Namespace) -> None:
         print("already stored")
     else:
         stored = f"stored in thought {answered.get('thought')}"
-        print({"say": stored, "reply": "stored", "none": "noted", "resolve": "resolved"}[args.act])
+        line = {"say": stored, "reply": "stored", "none": "noted", "resolve": "resolved"}[args.act]
+        if answered.get("resolved"):
+            line += f"; resolved {', '.join(map(str, answered['resolved']))}"
+        print(line)
 
 
 def cmd_threads(args: argparse.Namespace) -> None:

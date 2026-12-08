@@ -20,7 +20,7 @@ so no sentence is read here to tell two refusals apart. An error that is no refu
 from __future__ import annotations
 
 import errno
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -154,19 +154,25 @@ def say(note: Path, answer: Any, request: str = "", *, at: str | None = None, ag
     `at` is when the answer was written, None or "" for now, and `agent` the harness that wrote it, "" for
     none named. The quote is looked for before the write takes the note's lock, so a slow one holds
     no other writer. One longer than a quote may be is not looked for, whatever the note holds:
-    `thoughts` refuses the answer that has it.
+    `thoughts` refuses the answer that has it. Past the bound of open thoughts under quotes, the oldest
+    unanswered are resolved, and the answer names their ids as `resolved`.
     """
     blocks = _words(note)
     found = _found(blocks, answer)
+    resolved: list[int] = []
 
     def said(data: dict[str, Any]) -> dict[str, Any]:
         # With a request the answer joins that thought and its own quote is not used, however much it matches.
         if request == "" and _too_long(found):
             most = thoughts.LONGEST_QUOTE
             raise checks.Refused(f"the quote matches more than {most} characters of the note: quote fewer words")
-        return thoughts.say(data, answer, found, request, stamp=thoughts.Stamp(at=_when(at), agent=agent))[0]
+        return thoughts.say(
+            data, answer, found, request, stamp=thoughts.Stamp(at=_when(at), agent=agent), resolved=resolved
+        )[0]
 
-    return _write(note, blocks, said)
+    shown = _write(note, blocks, said)
+    # Past the bound of open thoughts, the oldest unanswered are resolved: the page is told which.
+    return {**shown, "resolved": resolved} if resolved else shown
 
 
 def reply(
@@ -214,6 +220,49 @@ def press(note: Path, thought_id: int, act: str, rev: str | None = None) -> dict
     """The owner's press on a thought. `rev` is the thoughts revision the page saw: with it, the
     press is refused when the file is at another."""
     return _write(note, _words(note), lambda data: thoughts.press(data, thought_id, act), rev)
+
+
+def reconciled(data: dict[str, Any], unfinished: Iterable[str]) -> dict[str, Any]:
+    """`data`, as `thoughts.kept` answered it, with what the note's thread still has under way made
+    to wait, and nothing else.
+
+    `unfinished` is the request ids the thread still holds (`threads.Thread.unfinished`): a message
+    waits only while its request is unfinished, it is not declined (`none`) and no riddle message
+    answers it, so a wait lost between the two writes is put back. A message that waits on none was
+    left by a thread that ended (done, interrupted or error), or by a request never filed: its
+    `waiting` is dropped, so its thought is not stranded, and a later answer to it is accepted
+    instead of refused as already answered (`thoughts._answered`). A declined message never waits,
+    so it stays distinct from a waiting one, and a message riddle answered keeps its answer.
+    """
+    live = set(unfinished)
+    for thought in data["thoughts"]:
+        for message in thought["messages"]:
+            if message["by"] != "you" or "request" not in message:
+                continue
+            answered = any(
+                held["by"] == "riddle" and held.get("request") == message["request"]
+                for held in thought["messages"]
+            )
+            if message["request"] in live and "none" not in message and not answered:
+                message["waiting"] = True
+            elif message.get("waiting"):
+                del message["waiting"]
+    return data
+
+
+def reconcile(note: Path, unfinished: Iterable[str]) -> bool:
+    """Clear each wait the note's thread no longer has under way, or put back one it lost, and answer
+    whether the thoughts file changed.
+
+    Nothing is shown, so the note's words are not read: only its thoughts and the thread's request ids
+    matter. A note with no thoughts file is left as it is, and so is one whose file av cannot take:
+    that refusal is the caller's to say.
+    """
+    if not store.path(note).exists():
+        return False
+    before = store.revision(note)
+    _, rev = store.write(note, lambda held: reconciled(_kept(note, held), unfinished))
+    return rev != before
 
 
 def exported(note: Path, with_thoughts: bool) -> str:

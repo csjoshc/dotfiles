@@ -168,6 +168,17 @@ def test_a_filed_call_is_answered_in_its_thought(note):
 
 
 
+def test_resolve_guarded_while_waiting(note):
+    challenge(note)
+    assert refused(acts.press, note, 1, "resolve") == (
+        "invalid", "launch.md: thought 1 waits on r1: it cannot be resolved until the wait clears")
+    assert refused(acts.press, note, 1, "dismiss") == (
+        "invalid", "launch.md: thought 1 waits on r1: it cannot be dismissed until the wait clears")
+    # The answer clears the wait, and then the press goes through.
+    acts.say(note, {"text": ASKS}, request="r1")
+    assert acts.press(note, 1, "resolve")["thoughts"][0]["state"] == "resolved"
+
+
 def test_a_filed_quote_is_kept_as_the_note_has_it(note):
     calls = [
         call("ask", "r1", "Which one?", quote="FASTER   because\nP50 latency", lines="3"),
