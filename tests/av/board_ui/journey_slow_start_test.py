@@ -47,6 +47,9 @@ from fake_acp import FakeAgent
 # How long the fake harness takes to open a session, past the page's wait for a post.
 SLOW = 25
 
+# Every test here drives a real Chrome and holds a gate, so the whole module is the slow tier.
+pytestmark = pytest.mark.slow
+
 
 @pytest.fixture(autouse=True)
 def _looked(monkeypatch):

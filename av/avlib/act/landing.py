@@ -242,6 +242,10 @@ def fast_forward(project: Path, base: str) -> str:
     return f"The checkout at {primary} was fast-forwarded{' to ' + commit if commit else ''}."
 
 
+def _still_running(bead: str) -> str:
+    return f"A merge of {bead} is still running: the board shows it when it finishes."
+
+
 def merge(project: Path, bead: Any, number: Any, ticket: Any = None) -> Answer:
     """Merge the pull request `bead` tracks, for a Confirm in av's panel that showed pull request
     `number`, with the passkey challenge `ticket` the panel's read of the pull answered (`merge_plan`).
@@ -257,7 +261,7 @@ def merge(project: Path, bead: Any, number: Any, ticket: Any = None) -> Answer:
     if type(number) is not int or number < 1:
         raise Refused("a merge names the number of the pull request the panel showed")
     if isinstance(bead, str) and press.running(project, bead, "merge"):
-        return Answer(False, f"A merge of {bead} is still running: the board shows it when it finishes.")
+        return Answer(False, _still_running(bead))
     tracked, issue = _tracked(project, bead)
     if tracked != number:
         return Answer(False, f"Nothing merged: the task now tracks another pull request, #{tracked}, not #{number}.")
@@ -267,7 +271,7 @@ def merge(project: Path, bead: Any, number: Any, ticket: Any = None) -> Answer:
     if issued is None or issued[0] != "merge" or not isinstance(issued[1], tuple):
         return Answer(False, "Nothing merged: no passkey was asked for this merge; press Merge on the board again.")
     if not press.claim(project, bead, "merge"):
-        return Answer(False, f"A merge of {bead} is still running: the board shows it when it finishes.")
+        return Answer(False, _still_running(bead))
     try:
         return _merge(project, issue, number, ticket, issued)
     finally:
