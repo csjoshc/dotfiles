@@ -157,10 +157,13 @@ window.addEventListener("click", (event) => {
   event.stopImmediatePropagation();
   const target = pickEvent(event, document.body);
   if (selecting || !target) return;
-  // The canvas point is display-space offsetX/Y in its padding box: right for hit-testing, but not
-  // drawing coordinates under CSS scaling. It shares the geometry line with the control's box origin.
+  // offsetX/Y are CSS pixels of the canvas's padding box; what was drawn is in bitmap pixels, so
+  // the point is scaled into them (a canvas shown at its own size divides by itself).
   const canvas = event.target instanceof Element ? event.target.closest("canvas") : null;
-  const point = canvas ? { x: event.offsetX, y: event.offsetY } : null;
+  const point = canvas ? {
+    x: Math.round(event.offsetX * canvas.width / (canvas.clientWidth || 1)),
+    y: Math.round(event.offsetY * canvas.height / (canvas.clientHeight || 1)),
+  } : null;
   const picked = readElement(target, NEVER_SHOWN, caps.element, point);
   last = { target: picked.target, at: target };
   tell({ type: "picked", ...picked, route: route(caps.element.route) });
