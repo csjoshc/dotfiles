@@ -128,6 +128,30 @@ done
 ((fast && (chosen || strict))) && usage
 # A scoped fast run is the units, not a suite, so there is no pytest run to profile.
 ((profile && fast && !all)) && usage
+# A bare run is the whole suite, and it is the owner's call: a PR runs only its blast-radius units
+# (test-impact), so the edit loop is --fast and a full run needs DT_FULL_SUITE_OK=1. An explicit suite
+# target is the scoped run the impact registry makes (--strict --wsl), so it is not guarded. The token is
+# read from the environment only, never a repo file, so a branch cannot self-authorize. Every attempt is
+# appended to .agent-local/logs/cost-guard.log for post-merge or `dt` to surface; logging never blocks.
+token_state() { case ${DT_FULL_SUITE_OK:-} in 1) echo 1 ;; '') echo unset ;; *) echo other ;; esac; }
+cost_guard_log() { # cost_guard_log <accepted|refused> <argv...>
+  local result=$1 dir=$repo/.agent-local/logs
+  shift
+  mkdir -p "$dir" 2>/dev/null || return 0
+  { printf '%s pid=%s result=%s token=%s argv=' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$$" "$result" "$(token_state)"
+    printf '%q ' "$0" "$@"; echo
+  } >>"$dir/cost-guard.log" 2>/dev/null || true
+}
+if ((!fast && !chosen)); then
+  if [[ ${DT_FULL_SUITE_OK:-} == 1 ]]; then
+    cost_guard_log accepted "$@"
+  else
+    cost_guard_log refused "$@"
+    echo "refused: a full or --strict suite run needs the owner's token DT_FULL_SUITE_OK=1 in the environment." >&2
+    echo "The rule is in AGENTS.md, Tests: a PR runs only its blast-radius units; use tests/run.sh --fast or test-impact run." >&2
+    exit 2
+  fi
+fi
 # The scoped fast run, before any suite starts: the units this change reaches, and only those.
 if ((fast)) && ((!all)); then
   echo "== the test-impact units this change reaches"

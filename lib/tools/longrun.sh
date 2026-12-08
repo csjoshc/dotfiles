@@ -14,6 +14,8 @@
 # `strict:2` is the class for tests/run.sh --strict (two fit on 16
 # cores once the suites are on their diet; drop to 1 if the timing tests start failing in queued
 # runs); --fast and edit-loop runs stay unqueued.
+# A strict start needs the owner's token DT_FULL_SUITE_OK=1 in the environment, else the queue
+# refuses it (cost_guard), so the queue cannot bypass the same guard in tests/run.sh.
 # Log dir: --dir, else $LONGRUN_DIR, else <git toplevel>/.agent-local/logs.
 # <dir>/<name>-<yyyymmdd-hhmmss>.log starts with state=; <log>.pid holds "<pid> <start epoch>
 # <name> <ps lstart>"; <log>.exit holds the exit code once the job ends.
@@ -66,6 +68,23 @@ log_dir() { # log_dir <--dir value or empty>
     dir=$top/.agent-local/logs
   fi
   { mkdir -p "$dir" && cd "$dir" && pwd; } || die "cannot use log dir $dir"
+}
+
+# The strict suite is the owner's call: a PR runs only its blast-radius units (test-impact), so the queue
+# refuses a strict start without DT_FULL_SUITE_OK=1. It is an accident brake, not authorization: the token
+# is read from the environment only, and anything that can set the environment can set it. Every attempt
+# is appended to cost-guard.log in the log dir; logging never blocks, and tests/run.sh refuses the same run.
+cost_guard() { # cost_guard <log dir> <name> <argv...>
+  local dir=$1 name=$2 result token
+  shift 2
+  case ${DT_FULL_SUITE_OK:-} in 1) result=accepted token=1 ;; '') result=refused token=unset ;; *) result=refused token=other ;; esac
+  { printf '%s pid=%s result=%s token=%s argv=' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$$" "$result" "$token"
+    printf '%q ' "$self" start "$name" "$@"; echo
+  } >>"$dir/cost-guard.log" 2>/dev/null || true
+  [ "$result" = accepted ] && return 0
+  echo "longrun: refused: a strict suite run needs the owner's token DT_FULL_SUITE_OK=1 in the environment." >&2
+  echo "longrun: the rule is in AGENTS.md, Tests (a PR runs only its blast-radius units); tests/run.sh refuses it too." >&2
+  exit 2
 }
 
 dur() { # 75 -> 1m15s
@@ -185,6 +204,9 @@ cmd_start() {
   done
   [ $# -gt 0 ] || usage
   dir=$(log_dir "$dir") || exit 2
+  # The strict queue is the guarded run; an unrelated job that happens to be named strict on another
+  # queue (the longrun tests use that name) is not the suite, and tests/run.sh refuses the suite itself.
+  if [ "$serial" = strict ] || { [ "$name" = strict ] && [ -z "$serial" ]; }; then cost_guard "$dir" "$name" "$@"; fi
   t0=$(date +%s)
   stamp=$(date +%Y%m%d-%H%M%S)
   log=$dir/$name-$stamp.log
