@@ -11,6 +11,8 @@
 //   setup           the note's setup values, or null
 //   said            why the thoughts could not be read, "" when they were
 //   agentConnected  whether an agent has the note open; null while not known
+//   harness         the harness answering there ("claude", "codex", ...), or null
+//   boundSession    the session the note is bound to, or null
 //   target          what the next message is about: {kind: "note"},
 //                   {kind: "passage", quote, prefix, suffix, lines} or {kind: "thought", id}
 //   drafts          the calls that wait for Send, as turn.js makes them
@@ -60,7 +62,7 @@ const NOTE = Object.freeze({ kind: "note" });
 /** The state of a page that has loaded nothing yet. */
 export function initial() {
   return {
-    thoughts: [], rev: "", gen: 0, drawn: 0, setup: null, said: "", agentConnected: null,
+    thoughts: [], rev: "", gen: 0, drawn: 0, setup: null, said: "", agentConnected: null, harness: null, boundSession: null,
     target: NOTE, drafts: [], sending: false, alert: "", alerts: [], status: "", saidAt: 0, undo: null, lit: null, shown: [], fresh: [],
   };
 }
@@ -187,6 +189,15 @@ function leftBy(state, there, drafts = state.drafts, said = "") {
 
 const stillDismissed = (thoughts, undo) => thoughts.some((thought) => thought.id === undo.id && thought.state === "dismissed");
 
+// What a thread event says of the session answering the note, or nulls while the server says none.
+function heard(action) {
+  return {
+    agentConnected: action.agentConnected ?? null,
+    harness: action.harness ?? null,
+    boundSession: action.boundSession ?? null,
+  };
+}
+
 // The state when thoughts arrive, with the `changes` their action makes beside them. They were
 // read, so nothing says they could not be. What pointed at a thought that is not there any more
 // is left as `leftBy` says. A draft the note holds a message of was filed, though its answer never
@@ -248,7 +259,7 @@ export function reduce(state, action) {
       // The page's own read failed: why is said, and the note was not drawn again.
       return put(state, { said: action.said });
     case "thread":
-      return put(state, { agentConnected: action.agentConnected ?? null });
+      return put(state, heard(action));
     case "target":
       return put(state, { target: action.target });
     case "untarget":
