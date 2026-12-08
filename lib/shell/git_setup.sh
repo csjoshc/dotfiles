@@ -61,4 +61,7 @@ git_hooks() {
   echo "hook     pre-commit install in $REPO"
   (( DRY )) || (cd "$REPO" && pre-commit install --hook-type pre-commit --hook-type pre-push \
     --hook-type post-merge --hook-type post-rewrite >/dev/null)
+  # pre-commit regenerates pre-push, which drops the shared guard: put it back ahead of it (onboard 0g).
+  (( DRY )) || python3 "$REPO/lib/tools/apply_prepush_guard.py" "$REPO" \
+    || echo "hook: the pre-push guard was not integrated (the reason is above)"
 }
