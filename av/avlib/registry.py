@@ -148,7 +148,13 @@ def reap(sessions: set[str], subjects: set[str], page_ids: set[str]) -> None:
             _write(core.page_ids_path(), pages)
 
 
-def bind(subject: str, session_id: str) -> None:
+def bind(subject: str, session_id: str) -> str:
+    """Bind `subject` to `session_id`, the session that answers it now, and answer that session.
+
+    Every claim on a note comes through here: a page opened from a session, and a harness hook
+    handing its held requests to one. The newest claim answers, so the two paths cannot disagree
+    about which session a note is bound to, and a page reads the one this wrote.
+    """
     with _locked():
         data = load()
         data["files"][subject] = session_id
@@ -158,6 +164,7 @@ def bind(subject: str, session_id: str) -> None:
         if sess and sess.get("rex_block"):
             data["picks"][sess["rex_block"]] = session_id
         save(data)
+        return session_id
 
 
 def load_pages() -> dict[str, str]:
