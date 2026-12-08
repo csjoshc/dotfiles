@@ -9,6 +9,7 @@
 
 hub = [
 { path = "wsl/component.json", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "wsl/links_tables.sh", kind = "classified", plan = "split by install group (terminal, agent, config rows) into one table per group when a unit reads only one; the WSL shell layer sources them all", reason = "shared harness library sourced to start units; record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "wsl/hub-budget.toml", kind = "classified", reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "wsl/inline-image.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "wsl/omp/bootstrap-notify.js", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps

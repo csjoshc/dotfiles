@@ -56,8 +56,9 @@ def branch_reader(root: Path, name: str) -> None:
 def merge(root: Path, into: str, name: str) -> subprocess.CompletedProcess[str]:
     """Merge `name` into `into`, the order two branches actually meet in."""
     git_in(root, "checkout", "-q", into)
-    return subprocess.run(["git", "-C", str(root), "merge", "--no-edit", name],
-                          capture_output=True, text=True)
+    # The root conftest gives every test a fresh HOME, so the merge commit needs the identity here.
+    return subprocess.run(["git", "-C", str(root), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                           "merge", "--no-edit", name], capture_output=True, text=True)
 
 
 def test_the_stored_count_form_conflicts_when_two_branches_bump_one_line(tmp_path):

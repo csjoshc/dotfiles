@@ -328,7 +328,8 @@ def test_a_watched_board_is_looked_at_after_a_restart(world: World, host, fixes,
     # The look reads the worktree, finds no TUI, and takes the conversation back.
     _until("the take-back continues the task's session", lambda: len(host.agents) == 1)
     assert host.agent(task)["texts"] == [act.takeback.TERMINAL_ENDED_TEXT]
-    assert marker() is None
+    # The take-back forgets the hand-off after it continues the session, on its own thread.
+    _until("the take-back forgets the bead's hand-off", lambda: marker() is None)
     # What it read is kept as any look's is: the minute round still comes to the board.
     assert refresher.attended() == [world.root]
     _until("the threads of the take-back end", lambda: not act.takeback._TAKING)
