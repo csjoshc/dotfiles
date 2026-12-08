@@ -191,6 +191,20 @@ _FINDINGS = [
         (),
         "a ticket path that names no file is found, a closed bead left alone",
     ),
+    (
+        [
+            _issue("p-1", status="in_progress",
+                   metadata={"av_branch": "task/p-1", "av_reattach_failed": "its worktree /r/.worktrees/p-1 is gone"}),
+            # A mark kept empty is not set, and a closed task's is nothing to act on.
+            _issue("p-2", status="in_progress", metadata={"av_branch": "task/p-2", "av_reattach_failed": ""}),
+            _issue("p-3", status="closed", closed_at="2026-11-10T00:00:00Z",
+                   metadata={"av_branch": "task/p-3", "av_reattach_failed": "the model refused"}),
+        ],
+        {},
+        [("p-1", "reattach-failed", "")],
+        ((0, "could not be reattached"), (0, "its worktree /r/.worktrees/p-1 is gone")),
+        "a failed reattach is an attention finding with its reason",
+    ),
 ]
 
 

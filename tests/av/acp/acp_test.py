@@ -25,6 +25,18 @@ def test_start_opens_one_session_in_the_worktree_with_the_brief(fake, task):
     assert dict(fake.seen)["initialize"]["protocolVersion"] == 1
 
 
+def test_a_failed_start_keeps_the_cause_it_already_has(fake, task):
+    # The start's own timeout may fail the agent before session/new answers: that answer must not
+    # overwrite the cause that says why the process is being killed.
+    agent = acp.Agent(acp.AgentSpec(task["project"], task["bead"], task["worktree"], "devin"), fake.spawn(None, task["worktree"]))
+    agent._fail("the agent did not start within 600 s")
+
+    refused = acp._failed(agent, {"error": {"message": "session/new had no answer"}})
+
+    assert agent.state == {"status": "failed", "cause": "the agent did not start within 600 s"}
+    assert refused.said == "the agent did not start within 600 s"
+
+
 def test_status_follows_the_session_updates(monkeypatch, task):
     hold = threading.Event()
     fake = FakeAgent(hold_new=hold)

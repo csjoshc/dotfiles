@@ -37,6 +37,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -102,6 +103,7 @@ __all__ = [
 ]
 
 SETUP_WAIT = 120.0  # seconds initialize, session/new, session/load or session/resume are given
+STARTING_WAIT = 600.0  # over the 4 x 120 s setup waits a start may spend, so a slow start is not killed
 STATUSES = ("starting", "working", "waiting", "idle", "failed")
 
 
@@ -189,6 +191,7 @@ def _open(spec: AgentSpec) -> Agent | Refusal:
         with _TABLE:
             _OPENING.discard(key)
     agent.begin()
+    threading.Thread(target=_watch_start, args=(agent,), daemon=True).start()
     hello = {
         "protocolVersion": PROTOCOL,
         "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False},
@@ -201,9 +204,26 @@ def _open(spec: AgentSpec) -> Agent | Refusal:
     return agent
 
 
+def _watch_start(agent: Agent) -> None:
+    """One start's watch: STARTING_WAIT with no session opened fails the agent and force-kills its
+    process, so a harness that never answers session/new leaves no Starting task for ever. The session
+    is taken under the agent's lock (`Agent.opened`), so this kills only one that still has none."""
+    if agent.ended.wait(STARTING_WAIT):
+        return
+    with agent._lock:
+        if agent.session or agent.state["status"] != "starting" or agent.ended.is_set():
+            return
+        agent.stopping = True
+        # Under the lock and before the callbacks: a start answering now is refused by `opened`,
+        # and no listener sees a start already being killed as a live one.
+        agent.process.kill()
+    agent._fail(f"the agent did not start within {STARTING_WAIT:g} s")
+
+
 def _failed(agent: Agent, answer: dict[str, Any], gone: bool = False) -> Refusal:
-    """A start that did not get a session: the task is failed with why, and the process ended."""
-    if not answer.get("exited"):
+    """A start that did not get a session: the task is failed with why, and the process ended. A cause
+    already set - the start's own timeout force-killed it - is kept, not overwritten by the end."""
+    if not answer.get("exited") and agent.state["status"] != "failed":
         agent._fail(agent.failure(answer))
     agent.end(cancel=False)
     return Refusal(agent.state.get("cause") or "the agent did not start", gone)
@@ -250,7 +270,8 @@ def start(spec: AgentSpec, brief: str, trust: bool = False) -> str | Refusal:
     session = (answer.get("result") or {}).get("sessionId") if isinstance(answer.get("result"), dict) else None
     if not isinstance(session, str) or not session:
         return _failed(agent, answer)
-    agent.session = session
+    if not agent.opened(session):
+        return _failed(agent, {"exited": True})
     refused = _permissive(agent, answer["result"])
     if refused:
         return _failed(agent, refused)
@@ -307,7 +328,8 @@ def resume(spec: AgentSpec, session: str, text: str = "") -> tuple[str, str] | R
     answer = agent.request(f"session/{how}", params, SETUP_WAIT, replay=how == "load")
     if "error" in answer or answer.get("exited"):
         return _failed(agent, answer, gone=_gone(spec.harness, session, answer))
-    agent.session = session
+    if not agent.opened(session):
+        return _failed(agent, {"exited": True})
     refused = _permissive(agent, answer.get("result"))
     if refused:
         return _failed(agent, refused)
