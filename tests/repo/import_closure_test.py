@@ -169,3 +169,31 @@ def test_a_missing_base_fails_open(tree: Path):
 def test_the_real_tree_passes_against_head():
     result = run(REPO, "--base", "HEAD")
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_a_merge_is_judged_against_both_parents(tmp_path: Path):
+    # Each side grows its test tree by one module; the merge reaches both and grows nothing.
+    git(tmp_path, "init", "-q", "-b", "trunk")
+    write(tmp_path, "pkg/__init__.py", "")
+    for name in ("a", "b", "c"):
+        write(tmp_path, f"pkg/{name}.py", "VALUE = 1\n")
+    write(tmp_path, "tests/unit/test_x.py", "from pkg.a import VALUE\n")
+    commit(tmp_path)
+    git(tmp_path, "branch", "side")
+    write(tmp_path, "tests/unit/test_x.py", "from pkg.a import VALUE\nfrom pkg.b import VALUE as OTHER\n")
+    commit(tmp_path)
+    git(tmp_path, "checkout", "-q", "side")
+    write(tmp_path, "tests/unit/test_y.py", "from pkg.a import VALUE\nfrom pkg.c import VALUE as OTHER\n")
+    commit(tmp_path)
+    git(tmp_path, "merge", "--no-commit", "--no-ff", "trunk")
+    result = run(tmp_path, "--staged", "--base", "HEAD")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "and its other parent" in result.stdout, result.stdout
+    # A module neither parent reached is still growth the merge brought.
+    write(tmp_path, "pkg/d.py", "VALUE = 4\n")
+    write(tmp_path, "tests/unit/test_x.py",
+          "from pkg.a import VALUE\nfrom pkg.b import VALUE as OTHER\nfrom pkg.d import VALUE as FOURTH\n")
+    git(tmp_path, "add", "-A")
+    result = run(tmp_path, "--staged", "--base", "HEAD")
+    assert result.returncode == 1, result.stdout
+    assert "pkg/d.py" in result.stdout, result.stdout

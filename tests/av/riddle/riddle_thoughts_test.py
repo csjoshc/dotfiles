@@ -6,7 +6,7 @@ import copy
 import json
 
 import pytest
-from avlib.riddle import anchor, thoughts
+from avlib.riddle import acts, anchor, thoughts
 from riddle_thoughts_support import AT, CACHE, LONE, P50, call, file, mine, refusal, refused, riddles, thought, under
 
 pytestmark = pytest.mark.pure
@@ -396,12 +396,21 @@ def test_only_a_new_thought_under_a_quote_retires_any():
     ("dismissed", "restore", "open"),
 ])
 def test_a_press_changes_only_the_state(was, act, state):
-    messages = (riddles("What did p99 do?"), mine("p99 rose.", "r3", "reply", waiting=True))
+    messages = (riddles("What did p99 do?"), mine("p99 rose.", "r3", "reply"))
     other = thought(2, None, "", "resolved", riddles("On the whole note."))
     stored = file(thought(1, P50.words, "9", was, *messages), other)
     assert thoughts.press(stored, 1, act) == file(thought(1, P50.words, "9", state, *messages), other)
     assert refusal(thoughts.press, stored, 1, "delete") == "a press must be one of resolve, reopen, dismiss, restore"
     assert refusal(thoughts.press, stored, 7, act) == "no thought 7"
+
+
+def test_a_press_that_closes_a_waiting_thought_is_refused():
+    stored = file(thought(1, P50.words, "9", "open", mine("p99 rose.", "r3", "reply", waiting=True)))
+    for act, state in (("resolve", "resolved"), ("dismiss", "dismissed")):
+        assert refused(thoughts.press, stored, 1, act) == (
+            "invalid", f"thought 1 waits on r3: it cannot be {state} until the wait clears")
+    # Reopen and restore take it whatever it waits on.
+    assert thoughts.press(stored, 1, "reopen") == stored
 
 
 
@@ -459,4 +468,74 @@ def test_shown_places_a_thought_where_the_text_before_its_words_stands():
     shown = thoughts.shown(stored, [anchor.Block("5", first.text), anchor.Block("9", second.text)])
     assert [(one["here"], one["lines"]) for one in shown] == [(True, "9"), (True, "9")]
     assert [one.get("prefix") for one in shown] == ["Here too ", None]
+
+
+
+def test_orphan_reconciliation_requeues():
+    data = thoughts.filed(None, [
+        call("challenge", "r1", "Riddle this", quote=P50.words, lines="9"),
+        call("chat", "r2", "Is the plan too long?"),
+    ])
+    # The thread ended in error for r1 and still runs r2: the union keeps r2 waiting and un-waits r1.
+    reconciled = acts.reconciled(thoughts.kept(data), {"r2"})
+    assert [message.get("waiting") for message in reconciled["thoughts"][0]["messages"]] == [None]
+    assert reconciled["thoughts"][1]["messages"][0]["waiting"] is True
+    # Nothing answered r1, so an answer to it is taken: the request is requeued, not refused as answered.
+    answered, number = thoughts.say(reconciled, {"text": "One list a word."}, None, request="r1")
+    assert number == 1
+    assert answered["thoughts"][0]["messages"][-1] == riddles("One list a word.", request="r1")
+    # A request the thread still runs is put back to waiting when its wait was lost from the file.
+    lost = copy.deepcopy(data)
+    del lost["thoughts"][1]["messages"][0]["waiting"]
+    assert acts.reconciled(lost, {"r1", "r2"}) == data
+
+
+
+def test_a_late_answer_does_not_reopen_a_reconciled_thought_the_owner_closed():
+    data = thoughts.filed(None, [call("chat", "r1", "Why?")])
+    cleared = acts.reconciled(data, set())
+    closed = thoughts.press(cleared, 1, "resolve")
+    answered, number = thoughts.say(closed, {"text": "Because."}, None, request="r1")
+    assert number == 1
+    # The answer is kept as the record, but the owner's resolve stands: nothing sends the request again.
+    assert answered["thoughts"][0]["state"] == "resolved"
+    assert answered["thoughts"][0]["messages"][-1] == riddles("Because.", request="r1")
+
+
+def test_declined_persists_distinct():
+    declined = thoughts.none(thoughts.filed(None, [call("chat", "r1", "What is missing?")]), "r1")
+    waiting = thoughts.filed(declined, [call("ask", "r2", "Why?", quote=CACHE.words)])
+    # A fresh store over the same sidecars: the file read back, and reconciliation with no thread left.
+    fresh = acts.reconciled(thoughts.kept(json.loads(json.dumps(waiting))), set())
+    assert fresh["thoughts"][0] == declined["thoughts"][0]
+    message = fresh["thoughts"][0]["messages"][0]
+    assert (message.get("none"), "waiting" in message, fresh["thoughts"][0]["state"]) == (True, False, "dismissed")
+    assert thoughts.shown(fresh, [])[0]["waiting"] is False
+    # The waiting thought is not stranded: no thread runs it, so its wait is cleared.
+    assert "waiting" not in fresh["thoughts"][1]["messages"][0]
+
+
+
+def test_say_names_the_thoughts_it_retires():
+    stored = file(*(under(number) for number in range(1, 7)))
+    resolved: list[int] = []
+    data, number = thoughts.say(stored, *SIXTH, resolved=resolved)
+    assert (number, resolved) == (7, [1, 2])
+    assert [held["state"] for held in data["thoughts"][:3]] == ["resolved", "resolved", "open"]
+    # Not given, the same act answers as it did.
+    assert thoughts.say(stored, *SIXTH)[0] == data
+
+
+
+def test_a_duplicate_challenge_surfaces_the_existing_thought():
+    first = thoughts.filed(None, [call("challenge", "r1", "Riddle this", quote=P50.words, lines="9")])
+    again = thoughts.filed(first, [call("challenge", "r2", "Riddle this", quote=P50.words, lines="9")])
+    assert len(again["thoughts"]) == 1
+    assert [message["request"] for message in again["thoughts"][0]["messages"]] == ["r1", "r2"]
+    # Another passage is its own thought, and so is the same one asked again after it was resolved.
+    elsewhere = thoughts.filed(again, [call("challenge", "r3", "Riddle this", quote=CACHE.words)])
+    assert len(elsewhere["thoughts"]) == 2
+    done = file(thought(1, P50.words, "9", "resolved", riddles("Earlier.")))
+    asked = thoughts.filed(done, [call("challenge", "r2", "Riddle this", quote=P50.words, lines="9")])
+    assert len(asked["thoughts"]) == 2
 

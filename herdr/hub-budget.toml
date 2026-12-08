@@ -1,42 +1,43 @@
 # Reader ceilings for the files in this folder that many test units read (the push gate and
 # the managed merge read every folder's budget file together). Each entry has exactly: path,
-# kind = "cap" or "classified", readers = the newest-record reader count at landing, and reason.
-# A cap entry refuses any reader past its count; a classified entry refuses readers past its
-# count unless this same change updates the count and reason together. File counts come from
+# kind = "cap" or "classified", and reason. A cap entry carries a human-owned readers ceiling
+# and refuses any reader past it. A classified entry stores no count: the gate derives it from
+# the newest records at run time and prints it (hub_budget.py counts), so two branches adding a
+# reader edit no line. File counts come from
 # impact.reader_counts and listing counts (`dirs` below, `:names` and `./` in the root file)
 # from impact.dir_reader_counts, both over newest records for the pushed tree. One entry per line.
 
 hub = [
 { path = "herdr/bindings.json", kind = "cap", readers = 92, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/clone.sh", kind = "classified", readers = 69, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/codex_notify.py", kind = "classified", readers = 68, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/fanout.sh", kind = "classified", readers = 69, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/herdr-plugin.toml", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/clone.sh", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/codex_notify.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/fanout.sh", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/herdr-plugin.toml", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "herdr/herdr_backend.py", kind = "cap", readers = 94, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/herdr_broadcast.py", kind = "classified", readers = 69, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/herdr_commands.py", kind = "classified", readers = 69, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/herdr_broadcast.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/herdr_commands.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "herdr/herdr_worktree.py", kind = "cap", readers = 89, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/hub-budget.toml", kind = "classified", readers = 54, reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/jump-agent.py", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/launch.py", kind = "classified", readers = 54, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/media.ps1", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/open-file.py", kind = "classified", readers = 68, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/open-image.py", kind = "classified", readers = 68, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/open-url.py", kind = "classified", readers = 68, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/opencode_session_clone.py", kind = "classified", readers = 69, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/opencode_session_fanout.py", kind = "classified", readers = 69, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/opencode_session_owner.py", kind = "classified", readers = 74, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/pane-command.py", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/procinfo.py", kind = "classified", readers = 75, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/program_clone_lease.py", kind = "classified", readers = 74, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/quick-select.py", kind = "classified", readers = 68, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/scrollback.py", kind = "classified", readers = 69, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/select-pane.py", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/tab_status.sh", kind = "classified", readers = 55, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/windows_interop.py", kind = "classified", readers = 68, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/workspace.py", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/hub-budget.toml", kind = "classified", reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/jump-agent.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/launch.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/media.ps1", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/open-file.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/open-image.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/open-url.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/opencode_session_clone.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/opencode_session_fanout.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/opencode_session_owner.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/pane-command.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/procinfo.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/program_clone_lease.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/quick-select.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/scrollback.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/select-pane.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/tab_status.sh", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/windows_interop.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "herdr/workspace.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 ]
 
 dirs = [
-{ path = "herdr/", kind = "classified", readers = 121, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed; recounted 2026-12-07 on newest records at stack head" }, # link-ok: entry names the listing it caps
+{ path = "herdr/", kind = "classified", reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the listing it caps
 ]
