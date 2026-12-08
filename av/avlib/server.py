@@ -40,6 +40,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+import runtime
 from avlib import (
     acp,
     act,
@@ -546,6 +547,15 @@ def serve_command(listening: Sequence[int] = (), ready: int | None = None, super
             raise RuntimeError("another av server is already serving")
         if ready is not None:
             restart.say(ready, restart.SERVING)
+        # The log says what this server serves from: a dist built from other source than this checkout's is
+        # named here, where a stale bundle is found rather than in a page that renders it. After the bind,
+        # so a server that never serves logs its refusal alone.
+        try:
+            served = runtime.web_check()
+        except OSError as e:
+            served = f"the board client's build could not be checked: {e}"
+        if not served.startswith("ok "):
+            print(f"av: {served}", file=sys.stderr)
 
     try:
         serve(listening, serving, supervised=supervised)

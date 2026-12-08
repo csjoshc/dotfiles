@@ -2,7 +2,6 @@
 stamp of the source it was built from, and vitest run from the runtime. npm, uv and node are stood in for, but in
 the two slow tests, which run the real build and the real vitest of the runtime `dt up av-runtime` installed here."""
 
-import argparse
 import json
 import os
 import plistlib
@@ -243,8 +242,13 @@ def test_dist_source_mismatch_named(machine, monkeypatch, capsys):
     assert runtime.main(["--check"]) == 1
     assert line in capsys.readouterr().out.splitlines()
 
-    monkeypatch.setattr(av.server, "serve_command", lambda *args, **kwargs: None)
-    av.cmd_server(argparse.Namespace(action="run", listening=(), ready=None))
+    # The server's log carries it too: the serving step names what it serves from, once its listeners bind.
+    def serve(listening=(), serving=lambda: None, supervised=False):
+        serving()
+
+    monkeypatch.setattr(av.server, "serve", serve)
+    monkeypatch.setattr(av.server.core, "claim_server", lambda: True)
+    av.server.serve_command()
     assert capsys.readouterr().err == f"av: {line}\n"
 
 
