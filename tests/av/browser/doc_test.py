@@ -142,7 +142,9 @@ def test_a_click_on_an_image_in_a_markdown_doc_files_an_element_request(page, ch
     filed = send_comment(page, chart_doc, "use the wide chart")
     assert (filed.kind, filed.text) == ("element", "use the wide chart")
     # An image has no text: it is found by its place under the doc, and known by its alt text.
-    assert filed.args == {
+    observed = {name: filed.args[name] for name in ("geometry", "snippet")}
+    assert observed["geometry"] and observed["snippet"].startswith("<img")
+    assert {name: value for name, value in filed.args.items() if name not in observed} == {
         "selector": "main.av-doc > p:nth-of-type(2) > img",
         "tag": "img",
         "role": "img",

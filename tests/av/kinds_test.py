@@ -29,6 +29,8 @@ ELEMENT_CAPS = {
     "path": 512,
     "heading": 130,
     "inside": 80,
+    "geometry": 160,
+    "snippet": 400,
     "route": 2048,
 }
 

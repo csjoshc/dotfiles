@@ -8,6 +8,8 @@ import pytest
 from avlib import deliver, registry, threads
 from browser_support import (
     BELOW,
+    ROW,
+    WIDTH,
     api_show,
     at,
     html_page,
@@ -417,3 +419,47 @@ def test_the_comment_toggle_stays_on_when_the_app_loads_a_new_page(page, app):
     click_at(page, at(0, 20))
     wait_for(lambda: box_is_open(page), "the comment box to open")
     assert about(page) == "Archive"
+
+
+def test_pick_promotes_to_interactive_ancestor(page, opened):
+    # browser reason: a real click on a span inside a button promotes to the button
+    report = opened(f'<button {placed(0)} id="save"><span>Save changes</span></button>')
+    pick(page, at(0, 20))
+    add_comment(page, "rename this")
+    [filed] = send_drafts(page, deliver.canonical(str(report)))
+    # The pick names the control the span is in, with where it is and the markup that drew it.
+    assert (filed.kind, filed.args["selector"], filed.args["tag"]) == ("element", "#save", "button")
+    assert filed.args["text"] == "Save changes"
+    assert filed.args["geometry"].startswith(f"{WIDTH}x{ROW} at ")
+    assert filed.args["snippet"].startswith("<button") and 'id="save"' in filed.args["snippet"]
+
+
+def test_pick_in_shadow_dom(page, opened):
+    # browser reason: a real click inside a shadow tree resolves to the host the document holds
+    widget = """<div id="widget" style="position:absolute;left:0;top:0;width:600px;height:40px"></div>
+      <script>
+        const root = document.getElementById("widget").attachShadow({ mode: "open" })
+        root.innerHTML = '<button style="width:100%;height:100%">Save changes</button>'
+      </script>"""
+    report = opened(widget)
+    pick(page, at(0, 20))
+    add_comment(page, "rename this")
+    [filed] = send_drafts(page, deliver.canonical(str(report)))
+    # composedPath finds the host: the button is in the shadow tree, which no document selector sees.
+    assert (filed.args["selector"], filed.args["tag"]) == ("#widget", "div")
+    assert "<button" not in filed.args["snippet"]
+
+
+def test_pick_canvas_at_375px(page, opened):
+    # browser reason: a real click on a canvas sends the point in it, with the frame 375px wide
+    style = "position:absolute;left:0;top:0;width:375px;height:40px;margin:0;padding:0;border:0"
+    canvas = '<canvas width="375" height="40" style="display:block;width:375px;height:40px"></canvas>'
+    report = opened(f'<button id="chart-button" style="{style}">{canvas}</button>')
+    # The frame of the page is 375px wide, as a narrow window lays it out.
+    page.evaluate('document.querySelector(".av-frame").style.flex = "0 0 375px"')
+    pick(page, at(0, 100))
+    add_comment(page, "fix the chart")
+    [filed] = send_drafts(page, deliver.canonical(str(report)))
+    # The click promotes to the button around the canvas, and the point in the canvas comes with it.
+    assert (filed.args["selector"], filed.args["tag"]) == ("#chart-button", "button")
+    assert "click 100,20" in filed.args["geometry"]

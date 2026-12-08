@@ -7,7 +7,7 @@
 // That is all it can do: a frame has no way to file a request or to have the server run anything,
 // and the shell treats each message as page data.
 
-import { cutPassage, drawMarks, onMoved, pickKey, pickTarget, readElement, sameTarget, shownText } from "./capture.js";
+import { cutPassage, drawMarks, onMoved, pickEvent, pickKey, readElement, sameTarget, shownText } from "./capture.js";
 
 // The overlay: a layer over the window where the marks are drawn. It is in a shadow tree, so the
 // page's styles do not reach it, its own do not reach the page, and no element of the page is
@@ -155,9 +155,16 @@ window.addEventListener("click", (event) => {
   // No link is followed and no button pressed.
   event.preventDefault();
   event.stopImmediatePropagation();
-  const target = pickTarget(event.target, document.body);
+  const target = pickEvent(event, document.body);
   if (selecting || !target) return;
-  const picked = readElement(target, NEVER_SHOWN, caps.element);
+  // offsetX/Y are CSS pixels of the canvas's padding box; what was drawn is in bitmap pixels, so
+  // the point is scaled into them (a canvas shown at its own size divides by itself).
+  const canvas = event.target instanceof Element ? event.target.closest("canvas") : null;
+  const point = canvas ? {
+    x: Math.round(event.offsetX * canvas.width / (canvas.clientWidth || 1)),
+    y: Math.round(event.offsetY * canvas.height / (canvas.clientHeight || 1)),
+  } : null;
+  const picked = readElement(target, NEVER_SHOWN, caps.element, point);
   last = { target: picked.target, at: target };
   tell({ type: "picked", ...picked, route: route(caps.element.route) });
 }, true);
@@ -172,7 +179,7 @@ for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) {
 
 window.addEventListener("mouseover", (event) => {
   if (!picking) return;
-  hovered = pickTarget(event.target, document.body);
+  hovered = pickEvent(event, document.body);
   draw();
 }, true);
 document.documentElement.addEventListener("mouseleave", () => { hovered = null; draw(); });
