@@ -48,6 +48,8 @@ def load() -> dict[str, Any]:
     data.setdefault("sessions", {})
     data.setdefault("files", {})
     data.setdefault("picks", {})
+    # subject -> the harness it was bound to, kept after that session's row goes (drop_session, reap).
+    data.setdefault("harnesses", {})
     return data
 
 
@@ -136,6 +138,7 @@ def reap(sessions: set[str], subjects: set[str], page_ids: set[str]) -> None:
         data["files"] = {
             f: s for f, s in data["files"].items() if f not in subjects and s not in sessions
         }
+        data["harnesses"] = {f: h for f, h in data["harnesses"].items() if f in data["files"]}
         data["picks"] = {b: s for b, s in data["picks"].items() if s not in sessions}
         save(data)
         if page_ids:
@@ -150,6 +153,8 @@ def bind(subject: str, session_id: str) -> None:
         data = load()
         data["files"][subject] = session_id
         sess = data["sessions"].get(session_id)
+        if sess and sess.get("harness"):
+            data["harnesses"][subject] = sess["harness"]
         if sess and sess.get("rex_block"):
             data["picks"][sess["rex_block"]] = session_id
         save(data)
@@ -171,6 +176,16 @@ def save_page(page_id: str, subject: str) -> None:
 
 def bound(subject: str) -> str | None:
     return load()["files"].get(subject)
+
+
+def harness_of(subject: str, data: dict[str, Any] | None = None) -> str | None:
+    """The harness of the session `subject` is bound to, still there after that session's row goes
+    (SessionEnd, reap): a page must keep knowing how its harness takes requests. `data` is a
+    registry read the caller already has."""
+    data = load() if data is None else data
+    sid = data["files"].get(subject)
+    row = data["sessions"].get(sid) if sid else None
+    return (row or {}).get("harness") or data["harnesses"].get(subject)
 
 
 def _sessions_in(data: dict[str, Any], rex_block: str) -> list[str]:
