@@ -58,6 +58,15 @@ def run_pwsh(script, command, env):
                           env=env, capture_output=True, text=True)
 
 
+def pwsh_has(cmdlet):
+    """Whether the pwsh here holds `cmdlet`: Get-NetTCPConnection is Windows-only, so Linux pwsh
+    answers "up" with its own error before the controller's."""
+    if not shutil.which("pwsh"):
+        return False
+    return subprocess.run(["pwsh", "-NoProfile", "-Command", f"Get-Command {cmdlet}"],
+                          capture_output=True, text=True).returncode == 0
+
+
 @pytest.mark.slow
 @pytest.mark.skipif(not shutil.which("pwsh"), reason="PowerShell unavailable")
 def test_plan_reports_the_pin(tmp_path):
@@ -104,7 +113,7 @@ def test_install_without_shards_refuses(tmp_path):
 
 
 @pytest.mark.slow
-@pytest.mark.skipif(not shutil.which("pwsh"), reason="PowerShell unavailable")
+@pytest.mark.skipif(not pwsh_has("Get-NetTCPConnection"), reason="missing: a Windows host's pwsh (Get-NetTCPConnection)")
 def test_up_without_installation_refuses(tmp_path):
     script, _pin, _contents = controller(tmp_path)
     env = dict(os.environ, LOCALAPPDATA=str(tmp_path / "data"))
