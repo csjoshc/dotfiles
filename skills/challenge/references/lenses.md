@@ -48,3 +48,24 @@ Do not restate the plan. Do not praise. Do not suggest work outside the stated g
 
 An agent told to find problems finds problems.
 The blocking-versus-preference split and the step 1 drop are what keep the panel from adding noise.
+
+## Comprehension pass
+
+The panel answers whether the plan is right.
+This pass answers whether a builder who was not here can build from it.
+Run it once per plan, after synthesis and before the checkpoint: one subagent, no lens frame, no repo, no transcript.
+
+```
+You did not see how this plan was made.
+Read only the two drafts you are given, the PRD and the task-sequence, and nothing else.
+For each slice, in at most two sentences: what it delivers, the seam it lands on, and the check that says it worked.
+Then list everything you had to guess because the text does not say it, and every sentence you could not restate without inventing a term.
+Return that, in that order. Do not review the plan. Do not suggest improvements.
+```
+
+A guess that would change what an implementer builds is blocking: the draft is under-written, so fix its text.
+The pass never adds a requirement.
+A guess about convention (naming, tooling the repo already has) is a preference and is dropped.
+A restatement with no such guess passes; record it in the ledger as `Panel: comprehension, pass`.
+Re-run only on the text changed after a blocking guess.
+The transcript is the wrong input: it tells the reader what the draft should have said.
