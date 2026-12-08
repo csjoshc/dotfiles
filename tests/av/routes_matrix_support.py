@@ -266,6 +266,11 @@ class World:
         assert self.rev() == before
         return point
 
+    def refused_note(self) -> None:
+        """The note's thoughts file made one a page cannot read: a newer av wrote it."""
+        file = self.noted.with_name(f"{self.noted.name}.riddle.json")
+        file.write_text(json.dumps({"version": 2, "thoughts": []}))
+
     def edited(self) -> str:
         """The running task, with git answering as for a worktree that holds one change."""
 
@@ -339,6 +344,8 @@ class World:
     def valid(self, route: Route, page: str = "") -> Request:
         """The valid request of a route, as its Spec says it; `page` asks it of another page than the Spec's."""
         spec = spec_of(route)
+        if spec.before:
+            getattr(self, spec.before)()
         page = page or spec.page
         query = urllib.parse.urlencode({name: self.named(value) for name, value in spec.query.items()})
         rest = self.named(spec.rest) + (f"?{query}" if query else "")

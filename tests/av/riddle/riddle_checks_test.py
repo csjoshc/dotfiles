@@ -5,7 +5,7 @@ words its refusals with. Pure."""
 import math
 
 import pytest
-from avlib.riddle import checks
+from avlib.riddle import acts, checks, thoughts
 
 pytestmark = pytest.mark.pure
 
@@ -95,6 +95,28 @@ def test_a_kind_that_is_not_one_is_the_callers_mistake():
         with pytest.raises(TypeError):
             checks.Refused("report.md changed", kind=bad)
 
+
+
+def test_check_mode_refuses_without_filing():
+    """--check runs the same checks as a say, on what is held, and keeps nothing."""
+    held = {"version": 1, "thoughts": []}
+    not_there = {"text": "Why?", "quote": "words the note does not hold"}
+
+    # One answer is refused by the same check a say does, and keeps nothing.
+    with pytest.raises(checks.Refused, match="^the quote is not in the note"):
+        thoughts.say(held, not_there, None)
+    assert held == {"version": 1, "thoughts": []}
+
+    # A draft that would refuse leaves the file as it was, and the drafts after it are still checked.
+    data, results = acts.preview(held, [{"text": "And the tail?"}, not_there, {"text": "Again"}], [None] * 3)
+    assert results == [
+        {"ok": True, "thought": 1},
+        {"ok": False, "kind": checks.INVALID, "said": "the quote is not in the note: copy the words from the note"},
+        {"ok": True, "thought": 2},
+    ]
+    assert [one["id"] for one in data["thoughts"]] == [1, 2]
+    # Nothing was filed: what it was handed is as it was.
+    assert held == {"version": 1, "thoughts": []}
 
 
 def test_text_holds_a_string_to_its_longest_length():

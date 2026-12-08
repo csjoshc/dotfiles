@@ -13,8 +13,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from avlib import core, deliver, registry, render, threads
+from avlib import core, deliver, kinds, registry, render, threads
 from avlib.riddle import acts, thoughts
+from avlib.routes import riddle as riddle_route
 from riddle_acts_support import ASKS, NOTE, SHOWN, mine, riddles, stored, thought
 from riddle_acts_support import call as asks
 from server_support import call, page, send, show  # page: the one fixture that opens one defines its own
@@ -154,6 +155,105 @@ def test_a_thought_under_signs_alone_is_refused_and_an_emoji_is_stored_whole(ser
 
 
 
+def test_say_many_files_a_batch_in_one_write(servers, note):
+    answers = [{"text": ASKS, "quote": SHOWN}, {"text": "And the tail?"}, {"text": "Where?", "quote": "not in the note"}]
+
+    said = post(servers, note, "say-many", answers=answers)
+
+    # A bad line answers alone: the lines before and after it are filed, in one write.
+    assert [one["ok"] for one in said["results"]] == [True, True, False]
+    assert said["results"][2]["said"] == "launch.md: the quote is not in the note: copy the words from the note"
+    kept, rev = stored(note)
+    assert [(one["quote"], one["messages"][0]["text"]) for one in kept["thoughts"]] == [(SHOWN, ASKS), (None, "And the tail?")]
+    # One write: every thought is in the one revision the answer names.
+    assert said["rev"] == rev
+    assert [one["id"] for one in said["thoughts"]] == [1, 2]
+
+
+def test_say_many_answers_the_requests_its_answers_name(servers, note):
+    assert waits(note).requests[CALL].status == "held"
+
+    said = post(servers, note, "say-many", answers=[{"text": ASKS, "request": CALL}, {"text": "And the tail?"}])
+
+    assert [one["ok"] for one in said["results"]] == [True, True]
+    assert said["results"][0]["thought"] == 1
+    kept, _rev = stored(note)
+    assert kept["thoughts"][0]["messages"][-1] == riddles(ASKS, request=CALL)
+    assert threads.Thread(str(note)).requests[CALL].status == "done"
+
+
+def test_a_batch_is_bounded_as_a_turn_is(servers, note):
+    over = [{"text": f"Answer {number}."} for number in range(kinds.TURN_CAP + 1)]
+
+    said = post(servers, note, "say-many", answers=over)
+
+    assert said == {"done": False, "kind": "invalid", "said": f"a batch lists at most {kinds.TURN_CAP} answers"}
+    assert list(note.parent.glob("*.riddle.json")) == []
+
+
+def test_a_doc_event_says_the_kind_of_a_refused_thoughts_file(note):
+    file = note.with_name(f"{note.name}.riddle.json")
+    for held, kind in ((b"{not json\n", "foreign"), (json.dumps({"version": 2, "thoughts": []}).encode(), "newer")):
+        file.write_bytes(held)
+        event = riddle_route.doc_event(note, note.read_bytes())
+        # The text still renders; the thoughts are left out, with why and the kind the page recovers by.
+        assert event["html"] and event["thoughts"] is None and event["kind"] == kind and event["said"]
+
+
+def test_check_validates_and_files_nothing(servers, note):
+    post(servers, note, "say", answer={"text": ASKS, "quote": SHOWN})
+    before = kept_file(note)
+
+    said = post(servers, note, "check", answers=[{"text": "And the tail?"}, {"text": "Where?", "quote": "not in the note"}])
+
+    assert [one["ok"] for one in said["results"]] == [True, False]
+    # Rendered as it would be filed: the whole-note thought after the one there.
+    assert [one["id"] for one in said["thoughts"]] == [1, 2]
+    assert kept_file(note) == before
+
+
+def test_a_refused_thoughts_file_is_downloaded_and_started_fresh(servers, note):
+    signed = show(servers, note)["id"]
+    file = note.with_name(f"{note.name}.riddle.json")
+    refused = b'{"version": 2, "thoughts": []}\n'
+    file.write_bytes(refused)
+
+    status, content_type, body = page("GET", f"/p/{signed}/thoughts-file")
+    assert (status, content_type, body) == (200, "application/json", refused)
+
+    status, content_type, body = page("POST", f"/p/{signed}/start-fresh", {})
+    assert (status, content_type) == (200, "application/json")
+    assert json.loads(body)["ok"] is True
+    # The refused file is kept whole under a backup name, and a fresh one is written in its place.
+    backups = sorted(note.parent.glob("*.riddle.json.*.backup"))
+    assert [one.read_bytes() for one in backups] == [refused]
+    assert json.loads(file.read_text()) == {"version": 1, "thoughts": []}
+
+
+def test_a_thoughts_file_that_is_a_directory_is_a_refusal_in_words(servers, note):
+    signed = show(servers, note)["id"]
+    note.with_name(f"{note.name}.riddle.json").mkdir()
+
+    status, content_type, body = page("GET", f"/p/{signed}/thoughts-file")
+
+    assert status == 409 and content_type == "text/plain; charset=utf-8" and body
+
+
+def test_start_fresh_refuses_a_file_that_can_be_read_now(servers, note):
+    signed = show(servers, note)["id"]
+    post(servers, note, "say", answer={"text": "A thought filed since the page refused."})
+    before = kept_file(note)
+
+    status, content_type, body = page("POST", f"/p/{signed}/start-fresh", {})
+
+    refused = json.loads(body)
+    assert (status, content_type) == (400, "application/json")
+    assert refused["kind"] == "stale" and "can be read now" in refused["said"]
+    # Nothing was moved, and no backup was made of a file that was not refused.
+    assert kept_file(note) == before
+    assert list(note.parent.glob("*.backup")) == []
+
+
 def test_a_malformed_call_is_refused_before_any_act(servers, note, monkeypatch):
     post(servers, note, "say", answer={"text": ASKS, "quote": SHOWN})  # thought 1, for a reply to reach
     before = kept_file(note)
@@ -236,11 +336,12 @@ def test_show_answers_the_agent_the_text_that_stood_before_a_thoughts_words(serv
     # said the same ("after ..."). A thought with no such text has no such key.
     assert [one.get("prefix", "(no such key)") for one in shown["thoughts"]] == [before, "(no such key)"]
     assert shown["thoughts"] == shows(*stored(note)[0]["thoughts"])
-    # An answer of the agent's names no such text: it is refused whole, and nothing is written.
+    # An answer of the agent's keeps that text too, as a call does, so its thought says where it is.
     file = kept_file(note)
     said = post(servers, note, "say", answer={"text": "And the tail?", "quote": SHOWN, "prefix": before})
-    assert said == {"done": False, "kind": "invalid", "said": "launch.md: an answer does not take prefix"}
-    assert kept_file(note) == file
+    assert said["ok"] is True and said["thought"] == 3
+    assert stored(note)[0]["thoughts"][2]["prefix"] == before
+    assert kept_file(note) != file
 
 
 

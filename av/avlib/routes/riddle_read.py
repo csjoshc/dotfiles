@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import pages
-from avlib.riddle import acts, checks, setup
+from avlib.riddle import acts, checks, setup, store
 from avlib.routes import common, riddle_refusal, riddle_sent, riddle_subject
 
 Answer = tuple[int, dict[str, str], bytes]
@@ -77,6 +77,24 @@ def _export(note: Path, query: str) -> Answer:
     download = f"attachment; filename*=UTF-8''{name}"
     return 200, {"Content-Type": "text/markdown; charset=utf-8", "Content-Disposition": download}, text.encode()
 
+def _thoughts_file(note: Path) -> Answer:
+    """`GET /p/<signed>/thoughts-file`: the thoughts file's bytes as they are, as a download.
+
+    It is offered when the file cannot be read as one av wrote, so it is served whatever it holds,
+    and its name is the note's own file name. A file that is not there, or not readable, is a refusal in words.
+    """
+    file = store.path(note)
+    try:
+        raw = file.read_bytes()
+    except FileNotFoundError:
+        return _in_words(note, checks.Refused(f"{file.name} is not there", checks.MISSING))
+    except OSError as refused:
+        return _in_words(note, refused)
+    name = urllib.parse.quote(file.name, safe="")
+    download = f"attachment; filename*=UTF-8''{name}"
+    return 200, {"Content-Type": "application/json", "Content-Disposition": download}, raw
+
+
 def get(row: str, rest: str, query: str) -> Answer | None:
     """What a GET of a note's page is answered for `rest`, the path after the page's own, and the
     query after that: its thoughts as JSON (`thoughts`), the note's export (`_export`) or one step
@@ -84,6 +102,8 @@ def get(row: str, rest: str, query: str) -> Answer | None:
     has none of the three: ValueError."""
     if rest == "/thoughts":
         return 200, {"Content-Type": "application/json"}, json.dumps(thoughts(row)).encode()
+    if rest == "/thoughts-file":
+        return _thoughts_file(riddle_subject.note(row))
     if rest == "/export":
         return _export(riddle_subject.note(row), query)
     named = _FRAME.fullmatch(rest)

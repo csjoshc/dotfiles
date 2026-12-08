@@ -43,8 +43,9 @@ from avlib import deliver, kinds, render, threads
 from avlib.riddle import acts, checks, store, thoughts
 from avlib.routes import riddle_refusal, riddle_sent, riddle_subject
 
-# What `thought` takes as its `act`.
-ACTS = ("say", "reply", "none", "resolve", "show")
+# What `thought` takes as its `act`. `say-many` files a batch of answers in one write, and `check`
+# validates and renders a batch without writing.
+ACTS = ("say", "reply", "none", "resolve", "show", "say-many", "check")
 # What a call of a page's turn may name beside its id and its text, each with the argument of a
 # riddle request it is filed as.
 _ARGS = {
@@ -124,6 +125,10 @@ def _acted(note: Path, act: str, body: dict[str, Any], request: str, agent: str)
             return acts.reply(note, body["thought"], body.get("answer"), request, stamp=thoughts.Stamp(agent=agent))
         if act == "none":
             return acts.none(note, request)
+        if act == "say-many":
+            return acts.say_many(note, body.get("answers"), agent=agent)
+        if act == "check":
+            return acts.check_many(note, body.get("answers"), body.get("request", ""))
         return acts.press(note, body["thought"], "resolve")
     except checks.Refused as refusal:
         if refusal.kind != checks.ANSWERED:
@@ -143,17 +148,24 @@ def _written(subject: str, act: str, body: dict[str, Any], known: riddle_subject
     written by then, and an answer that says it was not would be sent again for nothing.
     """
     note = Path(subject)
-    request = "" if act == "resolve" else body.get("request", "")  # a resolve answers no request
+    # A resolve answers no request, and a batch carries one in each answer.
+    request = "" if act in ("resolve", "say-many", "check") else body.get("request", "")
     try:
         answered = _acted(note, act, body, request, riddle_subject.agent(subject, known))
     except (checks.Refused, OSError) as refused:
         raise riddle_refusal.as_refused(note, refused) from refused
+    if act == "check":
+        return {"ok": True, **answered}
     if "already" not in answered:
         _tell(note, subject, answered)
         if act == "say":
             answered = {**answered, "thought": _said_in(answered["thoughts"], request)}
     if request != "":
         _close(subject, request)
+    if act == "say-many":
+        for answer, result in zip(body.get("answers") or [], answered.get("results") or [], strict=True):
+            if result.get("ok") and isinstance(answer, dict) and answer.get("request"):
+                _close(subject, answer["request"])
     return {"ok": True, **answered}
 
 
@@ -177,6 +189,8 @@ def thought(body: dict[str, Any]) -> dict[str, Any]:
         raise checks.Refused(f"{act} needs thought, a whole number")
     if act == "none" and "request" not in body:
         raise checks.Refused("none needs a request")
+    if act in ("say-many", "check") and not isinstance(body.get("answers"), list):
+        raise checks.Refused(f"{act} needs answers, a list")
     known = riddle_subject.Known.now()
     subject = riddle_subject.subject(path, None if act == "resolve" else body.get("request"), known)
     note = Path(subject)
@@ -284,6 +298,51 @@ def press(row: str, body: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, **_tell(note, subject, shown)}
 
 
+def _still_refused(note: Path) -> None:
+    """Refuses unless the thoughts file is still one the page cannot read: foreign or newer.
+
+    A file that can be read now is no file to start fresh from: the page's refusal was of an older
+    one, and moving this aside would put a thought the owner has since filed out of the page.
+    """
+    try:
+        stored, _ = store.read(note)
+    except checks.Refused as refusal:
+        if refusal.kind == checks.FOREIGN:
+            return
+        raise
+    try:
+        thoughts.kept(stored)
+    except checks.Refused:
+        # Every kind the page showed as unreadable may be moved aside (acts._kept), newer included:
+        # only a file that can be read now is refused below.
+        return
+    raise checks.Refused(f"{store.path(note).name} can be read now: there is nothing to start fresh from", checks.STALE)
+
+
+def start_fresh(row: str, body: dict[str, Any]) -> dict[str, Any]:
+    """`POST /p/<signed>/start-fresh`: the owner's recovery from a thoughts file the page cannot read.
+
+    Under the note's locks the file is checked to be still refused, moved aside as a backup, never
+    deleted, and an empty one is written in its place. Answers the thoughts as the page is sent
+    them, and the backup's name. A body with any key is a ValueError; a file that can be read now,
+    or a refusal of it, is the one refusal.
+    """
+    if body:
+        raise checks.Refused("a start-fresh takes no arguments")
+    note, subject = riddle_subject.note(row), deliver.thread_key(row)
+    try:
+        # The same lock a write takes, across processes, over the check, the move and the write.
+        with store.locked(note):
+            _still_refused(note)
+            backup = store.set_aside(note)
+            store.write(note, lambda _held: thoughts.empty())
+        shown = acts.show(note)
+        sent = _tell(note, subject, shown)
+    except (checks.Refused, OSError) as refused:
+        raise riddle_refusal.as_refused(note, refused) from refused
+    return {"ok": True, "backup": backup.name if backup else None, **sent}
+
+
 def doc_event(path: Path, raw: bytes) -> dict[str, Any]:
     """What a page is sent when its doc's file changed to the bytes `raw`: the doc's render (`html`)
     and its `layout`. For a riddle note also its `thoughts` and their revision, `thoughtsRev`,
@@ -291,15 +350,17 @@ def doc_event(path: Path, raw: bytes) -> dict[str, Any]:
     in it arrive together. The revision is not under `rev`, which a doc's event keeps for the
     note's own.
 
-    Thoughts that cannot be read do not hold the text back: `thoughts` is None and `said` holds the
-    sentence of the refusal, which an OSError of a thoughts file that cannot be opened is too
-    (`riddle_refusal`). Raises what the render raises."""
+    Thoughts that cannot be read do not hold the text back: `thoughts` is None, `said` holds the
+    sentence of the refusal, which an OSError of a thoughts file that cannot be opened is too, and
+    `kind` its kind, so the page offers its recovery for a foreign or newer file (`riddle_refusal`).
+    Raises what the render raises."""
     event: dict[str, Any] = {"html": render.render_bytes(raw), "layout": riddle_sent.layout(raw)}
     if event["layout"] == "riddle":
         try:
             shown = acts.show(path, raw=raw, html=event["html"])
         except (checks.Refused, OSError) as unread:
-            event.update(thoughts=None, said=riddle_refusal.refusal(path, unread)["said"])
+            refused = riddle_refusal.refusal(path, unread)
+            event.update(thoughts=None, said=refused["said"], kind=refused["kind"])
         else:
             event.update(thoughts=riddle_sent.sent(shown)["thoughts"], thoughtsRev=shown["rev"])
     return event

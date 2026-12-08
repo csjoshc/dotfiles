@@ -100,12 +100,13 @@ def test_thoughts_that_cannot_be_read_do_not_hold_back_the_text(note, its_page):
     kept.mkdir()
     event = changed("A line more.")
     said = "launch.md.riddle.json cannot be read: Is a directory"
-    assert event == unread | {"html": render.render_markdown(note), "said": said}
-    # A file av did not write is refused, and the refusal's sentence is in the same place.
+    assert event == unread | {"html": render.render_markdown(note), "said": said, "kind": "system"}
+    # A file av did not write is refused, and the refusal's sentence and kind are in the same place.
     kept.rmdir()
     kept.write_text("{}")
     event = changed("And a last line.")
     assert event.pop("said").startswith("launch.md.riddle.json is not a file av wrote (")
+    assert event.pop("kind") == "foreign"
     assert event == unread | {"html": render.render_markdown(note)}
 
 

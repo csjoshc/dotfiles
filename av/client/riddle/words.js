@@ -157,6 +157,29 @@ export function unread() {
   return "No answer came. This note's thoughts could not be read: the page tries again, or reload it.";
 }
 
+/**
+ * What the bar says of a thoughts file the page cannot read, by the refusal's kind: one av did not
+ * write is the owner's to keep and start over, one a newer av wrote needs that av. "" for any other
+ * kind, which has no recovery but a read made again.
+ */
+export function unreadable(kind) {
+  return {
+    foreign: "The thoughts file beside this note was not written by av. You can download it, or start fresh: it is kept as a backup.",
+    newer: "The thoughts file beside this note was written by a newer av. You can download it, or start fresh: it is kept as a backup.",
+  }[kind] ?? "";
+}
+
+/** The words of the download of a refused thoughts file. */
+export const DOWNLOAD = "Download the thoughts file";
+
+/** The words of the press that sets a refused thoughts file aside and writes a fresh one. */
+export const START_FRESH = "Start fresh";
+
+/** What the bar says when a start-fresh worked: the file it kept. */
+export function startedFresh(backup) {
+  return backup ? `Started fresh. The old file is kept as ${backup}.` : "Started fresh.";
+}
+
 /** What the bar says when the thought it pointed at is gone or dismissed. */
 export function targetGone() {
   return "The thought you were replying to is gone. Your next message is on the whole note.";

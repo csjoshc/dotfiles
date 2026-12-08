@@ -75,11 +75,11 @@ def _found(blocks: anchor.Blocks, given: Any) -> anchor.Found | None:
     None too, with nothing looked for, when what was sent has no quote that is text, or one longer
     than a quote may be: `thoughts` refuses each by name. The cap bounds the search: its time grows
     with the square of a run of `[` in the quote (`anchor._UNSHOWN`), and a body av takes can hold
-    a million of them. A call's `prefix` is the text that stood before its quote: where the words
-    stand more than once, it tells which place was called on (`anchor.find`). An answer has none.
-    It is capped before the search as the quote is: the search compares it at each place the quote
-    stands, so its time grows with the prefix's length. One of white space alone is none to
-    `thoughts` at any length, and is searched as one.
+    a million of them. A call's or an answer's `prefix` is the text that stood before its quote:
+    where the words stand more than once, it tells which place was called on (`anchor.find`). It is
+    capped before the search as the quote is: the search compares it at each place the quote stands,
+    so its time grows with the prefix's length. One of white space alone is none to `thoughts` at
+    any length, and is searched as one.
     """
     quote = given.get("quote") if isinstance(given, dict) else None
     if not isinstance(quote, str) or len(quote) > thoughts.LONGEST_QUOTE:
@@ -173,6 +173,89 @@ def say(note: Path, answer: Any, request: str = "", *, at: str | None = None, ag
     shown = _write(note, blocks, said)
     # Past the bound of open thoughts, the oldest unanswered are resolved: the page is told which.
     return {**shown, "resolved": resolved} if resolved else shown
+
+
+def _named(note: Path, results: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each result as the API words it: a refusal names the note first, as every act's does."""
+    return [{**one, "said": f"{note.name}: {one['said']}"} if not one["ok"] else one for one in results]
+
+
+def _answers(answers: Any) -> list[Any]:
+    """A batch of answers, checked as one: a list of at least one, and at most as many as a turn takes."""
+    if not isinstance(answers, list) or not answers:
+        raise checks.Refused("a batch must list one answer or more")
+    if not all(isinstance(one, dict) for one in answers):
+        raise checks.Refused("every answer of a batch must be an object")
+    # A batch is bounded by the most requests a turn may carry: one write of its answers costs as much.
+    if len(answers) > kinds.TURN_CAP:
+        raise checks.Refused(f"a batch lists at most {kinds.TURN_CAP} answers")
+    return answers
+
+
+def preview(
+    data: Any, answers: list[Any], founds: list[anchor.Found | None], stamp: thoughts.Stamp = _EMPTY_STAMP, request: str = ""
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """What `say` would make of each answer of a batch, checked as it checks them, and nothing kept.
+
+    Answers the data the accepted answers would make, and one result for each answer in order:
+    {"ok": True, "thought": id} or {"ok": False, "kind", "said"}. A refused answer changes nothing
+    of its own, and the answers after it are still checked. The `data` handed in is left as it was:
+    each answer works on what the one before it accepted, and a refusal keeps the one before it.
+    `request`, when given, is the first answer's, as a `say` names one beside its answer; a batch
+    answer's own `request` is that answer's, stripped before `say` sees it, since `say` takes its
+    request beside the answer and refuses it in one.
+    """
+    data, owed = thoughts.kept(data), []
+    for index, (answer, found) in enumerate(zip(answers, founds, strict=True)):
+        asked = request if index == 0 and request else (answer.get("request", "") if isinstance(answer, dict) else "")
+        mine = {key: value for key, value in answer.items() if key != "request"} if isinstance(answer, dict) else answer
+        try:
+            data, number = thoughts.say(data, mine, found, asked, stamp=stamp)
+        except checks.Refused as refusal:
+            owed.append({"ok": False, "kind": refusal.kind, "said": str(refusal)})
+            continue
+        owed.append({"ok": True, "thought": number})
+    return data, owed
+
+
+def say_many(
+    note: Path, answers: Any, *, at: str | None = None, agent: str = ""
+) -> dict[str, Any]:
+    """riddle says each answer of a batch, in one write, and answers what became of each line.
+
+    A line that is refused changes nothing of its own, and the lines after it are still filed: the
+    answer has `results`, one for each line in order, {"ok": True, "thought": id} or the refusal
+    {"ok": False, "kind", "said"} as the API words it. What was written is what `show` answers.
+    """
+    batch = _answers(answers)
+    blocks = _words(note)
+    found = [_found(blocks, answer) for answer in batch]
+    stamp = thoughts.Stamp(at=_when(at), agent=agent)
+    results: list[dict[str, Any]] = []
+
+    def said(data: dict[str, Any]) -> dict[str, Any]:
+        data, owed = preview(data, batch, found, stamp)
+        results.extend(_named(note, owed))
+        return data
+
+    written = _write(note, blocks, said)
+    return {**written, "results": results}
+
+
+def check_many(note: Path, answers: Any, request: str = "") -> dict[str, Any]:
+    """Each answer of a batch checked as `say_many` checks it, and nothing written.
+
+    Answers the thoughts the batch would leave, the file's revision, and `results` as `say_many`
+    answers them. The file is read and checked too: a refusal of it is the call's, not a line's.
+    `request` is the first answer's, as a `say` names one beside its answer.
+    """
+    batch = _answers(answers)
+    blocks = _words(note)
+    stored, rev = store.read(note)
+    data = _kept(note, stored)
+    found = [_found(blocks, answer) for answer in batch]
+    data, owed = preview(data, batch, found, thoughts.Stamp(), request)
+    return {"thoughts": thoughts.shown(data, blocks), "rev": rev, "results": _named(note, owed)}
 
 
 def reply(

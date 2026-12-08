@@ -10,6 +10,8 @@
 //   drawn           how many times the note's text was drawn again: a view places its marks at each
 //   setup           the note's setup values, or null
 //   said            why the thoughts could not be read, "" when they were
+//   unreadKind      the refusal's kind for that read: a foreign or newer file offers a way out, "" for none
+//                   (the recovery is Bar.jsx's, and a thought that arrives clears both)
 //   agentConnected  whether an agent has the note open; null while not known
 //   harness         the harness answering there ("claude", "codex", ...), or null
 //   boundSession    the session the note is bound to, or null
@@ -62,7 +64,7 @@ const NOTE = Object.freeze({ kind: "note" });
 /** The state of a page that has loaded nothing yet. */
 export function initial() {
   return {
-    thoughts: [], rev: "", gen: 0, drawn: 0, setup: null, said: "", agentConnected: null, harness: null, boundSession: null,
+    thoughts: [], rev: "", gen: 0, drawn: 0, setup: null, said: "", unreadKind: "", agentConnected: null, harness: null, boundSession: null,
     target: NOTE, drafts: [], sending: false, alert: "", alerts: [], status: "", saidAt: 0, undo: null, lit: null, shown: [], fresh: [],
   };
 }
@@ -152,6 +154,22 @@ function filedIn(thoughts) {
   return new Set(thoughts.flatMap((thought) => thought.messages.map((message) => message.request)));
 }
 
+// The drafts a refused turn leaves as they are, but for the ones its sentence is about: those carry
+// it, so the owner sees which row to fix. No id given is every draft as it was.
+function blaming(drafts, action) {
+  if (!action.blamed?.length) return drafts;
+  const said = action.blamedSaid ?? action.said;
+  return drafts.map((draft) => (action.blamed.includes(draft.id) ? { ...draft, refused: said } : draft));
+}
+
+// The kind of a failed read, or "" when the answer named none.
+const kindOf = (action) => action.kind ?? "";
+
+// The drafts with a refused turn's sentence taken back, as a Send takes it: each is checked again.
+function unchecked(drafts) {
+  return drafts.map(({ refused, ...draft }) => draft);
+}
+
 // The lines of a note a passage is on, as av names them: none, "12" or "12-14" (`_LINES` in
 // av/avlib/riddle/thoughts.py).
 const LINES = /^(?:[0-9]{1,9}(?:-[0-9]{1,9})?)?$/;
@@ -208,7 +226,7 @@ function arrived(state, thoughts, rev, changes = {}) {
   const filed = filedIn(thoughts);
   const unfiled = (changes.drafts ?? state.drafts).filter((draft) => !filed.has(draft.id));
   const undo = state.undo && !stillDismissed(thoughts, state.undo) ? null : state.undo;
-  return put(state, { undo, ...changes, thoughts, rev, said: "", shown, ...leftBy(state, thereIn(thoughts, shown), unfiled, changes.status) });
+  return put(state, { undo, ...changes, thoughts, rev, said: "", unreadKind: "", shown, ...leftBy(state, thereIn(thoughts, shown), unfiled, changes.status) });
 }
 
 // The state after a live event brought thoughts. It is counted though they are as the ones held:
@@ -252,12 +270,16 @@ export function reduce(state, action) {
       // counted whatever it came with: a passage may stand elsewhere in the text drawn now, though
       // no byte of the thoughts changed, and a view that places marks has to be told.
       const drawn = { drawn: state.drawn + 1 };
-      if (action.thoughts === null) return put(state, { ...drawn, said: action.said });
+      // A doc whose thoughts could not be read says why, and the kind it was refused with: a
+      // foreign or newer file offers its recovery without a reload.
+      if (action.thoughts === null) return put(state, { ...drawn, said: action.said, unreadKind: kindOf(action) });
       return Array.isArray(action.thoughts) ? live(state, action.thoughts, action.thoughtsRev, drawn) : put(state, drawn);
     }
     case "unread":
-      // The page's own read failed: why is said, and the note was not drawn again.
-      return put(state, { said: action.said });
+      // The page's own read failed: why is said, with the refusal's kind when the server named one
+      // (a thoughts file that is foreign or of a newer av offers the owner a way out), and the note
+      // was not drawn again.
+      return put(state, { said: action.said, unreadKind: kindOf(action) });
     case "thread":
       return put(state, heard(action));
     case "target":
@@ -299,6 +321,8 @@ export function reduce(state, action) {
       return put(state, {
         sending: true,
         status: "",
+        // A draft sent again is checked again: what a turn refused it with is no longer the row's.
+        drafts: unchecked(state.drafts),
         ...(action.left ? { alerts: state.alerts.filter((one) => one.of === "draft") } : { target: NOTE, alerts: [] }),
       });
     case "sent": {
@@ -317,7 +341,11 @@ export function reduce(state, action) {
     // again (`put`). Thoughts that arrived while the turn was under way may hold every one as
     // filed: the answer was lost and the turn was not.
     case "refused":
-      return put(state, { sending: false, alerts: alerting(state.alerts, { of: "turn", said: action.said, ids: action.ids }) });
+      return put(state, {
+        sending: false,
+        drafts: blaming(state.drafts, action),
+        alerts: alerting(state.alerts, { of: "turn", said: action.said, ids: action.ids }),
+      });
     case "unanswered":
       return put(state, { sending: false, alerts: alerting(state.alerts, { of: "turn", said: words.unanswered(), ids: action.ids }) });
     case "pressed":

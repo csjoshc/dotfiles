@@ -49,6 +49,7 @@ _POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
     "/theme": lambda row, body: choose_theme(body),
     "/thought": riddle.press,
     "/turn": riddle.turn,
+    "/start-fresh": riddle.start_fresh,
 }
 
 # The one board's GETs, by the route's first part: the route is asked of the entry only when the

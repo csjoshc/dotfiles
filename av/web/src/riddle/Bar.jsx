@@ -2,7 +2,8 @@
 // about, one field, the drafts that wait, and Send. Every other view points the bar at something or
 // hands it a draft through the store, and reads or empties the field through the DOM. No other
 // view posts a turn. The bar is always in view, so it also tells of the thoughts riddle answered
-// outside the window.
+// outside the window, and it offers the owner's way out of a thoughts file the page cannot read
+// (Recovery): the file as a download, or a fresh one with the old kept as a backup.
 import "./Bar.css";
 
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
@@ -82,6 +83,50 @@ function saidOf(draft, thoughts) {
   return words.targetOf(draft.call === "chat" ? { kind: "note" } : { kind: "passage", quote: draft.quote }, thoughts);
 }
 
+// The drafts a refused turn's one sentence is about: a reply it names by its thought. A number is
+// matched whole, so thought 1 is not blamed for 11.
+function blamedFor(drafts, said) {
+  return drafts.filter((draft) => draft.call === "reply" && new RegExp(`no thought ${draft.thought}(?!\\d)`).test(said));
+}
+
+// What a refused turn says, and the rows it is about: the server's sentence alone when it names none.
+function refusalOf(drafts, said, thoughts) {
+  const about = blamedFor(drafts, said);
+  if (!about.length) return { said, blamed: [] };
+  return { said: `${about.map((draft) => saidOf(draft, thoughts)).join(", ")}: ${said}`, blamed: about.map((draft) => draft.id) };
+}
+
+// Sets a refused thoughts file aside and takes the fresh one the route answers. The page's drafts
+// and field are its own, and stay; a refusal is said in the status.
+async function startFresh(api, store) {
+  const { gen, setup } = store.get();
+  const answer = await api.startFresh();
+  if (!answer.ok) {
+    store.send({ type: "say", status: answer.said ?? words.unanswered() });
+    return;
+  }
+  // Through the gen-guarded `loaded`, not the live `thoughts`: a live event counted since the
+  // request began is newer than this answer, and its thoughts stay.
+  store.send({ type: "loaded", gen: answer.gen ?? gen, setup, thoughts: answer.thoughts, rev: answer.rev });
+  store.send({ type: "say", status: words.startedFresh(answer.backup) });
+}
+
+// The owner's way out of a thoughts file the page cannot read, drawn only for one it can name.
+function Recovery({ api, store, said }) {
+  if (!said) return null;
+  return (
+    <div className="rd-bar-line rd-bar-recover">
+      <span>{said}</span>
+      <a className="av-button rd-bar-small" href={api.thoughtsFileUrl()} download>
+        {words.DOWNLOAD}
+      </a>
+      <button type="button" className="av-button rd-bar-small" onClick={() => startFresh(api, store)}>
+        {words.START_FRESH}
+      </button>
+    </div>
+  );
+}
+
 function Draft({ draft, thoughts, onRemove }) {
   const said = `rd-draft-${draft.id}`;
   return (
@@ -91,6 +136,7 @@ function Draft({ draft, thoughts, onRemove }) {
         <span className="rd-bar-text">{saidOf(draft, thoughts)}</span>
       </span>
       {draft.gone && <span className="rd-bar-gone">{GONE}</span>}
+      {draft.refused && <span className="rd-bar-refused">{draft.refused}</span>}
       <button type="button" className="av-button rd-bar-small" aria-label={REMOVE} aria-describedby={said} onClick={onRemove}>
         ×
       </button>
@@ -254,9 +300,15 @@ export function Bar() {
     const answer = await api.turn(turn.bodyOf(going).calls);
     const ids = going.map((draft) => draft.id);
     // The gen its request went out at, when the page's requests say it (`inTurn`).
-    if (answer.ok) store.send({ type: "sent", gen: answer.gen ?? gen, ids, left, thoughts: answer.thoughts, rev: answer.rev, agentConnected: answer.agentConnected });
-    else if (answer.said) store.send({ type: "refused", said: answer.said, ids });
-    else store.send({ type: "unanswered", ids });
+    if (answer.ok) {
+      store.send({ type: "sent", gen: answer.gen ?? gen, ids, left, thoughts: answer.thoughts, rev: answer.rev, agentConnected: answer.agentConnected });
+    } else if (answer.said) {
+      // The server's one sentence is for the whole turn, but a reply it names by its thought is
+      // the draft that sentence is about: its row says so, and the alert names it first.
+      store.send({ type: "refused", ids, blamedSaid: answer.said, ...refusalOf(going, answer.said, store.get().thoughts) });
+    } else {
+      store.send({ type: "unanswered", ids });
+    }
   };
 
   // A press on a control of the bar leaves focus in the field, where the next words go. Send is
@@ -303,6 +355,10 @@ export function Bar() {
 
   // How many thoughts riddle answered outside the window, "" when none.
   const fresh = state.fresh.length ? words.fresh(state.fresh.length) : "";
+
+  // A thoughts file the page cannot read is the owner's to keep and start over: the refused file
+  // is offered as a download, and a press sets it aside as a backup before an empty one is written.
+  const unreadable = words.unreadable(state.unreadKind);
 
   return (
     <div className="rd-bar">
@@ -381,6 +437,7 @@ export function Bar() {
           {state.alert}
         </div>
       )}
+      <Recovery api={api} store={store} said={unreadable} />
       <div className="rd-bar-lines">
         <div role="status" className="av-status rd-bar-line">
           {/* A sentence said again is a new element, so the same one twice is read out twice and

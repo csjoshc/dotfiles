@@ -456,6 +456,11 @@ def owners_passkey(head: str = HEAD, answer: object = "owner") -> str:
 _ACP = {name: getattr(acp, name) for name in ("start", "stop", "resume", "send", "holds", "statuses", "release")}
 
 
+# How long a condition a test waits on is given. Under a parallel run the board can take seconds
+# to draw, and the wait is no assertion of speed: the condition must hold either way.
+SOON = 10.0
+
+
 class Agents:
     """The fake agent of each bead, made at its start, each numbering its permission requests apart."""
 
@@ -473,9 +478,9 @@ class Agents:
         return acp.statuses(self.project).get(bead) or {}
 
     def until(self, what: str, held: Callable[[], bool]) -> None:
-        end = time.monotonic() + 5
+        end = time.monotonic() + SOON
         while not held():
-            assert time.monotonic() < end, f"not within 5 s: {what}"
+            assert time.monotonic() < end, f"not within {SOON:g} s: {what}"
             time.sleep(0.005)
 
     def waiting(self, bead: str) -> dict:
