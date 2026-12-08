@@ -69,6 +69,20 @@ def test_unanswered_escalation_blocks_approval():
     assert re.search(r"approve the plan", checkpoint, re.I)
 
 
+def test_panel_names_the_comprehension_pass():
+    panel = body_lines(section(SKILL, "4. Panel"))
+    hits = [line for line in panel if "comprehension" in line.lower()]
+    assert len(hits) == 1, hits
+    assert "references/lenses.md" in hits[0]
+
+
+def test_comprehension_reads_only_the_drafts():
+    pass_ = section(LENSES, "Comprehension pass")
+    assert re.search(r"no repo", pass_, re.I), pass_
+    assert re.search(r"no transcript", pass_, re.I), pass_
+    assert "task-sequence" in pass_
+
+
 def test_synthesis_rules_forbid_deferred_and_overturning():
     record = [line for line in body_lines(section(LENSES, "Synthesis")) if "Panel section" in line]
     assert len(record) == 1, record
