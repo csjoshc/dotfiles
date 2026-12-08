@@ -6,6 +6,8 @@
 other copies, so dt ensures its own installed name instead of utils/lib/links.sh owning it.
 `dt setup` reruns this platform's bootstrap script, which ends by recording through `dt up --record`.
 `dt guard`, `dt pack`, `dt repo`, `dt vault` and `dt hooks` run one utils/lib/admin.sh action (dt_admin.py).
+`dt merge-queue` plans and validates a batch of open pull requests (lib/tools/merge_queue.py) and prints
+the merge commands for the owner; it never merges one.
 
 Adapters live here (git-aware hasher, ledger reader, check runner, render); the rules live in dt_core.
 Never run this file with python3 -I: that drops the script directory from sys.path and dt_core
@@ -56,6 +58,9 @@ from dt_process import run
 # lib/ is on sys.path for host_platform below.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "lib"))
 import host_platform  # link-ok: lib/ owns the host runtime classifier
+
+# The merge-queue planner lives in lib/tools; it joins sys.path only when that command is used.
+_LIB_TOOLS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "lib", "tools")
 
 CHECK_TIMEOUT = 30.0
 # The check dispatcher belongs to no single component; the adapter supplies its path to the pure core.
@@ -645,6 +650,14 @@ def render_text(result: dict[str, Any]) -> str:
     return header + body
 
 
+def merge_queue_parser() -> argparse.ArgumentParser:
+    """`dt merge-queue`: the planner's own parser, so the CLI reference renders from one source."""
+    sys.path.insert(0, _LIB_TOOLS)
+    import merge_queue
+
+    return merge_queue.parser("dt merge-queue")
+
+
 def main_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="dt", description="Show what changed since the last apply.")
     parser.add_argument("--json", action="store_true", help="print the plan as JSON")
@@ -653,11 +666,25 @@ def main_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str]) -> int:
+def early(argv: list[str]) -> int | None:
+    """The subcommands that run before the plan renderer; None when argv is not one of them."""
     if argv[:1] == ["up"]:
         return up_main(argv[1:])
     if argv[:1] == ["lint"]:
         return lint_main(argv[1:])
+    if argv[:1] == ["merge-queue"]:
+        sys.path.insert(0, _LIB_TOOLS)
+        import merge_queue
+
+        repo = repo_root()
+        return merge_queue.main(argv[1:], os.path.join(repo, "tests", "run.sh"),
+                                os.path.join(repo, "suite-budget.toml"))
+    return None
+
+
+def main(argv: list[str]) -> int:
+    if (ran := early(argv)) is not None:
+        return ran
     here = host_platform.current_host()["runtime"]
     if argv[:1] == ["setup"]:
         ensure_dt_link_from_primary(repo_root(), dry_run="--dry-run" in argv)
@@ -667,8 +694,8 @@ def main(argv: list[str]) -> int:
     parser = main_parser()
     args = parser.parse_args(argv)
     if args.hook_args and not args.hook:  # only the git hook passes words, so this one is a mistyped command
-        parser.error(f"unexpected '{args.hook_args[0]}': the first word is up, lint, setup, guard, pack, repo, "
-                     "vault, hooks or remote")
+        parser.error(f"unexpected '{args.hook_args[0]}': the first word is up, lint, merge-queue, setup, guard, "
+                     "pack, repo, vault, hooks or remote")
     if args.hook:
         try:
             silent = hook_is_silent(args.hook_args, repo_root())

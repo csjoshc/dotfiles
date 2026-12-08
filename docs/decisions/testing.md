@@ -580,3 +580,17 @@ No cap entry is raised in this workstream: the only cap changes are the ten conv
 Classified recounts move only with dated in-entry reasons, and directory-reader (`dirs`) ceilings start classified at their canonical counts.
 
 Rejected: whole-directory coverage only (a pattern-finder test that opens every `.lua` file but not every directory name would lose a new `.lua` file); counting a suffix group of one (the singleton refutation above); raising caps to absorb vintage swing (that bakes measurement noise in as policy).
+
+## DRY-037 - A merge batch is validated as one branch and merged by the owner (2026-12-07)
+
+Merging a stack of pull requests one at a time made every later pull pay for the earlier one's push gate, and an agent that merged them itself acted where only the owner may.
+The managed merge already checks one candidate under a lock, but it has no view of the batch a stack becomes.
+
+**Decision:** `dt merge-queue plan` orders the open pulls bottom-up by stack, builds one integration branch in a scratch worktree, merges each with `--no-ff`, and validates the final tree once: coupling against the base, the scoped `test-impact` run, and `--strict` only on an owner-authorized run.
+A mechanical conflict, where the two sides changed disjoint lines, is kept only when a plain line merge of both has no markers; a semantic one aborts that pull, records its files and reason, and the next pull is tried.
+A pull stacked on one that was left out or aborted is aborted too, because its head carries the other pull's commits.
+The batch's coupling measures are reconciled against the ceilings at its base: a lowered measure gets one commit dropping exactly those ceilings, and a measure above its ceiling fails the plan with the folder and pulls named; no ceiling is ever raised.
+The plan prints the ordered `gh pr merge --merge <n>` commands and runs none: validating a batch is the agent's work, merging it is the owner's.
+A pull left out of the batch (draft, or filtered by number) is recorded with its reason rather than silently dropped.
+
+Rejected: letting the planner merge the batch (an agent merge needs the owner's "merge #N" in that turn); resolving every conflict by taking both (a conflict on the same lines would land two incompatible versions); validating each pull on its own branch (the batch's tree is what the base will hold).

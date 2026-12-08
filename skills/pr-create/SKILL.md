@@ -156,6 +156,7 @@ Checklist:
 
 Title: `<type>(<scope>): <summary>`.
 Use the compact body and evidence guidance in [PR_BODY.md](PR_BODY.md).
+For a batch of open pull requests, `dt merge-queue plan` validates them together on one integration branch; it prints the ordered merge commands and never runs one ([CI_CD.md](../tdd/CI_CD.md#merge-queue)).
 Keep production rollback and consequential risks visible in the body.
 Once the pull request exists for a `/todo` drive's branch, run `python3 ~/dotfiles/skills/todo/scripts/todo.py link <dag> <number>`, so the board shows it on the plan.
 

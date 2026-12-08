@@ -162,10 +162,12 @@ def test_packs_install_in_order_and_a_new_order_replaces_the_entry(lib, tmp_path
     lib.add(bravo, "60")
     out = lib.add(alpha, "20").stdout
     assert re.findall(r"^== pack (\S+)", out, re.MULTILINE) == ["alpha", "bravo"]
-    assert entries(lib.home / ".zshrc.d") == {"20-alpha-example.zsh": True, "60-bravo-example.zsh": True}
+    assert entries(lib.home / ".zshrc.d") == {"20-alpha-example.zsh": True, "20-alpha-merge-queue.zsh": True,
+                                              "60-bravo-example.zsh": True, "60-bravo-merge-queue.zsh": True}
     lib.add(bravo, "10")
     assert entries(lib.home / ".config/bootstrap/packs.d") == {"10-bravo": True, "20-alpha": True}
-    assert entries(lib.home / ".zshrc.d") == {"10-bravo-example.zsh": True, "20-alpha-example.zsh": True}
+    assert entries(lib.home / ".zshrc.d") == {"10-bravo-example.zsh": True, "10-bravo-merge-queue.zsh": True,
+                                              "20-alpha-example.zsh": True, "20-alpha-merge-queue.zsh": True}
 
 
 
@@ -190,7 +192,8 @@ def test_a_renamed_file_loses_its_old_link_and_foreign_links_survive(lib, tmp_pa
     (lib.home / ".zshrc.d/90-foreign.zsh").symlink_to("/usr/bin/true")
     (pack / "shell/example.zsh").rename(pack / "shell/renamed.zsh")
     out = lib.run("packs_install_all").stdout
-    assert entries(lib.home / ".zshrc.d") == {"50-prune-me-renamed.zsh": True, "90-foreign.zsh": True}
+    assert entries(lib.home / ".zshrc.d") == {"50-prune-me-renamed.zsh": True,
+                                              "50-prune-me-merge-queue.zsh": True, "90-foreign.zsh": True}
     assert has_line(r"^prune .*50-prune-me-example\.zsh", out), out
     shutil.rmtree(pack / "skills/example-skill")
     lib.run("packs_install_all")
@@ -202,7 +205,7 @@ def test_removing_a_pack_drops_its_links_and_keeps_the_folder(lib, tmp_path):
     h, pack = lib.home, new_pack(tmp_path, "remove-me")
     lib.add(pack)
     # The remove checks below pass vacuously if the add linked nothing.
-    assert entries(h / ".zshrc.d") == {"50-remove-me-example.zsh": True}
+    assert entries(h / ".zshrc.d") == {"50-remove-me-example.zsh": True, "50-remove-me-merge-queue.zsh": True}
     (h / ".zshrc.d/90-foreign.zsh").symlink_to("/usr/bin/true")
     lib.run('pack_remove "$1"', "remove-me")
     assert entries(h / ".config/bootstrap/packs.d") == {}
@@ -328,7 +331,7 @@ def test_the_local_model_is_a_la_carte(sandbox):
 def test_dt_pack_remove_runs_the_real_action_and_refuses_a_name_outside_the_registry(lib, tmp_path):
     h, pack = lib.home, new_pack(tmp_path, "remove-me")
     lib.add(pack)
-    assert entries(h / ".zshrc.d") == {"50-remove-me-example.zsh": True}
+    assert entries(h / ".zshrc.d") == {"50-remove-me-example.zsh": True, "50-remove-me-merge-queue.zsh": True}
     removed = lib.box.dt(h, "pack", "remove", "remove-me")
     assert removed.returncode == 0, removed.stdout
     assert entries(h / ".config/bootstrap/packs.d") == {}
