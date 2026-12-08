@@ -226,6 +226,33 @@ def test_check_reports_a_stale_board_client(machine, capsys):
 
 
 @pytest.mark.pure
+def test_dist_source_mismatch_named(machine, monkeypatch, capsys):
+    """A dist built from other source names both hashes: in the check's line, and in the log the server's own
+    output goes to, which is where a bundle of another checkout is found."""
+    import av
+
+    assert runtime.main(["--install"]) == 0
+    capsys.readouterr()
+    built = runtime.source_hash()
+    (machine.source / "web/src/main.jsx").write_text("edited")
+    now = runtime.source_hash()
+    line = (f"DRIFT av board client {machine.dist}: built from {built[:12]}, "
+            f"this checkout's source is {now[:12]}: run dt up av-runtime")
+
+    assert runtime.main(["--check"]) == 1
+    assert line in capsys.readouterr().out.splitlines()
+
+    # The server's log carries it too: the serving step names what it serves from, once its listeners bind.
+    def serve(listening=(), serving=lambda: None, supervised=False):
+        serving()
+
+    monkeypatch.setattr(av.server, "serve", serve)
+    monkeypatch.setattr(av.server.core, "claim_server", lambda: True)
+    av.server.serve_command()
+    assert capsys.readouterr().err == f"av: {line}\n"
+
+
+@pytest.mark.pure
 def test_a_failed_build_keeps_the_last_client(machine, capsys):
     assert runtime.main(["--install"]) == 0
     kept = files(machine.dist)

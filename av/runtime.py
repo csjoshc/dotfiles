@@ -285,8 +285,10 @@ def web_check() -> str:
         entries = []
     if not stamp.is_file() or not entries or not all(entry.is_file() for entry in entries):
         return f"MISSING av board client {web_dist()}: run dt up av-runtime"
-    if stamp.read_text().strip() != source_hash():
-        return f"DRIFT av board client {web_dist()}: built from other source than this checkout's: run dt up av-runtime"
+    built, now = stamp.read_text().strip(), source_hash()
+    if built != now:
+        # Both ends, so the log and `dt check` name which two builds disagree.
+        return f"DRIFT av board client {web_dist()}: built from {built[:12]}, this checkout's source is {now[:12]}: run dt up av-runtime"
     return f"ok av board client {web_dist()}"
 
 
