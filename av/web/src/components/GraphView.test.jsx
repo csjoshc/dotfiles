@@ -4,7 +4,7 @@
 import { render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { initialState, reducer, setGraphDone, snapshot } from "../state/store.js";
+import { initialState, reducer, setFilter, setGraphDone, setQuery, snapshot } from "../state/store.js";
 import { RULES as rules, view as makeView } from "../test-views.js";
 import { GraphView } from "./GraphView.jsx";
 
@@ -45,5 +45,41 @@ describe("GraphView", () => {
     expect(container.querySelector(".graph-folded")).toBeNull();
     expect(container.querySelector("#node-2-1 .graph-state").textContent).toBe("Waiting on 3 +2");
     expect(container.querySelector("#node-2-1 .graph-waits").textContent).toBe("waits on dotfiles-1");
+  });
+
+  it("says 0 of N in a live region and offers Clear and Widen when two constraints are on", async () => {
+    const filtered = [snapshot(board), setFilter("state", "todo"), setQuery("none")].reduce(reducer, initialState());
+    const dispatch = vi.fn();
+    const { container } = render(<GraphView state={filtered} dispatch={dispatch} tasks={[]} />);
+    expect(container.querySelector("#graph-no-match")).not.toBeNull();
+    expect(container.querySelector("#graph-no-match-totals").textContent).toBe("0 of 2 tasks");
+    expect(container.querySelector("#graph-no-match-totals")).toHaveAttribute("aria-live", "polite");
+    expect(container.querySelector("#graph-widen")).not.toBeNull();
+
+    await userEvent.setup().click(container.querySelector("#graph-clear"));
+    for (const field of ["state", "repo", "epic", "agent", "time"]) {
+      expect(dispatch).toHaveBeenCalledWith(setFilter(field, ""));
+    }
+    expect(dispatch).toHaveBeenCalledWith(setQuery(""));
+  });
+
+  it("offers Widen only past one constraint and drops the search first", async () => {
+    const one = render(<GraphView state={reducer(state, setQuery("none"))} dispatch={vi.fn()} tasks={[]} />);
+    expect(one.container.querySelector("#graph-widen")).toBeNull();
+    one.unmount();
+
+    const dispatch = vi.fn();
+    const two = [setFilter("state", "todo"), setQuery("none")].reduce(reducer, state);
+    const { container } = render(<GraphView state={two} dispatch={dispatch} tasks={[]} />);
+    await userEvent.setup().click(container.querySelector("#graph-widen"));
+    expect(dispatch).toHaveBeenCalledWith(setQuery(""));
+    expect(dispatch).not.toHaveBeenCalledWith(setFilter("state", ""));
+  });
+
+  it("keeps the empty board apart from a filter that matched nothing", () => {
+    const empty = reducer(initialState(), snapshot({ ...board, tasks: [] }));
+    const { container } = render(<GraphView state={empty} dispatch={vi.fn()} tasks={[]} />);
+    expect(container.querySelector("#graph-empty")).not.toBeNull();
+    expect(container.querySelector("#graph-no-match")).toBeNull();
   });
 });

@@ -14,7 +14,7 @@
 import { useEffect, useRef, useState } from "react";
 import { layout, ROOMY, wide, withoutDone } from "../state/graph.js";
 import { shortId } from "../state/names.js";
-import { openDrawer, select, setGraphDone, setGraphFit, setGraphWidth } from "../state/store.js";
+import { openDrawer, select, setFilter, setGraphDone, setGraphFit, setGraphWidth, setQuery } from "../state/store.js";
 import "./GraphView.css";
 
 const NODE_W = 190;
@@ -29,6 +29,50 @@ const SECTION_GAP = 32; // between the linked columns and the unlinked rows
 const AUTO_SCALE = 0.8;
 // The smallest scale "Fit to view" draws at: an overview, its words read again with the fit off.
 const MIN_SCALE = 0.35;
+
+// What the filter left out, for the no-match line: each chosen facet and the search text.
+function filteredOut(state) {
+  const said = Object.entries(state.filters)
+    .filter(([, value]) => value)
+    .map(([field, value]) => `${field} ${value}`);
+  if (state.query.trim()) said.push(`search "${state.query.trim()}"`);
+  return said;
+}
+
+// Clear every facet and the search.
+function clearFilters(state, dispatch) {
+  for (const field of Object.keys(state.filters)) dispatch(setFilter(field, ""));
+  dispatch(setQuery(""));
+}
+
+// Drop the narrowest active constraint: the search first, then the first chosen facet.
+function widen(state, dispatch) {
+  if (state.query) return dispatch(setQuery(""));
+  const [field] = Object.entries(state.filters).find(([, value]) => value) ?? [];
+  if (field) dispatch(setFilter(field, ""));
+}
+
+// The filter's way out: the totals of what it matched, then Clear and Widen, like the board.
+const NoMatch = ({ state, dispatch }) => {
+  const said = filteredOut(state);
+  return (
+    <div id="graph-no-match" className="board-state">
+      <p>{said.length ? `No task matches the filter: ${said.join(", ")}.` : "No task matches the filter."}</p>
+      {/* Announced as it changes, like the board's: a filter that leaves nothing says so unasked. */}
+      <span id="graph-no-match-totals" aria-live="polite">
+        0 of {state.tasks.length} tasks
+      </span>
+      <button type="button" id="graph-clear" onClick={() => clearFilters(state, dispatch)}>
+        Clear
+      </button>
+      {said.length > 1 && (
+        <button type="button" id="graph-widen" onClick={() => widen(state, dispatch)}>
+          Widen
+        </button>
+      )}
+    </div>
+  );
+};
 
 /**
  * Each node's box and the canvas that holds them, for the size the view has, with the nodes in
@@ -160,6 +204,15 @@ function bend(a, b, vertical) {
   return `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`;
 }
 
+// What the view says beside the graph: an empty board, a filter that matched nothing, or every
+// matching task done and hidden. Empty and no-match stay apart.
+function notice(state, all, tasks) {
+  if (!state.tasks.length) return "empty";
+  if (!all.length) return "no-match";
+  if (!tasks.length) return "all-done";
+  return "";
+}
+
 export function GraphView({ state, dispatch, tasks: all }) {
   const box = useRef(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -188,6 +241,7 @@ export function GraphView({ state, dispatch, tasks: all }) {
   const selected = state.selected;
   const done = all.filter((task) => task.column === "done").length;
   const { tasks, folded } = state.graphDone ? { tasks: all, folded: new Map() } : withoutDone(all);
+  const note = notice(state, all, tasks);
   const several = new Set(tasks.map((task) => task.repo)).size > 1;
   const placed = layout(tasks);
   const fit = state.graphFit;
@@ -270,12 +324,13 @@ export function GraphView({ state, dispatch, tasks: all }) {
         )}
       </div>
       <div className="graph-view" ref={box}>
-        {!all.length && (
-          <p id="graph-no-match" className="board-state">
-            No task matches the filter.
+        {note === "empty" && (
+          <p id="graph-empty" className="board-state">
+            No task is on the board yet.
           </p>
         )}
-        {all.length > 0 && !tasks.length && (
+        {note === "no-match" && <NoMatch state={state} dispatch={dispatch} />}
+        {note === "all-done" && (
           <p id="graph-all-done" className="board-state">
             Every task here is done: Show done draws them.
           </p>
