@@ -12,8 +12,10 @@ const go = document.querySelector("#go");
 // getPublicKey() a registration reads. Say the floor up front, and where the API is missing say
 // why nothing is asked rather than open a prompt that cannot answer.
 const floor = purpose === "merge" ? "Merging from the board needs Chrome." : "Registering a passkey from the board needs Chrome.";
+// Only a registration reads attestation: a merge with a registered passkey just asserts.
+const attesting = purpose === "register";
 const usable = Boolean(window.PublicKeyCredential && navigator.credentials?.get
-  && window.AuthenticatorAttestationResponse?.prototype?.getPublicKey);
+  && (!attesting || window.AuthenticatorAttestationResponse?.prototype?.getPublicKey));
 const label = document.createElement("p");
 label.id = "floor";
 label.textContent = usable ? floor : `${floor} This browser cannot use a passkey here, so none was asked for.`;
@@ -64,5 +66,9 @@ const run = async () => {
 };
 go.addEventListener("click", run);
 if (usable) run();
-else go.disabled = true;
+else {
+  go.disabled = true;
+  // Tell the dialog why, or it waits the challenge out and reports nothing was given.
+  answer({ error: "this browser cannot use a passkey here" }).catch(() => {});
+}
 """

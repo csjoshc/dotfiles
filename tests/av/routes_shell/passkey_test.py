@@ -100,8 +100,10 @@ def test_missing_getpublickey_human_sentence(servers, tmp_path, monkeypatch):
     script = _script(_merge_window_html(tmp_path, monkeypatch))
     usable = script.split("const usable =", 1)[1].split(";", 1)[0]
     assert "PublicKeyCredential" in usable and "getPublicKey" in usable
-    # Nothing is asked where it cannot be answered: the button is off, and the sentence says why.
-    assert "if (usable) run();" in script and "else go.disabled = true;" in script
+    # Nothing is asked where it cannot be answered: the button is off, the sentence says why, and
+    # the dialog is told rather than left waiting the challenge out.
+    assert "if (usable) run();" in script and "else {" in script
+    assert 'answer({ error: "this browser cannot use a passkey here" })' in script
     assert "This browser cannot use a passkey here, so none was asked for." in script
     assert "needs Chrome" in script
 
