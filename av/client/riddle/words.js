@@ -50,6 +50,44 @@ export function states(thought, unheard = false) {
   ].filter(Boolean);
 }
 
+/**
+ * How long a waiting message has waited, from the time the store says it was written: under a
+ * minute, then minutes, hours and minutes, days and hours. "" when that time is not one a date reads.
+ * Nothing here keeps a clock: it is read when the card is drawn, and the page draws again on its events.
+ */
+export function waited(at, now = Date.now()) {
+  const since = Date.parse(at);
+  if (Number.isNaN(since)) return "";
+  const seconds = Math.max(0, Math.round((now - since) / 1000));
+  if (seconds < 60) return "under a minute";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ${minutes % 60}m`;
+  return `${Math.floor(hours / 24)}d ${hours % 24}h`;
+}
+
+/**
+ * The line under a waiting call: how long it has waited, who answers, and what unblocks it. The
+ * elapsed time is the message's own `at`, and the harness is the one bound to the note; with no
+ * agent connected, the action is how one comes to answer. All of it inline, not in a title.
+ */
+export function waiting(at, harness, connected, now = Date.now()) {
+  const long = waited(at, now);
+  const waitedFor = long ? ` ${long}` : "";
+  if (connected === false) {
+    return `Waiting${waitedFor}: no agent has this note open. Ask an agent to riddle this note, or run av doc on it in a session.`;
+  }
+  const who = harness ? `${harness} answers` : "the agent answers";
+  return `Waiting${waitedFor}: ${who} at its next turn.`;
+}
+
+/** The session bound to the note, and the harness answering there, for the setup bar: "" with none. */
+export function bound(session, harness) {
+  if (!session) return "";
+  return harness ? `Session ${session}, answered by ${harness}` : `Session ${session}`;
+}
+
 /** What the next message is about. A thought is named by its number and what it is about, read from `thoughts`. */
 export function targetOf(target, thoughts) {
   if (target.kind === "passage") return `On: ${quoted(target.quote)}`;

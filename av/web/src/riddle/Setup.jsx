@@ -161,6 +161,10 @@ export function Setup() {
         <Values setup={state.setup} />
       </div>
       <div className="rd-setup-controls" onKeyDown={pressedHere}>
+        {/* Which session answers, and through what: the id is long, so the whole of it is in the title. */}
+        {state.boundSession && (
+          <p className="av-status rd-setup-bound" title={state.boundSession}>{words.bound(state.boundSession, state.harness)}</p>
+        )}
         {/* It is there while empty, and not drawn (Setup.css): a reader's software is told when the
             words arrive. */}
         <p className="av-status rd-setup-answers" role="status">{words.answers(state.agentConnected)}</p>
