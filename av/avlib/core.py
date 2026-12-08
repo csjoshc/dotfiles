@@ -71,7 +71,9 @@ def remote_host() -> str | None:
     profile = _profile()
     if _alias(socket.gethostname()) != _alias(profile["host"]):
         return None
-    return f"{profile['user']}@{profile['host']}"
+    # A profile from before `user` was kept still names a reachable host.
+    user = profile.get("user")
+    return f"{user}@{profile['host']}" if user else profile["host"]
 
 
 def _state() -> Path:

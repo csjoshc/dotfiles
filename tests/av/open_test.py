@@ -110,7 +110,8 @@ def test_remote_prints_tunnel_command(monkeypatch, linux, capsys):
     av.open_shell({"url": "http://127.0.0.1:28031/p/abc"}, Namespace(chat=True))
     err = capsys.readouterr().err
     assert (
-        "ssh -N -L 127.0.0.1:28031:127.0.0.1:28031 -L 127.0.0.1:28032:127.0.0.1:28032 josh@pi-400"
+        "av: on the browser machine: ssh -N -o ExitOnForwardFailure=yes "
+        "-L 127.0.0.1:28031:127.0.0.1:28031 -L 127.0.0.1:28032:127.0.0.1:28032 josh@pi-400\n"
         in err
     )
 

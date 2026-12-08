@@ -14,6 +14,7 @@ import argparse
 import io
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -325,13 +326,15 @@ def open_surface(path: Path, args: argparse.Namespace) -> None:
     open_shell(show(path, args.agent), args)
 
 
-def tunnel_command() -> str:
+def tunnel_command() -> str | None:
     """The exact command the browser machine runs to reach both page ports: the same two the
-    board's pages load from, and no third."""
-    forwards = " ".join(
-        f"-L 127.0.0.1:{port}:127.0.0.1:{port}" for port in (core.page_port(), core.content_port())
-    )
-    return f"ssh -N {forwards} {core.remote_host()}"
+    board's pages load from, and no third. None when av runs on that machine."""
+    who = core.remote_host()
+    if who is None:
+        return None
+    forwards = " ".join(f"-L {core.HOST}:{port}:{core.HOST}:{port}" for port in (core.page_port(), core.content_port()))
+    # ExitOnForwardFailure: a busy local port fails the tunnel instead of leaving it half open.
+    return f"ssh -N -o ExitOnForwardFailure=yes {forwards} {shlex.quote(who)}"
 
 
 def open_shell(shown: dict, args: argparse.Namespace, fragment: str = "") -> None:
@@ -348,8 +351,8 @@ def open_shell(shown: dict, args: argparse.Namespace, fragment: str = "") -> Non
         print("av: for remote access, use an SSH tunnel on the browser machine before opening this URL",
               file=sys.stderr)
         # Only a service on another machine knows the tunnel someone else has to run.
-        if core.remote_host():
-            print(f"av: on the browser machine: {tunnel_command()}", file=sys.stderr)
+        if tunnel := tunnel_command():
+            print(f"av: on the browser machine: {tunnel}", file=sys.stderr)
 
 
 def git_top() -> str | None:
