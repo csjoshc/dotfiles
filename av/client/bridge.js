@@ -7,7 +7,11 @@
 // That is all it can do: a frame has no way to file a request or to have the server run anything,
 // and the shell treats each message as page data.
 
-import { cutPassage, drawMarks, onMoved, pickKey, pickTarget, readElement, sameTarget, shownText } from "./capture.js";
+import {
+  anchorAt, anchorOf, cutPassage, drawMarks, generationOf, keepScroll, onMoved, pickKey, pickTarget, readElement,
+  sameTarget, shownText,
+} from "./capture.js";
+keepScroll();
 
 // The overlay: a layer over the window where the marks are drawn. It is in a shadow tree, so the
 // page's styles do not reach it, its own do not reach the page, and no element of the page is
@@ -130,7 +134,7 @@ window.addEventListener("mouseup", () => {
   // A double-click between words selects only white space: nothing the agent could find.
   if (!passage.exact.trim()) return;
   last = { target: passage, at: seen };
-  tell({ type: "selected", passage, route: route(caps.comment.route) });
+  tell({ type: "selected", passage, at: anchorOf(range), generation: generationOf(document), route: route(caps.comment.route) });
 }, true);
 
 // First of all the listeners a click meets, so that none of the page's hears a click made to point.
@@ -159,7 +163,7 @@ window.addEventListener("click", (event) => {
   if (selecting || !target) return;
   const picked = readElement(target, NEVER_SHOWN, caps.element);
   last = { target: picked.target, at: target };
-  tell({ type: "picked", ...picked, route: route(caps.element.route) });
+  tell({ type: "picked", ...picked, at: anchorAt(target), generation: generationOf(document), route: route(caps.element.route) });
 }, true);
 
 // The press and the release that make a click are kept from the page while picking, as the click is: a

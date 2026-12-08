@@ -121,8 +121,8 @@ def _watch_pages() -> None:
 def _watch_page(page_id: str, row: str, walked: dict[Path, float]) -> None:
     """One watch round over a page's file: a moved doc mtime re-renders the page, any other moved
     directory reloads it — but never the board page, whose changes arrive as events; every other
-    page, a repo's own board included, still reloads until the retirement tickets. `walked` holds
-    the directories this round walked already."""
+    page, a repo's own board included, still reloads until the retirement tickets. A diff page is
+    followed by its own file instead (render.watched). `walked` holds what this round read already."""
     subject = subjects.read(row)
     if isinstance(subject, subjects.App):
         return  # no file to watch: an app's reloads are its own
@@ -131,23 +131,30 @@ def _watch_page(page_id: str, row: str, walked: dict[Path, float]) -> None:
         return
     try:
         if render.kind_of(path) == "doc":
-            seen = _WATCHED.get(page_id)
-            if _moved(_WATCHED, page_id, path.stat().st_mtime):
-                try:
-                    doc_edit.publish(page_id, path)
-                except Exception:
-                    # Put the old time back so the next round tries again (a cmark timeout passes);
-                    # popping it would not, as _moved takes a first sight for no change.
-                    if seen is not None:
-                        _WATCHED[page_id] = seen
-                    raise
+            _watch_doc(page_id, path)
             return
-        if path.parent not in walked:
-            walked[path.parent] = _dir_mtime(path.parent)
-        if _moved(_WATCHED, page_id, walked[path.parent]) and not board.is_hub(path):
+        # A diff page is followed by its own file, which a rebuild rewrites alone; any other by its directory.
+        where = render.watched(page_id, path)
+        if where not in walked:
+            walked[where] = _dir_mtime(where) if where != path else where.stat().st_mtime
+        if _moved(_WATCHED, page_id, walked[where]) and not board.is_hub(path):
             deliver.publish(core.sign(page_id), "reload", {})
     except OSError:
         pass
+
+
+def _watch_doc(page_id: str, path: Path) -> None:
+    """One watch round over a markdown doc's file: a moved mtime re-renders its page; a failure puts the old time back."""
+    seen = _WATCHED.get(page_id)
+    if _moved(_WATCHED, page_id, path.stat().st_mtime):
+        try:
+            doc_edit.publish(page_id, path)
+        except Exception:
+            # Put the old time back so the next round tries again (a cmark timeout passes);
+            # popping it would not, as _moved takes a first sight for no change.
+            if seen is not None:
+                _WATCHED[page_id] = seen
+            raise
 
 
 def _moved[K](seen: dict[K, float], key: K, mtime: float) -> bool:

@@ -61,10 +61,30 @@ _BOARD_GETS: dict[str, Callable[[Page, str, str, str], None]] = {
 }
 
 
+def _refuse_stale(subject: str, requests: list[Any]) -> None:
+    """Refuse a turn holding a comment made on an older generation of the diff page at `subject`: the
+    page was generated again since, and the lines the comment names may have moved. A request with no
+    generation, or a subject that is no diff page, is let through."""
+    now = render.diff_generation(Path(subject))
+    made = sorted({
+        request["args"]["generation"] for request in requests
+        if isinstance(request, dict) and isinstance(request.get("args"), dict)
+        and isinstance(request["args"].get("generation"), str) and request["args"]["generation"] != now
+    }) if now else []
+    if made:
+        raise core.Refused(
+            f"the diff page was generated again since this comment: it was made on {', '.join(made)}, "
+            f"and the page is now {now}. Refresh the page and comment again"
+        )
+
+
 def _filed(subject: str, body: dict[str, Any]) -> dict[str, Any]:
     """The thread after what a page's shell posts to /request is filed: one request, or a list under
     `requests`. A riddle call is not filed here: a note's turn alone files one (riddle.no_call)."""
-    riddle.no_call(body["requests"] if isinstance(body.get("requests"), list) else [body])
+    requests = body["requests"] if isinstance(body.get("requests"), list) else [body]
+    riddle.no_call(requests)
+    # A comment made on a diff page before it was generated again names lines that may have moved.
+    _refuse_stale(subject, requests)
     if "requests" in body:
         return deliver.submit_requests(subject, body["requests"])
     # Read with get: the kinds registry refuses a missing kind or text in words, before anything is filed.

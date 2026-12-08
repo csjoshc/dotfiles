@@ -19,7 +19,10 @@ def request(kind: str, text: str, args: dict | None = None, reply_to: Any = None
     return threads.Request("77c1", kind, text, args or {}, "2027-01-05T10:00:00.000", reply_to)
 
 
-COMMENT_CAPS = {"selection": 500, "prefix": 60, "suffix": 60, "lines": 32, "route": 2048, "text": 10_000}
+COMMENT_CAPS = {
+    "selection": 500, "prefix": 60, "suffix": 60, "lines": 32, "route": 2048, "at": 512, "generation": 80,
+    "text": 10_000,
+}
 ELEMENT_CAPS = {
     "selector": 1024,
     "tag": 64,
@@ -30,6 +33,8 @@ ELEMENT_CAPS = {
     "heading": 130,
     "inside": 80,
     "route": 2048,
+    "at": 512,
+    "generation": 80,
 }
 
 

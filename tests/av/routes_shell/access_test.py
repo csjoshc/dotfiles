@@ -183,7 +183,9 @@ def test_a_served_page_carries_the_registry_limits(servers, tmp_path, monkeypatc
             "requests": 50,
             "args": {
                 "chat": {},
-                "comment": {"selection": 500, "prefix": 60, "suffix": 60, "lines": 32, "route": 2048},
+                "comment": {
+                    "selection": 500, "prefix": 60, "suffix": 60, "lines": 32, "route": 2048, "at": 512, "generation": 80,
+                },
                 "element": {
                     "selector": 1024,
                     "tag": 64,
@@ -194,6 +196,8 @@ def test_a_served_page_carries_the_registry_limits(servers, tmp_path, monkeypatc
                     "heading": 130,
                     "inside": 80,
                     "route": 2048,
+                    "at": 512,
+                    "generation": 80,
                 },
                 "riddle": {"call": 16, "selection": 3000, "prefix": 60, "suffix": 60, "lines": 32, "thought": 16},
             },
