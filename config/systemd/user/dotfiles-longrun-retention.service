@@ -3,4 +3,4 @@ Description=Report dotfiles job logs past their retention window
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 -B %h/dotfiles/skills/shared/scripts/longrun_retention.py --repo %h/dotfiles
+ExecStart=/usr/bin/python3 -B %h/dotfiles/lib/tools/longrun_retention.py --repo %h/dotfiles

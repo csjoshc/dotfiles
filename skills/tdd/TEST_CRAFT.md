@@ -161,7 +161,7 @@ Exemplar hooks enforce decoupling deterministically, at commit or at push.
 `lib/tools/coupling.py --staged` at commit fails a new loop, and `coupling.py --against origin/main --budget suite-budget.toml` at push fails a new loop or a ceiling over its base.
 `lib/tools/edit_check.py --staged` at commit runs the changed-line ratchet and refuses a bare whole-tree scan on a changed line.
 It also refuses a repo-rooted enumeration (`iterdir`, `os.listdir`/`os.scandir`, single-level `glob`) in a test file on a changed line, unless a `scan-ok: <reason>` comment exempts it.
-`skills/hooks/complexity_ratchet.py` at commit rejects a staged function over its prior complexity score and a watched file over its line ceiling growing past HEAD.
+`lib/tools/complexity_ratchet.py` at commit rejects a staged function over its prior complexity score and a watched file over its line ceiling growing past HEAD.
 `lib/tools/push_gate.py` at push refuses stale test-impact units for the pushed tree.
 Staleness still uses held records, but it judges a `dir/` or `:names` listing input by coverage: the listing reruns its unit only when the record depended on that listing.
 The same push gate judges the hub budget over each unit's newest record for the pushed tree, for file entries and directory listings alike, and the managed merge shares that one evaluation.

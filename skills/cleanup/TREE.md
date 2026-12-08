@@ -37,7 +37,7 @@ to look first), or alone when the question is only "what depends on what here".
 3. **Complexity overlay.** `ruff check --select C901` on the scope (limit 10;
    `radon cc -n C` where ruff is absent). Each function over the limit is a
    hotspot node — name it with its score. In this repo the pre-commit ratchet
-   (`skills/hooks/complexity_ratchet.py`) holds every staged function at its
+   (`lib/tools/complexity_ratchet.py`) holds every staged function at its
    prior score, so the list is stable debt, not new growth.
 
 4. **Test blast radius.** For each hub (or each path the user named), which
