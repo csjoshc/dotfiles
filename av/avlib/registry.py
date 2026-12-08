@@ -11,7 +11,7 @@ import json
 import os
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -108,7 +108,28 @@ def session_of(harness: str, pid: int) -> str | None:
     return max(seen)[1] if seen else None
 
 
+# What a session that ends leaves behind elsewhere, told before its row goes: a task taken to it is
+# given back. A listener keeps none of the session from being dropped.
+_ENDED: list[Callable[[str], None]] = []
+
+
+def on_session_end(listener: Callable[[str], None]) -> None:
+    """Have `listener` told of each session that ends, before its row is dropped."""
+    _ENDED.append(listener)
+
+
+def _ended(session_id: str) -> None:
+    """Tell every listener the session ended. A failing listener cannot keep the session, or the
+    listeners after it, from being told and dropped."""
+    for listener in tuple(_ENDED):
+        try:
+            listener(session_id)
+        except Exception:  # a listener's failure is its own; the session still goes
+            continue
+
+
 def drop_session(session_id: str) -> None:
+    _ended(session_id)
     with _locked():
         data = load()
         data["sessions"].pop(session_id, None)
@@ -119,6 +140,9 @@ def drop_session(session_id: str) -> None:
 def reap(sessions: set[str], subjects: set[str], page_ids: set[str]) -> None:
     """Drop dead state in one write: sessions (their picks and bindings go with them),
     subjects' bindings and page ids. server.sweep_stale composes the sets."""
+    # A reaped session ended too; it just never said so, so the give-back runs here as well.
+    for session_id in sessions:
+        _ended(session_id)
     with _locked():
         data = load()
         for session_id in sessions:

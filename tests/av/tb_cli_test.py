@@ -93,6 +93,18 @@ def test_tb_take_exit_codes(api, capsys):
 
 
 
+def test_tb_json_contract_with_take_ready(api, capsys):
+    """A take of a Ready task answers the same one-object contract as any take: exactly one JSON
+    object on stdout, nothing on stderr, exit 0."""
+    ready = {"ok": True, "bead": "t-2", "worktree": "/p/.worktrees/t-2", "branch": "task/t-2"}
+    api["answers"].append(ready)
+    assert exits(av.cmd_tb, Namespace(action="take", id="t-2", json=True)) == 0
+    out, err = capsys.readouterr()
+    assert json.loads(out) == ready and err == ""
+    [post] = api["posts"]
+    assert post[0] == "/api/tb/take" and post[1]["bead"] == "t-2"
+
+
 def test_tb_take_posts_the_session_and_prints_the_worktree(api, capsys):
     api["answers"].append({"ok": True, "bead": "t-1", "worktree": "/p/.worktrees/t-1", "branch": "task/t-1"})
     assert exits(av.cmd_tb, Namespace(action="take", id="t-1", json=False)) == 0

@@ -57,6 +57,25 @@ def test_drop_session_clears_picks():
     assert registry.sessions_in("b1") == []
 
 
+def test_a_listener_is_told_on_drop_and_reap_and_a_raising_one_stops_neither():
+    told: list[str] = []
+    saved = list(registry._ENDED)
+    try:
+        registry.on_session_end(lambda _sid: (_ for _ in ()).throw(RuntimeError("boom")))
+        registry.on_session_end(told.append)
+        registry.note_session(registry.SessionIdentity("s1", "claude", rex_block="b1"))
+        registry.drop_session("s1")
+        assert told == ["s1"]
+        assert registry.session("s1") is None
+        # A reaped session ended without saying so: the give-back still runs.
+        registry.note_session(registry.SessionIdentity("s2", "claude", rex_block="b2"))
+        registry.reap({"s2"}, set(), set())
+        assert told == ["s1", "s2"]
+        assert registry.session("s2") is None
+    finally:
+        registry._ENDED[:] = saved
+
+
 
 def test_the_newest_claim_answers_a_bound_note():
     registry.note_session(registry.SessionIdentity("s1", "devin", pid=os.getpid()))

@@ -249,6 +249,11 @@
   color: var(--fg);
   overflow-wrap: anywhere;
 }
+.drawer-take {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
 
 /* A task the open one needs or blocks: a line each, its short id and title opening it (cut at the
    line's end, whole in the tip), its state after. The list keeps clear of the drawer's edge. */
