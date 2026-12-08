@@ -20,6 +20,8 @@ STEPS = ("Each word has a list of notes.", "The two lists are read side by side.
 MARGIN_TEXT = 'document.querySelector("#rd-margin").innerText'
 
 
+# The smoke set: one first journey here, the stream drop that follows a restart, and one narrow window.
+@pytest.mark.riddle_smoke
 def test_a_first_message_on_a_new_note_waits_as_a_card_and_is_answered_there(riddle):
     first, answer = "Is this ready to send to the team?", "Not yet: the second paragraph is wrong."
     owner.start(riddle)
@@ -247,6 +249,7 @@ def test_a_call_riddle_declines_says_so_on_its_card_until_the_next_load(riddle):
 
 
 
+@pytest.mark.riddle_smoke
 def test_a_thought_riddle_says_unasked_shows_with_no_reload_and_show_passage_scrolls_a_long_note_to_it(riddle):
     spoke = "Two lists are crossed, one a word."
     riddle.note.write_text(LONG_NOTE)
