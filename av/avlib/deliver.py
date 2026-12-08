@@ -124,6 +124,10 @@ def thread_snapshot(subject: str) -> dict[str, Any]:
     # a pull harness's waiting entry sent just because a hook once took it, or its process died since.
     is_pull = _pull_harness(data["files"].get(subject), registry.harness_of(subject, data))
     snap = threads.Thread(subject).snapshot(bool(target))
+    # Who answers there, and which session it is: the page names both, and keeps the harness once
+    # the session's row is gone (registry.harness_of).
+    snap["harness"] = registry.harness_of(subject, data)
+    snap["boundSession"] = data["files"].get(subject)
     snap["agentPulls"] = _pulls(target)
     # The harness-level flag, apart from whether it is reachable now: the banner is about how the
     # harness takes requests, not whether its process is up.
@@ -324,9 +328,7 @@ def handle_hook(event: str, identity: registry.SessionIdentity) -> list[str]:
         held = th.held()
         if not held:
             continue
-        owner = reach(subject)
-        if owner and owner[0] != identity.session_id:
-            continue  # a reachable session owns this file; don't steal it
+        # The registry decides which session a note is bound to, as it does for a page opening one.
         registry.bind(subject, identity.session_id)
         if pull:
             notices.append(threads.outgoing(th, _label(subject)))
@@ -399,7 +401,8 @@ def show(
                 "several agents answer this pane; name one with --agent", error="ambiguous", candidates=candidates
             )
     if sid:
-        registry.bind(subject, sid)
+        # The registry decides which session answers, as it does for a harness hook.
+        sid = registry.bind(subject, sid)
     page_id = _kept_page(row)
     if page_id is None:
         page_id = secrets.token_hex(12)
