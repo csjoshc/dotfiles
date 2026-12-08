@@ -87,9 +87,10 @@ def test_clipboard_refusal_leaves_agent_held(tracker: Tracker, host: Host, monke
 
     answer = act.step(tracker.project, "terminal", bead)
 
-    # Nothing was copied, so the agent is still held, and the command comes back to copy by hand.
+    # Nothing was copied, the agent is still held, and no command comes back: pasting it would open
+    # a second writer on a session the server still holds.
     assert not answer.done and "still held" in answer.said
-    assert f"(cd '{tracker.project / '.worktrees' / bead}' && codex resume {session})" in answer.said
+    assert "codex resume" not in answer.said
     assert acp.holds(session) and "av_terminal" not in meta(tracker, bead)
 
 

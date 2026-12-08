@@ -65,7 +65,8 @@ def _attach(run: runs.Run, row: acp.Harness, prompt: str = "") -> str:
 
 def _release(project: Path, issue: dict, session: str) -> acp.Refusal | None:
     """Release the agent this server holds on `session`, and note which agent the hand-off released
-    (`_RELEASED`): before the hand-off is recorded, so a look that finds the record finds its agent too. A
+    (`_RELEASED`): after the hand-off is recorded, so a look between the two finds the record with no
+    released agent and marks nothing attached (a delay, never a false take-back). A
     press that makes the hand-off and holds no agent notes that it released none, unless an earlier press of
     the same hand-off released one; one that copies the command of an earlier hand-off again notes nothing.
     None, or why the agent was not released."""
@@ -168,5 +169,8 @@ def hand_off(project: Path, issue: dict, data: dict, press: Press) -> Answer:
         return restored
     stopped = _record_then_release(project, issue, run, cut)
     if stopped:
+        # Only a command with no agent behind it may be pasted: a held session would get a second writer.
+        if acp.holds(run.session):
+            return stopped
         return Answer(False, f"{stopped.said} The command, to copy by hand: {command}")
     return Answer(True, command)
