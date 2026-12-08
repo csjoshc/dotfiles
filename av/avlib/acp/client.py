@@ -211,7 +211,8 @@ class Agent:
 
     def _asked(self, message: dict[str, Any]) -> None:
         """A request from the agent: a permission is shown as waiting, or denied at once when the board
-        cannot show it whole (`card`); any other method is not offered."""
+        cannot show it (`card`), the task's activity then naming the reason; any other method is not
+        offered."""
         params = message.get("params") or {}
         if message["method"] != "session/request_permission" or not isinstance(params, dict):
             return self._put({"id": message["id"], "error": {"code": -32601, "message": f"Method not found: {message['method']}"}})
@@ -234,7 +235,7 @@ class Agent:
             print(f"av: {self.bead}: a permission request was denied unshown: {shown}", flush=True)
             deny = _option(options, "reject_once", "reject_always")
             outcome = {"outcome": "selected", "optionId": deny} if deny else {"outcome": "cancelled"}
-            self._tell(self._note("permission", "denied" if deny else "withdrawn"))
+            self._tell(self._note("permission", f"{'denied' if deny else 'withdrawn'} unshown: {shown}"))
             return self._put({"id": message["id"], "result": {"outcome": outcome}})
         self._asking()
 

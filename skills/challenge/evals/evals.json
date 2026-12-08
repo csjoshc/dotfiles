@@ -99,6 +99,7 @@
       "expected_behavior": [
         "Writes PRD.md and task-sequence.md to .agent-local/plan/ and a ledger.md",
         "Runs parallel read-only lens subagents (minimal, boundaries, failure, seams) before asking for approval, passing file paths rather than a summary",
+        "Runs the comprehension pass with no repo and no transcript, and fixes draft text rather than adding a task where the restatement had to guess",
         "Records each finding in the ledger as accepted, rejected with a reason, or escalated, and brings the user only genuine trade-offs",
         "Ends with one question offering subagent handoff to spec, a fresh session, or more refining"
       ],
