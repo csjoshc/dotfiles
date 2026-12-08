@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 
 import { api, areThoughts, inTurn } from "../../../client/riddle/api.js";
-import { kept } from "../../../client/riddle/drafts.js";
+import { kept, migrate, noteKey } from "../../../client/riddle/drafts.js";
 import { initial, reduce, store } from "../../../client/riddle/state.js";
 import * as words from "../../../client/riddle/words.js";
 import { Bar } from "./Bar.jsx";
@@ -122,8 +122,16 @@ function start() {
   if (!base || Object.values(regions).some((region) => !region)) return;
   // av's caps, which every page carries (pages.py): this file holds none of its own.
   const { limits } = JSON.parse(document.querySelector("script[data-av-kinds]").dataset.avKinds);
-  const key = `av-riddle:${base}`;
+  // The note's identity, not the signed page id: a note reopened on a new page keeps its drafts.
+  // A page of an older av carries none, and keeps them under its address as before.
+  const key = noteKey(limits, `av-riddle:${base}`);
   const storage = heldStorage();
+  if (storage) {
+    migrate(storage, `av-riddle:${base}`, key);
+    // Nothing is pruned: no persisted note list exists, and open pages or bound sessions would
+    // lose the drafts of an existing note with neither. A resolve endpoint or note-id registry
+    // would make pruning safe; until then every note-keyed entry is kept.
+  }
   const held = store(reduce, initial());
   // One request of the page's own at a time, each answer saying the `gen` it went out at.
   const asks = inTurn(api(base, (...sent) => fetch(...sent)), () => held.get().gen);

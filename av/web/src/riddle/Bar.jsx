@@ -7,7 +7,7 @@ import "./Bar.css";
 
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
-import { keep } from "../../../client/riddle/drafts.js";
+import { keep, kept, watch } from "../../../client/riddle/drafts.js";
 import * as turn from "../../../client/riddle/turn.js";
 import * as words from "../../../client/riddle/words.js";
 import { typing } from "../components/focus.js";
@@ -98,18 +98,56 @@ function Draft({ draft, thoughts, onRemove }) {
   );
 }
 
+/**
+ * The drafts, the field's text and what the bar is on as they are now, kept under `key`. Read from
+ * the store and the field when it runs, so a write that was put off keeps what is there then. A
+ * change another tab kept (`theirs`) is not written back: two tabs would keep each other's copy for
+ * as long as each wrote its own field's text over it.
+ */
+function rememberNow(store, storage, key, field, theirs) {
+  if (theirs.current) {
+    theirs.current = false;
+    return;
+  }
+  const { drafts, target } = store.get();
+  if (field.current) keep(storage, key, drafts, field.current.value, target);
+}
+
+/**
+ * A draft or the bar's target another tab kept: this page draws it too, without a reload, and does
+ * not keep it back (`theirs`), or two tabs would write each other's copy for as long as they ran.
+ */
+function useSharedDrafts(store, storage, key, limits, field, theirs) {
+  useEffect(
+    () =>
+      watch(key, () => {
+        if (!storage) return; // site data blocked: this tab keeps nothing, and reads nothing
+        const held = kept(storage, key, limits);
+        const before = store.get();
+        store.send({ type: "drafts", drafts: held.drafts, target: held.target, limits, exact: true });
+        theirs.current = store.get() !== before;
+        // The field's text is the other tab's now too. Set as it is, with no input event: the
+        // listener that keeps a typed text would write it straight back.
+        if (field.current && field.current.value !== held.text) {
+          field.current.value = held.text;
+          fit(field.current);
+        }
+      }),
+    [store, storage, key, limits, field, theirs],
+  );
+}
+
 export function Bar() {
   const { store, api, limits, storage, key, keptText } = usePage();
   const state = useRiddle();
   const field = useRef(null);
   const cameFrom = useRef(null); // what had the keyboard when `/` took it to the field
+  const theirs = useRef(false); // the store's next change is what another tab kept, not this one
 
-  // The drafts, the field's text and what the bar is on as they are now, kept for a reload. Read
-  // from the store and the field when it runs, so a write that was put off keeps what is there then.
-  const remember = useCallback(() => {
-    const { drafts, target } = store.get();
-    if (field.current) keep(storage, key, drafts, field.current.value, target);
-  }, [store, storage, key]);
+  // The drafts, the field's text and what the bar is on as they are now, kept for a reload.
+  const remember = useCallback(() => rememberNow(store, storage, key, field, theirs), [store, storage, key]);
+
+  useSharedDrafts(store, storage, key, limits, field, theirs);
 
   // A change of the drafts or of what the bar is on is kept at once; the field's text, below, a
   // moment after the last key.

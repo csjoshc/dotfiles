@@ -7,7 +7,7 @@ from html import unescape
 from html.parser import HTMLParser
 
 import pytest
-from avlib import board, pages, render
+from avlib import board, kinds, pages, render
 from pages_support import shell_rules, themes
 
 pytestmark = pytest.mark.pure
@@ -98,6 +98,17 @@ def test_a_page_tells_its_client_of_no_asks():
         assert set(told) == {"limits", "labels", "summaries"}, what
         assert "ask" not in told["labels"] and "ask" not in told["summaries"] and "ask" not in told["limits"]["args"], what
 
+
+
+def test_a_riddle_note_page_tells_its_client_the_note_and_the_notes_av_keeps():
+    # The client keys a note's drafts by its identity, and prunes the keys of notes not in the list.
+    note, other = "/notes/plan.md", "/notes/other.md"
+    told = _carried(pages.doc_page("t", "", "s.ig", pages.ShellOpts(riddle_note=True, note=note, notes=(note, other))))
+    assert told["limits"]["note"] == note
+    assert told["limits"]["notes"] == [note, other]
+    # A page that is no riddle note carries neither, and its caps are the registry's.
+    plain = _carried(pages.doc_page("t", "", "s.ig", pages.ShellOpts()))
+    assert plain["limits"] == kinds.LIMITS
 
 
 def test_a_framed_page_without_chat_hides_the_panel():

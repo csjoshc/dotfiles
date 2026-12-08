@@ -89,4 +89,16 @@ describe("the target a page kept", () => {
     const long = { ...PASSAGE, quote: "any lists", prefix: "one ", suffix: " ok." };
     assert.deepEqual(restored(long), long);
   });
+
+  it("is the other tab's when a shared page wrote it: none becomes the whole note, and a draft is taken as it was", () => {
+    // A tab on the whole note wrote no target: this page goes back to the note too, where the
+    // load-time action would have kept what it was on.
+    const onThought = after({ target: ON }, { type: "drafts", exact: true, drafts: [], target: null, limits: LIMITS });
+    assert.deepEqual(onThought.target, { kind: "note" });
+    assert.deepEqual(onThought.drafts, []);
+    // What the other tab kept is taken up to the caps, as any kept draft is.
+    const shared = after({ target: ON }, { type: "drafts", exact: true, drafts: [chat(1, "12345"), chat(2, "123456")], target: PASSAGE, limits: LIMITS });
+    assert.deepEqual(shared.drafts, [chat(1, "12345")]);
+    assert.deepEqual(shared.target, PASSAGE);
+  });
 });

@@ -375,13 +375,16 @@ _GUIDE_EDIT = "Press Comment and select text to comment, or press Edit to change
 _WRITE_LABEL = '<span class="av-capability" title="This page\'s URL can write this file">write</span>'
 
 
-def _client(signed_id: str) -> str:
+def _client(signed_id: str, note: str = "", notes: tuple[str, ...] = ()) -> str:
     """The script tag for the client. A module, so it runs once the panel is parsed and
     can read the URL it was loaded from. The tag also carries what the client must know about
     requests, which only the kinds registry defines: the caps, the panel's labels, and the
-    arguments that sum up what a request points at."""
+    arguments that sum up what a request points at. A riddle note's page is told the note it is
+    on, and the notes av keeps, so its drafts are keyed by note and the keys of notes that are
+    gone can be pruned."""
     src = f"/p/{urllib.parse.quote(signed_id, safe='')}/client/shell.js"
-    data = escape(json.dumps({"limits": kinds.LIMITS, "labels": kinds.LABELS, "summaries": kinds.SUMMARIES}))
+    limits = kinds.LIMITS | ({"note": note} if note else {}) | ({"notes": list(notes)} if notes else {})
+    data = escape(json.dumps({"limits": limits, "labels": kinds.LABELS, "summaries": kinds.SUMMARIES}))
     return f'<script type="module" src="{src}" data-av-kinds="{data}"></script>'
 
 
@@ -448,6 +451,8 @@ class ShellOpts:
     app: bool = False  # framed_page: the frame holds an app
     client: dict | None = None  # doc_page: a riddle note's built-client entry
     riddle_note: bool = False  # doc_page: the doc is a riddle note, with the layout's frame
+    note: str = ""  # doc_page: a riddle note's identity, which its drafts are keyed by
+    notes: tuple[str, ...] = ()  # doc_page: the note identities av keeps, for the draft-key prune
 
 
 def _shell(title: str, subject_html: str, signed_id: str, opts: ShellOpts) -> str:
@@ -482,7 +487,7 @@ def _shell(title: str, subject_html: str, signed_id: str, opts: ShellOpts) -> st
 {tags}<body class="{body}">
 {bar}{subject_html}
 {panel}{page_header.HELP_HTML}
-{_client(signed_id)}
+{_client(signed_id, opts.note, opts.notes)}
 """
 
 
@@ -518,7 +523,7 @@ def doc_page(title: str, body_html: str, signed_id: str, opts: ShellOpts) -> str
         title, frame, signed_id,
         ShellOpts(
             chat=opts.chat, theme=opts.theme, riddle=_built(signed_id, opts.client) if opts.client else "",
-            kind="Riddle", tools='<div id="rd-setup" aria-label="Setup"></div>',
+            kind="Riddle", tools='<div id="rd-setup" aria-label="Setup"></div>', note=opts.note, notes=opts.notes,
         ),
     )
 
