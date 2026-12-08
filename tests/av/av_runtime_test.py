@@ -14,7 +14,7 @@ import runtime
 pytestmark = pytest.mark.pure
 
 PINS = Path(__file__).resolve().parents[2] / "av" / "acp"
-ADAPTERS = {"@agentclientprotocol/claude-agent-acp", "@agentclientprotocol/codex-acp"}
+ADAPTERS = {"@agentclientprotocol/codex-acp"}
 LOCKED = re.search(r'name = "cryptography"\nversion = "([^"]+)"', (PINS.parents[1] / "uv.lock").read_text())[1]  # type: ignore[index]
 
 
@@ -86,10 +86,10 @@ def uv(tmp_path, monkeypatch):
 @pytest.mark.slow  # walks both package trees twice (8.6 s); the full suite and test-impact keep it
 def test_the_adapters_are_checked_and_installed_at_their_pins(npm, uv, tmp_path, capsys):
     assert runtime.main(["--check"]) == 1
-    assert [line.split()[:2] for line in capsys.readouterr().out.splitlines()][:2] == [["MISSING", name] for name in sorted(ADAPTERS)]
+    assert [line.split()[:2] for line in capsys.readouterr().out.splitlines()][:len(ADAPTERS)] == [["MISSING", name] for name in sorted(ADAPTERS)]
 
     assert runtime.main(["--install"]) == 0
-    assert [line.split()[0] for line in capsys.readouterr().out.splitlines()] == ["ok", "ok", "ok", "ok"]
+    assert [line.split()[0] for line in capsys.readouterr().out.splitlines()] == ["ok"] * (len(ADAPTERS) + 2)
     # The adapters first, then the board client's packages the same way.
     [(args, cwd), web] = npm
     assert args[0] == "ci" and "--ignore-scripts" in args and cwd == tmp_path / "acp"
@@ -104,15 +104,16 @@ def test_the_adapters_are_checked_and_installed_at_their_pins(npm, uv, tmp_path,
 
 def test_the_server_venv_is_checked_and_installed_with_uv(npm, uv, tmp_path, capsys):
     assert runtime.main(["--check"]) == 1
-    adapters, venv = (lines := capsys.readouterr().out.splitlines())[:2], lines[2]
+    lines = capsys.readouterr().out.splitlines()
+    adapters, venv = lines[:len(ADAPTERS)], lines[len(ADAPTERS)]
     assert venv == f"MISSING av server venv {tmp_path / 'venv'}: run dt up av-runtime"
     # With none, the server runs on whichever interpreter started it.
     assert runtime.interpreter() == sys.executable
 
     assert runtime.main(["--install"]) == 0
     out = capsys.readouterr().out.splitlines()
-    assert out[:2] == [line.replace("MISSING", "ok").split(":")[0] for line in adapters]
-    assert out[2] == f"ok av server venv {tmp_path / 'venv'} (cryptography {LOCKED})"
+    assert out[:len(ADAPTERS)] == [line.replace("MISSING", "ok").split(":")[0] for line in adapters]
+    assert out[len(ADAPTERS)] == f"ok av server venv {tmp_path / 'venv'} (cryptography {LOCKED})"
     # One sync of the `av` group alone, into that venv, at the lock's pins, on the tooling Python.
     [(args, env)] = uv
     assert env["UV_PROJECT_ENVIRONMENT"] == str(tmp_path / "venv")

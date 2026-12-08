@@ -55,6 +55,11 @@ def test_codex_trust_is_offered_only_for_an_untrusted_repository_and_nothing_is_
 
 
 
+def test_start_offers_only_codex_opencode_freebuff():
+    # Start and New task both list acp's table, so its rows are the offers.
+    assert list(acp.HARNESSES) == ["codex", "opencode", "freebuff-terminal"]
+
+
 def test_available_says_why_a_harness_cannot_start(monkeypatch, tmp_path):
     monkeypatch.setattr(acp.harnesses, "_find", lambda name: None)
     for row in acp.HARNESSES.values():
@@ -65,25 +70,20 @@ def test_available_says_why_a_harness_cannot_start(monkeypatch, tmp_path):
     assert acp.HARNESSES["codex"].available() == "the codex-acp adapter is not installed: run dt up av-runtime"
 
     (tmp_path / "runtime" / "node_modules" / ".bin").mkdir(parents=True)
-    (tmp_path / "runtime" / "node_modules" / ".bin" / "claude-agent-acp").touch()
+    (tmp_path / "runtime" / "node_modules" / ".bin" / "codex-acp").touch()
     monkeypatch.setattr(acp.harnesses, "_NODE", None)
     monkeypatch.setattr(acp.harnesses.shutil, "which", lambda name: "/usr/bin/node" if name == "node" else None)
     monkeypatch.setattr(acp.harnesses, "_ask", lambda argv: "v20.11.0" if argv[-1] == "--version" else None)
-    assert acp.HARNESSES["g-claude"].available() == "the adapters need node 22 or later; found node 20"
+    assert acp.HARNESSES["codex"].available() == "the adapters need node 22 or later; found node 20"
     # Installed, but the merge gate not yet shown in its ACP sessions: not offered until it is.
     unproven = acp.Harness("omp", "omp", ("acp",))
     assert unproven.missing() == "" and unproven.available() == acp.UNPROVEN.format("omp")
     assert dataclasses.replace(unproven, gate=True).available() == ""
-    # A launcher row starts only through the launcher the user's zsh defines: node and the adapter
-    # pass here, so the launcher is what decides.
-    monkeypatch.setattr(acp.harnesses, "_NODE", None)
-    monkeypatch.setattr(acp.harnesses.shutil, "which", lambda name: "/usr/bin/node" if name == "node" else None)
-    monkeypatch.setattr(acp.harnesses, "_DEFINED", {})
-    monkeypatch.setattr(acp.harnesses, "_ask", lambda argv: "v22.1.0" if argv[-1] == "--version" else "g-claude: none")
-    assert acp.HARNESSES["g-claude"].missing() == "g-claude is not defined in your zsh"
-    monkeypatch.setattr(acp.harnesses, "_DEFINED", {})
-    monkeypatch.setattr(acp.harnesses, "_ask", lambda argv: "v22.1.0" if argv[-1] == "--version" else "g-claude: function")
-    assert acp.HARNESSES["g-claude"].missing() == ""
+    # A terminal row is offered but never started: it says to take the task in a terminal.
+    terminal = acp.HARNESSES["freebuff-terminal"]
+    assert terminal.available() == acp.harnesses.TERMINAL
+    with pytest.raises(OSError):
+        terminal.launch()
     # The plain opencode row starts `opencode acp` with no launcher: installed means startable.
     assert acp.HARNESSES["opencode"].missing() == ""
     assert acp.HARNESSES["opencode"].available() == ""

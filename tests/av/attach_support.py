@@ -73,8 +73,8 @@ HOSTILE = (
     ("a line separator in the cwd", changed(SESSION_LINK, "cwd", "/tmp/wt%E2%80%A8it"), "cwd"),
     ("a cwd that is not UTF-8", changed(SESSION_LINK, "cwd", "/tmp/%FF"), "cwd"),
     ("an unknown harness", changed(SESSION_LINK, "harness", "sh"), "harness"),
-    # devin has an ACP row and no resume command on this base; name another such row if it gains one.
-    ("a harness with no resume command", changed(SESSION_LINK, "harness", "devin"), "harness"),
+    # freebuff-terminal is the one row with no resume command; name another such row if it gains one.
+    ("a harness with no resume command", changed(SESSION_LINK, "harness", "freebuff-terminal"), "harness"),
     ("a hosted harness with a session", changed(SESSION_LINK, "harness", "freebuff"), "harness"),
     ("a space in the session", changed(SESSION_LINK, "session", "0199%20--yolo"), "session"),
     ("a quote in the session", changed(SESSION_LINK, "session", "0199%27"), "session"),

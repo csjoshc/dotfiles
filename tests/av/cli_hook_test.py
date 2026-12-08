@@ -24,8 +24,7 @@ def posted(monkeypatch):
 
     monkeypatch.setattr(av, "ensure", lambda: None)
     monkeypatch.setattr(av, "api_post", api_post)
-    monkeypatch.setattr(av, "harness_process", lambda: ("devin", 4242))
-    monkeypatch.delenv("DEVIN_PROJECT_DIR", raising=False)
+    monkeypatch.setattr(av, "harness_process", lambda: ("omp", 4242))
     return calls
 
 
@@ -34,16 +33,6 @@ def run_hook(monkeypatch, capsys, harness, payload):
     av.cmd_hook(Namespace(harness=harness))
     out = capsys.readouterr().out
     return json.loads(out) if out else None
-
-
-def test_devin_stop_hook_keeps_the_turn_going_with_the_requests(posted, monkeypatch, capsys):
-    monkeypatch.setenv("DEVIN_PROJECT_DIR", "/repo")
-    out = run_hook(monkeypatch, capsys, "devin", {"hook_event_name": "Stop", "session_id": "dv"})
-    assert out == {"decision": "block", "reason": "Doc requests ..."}
-    # Devin's payload has no cwd or pid: the project dir and the devin process stand in.
-    assert posted[0]["harness"] == "devin"
-    assert posted[0]["cwd"] == "/repo"
-    assert posted[0]["pid"] == 4242
 
 
 def test_freebuff_template_reads_its_requests_as_plain_text(posted, monkeypatch, capsys):
@@ -56,7 +45,7 @@ def test_freebuff_template_reads_its_requests_as_plain_text(posted, monkeypatch,
     assert (posted[0]["harness"], posted[0]["session_id"], posted[0]["pid"]) == ("freebuff", "freebuff-777", 777)
 
 
-@pytest.mark.parametrize("above", [None, ("devin", 4242)], ids=["a plain shell", "another harness"])
+@pytest.mark.parametrize("above", [None, ("omp", 4242)], ids=["a plain shell", "another harness"])
 def test_freebuff_check_outside_freebuff_names_no_session_and_says_so(posted, monkeypatch, capsys, above):
     monkeypatch.setattr(av, "harness_process", lambda: above)
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"hook_event_name": "UserPromptSubmit"})))
@@ -173,14 +162,6 @@ def test_prompt_hook_adds_the_requests_as_context(posted, monkeypatch, capsys):
     }
 
 
-def test_claude_hook_imported_by_devin_stays_silent(posted, monkeypatch, capsys):
-    """Devin can load ~/.claude/settings.json hooks; its own entry is the one that reports."""
-    monkeypatch.setenv("DEVIN_PROJECT_DIR", "/repo")
-    out = run_hook(monkeypatch, capsys, "claude", {"hook_event_name": "UserPromptSubmit", "session_id": "dv"})
-    assert out is None
-    assert posted == []
-
-
 def test_claude_hook_names_its_launchers_config_dir(posted, monkeypatch, capsys):
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/profiles/gateway")
     run_hook(monkeypatch, capsys, "claude", {"hook_event_name": "Stop", "session_id": "c1"})
@@ -249,9 +230,9 @@ def test_codex_spawn_names_its_launchers_home_and_no_claude_profile(monkeypatch)
     assert av.session_env()["config_dir"] == "/profiles/work"
 
 
-def test_devin_spawn_is_tied_to_its_harness_process(monkeypatch):
-    """Devin exports no session id to the commands it runs; the devin process above them stands in."""
+def test_omp_spawn_is_tied_to_its_harness_process(monkeypatch):
+    """omp exports no session id to the commands it runs; the omp process above them stands in."""
     for var in ("CLAUDE_CODE_SESSION_ID", "OPENCODE_SESSION_ID", "REX_BLOCK", "CLAUDE_PID"):
         monkeypatch.delenv(var, raising=False)
-    monkeypatch.setattr(av, "harness_process", lambda: ("devin", 4242))
-    assert av.session_env() == {"harness": "devin", "session_id": None, "rex_block": None, "pid": 4242}
+    monkeypatch.setattr(av, "harness_process", lambda: ("omp", 4242))
+    assert av.session_env() == {"harness": "omp", "session_id": None, "rex_block": None, "pid": 4242}

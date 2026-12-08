@@ -1,12 +1,13 @@
-"""The harnesses with an ACP server, as the board offers them: `Harness`, the table with a row for each,
-and what a row asks of this machine before it can start: its CLI (`_find`), the adapter av/runtime.py
-installs (`_adapter`), a node new enough to run it (`_node`), the user's launcher (`_defines`), and the
-folder Codex must trust first (`trust_root`, `_codex_offer`), read from its config and never written.
+"""The harnesses the board offers: `Harness`, the table with a row for each, and what a row asks of this
+machine before it can start: its CLI (`_find`), the adapter av/runtime.py installs (`_adapter`), a node
+new enough to run it (`_node`), and the folder Codex must trust first (`trust_root`, `_codex_offer`),
+read from its config and never written. Freebuff has no ACP server: its row is terminal-started, so the
+board offers it and says to take the task with `av tb take` instead of starting a server for it.
 
-The probes read `_find`, `_ask`, `_NODE` and `_DEFINED` by bare name, so their one binding is this
-module's: a test replaces them here, as it does `shutil.which` and `runtime.home`. The table itself is
-never read here past its definition. The package imports it by name, and that binding is the one the
-supervisor, act, board and the tests read and replace. It imports no acp module.
+The probes read `_find`, `_ask` and `_NODE` by bare name, so their one binding is this module's: a test
+replaces them here, as it does `shutil.which` and `runtime.home`. The table itself is never read here
+past its definition. The package imports it by name, and that binding is the one the supervisor, act,
+board and the tests read and replace. It imports no acp module.
 """
 
 from __future__ import annotations
@@ -25,8 +26,10 @@ import runtime
 from avlib import core
 
 NODE_MAJOR = 22  # the oldest node the adapters run on
-NODE_CACHE = 60.0  # seconds a node or a launcher found is kept: the board asks on every refresh
+NODE_CACHE = 60.0  # seconds a node found is kept: the board asks on every refresh
 UNPROVEN = "the merge gate is not yet shown to hold in {} sessions over ACP: run tests/live.sh tests/av/live"
+# What a terminal-started row says in place of a start: freebuff takes the task itself, in its terminal.
+TERMINAL = "terminal-started: take the task in a terminal with av tb take"
 # The markers of an agent session the server may itself have been started from, past core.SESSION_ENV.
 SESSION_MARKERS = ("CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED")
 # Where an installed CLI is when the server's PATH (launchd's) does not have it.
@@ -35,19 +38,16 @@ PLACES = (Path("/opt/homebrew/bin"), Path("/usr/local/bin"))
 
 @dataclass(frozen=True)
 class Harness:
-    """A harness with an ACP server, as the board offers it. A native one runs `binary args`; an adapter row
-    runs the av runtime's `adapter` under node, with `binary_env` naming the installed `binary` for it to
-    drive. `binary` is the harness (harness.NAMES) whatever the row's name."""
+    """A harness the board offers. A native one runs `binary args`; an adapter row runs the av runtime's
+    `adapter` under node, with `binary_env` naming the installed `binary` for it to drive. `binary` is the
+    harness (harness.NAMES) whatever the row's name. A terminal row has no ACP server: it is offered and
+    taken in its own terminal, never started by the board."""
 
     name: str
     binary: str
     args: tuple[str, ...] = ()
     adapter: str = ""
     binary_env: str = ""
-    # A shell function of the user's that starts `binary` with its own account and config dir, such as a
-    # work pack's g-claude (PARITY.md, Rex). The ACP server starts inside it, so a board-started session
-    # has that login and that config dir's hooks; the row cannot start where the user's zsh lacks it.
-    launcher: str = ""
     # The session mode (ACP `session/set_mode`) a session is put in once it opens, when the agent offers
     # it: the harness's bypass of its own permission prompts. "" leaves the agent's own mode.
     mode: str = ""
@@ -65,9 +65,14 @@ class Harness:
     # session of this harness, as in its TUI. Until it has, the board does not offer it: it must not be a
     # way around the gate.
     gate: bool = False
+    # Whether the harness starts in its own terminal instead of as an ACP server. The board lists it and
+    # never starts it; `available` says how to take the task there.
+    terminal: bool = False
 
     def available(self) -> str:
         """"" when the board may start this harness here, else why not."""
+        if self.terminal:
+            return self.missing() or TERMINAL
         return self.missing() or ("" if self.gate else UNPROVEN.format(self.name))
 
     def missing(self) -> str:
@@ -78,10 +83,6 @@ class Harness:
             return f"the {self.adapter} adapter is not installed: run dt up av-runtime"
         if self.adapter and _node()[1]:
             return _node()[1]
-        if self.launcher and not _find("zsh"):
-            return "zsh is not installed"
-        if self.launcher and not _defines(self.launcher):
-            return f"{self.launcher} is not defined in your zsh"
         return ""
 
     def launch(self) -> tuple[list[str], dict[str, str]]:
@@ -89,6 +90,9 @@ class Harness:
         missing = self.missing()
         if missing:
             raise OSError(missing)
+        if self.terminal:
+            # Nothing speaks ACP here: a start would run the TUI as a server and hang.
+            raise OSError(TERMINAL)
         binary, env = str(_find(self.binary)), _env()
         argv = [binary, *self.args]
         if self.adapter:
@@ -96,14 +100,6 @@ class Harness:
             argv = [node, str(_adapter(self.adapter))]
             env[self.binary_env] = binary
             env["PATH"] = os.pathsep.join([str(Path(node).parent), env.get("PATH", "")])
-        if self.launcher:
-            # The launcher runs `binary` by name, its own flags after it, and inside it that name is this
-            # function: the ACP server starts with the environment the launcher made, its flags dropped
-            # (a TUI's --standalone and --auto are its own; `opencode acp` runs a private server
-            # anyway). Nothing of av's own environment is passed on; the launcher keeps only what it keeps.
-            named = f"{self.binary_env}=$av[1] " if self.adapter else ""
-            script = f'av=("$@"); {self.binary}() {{ {named}exec "${{(@)av[2,-1]}}" }}; {self.launcher}'
-            return [str(_find("zsh")), "-ic", script, "zsh", binary, *argv], env
         return argv, env
 
     def trust_offer(self, worktree: Path) -> dict[str, str] | None:
@@ -126,22 +122,15 @@ def _opencode_models() -> list[str]:
 HARNESSES = {
     row.name: row
     for row in (
-        # Resume: the ACP session id is Codex's thread id (codex-acp 2.6.0), a Claude Code session id
-        # (claude-agent-acp 0.106.0), and an opencode session id (`opencode acp`, shown live in
-        # 2026-12: session/new, session list, and `run --session` continuing it), so their TUIs take
-        # it; g-claude's must start in its launcher, whose config dir holds the session. omp and devin
-        # take an id, but whether their ACP ids are those ids is not shown yet, so they have none.
+        # Resume: the ACP session id is Codex's thread id (codex-acp 2.6.0) and an opencode session id
+        # (`opencode acp`, shown live in 2026-12: session/new, session list, and `run --session`
+        # continuing it), so their TUIs take it.
         # Modes, from each agent's session/new answer: codex-acp's full access is approval "never" with
         # no sandbox; opencode's ACP server offers no bypass mode (--auto is its TUI's).
-        # Gate shown in these modes (tests/live.sh logs): codex and devin (live-20261118-202614), g-claude
-        # (live-20261118-213025), opencode and g-omp (live-20261118-214442; omp offers only "default").
+        # Gate shown in these modes (tests/live.sh logs): codex (live-20261118-202614), opencode
+        # (live-20261118-214442).
         Harness("codex", "codex", adapter="codex-acp", binary_env="CODEX_PATH", trusts=True, mode="agent-full-access", gate=True,
                 resume=("codex", "resume", "{session}", "{prompt}")),
-        # `--process-model in-process` keeps the agent in the process av owns, so Stop ends it; the
-        # default daemon would outlive it. Never `--cloud`: a cloud box cannot see the worktree.
-        Harness("devin", "devin", ("acp", "--process-model", "in-process"), mode="bypass", gate=True),
-        Harness("g-claude", "claude", adapter="claude-agent-acp", binary_env="CLAUDE_CODE_EXECUTABLE", launcher="g-claude",
-                mode="bypassPermissions", gate=True, resume=("zsh", "-ic", 'g-claude --resume "$1"', "zsh", "{session}")),
         # opencode's ACP server picks its first configured model, not the one the TUI last used, so a
         # session takes that model from opencode's own state (_opencode_models). No model id is named
         # here: it is the user's setup, not the repo's. The TUI continues an ACP session by its id
@@ -149,7 +138,8 @@ HARNESSES = {
         # pastes the plain continue command and the turn is picked up by hand.
         Harness("opencode", "opencode", ("acp",), models=_opencode_models, gate=True,
                 resume=("opencode", "--session", "{session}")),
-        Harness("g-omp", "omp", ("acp",), launcher="g-omp", gate=True),
+        # Freebuff has no ACP server: it runs in its own terminal and takes the task with `av tb take`.
+        Harness("freebuff-terminal", "freebuff", terminal=True),
     )
 }
 
@@ -176,18 +166,6 @@ def _ask(argv: list[str]) -> str | None:
     except (OSError, subprocess.TimeoutExpired):
         return None
     return done.stdout.strip() if done.returncode == 0 else None
-
-
-_DEFINED: dict[str, tuple[float, bool]] = {}
-
-
-def _defines(launcher: str) -> bool:
-    """Whether the user's interactive zsh defines the function `launcher`."""
-    if launcher in _DEFINED and time.monotonic() - _DEFINED[launcher][0] < NODE_CACHE:
-        return _DEFINED[launcher][1]
-    said = _ask([str(_find("zsh")), "-ic", f"whence -w {launcher}"]) or ""
-    _DEFINED[launcher] = (time.monotonic(), said.splitlines()[-1:] == [f"{launcher}: function"])
-    return _DEFINED[launcher][1]
 
 
 def _major(node: str) -> int:

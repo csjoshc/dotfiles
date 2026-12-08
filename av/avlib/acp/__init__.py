@@ -18,8 +18,7 @@ server (`host`), and from the server's API in any other process, such as a board
 
 One table, `HARNESSES` (harnesses.py), has a row per harness with an ACP server: how it starts, what it needs, and
 the trust it asks first (only Codex's, read from its config and never written: codex-acp trusts each
-session's folder in memory). Codex and Claude Code run through the adapters av/runtime.py installs. A
-`g-` row starts its harness inside the user's launcher of that name (a work pack's gateway account).
+session's folder in memory). Codex runs through the adapter av/runtime.py installs.
 Each session opens in its harness's most permissive mode where the agent offers one, as the user runs
 agents in their TUIs, relying on the repo's guards and hooks.
 A row is offered only once the live smoke (tests/av/live) has shown the user's merge gate refusing a

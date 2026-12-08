@@ -208,7 +208,7 @@ def test_replayed_history_is_not_activity(scripted, task):
 
     scripted(resume=False, answers={"session/load": replayed})
 
-    got = acp.resume(acp.AgentSpec(task["project"], task["bead"], task["worktree"], "devin"), "sess-1")
+    got = acp.resume(acp.AgentSpec(task["project"], task["bead"], task["worktree"], "opencode"), "sess-1")
     assert got == ("sess-1", "load")
     assert activity(task) == []
     assert acp.last_message(task["project"], task["bead"]) == ""

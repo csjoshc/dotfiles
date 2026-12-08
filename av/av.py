@@ -176,8 +176,8 @@ def _pid() -> int | None:
 
 def session_env() -> dict:
     """The agent session this command runs in. Claude, Codex and opencode export a session id to
-    the commands they spawn; Devin, Freebuff and omp export none, so the harness process above this
-    one stands in: its hook, template or extension reported that pid with the session."""
+    the commands they spawn; Freebuff and omp export none, so the harness process above this one
+    stands in: its template or extension reported that pid with the session."""
     found = {"harness": None, "session_id": None, "rex_block": rex.block(), "pid": _pid()}
     if os.environ.get("CLAUDE_CONFIG_DIR"):
         # A launcher's profile: the server has no other way to learn where this session's inbox is.
@@ -200,10 +200,10 @@ def session_env() -> dict:
 
 
 def harness_process() -> tuple[str, int] | None:
-    """The Devin, Freebuff or omp process this command belongs to, as (harness, pid). Devin's and omp's
-    is the nearest one above it. Freebuff's is the outermost before a different harness: every command it runs is a freebuff
-    process of its own, and only the process the session started lasts from turn to turn, so the
-    nearest one would name a different session at every call."""
+    """The Freebuff or omp process this command belongs to, as (harness, pid). omp's is the nearest one
+    above it. Freebuff's is the outermost before a different harness: every command it runs is a
+    freebuff process of its own, and only the process the session started lasts from turn to turn, so
+    the nearest one would name a different session at every call."""
     try:
         ps = subprocess.run(["ps", "-Ao", "pid=,ppid=,comm="], capture_output=True, text=True, errors="replace", timeout=5)
     except (OSError, subprocess.TimeoutExpired):
@@ -219,7 +219,7 @@ def harness_process() -> tuple[str, int] | None:
     outermost = None
     while pid in table:
         above, name = table[pid]
-        if name in ("devin", "omp"):
+        if name == "omp":
             return outermost or (name, pid)
         if name == "freebuff":
             outermost = ("freebuff", pid)
@@ -698,13 +698,9 @@ def cmd_hook(args: argparse.Namespace) -> None:
         payload = json.load(sys.stdin)
     except ValueError:
         return
-    devin = bool(os.environ.get("DEVIN_PROJECT_DIR"))
-    # Devin can load Claude's hooks from ~/.claude/settings.json; its own entry reports it.
-    if devin and args.harness == "claude":
-        return
     event = payload.get("hook_event_name", "")
     freebuff = args.harness == "freebuff"
-    process = harness_process() if devin or freebuff else None
+    process = harness_process() if freebuff else None
     if freebuff and (process is None or process[0] != "freebuff"):
         # Its root template runs this. With no freebuff process above it there is no session to name, so
         # say so: a held request must not look like a turn with nothing to do.
@@ -719,8 +715,7 @@ def cmd_hook(args: argparse.Namespace) -> None:
                 "harness": args.harness,
                 # Freebuff has no session id to give: one process is one session (harness.session_id).
                 "session_id": harness.session_id(args.harness, process and process[1], payload.get("session_id")),
-                # Devin's payload names neither: its project dir and process stand in.
-                "cwd": payload.get("cwd") or os.environ.get("DEVIN_PROJECT_DIR"),
+                "cwd": payload.get("cwd"),
                 "pid": payload.get("pid") or _pid() or (process and process[1]),
                 "rex_block": rex.block(),
                 "socket": payload.get("socket"),
