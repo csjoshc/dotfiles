@@ -245,7 +245,7 @@ def _css() -> str:
 /* What the panel says before anything is in it: how to begin. */
 #av-guide {{ margin: 0; color: var(--ink2); font-size: max(12px, calc(13px * var(--quiet-scale)));
   font-weight: var(--quiet-weight); padding: 12px 12px 0; }}
-#av-guide:has(+ #av-entries:not(:empty)), #av-panel:has(#av-drafts:not([hidden])) #av-guide,
+#av-guide:has(~ #av-entries:not(:empty)), #av-panel:has(#av-drafts:not([hidden])) #av-guide,
 #av-unavailable:not([hidden]) + #av-guide {{ display: none; }}
 /* One shape for every button with words that is not the shared one yet (.av-button, which Send is):
    outlined, and filled for the one that sends or adds. */
@@ -260,6 +260,9 @@ def _css() -> str:
 :is(#av-comment, #av-drafts) button:hover:not(:disabled), #av-pick:hover {{ filter: brightness(.94); }}
 :is(#av-panel, #av-comment) button:not(.av-button):disabled {{ opacity: .6; cursor: default; }}
 #av-unavailable {{ margin: 0; padding: 8px 12px; font-size: max(12px, calc(12px * var(--quiet-scale))); color: var(--ink2);
+  font-weight: var(--quiet-weight); border-bottom: 1px solid var(--s0); }}
+/* What waits for a pull harness's next turn: the hook taking a request is not the agent reading it. */
+#av-held {{ margin: 0; padding: 8px 12px; font-size: max(12px, calc(12px * var(--quiet-scale))); color: var(--ink2);
   font-weight: var(--quiet-weight); border-bottom: 1px solid var(--s0); }}
 #av-entries {{ flex: 1; overflow-y: auto; padding: 12px; }}
 .av-e {{ font-size: 13px; overflow-wrap: anywhere; }}
@@ -338,6 +341,7 @@ _PANEL_HTML = """
   </div>
   <p id="av-unavailable" role="status" hidden>Comments are unavailable on this page.</p>
   <p id="av-guide">{guide}</p>
+  <p id="av-held" role="status" hidden>Held until the agent's next turn: it takes what you send when its turn starts.</p>
   <div id="av-entries"></div>
   <section id="av-drafts" hidden>
     <h2>Drafted comments</h2>

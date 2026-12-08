@@ -370,6 +370,38 @@ def test_a_failing_board_round_is_logged_and_the_loop_goes_on(monkeypatch, capsy
     assert "gone mid-round" in capsys.readouterr().out
 
 
+def test_a_waiting_thought_whose_thread_ended_is_reconciled_on_boot(tmp_path, monkeypatch):
+    # A server that died left a request `working` and a thought waiting on it: boot interrupts the
+    # request and clears the wait, so the thought is not stranded until someone answers it.
+    from avlib.riddle import store
+
+    note = tmp_path / "plan.md"
+    note.write_bytes(b"---\nriddle:\n---\n\nOne entry serves every user.\n")
+    registry.save_page("p", str(note))
+    thread = threads.Thread(str(note))
+    request = thread.add_request("chat", "Why one entry?", rid="r1")
+    thread.mark_delivered([request.id])
+    thread.phase([request.id], "start")
+    store.write(note, lambda held: {"version": 1, "thoughts": [
+        {"id": 1, "quote": None, "lines": "", "state": "open",
+         "messages": [{"by": "you", "text": "Why one entry?", "request": "r1", "call": "chat", "waiting": True}]},
+    ]})
+
+    retired = threading.Event()
+    retired.set()  # serve() answers and returns
+    monkeypatch.setattr(server, "_RETIRED", retired)
+    monkeypatch.setattr(server, "listen", lambda inherited=(): [])
+    for quiet in ("watch_loop", "board_loop", "reattach_agents"):
+        monkeypatch.setattr(server, quiet, lambda *args: None)
+    monkeypatch.setattr(server, "sweep_stale", lambda now: {})
+    monkeypatch.setattr(acp, "_HOST", acp._HOST)
+    server.serve()
+
+    assert threads.Thread(str(note)).requests["r1"].status == "interrupted"
+    [message] = store.read(note)[0]["thoughts"][0]["messages"]
+    assert "waiting" not in message
+
+
 # --- one owner: the server lock, the status fields, and who restarts -------------------
 
 

@@ -208,6 +208,15 @@ def measure(files: Iterable[str], parsed: Parsed) -> dict[str, Closure]:
     return found
 
 
+def widest(*counted: Mapping[str, Closure]) -> dict[str, Closure]:
+    """The union of each tree's closures across baselines: a merge may reach what either side reached."""
+    found: dict[str, set[str]] = {}
+    for base in counted:
+        for name, reached in base.items():
+            found.setdefault(name, set()).update(reached)
+    return {name: frozenset(reached) for name, reached in found.items()}
+
+
 def findings(now: Mapping[str, Closure], base: Mapping[str, Closure], only: set[str] | None = None) -> list[str]:
     """Why a closure grew, one line per tree; empty when each is at or below the base. Growth is a
     larger count, not a different set: a rename keeps the count and is not growth. `only` limits the
@@ -275,18 +284,26 @@ def check(root: Path, base_ref: str, staged: bool = False) -> int:
     now_repo, base_repo = coupling.checkout(root), coupling.checkout(root, base_commit)
     now_texts = texts_at(root, now_repo, staged=staged)
     base_side = base_texts(root, base_repo, base_commit, now_texts, staged=staged)
+    # A merge may reach what either parent reached, so it is judged against both: what it reaches
+    # beyond their union is growth it introduced. HEAD alone would count the merged branch's work.
+    other_commit = ((coupling.git(root, "rev-parse", "-q", "--verify", "MERGE_HEAD") or "").strip()
+                    if staged else "")
+    other_repo = coupling.checkout(root, other_commit) if other_commit else None
+    other_texts = base_texts(root, other_repo, other_commit, now_texts, staged=True) if other_repo else {}
     path = cache_file(root)
     cached = read_cache(path)
-    raw = prefetch([*now_texts.values(), *base_side.values()], cached)
+    raw = prefetch([*now_texts.values(), *base_side.values(), *other_texts.values()], cached)
     now = measure(now_repo.files, Parsed(now_texts, now_repo, raw))
     base = measure(base_repo.files, Parsed(base_side, base_repo, raw))
+    if other_repo:
+        base = widest(base, measure(other_repo.files, Parsed(other_texts, other_repo, raw)))
     write_cache(path, cached)
     only = None
     if staged:
         changed = (coupling.git(root, "diff", "--cached", "--no-renames", "--name-only", "-z") or "").split("\0")
         only = moved(now, base, [name for name in changed if name], now_repo.files, base_repo.files)
     problems = findings(now, base, only)
-    where = f"{base_ref} ({base_commit[:8]})"
+    where = f"{base_ref} ({base_commit[:8]})" + (f" and its other parent ({other_commit[:8]})" if other_repo else "")
     for name in sorted(now):
         if name != ALL and name not in base and (only is None or name in only):
             print(f"import closure: {name}/ is new since {where}; no baseline to grow from")
