@@ -37,6 +37,9 @@ from board_ui_support import (
     refresh_repo as _refresh,
 )
 from board_ui_support import (
+    register_owner as _owner,
+)
+from board_ui_support import (
     store_task as _task,
 )
 from board_ui_support import (
@@ -111,6 +114,7 @@ CLIPBOARD = "window.avCopied = null; Object.defineProperty(navigator.clipboard, 
 
 
 def test_start_takes_one_press(board_at, seeded, posts):
+    _owner()
     seed = seeded()
     bead, repo = seed.task("ready"), seed.repos[0]
     page, view, drawer = _open(board_at, bead)
@@ -146,6 +150,7 @@ def test_start_takes_one_press(board_at, seeded, posts):
 
 
 def test_trust_and_start_takes_one_press(board_at, seeded, posts):
+    _owner()
     seed = seeded()
     bead, repo = seed.task("ready"), seed.repos[0]
     seed.host.rows["codex"].offer = {"folder": str(repo.project)}
@@ -171,6 +176,7 @@ def test_start_says_when_it_trusts_a_folder(board_at, seeded, posts):
     """Before any press the button reads the words the board gives the verb its press will post:
     Trust and start, its tip naming the folder, for an agent that asks to trust the folder first,
     and Start for one that does not."""
+    _owner()
     seed = seeded()
     repo = seed.repos[0]
     folder = str(repo.project)
@@ -215,7 +221,9 @@ def test_start_says_when_it_trusts_a_folder(board_at, seeded, posts):
 def test_start_names_the_verb_its_press_posts(board_at, seeded, posts):
     """The button's words come from the plan itself: on a board where no task offers Trust and
     start, picking an agent that asks to trust a folder still names the verb the press will post."""
-    page, seed = board_at(repos=1, tasks=1)
+    seed = seeded(repos=1, tasks=1)
+    _owner()
+    page, seed = board_at()
     folder = str(seed.repos[0].project)
     seed.host.rows["devin"].offer = {"folder": folder}
     _refresh(seed.repos[0])
@@ -264,6 +272,7 @@ def test_the_cards_start_names_the_verb_its_press_posts(board_at, posts):
 
 
 def test_a_refused_press_says_why(board_at, seeded):
+    _owner()
     seed = seeded()
     page, view, start = _stale_start(seed, board_at)
 
@@ -316,6 +325,7 @@ def test_an_unreachable_server_says_so(board_at, seeded, listeners):
 
 
 def test_a_toast_stays_until_dismissed(board_at, seeded, posts):
+    _owner()
     seed = seeded()
     page, _, start = _stale_start(seed, board_at)
 
@@ -476,6 +486,7 @@ def test_actions_explain_themselves_only_in_tooltips(board_at, seeded, posts):
 
 
 def test_an_agent_that_is_not_installed_is_disabled(board_at, seeded):
+    _owner()
     seed = seeded()
     seed.host.rows["devin"].why = "devin is not installed"
     page, _, drawer = _open(board_at, seed.task("ready"))

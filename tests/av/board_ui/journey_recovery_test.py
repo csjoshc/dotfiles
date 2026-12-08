@@ -19,6 +19,9 @@ from board_ui_support import (
     js as _js,
 )
 from board_ui_support import (
+    register_owner as _owner,
+)
+from board_ui_support import (
     task_view as _view,
 )
 from board_ui_support import text_of as _text
@@ -178,6 +181,7 @@ def test_a_restart_is_ridden_out(board_at, listeners, streams, subtests):
 
 
 def test_a_press_while_the_server_is_down_fails_out_loud(board_at, listeners, streams):
+    _owner()
     page, seed = _board(board_at)
     ready = _view(seed, "ready")
     short = ready["short"]
@@ -282,6 +286,7 @@ def test_offline_then_online(board_at):
 
 
 def test_two_tabs_stay_in_step(board_at, page, tmp_path, subtests):
+    _owner()
     # Each tab's own notification recorder, in place before its board's scripts run.
     stub = tmp_path / "notifications.js"
     stub.write_text(
