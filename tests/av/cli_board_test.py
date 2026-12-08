@@ -96,7 +96,7 @@ def test_av_task_records_carry_the_board_repo_key(surfaces, monkeypatch, capsys)
     task = json.loads(capsys.readouterr().out)["tasks"][0]
     assert task["repo"] == tmp.name and task["uid"] == f"{tmp.name}/t-1"
 
-    monkeypatch.setattr(av.board, "registered", lambda: {tmp.resolve(): "board-key"})
+    monkeypatch.setattr(av.board, "key_of", lambda project: "board-key")
     cli("task", "list", "--json")
     task = json.loads(capsys.readouterr().out)["tasks"][0]
     assert task["repo"] == "board-key" and task["uid"] == "board-key/t-1"

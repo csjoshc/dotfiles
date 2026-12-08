@@ -40,7 +40,7 @@ from avlib.board.paths import (
     task_subject,
 )
 from avlib.board.plans import plan_of
-from avlib.board.repos import hub_page, registered, write_hub
+from avlib.board.repos import hub_page, key_of, registered, write_hub
 from avlib.board.state import (
     ACTIONS,
     CANCEL_REASON,
@@ -79,6 +79,7 @@ __all__ = [
     "is_hub",
     "is_page",
     "issue_of",
+    "key_of",
     "label",
     "landed",
     "layers",
