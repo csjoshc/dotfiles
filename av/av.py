@@ -325,6 +325,15 @@ def open_surface(path: Path, args: argparse.Namespace) -> None:
     open_shell(show(path, args.agent), args)
 
 
+def tunnel_command() -> str:
+    """The exact command the browser machine runs to reach both page ports: the same two the
+    board's pages load from, and no third."""
+    forwards = " ".join(
+        f"-L 127.0.0.1:{port}:127.0.0.1:{port}" for port in (core.page_port(), core.content_port())
+    )
+    return f"ssh -N {forwards} {core.remote_host()}"
+
+
 def open_shell(shown: dict, args: argparse.Namespace, fragment: str = "") -> None:
     """Print the URL of a page the API opened, then open it in the browser. `fragment` rides at the
     end of the URL: the page's own filters are read from it."""
@@ -338,6 +347,9 @@ def open_shell(shown: dict, args: argparse.Namespace, fragment: str = "") -> Non
     if not open_url(url):
         print("av: for remote access, use an SSH tunnel on the browser machine before opening this URL",
               file=sys.stderr)
+        # Only a service on another machine knows the tunnel someone else has to run.
+        if core.remote_host():
+            print(f"av: on the browser machine: {tunnel_command()}", file=sys.stderr)
 
 
 def git_top() -> str | None:

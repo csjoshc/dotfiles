@@ -102,3 +102,24 @@ def test_a_failed_browser_opener_keeps_the_remote_hint(monkeypatch, linux, capsy
     assert out == "http://abc.localhost:7531/p/abc/\n"
     assert "SSH tunnel on the browser machine" in err
 
+
+def test_remote_prints_tunnel_command(monkeypatch, linux, capsys):
+    """A page served on another machine says the exact command that reaches both its page ports."""
+    monkeypatch.setattr(av.core, "remote_host", lambda: "josh@pi-400")
+    monkeypatch.setenv("AV_PORT", "28030")
+    av.open_shell({"url": "http://127.0.0.1:28031/p/abc"}, Namespace(chat=True))
+    err = capsys.readouterr().err
+    assert (
+        "ssh -N -L 127.0.0.1:28031:127.0.0.1:28031 -L 127.0.0.1:28032:127.0.0.1:28032 josh@pi-400"
+        in err
+    )
+
+
+def test_a_local_page_prints_no_tunnel_command(monkeypatch, linux, capsys):
+    """On the browser's own machine there is no other machine to run a tunnel on."""
+    monkeypatch.setattr(av.core, "remote_host", lambda: None)
+    av.open_shell({"url": "http://127.0.0.1:7531/p/abc"}, Namespace(chat=True))
+    err = capsys.readouterr().err
+    assert "SSH tunnel on the browser machine" in err
+    assert "ssh -N" not in err
+
