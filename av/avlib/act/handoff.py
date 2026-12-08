@@ -1,5 +1,6 @@
-"""A task's session handed to a terminal (Copy attach command): `hand_off` releases the server's agent,
-records the hand-off and answers the command `_attach` builds, which the panel puts on the clipboard.
+"""A task's session handed to a terminal (Copy attach command): `hand_off` records the hand-off, releases
+the server's agent and answers the command `_attach` builds, which the panel puts on the clipboard.
+`reclaim` forgets a hand-off that was never pasted, once it is older than `runs.HANDOFF_AGED`.
 
 It tells the take-back (takeback.py) what the released agent left running from a terminal a pasted command
 started (`pasted`): that agent led a process group and a session, each hand-off keeps which agent it released
@@ -86,10 +87,64 @@ def _recorded(project: Path, bead: str) -> None:
         print(f"av: {bead}: when it was handed off was not kept ({late.said})", flush=True)
 
 
+def _aged(issue: dict, now: datetime | None = None) -> bool:
+    """Whether a handed-off task's command has gone unpasted long enough to reclaim: `runs.HANDOFF_AGED`
+    since its hand-off was recorded. A task with no time on record counts as aged, so one from before
+    the time was kept is not left handed forever."""
+    age = runs.handoff_age(issue, now)
+    return age is None or age >= runs.HANDOFF_AGED
+
+
+def reclaim(project: Path, issue: dict, data: dict, press: Press) -> Answer:
+    """Reclaim a hand-off that was never pasted: forget its marker and its time, so the board holds
+    the task again and Copy attach command makes a fresh one. Refused while it is younger than
+    `runs.HANDOFF_AGED`, since a terminal may still be about to take the command it copied, and while
+    anything works in its worktree, which may be that terminal before a look marks it."""
+    bead = press.bead
+    if runs.marker(issue) not in (COPIED, CUT):
+        return Answer(False, f"{bead} is not waiting on a copied command: a terminal has it, or took it.")
+    if not _aged(issue):
+        return Answer(False, f"The hand-off on {bead} is not old enough to reclaim: copy its command again, or Resume it.")
+    run = runs.read(issue)
+    users = procs.users(Path(run.worktree)) if run else []
+    if isinstance(users, str):
+        return Answer(False, f"Nothing was reclaimed: {users}.")
+    if users:
+        # A terminal may be there before the next look marks it: reclaim only what nothing works in.
+        return Answer(False, "Nothing was reclaimed: a process still works in its worktree; quit it there first.")
+    if refused := runs.forget(project, bead, [runs.TERMINAL, runs.HANDOFF_AT]):
+        return Answer(False, f"Its hand-off could not be forgotten ({refused.said}), so it stays handed to a terminal.")
+    return Answer(True, f"The hand-off on {bead} was reclaimed: the board holds it again.")
+
+
+def _record_then_release(project: Path, issue: dict, run: runs.Run, cut: bool) -> Answer | None:
+    """Record the hand-off, then release the agent it is of; an Answer says what stopped it, the command
+    being one the caller answers to copy by hand. The record comes first: a command bd would not record
+    is one the panel may never copy, so its agent stays held."""
+    bead = issue["id"]
+    written = not board.handed(issue)
+    if written:
+        refused = runs.mark(project, bead, runs.TERMINAL, CUT if cut else COPIED)
+        if refused:
+            # An unrecorded hand-off would leave the task Stopped while a TUI may write the session: a Resume would add a second writer.
+            return Answer(False, f"The hand-off could not be recorded ({refused.said}), so nothing was copied and its agent is still held.")
+        _recorded(project, bead)
+    held = _release(project, issue, run.session)
+    if held is None:
+        return None
+    if written and (kept := runs.forget(project, bead, [runs.TERMINAL, runs.HANDOFF_AT])):
+        # The task would read handed with its agent still running: two writers on one session.
+        print(f"av: {bead}: its agent was not released and its hand-off could not be forgotten ({kept.said})", flush=True)
+    return Answer(False, f"Nothing was copied: its agent was not released: {held.said}.")
+
+
 def hand_off(project: Path, issue: dict, data: dict, press: Press) -> Answer:
-    """Copy attach command: release the server's agent, record the hand-off, and answer the command alone,
+    """Copy attach command: record the hand-off, release the server's agent, and answer the command alone,
     which the panel puts on the clipboard. A task handed off already gets the same command again, read from
-    its marker: `cut` carries the continue prompt, any other value the plain command."""
+    its marker: `cut` carries the continue prompt, any other value the plain command.
+
+    A hand-off that could not be recorded or released leaves its agent held, and the answer carries the
+    command to copy by hand."""
     bead = press.bead
     why = board.no_terminal(issue, data)
     if why:
@@ -111,12 +166,7 @@ def hand_off(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     restored = bring_back(project, run)
     if isinstance(restored, Answer):
         return restored
-    if held := _release(project, issue, run.session):
-        return Answer(False, f"Nothing to copy: its agent was not released: {held.said}.")
-    if not board.handed(issue):
-        refused = runs.mark(project, bead, runs.TERMINAL, CUT if cut else COPIED)
-        if refused:
-            # An unrecorded hand-off would leave the task Stopped while a TUI may write the session: a Resume would add a second writer.
-            return Answer(False, f"The hand-off could not be recorded ({refused.said}), so nothing was copied; Resume continues it.")
-        _recorded(project, bead)
+    stopped = _record_then_release(project, issue, run, cut)
+    if stopped:
+        return Answer(False, f"{stopped.said} The command, to copy by hand: {command}")
     return Answer(True, command)

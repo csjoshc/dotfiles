@@ -6,14 +6,12 @@ selection, so the view's ids stay stable between checks (each test holds its own
 
 import json
 import re
-import threading
+from datetime import UTC, datetime
 
 import pytest
 from avlib import board, core
 from avlib.routes import board_api, board_stream, shell
-from board_ui_support import contrast as _contrast
 from board_ui_support import dispatch as _dispatch
-from board_ui_support import ground_pair as _ground
 from board_ui_support import (
     in_page as _there,
 )
@@ -157,24 +155,6 @@ def test_the_drawer_is_full_width_on_a_phone(board_at):
     width = _js(page, f"document.getElementById({root!r}).getBoundingClientRect().width")
     board = _js(page, "document.querySelector('.board-main').getBoundingClientRect().width")
     assert width == pytest.approx(board, abs=2) and width > 375 * 0.4
-
-
-@pytest.fixture()
-def held_task_json():
-    """Hold task.json answers until released; `release()` lets the detail through."""
-    release = threading.Event()
-    answer = shell._BOARD_GETS["task.json"]
-
-    def slow(handler, signed, row, rest):
-        release.wait(30)
-        answer(handler, signed, row, rest)
-
-    # A straight swap with its own restore: monkeypatch's undo would undo the seed's patches too.
-    shell._BOARD_GETS["task.json"] = slow
-    try:
-        yield release.set
-    finally:
-        shell._BOARD_GETS["task.json"] = answer
 
 
 def test_a_failed_detail_offers_retry(board_at):
@@ -567,49 +547,35 @@ def test_modified_arrows_do_not_move_and_esc_returns_to_the_last_card(board_at):
     )
 
 
-def test_the_chip_reads_and_close_is_large_enough(board_at, held_task_json):
+def test_aged_handoff_offers_reclaim(board_at):
     page, seed = board_at()
-    # While the detail is held, the loading lines say they are a status.
-    ticketed = next(view for view in _tasks() if view["ticket"])
-    _dispatch(page, {"type": "openDrawer", "uid": ticketed["uid"]})
-    root = _drawer(page, ticketed)
-    assert _js(page, f"document.getElementById({root!r}).querySelectorAll('p[role=status]').length") == 3, (
-        "the description, ticket and history loading lines are status lines"
+    page("set", "viewport", "1280", "800")
+    repo = seed.repos[1]
+    bead = seed.task("stopped", 1)
+    # A hand-off just made: the chip says so, but its command may still be in a terminal, so no reclaim.
+    repo.tracker.bd.beads[bead]["metadata"].update(
+        {"av_terminal": "copied", "av_handoff_at": datetime.now(UTC).isoformat()}
     )
-    held_task_json()
-    wait_for(lambda: _state(page, "state.detail !== null"), "the detail to land")
-
-    # Every state's label reads at 4.5:1 against the page's ground, in each theme.
-    states = [
-        *(_view(seed, name, 0) for name in ("ready", "waiting", "held", "working", "needs_you", "starting")),
-        *(_view(seed, name, 1) for name in ("done", "cancelled", "failed", "stopped", "in_review")),
-    ]
-    for media in ("dark", "light"):
-        page("set", "media", media)
-        for view in states:
-            _dispatch(page, {"type": "openDrawer", "uid": view["uid"]})
-            _drawer(page, view)
-            fg, bg = _ground(page, f"#drawer-{view['short']}-head .drawer-chip")
-            ratio = _contrast(fg, bg)
-            assert ratio >= 4.5, f"{view['state']}'s chip label is {ratio:.2f}:1 in {media}"
-
-    # Close is a full touch target on a phone.
-    page("set", "viewport", "375", "700")
-    view = _view(seed, "ready")
+    _refresh(repo)
+    view = _view(seed, "stopped", 1)
     _dispatch(page, {"type": "openDrawer", "uid": view["uid"]})
     root = _drawer(page, view)
-    size = _js(
-        page, f"(r => [r.width, r.height])(document.getElementById({root + '-close'!r}).getBoundingClientRect())"
-    )
-    assert size[0] >= 44 and size[1] >= 44, f"Close is {size[0]}x{size[1]}px at 375px"
+    reclaim = f"{root}-reclaim"
+    wait_for(lambda: _there(page, f"{root}-handoff"), "the hand-off chip to show")
+    assert not _there(page, reclaim), "a fresh hand-off offers no reclaim"
+    # The same hand-off, long enough ago that its command may be lost.
+    repo.tracker.bd.beads[bead]["metadata"]["av_handoff_at"] = "2020-01-02T03:04:05+00:00"
+    _refresh(repo)
+    wait_for(lambda: _there(page, reclaim), "the aged hand-off to offer Reclaim")
 
-    # A reload with the drawer open puts focus inside it again.
-    page("reload")
-    wait_for(lambda: _js(page, "!!window.__board"), "the board to load")
-    wait_for(
-        lambda: _js(page, f"document.getElementById({root!r})?.contains(document.activeElement)"),
-        "focus inside the drawer",
-    )
+    page("click", f"#{reclaim}")
+
+    # The press clears the hand-off, and the board settles on it: the chip and its verb go.
+    wait_for(lambda: "av_terminal" not in repo.tracker.bd.beads[bead]["metadata"], "the reclaim press to clear the hand-off")
+    assert "av_handoff_at" not in repo.tracker.bd.beads[bead]["metadata"]
+    _refresh(repo)
+    wait_for(lambda: not _there(page, reclaim), "the drawer to settle")
+    assert not _there(page, f"{root}-handoff")
 
 
 def test_the_seed_holds_the_tasks_these_checks_need(seeded):

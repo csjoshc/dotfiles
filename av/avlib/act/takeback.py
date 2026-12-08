@@ -23,9 +23,10 @@ agent runs, whose process in the worktree is no terminal. A Cancel and a merge's
 before they do anything else (lifecycle.py, landing.py), so a look that comes while one runs finds nothing to
 take back.
 
-The marker is forgotten before the resume, since the terminal is gone whatever the resume answers: a resume
-that is refused leaves the task as any refused Resume does, and is not tried again by itself. A marker bd will
-not forget starts nothing, and the next look tries again. What came of a take-back is said in the log.
+The marker is forgotten only once the resume succeeded: a resume that is refused keeps it, so the hand-off
+is not lost, and the failed task offers no Resume, so the next look starts nothing. A marker bd will not
+forget after the resume says so, and is left for the next Resume press. What came of a take-back is said in
+the log.
 
 A take-back runs on a thread of its own, so a look never waits for an agent's session, and one runs at a
 time for a task (`_TAKING`). Each write is made on the task as the tracker holds it then (`_handed`), not as
@@ -52,6 +53,9 @@ _COPIED = (runs.COPIED, runs.CUT)
 _LOCK = threading.Lock()
 # (project, bead) of each take-back that runs now: a second one for the task stops at once.
 _TAKING: set[tuple[str, str]] = set()
+# Take-backs a refused resume settled, by (project, bead, when handed off): kept in this process alone,
+# so a look does not ask again every round. A new hand-off has a new time, and asks once more.
+_SETTLED: set[tuple[str, str, str]] = set()
 
 
 def looked(project: Path, data: dict, changed: Callable[[Path], None]) -> None:
@@ -98,9 +102,9 @@ def _handed(project: Path, bead: str, markers: tuple[str, ...]) -> tuple[dict, r
 
 
 def _take_back(project: Path, bead: str, changed: Callable[[Path], None]) -> None:
-    """Forget the hand-off of `bead` and continue its conversation, when the task read now is still attached
-    with no process in its worktree. `changed` is asked once the marker is forgotten, whatever the resume
-    answered, as a press refreshes the board after its call."""
+    """Continue the conversation of `bead` and, once that succeeded, forget its hand-off, when the task
+    read now is still attached with no process in its worktree. `changed` is asked last, as a press
+    refreshes the board after its call, so the board settles on what the take-back left."""
     key = (str(project), bead)
     with _LOCK:
         if key in _TAKING:
@@ -111,13 +115,21 @@ def _take_back(project: Path, bead: str, changed: Callable[[Path], None]) -> Non
         if found is None or procs.users(Path(found[1].worktree)) != []:
             return
         issue, run = found
-        if refused := runs.forget(project, bead, [runs.TERMINAL]):
-            print(f"av: {bead}: its terminal ended, but its hand-off could not be forgotten ({refused.said}): "
-                  "nothing was resumed, and the next look tries again", flush=True)
-            return
+        settled = (str(project), bead, runs.marks(issue).get(runs.HANDOFF_AT, ""))
+        with _LOCK:
+            if settled in _SETTLED:
+                return
         try:
             answer = lifecycle.continue_session(project, issue, run, TERMINAL_ENDED_TEXT, changed)
-            print(f"av: {bead}: its terminal ended, so the board took its conversation back. {answer.said}", flush=True)
+            if not answer.done:
+                print(f"av: {bead}: its terminal ended, but its conversation was not continued: {answer.said}", flush=True)
+                with _LOCK:
+                    _SETTLED.add(settled)
+            else:
+                print(f"av: {bead}: its terminal ended, so the board took its conversation back. {answer.said}", flush=True)
+                if refused := runs.forget(project, bead, [runs.TERMINAL, runs.HANDOFF_AT]):
+                    print(f"av: {bead}: it was continued, but its hand-off could not be forgotten ({refused.said}): "
+                          "a Resume forgets it once it runs", flush=True)
         finally:
             changed(project)
     finally:

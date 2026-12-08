@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 from act_support import Agents, Host, Tracker, meta, shown
-from avlib import acp, act, board, procs
+from avlib import acp, act, board, procs, runs
 from avlib import tracker as avlib_tracker
 from fake_acp import FakeAgent
 from fake_bd import is_record
@@ -233,6 +233,34 @@ def test_the_board_takes_the_conversation_back_when_the_terminal_ends(tracker: T
     assert len(fake.spawned) == 2 and not acp.holds(session)
 
 
+def test_short_terminal_session_taken_back(tracker: Tracker, host: Host, resumes: list[str],
+                                           monkeypatch: pytest.MonkeyPatch):
+    """A terminal seen once and gone: the take-back settles on the refresh that follows it, and the
+    hand-off is forgotten only after the resume succeeded."""
+    bead, worktree = handed(tracker, host)
+    forgotten: list[bool] = []
+    forget = runs.forget
+
+    def remembering(project: Path, bead_id: str, keys: list[str]) -> runs.Refusal | None:
+        forgotten.append(any(agent["bead"] == bead_id for agent in host.agents.values()))
+        return forget(project, bead_id, keys)
+
+    monkeypatch.setattr(runs, "forget", remembering)
+    # The command was pasted for one look, then its TUI quit before the take-back listed again.
+    host.users[worktree] = [TUI]
+    with finished():
+        look(tracker)
+    assert meta(tracker, bead)["av_terminal"] == "attached"
+    host.users[worktree] = []
+
+    with finished():
+        look(tracker)
+
+    # The resume came first (an agent existed when the marker was forgotten), with the code's words.
+    assert resumes == [TEXT] and forgotten == [True] and "av_terminal" not in meta(tracker, bead)
+    assert host.agent(bead)["resumed"]
+
+
 def test_a_command_never_pasted_is_left_alone(tracker: Tracker, host: Host, writes: list[list[str]]):
     # red-first: exempt preservation; a command copied and never pasted changed nothing before the watch either.
     bead, _ = handed(tracker, host)
@@ -271,10 +299,10 @@ def test_a_refused_take_back_is_not_tried_again(tracker: Tracker, host: Host, re
     with finished():
         look(tracker)
 
-    # The hand-off is forgotten whatever the resume answered, since the terminal is gone. The conversation is
-    # kept and no fresh agent starts: the task is as any refused Resume leaves it, and the log says so.
+    # The resume was refused, so the hand-off stays: it is forgotten only after a resume that succeeded.
+    # The conversation is kept and no fresh agent starts: the task is as any refused Resume leaves it.
     assert refused == [TEXT] and host.agents == {}
-    assert "av_terminal" not in meta(tracker, bead) and meta(tracker, bead)["av_session"] == session
+    assert meta(tracker, bead)["av_terminal"] == "attached" and meta(tracker, bead)["av_session"] == session
     assert shown(tracker.project, bead) == "failed"
     said = [line for line in capsys.readouterr().out.splitlines() if line.startswith(f"av: {bead}: ")]
     assert len(said) == 1 and "Nothing resumed: session/resume had no answer in 120 s" in said[0]

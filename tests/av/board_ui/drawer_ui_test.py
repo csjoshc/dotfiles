@@ -9,13 +9,18 @@ The seeded board and the page come from this directory's conftest.
 import json
 
 from board_ui_support import box as _box
+from board_ui_support import contrast as _contrast
 from board_ui_support import css_contrast as _ratio
+from board_ui_support import dispatch as _dispatch
+from board_ui_support import ground_pair as _ground
 from board_ui_support import (
     in_page as _in_page,
 )
 from board_ui_support import (
     js as _js,
 )
+from board_ui_support import store_state as _state
+from board_ui_support import task_view as _task_view
 from board_ui_support import (
     tasks as _tasks,
 )
@@ -287,3 +292,49 @@ def test_a_waiting_task_names_its_blocker_whole(board_at, seeded):
         "the finished blocker to read Done",
     )
 
+
+
+def test_the_chip_reads_and_close_is_large_enough(board_at, seeded, held_task_json):
+    seed = seeded()
+    # While the detail is held, the loading lines say they are a status.
+    ticketed = next(view for view in _tasks() if view["ticket"])
+    page, _, drawer = _open(board_at, ticketed["id"])
+    assert _js(page, f"document.getElementById({drawer!r}).querySelectorAll('p[role=status]').length") == 3, (
+        "the description, ticket and history loading lines are status lines"
+    )
+    held_task_json()
+    wait_for(lambda: _state(page, "state.detail !== null"), "the detail to land")
+
+    # Every state's label reads at 4.5:1 against the page's ground, in each theme.
+    states = [
+        *(_task_view(seed, name, 0) for name in ("ready", "waiting", "held", "working", "needs_you", "starting")),
+        *(_task_view(seed, name, 1) for name in ("done", "cancelled", "failed", "stopped", "in_review")),
+    ]
+    for media in ("dark", "light"):
+        page("set", "media", media)
+        for view in states:
+            _dispatch(page, {"type": "openDrawer", "uid": view["uid"]})
+            root = f"drawer-{view['short']}"
+            wait_for(lambda root=root: _in_page(page, root), "the drawer")
+            fg, bg = _ground(page, f"#{root}-head .drawer-chip")
+            ratio = _contrast(fg, bg)
+            assert ratio >= 4.5, f"{view['state']}'s chip label is {ratio:.2f}:1 in {media}"
+
+    # Close is a full touch target on a phone.
+    page("set", "viewport", "375", "700")
+    view = _task_view(seed, "ready")
+    _dispatch(page, {"type": "openDrawer", "uid": view["uid"]})
+    drawer = f"drawer-{view['short']}"
+    wait_for(lambda: _in_page(page, drawer), "the drawer")
+    size = _js(
+        page, f"(r => [r.width, r.height])(document.getElementById({drawer + '-close'!r}).getBoundingClientRect())"
+    )
+    assert size[0] >= 44 and size[1] >= 44, f"Close is {size[0]}x{size[1]}px at 375px"
+
+    # A reload with the drawer open puts focus inside it again.
+    page("reload")
+    wait_for(lambda: _js(page, "!!window.__board"), "the board to load")
+    wait_for(
+        lambda: _js(page, f"document.getElementById({drawer!r})?.contains(document.activeElement)"),
+        "focus inside the drawer",
+    )

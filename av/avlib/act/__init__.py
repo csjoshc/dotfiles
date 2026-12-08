@@ -68,7 +68,7 @@ from typing import Any
 from avlib import board
 from avlib.act import autocontinue, behind, hooks, owed, plans, review, sent, takeback
 from avlib.act.cancelling import cancel, cancel_plan, reopen
-from avlib.act.handoff import hand_off
+from avlib.act.handoff import hand_off, reclaim
 from avlib.act.hooks import settle
 from avlib.act.landing import fast_forward, merge, merge_plan, register_passkey
 from avlib.act.lifecycle import (
@@ -137,7 +137,7 @@ _CALLS: dict[str, Callable[[str], list[str]]] = {
     "release": lambda bead: ["bd", "update", bead, "--status", "open", "--assignee", "", "--force"],
 }
 # A task's actions this module runs, by the board's action words (board.ACTIONS). Merge has its own route.
-ACTIONS = ("start", "trust_start", "stop", "resume", "try_again", "allow", "deny", "cancel", "reopen", "terminal", "review")
+ACTIONS = ("start", "trust_start", "stop", "resume", "try_again", "allow", "deny", "cancel", "reopen", "terminal", "take_back", "review")
 
 # The most characters the permission request of an Allow or a Deny may hold: the cap a board's shell
 # cuts a press to (a bead's is press.BEAD_CAP). A longer one is refused before the tracker is read. A
@@ -211,6 +211,7 @@ _RUN: dict[str, Callable[[Path, dict, dict, Press], Answer]] = {
     "cancel": cancel,
     "reopen": reopen,
     "terminal": hand_off,
+    "take_back": reclaim,
     "review": review.request_review,
 }
 

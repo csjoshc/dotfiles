@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from avlib import board, kinds, sweep
+from avlib import board, kinds, runs, sweep
 from avlib.board import state
 
 EVENTS = ("snapshot", "task", "agent", "permission", "removed", "repo", "activity", "epics")
@@ -116,12 +116,27 @@ def line(agent: dict | None) -> str:
     return _cut(f"{verb} {text}".rstrip() if verb else text)
 
 
+def _handoff(i: dict) -> dict | None:
+    """The hand-off a task carries for the drawer: when it was recorded, how many seconds ago (None
+    when no time was kept), and whether it is aged, meaning old enough to reclaim and not yet seen
+    taken up by a terminal. None for a task not handed off."""
+    marks = runs.marks(i)
+    if not marks.get(runs.TERMINAL):
+        return None
+    age = runs.handoff_age(i)
+    unpasted = marks[runs.TERMINAL] in (runs.COPIED, runs.CUT)
+    return {"at": marks.get(runs.HANDOFF_AT, ""), "age": age,
+            "aged": unpasted and (age is None or age >= runs.HANDOFF_AGED)}
+
+
 def task_view(i: dict, data: dict, repo_key: str) -> dict:
     """One task's view: every field the client needs of a bead, JSON-safe."""
     bead = i["id"]
     name = board.task_state(i, data)
     column = "working" if name == "stopped" and board.handed(i) else COLUMNS[name]
-    offered = board.actions(i, data)
+    hand = _handoff(i)
+    # Reclaim is drawn by the drawer's hand-off chip, once the hand-off is aged, never as a bar button.
+    offered = tuple(verb for verb in board.actions(i, data) if verb != "take_back")
     # `answer` names no board action: the card's hover button opens the permission request.
     request = _card(data["agents"].get(bead)) if name in ("needs_you", "in_review") else None
     primary = "answer" if request else next((verb for verb in state.PRIMARY.get(name, ()) if verb in offered), "")
@@ -138,6 +153,7 @@ def task_view(i: dict, data: dict, repo_key: str) -> dict:
         "label": "Claimed outside the board" if name == "held" else board.label(i, data, name),
         "line": _task_line(i, data, name, data["agents"].get(bead)),
         "agent": _agent(i, data, bead),
+        "handoff": hand,
         "harness": board.harness(i),
         "actions": [_action(i, data, name, verb, primary) for verb in offered],
         "primary": primary,

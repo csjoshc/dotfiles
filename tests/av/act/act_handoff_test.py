@@ -7,6 +7,8 @@ import shlex
 import pytest
 from act_support import Agents, Host, Tracker, meta, shown_view
 from avlib import acp, act, runs
+from avlib import tracker as avlib_tracker
+from fake_bd import is_record
 
 pytestmark = pytest.mark.pure
 
@@ -72,6 +74,48 @@ def test_a_session_id_a_shell_would_read_is_refused(tracker: Tracker, host: Host
     assert not answer.done and "not one a shell can be given" in answer.said and "rm -rf" not in answer.said
     assert "av_terminal" not in meta(tracker, bead)
 
+
+
+def test_clipboard_refusal_leaves_agent_held(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
+    bead = tracker.bd.create("one task")
+    assert act.step(tracker.project, "start", bead).done
+    session = meta(tracker, bead)["av_session"]
+    run = avlib_tracker.run
+    # bd will not record the hand-off, the write the panel's copy stands on.
+    monkeypatch.setattr(avlib_tracker, "run",
+                        lambda project, argv: (1, "database is locked") if is_record(argv) else run(project, argv))
+
+    answer = act.step(tracker.project, "terminal", bead)
+
+    # Nothing was copied, so the agent is still held, and the command comes back to copy by hand.
+    assert not answer.done and "still held" in answer.said
+    assert f"(cd '{tracker.project / '.worktrees' / bead}' && codex resume {session})" in answer.said
+    assert acp.holds(session) and "av_terminal" not in meta(tracker, bead)
+
+
+def test_reclaim_forgets_an_aged_hand_off(tracker: Tracker, host: Host):
+    bead = tracker.bd.create("one task")
+    assert act.step(tracker.project, "start", bead).done
+    assert act.step(tracker.project, "terminal", bead).done
+    tracker.bd.beads[bead]["metadata"]["av_handoff_at"] = "2020-01-02T03:04:05+00:00"
+
+    answer = act.step(tracker.project, "take_back", bead)
+
+    # The command no terminal took up is let go: the board holds the task again, with no hand-off.
+    assert answer.done and "reclaimed" in answer.said
+    assert "av_terminal" not in meta(tracker, bead) and "av_handoff_at" not in meta(tracker, bead)
+
+
+def test_a_reclaim_of_a_fresh_hand_off_is_refused(tracker: Tracker, host: Host):
+    bead = tracker.bd.create("one task")
+    assert act.step(tracker.project, "start", bead).done
+    assert act.step(tracker.project, "terminal", bead).done
+
+    answer = act.step(tracker.project, "take_back", bead)
+
+    # A terminal may still be about to paste the command it copied: the hand-off stays.
+    assert not answer.done and "not old enough" in answer.said
+    assert meta(tracker, bead)["av_terminal"] in ("copied", "cut")
 
 
 def test_copy_attach_command_again_answers_the_same_command(tracker: Tracker, host: Host):
