@@ -355,21 +355,21 @@ def hub_rows(root: Path, tree: str) -> list[HubRow]:
 
 def hub_sync_file(path: Path, check: bool) -> list[str]:
     """This file with classified entries' counts and stale recount notes removed (written unless
-    `check`); returns the paths whose count was dropped. A cap line is left byte for byte, and a
-    classified line that already stores neither is left alone."""
+    `check`); returns the paths of every line it changed, so check and sync agree. A cap line is left
+    byte for byte, and a classified line that already stores neither is left alone."""
     lines = path.read_text().splitlines(keepends=True)
-    out, changed, pruned = [], [], False
+    out, changed = [], []
     for line in lines:
+        original = line
         if 'kind = "classified"' in line:
-            shorter = HUB_REASON_TAIL.sub("", line)
-            pruned = pruned or shorter != line
-            line = shorter
+            line = HUB_REASON_TAIL.sub("", line)
             if HUB_READERS.search(line):
-                name = re.search(r'path\s*=\s*"([^"]+)"', line)
-                changed.append(name.group(1) if name else line.strip()[:60])
                 line = HUB_READERS.sub("", line, count=1)
+            if line != original:
+                name = re.search(r'path\s*=\s*"([^"]+)"', original)
+                changed.append(name.group(1) if name else original.strip()[:60])
         out.append(line)
-    if (changed or pruned) and not check:
+    if changed and not check:
         path.write_text("".join(out))
     return changed
 

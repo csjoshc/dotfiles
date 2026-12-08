@@ -52,6 +52,10 @@ def main(argv: list[str]) -> int:
                                check=True, env=impact.cleaned_env()).stdout.strip())
     if args.verb == "counts":
         found = push_gate.hub_rows(root, args.tree)
+        if found and not any(row["readers"] for row in found):
+            # Every count is derived from held records: none means the tree has never run its units.
+            print("hub_budget: no reader records for this tree, so every count is 0 (run test-impact first)",
+                  file=sys.stderr)
         print(json.dumps(found, indent=2) if args.json else push_gate.render_hub_rows(found))
         over = [row for row in found if row["kind"] == "cap" and row["ceiling"] is not None
                 and row["readers"] > row["ceiling"]]
