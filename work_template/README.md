@@ -19,6 +19,47 @@ Every later `dt setup` re-installs the registered shared drop-ins and reports pr
 `dt` shows the packs and their link health.
 `dt pack remove acme-pack` unregisters it and removes the links it made.
 
+## Gates
+
+The template carries the gate configuration; it does not activate it.
+A hook is active only after it is installed and only when the tool it names exists in the consuming repo.
+Copied is not active.
+
+One prerequisite: the gate scripts, found through environment variables (the bootstrap line).
+`GATE_TOOLS` is the consuming repo's `lib/tools`, holding `coupling.py`, `import_closure.py`, `contention.py`, `complexity_ratchet.py`, `tdd.py` and `cost_guard.sh` (symlink or copy the last two from `skills/` if that is where they live).
+`GATE_BUDGET` is its `suite-budget.toml` and `GATE_SUITE` its `tests/run.sh`.
+A hook whose tool is absent prints `SKIP <id>: <path> is not in this repo` and exits 0, so a fresh repo installs this file before its tools land and is never blocked by a gate it does not carry.
+
+```sh
+cp work_template/pre-commit.yaml .pre-commit-config.yaml
+cp work_template/git/hooks/pre-push .git/hooks/pre-push
+chmod +x .git/hooks/pre-push
+export GATE_TOOLS=$PWD/lib/tools
+export GATE_BUDGET=$PWD/suite-budget.toml
+export GATE_SUITE=$PWD/tests/run.sh
+pre-commit install --hook-type pre-commit --hook-type pre-push
+```
+
+| Gate | Hook | Activates when |
+|---|---|---|
+| coupling | pre-commit | `$GATE_TOOLS/coupling.py` exists |
+| coupling against origin/main | pre-push | the same tool exists and `origin/main` is fetched |
+| import closure | pre-commit | `$GATE_TOOLS/import_closure.py` exists |
+| contention | pre-commit, on `hub-budget.toml` | `$GATE_TOOLS/contention.py` exists |
+| complexity ratchet | pre-commit | `$GATE_TOOLS/complexity_ratchet.py` exists |
+| suite budget | pre-push | `$GATE_TOOLS/tdd.py` and `$GATE_BUDGET` exist |
+| cost guard | pre-push (config and git hook) | `$GATE_TOOLS/cost_guard.sh` and an executable `$GATE_SUITE` exist |
+| push gate | git pre-push | `$GATE_TOOLS/push_gate.py` exists |
+
+The cost guard is the owner-token brake on the full suite: `$GATE_SUITE --strict` runs only with `DT_FULL_SUITE_OK=1` in the environment, and is refused with exit 2 without it.
+The token is never read from a repo file, so a branch cannot self-authorize.
+This is friction and an audit trail, not a sandbox: an agent can export the token.
+Every attempt appends one line to `.agent-local/logs/cost-guard.log`.
+
+The git `pre-push` stub runs the cost guard around the suite, then the push gate.
+A missing gate warns and the push continues; a missing cost guard means the suite is not run at all rather than run unguarded.
+A repo that does not want the suite on push drops that block from the stub, or leaves `GATE_SUITE` unset.
+
 ## What each file does
 
 `NN` is the pack's order number and `<pack>` its folder name.
@@ -31,6 +72,9 @@ Every later `dt setup` re-installs the registered shared drop-ins and reports pr
 | `mcp/*.json` | `~/.secrets/mcp.d/NN-<pack>-<file>` | MCP servers, tokens as `${NAME}` placeholders with `credentialSource: "work"` or `"personal"`; `"scope": "repo"` keeps a server out of every user-scope config and renders it into the repos registered with `dt repo add` (Rules) |
 | `harness/profiles.json` | `~/.config/bootstrap/harness.d/NN-<pack>-<file>` | agent profiles the pack launches, e.g. `{"claude": ["~/.g-claude"], "omp": ["~/.omp/profiles/work/agent"]}`; `harness/` adds its gate and status keys there, never the pack's model config |
 | `git/gitconfig.local.example` | copied to `~/.gitconfig.local` if missing | name, email, per-account includes |
+| `git/hooks/pre-push` | copied to `.git/hooks/pre-push` | the cost guard around the full suite, then the push gate; see Gates |
+| `lib/tools/cost_guard.sh` | the consuming repo's `lib/tools` | the owner-token brake the pre-push hook and the cost-guard hook call |
+| `pre-commit.yaml` | copied to `.pre-commit-config.yaml` | the local gate hooks; see Gates |
 | `wezterm/local.lua` | `~/.config/wezterm/local.lua` if nothing is there | terminal overrides |
 | `obsidian/<path>` | `<vault>/.obsidian/<path>` when a vault is seeded (BOM.md), over the base file | Obsidian overrides; the example makes obsidian-git commit without pushing |
 | `BOM.md` | read by an agent after the base `BOM.md` | the pack's own facts: extra tools, links, overlays, secret names |

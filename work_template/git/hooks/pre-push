@@ -1,0 +1,28 @@
+#!/bin/sh
+# Install: cp git/hooks/pre-push .git/hooks/pre-push   (or: git config core.hooksPath git/hooks)
+#
+# The gate scripts are located by the same environment variables as pre-commit.yaml:
+#   GATE_TOOLS=$PWD/lib/tools  GATE_SUITE=$PWD/tests/run.sh
+#
+# Fail-open with a warning: a gate that is not installed must not block a push. The cost guard is
+# the one exception, and only for the suite it guards: without it the suite is not run at all
+# rather than run unguarded.
+warn() { echo "WARNING [pre-push]: $*; skipping." >&2; }
+
+# The full suite is the owner's call. The guard refuses it without DT_FULL_SUITE_OK=1 and runs it
+# with it; a repo that does not want a suite on push can drop this block.
+if [ -n "${GATE_SUITE:-}" ] && [ -x "$GATE_SUITE" ]; then
+  if [ -f "${GATE_TOOLS:-}/cost_guard.sh" ]; then
+    sh "$GATE_TOOLS/cost_guard.sh" "$GATE_SUITE" --strict || exit $?
+  else
+    warn "cost guard is missing at GATE_TOOLS/cost_guard.sh, so the full suite is not run"
+  fi
+fi
+
+# The push gate needs the scoped test-impact records for the pushed tree; no log stands in for one.
+if [ -f "${GATE_TOOLS:-}/push_gate.py" ]; then
+  python3 -B "$GATE_TOOLS/push_gate.py" || exit $?
+else
+  warn "push gate is missing at GATE_TOOLS/push_gate.py"
+fi
+exit 0

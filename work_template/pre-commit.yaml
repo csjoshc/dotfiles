@@ -1,0 +1,114 @@
+# The gates a repo made from this template should run, ready to install.
+#
+# Install in the consuming repo:
+#   cp work_template/pre-commit.yaml .pre-commit-config.yaml
+#   pre-commit install --hook-type pre-commit --hook-type pre-push
+#
+# One prerequisite: the gate scripts, located by environment variables (the bootstrap line):
+#   export GATE_TOOLS=$PWD/lib/tools        # coupling.py, import_closure.py, contention.py,
+#                                          # complexity_ratchet.py, tdd.py, cost_guard.sh
+#   export GATE_BUDGET=$PWD/suite-budget.toml
+#   export GATE_SUITE=$PWD/tests/run.sh
+# Nothing here hardcodes a repo path, so a fresh repo needs no edit, only those exports.
+# A hook whose tool is absent prints `SKIP <id>: <path> is not in this repo` and exits 0, so this
+# file can be installed before the tools land and a fresh repo is never blocked by a gate it does
+# not carry.
+#
+# Each entry is one `sh -c` program; the semicolons separate its statements when YAML folds them.
+default_stages: [pre-commit]
+repos:
+  - repo: local
+    hooks:
+      - id: coupling
+        name: coupling (no new loop between top-level folders, or between files inside one)
+        # Fails a staged change that puts two folders on a loop they were not on, and the same for
+        # two files of one folder. Judged against HEAD, so no list is kept.
+        entry: >-
+          sh -c 't=$GATE_TOOLS/coupling.py;
+          [ -f "$t" ] || { echo "SKIP coupling: $t is not in this repo" >&2; exit 0; };
+          exec python3 -B "$t" --staged'
+        language: system
+        verbose: true
+        pass_filenames: false
+
+      - id: coupling-against
+        name: coupling (the folder graph against origin/main)
+        # Prints CCD and NCCD at the merge-base and now. Fails a new loop and a NCCD rise that comes
+        # with a new link carrying no `link-ok:` reason. Uses GATE_BUDGET when it is set.
+        entry: >-
+          sh -c 't=$GATE_TOOLS/coupling.py;
+          [ -f "$t" ] || { echo "SKIP coupling-against: $t is not in this repo" >&2; exit 0; };
+          git rev-parse --verify -q origin/main >/dev/null || { echo "SKIP coupling-against: origin/main is not fetched" >&2; exit 0; };
+          if [ -n "${GATE_BUDGET:-}" ] && [ -f "$GATE_BUDGET" ]; then exec python3 -B "$t" --against origin/main --budget "$GATE_BUDGET"; fi;
+          exec python3 -B "$t" --against origin/main'
+        language: system
+        verbose: true
+        stages: [pre-push]
+        always_run: true
+        pass_filenames: false
+
+      - id: import-closure
+        name: import closure (no test tree reaches more of the package than at HEAD)
+        # Each test tree's import closure into the package, by AST, judged against HEAD so a
+        # branch's existing state does not fail every later commit.
+        entry: >-
+          sh -c 't=$GATE_TOOLS/import_closure.py;
+          [ -f "$t" ] || { echo "SKIP import-closure: $t is not in this repo" >&2; exit 0; };
+          exec python3 -B "$t" --staged --base HEAD'
+        language: system
+        verbose: true
+        pass_filenames: false
+
+      - id: contention
+        name: contention (no new shared interface or loosened cap without a split plan)
+        # Judges the committed hub budget against HEAD: a new entry needs a stated split plan and
+        # a cap ceiling may only fall.
+        entry: >-
+          sh -c 't=$GATE_TOOLS/contention.py;
+          [ -f "$t" ] || { echo "SKIP contention: $t is not in this repo" >&2; exit 0; };
+          exec python3 -B "$t" --staged'
+        language: system
+        verbose: true
+        files: hub-budget\.toml$
+        pass_filenames: false
+
+      - id: complexity-ratchet
+        name: complexity ratchet (no function above 10, no module growth past 600 lines)
+        # Extra --lines-path patterns are the consuming repo's call; the defaults cover the tree.
+        entry: >-
+          sh -c 't=$GATE_TOOLS/complexity_ratchet.py;
+          [ -f "$t" ] || { echo "SKIP complexity-ratchet: $t is not in this repo" >&2; exit 0; };
+          exec python3 -B "$t" --max-lines 600'
+        language: system
+        verbose: true
+        types_or: [python, javascript, jsx]
+        pass_filenames: false
+        require_serial: true
+
+      - id: suite-budget
+        name: suite budget (no commented-out tests to fit the ceiling)
+        entry: >-
+          sh -c 't=$GATE_TOOLS/tdd.py; b=${GATE_BUDGET:-};
+          [ -f "$t" ] || { echo "SKIP suite-budget: $t is not in this repo" >&2; exit 0; };
+          [ -n "$b" ] && [ -f "$b" ] || { echo "SKIP suite-budget: GATE_BUDGET is not a file" >&2; exit 0; };
+          exec python3 -B "$t" --budget "$b" budget'
+        language: system
+        verbose: true
+        stages: [pre-push]
+        always_run: true
+        pass_filenames: false
+
+      - id: cost-guard
+        name: cost guard (the full suite runs only with the owner's token)
+        # The suite is the owner's call: cost-guard refuses it without DT_FULL_SUITE_OK=1, so a
+        # full run never starts by accident. No GATE_SUITE means nothing to guard.
+        entry: >-
+          sh -c 't=$GATE_TOOLS/cost_guard.sh; s=${GATE_SUITE:-};
+          [ -f "$t" ] || { echo "SKIP cost-guard: $t is not in this repo" >&2; exit 0; };
+          [ -n "$s" ] && [ -x "$s" ] || { echo "SKIP cost-guard: GATE_SUITE is not an executable" >&2; exit 0; };
+          exec sh "$t" "$s" --strict'
+        language: system
+        verbose: true
+        stages: [pre-push]
+        always_run: true
+        pass_filenames: false
