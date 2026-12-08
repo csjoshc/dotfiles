@@ -10,6 +10,7 @@ import {
   pickKey, pickTarget, quoteRequest, readElement, requestFor, routedAddress, servedHere, shownText, themeMessage,
 } from "./capture.js";
 import { mountHelp } from "./shell/help.js";
+import { mountTags } from "./shell/tags.js";
 import { mountTextSize } from "./shell/text_size.js";
 import { mountThread } from "./shell/thread.js";
 
@@ -25,10 +26,14 @@ const { limits, labels, summaries } = JSON.parse(document.querySelector("script[
 // (pages.py). The built client draws that layout; this file only keeps out of its way.
 const riddlePage = document.body.classList.contains("av-riddle");
 const statusEl = document.querySelector("#av-status");
+// The banner over the thread: a pull harness takes what waits at its next turn.
+const heldEl = document.querySelector("#av-held");
 const entriesEl = document.querySelector("#av-entries");
 const input = document.querySelector("#av-input");
 input.maxLength = limits.text;
-const statuses = {};
+// The request tags and the held banner: the word is the server's (a pull harness's request is held
+// to its next turn, never sent), the colour the status's.
+const tags = mountTags({ heldEl });
 // Request id -> its entry, so a phase can quote what it answers.
 const reqs = new Map();
 let shown = 0;
@@ -45,7 +50,7 @@ const summary = (request) => {
   return held ? args[held] : "";
 };
 // Reply, Resolve and Reopen on the panel's entries (shell/thread.js), shared by every shell.
-const thread = mountThread({ pageId, entriesEl, reqs, statuses, summary, input });
+const thread = mountThread({ pageId, entriesEl, reqs, statusOf: tags.status, summary, input });
 
 function addEntry(e) {
   const div = document.createElement("div");
@@ -55,6 +60,8 @@ function addEntry(e) {
     const sel = about ? `<div class="av-sel">${esc(about)}</div>` : "";
     div.innerHTML = `<div class="av-meta">${esc(reqLabel(e))} <span class="av-tag" data-req="${e.id}"></span></div>${sel}<div class="av-text">${esc(e.text)}</div>`;
     div.dataset.reqEntry = e.id;
+    // The filing time is the age: absolute, since the panel has no clock to redraw a relative one.
+    div.querySelector(".av-tag").title = e.at ? `Filed ${e.at}` : "";
     reqs.set(e.id, e);
     thread.entry(div, e);
   } else if (e.type === "phase") {
@@ -67,15 +74,6 @@ function addEntry(e) {
   }
   entriesEl.appendChild(div);
   entriesEl.scrollTop = entriesEl.scrollHeight;
-}
-
-function refreshTags() {
-  document.querySelectorAll("[data-req]").forEach((t) => {
-    const st = statuses[t.dataset.req];
-    t.textContent = st === "waiting" ? "sent" : st || "";
-    t.className = "av-tag" + (st ? " av-" + st : "");
-  });
-  thread.state();
 }
 
 // The panel has one line for what went wrong. It sits above the form, outside the drafts list, so
@@ -130,15 +128,15 @@ const es = new EventSource(`${base}/events`);
 es.addEventListener("thread", (ev) => {
   const snap = JSON.parse(ev.data);
   // One event can carry several new entries: comments sent together land as a batch.
-  if (snap.replay) { entriesEl.innerHTML = ""; reqs.clear(); shown = 0; }
+  if (snap.replay) { entriesEl.innerHTML = ""; reqs.clear(); tags.clear(); shown = 0; }
   const fresh = snap.entries.slice(shown);
   fresh.forEach(addEntry);
   shown = snap.entries.length;
   // Not what a replay brings back: that was there to read before the reload.
   if (!snap.replay && fresh.some((e) => e.type === "phase")) answered();
-  Object.assign(statuses, Object.fromEntries(
-    Object.entries(snap.requests).map(([k, v]) => [k, v.status])));
-  refreshTags();
+  tags.update(snap.requests, snap.harnessPulls);
+  tags.draw();
+  thread.state();
   statusEl.textContent = !snap.agentConnected ? "waiting for an agent"
     : snap.agentPulls ? "agent reads requests at its next turn" : "agent connected";
   // The pill's words are short; its tooltip says what they mean for what is sent.

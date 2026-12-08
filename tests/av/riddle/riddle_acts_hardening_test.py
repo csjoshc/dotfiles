@@ -213,7 +213,11 @@ def test_an_act_renders_the_note_once(note, monkeypatch, act, args):
         return render_bytes(raw)
 
     monkeypatch.setattr(render, "render_bytes", counted)
-    act(note, *args)
+    if act is acts.press:
+        # A thought that waits refuses a resolve, and the refusal names the request. It renders first.
+        assert refusal(act, note, *args) == "launch.md: thought 1 waits on r1: it cannot be resolved until the wait clears"
+    else:
+        act(note, *args)
 
     assert rendered == ([] if act is acts.exported else [note.read_bytes()])
 
@@ -320,7 +324,7 @@ PLACES = [
     pytest.param(lambda v: (acts.file_turn, ([call(v, "r2", "More?", quote=SHOWN)],)), (), id="a call's kind"),
     pytest.param(lambda v: (acts.press, (v, "resolve")), (), id="the thought of a press"),
     pytest.param(lambda v: (acts.press, (1, v)), (), id="a press"),
-    pytest.param(lambda v: (acts.press, (1, "resolve", v)), (None,), id="the revision of a press"),
+    pytest.param(lambda v: (acts.press, (1, "resolve", v)), (), id="the revision of a press"),
     pytest.param(lambda v: (partial(acts.say, at=v), ({"text": ASKS},)), (None, ""), id="the time of an answer"),
     pytest.param(lambda v: (partial(acts.say, agent=v), ({"text": ASKS},)), ("", "r9"), id="the agent of an answer"),
     pytest.param(lambda v: (partial(acts.reply, stamp=thoughts.Stamp(at=v)), (1, {"text": "More."})), (None, ""),
@@ -365,4 +369,15 @@ def test_whatever_is_sent_is_refused_or_written(note, one_render, sent, takes):
         answer = act(fresh, *args)
         assert answer["rev"] == stored(fresh)[1] != before["rev"]
         assert answer == acts.show(fresh)
+
+
+
+def test_a_press_on_a_waiting_thought_is_refused(note):
+    challenge(note)
+    for act, state in (("resolve", "resolved"), ("dismiss", "dismissed")):
+        assert refusal(acts.press, note, 1, act) == (
+            f"launch.md: thought 1 waits on r1: it cannot be {state} until the wait clears")
+    # Once the answer clears the wait, the same press is written.
+    acts.say(note, {"text": ASKS}, request="r1")
+    assert acts.press(note, 1, "resolve")["thoughts"][0]["state"] == "resolved"
 

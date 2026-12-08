@@ -56,6 +56,7 @@ from avlib import (
     threads,
 )
 from avlib.act import refresher
+from avlib.riddle import acts
 from avlib.routes import api, board_stream, common, doc_edit, frame, shell
 from avlib.routes.common import VERSION
 
@@ -218,11 +219,33 @@ def board_loop() -> None:
             _logged("the live boards read", live_round)
 
 
+def _reconciled(note: Path, thread: threads.Thread) -> None:
+    """Reconcile one note's thoughts, and say it in the log if it cannot: one file must not stop the sweep."""
+    try:
+        acts.reconcile(note, {request.id for request in thread.unfinished()})
+    except (core.Refused, OSError) as refused:
+        print(f"av: could not reconcile the thoughts of {note.name}: {refused}")
+
+
 def sweep_interrupted() -> int:
-    """Mark requests left `working` by a crashed server as interrupted. Journal files
-    are keyed by a hash of the subject, so this covers registered pages."""
-    keys = {deliver.thread_key(row) for row in registry.load_pages().values()}
-    return sum(threads.Thread(key).interrupt_working() for key in keys)
+    """Mark requests left `working` by a crashed server as interrupted, and reconcile each riddle
+    note's thoughts with what its thread still has under way: a thought waiting on a request that
+    ended, or never reached the thread, is un-waited here at startup rather than only when answered.
+    Journal files are keyed by a hash of the subject, so this covers registered pages."""
+    rows = list(registry.load_pages().values())
+    held: dict[str, threads.Thread] = {}
+    for key in {deliver.thread_key(row) for row in rows}:
+        try:
+            held[key] = threads.Thread(key)
+        except (core.Refused, OSError):
+            continue  # one unreadable journal must not stop the sweep
+    interrupted = sum(thread.interrupt_working() for thread in held.values())
+    for row in rows:
+        subject = subjects.read(row)
+        thread = held.get(deliver.thread_key(row))
+        if isinstance(subject, subjects.File) and thread is not None:
+            _reconciled(Path(subject.path), thread)
+    return interrupted
 
 
 def _session_gone(session_id: str, row: dict[str, Any]) -> bool:

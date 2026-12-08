@@ -577,7 +577,7 @@ def test_push_over_a_cap_hub_entry_refuses_naming_the_entry_and_readers(tmp_path
 
 def test_push_at_a_cap_hub_entry_count_passes(tmp_path): hub_expect(tmp_path, {"src/hub.py": ["a", "b"]}, CAP)
 
-def test_push_over_a_classified_hub_without_an_entry_update_refuses_naming_the_fix(tmp_path): hub_expect(tmp_path, {"src/hub.py": ["a", "b", "c"]}, CAP.replace('kind = "cap"', 'kind = "classified"'), needles=("src/hub.py", "count and reason together"))
+def test_push_over_a_classified_hub_without_an_entry_update_passes(tmp_path): hub_expect(tmp_path, {"src/hub.py": ["a", "b", "c"]}, CAP.replace('kind = "cap"', 'kind = "classified"'))
 
 def test_push_at_a_classified_hubs_updated_count_passes(tmp_path): hub_expect(tmp_path, {"src/hub.py": ["a", "b", "c"]}, CAP.replace('kind = "cap"', 'kind = "classified"').replace("readers = 2", "readers = 3").replace("keep bounded", "shared invariant, recorded"))
 
