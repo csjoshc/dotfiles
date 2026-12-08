@@ -13,9 +13,9 @@ on the task's subject (deliver), the path a comment takes; a New task's title, d
   reply is the agent's next message. View changes writes the task's diff, uncommitted changes included, as
   a page beside its subject and bound to the same session, and answers its address.
 - New task creates an open task from a title and details, a child of the parent the page names if any, with
-the harness the panel picked kept in its metadata (`av_harness`) when it is not the default, so Start
-preselects it; the task shows Ready. The rules and the `bd create` call are the write service's
-(`avlib.tasks`, which `av task create` runs too); a press adds the board refresh after it.
+  the harness the panel picked kept in its metadata (`av_harness`) when it is not the default, so Start
+  preselects it; the task shows Ready. The rules and the `bd create` call are the write service's
+  (`avlib.tasks`, which `av task create` runs too); a press adds the board refresh after it.
 
 The `press` argument of `answer` hides the module of that name inside it: `_changed`, which takes none,
 is the one that reads `press.call`. Of the act modules it imports press and lifecycle, the second for the

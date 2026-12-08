@@ -1041,7 +1041,7 @@ _TASK_WRITES = ("create", "edit", "dep-add", "dep-remove", "claim", "release", "
 
 def _task_write(args: argparse.Namespace) -> None:
     """One `av task` write, run in this process: avlib.tasks is one bd call per verb, and a refusal it
-    words is exit 3. Under --json one object, `{"ok", "bead", "said"}`, lands on stdout (a bulk request's
+    words is exit 3. Under --json one object, `{"ok", "bead", "said"}`, lands on stdout (for a bulk request,
     the object avlib.tasks.apply answers); a verb that did not run exits 0 done, 3 not done."""
     top = args.repo or git_top()
     if not top:
