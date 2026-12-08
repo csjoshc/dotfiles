@@ -4,13 +4,14 @@
 // columns, every one. The counts and the totals count the tasks the filter passes, as the board's
 // column heads do: a Done column whose cards are hidden still counts them, and by epic an epic's
 // own bead heads its lane and is in no column, so it is counted nowhere. Clear, shown while something is
-// filtered, empties the text and every select at once.
+// filtered, empties the text and every select at once; Restore, shown while Needs you has layered on
+// them, puts back the filters and text from before that press.
 import { useMemo, useRef } from "react";
 import { Select } from "@base-ui/react/select";
 import { columnsOf } from "../rules.js";
 import { parseQuery } from "../state/query.js";
 import { facets as facetsOf, totals } from "../state/selectors.js";
-import { setFilter, setQuery } from "../state/store.js";
+import { restoreFilters, setFilter, setQuery } from "../state/store.js";
 import "./FilterBar.css";
 
 // The facets in the order the bar draws them: their field, their visible name, and the word their
@@ -140,6 +141,16 @@ export function FilterBar({ state, dispatch, tasks, facets: given, now }) {
             dispatch={dispatch}
           />
         ))}
+        {state.filterContext && (
+          <button
+            type="button"
+            id="filter-restore"
+            title="Put back the filters you had before Needs you"
+            onClick={() => dispatch(restoreFilters())}
+          >
+            Restore
+          </button>
+        )}
         {filtered && (
           <button
             type="button"
@@ -156,7 +167,8 @@ export function FilterBar({ state, dispatch, tasks, facets: given, now }) {
           </button>
         )}
       </div>
-      <span id="filter-totals">
+      {/* Announced as it changes: a filter that leaves nothing says so without being looked at. */}
+      <span id="filter-totals" role="status" aria-live="polite">
         {count.shown} of {count.total} tasks
       </span>
     </div>

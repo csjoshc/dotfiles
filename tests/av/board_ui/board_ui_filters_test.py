@@ -7,7 +7,6 @@ The seeded board and the page come from this directory's conftest; agent-browser
 import json
 import re
 
-import board_seed
 import pytest
 from avlib import board, core, deliver
 from avlib.routes.common import theme_path
@@ -18,6 +17,7 @@ from board_ui_support import in_page as _there
 from board_ui_support import (
     js as _js,
 )
+from board_ui_support import loaded as _loaded
 from board_ui_support import pointed_at as _pointed_at
 from board_ui_support import root_font as _root_font
 from board_ui_support import store_state as _state
@@ -57,37 +57,6 @@ def _shown(page, kind: str, tasks: list[dict]) -> list[str]:
 
 def _all(kind: str, tasks: list[dict]) -> list[str]:
     return sorted(f"{kind}-{view['short']}" for view in tasks)
-
-
-def _loaded(page, tasks: list[dict]) -> None:
-    """Wait for a card for every task that draws one: Done starts folded — open each folded
-    column head — and a column longer than the virtualising count draws only the cards in view,
-    so its first card is enough for it."""
-    counts: dict[str, int] = {}
-    for view in tasks:
-        counts[view["column"]] = counts.get(view["column"], 0) + 1
-    want = sorted(
-        f"card-{v['short']}"
-        for v in tasks
-        if counts[v["column"]] <= 100 and (v["column"] != "done" or board_seed.recent(v))
-    )
-    firsts: dict[str, str] = {}
-    for view in tasks:
-        if counts[view["column"]] > 100:
-            firsts.setdefault(view["column"], f"card-{view['short']}")
-
-    for fold in _js(
-        page,
-        "[...document.querySelectorAll('.col-fold[aria-expanded=\"false\"]')].map((el) => el.id)",
-    ):
-        _js(page, f"document.getElementById({json.dumps(fold)}).click()")
-    wanted = json.dumps(sorted([*want, *firsts.values()]))
-    until(
-        page,
-        f"{wanted}.every((id) => document.getElementById(id)?.checkVisibility())",
-        "a card for every task",
-        seconds=30,
-    )
 
 
 def _choose(page, field: str, value: str) -> None:
@@ -389,6 +358,26 @@ def test_a_filter_that_matches_nothing_reads_zero(board_at_readonly):
     page("fill", "#filter-input", "nothing-matches-this")
     wait_for(lambda: _shown(page, "card", tasks) == [], "no card to show")
     assert _text(page, "filter-totals") == f"0 of {len(tasks)} tasks"
+
+
+def test_no_match_offers_clear_widen(board_at_readonly):
+    page, _ = board_at_readonly()
+    tasks = _tasks()
+    _loaded(page, tasks)
+    page("fill", "#filter-input", "nothing-matches-this")
+    wait_for(lambda: _shown(page, "card", tasks) == [], "no card to show")
+    wait_for(lambda: _there(page, "board-no-match"), "the no-match state")
+
+    # The way out is in the state itself, and the totals are announced, not only drawn.
+    assert _text(page, "board-no-match").startswith("No task matches the filter.")
+    assert _js(page, "document.getElementById('board-no-match-clear')?.textContent") == "Clear filters"
+    assert _js(page, "document.getElementById('filter-totals')?.getAttribute('aria-live')") == "polite"
+    assert _text(page, "filter-totals") == f"0 of {len(tasks)} tasks"
+    assert _text(page, "board-no-match-totals") == f"0 of {len(tasks)} tasks"
+
+    page("click", "#board-no-match-clear")
+    wait_for(lambda: page("get", "value", "#filter-input")["value"] == "", "the filter cleared")
+    _loaded(page, tasks)
 
 
 def test_a_chosen_value_stays_when_its_tasks_leave(board_at_readonly):
