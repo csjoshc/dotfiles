@@ -3,7 +3,7 @@
 // sits; the reader's Resolve or Reopen is kept per page in localStorage, as the panel's width and fold
 // are, so it survives the page being reopened.
 
-export function mountThread({ pageId, entriesEl, reqs, statuses, summary, input }) {
+export function mountThread({ pageId, entriesEl, reqs, statusOf, summary, input }) {
   const closedKey = `av-closed:${pageId}`;
   const openedKey = `av-opened:${pageId}`;
   const keptIds = (key) => {
@@ -19,7 +19,7 @@ export function mountThread({ pageId, entriesEl, reqs, statuses, summary, input 
   };
   // A done request closes where it sits, unless the reader reopened it. A failure or an interruption
   // stays open: it is what the reader has to see. Both can still be resolved by hand.
-  const resolved = (id) => closed.has(id) || (statuses[id] === "done" && !reopened.has(id));
+  const resolved = (id) => closed.has(id) || (statusOf(id) === "done" && !reopened.has(id));
 
   // The line above the form says which entry the next message answers, and Send reads the id here.
   const replyLine = document.createElement("div");
