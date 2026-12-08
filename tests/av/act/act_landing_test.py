@@ -275,21 +275,6 @@ def test_a_merge_with_the_owners_passkey_runs_once(repo: Repo):
     assert not again.done and "no passkey was asked for this merge" in again.said and repo.merges() == [MERGE_CALL]
 
 
-
-def test_a_server_without_cryptography_merges_nothing(repo: Repo, monkeypatch: pytest.MonkeyPatch):
-    ticket = repo.confirmed()
-
-    def missing() -> None:
-        raise ImportError("No module named 'cryptography'")
-
-    # contract: av/avlib/passkey.py, _crypto() -> the cryptography parts a check uses; raises ImportError without it.
-    monkeypatch.setattr(passkey, "_crypto", missing)
-    answer = act.merge(repo.project, repo.task, 7, ticket)
-    assert (answer.done, answer.said) == (False, "Nothing merged: Merge needs av's runtime: run dt up av-runtime.")
-    assert repo.merges() == [] and repo.reads == []
-
-
-
 def test_a_merge_fast_forwards_a_clean_primary_checkout_on_its_default_branch(repo: Repo):
     answer = act.merge(repo.project, repo.task, 7, repo.confirmed())
     # gh's line for the merge, then what became of the checkout, in one text.

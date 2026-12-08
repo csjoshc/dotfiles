@@ -20,7 +20,7 @@ from pathlib import Path
 
 from avlib import acp, board, pulls, runs, sweep
 from avlib.act import hooks, lifecycle, messages, press, teardown
-from avlib.act.press import FETCH_TIMEOUT, Answer, Press, ask
+from avlib.act.press import ANSWER_WAIT, FETCH_TIMEOUT, Answer, Press, ask
 from avlib.board.reviews import REVIEW
 
 # The reviews this server holds, (project, reviewer key) -> what an end follows: the task's bead, the
@@ -58,6 +58,7 @@ def request_review(project: Path, issue: dict, data: dict, press: Press) -> Answ
         lambda: acp.start(acp.AgentSpec(project, key, made, name, _callbacks(project, press.changed)),
                           _brief(made, pull), trusted),
         lambda session: _holding(record, session),
+        wait=ANSWER_WAIT,
     )
     if got is None:
         return Answer(True, f"{name} is starting on the review of pull request #{number} for {bead}; the board shows reviewing.")

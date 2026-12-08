@@ -7,6 +7,7 @@ import os
 import shutil
 import socket
 import sys
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -59,6 +60,35 @@ def wait_for(read: Callable, what: str, seconds: float = 30, fail: bool = True) 
     if fail:
         raise AssertionError(f"timed out waiting for {what}")
     return None
+
+
+def delayed(seconds: float, answer: Callable[..., Any] = lambda *_args, **_named: False) -> Callable[..., Any]:
+    """`answer`, a fake's, after `seconds`: a harness whose session opens slowly, as a real one's can,
+    or any call a test holds long enough for a second press to arrive."""
+    def slow(*args, **kwargs):
+        time.sleep(seconds)
+        return answer(*args, **kwargs)
+    return slow
+
+
+class Gate:
+    """A call a test holds open: `hold(call)` answers only once `open` is called, and `entered` is set
+    when the held call arrives. For a server-side step that takes longer than a page waits, as a merge
+    over a slow network does."""
+
+    def __init__(self) -> None:
+        self._open = threading.Event()
+        self.entered = threading.Event()
+
+    def open(self) -> None:
+        self._open.set()
+
+    def hold(self, call: Callable[..., Any]) -> Callable[..., Any]:
+        def held(*args, **kwargs):
+            self.entered.set()
+            assert self._open.wait(60), "the test never opened the gate"
+            return call(*args, **kwargs)
+        return held
 
 
 def until(page: Callable, ready: str, what: str, seconds: float = 10, fail: bool = True) -> Any:

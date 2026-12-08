@@ -262,10 +262,11 @@ def _bound(project: Path, run: runs.Run, bead: str, session: str | None) -> acp.
     return None
 
 
-def background(begin: Callable[[], Any], then: Callable[[str | None], acp.Refusal | None]) -> Any:
+def background(begin: Callable[[], Any], then: Callable[[str | None], acp.Refusal | None], wait: float = START_WAIT) -> Any:
     """Run `begin` (acp.start or acp.resume) on a thread of its own, then `then` with the session it answers, or
-    with None when it was refused, and answer within START_WAIT: `then`'s refusal, else `begin`'s answer; None
-    while it still starts."""
+    with None when it was refused, and answer within `wait`: `then`'s refusal, else `begin`'s answer; None
+    while it still starts. A press passes press.ANSWER_WAIT, under the page's own wait, so a slow start
+    answers that it runs on instead of being cut by the page; the thread keeps waiting for its session."""
     box: list[Any] = []
     done = threading.Event()
 
@@ -276,7 +277,7 @@ def background(begin: Callable[[], Any], then: Callable[[str | None], acp.Refusa
         done.set()
 
     threading.Thread(target=run, daemon=True).start()
-    done.wait(START_WAIT)
+    done.wait(wait)
     return box[0] if box else None
 
 
@@ -300,6 +301,7 @@ def _launch(launch: _Launch) -> Answer:
     got = background(
         lambda: acp.start(acp.AgentSpec(launch.project, bead, Path(run.worktree), run.harness, calls), launch.brief, launch.trust),
         lambda session: _bound(launch.project, run, bead, session),
+        wait=press.ANSWER_WAIT,
     )
     if got is None:
         return Answer(True, f"{run.harness} is starting on {bead} in {run.worktree}; the board shows Starting until it works.")
