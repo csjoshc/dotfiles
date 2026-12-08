@@ -116,7 +116,8 @@ return { names, types, unknown };
     assert out["names"] == sorted(
         "fileArrived modeChosen modeMirrored blockOpened blockTyped blockSaveAsked blockSaved "
         "blockRefused blockFailed cancelAsked discardChosen keepChosen diskTextTaken "
-        "diskTextReplaced restored draftNotKept noticeClosed".split()
+        "diskTextReplaced restored draftNotKept noticeClosed restoreAsked restoreSaved "
+        "restoreRefused restoreFailed".split()
     )
     assert out["types"] == {name: name for name in out["names"]}
     assert out["unknown"] == [True] * 5

@@ -220,6 +220,7 @@ def restore(path: Path, name: str, drawn: str = "") -> dict[str, Any]:
                 _write(path, loaded.data, data, loaded.mode, keep=False)
         except (_Gone, _Link, _Unreadable, _ChangedDuringSave, OSError) as error:
             return _refusal(path, error)
+    with _GUARD: _COPIED.discard(copy.name)  # a restore frees the point for the next save
     return {"ok": True, "lines": "", "rev": hashlib.sha256(data).hexdigest()}
 
 
