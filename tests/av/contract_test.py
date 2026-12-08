@@ -10,7 +10,10 @@ from avlib import deliver, pages, threads
 
 pytestmark = pytest.mark.pure
 
-SHELL = (Path(__file__).resolve().parents[2] / "av/client/shell.js").read_text()
+_CLIENT = Path(__file__).resolve().parents[2] / "av/client"
+# Every module the shell loads, not just its entry: a status literal that moves into shell/ is still
+# held to the server's vocabulary.
+SHELL = "\n".join(p.read_text() for p in [_CLIENT / "shell.js", *sorted((_CLIENT / "shell").glob("*.js"))])  # scan-ok: the shell's whole module set is what the contract holds
 OWN = {"open", "error"}  # the stream's own events, which no server names
 
 
@@ -49,5 +52,5 @@ def test_a_request_has_only_the_statuses_the_page_knows(tmp_path):
     assert seen | {request.status} == set(threads.STATUSES)
     # A status the styles colour or the client spells out is one a request can have.
     assert set(re.findall(r"\.av-tag\.av-([\w-]+)", pages.doc_page("a doc", "", "signed", pages.ShellOpts()))) <= set(threads.STATUSES)
-    assert set(re.findall(r'\bst === "([\w-]+)"', SHELL)) <= set(threads.STATUSES)
+    assert set(re.findall(r'(?:\bst|\.status) === "([\w-]+)"', SHELL)) <= set(threads.STATUSES)
 
