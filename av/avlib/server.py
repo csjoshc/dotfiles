@@ -551,16 +551,20 @@ def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: N
 def serve_command(listening: Sequence[int] = (), ready: int | None = None, supervised: bool = False) -> None:
     """The server process, as `av server run` and launchd's job both start it: claim the pidfile, serve, and
     report a start failure on the ready pipe a handing-over process listens on."""
-    # runtime.py is av/'s own module beside this package; the job appends to one log for the machine's life.
-    from runtime import rotate_log
-
-    rotate_log()
-
     def serving() -> None:
         # Only now, its listeners bound and about to answer: server.pid names the one that serves, and
         # the lock it holds keeps a second starter from serving too.
         if not core.claim_server():
             raise RuntimeError("another av server is already serving")
+        # runtime.py is av/'s own module beside this package. Rotated after the claim, so only the one
+        # serving process touches the log the others may still be writing.
+        import runtime
+        if runtime.rotate_log():
+            # A rename moves the name, not our fds: they would keep writing to the rotated file.
+            fresh = os.open(runtime.log_path(), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+            os.dup2(fresh, 1)
+            os.dup2(fresh, 2)
+            os.close(fresh)
         if ready is not None:
             restart.say(ready, restart.SERVING)
         # The log says what this server serves from: a dist built from other source than this checkout's is
