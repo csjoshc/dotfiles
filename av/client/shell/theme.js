@@ -41,7 +41,8 @@ export function mountTheme({ base, frame, frameOrigin, say, es }) {
       .catch(() => say("The theme was not saved: the server did not answer."));
   });
   es.addEventListener("theme", (ev) => {
-    const chosen = JSON.parse(ev.data)?.theme;
+    let chosen;
+    try { chosen = JSON.parse(ev.data)?.theme; } catch { return; }  // a frame that is not JSON changes nothing
     if (chosen === "" || THEMES.includes(chosen)) {
       theme = chosen;
       showTheme();

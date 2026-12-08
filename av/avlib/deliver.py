@@ -50,7 +50,7 @@ def publish(signed: str, event: str, data: dict[str, Any]) -> None:
 
 def publish_all(event: str, data: dict[str, Any]) -> None:
     """Tell every open page, for a choice that is one for all of them (the theme): each page's queue
-    gets it through publish, which names an event no page listens for."""
+    gets it through publish, which refuses an event no page listens for."""
     with LOCK:
         signed = list(SUBSCRIBERS)
     for page in signed:
