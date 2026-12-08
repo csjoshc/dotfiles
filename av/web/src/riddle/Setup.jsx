@@ -1,12 +1,12 @@
 // The setup bar of a riddle note's page, the page zone of the shell's one header (pages.py): what the
 // note's riddle block sets, who answers, and Export. The theme, the help and the text size are the
 // header's own, the same on every page; the help's dialog is drawn here (Help.jsx). The values are
-// read from the note and shown as text. Nothing here edits them: the owner changes one in the note's
-// front matter.
+// shown as text, and `e` opens fields for the five keys, each saved through the page's setup route.
+// A key the note leaves out shows the default in effect as its field's placeholder.
 import "./Setup.css";
 
 import { Menu } from "@base-ui/react/menu";
-import { useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 
 import * as words from "../../../client/riddle/words.js";
 import { Help } from "./Help.jsx";
@@ -15,6 +15,9 @@ import { usePage, useRiddle } from "./page.jsx";
 // The setup's keys in the order they are shown, each with the word the page calls it by.
 const LABELS = [["goal", "Goal"], ["tell", "Tell"], ["persona", "Persona"], ["voice", "Voice"], ["eagerness", "Speaks up"]];
 const NO_SETUP = "No setup. Add keys under riddle: in the note's front matter.";
+const EDIT_HINT = "Press e to edit the setup";
+const SAVED = "Saved.";
+const NOT_SAVED = "No answer came. The setup was not saved. Try again.";
 const EXPORT = "Export";
 const COPY = "Copy as Markdown";
 const COPY_ALL = "Copy as Markdown, with thoughts";
@@ -31,9 +34,10 @@ function Values({ setup }) {
   if (!setup) return null;
   if (typeof setup.why === "string" && setup.why) return <p className="av-status rd-setup-said">{setup.why}</p>;
   const set = LABELS.filter(([key]) => typeof setup.values?.[key] === "string" && setup.values[key]);
-  if (!set.length) return <p className="av-status rd-setup-said">{NO_SETUP}</p>;
+  const hint = setup.editable ? EDIT_HINT : undefined;
+  if (!set.length) return <p className="av-status rd-setup-said" title={hint}>{NO_SETUP}</p>;
   return (
-    <dl className="rd-setup-values">
+    <dl className="rd-setup-values" title={hint}>
       {set.map(([key, label]) => (
         <div key={key} className="rd-setup-value">
           <dt>{label}</dt>
@@ -118,6 +122,55 @@ function Export() {
   );
 }
 
+// One key's field: its label, its value, and Save. A key the note leaves out has the default in
+// effect as its placeholder. The text is the field's until a save answers, when it is the setup's.
+function Field({ name, label, value, fallback, onSave }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  const id = `rd-setup-${name}`;
+  return (
+    <div className="rd-setup-field">
+      <label htmlFor={id}>{label}</label>
+      <input id={id} value={text} placeholder={fallback} onChange={(event) => setText(event.target.value)} />
+      <button type="button" className="av-button" onClick={() => onSave(name, text)}>Save {label}</button>
+    </div>
+  );
+}
+
+// The note's five keys as fields. A save is the page's setup route: it carries the revision the page
+// drew, so a note changed since is refused, and what it answers is the setup as it reads after it.
+function Editor({ setup }) {
+  const { api, store } = usePage();
+  const noteRev = useRiddle().noteRev;
+  const values = setup.values ?? {};
+  const defaults = setup.defaults ?? {};
+  const save = async (key, value) => {
+    const answer = await api.setup(key, value, noteRev);
+    if (!answer.ok) {
+      store.send({ type: "press-refused", said: answer.said || NOT_SAVED });
+      return;
+    }
+    // The answer is the setup as it reads now. It comes as a read with no thoughts, and names
+    // no gen, so it never replaces the thoughts the page holds.
+    store.send({ type: "loaded", setup: answer.setup, noteRev: answer.rev });
+    store.send({ type: "say", status: SAVED });
+  };
+  return (
+    <div className="rd-setup-form">
+      {LABELS.map(([key, label]) => (
+        <Field
+          key={key}
+          name={key}
+          label={label}
+          value={typeof values[key] === "string" ? values[key] : ""}
+          fallback={typeof defaults[key] === "string" ? defaults[key] : ""}
+          onSave={save}
+        />
+      ))}
+    </div>
+  );
+}
+
 // Enter or Space on one of the controls presses that control and nothing else: the page's and the
 // shell's own handlers on the document never hear it.
 function pressedHere(pressed) {
@@ -154,11 +207,26 @@ function useHeightTold() {
 
 export function Setup() {
   const state = useRiddle();
+  const [editing, setEditing] = useState(false);
   useHeightTold();
+  // A block av cannot read has nothing to edit: its keys are edited in the note. The key opens the
+  // fields, so the bar keeps the one control it had, and a field the owner is typing in keeps its e.
+  const editable = state.setup !== null && state.setup.editable === true;
+  useEffect(() => {
+    const hear = (event) => {
+      if (event.key !== "e" || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || !editable) return;
+      if (event.target.closest?.("input, textarea, select, [contenteditable], dialog[open], #rd-menu, #rd-bar")) return;
+      event.preventDefault();
+      setEditing((was) => !was);
+    };
+    document.addEventListener("keydown", hear);
+    return () => document.removeEventListener("keydown", hear);
+  }, [editable]);
+  const open = editing && editable;
   return (
     <div className="rd-setup">
       <div className="rd-setup-what">
-        <Values setup={state.setup} />
+        {open ? <Editor setup={state.setup} /> : <Values setup={state.setup} />}
       </div>
       <div className="rd-setup-controls" onKeyDown={pressedHere}>
         {/* Which session answers, and through what: the id is long, so the whole of it is in the title. */}

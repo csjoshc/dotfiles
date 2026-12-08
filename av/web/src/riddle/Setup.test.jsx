@@ -264,6 +264,62 @@ describe("the keyboard on the setup bar's controls", () => {
   });
 });
 
+describe("editing the setup", () => {
+  const DEFAULTS = { persona: "a careful engineer", voice: "plain and direct", eagerness: "when it matters" };
+  const SET = { values: { goal: "Ship the search rewrite", persona: "engineer" }, editable: true, why: "", defaults: DEFAULTS };
+
+  it("shows effective defaults and edits them", async () => {
+    const after = { values: { goal: "Ship the search rewrite", persona: "skeptic" }, editable: true, why: "", defaults: DEFAULTS };
+    const { user, api, store, getByRole, getByLabelText } = renderView(Setup, {
+      state: { setup: SET, noteRev: "r1" },
+      api: { setup: { ok: true, lines: "3", rev: "r2", setup: after } },
+    });
+
+    // The bar keeps its one control: e opens the fields.
+    await user.keyboard("e");
+
+    // A key the note leaves out shows the default in effect; one it sets shows that value.
+    expect(getByLabelText("Voice")).toHaveAttribute("placeholder", "plain and direct");
+    expect(getByLabelText("Speaks up")).toHaveAttribute("placeholder", "when it matters");
+    const persona = getByLabelText("Persona");
+    expect(persona).toHaveValue("engineer");
+
+    await user.clear(persona);
+    await user.type(persona, "skeptic");
+    await user.click(getByRole("button", { name: "Save Persona" }));
+
+    // Saved against the revision the page drew, and the answer is what the page holds after it.
+    expect(api.setup).toHaveBeenCalledWith("persona", "skeptic", "r1");
+    await vi.waitFor(() => expect(store.get().setup).toBe(after));
+    expect(store.get().noteRev).toBe("r2");
+    expect(store.get().status).toBe("Saved.");
+  });
+
+  it("says a refusal in place of the values, and keeps the text typed", async () => {
+    const { user, store, getByRole, getByLabelText } = renderView(Setup, {
+      state: { setup: SET, noteRev: "r1" },
+      api: { setup: { ok: false, kind: "stale", said: "search.md changed since the page drew it: reload the page" } },
+    });
+
+    await user.keyboard("e");
+    const voice = getByLabelText("Voice");
+    await user.type(voice, "dry");
+    await user.click(getByRole("button", { name: "Save Voice" }));
+
+    await vi.waitFor(() => expect(store.get().alert).toBe("search.md changed since the page drew it: reload the page"));
+    expect(voice).toHaveValue("dry");
+    expect(store.get().setup).toBe(SET);
+  });
+
+  it("offers no edit for a block av cannot read", async () => {
+    const { user, queryByLabelText } = renderView(Setup, { state: { setup: { values: ALL, editable: false, why: "not a mapping" } } });
+
+    await user.keyboard("e");
+
+    expect(queryByLabelText("Persona")).toBeNull();
+  });
+});
+
 describe("how tall the setup bar is", () => {
   it("tells the page while it is drawn, so a focused control is scrolled clear of it, and no longer after", () => {
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ height: 48 });

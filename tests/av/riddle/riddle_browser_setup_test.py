@@ -5,7 +5,7 @@ the header's help button opens the note's help in a dialog that holds the keyboa
 import json
 
 import pytest
-from riddle_browser_support import AGENT_BROWSER
+from riddle_browser_support import AGENT_BROWSER, api_show, wait_for
 
 pytest_plugins = ("riddle_browser_support",)  # the fixtures: the built client, the server, the note in a browser
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
@@ -142,6 +142,34 @@ def test_the_setup_header_reads_the_note_and_fits_when_opened(riddle):
     ) == [True, True]
     press(riddle, "button", "Close")
     riddle.wait(f'!{DIALOG} && document.activeElement.id === "av-help"', "Close to return focus to Help")
+
+
+@pytest.mark.slow
+def test_discovery_refuses_changed_file(riddle, tmp_path):
+    # A plain doc's page has the header action; it is not a riddle note's page.
+    note = tmp_path / "plain.md"
+    note.write_text("# Search rewrite\n\nText.\n")
+    riddle.page("open", api_show(path=str(note)))
+    riddle.wait('!!document.querySelector("#av-riddle-this")', "the Riddle this note action")
+    drawn = riddle.js('document.querySelector(".av-doc").dataset.rev')
+
+    # The file changes after the page drew it, as an agent's edit would.
+    changed = "# Search rewrite\n\nChanged since the page drew it.\n"
+    note.write_text(changed)
+    # The page as the owner still has it: the tab shows the file it drew, which is no longer on disk.
+    # The press reads the revision and clicks in one turn, so a draw that arrives meanwhile cannot
+    # hand it the changed file's revision first.
+    riddle.js(
+        f'document.querySelector(".av-doc").dataset.rev = {quoted(drawn)}; '
+        'document.querySelector("#av-riddle-this").click(); true'
+    )
+
+    wait_for(
+        lambda: "Not riddled" in riddle.js('document.querySelector("#av-failed").textContent'),
+        "the save to be refused on the drawn revision",
+    )
+    # A refusal writes nothing: the file is the changed one, with no riddle block.
+    assert note.read_text() == changed
 
 
 @pytest.mark.slow

@@ -203,6 +203,12 @@ SPECS: dict[str, Spec] = {
         "doc", body={"lines": "1", "was": "# Plan", "text": "# The plan", "rev": "@rev"}, writes=True,
         others=_NOT_A_DOC, also=({"restore": "@copy"},),
     ),
+    # A block save of the front matter: with no key it gives a plain note a riddle block, and with
+    # one it sets that key, which only a note that has a block takes (@riddled gives it one first).
+    "shell POST /setup": Spec(
+        "doc", body={"rev": "@rev"}, writes=True, others=_NOT_A_DOC,
+        also=({"rev": "@riddled", "key": "goal", "value": "Decide by Friday"},),
+    ),
     "shell POST /thought": Spec("note", body={"id": 1, "act": "resolve"}, writes=True, said=("id", "act"), others=_NOT_A_DOC),
     "shell POST /turn": Spec("note", body={"calls": [_CALL]}, writes=True, others=_NOT_A_DOC),
     # The file is refused first: a start-fresh of one that can be read is refused by design.

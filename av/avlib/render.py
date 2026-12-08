@@ -14,7 +14,9 @@ from pathlib import Path
 
 EXTENSIONS = ("table", "strikethrough", "autolink", "tasklist", "footnotes")
 # YAML front matter (docs/, SKILL.md): markdown alone reads its closing --- as a heading underline.
-FRONT_MATTER = re.compile(rb"\A---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|\Z)", re.S | re.M)
+# A byte-order mark may stand before the first ---: a reader skips it, and so does this one (the
+# caller that keeps the bytes writes the BOM back; setup.py takes it off the matched text).
+FRONT_MATTER = re.compile(rb"\A(?:\xef\xbb\xbf)?---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|\Z)", re.S | re.M)
 # What the front matter is folded under. The summary is page chrome: its words are in no block and
 # no quote of the page holds them (avlib.riddle.anchor, shownText in av/client/capture.js).
 FOLD = '<details class="av-front"><summary data-av-chrome>Front matter</summary>'

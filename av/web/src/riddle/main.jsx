@@ -58,7 +58,7 @@ export function reading({ store, api }) {
     let taken = false;
     try {
       // The gen its request went out at, when the page's requests say it (`inTurn`).
-      if (answer.ok) store.send({ type: "loaded", gen: answer.gen ?? gen, layout: answer.layout, thoughts: answer.thoughts, rev: answer.rev, setup: answer.setup });
+      if (answer.ok) store.send({ type: "loaded", gen: answer.gen ?? gen, layout: answer.layout, thoughts: answer.thoughts, rev: answer.rev, setup: answer.setup, noteRev: answer.noteRev });
       taken = answer.ok;
     } catch {
       // The store could not take the answer: it was not read, and the read is made again as one that failed.
@@ -101,11 +101,11 @@ export function hearing(page, shell = document) {
     if (fit) page.store.send({ type: "thoughts", thoughts, rev });
     return fit;
   });
-  hear("av:doc", ({ thoughts, thoughtsRev, said, kind }) => {
+  hear("av:doc", ({ thoughts, thoughtsRev, said, kind, rev }) => {
     // A re-render may come with no thoughts, or with null and why they could not be read. The text
     // was drawn again whatever came with it, so the views are told though its thoughts are left out.
     const fit = thoughts === undefined || thoughts === null || areThoughts(thoughts);
-    page.store.send({ type: "doc", thoughts: fit ? thoughts : undefined, thoughtsRev, said, kind });
+    page.store.send({ type: "doc", thoughts: fit ? thoughts : undefined, thoughtsRev, said, kind, rev });
     return fit;
   });
   hear("av:thread", ({ agentConnected }) => {

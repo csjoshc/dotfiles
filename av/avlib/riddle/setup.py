@@ -1,12 +1,14 @@
 """The setup of a riddle note, the `riddle:` block of its front matter: whether a note has one,
-what it says, and the front matter with one key set.
+what it says, the front matter with one key set, and adding the block to a plain note.
 
 No YAML is parsed. The plain shape is the whole grammar: a line `riddle:` with nothing after the
 colon, then lines of two spaces, a key, a colon and a one-line value, with blank lines and comment
 lines among them, up to the next line at column 0. A value is bare, in single quotes (two of them
 are one inside) or in double quotes (a backslash escapes a double quote and itself, nothing else).
 A block of any other shape reads as not editable, and the owner edits the front matter in the note.
-Nothing here reads or writes a file.
+Nothing here reads or writes a file: `block` answers the save that adds one, which the route makes
+through `avlib.edit.put_block`, the doc-save guards being the only write path.
+The defaults of persona, voice and eagerness are fresh: nothing in the repo defined them before.
 """
 
 from __future__ import annotations
@@ -14,12 +16,19 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from avlib.render import FRONT_MATTER
 from avlib.riddle.checks import Refused
 
 KEYS = ("goal", "tell", "persona", "voice", "eagerness")
+# What the page shows for a key the note leaves out: the riddle agent's defaults. The note's own
+# value, when it has one, is the effective one.
+DEFAULTS = {
+    "persona": "a careful engineer",
+    "voice": "plain and direct",
+    "eagerness": "when it matters",
+}
 _LONGEST = 500  # the characters one value may hold
 
 # The key at column 0. `riddle:x` is a word to YAML, not a key.
@@ -108,15 +117,42 @@ def with_key(front: str, key: str, value: str) -> str:
     return "\n".join(lines)
 
 
+def shown(note: bytes) -> dict[str, Any] | None:
+    """The setup as a page is sent it: its values, whether it may be edited and why not, and the
+    defaults of the keys that have one. None for a note that is no riddle note."""
+    found = read(note)
+    if found is None:
+        return None
+    return {"values": found.values, "editable": found.editable, "why": found.why, "defaults": DEFAULTS}
+
+
+def block(text: str) -> tuple[str, str, str]:
+    """The block save that gives a plain note a `riddle:` block: (lines, was, text), as
+    `avlib.edit.put_block` takes them, with `was` empty and the text inserted before one line.
+
+    A note with no front matter gets `---`, `riddle:` and `---` before its first line; one with
+    front matter and no block gets `riddle:` before the closing line. The block's defaults are
+    not written: the page shows them for the keys the note leaves out. `text` is LF lines with no
+    byte-order mark, as `avlib.edit.read` answers it. A note that is already a riddle note is
+    refused."""
+    raw = text.encode()
+    if read(raw) is not None:
+        raise Refused("the note is already a riddle note")
+    closing = body_line(raw)
+    return (str(closing), "", "riddle:") if closing else ("1", "", "---\nriddle:\n---")
+
+
 def _front(note: bytes) -> str | None:
     """The front matter from its first `---` to its closing `---`, each line ended by LF and none
-    after the last, or None with no front matter."""
+    after the last, or None with no front matter. A byte-order mark before it is no part of it:
+    the match may hold one (render.FRONT_MATTER), and the file keeps it when a save writes."""
     found = FRONT_MATTER.match(note)
     if not found:
         return None
     # Bytes that are not UTF-8 read as U+FFFD, so such a note still reads and no call here raises.
     # A lone CR ends a line too, as it does for the renderer that numbers the note's lines.
-    return re.sub(r"\r\n?", "\n", found[0].decode("utf-8", "replace")).removesuffix("\n")
+    text = re.sub(r"\r\n?", "\n", found[0].decode("utf-8", "replace"))
+    return text.removeprefix("\ufeff").removesuffix("\n")
 
 
 def _block(lines: list[str]) -> _Block | None:
