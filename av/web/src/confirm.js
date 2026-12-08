@@ -78,8 +78,8 @@ const checkOf = (check) => (check && isText(check.name) && CHECK_STATES.includes
   ? { name: check.name, state: check.state } : null);
 const checksOf = (checks) => {
   if (!Array.isArray(checks)) return {};
-  const kept = checks.map(checkOf);
-  return kept.every(Boolean) ? { checks: kept } : {};
+  const kept = checks.map(checkOf).filter(Boolean);
+  return kept.length ? { checks: kept } : {};
 };
 // The preflight fields are the server's own text; one it did not answer is shown as unknown.
 const preflightOf = (answer) => ({

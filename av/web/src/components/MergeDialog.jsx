@@ -76,8 +76,8 @@ function PullFacts({ pull }) {
       <dd id={confirmId("merge", "checks")}>
         {pull.checks?.length ? (
           <ul className="confirm-checks">
-            {pull.checks.map(({ name, state }) => (
-              <li key={name} data-state={state}>
+            {pull.checks.map(({ name, state }, at) => (
+              <li key={`${name}-${at}`} data-state={state}>
                 {name}: {CHECK_WORD[state]}
               </li>
             ))}
