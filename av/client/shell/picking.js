@@ -48,8 +48,12 @@ export function mountPicking({ riddlePage, frame, frameOrigin, tellFrame, doc, m
   // Neither while the help is open: its Esc closes the help alone, and the page behind it keeps its comment.
   document.addEventListener("keydown", (e) => {
     if (document.querySelector("#av-help-dialog")?.open) return;
-    if (e.key === "Escape") set(false);
-    else if (pickKey(e)) set(!on);
+    if (e.key === "Escape") {
+      set(false);
+      // A comment in the box stays open: keep the keyboard able to dismiss it.
+      const cancel = document.querySelector(".av-cancel");
+      if (cancel && cancel.offsetParent !== null) cancel.focus();
+    } else if (pickKey(e)) set(!on);
   });
   // The client turns Comment off through the seam alone: the toggle is the shell's.
   document.addEventListener("av:edit", () => set(false));
