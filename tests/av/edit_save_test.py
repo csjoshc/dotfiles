@@ -26,6 +26,7 @@ from edit_support import (
     THREE,
     as_it_is,
     at_once,
+    copy_of,
     doc,
     kept,
     lf,
@@ -331,6 +332,20 @@ def test_backup_restore_roundtrip(folder):
     # A point is one file's only.
     other = doc(folder, b"other\n", "other.md")
     assert edit.restore(other, points[0]["name"])["ok"] is False
+
+
+def test_a_save_after_a_restore_keeps_a_fresh_point(folder, tmp_path):
+    path = doc(folder, b"one\ntwo\n")
+    assert edit.put_block(path, "1", "one", "ONE", edit.read(path)["rev"])["ok"]
+    [point] = edit.history(path)
+    assert edit.restore(path, point["name"], edit.read(path)["rev"])["ok"]
+    # The point is as old as the first save left it: a save that does not refresh it leaves the time.
+    os.utime(copy_of(tmp_path, path), (OLD, OLD))
+    assert edit.put_block(path, "1", "one", "ONE", edit.read(path)["rev"])["ok"]
+    [again] = edit.history(path)
+    assert again["name"] == point["name"]
+    assert again["at"] != point["at"]
+    assert copy_of(tmp_path, path).stat().st_mtime != OLD
 
 
 @pytest.mark.parametrize(

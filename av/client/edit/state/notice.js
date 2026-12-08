@@ -61,6 +61,18 @@ function textLines(first, draft) {
 // after them, numbered as the file numbers it once they are gone — null when none follows.
 // The save's answer and the file's arrival come in either order, so the text may hold the
 // removed lines still (its `was` stands at its `lines`) or no longer.
+// The notice of a save the file outran: it is the save's own when the newest text already holds
+// the draft, as the block slice decides by the same action.
+function refusedNotice(state, action) {
+  const box = state.block;
+  if (box === null || box.phase !== "saving") return state.notice;
+  const draft = box.draft === "" ? [] : box.draft.split("\n");
+  if (draft.length === 0 || nextBlock(state, action) !== null) return state.notice;
+  const [first] = span(box.lines);
+  const lines = box.was === "" ? textLines(first, draft) : spanName(first, first + draft.length - 1);
+  return { tone: "ok", text: words("Saved", lines), lines };
+}
+
 function afterRemoved(file, lines, was) {
   const all = fileLines(file.text);
   const [first, last] = span(lines);
@@ -93,20 +105,11 @@ export function reducer(state, action) {
       const lines = box.was === "" ? textLines(first, box.draft.split("\n")) : action.lines;
       return { tone: "ok", text: words("Saved", lines), lines };
     }
-    case "blockRefused": {
-      // A box not in saving is not waiting on an answer, as the block slice ignores it.
-      const box = state.block;
-      if (box === null || box.phase !== "saving") return state.notice;
-      const draft = box.draft === "" ? [] : box.draft.split("\n");
-      // The refusal ends as a save that landed, so the box closes, when the newest text
-      // already holds the whole draft at the box's lines; the notice is the save's own.
-      // The block slice answers what the same action leaves of the box, so the two slices
-      // decide by the one rule: a box it leaves open is never called saved.
-      if (draft.length === 0 || nextBlock(state, action) !== null) return state.notice;
-      const [first] = span(box.lines);
-      const lines = box.was === "" ? textLines(first, draft) : spanName(first, first + draft.length - 1);
-      return { tone: "ok", text: words("Saved", lines), lines };
-    }
+    case "blockRefused":
+      return refusedNotice(state, action);
+    case "restoreRefused":
+      // The server's own words for a restore the file outran: the box waits, and the panel says why.
+      return { tone: "warn", text: action.said, lines: null };
     case "modeChosen":
       return action.on === true && state.file.editable === false &&
           typeof state.file.why === "string" && state.file.why !== ""

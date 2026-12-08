@@ -204,20 +204,28 @@ def _keep(path: Path, sent: str | None, result: dict[str, Any] | core.Refused) -
                     del _SAVED[old]
 
 
+def _shown(path: Path, html: str, read: dict[str, Any]) -> dict[str, Any]:
+    """The `doc` event's body: the render, the read, and the file's restore points when it has any,
+    so an open box hears of a point a save has just kept."""
+    points = edit.history(path)
+    return {"html": html, **read, **({"history": points} if points else {})}
+
+
 def drawn(path: Path) -> tuple[dict[str, Any], str]:
     """What a `doc` event holds, and the revision its render is of. The event holds the doc's render, and
-    its text, its revision, whether it may be edited and why not. The render reads the file itself, so the
-    file is read before and after it, and the render is of a revision when both reads have that one. A file
-    written at every try is not waited out: the third render is answered with the read that followed it,
-    and is of no revision, "", as is the render of a doc that has none. Raises what the render raises."""
+    its text, its revision, whether it may be edited and why not, and its restore points when it has any.
+    The render reads the file itself, so the file is read before and after it, and the render is of a
+    revision when both reads have that one. A file written at every try is not waited out: the third
+    render is answered with the read that followed it, and is of no revision, "", as is the render of a
+    doc that has none. Raises what the render raises."""
     read = edit.read(path)
     for _ in range(3):
         before = read
         html = render.render_markdown(path)
         read = edit.read(path)
         if read["rev"] == before["rev"]:
-            return {"html": html, **read}, read["rev"]
-    return {"html": html, **read}, ""
+            return _shown(path, html, read), read["rev"]
+    return _shown(path, html, read), ""
 
 
 def _deliver_riddle(page_ids: list[str], seqs: dict[str, int], event: dict[str, Any]) -> None:

@@ -29,6 +29,10 @@ const RULES = `
 .be-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
   gap: var(--space-1) var(--space-3); margin-bottom: var(--space-2);
   color: color-mix(in srgb, var(--dim) 55%, var(--fg)); font-size: var(--type-small); overflow-wrap: anywhere; }
+/* The restore point: one line, its name and age, and the press that puts it back. */
+.be-restore { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2);
+  margin-bottom: var(--space-2); color: var(--dim); font-size: var(--type-small); overflow-wrap: anywhere; }
+.be-restore-line { font-family: ui-monospace, monospace; }
 #av-edit-box-link { color: inherit; border-radius: var(--radius-1); }
 #av-edit-box-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .be-source { font-family: ui-monospace, monospace; }
@@ -65,6 +69,26 @@ const span = (lines) => {
   return [first, last];
 };
 
+// A press on Restore asks first: the point replaces the whole file, and the box's own draft with
+// it. The page answers through `io.ask`, which the mount is handed.
+function restorePressed(store, io) {
+  const view = boxView(store.getState());
+  const point = view === null ? null : view.restore;
+  if (point === null || point.busy) return;
+  const question = `Restore ${point.name}? This puts the file's text back to that point.`;
+  if (io.ask === undefined || !io.ask(question)) return;
+  store.dispatch(store.actions.restoreAsked(point.name));
+}
+
+// The restore line as the view has it: one line of the point's name and age, and its press.
+function drawRestore(row, line, button, point) {
+  put(row, "hidden", point === null);
+  if (point === null) return;
+  put(line, "textContent", `${point.name} · ${point.age}`);
+  put(button, "textContent", point.busy ? "Restoring" : "Restore");
+  put(button, "disabled", point.busy);
+}
+
 export function mount(store, io) {
   const page = io.document;
   const root = page.querySelector(".av-doc");
@@ -73,6 +97,10 @@ export function mount(store, io) {
 
   const head = el("span");
   const link = el("a", { id: "av-edit-box-link", textContent: "Open in VS Code" });
+  const restoreLine = el("span", { className: "be-restore-line" });
+  const restoreButton = el("button", { id: "av-edit-restore", className: "av-button", textContent: "Restore" });
+  restoreButton.setAttribute("type", "button");
+  const restore = el("div", { className: "be-restore", hidden: true }, [restoreLine, restoreButton]);
   const field = el("textarea", { id: "av-edit-field", className: "av-field" });
   const said = el("div", { id: "av-edit-said", className: "be-said av-status", role: "alert", "data-state": "error" });
   const disk = el("pre", { id: "av-edit-disk" });
@@ -80,6 +108,7 @@ export function mount(store, io) {
   // Marked as the shell's own: a comment beside the box quotes none of its words (capture.js).
   const box = el("div", { id: "av-edit-box", className: "block-edit", "data-av-chrome": "" }, [
     el("div", { className: "be-head" }, [head, link]),
+    restore,
     el("div", { className: "be-source" }, [field]),
     rows.buttons,
     said,
@@ -95,6 +124,8 @@ export function mount(store, io) {
     if (spec === undefined || !spec.shown || spec.disabled || spec.busy) return;
     store.dispatch(store.actions[spec.sends]());
   };
+
+  on(restoreButton, "click", () => restorePressed(store, io));
 
   // The buttons are made as the selectors first name them, hidden until a phase shows them.
   const buttons = new Map();
@@ -308,6 +339,7 @@ export function mount(store, io) {
     put(said, "hidden", view.said === null);
     put(disk, "textContent", view.disk ?? "");
     put(disk, "hidden", view.disk === null);
+    drawRestore(restore, restoreLine, restoreButton, view.restore);
     let asked = null;
     for (const [row, specs] of [[rows.buttons, view.buttons], [rows.choices, view.choices]]) {
       for (const spec of specs) {

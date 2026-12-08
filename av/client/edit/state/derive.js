@@ -83,18 +83,49 @@ export function forPointer(state, press) {
   return null;
 }
 
+// The age of a restore point, from its `at` to `now`, in the largest whole unit that fits: "just
+// now", "5 minutes ago", "2 hours ago", "3 days ago". "" for a time that cannot be read.
+const AGES = [[86400, "day"], [3600, "hour"], [60, "minute"]];
+
+export function pointAge(at, now) {
+  const then = Date.parse(at);
+  if (!Number.isFinite(then) || !Number.isFinite(now)) return "";
+  const seconds = Math.max(0, Math.floor((now - then) / 1000));
+  for (const [size, unit] of AGES) {
+    if (seconds < size) continue;
+    const count = Math.floor(seconds / size);
+    return `${count} ${unit}${count === 1 ? "" : "s"} ago`;
+  }
+  return "just now";
+}
+
+// A box whose save or restore is on its way: its field takes no typing, and its presses wait.
+const onItsWay = (phase) => phase === "saving" || phase === "restoring";
+
+// Cancel waits while a save or restore is on its way, and under a question it already asks.
+const cancelOff = (working, phase) => working || phase === "asking";
+
+// The restore line of the box: the file's one point, its name and age, and whether a restore is on
+// its way. Null when the file has no history.
+function restoreLine(state, phase) {
+  const point = state.file.history?.[0];
+  if (point === undefined) return null;
+  return { name: point.name, age: pointAge(point.at, Date.now()), busy: phase === "restoring" };
+}
+
 // What the open box shows, or null while none is open. The box's view copies the answer into its
 // elements and holds no rule of its own for a phase:
 //   head      the file's name and the box's lines, "plan.md · lines 6-7"; one line is "line 6"
 //   label     the field's name
 //   first     the box's first line, which its VS Code link opens
 //   draft     the field's text
-//   readOnly  whether the field takes no typing: while a save is on its way
+//   readOnly  whether the field takes no typing: while a save or restore is on its way
 //   inPlace   whether the box stands for the block on its lines, which is hidden meanwhile; not
 //             when its lines only say where text would be added
 //   said      the box's message or null: the block slice's own words, else what `gone` and
 //             `stale` say
 //   disk      the text on disk a stale box shows, else null
+//   restore   the file's restore point as { name, age, busy }, or null when it has none
 //   buttons   Save and Cancel, which stand in every phase
 //   choices   what a phase offers beside them
 // A button is { name, label, title, sends, shown, disabled, busy, focus }: `sends` names the
@@ -107,6 +138,7 @@ export function boxView(state) {
   // Where the box rests: under the question, the phase it was asked in.
   const rests = phase === "asking" ? box.from : phase;
   const saving = phase === "saving";
+  const working = onItsWay(phase);
   const lines = box.lines.includes("-") ? `lines ${box.lines}` : `line ${box.lines}`;
   const file = state.file.name;
   const button = (name, label, sends, shown, more) => ({
@@ -121,22 +153,23 @@ export function boxView(state) {
     label: file === null ? `Source of ${lines}` : `Source of ${lines} of ${file}`,
     first: box.lines.split("-")[0],
     draft: box.draft,
-    readOnly: saving,
+    readOnly: working,
     // A gone box's line is where its text would be added, and so is the line of a box with no
     // old text: a save that puts text back.
     inPlace: rests !== "gone" && box.was !== "",
     said,
     disk: box.disk,
+    restore: restoreLine(state, phase),
     buttons: [
       button("save", saving ? "Saving" : "Save", "blockSaveAsked", true, {
         title: "Save these lines (Cmd+Enter or Ctrl+Enter)",
         // In `stale` and `gone` Save waits for my choice, and so it does under their question.
-        disabled: rests === "stale" || rests === "gone",
+        disabled: rests === "stale" || rests === "gone" || working,
         busy: saving,
       }),
       button("cancel", "Cancel", "cancelAsked", true, {
         title: "Cancel this edit (Esc)",
-        disabled: saving || phase === "asking",
+        disabled: cancelOff(working, phase),
       }),
     ],
     choices: [

@@ -17,6 +17,7 @@ export function arrival(store, detail) {
     editable: detail.editable,
     why: detail.why,
     drawn: detail.rev,
+    history: detail.history,
   });
 }
 
