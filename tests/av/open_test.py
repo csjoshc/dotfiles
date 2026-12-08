@@ -102,3 +102,21 @@ def test_a_failed_browser_opener_keeps_the_remote_hint(monkeypatch, linux, capsy
     assert out == "http://abc.localhost:7531/p/abc/\n"
     assert "SSH tunnel on the browser machine" in err
 
+
+def test_remote_prints_tunnel_command(monkeypatch, capsys):
+    """The Pi's open prints the exact tunnel the browser machine copies, both page ports, and the
+    URL stays the only thing on stdout."""
+    monkeypatch.setattr(av.socket, "gethostname", lambda: "pi-400.tail1.ts.net")
+    monkeypatch.setenv("AV_PORT", "28030")
+    monkeypatch.setattr(av, "open_url", lambda url: True)
+    av.open_shell({"url": "http://abc.localhost:28031/p/abc/"}, Namespace(chat=True))
+    out, err = capsys.readouterr()
+    assert out == "http://abc.localhost:28031/p/abc/\n"
+    assert ("ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:28031:127.0.0.1:28031 "
+            "-L 127.0.0.1:28032:127.0.0.1:28032 pi-400") in err
+    # On any other machine the page is local: no tunnel is printed for it.
+    monkeypatch.setattr(av.socket, "gethostname", lambda: "macbook-pro.local")
+    av.open_shell({"url": "http://127.0.0.1:7531/p/abc"}, Namespace(chat=False))
+    out, err = capsys.readouterr()
+    assert out == "http://127.0.0.1:7531/p/abc?chat=off\n"
+    assert "ssh -N" not in err

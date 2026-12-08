@@ -14,7 +14,9 @@ import argparse
 import io
 import json
 import os
+import re
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -325,6 +327,23 @@ def open_surface(path: Path, args: argparse.Namespace) -> None:
     open_shell(show(path, args.agent), args)
 
 
+def _host_key(name: str) -> str:
+    """A hostname's tailnet identity, by the rule core uses to spot the remote host."""
+    return re.sub(r"[^a-z0-9]", "", name.partition(".")[0].lower())
+
+
+def tunnel_command() -> str | None:
+    """The tunnel a browser machine runs to reach this av, or None when av runs on the browser's
+    own machine. remote-host.json names the one host av serves from: there both page ports need
+    forwarding, since a tunnel with only the shell port loads a page whose frame never arrives."""
+    profile = json.loads((HERE / "remote-host.json").read_text(encoding="utf-8"))
+    if _host_key(socket.gethostname()) != _host_key(profile["host"]):
+        return None
+    shell, content = core.page_port(), core.content_port()
+    return (f"ssh -N -o ExitOnForwardFailure=yes "
+            f"-L 127.0.0.1:{shell}:127.0.0.1:{shell} -L 127.0.0.1:{content}:127.0.0.1:{content} {profile['host']}")
+
+
 def open_shell(shown: dict, args: argparse.Namespace, fragment: str = "") -> None:
     """Print the URL of a page the API opened, then open it in the browser. `fragment` rides at the
     end of the URL: the page's own filters are read from it."""
@@ -335,7 +354,10 @@ def open_shell(shown: dict, args: argparse.Namespace, fragment: str = "") -> Non
     url += fragment
     # stdout is the URL and nothing else, flushed so a reader has it before the browser starts.
     print(url, flush=True)
-    if not open_url(url):
+    tunnel = tunnel_command()
+    if tunnel:
+        print(f"av: from the browser machine, run: {tunnel}", file=sys.stderr)
+    if not open_url(url) and not tunnel:
         print("av: for remote access, use an SSH tunnel on the browser machine before opening this URL",
               file=sys.stderr)
 
