@@ -214,8 +214,8 @@ def _tooling() -> Any:
     return python_runtime
 
 
-def _venv_version() -> str | None:
-    """The version of cryptography installed in the venv for the tooling Python, read from its metadata."""
+def _venv_site() -> Path | None:
+    """The venv's site-packages for the tooling Python, or None when pyvenv.cfg is unreadable or names no version."""
     try:
         config = (venv() / "pyvenv.cfg").read_text()
     except (OSError, UnicodeDecodeError):
@@ -225,7 +225,14 @@ def _venv_version() -> str | None:
         return None
     # Ubuntu's tooling Python may be newer than the Mac pin; uv records the venv's actual version, whose
     # patch newer uv leaves out (uv 0.13.13 writes `version_info = 3.12`).
-    site = venv() / "lib" / f"python{version[1]}" / "site-packages"
+    return venv() / "lib" / f"python{version[1]}" / "site-packages"
+
+
+def _venv_version() -> str | None:
+    """The version of cryptography installed in the venv for the tooling Python, read from its metadata."""
+    site = _venv_site()
+    if site is None:
+        return None
     found = sorted(site.glob("cryptography-*.dist-info"))
     return found[-1].name.removeprefix("cryptography-").removesuffix(".dist-info") if found else None
 
@@ -245,6 +252,8 @@ def venv_gap() -> str | None:
     Read without uv, unlike venv_check, so a board run can afford to say it every time."""
     if not python().exists():
         return f"the av server venv {venv()} is missing"
+    if _venv_site() is None:
+        return f"the av server venv {venv()} names no readable tooling Python version"
     if _venv_version() is None:
         return f"cryptography is missing from the av server venv {venv()}"
     return None

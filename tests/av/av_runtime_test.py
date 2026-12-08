@@ -197,8 +197,12 @@ def test_missing_venv_warns_on_board_and_status(monkeypatch, tmp_path, capsys):
     # An interpreter with no cryptography is the other missing runtime, named the same way.
     (tmp_path / "venv" / "bin").mkdir(parents=True)
     (tmp_path / "venv" / "bin" / "python").touch()
+    (tmp_path / "venv" / "pyvenv.cfg").write_text("version_info = 3.12\n")
     gap = f"cryptography is missing from the av server venv {tmp_path / 'venv'}"
     assert av.server_status()["runtime"]["missing"] == gap
+    # A config naming no version is said as such, not blamed on cryptography.
+    (tmp_path / "venv" / "pyvenv.cfg").write_text("home = /nowhere\n")
+    assert "names no readable tooling Python version" in av.server_status()["runtime"]["missing"]
 
 
 def test_linux_runtime_accepts_the_supported_distro_python(npm, uv, tmp_path, monkeypatch, capsys):
