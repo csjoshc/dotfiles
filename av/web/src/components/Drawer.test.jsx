@@ -71,6 +71,14 @@ describe("Drawer", () => {
     expect(block.textContent).toBe("3Task number 3Waiting on north-1");
   });
 
+  it("shows a copyable take command for every state", () => {
+    const task = view(1, { state: "done", column: "done", label: "Done" });
+    const { container } = drawn([task], task, empty(task));
+    const row = [...container.querySelectorAll("#drawer-1-fields dt")].find((dt) => dt.textContent === "Take");
+    expect(row.nextElementSibling.textContent).toContain("av tb take north-1");
+    expect(row.nextElementSibling.querySelector("button").getAttribute("aria-label")).toBe("Copy command: av tb take north-1");
+  });
+
   it("reads task.json once for a burst of live events and at once on a switch", async () => {
     vi.useFakeTimers();
     const boardOf = (tasks) => ({ version: 1, repos: [repo("r1")], tasks, epics: [], rules });

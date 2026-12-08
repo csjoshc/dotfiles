@@ -4,11 +4,13 @@ tests/av/act_support.py); pickup's own process calls — its one `bd` call, the 
 table the caller's ancestors are read from — all go through `core.run`, faked in the host fixture."""
 
 import sys
+import threading
 from pathlib import Path
 
 import pytest
 from act_support import Host, Tracker, meta
 from avlib import act, board, core, pickup, registry, runs  # link-ok: the test drives the module it covers
+from avlib import tracker as tracker_module
 from fake_bd import answer_reads, answer_writes
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -72,7 +74,7 @@ def test_tasks_lists_the_live_tasks_with_their_agent(tracker, host):
     tasks = {t["id"]: t for t in listed["tasks"]}
     assert set(tasks) == {ready, working, held}  # the Done task is not a live one
     assert tasks[ready]["state"] == "ready"
-    assert "Start" in tasks[ready]["take"]
+    assert tasks[ready]["take"] == ""  # a Ready task never started is what a take claims
     assert tasks[working]["state"] == "working"
     agent = tasks[working]["agent"]
     assert agent["where"] == "board" and agent["harness"] == "codex" and agent["session"]
@@ -100,6 +102,15 @@ def test_take_binds_a_stopped_task_to_the_session(tracker, host):
     [issue] = [i for i in data["issues"] if i["id"] == bead]
     assert board.label(issue, data, "stopped") == "Handed to a terminal"
 
+
+
+def test_ended_gives_a_taken_task_back(tracker, host):
+    """SessionEnd forgets the hand-off marker of a task taken to the session that ended."""
+    bead = tracker.bd.create("a ready task")
+    assert pickup.take(tracker.project, bead, "devin", "s-99", 4242)["ok"] is True
+    assert meta(tracker, bead)["av_terminal"] == "taken"
+    pickup.ended("s-99")
+    assert "av_terminal" not in meta(tracker, bead)
 
 
 def test_take_refuses_a_task_the_server_runs(tracker, host):
@@ -224,12 +235,73 @@ def test_take_refuses_another_sessions_process_in_the_worktree(tracker, host):
 
 
 
-def test_take_refuses_a_task_never_started_and_an_unknown_id(tracker, host):
-    bead = tracker.bd.create("a ready task")
-    answer = pickup.take(tracker.project, bead, "devin", "s-99", 4242)
-    assert answer["ok"] is False and answer["kind"] == "refused"
-    assert "Ready" in answer["error"] and "Start" in answer["error"]
-    assert "av_terminal" not in meta(tracker, bead)
+def test_take_refuses_an_unknown_id(tracker, host):
     answer = pickup.take(tracker.project, "t-404", "devin", "s-99", 4242)
     assert answer["ok"] is False and answer["kind"] == "missing"
+
+
+def test_tb_take_ready_task(tracker, host):
+    """A Ready task never started is claimed, its worktree and run made, in one command."""
+    project = tracker.project
+    bead = tracker.bd.create("a ready task")
+    answer = pickup.take(project, bead, "devin", "s-99", 4242)
+    assert answer["ok"] is True and answer["branch"] == f"task/{bead}"
+    assert Path(answer["worktree"]).is_dir()
+    assert tracker.bd.beads[bead]["status"] == "in_progress"
+    record = meta(tracker, bead)
+    assert record["av_harness"] == "devin" and record["av_session"] == "s-99"
+    assert record["av_terminal"] == "taken"
+    assert registry.bound(board.task_subject(project, bead)) == "s-99"
+    assert "Taken over through av tb by devin session s-99" in tracker.bd.beads[bead].get("notes", "")
+
+
+def test_start_take_race_one_owner(tracker, host, monkeypatch):
+    """Start and tb-take claim one Ready task at the same moment: the compare-and-set lets exactly
+    one own it, and the loser is refused."""
+    project = tracker.project
+    bead = tracker.bd.create("a contested task")
+    real, barrier = tracker_module.run, threading.Barrier(2)
+
+    def racing(proj, argv):
+        # Both read the task Ready before either claim runs: the barrier is ahead of the CAS itself.
+        if argv[:5] == ["bd", "update", bead, "--status", "in_progress"] and "--if-status" in argv:
+            barrier.wait(timeout=5)
+        return real(proj, argv)
+
+    monkeypatch.setattr(tracker_module, "run", racing)
+    starts: list[act.Answer] = []
+    takes: list[dict] = []
+
+    def start() -> None:
+        starts.append(act.step(project, "start", bead))
+
+    def take() -> None:
+        takes.append(pickup.take(project, bead, "devin", "s-99", 4242))
+
+    threads = [threading.Thread(target=start), threading.Thread(target=take)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+        assert not thread.is_alive()
+    [started], [taken] = starts, takes
+    assert started.done != taken["ok"]  # exactly one owner
+    if not started.done:
+        assert "already started" in started.said
+    if not taken["ok"]:
+        assert taken["kind"] == "refused" and "already started" in taken["error"]
+
+
+def test_tb_take_rolls_back_on_late_failure(tracker, host, monkeypatch):
+    """A failure after the claim forgets the run keys, tears down the worktree it made, and sets
+    the task open again."""
+    project = tracker.project
+    bead = tracker.bd.create("a ready task")
+    monkeypatch.setattr(runs, "mark", lambda *a, **k: runs.Refusal("the mark was not written"))
+    answer = pickup.take(project, bead, "devin", "s-99", 4242)
+    assert answer["ok"] is False and "the mark was not written" in answer["error"]
+    assert tracker.bd.beads[bead]["status"] == "open"
+    assert not [key for key in meta(tracker, bead) if key.startswith("av_")]
+    assert not (project / ".worktrees" / bead).exists()
+    assert str(project / ".worktrees" / bead) not in host.worktrees
 

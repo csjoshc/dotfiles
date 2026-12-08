@@ -11,7 +11,7 @@ import json
 import os
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -106,7 +106,19 @@ def session_of(harness: str, pid: int) -> str | None:
     return max(seen)[1] if seen else None
 
 
+# What a session that ends leaves behind elsewhere, told before its row goes: a task taken to it is
+# given back. A listener keeps none of the session from being dropped.
+_ENDED: list[Callable[[str], None]] = []
+
+
+def on_session_end(listener: Callable[[str], None]) -> None:
+    """Have `listener` told of each session that ends, before its row is dropped."""
+    _ENDED.append(listener)
+
+
 def drop_session(session_id: str) -> None:
+    for listener in tuple(_ENDED):
+        listener(session_id)
     with _locked():
         data = load()
         data["sessions"].pop(session_id, None)

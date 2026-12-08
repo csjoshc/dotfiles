@@ -3,7 +3,7 @@
 import { severalRepos, shortId } from "../state/names.js";
 import { openDrawer, taskOf } from "../state/store.js";
 import { stamp } from "../state/time.js";
-import { PathText } from "./Copy.jsx";
+import { Copy, PathText } from "./Copy.jsx";
 import { DraftBadge } from "./DrawerHead.jsx";
 
 // The detail's fields that read plainly, in their order: the name shown, its key, whether a stamp.
@@ -92,6 +92,12 @@ export function DrawerFields({ root, state, dispatch, task, data, draft }) {
       <dl className="drawer-fields">
         <dt>Repo</dt>
         <dd>{repoName}</dd>
+        {/* Any state can be taken from a terminal: the command is what the agent runs there. */}
+        <dt>Take</dt>
+        <dd className="drawer-take">
+          <code>av tb take {task.id}</code>
+          <Copy id={`${root}-take`} command={`av tb take ${task.id}`} />
+        </dd>
         {task.agent && (
           <>
             <dt>Agent</dt>

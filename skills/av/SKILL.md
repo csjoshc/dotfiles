@@ -258,12 +258,13 @@ An agent session can also take a live task over itself: see [Pick up a task (`av
 
 ## Pick up a task (`av tb`)
 
-Act on this only when the user's message mentions `av tb`.
+Act on this when the user asks to pick up, take over or continue a task in this session, or mentions `av tb`.
 
 1. Run `av tb --json`, show the tasks as a short list (id, title, state, agent), and ask which one to take.
 2. Run `av tb take <id> --json`.
    On `"ok": true`, work only in the worktree and on the branch it prints, continuing from the task's notes and diff.
    On exit 3, report `error` and stop. Name the agent only if the response identifies one.
+   A Ready task is taken too: the take claims it, makes its worktree and run, and binds it to this session. When the session ends, the board gives the task back instead of leaving it Handed to a terminal.
 
 `av tb` lists the live tasks of the repository the command runs in; run outside one, it lists those of every repository with a board registered with av.
 `av tb` answers `{"ok": true, "tasks": [...]}`; each task is `{id, title, state, label, updated, worktree, branch, agent, take}` — `agent` is `null` or `{harness, session, where}` with `where` one of `board`, `terminal` or `drive`, and `take` is "" when a take would go through, else the reason it would not.
