@@ -17,9 +17,9 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from avlib import claude, deliver, render, server, threads
+from avlib import claude, deliver, registry, render, server, threads
 from avlib.riddle import acts
-from avlib.routes import doc_edit
+from avlib.routes import doc_edit, riddle_subject
 from riddle_acts_support import ASKS, NOTE, SHOWN, mine, riddles, stored, thought
 from riddle_acts_support import call as asks
 from server_support import call, open_app, own_host, page, show
@@ -265,6 +265,35 @@ def test_binding_after_an_answer_delivers_only_unanswered_calls(servers, note, o
 
 
 
+def test_one_bind_steal_rule_for_show_and_hook(servers, note, opened):
+    """A second session's claim on a bound note is decided in one place: the page's show and a hook
+    both leave the claiming session bound, so neither can disagree with the other."""
+    first = {"harness": "claude", "session_id": "session-1", "rex_block": "pane-1", "pid": os.getpid()}
+    signed, _ = opened(note, **first)
+    # Held requests for the hook to find: no inbox is open, so nothing is delivered yet.
+    assert asked(signed, "POST", "turn", TURN)[1]["ok"]
+    subject = deliver.thread_key(str(note))
+
+    def answering() -> str:
+        """The harness the show act reads for the note's binding (riddle_subject.agent)."""
+        return riddle_subject.agent(subject, riddle_subject.Known.now())
+
+    # The show path: a page opened from a second session is bound to it, and the show act reads that.
+    shown = show(servers, note, harness="codex", session_id="session-2", rex_block="pane-1", pid=os.getpid())
+    assert shown["agent"] == "session-2"
+    assert registry.bound(subject) == "session-2"
+    assert answering() == "codex"
+
+    # The hook path: the third session's hook finds the held requests and binds itself, by the same rule.
+    status, answer = call(servers, "/api/hook", {
+        "event": "UserPromptSubmit", "harness": "devin", "session_id": "session-3", "rex_block": "pane-1", "pid": os.getpid(),
+    })
+    assert status == 200, answer
+    assert json.loads(answer)["notices"]
+    assert registry.bound(subject) == "session-3"
+    assert answering() == "devin"
+
+
 def test_the_agent_reads_a_call_as_data_and_the_owners_words(note, opened, posted):
     signed, _ = opened(note, **SESSION)
     acts.say(note, {"text": ASKS, "quote": SHOWN})  # thought 1, for a reply to name
@@ -455,7 +484,7 @@ def test_a_page_is_sent_the_text_before_a_thoughts_words_with_the_thought_that_h
     turn = asked(signed, "POST", "turn", TURN)[1]
     assert before(turn["thoughts"]) == before(told.queue[-1][1]["thoughts"]) == sent
     assert before(asked(signed, "GET", "thoughts")[1]["thoughts"]) == sent
-    press = asked(signed, "POST", "thought", {"id": 2, "act": "resolve"})[1]
+    press = asked(signed, "POST", "thought", {"id": 1, "act": "resolve"})[1]
     assert told.queue[-1][0] == "thoughts"
     assert before(press["thoughts"]) == before(told.queue[-1][1]["thoughts"]) == sent
     # The note's text changes: the event that brings the new text brings the thoughts, each as before.
