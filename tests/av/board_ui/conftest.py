@@ -36,6 +36,24 @@ def pytest_collection_modifyitems(items):
             item.add_marker(pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser"))
 
 
+@pytest.fixture()
+def held_task_json():
+    """Hold task.json answers until released; `release()` lets the detail through."""
+    release = threading.Event()
+    answer = shell._BOARD_GETS["task.json"]
+
+    def slow(handler, signed, row, rest):
+        release.wait(30)
+        answer(handler, signed, row, rest)
+
+    # A straight swap with its own restore: monkeypatch's undo would undo the seed's patches too.
+    shell._BOARD_GETS["task.json"] = slow
+    try:
+        yield release.set
+    finally:
+        shell._BOARD_GETS["task.json"] = answer
+
+
 @pytest.fixture(autouse=True)
 def _end_agents(monkeypatch, request):
     """The seeded board's agents run on threads the test's fakes leave behind when it returns."""

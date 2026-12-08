@@ -5,6 +5,7 @@
 // through the tasks the view's order shows. It follows the task's live changes; one that leaves the
 // board closes it with a notice.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { runAction } from "../actions.js";
 import * as api from "../api.js";
 import { MOVES, shells, stepFrom, typing } from "../keys.js";
 import { elementOf } from "../state/selectors.js";
@@ -23,6 +24,38 @@ import "./Drawer.css";
 // open task swaps its view. Reading on each one re-POSTs on chatter, so a burst reads once after it
 // settles; a switch to another task reads at once.
 const DETAIL_QUIET = 150;
+
+// How long a hand-off has stood, as the chip says it: minutes under an hour, then hours, then days.
+function ageWords(seconds) {
+  if (seconds == null) return "for a while";
+  if (seconds < 60) return "just now";
+  if (seconds < 3600) return `for ${Math.floor(seconds / 60)} min`;
+  if (seconds < 86400) return `for ${Math.floor(seconds / 3600)} h`;
+  return `for ${Math.floor(seconds / 86400)} d`;
+}
+
+/** The hand-off a task carries: how long its command has stood, and Reclaim once it may be lost. */
+function HandedChip({ task, root }) {
+  const hand = task.handoff;
+  if (!hand) return null;
+  return (
+    <div id={`${root}-handoff`} className="drawer-handoff">
+      <span className="drawer-chip" data-aged={hand.aged || undefined}>
+        Handed to a terminal {ageWords(hand.age)}
+      </span>
+      {hand.aged && (
+        <button
+          type="button"
+          id={`${root}-reclaim`}
+          className="av-button"
+          onClick={() => runAction(task, "take_back")}
+        >
+          Reclaim
+        </button>
+      )}
+    </div>
+  );
+}
 
 /** Fetch task.json for the open task, aborting superseded reads and reporting failure for Retry. */
 function useTaskDetail(task, uid, dispatch) {
@@ -200,6 +233,7 @@ export function Drawer({ state, dispatch, tasks, now }) {
   return (
     <aside id={root} className="drawer" role="complementary" aria-label={`Task ${task.id}`} ref={box} tabIndex={-1} onClick={follow} {...focus}>
       <DrawerHead root={root} task={task} draft={draft} onClose={close} />
+      <HandedChip task={task} root={root} />
       <section id={`${root}-actions`} className="drawer-actions">
         <ActionBar {...part} />
       </section>

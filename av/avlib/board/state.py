@@ -312,6 +312,11 @@ ACTIONS = {
         "tickets first. Reopen brings the task back, and a plan's epic the tickets its Cancel closed.",
     ),
     "reopen": ("Reopen", "Puts the cancelled task back to Stopped (its branch exists) or Ready (it never started)."),
+    "take_back": (
+        "Reclaim",
+        "Forgets a hand-off to a terminal whose command was never pasted, so the board holds the task again. "
+        "Its copied command is lost: Copy attach command makes a new one.",
+    ),
     "release": ("Release", "Gives the claim back: the task returns to Ready. Its holder is not told."),
 } | plans.ACTIONS | reviews.ACTIONS
 # One plain dict, built when the module loads: a rule module holds the entries of the actions it adds.
@@ -371,6 +376,9 @@ def actions(i: dict, data: dict) -> tuple[str, ...]:
             so_far = (*merge, "diff", "reply", *(("terminal",) if agent else ("resume", "terminal") if handed(i) else ("resume",)), "cancel")
     else:
         so_far = _OFFERS[name]
+    # A handed-off task may have lost its command: reclaim takes the hand-off back without a resume.
+    if name == "stopped" and handed(i):
+        so_far = (*so_far, "take_back")
     for rule in OFFERS:
         so_far = rule(i, data, name, so_far)
         if not so_far:

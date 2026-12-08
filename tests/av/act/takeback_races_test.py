@@ -214,7 +214,7 @@ def test_a_task_taken_since_the_look_is_not_marked(tracker: Tracker, host: Host,
     assert meta(tracker, taken)["av_terminal"] == "taken"
 
 
-def test_a_marker_bd_will_not_forget_starts_nothing_and_the_next_look_tries_again(
+def test_a_marker_bd_will_not_forget_after_the_resume_says_so_and_leaves_it(
         tracker: Tracker, host: Host, resumes: list[str], monkeypatch: pytest.MonkeyPatch):
     bead, _ = handed(tracker, host, "attached")
     run = avlib_tracker.run
@@ -232,13 +232,13 @@ def test_a_marker_bd_will_not_forget_starts_nothing_and_the_next_look_tries_agai
     with finished():
         look(tracker)
 
-    # The hand-off stays on record, so no agent may write its conversation yet.
-    assert len(forgets) == 1 and resumes == [] and host.agents == {}
+    # The conversation was continued first, and the hand-off stays on record: bd refused to forget it.
+    assert len(forgets) == 1 and resumes == [TEXT] and host.agent(bead)["resumed"]
     assert meta(tracker, bead)["av_terminal"] == "attached"
-    # bd answers again: the next look forgets it and continues the conversation.
+    # Its agent holds the task now, so the next look starts nothing: a Resume forgets the marker once it runs.
     with finished():
         look(tracker)
-    assert resumes == [TEXT] and "av_terminal" not in meta(tracker, bead) and host.agent(bead)["resumed"]
+    assert len(forgets) == 1 and resumes == [TEXT]
 
 
 def test_a_task_the_board_runs_is_not_taken_for_one_a_terminal_has(tracker: Tracker, host: Host, writes: list[list[str]]):
@@ -342,15 +342,16 @@ def test_a_hand_off_an_earlier_server_made_is_marked_by_no_process(tracker: Trac
     assert act.step(tracker.project, "resume", bead).done and "av_terminal" not in meta(tracker, bead)
 
 
-def test_a_hand_off_recorded_at_a_second_press_still_names_the_agent_the_first_released(
+def test_a_hand_off_the_record_refused_is_released_at_the_next_press_and_named(
         tracker: Tracker, host: Host, writes: list[list[str]], monkeypatch: pytest.MonkeyPatch):
     bead = tracker.bd.create("one task")
     assert act.step(tracker.project, "start", bead).done
     worktree = str(tracker.project / ".worktrees" / bead)
     run = avlib_tracker.run
     monkeypatch.setattr(avlib_tracker, "run", lambda project, argv: (1, "database is locked") if is_record(argv) else run(project, argv))
-    # The first press lets the agent go, and bd will not record the hand-off: nothing is copied.
-    assert not act.step(tracker.project, "terminal", bead).done and host.agents == {}
+    # bd will not record the hand-off, so the agent is not let go and nothing is copied.
+    first = act.step(tracker.project, "terminal", bead)
+    assert not first.done and "still held" in first.said and host.agents != {}
     monkeypatch.setattr(avlib_tracker, "run", run)
     assert act.step(tracker.project, "terminal", bead).done and meta(tracker, bead)["av_terminal"] == "copied"
     writes.clear()
@@ -359,7 +360,7 @@ def test_a_hand_off_recorded_at_a_second_press_still_names_the_agent_the_first_r
     with finished():
         look(tracker)
 
-    # The second press held no agent, and what the first one's agent left is still told from a terminal.
+    # The press released the agent, and what it left running is still told from a terminal.
     assert writes == [] and meta(tracker, bead)["av_terminal"] == "copied"
 
 

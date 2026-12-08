@@ -33,6 +33,7 @@ import re
 import subprocess
 import sys
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 from avlib import core, tracker
@@ -87,6 +88,9 @@ CLEANUPS = ("merge", "cancel")
 # Try again send is taken, and why a handover could not continue the conversation. Each is written
 # one key at a time, so a key an older av does not know is ignored, not overwritten.
 HANDOFF_AT = "av_handoff_at"
+# How long in seconds a hand-off may go unpasted before the board offers to reclaim it: a command
+# pasted within the half hour is a terminal's, and an older one was probably lost with its clipboard.
+HANDOFF_AGED = 30 * 60
 CONTINUES = "av_continues"
 ASKED = "av_asked"
 RETRY = "av_retry"
@@ -281,6 +285,20 @@ def reattach_reason(issue: dict) -> str:
 def hand_off(project: Path, bead: str, at: str) -> Refusal | None:
     """Record that the conversation of `bead` was handed to a terminal at `at`."""
     return mark(project, bead, HANDOFF_AT, at)
+
+
+def handoff_age(issue: dict, now: datetime | None = None) -> int | None:
+    """How many seconds ago the task's hand-off was recorded, never below 0; None when it kept no time,
+    or one an older av wrote that cannot be read. A time with no zone is taken as UTC."""
+    at = marks(issue).get(HANDOFF_AT)
+    if not at:
+        return None
+    try:
+        made = datetime.fromisoformat(at)
+    except ValueError:
+        return None
+    made = made.replace(tzinfo=UTC) if made.tzinfo is None else made
+    return max(0, int(((now or datetime.now(UTC)) - made).total_seconds()))
 
 
 def count_continue(project: Path, bead: str, count: int) -> Refusal | None:

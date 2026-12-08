@@ -75,7 +75,7 @@ def test_a_verb_outside_the_table_runs_nothing(tracker: Tracker, verb):
     with pytest.raises(act.Refused):
         act.step(tracker.project, verb, bead)
     assert tracker.calls == [] and tracker.bd.beads == before
-    assert len([*act._CALLS, *act.ACTIONS]) == 14
+    assert len([*act._CALLS, *act.ACTIONS]) == 15
 
 
 
