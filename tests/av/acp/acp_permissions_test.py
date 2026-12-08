@@ -1,12 +1,12 @@
-"""A permission request as the board's card (acp/permissions.py): what it offers, what is denied unshown and when it is
-withdrawn, against the in-process fake agent (fake_acp.py). Pure: no process starts."""
+"""A permission request as the board's card (acp/permissions.py): what it offers, what it cuts or denies unshown
+and when it is withdrawn, against the in-process fake agent (fake_acp.py). Pure: no process starts."""
 
 import json
 
 import pytest
 from acp_support import start, status, until
 from avlib import acp, board, views
-from avlib.acp import client
+from avlib.acp import client, permissions
 from fake_acp import FakeAgent
 
 pytestmark = pytest.mark.pure
@@ -64,6 +64,28 @@ def test_the_card_shows_the_command_and_the_rest_of_its_input_in_one_fence():
     assert card["shown"] == f"````\n{detail}\n````"
     assert card["allow"] == "yes" and card["deny"] == "no"
 
+
+
+def test_a_detail_over_the_cap_is_cut_from_its_tail_and_keeps_the_command_and_locations():
+    """Over the cap the card leaves out the tail at a block boundary and says how much, so an over-long
+    input still asks a question the owner can answer: the command and the locations are never cut."""
+    options = [
+        {"optionId": "yes", "name": "Allow once", "kind": "allow_once"},
+        {"optionId": "no", "name": "Reject", "kind": "reject_once"},
+    ]
+    card = acp.card(1002, {
+        "toolCallId": "t8", "title": "Push it", "kind": "execute",
+        "rawInput": {"command": "git push --force", "text": "x" * 9000},
+        "locations": [{"path": "/repo/a.py", "line": 3}],
+    }, options)
+    assert isinstance(card, dict)
+    inner = card["shown"].split("\n")[1:-1]
+    assert inner[0] == "git push --force" and "/repo/a.py:3" in inner
+    [marker] = [line for line in inner if line.endswith(" characters not shown]")]
+    assert marker.startswith("[") and inner[-1] == marker  # the marker says last what went
+    assert "x" * 9000 not in card["shown"] and "\"text\"" not in card["shown"]
+    assert len("\n".join(inner)) <= permissions.CARD_CAP  # the card it hands the board is inside its cap
+    assert card["allow"] == "yes" and card["deny"] == "no"
 
 
 def test_queued_permissions_keep_their_own_time_and_refuse_a_stale_answer(fake, task, monkeypatch):
@@ -146,7 +168,8 @@ def test_the_card_answers_once_only_and_never_always_allows(monkeypatch, task):
 
 @pytest.mark.slow
 @pytest.mark.parametrize("tool, why", [
-    ({"title": "Write it", "kind": "edit", "rawInput": {"text": "x" * 8001}}, "over 8000"),
+    ({"title": "Run it", "kind": "execute", "rawInput": {"command": "x" * 8001}}, "its command is 8001 characters"),
+    ({"title": "Look at it", "kind": "fetch", "content": [{"type": "image"}]}, "a block of type image"),
     ({"title": "Edit", "kind": "edit", "locations": [{"path": "/repo/a\nb.py"}]}, "line break or an invisible character"),
     ({"title": "Edit", "kind": "edit", "locations": [{"path": "/repo/a\u202eyp.exe"}]}, "line break or an invisible character"),
 ])
@@ -163,6 +186,23 @@ def test_a_request_the_board_cannot_show_whole_is_denied(monkeypatch, task, caps
         assert seen and all(s.get("status") != "waiting" for s in seen if s)
         log = capsys.readouterr().out
         assert "p-1" in log and "denied" in log and why in log
+    finally:
+        acp.end_all(0.5)
+
+
+@pytest.mark.slow
+def test_unshown_request_renders_with_reason(monkeypatch, task):
+    """A request the board cannot draw is denied at once, and the task's activity says why: the owner reads
+    the reason in the drawer, not only in the server's log."""
+    fake = FakeAgent(tool={"toolCallId": "t9", "title": "Look at it", "kind": "fetch",
+                           "content": [{"type": "image"}]})
+    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+    try:
+        start(task, "ASK to look")
+        until("the agent is answered", lambda: answers(fake))
+        until("the turn ends", lambda: status(task) == {"status": "idle"})
+        said = [entry["text"] for entry in acp.activity(task["project"], "p-1") if entry["kind"] == "permission"]
+        assert said == ["Look at it", "denied unshown: its content holds a block of type image, which the board cannot draw as text"]
     finally:
         acp.end_all(0.5)
 
