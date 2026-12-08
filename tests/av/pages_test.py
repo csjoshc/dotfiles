@@ -308,3 +308,49 @@ def test_no_rule_reaches_send_its_field_or_those_lines_by_id_except_to_place_the
     assert {selector: extra for selector, extra in reaching.items() if extra} == {}
     assert reaching, "the rules that place them are still found"
 
+
+
+def _start_tags(html: str, tag: str) -> list[dict]:
+    """The attributes of each `tag` element, in order."""
+    found: list[dict] = []
+
+    class Tags(HTMLParser):
+        def handle_starttag(self, name, attrs):
+            if name == tag:
+                found.append(dict(attrs))
+
+    Tags().feed(html)
+    return found
+
+
+def _by_id(html: str, ids: set[str]) -> dict[str, dict]:
+    """The attributes of the elements whose id is in `ids`."""
+    held: dict[str, dict] = {}
+    for tag in ("aside", "button", "div", "section"):
+        for attrs in _start_tags(html, tag):
+            if attrs.get("id") in ids:
+                held[attrs["id"]] = attrs
+    return held
+
+
+def test_page_state_not_server_global():
+    """The server draws no panel state: the width, the fold and the drafts are the client's, kept
+    in the tab's storage under the page id (client/shell/panel.js). The browser's two-tab test is
+    the primary proof that the tabs do not move each other; this proves the server sends no state
+    at all, on the root or in the panel."""
+    dark = pages.doc_page("t", "", "s.ig", pages.ShellOpts(theme="dark"))
+    light = pages.doc_page("t", "", "s.ig", pages.ShellOpts(theme="light"))
+    # The root carries the user's theme and nothing of a panel: a fold or a width set here would
+    # reach every tab of the page.
+    assert _start_tags(dark, "html") == [{"data-av-theme": "dark"}]
+    assert _start_tags(light, "html") == [{"data-av-theme": "light"}]
+    # Two renders of one page differ in the theme alone: the panel's markup is the same, so none
+    # of it came from the server's state.
+    ids = {"av-panel", "av-fold", "av-size", "av-drafts"}
+    panel = _by_id(dark, ids)
+    assert panel == _by_id(light, ids)
+    # No width, style or badge is written into any of them; a badge is the client's alone.
+    assert panel["av-panel"] == {"id": "av-panel"}
+    assert not any("style" in attrs or "data-badge" in attrs for attrs in panel.values())
+    # The width is the user's variable, with the stylesheet's default when the tab kept none.
+    assert "var(--av-panel-width, clamp(320px, 30vw, 640px))" in dark

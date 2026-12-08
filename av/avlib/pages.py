@@ -226,10 +226,15 @@ def _css() -> str:
   padding: 6px 8px; border-bottom: 1px solid var(--s0); }}
 #av-pick {{ grid-area: 1 / 1; }}
 #av-edit {{ grid-area: 1 / 2; }}
-/* A dot on the fold button: the agent answered while the panel was folded. */
+/* One badge on the fold button: the count of drafts waiting (after a dot for an answer), or a
+   dot when the agent answered while the panel was folded. Its value says which is drawn. */
 #av-fold {{ position: relative; }}
-#av-fold.av-unread::after {{ content: ""; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px;
-  border-radius: 50%; background: var(--accent); }}
+#av-fold[data-badge]:not([data-badge=""])::after {{ content: attr(data-badge); box-sizing: border-box;
+  position: absolute; top: -5px; right: -5px; min-width: 15px; height: 15px; padding: 0 3px;
+  border-radius: 999px; background: var(--accent); color: var(--bg); font-size: 10px; font-weight: 600;
+  line-height: 15px; text-align: center; }}
+#av-fold[data-badge=""]::after {{ content: ""; position: absolute; top: 3px; right: 3px; width: 7px;
+  height: 7px; border-radius: 50%; background: var(--accent); }}
 /* The mark is where a press leads: a sun while the page is dark, a moon while it is light. */
 #av-theme .av-moon, :root[data-av-shown="light"] #av-theme .av-sun {{ display: none; }}
 :root[data-av-shown="light"] #av-theme .av-moon {{ display: block; }}

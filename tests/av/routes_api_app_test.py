@@ -227,10 +227,29 @@ def test_a_board_opened_again_is_bound_to_the_session_that_opened_it(servers, tm
     assert (again["agent"], registry.bound(subject)) == ("sess-2", "sess-2")
 
 
-def test_a_file_that_is_no_board_gets_a_page_per_opening(servers, tmp_path):
-    # red-first: exempt pins what stays as it was, a page per opening for every file that is no board
+def test_a_file_opened_again_keeps_its_page(servers, tmp_path):
+    """A file is one page: reopening it answers the page id it already has, so the panel state its
+    client kept under that id is there again, and the registry gains no second row."""
     subject = tmp_path / "doc.md"
     subject.write_text("# hi\n")
     first, second = show(servers, subject), show(servers, subject)
-    assert first["id"] != second["id"] and first["url"] != second["url"]
+    assert address(second) == address(first)
+    assert list(registry.load_pages()) == [first["id"].partition(".")[0]]
+
+
+def test_an_app_gets_a_page_per_opening(servers, tmp_path):
+    """An app is no file: its address carries the route, so each opening answers a page of its own."""
+    first, second = open_app(servers, tmp_path), open_app(servers, tmp_path)
+    assert address(first) != address(second)
     assert len(registry.load_pages()) == 2
+
+
+def test_two_files_keep_a_page_each(servers, tmp_path):
+    one, other = tmp_path / "one.md", tmp_path / "other.md"
+    for path in (one, other):
+        path.write_text("# hi\n")
+    first = [address(show(servers, path)) for path in (one, other)]
+    # Opened again in the other order: which file was opened last decides nothing.
+    again = [address(show(servers, path)) for path in (other, one)]
+    assert again == first[::-1]
+    assert first[0][0] != first[1][0]
