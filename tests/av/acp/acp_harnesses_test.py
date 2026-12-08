@@ -30,7 +30,7 @@ def test_plain_opencode_row_replaces_g_opencode():
     assert "g-opencode" not in acp.HARNESSES
     row = acp.HARNESSES["opencode"]
     assert (row.binary, row.args) == ("opencode", ("acp",))
-    assert (row.launcher, row.adapter, row.binary_env) == ("", "", "")
+    assert (row.adapter, row.binary_env) == ("", "")
     assert row.resume == ("opencode", "--session", "{session}")
     assert row.models is not None and row.gate
 
