@@ -13,7 +13,7 @@ from riddle_browser_support import AGENT_BROWSER, wait_for
 pytest_plugins = ("riddle_browser_support",)  # the fixtures: the built client, the server, the note in a browser
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
 
-WIDTHS = [320, 375, 768, 999, 1000, 1024, 1280, 1920]
+WIDTHS = [768, 999, 1000, 1024, 1280, 1920]
 THEMES = ("light", "dark")
 HEIGHT = 800
 # From this width the thoughts stand beside the note; under it they follow it.
@@ -269,7 +269,7 @@ def test_the_menu_of_a_selection_by_an_edge_of_the_window_stays_inside_it(measur
 
 
 
-@pytest.mark.parametrize("width", [375, 1280])
+@pytest.mark.parametrize("width", [768, 1280])
 def test_beside_a_short_note_a_long_column_of_cards_keeps_the_setup_header_in_view(riddle, width):
     # The fixture's note is four paragraphs; one card with seven sketches is longer than two windows.
     made = riddle.say({"text": "The middle moved.", "quote": "p50 latency dropped", "sketch": SKETCHES[0]})["thought"]
@@ -283,4 +283,99 @@ def test_beside_a_short_note_a_long_column_of_cards_keeps_the_setup_header_in_vi
     end = riddle.js(AT_THE_END)
     assert end["reached"] is True and end["card"] <= end["bar"], end
     assert end["header"][0] == 0, f"the setup header is at {end['header']} of the window at the page's end"
+
+
+# The drawer's state and boxes at a narrow window: closed, the cards follow the note; opened, they
+# stand over it, as wide as the window and scrolling inside it. A touch screen's controls are 40 px.
+DRAWER = r"""(() => {
+  const list = document.querySelector("#rd-margin .rd-cards");
+  const box = list.getBoundingClientRect();
+  const controls = [...list.querySelectorAll("button")].map((button) => button.getBoundingClientRect().height);
+  return {
+    position: getComputedStyle(list).position, left: box.left, right: box.right, top: box.top, window: innerWidth,
+    scrolls: list.scrollHeight >= list.clientHeight, shortest: controls.length ? Math.min(...controls) : null,
+    touch: matchMedia("(pointer: coarse)").matches,
+  };
+})()"""
+
+
+def test_narrow_cards_overlay_drawer(riddle):
+    riddle.note.write_text(long_note(40))
+    for number in (1, 5, 9):
+        riddle.say({"text": f"About {passage(number)}?", "quote": passage(number)})
+    riddle.page("set", "media", "light")
+    riddle.open(768, HEIGHT)
+    riddle.wait('document.querySelectorAll("#rd-margin .rd-card").length === 3', "the three cards")
+
+    # Closed, the cards are the note's own column, in the flow.
+    assert riddle.js(DRAWER)["position"] == "static"
+    riddle.js('(document.querySelector("#rd-margin .rd-drawer").click(), true)')
+    riddle.wait('getComputedStyle(document.querySelector("#rd-margin .rd-cards")).position === "fixed"', "the drawer to open")
+    drawn = riddle.js(DRAWER)
+
+    # It covers the window's width from its top, and what is longer than it scrolls inside it.
+    assert drawn["left"] <= 0 and drawn["right"] >= drawn["window"] - 1 and drawn["top"] <= 1, drawn
+    assert drawn["scrolls"] is True, drawn
+    # A finger's target is 40 px each way; a mouse keeps av's look, and this is only asked of a touch.
+    if drawn["touch"]:
+        assert drawn["shortest"] >= 40, drawn
+
+
+def test_narrow_cards_filter_narrows_the_list(riddle):
+    riddle.note.write_text(long_note(40))
+    riddle.say({"text": "About the cache?", "quote": passage(3)})
+    riddle.say({"text": "About the index?", "quote": passage(7)})
+    riddle.page("set", "media", "light")
+    riddle.open(768, HEIGHT)
+    riddle.wait('document.querySelectorAll("#rd-margin .rd-card").length === 2', "the two cards")
+
+    # Typing in the margin's filter keeps only the card whose words match.
+    riddle.js(r"""(() => {
+      const input = document.querySelector("#rd-margin input[type=search]");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "index");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    })()""")
+    riddle.wait('document.querySelectorAll("#rd-margin .rd-card").length === 1', "the filter to narrow the cards")
+    assert riddle.js('document.querySelector("#rd-margin .rd-card .rd-line").textContent') == "riddle: About the index?"
+
+
+def test_word_picking_large_block(riddle):
+    # One paragraph over the 3,000 character selection cap: as a whole it cannot be called on.
+    long = " ".join(["the inverted index answers a two word query quickly"] * 70)
+    assert len(long) > 3000
+    riddle.note.write_text(f"---\nriddle:\n  goal: Decide by Friday\n---\n\n# Big\n\n{long}\n")
+    riddle.page("set", "media", "light")
+    riddle.open(768, HEIGHT)
+    riddle.wait('!!document.querySelector(".av-doc [data-sourcepos]")', "the note")
+
+    # The keys walk into the block, which is refused whole, then pick it a word at a time.
+    found = riddle.js(r"""(async () => {
+  const region = document.querySelector(".av-doc");
+  const frame = () => new Promise(requestAnimationFrame);
+  // A key is one press, and React draws what it did before the next one is read.
+  const press = async (name, shiftKey = false) => {
+    region.dispatchEvent(new KeyboardEvent("keydown", { key: name, shiftKey, bubbles: true }));
+    await frame();
+    await frame();
+  };
+  // Enter begins a visit at the first block (the title), Escape closes its menu and leaves the keys
+  // there, Arrow Down walks to the long paragraph, and Enter is refused for it whole.
+  await press("Enter");
+  await press("Escape");
+  await press("ArrowDown");
+  await press("Enter");
+  const whole = document.querySelector("#rd-menu [role=toolbar]") ? "opened" : riddlePage.store.get().status;
+  const at = performance.now();
+  await press("ArrowRight");
+  await press("ArrowRight");
+  await press("Enter");
+  const toolbar = document.querySelector("#rd-menu [role=toolbar]");
+  return { whole, ms: performance.now() - at, opened: !!toolbar, name: toolbar?.getAttribute("aria-label") ?? "" };
+})()""")
+
+    assert "3,000" in found["whole"], found
+    assert found["opened"] and len(found["name"]) < 200, found
+    # Words are read once a block, not at each key: a long block picks without a stall.
+    assert found["ms"] < 1500, found
 

@@ -144,3 +144,80 @@
   min-width: 1.5rem;
   min-height: 1.5rem;
 }
+
+/* The drawer's handle and the filter above the cards. */
+.rd-filter {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.rd-filter input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Wide, the cards stand beside the note and there is no drawer to open. The filter stays under
+   the setup header as the page scrolls. */
+@media (min-width: 1000px) {
+  .rd-drawer {
+    display: none;
+  }
+
+  .rd-filter {
+    position: sticky;
+    top: 3rem;
+    z-index: 2;
+    padding: 0.25rem 0;
+    background: var(--bg);
+  }
+}
+
+/* Narrow, the thoughts open as a drawer over the note: the part that scrolls is the drawer, so
+   the note keeps its place under it. The filter stays over it, at the window's top. The filter comes
+   before the cards to the eye, and after them to the keys, which walk the note's thoughts first. */
+@media (max-width: 999.98px) {
+  #rd-margin {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .rd-filter {
+    order: -1;
+  }
+
+  .rd-filter-open {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 5;
+    padding: 0.5rem 1rem;
+    background: var(--bg);
+    border-bottom: 1px solid var(--s0);
+  }
+
+  .rd-cards[data-open="true"] {
+    position: fixed;
+    inset: 0 0 var(--rd-bar, 0px);
+    z-index: 4;
+    margin: 0;
+    padding: 3.5rem 1rem 1rem;
+    background: var(--bg);
+    border-top: 1px solid var(--s0);
+    overflow-y: auto;
+  }
+}
+
+/* A touch screen's controls are 40 px each way: a finger is not a mouse. A mouse keeps av's look. */
+@media (pointer: coarse) {
+  #rd-margin button,
+  #rd-margin summary,
+  #rd-margin input {
+    min-height: 2.5rem;
+  }
+
+  #rd-margin button {
+    min-width: 2.5rem;
+  }
+}

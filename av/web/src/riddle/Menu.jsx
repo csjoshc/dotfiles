@@ -30,6 +30,8 @@ const PAD = 4;
 const ENDS = ["mouseup", "contextmenu", "dragend"];
 // The keys the toolbar takes: none of them goes on to the page's or the shell's listeners.
 const USED = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Enter", " "]);
+// The keys that pick a block's words, one at a time.
+const ARROWS = new Set(["ArrowLeft", "ArrowRight"]);
 // The most characters of a block that are said when the place moves to it, and what is said before any move.
 const SAID = 80;
 const SILENT = { count: 0, words: "" };
@@ -74,6 +76,137 @@ function rangeOf(block) {
   return range;
 }
 
+// The words of a block as ranges, in reading order: each run of text that is not blank. A block over
+// the selection cap is picked a word at a time with these, so one word is a passage the calls take.
+function wordsOf(block) {
+  const found = [];
+  const walk = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) {
+    const text = walk.currentNode;
+    for (const match of text.data.matchAll(/\S+/g)) {
+      const range = document.createRange();
+      range.setStart(text, match.index);
+      range.setEnd(text, match.index + match[0].length);
+      found.push(range);
+    }
+  }
+  return found;
+}
+
+// The range over the words from `pick`'s anchor to its focus, the two in either order.
+function pickedRange(words, pick) {
+  if (!pick || !words.length) return null;
+  const lo = words[Math.min(pick.anchor, pick.focus)];
+  const hi = words[Math.max(pick.anchor, pick.focus)];
+  if (!lo || !hi) return null;
+  const range = document.createRange();
+  range.setStart(lo.startContainer, lo.startOffset);
+  range.setEnd(hi.endContainer, hi.endOffset);
+  return range;
+}
+
+// The words of the block at `at`, made once and kept in `cache` until the note is drawn again.
+function wordsAt(cache, at) {
+  if (!cache.has(at)) cache.set(at, wordsOf(blocks()[at]));
+  return cache.get(at);
+}
+
+// A key of the note's own is the region's when no command key is held: Shift only lengthens a pick.
+function takes(event, region) {
+  return event.target === region && !event.metaKey && !event.ctrlKey && !event.altKey;
+}
+
+// Whether the keys in the note take this one: a visit is under way (Enter begins one), and Shift
+// only lengthens a pick of words.
+function spare(event, walking) {
+  if (!walking && event.key !== "Enter") return false;
+  return !event.shiftKey || ARROWS.has(event.key);
+}
+
+// Moves the pick of words by one: the first press puts it on a word, and each after moves or,
+// with Shift, lengthens it from where it began. The words picked are said for a reader.
+function pickWord(pick, key, extending, wordList, setPick, setSaid) {
+  const forward = key === "ArrowRight";
+  const step = pick ? within(pick.focus + (forward ? 1 : -1), wordList.length) : forward ? 0 : wordList.length - 1;
+  const next = { anchor: pick && extending ? pick.anchor : step, focus: step };
+  setPick(next);
+  const range = pickedRange(wordList, next);
+  range?.startContainer.parentElement?.scrollIntoView?.({ block: "nearest" });
+  setSaid((was) => ({ count: was.count + 1, words: firstWords(range?.toString() ?? "") }));
+}
+
+// The range the menu is opened on: a selection's or a pick's own, or the whole block the keys are at.
+function spot(keys, picked, range) {
+  if (!keys) return range;
+  return picked ? range : null;
+}
+
+// Whether the menu that is open is a selection's, which goes with the selection: one the keys
+// opened stays.
+function closable(open) {
+  return Boolean(open?.range) && !open?.keys;
+}
+
+// The box the place's outline stands around: the words picked, or the whole block.
+function placeBox(block, pick, wordsFor) {
+  if (!pick) return block;
+  return pickedRange(wordsFor(), pick)?.getBoundingClientRect() ?? block;
+}
+
+// A kept payload that names another note: it is not attached to this note's words, and the owner
+// says whether to rebind it here. A payload with no name is an older one, and is this note's.
+function Moved({ storage, note: here }) {
+  const [from, setFrom] = useState(null);
+  useEffect(() => {
+    if (!storage) return;
+    let held = null;
+    try {
+      held = JSON.parse(storage.getItem(here) ?? "null");
+    } catch {
+      return; // what cannot be read is not attached either, and nothing is asked
+    }
+    if (held === null || typeof held !== "object") return;
+    if (typeof held.note !== "string") {
+      try {
+        storage.setItem(here, JSON.stringify({ ...held, note: here }));
+      } catch {
+        // A storage that refuses keeps nothing; the page works on without it.
+      }
+      return;
+    }
+    if (held.note !== here) setFrom(held.note);
+  }, [storage, here]);
+  if (from === null) return null;
+  // Attaches the kept payload to this note, or lets it go: what the page read at its start stays
+  // until it is loaded again, so this says what the next one will find.
+  const keep = () => {
+    try {
+      const held = JSON.parse(storage?.getItem(here) ?? "null") ?? {};
+      storage?.setItem(here, JSON.stringify({ ...held, note: here }));
+    } catch {
+      // As above.
+    }
+    setFrom(null);
+  };
+  const drop = () => {
+    try {
+      storage?.removeItem(here);
+    } catch {
+      // As above.
+    }
+    setFrom(null);
+  };
+  return (
+    <div role="alertdialog" aria-label="Drafts from another note" className="rd-menu" style={{ display: "block", maxWidth: "min(28rem, calc(100vw - 1rem))" }}>
+      <p className="av-status" style={{ margin: "0 0 0.5rem" }}>These drafts were kept for another note. Rebind them here?</p>
+      <div style={{ display: "flex", gap: "0.375rem" }}>
+        <button type="button" className="av-button" onClick={keep}>Rebind</button>
+        <button type="button" className="av-button" onClick={drop}>Start fresh</button>
+      </div>
+    </div>
+  );
+}
+
 // The first words of a text, on one line. Counted in characters, so half of an emoji is never said.
 function firstWords(text) {
   const line = text.trim().split(/\s+/).join(" ");
@@ -87,13 +220,18 @@ function endOf(range) {
 }
 
 export function Menu() {
-  const { store, limits } = usePage();
+  const { store, limits, key, storage } = usePage();
   const { drawn } = useRiddle();
   // The menu that is open: {passage, range}. `range` is the selection it was opened for, or null
   // when the keys opened it for the block at the place.
   const [open, setOpen] = useState(null);
   // The block the keys are at, by its number: the shell replaces the blocks on every change.
   const [place, setPlace] = useState(0);
+  // The words the keys picked in that block, {anchor, focus}, by their number in it; null while none.
+  // A block over the selection cap is picked this way, one word at a time.
+  const [pick, setPick] = useState(null);
+  // The words of each block, made once a drawing of the note: a long block is read once, not at each key.
+  const wordCache = useRef(new Map());
   // Whether the keys are in use in the note, so the place is shown.
   const [walking, setWalking] = useState(false);
   // Counts the times the note was laid out again, so what stands by its text is placed again.
@@ -105,7 +243,7 @@ export function Menu() {
   const outline = useRef(null);
   const timer = useRef(0);
   const caps = limits.args.riddle;
-  const byKeys = Boolean(open && !open.range);
+  const byKeys = Boolean(open?.keys);
 
   // Closes the menu. Focus that was in it goes back to the note's region, where the keys go on:
   // they took it into the menu, whatever the browser makes of a focus a script set.
@@ -122,11 +260,13 @@ export function Menu() {
   // until the place moves.
   const leave = () => {
     setWalking(false);
+    setPick(null);
     setSaid(SILENT);
   };
 
-  // Opens the menu for a range of the note, or says that its passage is too long.
-  const offer = (region, range, keys) => {
+  // Opens the menu for a range of the note, or says that its passage is too long. `keys` is whether
+  // the keys opened it; `picked` is a range of words they picked, which it stands by, not the block.
+  const offer = (region, range, keys, picked = false) => {
     const passage = passageOf(region, range, caps);
     if (!passage) return;
     const over = words.quoteOver(caps.selection);
@@ -137,7 +277,7 @@ export function Menu() {
     }
     // The sentence was about the passage before this one.
     if (store.get().status === over) store.send({ type: "say", status: "" });
-    setOpen({ passage, range: keys ? null : range });
+    setOpen({ passage, range: spot(keys, picked, range), keys });
   };
 
   // The region is the note's own element, which stays: a tab stop and a name, taken off again.
@@ -159,8 +299,10 @@ export function Menu() {
   }, []);
 
   // The note was drawn again: the place is one of the blocks it has now, and a menu that was open
-  // was for words that may be gone.
+  // was for words that may be gone. The words kept are of the blocks as they were.
   useEffect(() => {
+    wordCache.current.clear();
+    setPick(null);
     setPlace((at) => within(at, blocks().length));
     close();
   }, [drawn]);
@@ -174,7 +316,7 @@ export function Menu() {
     // outside it before the tap's click is sent, and a menu that went with it would never be pressed.
     let pressing = false;
     // The menu of a selection goes with it; one the keys opened is not the selection's to close.
-    const drop = () => setOpen((was) => (was?.range ? null : was));
+    const drop = () => setOpen((was) => (closable(was) ? null : was));
     const read = () => {
       const range = chosen(region);
       if (range) offer(region, range, false);
@@ -254,17 +396,22 @@ export function Menu() {
     const region = note();
     if (!region) return undefined;
     const keyed = (event) => {
-      if (event.target !== region || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      if (!takes(event, region)) return;
+      // Shift is held only to lengthen a pick of words; every other key with it is the page's.
+      const extending = event.shiftKey;
       // Outside a visit of the keys (the mouse put the focus here, or was pressed since) Space, the
       // arrows, Home and End are the page's and scroll it, as in any document. Enter does nothing
       // there, so it begins a visit at the block that was pressed.
-      if (!walking && event.key !== "Enter") return;
+      if (!spare(event, walking)) return;
       const all = blocks();
       const to = { ArrowDown: place + 1, ArrowUp: place - 1, Home: 0, End: all.length - 1 };
+      // Words are picked in the block at the place, so a block too long for one passage is still called on.
+      const wordList = ARROWS.has(event.key) ? wordsAt(wordCache.current, place) : [];
       if (Object.hasOwn(to, event.key)) {
         event.preventDefault();
         const at = within(to[event.key], all.length);
         setPlace(at);
+        setPick(null);
         setWalking(true);
         all[at]?.scrollIntoView({ block: "nearest" });
         // Once a move: a key that leaves the place where it is says nothing again.
@@ -272,12 +419,18 @@ export function Menu() {
           const { text, start, end } = shownText(region, NEVER_SHOWN, rangeOf(all[at]));
           setSaid((was) => ({ count: was.count + 1, words: firstWords(text.slice(start, end)) }));
         }
+      } else if (wordList.length) {
+        event.preventDefault();
+        setWalking(true);
+        pickWord(pick, event.key, extending, wordList, setPick, setSaid);
       } else if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
         setWalking(true);
         // A menu a selection opened is the one the owner means: the keys go into it.
         if (open?.range) {
           menu.current?.querySelector("button")?.focus();
+        } else if (pick) {
+          offer(region, pickedRange(wordsAt(wordCache.current, place), pick), true, true);
         } else if (all[place]) {
           offer(region, rangeOf(all[place]), true);
         }
@@ -301,7 +454,8 @@ export function Menu() {
   // known before. Its width is kept inside the window's, and it stands under its passage's end, or
   // above the passage where under it there is no room.
   useLayoutEffect(() => {
-    const block = blocks()[place]?.getBoundingClientRect();
+    // The pick of words stands in the outline where it is, over the block's own place.
+    const block = placeBox(blocks()[place]?.getBoundingClientRect(), pick, () => wordsAt(wordCache.current, place));
     // A note with no block has no place to show.
     if (outline.current) outline.current.hidden = !block;
     if (outline.current && block) {
@@ -321,7 +475,7 @@ export function Menu() {
     const above = (open.range?.getBoundingClientRect() ?? by).top - GAP - height;
     const top = by.bottom + GAP + height > floor && above >= 0 ? above : by.bottom + GAP;
     Object.assign(menu.current.style, { left: `${left + scrollX}px`, top: `${top + scrollY}px` });
-  }, [open, place, shown, drawn, moved]);
+  }, [open, place, pick, shown, drawn, moved]);
 
   // Opened from the keys, the menu takes focus; opened by the mouse it leaves focus, and so the
   // selection, where they are. Not in the turn that draws it: the toolbar numbers its buttons just
@@ -370,6 +524,8 @@ export function Menu() {
 
   return (
     <>
+      {/* A kept payload of another note is not attached: the owner says if it is this note's after all. */}
+      <Moved storage={storage} note={key} />
       {shown && <div ref={outline} className="rd-place" />}
       {/* There while the place is shown, so before it moves. New words are a new element, so the same words said twice are read twice. */}
       {shown && <p className="rd-said" aria-live="polite"><span key={said.count}>{said.words}</span></p>}
