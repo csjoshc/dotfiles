@@ -300,6 +300,17 @@ describe("what the bar keeps for a reload", () => {
     expect(kept()).toEqual({ drafts: [], text: "last words" });
   });
 
+  it("draws a draft another tab kept, without writing this tab's copy back over it", () => {
+    const { said } = bar({ key: KEY, keptText: "theirs" });
+    // The other tab adds a draft and keeps it: this tab hears the storage event, none of its own hands.
+    localStorage.setItem(KEY, JSON.stringify({ drafts: [draft(1)], text: "theirs" }));
+    act(() => window.dispatchEvent(new Event("storage")));
+
+    expect(said()).toEqual(["Chat Draft 1"]);
+    // Not written back: two tabs would then keep each other's field's text, each write starting the other.
+    expect(kept()).toEqual({ drafts: [draft(1)], text: "theirs" });
+  });
+
   it("forgets what it kept once no draft waits and the field is empty", async () => {
     vi.useFakeTimers();
     const { user, field, getByRole } = bar({ key: KEY, state: { drafts: [draft(1)] }, keptText: "a call" });

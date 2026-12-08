@@ -75,6 +75,8 @@ Apply what the lenses agree on, drop preferences, and bring only real trade-offs
 Record each finding as accepted, rejected with a reason, or escalated.
 A finding that leaves a known failure mode open is escalated with the risk named, never rejected or filed as Deferred by you.
 The user's answer goes under Decided before the plan is approved, so the build does not reopen it.
+Then run the comprehension pass in `references/lenses.md`: one subagent that reads only the two drafts and restates each slice.
+A guess that would change what an implementer builds means the draft is under-written; fix its text, and scope stays what the user demanded.
 
 ### 5. Checkpoint and handoff
 
@@ -83,6 +85,7 @@ Before showing the user, answer these. A "no" is a blocker: fix the artifacts fi
 - Does every task map to a demanded requirement, and every demanded requirement to a task?
 - Did a user-cut non-goal leak back in?
 - Does every `Files:` path exist or say CREATE?
+- Can a fresh reader restate each slice's intent, seam and evidence from the two drafts alone, with no guess that changes the build?
 - Was every panel finding accepted, rejected with a reason, or escalated and answered by the user?
 - For over 10 tasks: run `references/coverage-auditor.md` once against the transcript.
 
@@ -118,7 +121,7 @@ That beats a speculative plan that gets rebuilt.
 
 ## Files
 
-- `references/lenses.md`: panel lenses, prompt, synthesis rules.
+- `references/lenses.md`: panel lenses, prompt, synthesis rules, comprehension pass.
 - `../shared/ANTI_PATTERNS.md`: shared planning and ticket-review risks.
 - `references/artifact-ingestion.md`, `references/domain-model.md`: load when material is provided or domain terms and ADRs come up.
 - `references/coverage-auditor.md`: large plans only.
