@@ -58,8 +58,13 @@ const ROVING = [
 const FEED_MOVES = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1, PageDown: PAGE, PageUp: -PAGE };
 const FEED_EDGES = { Home: "first", End: "last" };
 
-/** The uid of the task an element draws, by the id suffix every card and row shares. */
-const uidOf = (element, tasks) => tasks.find((task) => element.id?.endsWith(`-${task.short}`))?.uid;
+/** The uid of the task an element draws, by the one id every card and row shares: `<group>-<short>`.
+ * The short is matched whole, so a short that is a suffix of another (`4` in `1uf-4`) cannot win. */
+const uidOf = (element, tasks) => {
+  const id = element.id ?? "";
+  const at = id.indexOf("-");
+  return at < 0 ? undefined : tasks.find((task) => task.short === id.slice(at + 1))?.uid;
+};
 
 /**
  * Keep each roving group to one tab stop: the focused item, else the selected task's, else the
@@ -184,6 +189,7 @@ function moved(event, state, tasks, now, dispatch, reconcile) {
   // Elsewhere the drawn element is only scrolled into sight.
   if (drawn && document.activeElement?.matches?.(".card, .list-row")) {
     drawn.focus({ preventScroll: true });
+    drawn.scrollIntoView({ block: "nearest" });
     // After the focus, not in the draw above: the stop follows the focused card, not the old one.
     reconcile();
   } else {
