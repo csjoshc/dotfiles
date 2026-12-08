@@ -31,8 +31,14 @@ DEFAULT_PORT = 7530
 
 
 @cache
+def _profile() -> dict[str, Any]:
+    """The machine this checkout serves av on, when it is not the browser's own (remote-host.json)."""
+    return json.loads(Path(__file__).resolve().parents[1].joinpath("remote-host.json").read_text())
+
+
+@cache
 def _remote_port(hostname: str) -> int | None:
-    profile = json.loads(Path(__file__).resolve().parents[1].joinpath("remote-host.json").read_text())
+    profile = _profile()
     return int(profile["port"]) if _alias(hostname) == _alias(profile["host"]) else None
 
 
@@ -57,6 +63,17 @@ def ports() -> tuple[int, int, int]:
     """av's own ports: the API's, the shell's and the content's. The one list of them: the listeners
     bind these, and the admission rule (proxy.upstream_origin) refuses each as an app's address."""
     return api_port(), page_port(), content_port()
+
+
+def remote_host() -> str | None:
+    """The login@host a browser on another machine reaches this AV service at, or None when av runs
+    on the browser's own machine, where a tunnel is one nobody else has to run."""
+    profile = _profile()
+    if _alias(socket.gethostname()) != _alias(profile["host"]):
+        return None
+    # A profile from before `user` was kept still names a reachable host.
+    user = profile.get("user")
+    return f"{user}@{profile['host']}" if user else profile["host"]
 
 
 def _state() -> Path:

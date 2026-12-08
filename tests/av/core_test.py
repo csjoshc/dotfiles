@@ -5,6 +5,15 @@ import sys
 from avlib import core
 
 
+def test_remote_host_names_the_machine_a_tunnel_reaches(monkeypatch):
+    """A tunnel is for a browser elsewhere: on the served machine itself, nobody has one to run."""
+    monkeypatch.setattr(core, "_profile", lambda: {"host": "pi-400", "user": "josh", "port": 28030})
+    monkeypatch.setattr(core.socket, "gethostname", lambda: "pi-400.tail1234.ts.net")
+    assert core.remote_host() == "josh@pi-400"
+    monkeypatch.setattr(core.socket, "gethostname", lambda: "macbook.local")
+    assert core.remote_host() is None
+
+
 def test_run_answers_the_status_and_what_was_printed():
     status, said = core.run([sys.executable, "-c", "import sys; sys.stderr.write('went wrong\\n'); sys.exit(3)"], 15)
     assert (status, said) == (3, "went wrong\n")
