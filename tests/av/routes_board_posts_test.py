@@ -246,7 +246,8 @@ def test_a_step_with_a_malformed_body_is_answered_400(servers, tmp_path, monkeyp
 
 
 MERGE_CALL = ["gh", "pr", "merge", "7", "--merge", "--match-head-commit", HEAD]
-SHOWN = {"repo": "o/r", "base": "main", "number": 7, "title": "Add <b>the</b> thing", "state": "open"}
+SHOWN = {"repo": "o/r", "base": "main", "number": 7, "title": "Add <b>the</b> thing", "state": "open",
+         "mergeable": "MERGEABLE", "head": HEAD, "checks": [], "blocked": ""}
 
 
 def test_the_pull_of_a_bead_is_read_for_a_boards_shell_and_merges_nothing(servers, tmp_path, monkeypatch):

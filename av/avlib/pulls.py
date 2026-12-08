@@ -27,7 +27,13 @@ _REF = re.compile(r"gh-(\d+)", re.I)
 # gh lists 30 pull requests unless told otherwise; a bead can track an older one.
 _LIST = ("pr", "list", "--state", "all", "--limit", "1000", "--json", "number,state,isDraft,url,title,headRefName")
 # What is read of one pull request: what the panel shows before a merge, and what a merge is checked by.
-_FIELDS = "number,title,state,isDraft,mergeable,baseRefName,headRefOid,url"
+_FIELDS = "number,title,state,isDraft,mergeable,baseRefName,headRefOid,url,statusCheckRollup"
+# The most checks the panel lists, and the longest name it shows of one.
+MOST_CHECKS = 50
+CHECK_NAME = 100
+# What a check came to in one word: a completed run's conclusions, and the older statuses' states.
+_PASSED = ("SUCCESS", "NEUTRAL", "SKIPPED")
+_RUNNING = ("PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED")
 # The words of gh's merge call. Only act/landing.py builds that call, and only for a Confirm in av's own panel.
 MERGE = ("pr", "merge")
 # gh's answer is data from the network, and three of its fields become part of a git or gh call or
@@ -115,11 +121,38 @@ def now(project: Path, run: Callable[[Path], str | None] | None = None) -> dict[
     return {p["number"]: p for p in _shape(listed)} if isinstance(listed_pulls, list) else None
 
 
+def _check_state(check: dict) -> str:
+    """What one check of gh's rollup came to: pass, fail, or pending while it still runs."""
+    if check.get("__typename") == "StatusContext" or "conclusion" not in check:
+        state = str(check.get("state", "")).upper()
+        return "pass" if state == "SUCCESS" else "pending" if state in _RUNNING else "fail"
+    if str(check.get("status", "")).upper() != "COMPLETED":
+        return "pending"
+    return "pass" if str(check.get("conclusion", "")).upper() in _PASSED else "fail"
+
+
+def _checks(rollup: object) -> list[dict]:
+    """gh's status checks as the panel lists them: {name, state}, state pass, fail or pending. An entry
+    gh did not shape is left out, and a pull with no rollup has no checks."""
+    if not isinstance(rollup, list):
+        return []
+    kept = []
+    for check in rollup[:MOST_CHECKS]:
+        if not isinstance(check, dict):
+            continue
+        name = check.get("name", check.get("context"))
+        if not isinstance(name, str) or not name.strip():
+            continue
+        kept.append({"name": name.strip()[:CHECK_NAME], "state": _check_state(check)})
+    return kept
+
+
 def one(project: Path, number: int, run: Callable[[Path, int], str | None] | None = None) -> dict | None:
-    """One pull request as gh shows it now: {repo, base, number, title, state, mergeable, head}, or None
-    when gh fails or answers anything else than that pull. `state` is as in `read`; `mergeable` is gh's
-    own word (MERGEABLE, CONFLICTING or UNKNOWN); `head` is the commit at the tip of its branch. Never
-    kept: a merge is checked against this answer, so each read asks gh."""
+    """One pull request as gh shows it now: {repo, base, number, title, state, mergeable, head, checks},
+    or None when gh fails or answers anything else than that pull. `state` is as in `read`;
+    `mergeable` is gh's own word (MERGEABLE, CONFLICTING or UNKNOWN); `head` is the commit at the tip of
+    its branch; `checks` is `_checks` of its status checks. Never kept: a merge is checked against this
+    answer, so each read asks gh."""
     try:
         pull = json.loads((run or _view)(project, number) or "")
         url, base, head = URL.fullmatch(pull["url"]), pull["baseRefName"], pull["headRefOid"]
@@ -136,6 +169,7 @@ def one(project: Path, number: int, run: Callable[[Path, int], str | None] | Non
             "state": _state(pull),
             "mergeable": pull["mergeable"],
             "head": head,
+            "checks": _checks(pull.get("statusCheckRollup")),
         }
     except (ValueError, TypeError, KeyError):
         return None

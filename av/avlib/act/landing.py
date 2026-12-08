@@ -75,9 +75,11 @@ def _binding(pull: dict) -> tuple:
 
 def merge_plan(project: Path, bead: Any) -> dict:
     """What the panel shows before a merge: the pull request `bead` tracks, as gh shows it now (pulls.one),
-    and the passkey step of its Confirm. Each value is text for the panel, never markup. `passkey` holds why
-    Merge cannot run here ("" when it can), whether a passkey is registered, the challenge a Confirm's
-    window answers, bound to the pull (`_binding`), and while none is registered the challenge of the window
+    its mergeability verdict, head commit and checks, why it may not merge ("" when it may), and the
+    passkey step of its Confirm. Each value is text for the panel, never markup. `blocked` is
+    `_preflight`'s reason: while it is not "", no passkey window is opened. `passkey` holds why Merge
+    cannot run here ("" when it can), whether a passkey is registered, the challenge a Confirm's window
+    answers, bound to the pull (`_binding`), and while none is registered the challenge of the window
     that registers one. Raises Refused for a bead `_tracked` refuses, and when gh cannot read the pull."""
     number, _ = _tracked(project, bead)
     pull = pulls.one(project, number)
@@ -91,7 +93,13 @@ def merge_plan(project: Path, bead: Any) -> dict:
         "ticket": passkey.challenge("merge", _binding(pull))["challenge"],
         "register": "" if held else passkey.challenge("register")["publicKey"]["challenge"],
     }
-    return shown | {"passkey": step}
+    return shown | {
+        "mergeable": pull["mergeable"],
+        "head": pull["head"],
+        "checks": pull.get("checks") or [],
+        "blocked": _preflight(pull),
+        "passkey": step,
+    }
 
 
 def register_passkey(ticket: Any) -> Answer:
@@ -114,11 +122,20 @@ def _answered(ticket: Any) -> tuple[dict | None, str | None]:
     return answer, cannot[:SAID_CAP] if isinstance(cannot, str) else None
 
 
-def _stopped(project: Path, pull: dict) -> str:
-    """Why the pull request `pull` (pulls.one) is not merged now, or "" when every check holds: it is open, not a
-    draft, gh calls it mergeable, and its head contains its base. The last is asked of git after a
-    fetch of both, the base into its remote-tracking ref as any fetch leaves it and the head into no
-    ref at all: no branch of the checkout moves. A check that could not be made stops the merge too."""
+# The most check names a refusal lists before it counts the rest.
+NAMED_CHECKS = 3
+
+
+def _named(names: list[str]) -> str:
+    """Check names as a sentence lists them: the first few, then how many more there are."""
+    shown = ", ".join(names[:NAMED_CHECKS])
+    return shown if len(names) <= NAMED_CHECKS else f"{shown} and {len(names) - NAMED_CHECKS} more"
+
+
+def _preflight(pull: dict) -> str:
+    """Why the pull request `pull` (pulls.one) may not be merged now, or "" when the checks gh answered
+    hold: it is open, not a draft, gh calls it mergeable, and none of its checks failed or still runs.
+    Asked before any passkey window opens, and again before gh's merge call."""
     number = pull["number"]
     if pull["state"] != "open":
         return f"pull request #{number} is {'a draft' if pull['state'] == 'draft' else pull['state']}."
@@ -126,6 +143,22 @@ def _stopped(project: Path, pull: dict) -> str:
         return f"GitHub has not yet said whether pull request #{number} can merge; try again in a moment."
     if pull["mergeable"] != "MERGEABLE":
         return f"GitHub says pull request #{number} is not mergeable ({pull['mergeable'].lower()})."
+    checks = pull.get("checks") or []
+    if failed := [check["name"] for check in checks if check["state"] == "fail"]:
+        return f"pull request #{number} has failing checks: {_named(failed)}."
+    if running := [check["name"] for check in checks if check["state"] == "pending"]:
+        return f"pull request #{number} has checks still running: {_named(running)}."
+    return ""
+
+
+def _stopped(project: Path, pull: dict) -> str:
+    """Why the pull request `pull` (pulls.one) is not merged now, or "" when every check holds: `_preflight`
+    finds nothing, and its head contains its base. The last is asked of git after a fetch of both, the
+    base into its remote-tracking ref as any fetch leaves it and the head into no ref at all: no branch
+    of the checkout moves. A check that could not be made stops the merge too."""
+    if stopped := _preflight(pull):
+        return stopped
+    number = pull["number"]
     base, tip = pull["base"], f"refs/remotes/origin/{pull['base']}"
     fetch = ["git", "fetch", "--quiet", "--no-tags", "origin", f"+refs/heads/{base}:{tip}", f"refs/pull/{number}/head"]
     timeout = FETCH_TIMEOUT

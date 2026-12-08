@@ -17,10 +17,11 @@ def confirmed(tmp_path_factory, request):
 def test_a_confirm_carries_the_bead_and_the_number_the_panel_showed(confirmed):
     # red-first: exempt preservation; mergeOf and confirmBody are unchanged: the bead is handed over as it is, where
     # a press report held it before.
-    # What the server answered for the bead's pull: the five things the dialog shows, and no more is kept.
+    # What the server answered for the bead's pull: the things the dialog shows, and no more is kept.
+    # The head is one of them now: the dialog reads it before any passkey, so it is carried.
     shown = {"repo": "o/r", "base": "main", "number": 7, "title": "Add <b>the</b> thing", "state": "open"}
     [merging] = confirmed("mergeOf", [["p-1", {**shown, "head": "5f2c", "said": "dropped"}]])
-    assert merging == {"bead": "p-1", "pull": shown}
+    assert merging == {"bead": "p-1", "pull": {**shown, "head": "5f2c"}}
     # Confirm posts the bead and the number shown: nothing else, and nothing the page said.
     assert confirmed("confirmBody", [[merging]]) == [{"bead": "p-1", "number": 7}]
     # An answer that is not a pull's shape opens no Confirm.

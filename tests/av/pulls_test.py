@@ -127,6 +127,7 @@ def test_one_pull_is_read_with_what_the_panel_shows_and_the_merge_checks(tmp_pat
         "state": "open",
         "mergeable": "MERGEABLE",
         "head": HEAD,
+        "checks": [],
     }
     # Not kept: each read asks gh again, so a merge is checked against the pull as it is now.
     assert _one(tmp_path, 7, view)["state"] == "open" and asked == [(tmp_path, 7)] * 2
@@ -145,8 +146,33 @@ def test_one_pull_is_read_with_what_the_panel_shows_and_the_merge_checks(tmp_pat
 
     monkeypatch.setattr(pulls.subprocess, "run", gh)
     assert _one(tmp_path, 7)["number"] == 7
-    fields = "number,title,state,isDraft,mergeable,baseRefName,headRefOid,url"
+    fields = "number,title,state,isDraft,mergeable,baseRefName,headRefOid,url,statusCheckRollup"
     assert ran == [(["gh", "pr", "view", "7", "--json", fields], tmp_path, 15)]
+
+
+def test_the_checks_are_read_as_pass_fail_or_pending(tmp_path: Path):
+    rollup = [
+        {"__typename": "CheckRun", "name": "tests", "status": "COMPLETED", "conclusion": "SUCCESS"},
+        {"__typename": "CheckRun", "name": "slow", "status": "IN_PROGRESS", "conclusion": ""},
+        {"__typename": "CheckRun", "name": "fail", "status": "COMPLETED", "conclusion": "FAILURE"},
+        {"__typename": "StatusContext", "context": "lint", "state": "SUCCESS"},
+        {"__typename": "StatusContext", "context": "old", "state": "PENDING"},
+        {"__typename": "StatusContext", "context": "bad", "state": "ERROR"},
+        "not a check",
+        {"name": ""},
+    ]
+    read = _one(tmp_path, 7, lambda *_: _viewed(statusCheckRollup=rollup))
+    assert read["checks"] == [
+        {"name": "tests", "state": "pass"},
+        {"name": "slow", "state": "pending"},
+        {"name": "fail", "state": "fail"},
+        {"name": "lint", "state": "pass"},
+        {"name": "old", "state": "pending"},
+        {"name": "bad", "state": "fail"},
+    ]
+    # A pull with no rollup, or one that is not a list, has no checks.
+    assert _one(tmp_path, 7, lambda *_: _viewed(statusCheckRollup=None))["checks"] == []
+    assert _one(tmp_path, 7, lambda *_: _viewed(statusCheckRollup={"name": "x"}))["checks"] == []
 
 
 

@@ -69,6 +69,23 @@
   margin: 0;
   min-width: 0;
 }
+/* The head commit: an id read character by character, in the type ids are shown in. */
+.confirm-sha {
+  font-family: ui-monospace, monospace;
+}
+/* The pull's checks, one a line: a failed one in the error colour, one still running in the warning's. */
+.confirm-checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-left: var(--space-4);
+}
+.confirm-checks li[data-state="fail"] {
+  color: var(--err);
+}
+.confirm-checks li[data-state="pending"] {
+  color: var(--warn);
+}
 /* What a merge came to: a few lines, a step left undone said as a warning, and the server's whole
    answer behind Details. */
 .confirm-summary {

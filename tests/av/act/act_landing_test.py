@@ -67,7 +67,8 @@ def after_merge(project: Path, primary: Path, branch: str = "main") -> list[tupl
 def test_the_pull_a_task_tracks_is_read_from_gh(repo: Repo):
     plan = act.merge_plan(repo.project, repo.task)
     step = plan.pop("passkey")
-    assert plan == {"repo": "o/r", "base": "main", "number": 7, "title": "Add the thing", "state": "open"}
+    assert plan == {"repo": "o/r", "base": "main", "number": 7, "title": "Add the thing", "state": "open",
+                    "mergeable": "MERGEABLE", "head": HEAD, "checks": [], "blocked": ""}
     # The challenge a Confirm's window answers is bound to the pull's repo, number and head.
     assert passkey.bound(step["ticket"]) == ("merge", ("o/r", 7, HEAD))
     assert repo.reads == [7] and repo.calls == []
@@ -261,6 +262,18 @@ def signed_by_owner(repo: Repo, **signed: Any) -> str:
     repo.count += 1
     passkey.deliver(ticket, make_fixtures.assertion(ticket, **{"origin": passkey.origin(), "count": repo.count, **signed}))
     return ticket
+
+
+def test_merge_ceremony_after_preflight(repo: Repo):
+    plan = act.merge_plan(repo.project, repo.task)
+    assert plan["blocked"] == "" and plan["mergeable"] == "MERGEABLE" and plan["head"] == HEAD and plan["checks"] == []
+    ticket = plan["passkey"]["ticket"]
+    assert passkey.bound(ticket) == ("merge", ("o/r", 7, HEAD))
+    repo.count += 1
+    passkey.deliver(ticket, make_fixtures.assertion(ticket, origin=passkey.origin(), count=repo.count))
+    assert act.merge(repo.project, repo.task, 7, ticket).done and repo.merges() == [MERGE_CALL]
+    again = act.merge(repo.project, repo.task, 7, ticket)
+    assert not again.done and "no passkey was asked for this merge" in again.said and repo.merges() == [MERGE_CALL]
 
 
 def test_a_merge_with_the_owners_passkey_runs_once(repo: Repo):
