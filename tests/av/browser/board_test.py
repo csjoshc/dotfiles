@@ -7,8 +7,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import board, registry
+from avlib import board, passkey, registry
 from browser_support import (
+    make_fixtures,
     wait_for,
 )
 from fake_bd import answer_reads, answer_writes
@@ -95,6 +96,9 @@ def test_task_started_from_board_can_be_handed_off_and_merged(page, tasks, monke
 
     tracker, host = tasks.tracker, tasks.host
     bead = tracker.create("Ship the parser")
+    # A Start runs only for an owner with a passkey: register the fixtures' test key first.
+    ticket = passkey.challenge("register")["publicKey"]["challenge"]
+    assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
     page.context.credentials.install()
     page.set_viewport_size({"width": 1800, "height": 1000})
     view = tasks.opened(page, bead)
@@ -116,6 +120,9 @@ def test_task_started_from_board_can_be_handed_off_and_merged(page, tasks, monke
         host.dirty[str(worktree)] = ["parser.py"]
     tasks.refreshed()
     wait_for(lambda: state_of(page, uid) == "in_review", "the task to show its pull request")
+    # The Start above needed a passkey; the merge here covers the first one being registered, so
+    # remove it as an owner would, and let the dialog register the browser's own.
+    passkey.remove()
     page.locator(f"{drawer}-action-merge").click()
     expect(page.locator("#confirm-merge-said")).to_contain_text("none is registered")
     expect(page.locator("#confirm-merge-register")).to_be_visible()

@@ -18,6 +18,9 @@ from board_ui_support import (
     js as _js,
 )
 from board_ui_support import (
+    register_owner as _owner,
+)
+from board_ui_support import (
     store_state as _state,
 )
 from board_ui_support import (
@@ -107,6 +110,7 @@ HEAD = "5f2c1e0d9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d"
 
 
 def test_a_task_is_started_with_tab_and_enter_alone(board_at, seeded, subtests):
+    _owner()
     seed = seeded()
     page, _ = board_at(repos=1)
     _board_up(page)
