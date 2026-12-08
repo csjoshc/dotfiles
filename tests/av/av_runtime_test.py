@@ -1,12 +1,14 @@
 """av/runtime.py: the ACP adapters checked and installed at their pins, and the server's venv made with uv, with
 npm and uv stood in for. Pure. What install and check do for the board client is in av_runtime_web_test.py."""
 
+import argparse
 import json
 import os
 import plistlib
 import re
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import runtime
@@ -166,6 +168,37 @@ def test_a_missing_or_malformed_pyvenv_cfg_is_drift_when_python_exists(npm, uv, 
         config.write_text(written)
         assert runtime.main(["--check"]) == 1
         assert drift in capsys.readouterr().out
+
+
+def test_missing_venv_warns_on_board_and_status(monkeypatch, tmp_path, capsys):
+    """A board run says on stderr what the server's venv lacks, every time, and status JSON carries the same
+    sentence: the server runs on that interpreter only when it is there, and its passkey needs cryptography."""
+    import av
+
+    monkeypatch.setattr(runtime, "venv", lambda: tmp_path / "venv")
+    monkeypatch.setattr(av, "running_version", lambda: None)
+    monkeypatch.setattr(av, "git_top", lambda: str(tmp_path))
+    monkeypatch.setattr(av, "shutil", SimpleNamespace(which=lambda name: "/usr/bin/bd"))
+    monkeypatch.setattr(av.board, "refresh", lambda root: tmp_path / "board.json")
+    monkeypatch.setattr(av.board, "ensure_watcher", lambda root: None)
+    monkeypatch.setattr(av.board, "hub_path", lambda: tmp_path / "hub.json")
+    monkeypatch.setattr(av.board, "write_hub", lambda: tmp_path / "hub.json")
+    monkeypatch.setattr(av, "show", lambda path, agent: {"id": "proj.board"})
+    monkeypatch.setattr(av, "ensure", lambda: None)
+    monkeypatch.setattr(av, "open_shell", lambda *args: None)
+    args = argparse.Namespace(watch=None, place="tab", all=False, action=None, json=False, agent=None)
+
+    av.cmd_board(args)
+
+    gap = f"the av server venv {tmp_path / 'venv'} is missing"
+    assert f"av: {gap}: run dt up av-runtime" in capsys.readouterr().err
+    assert av.server_status()["runtime"] == {"venv": str(tmp_path / "venv"), "missing": gap}
+
+    # An interpreter with no cryptography is the other missing runtime, named the same way.
+    (tmp_path / "venv" / "bin").mkdir(parents=True)
+    (tmp_path / "venv" / "bin" / "python").touch()
+    gap = f"cryptography is missing from the av server venv {tmp_path / 'venv'}"
+    assert av.server_status()["runtime"]["missing"] == gap
 
 
 def test_linux_runtime_accepts_the_supported_distro_python(npm, uv, tmp_path, monkeypatch, capsys):

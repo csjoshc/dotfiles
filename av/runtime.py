@@ -240,6 +240,16 @@ def venv_check() -> str:
     return f"ok av server venv {venv()} (cryptography {pin})"
 
 
+def venv_gap() -> str | None:
+    """What the server's venv lacks - its interpreter, or cryptography for the tooling Python - or None.
+    Read without uv, unlike venv_check, so a board run can afford to say it every time."""
+    if not python().exists():
+        return f"the av server venv {venv()} is missing"
+    if _venv_version() is None:
+        return f"cryptography is missing from the av server venv {venv()}"
+    return None
+
+
 def pins(source: Path = PINS) -> dict[str, str]:
     """The exact versions a folder's package.json pins: the adapters', unless the board client's is named."""
     return json.loads((source / "package.json").read_text())["dependencies"]

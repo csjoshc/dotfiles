@@ -569,6 +569,7 @@ def test_server_status_json_fields(monkeypatch, capsys):
     monkeypatch.setattr(core, "pid_alive", lambda pid: pid == 4242)
     monkeypatch.setattr(av.runtime, "supervised", lambda: True)
     monkeypatch.setattr(av.runtime, "job_pid", lambda: 4100)
+    monkeypatch.setattr(av.runtime, "venv_gap", lambda: None)
     monkeypatch.setattr(av, "running_version", lambda: "abc123")
 
     av.cmd_server(argparse.Namespace(action="status", json=True))
@@ -579,6 +580,7 @@ def test_server_status_json_fields(monkeypatch, capsys):
         "serving_pid": 4242,
         "owner": "launchd",
         "version": "abc123",
+        "runtime": {"venv": str(av.runtime.venv()), "missing": None},
         "ports": {"api": core.api_port(), "page": core.page_port(), "content": core.content_port()},
         "state_dir": str(core.state_dir()),
         "log": str(core.state_dir() / "server.log"),
