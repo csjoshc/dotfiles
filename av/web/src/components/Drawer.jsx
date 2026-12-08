@@ -1,13 +1,14 @@
 // The open task, beside the board. The nine parts in order — head, actions, permission, description,
-// ticket, fields, activity, reply, history — with the four that are components of their own mounted
-// in theirs, and task.json fetched once for the task and handed to the store. The drawer reads like
-// a page and is not a modal: the board beside it stays usable, Esc closes it, and the arrows step it
-// through the tasks the view's order shows. It follows the task's live changes; one that leaves the
-// board closes it with a notice.
+// ticket, fields, activity, history, reply — with the four that are components of their own mounted
+// in theirs, and task.json fetched once for the task and handed to the store. Reply is the drawer's
+// footer, outside the region the parts scroll in, so it stays at the bottom of the drawer while they
+// scroll. The drawer reads like a page and is not a modal: the board beside it stays usable, Esc
+// closes it, and the arrows step it through the tasks the view's order shows. It follows the task's
+// live changes; one that leaves the board closes it with a notice.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { runAction } from "../actions.js";
 import * as api from "../api.js";
-import { MOVES, shells, stepFrom, typing } from "../keys.js";
+import { MOVES, SEND_CHORD, shells, stepFrom, typing } from "../keys.js";
 import { elementOf } from "../state/selectors.js";
 import { drawerPart, drawerRoot } from "../ids.js";
 import { closeDrawer, detail, openDrawer, select, settled, taskOf } from "../state/store.js";
@@ -221,7 +222,7 @@ export function Drawer({ state, dispatch, tasks, now }) {
     window.open(link.href, "_blank", "noopener");
   };
 
-  const part = { state, dispatch, task };
+  const part = { state, dispatch, task, chord: SEND_CHORD };
   const draft = task.pr?.state === "draft";
   const quiet = {
     description: Boolean(data) && !data.description_html && !data.notes_html,
@@ -232,33 +233,35 @@ export function Drawer({ state, dispatch, tasks, now }) {
 
   return (
     <aside id={root} className="drawer" role="complementary" aria-label={`Task ${task.id}`} ref={box} tabIndex={-1} onClick={follow} {...focus}>
-      <DrawerHead root={root} task={task} draft={draft} onClose={close} />
-      <HandedChip task={task} root={root} />
-      <section id={`${root}-actions`} className="drawer-actions">
-        <ActionBar {...part} />
-      </section>
-      <section id={`${root}-permission`} aria-live="polite">
-        {task.request && <PermissionCard key={task.uid} {...part} />}
-      </section>
-      {!quiet.description && <DrawerDescription root={root} data={data} failed={failed} onRetry={fetchDetail} />}
-      {(data ? Boolean(data.ticket) : task.ticket) && (
-        <DrawerTicket root={root} data={data} failed={failed} doc={doc} onOpenDoc={openDoc} />
-      )}
-      <DrawerFields root={root} state={state} dispatch={dispatch} task={task} data={data} draft={draft} />
-      {!quiet.activity && (
-        <section id={`${root}-activity`} className="drawer-part">
-          <h3 className="drawer-name">Activity</h3>
-          <ActivityFeed {...part} />
+      <div className="drawer-scroll">
+        <DrawerHead root={root} task={task} draft={draft} onClose={close} />
+        <HandedChip task={task} root={root} />
+        <section id={`${root}-actions`} className="drawer-actions">
+          <ActionBar {...part} />
         </section>
-      )}
+        <section id={`${root}-permission`} aria-live="polite">
+          {task.request && <PermissionCard key={task.uid} {...part} />}
+        </section>
+        {!quiet.description && <DrawerDescription root={root} data={data} failed={failed} onRetry={fetchDetail} />}
+        {(data ? Boolean(data.ticket) : task.ticket) && (
+          <DrawerTicket root={root} data={data} failed={failed} doc={doc} onOpenDoc={openDoc} />
+        )}
+        <DrawerFields root={root} state={state} dispatch={dispatch} task={task} data={data} draft={draft} />
+        {!quiet.activity && (
+          <section id={`${root}-activity`} className="drawer-part">
+            <h3 className="drawer-name">Activity</h3>
+            <ActivityFeed {...part} />
+          </section>
+        )}
+        {!quiet.history && <DrawerHistory root={root} data={data} failed={failed} />}
+        <DrawerEmpties root={root} quiet={quiet} part={part} />
+      </div>
       {!quiet.reply && (
-        <section id={`${root}-reply`} className="drawer-part">
+        <section id={`${root}-reply`} className="drawer-part drawer-reply-footer">
           <h3 className="drawer-name">Reply</h3>
           <ReplyBox {...part} />
         </section>
       )}
-      {!quiet.history && <DrawerHistory root={root} data={data} failed={failed} />}
-      <DrawerEmpties root={root} quiet={quiet} part={part} />
     </aside>
   );
 }

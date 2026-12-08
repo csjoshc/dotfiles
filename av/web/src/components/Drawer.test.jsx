@@ -105,6 +105,25 @@ describe("Drawer", () => {
     expect(api.task).toHaveBeenCalledTimes(3);
   });
 
+  it("puts Reply outside the scrolling parts as the drawer's footer, printing the send chord", () => {
+    const task = view(1, {
+      request: { id: 1001, wants: "Run a command", shown: "rm -rf build", asked_at: "2026-12-05T13:00:00Z" },
+      actions: [
+        { verb: "reply", label: "Reply" },
+        { verb: "allow", label: "Allow" },
+        { verb: "deny", label: "Deny" },
+      ],
+    });
+    const { container } = drawn([task], task, empty(task));
+    const aside = container.querySelector(".drawer");
+    const scroll = container.querySelector(".drawer-scroll");
+    const reply = container.querySelector("#drawer-1-reply");
+    expect(scroll.contains(reply)).toBe(false);
+    expect(aside.lastElementChild).toBe(reply);
+    expect(reply.classList.contains("drawer-reply-footer")).toBe(true);
+    expect(reply.textContent).toContain("Cmd/Ctrl + Enter");
+  });
+
   it("copies by an icon button that names itself in its label", () => {
     const task = view(1);
     const { container } = drawn([task], task, empty(task));

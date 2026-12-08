@@ -2,21 +2,42 @@
    scroll; the aside inside is one column of parts, each section a named place the address can open
    at. All colours, spacing and type come from the tokens the shell and board.css set. */
 
-/* The aside carries the padding, so its width is the drawer's own (the frame's rule keeps 0). */
+/* The drawer is a column: the parts scroll in their own region and the reply footer keeps the
+   bottom, whatever the parts' length. */
 .board-drawer {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   padding: 0;
 }
 
 .drawer {
   box-sizing: border-box;
-  min-height: 100%;
-  padding: var(--space-4);
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
 }
 .drawer:focus {
   outline: none; /* a landing place for focus, not a control */
 }
-.drawer > section + section {
+.drawer-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-4);
+}
+.drawer-scroll > section + section {
   margin-top: var(--space-6);
+}
+/* Reply is the drawer's footer, outside the scrolling parts: it stays at the bottom of the drawer
+   while they scroll, and its own ground and line keep it apart from what passes above it. */
+.drawer-reply-footer {
+  flex: none;
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--line);
+  background: var(--bg);
 }
 /* A part's name: sentence case and muted, a label over what it holds rather than a shout. */
 .drawer-name {
@@ -64,7 +85,7 @@
     background: var(--bg);
   }
   /* What the focus or an address brings into view lands under the head, not behind it. */
-  .board-drawer {
+  .drawer-scroll {
     scroll-padding-top: 9rem;
     /* The browser anchors its scroll to the first part in view, which the sticky head no longer is:
        a change of the type's size (the theme's) would then move the reading place. It stays put, as

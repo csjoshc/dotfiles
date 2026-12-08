@@ -35,3 +35,12 @@ export function keep(key, value) {
     // Storage unavailable or full: the choice holds for this page alone.
   }
 }
+
+/** Remove `key` from localStorage, ignoring storage errors. */
+export function drop(key) {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // Storage unavailable: nothing was kept to remove.
+  }
+}

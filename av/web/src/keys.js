@@ -17,6 +17,9 @@ import { zoomStep } from "./zoom.js";
 
 export { typing };
 
+// The chord a reply sends on, printed in the box and in this table from the one word.
+export const SEND_CHORD = "Cmd/Ctrl + Enter";
+
 // The rows the help overlay shows, in order. `c` is last: the shell's own key, listed so the owner
 // can read it beside the board's.
 export const KEYS = [
@@ -27,6 +30,7 @@ export const KEYS = [
   { press: "Page Down or Page Up", label: "Select a page on or back" },
   { press: "Home or End", label: "Select the first or last task" },
   { press: "Enter", label: "Open the selected task" },
+  { press: SEND_CHORD, label: "Send the reply" },
   { press: "Esc", label: "Close the topmost thing" },
   { press: "1, 2, 3", label: "Board, List or Graph" },
   { press: "?", label: "This help" },

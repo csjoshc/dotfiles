@@ -337,3 +337,61 @@ def test_allow_and_deny_live_only_in_the_card(board_at, seeded):
         " return ids.filter((id, at) => ids.indexOf(id) !== at); })()",
     )
     assert repeated == []
+
+
+def _reload(page):
+    """Open the board's address again as a new visit: a full load, never a fragment edit."""
+    url = page("get", "url")["url"]
+    page("open", "about:blank")
+    page("open", url)
+    wait_for(lambda: _js(page, "!!window.__board"), "the board to load again")
+
+
+def test_reply_draft_survives_reload(board_at, seeded):
+    seed = seeded()
+    page, _, drawer = _open(board_at, seed.task("working"))
+    area = f"#{drawer}-reply .reply-text"
+    wait_for(lambda: _in_page(page, drawer + "-reply"), "the reply box")
+    page("fill", area, "half a thought")
+
+    _reload(page)
+    wait_for(lambda: _in_page(page, drawer + "-reply"), "the drawer to open again")
+    wait_for(lambda: page("get", "value", area)["value"] == "half a thought", "the draft to come back")
+
+    # The draft is the task's own: the task stepped to opens with an empty box.
+    other = _view(seed.task("stopped"))
+    _dispatch(page, {"type": "openDrawer", "uid": other["uid"]})
+    other_root = f"drawer-{other['short']}"
+    wait_for(lambda: _in_page(page, f"{other_root}-reply"), "the other task's reply box")
+    settled(page)  # its kept draft is read after the box draws, not before
+    assert page("get", "value", f"#{other_root}-reply .reply-text")["value"] == ""
+
+
+def test_reply_footer_stays_at_the_bottom_while_the_drawer_scrolls(board_at, seeded):
+    seed = seeded()
+    page, _, drawer = _open(board_at, seed.task("working"))
+    footer = f"{drawer}-reply"
+    wait_for(lambda: _in_page(page, footer), "the reply footer")
+    assert _js(page, f"document.getElementById('{footer}').closest('.drawer-scroll') === null")
+
+    page("set", "viewport", "1200", "320")
+    wait_for(
+        lambda: _js(page, "(() => { const el = document.querySelector('.drawer-scroll');"
+                    " return el.scrollHeight > el.clientHeight; })()"),
+        "the drawer's parts to scroll",
+    )
+    assert _js(
+        page,
+        "(() => { const el = document.querySelector('.drawer-scroll');"
+        " el.scrollTop = Math.min(200, el.scrollHeight - el.clientHeight); return el.scrollTop; })()",
+    ) > 0
+
+    top, bottom, drawer_top, drawer_bottom = _js(
+        page,
+        f"(() => {{ const f = document.getElementById('{footer}').getBoundingClientRect();"
+        " const d = document.querySelector('.board-drawer').getBoundingClientRect();"
+        " return [f.top, f.bottom, d.top, d.bottom]; })()",
+    )
+    assert drawer_top <= top, "the footer is above the drawer's own top"
+    assert drawer_bottom - 1 <= bottom <= drawer_bottom + 1, "the footer left the drawer's bottom"
+
