@@ -390,7 +390,7 @@ def show(
         )
         sid = identity.session_id
     elif identity and identity.harness and identity.pid and not agent:
-        # Devin and omp: the spawn names its harness process, which the hook reported.
+        # omp: the spawn names its harness process, which the hook reported.
         sid = registry.session_of(harness.check(identity.harness), identity.pid)
     if sid is None and identity and identity.rex_block:
         sid, candidates = pane_session(identity.rex_block, agent)

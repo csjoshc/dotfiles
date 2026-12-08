@@ -560,9 +560,6 @@ hub = [
 { path = "tests/av/live/acp_smoke_live.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps
 { path = "tests/av/live/board_e2e_live.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps
 { path = "tests/av/live/codex_acp_live.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps
-{ path = "tests/av/live/devin_acp_live.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps
-{ path = "tests/av/live/g_claude_acp_live.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps
-{ path = "tests/av/live/g_omp_acp_live.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps
 { path = "tests/av/omp_inbox_test.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps
 { path = "tests/av/one_meaning_test.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps
 { path = "tests/av/open_test.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps
