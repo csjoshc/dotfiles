@@ -869,7 +869,10 @@ def cmd_task(args: argparse.Namespace) -> None:
         got = board.collect(project)
         if got is None:
             _task_end(1, {"ok": False, "kind": "failure", "said": f"the tracker of {project} gave no answer"}, args.json)
-        snap = views.snapshot([("repo", project.name, got[1])])
+        # A repo's board key is its page id, which a task's repo, uid and dependency refs carry; an
+        # unregistered repo has no page, so its directory name stands in.
+        key = {path.resolve(): page_id for path, page_id in board.registered().items()}.get(project.resolve())
+        snap = views.snapshot([(key or project.name, project.name, got[1])])
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         _task_end(1, {"ok": False, "kind": "failure", "said": f"the board of {project} could not be read: {e}"}, args.json)
     if args.action == "show":

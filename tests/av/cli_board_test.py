@@ -86,6 +86,22 @@ def test_av_task_show_json_shape(surfaces, monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out) == {"ok": True, "task": listed}
 
 
+def test_av_task_records_carry_the_board_repo_key(surfaces, monkeypatch, capsys):
+    """A task's repo and uid are the board's key for the repo, as board.json names it, so the CLI's
+    record is the board's; an unregistered repo has no page id and goes by its directory name."""
+    cli = _tasks(surfaces, monkeypatch)
+    _cli, _record, tmp = surfaces
+
+    cli("task", "list", "--json")
+    task = json.loads(capsys.readouterr().out)["tasks"][0]
+    assert task["repo"] == tmp.name and task["uid"] == f"{tmp.name}/t-1"
+
+    monkeypatch.setattr(av.board, "registered", lambda: {tmp.resolve(): "board-key"})
+    cli("task", "list", "--json")
+    task = json.loads(capsys.readouterr().out)["tasks"][0]
+    assert task["repo"] == "board-key" and task["uid"] == "board-key/t-1"
+
+
 def test_av_task_show_a_missing_task_is_refused(surfaces, monkeypatch, capsys):
     cli = _tasks(surfaces, monkeypatch)
 
