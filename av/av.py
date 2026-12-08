@@ -802,6 +802,11 @@ def server_status() -> dict:
 
 def cmd_server(args: argparse.Namespace) -> None:
     if args.action == "run":
+        # This process's output is the server's log, so what it serves from is named here: a page that
+        # renders an old bundle should not be how a dist built from other source is found.
+        served = runtime.web_check()
+        if not served.startswith("ok "):
+            print(f"av: {served}", file=sys.stderr)
         # --listening and --ready are what a server that restarts itself gives the next one
         # (avlib/restart.py): its listening sockets, and the pipe it hears on whether this one serves.
         server.serve_command(args.listening, args.ready, supervised=runtime.supervised())

@@ -2,6 +2,7 @@
 stamp of the source it was built from, and vitest run from the runtime. npm, uv and node are stood in for, but in
 the two slow tests, which run the real build and the real vitest of the runtime `dt up av-runtime` installed here."""
 
+import argparse
 import json
 import os
 import plistlib
@@ -223,6 +224,28 @@ def test_check_reports_a_stale_board_client(machine, capsys):
     shutil.rmtree(machine.dist)
     assert board() == (1, f"MISSING av board client {machine.dist}: run dt up av-runtime")
 
+
+
+@pytest.mark.pure
+def test_dist_source_mismatch_named(machine, monkeypatch, capsys):
+    """A dist built from other source names both hashes: in the check's line, and in the log the server's own
+    output goes to, which is where a bundle of another checkout is found."""
+    import av
+
+    assert runtime.main(["--install"]) == 0
+    capsys.readouterr()
+    built = runtime.source_hash()
+    (machine.source / "web/src/main.jsx").write_text("edited")
+    now = runtime.source_hash()
+    line = (f"DRIFT av board client {machine.dist}: built from {built[:12]}, "
+            f"this checkout's source is {now[:12]}: run dt up av-runtime")
+
+    assert runtime.main(["--check"]) == 1
+    assert line in capsys.readouterr().out.splitlines()
+
+    monkeypatch.setattr(av.server, "serve_command", lambda *args, **kwargs: None)
+    av.cmd_server(argparse.Namespace(action="run", listening=(), ready=None))
+    assert capsys.readouterr().err == f"av: {line}\n"
 
 
 @pytest.mark.pure
