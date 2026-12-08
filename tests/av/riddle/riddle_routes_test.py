@@ -455,7 +455,7 @@ def test_a_page_is_sent_the_text_before_a_thoughts_words_with_the_thought_that_h
     turn = asked(signed, "POST", "turn", TURN)[1]
     assert before(turn["thoughts"]) == before(told.queue[-1][1]["thoughts"]) == sent
     assert before(asked(signed, "GET", "thoughts")[1]["thoughts"]) == sent
-    press = asked(signed, "POST", "thought", {"id": 2, "act": "resolve"})[1]
+    press = asked(signed, "POST", "thought", {"id": 1, "act": "resolve"})[1]
     assert told.queue[-1][0] == "thoughts"
     assert before(press["thoughts"]) == before(told.queue[-1][1]["thoughts"]) == sent
     # The note's text changes: the event that brings the new text brings the thoughts, each as before.
