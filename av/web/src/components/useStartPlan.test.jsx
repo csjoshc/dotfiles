@@ -1,4 +1,5 @@
-// Shared useStartPlan hook: fetches plan when enabled, resets when disabled, and aborts superseded reads.
+// Shared useStartPlan hook: fetches plan when enabled, resets when disabled, aborts superseded reads, and
+// answers a task it already read from its cache.
 import { render, waitFor } from "@testing-library/react";
 
 import * as actions from "../actions.js";
@@ -61,5 +62,23 @@ describe("useStartPlan", () => {
 
     resolveSecond({ plan: { chosen: "claude" } });
     await waitFor(() => expect(getByTestId("plan")).toHaveTextContent("claude"));
+  });
+
+  it("keeps its cache by the fields a plan is of, so another revision fetches no plan again", async () => {
+    actions.startPlan.mockResolvedValue({ plan: { chosen: "codex" } });
+    const task = { uid: "r/9", repo: "r", id: "9", state: "open", harness: "claude", primary: "start" };
+    const first = render(<Host task={task} enabled verb="start" />);
+    await waitFor(() => expect(first.getByTestId("plan")).toHaveTextContent("codex"));
+    expect(actions.startPlan).toHaveBeenCalledTimes(1);
+    first.unmount();
+
+    // The board drew again after some other task moved: another revision, the same task's fields.
+    const held = render(<Host task={{ ...task, rev: 7, updated: "2026-12-08T10:00:00Z" }} enabled verb="start" />);
+    await waitFor(() => expect(held.getByTestId("plan")).toHaveTextContent("codex"));
+    expect(actions.startPlan).toHaveBeenCalledTimes(1);
+
+    // A state of its own is another plan, and is read.
+    held.rerender(<Host task={{ ...task, state: "in_progress" }} enabled verb="start" />);
+    await waitFor(() => expect(actions.startPlan).toHaveBeenCalledTimes(2));
   });
 });
