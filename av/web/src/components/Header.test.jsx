@@ -35,6 +35,24 @@ describe("Header", () => {
     for (const button of groups(container)) expect(button.getAttribute("aria-disabled")).toBeNull();
   });
 
+  it("keeps the attention tool at 0 and reads its count out as a live region", () => {
+    let { container, unmount } = draw([snapshot(board())]);
+    let tool = container.querySelector("#header-attention");
+    expect(tool).not.toBeNull();
+    expect(tool.dataset.count).toBe("0");
+    expect(tool.querySelector(".tool-count").textContent).toBe("0");
+    expect(container.querySelector("#header-attention-status").textContent).toBe("Nothing needs attention");
+    unmount();
+
+    ({ container, unmount } = draw([snapshot(board([finding("missing-ticket")]))]));
+    expect(container.querySelector("#header-attention").dataset.count).toBe("1");
+    expect(container.querySelector("#header-attention-status").textContent).toBe("1 finding needs attention");
+    unmount();
+
+    ({ container } = draw([snapshot(board([finding("stale-claim")]))]));
+    expect(container.querySelector("#header-attention-status").textContent).toBe("1 finding needs attention, 1 now");
+  });
+
   it("marks the attention count only for findings that need the owner now", () => {
     // Housekeeping alone: one quiet count of every finding.
     let { container, unmount } = draw([snapshot(board([finding("missing-ticket"), finding("old-closed", "")]))]);

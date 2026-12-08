@@ -2,15 +2,17 @@
 // the task it is about (a press opens its drawer), what is wrong, and the fix that puts it right or
 // the command to copy when a fix takes a decision. A repo whose tracker cannot be read gets a row
 // that names it and says so. A press on a fix posts its verb once while it is out, and a refusal is
-// told in the row only, not as a toast; both are the store's, so they outlive the panel. Findings
-// of one rule fold into one row that counts them and opens to theirs. Nothing is invented here but
-// that row's name of the rule: each finding's words and command are the server's, and the verbs it
-// maps are the only fixes run.
-import { useEffect } from "react";
+// told in the row only, not as a toast; both are the store's, so they outlive the panel. A fix that
+// cannot be undone by pressing it again asks first. Findings of one rule fold into one row that
+// counts them and opens to theirs. The panel stays open, empty state and all, until the owner closes
+// it: it never closes itself or moves focus. Nothing is invented here but that row's name of the
+// rule: each finding's words and command are the server's, and the verbs it maps are the only fixes
+// run.
+import { useState } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { runAction } from "../actions.js";
 import { severalRepos, shortId } from "../state/names.js";
-import { RULES, attentionCount, shownRepos } from "../state/selectors.js";
+import { RULES, shownRepos } from "../state/selectors.js";
 import { closeDialog, findingKey, openDrawer, taskOf } from "../state/store.js";
 import { Copy, PathText } from "./Copy.jsx";
 import { focusables, pageStops } from "./focus.js";
@@ -21,6 +23,9 @@ import "./Attention.css";
 // board's own findings page gives them — and the word it carries while that press is out.
 const RUNS = { close: "Finish", reclaim: "Reclaim", release: "Release" };
 const BUSY = { close: "Finishing…", reclaim: "Reclaiming…", release: "Releasing…" };
+// The fixes a second press cannot put back: a close finishes the task. Reclaim and release only take
+// or let go of a claim the sweep already found dead, which a task can be claimed from again.
+const IRREVERSIBLE = new Set(["close"]);
 
 // A folded row of up to this many findings starts open; more start closed when none of them has a
 // command to press (a fold with one starts open, its fixes at hand).
@@ -54,6 +59,54 @@ const byRule = (findings) => [
 ];
 
 /**
+ * The press that puts a finding right, or the confirm for a fix that cannot be put back: its word
+ * while the post is out, and the warning and two presses that gate an irreversible one. Nothing
+ * posts before the confirm.
+ */
+function Fix({ state, repo, finding, task, rowKey: key }) {
+  const pending = (state.pending[key] ?? []).includes(finding.verb);
+  const [confirming, setConfirming] = useState(false);
+  const run = () => {
+    setConfirming(false);
+    runAction(fixTask(repo, finding), finding.verb, { inline: true, key });
+  };
+  const press = () => {
+    if (pending) return;
+    if (IRREVERSIBLE.has(finding.verb)) setConfirming(true);
+    else run();
+  };
+  if (!finding.verb) return null;
+  if (confirming) {
+    return (
+      <span className="attention-confirm" role="group" aria-label="Confirm the fix">
+        <span className="attention-decision">Finishing closes the task.</span>
+        <button type="button" className="av-button attention-fix" onClick={run}>
+          Confirm finish
+        </button>
+        <button type="button" className="av-button" onClick={() => setConfirming(false)}>
+          Keep
+        </button>
+      </span>
+    );
+  }
+  const side = `${task?.short ?? repo.key}-${finding.rule}`;
+  return (
+    <Tip
+      tip={finding.command}
+      popupClassName="tool-tip attention-tip"
+      id={`attention-${side}-fix`}
+      className="av-button attention-fix"
+      // Busy, not disabled: the press is out, the button keeps its focus, and the word says so
+      // where a spinner or a grey-out would not.
+      aria-busy={pending || undefined}
+      onClick={press}
+    >
+      {pending ? BUSY[finding.verb] ?? "Working…" : RUNS[finding.verb] ?? finding.verb}
+    </Tip>
+  );
+}
+
+/**
  * One finding's row: its task when it has one, what is wrong, and the press or copy that puts it
  * right. A press runs the finding's verb once while its post is out, and a refusal the server gave
  * for it is told in the row and nowhere else (`inline`); both are the store's.
@@ -61,7 +114,6 @@ const byRule = (findings) => [
 function Row({ state, repo, finding, task, short, openTask }) {
   const key = rowKey(repo, finding);
   const side = `${task?.short ?? repo.key}-${finding.rule}`;
-  const pending = (state.pending[key] ?? []).includes(finding.verb);
   const said = state.refusals.find((each) => each.uid === key && each.verb === finding.verb)?.said;
   return (
     <li className="attention-row" data-rule={finding.rule}>
@@ -80,20 +132,7 @@ function Row({ state, repo, finding, task, short, openTask }) {
       )}
       <What text={finding.what} />
       <span className="attention-side">
-        {finding.verb ? (
-          <Tip
-            tip={finding.command}
-            popupClassName="tool-tip attention-tip"
-            id={`attention-${side}-fix`}
-            className="av-button attention-fix"
-            // Busy, not disabled: the press is out, the button keeps its focus, and the word says
-            // so where a spinner or a grey-out would not.
-            aria-busy={pending || undefined}
-            onClick={() => runAction(fixTask(repo, finding), finding.verb, { inline: true, key })}
-          >
-            {pending ? BUSY[finding.verb] ?? "Working…" : RUNS[finding.verb] ?? finding.verb}
-          </Tip>
-        ) : null}
+        <Fix state={state} repo={repo} finding={finding} task={task} rowKey={key} />
         {finding.command ? <Copy id={`attention-${side}-copy`} command={finding.command} /> : null}
         {!finding.command && <span className="attention-decision">Needs a decision.</span>}
       </span>
@@ -109,18 +148,6 @@ function Row({ state, repo, finding, task, short, openTask }) {
 export function Attention({ state, dispatch }) {
   const close = () => dispatch(closeDialog());
   const openTask = (uid) => dispatch(openDrawer(uid));
-
-  // The panel is of the findings: when the last one leaves (a fix taken, a filter hiding what is
-  // left) it closes itself, and focus goes back to the page where the open panel cannot hold it —
-  // the header's next tool, since the opener itself unmounts with the last finding. Two frames:
-  // the popover's own focus work runs on the first.
-  useEffect(() => {
-    if (attentionCount(state) !== 0) return;
-    dispatch(closeDialog());
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => document.getElementById("header-new-task")?.focus()),
-    );
-  }, [state, dispatch]);
 
   // One finding's row, in its repo.
   const row = (repo) => (finding) => {

@@ -7,6 +7,7 @@ import { Popover } from "@base-ui/react/popover";
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { saveGroup } from "../grouping.js";
+import { attentionCount, urgentCount } from "../state/selectors.js";
 import { openDialog, setGroup, setView, setZoom } from "../state/store.js";
 import { ZOOM_MAX, ZOOM_MIN, zoomStep } from "../zoom.js";
 import { usePageHelp } from "./HelpOverlay.jsx";
@@ -82,12 +83,22 @@ function useFolded(row) {
   return folded;
 }
 
+// What the attention count says as it changes, for the live region: the badge is a mark, this is
+// the sentence a screen reader hears when findings arrive or leave.
+const attentionSaid = (count, urgent) => {
+  if (!count) return "Nothing needs attention";
+  const findings = `${count} finding${count === 1 ? "" : "s"} ${count === 1 ? "needs" : "need"} attention`;
+  return urgent ? `${findings}, ${urgent} now` : findings;
+};
+
 export function Header({ state, dispatch }) {
   const nowhere = state.repos.length === 0;
   const row = useRef(null);
   const folded = useFolded(row);
   usePageHelp(() => dispatch(openDialog("help")));
   const ungrouped = state.view !== "board";
+  const attention = attentionCount(state);
+  const urgent = urgentCount(state);
   const secondary = (
     <>
       <AlertsTool state={state} dispatch={dispatch} />
@@ -129,8 +140,12 @@ export function Header({ state, dispatch }) {
       <span className="spacer" />
       <div className="seg" role="group" aria-label="Board tools">
         <NeedsYouTool state={state} dispatch={dispatch} />
-        {folded ? <More>{secondary}</More> : secondary}
+        {folded ? <More count={attention} urgent={urgent}>{secondary}</More> : secondary}
       </div>
+      {/* The count in words, for a screen reader: the badge changes without moving focus. */}
+      <span id="header-attention-status" className="tool-status" role="status" aria-live="polite">
+        {attentionSaid(attention, urgent)}
+      </span>
       <Tool
         id="header-new-task"
         icon={HEADER_ICONS.plus}
@@ -180,15 +195,27 @@ export function Header({ state, dispatch }) {
   );
 }
 
-// The secondary tools, folded behind one button when the zone has no room for them on its row.
-function More({ children }) {
+// The secondary tools, folded behind one button when the zone has no room for them on its row. The
+// button carries the attention count, so folding the tool away never hides its badge.
+function More({ count, urgent, children }) {
+  const quiet = urgent === 0;
+  const said = count ? `, ${count} need attention` : "";
   return (
     <Popover.Root>
-      <Popover.Trigger id="header-more" className="tool" aria-label="More tools">
+      <Popover.Trigger
+        id="header-more"
+        className="tool"
+        aria-label={`More tools${said}`}
+        data-count={count}
+        data-urgent={urgent}
+      >
         <svg className="tool-icon" viewBox="0 0 16 16" aria-hidden="true">
           <path d={HEADER_ICONS.more} />
         </svg>
         <span>More</span>
+        <span className="tool-count" data-quiet={quiet || undefined}>
+          {urgent || count}
+        </span>
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner sideOffset={6} align="end">

@@ -3,11 +3,11 @@
 // findings of one rule fold into one row, ids show short and paths are cut in their middle.
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useReducer } from "react";
+import { useEffect, useReducer } from "react";
 
 import * as api from "../api.js";
 import { bindActions } from "../actions.js";
-import { initialState, openDialog, reducer, snapshot } from "../state/store.js";
+import { initialState, openDialog, reducer, repo, snapshot } from "../state/store.js";
 import { RULES as rules, view as makeView } from "../test-views.js";
 import { Attention } from "./Attention.jsx";
 import { Toasts } from "./Toasts.jsx";
@@ -125,6 +125,26 @@ describe("Attention", () => {
   });
 });
 
+// A page with the real store and a press that drops every finding, for what the panel does when
+// its last row leaves: it stays open, empty, and focus stays where it was.
+function Live({ board: shown = board }) {
+  const [state, dispatch] = useReducer(reducer, undefined, () => reducer(initialState(), snapshot(shown)));
+  bindActions(dispatch);
+  // A server event, not a press: it reaches the store without touching focus or dismissing the panel.
+  useEffect(() => {
+    window.dropFindings = () => dispatch(repo({ repo: { key: "r1", name: "dotfiles", error: "", findings: [] } }));
+    return () => delete window.dropFindings;
+  }, []);
+  return (
+    <>
+      <button type="button" id="header-attention" onClick={() => dispatch(openDialog("attention"))}>
+        Attention
+      </button>
+      {state.dialog?.name === "attention" && <Attention state={state} dispatch={dispatch} />}
+    </>
+  );
+}
+
 const view = (n) => makeView(`r1/north-${n}`, { title: `Task ${n}` });
 const missing = (n) => ({
   uid: `r1/north-${n}`,
@@ -196,5 +216,49 @@ describe("Attention folds", () => {
     expect(path.querySelector(".attention-path-tail").textContent).toBe("R-1-a-very-long-ticket-name.md");
     // The sentence reads whole: the text is the server's, only its path is drawn to fit.
     expect(row.querySelector(".attention-what").textContent).toBe(missing(1).what);
+  });
+});
+
+describe("Attention stays open", () => {
+  beforeEach(() => api.post.mockReset());
+
+  it("keeps the panel open and empty, without moving focus, when the last finding leaves", async () => {
+    const user = userEvent.setup();
+    render(<Live />);
+    await user.click(screen.getByRole("button", { name: "Attention" }));
+    const close = screen.getByRole("button", { name: "Close the attention panel" });
+    close.focus();
+
+    act(() => window.dropFindings());
+
+    expect(screen.getByRole("dialog", { name: "Needs attention" })).not.toBeNull();
+    expect(screen.getByText("The trackers report nothing to fix.")).not.toBeNull();
+    expect(document.activeElement).toBe(close);
+    expect(document.activeElement.id).not.toBe("header-new-task");
+  });
+
+  it("irreversible fixes confirmed", async () => {
+    const closing = {
+      uid: "r1/a",
+      rule: "parent-done",
+      verb: "close",
+      what: "All children closed and the task is not.",
+      command: "bd close a --reason done",
+    };
+    const one = { ...board, repos: [{ key: "r1", name: "dotfiles", error: "", findings: [closing] }] };
+    const user = userEvent.setup();
+    render(<Live board={one} />);
+    await user.click(screen.getByRole("button", { name: "Attention" }));
+
+    await user.click(screen.getByRole("button", { name: "Finish" }));
+    expect(api.post).not.toHaveBeenCalled();
+    expect(screen.getByText("Finishing closes the task.")).not.toBeNull();
+
+    // Keeping it open runs nothing and puts the fix back.
+    await user.click(screen.getByRole("button", { name: "Keep" }));
+    expect(api.post).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Finish" }));
+    await user.click(screen.getByRole("button", { name: "Confirm finish" }));
+    expect(api.post).toHaveBeenCalledTimes(1);
   });
 });

@@ -117,6 +117,14 @@
   gap: var(--space-1);
 }
 
+/* A fix that cannot be put back asks first: its warning and the two presses beside it. */
+.attention-confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
 /* The finding's task reads like a card's id and title; a press opens its drawer. */
 .attention-task {
   display: inline-flex;
