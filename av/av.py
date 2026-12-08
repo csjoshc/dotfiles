@@ -573,7 +573,12 @@ def cmd_threads(args: argparse.Namespace) -> None:
             die(str(refused))
         return
     ensure()
-    rows = checked(api_get("/api/threads"))["threads"]
+    answer = checked(api_get("/api/threads"))
+    rows = answer["threads"]
+    serving = answer.get("serving", [])
+    if len(serving) > 1:
+        # A handover left two versions serving: a page of one and its data from the other can disagree.
+        print(f"pages are served by {len(serving)} versions ({', '.join(serving)}); reload them before acting")
     if not rows:
         return
     width = max(len(r["subject"]) for r in rows)

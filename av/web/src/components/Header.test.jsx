@@ -65,6 +65,31 @@ describe("Header", () => {
     expect(tool.querySelectorAll(".tool-count")).toHaveLength(1);
   });
 
+  it("served version skew named", () => {
+    // Two versions served: a handover left a page of one and its data from the other.
+    const { container } = draw([snapshot({ ...board(), serving: ["aaaa1111", "bbbb2222"] })]);
+    const skew = container.querySelector("#version-skew");
+    expect(skew.textContent).toMatch(/served by 2 versions/);
+    expect(skew.textContent).toContain("aaaa1111");
+    expect(skew.textContent).toContain("bbbb2222");
+    expect(skew.textContent).toMatch(/reload/);
+  });
+
+  it("names a pending restart and the last failure with its reason", () => {
+    let { container, unmount } = draw([
+      snapshot({ ...board(), restart: { state: "pending", version: "abc123", reason: "" } }),
+    ]);
+    expect(container.querySelector("#restart-pending").textContent).toContain("abc123");
+    expect(container.querySelector("#restart-failed")).toBeNull();
+    unmount();
+
+    ({ container } = draw([
+      snapshot({ ...board(), restart: { state: "failed", version: "abc123", reason: "it did not start" } }),
+    ]));
+    expect(container.querySelector("#restart-pending")).toBeNull();
+    expect(container.querySelector("#restart-failed").textContent).toContain("it did not start");
+  });
+
   it("creates ResizeObserver once and does not recreate it across store re-renders", () => {
     let created = 0;
     let disconnected = 0;

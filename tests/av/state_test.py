@@ -8,7 +8,7 @@ import os
 import time
 
 import pytest
-from avlib import core, deliver, registry, server, subjects, threads
+from avlib import core, deliver, registry, restart, server, subjects, threads
 
 import av
 
@@ -16,6 +16,15 @@ pytestmark = pytest.mark.pure
 
 STALE = server.STALE_SECONDS
 DEAD_PID = 4194303  # above macOS's pid ceiling: never alive
+
+
+def test_served_versions_keeps_only_the_recent_ones(tmp_path):
+    restart.record_served(tmp_path, "aaaa", now=100)
+    restart.record_served(tmp_path, "bbbb", now=200)
+    assert restart.served_versions(tmp_path, now=210) == ["aaaa", "bbbb"]
+    # A version past the window no longer serves; reading drops its file.
+    assert restart.served_versions(tmp_path, now=100 + restart.SERVED_WINDOW + 1) == ["bbbb"]
+    assert sorted(path.name for path in (tmp_path / restart.SERVED).iterdir()) == ["bbbb"]
 
 
 def _seen(sid, pid, seen, name="omp"):

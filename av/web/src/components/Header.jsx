@@ -96,6 +96,7 @@ export function Header({ state, dispatch }) {
   );
   const zone = (
     <div id="app-header" ref={row} data-folded={folded || undefined}>
+      <RestartNotices restart={state.restart} serving={state.serving} />
       <div className="seg" role="group" aria-label="View">
         {VIEWS.map(([view, label, tip]) => (
           <Tool
@@ -177,6 +178,36 @@ export function Header({ state, dispatch }) {
       {into(zone, ZONE)}
       {into(size, TEXT)}
     </>
+  );
+}
+
+// What the server says of a restart and of the versions serving it: a pending restart, the last
+// failure with its reason, and a page served by two versions at once (a handover). Each is drawn
+// only while it is true, and a version skew is the one that asks for a reload.
+function RestartNotices({ restart, serving = [] }) {
+  const skew = serving.length > 1 ? `Pages are served by ${serving.length} versions (${serving.join(", ")}): reload before acting.` : "";
+  const pending =
+    restart?.state === "pending"
+      ? `Restart pending: a turn is in flight, so the server waits to restart${restart.version ? ` onto ${restart.version}` : ""}.`
+      : "";
+  const failed =
+    restart?.state === "failed"
+      ? `The last restart failed${restart.version ? ` onto ${restart.version}` : ""}: ${restart.reason || "no reason was given"}.`
+      : "";
+  const lines = [
+    ["restart-pending", pending],
+    ["restart-failed", failed],
+    ["version-skew", skew],
+  ].filter(([, text]) => text);
+  if (lines.length === 0) return null;
+  return (
+    <div className="header-notices">
+      {lines.map(([id, text]) => (
+        <span key={id} id={id} className={`header-notice${id === "restart-pending" ? "" : " header-notice-error"}`} title={text}>
+          {text}
+        </span>
+      ))}
+    </div>
   );
 }
 

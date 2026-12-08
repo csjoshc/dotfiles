@@ -13,6 +13,26 @@
   padding: var(--space-1) 0;
   overflow: hidden;
 }
+/* What the server says of a restart and of the versions serving: one quiet line each, cut with an
+   ellipsis when the row is short, the whole sentence in the tooltip. */
+.header-notices {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 40ch;
+  line-height: 1.2;
+}
+.header-notice {
+  overflow: hidden;
+  color: var(--fg-soft);
+  font-size: 0.85em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.header-notice-error {
+  color: var(--err);
+}
+
 /* Drawn without the shell (unit tests), the tools stand at the board's top. */
 .board > #app-header {
   padding: var(--space-2) var(--space-4);
