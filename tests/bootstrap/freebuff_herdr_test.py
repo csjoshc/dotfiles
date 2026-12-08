@@ -136,6 +136,8 @@ def test_a_mac_without_bun_is_sent_to_the_brewfile_and_downloads_nothing(tmp_pat
     env = host(tmp_path, "Darwin", "arm64", path="/usr/bin:/bin")
     (tmp_path / "bin/python3").symlink_to(sys.executable)
     (tmp_path / ".config/manicode").mkdir(parents=True)
+    # The build only runs for an installed Freebuff; the machine's own binary is that evidence.
+    stub(tmp_path / ".config/manicode/freebuff", "# report-agent 7501;\nexit 0")
     stamp(tmp_path, "darwin-arm64")
     stub(tmp_path / "bin/npm", "exit 0")
     stub(tmp_path / "bin/curl", f"touch '{tmp_path}/downloaded'")
@@ -145,6 +147,22 @@ def test_a_mac_without_bun_is_sent_to_the_brewfile_and_downloads_nothing(tmp_pat
     assert result.returncode == 1, result.stdout + result.stderr
     assert "bun is missing" in result.stderr and "Brewfile" in result.stderr, result.stderr
     assert not (tmp_path / "downloaded").exists() and not (tmp_path / ".bun").exists()
+
+
+def test_a_launcher_with_no_build_yet_still_says_what_is_missing(tmp_path):
+    # A fresh Mac has the npm launcher and no stamp: reading it must not end the run under
+    # `set -e` before it names the one thing that is missing.
+    env = host(tmp_path, "Darwin", "arm64", path="/usr/bin:/bin")
+    env["FREEBUFF_RELEASE"] = "1.0.0"
+    (tmp_path / "bin/python3").symlink_to(sys.executable)
+    stub(tmp_path / "bin/freebuff", "exit 0")
+    stub(tmp_path / "bin/npm", "exit 0")
+    stub(tmp_path / "bin/curl", f"touch '{tmp_path}/downloaded'")
+    stub(tmp_path / "bin/git", "exit 1")
+    result = subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=60)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "bun is missing" in result.stderr, result.stdout + result.stderr
+    assert not (tmp_path / "downloaded").exists()
 
 
 def test_bootstrap_builds_only_when_the_reporter_is_missing(sandbox):

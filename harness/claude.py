@@ -122,7 +122,7 @@ def run(ctx: Context, parts: set[str]) -> list[Result]:
     status = ctx.expand(SPEC["background"]["command"])
     owned = [("claude.gate", merge_gate), ("claude.deny", lambda d: merge_deny(d, SPEC["deny"])),
              ("claude.background", lambda d: merge_background(d, status)),
-             ("claude.av", lambda d: merge_av(d, command(ctx.expand(SPEC["av"]["command"]), "hook", "agent"),
+             ("claude.av", lambda d: merge_av(d, python_command(ctx.expand(SPEC["av"]["command"]), "hook", "agent"),
                                               SPEC["av"]["events"])),
              ("claude.inbound", merge_inbound),
              ("claude.lint", lambda d: merge_lint(d, SPEC["lint"])),

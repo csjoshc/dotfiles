@@ -441,15 +441,43 @@ def merge_deny(data: dict[str, Any], rules: list[str]) -> str | None:
     return "MISSING" if missing else None
 
 
+def runs_av(entry: dict[str, Any]) -> bool:
+    """av's own entry, however an earlier apply spelled it: a bare `av` ran on PATH's python3,
+    Apple's 3.9 on a Mac, so it must not stay beside the tooling interpreter's (BOM.md, Python)."""
+    try:
+        words = shlex.split(str(entry.get("command", "")))
+    except ValueError:
+        return False
+    return any(Path(word).name == "av" and words[i + 1:i + 3] == ["hook", "agent"]
+               for i, word in enumerate(words[:-2]))
+
+
 def merge_av(data: dict[str, Any], hook: str, events: list[str]) -> str | None:
     """av's hook on a harness's lifecycle events: which session runs in which pane, and the
-    held page requests it picks up. One command, every event."""
+    held page requests it picks up. One command, every event; it takes the place of an earlier
+    apply's entry rather than joining it, or both run the hook."""
+    current = {"type": "command", "command": hook}
     labels: list[str | None] = []
     for event in events:
         groups = hook_groups(data, event)
-        if not any(h.get("command") == hook for g in groups for h in g.get("hooks", [])):
-            groups.append({"hooks": [{"type": "command", "command": hook}]})
+        placed = False
+        stale = False
+        for group in groups:
+            entries: list[Any] = []
+            for entry in group.get("hooks", []):
+                if not runs_av(entry):
+                    entries.append(entry)
+                    continue
+                stale = stale or entry != current or placed
+                if not placed:
+                    entries.append(current)  # the first av entry keeps its slot and its neighbours
+                    placed = True
+            group["hooks"] = entries
+        if not placed:
+            groups.append({"hooks": [current]})
             labels.append("MISSING")
+        elif stale:
+            labels.append("DRIFT")
     return worst(labels)
 
 

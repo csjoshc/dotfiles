@@ -17,6 +17,8 @@ linux_freebuff_build() {
   if ((${NO_PACKAGES:-0})); then echo 'freebuff: skipped (--no-packages)'; return 0; fi
   if ((DRY)); then echo '[dry-run] build Freebuff with the Herdr reporter'; return 0; fi
   if [[ -z ${FREEBBUFF_BUILD_SRC-} ]]; then echo "linux_freebuff_build: FREEBBUFF_BUILD_SRC is not set (the caller names the builder)" >&2; return 1; fi
+  # Freebuff is optional: with none installed there is nothing to patch (BOM.md).
+  if ! bash "$FREEBBUFF_BUILD_SRC" --present; then echo 'freebuff: skipped (not installed)'; return 0; fi
   bash "$FREEBBUFF_BUILD_SRC" || {
     echo 'freebuff: Herdr build failed; see the error above' >&2
     return 1

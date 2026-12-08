@@ -64,8 +64,6 @@ MAC_LINKS=(
   # One notify router for every pane kind (bin/agent-notify.sh); WSL installs it as bootstrap-notify.
   bin/agent-notify.sh         "$HOME/.local/bin/wezterm-notify"
   bin/secrets.py              "$HOME/.local/bin/secrets"
-  # `gh dash`'s sections, keys and diff pager; the extension itself is installed by bootstrap.sh.
-  config/gh-dash/config.yml   "$HOME/.config/gh-dash/config.yml"
   # Warm Claude orange, so a Claude pane does not look like the Catppuccin WezTerm around it.
   theme/claude-orange.json          "$HOME/.claude/themes/claude-orange.json"
   wezterm/codex-notify.sh           "$HOME/.local/bin/wezterm-notify-codex"

@@ -10,8 +10,9 @@ No PART means every part.
 A safety part points the agent at the global cc-safety-net install and skips when it is absent.
 A lint part runs lib/tools/edit_check.py from this checkout after the agent's file-edit tools.
 An installed agent gets its config directory (and any pack profile's) created first, so its keys,
-the merge gate above all, are in place before its first launch; an agent that is not installed is
-skipped. omp.defaults also skips when omp is not installed.
+the merge gate above all, are in place before its first launch; an agent that is not installed and
+has no config root is skipped with one line. Devin is skipped on its CLI alone: skillshare creates
+its root (CLI_ONLY). omp.defaults also skips when omp is not installed.
 Output is one line per part: ok, MISSING, DRIFT (check), changed, would (dry run), skip, note, conflict.
 --dry-run also prints a unified diff of each JSON file to stderr; values it leaves unchanged show as ***.
 Exit 1 on a conflict, or with --check on anything MISSING or DRIFT.
@@ -30,9 +31,12 @@ import devin  # noqa: E402
 import host_platform  # link-ok: lib/ owns the profile default's runtime classifier
 import omp  # noqa: E402
 import opencode  # noqa: E402
-from harnesslib import GATE, PROBLEMS, Conflict, Context, Result, ensure_roots  # noqa: E402
+from harnesslib import GATE, PROBLEMS, Conflict, Context, Result, ensure_roots, installed, pack_profiles  # noqa: E402
 
 HARNESSES = {"claude": claude, "codex": codex, "devin": devin, "opencode": opencode, "omp": omp}
+# A config root is not an install: skillshare links Devin's skills into ~/.config/devin, which makes
+# that root on a machine with no Devin (config/skillshare.yaml).
+CLI_ONLY = frozenset({"devin"})
 
 
 def selected(names: list[str]) -> dict[str, set[str]]:
@@ -75,6 +79,14 @@ def main(argv: list[str] | None = None) -> int:
     ctx = Context.current(args.profile, args.dry_run, args.check, args.stamp)
     results = []
     for name, parts in chosen.items():
+        # An agent that is not installed and has no config root (its own or a pack's) is optional:
+        # one line, not one per part. A broken pack drop-in still reports through its owner.
+        if not installed(ctx, name):
+            extra, problems = pack_profiles(ctx, name)
+            roots = [] if name in CLI_ONLY else [ctx.root(name), *extra]
+            if not problems and not any(root.is_dir() for root in roots):
+                results.append(Result(name, "skip", f"{name} is not installed"))
+                continue
         module = HARNESSES[name]
         packs = bool(parts & set(getattr(module, "PACK_PARTS", ())))
         try:

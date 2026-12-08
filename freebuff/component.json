@@ -12,6 +12,11 @@
     "freebuff/build-herdr.sh",
     "freebuff/patches/**"
    ],
+   "installed": [
+    "bash",
+    "freebuff/build-herdr.sh",
+    "--present"
+   ],
    "check": [
     "bash",
     "freebuff/build-herdr.sh",

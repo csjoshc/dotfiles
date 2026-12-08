@@ -25,6 +25,7 @@ class LintTests(HarnessCase):
 
     def devin(self):
         path = self.home / ".config/devin/config.json"
+        self.install("devin")
         path.parent.mkdir(parents=True)
         path.write_text("{}")
         return path

@@ -31,8 +31,9 @@ esac
 PATCH_SHA=$(python3 -c 'import hashlib,sys;print(hashlib.sha256(b"".join(open(p, "rb").read() for p in sys.argv[1:])).hexdigest())' "${PATCHES[@]}")
 
 # The launcher spawns $BINARY and trusts $METADATA. The stamp catches a changed patch or release,
-# which the installed binary alone cannot show.
-installed_release() { awk 'NR==1{print $1}' "$STAMP" 2>/dev/null; }
+# which the installed binary alone cannot show. A fresh machine has none: awk's failure there would
+# end the run under `set -e` before it says a word, so it reads as no release instead.
+installed_release() { awk 'NR==1{print $1}' "$STAMP" 2>/dev/null || true; }
 
 installed() {
   [[ -x $BINARY ]] && grep -qa report-agent "$BINARY" && grep -qa "7501;" "$BINARY" || return 1
@@ -42,6 +43,18 @@ installed() {
   grep -q "\"version\": \"$release\"" "$METADATA" 2>/dev/null || return 1
   [[ $(cat "$STAMP" 2>/dev/null) == "$release $TARGET $PATCH_SHA" ]]
 }
+
+# Freebuff is optional: with no launcher and no build of this script's, there is nothing to patch,
+# and installing Freebuff is the user's call, not this build's.
+present() {
+  command -v freebuff >/dev/null 2>&1 || [[ -x $BINARY ]]
+}
+
+# What the bootstraps and dt ask first: silent, exit 0 only when there is a Freebuff here.
+if [[ ${1:-} == --present ]]; then
+  present
+  exit
+fi
 
 # The newest release npm has carried for RELEASE_MIN_AGE_DAYS, when it is newer than $1, the installed
 # one. Nothing when npm cannot answer or every release is too young, so a caller keeps what it has.
@@ -86,6 +99,10 @@ if [[ ${1:-} == --check ]]; then
   if [[ -z $target ]]; then echo "installed: $BINARY reports to Herdr ($current)"; exit 0; fi
   echo "stale: Freebuff $target has been out $RELEASE_MIN_AGE_DAYS days, the build is $current"
   exit 1
+fi
+if ! present; then
+  echo "skip: Freebuff is not installed (install it, then dt setup)"
+  exit 0
 fi
 # The release this run builds: the newest one the week rule allows, or the installed one when only a
 # patch changed. FREEBUFF_RELEASE pins a release by hand.

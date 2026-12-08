@@ -1,4 +1,4 @@
-"""The CLI contract: which keys a bare run writes, and the codex lint part installed once."""
+"""The CLI contract: which keys a bare run writes, which agents it skips, and the codex lint part installed once."""
 import json
 import unittest
 from unittest import mock
@@ -13,6 +13,18 @@ class ProfileDefault(unittest.TestCase):
             with self.subTest(runtime=runtime), mock.patch.object(
                     apply.host_platform, "current_host", return_value={"host": "x", "runtime": runtime}):
                 self.assertEqual(apply.build_parser().parse_args([]).profile, expected)
+
+
+class CliSkipTests(HarnessCase):
+    def test_a_devin_root_without_the_cli_is_not_an_install(self):
+        # skillshare links Devin's skills, which makes ~/.config/devin on a machine with no Devin;
+        # its parts would all report MISSING there and dt would chase a tool nobody installed.
+        (self.home / ".config/devin/skills").mkdir(parents=True)
+        result = self.apply("--check", "devin")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("skip     devin: devin is not installed", result.stdout)
+        self.assertNotIn("devin.", result.stdout)
+        self.assertFalse((self.home / ".config/devin/config.json").exists())
 
 
 class CodexLintTests(HarnessCase):
