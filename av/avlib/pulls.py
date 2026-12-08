@@ -21,8 +21,7 @@ from avlib import atomic
 # Seconds an answer from gh is reused: under the server's live round, so an answer one round wrote
 # is not reused by the next.
 KEEP = 55.0
-# The dot keeps the file out of the server's page reload, which sums the mtimes of the page
-# directory's other files (server._dir_mtime): without it the open board would reload every minute.
+# The dot keeps it out of the way: a cache beside the page, never content the page shows.
 CACHE = ".pulls.json"
 _REF = re.compile(r"gh-(\d+)", re.I)
 # gh lists 30 pull requests unless told otherwise; a bead can track an older one.

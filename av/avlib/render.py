@@ -7,6 +7,9 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+import urllib.parse
+from dataclasses import dataclass, field
+from html.parser import HTMLParser
 from pathlib import Path
 
 EXTENSIONS = ("table", "strikethrough", "autolink", "tasklist", "footnotes")
@@ -66,3 +69,129 @@ def _cmark(text: bytes) -> str:
         said = out.stderr.decode(errors="replace").strip()
         raise RuntimeError(f"cmark-gfm exited {out.returncode}: {said or 'it said nothing'}")
     return out.stdout.decode()
+
+
+# --- the files a page shows, and when a change to them has settled -----------------------------
+#
+# A page is watched by its own file, the local assets it declares, and the asset copies kept beside
+# it, each by its own mtime: a change is attributed to the page that reads it, and a page beside it
+# is left alone. A directory's total would reload every page of a shared directory for any file in
+# it. A page's reload waits until its files are still, so a burst of writes is one reload. Build
+# directories below a page are not watched: their churn is the build's, not a change to the page.
+
+
+@dataclass
+class Watch:
+    """What is kept of one page: each file it shows with the mtime last seen, and whether a change
+    is waiting for a quiet round to be sent as one reload."""
+
+    files: dict[Path, float] = field(default_factory=dict)
+    changed: bool = False
+    quiet: int = 0  # rounds since a file last moved
+
+
+# What a page may load beside itself, by the tag and attribute that name it: the files a page is
+# watched by, besides its own. A page is not watched by its whole directory, so a file another page
+# writes beside it is no change to this one.
+_ASSET_REFS = {
+    ("script", "src"), ("link", "href"), ("img", "src"), ("source", "src"), ("video", "src"),
+    ("video", "poster"), ("audio", "src"), ("iframe", "src"), ("object", "data"), ("embed", "src"),
+}
+# Bytes of a page read to find what it loads: markup, and the files it names are near the head.
+_ASSET_SCAN = 1 << 20
+# Directory names whose files a build wrote: a page shows its sources, and a rebuild of these is no
+# change to what it shows. A page's own file is watched wherever it is; these are below it.
+BUILD_DIRS = frozenset({"build", "dist", "node_modules", "__pycache__", "target", "out", "coverage"})
+# Rounds a page's files must be still before its one reload is sent: a burst of writes is one reload.
+RELOAD_QUIET_ROUNDS = 1
+
+
+class _Refs(HTMLParser):
+    """The files an HTML page names in the tags that load one, as written."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.found: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        for name, value in attrs:
+            if value and (tag, name) in _ASSET_REFS:
+                self.found.append(value)
+
+
+def _generated(path: Path, root: Path) -> bool:
+    """Whether `path` is under a build directory below `root`: what a build wrote, not a source."""
+    try:
+        parts = path.relative_to(root).parts
+    except ValueError:
+        return False  # outside the page's directory: nothing of the page's is built there
+    return any(part in BUILD_DIRS for part in parts[:-1])
+
+
+def _declared(path: Path) -> list[Path]:
+    """The files beside `path` that it loads, as it names them: local and not under a build
+    directory, whose churn is the build's and not the page's."""
+    try:
+        with path.open(errors="replace") as f:
+            text = f.read(_ASSET_SCAN)
+    except OSError:
+        return []
+    refs = _Refs()
+    try:
+        refs.feed(text)
+        refs.close()
+    except Exception:
+        pass  # a half-written page still declares what was read
+    found: list[Path] = []
+    for ref in refs.found:
+        parts = urllib.parse.urlsplit(ref.strip())
+        if parts.scheme or parts.netloc or not parts.path:
+            continue  # another origin, or a data:, javascript: or mailto: URL
+        target = (path.parent / urllib.parse.unquote(parts.path)).resolve()
+        if target != path and not _generated(target, path.parent):
+            found.append(target)
+    return found
+
+
+def showing(path: Path) -> dict[Path, float]:
+    """The files a page shows, each with its mtime: its own, the ones it declares, and the asset
+    copies kept beside it under its own name (a diff page copies a binary there for its link)."""
+    files = [path, *_declared(path), *(copy for copy in path.parent.glob(f"{path.stem}-asset-*") if copy.is_file())]
+    shown: dict[Path, float] = {}
+    for file in files:
+        try:
+            shown[file] = file.stat().st_mtime
+        except OSError:
+            continue  # a declared file that is not there: nothing to watch, and no change to tell
+    return shown
+
+
+def moved(watch: Watch, files: dict[Path, float]) -> bool:
+    """Whether a file the page shows moved since the watch last saw it. The first sight of a file
+    only records it -- a page still being learned is no change to tell of -- and a file no longer
+    shown is a change too. `watch.files` is left holding just what is shown."""
+    moved = False
+    for path, mtime in files.items():
+        seen = watch.files.get(path)
+        if seen is None:
+            watch.files[path] = mtime
+        elif seen != mtime:
+            watch.files[path] = mtime
+            moved = True
+    for gone in watch.files.keys() - files.keys():
+        del watch.files[gone]
+        moved = True
+    return moved
+
+
+def due(watch: Watch, files: dict[Path, float]) -> bool:
+    """Note the files a page shows, and answer whether its one reload is due: a change came, and its
+    files have been still for RELOAD_QUIET_ROUNDS rounds since."""
+    if moved(watch, files):
+        watch.changed, watch.quiet = True, 0
+    elif watch.changed:
+        watch.quiet += 1
+    if not watch.changed or watch.quiet < RELOAD_QUIET_ROUNDS:
+        return False
+    watch.changed = False
+    return True
