@@ -96,6 +96,7 @@ Do it when a commit or push is first attempted in a repo with a GitHub remote, a
 2. Check it holds an executable copy of each stub listed in `~/dotfiles/BOM.md#git-guards`, each calling its shared guard; do not restate the list here.
 3. With the default hooks directory and no hook present, run `git init` in the repo: it re-applies the template and overwrites nothing.
    With a hook present, show the integration and ask first; put the guard ahead of any `exec` or `exit` and keep pre-commit's `.legacy` chaining.
+   `dt hooks` reruns `lib/tools/apply_prepush_guard.py` after `pre-commit install`, since that regenerates the hook; the script refuses a shape it does not know rather than guessing.
    When `core.hooksPath` points inside the repo (a tracked directory such as `.githooks`), `git init` fills `.git/hooks`, which git then ignores.
    Copy the stubs from `~/.config/git/template/hooks/` into that directory as local files and list them in `.git/info/exclude`; never commit them, because they fail closed for teammates who lack the shared guards.
 4. Report it in one line.

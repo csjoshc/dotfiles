@@ -469,6 +469,24 @@ def test_server_stop_preserves_pidfile_replaced_during_handover(
     assert pidfile.read_text().strip() == "200"
 
 
+def test_server_stop_signals_the_launchd_entry_point(monkeypatch, capsys):
+    # launchd runs the server as `python -m avlib.server` (runtime.plist_text), not `av server run`,
+    # so stop must take that argv too or it unlinks a live pidfile and leaves the job running.
+    pidfile = core.state_dir() / "server.pid"
+    pidfile.write_text("54322\n")
+    killed: list[tuple[int, int]] = []
+
+    def fake_run(cmd, **kwargs):
+        return Namespace(returncode=0, stdout="/usr/bin/python3 -m avlib.server\n")
+
+    monkeypatch.setattr(av.subprocess, "run", fake_run)
+    monkeypatch.setattr(av.os, "kill", lambda pid, sig: killed.append((pid, sig)))
+    av.cmd_server(Namespace(action="stop"))
+    assert killed == [(54322, 15)]
+    assert not pidfile.exists()
+    assert capsys.readouterr().out == "stopped\n"
+
+
 def test_server_stop_signals_av_symlink_server_pid(monkeypatch, capsys):
     # red-first: exempt preservation; the "av" basename branch in _is_av_server had no positive test
     pidfile = core.state_dir() / "server.pid"

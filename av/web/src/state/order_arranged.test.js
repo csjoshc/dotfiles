@@ -20,10 +20,43 @@ describe("the List's order", () => {
     task("p2", "d", { title: "date", updated: "2026-11-02T00:00:00Z" }),
   ];
 
-  it("runs by workflow, then newest first, with no sort and with the default", () => {
-    expect(list(tasks)).toEqual(["c", "b", "d", "a"]);
-    expect(list(tasks, LIST_SORT)).toEqual(["c", "b", "d", "a"]);
+  it("runs by workflow, then newest first, with the state sort and its default order", () => {
+    expect(list(tasks, { by: "state", way: "ascending" })).toEqual(["c", "b", "d", "a"]);
     expect(list(tasks, { by: "state", way: "descending" })).toEqual(["a", "d", "b", "c"]);
+  });
+
+  it("runs in bd's ready order by default: unblocked, then priority, then oldest", () => {
+    const aged = [
+      task("p1", "blocked", { blocked: 2, priority: 0, created: "2026-11-01T00:00:00Z" }),
+      task("p1", "late", { priority: 3, created: "2026-11-02T00:00:00Z" }),
+      task("p1", "early", { priority: 3, created: "2026-11-01T00:00:00Z" }),
+      task("p1", "first", { priority: 1, created: "2026-11-03T00:00:00Z" }),
+    ];
+    expect(list(aged)).toEqual(["first", "early", "late", "blocked"]);
+    expect(list(aged, LIST_SORT)).toEqual(["first", "early", "late", "blocked"]);
+    // Flipped, blocked rows come first and the rest run from low priority to high.
+    expect(list(aged, { by: "priority", way: "descending" })).toEqual(["blocked", "late", "early", "first"]);
+  });
+
+  it("orders 500 tasks within a bound, one row each", () => {
+    // The table virtualises rows, so the DOM keeps only the viewport; this measures the ordering
+    // the list does over the whole board before it hands rows to the virtualiser.
+    const many = Array.from({ length: 500 }, (_, at) =>
+      task("p1", `t${String(at).padStart(3, "0")}`, {
+        priority: at % 5,
+        blocked: at % 7 === 0 ? 1 : 0,
+        created: new Date(Date.UTC(2026, 0, 1) + at * 60_000).toISOString(),
+      }),
+    );
+    const started = performance.now();
+    const got = list(many);
+    const elapsed = performance.now() - started;
+    expect(got).toHaveLength(500);
+    expect(elapsed).toBeLessThan(1000);
+    const byId = new Map(many.map((one) => [one.id, one]));
+    expect(byId.get(got[0]).blocked).toBeFalsy();
+    expect(byId.get(got[0]).priority).toBe(0);
+    expect(byId.get(got.at(-1)).blocked).toBe(1);
   });
 
   it("sorts by a column's value either way, case aside", () => {
@@ -76,7 +109,8 @@ describe("the List's sort in the store and the address", () => {
     const base = { ...initialState(), view: "list", group: "none" };
     expect(encode({ ...base, listSort: { by: "title", way: "descending" } })).toContain("sort=-title");
     expect(encode({ ...base, listSort: { by: "id", way: "ascending" } })).toContain("sort=id");
-    expect(encode({ ...base, listSort: { by: "state", way: "ascending" } })).not.toContain("sort=");
+    expect(encode({ ...base, listSort: { by: "state", way: "ascending" } })).toContain("sort=state");
+    expect(encode({ ...base, listSort: { by: "priority", way: "ascending" } })).not.toContain("sort=");
     expect(decode("#view=list&sort=-title").listSort).toEqual({ by: "title", way: "descending" });
     expect(decode("#sort=activity").listSort).toEqual({ by: "activity", way: "ascending" });
     expect("listSort" in decode("#sort=bogus")).toBe(false);

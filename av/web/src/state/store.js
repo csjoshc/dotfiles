@@ -18,6 +18,11 @@ const parseFolds = (raw) => {
 export const readFolds = () => kept(FOLDS_KEY, parseFolds, {});
 export const saveFolds = (folds) => keep(FOLDS_KEY, JSON.stringify(folds));
 
+// The List's grouping is the browser's own, kept apart from the board's: the List starts flat.
+const LIST_GROUP_KEY = "av-board-list-group";
+export const readListGroup = () => kept(LIST_GROUP_KEY, (raw) => raw || undefined, undefined);
+export const saveListGroup = (group) => keep(LIST_GROUP_KEY, group);
+
 /** Stable key for one finding row: repo, task uid ("" for tracker-level), and rule. */
 export const findingKey = (repoKey, finding) => `${repoKey}|${finding.uid || ""}|${finding.rule}`;
 
@@ -35,7 +40,7 @@ export const initialState = (fromUrl = {}) => ({
   view: "board", // board, list or graph
   group: "epic", // none or epic; a first visit groups by epic
   folds: readFolds(), // lane key -> open; persisted in localStorage
-  listSort: null, // {by, way}: the List's header sort (selectors.LIST_SORTS); null is by state
+  listSort: null, // {by, way}: the List's header sort (selectors.LIST_SORTS); null is bd ready order
   graphDone: false, // whether the Graph shows the done tasks
   graphFit: false, // whether the Graph draws as small as it takes to show the whole
   graphWidth: 0, // measured clientWidth of the Graph view; 0 when not mounted

@@ -27,6 +27,26 @@ def registration(name: str) -> dict:
     return make_fixtures.registration(ticket, signer=make_fixtures.key(name))
 
 
+def test_challenge_single_use_after_management():
+    """A registration challenge is spent by any attempt, and one ceremony's answer is no other's: the
+    passkeys the CLI lists and removes do not give a spent challenge back."""
+    ticket = passkey.challenge("register")["publicKey"]["challenge"]
+    assert passkey.register(make_fixtures.registration(ticket), ORIGIN) == ""
+    # An attempt that stores nothing (no assertion from the registered passkey) still spends it.
+    options = passkey.challenge("register")
+    second = make_fixtures.registration(options["publicKey"]["challenge"], signer=make_fixtures.key("the second passkey"))
+    assert "assertion" in passkey.register(second, ORIGIN)
+    assert "used" in passkey.register(second, ORIGIN, make_fixtures.assertion(options["enrol"]["challenge"], count=2))
+    # An assertion made for another registration's ceremony is refused, not taken for this one's.
+    options, other = passkey.challenge("register"), passkey.challenge("register")
+    crossed = make_fixtures.assertion(other["enrol"]["challenge"], count=3)
+    third = make_fixtures.registration(options["publicKey"]["challenge"], signer=make_fixtures.key("the third passkey"))
+    assert "another enrol" in passkey.register(third, ORIGIN, crossed)
+    # Removal keeps nothing of a used challenge: Start is blocked again, and the old answer is still used.
+    assert passkey.remove() == ""
+    assert "used" in passkey.register(second, ORIGIN)
+
+
 def test_a_racing_first_registration_stores_nothing(monkeypatch):
     first, second = registration("the first passkey"), registration("the second passkey")
     assert not passkey.registered()

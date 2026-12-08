@@ -4,6 +4,8 @@ the three listeners are in routes_*_test.py. In-process servers (the `servers` f
 subprocess; the request helpers are in server_support.py, and Bd, Gh and board_page are in
 server_doubles_support.py."""
 
+import argparse
+import fcntl
 import http.client
 import json
 import os
@@ -19,6 +21,8 @@ from fake_bd import answer_writes
 from opened import open_page
 from server_doubles_support import STEP, Bd, Gh, board_page
 from server_support import address, health, own_host, page, show, window
+
+import av
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
 import make_fixtures
@@ -364,4 +368,89 @@ def test_a_failing_board_round_is_logged_and_the_loop_goes_on(monkeypatch, capsy
 
     assert calls == ["failed", "fine"]
     assert "gone mid-round" in capsys.readouterr().out
+
+
+# --- one owner: the server lock, the status fields, and who restarts -------------------
+
+
+def test_one_server_holds_the_lock_for_its_life():
+    """A second open of the lock is refused while the first holds it: the lock is what makes one server."""
+    assert core.claim_server()
+    try:
+        assert core.read_pid() == os.getpid()
+        fd = os.open(core.state_dir() / core.LOCKFILE, os.O_RDWR)
+        try:
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        finally:
+            os.close(fd)
+    finally:
+        core.release_server()
+
+
+def test_server_status_json_fields(monkeypatch, capsys):
+    """status --json keeps each fact in its own field: the supervisor's pid is not the serving pid."""
+    (core.pidfile()).write_text("4242\n")
+    monkeypatch.setattr(core, "pid_alive", lambda pid: pid == 4242)
+    monkeypatch.setattr(av.runtime, "supervised", lambda: True)
+    monkeypatch.setattr(av.runtime, "job_pid", lambda: 4100)
+    monkeypatch.setattr(av, "running_version", lambda: "abc123")
+
+    av.cmd_server(argparse.Namespace(action="status", json=True))
+    got = json.loads(capsys.readouterr().out)
+
+    assert got == {
+        "supervisor_pid": 4100,
+        "serving_pid": 4242,
+        "owner": "launchd",
+        "version": "abc123",
+        "ports": {"api": core.api_port(), "page": core.page_port(), "content": core.content_port()},
+        "state_dir": str(core.state_dir()),
+        "log": str(core.state_dir() / "server.log"),
+    }
+    # Without a supervisor the server is the one ensure() spawned, and no pid stands for launchd.
+    monkeypatch.setattr(av.runtime, "supervised", lambda: False)
+    av.cmd_server(argparse.Namespace(action="status", json=True))
+    got = json.loads(capsys.readouterr().out)
+    assert (got["owner"], got["supervisor_pid"], got["serving_pid"]) == ("spawn", None, 4242)
+
+
+def test_ensure_single_flight_under_contention(monkeypatch):
+    """Two ensure() calls race on a stopped server: the start lock lets one spawn, and the other finds
+    it answering; the pid it records is one whole number."""
+    spawns: list[int] = []
+    healthy = threading.Event()
+
+    class Started:
+        def __init__(self, argv, **kwargs):
+            spawns.append(os.getpid())
+            core.record_pid(os.getpid())
+            threading.Timer(0.2, healthy.set).start()
+
+    monkeypatch.setattr(av.subprocess, "Popen", Started)
+    monkeypatch.setattr(av, "healthy", lambda: healthy.is_set())
+
+    racers = [threading.Thread(target=av.ensure) for _ in range(2)]
+    for racer in racers:
+        racer.start()
+    for racer in racers:
+        racer.join(10)
+
+    assert spawns == [os.getpid()]
+    assert core.read_pid() == os.getpid()
+
+
+def test_a_supervised_restart_is_left_to_launchd(monkeypatch):
+    """Under launchd the server does not hand over to a second process: it leaves, and launchd starts
+    the new code."""
+    retired = threading.Event()
+    monkeypatch.setattr(server, "_RETIRED", retired)
+    monkeypatch.setattr(server, "_SUPERVISED", True)
+    monkeypatch.setattr(server, "_REFUSED", None)
+    monkeypatch.setattr(server.restart, "on_disk", lambda: "changed")
+    monkeypatch.setattr(server.restart, "start", lambda listening: pytest.fail("a handover under launchd"))
+
+    server.restart_when_idle()
+
+    assert retired.is_set()
 

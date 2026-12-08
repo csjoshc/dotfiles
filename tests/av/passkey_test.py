@@ -10,12 +10,13 @@ import stat
 import sys
 from pathlib import Path
 
-import make_fixtures
 import pytest
 from avlib import passkey
+from avlib.act import press
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "webauthn"
 sys.path.insert(0, str(FIXTURES))
+import make_fixtures  # noqa: E402
 
 pytestmark = pytest.mark.pure
 
@@ -191,6 +192,112 @@ def test_a_store_that_cannot_be_read_refuses_and_is_kept(held):
     assert passkey.registered() and passkey.available() == passkey.UNREADABLE
     assert passkey.store_path().read_text() == held
 
+
+
+def test_start_blocked_until_passkey_enrolled(monkeypatch, tmp_path):
+    """A board's Start press runs no agent until a passkey is registered: the prompt names the CLI,
+    and once the fixtures' passkey is enrolled the same press runs."""
+    from avlib.routes import board_posts
+
+    monkeypatch.setattr(board_posts, "_board_project", lambda row, body: tmp_path)
+    ran = []
+
+    def step(*args, **kwargs):
+        ran.append(args)
+        return press.Answer(True, "started")
+
+    monkeypatch.setattr(board_posts.act, "step", step)
+    with pytest.raises(press.Refused, match="av passkey register"):
+        board_posts._step("row", {"verb": "start", "bead": "b1"})
+    assert ran == []
+    seeded(VARIANTS["registration"]["challenge"], "register", None)
+    assert passkey.register(VARIANTS["registration"]["response"], ORIGIN) == ""
+    assert board_posts._step("row", {"verb": "start", "bead": "b1"}) == {"done": True, "said": "started"}
+    assert ran
+
+
+def test_passkey_cli_register_list_remove(monkeypatch, capsys):
+    """The CLI over the store: register runs the browser ceremony (answered here with the fixtures),
+    list shows the passkey, and remove returns Start to the blocked state."""
+    import av
+
+    def ceremony(options: dict) -> tuple[dict, str]:
+        ticket = options["publicKey"]["challenge"]
+        return {"credential": make_fixtures.registration(ticket, origin=ORIGIN), "assertion": None}, ORIGIN
+
+    monkeypatch.setattr(av, "passkey_window", ceremony)
+
+    def run(*argv: str) -> str:
+        monkeypatch.setattr(sys, "argv", ["av", "passkey", *argv])
+        av.main()
+        return capsys.readouterr().out
+
+    assert run("register") == "Passkey registered.\n"
+    assert passkey.registered()
+    assert VARIANTS["credential"]["id"] in run("list")
+    assert run("remove", VARIANTS["credential"]["id"]) == \
+        "Every passkey was removed: Start is blocked until one is registered again.\n"
+    assert not passkey.registered()
+    assert run("list") == "No passkey is registered.\n"
+    # Start is blocked again.
+    with pytest.raises(press.Refused, match="av passkey register"):
+        press.enrolled()
+
+
+def test_the_passkey_window_refuses_another_host_or_origin(monkeypatch):
+    """The window the CLI serves keeps the board window's trust boundary: another Host (a page that
+    rebinds a name to loopback) gets no challenge, and a post needs JSON from its own origin; the
+    page's own post is taken."""
+    import http.client
+    import threading
+    import time
+
+    import av
+
+    opened: list[str] = []
+
+    def open_url(url: str) -> bool:
+        opened.append(url)
+        return False
+
+    monkeypatch.setattr(av, "open_url", open_url)
+    options = passkey.challenge("register")
+    got: dict[str, object] = {}
+
+    def serve():
+        served, at = av.passkey_window(options)
+        got.update(answer=served, origin=at)
+
+    worker = threading.Thread(target=serve, daemon=True)
+    worker.start()
+    for _ in range(500):
+        if opened:
+            break
+        time.sleep(0.01)
+    origin = opened[0].removesuffix("/")
+    port = int(origin.rsplit(":", 1)[1])
+
+    def request(method: str, headers: dict, body: bytes = b"") -> int:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            conn.request(method, "/", body=body, headers=headers)
+            return conn.getresponse().status
+        finally:
+            conn.close()
+
+    own = {"Host": f"localhost:{port}"}
+    assert request("GET", {"Host": f"evil.example:{port}"}) == 403
+    assert request("GET", own) == 200
+    answer = {"credential": make_fixtures.registration(options["publicKey"]["challenge"], origin=origin), "assertion": None}
+    posted = {"Content-Type": "application/json", **own}
+    body = json.dumps(answer).encode()
+    assert request("POST", {**posted, "Origin": f"http://evil.example:{port}", "Sec-Fetch-Site": "same-origin"}, body) == 403
+    assert request("POST", {**posted, "Origin": origin, "Sec-Fetch-Site": "cross-site"}, body) == 403
+    assert request("POST", {**posted, "Origin": origin, "Sec-Fetch-Site": "same-origin", "Content-Type": "text/plain"}, body) == 403
+    assert request("POST", {**posted, "Origin": origin, "Sec-Fetch-Site": "same-origin"}, body) == 200
+    worker.join(5)
+    assert not worker.is_alive()
+    assert got["answer"] == answer
 
 
 def test_an_answer_to_another_challenge_than_the_one_waited_on_is_refused():
