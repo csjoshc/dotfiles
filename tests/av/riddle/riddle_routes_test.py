@@ -286,12 +286,12 @@ def test_one_bind_steal_rule_for_show_and_hook(servers, note, opened):
 
     # The hook path: the third session's hook finds the held requests and binds itself, by the same rule.
     status, answer = call(servers, "/api/hook", {
-        "event": "UserPromptSubmit", "harness": "devin", "session_id": "session-3", "rex_block": "pane-1", "pid": os.getpid(),
+        "event": "UserPromptSubmit", "harness": "freebuff", "session_id": "session-3", "rex_block": "pane-1", "pid": os.getpid(),
     })
     assert status == 200, answer
     assert json.loads(answer)["notices"]
     assert registry.bound(subject) == "session-3"
-    assert answering() == "devin"
+    assert answering() == "freebuff"
 
 
 def test_the_agent_reads_a_call_as_data_and_the_owners_words(note, opened, posted):
