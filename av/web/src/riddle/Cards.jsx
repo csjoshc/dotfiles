@@ -153,12 +153,20 @@ function Said({ message }) {
   );
 }
 
+// What a waiting call says under its card: how long it has waited, the harness answering, and what
+// unblocks it. Nothing of it is drawn for a thought that waits on nothing.
+function Wait({ thought, harness, connected }) {
+  const waited = thought.messages.find((message) => message.waiting);
+  if (!waited) return null;
+  return <p className="rd-wait av-status">{words.waiting(waited.at, harness, connected)}</p>;
+}
+
 // Not drawn again while another card is hovered: `lit` changes with every card the pointer crosses.
 // `declined`: riddle had nothing to add to the call, which dismissed the thought in the note. Its
 // card stays until the next load, so the owner reads that answer: it says nothing of a state, and
 // has Reply, which opens the thought again, and Hide, which puts the card away. `unheard`: no agent
 // has the note open, so a card that waits says so.
-const Card = memo(function Card({ thought, lit, watch, declined, clicks, unheard }) {
+const Card = memo(function Card({ thought, lit, watch, declined, clicks, unheard, harness, connected }) {
   const { store } = usePage();
   const [busy, press] = usePress(clicks);
   const { id } = thought;
@@ -222,6 +230,7 @@ const Card = memo(function Card({ thought, lit, watch, declined, clicks, unheard
           {states.map((state) => <span key={state} title={state === words.UNHEARD ? words.unheardHow() : undefined}>{state}</span>)}
         </p>
       )}
+      <Wait thought={thought} harness={harness} connected={connected} />
       {whole && thought.messages.map((message, at) => <Said key={at} message={message} />)}
       {/* Resolve and Reopen are one button at one place, so the focus stays on it as the card folds. */}
       <div className="rd-acts">
@@ -450,7 +459,7 @@ export function Cards() {
         {/* A card that cannot be drawn says so in its place, and is tried when its thought arrives anew. */}
         {cards.map((thought) => (
           <Whole key={thought.id} of={thought} instead={<Undrawn id={thought.id} watch={watch} />}>
-            <Card thought={thought} lit={state.lit === thought.id} watch={watch} declined={thought.state === "dismissed"} clicks={clicks} unheard={state.agentConnected === false} />
+            <Card thought={thought} lit={state.lit === thought.id} watch={watch} declined={thought.state === "dismissed"} clicks={clicks} unheard={state.agentConnected === false} harness={state.harness} connected={state.agentConnected} />
           </Whole>
         ))}
         {gone.length > 0 && (
