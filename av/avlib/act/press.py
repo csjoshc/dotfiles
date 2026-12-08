@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,6 +20,11 @@ from avlib.act import refresher
 
 TIMEOUT = tracker.TIMEOUT  # seconds bd is given, and git to compare two commits it holds
 FETCH_TIMEOUT = 30  # seconds a fetch is given: push_gate.py's, for the same network call
+# Seconds a press waits for its job before it answers that the job runs on. Under the page's own
+# wait for a post (av/web/src/api.js), so a Start whose agent opens slowly is never the page's
+# timeout to report: the board follows the job by revision events. A job that refuses within it
+# keeps its own sentence, so a fast refusal is never dressed as still running.
+ANSWER_WAIT = 5.0
 SAID_CAP = 500  # characters of bd's, git's or gh's answer that reach the page
 MISMATCH = tracker.MISMATCH
 # The most characters a press's bead may hold: the cap a board's shell cuts a press to.
@@ -39,6 +45,34 @@ Refused = core.Refused
 class Answer:
     done: bool  # whether bd did it
     said: str  # what bd printed, or why it gave no answer
+
+
+# The jobs running by (project, bead, verb): a press keeps its entry while it runs, so a second press
+# is told so instead of reading a state the first one is moving.
+_JOBS: set[tuple[str, str, str]] = set()
+_JOBS_LOCK = threading.Lock()
+
+
+def running(project: Path, bead: str, verb: str) -> bool:
+    """Whether `verb`'s job runs on `bead` in `project` now."""
+    with _JOBS_LOCK:
+        return (str(project), bead, verb) in _JOBS
+
+
+def claim(project: Path, bead: str, verb: str) -> bool:
+    """Record that `verb`'s job runs on `bead`; False when one already does, which runs nothing more."""
+    with _JOBS_LOCK:
+        key = (str(project), bead, verb)
+        if key in _JOBS:
+            return False
+        _JOBS.add(key)
+        return True
+
+
+def release(project: Path, bead: str, verb: str) -> None:
+    """Forget the job of `verb` on `bead`: it is no longer running."""
+    with _JOBS_LOCK:
+        _JOBS.discard((str(project), bead, verb))
 
 
 def call(project: Path, argv: list[str], timeout: float) -> tuple[int, str]:

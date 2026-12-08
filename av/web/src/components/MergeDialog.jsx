@@ -33,6 +33,12 @@ export function mergedSummary(pull, said) {
 }
 
 const IN_WINDOW = "Use your passkey in the window that opened: nothing merges until you do.";
+// The merge post's own budget, above the server's bound: the challenge is good for the passkey TTL
+// (120 s, av/avlib/passkey.py) and the post may wait on its answer until then, then gh's merge and the
+// clean-up run, each git or gh call given 15-30 s. The default 15 s is under that sum, and a merge
+// that outlived it was shown failed while it succeeded. The managed merge's lock can wait longer
+// than any budget; a post cut off then leaves the merge running, which a re-press explains.
+const MERGE_MS = 5 * 60_000;
 
 export function Merge({ task, dispatch }) {
   const [read, setRead] = useState(null); // the pull request and its passkey step, as /pull answered
@@ -86,7 +92,7 @@ export function Merge({ task, dispatch }) {
   const merge = async () => {
     setPhase("posting");
     setSaid(plain(""));
-    const answer = await api.post("/merge", { task, ...confirmBody(read) });
+    const answer = await api.post("/merge", { task, ...confirmBody(read) }, { ms: MERGE_MS });
     if (!mounted.current) return void dispatch(settled(task.uid, "merge", saidBy(answer), answer?.done === true));
     if (answer?.done === true) {
       // Merged: the pull's state is what gh made it, and the answer is told in a few lines.

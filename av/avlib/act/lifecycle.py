@@ -35,7 +35,7 @@ from avlib.act.press import (
     run_of,
 )
 
-START_WAIT = 30.0  # seconds a Start waits for its agent's session before it answers that it is starting
+START_WAIT = 30.0  # seconds `background` waits by default for an agent's session; a press passes its own ANSWER_WAIT
 HEARTBEAT = timedelta(hours=1)  # how often a running agent moves its task's update time, at most
 # What a resumed agent is told: a Reply to a Stopped task resumes with the reply instead.
 RESUME_TEXT = "You were stopped. Continue the task where you left off."
@@ -262,10 +262,11 @@ def _bound(project: Path, run: runs.Run, bead: str, session: str | None) -> acp.
     return None
 
 
-def background(begin: Callable[[], Any], then: Callable[[str | None], acp.Refusal | None]) -> Any:
+def background(begin: Callable[[], Any], then: Callable[[str | None], acp.Refusal | None], wait: float = START_WAIT) -> Any:
     """Run `begin` (acp.start or acp.resume) on a thread of its own, then `then` with the session it answers, or
-    with None when it was refused, and answer within START_WAIT: `then`'s refusal, else `begin`'s answer; None
-    while it still starts."""
+    with None when it was refused, and answer within `wait`: `then`'s refusal, else `begin`'s answer; None
+    while it still starts. A press passes press.ANSWER_WAIT, under the page's own wait, so a slow start
+    answers that it runs on instead of being cut by the page; the thread keeps waiting for its session."""
     box: list[Any] = []
     done = threading.Event()
 
@@ -276,7 +277,7 @@ def background(begin: Callable[[], Any], then: Callable[[str | None], acp.Refusa
         done.set()
 
     threading.Thread(target=run, daemon=True).start()
-    done.wait(START_WAIT)
+    done.wait(wait)
     return box[0] if box else None
 
 
@@ -293,13 +294,15 @@ class _Launch:
 
 
 def _launch(launch: _Launch) -> Answer:
-    """Start the task's agent with `launch`'s brief in its worktree, and answer once it has a session or failed."""
+    """Start the task's agent with `launch`'s brief in its worktree, and answer once it has a session,
+    failed, or is still starting after the press's short wait."""
     run, bead = launch.run, launch.bead
     sent.keep(launch.project, bead, launch.brief)
     calls = _callbacks(launch.project, launch.changed)
     got = background(
         lambda: acp.start(acp.AgentSpec(launch.project, bead, Path(run.worktree), run.harness, calls), launch.brief, launch.trust),
         lambda session: _bound(launch.project, run, bead, session),
+        wait=press.ANSWER_WAIT,
     )
     if got is None:
         return Answer(True, f"{run.harness} is starting on {bead} in {run.worktree}; the board shows Starting until it works.")
@@ -378,6 +381,7 @@ def continue_session(project: Path, issue: dict, run: runs.Run, text: str, chang
         got = background(
             lambda: acp.resume(acp.AgentSpec(project, bead, Path(run.worktree), run.harness, calls), run.session, text),
             lambda session: _caught_up(project, bead, update, session, _bound(project, run, bead, session)),
+            wait=press.ANSWER_WAIT,
         )
         if got is None:
             return Answer(True, f"{restored}{run.harness} is taking up its conversation on {bead}.{unread}")

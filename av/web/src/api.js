@@ -42,16 +42,16 @@ export async function build({ signal } = {}) {
  * so a caller has one answer to show.
  * @param {string} route
  * @param {{task?: {repo: string, id: string}} & Record<string, unknown>} [body]
- * @param {{signal?: AbortSignal}} [options]
+ * @param {{signal?: AbortSignal, ms?: number}} [options] `ms` replaces the default budget for one request
  */
-export async function post(route, { task: about, ...body } = {}, { signal } = {}) {
+export async function post(route, { task: about, ...body } = {}, { signal, ms } = {}) {
   const named = about ? { repo: about.repo, bead: about.id } : {};
   try {
     const answer = await fetch(`${base}${route}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...named, ...body }),
-      signal: timed(signal),
+      signal: timed(signal, ms),
     });
     if (answer.ok) return await answer.json();
     // A refusal's body is {done: false, said}: the server's reason. Anything else is read as text.

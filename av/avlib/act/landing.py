@@ -242,23 +242,26 @@ def fast_forward(project: Path, base: str) -> str:
     return f"The checkout at {primary} was fast-forwarded{' to ' + commit if commit else ''}."
 
 
+def _still_running(bead: str) -> str:
+    return f"A merge of {bead} is still running: the board shows it when it finishes."
+
+
 def merge(project: Path, bead: Any, number: Any, ticket: Any = None) -> Answer:
     """Merge the pull request `bead` tracks, for a Confirm in av's panel that showed pull request
     `number`, with the passkey challenge `ticket` the panel's read of the pull answered (`merge_plan`).
-    Everything is read again now, and gh's merge call runs only when all of it holds: the bead's ref
-    still names that number, the challenge was issued for a merge, `_stopped` finds nothing, the pull's
-    head is the one the challenge was bound to, and the passkey window's answer to it, waited for until
-    the challenge expires, is the owner's for that repo, number and head (passkey.verify). The call is for
-    that number alone, as a merge commit, and pinned to the head commit the checks read: after a push in
-    between, gh merges nothing. Raises Refused, having read no pull from gh, for a bead `_tracked` refuses
-    and a number that is not a positive whole number. Any other outcome is an answer that says what
-    happened: the check that failed, gh's own error, or the result. A merge that ran is done whatever
-    follows: its answer is gh's line, then what its clean-up (`_cleaned`) and `fast_forward` say became of
-    the task's agent, worktree and branches and of the primary checkout, one sentence each.
-    Once the merge call was made, and after the fast-forward, the board page is refreshed from a fresh
-    answer of gh, before this answers."""
+    A merge of the bead that still runs is answered first: a second press is told so, whatever its
+    challenge now is, instead of reading a state the first merge is moving. Then the bead's ref, the
+    number and the challenge are read, which refuses what they say is wrong before anything runs, and
+    the merge is claimed until it answers (press.claim).
+    Raises Refused, having read no pull from gh, for a bead `_tracked` refuses and a number that is not
+    a positive whole number. A merge that ran is done whatever follows: its answer is gh's line, then
+    what its clean-up (`_cleaned`) and `fast_forward` say became of the task's agent, worktree and
+    branches and of the primary checkout, one sentence each. Once the merge call was made, and after
+    the fast-forward, the board page is refreshed from a fresh answer of gh, before this answers."""
     if type(number) is not int or number < 1:
         raise Refused("a merge names the number of the pull request the panel showed")
+    if isinstance(bead, str) and press.running(project, bead, "merge"):
+        return Answer(False, _still_running(bead))
     tracked, issue = _tracked(project, bead)
     if tracked != number:
         return Answer(False, f"Nothing merged: the task now tracks another pull request, #{tracked}, not #{number}.")
@@ -267,6 +270,17 @@ def merge(project: Path, bead: Any, number: Any, ticket: Any = None) -> Answer:
     issued = passkey.bound(ticket)
     if issued is None or issued[0] != "merge" or not isinstance(issued[1], tuple):
         return Answer(False, "Nothing merged: no passkey was asked for this merge; press Merge on the board again.")
+    if not press.claim(project, bead, "merge"):
+        return Answer(False, _still_running(bead))
+    try:
+        return _merge(project, issue, number, ticket, issued)
+    finally:
+        press.release(project, bead, "merge")
+
+
+def _merge(project: Path, issue: dict, number: int, ticket: str, issued: tuple) -> Answer:
+    """The merge whose bead, number and challenge `merge` read: the pull read again and checked, the
+    passkey's answer waited for and checked, and gh's merge call made, then the page refreshed."""
     pull = pulls.one(project, number)
     if pull is None:
         return Answer(False, f"Nothing merged: gh could not read pull request #{number}, so it could not be checked.")
