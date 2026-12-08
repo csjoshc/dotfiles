@@ -120,6 +120,11 @@ export function jumpFrom(state, tasks, now, from, to) {
   return uids[Math.max(0, Math.min(uids.length - 1, at + to))];
 }
 
+// A press any other handler leaves to the browser (tab switch, history, page keys) or to the field
+// (a shifted letter): only a bare press, `?` and the zoom keys above are the board's.
+const browserPress = (event) =>
+  event.metaKey || event.ctrlKey || event.altKey || (event.shiftKey && event.key !== "?");
+
 // Cmd or Ctrl with +, − or 0 sizes the text, kept from the page's own zoom.
 function zoomed(event, state, dispatch) {
   if (!(event.metaKey || event.ctrlKey) || !["=", "+", "-", "0"].includes(event.key)) return false;
@@ -250,8 +255,7 @@ export function useKeys(board) {
       if (event.defaultPrevented) return;
       const { state, dispatch, tasks, now } = latest.current;
       if (zoomed(event, state, dispatch)) return;
-      // Any other modifier's press is the browser's, a letter with Shift the typing's own.
-      if (event.altKey || (event.shiftKey && event.key !== "?")) return;
+      if (browserPress(event)) return;
       const field = typing(event.target);
       if (event.key === "Escape") {
         // Esc leaves the field first and its text stays; the next one acts on what is open.
