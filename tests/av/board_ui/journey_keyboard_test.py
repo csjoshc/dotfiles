@@ -72,6 +72,31 @@ def _tab_to(page, element_id: str, limit: int = 150) -> None:
     raise AssertionError(f"Tab never reached {element_id}; last focused: {_focused(page)}")
 
 
+def _select_card(page, card: str, limit: int = 200) -> None:
+    """j until `card` is the board's selection, which is the one card in the tab order."""
+    for _ in range(limit):
+        if _selected_card(page) == card:
+            return
+        page("press", "j")
+    raise AssertionError(f"j never selected {card}; selected: {_selected_card(page)}")
+
+
+def _tab_to_card(page, card: str) -> None:
+    """Select `card`, then Tab to it."""
+    _select_card(page, card)
+    _tab_to(page, card)
+
+
+def _cards(page) -> list[str]:
+    """The ids of the cards the board draws, in order."""
+    return _js(page, "[...document.querySelectorAll('.card')].map((el) => el.id)")
+
+
+def _selected_card(page) -> str:
+    """The id of the selected card ("" when nothing is selected)."""
+    return _js(page, "document.querySelector('.card.selected')?.id ?? ''")
+
+
 def _board_up(page) -> None:
     """The board's own DOM drawn before the first press: a press while the page still loads reaches
     nothing and the focus may never enter it."""
@@ -114,6 +139,8 @@ def test_a_task_is_started_with_tab_and_enter_alone(board_at, seeded, subtests):
     view = _view(bead)
     card = f"card-{view['short']}"
     until(page, f"document.getElementById({json.dumps(card)}) !== null", "the card")
+    # Roving tabindex: the selected card is the group's one stop, so select it before the walk.
+    _select_card(page, card)
 
     with subtests.test("tab reaches the board in order"):
         # The landmarks of the walk, in the order the journey names them: the views, the tools,
@@ -141,7 +168,9 @@ def test_a_task_is_started_with_tab_and_enter_alone(board_at, seeded, subtests):
             "filter-agent",
             "filter-time",
         ]
-        stops, missing = [], []
+        # From the first landmark on; where the browser's own tab cycle starts is not the board's.
+        _tab_to(page, order[0])
+        stops, missing = [order[0]], []
         while _focused(page) != card:
             page("press", "Tab")
             # The stop and whether it shows a focus ring, in one round trip.
@@ -192,6 +221,31 @@ def test_a_task_is_started_with_tab_and_enter_alone(board_at, seeded, subtests):
         assert _state(page, "state.selected") is None
 
 
+def test_page_home_end_navigation(board_at, seeded):
+    """With a card focused, Page Down steps a page and Home and End go to the first and last card."""
+    seeded(repos=1, tasks=30)
+    page, _ = board_at(repos=1, tasks=30)
+    _board_up(page)
+    first = wait_for(lambda: _cards(page), "the first card")[0]
+    _tab_to(page, first)
+
+    page("press", "PageDown")
+    drawn = wait_for(lambda: _cards(page) if len(_cards(page)) > 10 else None, "the page's card to draw")
+    assert _selected_card(page) == drawn[10], (_selected_card(page), drawn[10])
+    assert _focused(page) == drawn[10], _focused(page)
+
+    page("press", "Home")
+    wait_for(lambda: _selected_card(page) == _cards(page)[0], "Home to the first card")
+    assert _focused(page) == _cards(page)[0], _focused(page)
+
+    page("press", "End")
+    last = wait_for(
+        lambda: _cards(page)[-1] if _selected_card(page) == _cards(page)[-1] else None,
+        "End to the last card",
+    )
+    assert _focused(page) == last, _focused(page)
+
+
 def test_tab_stays_inside_each_modal(board_at, seeded, gh):
     seed = seeded()
     page, _ = board_at()
@@ -231,7 +285,7 @@ def test_tab_stays_inside_each_modal(board_at, seeded, gh):
 
     # Cancel: the working task's drawer, its Cancel pressed with Enter.
     working = _view(seed.task("working"))
-    _tab_to(page, f"card-{working['short']}")
+    _tab_to_card(page, f"card-{working['short']}")
     page("press", "Enter")
     drawer = f"drawer-{working['short']}"
     wait_for(lambda: _in_page(page, drawer), "the drawer")
@@ -254,7 +308,7 @@ def test_tab_stays_inside_each_modal(board_at, seeded, gh):
 
     # Merge: the In review task's drawer, its Merge pressed with Enter.
     review = _view(seed.task("in_review"))
-    _tab_to(page, f"card-{review['short']}")
+    _tab_to_card(page, f"card-{review['short']}")
     page("press", "Enter")
     drawer = f"drawer-{review['short']}"
     wait_for(lambda: _in_page(page, drawer), "the drawer")
@@ -311,7 +365,7 @@ def test_tooltips_show_on_focus(board_at, seeded):
 
     # An action button's tip, with the drawer open: Esc hides the tip and nothing else.
     view = _view(seed.task("ready"))
-    _tab_to(page, f"card-{view['short']}")
+    _tab_to_card(page, f"card-{view['short']}")
     page("press", "Enter")
     drawer = f"drawer-{view['short']}"
     wait_for(lambda: _in_page(page, drawer), "the drawer")
@@ -400,7 +454,7 @@ def test_a_permission_is_answered_with_keys(board_at, seeded):
     card = f"card-{view['short']}"
     drawer = f"drawer-{view['short']}"
 
-    _tab_to(page, card)
+    _tab_to_card(page, card)
     wait_for(lambda: _in_page(page, f"summary-{view['short']}"), "the summary")
     assert view["primary"] == "answer", view
     _tab_to(page, f"{card}-action-answer")
@@ -429,7 +483,7 @@ def test_nothing_traps_the_keyboard(board_at, seeded):
     view = _view(seed.task("needs_you"))
     card = f"card-{view['short']}"
     drawer = f"drawer-{view['short']}"
-    _tab_to(page, card)
+    _tab_to_card(page, card)
     page("press", "Enter")
     wait_for(lambda: _in_page(page, drawer), "the drawer")
 

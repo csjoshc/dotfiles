@@ -40,32 +40,6 @@ def _focused(page) -> str:
     return _js(page, "document.activeElement?.id || document.activeElement?.tagName || 'none'")
 
 
-def _walk(page, key: str) -> list[str]:
-    """Real presses of `key` until the focus has crossed the board and left it: each stop, in order.
-    The walk ends early at a stop that held the focus on the press before."""
-    stops: list[str] = []
-    crossing = False
-    for _ in range(150):
-        page("press", key)
-        stop, on_board = _stop(page)
-        stops.append(stop)
-        if stops[-2:-1] == [stop] or (crossing and not on_board):
-            break
-        crossing = crossing or on_board
-    return stops
-
-
-def _stop(page) -> tuple[str, bool]:
-    """Where the focus rests a frame after a press: the element's id (its tag when it has none), and
-    whether that is on the board, a card's summary included."""
-    stop, on_board = _js(
-        page,
-        "new Promise((done) => requestAnimationFrame(() => { const el = document.activeElement;"
-        " done([el?.id || el?.tagName || 'none', Boolean(el?.closest('.board-canvas, .card-summary'))]); }))",
-    )
-    return stop, on_board
-
-
 def test_enter_on_a_focused_card_opens_it(board_at):
     page, seed = board_at()
     view = _view(seed, "ready")
@@ -92,9 +66,9 @@ def test_focus_shows_the_summary_and_reaches_its_button(board_at):
     )
 
 
-def test_tab_walks_a_card_its_summary_and_the_next_card(board_at):
-    """Real Tab presses: a card's focus reaches its summary's button, then the next card, and
-    Shift+Tab walks back; the focus never lands on the page itself."""
+def test_tab_walks_a_card_its_summary_and_back(board_at):
+    """Real Tab presses: a card's focus reaches its summary's button and Shift+Tab walks back.
+    j patrols the cards and carries the focus and the group's one tab stop."""
     page, _ = board_at(repos=1, tasks=2)
     first, second = (f"card-{view['short']}" for view in _tasks())
     wait_for(lambda: _in_page(page, first), "the cards")
@@ -107,29 +81,24 @@ def test_tab_walks_a_card_its_summary_and_the_next_card(board_at):
     button = f"{first}-action-start"
     page("press", "Tab")
     wait_for(lambda: _focused(page) == button, "Tab to reach the summary's button")
-    page("press", "Tab")
-    wait_for(lambda: _focused(page) == second, "Tab to reach the next card")
-
-    page("press", "Shift+Tab")
-    wait_for(lambda: _focused(page) == first, "Shift+Tab back to the card")
-    page("press", "Tab")
-    wait_for(lambda: _focused(page) == button, "Tab to the button again")
     page("press", "Shift+Tab")
     wait_for(lambda: _focused(page) == first, "Shift+Tab from the button to the card")
 
-    # On to the page's last stop, the second card's button: no press of the way rests on the page.
-    for _ in range(3):
-        page("press", "Tab")
-        assert _focused(page) != "BODY", "the page itself took the focus"
-    assert _focused(page) == f"{second}-action-start", _focused(page)
+    # j moves the focus and the one stop to the next card, and its summary opens there.
+    page("press", "j")
+    wait_for(lambda: _focused(page) == second, "j to the next card")
+    wait_for(lambda: _in_page(page, f"summary-{second[5:]}"), "the second summary")
+    page("press", "Tab")
+    wait_for(lambda: _focused(page) == f"{second}-action-start", "the second summary's button")
+    stops = _js(page, "[...document.querySelectorAll('.board-canvas .card')].map((el) => el.tabIndex)")
+    assert stops.count(0) == 1, stops
 
 
 @pytest.mark.parametrize("group", ["none", "epic"])
-def test_tab_walks_every_card_of_the_seeded_board(board_at, seeded, group):
-    """Real presses on the seeded board with Done unfolded, in each grouping: from the filter field
-    Tab visits every card once, in page order, and leaves the board, and Shift+Tab walks them back.
-    No stop holds the focus on two presses running, a card whose summary has no button included: an
-    epic's bead, a Waiting, a Starting and a Done task."""
+def test_j_walks_every_card_of_the_seeded_board_with_one_tab_stop(board_at, seeded, group):
+    """Real presses on the seeded board with Done unfolded, in each grouping: the cards are one tab
+    stop, and j visits every drawn card once, moving the stop with the selection. A card whose
+    summary has no button included: an epic's bead, a Waiting, a Starting and a Done task."""
     seed = seeded()
     _stamp_close(seed, 1, seed.task("done", 1), 1)
     page, _ = board_at(f"group={group}")
@@ -152,19 +121,32 @@ def test_tab_walks_every_card_of_the_seeded_board(board_at, seeded, group):
         found = _js(page, "[...document.querySelectorAll('.board-canvas .card')].map((el) => el.id)")
         return found if set(found) == drawn else None
 
-    cards = wait_for(every_card, "a card for every task shown")
-    page("click", "#filter-input")
-    back = cards[::-1]
-    for key, expected in (("Tab", cards), ("Shift+Tab", back)):
-        stops = _walk(page, key)
-        # The board's last card is the page's last stop (the folded panel takes none): past it the
-        # browser's own chrome has the keyboard, and the page's focus stays where it was, so the walk
-        # back starts from the card before it.
-        if key == "Tab" and stops[-2:] == [cards[-1], cards[-1]]:
-            stops.pop()
-            assert [stop for stop in stops if stop in drawn] == expected, (key, stops)
-            back[:] = back[1:]
-            continue
-        assert all(a != b for a, b in zip(stops, stops[1:], strict=False)), f"{key} stayed on {stops[-1]}: {stops}"
-        assert [stop for stop in stops if stop in drawn] == expected, (key, stops)
-        assert not _stop(page)[1], f"{key} never left the board: {stops}"
+    wait_for(every_card, "a card for every task shown")
+    # Nothing is selected yet: the first card is the group's one stop.
+    stops = _js(page, "[...document.querySelectorAll('.board-canvas .card')].map((el) => el.tabIndex)")
+    assert stops.count(0) == 1, stops
+
+    # j from the page walks the order; every drawn card comes once, then the last holds.
+    _js(page, "document.activeElement?.blur?.()")
+    hits, last = [], None
+    for _ in range(len(_tasks()) + 2):
+        page("press", "j")
+        selected = _js(page, "document.querySelector('.card.selected')?.id ?? ''")
+        if selected == last:
+            break
+        last = selected
+        if selected in drawn:
+            hits.append(selected)
+    assert len(hits) == len(drawn) and set(hits) == drawn, (hits, drawn)
+    stops = _js(page, "[...document.querySelectorAll('.board-canvas .card')].map((el) => el.tabIndex)")
+    assert stops.count(0) == 1, stops
+
+    # The focused card is the stop, and the next press carries both: the draw before the focus is
+    # not the last word. The page itself is never the focus along the way.
+    page("focus", f"#{hits[0]}")
+    page("press", "j")
+    wait_for(lambda: _focused(page) == hits[1], "j to carry the focus")
+    assert _js(page, "document.querySelector('.card.selected')?.id ?? ''") == hits[1]
+    assert _focused(page) != "BODY"
+    stops = _js(page, "[...document.querySelectorAll('.board-canvas .card')].map((el) => el.tabIndex)")
+    assert stops.count(0) == 1, stops

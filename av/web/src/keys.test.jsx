@@ -1,11 +1,12 @@
 // j and k step through the tasks in the order the view shows them, and the drawer's arrows step
 // the same way. The order's one owner is selectors.js `order`, which reads the list's sort and the
 // graph's width from `arranged(state)` — so a move on a sorted List follows its rows.
-import { render } from "@testing-library/react";
+import { useState } from "react";
+import { render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { VirtuosoMockContext } from "react-virtuoso";
 
-import { DRAWN, MOVES, stepFrom, typing, useKeys } from "./keys.js";
+import { DRAWN, MOVES, jumpFrom, stepFrom, typing, useKeys } from "./keys.js";
 import { ListView } from "./components/ListView.jsx";
 import { initialState, reducer, select, setGraphWidth, setListSort, snapshot } from "./state/store.js";
 import { RULES as rules, view as makeView } from "./test-views.js";
@@ -27,6 +28,13 @@ const board = {
 const Keys = ({ state, dispatch, tasks: shown, now }) => {
   useKeys({ state, dispatch, tasks: shown, now });
   return null;
+};
+
+// A board that keeps its state, so a key's dispatch moves the selection as the app does.
+const Live = ({ start, children }) => {
+  const [state, setState] = useState(start);
+  const dispatch = (action) => setState((was) => reducer(was, action));
+  return children(state, dispatch);
 };
 
 it("a move on the list follows the rows' sort, not the unsorted order", () => {
@@ -78,6 +86,111 @@ it("stepFrom steps within order and respects enter flag when absent", () => {
   expect(stepFrom(state, state.tasks, 0, "r1/missing", 1)).toBeUndefined();
   expect(stepFrom(state, state.tasks, 0, "r1/missing", 1, { enter: true })).toBe("r1/b");
   expect(stepFrom(state, state.tasks, 0, "r1/missing", -1, { enter: true })).toBe("r1/a");
+});
+
+it("jumpFrom pages through the order and clamps at its ends", () => {
+  const state = [snapshot(board), setListSort({ by: "title", way: "ascending" })].reduce(
+    reducer,
+    initialState({ view: "list" }),
+  );
+  // By title the order runs b (Apple), c (Mango), a (Zebra).
+  expect(jumpFrom(state, state.tasks, 0, "r1/b", 1)).toBe("r1/c");
+  expect(jumpFrom(state, state.tasks, 0, "r1/b", 10)).toBe("r1/a");
+  expect(jumpFrom(state, state.tasks, 0, "r1/a", 10)).toBe("r1/a");
+  expect(jumpFrom(state, state.tasks, 0, "r1/b", "first")).toBe("r1/b");
+  expect(jumpFrom(state, state.tasks, 0, "r1/b", "last")).toBe("r1/a");
+  expect(jumpFrom(state, state.tasks, 0, "r1/missing", -1)).toBe("r1/a");
+});
+
+it("roving tabindex across cards and activity feed", async () => {
+  const keys = userEvent.setup();
+  const start = [snapshot(board), select("r1/b")].reduce(reducer, initialState({ view: "board" }));
+  const { container } = render(
+    <Live start={start}>
+      {(state, dispatch) => (
+        <>
+          <div className="board-canvas">
+            {state.tasks.map((task) => (
+              <div key={task.uid} id={`card-${task.short}`} className="card" tabIndex={0} />
+            ))}
+          </div>
+          <div className="feed">
+            <ol className="feed-lines">
+              <li>
+                <span id="feed-one" tabIndex={0}>
+                  one
+                </span>
+              </li>
+              <li>
+                <span id="feed-two" tabIndex={0}>
+                  two
+                </span>
+              </li>
+            </ol>
+            <button type="button" id="feed-new">
+              New activity
+            </button>
+          </div>
+          <Keys state={state} dispatch={dispatch} tasks={state.tasks} now={0} />
+        </>
+      )}
+    </Live>,
+  );
+  const CARDS = ".card";
+  const FEED = ".feed-lines [tabindex], .feed > button";
+  const tabs = (selector) => [...container.querySelectorAll(selector)].map((element) => element.tabIndex);
+  // One stop per group: the selected card, and the feed's first control.
+  expect(tabs(CARDS)).toEqual([-1, 0, -1]);
+  expect(tabs(FEED)).toEqual([0, -1, -1]);
+
+  // The feed's own keys patrol its controls and move the stop with the focus.
+  container.querySelector("#feed-one").focus();
+  await keys.keyboard("{ArrowDown}");
+  expect(document.activeElement.id).toBe("feed-two");
+  expect(tabs(FEED)).toEqual([-1, 0, -1]);
+  await keys.keyboard("{End}");
+  expect(document.activeElement.id).toBe("feed-new");
+  expect(tabs(FEED)).toEqual([-1, -1, 0]);
+
+  // j on a focused card carries the focus and the stop to the next one: the draw before the focus
+  // is not the last word. The board runs down each column, so a (todo), c (todo), b (working).
+  container.querySelector("#card-a").focus();
+  await keys.keyboard("j");
+  expect(document.activeElement.id).toBe("card-c");
+  expect(tabs(CARDS)).toEqual([-1, -1, 0]);
+
+  // A control that re-draws itself and resets its tabIndex is put back by the observer.
+  container.querySelector("#card-a").tabIndex = 0;
+  await waitFor(() => expect(tabs(CARDS)).toEqual([-1, -1, 0]));
+});
+
+it("roving tabindex across list rows", async () => {
+  const keys = userEvent.setup();
+  const start = [snapshot(board), select("r1/b"), setListSort({ by: "title", way: "ascending" })].reduce(
+    reducer,
+    initialState({ view: "list" }),
+  );
+  const { container } = render(
+    <Live start={start}>
+      {(state, dispatch) => (
+        <>
+          <div id="list-table">
+            {state.tasks.map((task) => (
+              <div key={task.uid} id={`row-${task.short}`} className="list-row" tabIndex={0} />
+            ))}
+          </div>
+          <Keys state={state} dispatch={dispatch} tasks={state.tasks} now={0} />
+        </>
+      )}
+    </Live>,
+  );
+  const tabs = () => [...container.querySelectorAll(".list-row")].map((element) => element.tabIndex);
+  expect(tabs()).toEqual([-1, 0, -1]);
+  // By title: b (Apple), c (Mango), a (Zebra). Focus b and j carries the stop to c.
+  container.querySelector("#row-b").focus();
+  await keys.keyboard("j");
+  expect(document.activeElement.id).toBe("row-c");
+  expect(tabs()).toEqual([-1, -1, 0]);
 });
 
 it("useKeys binds its keydown listener once across re-renders and reads latest state", async () => {

@@ -104,6 +104,29 @@ def test_j_and_enter_open_the_second_task(board_at, seeded):
 
 
 
+def test_enter_in_the_filter_opens_the_one_task_it_leaves(board_at, seeded):
+    seed = seeded()
+    page, _ = board_at()
+    _board_up(page)
+    view = _view(seed.task("ready"))
+    page("press", "/")
+    page("keyboard", "type", view["id"])
+    page("press", "Enter")
+    wait_for(lambda: _in_page(page, f"drawer-{view['short']}"), "the one task's drawer")
+
+
+def test_enter_in_the_filter_opens_a_named_task_even_when_filtered_out(board_at, seeded):
+    seed = seeded()
+    page, _ = board_at("state=done")
+    _board_up(page)
+    view = _view(seed.task("ready"))
+    assert not _in_page(page, f"card-{view['short']}"), "the ready task is in the Done filter"
+    page("press", "/")
+    page("keyboard", "type", view["id"])
+    page("press", "Enter")
+    wait_for(lambda: _in_page(page, f"drawer-{view['short']}"), "the named task's drawer")
+
+
 def test_esc_closes_the_topmost_thing(board_at, seeded):
     seed = seeded()
     page, _ = board_at()

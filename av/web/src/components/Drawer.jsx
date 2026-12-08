@@ -61,6 +61,11 @@ function useTaskDetail(task, uid, dispatch) {
   return { failed, fetchDetail };
 }
 
+/** Whether a press is not the drawer's: a dialog is open, or the shell (an Esc that left comment
+ * mode) or a field took it. */
+const notForBoard = (event, state) =>
+  Boolean(state.dialog) || shells(event) || Boolean(typing(event.target));
+
 /** Esc closes the drawer; arrows / j / k step through the current view's order. */
 function useDrawerKeys(state, dispatch, tasks, now, uid) {
   const latest = useRef({ state, dispatch, tasks, now, uid });
@@ -68,8 +73,8 @@ function useDrawerKeys(state, dispatch, tasks, now, uid) {
   useEffect(() => {
     const pressed = (event) => {
       const { state: s, dispatch: send, tasks: list, now: at, uid: current } = latest.current;
-      // An Esc that was the shell's — it left comment mode — closes nothing of the board.
-      if (s.dialog || shells(event) || typing(event.target)) return;
+      // A press another handler took (the feed's arrow patrol) or the shell or a field owns is not the drawer's.
+      if (event.defaultPrevented || notForBoard(event, s)) return;
       if (event.key === "Escape") {
         send(closeDrawer());
         return;

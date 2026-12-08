@@ -14,8 +14,10 @@ const FIELDS = {
   agent: (task) => (task.agent ? task.agent.label : ""),
   id: (task) => task.id,
 };
-/** The text a bare term reads. */
-const bare = (task, names) => `${task.id} ${task.title} ${names.epic}`;
+/** The text a bare term reads: the task's id and title, its epic, the first lines of its
+ *   description, its card line (a failure's cause) and its pull request's number. */
+const bare = (task, names) =>
+  `${task.id} ${task.title} ${names.epic} ${task.summary ?? ""} ${task.line ?? ""} ${task.pr?.number ?? ""}`;
 
 /**
  * The terms of a filter text, one per word; a task passes the text when every term matches it.
