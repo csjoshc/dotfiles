@@ -95,23 +95,47 @@ def publish_thread(subject: str) -> None:
             publish(signed, "thread", thread_snapshot(subject))
 
 
-def reach(subject: str) -> tuple[str, dict[str, Any]] | None:
-    """The session a file is bound to and its registry row, if a request can get to it."""
-    sid = registry.bound(subject)
-    row = registry.session(sid) if sid else None
+def reach(subject: str, data: dict[str, Any] | None = None) -> tuple[str, dict[str, Any]] | None:
+    """The session a file is bound to and its registry row, if a request can get to it. `data` is a
+    registry read the caller already has."""
+    data = registry.load() if data is None else data
+    sid = data["files"].get(subject)
+    row = data["sessions"].get(sid) if sid else None
     return (sid, row) if sid and row and harness.reachable(sid, row) else None
 
 
+def _pull_harness(session_id: str | None, name: str | None) -> bool:
+    """Whether a harness takes requests at its turn boundaries (a pull harness's hook) rather than by a
+    post. A session this server holds over ACP takes a post as a prompt, whatever its harness."""
+    return name in harness.PULL and not (session_id and acp.holds(session_id))
+
+
 def _pulls(target: tuple[str, dict[str, Any]] | None) -> bool:
-    """Whether the session `reach` found takes requests at its turn boundaries (a pull harness's hook) rather
-    than by a post. A session this server holds over ACP takes a post as a prompt, whatever its harness."""
-    return bool(target and target[1]["harness"] in harness.PULL and not acp.holds(target[0]))
+    """Whether the session `reach` found pulls: a reachable one is what a flush can deliver to."""
+    if not target:
+        return False
+    return _pull_harness(target[0], target[1].get("harness"))
 
 
 def thread_snapshot(subject: str) -> dict[str, Any]:
-    target = reach(subject)
+    data = registry.load()
+    target = reach(subject, data)
+    # The harness still says how it takes requests when its session is gone: the panel must not call
+    # a pull harness's waiting entry sent just because a hook once took it, or its process died since.
+    is_pull = _pull_harness(data["files"].get(subject), registry.harness_of(subject, data))
     snap = threads.Thread(subject).snapshot(bool(target))
+    # Who answers there, and which session it is: the page names both, and keeps the harness once
+    # the session's row is gone (registry.harness_of).
+    snap["harness"] = registry.harness_of(subject, data)
+    snap["boundSession"] = data["files"].get(subject)
     snap["agentPulls"] = _pulls(target)
+    # The harness-level flag, apart from whether it is reachable now: the banner is about how the
+    # harness takes requests, not whether its process is up.
+    snap["harnessPulls"] = is_pull
+    # The word the panel shows, decided here where the harness is known: a pull harness's request is
+    # held to its next turn, never sent (threads.label).
+    for request in snap["requests"].values():
+        request["state"] = threads.label(request["status"], is_pull)
     return snap
 
 
@@ -304,9 +328,7 @@ def handle_hook(event: str, identity: registry.SessionIdentity) -> list[str]:
         held = th.held()
         if not held:
             continue
-        owner = reach(subject)
-        if owner and owner[0] != identity.session_id:
-            continue  # a reachable session owns this file; don't steal it
+        # The registry decides which session a note is bound to, as it does for a page opening one.
         registry.bind(subject, identity.session_id)
         if pull:
             notices.append(threads.outgoing(th, _label(subject)))
@@ -379,7 +401,8 @@ def show(
                 "several agents answer this pane; name one with --agent", error="ambiguous", candidates=candidates
             )
     if sid:
-        registry.bind(subject, sid)
+        # The registry decides which session answers, as it does for a harness hook.
+        sid = registry.bind(subject, sid)
     page_id = _kept_page(row)
     if page_id is None:
         page_id = secrets.token_hex(12)

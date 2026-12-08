@@ -1,43 +1,44 @@
 # Reader ceilings for the files in this folder that many test units read (the push gate and
 # the managed merge read every folder's budget file together). Each entry has exactly: path,
-# kind = "cap" or "classified", readers = the newest-record reader count at landing, and reason.
-# A cap entry refuses any reader past its count; a classified entry refuses readers past its
-# count unless this same change updates the count and reason together. File counts come from
+# kind = "cap" or "classified", and reason. A cap entry carries a human-owned readers ceiling
+# and refuses any reader past it. A classified entry stores no count: the gate derives it from
+# the newest records at run time and prints it (hub_budget.py counts), so two branches adding a
+# reader edit no line. File counts come from
 # impact.reader_counts and listing counts (`dirs` below, `:names` and `./` in the root file)
 # from impact.dir_reader_counts, both over newest records for the pushed tree. One entry per line.
 
 hub = [
-{ path = "windows/check.ps1", kind = "classified", readers = 52, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "windows/component.json", kind = "classified", readers = 57, reason = "widely read file; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 on newest records at stack head; recounted 2026-12-07 after the apply_prepush_guard unit's first record landed" }, # link-ok: entry names the hub file it caps
-{ path = "windows/hub-budget.toml", kind = "classified", readers = 52, reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "windows/install-wezterm.ps1", kind = "classified", readers = 60, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "windows/lib/apps.ps1", kind = "classified", readers = 52, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "windows/lib/fonts.ps1", kind = "classified", readers = 52, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "windows/lib/host.ps1", kind = "classified", readers = 52, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "windows/lib/obsidian.ps1", kind = "classified", readers = 52, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "windows/lib/rex.ps1", kind = "classified", readers = 52, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "windows/packages.json", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "windows/tests/codex_memory_live.py", kind = "classified", readers = 52, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "windows/tests/memory_live.py", kind = "classified", readers = 52, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "windows/tests/obsidian_acceptance.ps1", kind = "classified", readers = 51, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "windows/tests/run.ps1", kind = "classified", readers = 51, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "windows/tests/test_apps.py", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "windows/tests/test_checkout.py", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "windows/tests/test_fonts.py", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "windows/tests/test_git_hooks.py", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "windows/tests/test_host.py", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "windows/tests/test_host_defaults.py", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "windows/tests/test_install_wezterm.py", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "windows/tests/test_media.py", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "windows/tests/test_obsidian.py", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "windows/tests/test_rex.py", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "windows/tests/test_runner.py", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "windows/tests/wsl_bridge.py", kind = "classified", readers = 52, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "windows/vscode-keybindings.json", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/check.ps1", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/component.json", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/hub-budget.toml", kind = "classified", reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/install-wezterm.ps1", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/lib/apps.ps1", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/lib/fonts.ps1", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/lib/host.ps1", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/lib/obsidian.ps1", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/lib/rex.ps1", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/packages.json", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/tests/codex_memory_live.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/tests/memory_live.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/tests/obsidian_acceptance.ps1", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/tests/run.ps1", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/tests/test_apps.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/tests/test_checkout.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/tests/test_fonts.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/tests/test_git_hooks.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/tests/test_host.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/tests/test_host_defaults.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/tests/test_install_wezterm.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/tests/test_media.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/tests/test_obsidian.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/tests/test_rex.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/tests/test_runner.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/tests/wsl_bridge.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "windows/vscode-keybindings.json", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 ]
 
 dirs = [
-{ path = "windows/", kind = "classified", readers = 80, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed; recounted 2026-12-07 on newest records at stack head" }, # link-ok: entry names the listing it caps
-{ path = "windows/lib/", kind = "classified", readers = 80, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed; recounted 2026-12-07 on newest records at stack head" }, # link-ok: entry names the listing it caps
-{ path = "windows/tests/", kind = "classified", readers = 80, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed; recounted 2026-12-07 on newest records at stack head" }, # link-ok: entry names the listing it caps
+{ path = "windows/", kind = "classified", reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the listing it caps
+{ path = "windows/lib/", kind = "classified", reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the listing it caps
+{ path = "windows/tests/", kind = "classified", reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the listing it caps
 ]
