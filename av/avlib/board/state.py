@@ -15,7 +15,7 @@ from avlib import acp, runs, sweep
 from avlib.board import plans, reviews
 
 _LIVE = sweep.LIVE
-DEFAULT_HARNESS = "codex"
+DEFAULT_HARNESS = acp.DEFAULT_HARNESS  # the harness a task runs when its record names none
 # The close reason the board's Cancel writes. It alone tells Cancelled from Done: every other close,
 # a landing, a merge, one made by hand, is Done.
 CANCEL_REASON = "Cancelled from the board"

@@ -24,7 +24,7 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NoReturn
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -40,6 +40,7 @@ from avlib import (  # noqa: E402
     proxy,
     render,
     server,
+    tasks,
     threads,
     transport,
     views,
@@ -872,8 +873,12 @@ def _task_matches(task: dict, args: argparse.Namespace, epic_keys: set[str], epi
 
 
 def cmd_task(args: argparse.Namespace) -> None:
-    """`av task list` and `av task show <id>`: the board's shaped tasks, read-only. The shape is the
-    board's own (`views.snapshot` of what `board.collect` read), so the CLI restates no rule."""
+    """`av task list` and `av task show <id>`: the board's shaped tasks. The shape is the board's own
+    (`views.snapshot` of what `board.collect` read), so the CLI restates no rule. The write verbs are
+    `_task_write`, run by avlib.tasks."""
+    if args.action in _TASK_WRITES:
+        _task_write(args)
+        return
     top = args.repo or git_top()
     if not top:
         _task_end(1, {"ok": False, "kind": "failure", "said": "not in a repository, and --repo names none"}, args.json)
@@ -1043,6 +1048,114 @@ def cmd_passkey(args: argparse.Namespace) -> None:
         _passkey_remove(args)
 
 
+# The `av task` verbs that write: each one is avlib.tasks', the same call the board's panel makes.
+_TASK_WRITES = ("create", "edit", "dep-add", "dep-remove", "claim", "release", "close", "reopen", "note", "apply")
+
+
+def _task_write(args: argparse.Namespace) -> None:
+    """One `av task` write, run in this process: avlib.tasks is one bd call per verb, and a refusal it
+    words is exit 3. Under --json one object, `{"ok", "bead", "said"}`, lands on stdout (for a bulk request,
+    the object avlib.tasks.apply answers); a verb that did not run exits 0 done, 3 not done."""
+    top = args.repo or git_top()
+    if not top:
+        _task_end(3, {"ok": False, "kind": "refused", "said": "not in a repository, and --repo names none"}, args.json)
+    try:
+        answer = _task_run(Path(top), args)
+    except core.Refused as e:
+        _task_end(3, {"ok": False, "kind": "refused", "said": str(e)}, args.json)
+    if args.action == "apply":
+        if args.json:
+            print(json.dumps(answer))
+        else:
+            for item in answer["items"]:
+                print(f"{item['bead'] or '-'}  {item['verb'] or '-'}  {'done' if item['ok'] else 'refused'}  {item['said']}")
+        raise SystemExit(0 if answer["ok"] else 3)
+    _task_end(0 if answer["ok"] else 3, {"ok": answer["ok"], "bead": answer["bead"], "said": answer["said"]}, args.json)
+
+
+def _task_run(project: Path, args: argparse.Namespace) -> dict:
+    """The one write `args` names, on the fields its flags carried: avlib.tasks' answer."""
+    if args.action == "create":
+        return tasks.create(project, args.title, args.details, args.harness, args.parent)
+    if args.action == "edit":
+        given = {field: getattr(args, field) for field in tasks.FIELDS if getattr(args, field) is not None}
+        return tasks.edit(project, args.id, **given)
+    if args.action in ("dep-add", "dep-remove"):
+        return tasks.dep(project, args.id, args.other, args.action == "dep-add")
+    if args.action in ("claim", "release", "reopen"):
+        return {"claim": tasks.claim, "release": tasks.release, "reopen": tasks.reopen}[args.action](project, args.id)
+    if args.action == "close":
+        return tasks.close(project, args.id, args.reason)
+    if args.action == "note":
+        return tasks.note(project, args.id, args.text)
+    return tasks.apply(project, _items(args.file))
+
+
+def _items(path: str) -> list:
+    """A bulk request's items: one JSON object per line of `path`, or of standard input for ``-``."""
+    try:
+        text = sys.stdin.read() if path == "-" else Path(path).read_text()
+    except OSError as e:
+        raise core.Refused(f"the request could not be read: {e.strerror or e}") from None
+    items = []
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            items.append(json.loads(line))
+        except ValueError:
+            raise core.Refused(f"line {number} is not JSON: a bulk request is one object per line") from None
+    return items
+
+
+def _task_parser(sub: Any) -> None:
+    """`av task`: the two reads, then the writes avlib.tasks runs and one bulk request."""
+    task = sub.add_parser("task", help="the board's tasks: list or show them, create and correct them")
+    task.add_argument("--json", action="store_true", help="one JSON object on stdout")
+    task.add_argument("--repo", help="the repository whose board to read or write; this checkout when not given")
+    ksub = task.add_subparsers(dest="action", required=True)
+    listing = ksub.add_parser("list", help="the tasks the board shapes, filtered")
+    listing.add_argument("--state", help="exactly this state, as the board names it")
+    listing.add_argument("--epic", help="the tasks under this epic, or the epic itself")
+    listing.add_argument("--search", help="a word in an id, title, epic, harness or state")
+    showing = ksub.add_parser("show", help="one task, as the board renders it")
+    showing.add_argument("id")
+    making = ksub.add_parser("create", help="create a task")
+    making.add_argument("--title", required=True)
+    making.add_argument("--details", default="")
+    making.add_argument("--harness", help="the harness Start preselects")
+    making.add_argument("--parent", help="the epic the task joins")
+    editing = ksub.add_parser("edit", help="change a task's fields")
+    editing.add_argument("id")
+    for flag, field in (("--title", "title"), ("--details", "details"), ("--epic", "epic"),
+                        ("--priority", "priority"), ("--spec-id", "spec_id"),
+                        ("--external-ref", "external_ref"), ("--harness", "harness")):
+        editing.add_argument(flag, dest=field, default=None)
+    pairs = []
+    for name in ("dep-add", "dep-remove"):
+        paired = ksub.add_parser(name, help="make a task wait on another, or stop it")
+        paired.add_argument("id")
+        paired.add_argument("other")
+        pairs.append(paired)
+    singles = [ksub.add_parser(name, help=f"{name} a task") for name in ("claim", "release", "reopen")]
+    for single in singles:
+        single.add_argument("id")
+    closing = ksub.add_parser("close", help="close a task")
+    closing.add_argument("id")
+    closing.add_argument("--reason", default="")
+    noting = ksub.add_parser("note", help="leave a note on a task")
+    noting.add_argument("id")
+    noting.add_argument("text")
+    bulk = ksub.add_parser("apply", help="run one bulk request, answering per item")
+    bulk.add_argument("--file", default="-", help="JSON lines, one item per line; - for standard input")
+    for one in (listing, showing, making, editing, closing, noting, bulk, *pairs, *singles):
+        # SUPPRESS so `--json` and `--repo` before the action are not reset by the subparsers' defaults.
+        one.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="one JSON object on stdout")
+        one.add_argument("--repo", default=argparse.SUPPRESS,
+                         help="the repository whose board to read or write; this checkout when not given")
+        one.set_defaults(fn=cmd_task)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="av", description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1147,24 +1260,7 @@ def main() -> None:
     tb.set_defaults(fn=cmd_tb)
     take.set_defaults(fn=cmd_tb)
 
-    task = sub.add_parser("task", help="read the board's tasks: list them or show one")
-    task.add_argument("--json", action="store_true", help="one JSON object on stdout")
-    task.add_argument("--repo", help="the repository whose board to read; this checkout when not given")
-    ksub = task.add_subparsers(dest="action", required=True)
-    listing = ksub.add_parser("list", help="the tasks the board shapes, filtered")
-    listing.add_argument("--state", help="exactly this state, as the board names it")
-    listing.add_argument("--epic", help="the tasks under this epic, or the epic itself")
-    listing.add_argument("--search", help="a word in an id, title, epic, harness or state")
-    listing.set_defaults(fn=cmd_task)
-    telling = ksub.add_parser("show", help="one task, as the board renders it")
-    telling.add_argument("id")
-    telling.set_defaults(fn=cmd_task)
-    # SUPPRESS so `--json` and `--repo` before the action are not reset by the subparsers' defaults.
-    for one in (listing, telling):
-        one.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="one JSON object on stdout")
-        one.add_argument("--repo", default=argparse.SUPPRESS,
-                         help="the repository whose board to read; this checkout when not given")
-    task.set_defaults(fn=cmd_task)
+    _task_parser(sub)
 
     pk = sub.add_parser("passkey", help="register, list or remove the passkeys a merge checks")
     psub = pk.add_subparsers(dest="action", required=True)

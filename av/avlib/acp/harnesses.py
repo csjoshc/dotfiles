@@ -119,6 +119,10 @@ def _opencode_models() -> list[str]:
             and isinstance(m.get("providerID"), str) and isinstance(m.get("modelID"), str)] if isinstance(recent, list) else []
 
 
+# The harness a task runs when neither its record nor a Start names one: kept beside the table, so a
+# task, the board and the write service read one name.
+DEFAULT_HARNESS = "codex"
+
 HARNESSES = {
     row.name: row
     for row in (

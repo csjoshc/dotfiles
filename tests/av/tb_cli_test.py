@@ -11,8 +11,10 @@ import os
 import sys
 import urllib.parse
 from argparse import Namespace
+from datetime import UTC, datetime
 from pathlib import Path
 
+import fake_bd
 import pytest
 
 import av
@@ -124,6 +126,35 @@ def test_tb_take_without_a_session_to_bind_refuses(api, capsys, monkeypatch):
     assert json.loads(capsys.readouterr().out)["ok"] is False
     assert api["posts"] == []
 
+
+
+def test_av_task_bulk_per_item_answers(capsys, monkeypatch, tmp_path):
+    """`av task apply` answers per item: the items av or bd can do land, and a bad item's answer names
+    its own refusal, the ones after it run all the same."""
+    bd = fake_bd.FakeBd(datetime(2026, 12, 5, 12, 0, tzinfo=UTC))
+    monkeypatch.setattr(av, "git_top", lambda: str(tmp_path))
+    fake_bd.answer_writes(monkeypatch, lambda project, argv: (bd.run(argv), bd.printed))
+    items = [
+        {"verb": "create", "title": "a good task"},
+        {"verb": "create", "title": "under a parent nobody holds", "parent": "t-404"},
+        {"verb": "edit", "bead": "t-1", "priority": "9"},
+        {"verb": "create", "title": "the last task"},
+    ]
+    request = tmp_path / "items.jsonl"
+    request.write_text("\n".join(json.dumps(item) for item in items))
+
+    monkeypatch.setattr(sys, "argv", ["av", "task", "apply", "--file", str(request), "--json"])
+    assert exits(av.main) == 3
+
+    said = json.loads(capsys.readouterr().out)  # exactly one object on stdout
+    assert said["ok"] is False
+    assert [item["ok"] for item in said["items"]] == [True, False, False, True]
+    assert [item["verb"] for item in said["items"]] == ["create", "create", "edit", "create"]
+    # The good items landed: the bad ones stopped nothing after them.
+    assert len(bd.beads) == 2 and said["items"][0]["bead"] in bd.beads
+    # Each bad item's answer names its own refusal: bd's sentence, and av's rule.
+    assert "parent issue t-404 not found" in said["items"][1]["said"]
+    assert said["items"][2]["said"] == "a task's priority is 0 to 4, as 0 or P0"
 
 
 def test_tb_json_prints_one_failure_object_when_the_server_cannot_answer(api, capsys, monkeypatch):

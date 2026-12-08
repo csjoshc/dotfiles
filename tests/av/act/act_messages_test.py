@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 from act_support import URL, Agents, Host, Tracker, meta, shown
-from avlib import acp, act, board, core, deliver, registry, threads
+from avlib import acp, act, board, core, deliver, registry, tasks, threads
 from avlib import tracker as avlib_tracker
 from fake_bd import answer_writes
 from git_support import git, kept_to
@@ -318,6 +318,29 @@ def test_a_create_bd_cannot_answer_is_an_answer(tracker: Tracker, host: Host, mo
     assert said["silent"].startswith("bd printed no bead id ('Created issue')")
     assert tracker.bd.beads == before
 
+
+
+def test_removed_harness_bead_migrates_by_edit(tracker: Tracker, host: Host):
+    """A bead still naming a harness av no longer starts moves to a live one by the harness edit the panel
+    and `av task edit` share: one bd metadata write, never a Cancel and Reopen."""
+    bead = tracker.bd.create("carried by a harness av no longer starts")
+    assert "omp" not in acp.HARNESSES  # an older av's name for the row g-omp now is
+    tracker.bd.beads[bead]["metadata"] = {"av_harness": "omp"}
+
+    edited = tasks.edit(tracker.project, bead, harness="g-omp")
+
+    assert edited["ok"] and edited["verb"] == "edit" and edited["bead"] == bead
+    assert meta(tracker, bead) == {"av_harness": "g-omp"}
+    assert board.harness(tracker.bd.beads[bead]) == "g-omp"
+    assert act.start_plan(tracker.project, bead)["chosen"] == "g-omp"
+    # The bead was open before the edit and after it: no close, no reopen.
+    assert tracker.bd.beads[bead]["status"] == "open" and "close_reason" not in tracker.bd.beads[bead]
+
+    # A fresh service over the same tracker reads absent av_* keys as the defaults the bead now has, and
+    # the claim path reads them the same way.
+    assert tasks.edit(tracker.project, bead, harness="")["ok"]
+    assert meta(tracker, bead) == {} and board.harness(tracker.bd.beads[bead]) == board.DEFAULT_HARNESS
+    assert tasks.claim(tracker.project, bead)["ok"] and tracker.bd.beads[bead]["status"] == "in_progress"
 
 
 # Every test of this module starts no process but the one that reads a real repository (its diff).
