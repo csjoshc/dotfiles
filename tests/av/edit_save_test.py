@@ -4,6 +4,7 @@ import errno
 import functools
 import gc
 import os
+import stat
 import sys
 import threading
 from pathlib import Path
@@ -26,6 +27,7 @@ from edit_support import (
     as_it_is,
     at_once,
     doc,
+    kept,
     lf,
     not_written,
     ok,
@@ -270,6 +272,88 @@ def test_a_directory_moved_during_a_save_keeps_no_temporary_file(folder, monkeyp
     assert sorted(entry.name for entry in moved.iterdir()) == ["plan.md"]
     assert (moved / "plan.md").read_bytes() == b"one\n"
     moved.rename(folder)  # for the fixture, which gives the directory back its permissions
+
+
+def test_staged_save_chowns_to_source_owner(folder, monkeypatch):
+    path = doc(folder, b"one\ntwo\n")
+    path.chmod(0o640)
+    owner = (path.stat().st_uid, path.stat().st_gid)
+    asked = []
+
+    def chown(target, uid, gid):
+        asked.append((uid, gid))
+        os.chmod(target, 0o600)  # what a real chown may do to the set-user-id bits
+
+    monkeypatch.setattr(edit, "_chown", chown)
+    assert edit.put_block(path, "1", "one", "1", rev(b"one\ntwo\n")) == ok("1", b"1\ntwo\n")
+    assert asked == [owner]
+    # The mode is set after the chown, so it survives what the chown did to it.
+    assert stat.S_IMODE(path.stat().st_mode) == 0o640
+
+
+def test_a_save_whose_owner_cannot_be_given_is_refused_and_leaves_nothing(folder, tmp_path, monkeypatch):
+    path = doc(folder, b"one\ntwo\n")
+    real = edit._chown
+    monkeypatch.setattr(edit, "_chown", lambda target, uid, gid: real(target, uid + 1, gid))
+
+    def refuse(*args, **kwargs):
+        raise PermissionError(errno.EPERM, "Operation not permitted")
+
+    monkeypatch.setattr(edit.os, "chown", refuse)
+    before = kept(tmp_path)
+    answer = edit.put_block(path, "1", "one", "1", rev(b"one\ntwo\n"))
+    assert answer["ok"] is False
+    assert "owner" in answer["said"]
+    assert path.read_bytes() == b"one\ntwo\n"
+    assert kept(tmp_path) == before
+
+
+def test_hardlink_save_warned_or_refused(folder, tmp_path):
+    path = doc(folder, b"one\ntwo\n")
+    twin = folder / "twin.md"
+    os.link(path, twin)
+    before = snapshot(tmp_path)
+    answer = edit.put_block(path, "1", "one", "1", rev(b"one\ntwo\n"))
+    assert answer["ok"] is False
+    assert "hard link" in answer["said"]
+    assert (path.read_bytes(), twin.read_bytes()) == (b"one\ntwo\n", b"one\ntwo\n")
+    assert snapshot(tmp_path) == before
+
+
+def test_backup_restore_roundtrip(folder):
+    path = doc(folder, b"one\ntwo\n")
+    assert edit.history(path) == []  # nothing saved, no restore point
+    assert edit.put_block(path, "1", "one", "1", rev(b"one\ntwo\n")) == ok("1", b"1\ntwo\n")
+    points = edit.history(path)
+    assert len(points) == 1 and points[0]["at"]
+    assert edit.restore(path, points[0]["name"]) == {"ok": True, "lines": "", "rev": rev(b"one\ntwo\n")}
+    assert path.read_bytes() == b"one\ntwo\n"
+    # A point is one file's only.
+    other = doc(folder, b"other\n", "other.md")
+    assert edit.restore(other, points[0]["name"])["ok"] is False
+
+
+@pytest.mark.parametrize(
+    "kept_bytes",
+    [b"one\r\ntwo\r\n", b"\xef\xbb\xbfone\ntwo\n", b"\xef\xbb\xbfone\r\ntwo\r\n"],
+    ids=["crlf", "bom", "bom and crlf"],
+)
+def test_restore_writes_the_pointed_bytes_exactly(folder, kept_bytes):
+    path = doc(folder, kept_bytes)
+    assert edit.put_block(path, "1", "one", "ONE", edit.read(path)["rev"])["ok"]
+    path.write_bytes(b"ONE\ntwo\n")  # the file moved on, with LF and no byte-order mark
+    [point] = edit.history(path)
+    assert edit.restore(path, point["name"])["ok"] is True
+    assert path.read_bytes() == kept_bytes
+
+
+def test_restore_over_a_blank_file_replaces_it(folder):
+    path = doc(folder, b"one\n")
+    assert edit.put_block(path, "1", "one", "kept", rev(b"one\n"))["ok"]
+    path.write_bytes(b"\n")  # all blank: a text-level restore took this as no line to replace
+    [point] = edit.history(path)
+    assert edit.restore(path, point["name"])["ok"] is True
+    assert path.read_bytes() == b"one\n"
 
 
 def test_a_save_preserves_extended_attributes(folder):

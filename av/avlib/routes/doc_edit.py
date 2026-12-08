@@ -66,13 +66,14 @@ def _doc(row: str) -> Path:
 
 def source(row: str) -> dict[str, Any]:
     """What `GET source` answers for the row of a doc page: the file's canonical path, and its text, its
-    revision, whether it may be edited and why not, all from one read. Refuses 404 for a row that is
-    no markdown doc: the page has no such route."""
+    revision, whether it may be edited and why not, all from one read, and the file's `history` of restore
+    points when it has any. Refuses 404 for a row that is no markdown doc: the page has no such route."""
     try:
         path = _doc(row)
     except core.Refused as e:
         raise core.Refused(str(e), status=404) from e
-    return {"path": str(path), **edit.read(path)}
+    points = edit.history(path)
+    return {"path": str(path), **edit.read(path), **({"history": points} if points else {})}
 
 
 def _block(body: dict[str, Any]) -> tuple[str, str, str, str]:
@@ -100,16 +101,44 @@ def _block(body: dict[str, Any]) -> tuple[str, str, str, str]:
     return lines, was, text, rev
 
 
+def _action(body: dict[str, Any]) -> tuple[tuple[str, str, str, str] | None, tuple[str, str] | None]:
+    """(block, point) of a save's body: the block edit.put_block takes, or the restore point and the
+    revision the page drew. Raises core.Refused for a body that is neither."""
+    named = body.get("restore")
+    if named is None:
+        return _block(body), None
+    if not isinstance(named, str):
+        raise core.Refused("a restore names a restore point as text")
+    rev = body.get("rev")
+    if not isinstance(rev, str) or not _REV.fullmatch(rev):
+        raise core.Refused("rev must be the revision the page drew, in 64 hex digits")
+    return None, (named, rev.lower())
+
+
+def _saved(
+    path: Path, block: tuple[str, str, str, str] | None, point: tuple[str, str] | None
+) -> dict[str, Any]:
+    """What a save writes: its block through edit.put_block, or a restore point through edit.restore once
+    the file still has the revision the page drew."""
+    if point is not None:
+        name, drawn = point
+        return edit.restore(path, name, drawn)
+    assert block is not None
+    return edit.put_block(path, *block)
+
+
 def save(row: str, body: dict[str, Any]) -> dict[str, Any]:
     """`POST save`: put one block of the doc that the page's row names, and answer what edit.put_block
     answers, unchanged. The body is {lines, was, text, rev}, with an empty `was` and one line number to
     add text before that line; it may carry `id`, which the page made for this save: a repeat of one the
-    route answered is answered that answer again, without writing. Nothing else in it is read, and
-    nothing in it names the file. Raises
-    core.Refused, before the file is looked at, for a row that is no markdown doc and for a malformed body.
-    The answer does not wait on the open pages: a publish that fails is the watcher's to make again."""
+    route answered is answered that answer again, without writing. A body with `restore`, the name of a
+    point of the file's history, and `rev`, the revision the page drew, puts that point back through the
+    same save path instead, and the file is refused as changed when it no longer has that revision.
+    Nothing else in it is read, and nothing in it names the file. Raises core.Refused, before the file
+    is looked at, for a row that is no markdown doc and for a malformed body. The answer does not wait
+    on the open pages: a publish that fails is the watcher's to make again."""
     path = _doc(row)
-    block = _block(body)
+    block, point = _action(body)
     sent = body.get("id")
     if sent is not None and not isinstance(sent, str):
         raise core.Refused("a save's id, when it carries one, is text")
@@ -118,7 +147,7 @@ def save(row: str, body: dict[str, Any]) -> dict[str, Any]:
         return answered
     result: dict[str, Any] | core.Refused
     try:
-        answer = edit.put_block(path, *block)
+        answer = _saved(path, block, point)
         try:
             _publish([page_id for page_id, held in registry.load_pages().items() if held == row], path)
         except (OSError, UnicodeDecodeError):

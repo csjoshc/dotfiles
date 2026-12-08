@@ -139,9 +139,9 @@ def _titles(page) -> list[str]:
     return _js(page, "[...document.querySelectorAll('.list-row .list-title')].map((td) => td.textContent)")
 
 
-def test_the_list_sorts_by_state_first_and_by_any_header_it_is_given(board_at):
+def test_the_list_sorts_by_ready_order_first_and_by_any_header_it_is_given(board_at):
     page = _list(board_at)
-    assert _sorts(page) == {"State": "ascending"}
+    assert _sorts(page) == {"Priority": "ascending"}
     rows = "[...document.querySelectorAll('.list-row')].map((el) => el.id)"
     assert _js(page, rows) == [f"row-{task['short']}" for task in _ordered(_tasks())]
     arrow = "(name) => [...document.querySelectorAll('#list-table th')].find((th) => th.textContent.startsWith(name)).querySelector('.list-sort-arrow').textContent"
@@ -161,5 +161,5 @@ def test_the_list_sorts_by_state_first_and_by_any_header_it_is_given(board_at):
 
     # The headers are buttons a keyboard reaches, with a hit area of 24 px at least.
     sizes = _js(page, "[...document.querySelectorAll('#list-table th button')].map((b) => b.getBoundingClientRect().height)")
-    assert len(sizes) == 7 and min(sizes) >= 24, sizes
+    assert len(sizes) == 8 and min(sizes) >= 24, sizes
 

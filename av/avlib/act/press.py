@@ -14,7 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from avlib import board, core, pulls, runs, tracker
+from avlib import board, core, passkey, pulls, runs, tracker
 from avlib.act import refresher
 
 TIMEOUT = tracker.TIMEOUT  # seconds bd is given, and git to compare two commits it holds
@@ -25,6 +25,9 @@ MISMATCH = tracker.MISMATCH
 BEAD_CAP = 200
 # What a stale Allow or Deny is told: the card it was pressed on is gone.
 NOT_OPEN = "Nothing answered: the permission request you saw is no longer open"
+# What a Start with no passkey is told: where one comes from, both in a terminal and on the board.
+ENROL = ("Start needs your passkey, and none is registered yet: run `av passkey register` in a terminal, "
+         "or register one from a merge dialog's Register a passkey")
 
 
 # Nothing was written: the verb is not in the table, the tracker holds no such bead, the bead tracks
@@ -119,6 +122,19 @@ def task(project: Path, bead: str) -> tuple[dict, dict]:
     if issue is None:
         raise Refused("the project's tracker holds no such bead")
     return issue, got[1]
+
+
+def enrolled() -> None:
+    """Refuse a board's Start while no passkey is registered: an agent runs only for an owner who could
+    merge what it lands. The board's Start route asks this; act.start itself (and resume or try_again)
+    does not. Raises Refused with the ways to register one."""
+    if not passkey.registered():
+        raise Refused(ENROL)
+
+
+def passkey_registered() -> bool:
+    """Whether the owner has a passkey: a Start's plan prompts for one while it is False."""
+    return passkey.registered()
 
 
 def offered(project: Path, bead: str, verb: str) -> tuple[dict, dict]:

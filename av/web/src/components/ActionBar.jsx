@@ -4,7 +4,7 @@
 // line of its own at the bar's right end. Allow and Deny answer a request, so the permission card
 // draws them, with the same button.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { startBody } from "../confirm.js";
+import { ENROL_SAID, startBody } from "../confirm.js";
 import { drawerPart, drawerRoot } from "../ids.js";
 import { STARTS, runAction, startable } from "../actions.js";
 import { useFlash } from "./Copy.jsx";
@@ -133,6 +133,13 @@ function useNoneAlone() {
   return line;
 }
 
+// Why Start is off, in the bar's words: no agent can start here, or no passkey is registered yet.
+function startWhy(plan, none) {
+  if (none) return none;
+  if (plan?.passkey && !plan.passkey.registered) return `Start needs your passkey, and ${ENROL_SAID}`;
+  return "";
+}
+
 export function ActionBar({ state, task }) {
   const root = useRef(null);
   const line = useNoneAlone();
@@ -159,6 +166,9 @@ export function ActionBar({ state, task }) {
   // What a press of Start posts for the agent picked: the verb, and the folder it trusts first. The
   // button says that verb's words, where the board gives them, and its tip names the folder.
   const posted = plan ? startBody(plan, harness) : null;
+  // A Start needs the owner's passkey: while none is registered the bar says where one comes from and
+  // keeps Start off, since the server refuses it too.
+  const why = startWhy(plan, none);
   const press = (verb) => {
     const extra = STARTS.includes(verb) && plan ? { harness, plan } : undefined;
     runAction(task, verb, extra).then((answer) => {
@@ -180,7 +190,7 @@ export function ActionBar({ state, task }) {
           action={action}
           label={copied && action.verb === "terminal" ? "Copied" : said.label}
           says={starts && posted?.folder ? `${said.tip}\n${posted.folder}` : said.tip}
-          off={starts ? none : ""}
+          off={starts ? why : ""}
           busy={running.includes(action.verb)}
           press={() => press(action.verb)}
           watch={watch}
@@ -221,9 +231,9 @@ export function ActionBar({ state, task }) {
           </div>
         )}
         {/* Why Start is off, whole, where it is read: the tip alone would cut it to its width. */}
-        {none && (
+        {why && (
           <p className="action-why" id={drawerPart(drawerRoot(task.short), "start-why")}>
-            {none}
+            {why}
           </p>
         )}
         {undoes.length > 0 && <div className="action-line action-undoes">{undoes.map(slot)}</div>}

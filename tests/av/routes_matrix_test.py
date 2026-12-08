@@ -454,6 +454,8 @@ def test_a_docs_source_is_read_by_its_pages_own_shell_alone(world):
 
 def test_what_the_passkey_window_posts_is_checked_by_the_post_that_waits_on_it(world):
     # red-first: exempt preservation; the window's route takes any object as its answer, and each check of one was the waiting post's before.
+    # A first registration: the owner a World starts enrolled is removed for this test's own store.
+    assert passkey.remove() == ""
     answers = [{}, {"credential": 7}, {"credential": ["x"], "assertion": {"x": 1}}, {"credential": {"id": "x", "response": 7}}, {"error": 7}]
     window = world.valid(Route("window", "POST", "/passkey/"))
     # A registration: no passkey is stored for an answer that is no credential.

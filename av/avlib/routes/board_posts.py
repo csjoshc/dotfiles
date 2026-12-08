@@ -38,6 +38,8 @@ def _step(row: str, body: dict[str, Any]) -> dict[str, Any]:
     project = _board_project(row, body)
     if project is None:
         raise core.Refused("only a board page runs a step")
+    if body.get("verb") in ("start", "trust_start"):
+        act.enrolled()
     answer = act.step(project, body.get("verb"), body.get("bead"), body.get("harness"), body.get("folder"), refresher.changed,
                       body.get("request"))
     return {"done": answer.done, "said": answer.said}

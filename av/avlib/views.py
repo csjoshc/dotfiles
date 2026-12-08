@@ -144,6 +144,12 @@ def task_view(i: dict, data: dict, repo_key: str) -> dict:
         "request": request,
         "epic": _epic(bead, data),
         "is_epic": bead in data["children"],
+        "priority": i.get("priority"),
+        "labels": list(i.get("labels") or []),
+        "ready": bead in data["ready"],
+        # Only live blockers count here: the tasks still standing between this one and ready.
+        "blocked": len(data["blocked"].get(bead, [])),
+        "blocked_by": f"{repo_key}/{data['blocked'][bead][0]}" if data["blocked"].get(bead) else "",
         # The blocks edges run prerequisite -> dependent, closed ones included.
         "needs": [f"{repo_key}/{a}" for a in data["prerequisites"].get(bead, [])],
         "layer": data["layers"].get(bead, 0),

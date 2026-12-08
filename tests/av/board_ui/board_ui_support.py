@@ -10,7 +10,7 @@ import http.client
 import json
 import re
 from collections.abc import Sequence
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Any
 
 import board_seed
@@ -21,7 +21,7 @@ from board_waits import gone, shown, until
 from browser_support import make_fixtures, wait_for
 from fake_acp import FakeAgent
 
-# The List's default order by state (selectors.js WORKFLOW).
+# The List's state sort order (selectors.js WORKFLOW), not its default.
 WORKFLOW = ("needs_you", "working", "in_review", "ready", "waiting", "done")
 
 # Commit SHA the seed's in-memory gh reports as a pull request's head.
@@ -165,16 +165,8 @@ def repo_of(seed: Any, view: dict[str, Any]) -> Any:
     return next(repo for repo in seed.repos if view["id"].startswith(f"{repo.name}-"))
 
 
-def _stamp(task: dict[str, Any]) -> float:
-    value = task.get("updated") or ""
-    try:
-        return datetime.fromisoformat(value).timestamp()
-    except ValueError:
-        return 0.0
-
-
 def workflow_order(task: dict[str, Any]) -> int:
-    """A task's place in the List's default order: what waits on the owner first, Done last."""
+    """A task's place in the List's state sort: what waits on the owner first, Done last."""
     if task["column"] == "needs_you" or task["request"] is not None:
         return 0
     if task["column"] == "todo":
@@ -182,9 +174,20 @@ def workflow_order(task: dict[str, Any]) -> int:
     return WORKFLOW.index(task["column"])
 
 
+def ready_order(task: dict[str, Any]) -> tuple:
+    """A task's place in the List's default order: bd ready - unblocked, then priority, then oldest."""
+    priority = task.get("priority")
+    return (
+        1 if task.get("blocked") else 0,
+        priority if priority is not None else 5,
+        task.get("created") or "",
+        task.get("id") or "",
+    )
+
+
 def ordered_tasks(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The tasks in the List's row order: workflow, then last activity, newest first."""
-    return sorted(items, key=lambda task: (workflow_order(task), -_stamp(task)))
+    """The tasks in the List's default row order: bd ready."""
+    return sorted(items, key=ready_order)
 
 
 def graph_edges(items: list[dict[str, Any]]) -> set[tuple[str, str]]:

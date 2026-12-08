@@ -1,4 +1,4 @@
-"""utils/tools/apply_prepush_guard.py integrates the guard, or refuses without writing.
+"""lib/tools/apply_prepush_guard.py integrates the guard, or refuses without writing.
 
 Every test builds its own throwaway git repo; none touches a real .git/hooks.
 """
@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location(
-    "apply_prepush_guard", ROOT / "utils/tools/apply_prepush_guard.py"
+    "apply_prepush_guard", ROOT / "lib/tools/apply_prepush_guard.py"
 )
 assert _spec and _spec.loader
 guard = importlib.util.module_from_spec(_spec)
