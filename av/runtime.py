@@ -107,16 +107,18 @@ def log_path() -> Path:
 LOG_CAP = 5 * 1024 * 1024
 
 
-def rotate_log() -> None:
-    """Move a server log past LOG_CAP to `<name>.1`, replacing the last one: the path status prints is
-    still the one launchd writes, and the failure read there is recent. Nothing to rotate is no error."""
+def rotate_log() -> bool:
+    """Move a server log past LOG_CAP to `<name>.1`, replacing the last one, and answer whether it moved:
+    the path status prints is still the one launchd writes, and the failure read there is recent. Nothing
+    to rotate is no error, and the caller reopens its own streams, which still name the moved file."""
     log = log_path()
     try:
         if log.stat().st_size <= LOG_CAP:
-            return
+            return False
         log.replace(log.with_name(log.name + ".1"))
+        return True
     except OSError:
-        return
+        return False
 
 
 def _domain() -> str:
