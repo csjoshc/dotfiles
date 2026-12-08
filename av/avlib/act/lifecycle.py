@@ -144,11 +144,15 @@ def _brief(project: Path, issue: dict, run: runs.Run) -> str:
 
 
 def _fresh_brief(project: Path, issue: dict, run: runs.Run, update: str = "") -> str:
-    """The brief of a fresh agent on a task whose conversation is gone: the brief, then the task's notes
-    and what its branch changed against its base, and `update`, what a task behind main is owed (`owed` below)."""
-    out = [_brief(project, issue, run).rstrip(), "", "An agent worked on this task before you; its conversation could not be continued."]
+    """The brief of a fresh agent on a task whose conversation is gone: the brief (which names the
+    task's ticket), the task's notes, the last message its agent left, and what its branch changed
+    against its base, then `update`, what a task behind main is owed (`owed`)."""
+    brief = _brief(project, issue, run).rstrip()
+    out = [brief, "", "An agent worked on this task before you; its conversation could not be continued."]
     if issue.get("notes"):
         out += ["", "The task's notes:", issue["notes"]]
+    if last := _last_message(project, issue["id"]):
+        out += ["", "The last message of the agent before you:", last]
     try:
         status, stat = press.call(Path(run.worktree), ["git", "diff", "--stat", f"origin/{run.base}...HEAD"], TIMEOUT)
     except (subprocess.TimeoutExpired, OSError):
@@ -159,6 +163,16 @@ def _fresh_brief(project: Path, issue: dict, run: runs.Run, update: str = "") ->
         out += ["", update]
     out += ["", "Continue from there."]
     return "\n".join(out) + "\n"
+
+
+def _last_message(project: Path, bead: str) -> str:
+    """The last message a task's agent left, from the kept activity a restart keeps, else from an agent
+    this process still holds. "" when there is none."""
+    for entry in reversed(sent.tail(project, bead)):
+        text = entry.get("text")
+        if entry.get("kind") == "agent" and isinstance(text, str) and text:
+            return text
+    return acp.last_message(project, bead)
 
 
 # The tasks cancelled while their agent was still starting, whose agent ends once it has a session.
@@ -283,23 +297,33 @@ def background(begin: Callable[[], Any], then: Callable[[str | None], acp.Refusa
 @dataclass(frozen=True)
 class _Launch:
     """One agent start: the task and its run, the brief to start it with, whether a trust offer stands, and
-    the board's refresh once its status changes."""
+    the board's refresh once its status changes, plus what a recorded session makes no longer true."""
     project: Path
     bead: str
     run: runs.Run
     brief: str
     trust: bool
     changed: Callable[[Path], None]
+    on_bound: Callable[[], None] | None = None
 
 
 def _launch(launch: _Launch) -> Answer:
-    """Start the task's agent with `launch`'s brief in its worktree, and answer once it has a session or failed."""
+    """Start the task's agent with `launch`'s brief in its worktree, and answer once it has a session or failed.
+    `on_bound` runs in the same callback, so a start slow to answer clears what it must once it took, and
+    a start still in flight clears nothing."""
     run, bead = launch.run, launch.bead
     sent.keep(launch.project, bead, launch.brief)
     calls = _callbacks(launch.project, launch.changed)
+
+    def bound(session: str | None) -> acp.Refusal | None:
+        refused = _bound(launch.project, run, bead, session)
+        if session and refused is None and launch.on_bound:
+            launch.on_bound()
+        return refused
+
     got = background(
         lambda: acp.start(acp.AgentSpec(launch.project, bead, Path(run.worktree), run.harness, calls), launch.brief, launch.trust),
-        lambda session: _bound(launch.project, run, bead, session),
+        bound,
     )
     if got is None:
         return Answer(True, f"{run.harness} is starting on {bead} in {run.worktree}; the board shows Starting until it works.")
@@ -377,7 +401,7 @@ def continue_session(project: Path, issue: dict, run: runs.Run, text: str, chang
         calls = _callbacks(project, changed)
         got = background(
             lambda: acp.resume(acp.AgentSpec(project, bead, Path(run.worktree), run.harness, calls), run.session, text),
-            lambda session: _caught_up(project, bead, update, session, _bound(project, run, bead, session)),
+            lambda session: _continued(project, issue, run, update, session),
         )
         if got is None:
             return Answer(True, f"{restored}{run.harness} is taking up its conversation on {bead}.{unread}")
@@ -390,10 +414,27 @@ def continue_session(project: Path, issue: dict, run: runs.Run, text: str, chang
             return Answer(False, f"{restored}Nothing resumed: {got.said}. Its conversation is kept; {again} resumes it.{unread}")
         said = got.said
     # A run exists only from a start the user pressed, trust included, so the fresh agent is trusted too.
-    fresh = _launch(_Launch(project, bead, run, _fresh_brief(project, issue, run, update), True, changed))
+    fresh = _launch(_Launch(project, bead, run, _fresh_brief(project, issue, run, update), True, changed,
+                            on_bound=lambda: _clear_reattach(project, issue)))
     _caught_up(project, bead, update, fresh.done, None)
     lost = f"The conversation could not be continued ({said}), so a fresh agent was briefed from the task's notes and changes instead. "
     return Answer(fresh.done, restored + lost + fresh.said + unread)
+
+
+def _continued(project: Path, issue: dict, run: runs.Run, update: str, session: str | None) -> acp.Refusal | None:
+    """The session a resume answered: bound to the task, and only a recorded one clears the reattach
+    failure. It is the callback a slow resume finishes in, so nothing clears at the press's return."""
+    refused = _bound(project, run, issue["id"], session)
+    if session and refused is None:
+        _clear_reattach(project, issue)
+    return _caught_up(project, issue["id"], update, session, refused)
+
+
+def _clear_reattach(project: Path, issue: dict) -> None:
+    """A task continued again: the reason a handover could not continue it is no longer the board's,
+    so the Attention finding goes. A mark bd keeps is said, once."""
+    if runs.reattach_reason(issue) and (kept := runs.clear_ops(project, issue["id"], [runs.REATTACH_FAILED])):
+        print(f"av: {issue['id']}: its reattach failure was not removed ({kept.said}): Attention shows it still", flush=True)
 
 
 def _caught_up(project: Path, bead: str, update: str, back: object, refused: acp.Refusal | None) -> acp.Refusal | None:
@@ -441,7 +482,8 @@ def try_again(project: Path, issue: dict, data: dict, press: Press) -> Answer:
         restored = bring_back(project, run)
         if isinstance(restored, Answer):
             return restored
-        started = _launch(_Launch(project, press.bead, replace(run, harness=row.name), text or _brief(project, issue, run), True, press.changed))
+        started = _launch(_Launch(project, press.bead, replace(run, harness=row.name), text or _brief(project, issue, run), True,
+                                  press.changed, on_bound=lambda: _clear_reattach(project, issue)))
         return Answer(started.done, restored + started.said)
     text = text or RESUME_TEXT
     if acp.holds(run.session):

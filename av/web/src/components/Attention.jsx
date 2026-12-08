@@ -19,8 +19,12 @@ import "./Attention.css";
 
 // The word a fix button carries, by the verb the finding's command maps to — the same names the
 // board's own findings page gives them — and the word it carries while that press is out.
-const RUNS = { close: "Finish", reclaim: "Reclaim", release: "Release" };
-const BUSY = { close: "Finishing…", reclaim: "Reclaiming…", release: "Releasing…" };
+const RUNS = { close: "Finish", reclaim: "Reclaim", release: "Release", resume: "Resume" };
+const BUSY = { close: "Finishing…", reclaim: "Reclaiming…", release: "Releasing…", resume: "Resuming…" };
+
+// A finding whose bead has a fix even when the server gave no command: a failed reattach is
+// continued again from the task, which Resume does. The task's drawer holds the rest.
+const RULE_VERBS = { "reattach-failed": "resume" };
 
 // A folded row of up to this many findings starts open; more start closed when none of them has a
 // command to press (a fold with one starts open, its fixes at hand).
@@ -53,6 +57,15 @@ const byRule = (findings) => [
     .entries(),
 ];
 
+// A finding's fix verb: the server's, or the one a rule's task press gives when it has no command.
+const verbOf = (finding) => finding.verb || RULE_VERBS[finding.rule] || "";
+// The word a fix button carries, and what its tip says before a press.
+const fixWord = (verb, pending) => (pending ? BUSY[verb] ?? "Working…" : RUNS[verb] ?? verb);
+const fixTip = (finding, verb) => finding.command || (verb === "resume" ? "Continues the task again from its drawer." : "");
+
+// A finding with nothing to press is a decision; one with a command or a rule's verb has its fix.
+const needsDecision = (finding) => !finding.command && !verbOf(finding);
+
 /**
  * One finding's row: its task when it has one, what is wrong, and the press or copy that puts it
  * right. A press runs the finding's verb once while its post is out, and a refusal the server gave
@@ -61,8 +74,9 @@ const byRule = (findings) => [
 function Row({ state, repo, finding, task, short, openTask }) {
   const key = rowKey(repo, finding);
   const side = `${task?.short ?? repo.key}-${finding.rule}`;
-  const pending = (state.pending[key] ?? []).includes(finding.verb);
-  const said = state.refusals.find((each) => each.uid === key && each.verb === finding.verb)?.said;
+  const verb = verbOf(finding);
+  const pending = (state.pending[key] ?? []).includes(verb);
+  const said = state.refusals.find((each) => each.uid === key && each.verb === verb)?.said;
   return (
     <li className="attention-row" data-rule={finding.rule}>
       {task && (
@@ -80,22 +94,22 @@ function Row({ state, repo, finding, task, short, openTask }) {
       )}
       <What text={finding.what} />
       <span className="attention-side">
-        {finding.verb ? (
+        {verb ? (
           <Tip
-            tip={finding.command}
+            tip={fixTip(finding, verb)}
             popupClassName="tool-tip attention-tip"
             id={`attention-${side}-fix`}
             className="av-button attention-fix"
             // Busy, not disabled: the press is out, the button keeps its focus, and the word says
             // so where a spinner or a grey-out would not.
             aria-busy={pending || undefined}
-            onClick={() => runAction(fixTask(repo, finding), finding.verb, { inline: true, key })}
+            onClick={() => runAction(fixTask(repo, finding), verb, { inline: true, key })}
           >
-            {pending ? BUSY[finding.verb] ?? "Working…" : RUNS[finding.verb] ?? finding.verb}
+            {fixWord(verb, pending)}
           </Tip>
         ) : null}
         {finding.command ? <Copy id={`attention-${side}-copy`} command={finding.command} /> : null}
-        {!finding.command && <span className="attention-decision">Needs a decision.</span>}
+        {!finding.command && !verb && <span className="attention-decision">Needs a decision.</span>}
       </span>
       {said ? (
         <span className="attention-refusal" role="alert">
@@ -205,11 +219,11 @@ export function Attention({ state, dispatch }) {
                     byRule(repo.findings).map(([rule, findings]) => {
                       const rows = findings.map(row(repo));
                       if (findings.length < 2) return rows;
-                      const decides = findings.every((finding) => !finding.command);
+                      const decides = findings.every(needsDecision);
                       return (
                         <li key={rule} className="attention-fold">
-                          {/* Closed only when it is all decisions and many: a fold with a command
-                              to press starts open, so no Reclaim or Finish hides behind it. */}
+                          {/* Closed only when it is all decisions and many: a fold with a fix
+                              to press starts open, so no Reclaim, Finish or Resume hides behind it. */}
                           <details
                             className="attention-group"
                             data-rule={rule}

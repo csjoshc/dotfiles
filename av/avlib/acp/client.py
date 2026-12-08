@@ -134,6 +134,16 @@ class Agent:
         threading.Thread(target=self._read, daemon=True).start()
         threading.Thread(target=self._turns, daemon=True).start()
 
+    def opened(self, session: str) -> bool:
+        """Take the session a start or resume got, under the lock its start's watch reads. False when
+        that watch already gave the start up: its process is being killed, so the caller must not
+        answer a session of a dying agent."""
+        with self._lock:
+            if self.stopping:
+                return False
+            self.session = session
+            return True
+
     # The wire.
 
     def _put(self, message: dict[str, Any]) -> None:

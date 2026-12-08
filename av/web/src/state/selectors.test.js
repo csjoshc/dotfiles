@@ -266,6 +266,7 @@ describe("attention selectors", () => {
       findings: [
         { uid: "p1/a", rule: "stale-claim" },
         { uid: "p1/b", rule: "missing-ticket" },
+        { uid: "p1/d", rule: "reattach-failed" },
       ],
     };
     const r2 = {
@@ -275,13 +276,15 @@ describe("attention selectors", () => {
       findings: [{ uid: "p2/c", rule: "closed-pull" }],
     };
     expect(SWEEP_RULES["stale-claim"]).toBeTruthy();
+    expect(SWEEP_RULES["reattach-failed"]).toBeTruthy();
     expect(URGENT_RULES.has("stale-claim") && URGENT_RULES.has("closed-pull")).toBe(true);
+    expect(URGENT_RULES.has("reattach-failed")).toBe(true);
     expect(shownRepos(state([r1, r2])).map((r) => r.key)).toEqual(["p1", "p2"]);
     expect(shownRepos(state([r1, r2], "p1")).map((r) => r.key)).toEqual(["p1"]);
-    expect(attentionCount(state([r1, r2]))).toBe(4);
-    expect(urgentCount(state([r1, r2]))).toBe(3);
-    expect(attentionCount(state([r1, r2], "p1"))).toBe(2);
-    expect(urgentCount(state([r1, r2], "p1"))).toBe(1);
+    expect(attentionCount(state([r1, r2]))).toBe(5);
+    expect(urgentCount(state([r1, r2]))).toBe(4);
+    expect(attentionCount(state([r1, r2], "p1"))).toBe(3);
+    expect(urgentCount(state([r1, r2], "p1"))).toBe(2);
   });
 });
 

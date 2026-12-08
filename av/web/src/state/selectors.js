@@ -357,6 +357,7 @@ export function elementOf(state, tasks, task, now) {
 export const RULES = {
   "missing-ticket": "ticket names no file in the project",
   "stale-claim": "claimed, with no recent update",
+  "reattach-failed": "agent could not be reattached",
   merged: "pull request merged, task not closed",
   landed: "ticket landed, task not closed",
   "closed-pull": "pull request closed unmerged",
@@ -364,8 +365,9 @@ export const RULES = {
 };
 
 // The findings that need the owner now (sweep.py names the rules): a claim nobody works holds its
-// task, and a pull request closed unmerged leaves its task's work to a decision.
-export const NOW = new Set(["stale-claim", "closed-pull"]);
+// task, a pull request closed unmerged leaves its task's work to a decision, and an agent a handover
+// could not reattach waits for a Resume.
+export const NOW = new Set(["stale-claim", "closed-pull", "reattach-failed"]);
 
 /** The repos the repo filter leaves on the board, in the snapshot's order. */
 export const shownRepos = (state) =>

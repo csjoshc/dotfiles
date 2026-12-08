@@ -17,6 +17,8 @@ import shlex
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
+from avlib import runs
+
 # The statuses of a bead that is not finished: deferred is set aside, and bd brings it back with
 # `bd undefer` (or itself, once an --until snooze passes), so it is live, not done.
 LIVE = ("open", "in_progress", "deferred")
@@ -128,12 +130,24 @@ def _stale(i: dict, now: datetime) -> tuple[str, str, str] | None:
     return ("stale-claim", what, f"bd reclaim --id {i['id']}") if dead is not None and dead >= GRACE else None
 
 
+def _reattach(i: dict, data: dict) -> tuple[str, str, str] | None:
+    """(rule, what is wrong, no command) for a task whose reattach after a handover failed, else None.
+    The reason is what the leaving server kept, so it survives the restart that lost the agent; a
+    Resume or Try again continues the task and clears it."""
+    reason = " ".join(str((data["runs"].get(i["id"]) or {}).get(runs.REATTACH_FAILED) or "").split())
+    if not reason:
+        return None
+    # Only the sentence's own period is added: the reason is the agent's words, dots and all.
+    dot = "" if reason.endswith(".") else "."
+    return ("reattach-failed", f"Its agent could not be reattached: {reason}{dot}", "")
+
+
 def _bead(i: dict, data: dict, kids: list[str], live: set[str], now: datetime) -> list[tuple[str, str, str]]:
     """The (rule, what is wrong, command) findings of one live bead, in the order the board lists them."""
     done = _parent_done(i["id"], data, kids, live)
     # A parent with every child closed gets parent-done's one close instead.
     closing = _closing(i, data) or (None if done else _closed_pull(i["id"], data))
-    return [found for found in (closing, _stale(i, now), done, _missing_ticket(i, data)) if found]
+    return [found for found in (_reattach(i, data), closing, _stale(i, now), done, _missing_ticket(i, data)) if found]
 
 
 def _old_closed(data: dict, now: datetime) -> tuple[str, str] | None:
