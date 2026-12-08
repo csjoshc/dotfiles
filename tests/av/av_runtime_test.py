@@ -181,6 +181,61 @@ def test_linux_runtime_accepts_the_supported_distro_python(npm, uv, tmp_path, mo
         assert "DRIFT" not in capsys.readouterr().out
 
 
+# --- state a newer av wrote, read after a rollback ------------------------------------
+
+
+def test_additive_state_ignored_by_old_readers(tmp_path):
+    """A rollback (`dt up av-runtime` from an older checkout, BOM.md) reads today's defaults from state a
+    newer av wrote: bead keys it does not know are skipped, a kept file's new field is not required, and
+    nothing is revoked without a line in the denylist."""
+    from avlib import core, runs
+    from avlib.act import sent
+    from avlib.board.paths import task_kept
+
+    # A bead row as a newer av writes it: today's keys, and ones this reader has never heard of.
+    issue = {"id": "example-1", "metadata": {
+        "av_branch": "work", "av_worktree": "/w", "av_base": "main",
+        "av_behind": "42", "av_written_later": "x",
+    }}
+    run = runs.read(issue)
+    assert run is not None
+    assert (run.branch, run.worktree, run.base) == ("work", "/w", "main")
+    # A row that names no run's fields of its own reads them as the defaults the older av wrote.
+    assert (run.harness, run.session) == ("", "")
+    assert runs.marks(issue) == {runs.BEHIND: "42"}
+    # A row from before those keys, and one with none of them, read as before.
+    older = runs.read({"id": "example-2", "metadata": {"av_branch": "work"}})
+    assert older is not None and (older.branch, older.harness) == ("work", "")
+    assert runs.read({"id": "example-3", "metadata": {"av_written_later": "x"}}) is None
+    assert runs.marks({"id": "example-3"}) == {}
+
+    # The kept file's one schema: its text, failure and activity tail, read field by field.
+    project = tmp_path / "project"
+    new = task_kept(project, "example-1")
+    new.parent.mkdir(parents=True)
+    new.write_text(json.dumps({"text": "run the tests", "failed": "", "activity": [{"kind": "turn"}]}))
+    assert sent.last(project, "example-1") == "run the tests"
+    assert sent.cause(project, "example-1") == ""
+    assert sent.tail(project, "example-1") == [{"kind": "turn"}]
+
+    # A file from before the tail: its text and failure read as before, and the next write adds the
+    # tail beside them instead of replacing the file's shape.
+    old = task_kept(project, "example-2")
+    old.write_text(json.dumps({"text": "again", "failed": "the agent failed"}))
+    assert sent.last(project, "example-2") == "again"
+    assert sent.cause(project, "example-2") == "the agent failed"
+    sent.keep(project, "example-2", "third")
+    assert json.loads(old.read_text()) == {"text": "third", "failed": "the agent failed", "activity": []}
+
+    # The denylist is a file of its own: no file revokes nothing, and one line takes back one page.
+    assert core.revoked("page-a") is False
+    assert core.revoke("page-a") == "page-a"
+    assert core.revoked("page-a") is True
+    assert core.revoked("page-b") is False
+    assert core.verify(core.sign("page-b")) == "page-b"
+    assert core.verify(core.sign("page-a")) is None
+
+
 # --- the launchd job that owns the server on Mac -------------------------------------
 
 
