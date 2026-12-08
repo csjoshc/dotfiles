@@ -125,7 +125,7 @@ const NoMatch = ({ state, dispatch }) => {
       <button type="button" id="list-clear" onClick={() => clearFilters(state, dispatch)}>
         Clear
       </button>
-      {said.length > 1 && (
+      {(state.query || said.length > 1) && (
         <button type="button" id="list-widen" onClick={() => widen(state, dispatch)}>
           Widen
         </button>

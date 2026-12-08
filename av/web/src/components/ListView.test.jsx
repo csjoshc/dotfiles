@@ -37,10 +37,11 @@ describe("ListView", () => {
     expect(dispatch).toHaveBeenCalledWith(setQuery(""));
   });
 
-  it("offers Widen only past one constraint and drops the search first", async () => {
+  it("offers Widen past one constraint and drops the search first", async () => {
     let { container, dispatch, unmount } = draw([snapshot(board), setQuery("none")]);
-    // The search alone is one constraint: nothing narrower to drop.
-    expect(container.querySelector("#list-widen")).toBeNull();
+    // A search alone is a constraint too: Widen drops it, as the board's does.
+    await userEvent.setup().click(container.querySelector("#list-widen"));
+    expect(dispatch).toHaveBeenCalledWith(setQuery(""));
     unmount();
 
     ({ container, dispatch } = draw([snapshot(board), setFilter("state", "todo"), setQuery("none")]));
