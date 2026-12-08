@@ -58,6 +58,20 @@ def test_drop_session_clears_picks():
 
 
 
+def test_the_newest_claim_answers_a_bound_note():
+    registry.note_session(registry.SessionIdentity("s1", "devin", pid=os.getpid()))
+    registry.note_session(registry.SessionIdentity("s2", "claude"))
+
+    # One rule: whoever claims last answers, and the harness shown follows it.
+    assert registry.bind("/a.md", "s1") == "s1"
+    assert registry.bind("/a.md", "s2") == "s2"
+    assert registry.bound("/a.md") == "s2"
+    assert registry.harness_of("/a.md") == "claude"
+    # A claim of the session already bound changes nothing.
+    assert registry.bind("/a.md", "s2") == "s2"
+    assert registry.bound("/a.md") == "s2"
+
+
 def test_held_files_for_pane_siblings():
     registry.note_session(registry.SessionIdentity("s1", "claude", rex_block="b1"))
     registry.note_session(registry.SessionIdentity("s2", "claude", rex_block="b1"))

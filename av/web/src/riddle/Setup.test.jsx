@@ -88,6 +88,20 @@ describe("the setup bar", () => {
     expect(answers()).toBe("");
   });
 
+  it("shows bound session and harness", () => {
+    const { getByText } = renderView(Setup, { state: { ...setup(ALL), boundSession: "session-1", harness: "claude" } });
+
+    expect(getByText("Session session-1, answered by claude")).toBeVisible();
+    // The id is long and cut at the edge of its box: the whole of it is in the title.
+    expect(getByText("Session session-1, answered by claude")).toHaveAttribute("title", "session-1");
+  });
+
+  it("says nothing of a session when the note is bound to none", () => {
+    const { container } = renderView(Setup, { state: setup(ALL) });
+
+    expect(container.querySelector(".rd-setup-bound")).toBeNull();
+  });
+
   it("opens Export with two copies and two downloads, each download a link to the note's export", async () => {
     const { user, getByRole, queryByRole, findAllByRole } = renderView(Setup, { state: setup(ALL) });
     expect(queryByRole("menu")).toBeNull();
