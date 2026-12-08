@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { keep, kept } from "../../../../av/client/riddle/drafts.js";
+import { keep, kept, watch } from "../../../../av/client/riddle/drafts.js";
 
 function storageOf(held = {}) {
   return {
@@ -94,5 +94,71 @@ describe("what a page keeps", () => {
     }
     // What is under a name it knows is handed on as it is: the store takes only what is a draft or a target.
     assert.deepEqual(kept(storageOf({ k: '{"drafts": [1], "text": "t", "target": 7}' }), "k"), { drafts: [1], text: "t", target: 7 });
+  });
+});
+
+// Two tabs of one note: their own channels, and a window each that hears the storage event.
+function tab() {
+  const listeners = new Set();
+  return {
+    posts: [],
+    addEventListener: (_type, fn) => listeners.add(fn),
+    removeEventListener: (_type, fn) => listeners.delete(fn),
+    hear: (data) => { for (const fn of [...listeners]) fn({ data }); },
+  };
+}
+
+// Two tabs, each hearing what the other says: a channel does not carry its own posts.
+function tabs() {
+  const [a, b] = [tab(), tab()];
+  a.postMessage = (key) => { a.posts.push(key); b.hear(key); };
+  b.postMessage = (key) => { b.posts.push(key); a.hear(key); };
+  return [a, b];
+}
+
+function windowOf() {
+  const listeners = new Set();
+  return {
+    addEventListener: (_type, fn) => listeners.add(fn),
+    removeEventListener: (_type, fn) => listeners.delete(fn),
+    wrote: (key) => { for (const fn of [...listeners]) fn({ key }); },
+  };
+}
+
+describe("what two tabs of a note share", () => {
+  it("hands a draft kept in one tab to the other, and says nothing of its own write", () => {
+    const storage = storageOf();
+    const [a, b] = tabs();
+    const heard = [];
+    const stop = watch("k", () => heard.push(1), windowOf(), b);
+    keep(storage, "k", [DRAFT], "half a thought", PASSAGE, a);
+    assert.deepEqual(a.posts, ["k"]);
+    assert.equal(heard.length, 1); // the other tab's channel heard it
+    assert.deepEqual(kept(storage, "k"), { drafts: [DRAFT], text: "half a thought", target: PASSAGE });
+    stop();
+    keep(storage, "k", [], "", null, a);
+    assert.equal(heard.length, 1); // listening is over
+  });
+
+  it("hears the storage event for its own key, the cleared storage, and no other key", () => {
+    const [a] = tabs();
+    const heard = [];
+    const view = windowOf();
+    const stop = watch("k", () => heard.push(1), view, a);
+    view.wrote("k");
+    view.wrote(null);
+    view.wrote("another note");
+    assert.equal(heard.length, 2);
+    stop();
+    view.wrote("k");
+    assert.equal(heard.length, 2);
+  });
+
+  it("still says a write a storage refused, and watches where there is neither window nor channel", () => {
+    const [a] = tabs();
+    keep(refusing, "k", [DRAFT], "text", PASSAGE, a);
+    assert.deepEqual(a.posts, ["k"]);
+    assert.deepEqual(kept(refusing, "k"), NOTHING);
+    assert.equal(typeof watch("k", () => {}, undefined, null), "function");
   });
 });
