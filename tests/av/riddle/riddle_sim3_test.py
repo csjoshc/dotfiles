@@ -50,12 +50,13 @@ def test_riddle_speaks_first_and_the_thought_is_talked_through_resolved_and_reop
     assert world.stored()[0]["state"] == "resolved"
     assert world.statuses() == {reply["id"]: "done"}
 
-    # A later reply of the owner's opens the thought again. They resolve it while the reply waits, and
-    # riddle's answer opens it once more.
+    # A later reply of the owner's opens the thought again. They cannot resolve it while the reply
+    # waits: the press is refused, and riddle's answer opens it once more.
     later = owner.call("reply", "And unsorted?", 1)
     owner.turn(later)
     assert (world.stored()[0]["state"], owner.now()["thoughts"][0]["waiting"]) == ("open", True)
-    assert owner.press(1, "resolve")["thoughts"][0]["state"] == "resolved"
+    assert owner.press(1, "resolve") == refusal(
+        f"launch.md: thought 1 waits on {later['id']}: it cannot be resolved until the wait clears")
     agent.policy["reply"] = "text"
     world.sent()
     agent.works()
@@ -81,7 +82,7 @@ def test_a_sixth_thought_of_riddles_resolves_the_oldest_one_the_owner_never_answ
     assert sixth["thought"] == 7
     assert [one["state"] for one in world.stored()] == ["open", "resolved", "open", "open", "open", "open", "open"]
     assert world.stored()[1] == thought(2, BINARY.quote, "10", "resolved", said("riddle 2: on its own"))
-    assert world.heard() == [owner.now()]
+    assert world.heard() == [{**owner.now(), "resolved": [2]}]
     # The next one resolves the next oldest.
     assert agent.speaks(ARABIC.quote)["thought"] == 8
     assert [one["id"] for one in world.stored() if one["state"] == "resolved"] == [2, 3]
@@ -98,32 +99,39 @@ def test_a_sixth_thought_of_riddles_resolves_the_oldest_one_the_owner_never_answ
 
 
 @pytest.mark.parametrize(
-    ("presses", "state"),
+    ("presses", "guarded"),
     [
-        (("resolve",), "resolved"),
-        (("resolve", "reopen"), "open"),
-        (("dismiss",), "dismissed"),
-        (("dismiss", "restore"), "open"),
+        (("resolve",), ("resolve",)),
+        (("resolve", "reopen"), ("resolve",)),
+        (("dismiss",), ("dismiss",)),
+        (("dismiss", "restore"), ("dismiss",)),
     ],
     ids=["resolve", "resolve-reopen", "dismiss", "dismiss-restore"],
 )
-def test_an_answer_lands_on_its_thought_whatever_the_owner_pressed_meanwhile(presses, state, world):
+def test_an_answer_lands_on_its_thought_whatever_the_owner_pressed_meanwhile(presses, guarded, world):
     owner, agent = world.owner, world.agent
     first, second = owner.call("challenge", "Riddle this", P50), owner.call("ask", "On any list?", BINARY)
     owner.turn(first, second)
     agent.reads()
 
     for act in presses:
-        assert owner.press(1, act) == {"ok": True, **owner.now()}
+        answer = owner.press(1, act)
+        if act in guarded:
+            # The call still waits: closing the thought is refused, and the refusal names the request.
+            closed = "resolved" if act == "resolve" else "dismissed"
+            assert answer == refusal(
+                f"launch.md: thought 1 waits on {first['id']}: it cannot be {closed} until the wait clears")
+        else:
+            assert answer["ok"] is True
 
-    # A press changes the thought's state and nothing else: its call still waits, in the file and on the thread.
-    assert world.stored()[0] == called(1, P50, state, mine("Riddle this", first["id"], "challenge", waiting=True))
+    # A press changed nothing that waits: the call still waits, in the file and on the thread.
+    assert world.stored()[0] == called(1, P50, "open", mine("Riddle this", first["id"], "challenge", waiting=True))
     assert world.statuses() == {first["id"]: "waiting", second["id"]: "waiting"}
     world.sent()
 
     [late], [other] = agent.answers(first["id"]), agent.answers(second["id"])
 
-    # The answer is in the thought of its request, which is open again whatever it was. The other is as it was.
+    # The answer is in the thought of its request, which is open whatever the owner pressed. The other is as it was.
     assert (late["thought"], other["thought"]) == (1, 2)
     assert world.stored() == [
         called(1, P50, "open", mine("Riddle this", first["id"], "challenge"), said("riddle 1: challenge", first["id"])),

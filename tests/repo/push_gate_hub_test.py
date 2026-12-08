@@ -125,10 +125,18 @@ def test_a_new_dir_reader_past_a_cap_dir_entry_refuses_naming_the_delta():
     assert len(problems) == 1 and "cap entry" in problems[0] and "delta readers vs the base: b" in problems[0]
 
 
-def test_a_new_dir_reader_past_a_classified_dir_entry_refuses_without_an_update():
-    problems = push_gate.hub_problems({}, [], dirs=push_gate.DirBudget(
-        {"src/": ["a", "b", "c"]}, push_gate.dir_entries(DIR_CLASSIFIED), None))
-    assert len(problems) == 1 and "classified dir entry" in problems[0] and "count and reason together" in problems[0]
+def test_a_new_dir_reader_past_a_classified_dir_entry_passes_without_an_update():
+    # A classified count is derived at run time, so it is never a refusal: storing it would make
+    # every branch that adds a reader edit the same line.
+    assert push_gate.hub_problems({}, [], dirs=push_gate.DirBudget(
+        {"src/": ["a", "b", "c"]}, push_gate.dir_entries(DIR_CLASSIFIED), None)) == []
+
+
+def test_a_classified_entry_may_omit_its_count_and_a_cap_may_not():
+    bare = DIR_CLASSIFIED.replace("readers = 2\n", "")
+    assert push_gate.dir_entries(bare)[0]["path"] == "src/"
+    with pytest.raises(ValueError, match="cap entry .* needs its readers ceiling"):
+        push_gate.dir_entries(DIR_CAP.replace("readers = 2\n", ""))
 
 
 def test_a_dir_reader_at_an_updated_classified_dir_count_passes():
@@ -146,21 +154,36 @@ def test_a_dir_entry_for_no_listing_of_the_tree_refuses_naming_it():
 BRANCH = [("refs/heads/feature", "a" * 40)]
 
 
-def test_check_refuses_a_classified_dir_reader_past_its_entry_and_passes_an_updated_count(tmp_path):
-    # Pins only dirs_of threading through check/hub_refusals: the classified branch never
-    # reads base counts, so hub_base_of/dir_base_of are supplied here but unpinned by this leg
-    # (the cap leg below pins base threading).
+def test_check_passes_a_classified_dir_reader_past_its_entry(tmp_path):
+    # A classified count is derived, so neither the stored number nor its update is a refusal;
+    # this pins dirs_of threading through check/hub_refusals. hub_base_of/dir_base_of are
+    # supplied but unpinned here (the cap leg below pins base threading).
     def run(budget):
         return push_gate.check(BRANCH, tmp_path, {"a" * 40: "b" * 40}.__getitem__, lambda _: "", lambda _: {},
                                hubs_of=lambda _: {}, hub_budget_of=lambda _: budget,
                                hub_base_of=lambda _: {}, dirs_of=lambda _: {"src/": ["a", "b", "c"]},
                                dir_base_of=lambda _: {"src/": ["a", "b"]})
 
-    message = run(DIR_CLASSIFIED)
-    assert "src/" in message and "classified dir entry" in message and "count and reason together" in message
+    assert run(DIR_CLASSIFIED) == ""
     updated = DIR_CLASSIFIED.replace("readers = 2", "readers = 3").replace(
         "keep listings bounded", "listing recorded, growth noted")
     assert run(updated) == ""
+
+
+def test_a_classified_count_growth_is_noted_not_refused(tmp_path, capsys):
+    # The disposition is unchanged, so the push passes; the growth is printed so it is not
+    # silently accepted. A cap entry would refuse instead.
+    budget = CAP.replace('kind = "cap"', 'kind = "classified"')
+
+    def run(hubs, base):
+        return push_gate.check(BRANCH, tmp_path, {"a" * 40: "b" * 40}.__getitem__, lambda _: "", lambda _: {},
+                               hubs_of=lambda _: hubs, hub_budget_of=lambda _: budget,
+                               hub_base_of=lambda _: base)
+
+    assert run({"src/hub.py": ["a", "b", "c"]}, {"src/hub.py": ["a", "b"]}) == ""
+    assert "note: src/hub.py grew 2 -> 3 readers, classified (disposition unchanged)" in capsys.readouterr().err
+    assert run({"src/hub.py": ["a", "b"]}, {"src/hub.py": ["a", "b"]}) == ""
+    assert "note:" not in capsys.readouterr().err
 
 
 def test_check_names_cap_dir_delta_readers_vs_the_base(tmp_path):
@@ -197,6 +220,18 @@ def test_check_names_cap_dir_delta_readers_on_the_stale_branch(tmp_path):
     assert "delta readers vs the base: b, c" in message
 
 
+def test_hub_budget_at_keeps_a_classified_entry_that_has_no_count(tmp_path):
+    # The merged text is rebuilt from parsed entries: a classified entry without a count must
+    # survive it (the count is derived later), while a cap keeps its ceiling.
+    root = tmp_path / "repo"
+    rev = hub_repo(root, CAP + DIR_CLASSIFIED.replace("readers = 2\n", ""))
+    merged = push_gate.hub_budget_at(root, rev)
+    assert push_gate.hub_entries(merged)[0]["path"] == "src/hub.py"
+    assert "readers" not in push_gate.dir_entries(merged)[0]
+    assert push_gate.hub_problems({}, [], dirs=push_gate.DirBudget(
+        {"src/": ["a", "b"]}, push_gate.dir_entries(merged), None)) == []
+
+
 def test_a_dirs_section_survives_hub_budget_at_into_a_dir_budget(tmp_path):
     root = tmp_path / "repo"
     rev = hub_repo(root, CAP + DIR_CLASSIFIED)
@@ -206,4 +241,4 @@ def test_a_dirs_section_survives_hub_budget_at_into_a_dir_budget(tmp_path):
         ("src/", "classified", 2, "keep listings bounded")]
     assert push_gate.hub_entries(merged)[0]["path"] == "src/hub.py"
     problems = push_gate.hub_problems({}, [], dirs=push_gate.DirBudget({"src/": ["a", "b", "c"]}, listed, None))
-    assert len(problems) == 1 and "classified dir entry" in problems[0]
+    assert problems == []
