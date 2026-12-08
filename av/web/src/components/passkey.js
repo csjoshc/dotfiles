@@ -111,28 +111,32 @@ export function usePasskey(task) {
   return {
     phase,
     /**
-     * Open the window for `ticket`. While the dialog is still open `heard` is told what came of
-     * it, once: `{answer, lapsed}`, what the server said when the window answered or the challenge
-     * ran out, and whether the window had been closed with no answer by then (the challenge then
-     * ran out with no passkey given); or `{unasked}`, why the server could not be asked once the
-     * window had closed. False when the browser opened no window.
+     * Open the window for `ticket`, or show the one already open for it. While the dialog is still
+     * open `heard` is told what came of it, once: `{answer, lapsed}`, what the server said when the
+     * window answered or the challenge ran out, and whether the window had been closed with no
+     * answer by then (the challenge then ran out with no passkey given); or `{unasked}`, why the
+     * server could not be asked once the window had closed. "" when the window for `ticket` is open,
+     * else what kept it from opening: the browser's popup block, or another challenge's window still
+     * open, which one ceremony at a time is never started beside.
      */
     open(ticket, heard) {
       const waiting = held.current.ticket === ticket;
-      // A second press while the window is open shows it: one challenge has one window.
-      if (waiting && held.current.win && !held.current.win.closed) {
-        held.current.win.focus();
-        return true;
+      const open = held.current.win;
+      if (open && !open.closed) {
+        open.focus();
+        // The same challenge shows its window; another's is answered or closed before a new one.
+        if (waiting) Object.assign(held.current, { heard });
+        return waiting ? "" : "Another passkey window is still open: answer or close it first.";
       }
       const win = window.open(passkeyWindow(location.port, ticket), "av-passkey", "popup,width=440,height=320");
-      if (!win) return false;
+      if (!win) return "The browser opened no passkey window. Allow pop-ups for this page, then press again.";
       // The window needs no way back to the board, and gets none.
       win.opener = null;
       if (waiting) Object.assign(held.current, { win, heard });
       else held.current = { ticket, win, heard, out: false, failed: "" };
       move("window");
       if (!held.current.out) ask();
-      return true;
+      return "";
     },
   };
 }

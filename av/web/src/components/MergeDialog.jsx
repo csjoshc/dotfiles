@@ -33,6 +33,62 @@ export function mergedSummary(pull, said) {
 }
 
 const IN_WINDOW = "Use your passkey in the window that opened: nothing merges until you do.";
+// gh's word for a pull's mergeability, as the panel says it.
+const VERDICT = { MERGEABLE: "can merge", CONFLICTING: "cannot merge: it conflicts", UNKNOWN: "not known yet" };
+const verdict = (word) => VERDICT[word] || String(word || "unknown").toLowerCase().replaceAll("_", " ");
+const CHECK_WORD = { pass: "passed", fail: "failed", pending: "running" };
+
+// What the dialog says after reading the pull: why it may not merge, else how its passkey step goes.
+function reading(pull, step) {
+  if (pull.blocked) return refusal(pull.blocked);
+  if (!step || step.ready) return plain(step?.ready || "The server did not say how a merge is confirmed.");
+  if (!step.registered) return plain(`A merge needs your passkey, and ${ENROL_SAID}.`);
+  return plain("Nothing merges until you press Confirm merge and use your passkey.");
+}
+
+// The pull's own facts: what gh read, the mergeability verdict, the head, and each check.
+function PullFacts({ pull }) {
+  return (
+    <dl id={confirmId("merge", "pull")} className="confirm-facts">
+      <dt>Pull request</dt>
+      <dd>
+        {pull.repo} #{pull.number}
+      </dd>
+      <dt>Title</dt>
+      <dd>{pull.title}</dd>
+      <dt>Into</dt>
+      <dd>{pull.base}</dd>
+      <dt>State</dt>
+      <dd>{pull.state}</dd>
+      <dt>Mergeability</dt>
+      <dd id={confirmId("merge", "mergeable")}>{verdict(pull.mergeable)}</dd>
+      <dt>Head</dt>
+      <dd id={confirmId("merge", "head")} className="confirm-sha">
+        {pull.head || "unknown"}
+      </dd>
+      <dt>Checks</dt>
+      <dd id={confirmId("merge", "checks")}>
+        {pull.checks?.length ? (
+          <ul className="confirm-checks">
+            {pull.checks.map(({ name, state }) => (
+              <li key={name} data-state={state}>
+                {name}: {CHECK_WORD[state]}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          "None"
+        )}
+      </dd>
+    </dl>
+  );
+}
+
+// The dialog's own state, each decided here rather than in the component that draws it.
+const mergeOff = (step, blocked) => !step || Boolean(step.ready) || Boolean(blocked);
+const registersFor = (off, step) => !off && !step.registered;
+const pressable = (phase, held, blocked) => phase === "ready" && !held && !blocked;
+const worthRetrying = (phase, blocked) => phase === "failed" || Boolean(blocked);
 
 export function Merge({ task, dispatch }) {
   const [read, setRead] = useState(null); // the pull request and its passkey step, as /pull answered
@@ -62,12 +118,8 @@ export function Merge({ task, dispatch }) {
       setPhase("failed");
       return;
     }
-    const step = pull.passkey;
     setRead(pull);
-    if (after) setSaid(after);
-    else if (!step || step.ready) setSaid(plain(step?.ready || "The server did not say how a merge is confirmed."));
-    else if (!step.registered) setSaid(plain(`A merge needs your passkey, and ${ENROL_SAID}.`));
-    else setSaid(plain("Nothing merges until you press Confirm merge and use your passkey."));
+    setSaid(after || reading(pull.pull, pull.passkey));
     guard.arm();
     setPhase("ready");
   };
@@ -76,8 +128,11 @@ export function Merge({ task, dispatch }) {
   }, []);
 
   const step = read?.passkey;
-  const off = !step || Boolean(step.ready);
-  const registers = !off && !step.registered;
+  // Why the pull may not merge, as the server read it before any passkey was asked: a failing check,
+  // a conflict, a draft. Empty when preflight passed.
+  const blocked = read?.pull.blocked || "";
+  const off = mergeOff(step, blocked);
+  const registers = registersFor(off, step);
   const label = registers ? "Register a passkey" : "Confirm merge";
   const nothing = registers ? "nothing was registered" : "nothing was merged";
   // The window may be opened again at once: only a first press waits for the dialog to be read.
@@ -110,13 +165,10 @@ export function Merge({ task, dispatch }) {
     return merge();
   };
   const confirm = () => {
-    if (phase !== "ready" || held) return;
-    const opened = registers ? passkey.open(step.register, registered) : passkey.open(step.ticket, given);
-    setSaid(
-      opened
-        ? plain(registers ? "Register your passkey in the window that opened." : IN_WINDOW)
-        : refusal(`The browser opened no passkey window. Allow pop-ups for this page, then press ${label} again.`),
-    );
+    // Preflight first: Touch ID is never spent on a pull that may not merge.
+    if (!pressable(phase, held, blocked)) return;
+    const why = registers ? passkey.open(step.register, registered) : passkey.open(step.ticket, given);
+    setSaid(why ? refusal(why) : plain(registers ? "Register your passkey in the window that opened." : IN_WINDOW));
   };
   const unanswered = passkey.phase === "unanswered" && phase === "ready";
   const busy = { again: "Reading the pull request…", posting: "Merging…" };
@@ -128,7 +180,7 @@ export function Merge({ task, dispatch }) {
       dispatch={dispatch}
       safe="Close"
       said={unanswered ? plain(`No passkey was given: ${nothing}. Press ${label} to open the window again.`) : said}
-      retry={phase === "failed" ? () => load() : null}
+      retry={worthRetrying(phase, blocked) ? () => load() : null}
       effects={read && tip ? confirmId("merge", "note") : ""}
       confirm={
         ["ready", "again", "posting"].includes(phase) && {
@@ -144,18 +196,7 @@ export function Merge({ task, dispatch }) {
     >
       {read && (
         <>
-          <dl id={confirmId("merge", "pull")} className="confirm-facts">
-            <dt>Pull request</dt>
-            <dd>
-              {read.pull.repo} #{read.pull.number}
-            </dd>
-            <dt>Title</dt>
-            <dd>{read.pull.title}</dd>
-            <dt>Into</dt>
-            <dd>{read.pull.base}</dd>
-            <dt>State</dt>
-            <dd>{read.pull.state}</dd>
-          </dl>
+          <PullFacts pull={read.pull} />
           {tip && (
             <p id={confirmId("merge", "note")} className="confirm-note">
               {tip}
