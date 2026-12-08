@@ -387,8 +387,8 @@ DRIVER = """
 import { pickKey } from %s;
 globalThis.Element = class {};  // pickKey asks whether a key's target is one
 const [code, cases] = JSON.parse(process.argv[2]);
-const names = ["es", "document", "location", "pickKey", "entriesEl", "reqs", "shown", "statuses", "statusEl",
-  "addEntry", "answered", "refreshTags", "mark", "hide", "hovered", "frame", "redraw", "Node", "reportError"];
+const names = ["es", "document", "location", "pickKey", "entriesEl", "reqs", "shown", "statusEl",
+  "addEntry", "answered", "mark", "hide", "hovered", "frame", "redraw", "Node", "reportError", "tags", "thread"];
 const run = ({ riddle, does }) => {
   const stream = {}, got = { thread: [], doc: [], reloads: 0, pressed: [] };
   const text = { innerHTML: "as it was", dataset: {}, contains: () => false };
@@ -403,9 +403,11 @@ const run = ({ riddle, does }) => {
   const stood = {
     es: { addEventListener: (name, listener) => { stream[name] = listener; } },
     document, location: { reload: () => { got.reloads += 1; } }, pickKey,
-    entriesEl: {}, reqs: new Map(), shown: 0, statuses: {}, statusEl: { classList: { toggle() {} } },
-    addEntry() {}, answered() {}, refreshTags() {}, mark() {}, hide() {}, hovered: null, frame: null,
+    entriesEl: {}, reqs: new Map(), shown: 0, statusEl: { classList: { toggle() {} } },
+    addEntry() {}, answered() {}, mark() {}, hide() {}, hovered: null, frame: null,
     redraw(doc, html) { doc.innerHTML = html; }, Node: class {}, reportError() {},
+    // The panel's tags and thread: how a thread event is drawn, not what it hands on.
+    tags: { update() {}, draw() {}, clear() {} }, thread: { state() {} },
   };
   new Function(...names, code)(...names.map((name) => stood[name]));
   for (const [what, value] of does) {
@@ -446,8 +448,9 @@ def shell(tmp_path):
 
 @needs_node
 def test_the_shell_hands_the_thread_event_on(shell):
-    first = {"entries": [], "requests": {}, "agentConnected": False, "agentPulls": False, "replay": True}
-    later = {"entries": [], "requests": {}, "agentConnected": True, "agentPulls": True}
+    first = {"entries": [], "requests": {}, "agentConnected": False, "agentPulls": False,
+             "harnessPulls": False, "replay": True}
+    later = {"entries": [], "requests": {}, "agentConnected": True, "agentPulls": True, "harnessPulls": True}
     on_riddle, on_plain = shell([THREAD], [{"riddle": riddle, "does": [["thread", first], ["thread", later]]} for riddle in (True, False)])
     # Each snapshot as it came, on any page: what listens decides what it is to it.
     assert on_riddle["thread"] == on_plain["thread"] == [first, later]

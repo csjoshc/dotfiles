@@ -69,6 +69,14 @@ repos:
         entry: python -B lib/tools/coupling.py --staged
         language: python
         pass_filenames: false
+      - id: contention
+        name: contention (no new shared interface or loosened cap without a split plan)
+        # Judges the committed hub budget against HEAD: a new file or listing entry needs a
+        # stated split plan, a cap's ceiling may only fall. Deterministic, no access times.
+        entry: python -B lib/tools/contention.py --staged
+        language: python
+        files: hub-budget\.toml$
+        pass_filenames: false
       - id: import-closure
         name: import closure (no test tree reaches more of the package than at HEAD)
         # Each test tree's import closure into the package, by AST: a tree may not grow it in this
