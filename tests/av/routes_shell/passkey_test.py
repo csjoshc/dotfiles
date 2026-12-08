@@ -77,3 +77,44 @@ def test_a_passkey_is_registered_from_the_window_for_the_panels_challenge(server
     doc = tmp_path / "plan.md"
     doc.write_text("# Plan\n")
     assert page("POST", f"/p/{open_page(doc)}/register", {"ticket": ticket})[0] == 400
+
+
+def _merge_window_html(tmp_path, monkeypatch) -> str:
+    """The passkey window for a merge, served as routes/shell.py serves it."""
+    Gh(monkeypatch)
+    signed, repo = _hub_and_repo(tmp_path)
+    step = json.loads(page("POST", f"/p/{signed}/pull", {"repo": repo, "bead": "p-1"}, own_host(signed))[2])["passkey"]
+    status, _, body = window("GET", step["ticket"])
+    assert status == 200
+    return body.decode()
+
+
+def _script(html: str) -> str:
+    """The window's inline module script."""
+    return html.split('<script type="module">', 1)[1].split("</script>", 1)[0]
+
+
+def test_missing_getpublickey_human_sentence(servers, tmp_path, monkeypatch):
+    """A browser without the WebAuthn API is told the Chrome floor in words before any ceremony:
+    the guard reads getPublicKey(), and the ceremony runs only when the API is there."""
+    script = _script(_merge_window_html(tmp_path, monkeypatch))
+    usable = script.split("const usable =", 1)[1].split(";", 1)[0]
+    assert "PublicKeyCredential" in usable and "getPublicKey" in usable
+    # Nothing is asked where it cannot be answered: the button is off, the sentence says why, and
+    # the dialog is told rather than left waiting the challenge out.
+    assert "if (usable) run();" in script and "else {" in script
+    assert 'answer({ error: "this browser cannot use a passkey here" })' in script
+    assert "This browser cannot use a passkey here, so none was asked for." in script
+    assert "needs Chrome" in script
+
+
+def test_chrome_requirement_labelled_up_front(servers, tmp_path, monkeypatch):
+    """The Merge window labels the Chrome floor above its button, before the ceremony starts, and
+    keeps the label alone in a browser that can use a passkey."""
+    html = _merge_window_html(tmp_path, monkeypatch)
+    # The label is put after the status line, which stands above the button: it reads first.
+    assert html.index('id="said"') < html.index('id="go"')
+    script = _script(html)
+    assert 'label.textContent = usable ? floor :' in script
+    assert script.index("said.after(label)") < script.index("if (usable) run()")
+

@@ -8,6 +8,18 @@ PASSKEY_JS = """
 const { purpose, options } = JSON.parse(document.body.dataset.avPasskey);
 const said = document.querySelector("#said");
 const go = document.querySelector("#go");
+// The board's passkey windows are Chrome-only (BOM.md): Chromium has WebAuthn and the attestation
+// getPublicKey() a registration reads. Say the floor up front, and where the API is missing say
+// why nothing is asked rather than open a prompt that cannot answer.
+const floor = purpose === "merge" ? "Merging from the board needs Chrome." : "Registering a passkey from the board needs Chrome.";
+// Only a registration reads attestation: a merge with a registered passkey just asserts.
+const attesting = purpose === "register";
+const usable = Boolean(window.PublicKeyCredential && navigator.credentials?.get
+  && (!attesting || window.AuthenticatorAttestationResponse?.prototype?.getPublicKey));
+const label = document.createElement("p");
+label.id = "floor";
+label.textContent = usable ? floor : `${floor} This browser cannot use a passkey here, so none was asked for.`;
+said.after(label);
 const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
 const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 const ids = (list) => list.map((c) => ({ ...c, id: unb64(c.id) }));
@@ -53,5 +65,10 @@ const run = async () => {
   }
 };
 go.addEventListener("click", run);
-run();
+if (usable) run();
+else {
+  go.disabled = true;
+  // Tell the dialog why, or it waits the challenge out and reports nothing was given.
+  answer({ error: "this browser cannot use a passkey here" }).catch(() => {});
+}
 """
