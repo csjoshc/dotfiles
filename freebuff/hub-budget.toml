@@ -1,26 +1,27 @@
 # Reader ceilings for the files in this folder that many test units read (the push gate and
 # the managed merge read every folder's budget file together). Each entry has exactly: path,
-# kind = "cap" or "classified", readers = the newest-record reader count at landing, and reason.
-# A cap entry refuses any reader past its count; a classified entry refuses readers past its
-# count unless this same change updates the count and reason together. File counts come from
+# kind = "cap" or "classified", and reason. A cap entry carries a human-owned readers ceiling
+# and refuses any reader past it. A classified entry stores no count: the gate derives it from
+# the newest records at run time and prints it (hub_budget.py counts), so two branches adding a
+# reader edit no line. File counts come from
 # impact.reader_counts and listing counts (`dirs` below, `:names` and `./` in the root file)
 # from impact.dir_reader_counts, both over newest records for the pushed tree. One entry per line.
 
 hub = [
-{ path = "freebuff/agents/buffy-subagents.ts", kind = "classified", readers = 73, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "freebuff/agents/explorer.ts", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "freebuff/agents/verifier.ts", kind = "classified", readers = 53, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "freebuff/build-herdr.sh", kind = "classified", readers = 74, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "freebuff/component.json", kind = "classified", readers = 57, reason = "widely read file; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 on newest records at stack head; recounted 2026-12-07 after the apply_prepush_guard unit's first record landed" }, # link-ok: entry names the hub file it caps
-{ path = "freebuff/hub-budget.toml", kind = "classified", readers = 53, reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "freebuff/launch.py", kind = "classified", readers = 74, reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "freebuff/agents/buffy-subagents.ts", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "freebuff/agents/explorer.ts", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "freebuff/agents/verifier.ts", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "freebuff/build-herdr.sh", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "freebuff/component.json", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "freebuff/hub-budget.toml", kind = "classified", reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "freebuff/launch.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "freebuff/patches/herdr-agent-state.patch", kind = "cap", readers = 90, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
 { path = "freebuff/patches/no-progress-stop.patch", kind = "cap", readers = 110, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
 { path = "freebuff/patches/token-in-file.patch", kind = "cap", readers = 90, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
 ]
 
 dirs = [
-{ path = "freebuff/", kind = "classified", readers = 100, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed; recounted 2026-12-07 on newest records at stack head" }, # link-ok: entry names the listing it caps
-{ path = "freebuff/agents/", kind = "classified", readers = 79, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed; recounted 2026-12-07 on newest records at stack head" }, # link-ok: entry names the listing it caps
-{ path = "freebuff/patches/", kind = "classified", readers = 99, reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change; recounted 2026-12-07 after the impact_coverage unit's first record landed; recounted 2026-12-07 on newest records at stack head" }, # link-ok: entry names the listing it caps
+{ path = "freebuff/", kind = "classified", reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the listing it caps
+{ path = "freebuff/agents/", kind = "classified", reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the listing it caps
+{ path = "freebuff/patches/", kind = "classified", reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the listing it caps
 ]

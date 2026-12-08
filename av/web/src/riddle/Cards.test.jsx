@@ -115,6 +115,26 @@ describe("a card", () => {
     expect(states(card)).toEqual(["Waiting for riddle"]);
   });
 
+  it("waiting card names agent elapsed and unblock action", () => {
+    // The call was written at 08:59 and the card is drawn at 09:04: five minutes of waiting.
+    vi.useFakeTimers({ now: Date.parse("2026-01-05T09:04:00Z") });
+    const { getByRole } = draw([thought({ messages: [mine({ waiting: true })] })], { harness: "claude", boundSession: "session-1", agentConnected: true });
+
+    const wait = getByRole("article", { name: ABOUT }).querySelector(".rd-wait");
+    // Inline text, not a title: the agent, how long, and what unblocks it.
+    expect(wait.textContent).toBe("Waiting 5m: claude answers at its next turn.");
+    expect(wait).not.toHaveAttribute("title");
+  });
+
+  it("waiting card with no agent says how one comes to answer", () => {
+    vi.useFakeTimers({ now: Date.parse("2026-01-05T09:04:00Z") });
+    const { getByRole } = draw([thought({ messages: [mine({ waiting: true })] })], { agentConnected: false });
+
+    expect(getByRole("article", { name: ABOUT }).querySelector(".rd-wait").textContent).toBe(
+      "Waiting 5m: no agent has this note open. Ask an agent to riddle this note, or run av doc on it in a session.",
+    );
+  });
+
   it("says its words are no longer in the note, and offers no passage to show", () => {
     const { getByRole } = draw([thought({ here: false })]);
 
