@@ -284,8 +284,8 @@ def test_a_session_new_to_the_note_finds_the_call_that_still_waits_and_answers_i
 def test_a_session_that_pulls_is_handed_the_turn_at_its_next_hook(worlds):
     world = worlds(bound=False)
     owner, agent = world.owner, world.agent
-    # Devin takes its requests at the boundaries of its turns: av posts it nothing.
-    deliver.show(world.subject, registry.SessionIdentity("a devin session", "devin", pid=os.getpid()))
+    # Freebuff takes its requests at the boundaries of its turns: av posts it nothing.
+    deliver.show(world.subject, registry.SessionIdentity("a freebuff session", "freebuff", pid=os.getpid()))
     world.sent()
     asked = owner.call("challenge", "Riddle this", P50)
 
@@ -294,13 +294,13 @@ def test_a_session_that_pulls_is_handed_the_turn_at_its_next_hook(worlds):
     assert filed["agentConnected"] is True and world.statuses() == {asked["id"]: "held"}
     assert [(data["agentConnected"], data["agentPulls"]) for name, data in world.sent() if name == "thread"] == [(True, True)]
     # Its hook is handed the turn, which reads as a posted delivery does, and counts as delivered from then on.
-    world.deliveries += deliver.handle_hook("UserPromptSubmit", registry.SessionIdentity("a devin session", "devin", pid=os.getpid()))
+    world.deliveries += deliver.handle_hook("UserPromptSubmit", registry.SessionIdentity("a freebuff session", "freebuff", pid=os.getpid()))
     assert [call.id for call in agent.reads()] == [asked["id"]] and world.statuses() == {asked["id"]: "waiting"}
     agent.works()
-    assert world.stored()[0]["messages"][1] == said("riddle 1: challenge", asked["id"]) | {"agent": "devin"}
+    assert world.stored()[0]["messages"][1] == said("riddle 1: challenge", asked["id"]) | {"agent": "freebuff"}
     assert world.statuses() == {asked["id"]: "done"}
     # The hook after that has nothing more to hand over.
-    assert deliver.handle_hook("Stop", registry.SessionIdentity("a devin session", "devin", pid=os.getpid())) == []
+    assert deliver.handle_hook("Stop", registry.SessionIdentity("a freebuff session", "freebuff", pid=os.getpid())) == []
 
 
 

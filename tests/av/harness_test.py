@@ -37,7 +37,6 @@ def codex_and_opencode(monkeypatch, answer: bool) -> None:
 ROWS: dict[str, tuple[dict[str, Any], str]] = {
     "claude": ({"harness": "claude"}, "claude"),
     "codex": ({"harness": "codex", "config_dir": "/codex-home"}, "codex"),
-    "devin": ({"harness": "devin", "pid": os.getpid()}, ""),
     "freebuff": ({"harness": "freebuff", "pid": os.getpid()}, ""),
     "omp": ({"harness": "omp", "pid": os.getpid(), "socket": "/tmp/omp.sock"}, "claude"),
     "opencode": ({"harness": "opencode"}, "opencode"),
@@ -119,7 +118,7 @@ def test_freebuff_names_its_process_and_others_keep_the_id_they_report():
     assert harness.session_id("freebuff", 777, None) == "freebuff-777"
     assert harness.session_id("freebuff", None, None) is None  # no process, no session to name
     assert harness.session_id("freebuff", 777, "given") == "given"  # a runtime that does export one
-    for name in ("claude", "codex", "devin", "omp", "opencode"):
+    for name in ("claude", "codex", "omp", "opencode"):
         assert harness.session_id(name, 777, None) is None
         assert harness.session_id(name, 777, "reported") == "reported"
 
@@ -132,8 +131,25 @@ def test_harness_rejects_a_name_it_does_not_run():
 
 
 @pytest.mark.slow
-def test_only_devin_and_freebuff_take_requests_at_their_own_turn_boundaries():
-    assert harness.PULL == ("devin", "freebuff")
+def test_removed_rows_take_no_new_starts():
+    """A removed harness is refused by name, so neither Start nor New task resolves it to a live row,
+    and no server agent starts. `av tb` names its harness from the same set, so it names no removed row."""
+    from avlib.act import lifecycle
+
+    for name in ("g-claude", "g-omp", "g-opencode", "devin"):
+        assert name not in harness.NAMES
+        with pytest.raises(ValueError):
+            harness.check(name)
+        assert name not in acp.HARNESSES
+        row, why = lifecycle.harness_row(name)
+        assert row is None and name in why and "one of" in why
+        # The refusal lists only the rows that are left.
+        assert "codex" in why and "opencode" in why and "freebuff-terminal" in why
+
+
+@pytest.mark.slow
+def test_only_freebuff_takes_requests_at_its_own_turn_boundary():
+    assert harness.PULL == ("freebuff",)
 
 
 @pytest.fixture()
@@ -171,7 +187,7 @@ def test_freebuff_binds_its_page_before_any_hook_has_run(tmp_path, sent, monkeyp
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("name", ["devin", "freebuff"])
+@pytest.mark.parametrize("name", ["freebuff"])
 def test_a_pull_harness_holds_its_requests_for_its_own_hook_to_take(name, bound, sent, monkeypatch):
     subject, rid = bound(name)
     assert deliver.try_flush(subject) is True
@@ -194,7 +210,7 @@ def test_a_post_harness_is_delivered_at_once(name, bound, sent, monkeypatch):
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("name", ["devin", "freebuff"])
+@pytest.mark.parametrize("name", ["freebuff"])
 def test_a_pull_harness_av_holds_over_acp_is_posted_like_any_other(name, bound, sent, monkeypatch):
     monkeypatch.setattr(acp, "holds", lambda sid: True)
     monkeypatch.setattr(acp, "send", lambda sid, text: None)

@@ -19,7 +19,7 @@ def test_a_resume_that_times_out_is_not_gone(monkeypatch, task):
     monkeypatch.setattr(acp, "_spawn", fake.spawn)
     monkeypatch.setattr(acp, "SETUP_WAIT", 0.5)
 
-    said = acp.resume(acp.AgentSpec(task["project"], task["bead"], task["worktree"], "devin"), "sess-1")
+    said = acp.resume(acp.AgentSpec(task["project"], task["bead"], task["worktree"], "opencode"), "sess-1")
 
     # A transient refusal: the conversation may still be there, so nothing about it is gone.
     assert isinstance(said, acp.Refusal) and said.gone is False and "had no answer" in said.said
@@ -34,7 +34,7 @@ def test_a_resume_of_an_unknown_session_is_gone(monkeypatch, task):
     fake = FakeAgent(answers={"session/resume": gone})
     monkeypatch.setattr(acp, "_spawn", fake.spawn)
 
-    said = acp.resume(acp.AgentSpec(task["project"], task["bead"], task["worktree"], "devin"), "sess-1")
+    said = acp.resume(acp.AgentSpec(task["project"], task["bead"], task["worktree"], "opencode"), "sess-1")
 
     assert isinstance(said, acp.Refusal) and said.gone is True and "Session not found" in said.said
     assert fake.process.ended.is_set() and "session/prompt" not in fake.methods()
@@ -45,14 +45,14 @@ def test_a_harness_that_cannot_continue_is_gone(monkeypatch, task):
     fake = FakeAgent(resume=False, load=False)
     monkeypatch.setattr(acp, "_spawn", fake.spawn)
 
-    said = acp.resume(acp.AgentSpec(task["project"], task["bead"], task["worktree"], "devin"), "sess-1", "carry on")
+    said = acp.resume(acp.AgentSpec(task["project"], task["bead"], task["worktree"], "opencode"), "sess-1", "carry on")
 
     assert isinstance(said, acp.Refusal) and said.gone is True and "cannot continue a conversation" in said.said
     assert fake.methods() == ["initialize"] and fake.process.ended.is_set() and status(task) is None
 
 
 
-@pytest.mark.parametrize(("harness", "gone"), [("codex", True), ("devin", False)])
+@pytest.mark.parametrize(("harness", "gone"), [("codex", True), ("opencode", False)])
 def test_an_adapter_s_own_answer_for_an_unknown_session(monkeypatch, task, harness, gone):
     """codex-acp 2.6.0 answers a resume of a session it has no rollout for with -32603 whose data
     names the thread, not ACP's -32002; an internal error of another harness is not gone."""

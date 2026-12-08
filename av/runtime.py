@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""av's own runtime, outside the repo: the two ACP adapters av runs for Codex and Claude Code, installed
-under ~/.local/share/av/acp at the versions av/acp/package.json pins, every package below them pinned
+"""av's own runtime, outside the repo: the ACP adapter av runs for Codex, installed under
+~/.local/share/av/acp at the version av/acp/package.json pins, every package below it pinned
 by av/acp/package-lock.json; the av server's interpreter, a uv venv at ~/.local/share/av/venv on
 the tooling Python (lib/python_runtime.py) holding the repo's `av` dependency group at its lock's pins;
 and the board client: the packages av/web/package.json pins, installed the same way under

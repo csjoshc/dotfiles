@@ -7,6 +7,9 @@ from typing import Any
 from avlib import acp
 
 SOON = 5.0
+# A row with no mode, model or trust: the fake agent speaks the protocol, so these tests are about the
+# client, not a real harness's own settings. The task fixture registers it.
+PLAIN = "plain"
 
 
 def until(what: str, held: Callable[[], object], within: float = SOON) -> None:
@@ -18,7 +21,7 @@ def until(what: str, held: Callable[[], object], within: float = SOON) -> None:
     raise AssertionError(f"not within {within:g} s: {what}")
 
 
-def start(task: dict[str, Any], brief: str = "Fix the bug.", harness: str = "devin", trust: bool = False,
+def start(task: dict[str, Any], brief: str = "Fix the bug.", harness: str = PLAIN, trust: bool = False,
           on_change: Callable[[str], None] | None = None, on_alive: Callable[[str], None] | None = None) -> str | acp.Refusal:
     spec = acp.AgentSpec(task["project"], task["bead"], task["worktree"], harness, acp.Callbacks(on_change, on_alive))
     return acp.start(spec, brief, trust)

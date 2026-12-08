@@ -2,8 +2,8 @@
 
 claude and omp sessions hold an inbox socket, opencode's service takes prompts over HTTP
 and codex's CLI files them in a thread's queue; a post starts a turn when the session is idle.
-devin and freebuff have no inbox: devin's hooks, and the step handler of freebuff's root template,
-take held requests at turn boundaries instead (PULL).
+freebuff has no inbox: the step handler of its root template takes held requests at turn
+boundaries instead (PULL).
 A session this server holds over ACP (a task the board started, the acp package) takes a post as a prompt
 through the ACP client instead, whatever its harness.
 """
@@ -14,8 +14,8 @@ from typing import Any
 
 from avlib import acp, claude, codex, core, opencode
 
-NAMES = ("claude", "codex", "devin", "freebuff", "omp", "opencode")
-PULL = ("devin", "freebuff")
+NAMES = ("claude", "codex", "freebuff", "omp", "opencode")
+PULL = ("freebuff",)
 
 
 def check(name: Any) -> str:
@@ -43,7 +43,7 @@ def reachable(session_id: str, row: dict[str, Any]) -> bool:
         return opencode.alive()
     if name == "codex":
         return codex.alive()
-    # devin, freebuff and omp: the process their hook, template or extension reported
+    # freebuff and omp: the process their template or extension reported
     return bool(row.get("pid")) and core.pid_alive(row["pid"])
 
 

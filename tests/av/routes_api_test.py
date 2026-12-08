@@ -50,7 +50,7 @@ def test_task_statuses_need_the_api_token(servers, tmp_path, monkeypatch):
         return r.status, r.read().decode()
 
     try:
-        acp.start(acp.AgentSpec(tmp_path, "p-1", tmp_path, "devin"), "WAIT here")
+        acp.start(acp.AgentSpec(tmp_path, "p-1", tmp_path, "opencode"), "WAIT here")
         for token in (None, "wrong"):
             status, body = get(token)
             assert status == 401 and "sess-secret" not in body and "p-1" not in body
@@ -222,12 +222,12 @@ def test_hook_registers_and_flushes(servers, tmp_path, monkeypatch):
 
 
 def test_pull_harness_takes_held_requests_from_its_hook_once(servers, tmp_path):
-    """Devin has no inbox: a request stays held until one of its hooks fetches it."""
+    """Freebuff has no inbox: a request stays held until one of its hooks fetches it."""
     subject = tmp_path / "doc.md"
     subject.write_text("x")
-    hook = {"harness": "devin", "session_id": "dv", "rex_block": "b1", "pid": os.getpid()}
+    hook = {"harness": "freebuff", "session_id": "dv", "rex_block": "b1", "pid": os.getpid()}
     call(servers, "/api/hook", {"event": "SessionStart", **hook})
-    # Devin exports no session id to its tool spawns, so its `av doc` binds through the pane.
+    # Freebuff exports no session id to its tool spawns, so its `av doc` binds through the pane.
     _, shown = call(servers, "/api/show", {"path": str(subject), "rex_block": "b1"})
     assert json.loads(shown)["agent"] == "dv"
     _, filed = call(servers, "/api/request", {"path": str(subject), "kind": "chat", "text": "tighten the intro"})
@@ -283,19 +283,19 @@ def test_pane_with_one_reachable_session_needs_no_agent(servers, tmp_path):
     """A session that died without SessionEnd leaves its row; it must not make the pane ambiguous."""
     subject = tmp_path / "doc.md"
     subject.write_text("x")
-    registry.note_session(registry.SessionIdentity("gone", "devin", rex_block="b1", pid=4194303))
-    registry.note_session(registry.SessionIdentity("here", "devin", rex_block="b1", pid=os.getpid()))
+    registry.note_session(registry.SessionIdentity("gone", "freebuff", rex_block="b1", pid=4194303))
+    registry.note_session(registry.SessionIdentity("here", "freebuff", rex_block="b1", pid=os.getpid()))
     _, shown = call(servers, "/api/show", {"path": str(subject), "rex_block": "b1"})
     assert json.loads(shown)["agent"] == "here"
 
 
 def test_spawn_binds_to_the_session_of_its_harness_process(servers, tmp_path):
-    """Devin and omp export no session id; the process above the spawn is the one its hook reported."""
+    """Freebuff and omp export no session id; the process above the spawn is the one its hook reported."""
     subject = tmp_path / "doc.md"
     subject.write_text("x")
-    registry.note_session(registry.SessionIdentity("other", "devin", rex_block="b1", pid=os.getppid()))
-    registry.note_session(registry.SessionIdentity("mine", "devin", rex_block="b1", pid=os.getpid()))
-    body = {"path": str(subject), "harness": "devin", "pid": os.getpid(), "rex_block": "b1"}
+    registry.note_session(registry.SessionIdentity("other", "freebuff", rex_block="b1", pid=os.getppid()))
+    registry.note_session(registry.SessionIdentity("mine", "freebuff", rex_block="b1", pid=os.getpid()))
+    body = {"path": str(subject), "harness": "freebuff", "pid": os.getpid(), "rex_block": "b1"}
     _, shown = call(servers, "/api/show", body)
     assert json.loads(shown)["agent"] == "mine"
 
@@ -365,7 +365,7 @@ def test_what_av_does_not_know_of_its_session_is_sent_as_null_and_taken(servers,
     subject.write_text("x")
     # A hook of a harness that reports no session id, outside Rex (cmd_hook in av.py).
     unknown = {"session_id": None, "cwd": None, "pid": None, "rex_block": None, "socket": None, "config_dir": None}
-    assert call(servers, "/api/hook", {"event": "Stop", "harness": "devin", **unknown})[0] == 200
+    assert call(servers, "/api/hook", {"event": "Stop", "harness": "freebuff", **unknown})[0] == 200
     # A hook of omp's extension, which knows all of it.
     known = {"session_id": "o1", "cwd": str(tmp_path), "pid": os.getpid(), "rex_block": "b1", "socket": "/tmp/o1.sock"}
     assert call(servers, "/api/hook", {"event": "SessionStart", "harness": "omp", **known})[0] == 200

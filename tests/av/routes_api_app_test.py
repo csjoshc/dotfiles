@@ -155,9 +155,9 @@ def test_a_request_on_an_app_thread_reaches_the_session_under_the_page_header(se
 
 
 def test_a_held_app_request_is_handed_over_at_the_next_hook(servers, tmp_path):
-    hook = {"harness": "devin", "session_id": "dv", "rex_block": "b1", "pid": os.getpid()}
+    hook = {"harness": "freebuff", "session_id": "dv", "rex_block": "b1", "pid": os.getpid()}
     call(servers, "/api/hook", {"event": "SessionStart", **hook})
-    # Devin exports no session id to its tool spawns, so its `av page` binds through the pane.
+    # Freebuff exports no session id to its tool spawns, so its `av page` binds through the pane.
     opened = open_app(servers, tmp_path, rex_block="b1")
     assert opened["agent"] == "dv"
     filed = file_in_shell(opened["id"], "tighten the intro")
