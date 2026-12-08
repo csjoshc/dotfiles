@@ -60,7 +60,7 @@ def opened(show, page, tmp_path):
 @pytest.fixture()
 def report_page(show, page, tmp_path):
     """An open HTML page with a month on each of two rows, in comment mode: the file it was opened from."""
-    # Its own directory: the watcher follows everything beside the page, and tmp_path holds the server's state.
+    # Its own directory: tmp_path holds the server's state, and the page is watched by its own file.
     site = tmp_path / "site"
     site.mkdir()
     (site / "report.html").write_text(html_page(line(0, "Sales by month"), line(MARCH, "March"), line(APRIL, "April")))

@@ -59,30 +59,59 @@ from avlib.act import refresher
 from avlib.routes import api, board_stream, common, doc_edit, frame, shell
 from avlib.routes.common import VERSION
 
-# --- watchers: doc mtime -> re-render; page dir mtime -> reload; a board's snapshot.txt -> events ---
-
-_WATCHED: dict[str, float] = {}
-# Each registered repo's snapshot.txt mtime as the watch last saw it: a watcher process or a press
-# writes it, and its move is the board page's cue to collect that repo (board_stream.watched).
-_SNAPSHOTS: dict[Path, float] = {}
-
-
-def _dir_mtime(path: Path) -> float:
-    total = path.stat().st_mtime
-    for child in path.iterdir():
-        if child.name.startswith("."):
-            continue
-        if child.is_file():
-            total += child.stat().st_mtime
-        elif not child.is_symlink():  # a linked directory can lead back here, and the walk would not end
-            total += _dir_mtime(child)
-    return total
-
-
 # Stale state is reaped after this: a page of a removed file can never render again, and
 # a session gone this long is not coming back for its held requests.
 STALE_SECONDS = 30 * 86400
 SWEEP_EVERY = 3600
+
+# Each registered repo's snapshot.txt mtime as the watch last saw it: a watcher process or a press
+# writes it, and its move is the board page's cue to collect that repo (board_stream.watched).
+_SNAPSHOTS: dict[Path, float] = {}
+# What the watch keeps of each page: the files it shows and a change not yet sent.
+_WATCHED: dict[str, render.Watch] = {}
+
+
+def _watch_pages() -> None:
+    """One watch round over every page's files, each page told of its own."""
+    for page_id, row in registry.load_pages().items():
+        _logged(f"page {page_id}", _watch_page, page_id, row)
+
+
+def _watch_page(page_id: str, row: str) -> None:
+    """One watch round over a page: a moved doc mtime re-renders it; any other page's moved file or
+    declared asset is sent as one reload once its files are still a round -- but never the board
+    page, whose changes arrive as events; every other page, a repo's own board included, still
+    reloads until the retirement tickets."""
+    subject = subjects.read(row)
+    if isinstance(subject, subjects.App):
+        return  # no file to watch: an app's reloads are its own
+    path = Path(subject.path)
+    if not path.exists():
+        return
+    kept = _WATCHED.setdefault(page_id, render.Watch())
+    try:
+        if render.kind_of(path) == "doc":
+            _watch_doc(page_id, path, kept)
+            return
+        if render.due(kept, render.showing(path)) and not board.is_hub(path):
+            deliver.publish(core.sign(page_id), "reload", {})
+    except OSError:
+        pass
+
+
+def _watch_doc(page_id: str, path: Path, kept: render.Watch) -> None:
+    """A doc's page re-renders as soon as its file moves: there is no burst to wait out, and the
+    render is what the reader is looking at. A render that fails puts the old time back, so the next
+    round tries again (a cmark timeout passes); a first sight only records the time."""
+    seen = kept.files.get(path)
+    if not render.moved(kept, {path: path.stat().st_mtime}):
+        return
+    try:
+        doc_edit.publish(page_id, path)
+    except Exception:
+        if seen is not None:
+            kept.files[path] = seen
+        raise
 
 
 def watch_loop() -> None:
@@ -108,50 +137,9 @@ def _logged[**P](what: str, round_: Callable[P, object], *args: P.args, **kwargs
     except Exception as e:  # whatever it is, the next round tries again
         print(f"av: the watch round of {what} failed: {e!r}", flush=True)
 
-
-def _watch_pages() -> None:
-    """One watch round over every page's file. A directory many pages share (the registry can hold a
-    page's file under several rows) is walked once a round, and each of its pages is told."""
-    walked: dict[Path, float] = {}
-    for page_id, row in registry.load_pages().items():
-        _logged(f"page {page_id}", _watch_page, page_id, row, walked)
-
-
-def _watch_page(page_id: str, row: str, walked: dict[Path, float]) -> None:
-    """One watch round over a page's file: a moved doc mtime re-renders the page, any other moved
-    directory reloads it — but never the board page, whose changes arrive as events; every other
-    page, a repo's own board included, still reloads until the retirement tickets. `walked` holds
-    the directories this round walked already."""
-    subject = subjects.read(row)
-    if isinstance(subject, subjects.App):
-        return  # no file to watch: an app's reloads are its own
-    path = Path(subject.path)
-    if not path.exists():
-        return
-    try:
-        if render.kind_of(path) == "doc":
-            seen = _WATCHED.get(page_id)
-            if _moved(_WATCHED, page_id, path.stat().st_mtime):
-                try:
-                    doc_edit.publish(page_id, path)
-                except Exception:
-                    # Put the old time back so the next round tries again (a cmark timeout passes);
-                    # popping it would not, as _moved takes a first sight for no change.
-                    if seen is not None:
-                        _WATCHED[page_id] = seen
-                    raise
-            return
-        if path.parent not in walked:
-            walked[path.parent] = _dir_mtime(path.parent)
-        if _moved(_WATCHED, page_id, walked[path.parent]) and not board.is_hub(path):
-            deliver.publish(core.sign(page_id), "reload", {})
-    except OSError:
-        pass
-
-
 def _moved[K](seen: dict[K, float], key: K, mtime: float) -> bool:
     """Whether `key`'s watched mtime moved since the watch last recorded it in `seen`: the first
-    sight only records it — a page still being learned is no change to tell of."""
+    sight only records it -- a page still being learned is no change to tell of."""
     if seen.get(key) is None:
         seen[key] = mtime
         return False

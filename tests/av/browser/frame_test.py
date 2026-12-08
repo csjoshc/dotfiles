@@ -449,6 +449,39 @@ def test_a_change_beside_the_page_reloads_the_frame_and_not_the_shell(page, repo
     assert page.evaluate("window.openedBeforeTheChange === true"), "the shell is the document it was"
 
 
+def test_shell_remembers_frame_route(show, page, tmp_path):
+    # browser reason: a link inside the frame moves it on another origin, where only the route the
+    # bridge reports tells the shell where it went
+    site = tmp_path / "site"
+    site.mkdir()
+    report = site / "report.html"
+    report.write_text(html_page(line(0, "Summary"), f'<a {placed(1)} href="figures.html">Figures</a>'))
+    (site / "figures.html").write_text(html_page(line(0, "Figures by region")))
+    page.goto(show(report))
+    assert wait_for(lambda: passage_on(page, 0), "the page to report a selection") == "Summary"
+    [framed] = [frame for frame in page.frames if frame != page.main_frame]
+    # The frame goes to another file of the page's directory, as a link in it does.
+    framed.goto(urllib.parse.urljoin(framed.url, "figures.html"))
+    # A selection reports the route the frame is on, and the shell keeps it for the next reload.
+    assert wait_for(lambda: passage_on(page, 0), "the second file to report a selection") == "Figures by region"
+    framed.evaluate("window.marked = true")
+
+    def reloaded() -> bool:
+        try:
+            return framed.evaluate("window.marked === undefined")
+        except Exception:
+            return False  # between two documents
+
+    # The watcher reloads the page as its file changes: the frame comes back where it was, not at home.
+    for _ in range(8):
+        report.write_text(report.read_text() + "<!-- -->")
+        if wait_for(reloaded, "the frame to reload", seconds=3, fail=False):
+            break
+    else:
+        raise AssertionError("the frame never reloaded")
+    assert framed.url.endswith("/figures.html")
+
+
 def test_a_frame_that_never_reports_ready_says_comments_are_unavailable(show, page, tmp_path):
     # browser reason: a frame holding a non-HTML file, and one whose bridge request is aborted, paint no comments
     site = tmp_path / "site"

@@ -7,7 +7,7 @@
 
 import {
   bridgeMessage, cutPassage, drawMarks, highlightMessage, initMessage, keepsRoute, linesOf, modeMessage, onMoved,
-  pickKey, pickTarget, quoteRequest, readElement, requestFor, shownText, themeMessage,
+  pickKey, pickTarget, quoteRequest, readElement, requestFor, routedAddress, servedHere, shownText, themeMessage,
 } from "./capture.js";
 import { mountHelp } from "./shell/help.js";
 import { mountTextSize } from "./shell/text_size.js";
@@ -331,15 +331,6 @@ const frame = document.querySelector(".av-frame");
 const frameOrigin = frame && new URL(frame.dataset.src).origin;
 const tellFrame = ({ message, origin }) => frame.contentWindow.postMessage(message, origin);
 
-// Whether `url` is a page route this very server answers: a shell on its port, under 127.0.0.1 or a
-// page's own hostname. Only such an address is followed from what a page said.
-const servedHere = (url) => {
-  const target = typeof url === "string" && URL.canParse(url) ? new URL(url) : null;
-  return Boolean(target && target.protocol === "http:" && target.port === location.port
-    && (target.hostname === "127.0.0.1" || target.hostname.endsWith(".localhost"))
-    && target.pathname.startsWith("/p/"));
-};
-
 // The theme toggle: light or dark, whatever the system says. The choice is one for every page: the
 // server holds it and serves each shell with it on the root, where the palette's variables read it,
 // and a press posts it there. Each page has an origin of its own, so no store of the browser would
@@ -601,7 +592,9 @@ if (doc) {
 }
 
 if (frame) {
-  const address = frame.dataset.src;
+  // The address the frame loads: the one it opened at, then the route it last reported, so a watcher
+  // reload comes back where the frame was and not at the page it opened at.
+  let address = frame.dataset.src;
   // Whether the frame holds an app: the server says so on the frame. A comment on an app keeps the
   // route it was made on, which tells the app's screens apart. One on an HTML file carries none,
   // unless a link took the frame to another file than the one it opened at.
@@ -622,6 +615,7 @@ if (frame) {
     if (event.source !== frame.contentWindow || event.origin !== frameOrigin) return;
     const message = bridgeMessage(event.data, caps);
     if (!message) return;
+    if (message.route) address = routedAddress(message.route, address, frameOrigin);
     if (message.type === "ready") {
       if (waiting) { clearTimeout(waiting); waiting = 0; } else unmatched = true;
       unavailable.hidden = true;

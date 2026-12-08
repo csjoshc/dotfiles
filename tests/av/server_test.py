@@ -30,39 +30,182 @@ import make_fixtures
 pytestmark = pytest.mark.pure
 
 
-def test_a_page_directory_that_links_back_to_itself_is_still_watched(tmp_path):
-    (tmp_path / "assets").mkdir()
-    (tmp_path / "assets" / "loop").symlink_to(tmp_path, target_is_directory=True)
-    before = server._dir_mtime(tmp_path)
-    os.utime(tmp_path / "assets", (1, 1))
-    assert server._dir_mtime(tmp_path) != before
-
-
-def test_pages_of_one_directory_walk_it_once_a_round_and_each_reloads(tmp_path, monkeypatch):
-    site = tmp_path / "site"
-    site.mkdir()
-    page = site / "index.html"
-    page.write_text("<p>one</p>")
+def _told(monkeypatch, *page_ids: str) -> dict[str, queue.Queue]:
+    """One queue per page, standing in for the shell that listens to it: what the watch publishes."""
     told: dict[str, queue.Queue] = {}
-    for page_id in ("a", "b", "c"):
-        registry.save_page(page_id, str(page))
+    for page_id in page_ids:
         told[page_id] = queue.Queue()
         monkeypatch.setitem(deliver.SUBSCRIBERS, core.sign(page_id), [told[page_id]])
-    walks: list[Path] = []
-    walk = server._dir_mtime
+    return told
 
-    def counted(path: Path) -> float:
-        walks.append(path)
-        return walk(path)
 
-    monkeypatch.setattr(server, "_dir_mtime", counted)
-    server._watch_pages()  # the first sight only records each page
-    (site / "style.css").write_text("p {}")
-    os.utime(site, (1, 1))
+def _reloads(waiting: queue.Queue) -> list[str]:
+    """The events waiting in `waiting`, drained: each is (event, payload)."""
+    got = []
+    while not waiting.empty():
+        got.append(waiting.get_nowait()[0])
+    return got
+
+
+def test_per_file_watch_debounces(tmp_path, monkeypatch):
+    """Two pages, each its own file: a change to one reloads only it, and a burst on it is one reload."""
+    one, two = tmp_path / "one.html", tmp_path / "two.html"
+    one.write_text("<p>one</p>")
+    two.write_text("<p>two</p>")
+    registry.save_page("a", str(one))
+    registry.save_page("b", str(two))
+    told = _told(monkeypatch, "a", "b")
+    server._watch_pages()  # the first sight only records each file
+    assert _reloads(told["a"]) == _reloads(told["b"]) == []
+
+    os.utime(one, (10, 10))
     server._watch_pages()
-    assert walks == [site, site]
-    assert {page_id: q.get_nowait()[0] for page_id, q in told.items()} == dict.fromkeys(told, "reload")
+    assert _reloads(told["a"]) == []  # still settling: no reload yet
+    server._watch_pages()
+    assert _reloads(told["a"]) == ["reload"]
+    assert _reloads(told["b"]) == []
 
+    for when in (20, 21, 22):  # a burst, one round each
+        os.utime(one, (when, when))
+        server._watch_pages()
+        assert _reloads(told["a"]) == []
+    server._watch_pages()
+    assert _reloads(told["a"]) == ["reload"]
+    assert _reloads(told["b"]) == []
+
+
+def test_build_dir_excluded_from_watch(tmp_path, monkeypatch):
+    """A build directory's churn is no change to the page that shows it, even the script it names
+    there; the page's own file still reloads it."""
+    site = tmp_path / "site"
+    (site / "build").mkdir(parents=True)
+    page = site / "index.html"
+    page.write_text('<script src="build/app.js"></script>')
+    built = site / "build" / "app.js"
+    built.write_text("one")
+    registry.save_page("built", str(page))
+    told = _told(monkeypatch, "built")
+    server._watch_pages()
+
+    for change in range(4):
+        built.write_text(f"change {change}")
+        os.utime(built, (change + 1, change + 1))
+        server._watch_pages()
+        server._watch_pages()
+        assert _reloads(told["built"]) == []
+
+    os.utime(page, (50, 50))
+    server._watch_pages()
+    server._watch_pages()
+    assert _reloads(told["built"]) == ["reload"]
+
+
+def test_a_page_watches_the_files_it_declares_and_no_other(tmp_path, monkeypatch):
+    """A file the page loads is watched, with the page; one beside it that it does not load is not."""
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "style.css").write_text("p {}")
+    (site / "unread.txt").write_text("not loaded")
+    page = site / "report.html"
+    page.write_text('<link rel="stylesheet" href="style.css">')
+    registry.save_page("styled", str(page))
+    told = _told(monkeypatch, "styled")
+    server._watch_pages()
+
+    os.utime(site / "unread.txt", (10, 10))
+    server._watch_pages()
+    server._watch_pages()
+    assert _reloads(told["styled"]) == []
+
+    os.utime(site / "style.css", (20, 20))
+    server._watch_pages()
+    server._watch_pages()
+    assert _reloads(told["styled"]) == ["reload"]
+
+
+def test_a_diff_pages_asset_copy_is_watched_and_its_going_is_a_reload(tmp_path, monkeypatch):
+    """The binary a diff page copies beside itself is part of what it shows: its change reloads the
+    page, and so does its removal."""
+    page = tmp_path / "diff-main.html"
+    page.write_text("<p>a diff</p>")
+    asset = tmp_path / "diff-main-asset-0.png"
+    asset.write_bytes(b"one")
+    registry.save_page("diff", str(page))
+    told = _told(monkeypatch, "diff")
+    server._watch_pages()
+
+    (tmp_path / "another-page.html").write_text("<p>another</p>")
+    server._watch_pages()
+    server._watch_pages()
+    assert _reloads(told["diff"]) == []  # a file beside it, not one it shows
+
+    os.utime(asset, (10, 10))
+    server._watch_pages()
+    server._watch_pages()
+    assert _reloads(told["diff"]) == ["reload"]
+
+    asset.unlink()
+    server._watch_pages()
+    server._watch_pages()
+    assert _reloads(told["diff"]) == ["reload"]
+
+
+def test_pages_sharing_one_file_each_reload_it(tmp_path, monkeypatch):
+    """Attribution is by file: pages bound to the same file reload together when it changes."""
+    page = tmp_path / "shared.html"
+    page.write_text("<p>shared</p>")
+    registry.save_page("a", str(page))
+    registry.save_page("b", str(page))
+    told = _told(monkeypatch, "a", "b")
+    server._watch_pages()
+    os.utime(page, (10, 10))
+    server._watch_pages()
+    server._watch_pages()
+    assert _reloads(told["a"]) == _reloads(told["b"]) == ["reload"]
+
+
+def test_a_page_inside_a_build_directory_is_still_watched(tmp_path, monkeypatch):
+    """The exclusion is for build directories below a page, not above it: a page the build wrote
+    is watched by its own file."""
+    page = tmp_path / "dist" / "index.html"
+    page.parent.mkdir()
+    page.write_text("<p>built page</p>")
+    registry.save_page("in-build", str(page))
+    told = _told(monkeypatch, "in-build")
+    server._watch_pages()
+    os.utime(page, (10, 10))
+    server._watch_pages()
+    server._watch_pages()
+    assert _reloads(told["in-build"]) == ["reload"]
+
+
+def test_a_declared_asset_is_watched_by_its_path_whatever_it_names(tmp_path, monkeypatch):
+    """A page names an asset with a query or a fragment; the file is the path, watched once."""
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "style.css").write_text("p {}")
+    page = site / "report.html"
+    page.write_text('<link rel="stylesheet" href="style.css?v=2#top">')
+    registry.save_page("query", str(page))
+    told = _told(monkeypatch, "query")
+    server._watch_pages()
+    os.utime(site / "style.css", (10, 10))
+    server._watch_pages()
+    server._watch_pages()
+    assert _reloads(told["query"]) == ["reload"]
+
+
+def test_a_doc_rerenders_at_once_and_is_not_debounced(tmp_path, monkeypatch):
+    """A doc's change is a re-render, not a reload of a frame: it is sent in the round it is seen."""
+    doc = tmp_path / "note.md"
+    doc.write_text("# Note\n")
+    registry.save_page("doc", str(doc))
+    rendered = []
+    monkeypatch.setattr(server.doc_edit, "publish", lambda page_id, path: rendered.append(page_id))
+    server._watch_pages()
+    os.utime(doc, (10, 10))
+    server._watch_pages()
+    assert rendered == ["doc"]
 
 
 def test_a_page_that_takes_no_event_is_dropped_and_keeps_no_more_of_them():

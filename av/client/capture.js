@@ -368,6 +368,22 @@ export function pickKey(event) {
 // file the page was opened for, as the frame's address spells it; an app has none.
 export const keepsRoute = (route, app, opened) => app || (route ?? opened).split(/[?#]/)[0] !== opened;
 
+// Where a frame's reported route leads back to: the route on the frame's own origin, or the address
+// it had. The route is page data, so only one on the frame's origin says where the frame may go.
+export const routedAddress = (route, address, origin) => {
+  const where = new URL(route, address);
+  return where.origin === origin ? where.href : address;
+};
+
+// Whether `url` is a page route this very server answers: a shell on its port, under 127.0.0.1 or a
+// page's own hostname. Only such an address is followed from what a page said.
+export const servedHere = (url) => {
+  const target = typeof url === "string" && URL.canParse(url) ? new URL(url) : null;
+  return Boolean(target && target.protocol === "http:" && target.port === location.port
+    && (target.hostname === "127.0.0.1" || target.hostname.endsWith(".localhost"))
+    && target.pathname.startsWith("/p/"));
+};
+
 // The request a checked `selected` or `picked` message is about: its kind, and its arguments under
 // the names the kinds registry gives them. A value the page did not have is no argument, so an
 // element no selector finds alone is filed without one, and a message with no route makes a request
