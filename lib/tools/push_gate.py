@@ -60,7 +60,7 @@ ALLOWLIST = "lib/tools/known-failures.toml"
 # subdirectory, each naming only its own folder's files and listings, except tests/, which
 # also carries the av/ and harness/ entries and listings (see hub_budget_at).
 HUB_BUDGET = "hub-budget.toml"
-HUB_KEYS = {"path", "kind", "readers", "reason"}
+HUB_KEYS = {"path", "kind", "readers", "reason", "plan"}
 HUB_KINDS = ("cap", "classified")
 # The stored count of a classified entry, which sync drops: two branches adding a reader
 # would otherwise edit this one token and conflict.
@@ -165,6 +165,8 @@ def checked_hub_entry(entry: dict[str, Any], dirs: bool = False) -> None:
         raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} readers is a positive count: {entry}")
     if not isinstance(entry["reason"], str) or not entry["reason"].strip():
         raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} needs a non-empty reason: {entry}")
+    if "plan" in entry and (not isinstance(entry["plan"], str) or not entry["plan"].strip()):
+        raise ValueError(f"{HUB_BUDGET}: hub entry {named!r} plan is a non-empty split plan: {entry}")
 
 
 def _hub_lists(text: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
