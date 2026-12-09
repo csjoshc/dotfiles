@@ -1,5 +1,5 @@
 """A first visit in a real Chrome driven by agent-browser: the assembled board as a newcomer meets
-it — an empty board through quick-add, the hover Start and the drawer's activity to a first task
+it: an empty board through its Add task button and the New task dialog, the hover Start and the drawer's activity to a first task
 at work; the two dead ends a newcomer can hit, no agent installed and no passkey registered; what
 a first visit shows by default and that loading the page asks the browser for nothing; and the
 one-repo board that needs no choice.
@@ -54,6 +54,18 @@ def _activity_feed():
 def _titled(title: str) -> dict | None:
     """The view of the task `title` names, or None while the board holds no such task."""
     return next((view for view in _tasks() if view["title"] == title), None)
+
+
+def _add_task(page, title: str) -> None:
+    """Create `title` through the loose Add task button's dialog, and close on the landed word."""
+    wait_for(lambda: _in_page(page, "col-todo-add"), "the Add task button")
+    page("click", "#col-todo-add")
+    wait_for(lambda: _in_page(page, "new-task-title"), "the dialog's title")
+    page("fill", "#new-task-title", title)
+    page("click", "#new-task-create")
+    wait_for(lambda: _in_page(page, "new-task-landed"), "the landed word")
+    page("click", "#new-task-done")
+    wait_for(lambda: not _in_page(page, "new-task-dialog"), "the dialog to close")
 
 
 def _column(view: dict) -> str:
@@ -187,11 +199,10 @@ def test_a_first_task_goes_from_nothing_to_working(board_at, subtests):
             " [el.dataset.col, el.querySelector('.col-count').textContent])",
         )
         assert heads == [[key, "0"] for key in COLUMNS], heads
-        assert page("is", "visible", "#col-todo-quickadd-input")["visible"]
+        assert page("is", "visible", "#col-todo-add")["visible"]
 
     with subtests.test("the first task appears"):
-        page("fill", "#col-todo-quickadd-input", "Write the launch notes")
-        page("press", "Enter")
+        _add_task(page, "Write the launch notes")
         view = wait_for(lambda: _titled("Write the launch notes"), "the task on the board")
         shown(page, "card-" + view["short"], "the card")
         assert view["column"] == "todo"
@@ -269,8 +280,7 @@ def test_a_first_task_summary_says_there_is_no_description(board_at):
     task with no description is asked for here, where the mark can name the board's gap."""
     page, _ = board_at(first_visit=True, repos=1, tasks=0)
     wait_for(lambda: _in_page(page, "lane-none-col-todo"), "the board to load")
-    page("fill", "#col-todo-quickadd-input", "Write the launch notes")
-    page("press", "Enter")
+    _add_task(page, "Write the launch notes")
     view = wait_for(lambda: _titled("Write the launch notes"), "the task on the board")
     wait_for(lambda: _in_page(page, f"card-{view['short']}"), "the card")
     page("hover", f"#card-{view['short']}")
@@ -288,9 +298,8 @@ def test_no_agent_installed_says_why_start_is_off(board_at, seeded):
     page, _ = board_at()
 
     # A task is still created with no agent installed.
-    wait_for(lambda: _in_page(page, "col-todo-quickadd-input"), "the board to load")
-    page("fill", "#col-todo-quickadd-input", "Tidy the labels")
-    page("press", "Enter")
+    wait_for(lambda: _in_page(page, "col-todo-add"), "the board to load")
+    _add_task(page, "Tidy the labels")
     view = wait_for(lambda: _titled("Tidy the labels"), "the task on the board")
     wait_for(lambda: _in_page(page, f"card-{view['short']}"), "the card")
     bead = view["id"]
@@ -396,9 +405,9 @@ def test_one_repo_needs_no_choice(board_at, seeded):
     [repo] = seed.repos
     page, _ = board_at(repos=1, tasks=1)
     wait_for(lambda: _in_page(page, "app-header"), "the board")
-    wait_for(lambda: _in_page(page, "col-todo-quickadd-input"), "quick-add")
+    wait_for(lambda: _in_page(page, "col-todo-add"), "the Add task button")
 
-    assert _attr(page, "col-todo-quickadd-input", "aria-label") == f"Add a task to {repo.name}"
+    assert "Add task" in _text(page, "col-todo-add")
 
     # The dialog's repo reads the one repo, and the select lists only it.
     wait_for(lambda: _js(page, "window.__board.getState().repos.length > 0"), "the board's repos")

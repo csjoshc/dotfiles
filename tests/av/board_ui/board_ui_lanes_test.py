@@ -95,9 +95,9 @@ def test_a_lane_head_opens_the_epics_drawer(board_at):
     assert _state(page, "state.drawer?.uid") == entry["uids"][0]
 
 
-def test_by_epic_keeps_the_columns_and_the_quick_add(board_at):
-    """By epic, a board with no epic keeps its columns under the one row of heads, and no "No epic"
-    heading names what no task has."""
+def test_by_epic_keeps_the_columns_and_the_add_task_button(board_at):
+    """By epic, a board with no epic keeps its columns under the one row of heads, its loose Add task
+    button opens New task, and no "No epic" heading names what no task has."""
     page, seed = board_at("group=epic", repos=1, tasks=0)
     wait_for(lambda: _in_page(page, "lane-none-col-todo"), "the columns")
     assert not _in_page(page, "lane-none-head")
@@ -105,16 +105,20 @@ def test_by_epic_keeps_the_columns_and_the_quick_add(board_at):
         head = f"{col}-head"
         assert page("is", "visible", f"#{head}")["visible"], head
         assert "0" in _js(page, f"document.getElementById({json.dumps(head)}).textContent")
-    assert page("is", "visible", "#col-todo-quickadd-input")["visible"]
-    page("fill", "#col-todo-quickadd-input", "The first task")
-    page("press", "Enter")
+    assert page("is", "visible", "#col-todo-add")["visible"]
+    page("click", "#col-todo-add")
+    wait_for(lambda: _in_page(page, "new-task-title"), "the dialog's title")
+    page("fill", "#new-task-title", "The first task")
+    page("click", "#new-task-create")
+    wait_for(lambda: _in_page(page, "new-task-landed"), "the landed word")
+    page("click", "#new-task-done")
+    wait_for(lambda: not _in_page(page, "new-task-dialog"), "the dialog to close")
     card = lambda: _js(
         page,
         "[...document.querySelectorAll('#lane-none-col-todo .card-title')]"
         ".some((el) => el.textContent === 'The first task')",
     )
     wait_for(card, "the card in the loose lane")
-    assert page("get", "value", "#col-todo-quickadd-input")["value"] == ""
 
 
 def test_a_shared_epics_head_opens_the_repo_in_view(board_at):

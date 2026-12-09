@@ -108,19 +108,19 @@ def test_beside_the_drawer_each_column_keeps_its_width_and_the_board_scrolls(boa
 
 def test_each_column_scrolls_on_its_own_under_its_head(board_at):
     """At a desktop's width the board fits the view: the view itself scrolls no way up or down, and
-    a long To do scrolls alone, its head, its quick-add and the other columns' heads standing still."""
+    a long To do scrolls alone, its head, its Add task button and the other columns' heads standing still."""
     page, _ = board_at(repos=1, tasks=120)
     _desktop(page)
     wait_for(lambda: _in_page(page, "card-1"), "the cards")
     view = "document.querySelector('.board-view')"
     assert _js(page, f"{view}.scrollHeight <= {view}.clientHeight"), "the board's view scrolls up and down"
     heads = {col: _box(page, f"#{col}-head") for col in COLUMNS}
-    field = _box(page, "#col-todo-quickadd-input")
+    add = _box(page, "#col-todo-add")
     top = _js(page, "(() => { const c = document.getElementById('col-todo'); c.scrollTop = 600; return c.scrollTop; })()")
     assert top == 600, top
     for col in COLUMNS:
         assert _box(page, f"#{col}-head") == heads[col], col
-    assert _box(page, "#col-todo-quickadd-input") == field
+    assert _box(page, "#col-todo-add") == add
     assert _js(page, f"{view}.scrollTop") == 0
 
 
@@ -330,25 +330,33 @@ def test_an_unreadable_repo_is_said_above_the_lanes(board_at, seeded, monkeypatc
 
 
 
-def test_with_every_repo_shown_the_quick_add_picks_its_repo(board_at, seeded):
+def test_with_every_repo_shown_the_new_task_dialog_picks_its_repo(board_at, seeded):
     seed = seeded()
     north, south = seed.repos
     page, _ = board_at()
     _desktop(page)
-    chip = "col-todo-quickadd-repo"
-    wait_for(lambda: _in_page(page, chip), "the repo chip")
-    assert _js(page, f"document.getElementById('{chip}').value") == north.key
-    page("select", f"#{chip}", south.key)
-    placeholder = _js(page, "document.getElementById('col-todo-quickadd-input').placeholder")
-    assert placeholder == f"Add a task to {south.name}", placeholder
-    page("fill", "#col-todo-quickadd-input", "Picked for south")
-    page("press", "Enter")
+    wait_for(lambda: _in_page(page, "col-todo-add"), "the Add task button")
+    page("click", "#col-todo-add")
+    wait_for(lambda: _in_page(page, "new-task-title"), "the dialog's title")
+    options = "[...document.getElementById('new-task-repo').options].map((o) => o.value)"
+    wait_for(lambda: _js(page, options) == [north.key, south.key], "the repo select to list both repos")
+    assert page("get", "value", "#new-task-repo")["value"] == north.key
+    page("select", "#new-task-repo", south.key)
+    page("fill", "#new-task-title", "Picked for south")
+    page("click", "#new-task-create")
+    wait_for(lambda: _in_page(page, "new-task-landed"), "the landed word")
     wait_for(
         lambda: any(bead["title"] == "Picked for south" for bead in south.tracker.bd.beads.values()),
         "the task in south",
     )
     assert not any(bead["title"] == "Picked for south" for bead in north.tracker.bd.beads.values())
-    # Under a repo filter the quick-add posts to that repo and carries no chip.
+    page("click", "#new-task-done")
+    wait_for(lambda: not _in_page(page, "new-task-dialog"), "the dialog to close")
+    # Under a repo filter the dialog opens seeded with that repo.
     page("eval", f"window.__board.dispatch({{ type: 'setFilter', field: 'repo', value: {json.dumps(north.key)} }})")
-    wait_for(lambda: not _in_page(page, chip), "the chip to go")
+    page("click", "#col-todo-add")
+    wait_for(lambda: _in_page(page, "new-task-title"), "the dialog's title under the filter")
+    assert page("get", "value", "#new-task-repo")["value"] == north.key
+    page("press", "Escape")
+    wait_for(lambda: not _in_page(page, "new-task-dialog"), "the dialog to close")
 

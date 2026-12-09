@@ -234,8 +234,8 @@ def test_one_unreadable_repo_hides_nothing_else(board_at, seeded, monkeypatch):
 
 
 def test_a_new_task_lands_where_the_filter_is(board_at):
-    """With the repo filter on the second repo, a task from New task and one from quick-add both
-    land in it."""
+    """With the repo filter on the second repo, a task from the header's New task and one from the
+    loose Add task button both land in it, each dialog seeded with the filtered repo."""
     page, seed = board_at("repo=south")
     south = seed.repos[1]
     tasks = _tasks()
@@ -248,7 +248,7 @@ def test_a_new_task_lands_where_the_filter_is(board_at):
     assert page("get", "value", "#new-task-repo")["value"] == south.key
     page("fill", "#new-task-title", "Triage the south build")
     page("click", "#new-task-create")
-    wait_for(lambda: not _there(page, "new-task-dialog"), "the dialog to close")
+    wait_for(lambda: _there(page, "new-task-landed"), "the landed word")
 
     made = wait_for(
         lambda: next(
@@ -257,30 +257,41 @@ def test_a_new_task_lands_where_the_filter_is(board_at):
         ),
         "the new task in the second repo",
     )
+    said = _text(page, "new-task-landed")
+    assert made["id"] in said or made["short"] in said, said
+    assert south.key in said, said
+    page("click", "#new-task-done")
+    wait_for(lambda: not _there(page, "new-task-dialog"), "the dialog to close")
     wait_for(lambda: _there(page, f"card-{made['short']}"), "its card in view")
 
-    # From quick-add: the create names the filtered repo.
-    wait_for(lambda: _there(page, "col-todo-quickadd-input"), "quick-add")
-    page("fill", "#col-todo-quickadd-input", "Sweep the south notes")
-    page("press", "Enter")
-    quick = wait_for(
+    # From the loose Add task button: the dialog opens seeded with the filtered repo.
+    wait_for(lambda: _there(page, "col-todo-add"), "the Add task button")
+    page("click", "#col-todo-add")
+    wait_for(lambda: _there(page, "new-task-title"), "the dialog's title")
+    assert page("get", "value", "#new-task-repo")["value"] == south.key
+    assert page("get", "value", "#new-task-parent")["value"] == ""
+    page("fill", "#new-task-title", "Sweep the south notes")
+    page("click", "#new-task-create")
+    wait_for(lambda: _there(page, "new-task-landed"), "the landed word")
+    added = wait_for(
         lambda: next(
             (view for view in _tasks() if view["title"] == "Sweep the south notes" and view["repo"] == south.key),
             None,
         ),
-        "the quick-added task in the second repo",
+        "the task added from the board in the second repo",
     )
-    wait_for(lambda: _there(page, f"card-{quick['short']}"), "its card in view")
+    said = _text(page, "new-task-landed")
+    assert added["id"] in said or added["short"] in said, said
+    assert south.key in said, said
+    page("click", "#new-task-done")
+    wait_for(lambda: not _there(page, "new-task-dialog"), "the dialog to close")
+    wait_for(lambda: _there(page, f"card-{added['short']}"), "its card in view")
 
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="gap: a create under a filter that hides it gives no word that the task was made or that the filter hides it",
-)
 def test_a_task_made_under_a_hiding_filter_is_not_lost(board_at):
-    """With a state filter that hides the new task, the page says the task was created and that the
-    filter hides it."""
+    """With a state filter that hides the new task, the landed word says the task was made and that
+    the filter hides it, and its clear-filters press brings the card into view."""
     page, seed = board_at("state=needs_you")
     tasks = _tasks()
     needs = sorted(f"card-{view['short']}" for view in tasks if view["column"] == "needs_you")
@@ -290,7 +301,7 @@ def test_a_task_made_under_a_hiding_filter_is_not_lost(board_at):
     wait_for(lambda: _there(page, "new-task-dialog"), "the New task dialog")
     page("fill", "#new-task-title", "Hidden by the filter")
     page("click", "#new-task-create")
-    wait_for(lambda: not _there(page, "new-task-dialog"), "the dialog to close")
+    wait_for(lambda: _there(page, "new-task-landed"), "the landed word")
 
     bead = wait_for(
         lambda: next(
@@ -299,13 +310,16 @@ def test_a_task_made_under_a_hiding_filter_is_not_lost(board_at):
         ),
         "the task to be created",
     )
-    # The page tells the user: the task exists, and the filter is why it is not seen.
-    wait_for(
-        lambda: "hid" in _js(page, "document.body.textContent").lower()
-        or "filter" in _js(page, "document.body.textContent").lower()
-        and _there(page, f"card-{bead['short']}"),
-        "the page to say the task was created and that the filter hides it",
-    )
+    # The landed word tells the user: the task exists, and the filter is why it is not seen.
+    said = _text(page, "new-task-landed")
+    assert bead["id"] in said or bead["short"] in said, said
+    assert "hidden" in said.lower() and "filter" in said.lower(), said
+    assert _there(page, "new-task-clear-filters")
+    page("click", "#new-task-clear-filters")
+    wait_for(lambda: _there(page, f"card-{bead['short']}"), "its card once the filter clears")
+    if _there(page, "new-task-done"):
+        page("click", "#new-task-done")
+        wait_for(lambda: not _there(page, "new-task-dialog"), "the dialog to close")
 
 
 

@@ -1,5 +1,5 @@
 """A live change arrives while the user is busy, in a real Chrome driven by agent-browser: text half
-typed in the filter, in Reply, in New task and in quick-add; the board and the List scrolled; a
+typed in the filter, in Reply and in New task; the board and the List scrolled; a
 summary, a select, a dialog and the attention panel open; a selection; words selected in the drawer.
 Each is as it was once the change shows, and a burst of fifty changes lands whole.
 The user's part is real keystrokes, clicks and a pointer; the change is never made through the page:
@@ -75,9 +75,6 @@ def posts():
 
 
 # Reading the page.
-
-
-
 
 
 def _field(page, selector: str) -> dict:
@@ -310,16 +307,19 @@ def test_typing_a_new_task_survives_changes(board_at, seeded, posts):
     assert len(_beads(repo)) == 4
 
 
-def test_the_quick_add_keeps_focus_when_cards_arrive(board_at, seeded, posts):
+def test_the_new_task_dialog_keeps_focus_when_cards_arrive(board_at, seeded, posts):
     seed = seeded(repos=1, tasks=3)
     repo = seed.repos[0]
     page = _board(board_at)
-    before = _types(page, "#col-todo-quickadd-input", "Draft the changelog", back=4)
+    page("click", "#col-todo-add")
+    wait_for(lambda: _in_page(page, "new-task-title"), "the dialog's title")
+    before = _types(page, "#new-task-title", "Draft the changelog", back=4)
 
     repo.tracker.bd.create("Arrives in To do")
     _looks(repo)
     wait_for(lambda: _titled(page, "Arrives in To do") == ("todo", "ready"), "the new card in To do")
-    assert _field(page, "#col-todo-quickadd-input") == before
+    assert _seen(page, "#new-task-dialog")
+    assert _field(page, "#new-task-title") == before
     assert posts.routes() == {}
 
 
