@@ -33,10 +33,6 @@ def kind_of(path: Path) -> str:
 # The generation stamp of a diff page, in its subtitle: when the builder made it, and the two SHAs
 # it read (diff.py). A comment made on the page carries it, and a send after a rebuild is refused.
 GENERATION = re.compile(r"generated \d{4}-\d\d-\d\d \d\d:\d\d · HEAD (?:[0-9a-f]+|none) · base (?:[0-9a-f]+|none)")
-# Whether each page followed is a diff page, by page id: its file is read once, and kept.
-_DIFFS: dict[str, bool] = {}
-
-
 def diff_generation(path: Path) -> str:
     """The generation stamp of the diff page at `path`, or "" when the file is no diff page."""
     try:
@@ -45,14 +41,6 @@ def diff_generation(path: Path) -> str:
         return ""
     found = GENERATION.search(text)
     return found.group(0) if found else ""
-
-
-def watched(page_id: str, path: Path) -> Path:
-    """What the watch follows for a page: a diff page's own file, which a rebuild rewrites alone, or
-    any other page's directory. A page's file is read once to tell which, and kept."""
-    if page_id not in _DIFFS:
-        _DIFFS[page_id] = bool(diff_generation(path))
-    return path if _DIFFS[page_id] else path.parent
 
 
 def render_markdown(path: Path) -> str:

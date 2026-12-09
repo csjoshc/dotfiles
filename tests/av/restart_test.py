@@ -521,7 +521,7 @@ def test_starting_timeout_force_kill(tasks, monkeypatch):
     worktree = tasks.project / ".worktrees" / "p-1"
     worktree.mkdir(parents=True)
     tasks._by_cwd[str(worktree)] = fake
-    started = threading.Thread(target=acp.start, args=(acp.AgentSpec(tasks.project, "p-1", worktree, "devin"), "brief p-1"))
+    started = threading.Thread(target=acp.start, args=(acp.AgentSpec(tasks.project, "p-1", worktree, "opencode"), "brief p-1"))
     started.start()
     try:
         until("the agent is spawned", lambda: fake.spawned)
