@@ -52,16 +52,21 @@ from __future__ import annotations
 import ast
 import collections
 import contextlib
+import hashlib
 import itertools
+import json
 import math
 import os
 import posixpath
 import re
 import subprocess
 import sys
+import tempfile
+import time
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 # Variables that hold the checkout. A root-level file needs one before it: a bare README.md or AGENTS.md
 # is as often in a home or a temp repo.
@@ -87,6 +92,13 @@ ALLOWED = re.compile(r"link-ok:\s*\S")
 # pre-push gate has no such budget and lists a whole-repo diff, which a WSL checkout on /mnt/c took 21 s over.
 GIT_TIMEOUT = 5.0
 GATE_TIMEOUT = 120.0
+# Bump when a reader change could alter a cached base side beyond what the module hash below already
+# catches (any edit to this file changes that hash, so this is the belt to its braces).
+READER_VERSION = 1
+try:  # hashed at import, so the key names the reader actually loaded, not a later edit in a long process
+    _MODULE_SHA = hashlib.sha256(Path(__file__).resolve().read_bytes()).hexdigest()
+except OSError:
+    _MODULE_SHA = "unknown"
 
 Graph = Mapping[str, set[str]]
 Finding = tuple[str, int, str, str]  # path, line, code, message
@@ -425,6 +437,12 @@ def within(repo: Checkout, top: str, texts: Mapping[str, str | None] | None = No
     return found | {path: set() for read in found.values() for path in read if path not in found}
 
 
+def _inside_folder(inside_map: Mapping[str, Iterable[str]], top: str) -> dict[str, set[str]]:
+    """`within` for a folder whose per-file inside reads are already known, read targets included."""
+    found = {src: set(paths) for src, paths in inside_map.items() if folder(src) == top}
+    return found | {path: set() for read in found.values() for path in read if path not in found}
+
+
 def crossings(repo: Checkout, texts: Mapping[str, str | None] | None = None) -> list[tuple[str, str]]:
     """(source, path) for every read that leaves the source's top-level folder.
     `texts` stands in for the files on disk: a text by path, or None for a file to leave out."""
@@ -540,7 +558,8 @@ def line_of(text: str, path: str, src: str, repo: Checkout) -> int:
     return 1
 
 
-def looped(before: Checkout, after: Checkout, old: Mapping[str, str | None], new: Mapping[str, str | None]) -> list[Finding]:
+def looped(before: Checkout, after: Checkout, old: Mapping[str, str | None], new: Mapping[str, str | None],
+           before_inside: Mapping[str, Iterable[str]] | None = None) -> list[Finding]:
     """The loops a change adds between the files of one top-level folder: a file now reads one that already
     reaches it. A loop is not new when it has no more files than one that held every file of it that was
     there before: a link added inside it, or a file renamed on it."""
@@ -548,7 +567,8 @@ def looped(before: Checkout, after: Checkout, old: Mapping[str, str | None], new
              for src, text in new.items() if text is not None and readable(src)}
     found: list[Finding] = []
     for top in sorted({folder(src) for src, paths in added.items() if paths}):
-        was, now = within(before, top, old), within(after, top, new)
+        was = within(before, top, old) if before_inside is None else _inside_folder(before_inside, top)
+        now = within(after, top, new)
         rings = [set(ring) for ring in cycles(was, sorted(was))]
         for ring in cycles(now, sorted(now)):
             kept = set(ring) & set(was)
@@ -565,17 +585,18 @@ def looped(before: Checkout, after: Checkout, old: Mapping[str, str | None], new
 
 
 def judged(before: Checkout, after: Checkout, old: Mapping[str, str | None],
-           new: Mapping[str, str | None]) -> list[Finding]:
+           new: Mapping[str, str | None], base_crossings: list[tuple[str, str]] | None = None,
+           before_inside: Mapping[str, Iterable[str]] | None = None) -> list[Finding]:
     """What a change adds to the folder graph, and the loops it adds between the files of one folder, as the
     module docstring names them. `old` and `new` hold the text of each changed file before and after, None
     for no file; `before` and `after` are the files of the two states, since a path is a read only where it
     is tracked."""
     sources = {src: text for src, text in new.items() if text is not None and readable(src)}
-    found = looped(before, after, old, new)
+    found = looped(before, after, old, new, before_inside)
     added = {src: outside(text, src, after) - outside(old.get(src) or "", src, before) for src, text in sources.items()}
     if not any(added.values()):
         return sorted(found)
-    baseline = crossings(before, old)
+    baseline = crossings(before, old) if base_crossings is None else base_crossings
     links, _ = graph(baseline)
     known = {path for _, path in baseline}
     now = {a: set(b) for a, b in links.items()}
@@ -689,6 +710,176 @@ def budget_problems(
     return found
 
 
+def _module_sha() -> str:
+    """Sha256 of this file's bytes at import: any edit busts a stale base cache."""
+    return _MODULE_SHA
+
+
+def _split_reads(found: set[str], src: str, repo: Checkout) -> tuple[set[str], set[str]]:
+    """One file's reads as (outside as `outside` spells them, inside as `inside` does), one parse."""
+    outside_set = {path if path in repo.files else path + "/" for path in found if folder(path) != folder(src)}
+    inside_set = {path for path in found if folder(path) == folder(src) and path != src
+                  and path in repo.files and readable(path)}
+    return outside_set, inside_set
+
+
+def _base_reads(repo: Checkout, texts: Mapping[str, str | None]) -> tuple[list[tuple[str, str]], dict[str, set[str]]]:
+    """Every readable file's crossings and inside reads, each file parsed once; `texts` as in `crossings`.
+
+    Files with no text (a link, or gone) are in neither half, as in `crossings` and `within`."""
+    crossed: list[tuple[str, str]] = []
+    inside_map: dict[str, set[str]] = {}
+    for src in sorted(repo.files):
+        if not readable(src):
+            continue
+        text = texts[src] if src in texts else on_disk(src, repo)
+        if text is None:
+            continue
+        outside_set, inside_set = _split_reads(reads(text, src, repo), src, repo)
+        inside_map[src] = inside_set
+        crossed.extend((src, path) for path in sorted(outside_set))
+    return sorted(crossed), inside_map
+
+
+def _cache_file(root: Path, base: str) -> tuple[Path, str] | None:
+    """(cache path, `base`'s tree) under the git common dir, shared by every worktree of this repo."""
+    tree_out, common_out = git(root, "rev-parse", f"{base}^{{tree}}"), git(root, "rev-parse", "--git-common-dir")
+    if tree_out is None or common_out is None or not tree_out.strip() or not common_out.strip():
+        return None
+    common = Path(common_out.strip())
+    if not common.is_absolute():
+        common = root / common
+    return common / "coupling-cache" / f"{tree_out.strip()}-v{READER_VERSION}-{_module_sha()[:16]}.json", tree_out.strip()
+
+
+def _payload_digest(payload: Mapping[str, object]) -> str:
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _validated_payload(data: object, tree: str, before: Checkout) -> dict[str, Any] | None:
+    """The payload in `data` if it is this reader's entry for `tree` and `before`'s files, else None."""
+    if not isinstance(data, dict):
+        return None
+    payload = {key: data.get(key) for key in
+               ("version", "module", "python", "base", "tree", "files", "crossings", "inside")}
+    header = (payload["version"], payload["module"], payload["python"], payload["tree"], payload["files"])
+    wanted = (READER_VERSION, _module_sha(), f"{sys.version_info[0]}.{sys.version_info[1]}", tree,
+              sorted(before.files))
+    if (header != wanted or not isinstance(payload["base"], str) or data.get("digest") != _payload_digest(payload)
+            or not isinstance(payload["crossings"], list) or not isinstance(payload["inside"], dict)):
+        return None
+    return payload
+
+
+def _is_crossing(pair: object, before: Checkout) -> bool:
+    return (isinstance(pair, list) and len(pair) == 2 and all(isinstance(part, str) for part in pair)
+            and pair[0] in before.files)
+
+
+def _is_inside_entry(src: object, paths: object, before: Checkout) -> bool:
+    return (isinstance(src, str) and src in before.files and isinstance(paths, list)
+            and all(isinstance(part, str) for part in paths))
+
+
+def _cache_maps(payload: Mapping[str, Any], before: Checkout) -> tuple[list[tuple[str, str]], dict[str, set[str]],
+                                                                        dict[str, set[str]]] | None:
+    """(crossings, per-source outside reads, inside reads) of a validated payload; None if malformed."""
+    crossed: list[tuple[str, str]] = []
+    outside_map: dict[str, set[str]] = collections.defaultdict(set)
+    for pair in payload["crossings"]:
+        if not _is_crossing(pair, before):
+            return None
+        crossed.append((pair[0], pair[1]))
+        outside_map[pair[0]].add(pair[1])
+    inside_map: dict[str, set[str]] = {}
+    for src, paths in payload["inside"].items():
+        if not _is_inside_entry(src, paths, before):
+            return None
+        inside_map[src] = set(paths)
+    return crossed, outside_map, inside_map
+
+
+def _cache_matches_changed(before: Checkout, old: Mapping[str, str | None], outside_map: Mapping[str, set[str]],
+                           inside_map: Mapping[str, set[str]]) -> bool:
+    """Whether the cache agrees with this run's base blobs for the files it changed."""
+    for src, text in old.items():
+        if src not in before.files or not readable(src):
+            continue
+        if text is None:
+            if src in inside_map or src in outside_map:
+                return False
+            continue
+        outside_set, inside_set = _split_reads(reads(text, src, before), src, before)
+        if inside_map.get(src) != inside_set or outside_map.get(src, set()) != outside_set:
+            return False
+    return True
+
+
+def _load_base_cache(root: Path, base: str, before: Checkout,
+                     old: Mapping[str, str | None]) -> tuple[list[tuple[str, str]], dict[str, set[str]]] | None:
+    """The cached base crossings and inside reads for `base`'s tree; None on any doubt, to recompute.
+
+    A hit is rechecked against this run's base blobs for the files it changed: their reads must match
+    the cache. A file this run did not change is trusted to the tree sha - its on-disk text is its
+    base blob's, which is how the uncached fallback already reads it."""
+    found = _cache_file(root, base)
+    if found is None:
+        return None
+    path, tree = found
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    payload = _validated_payload(data, tree, before)
+    if payload is None:
+        return None
+    maps = _cache_maps(payload, before)
+    if maps is None:
+        return None
+    crossed, outside_map, inside_map = maps
+    return (crossed, inside_map) if _cache_matches_changed(before, old, outside_map, inside_map) else None
+
+
+def _store_base_cache(root: Path, base: str, before: Checkout, crossed: list[tuple[str, str]],
+                      inside_map: Mapping[str, Iterable[str]]) -> None:
+    """Write the base cache atomically (same-dir temp, rename); last writer wins, content deterministic.
+
+    A cache that cannot be written must never fail the gate it exists to speed up, so OSError is dropped."""
+    found = _cache_file(root, base)
+    if found is None:
+        return
+    path, tree = found
+    payload: dict[str, object] = {
+        "version": READER_VERSION, "module": _module_sha(),
+        "python": f"{sys.version_info[0]}.{sys.version_info[1]}", "base": str(base).strip(), "tree": tree,
+        "files": sorted(before.files), "crossings": [list(pair) for pair in crossed],
+        "inside": {src: sorted(paths) for src, paths in sorted(inside_map.items())},
+    }
+    tmp: Path | None = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # Bound the cache: one file per (tree, reader) would otherwise grow with every base that moves.
+        # Best effort only - a file another agent is reading unlinks cleanly under it on POSIX.
+        for stale in path.parent.iterdir():
+            with contextlib.suppress(OSError):
+                age = time.time() - stale.stat().st_mtime
+                if age > 86400 and (stale.suffix == ".tmp" or (stale.suffix == ".json" and age > 30 * 86400)):
+                    stale.unlink(missing_ok=True)
+        with tempfile.NamedTemporaryFile("w", dir=path.parent, prefix=f"{path.name}.", suffix=".tmp",
+                                         delete=False) as handle:
+            tmp = Path(handle.name)
+            json.dump({**payload, "digest": _payload_digest(payload)}, handle, sort_keys=True,
+                      separators=(",", ":"))
+            handle.write("\n")
+        with contextlib.suppress(OSError):  # the temp file is 0600; the cache names only tracked paths
+            os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except OSError:
+        if tmp is not None:
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)
+
+
 def against(root: Path, base: str, budget: Path | None = None) -> tuple[list[Finding], tuple[int, float], tuple[int, float], dict[str, float], dict[str, float]]:
     """What the files on disk add to the folder graph of commit `base`, and (CCD, NCCD) then and now,
     repo-wide and for each folder the caller's budget file caps (none without one)."""
@@ -697,22 +888,34 @@ def against(root: Path, base: str, budget: Path | None = None) -> tuple[list[Fin
     before, after = checkout(root, base), checkout(root, extra=untracked)
     old, new = changed(root, [*zip(fields[::2], fields[1::2], strict=False), *(("A", path) for path in untracked)], base, after)
 
-    def measure(repo: Checkout, texts: Mapping[str, str | None]) -> tuple[int, float]:
+    folder_caps = nccd_budget(budget)[1]
+    # The base side depends only on `base`'s tree and this reader, so it is cached under the git common
+    # dir and shared by worktrees; the after side is this checkout, parsed fresh every run.
+    cached = _load_base_cache(root, base, before, old)
+    if cached is None:
+        base_crossings, base_inside = _base_reads(before, old)
+        _store_base_cache(root, base, before, base_crossings, base_inside)
+    else:
+        base_crossings, base_inside = cached
+
+    def measure(repo: Checkout, texts: Mapping[str, str | None],
+                precomputed: list[tuple[str, str]] | None = None) -> tuple[int, float]:
         nodes = sorted({folder(path) for path in repo.files})
-        total = ccd(graph(crossings(repo, texts))[0], nodes)
+        total = ccd(graph(precomputed if precomputed is not None else crossings(repo, texts))[0], nodes)
         return total, total / tree_ccd(len(nodes))
 
-    folder_caps = nccd_budget(budget)[1]
-
-    def measure_folders(repo: Checkout, texts: Mapping[str, str | None]) -> dict[str, float]:
+    def measure_folders(repo: Checkout, texts: Mapping[str, str | None],
+                        precomputed: Mapping[str, Iterable[str]] | None = None) -> dict[str, float]:
         found = {}
         for name in folder_caps:
-            files = within(repo, name, texts)
+            files = _inside_folder(precomputed, name) if precomputed is not None else within(repo, name, texts)
             if files:
                 found[name] = ccd(files, sorted(files)) / tree_ccd(len(files))
         return found
 
-    return judged(before, after, old, new), measure(before, old), measure(after, {}), measure_folders(before, old), measure_folders(after, {})
+    return (judged(before, after, old, new, base_crossings, base_inside),
+            measure(before, old, base_crossings), measure(after, {}),
+            measure_folders(before, old, base_inside), measure_folders(after, {}))
 
 
 def edited(root: Path, paths: Iterable[str]) -> list[Finding]:
