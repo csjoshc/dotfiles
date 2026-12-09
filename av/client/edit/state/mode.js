@@ -33,11 +33,11 @@ export function reducer(state, action) {
       // The slice sees the arrival before the file slice's new value exists, so it applies the
       // three conditions of `file.editable` to the action itself.
       const taken = action.rev !== state.file.rev;
+      // Blank text is editable now: an empty file takes its first block (file.js says so).
       const editable =
         action.editable === true &&
         action.rev === action.drawn &&
-        typeof action.text === "string" &&
-        action.text.trim() !== "";
+        typeof action.text === "string";
       return state.mode.name === "edit" && taken && !editable ? { name: "none" } : state.mode;
     }
     case "restored":

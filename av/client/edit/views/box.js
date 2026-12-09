@@ -65,6 +65,22 @@ const span = (lines) => {
   return [first, last];
 };
 
+// Where the caret goes as the box opens or its text is replaced: a cell's words are all selected.
+const atOpen = (opened, state, field) =>
+  opened && state.block?.cell !== undefined ? field.value.length : 0;
+
+// Typing in a cell's field is put back into its row at the cell's offsets; anywhere else the
+// field is the box's whole text.
+function typed(store, field) {
+  const box = store.getState().block;
+  if (box === null || box.cell === undefined) {
+    store.dispatch(store.actions.blockTyped(field.value));
+    return;
+  }
+  const row = box.draft.slice(0, box.cell.start) + field.value + box.draft.slice(box.cell.end);
+  store.dispatch(store.actions.blockTyped(row));
+}
+
 export function mount(store, io) {
   const page = io.document;
   const root = page.querySelector(".av-doc");
@@ -165,7 +181,8 @@ export function mount(store, io) {
       for (let up = node; up !== null && up !== root; up = up.parentElement) {
         chain.push({ tag: up.localName, sourcepos: up.getAttribute("data-sourcepos") });
       }
-      const block = blockOf(chain);
+      // A table is read whole here: the box stands for the block its lines fall in, not a cell.
+      const block = blockOf(chain, false);
       if (block !== null && block.index === 0) found.push({ node, lines: block.lines });
     }
     return found;
@@ -299,11 +316,11 @@ export function mount(store, io) {
     set(field, "aria-label", view.label);
     put(field, "readOnly", view.readOnly);
     // For a browser that does not size a field by its content: as many rows as the text has lines.
-    put(field, "rows", view.draft.split("\n").length);
+    put(field, "rows", view.shown.split("\n").length);
     // The field's text is replaced only when the store holds another: typing never resets it, so
     // the caret, the selection and the undo history stay.
-    const replaced = field.value !== view.draft;
-    if (replaced) field.value = view.draft;
+    const replaced = field.value !== view.shown;
+    if (replaced) field.value = view.shown;
     put(said, "textContent", view.said ?? "");
     put(said, "hidden", view.said === null);
     put(disk, "textContent", view.disk ?? "");
@@ -339,10 +356,10 @@ export function mount(store, io) {
       held.focus({ preventScroll: true });
       if (held === field && !replaced) field.setSelectionRange(...caret);
     }
-    if (opened || replaced) field.setSelectionRange(0, 0);
+    if (opened || replaced) field.setSelectionRange(0, atOpen(opened, state, field));
   };
 
-  on(field, "input", () => store.dispatch(store.actions.blockTyped(field.value)));
+  on(field, "input", () => typed(store, field));
 
   // Input inside the box is the box's own: the shell and the other views hear none of it, so no
   // click or selection here is a comment, and no key here is a key of the page.

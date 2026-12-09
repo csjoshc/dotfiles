@@ -140,7 +140,7 @@ def test_a_file_that_stops_being_editable_turns_edit_off(run_node):
     assert answers == [
         {"same": False, "mode": {"name": "none"}},
         {"same": False, "mode": {"name": "none"}},
-        {"same": False, "mode": {"name": "none"}},
+        {"same": True, "mode": {"name": "edit"}},
         {"same": True, "mode": {"name": "edit"}},
         {"same": True, "mode": {"name": "edit"}},
         {"same": True, "mode": {"name": "comment"}},

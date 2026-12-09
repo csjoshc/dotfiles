@@ -1,10 +1,13 @@
 // The `block` slice: the box open on a block of the doc, or null when none is ("closed"). A box
 // is `{ lines, was, draft, phase, from, said, disk }`: its lines, the old text, the text in the
 // field, one of open, asking, saving, failed, stale and gone, the phase Cancel was asked in, the
-// box's own message, and the text on disk a stale box shows. The reducer is the phase table: what
-// a box becomes on each action in each phase, the very object it was handed when nothing changes.
+// box's own message, and the text on disk a stale box shows. A box opened on a table cell carries
+// `cell`, the offsets of the cell's words in its row line, and the field edits those words alone.
+// A box opened over a dirty one carries `next`, the block to open once this one is saved or
+// discarded: the save-and-next queue. The reducer is the phase table: what a box becomes on each
+// action in each phase, the very object it was handed when nothing changes.
 // A box in `saving` also holds the file's text its save was asked on, under a key of this module's
-// own: it is none of the box's seven keys, so it is never written out with them or stored.
+// own: it is none of the box's keys, so it is never written out with them or stored.
 // Pure: no DOM, and no import but `place`.
 
 import { place } from "../lib/place.js";
@@ -14,8 +17,9 @@ export const name = "block";
 export const initial = null;
 
 export const actions = {
-  blockOpened(lines) {
-    return { type: "blockOpened", lines };
+  // `cell` is the offsets of a table cell's words in its row line, when a cell was clicked.
+  blockOpened(lines, cell = null) {
+    return { type: "blockOpened", lines, cell };
   },
   blockTyped(draft) {
     return { type: "blockTyped", draft };
@@ -61,6 +65,10 @@ const HELD = "Save or cancel this edit first";
 // saving, the draft is kept, and Save is live.
 const OUTRAN = "Not saved: the file changed while saving. Your text is kept; save again.";
 
+// What a cell's save says when its row changed on disk: putting the old row back would undo the
+// change beside the cell.
+const ROW_CHANGED = "Not replaced: the row changed on disk. Use the text on disk, then edit the cell.";
+
 // The phases a box rests in, which are also the phases Cancel can be asked in.
 const RESTS = ["open", "failed", "stale", "gone"];
 
@@ -86,6 +94,27 @@ function cut(text, lines) {
 }
 
 const clean = (box) => box.phase === "open" && box.draft === box.was;
+
+// The box without its cell's offsets.
+const noCell = ({ cell: _cell, ...rest }) => rest;
+
+// A cell's offsets count its row: the box loses them when the row becomes another, `disk`.
+function keptCell(box, disk) {
+  return box.cell !== undefined && disk !== box.was ? noCell(box) : box;
+}
+
+// A box opened on `lines` of `text`, the words of a table cell at `cell` when one was picked.
+function openBox(text, lines, cell = null) {
+  const was = cut(text, lines);
+  return {
+    lines, was, draft: was, phase: "open", from: null, said: null, disk: null,
+    ...(cell === null ? {} : { cell }),
+  };
+}
+
+// The block a click on a dirty box queues: `cell` is dropped on the box's own line, where the
+// save may change the row its offsets count.
+const queued = (box, lines, cell) => ({ lines, cell: box.lines === lines ? null : cell });
 
 // The key of the text a saving box's lines number: an arrival leaves the box as it is, so they
 // go on numbering the text its save was asked on, whatever the file becomes meanwhile.
@@ -134,8 +163,8 @@ function rowOf(text, box, before) {
 // Every text is cut from `text`, and what the box said stays only while its phase does.
 function land(box, text, before) {
   const { placed, lines } = rowOf(text, box, before);
-  const to = (phase, fields) => ({
-    ...box,
+  const to = (phase, fields, base = box) => ({
+    ...base,
     disk: null,
     ...fields,
     phase,
@@ -155,7 +184,8 @@ function land(box, text, before) {
       // placed by its old text alone, so it stays gone and only its line moves.
       if (box.phase === "gone") return to("gone", { lines: `${span(lines)[0]}` });
       const disk = cut(text, lines);
-      return clean(box) ? to("open", { lines, was: disk, draft: disk }) : to("stale", { lines, disk });
+      if (clean(box)) return to("open", { lines, was: disk, draft: disk }, keptCell(box, disk));
+      return to("stale", { lines, disk });
     }
   }
 }
@@ -184,14 +214,81 @@ function placed(box, text, before) {
 // question is back in the phase it was asked in. Null for anything that is no box.
 function stored(value) {
   if (value === null || typeof value !== "object") return null;
-  const { lines, was, draft, phase, from, said } = value;
+  const { lines, was, draft, phase, from, said, cell } = value;
   if (typeof lines !== "string" || !/^[1-9]\d*(-[1-9]\d*)?$/.test(lines)) return null;
   const [first, last] = span(lines);
   if (first > last || typeof was !== "string" || typeof draft !== "string") return null;
   const rests = phase === "saving" ? "open" : phase === "asking" ? from : phase;
   if (!RESTS.includes(rests)) return null;
   const kept = phase !== "saving" && typeof said === "string" ? said : null;
-  return { lines, was, draft, phase: rests, from: null, said: kept, disk: null };
+  // The queue is not kept across a reload: the box comes back open, and saving it again opens
+  // nothing it did not name.
+  return { lines, was, draft, phase: rests, from: null, said: kept, disk: null, ...storedCell(cell, draft) };
+}
+
+// A stored cell's offsets, when they are offsets of its row `draft`: {cell}, else {}.
+function storedCell(cell, draft) {
+  if (cell === null || typeof cell !== "object") return {};
+  const ok = Number.isInteger(cell.start) && Number.isInteger(cell.end)
+    && 0 <= cell.start && cell.start <= cell.end && cell.end <= draft.length;
+  return ok ? { cell: { start: cell.start, end: cell.end } } : {};
+}
+
+// A click on a block: a clean box moves to it, and a dirty one queues it and is saved where it can
+// be. The queued block opens once that save lands, or the box is discarded.
+function clicked(state, box, phase, text, action) {
+  if (state.mode.name !== "edit") return box;
+  if (box === null || clean(box)) return openBox(text, action.lines, action.cell);
+  const next = queued(box, action.lines, action.cell);
+  if (phase === "saving") return { ...box, next };
+  if (phase === "open" || phase === "failed") {
+    const saved = saving(box, box.was, state.file.text);
+    return saved === null ? openBox(text, action.lines, action.cell) : { ...saved, next };
+  }
+  // A stale or gone box, or a question, must be answered first: the queue waits for it.
+  return { ...box, next, said: HELD };
+}
+
+// Typing: the draft, and a cell's end moved with the words the field holds.
+function typed(box, phase, text, action) {
+  if (phase === "closed" || phase === "saving") return box;
+  const next = phase === "asking" ? back(box, text, action.draft) : { ...box, draft: action.draft };
+  if (next.cell !== undefined) {
+    next.cell = { start: next.cell.start, end: next.cell.end + action.draft.length - box.draft.length };
+  }
+  return next;
+}
+
+// A save's answer: the queued block opens, else the box goes. Its lines were the click's in the
+// text the save was asked on, so a draw that landed before this answer re-places it by its text.
+function saved(box, phase, text) {
+  if (phase !== "saving") return box;
+  if (box.next === undefined) return null;
+  const asked = box[ASKED_ON] ?? text;
+  const next = openBox(asked, box.next.lines, box.next.cell);
+  return text === asked ? next : land(next, text, asked);
+}
+
+// Discarding goes on to the queued block, if a click queued one.
+function discarded(box, phase, text) {
+  if (phase !== "asking" && phase !== "gone") return box;
+  return box.next === undefined ? null : openBox(text, box.next.lines, box.next.cell);
+}
+
+// The text on disk replaced: a cell whose row changed under it cannot be put back whole, since
+// that would undo the change beside it. It says so and keeps the row on disk.
+function replaced(box, phase, text, file) {
+  if (phase === "stale") {
+    if (box.cell !== undefined && box.disk !== box.was) return { ...box, said: ROW_CHANGED };
+    return saving(box, box.disk, file);
+  }
+  return phase === "gone" ? saving(ownBlock(box, text), "", file) : box;
+}
+
+// The text on disk taken: a cell's offsets are kept only while the row is the one they count.
+function taken(box, phase) {
+  if (phase !== "stale") return box;
+  return { ...keptCell(box, box.disk), was: box.disk, draft: box.disk, phase: "open", said: null, disk: null };
 }
 
 export function reducer(state, action) {
@@ -200,27 +297,22 @@ export function reducer(state, action) {
   // A file that is not text has no line the page can read: it is placed in as the empty text.
   const text = state.file.text ?? "";
   switch (action.type) {
-    case "blockOpened": {
-      if (state.mode.name !== "edit") return box;
-      // Only a box with no change of mine moves to the block that was clicked.
-      if (box !== null && !clean(box)) return { ...box, said: HELD };
-      const was = cut(text, action.lines);
-      return { lines: action.lines, was, draft: was, phase: "open", from: null, said: null, disk: null };
-    }
+    case "blockOpened":
+      return clicked(state, box, phase, text, action);
     case "blockTyped":
-      // The field is read-only while a save is on its way; typing answers "Keep editing".
-      if (phase === "closed" || phase === "saving") return box;
-      return phase === "asking" ? back(box, text, action.draft) : { ...box, draft: action.draft };
+      return typed(box, phase, text, action);
     case "blockSaveAsked": {
       // In `stale` and `gone` Save waits for my choice, and so it does under their question.
       const rests = phase === "asking" ? box.from : phase;
       return rests === "open" || rests === "failed" ? saving(box, box.was, state.file.text) : box;
     }
     case "blockSaved":
-      return phase === "saving" ? null : box;
+      // The queued block opens on the text the page holds: the save's own draw places it on
+      // the text the saved lines made.
+      return saved(box, phase, text);
     case "blockRefused": {
       if (phase !== "saving") return box;
-      const { [ASKED_ON]: before, ...sent } = box;
+      const { [ASKED_ON]: before, next: _next, ...sent } = box;
       // The lines the save was sent with number an older text: the box is placed from that
       // text, as an arrival places an open box, so it never rests on a line by its number
       // alone. Where that leaves it open it says the save did not happen; its own phases
@@ -236,7 +328,7 @@ export function reducer(state, action) {
     }
     case "blockFailed": {
       if (phase !== "saving") return box;
-      const { [ASKED_ON]: before, ...sent } = box;
+      const { [ASKED_ON]: before, next: _next, ...sent } = box;
       const failed = { ...sent, phase: "failed", said: action.said };
       // As above: the failed box is placed from the text its save was asked on.
       return outrun(box, state.file) ? land(failed, text, before) : failed;
@@ -247,15 +339,13 @@ export function reducer(state, action) {
     case "keepChosen":
       return phase === "asking" ? back(box, text) : box;
     case "discardChosen":
-      return phase === "asking" || phase === "gone" ? null : box;
+      return discarded(box, phase, text);
     case "diskTextTaken":
-      if (phase !== "stale") return box;
-      return { ...box, was: box.disk, draft: box.disk, phase: "open", said: null, disk: null };
+      return taken(box, phase);
     case "diskTextReplaced":
       // Against the text on disk, or as lines added where they were: an empty old text and
       // one line number is the form that adds text before that line.
-      if (phase === "stale") return saving(box, box.disk, state.file.text);
-      return phase === "gone" ? saving(ownBlock(box, text), "", state.file.text) : box;
+      return replaced(box, phase, text, state.file.text);
     case "fileArrived":
       // An arrival of the revision the page holds is no arrival, and a box whose save is on
       // its way stays as it is: the save's own answer decides.

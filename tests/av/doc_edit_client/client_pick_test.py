@@ -9,8 +9,9 @@ import pytest
 from avlib import render
 
 PICK = """
-const { blockOf, caretAt } = await load("lib/pick.js");
-return given.map(([name, arg]) => (name === "caret" ? caretAt(...arg) : blockOf(arg)));
+const { blockOf, caretAt, cellRange } = await load("lib/pick.js");
+return given.map(([name, arg]) =>
+  name === "caret" ? caretAt(...arg) : name === "cell" ? cellRange(...arg) : blockOf(arg));
 """
 
 
@@ -32,7 +33,27 @@ def test_the_caret_goes_to_the_clicked_word_only_when_it_stands_once_in_the_line
     assert caret == [6, 2, 4, 0, 0, 0, 0]
 
 
-def test_the_block_of_a_click_is_the_innermost_with_source_lines_and_a_table_whole(run_node):
+def test_a_cell_names_its_words_between_the_padding_and_in_utf16_units(run_node):
+    # The columns count UTF-8 bytes; the offsets count the row's own units, as the field does.
+    ranges = run_node(
+        PICK,
+        [
+            ["cell", ["| one | two |", {"first": 2, "last": 6}]],
+            ["cell", ["| éé | b |", {"first": 2, "last": 7}]],
+            ["cell", ["|   | b |", {"first": 2, "last": 4}]],
+            # A row that changed under the cell: the columns are read as far as it goes.
+            ["cell", ["ab", {"first": 2, "last": 9}]],
+        ],
+    )
+    assert ranges == [
+        {"start": 2, "end": 5},
+        {"start": 2, "end": 4},
+        {"start": 4, "end": 4},
+        {"start": 1, "end": 2},
+    ]
+
+
+def test_the_block_of_a_click_is_the_innermost_with_source_lines_and_a_table_cell_alone(run_node):
     def element(tag, sourcepos=None):
         return {"tag": tag, "sourcepos": sourcepos}
 
@@ -68,7 +89,7 @@ def test_the_block_of_a_click_is_the_innermost_with_source_lines_and_a_table_who
             [element("p", "35:10-36:19"), element("li"), element("ol"), element("section")],
             {"index": 0, "lines": "35-36"},
         ),
-        # Anything inside a table opens the table whole.
+        # A click inside a table opens the cell alone; a row opens the table.
         (
             [
                 element("td", "40:2-40:7"),
@@ -76,7 +97,7 @@ def test_the_block_of_a_click_is_the_innermost_with_source_lines_and_a_table_who
                 element("tbody"),
                 element("table", "38:1-40:17"),
             ],
-            {"index": 3, "lines": "38-40"},
+            {"index": 0, "lines": "40", "cell": {"first": 2, "last": 7}},
         ),
         ([element("tr", "40:1-40:17"), element("tbody"), element("table", "38:1-40:17")], {"index": 2, "lines": "38-40"}),
         # A task-list box has no lines; its item does.
@@ -92,7 +113,7 @@ def test_the_block_of_a_click_is_the_innermost_with_source_lines_and_a_table_who
             {"index": 2, "lines": "33"},
         ),
         # A table without lines leaves the cell's lines to open.
-        ([element("td", "40:2-40:7"), element("table")], {"index": 0, "lines": "40"}),
+        ([element("td", "40:2-40:7"), element("table")], {"index": 0, "lines": "40", "cell": {"first": 2, "last": 7}}),
         # No source lines anywhere opens nothing.
         ([element("em"), element("div")], None),
         ([element("p", "not-a-sourcepos")], None),
@@ -241,9 +262,9 @@ def test_each_kind_of_block_names_the_lines_of_the_file_it_is_written_on(run_nod
     # The footnote's paragraph opens; its list item carries no lines.
     assert at("p", "35:10-36:19") == {"index": 0, "lines": "35-36"}
     assert at("li", id="fn-note") is None  # the footnote's list item carries no lines
-    # A cell, a row or a head cell names the whole table.
-    assert at("td", "40:2-40:7") == {"index": 3, "lines": "38-40"}
-    assert at("th", "38:2-38:7") == {"index": 3, "lines": "38-40"}
+    # A cell opens alone, with the columns of its words; a row names the whole table.
+    assert at("td", "40:2-40:7") == {"index": 0, "lines": "40", "cell": {"first": 2, "last": 7}}
+    assert at("th", "38:2-38:7") == {"index": 0, "lines": "38", "cell": {"first": 2, "last": 7}}
     assert at("tr", "40:1-40:17") == {"index": 2, "lines": "38-40"}
     # A task-list box opens its item.
     assert at("input", checked=None) == {"index": 1, "lines": "42"}
@@ -264,6 +285,24 @@ def test_each_kind_of_block_names_the_lines_of_the_file_it_is_written_on(run_nod
     assert not any(e["element"]["sourcepos"] and covers(e["element"], line) for e in elements for line in (47, 49))
     assert not any(e["element"]["tag"] == "div" for e in elements)
 
+
+
+def utf16(text, start, end):
+    """The slice of `text` that UTF-16 offsets name, as the field counts them."""
+    raw = text.encode("utf-16-le")
+    return raw[start * 2:end * 2].decode("utf-16-le")
+
+
+def test_a_multibyte_cell_is_read_from_cmark_columns_to_its_whole_words(run_node, tmp_path):
+    if not shutil.which("cmark-gfm"):
+        pytest.skip("missing: cmark-gfm")
+    row = "| é𝄞 | b |"
+    elements = rendered(tmp_path, f"{row}\n| --- | --- |\n| x | y |\n")
+    th = next(e for e in elements if e["element"]["tag"] == "th")
+    # The columns are cmark's own byte counts; the range is counted back into the row's units.
+    [opened] = run_node(PICK, [["block", th["chain"]]])
+    [range_] = run_node(PICK, [["cell", [row, opened["cell"]]]])
+    assert utf16(row, range_["start"], range_["end"]) == "é𝄞"
 
 
 def test_front_matter_with_backticks_or_alone_names_lines_to_its_close(run_node, tmp_path):

@@ -101,7 +101,6 @@ HELD = {
 }
 
 BEHIND = "This page is behind the file. Reload it."
-EMPTY = "This file is empty: there is no block to edit."
 
 
 def test_an_arrival_with_the_revision_already_held_changes_nothing(run_node):
@@ -160,7 +159,7 @@ def test_text_and_revision_are_replaced_together(run_node):
                 "file": HELD,
                 "arrival": {"text": None, "rev": "r2", "editable": False, "why": "not UTF-8", "drawn": "r2"},
             },
-            # A file of white space alone is no file to edit, whatever the server said.
+            # A file of white space alone is editable too: its first block goes before line 1.
             {"file": HELD, "arrival": {"text": " \n\t\n", "rev": "r2", "editable": True, "why": "", "drawn": "r2"}},
         ],
     )
@@ -169,7 +168,7 @@ def test_text_and_revision_are_replaced_together(run_node):
         {**HELD, "text": "a\nb\nc\n", "rev": "r2", "drawn": "r2"},
         {**HELD, "path": "/tmp/notes/todo.md", "name": "todo.md", "text": "x\n", "rev": "r2", "drawn": "r2"},
         {**HELD, "text": None, "rev": "r2", "drawn": "r2", "editable": False, "why": "not UTF-8"},
-        {**HELD, "text": " \n\t\n", "rev": "r2", "drawn": "r2", "editable": False, "why": EMPTY},
+        {**HELD, "text": " \n\t\n", "rev": "r2", "drawn": "r2"},
     ]
 
 
@@ -205,7 +204,7 @@ def test_a_page_that_catches_up_is_no_longer_behind(run_node):
             [read, draw],
             # Edit turns on only as the draw permits.
             [read, {**draw, "editable": False, "why": "read-only on disk"}],
-            # A file of white space alone is still no file to edit once the page shows it.
+            # A file of white space alone is editable once the page shows it.
             [{**read, "text": " \n"}, {**draw, "text": " \n"}],
         ],
     )
@@ -214,7 +213,7 @@ def test_a_page_that_catches_up_is_no_longer_behind(run_node):
     assert [run[1] for run in runs] == [
         {**HELD, "rev": "r2", "drawn": "r2"},
         {**HELD, "rev": "r2", "drawn": "r2", "editable": False, "why": "read-only on disk"},
-        {**HELD, "text": " \n", "rev": "r2", "drawn": "r2", "editable": False, "why": EMPTY},
+        {**HELD, "text": " \n", "rev": "r2", "drawn": "r2"},
     ]
 
 

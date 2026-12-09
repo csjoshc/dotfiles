@@ -83,6 +83,7 @@ def click(target, button=0, pointer="mouse", selected=False, **mods):
 # A box on line 3 in each of the table's columns: no box, clean, and each held or saving phase.
 CLEAN = box()
 CHANGED = box(draft="Written.")
+CELL = {**CHANGED, "cell": {"start": 0, "end": 4}}
 ASKING = box("asking", draft="Written.", asked="open")
 SAVING = box("saving", draft="Written.")
 FAILED = box("failed", draft="Written.")
@@ -129,6 +130,8 @@ KEYS = [
     ("Enter at the page", state("edit"), key("Enter"), None),
     ("Enter in a panel field", state("edit"), key("Enter", at="field"), None),
     ("Enter in the box's field", state("edit", block=CHANGED), key("Enter", at="box-field"), None),
+    # A cell's field is one row: a bare Enter saves it instead of adding a line the table cannot hold.
+    ("Enter in a cell's field", state("edit", block=CELL), key("Enter", at="box-field"), "save"),
     ("Enter on the box itself", state("edit", block=CHANGED), key("Enter", at="box"), None),
     # Cmd/Ctrl+Enter in the box's field saves, but not while a save is on its way or waits on a choice.
     ("Cmd+Enter in the box's field, a changed box", state("edit", block=CHANGED), key("Enter", at="box-field", metaKey=True), "save"),
@@ -306,15 +309,15 @@ def test_edit_is_disabled_with_the_reason_of_each_cause(run_node):
         {"path": "/tmp/plan.md", "text": "a\nb\n", "rev": "r1", "editable": False, "why": "read-only on disk", "drawn": "r1"},
         {"path": "/tmp/plan.md", "text": None, "rev": "r1", "editable": False, "why": "gone from disk", "drawn": "r1"},
         {"path": "/tmp/plan.md", "text": None, "rev": "r1", "editable": False, "why": "a link or a folder now", "drawn": "r1"},
-        # The slice's own classes: a file that renders no block, and a page behind its file.
+        # An empty file is editable: its first block is written before line 1.
         {"path": "/tmp/plan.md", "text": "", "rev": "r1", "editable": True, "why": "", "drawn": "r1"},
         {"path": "/tmp/plan.md", "text": " \n\t\n", "rev": "r1", "editable": True, "why": "", "drawn": "r1"},
+        # The slice's own class: a page behind its file.
         {"path": "/tmp/plan.md", "text": "a\nb\n", "rev": "r2", "editable": True, "why": "", "drawn": "r1"},
     ]
     answers = run_node(REASON, arrivals)
-    empty = "This file is empty: there is no block to edit."
     behind = "This page is behind the file. Reload it."
-    assert answers == [None, None, "not UTF-8", "read-only on disk", "gone from disk", "a link or a folder now", empty, empty, behind]
+    assert answers == [None, None, "not UTF-8", "read-only on disk", "gone from disk", "a link or a folder now", None, None, behind]
 
 
 # What `boxView` answers for each state, as the box's view copies it: the message, the text on
@@ -344,7 +347,7 @@ NAMES = """
 const derive = await load("state/derive.js");
 return given.map((state) => {
   const view = derive.boxView(state);
-  return view === null ? null : [view.head, view.label, view.first, view.inPlace, view.draft];
+  return view === null ? null : [view.head, view.label, view.first, view.inPlace, view.shown];
 });
 """
 
@@ -466,6 +469,9 @@ def test_each_button_of_the_box_sends_its_one_action(run_node):
 def test_the_box_names_its_lines_and_whether_it_stands_for_a_block(run_node):
     unnamed = held("open")
     unnamed["file"]["name"] = None
+    # A box on a cell shows the cell's words alone, though its draft is the whole row.
+    cell = held("open")
+    cell["block"]["cell"] = {"start": 0, "end": 4}
     states = [
         # No box shows nothing.
         {"file": {"name": "plan.md", "editable": True}, "mode": {"name": "edit"}, "block": None, "notice": None},
@@ -482,6 +488,7 @@ def test_the_box_names_its_lines_and_whether_it_stands_for_a_block(run_node):
         # So does the line of a save that puts text back, on its way or failed.
         held("saving", lines="6", was=""),
         held("failed", said=NOT_SAVED, lines="6", was=""),
+        cell,
     ]
     span = ["plan.md · lines 6-7", "Source of lines 6-7 of plan.md", "6", True, "Ship it today."]
     line = ["plan.md · line 6", "Source of line 6 of plan.md", "6", False, "Ship it today."]
@@ -495,4 +502,5 @@ def test_the_box_names_its_lines_and_whether_it_stands_for_a_block(run_node):
         line,
         line,
         line,
+        ["plan.md · lines 6-7", "Source of lines 6-7 of plan.md", "6", True, "Ship"],
     ]
