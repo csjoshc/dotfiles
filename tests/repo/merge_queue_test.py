@@ -406,3 +406,104 @@ def test_strict_without_a_runner_is_a_usage_error(tmp_path):
     git_in(root, "commit", "-qm", "base")
     with pytest.raises(merge_queue.QueueError, match="strict"):
         merge_queue.plan(root, merge_queue.Request(base="main", strict=True))
+
+
+HUB_BASE = ('hub = [\n'
+            '{ path = "app.txt", kind = "classified", reason = "shared" },\n'
+            ']\n')
+
+
+def hub_repo(tmp_path: Path, text: str) -> Path:
+    """A checkout carrying one hub budget and the file its entry names."""
+    root = make_repo(tmp_path)
+    (root / "hub-budget.toml").write_text(text)
+    (root / "app.txt").write_text("app\n")
+    git_in(root, "add", "-A")
+    git_in(root, "commit", "-qm", "hub budget")
+    git_in(root, "update-ref", "refs/remotes/origin/main", "refs/heads/main")
+    return root
+
+
+def test_a_hub_budget_conflict_readds_each_branchs_entry(tmp_path, monkeypatch):
+    root = hub_repo(tmp_path, HUB_BASE)
+    pull_branch(root, 1, "feature-a", "main", {
+        "one.py": "one\n",
+        "hub-budget.toml": HUB_BASE.replace("]\n", '{ path = "one.py", kind = "classified", reason = "one" },\n]\n'),
+    })
+    pull_branch(root, 2, "feature-b", "main", {
+        "two.py": "two\n",
+        "hub-budget.toml": HUB_BASE.replace("]\n", '{ path = "two.py", kind = "classified", reason = "two" },\n]\n'),
+    })
+    fake_gh(tmp_path, monkeypatch, [pull(1, "feature-a"), pull(2, "feature-b")])
+    quiet(monkeypatch)
+    result = plan(root)
+
+    assert [entry["number"] for entry in result["merged"]] == [1, 2]
+    assert result["aborted"] == [] and result["exit"] == 0
+    text = (Path(result["worktree"]) / "hub-budget.toml").read_text()
+    for path in ("app.txt", "one.py", "two.py"):
+        assert f'path = "{path}"' in text
+    assert "readers" not in text
+    resolved = result["merged"][1]["resolved"]
+    assert [entry["marker"] for entry in resolved] == ["mechanical (derived-file resolver: hub-budget.toml)"]
+
+
+def test_a_cap_is_never_converted_or_raised_by_a_branch(tmp_path, monkeypatch):
+    cap = ('hub = [\n'
+           '{ path = "app.txt", kind = "cap", readers = 10, reason = "held" },\n'
+           ']\n')
+    root = hub_repo(tmp_path, cap)
+    pull_branch(root, 1, "raise", "main", {"hub-budget.toml": cap.replace("readers = 10", "readers = 20")})
+    pull_branch(root, 2, "convert", "main", {
+        "hub-budget.toml": 'hub = [\n{ path = "app.txt", kind = "classified", reason = "converted" },\n]\n',
+    })
+    fake_gh(tmp_path, monkeypatch, [pull(1, "raise"), pull(2, "convert")])
+    quiet(monkeypatch)
+    result = plan(root)
+
+    assert [entry["number"] for entry in result["merged"]] == [1, 2]
+    text = (Path(result["worktree"]) / "hub-budget.toml").read_text()
+    assert 'kind = "cap"' in text and "readers = 10" in text
+    assert "classified" not in text and "readers = 20" not in text
+
+
+def test_a_suite_budget_conflict_takes_the_lower_ceiling(tmp_path, monkeypatch):
+    root = make_repo(tmp_path)
+    budget = "# ceiling\nmax_fast_seconds = 60\nmax_disabled_cases = 0\n"
+    (root / "suite-budget.toml").write_text(budget)
+    git_in(root, "add", "-A")
+    git_in(root, "commit", "-qm", "suite budget")
+    git_in(root, "update-ref", "refs/remotes/origin/main", "refs/heads/main")
+    pull_branch(root, 1, "fast-a", "main", {
+        "suite-budget.toml": "# branch a\nmax_fast_seconds = 50\nmax_disabled_cases = 0\n",
+    })
+    pull_branch(root, 2, "fast-b", "main", {
+        "suite-budget.toml": "# branch b\nmax_fast_seconds = 45\nmax_disabled_cases = 0\n",
+    })
+    fake_gh(tmp_path, monkeypatch, [pull(1, "fast-a"), pull(2, "fast-b")])
+    quiet(monkeypatch)
+    result = plan(root)
+
+    assert [entry["number"] for entry in result["merged"]] == [1, 2]
+    text = (Path(result["worktree"]) / "suite-budget.toml").read_text()
+    assert "max_fast_seconds = 45" in text
+    assert "# ceiling" in text and "branch" not in text
+    assert result["merged"][1]["resolved"][0]["marker"] == \
+        "mechanical (derived-file resolver: suite-budget.toml)"
+
+
+def test_a_code_conflict_still_aborts(tmp_path, monkeypatch):
+    root = make_repo(tmp_path)
+    (root / "module.py").write_text("x = 0\n")
+    git_in(root, "add", "-A")
+    git_in(root, "commit", "-qm", "module")
+    git_in(root, "update-ref", "refs/remotes/origin/main", "refs/heads/main")
+    pull_branch(root, 1, "code-a", "main", {"module.py": "x = 1\n"})
+    pull_branch(root, 2, "code-b", "main", {"module.py": "x = 2\n"})
+    fake_gh(tmp_path, monkeypatch, [pull(1, "code-a"), pull(2, "code-b")])
+    quiet(monkeypatch)
+    result = plan(root)
+
+    assert [entry["number"] for entry in result["merged"]] == [1]
+    assert [(entry["number"], entry["files"]) for entry in result["aborted"]] == [(2, ["module.py"])]
+    assert result["exit"] == 2

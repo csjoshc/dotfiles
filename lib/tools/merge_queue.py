@@ -21,6 +21,12 @@ so merging it would land them anyway. On a conflict it classifies each file:
   semantic    both sides changed the same base lines, or the merge leaves markers, so that pull is
               aborted, its files and the reason are recorded, and the next pull is tried
 
+A derived file has a resolver, keyed by its name, that the queue owns instead of aborting:
+hub-budget.toml keeps the base entries (a cap never rises and a classified count is never stored) and
+re-adds the entries a side adds for paths that side's tree holds; suite-budget.toml keeps the lower
+numeric value of each ceiling on both sides, and base for everything else. A resolved file is recorded
+as `mechanical (derived-file resolver: <path>)`, distinct from a plain line merge.
+
 A resolution keeps the file a file (a symlink path or a symlink stage is refused) and the ours stage's
 executable bit.
 
@@ -46,12 +52,14 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import fnmatch
 import json
 import re
 import shlex
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -69,6 +77,12 @@ PR_FIELDS = "number,headRefName,baseRefName,isDraft,title"
 # gh lists one page; a plan that cannot see every open pull must refuse rather than order a partial stack.
 PR_LIMIT = 1000
 LOGRUN = re.compile(r"log=\S+")
+# Derived files the queue resolves itself, by file name, so every folder's file matches.
+HUB_BUDGET = "hub-budget.toml"
+SUITE_BUDGET = "suite-budget.toml"
+PATH_FIELD = re.compile(r'path\s*=\s*"([^"]+)"')
+SECTION = re.compile(r"^\s*(hub|dirs)\s*=\s*\[")
+NUMBER = re.compile(r"^(\s*[^=#\s][^=#]*=\s*)([-+]?\d+(?:\.\d+)?)(.*)$")
 
 
 class QueueError(Exception):
@@ -273,8 +287,205 @@ def take_both(worktree: Path, path: str) -> bool:
     return True
 
 
+def hub_sections(text: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """One budget text's hub and dirs entries, parsed by push_gate's own reader so the shapes agree."""
+    import push_gate  # same folder; imported here so a plan that reads no budget pays nothing
+    return push_gate.hub_entries(text), push_gate.dir_entries(text)
+
+
+def tree_files(worktree: Path, rev: str) -> set[str]:
+    """Every path in one side's tree (HEAD is ours, MERGE_HEAD the pull), or nothing when it cannot list."""
+    done = git(worktree, "ls-tree", "-r", "--name-only", rev, check=False)
+    return set(done.stdout.splitlines()) if done.returncode == 0 else set()
+
+
+def present(names: set[str], section: str, path: str) -> bool:
+    """Whether a budget entry's subject exists in a side's tree: a file, a listing, or the name list."""
+    if section == "dirs":
+        if path in (impact.NAMES, "./"):
+            return True
+        return any(name.startswith(path) for name in names)
+    return path in names
+
+
+def hub_line(entry: dict[str, Any]) -> str:
+    """One hub entry as the file writes it, never a stored count on a classified entry."""
+    parts = [f'path = {json.dumps(entry["path"])}', f'kind = {json.dumps(entry["kind"])}']
+    if entry["kind"] == "cap" and "readers" in entry:
+        parts.append(f'readers = {entry["readers"]}')
+    if "plan" in entry:
+        parts.append(f'plan = {json.dumps(entry["plan"])}')
+    parts.append(f'reason = {json.dumps(entry["reason"])}')
+    return "{ " + ", ".join(parts) + " },\n"
+
+
+def splice_entries(text: str, section: str, new_lines: list[str]) -> str:
+    """Append rendered entry lines to one section, keeping every base line as it was. An absent section
+    is added at the end; an inline list, which has no line to splice into, keeps the base text."""
+    if not new_lines:
+        return text
+    lines = text.splitlines(keepends=True)
+    header = next((index for index, line in enumerate(lines)
+                   if (match := SECTION.match(line)) and match[1] == section), None)
+    if header is None:
+        if text and not text.endswith("\n"):
+            text += "\n"
+        return text + f"{section} = [\n" + "".join(new_lines) + "]\n"
+    end = next((index for index in range(header + 1, len(lines)) if lines[index].strip() == "]"), None)
+    if end is None:
+        return text
+    lines[end:end] = [line if line.endswith("\n") else line + "\n" for line in new_lines]
+    return "".join(lines)
+
+
+def hub_recount(target: Path) -> str:
+    """Drop any stored classified count the base still carries; the gate derives the real counts."""
+    try:
+        import push_gate
+    except ImportError:  # not in this checkout: say so rather than pretend a count was refreshed
+        return "counts left to the gate (push_gate unavailable in-process)"
+    changed = push_gate.hub_sync_file(target, check=False)
+    return (f"dropped {len(changed)} stored classified count(s); the gate derives them" if changed
+            else "no stored classified count; the gate derives them")
+
+
+def merge_hub_side(text: str, blob: bytes, rev: str, worktree: Path,
+                   known: dict[str, set[str]]) -> tuple[str | None, int, int]:
+    """One side's entries spliced into a base text: (text, added, skipped-caps), or no text when the
+    side does not parse. A path the base (or the other side) already listed is left as base had it."""
+    try:
+        sides = hub_sections(blob.decode())
+    except (UnicodeDecodeError, ValueError):
+        return None, 0, 0
+    names = tree_files(worktree, rev)
+    added = skipped = 0
+    for section, entries in zip(("hub", "dirs"), sides, strict=True):
+        fresh = []
+        for entry in entries:
+            if entry["path"] in known[section]:
+                continue
+            known[section].add(entry["path"])
+            if entry["kind"] != "classified":
+                skipped += 1
+                continue
+            if not present(names, section, entry["path"]):
+                continue
+            fresh.append(hub_line({key: value for key, value in entry.items() if key != "readers"}))
+        text = splice_entries(text, section, sorted(fresh))
+        added += len(fresh)
+    return text, added, skipped
+
+
+def resolve_hub_budget(worktree: Path, path: str) -> dict[str, Any] | None:
+    """Resolve a conflicted hub-budget.toml from the base: keep its entries (a cap is human-owned and
+    may not rise), then re-add each side's classified entry for a path that side's tree holds. A side's
+    cap entry or cap-to-classified conversion is skipped, and no classified entry stores a count."""
+    base, ours, theirs = (stage(worktree, number, path) for number in (1, 2, 3))
+    if base is None or ours is None or theirs is None:
+        return None
+    try:
+        text = base.decode()
+        found = hub_sections(text)
+    except (UnicodeDecodeError, ValueError):
+        return None
+    known = {"hub": {entry["path"] for entry in found[0]}, "dirs": {entry["path"] for entry in found[1]}}
+    added = skipped = 0
+    for blob, rev in ((ours, "HEAD"), (theirs, "MERGE_HEAD")):
+        merged, more_added, more_skipped = merge_hub_side(text, blob, rev, worktree, known)
+        if merged is None:
+            return None
+        text, added, skipped = merged, added + more_added, skipped + more_skipped
+    try:
+        hub_sections(text)
+    except ValueError:
+        return None
+    target = worktree / path
+    target.write_text(text)
+    note = hub_recount(target)
+    return {"path": path, "marker": f"mechanical (derived-file resolver: {path})",
+            "detail": f"kept base; re-added {added} entr{'y' if added == 1 else 'ies'}, "
+                      f"skipped {skipped} cap change(s); {note}"}
+
+
+def numeric_keys(text: str) -> dict[str, float]:
+    """Each key assigned a number in a budget text; a comment or a non-numeric value is left out."""
+    found = {}
+    for line in text.splitlines():
+        name, sep, tail = line.partition("=")
+        if not sep or line.lstrip().startswith("#"):
+            continue
+        try:
+            found[name.strip()] = float(tail.split("#", 1)[0].strip())
+        except ValueError:
+            continue
+    return found
+
+
+def resolve_suite_budget(worktree: Path, path: str) -> dict[str, Any] | None:
+    """Resolve a conflicted suite-budget.toml: per key, the lower number either side carries (a ceiling
+    only falls); every non-numeric line, and a key only a side has, stays as the base wrote it."""
+    base, ours, theirs = (stage(worktree, number, path) for number in (1, 2, 3))
+    if base is None or ours is None or theirs is None:
+        return None
+    try:
+        text = base.decode()
+        sides = [numeric_keys(blob.decode()) for blob in (ours, theirs)]
+    except UnicodeDecodeError:
+        return None
+    known = numeric_keys(text)
+    lowered = 0
+    out = []
+    for line in text.splitlines(keepends=True):
+        match = NUMBER.match(line)
+        key = line.partition("=")[0].strip()
+        if match and key in known:
+            values = [side[key] for side in sides if key in side]
+            low = min(values) if values else known[key]
+            if low < known[key]:
+                lowered += 1
+            line = f"{match[1]}{low:g}{match[3]}"
+        out.append(line)
+    (worktree / path).write_text("".join(out))
+    return {"path": path, "marker": f"mechanical (derived-file resolver: {path})",
+            "detail": f"per key the lower side; {lowered} ceiling(s) lowered; non-numeric lines kept from base"}
+
+
+# Checked by file name, in this order. A resolver returns the resolution record, or None to abort.
+DERIVED_FILES: tuple[tuple[str, Callable[[Path, str], dict[str, Any] | None]], ...] = (
+    (HUB_BUDGET, resolve_hub_budget),
+    (SUITE_BUDGET, resolve_suite_budget),
+)
+
+
+def resolver_for(path: str) -> Callable[[Path, str], dict[str, Any] | None] | None:
+    """The derived-file resolver for this path, or None: matched by file name, so any folder's file works."""
+    name = path.rsplit("/", 1)[-1]
+    return next((resolve for pattern, resolve in DERIVED_FILES if fnmatch.fnmatchcase(name, pattern)), None)
+
+
+def classify_conflicts(worktree: Path, conflicted: list[str]
+                       ) -> tuple[list[str], list[str], list[dict[str, Any]]]:
+    """Split conflicted paths into (semantic aborts, plain line merges, derived-file resolutions)."""
+    semantic: list[str] = []
+    disjoint: list[str] = []
+    resolved: list[dict[str, Any]] = []
+    for path in conflicted:
+        resolve = resolver_for(path)
+        if resolve is not None:
+            entry = resolve(worktree, path)
+            if entry is None:
+                semantic.append(path)
+            else:
+                resolved.append(entry)
+        elif mechanical(worktree, path):
+            disjoint.append(path)
+        else:
+            semantic.append(path)
+    return semantic, disjoint, resolved
+
+
 def merge_one(worktree: Path, pull: dict[str, Any], head: str) -> dict[str, Any]:
-    """Merge one pull with --no-ff, resolving mechanical conflicts and aborting a semantic one."""
+    """Merge one pull with --no-ff, resolving mechanical and derived-file conflicts and aborting a semantic one."""
     number, title = pull["number"], pull.get("title", "")
     done = git(worktree, "merge", "--no-ff", "--no-edit", "-m",
                f"Merge pull request #{number}: {title}", head, check=False)
@@ -286,12 +497,12 @@ def merge_one(worktree: Path, pull: dict[str, Any], head: str) -> dict[str, Any]
         return {"number": number, "title": title, "head": head, "status": "aborted", "files": [],
                 "reason": (done.stderr.strip() or done.stdout.strip() or "git merge failed")[:300]}
     conflicted = [name for name in git(worktree, "diff", "--name-only", "--diff-filter=U").stdout.splitlines() if name]
-    semantic = [path for path in conflicted if not mechanical(worktree, path)]
+    semantic, disjoint, resolved = classify_conflicts(worktree, conflicted)
     if semantic:
         git(worktree, "merge", "--abort", check=False)
         return {"number": number, "title": title, "head": head, "status": "aborted", "files": semantic,
                 "reason": "semantic conflict: both sides change the same lines of these files"}
-    unresolved = [path for path in conflicted if not take_both(worktree, path)]
+    unresolved = [path for path in disjoint if not take_both(worktree, path)]
     if unresolved:
         git(worktree, "merge", "--abort", check=False)
         return {"number": number, "title": title, "head": head, "status": "aborted", "files": unresolved,
@@ -304,7 +515,8 @@ def merge_one(worktree: Path, pull: dict[str, Any], head: str) -> dict[str, Any]
         return {"number": number, "title": title, "head": head, "status": "aborted", "files": conflicted,
                 "reason": (committed.stderr.strip() or "the resolved merge did not commit")[:300]}
     return {"number": number, "title": title, "head": head, "status": "merged",
-            "mechanical": conflicted, "merge_commit": git(worktree, "rev-parse", "HEAD").stdout.strip()}
+            "mechanical": disjoint, "resolved": resolved,
+            "merge_commit": git(worktree, "rev-parse", "HEAD").stdout.strip()}
 
 
 def merge_pull(root: Path, worktree: Path, pull: dict[str, Any]) -> dict[str, Any]:
@@ -588,6 +800,8 @@ def summary(result: dict[str, Any]) -> str:
     rows = [f"merge-queue: {result['base']} ({result['base_commit'][:12]}), "
             f"{len(result['merged'])} merged, {len(result['aborted'])} aborted"]
     rows += [f"  merged #{pull['number']} {pull['title']}" for pull in result["merged"]]
+    rows += [f"  resolved #{pull['number']} {entry['marker']}: {entry['detail']}"
+             for pull in result["merged"] for entry in pull.get("resolved", [])]
     rows += [f"  aborted #{pull['number']} ({pull['reason']}): {', '.join(pull['files']) or 'no file named'}"
              for pull in result["aborted"]]
     rows += [f"  left out #{pull['number']}: {pull['reason']}" for pull in result["left_out"]]
