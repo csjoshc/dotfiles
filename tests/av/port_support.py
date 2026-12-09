@@ -20,6 +20,9 @@ def neighbours() -> list[socket.socket]:
 
     for _ in range(TRIES):
         held = [socket.socket()]
+        # Accepted sockets inherit this flag: without it a restarted server cannot rebind on Linux
+        # while the old connections sit in TIME_WAIT (macOS allows the rebind either way).
+        held[0].setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         held[0].bind((core.HOST, 0))
         first = held[0].getsockname()[1]
         if first > 65533:  # no room for the next two
@@ -28,6 +31,7 @@ def neighbours() -> list[socket.socket]:
         try:
             for port in (first + 1, first + 2):
                 held.append(socket.socket())
+                held[-1].setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 held[-1].bind((core.HOST, port))
             return held
         except OSError:  # one of the next two is taken
