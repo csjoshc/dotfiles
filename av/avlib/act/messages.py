@@ -52,6 +52,19 @@ def answer(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     return Answer(True, "Denied: the agent was told no.")
 
 
+def still(project: Path, issue: dict, data: dict, press: Press) -> Answer:
+    """Still working: the silent turn is told it is still going, so its silence count starts again and
+    Needs you clears. Nothing is sent to the agent; a turn no longer silent, or no agent of the server
+    holding it, answers nothing."""
+    if "still" not in board.actions(issue, data):
+        return Answer(False, f"{press.bead}: its turn is no longer marked silent.")
+    run = runs.read(issue)
+    agent = acp.holding(run.session) if run is not None and run.session else None
+    if agent is None or not agent.still_working():
+        return Answer(False, f"{press.bead}: no silent turn is running to clear.")
+    return Answer(True, "Still working: the silence count started again.")
+
+
 def reply(project: Path, bead: Any, text: Any, changed: Callable[[Path], None] | None = None) -> dict:
     """File `text`, what the user typed in the panel's Reply section, as a chat request on the task's subject.
     It reaches the agent the subject is bound to as any request does (deliver): a prompt to an agent this server

@@ -196,12 +196,25 @@ def state_word(state: str) -> str:
     return _STATES[state]
 
 
+def _continue_label(i: dict, data: dict, name: str) -> str:
+    """The exhausted-continues chip: the persisted count and the agent's last message, so a task
+    waiting after its continues ran out is told from one still working."""
+    if name != "needs_you":
+        return ""
+    agent = data["agents"].get(i["id"]) or {}
+    count = exhausted(i, agent)
+    if not count:
+        return ""
+    message = agent.get("message") if isinstance(agent.get("message"), str) else ""
+    return f"Needs you, continues exhausted ({count})" + (f": {message}" if message else "")
+
+
 # The rules of `label` and `actions`, one per rule module, in the order they are asked: a label rule
 # is handed `(i, data, name)` and its words are said when it answers any; an offer rule is handed
 # `(i, data, name, so_far)` and what the last rule answers is the answer. One that empties the offer
 # has the last word at once: `actions` asks no rule after it, so a task a rule leaves with nothing -
 # a plan's child, which the drive moves - stays at that whatever a later rule would add.
-LABELS: tuple[Callable[[dict, dict, str], str], ...] = (plans.label, reviews.label)
+LABELS: tuple[Callable[[dict, dict, str], str], ...] = (plans.label, reviews.label, _continue_label)
 OFFERS: tuple[Callable[[dict, dict, str, tuple[str, ...]], tuple[str, ...]], ...] = (plans.offers, reviews.offers)
 
 
@@ -279,6 +292,10 @@ ACTIONS = {
         "does not know, then does what Start does: a worktree and branch, and the agent on it in the background.",
     ),
     "reply": ("Reply", "Sends your text to the task's agent as a message; it starts a turn at once."),
+    "still": (
+        "Still working",
+        "Says the turn is still going: the silence count starts again and Needs you clears.",
+    ),
     "diff": (
         "View changes",
         "Opens the diff of the task's branch against its base as a page; comments on it go to the task's agent.",
@@ -365,7 +382,9 @@ def actions(i: dict, data: dict) -> tuple[str, ...]:
     elif name == "needs_you":
         request = request_of(agent)
         answer = tuple(a for a in ("allow", "deny") if request[a]) if request else ("reply",)
-        so_far = (*answer, "diff", "terminal", "stop", "cancel")
+        # A silent turn is the only one a Still working press can clear: it offers it after the answer.
+        still = ("still",) if agent and "silent" in agent else ()
+        so_far = (*answer, *still, "diff", "terminal", "stop", "cancel")
     elif name == "in_review":
         merge = () if data["pulls"][bead]["state"] == "draft" else ("merge",)
         if request := request_of(agent):
@@ -411,6 +430,15 @@ def request_of(agent: dict | None) -> dict | None:
     """The permission request a live agent waits on (acp.card), or None."""
     request = agent.get("request") if agent else None
     return request if isinstance(request, dict) else None
+
+
+def exhausted(i: dict, agent: dict | None) -> int:
+    """The continues a task was sent in a row when they ran out and its agent waits with no question
+    open, else 0. Read from the persisted count, so a restart shows the same chip."""
+    count = runs.continues(i)
+    if count < runs.CONTINUES_CAP or runs.asked(i) or not agent:
+        return 0
+    return count if agent.get("status") == "idle" and not request_of(agent) else 0
 
 
 def _key(data: dict) -> Callable[[dict], tuple[int, int, str]]:

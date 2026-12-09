@@ -150,3 +150,30 @@ def test_ids_are_shown_without_the_prefix_they_all_share():
     data = _shape([_issue("proj-a1")])
     assert views.task_view(data["issues"][0], data, "r")["short"] == "a1"
 
+
+
+def test_an_exhausted_continue_chip_carries_its_count_and_last_message():
+    issue = _issue("p-1", status="in_progress", **_started("task/1", av_continues="3"))
+    data = _shape([issue])
+    data["agents"] = {"p-1": {"status": "idle", "message": "Half of it is done."}}
+
+    assert board.label(issue, data, "needs_you") == "Needs you, continues exhausted (3): Half of it is done."
+
+    # One continue left, or a question open, or the agent not idle: no exhaustion chip.
+    data["agents"]["p-1"]["status"] = "working"
+    assert board.label(issue, data, "needs_you") == "Needs you"
+    data["agents"]["p-1"]["status"] = "idle"
+    issue["metadata"]["av_asked"] = "true"
+    assert board.label(issue, data, "needs_you") == "Needs you"
+
+
+def test_a_silent_turn_offers_still_working():
+    issue = _issue("p-1", status="in_progress", **_started("task/1"))
+    data = _shape([issue])
+    data["agents"] = {"p-1": {"status": "waiting", "silent": 20, "detail": "No word from the agent for 20 minutes"}}
+
+    assert "still" in board.actions(issue, data)
+
+    # Idle, or asking a permission: the offer is not there, only the reply or the card's answers.
+    data["agents"] = {"p-1": {"status": "idle"}}
+    assert "still" not in board.actions(issue, data)

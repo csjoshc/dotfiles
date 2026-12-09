@@ -96,6 +96,9 @@ ASKED = "av_asked"
 RETRY = "av_retry"
 REATTACH_FAILED = "av_reattach_failed"
 OPS = (HANDOFF_AT, CONTINUES, ASKED, RETRY, REATTACH_FAILED)
+# Continues a task gets in a row before the next quiet end is the user's again. Kept here, beside the
+# count it bounds, so the board can read the same cap the agent's continue rule uses.
+CONTINUES_CAP = 3
 MARKS = (TERMINAL, DRIVER, BEHIND, CLEANUP) + OPS  # the keys `marks` reads
 
 

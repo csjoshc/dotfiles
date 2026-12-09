@@ -87,6 +87,7 @@ __all__ = [
     "host",
     "in_flight",
     "last_message",
+    "last_said",
     "listen",
     "live",
     "offers",
@@ -462,6 +463,18 @@ def last_message(project: Path | str, bead: str) -> str:
     with _TABLE:
         agent = _TASKS.get((project_key(project), bead))
     return agent.message if agent is not None else ""
+
+
+def last_said(project: Path | str, bead: str) -> str:
+    """The last message the agent said, read from its activity: the turn's own last message may be empty
+    (a turn that only ran tools), and the one before it is still what the agent last said. "" when it
+    said none, or this process holds no agent for the task."""
+    with _TABLE:
+        agent = _TASKS.get((project_key(project), bead))
+    if agent is None:
+        return ""
+    with agent._lock:
+        return next((e["text"] for e in reversed(agent.log) if e.get("kind") == "agent" and e.get("text")), "")
 
 
 def statuses(project: Path | str) -> dict[str, dict[str, Any]]:

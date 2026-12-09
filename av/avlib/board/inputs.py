@@ -214,6 +214,11 @@ def collect(project: Path, page: Path | None = None, now: datetime | None = None
     agents = acp.statuses(project) if data["runs"] else {}
     # A reviewer's status, held under <bead>:review, is the review's, in `reviews`, not the task's agent's.
     data["agents"] = {key: agent for key, agent in agents.items() if not key.endswith(REVIEW)}
+    # The last message each agent said, so an exhausted task's chip can carry it: the activity is this
+    # process's, as the statuses are; a watcher asks the server for statuses alone and gets no message.
+    for bead, agent in data["agents"].items():
+        if said := acp.last_said(project, bead):
+            agent["message"] = said
     data["reviews"] = {key[: -len(REVIEW)]: agent for key, agent in agents.items() if key.endswith(REVIEW)}
     # A failure the status listener kept on disk stands in for the status a restart no longer holds:
     # the task shows Failed with its cause and offers Try again, as before the restart.

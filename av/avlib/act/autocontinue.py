@@ -4,8 +4,9 @@
 A task's agent that ended its own turn (an idle status with no `reason`), asked nothing with it (no
 `asks`), has nothing queued to prompt and tracks no open or draft pull request is prompted
 `AUTO_CONTINUE_TEXT`, as a Reply is prompted — a chat request on the task's subject — at most
-`AUTO_CONTINUES` times in a row. The next such end sends nothing and the task shows Needs you, as
-every ended turn does. The count is the server's memory only, so a restart starts it again, and it
+`AUTO_CONTINUES` times in a row. The next such end sends nothing, the task shows Needs you, as every
+ended turn does, and the agent's feed gets one turn entry naming the count and its last message, so a
+wedged turn reads differently from one still working. The count is the server's memory only, so a restart starts it again, and it
 starts again when the user sends the task something (`reset`, called by a press in act/__init__.py
 and by a Reply in messages.py) or a turn ends with a question. A reviewer's key ends in `:review`
 and is left alone, and a task that is closed sends nothing. A turn that ended with a question is
@@ -37,7 +38,7 @@ from avlib.act import behind, press
 
 AUTO_CONTINUE_TEXT = "Continue until the task is done, tests pass and a PR is open; ask if you're blocked."
 # Continues a task gets in a row before the next quiet end is the user's again.
-AUTO_CONTINUES = 3
+AUTO_CONTINUES = runs.CONTINUES_CAP
 
 _LOCK = threading.Lock()
 # (project, bead) -> the activity id of the end last continued, and the continues sent in a row.
@@ -49,6 +50,16 @@ _ASKED: set[tuple[str, str]] = set()
 # (project, bead) the user sent something since this process read the count: the kept count is not a
 # floor for its next end, whatever an earlier process left on the bead.
 _RESET: set[tuple[str, str]] = set()
+# ((project, bead), activity id of an end) already labelled as out of continues: one note per end.
+_EXHAUSTED: set[tuple[tuple[str, str], str]] = set()
+
+
+def exhausted(count: int, message: str) -> str:
+    """The chip of a task whose continues ran out: how many were sent in a row, and the agent's last
+    message, so a wedged turn reads differently from one still working. "" while it has continues left."""
+    if count < AUTO_CONTINUES:
+        return ""
+    return f"Continues exhausted after {count}" + (f": {message}" if message else "")
 
 
 def reset(project: Path, bead: str) -> None:
@@ -144,19 +155,22 @@ def _kept_asked(project: Path, bead: str) -> None:
 
 
 def _sends(project: Path, bead: str, key: tuple[str, str], ended: str, now: dict | None,
-           log: list[dict], agent: Any, asked: bool, count: int) -> tuple[bool, bool]:
+           log: list[dict], agent: Any, asked: bool, count: int) -> tuple[bool, bool, bool]:
     """(whether the end judged is still the one to continue, whether a kept question was spent judging
-    it): the task's last end, the status still the idle one judged, the agent holding it with an empty
-    queue, no end already continued, the cap not reached, and no question-end before it when this end's
-    turn is the update's. The question is judged last, as it was in memory before it was kept: reached,
-    it is spent (`_held_by_question` spends the in-memory flag there), and the kept flag is spent with
-    it - by the caller, after the lock, so the lock holds memory alone."""
+    it, whether the cap alone stopped it): the task's last end, the status still the idle one judged, the
+    agent holding it with an empty queue, no end already continued, and no question-end before it when
+    this end's turn is the update's. A third True means every other rule held and only the cap of
+    AUTO_CONTINUES was reached, so the caller can say why nothing was sent. The question is judged last,
+    as it was in memory before it was kept: reached, it is spent (`_held_by_question` spends the in-memory
+    flag there), and the kept flag is spent with it - by the caller, after the lock, so the lock holds
+    memory alone."""
     last = next((e["id"] for e in reversed(log) if e.get("kind") == "turn"), None)
     if not (last == ended and acp.statuses(project).get(bead) == now and agent is not None
-            and not agent.turn and agent.texts.empty() and _ENDED.get(key) != ended
-            and count < AUTO_CONTINUES):
-        return False, False
-    return not _held_by_question(key, log, ended, asked or key in _ASKED), asked
+            and not agent.turn and agent.texts.empty() and _ENDED.get(key) != ended):
+        return False, False, False
+    if count >= AUTO_CONTINUES:
+        return False, False, True
+    return not _held_by_question(key, log, ended, asked or key in _ASKED), asked, False
 
 
 def _continue(project: Path, bead: str) -> None:
@@ -212,14 +226,22 @@ def _judged(project: Path, bead: str, key: tuple[str, str], ended: str, now: dic
     while it is still the task's last end and the status still the idle one judged, the agent's
     queue still empty: a Reply, a newer turn or a question that came meanwhile stops it, as do
     an end continued already, the cap reached, and a question-end before it when this end's turn
-    is the update's."""
+    is the update's. An end the cap alone stopped is labelled once in the agent's feed, outside
+    the lock, with the count and the agent's last message."""
     with _LOCK:
         log = acp.activity(project, bead)
         agent = acp.holding(run.session) if run is not None and run.session else None
         count = max(_COUNT.get(key, 0), sent_before)
-        sends, spent = _sends(project, bead, key, ended, now, log, agent, asked, count)
+        sends, spent, capped = _sends(project, bead, key, ended, now, log, agent, asked, count)
         if sends:
             _ENDED[key] = ended
             _COUNT[key] = count + 1
             _RESET.discard(key)
-        return sends, spent, count
+        # Said once per end, outside the lock: the note is the agent's, not this judgement's memory.
+        note = capped and (key, ended) not in _EXHAUSTED
+        if note:
+            _EXHAUSTED.add((key, ended))
+        message = next((e.get("text", "") for e in reversed(log) if e.get("kind") == "agent" and e.get("text")), "")
+    if note and agent is not None:
+        agent.annotate("turn", exhausted(count, message))
+    return sends, spent, count
