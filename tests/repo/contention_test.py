@@ -148,3 +148,79 @@ def test_a_path_listed_in_two_budget_files_is_refused(tmp_path):
     git_in(root, "add", "-A")
     done = run_tool(root)
     assert done.returncode == 1 and "listed in both" in done.stderr
+
+
+def committed(root: Path, message: str) -> None:
+    git_in(root, "commit", "-qm", message)
+
+
+AHEAD = 'hub = [\n{ path = "src/hub.py", kind = "classified", reason = "many units" },\n]\n'
+
+
+def budget(*entries: str) -> str:
+    return "hub = [\n" + "".join(f"{entry},\n" for entry in entries) + "]\n"
+
+
+HUB = '{ path = "src/hub.py", kind = "classified", reason = "many units" }'
+CAP = '{ path = "src/cap.py", kind = "cap", readers = 5, reason = "main grew it" }'
+
+
+def ahead_repo(root: Path) -> str:
+    """A feature branch whose origin/main is ahead of the main commit it can merge.
+
+    origin/main (M2) added a cap entry the branch and the older main commit (M1) do not have, so
+    merging M1 leaves the index without it while src/cap.py exists. Returns M1.
+    """
+    root.mkdir(parents=True)
+    git_in(root, "init", "-q", "--template=", "-b", "main")
+    (root / "src").mkdir()
+    (root / "src/hub.py").write_text("x = 1\n")
+    (root / "src/cap.py").write_text("y = 2\n")
+    (root / "hub-budget.toml").write_text(budget(HUB))
+    git_in(root, "add", "-A")
+    committed(root, "base")
+    git_in(root, "update-ref", "refs/remotes/origin/main", git_in(root, "rev-parse", "HEAD"))
+    git_in(root, "checkout", "-qb", "feature")
+    (root / "src/feat.py").write_text("z = 3\n")
+    git_in(root, "add", "-A")
+    committed(root, "branch")
+    git_in(root, "checkout", "-q", "main")
+    (root / "src/mid.py").write_text("m = 1\n")
+    git_in(root, "add", "-A")
+    committed(root, "main mid")
+    mid = git_in(root, "rev-parse", "HEAD")
+    (root / "hub-budget.toml").write_text(budget(HUB, CAP))
+    git_in(root, "add", "-A")
+    committed(root, "main tip")
+    git_in(root, "update-ref", "refs/remotes/origin/main", git_in(root, "rev-parse", "HEAD"))
+    git_in(root, "checkout", "-q", "feature")
+    return mid
+
+
+def test_a_merge_of_main_is_judged_against_the_main_it_merged(tmp_path):
+    # red-first: against origin/main the entry it added is a removal, refused; against the merged
+    # parent (M1) there is no entry to lose.
+    root = tmp_path / "repo"
+    mid = ahead_repo(root)
+    git_in(root, "merge", "--no-commit", "--no-ff", mid)
+    done = run_tool(root)
+    assert done.returncode == 0, done.stderr
+
+
+def test_a_merge_of_main_still_refuses_a_branch_entry_without_a_plan(tmp_path):
+    root = tmp_path / "repo"
+    mid = ahead_repo(root)
+    git_in(root, "merge", "--no-commit", "--no-ff", mid)
+    (root / "hub-budget.toml").write_text(
+        budget(HUB, '{ path = "src/new.py", kind = "classified", reason = "branch fan-in" }'))
+    git_in(root, "add", "hub-budget.toml")
+    done = run_tool(root)
+    assert done.returncode == 1 and "src/new.py" in done.stderr and "no split plan" in done.stderr
+
+
+def test_a_plain_commit_is_unchanged_by_the_merge_exemption(tmp_path):
+    # No merge in progress: origin/main's entry is still a removal, as before the exemption.
+    root = tmp_path / "repo"
+    ahead_repo(root)
+    done = run_tool(root)
+    assert done.returncode == 1 and "src/cap.py is removed" in done.stderr

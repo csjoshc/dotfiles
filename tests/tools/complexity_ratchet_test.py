@@ -450,3 +450,83 @@ def test_js_changed_move_and_untouched_copy_are_held_to_limit(tmp_path):
     result = hook(tmp_path)
     assert result.returncode == 1
     assert "moved.js: run complexity increased from 10 to 12 (limit 10)" in result.stdout
+
+
+def commit(root, message):
+    git(root, "-c", "core.hooksPath=/dev/null", "commit", "-q", "--allow-empty", "-m", message)
+
+
+def merge_of_main(root, main_change, branch_change):
+    """A repo on `feature` with main merged in and MERGE_HEAD set, origin/main at main's tip.
+
+    Both sides start from a.py and c.py at complexity 6. `main_change`/`branch_change` edit the
+    worktree before their commit; keep them on different files so the merge stages cleanly.
+    """
+    git(root, "init", "-q", "-b", "main")
+    git(root, "config", "user.name", "Test")
+    git(root, "config", "user.email", "test@example.invalid")
+    (root / "a.py").write_text(function(5))
+    (root / "c.py").write_text(function(5))
+    git(root, "add", "-A")
+    commit(root, "base")
+    git(root, "checkout", "-qb", "feature")
+    branch_change(root)
+    git(root, "add", "-A")
+    commit(root, "branch")
+    git(root, "checkout", "-q", "main")
+    main_change(root)
+    git(root, "add", "-A")
+    commit(root, "main")
+    git(root, "update-ref", "refs/remotes/origin/main", git(root, "rev-parse", "HEAD").stdout.strip())
+    git(root, "checkout", "-q", "feature")
+    git(root, "merge", "--no-commit", "--no-ff", "main")
+
+
+def noop(root):
+    pass
+
+
+@pytest.mark.slow
+def test_a_merge_of_main_passes_main_own_complexity(tmp_path):
+    # red-first: without the exemption a.py is judged against the branch parent (6 -> 11).
+    def main_change(root):
+        (root / "a.py").write_text(function(10))  # complexity 11, main's own rot
+
+    merge_of_main(tmp_path, main_change, lambda root: (root / "b.py").write_text(function(3)))
+    result = hook(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.slow
+def test_a_merge_of_main_still_refuses_branch_complexity(tmp_path):
+    # red-first: without the exemption main's a.py is refused against the branch parent; with it
+    # main's a.py passes and only the branch's c.py growth, staged in the merge, is refused.
+    def main_change(root):
+        (root / "a.py").write_text(function(10))
+
+    merge_of_main(tmp_path, main_change, noop)
+    (tmp_path / "c.py").write_text(function(12))  # complexity 13, the branch's delta in the merge
+    git(tmp_path, "add", "c.py")
+    result = hook(tmp_path)
+    assert result.returncode == 1
+    assert "c.py: run complexity increased" in result.stdout
+    assert "a.py" not in result.stdout
+
+
+@pytest.mark.slow
+def test_a_merge_of_main_passes_main_module_length_and_refuses_branch_growth(tmp_path):
+    # red-first: without the exemption pkg/a.py at 8 lines is refused against the branch's 5.
+    def main_change(root):
+        (root / "pkg").mkdir()
+        (root / "pkg/a.py").write_text(module(8))  # over the 5-line limit, main's rot
+
+    merge_of_main(tmp_path, main_change, noop)
+    result = hook(tmp_path, *LINE_LIMIT)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    # The branch growing the same file past main's 8 lines in the merge is still refused.
+    (tmp_path / "pkg/a.py").write_text(module(9))
+    git(tmp_path, "add", "pkg/a.py")
+    result = hook(tmp_path, *LINE_LIMIT)
+    assert result.returncode == 1
+    assert "pkg/a.py: 9 lines, over the limit of 5" in result.stdout
