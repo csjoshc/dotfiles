@@ -9,35 +9,7 @@
 
 hub = [
 { path = "herdr/bindings.json", kind = "cap", readers = 92, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/clone.sh", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/codex_notify.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/fanout.sh", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/herdr-plugin.toml", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "herdr/herdr_backend.py", kind = "classified", plan = "split the package import so units read only the module they test when the package init stops pulling every sibling; until then classified", reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/herdr_broadcast.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/herdr_commands.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "herdr/herdr_worktree.py", kind = "classified", plan = "split the package import so units read only the module they test when the package init stops pulling every sibling; until then classified", reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/hub-budget.toml", kind = "classified", reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/jump-agent.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/launch.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/media.ps1", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/open-file.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/open-image.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/open-url.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/opencode_session_clone.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/opencode_session_fanout.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/opencode_session_owner.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/pane-command.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/procinfo.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/program_clone_lease.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/quick-select.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/scrollback.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/select-pane.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/tab_status.sh", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/windows_interop.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "herdr/workspace.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 ]
 
-dirs = [
-{ path = "herdr/", kind = "classified", reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the listing it caps
-]

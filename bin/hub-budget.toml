@@ -8,25 +8,8 @@
 # from impact.dir_reader_counts, both over newest records for the pushed tree. One entry per line.
 
 hub = [
-{ path = "bin/agent-notify.sh", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "bin/freebuff-observed", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "bin/guard/protect-branches.sh", kind = "cap", readers = 84, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
 { path = "bin/guard/protect-refs.sh", kind = "cap", readers = 88, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
-{ path = "bin/guard/reject-agent-trailer.sh", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "bin/guard/warn-leave-main.sh", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "bin/hub-budget.toml", kind = "classified", reason = "hub budget registry read by the checks that scan this folder; record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "bin/memory-context.sh", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "bin/notes-store-check.sh", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "bin/notify-rex.sh", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "bin/notify-tmux.sh", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "bin/pane-context.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "bin/paseo-health.sh", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
-{ path = "bin/secrets.py", kind = "classified", reason = "widely read file; hold the reader count at landing and narrow any new read; converted cap to classified 2026-12-07: canonical count at landing exceeded the cap set from incomplete records; classified forces same-change bumps for future readers" }, # link-ok: entry names the hub file it caps
-{ path = "bin/secrets_advice.py", kind = "classified", reason = "widely read file; hold the reader count at landing and narrow any new read; converted cap to classified 2026-12-07: canonical count at landing exceeded the cap set from incomplete records; classified forces same-change bumps for future readers" }, # link-ok: entry names the hub file it caps
 { path = "bin/tailnet-watchdog.sh", kind = "cap", readers = 92, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
 ]
 
-dirs = [
-{ path = "bin/", kind = "classified", reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the listing it caps
-{ path = "bin/guard/", kind = "classified", reason = "directory listing recorded by many units; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the listing it caps
-]
