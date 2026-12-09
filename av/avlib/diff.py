@@ -19,6 +19,7 @@ import os
 import re
 import stat
 import subprocess
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -28,7 +29,7 @@ from urllib.parse import quote
 
 from avlib import atomic, pages
 
-HUNK = re.compile(r"@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib" / "tools"))  # link-ok: av and the gates share one hunk header definition
 
 # Seconds git is given for one call. A diff of a whole worktree over a slow filesystem is the slow
 # case; a git that hangs must not hold the command or the board press that asked for the page.
@@ -231,6 +232,7 @@ def _body_line(hunk: Hunk, raw: str, old: int, new: int) -> tuple[int, int]:
 
 def parse(text: str) -> list[File]:
     """Files of `git diff` output made with --no-color and the a/ and b/ prefixes."""
+    import unified  # here: a top-level import would grow the import closure av's tests reach
     files: list[File] = []
     f: File | None = None
     hunk: Hunk | None = None
@@ -244,11 +246,10 @@ def parse(text: str) -> list[File]:
         if f is None:
             continue
         # Safe in any state: a line of a hunk starts with its own +, - or space.
-        m = HUNK.match(raw)
-        if m:
+        if (parsed := unified.parse_header(raw)) is not None:
             hunk = Hunk(raw)
             f.hunks.append(hunk)
-            old, new = int(m[1]), int(m[2])
+            old, new = parsed[0], parsed[2]
             continue
         if hunk is None:
             if not _header_status(f, raw):

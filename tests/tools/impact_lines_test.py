@@ -110,6 +110,21 @@ def test_coverage_data_decodes_to_merged_executed_lines(tmp_path):
 
 
 @pytest.mark.pure
+def test_a_coverage_json_report_decodes_to_executed_lines(tmp_path):
+    slot = tmp_path / "slot"
+    (slot / "pkg").mkdir(parents=True)
+    (slot / "pkg/mod.py").write_text("a\nb\nc\n")
+    (slot / "data.txt").write_text("a\nb\nc\n")
+    report = {"files": {
+        str(slot / "pkg/mod.py"): {"executed_lines": [1, 3, 99]},
+        str(slot / "data.txt"): {"executed_lines": [2]},
+        "/outside/mod.py": {"executed_lines": [1]},
+    }}
+
+    assert impact._coverage_json_lines(report, slot, {"pkg/mod.py", "data.txt"}) == {"pkg/mod.py": [1, 3]}
+
+
+@pytest.mark.pure
 def test_branch_coverage_data_is_not_decoded(tmp_path):
     slot = tmp_path / "slot"
     slot.mkdir()
