@@ -4,7 +4,7 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 
 import { Menu } from "./Menu.jsx";
-import { LIMITS, renderView } from "./testing.jsx";
+import { BASE, LIMITS, renderView } from "./testing.jsx";
 
 // The note as the shell draws it: each block names its lines. Its pieces meet at a space, so the
 // text is as a browser shows it though no stylesheet says here which element is a piece of a line.
@@ -390,5 +390,60 @@ describe("a call from the menu", () => {
     expect(store.get()).toMatchObject({ drafts: held, alert: "This turn is full: it holds 2 drafts. Send them or remove one, then add this one." });
     expect([typedIn.value, told.mock.calls.length]).toEqual(["show the index", 0]);
     expect(queryByRole("toolbar")).toBeNull();
+  });
+});
+
+describe("a note that is not the one the kept payload was written for", () => {
+  const KEY = `av-riddle:${BASE}`;
+
+  afterEach(() => localStorage.removeItem(KEY));
+
+  it("moved sidecar prompts rebind", async () => {
+    // The payload followed a note that moved: its id is the address it was kept under.
+    localStorage.setItem(KEY, JSON.stringify({ note: "av-riddle:/p/another-note", drafts: [], text: "" }));
+    const { user, getByRole, queryByRole } = draw();
+
+    expect(getByRole("alertdialog", { name: "Drafts from another note" })).toBeVisible();
+    await user.click(getByRole("button", { name: "Rebind" }));
+
+    expect(queryByRole("alertdialog")).toBeNull();
+    expect(JSON.parse(localStorage.getItem(KEY)).note).toBe(KEY);
+  });
+
+  it("attaches a payload with no note id, and asks nothing", () => {
+    localStorage.setItem(KEY, JSON.stringify({ drafts: [], text: "half a question" }));
+    const { queryByRole } = draw();
+
+    expect(queryByRole("alertdialog")).toBeNull();
+    expect(JSON.parse(localStorage.getItem(KEY))).toMatchObject({ note: KEY, text: "half a question" });
+  });
+});
+
+describe("picking a block's words with the keys", () => {
+  it("calls on the words picked one at a time, so a block over the cap is still called on", async () => {
+    // One block well over the 3,000 character cap: as a whole it is refused.
+    const long = "alpha ".repeat(700).trim();
+    const { user, store, getByRole } = draw({ note: `<p data-sourcepos="1:1-1:9">${long}</p>` });
+    await user.tab();
+
+    await user.keyboard("{Enter}");
+    expect(store.get().status).toBe("This passage is over 3,000 characters. Select less.");
+
+    // A word at a time: one Arrow Right puts the pick on the first word, and Shift lengthens it to the second.
+    await user.keyboard("{ArrowRight}{Shift>}{ArrowRight}{/Shift}{Enter}");
+    expect(getByRole("toolbar")).toHaveAccessibleName("On: “alpha alpha”");
+  });
+
+  it("lengthens the pick with Shift, and moves it on a block at a time after", async () => {
+    const note = '<p data-sourcepos="1:1-1:20">one two three four</p><p data-sourcepos="3:1-3:4">five</p>';
+    const { user, getByRole } = draw({ note });
+    await user.tab();
+
+    await user.keyboard("{ArrowRight}{Shift>}{ArrowRight}{ArrowRight}{/Shift}{Enter}");
+    expect(getByRole("toolbar")).toHaveAccessibleName("On: “one two three”");
+
+    // A block move begins a new visit: the pick is gone, and Enter is on the whole block.
+    await user.keyboard("{Escape}{ArrowDown}{Enter}");
+    expect(getByRole("toolbar")).toHaveAccessibleName("On: “five”");
   });
 });

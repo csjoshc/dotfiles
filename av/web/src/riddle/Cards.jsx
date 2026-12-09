@@ -312,10 +312,52 @@ const byRiddle = (thought) => thought.messages.filter((message) => message.by ==
 // A dismissed thought the page still shows (`shown`) is a card, and is not among the dismissed.
 const carded = (thought, shown) => thought.state !== "dismissed" || shown.includes(thought.id);
 
+// Whether the thought's words hold the text sought, all of them when none is.
+const matches = (thought, sought) => !sought || [words.about(thought), thought.state, ...thought.messages.map((message) => message.text)]
+  .join(" ").toLowerCase().includes(sought);
+
+// The thought is drawn and the filter keeps it.
+const kept = (thought, shown, sought) => carded(thought, shown) && matches(thought, sought);
+
+// The thought is dismissed (not drawn as a card) and the filter keeps it.
+const goneBy = (thought, shown, sought) => !carded(thought, shown) && matches(thought, sought);
+
+// The filter over the thoughts, and the handle that opens them as a drawer on a narrow window.
+function Handle({ drawer, setDrawer, query, setQuery, count }) {
+  return (
+    <div
+      className={drawer ? "rd-filter rd-filter-open" : "rd-filter"}
+      onKeyDown={(event) => {
+        if (drawer && event.key === "Escape") {
+          setDrawer(false);
+          event.stopPropagation();
+        }
+      }}
+    >
+      <button type="button" className="av-button rd-drawer" aria-expanded={drawer} onClick={() => setDrawer((was) => !was)}>
+        {drawer ? "Close thoughts" : `Thoughts (${count})`}
+      </button>
+      <input
+        type="search"
+        className="av-field"
+        aria-label="Filter thoughts"
+        placeholder="Filter thoughts"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+    </div>
+  );
+}
+
 export function Cards() {
   const { store } = usePage();
   const state = useRiddle();
   const { thoughts, undo, fresh, shown } = state;
+  // Narrow windows read the thoughts as a drawer over the note when it is opened; wide ones always
+  // have them beside it. The filter narrows the cards drawn, and what is placed for them.
+  const [drawer, setDrawer] = useState(false);
+  const [query, setQuery] = useState("");
+  const sought = query.trim().toLowerCase();
   // Every click on the page as it begins, the newest and the one before it: what a press that
   // the browser counts as a later click of a double click is held against (`usePress`).
   const clicks = useRef({ before: null, last: null });
@@ -340,9 +382,9 @@ export function Cards() {
   const arrange = useCallback(() => {
     if (!list.current) return;
     const held = store.get();
-    const ids = arranged(list.current, held.thoughts.filter((thought) => carded(thought, held.shown)));
+    const ids = arranged(list.current, held.thoughts.filter((thought) => kept(thought, held.shown, sought)));
     setOrder((was) => (was.join() === ids.join() ? was : ids));
-  }, [store]);
+  }, [store, sought]);
   // One observer for every part of the margin: a card that grows (a fold, a step, an image that
   // loads) moves the ones under it. Many parts may tell of one change, and the page's own length is
   // set by the placing, so the parts are placed once, at the page's next frame, and never inside
@@ -434,9 +476,9 @@ export function Cards() {
   // given back when the page is drawn, a screen reader says the button a second time.
   const rank = new Map(order.map((id, at) => [id, at]));
   const cards = thoughts
-    .filter((thought) => carded(thought, shown) && rank.has(thought.id))
+    .filter((thought) => kept(thought, shown, sought) && rank.has(thought.id))
     .sort((one, other) => rank.get(one.id) - rank.get(other.id));
-  const gone = thoughts.filter((thought) => !carded(thought, shown));
+  const gone = thoughts.filter((thought) => goneBy(thought, shown, sought));
   // Undo is offered while the thought it would bring back is still dismissed.
   const undoable = undo !== null && gone.some((thought) => thought.id === undo.id);
   const quiet = read && !state.said && thoughts.length === 0;
@@ -448,7 +490,7 @@ export function Cards() {
     <>
       {/* A new sentence is a new element, so the same sentence said twice is read twice. */}
       <p className="rd-told" aria-live="polite"><span key={told.count}>{told.said}</span></p>
-      <div className="rd-cards" ref={list}>
+      <div className="rd-cards" data-open={drawer} ref={list}>
         {/* The status line is there before it says anything, so that what it says is read out. */}
         <div className={state.said || undoable || quiet ? "rd-head" : "rd-head rd-idle"} ref={watch}>
           {state.said && <p role="alert" className="av-status">{state.said}</p>}
@@ -476,6 +518,8 @@ export function Cards() {
           </details>
         )}
       </div>
+      {/* Narrow, the thoughts are a drawer over the note: this opens it, and the filter narrows what it holds. */}
+      <Handle drawer={drawer} setDrawer={setDrawer} query={query} setQuery={setQuery} count={thoughts.length} />
     </>
   );
 }
