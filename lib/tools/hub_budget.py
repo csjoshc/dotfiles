@@ -13,7 +13,10 @@ cap's human-owned ceiling) in the file a branch merges.
 `counts` reads the merged budget of the tree (`push_gate.hub_budget_at`, so a path listed in
 two folders' files is refused as the gate refuses it) and the reader counts of the same tree
 (`impact.reader_counts`, `impact.dir_reader_counts`, both newest-record based). A cap entry
-prints its ceiling beside the count; a classified entry prints the count alone. Exit 1 when a
+prints its ceiling beside the count; a classified entry prints the count alone. A file or
+listing past the limit with no entry gets a derived row instead: its disposition category
+(`scan`/`runtime`/`listing`, from reader breadth) is computed, never stored - those are the
+hubs the gate lets stand because they were already hubs at its base. Exit 1 when a
 cap is over its ceiling, so `counts` doubles as the report the gate names.
 
 `sync` rewrites only the named budget files (default: every tracked hub-budget.toml) and only

@@ -245,7 +245,7 @@ def _cap_problem(path: str, readers: list[str], entry: dict[str, Any],
 
 def _file_hub_problems(counts: Mapping[str, Sequence[str]], listed: list[dict[str, Any]],
                        base_counts: Mapping[str, Sequence[str]] | None) -> list[str]:
-    """File-section refusals: listed files over their entry, and unlisted files past the limit.
+    """File-section refusals: listed files over their entry, and unlisted files newly past the limit.
     Lockfiles and built assets are dropped from both sides: their reads are data, not an interface."""
     problems: list[str] = []
     entries = {entry["path"]: entry for entry in listed if not excluded_hub(entry["path"])}
@@ -267,9 +267,17 @@ def _file_hub_problems(counts: Mapping[str, Sequence[str]], listed: list[dict[st
             continue
         problems.append(_cap_problem(path, readers, entry, base_counts, "read"))
     for path in sorted(active):
-        if path not in entries and len(active[path]) > HUB_LIMIT:
-            problems.append(f"{path} has {len(active[path])} readers and no hub entry; "
-                            "add a classified entry with its disposition, or narrow the read")
+        if path in entries or len(active[path]) <= HUB_LIMIT:
+            continue
+        # Derived disposition: a file already past the limit at the base is a known hub whose
+        # category the counts report derives (`hub_budget.py counts`); no entry is maintained
+        # for it. Crossing the limit since the base is the refusal - a new shared interface
+        # needs a policy entry (a cap, or a classified entry with its plan) or a narrower read.
+        if base_counts is not None and len(base_counts.get(path, ())) > HUB_LIMIT:
+            continue
+        problems.append(f"{path} has {len(active[path])} readers and no hub entry; "
+                        "it crossed the hub limit since the base: add a cap or a classified entry "
+                        "with its plan, or narrow the read")
     return problems
 
 
@@ -361,20 +369,54 @@ def hub_budget_files(root: Path) -> list[str]:
     return sorted(path for path in done.stdout.splitlines() if path)
 
 
+def scanner_units(counts: Mapping[str, Sequence[str]]) -> set[str]:
+    """Units whose newest record reads over half the tracked tree: whole-checkout copies and
+    scans, as opposed to units that import a package or run one directory's cases."""
+    breadth: dict[str, int] = {}
+    for readers in counts.values():
+        for unit in readers:
+            breadth[unit] = breadth.get(unit, 0) + 1
+    total = len(counts)
+    return {unit for unit, read in breadth.items() if total and read * 2 > total}
+
+
+def derived_category(path: str, readers: Sequence[str], scanners: set[str]) -> str:
+    """A hub's disposition derived from measured facts, for the counts report: `scan` when most
+    of its readers are scanner units (the read to narrow), `runtime` for everything else units
+    import or read as data. (No web-specific category: naming that folder here would loop lib
+    back into av, and the path itself already says which client it is.)"""
+    if readers and sum(unit in scanners for unit in readers) * 2 > len(readers):
+        return "scan"
+    return "runtime"
+
+
 def hub_rows(root: Path, tree: str) -> list[HubRow]:
-    """One row per budget entry at `tree`: section, path, kind, stored ceiling, derived readers."""
+    """One row per budget entry at `tree`, plus a derived row per unlisted file or listing past
+    the limit: section, path, kind, stored ceiling, derived readers. A derived row's reason is
+    its measured category (`scan`/`runtime`/`listing`), never a stored sentence."""
     text = hub_budget_at(root, tree)
     hubs, dirs = hub_entries(text), dir_entries(text)
     counts = impact.reader_counts(root, tree) or {}
     dir_counts = impact.dir_reader_counts(root, tree) or {}
+    scanners = scanner_units(counts)
     found: list[HubRow] = []
     for section, entries, measured in (("hub", hubs, counts), ("dirs", dirs, dir_counts)):
+        listed_paths = set()
         for entry in entries:
             if section == "hub" and excluded_hub(entry["path"]):
                 continue
+            listed_paths.add(entry["path"])
             found.append({"section": section, "path": entry["path"], "kind": entry["kind"],
                           "ceiling": entry.get("readers"), "readers": len(measured.get(entry["path"], ())),
                           "reason": entry["reason"]})
+        for path in sorted(measured):
+            if path in listed_paths or len(measured[path]) <= HUB_LIMIT:
+                continue
+            if section == "hub" and excluded_hub(path):
+                continue
+            reason = derived_category(path, measured[path], scanners) if section == "hub" else "listing"
+            found.append({"section": section, "path": path, "kind": "derived",
+                          "ceiling": None, "readers": len(measured[path]), "reason": reason})
     return found
 
 

@@ -23,7 +23,8 @@ so merging it would land them anyway. On a conflict it classifies each file:
 
 A derived file has a resolver, keyed by its name, that the queue owns instead of aborting:
 hub-budget.toml keeps the base entries (a cap never rises and a classified count is never stored) and
-re-adds the entries a side adds for paths that side's tree holds; suite-budget.toml keeps the lower
+re-adds the planned classified entries a side adds for paths that side's tree holds (plan-less ones are
+derived at gate time, not spliced); suite-budget.toml keeps the lower
 numeric value of each ceiling on both sides, and base for everything else. A resolved file is recorded
 as `mechanical (derived-file resolver: <path>)`, distinct from a plain line merge.
 
@@ -317,6 +318,8 @@ def merge_hub_side(text: str, blob: bytes, rev: str, worktree: Path,
             if entry["kind"] != "classified":
                 skipped += 1
                 continue
+            if not str(entry.get("plan", "")).strip():
+                continue  # a plan-less classified entry is a derived disposition, not policy to splice
             if not present(names, section, entry["path"]):
                 continue
             # Stripped of `readers`, a classified entry never stores its derived count (this loop
@@ -330,8 +333,9 @@ def merge_hub_side(text: str, blob: bytes, rev: str, worktree: Path,
 
 def resolve_hub_budget(worktree: Path, path: str) -> dict[str, Any] | None:
     """Resolve a conflicted hub-budget.toml from the base: keep its entries (a cap is human-owned and
-    may not rise), then re-add each side's classified entry for a path that side's tree holds. A side's
-    cap entry or cap-to-classified conversion is skipped, and no classified entry stores a count."""
+    may not rise), then re-add each side's classified entry carrying a plan for a path that side's tree
+    holds. A side's cap entry, cap-to-classified conversion and plan-less classified entry (a derived
+    disposition, not policy) are skipped, and no classified entry stores a count."""
     base, ours, theirs = (stage(worktree, number, path) for number in (1, 2, 3))
     if base is None or ours is None or theirs is None:
         return None

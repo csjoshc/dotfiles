@@ -104,11 +104,21 @@ def test_a_cap_raised_through_a_classified_flip_is_refused(tmp_path):
 
 
 def test_removing_an_entry_is_refused_until_its_path_is_gone(tmp_path):
-    root = repo(tmp_path / "repo")
-    removed = BASE.replace('{ path = "src/hub.py", kind = "classified", reason = "read by many units" },\n', "")
+    planned = BASE.replace('kind = "classified", reason = "read by many units"',
+                             'kind = "classified", plan = "split it", reason = "read by many units"')
+    root = repo(tmp_path / "repo", planned)
+    removed = planned.replace('{ path = "src/hub.py", kind = "classified", plan = "split it", reason = "read by many units" },\n', "")
     done = ratchet(root, removed)
     assert done.returncode == 1 and "src/hub.py is removed" in done.stderr and "still exists" in done.stderr
     (root / "src/hub.py").unlink()
+    assert ratchet(root, removed).returncode == 0
+
+
+def test_removing_a_planless_classified_entry_passes(tmp_path):
+    # A classified entry with no plan is a derived disposition, not policy: removing it resets
+    # no ceiling, so it may go while its path exists (the derived-registry migration relies on it).
+    root = repo(tmp_path / "repo")
+    removed = BASE.replace('{ path = "src/hub.py", kind = "classified", reason = "read by many units" },\n', "")
     assert ratchet(root, removed).returncode == 0
 
 

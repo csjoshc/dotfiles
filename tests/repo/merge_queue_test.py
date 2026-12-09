@@ -426,7 +426,7 @@ def test_a_hub_budget_conflict_readds_each_branchs_entry(tmp_path, monkeypatch):
     root = hub_repo(tmp_path, HUB_BASE)
     pull_branch(root, 1, "feature-a", "main", {
         "one.py": "one\n",
-        "hub-budget.toml": HUB_BASE.replace("]\n", '{ path = "one.py", kind = "classified", reason = "one" },\n]\n'),
+        "hub-budget.toml": HUB_BASE.replace("]\n", '{ path = "one.py", kind = "classified", plan = "split it", reason = "one" },\n]\n'),
     })
     pull_branch(root, 2, "feature-b", "main", {
         "two.py": "two\n",
@@ -439,8 +439,10 @@ def test_a_hub_budget_conflict_readds_each_branchs_entry(tmp_path, monkeypatch):
     assert [entry["number"] for entry in result["merged"]] == [1, 2]
     assert result["aborted"] == [] and result["exit"] == 0
     text = (Path(result["worktree"]) / "hub-budget.toml").read_text()
-    for path in ("app.txt", "one.py", "two.py"):
+    for path in ("app.txt", "one.py"):
         assert f'path = "{path}"' in text
+    # two.py's entry carried no plan: a derived disposition, not policy to splice.
+    assert 'path = "two.py"' not in text
     assert "readers" not in text
     resolved = result["merged"][1]["resolved"]
     assert [entry["marker"] for entry in resolved] == ["mechanical (derived-file resolver: hub-budget.toml)"]

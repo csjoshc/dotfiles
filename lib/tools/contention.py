@@ -124,17 +124,25 @@ def _ceiling_problems(base: Entry, now: Entry, base_ref: str) -> list[str]:
 
 def _removal_problems(base: Entry, now: Entry, files: set[str], base_texts: dict[str, str],
                       now_texts: dict[str, str]) -> list[str]:
-    """Entries and whole budget files deleted while what they name still exists in the tree."""
+    """Entries and whole budget files deleted while what they name still exists in the tree.
+
+    A classified entry with no plan is not policy - its disposition is derived from the records
+    at gate time - so removing one resets no ceiling and is allowed. A cap, or a classified entry
+    carrying a plan, is policy: removing it while its path exists still resets its ceiling."""
+    def is_policy(key: tuple[str, str]) -> bool:
+        entry = base[key][1]
+        return entry["kind"] == "cap" or bool(str(entry.get("plan", "")).strip())
+
     found = []
     deleted = sorted(set(base_texts) - set(now_texts))
     for name in deleted:
         lost = [key for key in entries({name: base_texts[name]})
-                if key not in now and still_present(key, files)]
+                if key not in now and is_policy(key) and still_present(key, files)]
         if lost:
             found.append(f"{name} is deleted while {lost[0][1]!r} still exists; deleting and "
                          "re-adding a budget file would reset its ceilings")
     for key, (name, _entry) in sorted(base.items()):
-        if key in now or name in deleted:
+        if key in now or name in deleted or not is_policy(key):
             continue
         if still_present(key, files):
             found.append(f"{key[1]} is removed from {name} but still exists; deleting and re-adding "
