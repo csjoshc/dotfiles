@@ -2,6 +2,7 @@
 # ruff: noqa: F401, F811 - the repo fixture is imported for pytest to discover
 
 import json
+import subprocess
 
 from impact_support import impact, pytest, repo
 
@@ -151,3 +152,96 @@ def test_a_record_that_no_longer_holds_is_left_out_of_the_union(repo):
 
     records = store.records("unit", "cmd")
     assert store.executed_lines(records, now) == {"a.py": [[5, 6]]}
+
+
+SOURCE = "\n".join(f"{word} = {number}" for number, word in enumerate(
+    ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"], 1)) + "\n"
+
+
+def commit_all(root, message: str) -> None:
+    subprocess.run(["git", "-C", str(root), "add", "-A"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t",
+                    "commit", "-q", "-m", message], check=True, capture_output=True)
+
+
+def committed(root, name: str, text: str) -> str:
+    """Write and commit a file, returning its blob id: both versions stay in the object store."""
+    path = root / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    commit_all(root, name)
+    return impact.blobs(root)[name]
+
+
+def recorded(inputs: dict[str, str], lines: dict[str, list[list[int]]] | None = None) -> dict:
+    record = {"inputs": inputs, "seconds": 0.1}
+    if lines is not None:
+        record["lines"] = lines
+    return record
+
+
+def test_a_change_to_an_executed_line_stales(repo):
+    old = committed(repo, "mod.py", SOURCE)
+    store = impact.Store(repo, {})
+    record = recorded({"mod.py": old}, {"mod.py": [[5, 5]]})
+    committed(repo, "mod.py", SOURCE.replace("five = 5", "five = 50"))
+    assert impact.stale([record], impact.state(impact.blobs(repo)), store) == ["mod.py"]
+
+
+def test_a_change_to_only_unexecuted_lines_holds(repo):
+    old = committed(repo, "mod.py", SOURCE)
+    store = impact.Store(repo, {})
+    record = recorded({"mod.py": old}, {"mod.py": [[5, 5]]})
+    committed(repo, "mod.py", SOURCE.replace("nine = 9", "nine = 90"))
+    assert impact.stale([record], impact.state(impact.blobs(repo)), store) is None
+
+
+def test_a_record_without_a_line_map_is_whole_file(repo):
+    old = committed(repo, "mod.py", SOURCE)
+    store = impact.Store(repo, {})
+    record = recorded({"mod.py": old})
+    committed(repo, "mod.py", SOURCE.replace("nine = 9", "nine = 90"))
+    assert impact.stale([record], impact.state(impact.blobs(repo)), store) == ["mod.py"]
+
+
+def test_a_data_file_keeps_the_whole_file_rule_even_with_a_line_map(repo):
+    old = committed(repo, "rows.txt", "a\nb\n")
+    store = impact.Store(repo, {})
+    record = recorded({"rows.txt": old}, {"rows.txt": [[1, 1]]})
+    committed(repo, "rows.txt", "a\nB\n")  # only line 2 changed, and the unit executed line 1
+    assert impact.stale([record], impact.state(impact.blobs(repo)), store) == ["rows.txt"]
+
+
+def test_a_listing_input_is_still_judged_whole_file(repo):
+    committed(repo, "pkg/a.py", "a = 1\n")
+    store = impact.Store(repo, {})
+    was = impact.state(impact.blobs(repo))
+    record = recorded({"pkg/": was["pkg/"], ":names": was[":names"]}, {"pkg/a.py": [[1, 1]]})
+    committed(repo, "pkg/b.py", "b = 1\n")
+    assert impact.changed(record, impact.state(impact.blobs(repo)), store, {}) == [":names", "pkg/"]
+
+
+def test_a_new_file_stales_through_the_name_list(repo):
+    store = impact.Store(repo, {})
+    was = impact.state(impact.blobs(repo))
+    record = recorded({":names": was[":names"]})
+    committed(repo, "new.py", "x = 1\n")
+    assert impact.stale([record], impact.state(impact.blobs(repo)), store) == [":names"]
+
+
+def test_a_deleted_file_stales(repo):
+    old = committed(repo, "mod.py", SOURCE)
+    store = impact.Store(repo, {})
+    record = recorded({"mod.py": old}, {"mod.py": [[5, 5]]})
+    (repo / "mod.py").unlink()
+    commit_all(repo, "remove mod.py")
+    assert impact.stale([record], impact.state(impact.blobs(repo)), store) == ["mod.py (removed)"]
+
+
+def test_a_file_that_no_longer_parses_stales_on_any_change(repo):
+    old = committed(repo, "mod.py", SOURCE)
+    store = impact.Store(repo, {})
+    record = recorded({"mod.py": old}, {"mod.py": [[5, 5]]})
+    # Line 9 is unexecuted, so a compiling edit would hold; a syntax error maps every line.
+    committed(repo, "mod.py", SOURCE.replace("nine = 9", "nine = ("))
+    assert impact.stale([record], impact.state(impact.blobs(repo)), store) == ["mod.py"]

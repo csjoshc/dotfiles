@@ -289,6 +289,26 @@ def normalize_lines(lines: Mapping[str, Iterable[Sequence[int]]]) -> dict[str, l
     return normalized
 
 
+def _line_union(records: Iterable[dict]) -> dict[str, list[list[int]] | None]:
+    """Per file, the union of the kept records' line maps; None when one read it without a map.
+
+    One run executes a lower bound of a file's lines, so a line only another run reached must still
+    be judged: the union can only add lines, and a missing map stays whole-file, never an empty set.
+    """
+    found: dict[str, list[list[int]] | None] = {}
+    for record in records:
+        line_map = record.get("lines") or {}
+        for path in record["inputs"]:
+            if path.endswith("/") or path == NAMES:
+                continue
+            ranges = line_map.get(path)
+            if ranges is None:
+                found[path] = None
+            elif found.get(path, []) is not None:
+                found[path] = merge_ranges([*(found.get(path) or []), *ranges])
+    return found
+
+
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
@@ -405,10 +425,58 @@ def affected_lines(diff: str, executed: Iterable[Sequence[int]] | None,
     return merge_ranges(affected)
 
 
+# v0 collects lines only for Python; another language keeps the whole-file rule until it does.
+LINE_SUFFIXES = (".py",)
+
+
+def _blob_text(root: Path, sha: str) -> str | None:
+    """The text of a recorded blob id, or None when git no longer holds it (gc) or cannot read it."""
+    shown = subprocess.run(["git", "-C", str(root), "cat-file", "blob", sha], capture_output=True,
+                           check=False, env=cleaned_env())
+    return shown.stdout.decode("utf-8", "replace") if shown.returncode == 0 else None
+
+
+def _compiles(path: str, text: str) -> bool:
+    """Whether the new file still compiles; only Python has a verdict in v0."""
+    try:
+        compile(text, path, "exec")
+    except (SyntaxError, ValueError):
+        return False
+    return True
+
+
+def _line_unchanged(root: Path, path: str, was: str, now: str,
+                    executed: Iterable[Sequence[int]] | None) -> bool:
+    """Whether a moved file's change reaches no executed line, so the unit cannot see it.
+
+    Coverage is a lower bound and an insertion may reach any executed line, so only an empty
+    `affected_lines` proves the change safe. A missing line set, a blob git no longer holds, a mode
+    change, a diff that does not parse and a new file that does not compile all keep the whole-file
+    rule: skipping a unit a change could break is the one mistake that cannot be taken back.
+    """
+    if executed is None or _file_suffix(path) not in LINE_SUFFIXES:
+        return False
+    old_mode, _, old_sha = was.partition(":")
+    new_mode, _, new_sha = now.partition(":")
+    if old_mode != new_mode:
+        return False  # a chmod reruns readers as a rewrite does
+    old, new = _blob_text(root, old_sha), _blob_text(root, new_sha)
+    if old is None or new is None:
+        return False
+    diff = subprocess.run(["git", "-C", str(root), "diff", "--unified=0", "--no-color", "--no-ext-diff",
+                           "--no-textconv", old_sha, new_sha], capture_output=True, text=True,
+                          check=False, env=cleaned_env())
+    if diff.returncode != 0:
+        return False
+    parses = _compiles(path, new) if _file_suffix(path) == ".py" else True
+    return affected_lines(diff.stdout, executed, parses) == []
+
+
 class Store:
     """The passing records of each unit: what it read, with the hash each input had."""
 
     def __init__(self, root: Path, config: dict) -> None:
+        self.root = root
         common = (root / git(root, "rev-parse", "--git-common-dir").strip()).resolve()
         self.dir = common / "test-impact"
         # Windows-mounted Git directories often use noatime; trace clones on the user's state filesystem.
@@ -483,20 +551,7 @@ class Store:
         read the file without a line map (an old record, or a file read as data) proves no line set,
         and a missing line map is never an empty one. The records are the ones `stale` may fall back on.
         """
-        found: dict[str, list[list[int]] | None] = {}
-        for record in records:
-            if changed(record, now, self):
-                continue
-            line_map = record.get("lines") or {}
-            for path in record["inputs"]:
-                if path.endswith("/") or path == NAMES:
-                    continue
-                ranges = line_map.get(path)
-                if ranges is None:
-                    found[path] = None
-                elif found.get(path, []) is not None:
-                    found[path] = merge_ranges([*(found.get(path) or []), *ranges])
-        return found
+        return _line_union(record for record in records if not changed(record, now, self))
 
     def snapshot(self, record: dict) -> list[str] | None:
         """The file names there were when this record passed, or None when that list is gone."""
@@ -736,7 +791,8 @@ def _listing_data(store: Store, record: dict, before: list[str], now: dict[str, 
                         _cached_index(store, now[NAMES], current_files))
 
 
-def changed(record: dict, now: dict[str, str], store: Store) -> list[str]:
+def changed(record: dict, now: dict[str, str], store: Store,
+            lines: Mapping[str, list[list[int]] | None] | None = None) -> list[str]:
     """The inputs that changed since this record passed, and — as the clearer reason — the files that went
     away from a directory it read, which is why that `dir/` input changed. A removed file reruns no unit
     that read neither it nor a directory that held it.
@@ -744,6 +800,9 @@ def changed(record: dict, now: dict[str, str], store: Store) -> list[str]:
     A listing input (`dir/` or `:names`) that moved counts only when `listing_sensitive` says the
     unit's hold on that listing was real; without the record's kept names snapshot it always counts,
     so a record from before snapshots existed can never be read as independent of a listing.
+
+    `lines` is the per-file executed-line union a moved code file is judged against; None keeps every
+    moved input whole-file, which is still the rule for every caller but `stale` and `held`.
     """
     moved = {path for path, was in record["inputs"].items() if now.get(path) != was}
     listings = {path for path in moved if path.endswith("/") or path == NAMES}
@@ -751,6 +810,10 @@ def changed(record: dict, now: dict[str, str], store: Store) -> list[str]:
         data = _listing_data(store, record, before, now)
         moved = {path for path in moved
                  if path not in listings or _listing_sensitive_sets(path, data)}
+    if lines is not None:
+        moved = {path for path in moved
+                 if path not in now or path.endswith("/") or path == NAMES
+                 or not _line_unchanged(store.root, path, record["inputs"][path], now[path], lines.get(path))}
     why = [f"{path} (removed)" if path not in now else path for path in moved]
     if any(path.endswith("/") for path in moved):
         why += [f"{path} (removed)" for path in store.removed(record, now)
@@ -762,8 +825,9 @@ def stale(records: list[dict], now: dict[str, str], store: Store) -> list[str] |
     """None when a record still holds; else what changed for the newest record ([] for no record)."""
     if not records:
         return []
-    newest = changed(records[0], now, store)
-    if not newest or any(not changed(record, now, store) for record in records[1:]):
+    lines = _line_union(records)
+    newest = changed(records[0], now, store, lines)
+    if not newest or any(not changed(record, now, store, lines) for record in records[1:]):
         return None
     return newest
 
@@ -1204,7 +1268,8 @@ def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log:
 
 def held(records: list[dict], now: dict[str, str], store: Store) -> dict | None:
     """The record that still holds for the checkout, if one does."""
-    return next((record for record in records if not changed(record, now, store)), None)
+    lines = _line_union(records)
+    return next((record for record in records if not changed(record, now, store, lines)), None)
 
 
 def unit_inputs(store: Store, name: str, read: Iterable[str]) -> set[str]:
