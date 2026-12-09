@@ -93,6 +93,13 @@ def _plan_landed(page) -> None:
     )
 
 
+def _landed_done(page) -> None:
+    """Wait for the created task's landed line, press Done, wait for the dialog to close."""
+    wait_for(lambda: _in_page(page, "new-task-landed"), "the landed line")
+    page("click", "#new-task-done")
+    wait_for(lambda: not _in_page(page, "new-task-dialog"), "the dialog to close")
+
+
 def _creates(seed, repo: int = 0) -> list[list[str]]:
     """The `bd create` calls the repo's tracker took: what a post of the dialog's Create runs."""
     return [argv for _, argv in seed.repos[repo].tracker.calls if argv[:2] == ["bd", "create"]]
@@ -127,7 +134,7 @@ def test_create_lands_in_ready_in_the_chosen_repo(board_at):
     page("fill", "#new-task-title", "The modal's first task")
     page("fill", "#new-task-details", "The details the modal filed.")
     page("click", "#new-task-create")
-    wait_for(lambda: not _in_page(page, "new-task-dialog"), "the dialog to close")
+    _landed_done(page)
     view = lambda: next((v for v in _tasks() if v["title"] == "The modal's first task"), None)
     wait_for(lambda: view() is not None, "the task in the second repo's tracker")
     made = view()
@@ -238,7 +245,7 @@ def test_cmd_enter_creates_from_the_details(board_at):
     assert _field(page, "new-task-details") == "First line.\n"
     wait_for(lambda: _in_page(page, "new-task-dialog"), "the dialog still open")
     page("press", "Control+Enter")
-    wait_for(lambda: not _in_page(page, "new-task-dialog"), "the create to close the dialog")
+    _landed_done(page)
     wait_for(lambda: [v for v in _tasks() if v["title"] == "Made with a chord"], "the task")
 
 
@@ -252,7 +259,7 @@ def test_a_double_create_makes_one_task(board_at, seeded):
         page,
         "const button = document.getElementById('new-task-create'); button.click(); button.click(); 'sent'",
     )
-    wait_for(lambda: not _in_page(page, "new-task-dialog"), "the dialog to close")
+    _landed_done(page)
     wait_for(lambda: [v for v in _tasks() if v["title"] == "Only once"], "the task")
     assert len([v for v in _tasks() if v["title"] == "Only once"]) == 1
     assert len(_creates(seed)) == 1
@@ -271,7 +278,7 @@ def test_an_agent_that_is_not_installed_cannot_be_picked(board_at, seeded):
     assert "its binary is not on this machine" in found["text"] + found["title"], found
     page("fill", "#new-task-title", "Still created")
     page("click", "#new-task-create")
-    wait_for(lambda: not _in_page(page, "new-task-dialog"), "the dialog to close")
+    _landed_done(page)
     wait_for(lambda: [v for v in _tasks() if v["title"] == "Still created"], "the task")
 
 
@@ -315,6 +322,8 @@ def test_focus_returns_to_new_task(board_at):
         if how == "create":
             page("fill", "#new-task-title", "Focus walks home")
             page("click", "#new-task-create")
+            wait_for(lambda: _in_page(page, "new-task-landed"), "the landed line")
+            page("click", "#new-task-done")
         elif how == "cancel":
             page("click", "#new-task-cancel")
         else:
