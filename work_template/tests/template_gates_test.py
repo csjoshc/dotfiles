@@ -205,31 +205,13 @@ def test_coupling_against_skips_when_origin_main_is_not_fetched(tmp_path):
     assert "SKIP coupling-against: origin/main is not fetched" in result.stdout + result.stderr
 
 
-@pytest.mark.slow
-def test_cost_guard_hook_refuses_the_suite_without_the_token(tmp_path):
-    tree, env = make_repo(tmp_path)
-    install_cost_guard(tree)
-    suite = tree / "suite.sh"
-    suite.write_text('#!/bin/sh\necho ran > "$PWD/suite-ran"\n')
-    suite.chmod(0o755)
-    gate_env(tree, env, suite)
-
-    refused = pre_commit(tree, env, "cost-guard", stage="pre-push")
-    assert refused.returncode == 1, refused.stdout + refused.stderr
-    assert "refused: a full suite run needs the owner's token" in refused.stdout + refused.stderr
-    assert not (tree / "suite-ran").exists()
-
-    env["DT_FULL_SUITE_OK"] = "1"
-    accepted = pre_commit(tree, env, "cost-guard", stage="pre-push")
-    assert accepted.returncode == 0, accepted.stdout + accepted.stderr
-    assert (tree / "suite-ran").exists()
-
-
 def test_the_template_ships_the_gates_and_their_documented_prerequisite():
     config = TEMPLATE.joinpath("pre-commit.yaml").read_text()
     for hook in ("coupling", "coupling-against", "import-closure", "contention",
-                 "complexity-ratchet", "suite-budget", "cost-guard"):
+                 "complexity-ratchet", "suite-budget"):
         assert f"id: {hook}" in config, hook
+    # The git stub is the one suite runner; a cost-guard hook here ran the suite twice per push.
+    assert "id: cost-guard" not in config
     assert TEMPLATE.joinpath("git/hooks/pre-push").is_file()
     assert TEMPLATE.joinpath("lib/tools/cost_guard.sh").is_file()
     readme = TEMPLATE.joinpath("README.md").read_text()

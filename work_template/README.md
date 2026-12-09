@@ -48,7 +48,7 @@ pre-commit install --hook-type pre-commit --hook-type pre-push
 | contention | pre-commit, on `hub-budget.toml` | `$GATE_TOOLS/contention.py` exists |
 | complexity ratchet | pre-commit | `$GATE_TOOLS/complexity_ratchet.py` exists |
 | suite budget | pre-push | `$GATE_TOOLS/tdd.py` and `$GATE_BUDGET` exist |
-| cost guard | pre-push (config and git hook) | `$GATE_TOOLS/cost_guard.sh` and an executable `$GATE_SUITE` exist |
+| cost guard | git pre-push | `$GATE_TOOLS/cost_guard.sh` and an executable `$GATE_SUITE` exist |
 | push gate | git pre-push | `$GATE_TOOLS/push_gate.py` exists |
 
 The cost guard is the owner-token brake on the full suite: `$GATE_SUITE --strict` runs only with `DT_FULL_SUITE_OK=1` in the environment, and is refused with exit 2 without it.
@@ -73,7 +73,7 @@ A repo that does not want the suite on push drops that block from the stub, or l
 | `harness/profiles.json` | `~/.config/bootstrap/harness.d/NN-<pack>-<file>` | agent profiles the pack launches, e.g. `{"claude": ["~/.g-claude"], "omp": ["~/.omp/profiles/work/agent"]}`; `harness/` adds its gate and status keys there, never the pack's model config |
 | `git/gitconfig.local.example` | copied to `~/.gitconfig.local` if missing | name, email, per-account includes |
 | `git/hooks/pre-push` | copied to `.git/hooks/pre-push` | the cost guard around the full suite, then the push gate; see Gates |
-| `lib/tools/cost_guard.sh` | the consuming repo's `lib/tools` | the owner-token brake the pre-push hook and the cost-guard hook call |
+| `lib/tools/cost_guard.sh` | the consuming repo's `lib/tools` | the owner-token brake the git pre-push stub calls |
 | `pre-commit.yaml` | copied to `.pre-commit-config.yaml` | the local gate hooks; see Gates |
 | `wezterm/local.lua` | `~/.config/wezterm/local.lua` if nothing is there | terminal overrides |
 | `obsidian/<path>` | `<vault>/.obsidian/<path>` when a vault is seeded (BOM.md), over the base file | Obsidian overrides; the example makes obsidian-git commit without pushing |
