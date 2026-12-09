@@ -67,3 +67,7 @@ PACK_PENDING_DIR
 BOOTSTRAP_REPOS_DIR
 BOOTSTRAP_VAULTS_DIR
 BOOTSTRAP_VSCODE_USER_DIR
+
+# Where a unit's vitest coverage report lands: leaked in, a traced run could read the caller's
+# report instead of its own run's.
+VITEST_COVERAGE_FILE
