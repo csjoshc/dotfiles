@@ -7,7 +7,7 @@
 import { Popover } from "@base-ui/react/popover";
 import { STARTS, runAction, startable } from "../actions.js";
 import { startBody } from "../confirm.js";
-import { pageStops } from "./focus.js";
+import { tabAfter } from "./focus.js";
 import { Tip } from "./Tool.jsx";
 import { useStartPlan } from "./useStartPlan.js";
 import { cardId as cardName, cardPart } from "../ids.js";
@@ -57,8 +57,7 @@ export function Summary({ task, blockers = [], close }) {
               card.focus();
               return;
             }
-            const stops = pageStops();
-            stops[stops.indexOf(card) + 1]?.focus();
+            tabAfter(card)?.focus();
           }}
         >
           <header className="summary-head">

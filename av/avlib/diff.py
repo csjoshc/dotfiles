@@ -464,7 +464,7 @@ def build(request: Request, run: Runner = _run) -> Built:
         note = f"… and {more} more untracked files, over this page's limit"
     when = datetime.now().astimezone()
     stamp = f"generated {when:%Y-%m-%d %H:%M} · HEAD {head[:7] or 'none'} · base {base[:7] or 'none'}"
-    html = page(files, request.title, f"{request.subject} · {stamp}" if request.subject else stamp, note)
+    html = page(files, request.title, f"{request.subject} · {stamp}" if request.subject else stamp, note, generation=stamp)
     if files:
         try:
             atomic.write(request.page, html, 0o644)
@@ -566,7 +566,7 @@ def _file(i: int, f: File) -> str:
     return f'<details open id="f{i}">{head}<table>{"".join(rows)}</table>{cut}</details>'
 
 
-def page(files: list[File], title: str, subtitle: str, note: str = "") -> str:
+def page(files: list[File], title: str, subtitle: str, note: str = "", generation: str = "") -> str:
     added = sum(f.count("add") for f in files)
     removed = sum(f.count("del") for f in files)
     nav = "".join(
@@ -589,7 +589,7 @@ def page(files: list[File], title: str, subtitle: str, note: str = "") -> str:
 <body>
 <main>
 <h1>{escape(title)}</h1>
-<p class="sub">{escape(subtitle)} · {len(files)} {noun}, <span class="plus">+{added}</span> <span class="minus">-{removed}</span></p>
+<p class="sub" data-generation="{escape(generation)}">{escape(subtitle)} · {len(files)} {noun}, <span class="plus">+{added}</span> <span class="minus">-{removed}</span></p>
 <nav><ul>{nav}</ul></nav>
 {f'<div class="note">{escape(note)}</div>' if note else ""}
 {"".join(sections)}

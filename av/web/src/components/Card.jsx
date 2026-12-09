@@ -8,7 +8,7 @@
 import { memo, useState } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { hover, openDrawer, select } from "../state/store.js";
-import { activate, pageStops } from "./focus.js";
+import { activate, tabAfter } from "./focus.js";
 import { Summary } from "./Summary.jsx";
 import { cardId, cardPart } from "../ids.js";
 
@@ -79,8 +79,7 @@ export const Card = memo(function Card({ task, dispatch, tag = "", picked = fals
     // focus moves on in the page's own order: the popover's focus guards around an open
     // summary would hand it back to a card whose summary holds no button.
     const button = !shiftKey && open && document.getElementById(summaryId)?.querySelector("button");
-    const stops = pageStops();
-    const next = button || stops[stops.indexOf(currentTarget) + (shiftKey ? -1 : 1)];
+    const next = button || tabAfter(currentTarget, shiftKey);
     if (next) {
       event.preventDefault();
       next.focus();

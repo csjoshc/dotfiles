@@ -15,7 +15,7 @@ import { severalRepos, shortId } from "../state/names.js";
 import { RULES, shownRepos } from "../state/selectors.js";
 import { closeDialog, findingKey, openDrawer, taskOf } from "../state/store.js";
 import { Copy, PathText } from "./Copy.jsx";
-import { focusables, pageStops } from "./focus.js";
+import { focusables, tabAfter } from "./focus.js";
 import { Tip } from "./Tool.jsx";
 import "./Attention.css";
 
@@ -224,8 +224,7 @@ export function Attention({ state, dispatch }) {
               if (document.activeElement !== inside[inside.length - 1]) return;
               event.preventDefault();
               close();
-              const stops = pageStops();
-              stops[stops.indexOf(anchor) + 1]?.focus();
+              tabAfter(anchor)?.focus();
             }}
           >
             <div className="attention-head">

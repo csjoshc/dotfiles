@@ -9,8 +9,9 @@ import { createPortal } from "react-dom";
 import { actNow, createTask, runAction } from "../actions.js";
 import { severalRepos, shortId } from "../state/names.js";
 import { NONE, busyEpics, columns, laneOpened, lanes, related, shownRepos } from "../state/selectors.js";
-import { clearBulk, saveFolds, select, setFolds, setFilter, setQuery, taskOf, toggleBulk } from "../state/store.js";
+import { clearBulk, saveFolds, select, setFolds, taskOf, toggleBulk } from "../state/store.js";
 import { ColumnHeads, Lane, drawnOf } from "./Lane.jsx";
+import { clearFilters } from "./NoMatch.jsx";
 import "./BoardView.css";
 import "./BoardCards.css";
 import "./BoardChrome.css";
@@ -109,12 +110,6 @@ function QuickAdd({ id, repo, parent, label, repos, focus = false }) {
       )}
     </div>
   );
-}
-
-// The filter's way out: every facet and the search text emptied at once.
-function clearFilters(filters, dispatch) {
-  for (const field of Object.keys(filters)) dispatch(setFilter(field, ""));
-  dispatch(setQuery(""));
 }
 
 function SelectionBar({ task, chain, dispatch }) {
