@@ -132,8 +132,12 @@ The drawer sits beside the board and holds the task's head, its actions, a permi
 The action bar has one button per action, the main one filled, and each button's tooltip says what a press will change.
 `?` lists the board's keys: `/` focuses the filter, `n` opens New task, `j` and `k` or the arrow keys step through the tasks in the view's order, Enter opens the selected task, `1`, `2` and `3` switch to Board, List and Graph, and Esc closes the topmost thing — a dialog, then the open drawer, then the selection. `c` stays av's comment key on every page.
 In the reply box, Cmd or Ctrl+Enter sends.
-The ungrouped board's To do, and a board's with no epic, starts with a quick-add field: Enter adds a task with that title. An epic lane's band has a `+ Add task` press that opens the same field in the band; a finished epic's has none. The ungrouped board's and the no-epic lane's add it to the filtered repo, or to the first; an epic lane's adds it under that epic, in the repo of the epic's bead the filter shows, or of its first.
-New task in the header opens a dialog with the repo, the title, the details and the agent.
+`+ Add task` stands in the ungrouped board's To do, in a board with no epic's To do, and in each epic lane's band; a finished epic's band has none.
+Every `+ Add task` press opens the same New task dialog the header's New task opens, seeded with its lane's repo and, for an epic lane, that epic as the parent.
+The seeded repo is the filtered repo or the board's first for the loose column, and the repo of the epic's bead the filter shows, or of its first, for an epic lane.
+The dialog's repo picker stays visible, its Epic / parent choice lists the picked repo's epics, and Create can start the new task with the chosen agent in the same press.
+A created task is named in the dialog with its bead id and repo, and a task the current filter hides offers Clear filters there.
+The header's New task opens the same dialog with the repo, the epic or parent, the title, the details and the agent.
 The header's Needs you button counts the tasks that wait on you, over the whole board, and a press filters the board to them; the tab's title carries the same count.
 A desktop alert tells you when a task newly needs you or its agent asks a permission; the Alerts button turns them off and on, and the choice is kept in the browser.
 Attention opens the trackers' findings, each with its fix or the command to copy.
