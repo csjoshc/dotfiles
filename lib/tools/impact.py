@@ -289,6 +289,122 @@ def normalize_lines(lines: Mapping[str, Iterable[Sequence[int]]]) -> dict[str, l
     return normalized
 
 
+HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
+def _diff_hunks(diff: str) -> list[tuple[int, int, int, int, list[str]]] | None:
+    """Each hunk as old start, old count, new start, new count and its body tags, in order.
+
+    A hunk is read by its counts, not by where the next header appears, so a body cut short (or a
+    header that does not parse) gives None: a truncated or hand-made diff cannot be trusted to
+    have kept every changed line.
+    """
+    lines = diff.splitlines()
+    hunks: list[tuple[int, int, int, int, list[str]]] = []
+    at = 0
+    while at < len(lines):
+        found = HUNK.match(lines[at])
+        if not found:
+            at += 1
+            continue
+        old_start = int(found[1])
+        old_count = int(found[2]) if found[2] is not None else 1
+        new_start = int(found[3])
+        new_count = int(found[4]) if found[4] is not None else 1
+        at += 1
+        body: list[str] = []
+        old_left, new_left = old_count, new_count
+        while at < len(lines) and (old_left or new_left):
+            tag = lines[at][:1] or " "
+            if tag == "\\":  # "\ No newline at end of file": it says nothing about lines
+                at += 1
+                continue
+            if tag == "-":
+                old_left -= 1
+            elif tag == "+":
+                new_left -= 1
+            elif tag == " ":
+                old_left -= 1
+                new_left -= 1
+            else:
+                break
+            body.append(tag)
+            at += 1
+        if old_left or new_left:
+            return None
+        hunks.append((old_start, old_count, new_start, new_count, body))
+    return hunks
+
+
+def _within(ranges: Iterable[Sequence[int]], line: int) -> bool:
+    return any(start <= line <= end for start, end in ranges)
+
+
+def _hunk_groups(old_start: int, new_start: int, body: list[str]) -> Iterator[tuple[list[int], list[int], int]]:
+    """Each maximal run of changed lines in a hunk: the old lines it removed, the new lines it added,
+    and the new line that follows it (what a deletion maps to)."""
+    old_line, new_line = old_start, new_start
+    at = 0
+    while at < len(body):
+        if body[at] == " ":
+            old_line, new_line, at = old_line + 1, new_line + 1, at + 1
+            continue
+        removed: list[int] = []
+        added: list[int] = []
+        while at < len(body) and body[at] != " ":
+            if body[at] == "-":
+                removed.append(old_line)
+                old_line += 1
+            else:
+                added.append(new_line)
+                new_line += 1
+            at += 1
+        yield removed, added, new_line
+
+
+def affected_lines(diff: str, executed: Iterable[Sequence[int]] | None,
+                   parses: bool = True) -> list[list[int]] | None:
+    """The new-file line ranges a unified diff touches that can reach a line the unit executed.
+
+    `executed` is the file's executed line ranges in the old file (a record's line map), or None for
+    whole-file fallback; `parses` is the caller's verdict on the new file, since only it has the text.
+    The result is merged, 1-based and inclusive, in the NEW file's numbering, and None when every
+    line may be affected: no line set, a new file that does not parse, a diff that does not parse,
+    or a deletion with no line left to map to. [] means the change touches nothing executed.
+
+    The rule errs toward over-selection, because a skipped line is the one mistake it cannot make:
+    - a hunk group that removes or rewrites an executed old line is affected, and maps to its new lines;
+    - a pure deletion of an executed line maps to the lines on either side of where it was;
+    - a pure insertion is affected whenever the file has any executed line: it may sit between
+      executed lines, before the first or after the last, and each of those can change what the
+      executed code does (a new import, a redefined name). A file with no executed line has none to
+      reach, so an insertion there is not affected.
+    """
+    ranges = None if executed is None else merge_ranges(executed)
+    if ranges is None or not parses:
+        return None
+    hunks = _diff_hunks(diff)
+    if hunks is None:
+        return None
+    if not hunks:
+        # A diff with no hunk changed no line (it may be a mode or rename change): over-select rather
+        # than skip, since a binary change is shown the same way.
+        return [] if not diff.strip() else None
+    affected: list[list[int]] = []
+    for old_start, old_count, new_start, new_count, body in hunks:
+        first_old = old_start + (0 if old_count else 1)
+        first_new = new_start + (0 if new_count else 1)
+        for removed, added, following in _hunk_groups(first_old, first_new, body):
+            touched = any(_within(ranges, line) for line in removed) if removed else bool(ranges)
+            if not touched:
+                continue
+            if added:
+                affected.append([added[0], added[-1]])
+            else:
+                affected.append([max(following - 1, 1), following])
+    return merge_ranges(affected)
+
+
 class Store:
     """The passing records of each unit: what it read, with the hash each input had."""
 
