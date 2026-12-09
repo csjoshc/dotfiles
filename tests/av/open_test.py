@@ -84,8 +84,9 @@ def test_a_missing_opener_is_a_line_not_a_traceback(ran, monkeypatch, linux, cap
 
 
 
-def test_the_url_still_reaches_stdout_on_a_headless_machine(ran, linux, capsys):
+def test_the_url_still_reaches_stdout_on_a_headless_machine(ran, linux, capsys, monkeypatch):
     """The shell's contract: stdout is the URL, whatever the browser did."""
+    monkeypatch.setattr(av.core, "remote_host", lambda: None)  # local machine, whatever host runs the suite
     av.open_shell({"url": "http://127.0.0.1:7531/p/abc"}, Namespace(chat=False))
     out, err = capsys.readouterr()
     assert out == "http://127.0.0.1:7531/p/abc?chat=off\n"
@@ -95,6 +96,7 @@ def test_the_url_still_reaches_stdout_on_a_headless_machine(ran, linux, capsys):
 
 
 def test_a_failed_browser_opener_keeps_the_remote_hint(monkeypatch, linux, capsys):
+    monkeypatch.setattr(av.core, "remote_host", lambda: None)  # local machine, whatever host runs the suite
     monkeypatch.setenv("DISPLAY", ":0")
     monkeypatch.setattr(av.subprocess, "run", lambda argv, check: CompletedProcess(argv, 1))
     av.open_shell({"url": "http://abc.localhost:7531/p/abc/"}, Namespace(chat=True))
