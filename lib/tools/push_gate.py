@@ -36,6 +36,7 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple, TypedDict
@@ -244,8 +245,9 @@ def _cap_problem(path: str, readers: list[str], entry: dict[str, Any],
 
 
 def _file_hub_problems(counts: Mapping[str, Sequence[str]], listed: list[dict[str, Any]],
-                       base_counts: Mapping[str, Sequence[str]] | None) -> list[str]:
-    """File-section refusals: listed files over their entry, and unlisted files past the limit.
+                       base_counts: Mapping[str, Sequence[str]] | None,
+                       base_listed: AbstractSet[str] | None = None) -> list[str]:
+    """File-section refusals: listed files over their entry, and unlisted files newly past the limit.
     Lockfiles and built assets are dropped from both sides: their reads are data, not an interface."""
     problems: list[str] = []
     entries = {entry["path"]: entry for entry in listed if not excluded_hub(entry["path"])}
@@ -267,9 +269,23 @@ def _file_hub_problems(counts: Mapping[str, Sequence[str]], listed: list[dict[st
             continue
         problems.append(_cap_problem(path, readers, entry, base_counts, "read"))
     for path in sorted(active):
-        if path not in entries and len(active[path]) > HUB_LIMIT:
-            problems.append(f"{path} has {len(active[path])} readers and no hub entry; "
-                            "add a classified entry with its disposition, or narrow the read")
+        if path in entries or len(active[path]) <= HUB_LIMIT:
+            continue
+        # Derived disposition: a file already past the limit at the base is a known hub whose
+        # category the counts report derives (`hub_budget.py counts`); no entry is maintained
+        # for it. Crossing the limit since the base is the refusal - a new shared interface
+        # needs a policy entry (a cap, or a classified entry with its plan) or a narrower read.
+        # Grandfathered by either signal, because each alone is fragile: base counts collapse
+        # when a record restart ([env] change) evicts base-vintage records, while the base
+        # budget listing lives in git history and survives restarts. After the branch that
+        # derived the entries merges, base counts are healthy again and carry the grandfather.
+        if base_counts is not None and len(base_counts.get(path, ())) > HUB_LIMIT:
+            continue
+        if base_listed is not None and path in base_listed:
+            continue
+        problems.append(f"{path} has {len(active[path])} readers and no hub entry; "
+                        "it crossed the hub limit since the base: add a cap or a classified entry "
+                        "with its plan, or narrow the read")
     return problems
 
 
@@ -330,14 +346,15 @@ def _excluded_notes(listed: Sequence[dict[str, Any]]) -> list[str]:
 def hub_problems(counts: Mapping[str, Sequence[str]] | None,
                  listed: list[dict[str, Any]],
                  base_counts: Mapping[str, Sequence[str]] | None = None,
-                 dirs: DirBudget | None = None) -> list[str]:
+                 dirs: DirBudget | None = None,
+                 base_listed: AbstractSet[str] | None = None) -> list[str]:
     """Why reader counts refuse against the budget, or [] when they do not. Absolute against
     the pushed tree's entries, with no rename detection, because newest records already use
     pushed paths and a moved entry travels with its file. `base_counts` (the origin/main
     readers, when the caller computed them) only names the delta readers in a cap refusal.
     `dirs` judges the `dirs` listing entries the same way; a listing with no entry is not
     refused, only listed ones are. Counts of None (no config) judge nothing in their section."""
-    problems = _file_hub_problems(counts, listed, base_counts) if counts is not None else []
+    problems = _file_hub_problems(counts, listed, base_counts, base_listed) if counts is not None else []
     if dirs is not None and dirs.counts is not None:
         problems += _dir_hub_problems(dirs.counts, dirs.entries, dirs.base_counts)
     return problems
@@ -361,20 +378,54 @@ def hub_budget_files(root: Path) -> list[str]:
     return sorted(path for path in done.stdout.splitlines() if path)
 
 
+def scanner_units(counts: Mapping[str, Sequence[str]]) -> set[str]:
+    """Units whose newest record reads over half the tracked tree: whole-checkout copies and
+    scans, as opposed to units that import a package or run one directory's cases."""
+    breadth: dict[str, int] = {}
+    for readers in counts.values():
+        for unit in readers:
+            breadth[unit] = breadth.get(unit, 0) + 1
+    total = len(counts)
+    return {unit for unit, read in breadth.items() if total and read * 2 > total}
+
+
+def derived_category(path: str, readers: Sequence[str], scanners: set[str]) -> str:
+    """A hub's disposition derived from measured facts, for the counts report: `scan` when most
+    of its readers are scanner units (the read to narrow), `runtime` for everything else units
+    import or read as data. (No web-specific category: naming that folder here would loop lib
+    back into av, and the path itself already says which client it is.)"""
+    if readers and sum(unit in scanners for unit in readers) * 2 > len(readers):
+        return "scan"
+    return "runtime"
+
+
 def hub_rows(root: Path, tree: str) -> list[HubRow]:
-    """One row per budget entry at `tree`: section, path, kind, stored ceiling, derived readers."""
+    """One row per budget entry at `tree`, plus a derived row per unlisted file or listing past
+    the limit: section, path, kind, stored ceiling, derived readers. A derived row's reason is
+    its measured category (`scan`/`runtime`/`listing`), never a stored sentence."""
     text = hub_budget_at(root, tree)
     hubs, dirs = hub_entries(text), dir_entries(text)
     counts = impact.reader_counts(root, tree) or {}
     dir_counts = impact.dir_reader_counts(root, tree) or {}
+    scanners = scanner_units(counts)
     found: list[HubRow] = []
     for section, entries, measured in (("hub", hubs, counts), ("dirs", dirs, dir_counts)):
+        listed_paths = set()
         for entry in entries:
             if section == "hub" and excluded_hub(entry["path"]):
                 continue
+            listed_paths.add(entry["path"])
             found.append({"section": section, "path": entry["path"], "kind": entry["kind"],
                           "ceiling": entry.get("readers"), "readers": len(measured.get(entry["path"], ())),
                           "reason": entry["reason"]})
+        for path in sorted(measured):
+            if path in listed_paths or len(measured[path]) <= HUB_LIMIT:
+                continue
+            if section == "hub" and excluded_hub(path):
+                continue
+            reason = derived_category(path, measured[path], scanners) if section == "hub" else "listing"
+            found.append({"section": section, "path": path, "kind": "derived",
+                          "ceiling": None, "readers": len(measured[path]), "reason": reason})
     return found
 
 
@@ -643,10 +694,12 @@ def hub_refusals(ref: str, sha: str,
                  hub_budget_of: Callable[[str], str] | None,
                  hub_base_of: CountsOf | None = None,
                  dirs_of: CountsOf | None = None,
-                 dir_base_of: CountsOf | None = None) -> list[str]:
+                 dir_base_of: CountsOf | None = None,
+                 base_listed_of: Callable[[str], AbstractSet[str]] | None = None) -> list[str]:
     """The hub refusals for one sha, prefixed for the push gate; the pair is both or neither.
     `hub_base_of`/`dir_base_of` give the base tree's counts for delta naming in cap refusals;
-    without them a cap refusal names only the excess count."""
+    without them a cap refusal names only the excess count. `base_listed_of` gives the paths
+    listed in the base tree's budget, the restart-proof half of hub grandfathering."""
     if (hubs_of is None) != (hub_budget_of is None):
         raise ValueError("push-gate: hubs_of and hub_budget_of are both or neither")
     if hubs_of is None or hub_budget_of is None:
@@ -663,7 +716,8 @@ def hub_refusals(ref: str, sha: str,
     return [f"push-gate: {ref}: {problem}" for problem in
             hub_problems(hubs_of(sha), hubs,
                          base_counts=base_hubs,
-                         dirs=DirBudget(dirs_of(sha) if dirs_of else None, listings, base_listings))]
+                         dirs=DirBudget(dirs_of(sha) if dirs_of else None, listings, base_listings),
+                         base_listed=base_listed_of(sha) if base_listed_of else None)]
 
 
 def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str],
@@ -678,6 +732,7 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
           hub_base_of: CountsOf | None = None,
           dirs_of: CountsOf | None = None,
           dir_base_of: CountsOf | None = None,
+          base_listed_of: Callable[[str], AbstractSet[str]] | None = None,
           repair: Callable[[str], tuple[bool, str]] | None = None) -> str:
     """Empty when every ref may be pushed, else why not and what to run.
     `stale_of` gives the test-impact units with no passing run on a sha's content, None without a config.
@@ -697,7 +752,8 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
         stale = stale_of(sha) if stale_of else None
         board = bool(touches_board and touches_board(sha))
         if stale == {} and not board:
-            problems.extend(hub_refusals(ref, sha, hubs_of, hub_budget_of, hub_base_of, dirs_of, dir_base_of))
+            problems.extend(hub_refusals(ref, sha, hubs_of, hub_budget_of, hub_base_of, dirs_of, dir_base_of,
+                                         base_listed_of))
             continue
         now = today()
         tree, allowlist = tree_of(sha), entries(allowlist_of(sha), now)
@@ -711,7 +767,8 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
             stale, note = clear(sha, stale, stale_of, repair)
             if stale:
                 problems.append(stale_problem(ref, stale, note))
-        problems.extend(hub_refusals(ref, sha, hubs_of, hub_budget_of, hub_base_of, dirs_of, dir_base_of))
+        problems.extend(hub_refusals(ref, sha, hubs_of, hub_budget_of, hub_base_of, dirs_of, dir_base_of,
+                                     base_listed_of))
         if board:
             if smoke_of is None or source_of is None:
                 raise ValueError("push-gate: a board change needs its smoke command and source, but check() "
@@ -855,6 +912,8 @@ def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], boo
                         hubs_of=lambda sha: impact.reader_counts(root, sha),
                         hub_budget_of=lambda sha: hub_budget_at(root, sha),
                         hub_base_of=lambda sha: impact.reader_counts(root, main_tip),
+                        base_listed_of=lambda sha: {entry["path"] for entry in
+                                                    hub_entries(hub_budget_at(root, main_tip))},
                         dirs_of=lambda sha: impact.dir_reader_counts(root, sha),
                         dir_base_of=lambda sha: impact.dir_reader_counts(root, main_tip),
                         repair=lambda sha: refresh_tree(root, git(root, "rev-parse", f"{sha}^{{tree}}")))
