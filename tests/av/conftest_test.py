@@ -2,6 +2,7 @@
 a file's tests when a file they loaded changes: with the server imported at the top of it, a change to any
 module the server reads reran every file here. Its fixtures leave nothing running into the next test."""
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -21,6 +22,47 @@ def _handlers() -> set:
     import threading
 
     return {t for t in threading.enumerate() if t.name.endswith("(process_request_thread)") and t.is_alive()}
+
+
+def _conftest():
+    """This directory's conftest, which pytest has loaded under the name `conftest`.
+
+    The repo's root conftest.py has the same module name, so it is imported by that name rather than
+    from the file, and mypy does not take the root one's attributes for this one's.
+    """
+    import importlib
+
+    return importlib.import_module("conftest")
+
+
+def test_each_run_gets_three_consecutive_ports_from_the_os():
+    conftest = _conftest()
+
+    with pytest.MonkeyPatch.context() as patch:
+        with conftest._hold_ports(patch) as held:
+            ports = [kept.getsockname()[1] for kept in held]
+            assert os.environ["AV_PORT"] == str(ports[0])
+    assert ports == list(range(ports[0], ports[0] + 3))
+
+
+def test_two_servers_run_at_once_each_on_the_ports_the_os_gave():
+    """Two servers in one process: the second gets another triple, and both listen."""
+    import socket
+
+    from avlib import core
+
+    conftest = _conftest()
+    with pytest.MonkeyPatch.context() as one, conftest._hold_ports(one) as first:
+        ports = [[kept.getsockname()[1] for kept in first]]
+        with conftest._listen(first, one) as (start_first, _stop_first):
+            start_first()
+            with pytest.MonkeyPatch.context() as two, conftest._hold_ports(two) as second:
+                ports.append([kept.getsockname()[1] for kept in second])
+                with conftest._listen(second, two) as (start_second, _stop_second):
+                    start_second()
+                    assert set(ports[0]).isdisjoint(ports[1])
+                    for port in (*ports[0], *ports[1]):
+                        socket.create_connection((core.HOST, port), timeout=5).close()
 
 
 @pytest.mark.slow

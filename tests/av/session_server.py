@@ -8,8 +8,6 @@ Starting one is about 1.7s, and each test paid it. What differs between the fold
 """
 
 import os
-import secrets
-import socket
 import subprocess
 import sys
 from collections.abc import Callable
@@ -37,21 +35,11 @@ def env(**named):
 
 def make_home(tmp_path_factory, label: str):
     """The state directory and the three ports in a row of the one server a folder's tests share."""
-    from avlib import core
+    from port_support import neighbours
 
     state = tmp_path_factory.mktemp(label)
-    while True:
-        first = 20000 + secrets.randbelow(12000)
-        held: list[socket.socket] = []
-        try:
-            for port in (first, first + 1, first + 2):
-                held.append(socket.socket())
-                held[-1].bind((core.HOST, port))
-        except OSError:  # one of the three is taken
-            for taken in held:
-                taken.close()
-            continue
-        return SimpleNamespace(state=state, held=held, port=first, log=state / "server.log")
+    held = neighbours()
+    return SimpleNamespace(state=state, held=held, port=held[0].getsockname()[1], log=state / "server.log")
 
 
 class SessionServer:
@@ -80,15 +68,27 @@ class SessionServer:
             "AV_PORT": str(self.home.port),
             "AV_WEB_DIST": self.web_dist(),
         }
-        for held in self.home.held:
-            held.close()  # the server's three ports, kept from other processes until it is about to bind them
-        self.home.held.clear()
+        if self.home.held:
+            for held in self.home.held:
+                held.listen()
+            fds = [held.fileno() for held in self.home.held]
+        else:  # a restart: bind the same ports as before
+            fds = []
+        listening = ["--listening", *map(str, fds)] if fds else []
         with self.home.log.open("a") as log:
             self.running.append(
                 subprocess.Popen(
-                    [sys.executable, str(AV), "server", "run"], stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=env
+                    [sys.executable, str(AV), "server", "run", *listening],
+                    stdin=subprocess.DEVNULL,
+                    stdout=log,
+                    stderr=log,
+                    pass_fds=fds,
+                    env=env,
                 )
             )
+        for held in self.home.held:
+            held.close()
+        self.home.held.clear()
         with self._env():
             wait_for(self._answering, "the av server to answer")
 
