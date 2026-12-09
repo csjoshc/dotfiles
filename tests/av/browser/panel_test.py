@@ -58,6 +58,13 @@ def where(page, selector):
     return page.evaluate(f"{WHERE}({json.dumps(selector)})")
 
 
+def test_failed_theme_post_surfaced(page, report_page):
+    # browser reason: the shell's status line carries a theme post the server refused
+    page.route("**/theme", lambda route: route.fulfill(status=500, body="no"))
+    page.locator("#av-theme").click()
+    wait_for(lambda: "not saved" in page.locator("#av-failed").inner_text(), "the theme's failure in the status line")
+
+
 def test_a_full_turn_refuses_another_draft_and_says_so(page, report_page):
     # browser reason: the line and the comment box both stay inside the painted panel
     comment_on_row(page, MARCH, "say by how much")

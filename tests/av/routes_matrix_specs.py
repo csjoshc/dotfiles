@@ -233,6 +233,10 @@ SPECS: dict[str, Spec] = {
     "shell POST /pull": _board(bead="@pull"),
     "shell POST /merge": _board(bead="@pull", number=7, ticket="@confirmed", writes=True, said=("ticket",)),
     "shell POST /register": _board(ticket="@registration", writes=True, said=("ticket",)),
+    "shell POST /task": _board(
+        bead="@ready", verb="edit", title="Rename the parser", writes=True,
+        also=({"verb": "dep_add", "other": "@ticketed"}, {"verb": "bulk", "items": []}),
+    ),
     "shell POST /ticket": _board(bead="@ticketed", writes=True),
     "window GET /passkey/": Spec(rest="@challenge"),
     # Whatever object the window posts is its answer: the panel's post that waits on it checks it.

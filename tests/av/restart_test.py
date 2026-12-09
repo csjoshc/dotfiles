@@ -149,7 +149,8 @@ def test_a_running_turn_holds_a_restart_back(tmp_path, monkeypatch):
 
     fake = FakeAgent()
     monkeypatch.setattr(acp, "_spawn", fake.spawn)
-    monkeypatch.setattr(server, "_REFUSED", None)
+    monkeypatch.setattr(restart, "_REFUSED", None)
+    monkeypatch.setattr(server, "_SUPERVISED", False)
     monkeypatch.setattr(server.restart, "on_disk", lambda: "changed")
     started: list[int] = []
     def start(listening):
@@ -169,6 +170,57 @@ def test_a_running_turn_holds_a_restart_back(tmp_path, monkeypatch):
         assert started == [1]
     finally:
         acp.end_all(0.5)
+
+
+def test_restart_pending_notice_during_turn(tmp_path, monkeypatch):
+    # In this process: a turn is in flight, the code on disk changed, and nothing is started.
+    from avlib import acp, server
+    from fake_acp import FakeAgent
+
+    fake = FakeAgent()
+    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+    monkeypatch.setattr(restart, "_REFUSED", None)
+    monkeypatch.setattr(server, "_SUPERVISED", False)
+    monkeypatch.setattr(server.restart, "on_disk", lambda: "changed")
+    started: list[int] = []
+    monkeypatch.setattr(server.restart, "start", lambda listening: started.append(1))
+    restart.settled()
+    try:
+        acp.start(acp.AgentSpec(tmp_path, "p-1", tmp_path, "opencode"), "WAIT on the tests")
+        until("the turn runs", lambda: acp.in_flight() == 1)
+        server.restart_when_idle(0.1)
+        assert started == []
+        assert restart.notice() == {"state": "pending", "version": "changed", "reason": ""}
+    finally:
+        acp.end_all(0.5)
+        restart.settled()
+
+
+def test_refused_version_retries_after_cooldown(monkeypatch):
+    # In this process: every start fails, and the same version is tried again once the cooldown passes.
+    from avlib import server
+
+    monkeypatch.setattr(restart, "_REFUSED", None)
+    monkeypatch.setattr(server, "_LISTENING", [])
+    monkeypatch.setattr(server, "in_flight", lambda: 0)
+    monkeypatch.setattr(server.restart, "on_disk", lambda: "changed")
+    tries: list[int] = []
+
+    def start(listening):
+        tries.append(1)
+        return "the next process said nothing"
+
+    monkeypatch.setattr(server.restart, "start", start)
+    restart.settled()
+    server.restart_when_idle()
+    assert tries == [1]
+    assert restart.notice() == {"state": "failed", "version": "changed", "reason": "the next process said nothing"}
+    server.restart_when_idle()  # within the cooldown it is left alone
+    assert tries == [1]
+    monkeypatch.setattr(restart, "_REFUSED", ("changed", 0.0))  # the cooldown has passed
+    server.restart_when_idle()
+    assert tries == [1, 1]
+    restart.settled()
 
 
 def test_the_code_version_follows_the_content_of_the_servers_code(tmp_path):
@@ -195,7 +247,6 @@ def test_the_code_version_follows_the_content_of_the_servers_code(tmp_path):
     one.write_bytes(two.read_bytes())
     two.write_bytes(held)
     assert restart.version(av) not in seen
-
 
 
 @pytest.mark.pure
@@ -226,8 +277,6 @@ def test_a_change_in_a_package_of_avlib_is_a_new_version(tmp_path):
     before = restart.version(av)
     mod.write_text("HELD = 2\n")
     assert restart.version(av) != before
-
-
 
 
 def test_a_code_change_brings_up_a_new_process_on_the_same_ports(copy):
@@ -342,7 +391,6 @@ def test_no_request_is_refused_while_the_server_hands_over(copy, tmp_path):
     assert wrong == []
 
 
-
 def test_new_code_that_cannot_start_leaves_the_old_process_serving(copy):
     old = copy.start()
     ran = copy.version()
@@ -355,7 +403,6 @@ def test_new_code_that_cannot_start_leaves_the_old_process_serving(copy):
     assert copy.version() == ran and copy.pid() == old and copy.processes() == [old]
 
 
-
 def test_a_next_process_that_cannot_listen_says_so_and_the_old_one_serves(copy):
     old = copy.start()
     ran = copy.version()
@@ -365,7 +412,6 @@ def test_a_next_process_that_cannot_listen_says_so_and_the_old_one_serves(copy):
     assert taken in copy.failures()[0] and len(copy.failures()) == 1
     until("the next process is gone", lambda: copy.processes() == [old])
     assert copy.version() == ran and copy.pid() == old
-
 
 
 def test_a_next_process_that_never_reports_is_stopped_and_the_old_one_serves(copy):
@@ -383,7 +429,6 @@ def test_a_next_process_that_never_reports_is_stopped_and_the_old_one_serves(cop
     assert copy.version() == ran and copy.pid() == old
 
 
-
 def test_a_fixed_code_change_after_a_failed_start_restarts(copy):
     old = copy.start()
     kinds = copy.av / "avlib" / "kinds.py"
@@ -397,7 +442,6 @@ def test_a_fixed_code_change_after_a_failed_start_restarts(copy):
     until("the fixed version answers", lambda: copy.version() == fixed)
     assert copy.restarted(fixed) != old
     assert len(copy.failures()) == 1
-
 
 
 def test_a_page_open_across_a_restart_connects_again_under_the_same_address(copy, tmp_path):
@@ -427,7 +471,6 @@ def test_a_page_open_across_a_restart_connects_again_under_the_same_address(copy
     again.close()
 
 
-
 def test_stop_after_a_restart_stops_the_process_that_serves(copy):
     copy.start()
     changed = copy.edit("# a change\n")
@@ -443,7 +486,6 @@ def test_stop_after_a_restart_stops_the_process_that_serves(copy):
     assert copy.version() is None and copy.processes() == []
     # boundary reason: the av CLI itself is invoked as a user runs it
     assert subprocess.run([*av, "status"], capture_output=True, text=True).stdout == "stopped\n"
-
 
 
 # --- the agents a handover leaves to the next process, in this process ---------------------------------
@@ -523,7 +565,6 @@ def test_a_restart_reattaches_live_agents(tasks):
         assert fake.prompts() == [f"brief p-{n}"]
 
 
-
 def test_a_session_that_cannot_reattach_shows_stopped_with_the_reason(tasks, capsys):
     from avlib import server
     from fake_acp import FakeAgent
@@ -598,7 +639,6 @@ def test_an_old_or_broken_record_starts_no_agent(tasks, written):
     assert not record().exists() and tasks.statuses() == {} and len(tasks.fakes["p-1"].spawned) == 1
 
 
-
 def test_leaving_without_a_handover_records_nothing(tasks):
     from avlib import server
     from fake_acp import FakeAgent
@@ -609,7 +649,6 @@ def test_leaving_without_a_handover_records_nothing(tasks):
 
     assert not record().exists() and tasks.statuses() == {}
     assert tasks.fakes["p-1"].process.ended.is_set()
-
 
 
 def test_a_new_server_process_reattaches_what_the_record_names_once_it_serves(copy, tmp_path):

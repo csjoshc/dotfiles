@@ -6,6 +6,10 @@ its selects as the filter bar's. The Cancel and Merge helpers live in board_ui_s
 
 import json
 
+from board_ui_support import (
+    HEAD,
+    passkey_windows,
+)
 from board_ui_support import dirty_working as _dirty
 from board_ui_support import in_page as _in_page
 from board_ui_support import (
@@ -64,6 +68,35 @@ def test_a_merge_that_went_through_says_so_in_a_few_lines(board_at, seeded, post
         "the details to open",
         seconds=30,
     )
+
+
+def test_merge_preflight_blocks_unmergeable(board_at, seeded, posts, gh):
+    seed = seeded()
+    _owner()
+    bead = seed.task("in_review")
+    # A pull GitHub cannot merge, with a failed check: the dialog reads both before any passkey.
+    gh["mergeable"] = "CONFLICTING"
+    gh["statusCheckRollup"] = [
+        {"__typename": "CheckRun", "name": "tests", "status": "COMPLETED", "conclusion": "FAILURE"},
+    ]
+    page, _, _ = _dialog(board_at, bead, "merge")
+    page("set", "viewport", WIDE, HIGH)
+    until(
+        page,
+        "document.getElementById('confirm-merge-go')?.getAttribute('aria-disabled') === 'true'",
+        "the Merge Confirm to be off",
+        seconds=30,
+    )
+    facts = _js(page, "Object.fromEntries([...document.querySelectorAll('#confirm-merge-pull dt')]"
+                      ".map((dt) => [dt.textContent, dt.nextElementSibling.textContent]))")
+    assert facts["Mergeability"] == "cannot merge: it conflicts"
+    assert facts["Head"] == HEAD
+    assert "tests: failed" in facts["Checks"]
+    said = _js(page, "document.getElementById('confirm-merge-said').textContent")
+    assert "not mergeable" in said
+    # The press is off, and no passkey window is opened for it.
+    page("click", "#confirm-merge-go")
+    assert passkey_windows(page) == []
 
 
 def test_each_confirm_is_filled_and_held_only_while_the_dialog_is_read(board_at, seeded, posts, gh):

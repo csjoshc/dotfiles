@@ -18,14 +18,30 @@ export const initial = {
 
 export const actions = {
   // `path` rides only on the arrival `source` makes; `drawn` is the revision the shell shows as
-  // the arrival comes, which for a draw is its own.
-  fileArrived({ path, text, rev, editable, why, drawn }) {
-    return { type: "fileArrived", path, text, rev, editable, why, drawn };
+  // the arrival comes, which for a draw is its own. `history` is the file's restore points, when
+  // the arrival carries them: a draw carries none, and leaves those the slice holds.
+  fileArrived({ path, text, rev, editable, why, drawn, history }) {
+    return { type: "fileArrived", path, text, rev, editable, why, drawn, history };
   },
 };
 
 // The last part of a path, or null while the path is not known.
 const nameOf = (path) => (path === null ? null : path.slice(path.lastIndexOf("/") + 1));
+
+// `next` with its restore points set to `points`: the key is left out when there are none, so a
+// file with no history is the object it always was.
+function withHistory(next, points) {
+  if (Array.isArray(points) && points.length) next.history = points;
+  else delete next.history;
+  return next;
+}
+
+// An arrival of the revision the slice holds: only a path it lacks, or new restore points, is news.
+function sameRevision(held, action, points) {
+  const path = held.path ?? action.path ?? null;
+  if (path === held.path && points === held.history) return held;
+  return withHistory({ ...held, path, name: nameOf(path) }, points);
+}
 
 export function reducer(state, action) {
   if (action.type !== "fileArrived") return state.file;
@@ -35,12 +51,10 @@ export function reducer(state, action) {
   const behind = action.rev !== action.drawn;
   // A page that was behind catches up when the shell draws the revision the slice holds.
   const caughtUp = same && !behind && held.drawn !== held.rev;
-  if (same && !caughtUp) {
-    // A revision brings its text and its permission once. `source` may answer the one the shell
-    // drew first, and then only its path is news, when the slice has none.
-    const path = held.path ?? action.path ?? null;
-    return path === held.path ? held : { ...held, path, name: nameOf(path) };
-  }
+  const points = action.history !== undefined ? action.history : held.history;
+  // A revision brings its text and its permission once. `source` may answer the one the shell
+  // drew first, and then only its path, or its restore points, is news.
+  if (same && !caughtUp) return sameRevision(held, action, points);
   // The text changes with the revision alone, which is when the block slice places its box anew.
   const text = same ? held.text : action.text;
   let why = action.why;
@@ -49,7 +63,7 @@ export function reducer(state, action) {
     why = "This page is behind the file. Reload it.";
   }
   const path = action.path ?? held.path;
-  return {
+  return withHistory({
     path,
     name: nameOf(path),
     text,
@@ -58,7 +72,7 @@ export function reducer(state, action) {
     // An empty file is editable too: its first block is written before line 1.
     editable: action.editable === true && !behind,
     why,
-  };
+  }, points);
 }
 
 // The text of `lines` ("6" or "6-7") as a block's text: a line ends at LF alone, a final LF starts

@@ -31,6 +31,44 @@
   border-color: var(--accent);
 }
 
+/* The bulk bar: the checked count, one press for each action, and every item's own answer. */
+#bulk-bar {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--line-strong);
+  background: var(--bg-raised);
+  font-size: var(--type-small);
+}
+#bulk-bar button {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-1);
+  background: var(--bg-raised);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+#bulk-bar button:hover {
+  border-color: var(--accent);
+}
+#bulk-bar button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+#bulk-answers {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#bulk-answers li[data-ok="false"] {
+  color: var(--st-failed, var(--fg));
+}
+
 /* The quick-add at the top of each lane's To do. */
 .quick-add {
   margin-bottom: var(--space-1);

@@ -42,12 +42,21 @@ from avlib.routes.common import (
     theme,
 )
 
+
 # What a page's shell posts besides a request, by route: each reads the page's row and the post's body.
+# The theme is one choice for every page: the route that takes it tells the open pages, which adopt
+# it without a reload.
+def theme_chosen(body: dict[str, Any]) -> dict[str, Any]:
+    chosen = choose_theme(body)
+    deliver.publish_all("theme", {"theme": chosen["theme"]})
+    return chosen
+
+
 _POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
     **board_posts.POSTS,
     "/save": doc_edit.save,
     "/setup": doc_edit.setup,
-    "/theme": lambda row, body: choose_theme(body),
+    "/theme": lambda row, body: theme_chosen(body),
     "/thought": riddle.press,
     "/turn": riddle.turn,
     "/start-fresh": riddle.start_fresh,

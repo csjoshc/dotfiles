@@ -1,12 +1,14 @@
 // The drawer drawn alone over a store state: which parts lead, what a related task's line says, and
 // how the head's Copy reads. task.json is never fetched: the test hands the detail to the store.
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 import * as api from "../api.js";
 import { severalRepos, shortId } from "../state/names.js";
 import { detail, initialState, openDrawer, reducer, snapshot } from "../state/store.js";
 import { RULES as rules, view as makeView } from "../test-views.js";
 import { Drawer } from "./Drawer.jsx";
+import { Merge } from "./MergeDialog.jsx";
 
 vi.mock("../api.js", () => ({ task: vi.fn(() => new Promise(() => {})), board: () => new Promise(() => {}), post: vi.fn() }));
 
@@ -23,7 +25,10 @@ function drawn(tasks, open, json, repos = [repo("r1")]) {
 }
 
 describe("Drawer", () => {
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.clearAllMocks();
+  });
 
   it("folds every empty part into one quiet line after the parts that say something", () => {
     const task = view(1);
@@ -123,6 +128,42 @@ describe("Drawer", () => {
     expect(reply.classList.contains("drawer-reply-footer")).toBe(true);
     expect(reply.textContent).toContain("Cmd/Ctrl + Enter");
   });
+  it("saves edited fields through the task write service", async () => {
+    const task = view(1);
+    const json = {
+      ...empty(task),
+      title: "The old title",
+      fields: { description: "The old details", epic: "", priority: 2, harness: "" },
+    };
+    api.post.mockResolvedValue({ ok: true, said: "Changed north-1: title, details." });
+    const { container } = drawn([task], task, json);
+    fireEvent.change(container.querySelector("#drawer-1-edit-title"), { target: { value: "The new title" } });
+    fireEvent.change(container.querySelector("#drawer-1-edit-details"), { target: { value: "The new details" } });
+    fireEvent.click(container.querySelector("#drawer-1-edit-save"));
+    await waitFor(() => expect(container.querySelector("#drawer-1-edit-said").textContent).toBe("Saved."));
+    expect(api.post).toHaveBeenCalledWith(
+      "/task",
+      expect.objectContaining({
+        task,
+        verb: "edit",
+        title: "The new title",
+        details: "The new details",
+        epic: "",
+        priority: "2",
+        harness: "",
+      }),
+    );
+  });
+
+  it("shows bd's refusal when a dependency is refused", async () => {
+    const task = view(1);
+    api.post.mockResolvedValue({ done: false, said: "Error: dependency cycle: north-1 cannot wait on north-2" });
+    const { container } = drawn([task], task, empty(task));
+    fireEvent.change(container.querySelector("#drawer-1-dep-other"), { target: { value: "north-2" } });
+    fireEvent.click(container.querySelector("#drawer-1-dep-add"));
+    await waitFor(() => expect(container.querySelector("#drawer-1-deps-said").textContent).toContain("dependency cycle"));
+    expect(container.querySelector("#drawer-1-deps-said").getAttribute("role")).toBe("alert");
+  });
 
   it("copies by an icon button that names itself in its label", () => {
     const task = view(1);
@@ -131,6 +172,30 @@ describe("Drawer", () => {
     expect(copy.getAttribute("aria-label")).toBe("Copy id north-1");
     expect(copy.querySelector("svg")).not.toBeNull();
     expect(copy.textContent).toBe("");
+  });
+});
+
+describe("Merge preflight", () => {
+  afterEach(() => api.post.mockReset());
+
+  it("merge retry re-reads PR head", async () => {
+    const task = view(1, { actions: [{ verb: "merge", label: "Merge", tip: "" }] });
+    const passkey = { ready: "", registered: true, ticket: "A".repeat(43), register: "" };
+    const first = { repo: "o/r", base: "main", number: 7, title: "t", state: "open", mergeable: "CONFLICTING",
+      head: "a".repeat(40), checks: [{ name: "tests", state: "fail" }],
+      blocked: "pull request #7 has failing checks: tests.", passkey };
+    const second = { ...first, mergeable: "MERGEABLE", head: "b".repeat(40), checks: [], blocked: "" };
+    api.post.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+
+    render(<Merge task={task} dispatch={vi.fn()} />);
+
+    await waitFor(() => expect(document.getElementById("confirm-merge-head").textContent).toBe(first.head));
+    expect(document.getElementById("confirm-merge-go").getAttribute("aria-disabled")).toBe("true");
+    await userEvent.setup().click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(document.getElementById("confirm-merge-head").textContent).toBe(second.head));
+    await waitFor(() => expect(document.getElementById("confirm-merge-go").getAttribute("aria-disabled")).toBeNull());
+    // Retry reads the pull again, so the head it shows is the one the server answered last.
+    expect(api.post.mock.calls.map(([route]) => route)).toEqual(["/pull", "/pull"]);
   });
 });
 

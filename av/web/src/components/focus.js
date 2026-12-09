@@ -1,5 +1,5 @@
-// Shared focus and keyboard-target helpers: tab-stop queries, text-entry detection, and focus
-// preservation when an active control unmounts.
+// Shared focus and keyboard-target helpers: tab-stop queries, text-entry detection, button
+// activation for controls that are no native button, and focus preservation when one unmounts.
 import { useCallback, useLayoutEffect, useRef } from "react";
 
 const FOCUSABLE = "a[href],button,input,select,textarea,summary,[tabindex]";
@@ -16,6 +16,20 @@ export const pageStops = () =>
 
 /** Whether `target` is inside a text-entry control where printable keys belong to typing. */
 export const typing = (target) => Boolean(target?.closest?.(TYPED) || target?.isContentEditable);
+
+/**
+ * Runs `press` for a button's activation key, Enter or Space, on a control that is not a native
+ * button (the browser activates those itself), and takes the key so Space scrolls nothing.
+ * Returns whether it took the key.
+ */
+export function activate(event, press) {
+  if (event.repeat || event.target !== event.currentTarget) return false;
+  if (event.key !== "Enter" && event.key !== " ") return false;
+  if (event.currentTarget.tagName === "BUTTON" || typing(event.target)) return false;
+  event.preventDefault();
+  press();
+  return true;
+}
 
 /**
  * Keeps focus off the page when a focused control leaves it: returns a ref callback for each

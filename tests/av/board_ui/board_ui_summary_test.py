@@ -17,6 +17,9 @@ from board_ui_support import (
     js as _js,
 )
 from board_ui_support import (
+    register_owner as _owner,
+)
+from board_ui_support import (
     store_state as _state,
 )
 from board_ui_support import (
@@ -156,6 +159,7 @@ def test_a_click_opens_the_task_and_selects_it(board_at):
 
 
 def test_a_summary_press_opens_no_drawer(board_at, monkeypatch):
+    _owner()
     page, seed = board_at()
     view = _view(seed, "ready")
     card = f"card-{view['short']}"

@@ -1,13 +1,14 @@
 // The `block` slice: the box open on a block of the doc, or null when none is ("closed"). A box
 // is `{ lines, was, draft, phase, from, said, disk }`: its lines, the old text, the text in the
-// field, one of open, asking, saving, failed, stale and gone, the phase Cancel was asked in, the
-// box's own message, and the text on disk a stale box shows. A box opened on a table cell carries
+// field, one of open, asking, saving, restoring, failed, stale and gone, the phase Cancel was
+// asked in, the box's own message, and the text on disk a stale box shows. A box opened on a table cell carries
 // `cell`, the offsets of the cell's words in its row line, and the field edits those words alone.
 // A box opened over a dirty one carries `next`, the block to open once this one is saved or
 // discarded: the save-and-next queue. The reducer is the phase table: what a box becomes on each
 // action in each phase, the very object it was handed when nothing changes.
-// A box in `saving` also holds the file's text its save was asked on, under a key of this module's
-// own: it is none of the box's keys, so it is never written out with them or stored.
+// A box in `saving` also holds the file's text its save was asked on, and a box in `restoring` the
+// restore point it puts back, under keys of this module's own: neither is one of the box's keys,
+// so they are never written out with them or stored.
 // Pure: no DOM, and no import but `place`.
 
 import { place } from "../lib/place.js";
@@ -37,6 +38,19 @@ export const actions = {
   // `said` is the whole sentence the box shows.
   blockFailed(said) {
     return { type: "blockFailed", said };
+  },
+  // `name` is the restore point the box puts back, and `said` what a refusal of it told.
+  restoreAsked(name) {
+    return { type: "restoreAsked", name };
+  },
+  restoreSaved() {
+    return { type: "restoreSaved" };
+  },
+  restoreRefused(said) {
+    return { type: "restoreRefused", said };
+  },
+  restoreFailed(said) {
+    return { type: "restoreFailed", said };
   },
   cancelAsked() {
     return { type: "cancelAsked" };
@@ -119,6 +133,13 @@ const queued = (box, lines, cell) => ({ lines, cell: box.lines === lines ? null 
 // The key of the text a saving box's lines number: an arrival leaves the box as it is, so they
 // go on numbering the text its save was asked on, whatever the file becomes meanwhile.
 const ASKED_ON = Symbol("the text a save was asked on");
+
+// The key of the restore point a restoring box puts back: like ASKED_ON it is no key of the box,
+// so it is never written out with them or stored.
+const POINT = Symbol("the restore point a box puts back");
+
+// The restore point a restoring box names, or null for any other box.
+export const restorePoint = (box) => (box === null || box === undefined ? null : box[POINT] ?? null);
 
 // Whether the file changed while a box's save was on its way. A box read back from its seven
 // keys holds no such text, and is taken as asked on the text the page holds.
@@ -218,9 +239,9 @@ function stored(value) {
   if (typeof lines !== "string" || !/^[1-9]\d*(-[1-9]\d*)?$/.test(lines)) return null;
   const [first, last] = span(lines);
   if (first > last || typeof was !== "string" || typeof draft !== "string") return null;
-  const rests = phase === "saving" ? "open" : phase === "asking" ? from : phase;
+  const rests = phase === "saving" || phase === "restoring" ? "open" : phase === "asking" ? from : phase;
   if (!RESTS.includes(rests)) return null;
-  const kept = phase !== "saving" && typeof said === "string" ? said : null;
+  const kept = phase !== "saving" && phase !== "restoring" && typeof said === "string" ? said : null;
   // The queue is not kept across a reload: the box comes back open, and saving it again opens
   // nothing it did not name.
   return { lines, was, draft, phase: rests, from: null, said: kept, disk: null, ...storedCell(cell, draft) };
@@ -251,7 +272,7 @@ function clicked(state, box, phase, text, action) {
 
 // Typing: the draft, and a cell's end moved with the words the field holds.
 function typed(box, phase, text, action) {
-  if (phase === "closed" || phase === "saving") return box;
+  if (phase === "closed" || onItsWay(phase)) return box;
   const next = phase === "asking" ? back(box, text, action.draft) : { ...box, draft: action.draft };
   if (next.cell !== undefined) {
     next.cell = { start: next.cell.start, end: next.cell.end + action.draft.length - box.draft.length };
@@ -289,6 +310,48 @@ function replaced(box, phase, text, file) {
 function taken(box, phase) {
   if (phase !== "stale") return box;
   return { ...keptCell(box, box.disk), was: box.disk, draft: box.disk, phase: "open", said: null, disk: null };
+}
+
+// A box whose save or restore is on its way: its field takes no typing, and no arrival places it.
+const onItsWay = (phase) => phase === "saving" || phase === "restoring";
+
+// A restore point asked for over a box at rest: the box puts it back and says nothing until.
+function restoreAskedBox(box, phase, name) {
+  if (box === null || !RESTS.includes(phase)) return box;
+  return { ...box, phase: "restoring", from: null, said: null, disk: null, [POINT]: name };
+}
+
+// The point is back. The box keeps its lines and takes the text they hold now: a draw that came
+// first already brought the restored text, and one that comes after places the box on it as a
+// clean box.
+function restoreSavedBox(box, phase, text) {
+  if (phase !== "restoring") return box;
+  const rest = { ...box };
+  delete rest[POINT];
+  const now = cut(text, box.lines);
+  return { ...rest, was: now, draft: now, phase: "open", from: null, said: null, disk: null };
+}
+
+// Refused as changed: the text that changed is shown on disk, and the box waits.
+function restoreRefusedBox(box, phase, text, said) {
+  if (phase !== "restoring") return box;
+  const rest = { ...box };
+  delete rest[POINT];
+  return { ...rest, phase: "stale", from: null, said, disk: cut(text, box.lines) };
+}
+
+function restoreFailedBox(box, phase, said) {
+  if (phase !== "restoring") return box;
+  const rest = { ...box };
+  delete rest[POINT];
+  return { ...rest, phase: "failed", from: null, said };
+}
+
+// An arrival of the revision the page holds is no arrival, and a box whose save or restore is on
+// its way stays as it is: its own answer decides.
+function arrivedBox(box, phase, state, action) {
+  if (action.rev === state.file.rev || phase === "closed" || onItsWay(phase)) return box;
+  return placed(box, action.text ?? "", state.file.text ?? undefined);
 }
 
 export function reducer(state, action) {
@@ -346,11 +409,16 @@ export function reducer(state, action) {
       // Against the text on disk, or as lines added where they were: an empty old text and
       // one line number is the form that adds text before that line.
       return replaced(box, phase, text, state.file.text);
+    case "restoreAsked":
+      return restoreAskedBox(box, phase, action.name);
+    case "restoreSaved":
+      return restoreSavedBox(box, phase, text);
+    case "restoreRefused":
+      return restoreRefusedBox(box, phase, text, action.said);
+    case "restoreFailed":
+      return restoreFailedBox(box, phase, action.said);
     case "fileArrived":
-      // An arrival of the revision the page holds is no arrival, and a box whose save is on
-      // its way stays as it is: the save's own answer decides.
-      if (action.rev === state.file.rev || phase === "closed" || phase === "saving") return box;
-      return placed(box, action.text ?? "", state.file.text ?? undefined);
+      return arrivedBox(box, phase, state, action);
     case "restored": {
       // The stored box meets the file as it now is, with no text to compare it with.
       const kept = stored(action.block);

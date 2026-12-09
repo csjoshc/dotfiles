@@ -53,6 +53,11 @@ describe("ActionBar", () => {
     expect(api.post).toHaveBeenCalledWith("/act", { task, verb: "review" });
   });
 
+  it("says why an action area is empty", () => {
+    const empty = view("r1/north-9", { state: "cancelled", column: "done", label: "Cancelled", actions: [] });
+    expect(drawn(empty).querySelector(".action-none").textContent).toBe("No action is available: Cancelled.");
+  });
+
   it("blocks Start with the enrolment prompt until a passkey is registered", async () => {
     api.post.mockResolvedValue({
       harnesses: [{ name: "claude", available: "" }],

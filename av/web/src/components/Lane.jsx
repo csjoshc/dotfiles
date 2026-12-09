@@ -8,6 +8,7 @@
 // draws its first CAP cards, then a "Show N more".
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Virtuoso } from "react-virtuoso";
+import { COLUMN_STATES } from "../state/names.js";
 import { NONE } from "../state/selectors.js";
 import { openDrawer } from "../state/store.js";
 import { Card } from "./Card.jsx";
@@ -23,17 +24,15 @@ export const COL_ID = {
 };
 const NAMES = { todo: "To do", working: "Working", needs_you: "Needs you", in_review: "In review", done: "Done" };
 // What each column's head says, on hover, of the states it holds.
-const TIPS = {
-  todo: "Holds Ready, Waiting and Held tasks.",
-  working: "Holds Starting and Working tasks.",
-  needs_you: "Holds Needs you, Failed and Stopped tasks.",
-  in_review: "Holds In review tasks.",
-  done: "Holds Done and Cancelled tasks.",
-};
+const TIPS = Object.fromEntries(
+  Object.entries(COLUMN_STATES).map(([key, states]) => [key, `Holds ${states.join(", ")} tasks.`]),
+);
 // A column longer than this renders its cards through Virtuoso.
 const VIRTUAL = 100;
 // How many cards a lane's column draws before its "Show N more".
 export const CAP = 6;
+// A grouped lane's Done, unfolded, says how many of its cards are older than the column keeps.
+const olderCaption = (open, col) => (open && col.hidden > 0 ? `${col.hidden} older in the List · ` : "");
 // The windows on which an ungrouped board's columns scroll on their own (BoardView.css): there a
 // virtual column renders against its own element, elsewhere against the board's view.
 const OWN_SCROLL = "(min-width: 64rem)";
@@ -82,6 +81,8 @@ function ColumnHead({ colKey, colId, count, rail }) {
       <span className="col-bar" aria-hidden="true" />
       <span className="col-name">{NAMES[colKey]}</span>
       <span className="col-count">{count}</span>
+      {/* The visible key: a rail is too narrow for it, so its tooltip keeps the states there. */}
+      {!rail && <span className="col-states">{COLUMN_STATES[colKey].join(" · ")}</span>}
     </Tip>
   );
 }
@@ -109,7 +110,7 @@ export function ColumnHeads({ cols, rails, fold }) {
   );
 }
 
-function Column({ col, dispatch, chain, linked, selected, relating, scrollParent, quickAdd, colPrefix, headed, epicTitles, marks, rail, capped, unfolded, onFold }) {
+function Column({ col, dispatch, chain, linked, selected, relating, scrollParent, quickAdd, colPrefix, headed, epicTitles, marks, rail, capped, unfolded, onFold, bulk, onBulk }) {
   const { key, list, hidden, count } = col;
   const [more, setMore] = useState(false);
   const own = useRef(null);
@@ -129,6 +130,8 @@ function Column({ col, dispatch, chain, linked, selected, relating, scrollParent
     dimmed: Boolean(relating && task.uid !== selected && !linked.has(task.uid)),
     epic: epicTitles?.get(task.epic) ?? "",
     mark: marks.get(task.uid),
+    checked: bulk?.has(task.uid) ?? false,
+    onBulk,
   });
   // A lane's column draws CAP cards, and as many more as reach the selected one, so a key that steps
   // onto a card past the cap finds it drawn.
@@ -227,6 +230,8 @@ export function Lane({
   onToggle,
   doneOpen,
   onDone,
+  bulk,
+  onBulk,
 }) {
   const { key, title, done, total, fraction } = lane;
   // The tail of the lane's ids. An epic's lane takes the short of the epic's own bead, which names
@@ -263,6 +268,8 @@ export function Lane({
           capped={grouped}
           unfolded={doneOpen}
           onFold={grouped ? null : onDone}
+          bulk={bulk}
+          onBulk={onBulk}
         />
       ))}
     </div>
@@ -326,6 +333,7 @@ export function Lane({
           <span className="lane-end">
             {open && doneCol.count > 0 && (
               <span className="lane-done">
+                {olderCaption(doneOpen, doneCol)}
                 {doneCol.count} done ·{" "}
                 <button
                   type="button"

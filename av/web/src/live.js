@@ -2,10 +2,10 @@
 // store's action of the same name. The browser connects again by itself after a drop, and the server
 // opens every connection with a `snapshot`, so a reconnect catches up with nothing more here.
 import { base } from "./api.js";
-import { activity, agent, epics, permission, removed, repo, snapshot, task } from "./state/store.js";
+import { activity, agent, epics, permission, removed, repo, restart, snapshot, task } from "./state/store.js";
 
 // The server's event names (views.EVENTS), each the store's action that takes its payload.
-const EVENTS = { snapshot, task, agent, permission, removed, repo, activity, epics };
+const EVENTS = { snapshot, task, agent, permission, removed, repo, activity, epics, restart };
 
 /**
  * Open the stream. `dispatch` is handed each event's action, and `connected` is told true each time

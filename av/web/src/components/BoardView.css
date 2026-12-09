@@ -191,6 +191,15 @@
   font-weight: 600;
   cursor: default;
 }
+/* The visible key of what a column holds: it truncates rather than widening the column. */
+.col-states {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+}
 .col-heads {
   align-items: start;
   margin-bottom: var(--space-2);

@@ -310,6 +310,33 @@
   font-size: var(--type-small);
 }
 
+/* The edit and dependency forms: one labelled row a field, the save line under them. */
+.drawer-edit,
+.drawer-deps {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+.drawer-edit-row {
+  display: grid;
+  gap: var(--space-1);
+  color: var(--fg-soft);
+  font-size: var(--type-small);
+}
+.drawer-edit-row .av-field {
+  width: 100%;
+  box-sizing: border-box;
+}
+.drawer-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.drawer-edit-actions .drawer-note {
+  margin: 0;
+}
+
 /* The plumbing under More: closed until asked for, then the fields' own grid. */
 .drawer-more {
   margin-top: var(--space-2);

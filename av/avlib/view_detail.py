@@ -41,6 +41,8 @@ def detail(project: Path, issue: dict, data: dict) -> dict[str, Any] | None:
         "notes_html": render.render_text(issue.get("notes") or ""),
         "ticket": {"path": str(spec), "html": render.render_bytes(ticket)} if spec else None,
         "fields": {
+            "description": issue.get("description") or "",
+            "epic": data["parents"].get(bead) or "",
             "priority": issue.get("priority"),
             "type": issue.get("issue_type"),
             "assignee": issue.get("assignee"),

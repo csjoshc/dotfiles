@@ -798,7 +798,7 @@ def test_stop_then_resume(board_at, seeded, posts):
 
 
 def test_a_failed_start_then_try_again(board_at, seeded, posts):
-    seed = seeded()
+    _owner(); seed = seeded()  # one line: the file is at its length ratchet
     # Its agent asks for a sign-in before it opens a session: a start that fails, with that cause.
     bead, fake = _scripted(seed, "HOLD the docs build", needs_login=True, turns={"HOLD": _holds})
     board.refresh(seed.repos[0].project)

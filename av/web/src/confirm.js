@@ -67,17 +67,34 @@ export function cancelSays(plan) {
 export const cancelBody = (cancelling) => ({ verb: "cancel", bead: cancelling.bead });
 
 // What the Merge dialog is open for: the task's bead, and the pull request the server answered for
-// it, as {repo, base, number, title, state}. null for an answer of another shape. The pull is what
-// the server read from gh, and it is text to show.
+// it, as {repo, base, number, title, state}, with the mergeability verdict, head commit and checks
+// when the server answered them. null for an answer of another shape. The pull is what the server
+// read from gh, and it is text to show.
 // `passkey` is the passkey step of its Confirm, when the server answered one (passkeyOf).
 const PULL_TEXT = ["repo", "base", "title", "state"];
+// A check's state as the server names it: one of these, or it is left out.
+const CHECK_STATES = ["pass", "fail", "pending"];
+const checkOf = (check) => (check && isText(check.name) && CHECK_STATES.includes(check.state)
+  ? { name: check.name, state: check.state } : null);
+const checksOf = (checks) => {
+  if (!Array.isArray(checks)) return {};
+  const kept = checks.map(checkOf).filter(Boolean);
+  return kept.length ? { checks: kept } : {};
+};
+// The preflight fields are the server's own text; one it did not answer is shown as unknown.
+const preflightOf = (answer) => ({
+  ...(isText(answer.mergeable) ? { mergeable: answer.mergeable } : {}),
+  ...(isText(answer.head) ? { head: answer.head } : {}),
+  ...(isText(answer.blocked) ? { blocked: answer.blocked } : {}),
+  ...checksOf(answer.checks),
+});
 export function mergeOf(bead, answer) {
   if (!answer || typeof answer !== "object") return null;
   if (!Number.isInteger(answer.number) || answer.number < 1) return null;
   if (!PULL_TEXT.every((name) => typeof answer[name] === "string")) return null;
   const { repo, base, number, title, state } = answer;
   const passkey = passkeyOf(answer.passkey);
-  return { bead, pull: { repo, base, number, title, state }, ...(passkey ? { passkey } : {}) };
+  return { bead, pull: { repo, base, number, title, state, ...preflightOf(answer) }, ...(passkey ? { passkey } : {}) };
 }
 
 // The passkey step the server answered with a pull (_pull in routes/board_posts.py): why Merge cannot run

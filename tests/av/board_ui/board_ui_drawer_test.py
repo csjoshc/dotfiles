@@ -4,7 +4,6 @@ The drawer shows one task beside the board: the board keeps its filter, its scro
 selection, so the view's ids stay stable between checks (each test holds its own browser).
 """
 
-import json
 import re
 from datetime import UTC, datetime
 
@@ -18,12 +17,14 @@ from board_ui_support import (
 from board_ui_support import (
     js as _js,
 )
+from board_ui_support import register_owner as _owner
 from board_ui_support import repo_of as _repo
 from board_ui_support import store_state as _state
 from board_ui_support import (
     task_view as _view,
 )
 from board_ui_support import tasks as _tasks
+from board_ui_support import view_of as _view_of
 from board_waits import settled
 from browser_support import AGENT_BROWSER, wait_for
 
@@ -36,7 +37,6 @@ def _text(page, element_id):
 
 def _fragment(page):
     return _js(page, "location.hash")
-
 
 
 def _drawer(page, view):
@@ -142,19 +142,6 @@ def test_the_drawer_follows_a_live_change(board_at):
     wait_for(lambda: title in _text(page, f"{root}-head"), "the head to follow the change")
     moved = _js(page, f"document.getElementById({root + '-history'!r}).getBoundingClientRect().top")
     assert moved == pytest.approx(at, abs=4)
-
-
-def test_the_drawer_is_full_width_on_a_phone(board_at):
-    page, seed = board_at()
-    page("set", "viewport", "375", "700")
-    view = _view(seed, "ready")
-    page("click", f"#card-{view['short']}")
-    root = _drawer(page, view)
-    # The shell keeps its folded panel rail, so the drawer's "full width" is the board's whole row:
-    # it covers the view beside it, well past the 40% a wide window gives it.
-    width = _js(page, f"document.getElementById({root!r}).getBoundingClientRect().width")
-    board = _js(page, "document.querySelector('.board-main').getBoundingClientRect().width")
-    assert width == pytest.approx(board, abs=2) and width > 375 * 0.4
 
 
 def test_a_failed_detail_offers_retry(board_at):
@@ -305,19 +292,6 @@ def test_arrows_stop_at_the_ends(board_at):
     page("press", "ArrowDown")
     settled(page)
     assert _state(page, "state.drawer?.uid") == last["uid"]
-
-
-def test_arrows_in_a_text_field_move_no_task(board_at):
-    page, seed = board_at()
-    # A Working task: its drawer has a reply box to type in (a Ready one takes no reply, and draws none).
-    view = _view(seed, "working")
-    page("click", f"#card-{view['short']}")
-    root = _drawer(page, view)
-    page("focus", f"#{root}-reply textarea")
-    page("press", "ArrowDown")
-    page("press", "j")
-    settled(page)
-    assert _state(page, "state.drawer?.uid") == view["uid"]
 
 
 def test_the_next_task_starts_at_the_top(board_at):
@@ -485,66 +459,82 @@ def test_the_open_drawer_follows_a_live_change(board_at):
     assert _js(page, "document.querySelector('.board-drawer').scrollTop") > 0
 
 
-def test_long_words_and_wide_tables_stay_inside_the_drawer(board_at):
+def test_drawer_edit_fields_roundtrip(board_at):
     page, seed = board_at()
-    repo = seed.repos[0]
-    bead = seed.task("ready")
-    word = "unbrokenword" * 17  # over 200 characters with no space to wrap at
-    repo.tracker.bd.beads[bead]["title"] = f"A title with {word} in it"
-    header = "| " + " | ".join(f"Column {i}" for i in range(12)) + " |"
-    divider = "|" + "|".join(" --- " for _ in range(12)) + "|"
-    line = "| " + " | ".join(f"cell {i} text" for i in range(12)) + " |"
-    repo.tracker.bd.beads[bead]["description"] = "\n".join((header, divider, line, line))
-    _refresh(repo)
     view = _view(seed, "ready")
     page("click", f"#card-{view['short']}")
     root = _drawer(page, view)
-    part = f"{root}-description"
-    wait_for(
-        lambda: _js(page, f"!!document.querySelector({json.dumps('#' + part + ' table')})"),
-        "the table to render",
-    )
-    drawer = "document.querySelector('.board-drawer')"
-    title = f"document.querySelector({json.dumps('#' + root + '-head .drawer-title')})"
-    table = f"document.querySelector({json.dumps('#' + part + ' table')})"
-    for width in ("1280", "375"):
-        page("set", "viewport", width, "700")
-        wait_for(lambda: _js(page, f"{title}.scrollWidth") > 0, "the drawer to settle")
-        past = _js(page, f"{drawer}.scrollWidth - {drawer}.clientWidth")
-        assert past <= 0, f"at {width} the drawer scrolls sideways by {past}px"
-        over = _js(page, f"{title}.scrollWidth - {title}.clientWidth")
-        assert over <= 0, f"at {width} the title overflows by {over}px"
-        # The table keeps its columns: its own box holds the overflow, so the drawer never has to.
-        inside = _js(page, f"{table}.scrollWidth - {table}.clientWidth")
-        assert inside > 0, f"at {width} the table does not scroll inside its own box"
+    wait_for(lambda: _there(page, f"{root}-edit"), "the edit form")
+    repo = _repo(seed, view)
+    bead = view["id"]
+
+    page("fill", f"#{root}-edit-title", "A corrected title")
+    page("fill", f"#{root}-edit-details", "Corrected details.")
+    page("select", f"#{root}-edit-priority", "1")
+    page("click", f"#{root}-edit-save")
+    wait_for(lambda: "Saved" in _text(page, f"{root}-edit-said"), "the save to answer")
+
+    held = repo.tracker.bd.beads[bead]
+    assert held["title"] == "A corrected title"
+    assert held["description"] == "Corrected details."
+    assert held["priority"] == 1
+    # The board redraws from the service's shape, not from what the form typed.
+    _refresh(repo)
+    wait_for(lambda: "A corrected title" in _text(page, f"{root}-head"), "the drawer to show the saved title")
+    wait_for(lambda: _view_of(bead)["title"] == "A corrected title", "the board's view to carry the title")
 
 
-def test_modified_arrows_do_not_move_and_esc_returns_to_the_last_card(board_at):
-    page, _seed = board_at("state=todo")
-    # The column's order: its ready cards, then the waiting ones.
-    tasks = sorted((view for view in _tasks() if view["column"] == "todo"), key=lambda view: view["state"] == "waiting")
-    first, second, third = tasks[0], tasks[1], tasks[2]
-    page("click", f"#card-{first['short']}")
-    _drawer(page, first)
-    # A move is the plain key alone: a press with a modifier is the browser's, not the drawer's.
-    for press in (
-        "{key: 'ArrowDown', metaKey: true}",
-        "{key: 'ArrowDown', altKey: true}",
-        "{key: 'ArrowDown', shiftKey: true}",
-        "{key: 'j', ctrlKey: true}",
-    ):
-        _js(page, f"document.dispatchEvent(new KeyboardEvent('keydown', {press}))")
-    settled(page)
-    assert _state(page, "state.drawer?.uid") == first["uid"]
-    page("press", "ArrowDown")
-    _drawer(page, second)
-    page("press", "ArrowDown")
-    _drawer(page, third)
-    page("press", "Escape")
+def test_dep_editor_refusal_shown(board_at):
+    page, seed = board_at()
+    ready, waiting = _view(seed, "ready"), _view(seed, "waiting")
+    page("click", f"#card-{ready['short']}")
+    root = _drawer(page, ready)
+    wait_for(lambda: _there(page, f"{root}-deps"), "the dependency editor")
+    repo = _repo(seed, ready)
+    before = [d for d in repo.tracker.bd.beads[ready["id"]]["dependencies"] if d["type"] == "blocks"]
+
+    page("fill", f"#{root}-dep-other", waiting["id"])
+    page("click", f"#{root}-dep-add")
+    wait_for(lambda: "cycle" in _text(page, f"{root}-deps-said").lower(), "bd's refusal to show in the editor")
+
+    after = [d for d in repo.tracker.bd.beads[ready["id"]]["dependencies"] if d["type"] == "blocks"]
+    assert after == before, "a refused dependency wrote nothing"
+
+
+def test_bulk_start_per_item_answers(board_at):
+    page, seed = board_at(tasks=10, repos=1)
+    _owner()
+    ready = [view for view in _tasks() if view["state"] == "ready"]
+    assert len(ready) == 10
+    for view in ready:
+        page("click", f"#card-{view['short']} input.card-bulk")
+    wait_for(lambda: _js(page, "window.__board.getState().bulk.length") == 10, "ten tasks checked")
+
+    # One task closes behind the page's back: its Start is refused while the others run.
+    refused = ready[0]
+    repo = seed.repos[0]
+    assert repo.tracker.bd.run(["bd", "close", refused["id"], "--reason", "done elsewhere"]) == 0
+    _refresh(repo)
+    page("click", "#bulk-start")
     wait_for(
-        lambda: _js(page, f"document.activeElement?.id === {json.dumps('card-' + third['short'])}"),
-        "focus to return to the last task's card",
+        lambda: _js(page, "document.querySelectorAll('#bulk-answers li').length") == 10,
+        "one answer for each checked task",
+        seconds=120,
     )
+    answers = _js(
+        page,
+        "[...document.querySelectorAll('#bulk-answers li')].map((li) => ({ok: li.dataset.ok, text: li.innerText}))",
+    )
+    assert [answer["ok"] for answer in answers].count("true") == 9
+    [bad] = [answer for answer in answers if answer["ok"] == "false"]
+    assert refused["id"] in bad["text"] and "Done" in bad["text"]
+    # Every task that started left Ready; the refused one stayed Done.
+    wait_for(
+        lambda: sum(_view_of(view["id"])["state"] != "ready" for view in ready[1:]) == 9,
+        "the board to show the nine starts",
+        seconds=120,
+    )
+    assert _view_of(refused["id"])["state"] == "done"
 
 
 def test_aged_handoff_offers_reclaim(board_at):

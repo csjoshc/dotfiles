@@ -29,7 +29,7 @@ export function DrawerDescription({ root, data, failed, onRetry }) {
   );
 }
 
-export function DrawerTicket({ root, data, failed, doc, onOpenDoc }) {
+export function DrawerTicket({ root, data, failed, doc, onOpenDoc, onRetry }) {
   return (
     <section id={`${root}-ticket`} className="drawer-part drawer-md">
       <div className="drawer-ticket-top">
@@ -55,14 +55,19 @@ export function DrawerTicket({ root, data, failed, doc, onOpenDoc }) {
         <div className="drawer-render" dangerouslySetInnerHTML={{ __html: data.ticket.html }} />
       ) : (
         <p className="drawer-note" role={failed ? "alert" : "status"}>
-          {failed ? "The ticket could not be loaded." : "Loading the ticket…"}
+          {failed ? "The ticket could not be loaded. " : "Loading the ticket…"}
+          {failed && (
+            <button type="button" className="drawer-btn" onClick={onRetry}>
+              Retry
+            </button>
+          )}
         </p>
       )}
     </section>
   );
 }
 
-export function DrawerHistory({ root, data, failed }) {
+export function DrawerHistory({ root, data, failed, onRetry }) {
   return (
     <section id={`${root}-history`} className="drawer-part">
       <h3 className="drawer-name">History</h3>
@@ -77,7 +82,12 @@ export function DrawerHistory({ root, data, failed }) {
         </ol>
       ) : (
         <p className="drawer-note" role={failed ? "alert" : "status"}>
-          {failed ? "The history could not be loaded." : "Loading the history…"}
+          {failed ? "The history could not be loaded. " : "Loading the history…"}
+          {failed && (
+            <button type="button" className="drawer-btn" onClick={onRetry}>
+              Retry
+            </button>
+          )}
         </p>
       )}
     </section>

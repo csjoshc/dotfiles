@@ -3,6 +3,7 @@
 // is named here, once, and handed over as `io`:
 //   io.fetch(url, options)  the browser's fetch
 //   io.clock                setTimeout(run, ms), which answers an id, and clearTimeout(id)
+//   io.ask                  the browser's confirm, for a restore
 //   io.page                 the page's signed id
 //   io.drawn                the revision the doc's root carried as the client started, "" for none
 //   io.document             the page's document
@@ -34,6 +35,7 @@ const io = {
     setTimeout: (run, ms) => setTimeout(run, ms),
     clearTimeout: (id) => clearTimeout(id),
   },
+  ask: (question) => confirm(question),
   page: base.slice(base.lastIndexOf("/") + 1),
   drawn: doc?.dataset.rev ?? "",
   id: () => crypto.randomUUID(),
