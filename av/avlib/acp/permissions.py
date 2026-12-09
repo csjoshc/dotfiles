@@ -1,8 +1,9 @@
 """A permission request drawn as the board's card: `card` makes it, cutting a detail over the cap from its
 tail at a block boundary, or says why the board cannot show it at all, and the agent's client then denies
 it unshown and writes the reason to the task's activity. `invisible` says which characters the card names
-by code point, and `_option` picks the once-only option an Allow or a Deny answers with. Text in, text out:
-it starts nothing and imports no acp module.
+by code point, and `_option` picks the once-only option an Allow or a Deny answers with. `asked`, `answer`
+and `asking` handle one request through the agent it belongs to: what the board shows, what an answer
+says, and the status while a turn waits on it. Text in, text out: it starts nothing and imports no acp module.
 """
 
 from __future__ import annotations
@@ -10,8 +11,11 @@ from __future__ import annotations
 import difflib
 import json
 import re
+import threading
+import time
 import unicodedata
-from typing import Any
+from collections.abc import Callable
+from typing import Any, Protocol
 
 CARD_CAP = 8000  # characters of a permission request's detail the board shows; over it the tail is cut
 # The last line of a detail cut at a block boundary: the characters of it the card left out.
@@ -157,3 +161,91 @@ def _tail_cut(blocks: list[tuple[str, str]], detail: str) -> str:
         used += sep + len(text)
     out = "\n\n".join(kept)
     return f"{out}{_CUT.format(len(detail) - len(out))}"
+
+
+class _Asker(Protocol):
+    """The agent a request is handled for: the turn state it is read against, the lock that state is
+    changed under, and what handling it writes - the activity, the status and the wire."""
+
+    turn: bool
+    detail: str
+    kind: str
+    bead: str
+    state: dict[str, Any]
+    calls: dict[str, dict[str, Any]]
+    requests: dict[Any, dict[str, Any]]
+    on_change: Callable[[str], None] | None
+    _lock: Any  # an RLock, held while the turn state changes
+    _heard_at: float
+    _heard: threading.Event
+
+    def _note(self, kind: str, text: str) -> dict[str, Any]: ...
+    def _tell(self, entry: dict[str, Any] | None) -> None: ...
+    def _put(self, message: dict[str, Any]) -> None: ...
+    def _call(self, callback: Callable[[str], None] | None) -> None: ...
+
+
+def asked(agent: _Asker, message: dict[str, Any]) -> None:
+    """A request from the agent: a permission is shown as waiting, or denied at once when the board
+    cannot show it (`card`), the task's activity then naming the reason; any other method is not
+    offered."""
+    params = message.get("params") or {}
+    if message["method"] != "session/request_permission" or not isinstance(params, dict):
+        return agent._put({"id": message["id"], "error": {"code": -32601, "message": f"Method not found: {message['method']}"}})
+    options = [o for o in params.get("options") or [] if isinstance(o, dict)]
+    update: dict[str, Any] = params["toolCall"] if isinstance(params.get("toolCall"), dict) else {}
+    with agent._lock:
+        call = update.get("toolCallId")
+        earlier = agent.calls.get(call, {}) if isinstance(call, str) else {}
+        merged = {**earlier, **{k: v for k, v in update.items() if v is not None}}
+        shown = card(message["id"], merged, options)
+        title = merged.get("title")
+        entry = agent._note("permission", title if isinstance(title, str) else "")
+        if isinstance(shown, dict) and agent.turn:
+            shown["asked_at"] = entry["at"]
+            agent.requests[message["id"]] = {"card": shown, "options": options}
+        elif isinstance(shown, dict):
+            shown = "it came with no turn running"
+    agent._tell(entry)
+    if isinstance(shown, str):
+        print(f"av: {agent.bead}: a permission request was denied unshown: {shown}", flush=True)
+        deny = _option(options, "reject_once", "reject_always")
+        outcome = {"outcome": "selected", "optionId": deny} if deny else {"outcome": "cancelled"}
+        agent._tell(agent._note("permission", f"{'denied' if deny else 'withdrawn'} unshown: {shown}"))
+        return agent._put({"id": message["id"], "result": {"outcome": outcome}})
+    asking(agent)
+
+
+def answer(agent: _Asker, request: Any, outcome: dict[str, Any]) -> bool:
+    with agent._lock:
+        held = agent.requests.pop(request, None)
+        if held is not None:  # the silence count runs from the answer too, not the request's age
+            agent._heard_at = time.monotonic()
+            agent._heard.set()
+    if held is None:
+        return False
+    if outcome.get("outcome") == "cancelled":
+        said = "withdrawn"
+    else:
+        option: dict[str, Any] = next(
+            (o for o in held["options"] if o.get("optionId") == outcome.get("optionId")), {})
+        said = "allowed" if str(option.get("kind") or "").startswith("allow") else "denied"
+    agent._tell(agent._note("permission", said))
+    agent._put({"id": request, "result": {"outcome": outcome}})
+    asking(agent)
+    return True
+
+
+def asking(agent: _Asker) -> None:
+    """The status while a turn runs: waiting on its first open request, else working."""
+    with agent._lock:
+        if not agent.turn:
+            return  # the turn ended: its status is the end's
+        first = next(iter(agent.requests.values()), None)
+        state = {"status": "waiting", "request": first["card"]} if first else {
+            "status": "working", **({"detail": agent.detail} if agent.detail else {}),
+            **({"kind": agent.kind} if agent.kind else {})}
+        if state == agent.state:
+            return
+        agent.state = state
+    agent._call(agent.on_change)
