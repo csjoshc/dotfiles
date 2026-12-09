@@ -9,6 +9,7 @@ import {
   bridgeMessage, cutPassage, drawMarks, highlightMessage, initMessage, keepsRoute, linesOf, onMoved,
   pickTarget, quoteRequest, readElement, requestFor, routedAddress, servedHere, shownText, themeMessage,
 } from "./capture.js";
+import { frameWatch } from "./shell/frame.js";
 import { mountHelp } from "./shell/help.js";
 import { mountTags } from "./shell/tags.js";
 import { byThePointer, frameAt, mountPicking } from "./shell/picking.js";
@@ -483,13 +484,12 @@ if (frame) {
   const app = frame.hasAttribute("data-app");
   const opened = new URL(address).pathname;
   const unavailable = document.querySelector("#av-unavailable");
+  const watch = frameWatch(frame, frameOrigin, unavailable);
   // Each document the frame loads says `ready` once, around the frame's load event. A load with no
   // `ready` is a page the bridge is not in: its tag was blocked, or a link took the frame to a file
   // that is not HTML or to another site. The bridge posts before the load event; the wait covers a
   // `ready` delivered after it.
-  const READY_WAIT_MS = 1000;
   let unmatched = false; // a `ready` came that no load has been matched with yet
-  let waiting = 0; // the timer of a load still waiting for its `ready`
 
   window.addEventListener("message", (event) => {
     // Any window can post here. Only the frame's own window, while it holds a document of the frame's
@@ -499,8 +499,7 @@ if (frame) {
     if (!message) return;
     if (message.route) address = routedAddress(message.route, address, frameOrigin);
     if (message.type === "ready") {
-      if (waiting) { clearTimeout(waiting); waiting = 0; } else unmatched = true;
-      unavailable.hidden = true;
+      if (!watch.ready()) unmatched = true;
       tellFrame(initMessage(frameOrigin, limits, picking() ? "pick" : "interact"));
       tellFrame(themeMessage(frameOrigin, theme));
     } else if (message.type === "escape") {
@@ -527,15 +526,13 @@ if (frame) {
   });
   frame.addEventListener("load", () => {
     if (unmatched) { unmatched = false; return; }
-    clearTimeout(waiting);
-    waiting = setTimeout(() => { waiting = 0; unavailable.hidden = false; }, READY_WAIT_MS);
+    watch.load();
   });
   // The shell cannot reload a frame on another origin through its window: it sets the address again.
   // Also the first load, which starts here, after the listeners above: nothing the frame says is missed.
   const loadFrame = () => {
     unmatched = false;
-    clearTimeout(waiting);
-    waiting = 0;
+    watch.reset();
     frame.src = address;
   };
   // A file beside the page changed: the frame reloads, and the shell with its drafts stays.
