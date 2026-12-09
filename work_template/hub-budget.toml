@@ -17,6 +17,8 @@ hub = [
 { path = "work_template/shell/example.zsh", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "work_template/skills/example-skill/SKILL.md", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "work_template/tests/example_tool_test.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "work_template/tests/merge_queue_helper_test.py", kind = "classified", plan = "split the template gate cases when a second template tree needs them; the file stays with the template gates that run it", reason = "test file read across the batch units that list its directory; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps
+{ path = "work_template/tests/template_gates_test.py", kind = "classified", plan = "split the template gate cases when a second template tree needs them; the file stays with the template gates that run it", reason = "test file read across the batch units that list its directory; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps
 { path = "work_template/wezterm/local.lua", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 ]
 
