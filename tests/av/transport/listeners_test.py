@@ -11,7 +11,7 @@ import pytest
 from avlib import content, core, deliver, proxy, threads, transport
 from fixture_upstream import Answer
 from opened import frame_host, open_page
-from support import AS_A_FRAME, HTML, PAGE, ask, open_app, send, whole
+from transport_support import AS_A_FRAME, HTML, PAGE, ask, open_app, send, whole
 
 pytestmark = pytest.mark.pure
 
