@@ -528,7 +528,7 @@ def test_done_unfolds_with_the_keyboard(board_at, seeded):
 def test_focus_is_never_hidden(board_at, seeded):
     seeded(tasks=120)
     page, _ = board_at(tasks=120)
-    wait_for(lambda: _in_page(page, "col-todo-quickadd-input"), "the board")
+    wait_for(lambda: _in_page(page, "col-todo-add"), "the board")
 
     bad = []
 
