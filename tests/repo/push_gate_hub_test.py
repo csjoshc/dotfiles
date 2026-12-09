@@ -265,6 +265,12 @@ def test_a_file_already_past_the_limit_at_the_base_needs_no_entry():
     assert push_gate.hub_problems({"src/hub.py": MANY}, [], base_counts={"src/hub.py": MANY}) == []
     crossed = push_gate.hub_problems({"src/hub.py": MANY}, [], base_counts={"src/hub.py": ["a"]})
     assert len(crossed) == 1 and "crossed the hub limit since the base" in crossed[0]
+    # A record restart evicts base-vintage records, collapsing base counts; the base listing
+    # (in git history) grandfathers the same file, while a never-listed file still refuses.
+    assert push_gate.hub_problems({"src/hub.py": MANY}, [], base_counts={},
+                                  base_listed={"src/hub.py"}) == []
+    assert len(push_gate.hub_problems({"src/hub.py": MANY}, [], base_counts={},
+                                      base_listed={"src/other.py"})) == 1
 
 
 def test_derived_categories_come_from_reader_breadth():
