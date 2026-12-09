@@ -163,17 +163,23 @@ function rememberNow(store, storage, key, field, theirs) {
  * A draft or the bar's target another tab kept: this page draws it too, without a reload, and does
  * not keep it back (`theirs`), or two tabs would write each other's copy for as long as they ran.
  */
-function useSharedDrafts(store, storage, key, limits, theirs) {
+function useSharedDrafts(store, storage, key, limits, field, theirs) {
   useEffect(
     () =>
       watch(key, () => {
         if (!storage) return; // site data blocked: this tab keeps nothing, and reads nothing
         const held = kept(storage, key, limits);
         const before = store.get();
-        store.send({ type: "drafts", drafts: held.drafts, target: held.target, limits });
+        store.send({ type: "drafts", drafts: held.drafts, target: held.target, limits, exact: true });
         theirs.current = store.get() !== before;
+        // The field's text is the other tab's now too. Set as it is, with no input event: the
+        // listener that keeps a typed text would write it straight back.
+        if (field.current && field.current.value !== held.text) {
+          field.current.value = held.text;
+          fit(field.current);
+        }
       }),
-    [store, storage, key, limits, theirs],
+    [store, storage, key, limits, field, theirs],
   );
 }
 
@@ -187,7 +193,7 @@ export function Bar() {
   // The drafts, the field's text and what the bar is on as they are now, kept for a reload.
   const remember = useCallback(() => rememberNow(store, storage, key, field, theirs), [store, storage, key]);
 
-  useSharedDrafts(store, storage, key, limits, theirs);
+  useSharedDrafts(store, storage, key, limits, field, theirs);
 
   // A change of the drafts or of what the bar is on is kept at once; the field's text, below, a
   // moment after the last key.

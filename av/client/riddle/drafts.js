@@ -5,6 +5,71 @@
 // store takes only what is. A note has one key, whichever of its tabs writes: two tabs of one note
 // share what is kept, and a reload reads what the last of them wrote.
 
+// What every key this module writes starts with, and the note-keyed ones with the second: a note's
+// drafts are under the note's identity, never the signed page id, which is new at each opening.
+const PREFIX = "av-riddle:";
+const NOTE = `${PREFIX}note:`;
+
+/**
+ * The key a note's drafts are kept under: its identity, as the page caps carry it (`limits.note`),
+ * so a note reopened on a new page reads what its last page kept. `fallback` is the page's own
+ * address, for a page that carries no note identity (an older av, or a stand-in in a test).
+ */
+export function noteKey(limits, fallback = "") {
+  const note = limits?.note;
+  return typeof note === "string" && note ? `${NOTE}${note}` : fallback;
+}
+
+/** The note identity a key is kept under, or null for a key that is not one of this module's note keys. */
+export function noteOf(key) {
+  return typeof key === "string" && key.startsWith(NOTE) ? key.slice(NOTE.length) : null;
+}
+
+/**
+ * Moves what `from` holds to `to`, when `to` holds nothing yet, and takes `from` away. A note opened
+ * before its drafts were keyed by note keeps them: its first page under the new key reads the old one.
+ * A storage that refuses is left alone.
+ */
+export function migrate(storage, from, to) {
+  try {
+    if (from === to) return;
+    const held = storage.getItem(from);
+    if (held !== null && storage.getItem(to) === null) storage.setItem(to, held);
+    storage.removeItem(from);
+  } catch {
+    // Full, or not allowed: the old key stays, and the page works on without the move.
+  }
+}
+
+/**
+ * Takes away every note-keyed entry whose note is not in `live`, the note identities that still
+ * resolve, and answers the keys it took. Nothing else in the storage is touched: a key of another
+ * kind, or one the page-id scheme wrote, is not this module's to remove. A storage that refuses is
+ * left alone.
+ */
+export function prune(storage, live = []) {
+  const notes = new Set(live);
+  const removed = [];
+  try {
+    const names = [];
+    if (typeof storage.length === "number" && typeof storage.key === "function") {
+      for (let at = 0; at < storage.length; at += 1) names.push(storage.key(at));
+    } else {
+      names.push(...Object.keys(storage));
+    }
+    for (const name of names) {
+      const note = noteOf(name);
+      if (note !== null && !notes.has(note)) {
+        storage.removeItem(name);
+        removed.push(name);
+      }
+    }
+  } catch {
+    // A storage that cannot be listed or written leaves what it holds as it is.
+  }
+  return removed;
+}
+
 // Every tab of a note speaks on a channel of this name, its storage key after it: a write the browser
 // does not carry as a storage event (site data allowed in one tab and not another, or none at all)
 // reaches the other tabs this way, and the event carries it where there is no channel.

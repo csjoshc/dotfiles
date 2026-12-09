@@ -197,6 +197,24 @@ function targetKept(held, limits) {
   return quote.trim() !== "" && LINES.test(lines) && !long ? { kind: "passage", quote, prefix, suffix, lines } : null;
 }
 
+// What storage held that is a draft this page takes: a draft over one of av's caps would have its
+// whole turn refused, so it is left out and nothing is said. The caps are the caller's (`limits`):
+// this file holds none of its own. A passage draft's lines and the words around its quote are held
+// to what a kept target is.
+function takenFrom(drafts, limits) {
+  const onPassage = (one) => one.call === "chat" || one.call === "reply" || targetKept({ ...one, kind: "passage" }, limits);
+  return Array.isArray(drafts) ? drafts.filter((one) => isDraft(one) && !(limits && fits(one, limits)) && onPassage(one)) : [];
+}
+
+// The changes a keep makes. A load puts the bar back only on a target that is one; a write of
+// another tab of this note (`exact`) is taken as it was, the whole note when it named none, so this
+// page shows what that tab showed.
+function keptDrafts(state, action) {
+  const drafts = marked(takenFrom(action.drafts, action.limits), thereIn(state.thoughts, state.shown));
+  const target = targetKept(action.target, action.limits);
+  return action.exact ? { drafts, target: target ?? NOTE } : { drafts, ...(target && { target }) };
+}
+
 // What is left of the fresh ids, the drafts and the bar's target when only the thoughts in `there`
 // can be replied to. A bar that pointed at a thought that is not there points at the whole note,
 // and the status says so after what the action itself `said`.
@@ -305,15 +323,8 @@ export function reduce(state, action) {
     case "drafts": {
       // What storage held may be anything: only what is a draft is taken, and the bar is put back
       // on what it was on only when that is a target. A thought it names may be gone: the thoughts
-      // that arrive next say so, as for any target. A draft over one of av's caps would have its
-      // whole turn refused, so it is left out and nothing is said. The caps are the caller's
-      // (`limits`): this file holds none of its own. A passage draft's lines and the words around
-      // its quote are held to what a kept target is.
-      const onPassage = (one) => one.call === "chat" || one.call === "reply" || targetKept({ ...one, kind: "passage" }, action.limits);
-      const taken = (one) => isDraft(one) && !(action.limits && fits(one, action.limits)) && onPassage(one);
-      const held = Array.isArray(action.drafts) ? action.drafts.filter(taken) : [];
-      const target = targetKept(action.target, action.limits);
-      return put(state, { drafts: marked(held, thereIn(state.thoughts, state.shown)), ...(target && { target }) });
+      // that arrive next say so, as for any target.
+      return put(state, keptDrafts(state, action));
     }
     case "sending":
       // The bar goes back to the whole note here and not when the answer comes: what the owner

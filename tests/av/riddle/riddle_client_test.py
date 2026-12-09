@@ -37,3 +37,28 @@ def test_a_pure_module_of_the_page(file, failed):
         # What node prints for this file alone, rather than every file's report.
         done = subprocess.run([NODE, "--test", str(file)], capture_output=True, text=True, timeout=60)
         pytest.fail(done.stdout + done.stderr)
+
+
+# The one mjs case named, so the ticket's check is a pytest id and the case is still the node test.
+DRAFTS = Path(__file__).parent / "client" / "drafts.test.mjs"
+
+
+def shared_case(name: str) -> None:
+    assert NODE
+    done = subprocess.run(
+        [NODE, "--test", f"--test-name-pattern={name}", str(DRAFTS)],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_draft_keyed_by_note_survives_new_page():
+    shared_case("keys a draft by the note")
+
+
+def test_draft_syncs_across_tabs():
+    shared_case("hands a draft kept in one tab to the other")
+
+
+def test_orphan_draft_keys_pruned():
+    shared_case("prunes the keys of notes")

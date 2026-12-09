@@ -213,7 +213,8 @@ def test_one_notes_drafts_are_kept_under_its_own_page_and_never_show_on_another_
     mine = 'JSON.parse(localStorage.getItem(riddlePage["key"]) ?? "{}")'
     riddle.wait(f'{mine}.text === "Half a sentence of the first"', "the first note's draft and text to be kept")
     own = riddle.js('riddlePage["key"]')
-    assert own == f"av-riddle:/p/{first.split('/p/')[1].rstrip('/')}"
+    # Keyed by the note, not the signed page id: a note reopened on a new page finds this draft.
+    assert own == f"av-riddle:note:{riddle.js('riddlePage[\"limits\"][\"note\"]')}"
     kept = riddle.js(mine)
     # What is kept is the drafts and the field's text, and nothing else of the page: no thought, no answer.
     assert sorted(kept) == ["drafts", "text"] and [draft["text"] for draft in kept["drafts"]] == ["A draft of the first note"]
