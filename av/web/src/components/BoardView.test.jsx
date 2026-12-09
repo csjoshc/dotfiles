@@ -2,23 +2,31 @@
 import { render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { initialState, reducer, select, snapshot } from "../state/store.js";
+import { initialState, reducer, snapshot } from "../state/store.js";
 import { RULES as rules, view } from "../test-views.js";
 import { BoardView } from "./BoardView.jsx";
 
 const board = { version: 1, repos: [{ key: "r1", name: "dotfiles", error: "", findings: [] }], tasks: [view("r1/a")], epics: [], rules };
 
 describe("BoardView", () => {
-  it("leaves Esc to the page's keys, which know a field, a dialog and the drawer", async () => {
-    const state = [snapshot(board), select("r1/a")].reduce(reducer, initialState());
+  it("draws an add button on the flat board, with no inline field, that opens the seeded dialog", async () => {
+    const state = [snapshot(board)].reduce(reducer, initialState());
     const dispatch = vi.fn();
-    const { getByRole } = render(<BoardView state={state} dispatch={dispatch} tasks={state.tasks} now={0} />);
+    const { getByRole, queryByRole } = render(<BoardView state={state} dispatch={dispatch} tasks={state.tasks} now={0} />);
     const user = userEvent.setup();
 
-    // Esc in the quick-add only leaves the field (keys.js): the selection stays.
-    await user.click(getByRole("textbox", { name: "Add a task to dotfiles" }));
-    await user.keyboard("{Escape}");
+    expect(document.querySelector(".quick-add")).toBeNull();
+    expect(queryByRole("textbox")).toBeNull();
+    const button = getByRole("button", { name: "+ Add task" });
+    expect(button.id).toBe("col-todo-add");
 
-    expect(dispatch).not.toHaveBeenCalledWith(select(null));
+    await user.click(button);
+
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "openDialog",
+      name: "new-task",
+      uid: null,
+      seed: { repo: "r1", parent: "" },
+    });
   });
 });

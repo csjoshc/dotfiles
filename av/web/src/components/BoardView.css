@@ -1,5 +1,5 @@
 /* The Board view: the lanes and their five columns, the cards, the heads, the summary popover, the
-   selection bar and the quick-add. Colours come from the palette and the --st-<state> tokens, sizes
+   selection bar and the add buttons. Colours come from the palette and the --st-<state> tokens, sizes
    and spacing from the tokens board.css sets on the root. */
 
 .board-canvas {
@@ -79,9 +79,6 @@
 }
 .lane-add {
   width: 16rem;
-}
-.lane-add .quick-add {
-  margin-bottom: 0;
 }
 .lane-title,
 .lane-open {

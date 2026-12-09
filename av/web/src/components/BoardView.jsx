@@ -1,15 +1,16 @@
 // The Board view: five state columns of the tasks the filter leaves, split into epic lanes when the
-// grouping asks, with the loose lane last (drawn even empty while no filter or search is on), a
-// quick-add in each lane, a selection bar while the selected task has prerequisites or dependents (in
-// the page's foot slot, `foot`, below the scrolling view), a welcome line on a board with no task yet,
-// a warning for each shown repo the board cannot read, and a no-match line when the filter leaves
-// nothing, with its totals and a press that clears the filter. Finished and idle epics start folded; each lane's fold is kept in localStorage.
+// grouping asks, with the loose lane last (drawn even empty while no filter or search is on),
+// an add button in each lane opening the New task dialog, a selection bar while the selected task
+// has prerequisites or dependents (in the page's foot slot, `foot`, below the scrolling view), a
+// welcome line on a board with no task yet, a warning for each shown repo the board cannot read,
+// and a no-match line when the filter leaves nothing, with its totals and a press that clears the
+// filter. Finished and idle epics start folded; each lane's fold is kept in localStorage.
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { actNow, createTask, runAction } from "../actions.js";
+import { actNow, runAction } from "../actions.js";
 import { severalRepos, shortId } from "../state/names.js";
 import { NONE, busyEpics, columns, laneOpened, lanes, related, shownRepos } from "../state/selectors.js";
-import { clearBulk, saveFolds, select, setFolds, taskOf, toggleBulk } from "../state/store.js";
+import { clearBulk, openDialog, saveFolds, select, setFolds, taskOf, toggleBulk } from "../state/store.js";
 import { ColumnHeads, Lane, drawnOf } from "./Lane.jsx";
 import { clearFilters } from "./NoMatch.jsx";
 import "./BoardView.css";
@@ -17,7 +18,7 @@ import "./BoardCards.css";
 import "./BoardChrome.css";
 
 const EMPTY_CHAIN = { needs: new Set(), dependents: new Set() };
-// The loose lane when no task is loose: it is drawn even empty, so the columns and the quick-add
+// The loose lane when no task is loose: it is drawn even empty, so the columns and the add button
 // stand on an empty board too.
 const LOOSE = { key: NONE, title: "No epic", done: 0, total: 0, fraction: 0, tasks: [] };
 // A wide column's track and a rail's: --col-min and --col-max bound a column's width (BoardView.css).
@@ -44,72 +45,6 @@ function useFolds(stored, dispatch, busy, search) {
   };
   const opened = (lane) => laneOpened(lane, folds, busy, { search, during });
   return { opened, fold };
-}
-
-// A one-line create at the top of a lane's To do: `repo` is the repo the create posts to, `parent` the
-// bead id of the epic the task joins ("" for none), and `id` the prefix of its element ids. Given
-// `repos` ({key, name} each), it carries a chip to pick the repo among them, `repo` first, and
-// `label(name)` says the picked one.
-function QuickAdd({ id, repo, parent, label, repos, focus = false }) {
-  const [picked, setPicked] = useState(repo);
-  const target = repos?.some(({ key }) => key === picked) ? picked : repo;
-  const said = repos ? label(repos.find(({ key }) => key === target)?.name ?? target) : label;
-  const [text, setText] = useState("");
-  const [error, setError] = useState("");
-  const sending = useRef(false);
-  const submit = async () => {
-    const title = text.trim();
-    if (!title || sending.current) return;
-    sending.current = true;
-    const answer = await createTask({ repo: target, title, parent });
-    sending.current = false;
-    if (answer.done) {
-      setText("");
-      setError("");
-    } else {
-      setError(answer.said || "Nothing was created");
-    }
-  };
-  return (
-    <div className="quick-add">
-      {repos && (
-        <select
-          id={`${id}-repo`}
-          className="quick-add-repo"
-          value={target}
-          aria-label="The new task's repo"
-          onChange={(event) => setPicked(event.target.value)}
-        >
-          {repos.map(({ key, name }) => (
-            <option key={key} value={key}>
-              {name}
-            </option>
-          ))}
-        </select>
-      )}
-      <input
-        id={`${id}-input`}
-        type="text"
-        // Opened by the band's "+ Add task" press: the field takes the focus the press had.
-        autoFocus={focus}
-        value={text}
-        placeholder={said}
-        aria-label={said}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            void submit();
-          }
-        }}
-      />
-      {error && (
-        <p id={`${id}-error`} className="quick-add-error" role="alert">
-          {error}
-        </p>
-      )}
-    </div>
-  );
 }
 
 function SelectionBar({ task, chain, dispatch }) {
@@ -264,7 +199,7 @@ export function BoardView({ state, dispatch, tasks, now, foot = null }) {
   }, [selected]);
 
   // Each lane's columns and the cards each draws. A column no lane draws a card in is a rail; To do
-  // is none while it holds the quick-add field (an ungrouped board, or one with no epic).
+  // is none while it holds the add button (an ungrouped board, or one with no epic).
   const laid = rows.map((lane) => ({
     lane,
     cols: columns(lane.tasks, now, rules).map((col) => ({
@@ -318,32 +253,33 @@ export function BoardView({ state, dispatch, tasks, now, foot = null }) {
         const epicUid = entry ? (entry.uids[at >= 0 ? at : 0] ?? null) : null;
         // The lane's ids come from the epic's own bead: the first of its uids, whatever the filter.
         const epicShort = entry ? taskOf(state, entry.uids[0])?.short : undefined;
-        // The loose lane's (and the flat board's) quick-add posts to the repo filter's repo, else the
-        // board's first. An epic lane's posts to the repo of the bead the head opens, under that bead:
-        // its uid is `<repo>/<bead id>`. An epic lane the store holds no entry of yet has none.
+        // The loose lane's (and the flat board's) add opens the dialog on the repo filter's repo, else
+        // the board's first, with no parent. An epic lane's opens it on the repo of the bead the head
+        // opens, under that bead: its uid is `<repo>/<bead id>`. An epic lane with no such bead has
+        // no add.
         const loose = lane.key === "" || lane.key === NONE;
         const repo = entry ? entry.repos[at >= 0 ? at : 0] : filters.repo || repos[0]?.key || "";
-        const name = repoNames.get(repo) ?? repo;
-        // With every repo shown, the loose quick-add picks its repo; a filtered board posts to its one.
-        const choices = !filters.repo && repos.length > 1 ? repos : null;
-        const quickAdd = (slug, focus = false) =>
+        const addTask = (slug) =>
           loose ? (
-            <QuickAdd
-              id="col-todo-quickadd"
-              repo={repo}
-              parent=""
-              label={choices ? (picked) => `Add a task to ${picked}` : `Add a task to ${name}`}
-              repos={choices}
-              focus={focus}
-            />
+            <button
+              type="button"
+              id="col-todo-add"
+              className="lane-add-open"
+              onClick={() => dispatch(openDialog("new-task", null, { repo, parent: "" }))}
+            >
+              + Add task
+            </button>
           ) : epicUid ? (
-            <QuickAdd
-              id={`lane-${slug}-quickadd`}
-              repo={repo}
-              parent={epicUid.slice(repo.length + 1)}
-              label={`Add a task to ${lane.title} in ${name}`}
-              focus={focus}
-            />
+            <button
+              type="button"
+              id={`lane-${slug}-add`}
+              className="lane-add-open"
+              onClick={() =>
+                dispatch(openDialog("new-task", null, { repo, parent: epicUid.slice(repo.length + 1) }))
+              }
+            >
+              + Add task
+            </button>
           ) : null;
         return (
           <Lane
@@ -362,7 +298,7 @@ export function BoardView({ state, dispatch, tasks, now, foot = null }) {
             selected={selected}
             relating={relating}
             scrollParent={scrollParent}
-            quickAdd={quickAdd}
+            addTask={addTask}
             epicTitles={epicTitles}
             marks={marks}
             rails={rails}

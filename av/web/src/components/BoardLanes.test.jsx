@@ -1,7 +1,7 @@
 // The Board view's lanes over a long board: which epics start folded, the per-column cap, the empty
 // columns' rails, the lane's one band (progress, Done's fold, the add), short ids and what a card
 // waits on, and the relation bar in the slot the page keeps for it.
-import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import { useReducer } from "react";
 
 import * as api from "../api.js";
@@ -96,21 +96,19 @@ describe("epic lanes on a long board", () => {
     expect(head.querySelector(".lane-meta").textContent).toBe("1/2 done · 1 open");
   });
 
-  it("creates a task added in an epic's lane under that epic, in the lane's repo", async () => {
-    api.post.mockResolvedValue({ done: true, bead: "busy-10" });
-    draw(board(), epics);
+  it("opens the New task dialog seeded with the lane's repo and epic from its add button", () => {
+    const { dispatch } = draw(board(), epics);
     fireEvent.click(document.getElementById("lane-busy-add"));
-    const field = await waitFor(() => document.getElementById("lane-busy-quickadd-input"));
-    fireEvent.change(field, { target: { value: "Write the lane notes" } });
-    await act(async () => {
-      fireEvent.keyDown(field, { key: "Enter" });
-      await Promise.resolve();
-    });
 
-    const [[route, body]] = api.post.mock.calls;
-    expect(route).toBe("/create");
-    expect(body).toEqual({ repo: "r1", title: "Write the lane notes", parent: "busy" });
-    expect(field.value).toBe("");
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "openDialog",
+      name: "new-task",
+      uid: null,
+      seed: { repo: "r1", parent: "busy" },
+    });
+    expect(api.post).not.toHaveBeenCalled();
+    expect(document.querySelector(".quick-add")).toBeNull();
+    expect(document.querySelector(".quick-add input")).toBeNull();
   });
 
   it("shows six cards a column, then Show N more and Show fewer", () => {
@@ -160,14 +158,23 @@ describe("epic lanes on a long board", () => {
   });
 
   it("holds Done's fold and the add in the band; neither on a lane that has no use for it", () => {
-    draw(board(), epics);
+    const { dispatch } = draw(board(), epics);
     fireEvent.click(document.getElementById("lane-idle-toggle"));
     const idle = lane("idle").querySelector(".lane-head");
     expect(within(idle).getByRole("button", { name: "Show" }).closest(".lane-done").textContent).toBe("1 done · Show");
     const busy = lane("busy").querySelector(".lane-head");
     expect(busy.querySelector(".lane-done")).toBeNull();
+    expect(within(busy).getByRole("button", { name: "+ Add task" })).toBeTruthy();
     fireEvent.click(within(busy).getByRole("button", { name: "+ Add task" }));
-    expect(within(busy).getByRole("textbox", { name: "Add a task to Busy epic in dotfiles" })).toBeTruthy();
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "openDialog",
+      name: "new-task",
+      uid: null,
+      seed: { repo: "r1", parent: "busy" },
+    });
+    expect(within(busy).queryByRole("textbox")).toBeNull();
+    expect(document.querySelector(".quick-add")).toBeNull();
+    expect(document.querySelector(".quick-add input")).toBeNull();
     expect(document.querySelector(".lane-cols .quick-add")).toBeNull();
     fireEvent.click(document.getElementById("lane-over-toggle"));
     expect(within(lane("over")).queryByRole("button", { name: "+ Add task" })).toBeNull();
