@@ -9,7 +9,11 @@ pytestmark = pytest.mark.pure
 
 SHELL = "\n".join(
     (Path(__file__).resolve().parents[2] / path).read_text()
-    for path in ("av/client/shell.js", "av/client/shell/help.js")
+    for path in (
+        "av/client/shell.js",
+        *(f"av/client/shell/{one.name}" for one in sorted(
+            (Path(__file__).resolve().parents[2] / "av/client/shell").glob("*.js"))),
+    )
 )
 
 

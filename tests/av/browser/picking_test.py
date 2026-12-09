@@ -75,11 +75,14 @@ def test_an_html_page_opens_in_normal_use_and_esc_leaves_picking(show, page, tmp
     assert '"Press"' in drafts(page)[0]
     assert passage_on(page, PRESSES) == "Pressed 1 times"
 
-    # Esc, pressed where the user is after a click: in the comment box. From then on a click is the page's.
+    # Esc, pressed where the user is after a click: in the comment box. It leaves picking as it does in
+    # the page, and discards nothing: the box stays with what it is about.
     click_at(page, at(0, 20))
     wait_for(lambda: box_is_open(page), "the comment box to open")
     page.keyboard.press("Escape")
-    wait_for(lambda: not box_is_open(page), "the comment box to close")
+    assert wait_for(lambda: not picking(page), "Esc in the shell to leave picking")
+    assert box_is_open(page)
+    page.locator("#av-comment .av-cancel").click()
     click_at(page, at(0, 20))
     assert stays_closed(page)
     assert passage_on(page, PRESSES) == "Pressed 2 times"
@@ -176,6 +179,50 @@ def test_the_comment_toggle_turns_picking_back_on_for_an_html_file(page, press_p
     assert about(page) == "Press"
     page.locator("#av-comment .av-cancel").click()
     assert passage_on(page, PRESSES) == "Pressed 1 times"
+
+
+def test_box_at_selection_rect(page, opened):
+    # browser reason: the painted comment box against a real selection's rectangle in a framed page
+    opened(line(0, "Sales by month"), line(1, "March"))
+    assert wait_for(lambda: passage_on(page, 1), "the page to report a selection") == "March"
+    select_row_again(page, 0)
+    wait_for(lambda: box_is_open(page), "the comment box to open")
+    box = page.locator("#av-comment").bounding_box()
+    # The selection is the first row of the frame: its left edge is the frame's, under the header. The
+    # box opens there, just under it, and not at the frame's corner by the panel.
+    assert box["x"] == pytest.approx(0, abs=2)
+    assert 44 <= box["y"] <= 44 + ROW + 20
+
+
+def test_exit_after_send_one_esc_meaning(page, opened):
+    # browser reason: a real Send and real Esc presses, in the shell and in the frame
+    opened(line(0, "Sales by month"), line(1, "March"))
+
+    # Send now: the comment goes, and picking leaves with it.
+    select_row_again(page, 0)
+    wait_for(lambda: box_is_open(page), "the comment box to open")
+    page.locator("#av-comment textarea").fill("rename this")
+    page.locator("#av-comment .av-now").click()
+    wait_for(lambda: not box_is_open(page), "the box to close once the server took the comment")
+    assert not picking(page)
+
+    # Esc means one thing: it leaves picking and discards nothing. In the shell, where the box has the keyboard...
+    comment_mode(page)
+    select_row_again(page, 1)
+    wait_for(lambda: box_is_open(page), "the comment box to open")
+    page.keyboard.press("Escape")
+    assert wait_for(lambda: not picking(page), "Esc in the shell to leave picking")
+    assert box_is_open(page), "a comment is not discarded"
+    page.locator("#av-comment .av-cancel").click()
+
+    # ...and in the frame, which the shell hears of as a message.
+    comment_mode(page)
+    select_row_again(page, 1)
+    wait_for(lambda: box_is_open(page), "the comment box to open")
+    click_at(page, at(BELOW, 1))  # gives the keyboard to the frame: the shell hears no click of it
+    page.keyboard.press("Escape")
+    assert wait_for(lambda: not picking(page), "Esc in the frame to leave picking")
+    assert box_is_open(page), "a comment is not discarded"
 
 
 HTML = ("Content-Type", "text/html; charset=utf-8")

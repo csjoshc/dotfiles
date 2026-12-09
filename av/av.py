@@ -348,12 +348,12 @@ def open_shell(shown: dict, args: argparse.Namespace, fragment: str = "") -> Non
     url += fragment
     # stdout is the URL and nothing else, flushed so a reader has it before the browser starts.
     print(url, flush=True)
-    if not open_url(url):
+    tunnel = tunnel_command()
+    if tunnel:
+        print(f"av: from the browser machine, run: {tunnel}", file=sys.stderr)
+    if not open_url(url) and not tunnel:
         print("av: for remote access, use an SSH tunnel on the browser machine before opening this URL",
               file=sys.stderr)
-        # Only a service on another machine knows the tunnel someone else has to run.
-        if tunnel := tunnel_command():
-            print(f"av: on the browser machine: {tunnel}", file=sys.stderr)
 
 
 def git_top() -> str | None:

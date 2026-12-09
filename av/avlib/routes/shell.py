@@ -95,9 +95,14 @@ def _doc(path: Path, signed: str, chat: bool) -> str:
     would hide it."""
     noted = riddle_sent.layout(path.read_bytes()) == "riddle"
     client = riddle_web.entry() if noted else None
+    # The note's identity, and every note av keeps: the drafts are keyed by the first, and the keys
+    # of notes not among the second are orphans. A subject that is not a path (an app) is no note.
+    note = deliver.canonical(str(path)) if noted else ""
+    kept = {deliver.canonical(one) for one in deliver.kept_subjects() if one.startswith("/")} if noted else set()
+    notes = tuple(sorted(kept | {note})) if noted else ()
     return pages.doc_page(
         path.name, render.render_markdown(path), signed,
-        pages.ShellOpts(chat=chat, theme=theme(), riddle_note=noted, client=client),
+        pages.ShellOpts(chat=chat, theme=theme(), riddle_note=noted, client=client, note=note, notes=notes),
     )
 
 

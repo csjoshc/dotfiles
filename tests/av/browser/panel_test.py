@@ -4,6 +4,7 @@ test names with `# browser reason:` the one assertion a component or route test 
 import json
 import os
 import shutil
+import urllib.parse
 
 import pytest
 from avlib import deliver, diff, kinds, threads
@@ -218,6 +219,23 @@ def test_a_dead_pull_harness_still_shows_held(page, show, tmp_path):
     assert page.locator("#av-held").is_visible(), "the banner follows the harness, not the dead process"
 
 
+def test_bridge_never_arrived_diagnoses_hop(show, page, tmp_path):
+    # browser reason: the frame's content port is cut off while the shell port still answers
+    site = tmp_path / "site"
+    site.mkdir()
+    target = site / "report.html"
+    target.write_text(html_page(line(0, "Sales by month")))
+    url = show(target)
+    content = urllib.parse.urlsplit(url).port + 1
+    page.route(f"http://*:{content}/**", lambda route: route.abort())
+    page.goto(url)
+    unavailable = page.locator("#av-unavailable")
+    wait_for(lambda: unavailable.is_visible(), "the line once the bridge never arrives", seconds=5)
+    text = unavailable.inner_text()
+    assert str(content) in text, text
+    assert "content port" in text and "dt remote" in text, text
+
+
 def test_requests_are_labelled_by_kind_and_the_text_fields_stop_at_the_text_cap(page, report_page):
     # browser reason: the rendered entries' labels and the fields' own maxLength
     # red-first: exempt preservation; what it checks is as it was. Only the way it selects changed: by a place
@@ -282,6 +300,21 @@ def panel_width(page) -> float:
 def fold_button(page) -> tuple[str, ...]:
     """What the panel's fold button says: whether the panel is open, and where a press leads."""
     return tuple(page.locator("#av-fold").get_attribute(name) for name in ("aria-expanded", "aria-label"))
+
+
+def test_picking_banner_and_crosshair(page, report_page):
+    # browser reason: the framed page's painted cursor, and the banner while comment mode is on
+    banner = "#av-picking"
+    assert picking(page)
+    assert page.locator(banner).is_visible()
+    assert "Picking" in page.locator(banner).inner_text()
+    frame = page.frame_locator(".av-frame")
+    cursor = "el => getComputedStyle(el).cursor"
+    assert wait_for(lambda: frame.locator("html").evaluate(cursor) == "crosshair", "the frame's crosshair cursor")
+    page.keyboard.press("Escape")
+    assert wait_for(lambda: not picking(page), "Esc to leave picking")
+    assert not page.locator(banner).is_visible()
+    assert wait_for(lambda: frame.locator("html").evaluate(cursor) != "crosshair", "the frame's own cursor")
 
 
 @pytest.mark.skipif(not shutil.which("cmark-gfm"), reason="missing: cmark-gfm")

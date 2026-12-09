@@ -6,11 +6,13 @@
 // client (av/web/src), which runs in the shell's document, posts a task's actions itself.
 
 import {
-  bridgeMessage, cutPassage, drawMarks, highlightMessage, initMessage, keepsRoute, linesOf, modeMessage, onMoved,
-  pickKey, pickTarget, quoteRequest, readElement, requestFor, routedAddress, servedHere, shownText, themeMessage,
+  bridgeMessage, cutPassage, drawMarks, highlightMessage, initMessage, keepsRoute, linesOf, onMoved,
+  pickTarget, quoteRequest, readElement, requestFor, routedAddress, servedHere, shownText, themeMessage,
 } from "./capture.js";
+import { frameWatch } from "./shell/frame.js";
 import { mountHelp } from "./shell/help.js";
 import { mountTags } from "./shell/tags.js";
+import { byThePointer, frameAt, mountPicking } from "./shell/picking.js";
 import { mountTextSize } from "./shell/text_size.js";
 import { mountPanel } from "./shell/panel.js";
 import { mountThread } from "./shell/thread.js";
@@ -406,39 +408,12 @@ const mark = () => {
   else if (doc) drawMarks(marks, drafts.flatMap((made) => places.get(made) ?? []), hovered);
 };
 
-// The Comment toggle is the one switch of picking: while it is on, a click points at an element and
-// does not reach the page, and a selection is a passage to comment on. Every page opens with it off:
-// a selection made to copy, or a double-click, opens no box. Pressing it, or `c`, turns picking on or
-// off. Esc, in the shell or in the frame, turns it off, and clicks are the page's again.
-const toggle = document.querySelector("#av-pick");
-let picking = toggle.getAttribute("aria-pressed") === "true";
-const setPicking = (on) => {
-  // A riddle note's page has its own menu for a selection, so nothing there turns picking on.
-  if (on && riddlePage) return;
-  picking = on;
-  toggle.setAttribute("aria-pressed", String(on));
-  hovered = null;
-  if (frame) tellFrame(modeMessage(frameOrigin, on ? "pick" : "interact"));
-  else mark();
-  // The client mirrors the toggle from this event; it cannot turn it on or off itself.
-  document.dispatchEvent(new CustomEvent("av:picking", { detail: { on } }));
-};
-toggle.addEventListener("click", () => setPicking(!picking));
-// Esc pressed in the shell, where the keyboard is after a click, closes the comment box as well.
-// `c` presses the Comment toggle from the keyboard, in the shell as in the page by way of the bridge.
-// Neither while the help is open: its Esc closes the help alone, and the page behind it keeps its comment.
-document.addEventListener("keydown", (e) => {
-  if (document.querySelector("#av-help-dialog")?.open) return;
-  if (e.key === "Escape") { hide(); setPicking(false); }
-  else if (pickKey(e)) setPicking(!picking);
+const { picking, setPicking } = mountPicking({
+  riddlePage, frame, frameOrigin, tellFrame, doc, mark, resetHover: () => { hovered = null; },
 });
-// The client turns Comment off through the seam alone: the toggle is the shell's.
-document.addEventListener("av:edit", () => setPicking(false));
 
 // What `doc` holds that is never text the page shows: source the browser runs or keeps aside.
 const NEVER_SHOWN = "script, style, noscript, template";
-// Where the comment box opens for what was pointed at in a doc: by the pointer, inside the window.
-const byThePointer = (e) => [Math.min(e.clientX, innerWidth - 300) + "px", (e.clientY + 10) + "px"];
 
 // A mouse release that selected nothing is a click away from the comment, and closes the box. Not
 // one in the panel: a full turn is sent or thinned there while the comment waits in the box.
@@ -451,7 +426,7 @@ document.addEventListener("mousedown", () => { selecting = false; }, true);
 document.addEventListener("mouseup", (e) => {
   if (box.contains(e.target)) return;
   const sel = window.getSelection();
-  if (!picking || !doc || !sel || sel.isCollapsed || !doc.contains(sel.anchorNode) || chrome(sel.anchorNode)) {
+  if (!picking() || !doc || !sel || sel.isCollapsed || !doc.contains(sel.anchorNode) || chrome(sel.anchorNode)) {
     clickedAway(e);
     return;
   }
@@ -478,7 +453,7 @@ if (doc) {
   // In the capture phase, before any handler of the page: a click made to point follows no link and
   // presses nothing of the page — a bubble listener would reach it only after the page's own did.
   doc.addEventListener("click", (e) => {
-    if (!picking) return;
+    if (!picking()) return;
     // A click on the shell's own chrome stays the panel's and the box's, and one in the edit box
     // stays the box's: it kept its presses for itself when this listener still heard the bubble.
     if (chrome(e.target) || e.target.closest?.("#av-edit-box")) return;
@@ -490,7 +465,7 @@ if (doc) {
     if (message) point(message, target, ...byThePointer(e));
   }, true);
   doc.addEventListener("mouseover", (e) => {
-    if (!picking) return;
+    if (!picking()) return;
     const target = pickTarget(pointed(e.target), doc);
     hovered = chrome(target) ? null : target;
     mark();
@@ -509,13 +484,12 @@ if (frame) {
   const app = frame.hasAttribute("data-app");
   const opened = new URL(address).pathname;
   const unavailable = document.querySelector("#av-unavailable");
+  const watch = frameWatch(frame, frameOrigin, unavailable);
   // Each document the frame loads says `ready` once, around the frame's load event. A load with no
   // `ready` is a page the bridge is not in: its tag was blocked, or a link took the frame to a file
   // that is not HTML or to another site. The bridge posts before the load event; the wait covers a
   // `ready` delivered after it.
-  const READY_WAIT_MS = 1000;
   let unmatched = false; // a `ready` came that no load has been matched with yet
-  let waiting = 0; // the timer of a load still waiting for its `ready`
 
   window.addEventListener("message", (event) => {
     // Any window can post here. Only the frame's own window, while it holds a document of the frame's
@@ -525,15 +499,14 @@ if (frame) {
     if (!message) return;
     if (message.route) address = routedAddress(message.route, address, frameOrigin);
     if (message.type === "ready") {
-      if (waiting) { clearTimeout(waiting); waiting = 0; } else unmatched = true;
-      unavailable.hidden = true;
-      tellFrame(initMessage(frameOrigin, limits, picking ? "pick" : "interact"));
+      if (!watch.ready()) unmatched = true;
+      tellFrame(initMessage(frameOrigin, limits, picking() ? "pick" : "interact"));
       tellFrame(themeMessage(frameOrigin, theme));
     } else if (message.type === "escape") {
       // Esc in the page turns the toggle off and closes no box: nothing a page says discards a comment.
       setPicking(false);
     } else if (message.type === "pick-toggle") {
-      setPicking(!picking);
+      setPicking(!picking());
     } else if (message.type === "open") {
       // A link in the page to another of av's pages, which a frame cannot follow itself: the shell
       // follows it in place of its own page. But only the route this very server answers — what the
@@ -544,25 +517,22 @@ if (frame) {
       // another target after the user's click changes neither what is filed nor what was typed.
       // And only while the toggle is on. Any script in the frame can post a report at any time: with
       // the toggle off the user is using the page, and nothing it says opens a box or moves the keyboard.
-      if (!picking) return;
+      if (!picking()) return;
       if (!keepsRoute(message.route, app, opened)) delete message.route;
-      // The frame says what was pointed at, not where: the box opens in the frame's corner by the
-      // panel, and inside the window when the frame is narrower than the box.
-      const corner = frame.getBoundingClientRect();
-      point(message, null, Math.max(0, corner.right - 300) + "px", (corner.top + 10) + "px");
+      // The frame says what was pointed at, and where it was: the box opens at that rect, or in the
+      // frame's corner by the panel when it gave none.
+      point(message, null, ...frameAt(frame.getBoundingClientRect(), message.rect));
     }
   });
   frame.addEventListener("load", () => {
     if (unmatched) { unmatched = false; return; }
-    clearTimeout(waiting);
-    waiting = setTimeout(() => { waiting = 0; unavailable.hidden = false; }, READY_WAIT_MS);
+    watch.load();
   });
   // The shell cannot reload a frame on another origin through its window: it sets the address again.
   // Also the first load, which starts here, after the listeners above: nothing the frame says is missed.
   const loadFrame = () => {
     unmatched = false;
-    clearTimeout(waiting);
-    waiting = 0;
+    watch.reset();
     frame.src = address;
   };
   // A file beside the page changed: the frame reloads, and the shell with its drafts stays.
@@ -605,7 +575,8 @@ const showDrafts = () => {
 
 sendAll.addEventListener("click", async () => {
   sendAll.disabled = true;
-  if (await file(drafts, "Your drafts are kept")) drafts = [];
+  // Sent: picking is done with, and the page takes clicks again, as it does after Send now.
+  if (await file(drafts, "Your drafts are kept")) { drafts = []; setPicking(false); }
   sendAll.disabled = false;
   showDrafts();
 });
@@ -634,8 +605,9 @@ sendNow.addEventListener("click", async () => {
   const taken = await file([{ kind: request.kind, text: ctext.value.trim(), args: request.args }],
     "Your comment is still in its box");
   sendNow.disabled = false;
-  // The box closes once the server has the comment, unless the user has pointed at something new.
-  if (taken && pending === request) hide();
+  // The box closes once the server has the comment, unless the user has pointed at something new;
+  // and picking is done with, so the next click is the page's.
+  if (taken && pending === request) { hide(); setPicking(false); }
 });
 ctext.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); draft(); }

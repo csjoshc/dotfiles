@@ -43,15 +43,10 @@ export function reducer(state, action) {
   }
   // The text changes with the revision alone, which is when the block slice places its box anew.
   const text = same ? held.text : action.text;
-  const blank = typeof text !== "string" || text.trim() === "";
   let why = action.why;
   if (behind) {
-    // A reload is what brings the server's own reason into view, so these words win over it
-    // and over an empty file.
+    // A reload is what brings the server's own reason into view, so these words win over it.
     why = "This page is behind the file. Reload it.";
-  } else if (action.editable === true && blank) {
-    // The server classes no file as empty, so the slice does: an empty file has no block to edit.
-    why = "This file is empty: there is no block to edit.";
   }
   const path = action.path ?? held.path;
   return {
@@ -60,7 +55,8 @@ export function reducer(state, action) {
     text,
     rev: action.rev,
     drawn: action.drawn,
-    editable: action.editable === true && !behind && !blank,
+    // An empty file is editable too: its first block is written before line 1.
+    editable: action.editable === true && !behind,
     why,
   };
 }

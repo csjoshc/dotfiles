@@ -14,9 +14,16 @@ const overBox = (block) => {
   return "refuse";
 };
 
+// A bare Enter: on a block it does what a click there does. In a cell's field it saves, since the
+// row of a table can hold no second line; anywhere else it is a field's new line, or nothing.
+const bareEnter = (state, press) => {
+  if (press.at === "block" && state.mode.name === "edit") return overBox(state.block);
+  return press.at === "box-field" && state.block?.cell !== undefined ? "save" : null;
+};
+
 // The words of the cause that keeps Edit off, or null for a file the page may edit: the
-// server's `why` as it sent it, or the `file` slice's own words for an empty file or a page
-// behind its file. Before the first arrival `why` is null, and so is the answer.
+// server's `why` as it sent it, or the `file` slice's own words for a page behind its file.
+// Before the first arrival `why` is null, and so is the answer.
 export function editReason(state) {
   return state.file.editable === true ? null : state.file.why;
 }
@@ -37,9 +44,7 @@ export function forKey(state, press) {
   if (press.key === "Enter") {
     // A bare Enter on a focused block with Edit on does what a click there does; anywhere else
     // it is a control's click, a field's new line, or nothing.
-    if (bare) {
-      return press.at === "block" && state.mode.name === "edit" ? overBox(state.block) : null;
-    }
+    if (bare) return bareEnter(state, press);
     // Cmd or Ctrl with Enter in the box's field is Save: nothing while a save is on its way
     // or waits on the choice of a stale or gone box.
     if ((press.metaKey === true || press.ctrlKey === true) && press.at === "box-field") {
@@ -83,12 +88,15 @@ export function forPointer(state, press) {
   return null;
 }
 
+// The field's text: a cell's words when the box was opened on one, else the whole draft.
+const shown = (box) => (box.cell === undefined ? box.draft : box.draft.slice(box.cell.start, box.cell.end));
+
 // What the open box shows, or null while none is open. The box's view copies the answer into its
 // elements and holds no rule of its own for a phase:
 //   head      the file's name and the box's lines, "plan.md · lines 6-7"; one line is "line 6"
 //   label     the field's name
 //   first     the box's first line, which its VS Code link opens
-//   draft     the field's text
+//   shown     the field's text: a cell's words when the box has `cell`, else the whole draft
 //   readOnly  whether the field takes no typing: while a save is on its way
 //   inPlace   whether the box stands for the block on its lines, which is hidden meanwhile; not
 //             when its lines only say where text would be added
@@ -120,7 +128,7 @@ export function boxView(state) {
     head: file === null ? lines : `${file} · ${lines}`,
     label: file === null ? `Source of ${lines}` : `Source of ${lines} of ${file}`,
     first: box.lines.split("-")[0],
-    draft: box.draft,
+    shown: shown(box),
     readOnly: saving,
     // A gone box's line is where its text would be added, and so is the line of a box with no
     // old text: a save that puts text back.
