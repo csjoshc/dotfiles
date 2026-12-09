@@ -546,6 +546,39 @@ def test_a_session_that_cannot_reattach_shows_stopped_with_the_reason(tasks, cap
 
 
 
+def test_starting_timeout_force_kill(tasks, monkeypatch):
+    from avlib import acp, board
+    from fake_acp import FakeAgent
+
+    # A start that stays Starting past its timeout is force-killed, not left for ever. The
+    # session/new wait is longer, so it is the start's own timeout that acts.
+    monkeypatch.setattr(acp, "STARTING_WAIT", 0.2)
+    monkeypatch.setattr(acp, "SETUP_WAIT", 30.0)
+    held = threading.Event()
+    fake = FakeAgent(session="sess-1", hold_new=held)
+    worktree = tasks.project / ".worktrees" / "p-1"
+    worktree.mkdir(parents=True)
+    tasks._by_cwd[str(worktree)] = fake
+    started = threading.Thread(target=acp.start, args=(acp.AgentSpec(tasks.project, "p-1", worktree, "opencode"), "brief p-1"))
+    started.start()
+    try:
+        until("the agent is spawned", lambda: fake.spawned)
+        until("the starting agent is force-killed", lambda: "KILL" in fake.process.signals)
+        started.join(5)
+        assert not started.is_alive()
+        status = tasks.statuses().get("p-1") or {}
+        assert status.get("status") == "failed" and "did not start within" in status.get("cause", "")
+    finally:
+        held.set()
+        started.join(5)
+
+    # The drawer names the remedy for a task held under a lease, and says nothing when there is none.
+    held_run = {"id": "p-1", "status": "in_progress", "lease_expires_at": "2026-12-07T12:00:00Z"}
+    assert board.release_refusal(held_run) == "It is claimed with a lease: bd reclaim --id p-1 takes it once the lease is dead"
+    assert board.release_refusal({"id": "p-1", "status": "in_progress"}) == ""
+
+
+
 @pytest.mark.parametrize("written", ["old", "unparsed", "misshapen"])
 def test_an_old_or_broken_record_starts_no_agent(tasks, written):
     from avlib import acp, server

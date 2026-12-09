@@ -413,7 +413,7 @@ def release_refusal(i: dict) -> str:
     if i.get("status") != "in_progress":
         return "It is not in progress: there is nothing to release"
     if i.get("lease_expires_at"):
-        return "It is claimed with a lease: bd reclaim takes it once the lease is dead"
+        return f"It is claimed with a lease: bd reclaim --id {i['id']} takes it once the lease is dead"
     return ""
 
 

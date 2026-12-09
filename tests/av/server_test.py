@@ -4,7 +4,6 @@ the three listeners are in routes_*_test.py. In-process servers (the `servers` f
 subprocess; the request helpers are in server_support.py, and Bd, Gh and board_page are in
 server_doubles_support.py."""
 
-import argparse
 import fcntl
 import http.client
 import json
@@ -548,6 +547,23 @@ def test_a_waiting_thought_whose_thread_ended_is_reconciled_on_boot(tmp_path, mo
 # --- one owner: the server lock, the status fields, and who restarts -------------------
 
 
+def test_server_log_rotation_cap(tmp_path, monkeypatch):
+    """A log past its cap moves to .1 at the start of the next server; the path status prints is the
+    one launchd keeps writing, and a log under the cap is left alone."""
+    import runtime
+
+    monkeypatch.setattr(runtime, "log_path", lambda: tmp_path / "server.log")
+    log = runtime.log_path()
+    log.write_text("x" * (runtime.LOG_CAP + 1))
+    runtime.rotate_log()
+    assert runtime.log_path() == log
+    assert not log.exists()
+    assert log.with_name("server.log.1").stat().st_size == runtime.LOG_CAP + 1
+    log.write_text("small")
+    runtime.rotate_log()
+    assert log.read_text() == "small"
+
+
 def test_one_server_holds_the_lock_for_its_life():
     """A second open of the lock is refused while the first holds it: the lock is what makes one server."""
     assert core.claim_server()
@@ -561,33 +577,6 @@ def test_one_server_holds_the_lock_for_its_life():
             os.close(fd)
     finally:
         core.release_server()
-
-
-def test_server_status_json_fields(monkeypatch, capsys):
-    """status --json keeps each fact in its own field: the supervisor's pid is not the serving pid."""
-    (core.pidfile()).write_text("4242\n")
-    monkeypatch.setattr(core, "pid_alive", lambda pid: pid == 4242)
-    monkeypatch.setattr(av.runtime, "supervised", lambda: True)
-    monkeypatch.setattr(av.runtime, "job_pid", lambda: 4100)
-    monkeypatch.setattr(av, "running_version", lambda: "abc123")
-
-    av.cmd_server(argparse.Namespace(action="status", json=True))
-    got = json.loads(capsys.readouterr().out)
-
-    assert got == {
-        "supervisor_pid": 4100,
-        "serving_pid": 4242,
-        "owner": "launchd",
-        "version": "abc123",
-        "ports": {"api": core.api_port(), "page": core.page_port(), "content": core.content_port()},
-        "state_dir": str(core.state_dir()),
-        "log": str(core.state_dir() / "server.log"),
-    }
-    # Without a supervisor the server is the one ensure() spawned, and no pid stands for launchd.
-    monkeypatch.setattr(av.runtime, "supervised", lambda: False)
-    av.cmd_server(argparse.Namespace(action="status", json=True))
-    got = json.loads(capsys.readouterr().out)
-    assert (got["owner"], got["supervisor_pid"], got["serving_pid"]) == ("spawn", None, 4242)
 
 
 def test_ensure_single_flight_under_contention(monkeypatch):

@@ -168,6 +168,14 @@ def await_health(log: Path) -> None:
     raise RuntimeError(f"av server did not start; see {log}")
 
 
+def _warn_venv() -> None:
+    """Say on stderr what the server's venv lacks. A board run is where the server starts, and it runs on
+    that interpreter only when it is there (a merge's passkey needs its cryptography)."""
+    gap = runtime.venv_gap()
+    if gap:
+        print(f"av: {gap}: run dt up av-runtime", file=sys.stderr)
+
+
 def _pid() -> int | None:
     try:
         return int(os.environ["CLAUDE_PID"])
@@ -468,6 +476,7 @@ def cmd_board(args: argparse.Namespace) -> None:
     board.ensure_watcher(root)
     # The file, for `av message respond`; stdout stays the page URL alone.
     print(f"av: board page {path}", file=sys.stderr)
+    _warn_venv()
     ensure()
     # The page id the board's page row is opened under is the repo's key on the one board: what
     # board.json, a post and a `#repo=` filter name it by.
@@ -491,6 +500,7 @@ def open_hub(args: argparse.Namespace) -> None:
     path = board.write_hub()
     # The file, for `av message respond`; stdout stays the page URL alone.
     print(f"av: hub page {path}", file=sys.stderr)
+    _warn_venv()
     ensure()
     open_shell(show(path, args.agent), args)
 
@@ -875,6 +885,7 @@ def server_status() -> dict:
         "serving_pid": serving,
         "owner": "launchd" if supervised else ("spawn" if serving else "none"),
         "version": running_version(),
+        "runtime": {"venv": str(runtime.venv()), "missing": runtime.venv_gap()},
         "ports": {"api": core.api_port(), "page": core.page_port(), "content": core.content_port()},
         "state_dir": str(core.state_dir()),
         "log": str(core.state_dir() / "server.log"),

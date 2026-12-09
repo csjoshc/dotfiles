@@ -207,6 +207,31 @@ describe("Attention folds", () => {
     expect(group.open).toBe(true);
   });
 
+  it("folds reattach findings as fixes, not decisions", () => {
+    // Their press is Resume, from the rule, though the server gives no command: the fold starts open.
+    const failed = (n) => ({ uid: `r1/north-${n}`, rule: "reattach-failed", what: "Its agent could not be reattached: x.", command: "", verb: "" });
+    const panel = drawn([failed(1), failed(2)]);
+    const group = panel.querySelector(".attention-group");
+    expect(group.dataset.decides).toBeUndefined();
+    expect(group.open).toBe(true);
+    expect(group.querySelector("summary").textContent).not.toContain("Needs a decision");
+  });
+
+  it("reattach failure finding with reason", () => {    // The server keeps why a handover could not continue the agent; the row says it and offers the
+    // one press that continues the task again, instead of calling it a decision.
+    const failed = {
+      uid: "r1/north-1",
+      rule: "reattach-failed",
+      what: "Its agent could not be reattached: the model refused.",
+      command: "",
+      verb: "",
+    };
+    const panel = drawn([failed]);
+    expect(within(panel).getByText(/could not be reattached: the model refused\./)).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Resume" })).toBeInTheDocument();
+    expect(within(panel).queryByText("Needs a decision.")).toBeNull();
+  });
+
   it("shows a task by its short id and a path cut in its middle, whole in the tip", () => {
     const panel = drawn([missing(1), missing(2)]);
     const row = panel.querySelector('.attention-group .attention-row');

@@ -8,8 +8,10 @@
 // and the shell treats each message as page data.
 
 import {
-  cappedRect, cutPassage, drawMarks, onMoved, pickEvent, pickKey, readElement, sameTarget, shownText,
+  anchorAt, anchorOf, cappedRect, cutPassage, drawMarks, generationOf, keepScroll, onMoved, pickEvent, pickKey,
+  readElement, sameTarget, shownText,
 } from "./capture.js";
+keepScroll();
 
 // The overlay: a layer over the window where the marks are drawn. It is in a shadow tree, so the
 // page's styles do not reach it, its own do not reach the page, and no element of the page is
@@ -138,7 +140,7 @@ window.addEventListener("mouseup", () => {
   last = { target: passage, at: seen };
   // Where the passage is in the frame's window, for the shell to open the comment box at it.
   const rect = cappedRect(seen.getBoundingClientRect());
-  tell({ type: "selected", passage, route: route(caps.comment.route), ...(rect ? { rect } : {}) });
+  tell({ type: "selected", passage, at: anchorOf(range), generation: generationOf(document), route: route(caps.comment.route), ...(rect ? { rect } : {}) });
 }, true);
 
 // First of all the listeners a click meets, so that none of the page's hears a click made to point.
@@ -174,7 +176,7 @@ window.addEventListener("click", (event) => {
   } : null;
   const picked = readElement(target, NEVER_SHOWN, caps.element, point);
   last = { target: picked.target, at: target };
-  tell({ type: "picked", ...picked, route: route(caps.element.route) });
+  tell({ type: "picked", ...picked, at: anchorAt(target), generation: generationOf(document), route: route(caps.element.route) });
 }, true);
 
 // The press and the release that make a click are kept from the page while picking, as the click is: a

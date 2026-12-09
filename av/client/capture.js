@@ -111,6 +111,48 @@ export function linesOf(root, range) {
   return sourceLines(places);
 }
 
+// The row of a diff page an element or a text lies in, as the anchor it names: "path:line", which is
+// what the agent needs to find the code a comment points at (diff.py writes data-at on each row).
+// "" when it is in no such row.
+export function anchorAt(node) {
+  const element = node?.nodeType === 1 ? node : node?.parentElement;
+  return element?.closest?.("[data-at]")?.getAttribute("data-at") ?? "";
+}
+
+// The anchor of a selection: its two ends' rows, the first alone when they are the same one, else
+// "first..last".
+export function anchorOf(range) {
+  const first = anchorAt(range.startContainer);
+  const last = anchorAt(range.endContainer) || first;
+  return first && last && first !== last ? `${first}..${last}` : first || last;
+}
+
+// The stamp a diff page's subtitle carries: when the builder made it, and the two SHAs it read.
+const STAMP = /generated \d{4}-\d\d-\d\d \d\d:\d\d · HEAD (?:[0-9a-f]+|none) · base (?:[0-9a-f]+|none)/;
+
+// The generation of a diff page, as the comment made on it carries it: "" for any other page.
+export function generationOf(root) {
+  const doc = root.ownerDocument || root;
+  return STAMP.exec(doc.querySelector(".sub")?.textContent ?? "")?.[0] ?? "";
+}
+
+// A diff page the shell's watch reloads keeps the reader where they were: the place is saved in the
+// page origin's storage as the document goes, and put back when the same address loads again. Called
+// by the bridge, in the frame the reload happens in.
+const SCROLL = "av-scroll";
+export function keepScroll() {
+  const here = location.href;
+  addEventListener("pagehide", () => sessionStorage.setItem(SCROLL, `${here}\n${scrollX} ${scrollY}`));
+  const [from, place = ""] = (sessionStorage.getItem(SCROLL) ?? "").split("\n");
+  // A page that is no diff page is left to the browser; one that left for another address is not this one.
+  if (from !== here || !document.querySelector("[data-at]")) return;
+  const [x, y] = place.split(" ").map(Number);
+  if (!Number.isFinite(y)) return;
+  const put = () => scrollTo(x || 0, y);
+  put();
+  addEventListener("load", put);
+}
+
 // The attributes a page names an element by, for its tests first and then for itself.
 const IDENTITY = ["data-testid", "data-test-id", "data-test", "data-cy", "data-qa", "name"];
 
@@ -376,6 +418,22 @@ const routeOf = (data, cap) => {
 // past it is the page's own. It bounds what a bridge message carries, and is no cap of a request.
 const RECT_CAP = 100_000;
 
+// Where a message from a diff page points and what that page was generated from, when it says:
+// `at` and `generation` are optional, each a string within its cap as every value of a message is.
+// null for one over its cap.
+const anchored = (data, caps) => {
+  const kept = {};
+  for (const name of ["at", "generation"]) {
+    if (data[name] === undefined) continue;
+    if (typeof data[name] !== "string" || data[name].length > caps[name]) return null;
+    kept[name] = data[name];
+  }
+  return kept;
+};
+
+// `base` with what `extra` holds, or null when extra is null: a value of a message over its cap.
+const merged = (base, extra) => (extra ? { ...base, ...extra } : null);
+
 // A rectangle a page reports of what the user pointed at, in its own window, as four whole numbers
 // within RECT_CAP: {left, top, width, height}, a width and a height never below zero. Anything else
 // is null, and the shell then places the comment box as it did before.
@@ -391,17 +449,18 @@ export function cappedRect(value) {
 }
 
 // A `selected` message as the shell takes it: the passage cut to the comment's caps, the route it was
-// made on, and the rect of it in the page when one was given. Null when it is no passage the agent
-// could find, or the route is no string within its cap.
+// made on, the rect of it in the page when one was given, and where a diff page's message points.
+// Null when it is no passage the agent could find, or a value is over its cap.
 const selectedMessage = (data, caps) => {
   const { selection, prefix, suffix } = caps.comment;
   const passage = strings(data.passage, ["exact", "prefix", "suffix"], { exact: selection, prefix, suffix });
   const route = routeOf(data, caps.comment.route);
   // Where it was in the page: only the shell's placement of the box reads it, never a request.
   const rect = cappedRect(data.rect);
+  const anchor = anchored(data, caps.comment);
   // White space alone is nothing the agent could find.
   return passage && passage.exact.trim() && route
-    ? { type: "selected", passage, ...route, ...(rect ? { rect } : {}) } : null;
+    ? merged({ type: "selected", passage, ...route, ...(rect ? { rect } : {}) }, anchor) : null;
 };
 
 // A message from a framed page as the shell takes it, or null for one it drops. Any script in the
@@ -423,10 +482,12 @@ export function bridgeMessage(data, caps) {
   const target = strings(data.target, TARGET, caps.element);
   const description = strings(data.description, DESCRIPTION, caps.element, OBSERVED);
   const route = routeOf(data, caps.element.route);
+  const anchor = anchored(data, caps.element);
   // An element with neither a selector nor text is one the agent could not find, and the registry
   // would not file.
   const found = target && (target.selector || target.text.trim());
-  return found && description && route ? { type: "picked", target, description, ...route } : null;
+  return found && description && route
+    ? merged({ type: "picked", target, description, ...route }, anchor) : null;
 }
 
 // Whether a key press is the Comment toggle's key, `c`, as the user means it: a bare one. A
@@ -468,12 +529,14 @@ export const servedHere = (url) => {
 // frame's message holds none, since only the fields of its shape come through the check.
 export function requestFor(message) {
   const { route } = message;
+  // Where a diff page said the comment points, and the generation it was made on: kept only when said.
+  const anchor = Object.fromEntries(["at", "generation"].flatMap((name) => (message[name] ? [[name, message[name]]] : [])));
   if (message.type === "selected") {
     const { exact, prefix, suffix } = message.passage;
     const lines = message.lines ? { lines: message.lines } : {};
-    return { kind: "comment", args: { selection: exact, prefix, suffix, ...lines, ...(route ? { route } : {}) } };
+    return { kind: "comment", args: { selection: exact, prefix, suffix, ...lines, ...anchor, ...(route ? { route } : {}) } };
   }
-  const held = Object.entries({ ...message.target, ...message.description, route }).filter(([, value]) => value);
+  const held = Object.entries({ ...message.target, ...message.description, ...anchor, route }).filter(([, value]) => value);
   return { kind: "element", args: Object.fromEntries(held) };
 }
 

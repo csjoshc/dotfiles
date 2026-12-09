@@ -68,11 +68,17 @@ def _no_data(args: dict[str, Any]) -> list[str]:
     return []
 
 
+# What a request made on a diff page points at beside the passage or the element: the row's anchor,
+# path:line, and the generation of the page it was made on (diff.py stamps it in the subtitle).
+def _anchor_data(args: dict[str, Any]) -> list[str]:
+    return [f"{name}: {_quoted(args[name])}" for name in ("at", "generation") if args.get(name)]
+
+
 def _passage_data(args: dict[str, Any]) -> list[str]:
     selection, prefix, suffix, lines = (args.get(name) or "" for name in ("selection", "prefix", "suffix", "lines"))
     around = f" (after {_quoted(prefix)}, before {_quoted(suffix)})" if prefix or suffix else ""
     passage = [f"passage: {_quoted(selection)}{around}"] if selection or around else []
-    return passage + ([f"lines: {_quoted(lines)}"] if lines else [])
+    return passage + ([f"lines: {_quoted(lines)}"] if lines else []) + _anchor_data(args)
 
 
 def _element_data(args: dict[str, Any]) -> list[str]:
@@ -90,6 +96,7 @@ def _element_data(args: dict[str, Any]) -> list[str]:
         + ([f"path: {_quoted(path)}"] if path else [])
         + ([f"geometry: {_quoted(geometry)}"] if geometry else [])
         + ([f"snippet: {_quoted(snippet)}"] if snippet else [])
+        + _anchor_data(args)
     )
 
 
@@ -104,7 +111,7 @@ KINDS = {
     "comment": Kind(
         label="comment",
         reads_as="a passage",
-        caps={"selection": 500, "prefix": 60, "suffix": 60, "lines": 32, "route": 2048},
+        caps={"selection": 500, "prefix": 60, "suffix": 60, "lines": 32, "route": 2048, "at": 512, "generation": 80},
         # Not `selection` alone: `av message send --file <f> --lines <n>` comments on lines with no passage.
         needs_one_of=("selection", "lines"),
         summary=("selection", "lines"),
@@ -125,6 +132,8 @@ KINDS = {
             "geometry": 160,
             "snippet": 400,
             "route": 2048,
+            "at": 512,
+            "generation": 80,
         },
         # An element no selector matches alone is filed without one, and is found by its text.
         needs_one_of=("selector", "text"),

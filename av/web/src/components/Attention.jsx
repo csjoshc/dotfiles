@@ -21,11 +21,15 @@ import "./Attention.css";
 
 // The word a fix button carries, by the verb the finding's command maps to — the same names the
 // board's own findings page gives them — and the word it carries while that press is out.
-const RUNS = { close: "Finish", reclaim: "Reclaim", release: "Release" };
-const BUSY = { close: "Finishing…", reclaim: "Reclaiming…", release: "Releasing…" };
+const RUNS = { close: "Finish", reclaim: "Reclaim", release: "Release", resume: "Resume" };
+const BUSY = { close: "Finishing…", reclaim: "Reclaiming…", release: "Releasing…", resume: "Resuming…" };
 // The fixes a second press cannot put back: a close finishes the task. Reclaim and release only take
 // or let go of a claim the sweep already found dead, which a task can be claimed from again.
 const IRREVERSIBLE = new Set(["close"]);
+
+// A finding whose bead has a fix even when the server gave no command: a failed reattach is
+// continued again from the task, which Resume does. The task's drawer holds the rest.
+const RULE_VERBS = { "reattach-failed": "resume" };
 
 // A folded row of up to this many findings starts open; more start closed when none of them has a
 // command to press (a fold with one starts open, its fixes at hand).
@@ -58,24 +62,34 @@ const byRule = (findings) => [
     .entries(),
 ];
 
+// A finding's fix verb: the server's, or the one a rule's task press gives when it has no command.
+const verbOf = (finding) => finding.verb || RULE_VERBS[finding.rule] || "";
+// The word a fix button carries, and what its tip says before a press.
+const fixWord = (verb, pending) => (pending ? BUSY[verb] ?? "Working…" : RUNS[verb] ?? verb);
+const fixTip = (finding, verb) => finding.command || (verb === "resume" ? "Continues the task again from its drawer." : "");
+
+// A finding with nothing to press is a decision; one with a command or a rule's verb has its fix.
+const needsDecision = (finding) => !finding.command && !verbOf(finding);
+
 /**
  * The press that puts a finding right, or the confirm for a fix that cannot be put back: its word
  * while the post is out, and the warning and two presses that gate an irreversible one. Nothing
  * posts before the confirm.
  */
 function Fix({ state, repo, finding, task, rowKey: key }) {
-  const pending = (state.pending[key] ?? []).includes(finding.verb);
+  const verb = verbOf(finding);
+  const pending = (state.pending[key] ?? []).includes(verb);
   const [confirming, setConfirming] = useState(false);
   const run = () => {
     setConfirming(false);
-    runAction(fixTask(repo, finding), finding.verb, { inline: true, key });
+    runAction(fixTask(repo, finding), verb, { inline: true, key });
   };
   const press = () => {
     if (pending) return;
-    if (IRREVERSIBLE.has(finding.verb)) setConfirming(true);
+    if (IRREVERSIBLE.has(verb)) setConfirming(true);
     else run();
   };
-  if (!finding.verb) return null;
+  if (!verb) return null;
   if (confirming) {
     return (
       <span className="attention-confirm" role="group" aria-label="Confirm the fix">
@@ -92,7 +106,7 @@ function Fix({ state, repo, finding, task, rowKey: key }) {
   const side = `${task?.short ?? repo.key}-${finding.rule}`;
   return (
     <Tip
-      tip={finding.command}
+      tip={fixTip(finding, verb)}
       popupClassName="tool-tip attention-tip"
       id={`attention-${side}-fix`}
       className="av-button attention-fix"
@@ -101,7 +115,7 @@ function Fix({ state, repo, finding, task, rowKey: key }) {
       aria-busy={pending || undefined}
       onClick={press}
     >
-      {pending ? BUSY[finding.verb] ?? "Working…" : RUNS[finding.verb] ?? finding.verb}
+      {fixWord(verb, pending)}
     </Tip>
   );
 }
@@ -114,7 +128,8 @@ function Fix({ state, repo, finding, task, rowKey: key }) {
 function Row({ state, repo, finding, task, short, openTask }) {
   const key = rowKey(repo, finding);
   const side = `${task?.short ?? repo.key}-${finding.rule}`;
-  const said = state.refusals.find((each) => each.uid === key && each.verb === finding.verb)?.said;
+  const verb = verbOf(finding);
+  const said = state.refusals.find((each) => each.uid === key && each.verb === verb)?.said;
   return (
     <li className="attention-row" data-rule={finding.rule}>
       {task && (
@@ -134,7 +149,7 @@ function Row({ state, repo, finding, task, short, openTask }) {
       <span className="attention-side">
         <Fix state={state} repo={repo} finding={finding} task={task} rowKey={key} />
         {finding.command ? <Copy id={`attention-${side}-copy`} command={finding.command} /> : null}
-        {!finding.command && <span className="attention-decision">Needs a decision.</span>}
+        {!finding.command && !verb && <span className="attention-decision">Needs a decision.</span>}
       </span>
       {said ? (
         <span className="attention-refusal" role="alert">
@@ -232,11 +247,11 @@ export function Attention({ state, dispatch }) {
                     byRule(repo.findings).map(([rule, findings]) => {
                       const rows = findings.map(row(repo));
                       if (findings.length < 2) return rows;
-                      const decides = findings.every((finding) => !finding.command);
+                      const decides = findings.every(needsDecision);
                       return (
                         <li key={rule} className="attention-fold">
-                          {/* Closed only when it is all decisions and many: a fold with a command
-                              to press starts open, so no Reclaim or Finish hides behind it. */}
+                          {/* Closed only when it is all decisions and many: a fold with a fix
+                              to press starts open, so no Reclaim, Finish or Resume hides behind it. */}
                           <details
                             className="attention-group"
                             data-rule={rule}

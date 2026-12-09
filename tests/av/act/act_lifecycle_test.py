@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 from act_support import URL, Host, Tracker, meta, opened, owners_passkey, shown, shown_view
-from avlib import acp, act, board, procs
+from avlib import acp, act, board, procs, runs
 from fake_bd import answer_writes, is_record
 from git_support import git, kept_to
 
@@ -138,6 +138,38 @@ def test_resume_without_the_session_starts_fresh_from_notes_and_diff_and_says_so
         assert "Half way: the parser is done." in brief and "lib/thing.py | 4 ++--" in brief and "could not be continued" in brief
         first = fresh["session"]
 
+
+
+def test_resume_brief_ticket_and_last_message(tracker: Tracker, host: Host):
+    from avlib.act import sent
+
+    bead = tracker.bd.create("one task", spec_id=".agent-local/tickets/one.md")
+    assert act.step(tracker.project, "start", bead).done
+    assert act.step(tracker.project, "stop", bead).done
+    # What the agent said last, kept beside the brief where a restart still reads it.
+    sent.note(tracker.project, bead, {"id": "e1", "at": "2026-11-16T12:00:00+00:00",
+                                      "kind": "agent", "text": "The parser is done; the tests are next."})
+    host.resumable = False
+
+    answer = act.step(tracker.project, "resume", bead)
+
+    assert answer.done and "a fresh agent was briefed" in answer.said
+    brief = host.agent(bead)["texts"][0]
+    # The ticket is the brief's own line, named once: a fresh brief adds no second copy.
+    assert brief.count(str(tracker.project / ".agent-local/tickets/one.md")) == 1
+    assert "The last message of the agent before you:\nThe parser is done; the tests are next." in brief
+
+
+def test_resume_clears_a_kept_reattach_failure(tracker: Tracker, host: Host):
+    bead = tracker.bd.create("one task")
+    assert act.step(tracker.project, "start", bead).done
+    assert runs.mark(tracker.project, bead, runs.REATTACH_FAILED, "the model refused") is None
+    assert runs.reattach_reason(tracker.bd.beads[bead]) == "the model refused"
+    assert act.step(tracker.project, "stop", bead).done
+
+    assert act.step(tracker.project, "resume", bead).done
+
+    assert runs.reattach_reason(tracker.bd.beads[bead]) == ""
 
 
 def test_cancel_closes_the_pull_and_the_worktree_and_keeps_the_branch(tracker: Tracker, host: Host):
