@@ -466,11 +466,16 @@ def test_actions_explain_themselves_only_in_tooltips(board_at, seeded, posts):
 
     for action in actions:
         button = f"{drawer}-action-{action['verb']}"
-        assert _tip(page, button) == (action["disabled"] or action["tip"]), action["verb"]
-        assert _attr(page, button, "aria-description") == (action["disabled"] or action["tip"]), action["verb"]
+        expected = action["disabled"] or action["tip"]
+        assert _tip(page, button) == expected, action["verb"]
+        # A printed reason is described by the text beside the button; otherwise the tip is.
+        described = _attr(page, button, "aria-description") or _js(
+            page, f"document.getElementById('{button}-reason')?.textContent"
+        )
+        assert described == expected, action["verb"]
     assert _attr(page, f"{drawer}-action-terminal", "aria-disabled") == "true"
     assert _js(page, f"document.getElementById('{drawer}-action-terminal').disabled") is False
-    # One filled button at most, and nothing printed in the bar but the buttons' own labels.
+    # One filled button at most, and the bar prints only the off button's reason beside the labels.
     assert _js(page, f"document.querySelectorAll('#{drawer}-actions [data-variant=primary]').length") == 1
     shown = _js(
         page,
@@ -478,7 +483,9 @@ def test_actions_explain_themselves_only_in_tooltips(board_at, seeded, posts):
         " bar.querySelectorAll('select, [aria-hidden=true], [role=status]').forEach((el) => el.remove());"
         " return [bar.querySelectorAll('p').length, bar.textContent]; })()",
     )
-    assert shown == [0, "".join(action["label"] for action in actions)]
+    assert shown[0] == 0
+    assert off["disabled"] in shown[1]
+    assert all(action["label"] in shown[1] for action in actions)
     # No mark beside a button: the button is the one place its tip opens from.
     assert _js(page, f"document.querySelectorAll('#{drawer}-actions .action-info, #{drawer}-actions [id$=-info]').length") == 0
     settled(page)

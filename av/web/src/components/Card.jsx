@@ -43,14 +43,22 @@ function BulkCheck({ task, checked, onBulk }) {
   return (
     <input
       type="checkbox"
+      id={cardPart(task.short, "bulk")}
       className="card-bulk"
       checked={checked}
       aria-label={`Select ${task.id}`}
       onClick={(event) => event.stopPropagation()}
+      // Its own keys stay its own: Tab moves on, Enter toggles it, and the card keeps neither.
+      onKeyDown={(event) => event.stopPropagation()}
       onChange={() => onBulk(task.uid)}
     />
   );
 }
+
+// Only the card's own focus opens its summary: a child's (the bulk box) would trap Tab in the popover.
+const opensSummary = (event, setOpen) => {
+  if (event.target === event.currentTarget) setOpen(true);
+};
 
 export const Card = memo(function Card({ task, dispatch, tag = "", picked = false, dimmed = false, epic = "", mark = ALONE, checked = false, onBulk = null }) {
   const [open, setOpen] = useState(false);
@@ -96,7 +104,7 @@ export const Card = memo(function Card({ task, dispatch, tag = "", picked = fals
       onMouseEnter={() => dispatch(hover(task.uid))}
       onMouseLeave={() => dispatch(hover(null))}
       // Focus opens the summary at once; blur closes it unless focus moved into it.
-      onFocus={() => setOpen(true)}
+      onFocus={(event) => opensSummary(event, setOpen)}
       onBlur={(event) => {
         const popup = document.getElementById(summaryId);
         if (!popup?.contains(event.relatedTarget)) setOpen(false);
