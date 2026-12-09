@@ -186,7 +186,7 @@ def test_restart_pending_notice_during_turn(tmp_path, monkeypatch):
     monkeypatch.setattr(server.restart, "start", lambda listening: started.append(1))
     restart.settled()
     try:
-        acp.start(acp.AgentSpec(tmp_path, "p-1", tmp_path, "devin"), "WAIT on the tests")
+        acp.start(acp.AgentSpec(tmp_path, "p-1", tmp_path, "opencode"), "WAIT on the tests")
         until("the turn runs", lambda: acp.in_flight() == 1)
         server.restart_when_idle(0.1)
         assert started == []
