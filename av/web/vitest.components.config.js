@@ -58,7 +58,7 @@ export default {
       // Vitest can clean this directory: the script never points it at the caller's files.
       reportsDirectory: process.env.AV_WEB_COVERAGE,
       // The table of every file is written beside the numbers; the screen gets the totals.
-      reporter: [["text", { file: "coverage.txt" }], "json-summary", "text-summary"],
+      reporter: [["text", { file: "coverage.txt" }], "json-summary", "json", "text-summary"],
       reportOnFailure: true,
     },
   },

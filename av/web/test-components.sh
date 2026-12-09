@@ -5,7 +5,8 @@
 #   av/web/test-components.sh [file]... [vitest options]     with no file, every one
 #   av/web/test-components.sh --coverage [file]...           and how much of each view the tests ran
 # A coverage run writes coverage.txt (a line a file) and coverage-summary.json into the folder AV_WEB_COVERAGE
-# names, or into a temporary one, and says which. Nothing is written into the checkout.
+# names, or into a temporary one, and says which. Nothing is written into the checkout. When
+# VITEST_COVERAGE_FILE names a file, the coverage-final.json report is moved there (test-impact reads it).
 set -euo pipefail
 unset CDPATH # an exported CDPATH makes cd print the directory, into the paths resolved below
 
@@ -44,9 +45,15 @@ trap 'if [[ -d $coverage ]] && ! rmdir "$coverage" 2>/dev/null; then echo "cover
 status=0
 AV_WEB_RUNTIME="$runtime" AV_WEB_COVERAGE="$coverage" "$runtime/node_modules/.bin/vitest" run \
   --config "$web/vitest.components.config.js" --configLoader native ${args[@]+"${args[@]}"} || status=$?
+if [[ -n ${VITEST_COVERAGE_FILE:-} && -f $coverage/coverage-final.json ]]; then
+  mkdir -p -- "$(dirname -- "$VITEST_COVERAGE_FILE")"
+  mv -- "$coverage/coverage-final.json" "$VITEST_COVERAGE_FILE"
+  echo "coverage: $VITEST_COVERAGE_FILE"
+fi
 if [[ -n ${AV_WEB_COVERAGE:-} && -f $coverage/coverage-summary.json && -f $coverage/coverage.txt ]]; then
   mkdir -p -- "$AV_WEB_COVERAGE"
   mv -- "$coverage/coverage.txt" "$coverage/coverage-summary.json" "$AV_WEB_COVERAGE/"
+  [[ ! -f $coverage/coverage-final.json ]] || mv -- "$coverage/coverage-final.json" "$AV_WEB_COVERAGE/"
   echo "coverage: $AV_WEB_COVERAGE/coverage.txt and $AV_WEB_COVERAGE/coverage-summary.json"
 fi
 exit "$status"

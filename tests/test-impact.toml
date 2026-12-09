@@ -41,6 +41,9 @@ PYTHONPYCACHEPREFIX = "{scratch}/pyc"
 # parallel-mode file impact writes into the scratch, so a Python child the unit starts records its lines too.
 COVERAGE_FILE = "{scratch}/coverage"
 COVERAGE_PROCESS_START = "{scratch}/process.ini"
+# A vitest unit's coverage-final report lands here (test-components.sh moves it to VITEST_COVERAGE_FILE);
+# impact records the executed lines of each JS file the unit read, as it does for Python above.
+VITEST_COVERAGE_FILE = "{scratch}/coverage-js.json"
 
 # This check stats top-level config targets without listing them.
 [inputs]
@@ -201,10 +204,12 @@ files = [
 run = 'uv run -q -- python -B -m coverage run --parallel-mode -m pytest -q -p no:xdist -p no:cacheprovider --basetemp {scratch}/pytest -m "not e2e and not timing" {file} || [ $? -eq 5 ]'
 
 # The aggregate riddle wrapper still runs in the full suite. Each impact clone reads just one Vitest
-# file and its imports, including shared setup and Vite configuration.
+# file and its imports, including shared setup and Vite configuration. Each unit runs under coverage:
+# the report covers the riddle page and client/riddle only (the config's include), so board component
+# files keep the whole-file rule until the include grows.
 [[unit]]
 files = ["av/web/src/**/*.test.js", "av/web/src/**/*.test.jsx"]
-run = "av/web/test-components.sh {file}"
+run = "av/web/test-components.sh --coverage {file}"
 
 [[unit]]
 name = "dt lint"
