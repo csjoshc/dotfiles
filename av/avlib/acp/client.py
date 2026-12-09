@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from avlib.acp.permissions import _option, card
+from avlib.acp import permissions
 
 PROTOCOL = 1
 LINE_CAP = 16 * 1024 * 1024  # bytes of one message from an agent; a longer line ends it as failed
@@ -205,39 +205,9 @@ class Agent:
                 done[1].append(message)
                 done[0].set()
         elif "id" in message:
-            self._asked(message)
+            permissions.asked(self, message)
         elif message["method"] == "session/update":
             self._updated(message.get("params") or {})
-
-    def _asked(self, message: dict[str, Any]) -> None:
-        """A request from the agent: a permission is shown as waiting, or denied at once when the board
-        cannot show it (`card`), the task's activity then naming the reason; any other method is not
-        offered."""
-        params = message.get("params") or {}
-        if message["method"] != "session/request_permission" or not isinstance(params, dict):
-            return self._put({"id": message["id"], "error": {"code": -32601, "message": f"Method not found: {message['method']}"}})
-        options = [o for o in params.get("options") or [] if isinstance(o, dict)]
-        update: dict[str, Any] = params["toolCall"] if isinstance(params.get("toolCall"), dict) else {}
-        with self._lock:
-            call = update.get("toolCallId")
-            earlier = self.calls.get(call, {}) if isinstance(call, str) else {}
-            merged = {**earlier, **{k: v for k, v in update.items() if v is not None}}
-            shown = card(message["id"], merged, options)
-            title = merged.get("title")
-            entry = self._note("permission", title if isinstance(title, str) else "")
-            if isinstance(shown, dict) and self.turn:
-                shown["asked_at"] = entry["at"]
-                self.requests[message["id"]] = {"card": shown, "options": options}
-            elif isinstance(shown, dict):
-                shown = "it came with no turn running"
-        self._tell(entry)
-        if isinstance(shown, str):
-            print(f"av: {self.bead}: a permission request was denied unshown: {shown}", flush=True)
-            deny = _option(options, "reject_once", "reject_always")
-            outcome = {"outcome": "selected", "optionId": deny} if deny else {"outcome": "cancelled"}
-            self._tell(self._note("permission", f"{'denied' if deny else 'withdrawn'} unshown: {shown}"))
-            return self._put({"id": message["id"], "result": {"outcome": outcome}})
-        self._asking()
 
     def _updated(self, params: dict[str, Any]) -> None:
         self._call(self.on_alive)
@@ -504,37 +474,7 @@ class Agent:
             self._heard.clear()
 
     def answer(self, request: Any, outcome: dict[str, Any]) -> bool:
-        with self._lock:
-            held = self.requests.pop(request, None)
-            if held is not None:  # the silence count runs from the answer too, not the request's age
-                self._heard_at = time.monotonic()
-                self._heard.set()
-        if held is None:
-            return False
-        if outcome.get("outcome") == "cancelled":
-            said = "withdrawn"
-        else:
-            option: dict[str, Any] = next(
-                (o for o in held["options"] if o.get("optionId") == outcome.get("optionId")), {})
-            said = "allowed" if str(option.get("kind") or "").startswith("allow") else "denied"
-        self._tell(self._note("permission", said))
-        self._put({"id": request, "result": {"outcome": outcome}})
-        self._asking()
-        return True
-
-    def _asking(self) -> None:
-        """The status while a turn runs: waiting on its first open request, else working."""
-        with self._lock:
-            if not self.turn:
-                return  # the turn ended: its status is the end's
-            first = next(iter(self.requests.values()), None)
-            state = {"status": "waiting", "request": first["card"]} if first else {
-                "status": "working", **({"detail": self.detail} if self.detail else {}),
-                **({"kind": self.kind} if self.kind else {})}
-            if state == self.state:
-                return
-            self.state = state
-        self._call(self.on_change)
+        return permissions.answer(self, request, outcome)
 
     def end(self, cancel: bool = True) -> int:
         """Stop: cancel a running turn (every open permission request answered cancelled) and wait for it,
