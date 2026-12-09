@@ -8,8 +8,8 @@
 # from a repo file, so a branch cannot self-authorize. Every attempt is appended to
 # .agent-local/logs/cost-guard.log; logging never blocks the run.
 #
-# A consuming repo may keep its own guard at this path; the pre-push hook and the cost-guard hook
-# only need this contract: exit 2 to refuse, exit 0 to allow, and the command runs only on allow.
+# A consuming repo may keep its own guard at this path; the git pre-push stub only needs this
+# contract: exit 2 to refuse, exit 0 to allow, and the command runs only on allow.
 repo=$(git rev-parse --show-toplevel 2>/dev/null) || repo=.
 case ${DT_FULL_SUITE_OK:-} in
   1) result=accepted reason='' ;;

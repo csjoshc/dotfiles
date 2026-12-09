@@ -2,7 +2,7 @@
 import { useRef } from "react";
 import { fireEvent, render } from "@testing-library/react";
 
-import { activate, focusables, pageStops, typing, useFocusKept } from "./focus.js";
+import { activate, focusables, pageStops, tabAfter, typing, useFocusKept } from "./focus.js";
 
 describe("activate", () => {
   function Action({ press }) {
@@ -102,6 +102,10 @@ describe("focusables and pageStops", () => {
     }
     expect(focusables(container).map((el) => el.id)).toEqual(["ok", "link", "sum", "guard", "summary-btn"]);
     expect(pageStops().map((el) => el.id)).toEqual(["ok", "link", "sum"]);
+    expect(tabAfter(container.querySelector("#ok"))?.id).toBe("link");
+    expect(tabAfter(container.querySelector("#link"), true)?.id).toBe("ok");
+    expect(tabAfter(container.querySelector("#sum"))).toBeUndefined();
+    expect(tabAfter(container.querySelector("#ok"), true)).toBeUndefined();
   });
 });
 

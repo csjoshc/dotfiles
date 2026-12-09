@@ -22,7 +22,6 @@ import re
 import secrets
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import tempfile
@@ -35,8 +34,10 @@ from typing import Any
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "av"))
+sys.path.insert(0, str(REPO / "tests" / "av"))
 
 from avlib import acp, core  # noqa: E402
+from port_support import neighbours  # noqa: E402
 
 # In single quotes on purpose: tests/live.sh gates this module on each tool a module names that way.
 HARNESS = 'codex'
@@ -59,27 +60,6 @@ print(json.dumps({"page": str(page), "hub": str(board.write_hub()), "token": cor
 """
 
 
-def free_ports() -> int:
-    """A port whose next two are free as well: av's API, shell and content ports."""
-    for _ in range(100):
-        with socket.socket() as first:
-            first.bind((core.HOST, 0))
-            port = first.getsockname()[1]
-            held = []
-            try:
-                for nxt in (port + 1, port + 2):
-                    s = socket.socket()
-                    held.append(s)
-                    s.bind((core.HOST, nxt))
-            except OSError:
-                continue
-            finally:
-                for s in held:
-                    s.close()
-            return port
-    raise RuntimeError("no three free ports in a row")
-
-
 def fingerprint(path: Path) -> str | None:
     return hashlib.sha1(path.read_bytes()).hexdigest() if path.exists() else None
 
@@ -90,7 +70,12 @@ class Board:
     def __init__(self, top: Path) -> None:
         self.top, self.project, self.origin = top, top / "project", top / "origin.git"
         self.av, self.state_dir, self.log = top / "av", top / "state", top / "server.log"
-        self.port = free_ports()
+        # Probe and release, as free_ports did: unit tests build a Board without starting its
+        # server and bind the shell port themselves, so holding the triple here would block them.
+        held = neighbours()
+        self.port = held[0].getsockname()[1]
+        for sock in held:
+            sock.close()
         self.env = {**core.scrub_session_env(dict(os.environ)), "AV_STATE": str(self.state_dir), "AV_PORT": str(self.port),
                     "PYTHONDONTWRITEBYTECODE": "1", "GIT_AUTHOR_NAME": "av", "GIT_AUTHOR_EMAIL": "av@example.com",
                     "GIT_COMMITTER_NAME": "av", "GIT_COMMITTER_EMAIL": "av@example.com"}

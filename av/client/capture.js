@@ -127,13 +127,11 @@ export function anchorOf(range) {
   return first && last && first !== last ? `${first}..${last}` : first || last;
 }
 
-// The stamp a diff page's subtitle carries: when the builder made it, and the two SHAs it read.
-const STAMP = /generated \d{4}-\d\d-\d\d \d\d:\d\d · HEAD (?:[0-9a-f]+|none) · base (?:[0-9a-f]+|none)/;
-
-// The generation of a diff page, as the comment made on it carries it: "" for any other page.
+// The generation of a diff page, as the comment made on it carries it: the stamp on its subtitle
+// element (diff.py), "" for any other page.
 export function generationOf(root) {
   const doc = root.ownerDocument || root;
-  return STAMP.exec(doc.querySelector(".sub")?.textContent ?? "")?.[0] ?? "";
+  return doc.querySelector("[data-generation]")?.getAttribute("data-generation") ?? "";
 }
 
 // A diff page the shell's watch reloads keeps the reader where they were: the place is saved in the

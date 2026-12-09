@@ -63,9 +63,10 @@ describe("GraphView", () => {
     expect(dispatch).toHaveBeenCalledWith(setQuery(""));
   });
 
-  it("offers Widen only past one constraint and drops the search first", async () => {
+  it("offers Widen past one constraint and drops the search first", async () => {
+    // A search alone is a constraint too: Widen drops it, as the board's does.
     const one = render(<GraphView state={reducer(state, setQuery("none"))} dispatch={vi.fn()} tasks={[]} />);
-    expect(one.container.querySelector("#graph-widen")).toBeNull();
+    expect(one.container.querySelector("#graph-widen")).not.toBeNull();
     one.unmount();
 
     const dispatch = vi.fn();

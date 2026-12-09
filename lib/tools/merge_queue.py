@@ -16,10 +16,10 @@ pulls by number), and builds a scratch worktree under .worktrees/ on
 was left out (draft, filtered) or aborted is aborted too: its head carries the other pull's commits,
 so merging it would land them anyway. On a conflict it classifies each file:
 
-  mechanical  the two sides changed disjoint line ranges of the base, so a plain line merge of both
-              is tried and kept only when it has no markers
-  semantic    both sides changed the same base lines, or the merge leaves markers, so that pull is
-              aborted, its files and the reason are recorded, and the next pull is tried
+  mechanical  a plain line merge of both sides (`git merge-file`) is tried and kept only when it
+              merges cleanly, with no markers
+  semantic    that merge conflicts, or a derived-file resolver refuses, so that pull is aborted,
+              its files and the reason are recorded, and the next pull is tried
 
 A derived file has a resolver, keyed by its name, that the queue owns instead of aborting:
 hub-budget.toml keeps the base entries (a cap never rises and a classified count is never stored) and
@@ -51,7 +51,6 @@ the worktree and its branch, and the refs/merge-queue scratch refs are always re
 from __future__ import annotations
 
 import argparse
-import difflib
 import fnmatch
 import json
 import re
@@ -80,7 +79,6 @@ LOGRUN = re.compile(r"log=\S+")
 # Derived files the queue resolves itself, by file name, so every folder's file matches.
 HUB_BUDGET = "hub-budget.toml"
 SUITE_BUDGET = "suite-budget.toml"
-PATH_FIELD = re.compile(r'path\s*=\s*"([^"]+)"')
 SECTION = re.compile(r"^\s*(hub|dirs)\s*=\s*\[")
 NUMBER = re.compile(r"^(\s*[^=#\s][^=#]*=\s*)([-+]?\d+(?:\.\d+)?)(.*)$")
 
@@ -198,24 +196,6 @@ def inside(root: Path, worktree: Path, path: Path | None) -> Path | None:
         return path
 
 
-def base_ranges(base: list[str], side: list[str]) -> list[tuple[int, int]]:
-    """The [start, end) ranges of base lines `side` changed; an insertion is the empty range at its point."""
-    matcher = difflib.SequenceMatcher(None, base, side, autojunk=False)
-    return [(i1, i2) for tag, i1, i2, _j1, _j2 in matcher.get_opcodes() if tag != "equal"]
-
-
-def overlap(one: tuple[int, int], other: tuple[int, int]) -> bool:
-    """Whether two changed base ranges touch the same base lines; two insertions only at the same point."""
-    (a1, a2), (b1, b2) = one, other
-    if a1 == a2 and b1 == b2:
-        return a1 == b1
-    if a1 == a2:
-        return b1 < a1 < b2
-    if b1 == b2:
-        return a1 < b1 < a2
-    return max(a1, b1) < min(a2, b2)
-
-
 def stage(worktree: Path, number: int, path: str) -> bytes | None:
     """One merge stage of a conflicted file (1 base, 2 ours, 3 theirs), or None when it has none."""
     done = subprocess.run(["git", "-C", str(worktree), "show", f":{number}:{path}"], capture_output=True,
@@ -235,30 +215,9 @@ def stage_modes(worktree: Path, path: str) -> dict[int, str]:
     return found
 
 
-def lines(blob: bytes) -> list[str] | None:
-    """A staged blob as lines, or None for binary content no line merge can judge."""
-    if b"\0" in blob:
-        return None
-    return blob.decode("utf-8", "replace").splitlines(keepends=True)
-
-
-def mechanical(worktree: Path, path: str) -> bool:
-    """Whether both sides changed disjoint base lines of this file, so a plain merge of both can be tried."""
-    base, ours, theirs = (stage(worktree, number, path) for number in (1, 2, 3))
-    if base is None or ours is None or theirs is None:
-        return False  # add/add, modify/delete: no common base to compare both sides against
-    found = [lines(blob) for blob in (base, ours, theirs)]
-    base_lines, our_lines, their_lines = found
-    if base_lines is None or our_lines is None or their_lines is None:
-        return False
-    return not any(overlap(mine, other)
-                   for mine in base_ranges(base_lines, our_lines)
-                   for other in base_ranges(base_lines, their_lines))
-
-
 def take_both(worktree: Path, path: str) -> bool:
     """Resolve one conflicted file by a plain line merge of both sides; False when it conflicts or cannot be
-    written as the same kind of file. The disjoint-range check is the entry condition, this is the proof."""
+    written as the same kind of file. `git merge-file` is the proof: it merges only disjoint changes."""
     target = worktree / path
     if target.is_symlink():
         return False
@@ -308,17 +267,6 @@ def present(names: set[str], section: str, path: str) -> bool:
     return path in names
 
 
-def hub_line(entry: dict[str, Any]) -> str:
-    """One hub entry as the file writes it, never a stored count on a classified entry."""
-    parts = [f'path = {json.dumps(entry["path"])}', f'kind = {json.dumps(entry["kind"])}']
-    if entry["kind"] == "cap" and "readers" in entry:
-        parts.append(f'readers = {entry["readers"]}')
-    if "plan" in entry:
-        parts.append(f'plan = {json.dumps(entry["plan"])}')
-    parts.append(f'reason = {json.dumps(entry["reason"])}')
-    return "{ " + ", ".join(parts) + " },\n"
-
-
 def splice_entries(text: str, section: str, new_lines: list[str]) -> str:
     """Append rendered entry lines to one section, keeping every base line as it was. An absent section
     is added at the end; an inline list, which has no line to splice into, keeps the base text."""
@@ -353,6 +301,7 @@ def merge_hub_side(text: str, blob: bytes, rev: str, worktree: Path,
                    known: dict[str, set[str]]) -> tuple[str | None, int, int]:
     """One side's entries spliced into a base text: (text, added, skipped-caps), or no text when the
     side does not parse. A path the base (or the other side) already listed is left as base had it."""
+    import push_gate  # push_gate's own writer renders each entry, below
     try:
         sides = hub_sections(blob.decode())
     except (UnicodeDecodeError, ValueError):
@@ -370,7 +319,10 @@ def merge_hub_side(text: str, blob: bytes, rev: str, worktree: Path,
                 continue
             if not present(names, section, entry["path"]):
                 continue
-            fresh.append(hub_line({key: value for key, value in entry.items() if key != "readers"}))
+            # Stripped of `readers`, a classified entry never stores its derived count (this loop
+            # only ever adds classified entries).
+            fresh.append(push_gate._hub_section_lines([{key: value for key, value in entry.items()
+                                                        if key != "readers"}])[0])
         text = splice_entries(text, section, sorted(fresh))
         added += len(fresh)
     return text, added, skipped
@@ -477,10 +429,8 @@ def classify_conflicts(worktree: Path, conflicted: list[str]
                 semantic.append(path)
             else:
                 resolved.append(entry)
-        elif mechanical(worktree, path):
-            disjoint.append(path)
         else:
-            semantic.append(path)
+            disjoint.append(path)  # a candidate for take_both; merge-file refusing it makes it semantic there
     return semantic, disjoint, resolved
 
 

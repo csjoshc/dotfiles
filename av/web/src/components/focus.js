@@ -14,6 +14,12 @@ export const focusables = (root = document) =>
 export const pageStops = () =>
   focusables(document).filter((el) => !el.closest("[data-base-ui-focus-guard], .card-summary"));
 
+/** The tab stop after `el` in the page's own order (before it, with `shiftKey`), or undefined at either end. */
+export const tabAfter = (el, shiftKey = false) => {
+  const stops = pageStops();
+  return stops[stops.indexOf(el) + (shiftKey ? -1 : 1)];
+};
+
 /** Whether `target` is inside a text-entry control where printable keys belong to typing. */
 export const typing = (target) => Boolean(target?.closest?.(TYPED) || target?.isContentEditable);
 

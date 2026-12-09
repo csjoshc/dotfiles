@@ -59,6 +59,8 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import NamedTuple
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 TOOL_TIMEOUT = 5.0  # seconds per linter run; the harness kills the whole hook at 15 s
 PROBE_TIMEOUT = 2.0  # seconds per git probe; three probes and one linter fit inside those 15 s
 MAX_FINDINGS = 20  # listed lines; the agent reads every byte of the context
@@ -71,7 +73,6 @@ PATCH_PATH = re.compile(r"^\*\*\* (?:Add File|Update File|Move to): (.+?)\s*$", 
 PATH_KEYS = ("file_path", "path", "filePath")
 PATCH_KEYS = ("patch", "patchText", "input")  # where a patch's text sits; Write and Edit content may quote markers
 MAX_PATH_DEPTH = 4  # lists and objects count a level each; deeper JSON is never walked
-HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", re.M)
 SHELL_SHEBANG = re.compile(r"#!\s*(?:\S*/)?(?:env\s+(?:-\S+\s+)*)?(?:sh|bash|dash|ksh)(?:\s|$)")
 MYPY_LINE = re.compile(r"(.+?):(\d+):(?:\d+:)? error: (.*?)(?:  \[([\w-]+)\])?")
 LUAC_LINE = re.compile(r"luac: .+?:(\d+): (.*)")
@@ -126,9 +127,10 @@ def edited_paths(payload: dict) -> list[Path]:
 
 def changed_lines(diff: str) -> set[int]:
     """New-side line numbers from `git diff -U0` hunk headers; a count of 0 is a pure deletion."""
+    import unified  # here: a top-level import would grow the import closure test trees reach
     lines: set[int] = set()
-    for start, count in HUNK.findall(diff):
-        lines.update(range(int(start), int(start) + (int(count) if count else 1)))
+    for _old_start, _old_count, start, count in unified.headers(diff):
+        lines.update(range(start, start + count))
     return lines
 
 

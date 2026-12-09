@@ -22,11 +22,10 @@ import {
   saveFolds,
   saveListGroup,
   select,
-  setFilter,
   setFolds,
   setListSort,
-  setQuery,
 } from "../state/store.js";
+import { NoMatch } from "./NoMatch.jsx";
 import { DAY, HOUR, MINUTE, stamp } from "../state/time.js";
 import "./ListView.css";
 
@@ -90,49 +89,6 @@ function sortFor(by, head) {
   if (by.by !== head.by) return { by: head.by, way: LIST_SORTS[head.by].first };
   return { by: head.by, way: by.way === "ascending" ? "descending" : "ascending" };
 }
-
-// What the filter left out, for the no-match line: each chosen facet and the search text.
-function filteredOut(state) {
-  const said = Object.entries(state.filters)
-    .filter(([, value]) => value)
-    .map(([field, value]) => `${field} ${value}`);
-  if (state.query.trim()) said.push(`search "${state.query.trim()}"`);
-  return said;
-}
-
-// Clear every facet and the search.
-function clearFilters(state, dispatch) {
-  for (const field of Object.keys(state.filters)) dispatch(setFilter(field, ""));
-  dispatch(setQuery(""));
-}
-
-// Drop the narrowest active constraint: the search first, then the first chosen facet.
-function widen(state, dispatch) {
-  if (state.query) return dispatch(setQuery(""));
-  const [field] = Object.entries(state.filters).find(([, value]) => value) ?? [];
-  if (field) dispatch(setFilter(field, ""));
-}
-
-const NoMatch = ({ state, dispatch }) => {
-  const said = filteredOut(state);
-  return (
-    <div id="list-no-match" className="board-state">
-      <p>{said.length ? `No task matches the filter: ${said.join(", ")}.` : "No task matches the filter."}</p>
-      {/* Announced as it changes, like the board's: a filter that leaves nothing says so unasked. */}
-      <span id="list-no-match-totals" aria-live="polite">
-        0 of {state.tasks.length} tasks
-      </span>
-      <button type="button" id="list-clear" onClick={() => clearFilters(state, dispatch)}>
-        Clear
-      </button>
-      {(state.query || said.length > 1) && (
-        <button type="button" id="list-widen" onClick={() => widen(state, dispatch)}>
-          Widen
-        </button>
-      )}
-    </div>
-  );
-};
 
 // The row for one entry: a task takes focus, and Enter or a click opens it - a row only a mouse can
 // open is a row with no way in. A group's head is a fold button instead. `context` is what ListView
@@ -378,7 +334,7 @@ export function ListView({ state, dispatch, tasks, now }) {
       </p>
     );
   }
-  if (!rows.length) return <NoMatch state={state} dispatch={dispatch} />;
+  if (!rows.length) return <NoMatch prefix="list" state={state} dispatch={dispatch} />;
   return (
     <div className="list-wrap">
       <div className="list-tools">

@@ -19,6 +19,7 @@ import os
 import re
 import stat
 import subprocess
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -28,7 +29,7 @@ from urllib.parse import quote
 
 from avlib import atomic, pages
 
-HUNK = re.compile(r"@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib" / "tools"))  # link-ok: av and the gates share one hunk header definition
 
 # Seconds git is given for one call. A diff of a whole worktree over a slow filesystem is the slow
 # case; a git that hangs must not hold the command or the board press that asked for the page.
@@ -231,6 +232,7 @@ def _body_line(hunk: Hunk, raw: str, old: int, new: int) -> tuple[int, int]:
 
 def parse(text: str) -> list[File]:
     """Files of `git diff` output made with --no-color and the a/ and b/ prefixes."""
+    import unified  # here: a top-level import would grow the import closure av's tests reach
     files: list[File] = []
     f: File | None = None
     hunk: Hunk | None = None
@@ -244,11 +246,10 @@ def parse(text: str) -> list[File]:
         if f is None:
             continue
         # Safe in any state: a line of a hunk starts with its own +, - or space.
-        m = HUNK.match(raw)
-        if m:
+        if (parsed := unified.parse_header(raw)) is not None:
             hunk = Hunk(raw)
             f.hunks.append(hunk)
-            old, new = int(m[1]), int(m[2])
+            old, new = parsed[0], parsed[2]
             continue
         if hunk is None:
             if not _header_status(f, raw):
@@ -464,7 +465,7 @@ def build(request: Request, run: Runner = _run) -> Built:
         note = f"… and {more} more untracked files, over this page's limit"
     when = datetime.now().astimezone()
     stamp = f"generated {when:%Y-%m-%d %H:%M} · HEAD {head[:7] or 'none'} · base {base[:7] or 'none'}"
-    html = page(files, request.title, f"{request.subject} · {stamp}" if request.subject else stamp, note)
+    html = page(files, request.title, f"{request.subject} · {stamp}" if request.subject else stamp, note, generation=stamp)
     if files:
         try:
             atomic.write(request.page, html, 0o644)
@@ -566,7 +567,7 @@ def _file(i: int, f: File) -> str:
     return f'<details open id="f{i}">{head}<table>{"".join(rows)}</table>{cut}</details>'
 
 
-def page(files: list[File], title: str, subtitle: str, note: str = "") -> str:
+def page(files: list[File], title: str, subtitle: str, note: str = "", generation: str = "") -> str:
     added = sum(f.count("add") for f in files)
     removed = sum(f.count("del") for f in files)
     nav = "".join(
@@ -589,7 +590,7 @@ def page(files: list[File], title: str, subtitle: str, note: str = "") -> str:
 <body>
 <main>
 <h1>{escape(title)}</h1>
-<p class="sub">{escape(subtitle)} · {len(files)} {noun}, <span class="plus">+{added}</span> <span class="minus">-{removed}</span></p>
+<p class="sub" data-generation="{escape(generation)}">{escape(subtitle)} · {len(files)} {noun}, <span class="plus">+{added}</span> <span class="minus">-{removed}</span></p>
 <nav><ul>{nav}</ul></nav>
 {f'<div class="note">{escape(note)}</div>' if note else ""}
 {"".join(sections)}

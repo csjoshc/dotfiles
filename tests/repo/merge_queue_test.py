@@ -237,19 +237,17 @@ def test_take_both_keeps_two_separated_changes(tmp_path, monkeypatch):
     blobs = {1: b"a\nb\nc\n", 2: b"A\nb\nc\n", 3: b"a\nb\nC\n"}
     monkeypatch.setattr(merge_queue, "stage", lambda worktree, number, path: blobs[number])
     monkeypatch.setattr(merge_queue, "stage_modes", lambda worktree, path: {1: "100644", 2: "100644", 3: "100644"})
-    assert merge_queue.mechanical(tmp_path, "app.txt")
     assert merge_queue.take_both(tmp_path, "app.txt")
     assert target.read_text() == "A\nb\nC\n"
 
 
 def test_a_plain_merge_that_still_conflicts_is_refused(tmp_path, monkeypatch):
-    # Repeated lines make difflib call these ranges disjoint; merge-file proves they are not.
+    # merge-file is the proof: repeated lines that look separable to a range guess still conflict.
     target = tmp_path / "x.txt"
     target.write_text("x\nx\ny\n")
     blobs = {1: b"x\nx\ny\n", 2: b"A\nx\ny\n", 3: b"x\nB\ny\n"}
     monkeypatch.setattr(merge_queue, "stage", lambda worktree, number, path: blobs[number])
     monkeypatch.setattr(merge_queue, "stage_modes", lambda worktree, path: {1: "100644", 2: "100644", 3: "100644"})
-    assert merge_queue.mechanical(tmp_path, "x.txt")
     assert not merge_queue.take_both(tmp_path, "x.txt")
     assert target.read_text() == "x\nx\ny\n"
 

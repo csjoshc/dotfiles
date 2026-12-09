@@ -66,9 +66,9 @@ from avlib.routes.common import VERSION
 STALE_SECONDS = 30 * 86400
 SWEEP_EVERY = 3600
 
-# Each registered repo's snapshot.txt mtime as the watch last saw it: a watcher process or a press
-# writes it, and its move is the board page's cue to collect that repo (board_stream.watched).
-_SNAPSHOTS: dict[Path, float] = {}
+# Each registered repo's watch of its snapshot.txt: a watcher process or a press writes it, and
+# its move is the board page's cue to collect that repo (board_stream.watched).
+_SNAPSHOTS: dict[Path, render.Watch] = {}
 # What the watch keeps of each page: the files it shows and a change not yet sent.
 _WATCHED: dict[str, render.Watch] = {}
 
@@ -140,18 +140,6 @@ def _logged[**P](what: str, round_: Callable[P, object], *args: P.args, **kwargs
     except Exception as e:  # whatever it is, the next round tries again
         print(f"av: the watch round of {what} failed: {e!r}", flush=True)
 
-def _moved[K](seen: dict[K, float], key: K, mtime: float) -> bool:
-    """Whether `key`'s watched mtime moved since the watch last recorded it in `seen`: the first
-    sight only records it -- a page still being learned is no change to tell of."""
-    if seen.get(key) is None:
-        seen[key] = mtime
-        return False
-    if seen[key] == mtime:
-        return False
-    seen[key] = mtime
-    return True
-
-
 def _watch_snapshots() -> None:
     """One watch round over every registered repo's snapshot.txt: a moved mtime means a watcher
     process or a press rewrote it, the board page's cue to collect that repo (board_stream.watched).
@@ -160,11 +148,12 @@ def _watch_snapshots() -> None:
     for gone in _SNAPSHOTS.keys() - found.keys():
         _SNAPSHOTS.pop(gone)
     for project in found:
+        path = board.snapshot_path(board.page_path(project))
         try:
-            mtime = board.snapshot_path(board.page_path(project)).stat().st_mtime
+            mtime = path.stat().st_mtime
         except OSError:
             continue
-        if _moved(_SNAPSHOTS, project, mtime):
+        if render.moved(_SNAPSHOTS.setdefault(project, render.Watch()), {path: mtime}):
             board_stream.watched(project)
 
 

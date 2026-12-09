@@ -112,6 +112,18 @@ def test_removing_an_entry_is_refused_until_its_path_is_gone(tmp_path):
     assert ratchet(root, removed).returncode == 0
 
 
+def test_removing_a_lockfile_entry_passes(tmp_path):
+    # A lockfile is not an interface (push_gate's exclusion): its entry is ignored there, so
+    # removing it resets no ceiling and needs no plan.
+    lock = '{ path = "package-lock.json", kind = "classified", reason = "read by many units" },\n'
+    root = repo(tmp_path / "repo", BASE[:-2] + lock + "]\n")
+    (root / "package-lock.json").write_text("{}\n")
+    git_in(root, "add", "-A")
+    git_in(root, "commit", "-qm", "lockfile")
+    git_in(root, "update-ref", "refs/remotes/origin/main", git_in(root, "rev-parse", "HEAD"))
+    assert ratchet(root, BASE).returncode == 0
+
+
 def test_tightening_a_classified_entry_to_a_cap_passes(tmp_path):
     root = repo(tmp_path / "repo")
     tightened = BASE.replace('{ path = "src/hub.py", kind = "classified", reason = "read by many units" }',

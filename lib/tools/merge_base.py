@@ -12,17 +12,18 @@ stay absolute; this only moves the base a merge is measured from.
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import impact
 
 MAIN = "origin/main"
 
 
 def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=False)
-
-
-def _has(root: Path, rev: str) -> bool:
-    return _git(root, "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}").returncode == 0
+    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=False,
+                          env=impact.cleaned_env())
 
 
 def _ancestor(root: Path, commit: str, of: str) -> bool:
@@ -35,8 +36,6 @@ def main_parent(root: Path, rev: str = "HEAD", main_ref: str = MAIN) -> str | No
     `main_ref`; None otherwise, so the caller keeps its usual base. The second parent is the one
     a merge brought in, so a branch merged into main (the branch is the second parent there) is
     not exempt."""
-    if not _has(root, main_ref):
-        return None
     parents = _git(root, "rev-list", "--parents", "-n", "1", rev).stdout.split()[1:]
     if len(parents) != 2:
         return None
@@ -46,8 +45,6 @@ def main_parent(root: Path, rev: str = "HEAD", main_ref: str = MAIN) -> str | No
 def staged_main_parent(root: Path, main_ref: str = MAIN) -> str | None:
     """The main parent of a merge in progress (the index), or None: MERGE_HEAD, when it is an
     ancestor of `main_ref`. HEAD is the first parent of that merge, MERGE_HEAD the second."""
-    if not _has(root, main_ref):
-        return None
     other = _git(root, "rev-parse", "--verify", "--quiet", "MERGE_HEAD").stdout.split()
     if len(other) != 1:
         return None

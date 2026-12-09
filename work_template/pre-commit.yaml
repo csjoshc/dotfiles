@@ -98,17 +98,6 @@ repos:
         always_run: true
         pass_filenames: false
 
-      - id: cost-guard
-        name: cost guard (the full suite runs only with the owner's token)
-        # The suite is the owner's call: cost-guard refuses it without DT_FULL_SUITE_OK=1, so a
-        # full run never starts by accident. No GATE_SUITE means nothing to guard.
-        entry: >-
-          sh -c 't=$GATE_TOOLS/cost_guard.sh; s=${GATE_SUITE:-};
-          [ -f "$t" ] || { echo "SKIP cost-guard: $t is not in this repo" >&2; exit 0; };
-          [ -n "$s" ] && [ -x "$s" ] || { echo "SKIP cost-guard: GATE_SUITE is not an executable" >&2; exit 0; };
-          exec sh "$t" "$s" --strict'
-        language: system
-        verbose: true
-        stages: [pre-push]
-        always_run: true
-        pass_filenames: false
+      # No cost-guard hook here, deliberately: the git pre-push stub (git/hooks/pre-push) is the
+      # one place that runs the full suite, behind cost_guard.sh's owner token. A hook here too
+      # ran the suite twice on every token-bearing push.

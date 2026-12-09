@@ -55,8 +55,8 @@ def test_an_old_record_reads_and_a_file_without_lines_is_whole_file(repo):
     records = store.records("unit", "cmd")
     assert "lines" not in records[-1]
     # Absent from the line map is whole-file fallback (None), never an empty set.
-    assert store.executed_lines(records, now) == {"a.py": [[1, 2]], "data.txt": None}
-    assert store.executed_lines([records[-1]], now) == {"data.txt": None}
+    assert impact._line_union(records) == {"a.py": [[1, 2]], "data.txt": None}
+    assert impact._line_union([records[-1]]) == {"data.txt": None}
 
 
 def test_the_union_spans_every_kept_record_that_holds(repo):
@@ -67,16 +67,18 @@ def test_the_union_spans_every_kept_record_that_holds(repo):
 
     records = store.records("unit", "cmd")
     assert len(records) == 2
-    assert store.executed_lines(records, now) == {"a.py": [[1, 3], [8, 9]]}
+    assert impact._line_union(records) == {"a.py": [[1, 3], [8, 9]]}
 
 
-def _coverage_db(path, files, arcs="0"):
+def _coverage_db(path, files, arcs="0", schema=7):
     """A coverage data file with the schema the decoder reads: line n is bit n of the numbits blob."""
     db = sqlite3.connect(path)
     db.executescript("create table meta (key text, value text);"
+                     "create table coverage_schema (version integer);"
                      "create table file (id integer primary key, path text);"
                      "create table line_bits (file_id integer, context_id integer, numbits blob);")
     db.execute("insert into meta values ('has_arcs', ?)", (arcs,))
+    db.execute("insert into coverage_schema values (?)", (schema,))
     for file_id, name, nums in files:
         db.execute("insert into file values (?, ?)", (file_id, name))
         blob: bytearray = bytearray(max(nums, default=0) // 8 + 1) if nums else bytearray()
@@ -108,6 +110,21 @@ def test_coverage_data_decodes_to_merged_executed_lines(tmp_path):
 
 
 @pytest.mark.pure
+def test_a_coverage_json_report_decodes_to_executed_lines(tmp_path):
+    slot = tmp_path / "slot"
+    (slot / "pkg").mkdir(parents=True)
+    (slot / "pkg/mod.py").write_text("a\nb\nc\n")
+    (slot / "data.txt").write_text("a\nb\nc\n")
+    report = {"files": {
+        str(slot / "pkg/mod.py"): {"executed_lines": [1, 3, 99]},
+        str(slot / "data.txt"): {"executed_lines": [2]},
+        "/outside/mod.py": {"executed_lines": [1]},
+    }}
+
+    assert impact._coverage_json_lines(report, slot, {"pkg/mod.py", "data.txt"}) == {"pkg/mod.py": [1, 3]}
+
+
+@pytest.mark.pure
 def test_branch_coverage_data_is_not_decoded(tmp_path):
     slot = tmp_path / "slot"
     slot.mkdir()
@@ -117,6 +134,18 @@ def test_branch_coverage_data_is_not_decoded(tmp_path):
     lines, found = impact._coverage_lines(slot, tmp_path / "coverage", {"mod.py"})
 
     assert found and lines == {}, "branch data keeps the whole-file rule rather than a guessed line set"
+
+
+@pytest.mark.pure
+def test_an_unknown_coverage_schema_is_not_decoded(tmp_path):
+    slot = tmp_path / "slot"
+    slot.mkdir()
+    (slot / "mod.py").write_text("a\n")
+    _coverage_db(tmp_path / "coverage", [(1, str(slot / "mod.py"), [1])], schema=8)
+
+    lines, found = impact._coverage_lines(slot, tmp_path / "coverage", {"mod.py"})
+
+    assert found and lines == {}, "a schema this reader predates keeps the whole-file rule"
 
 
 def unified(*lines: str) -> str:
@@ -193,7 +222,9 @@ def test_context_lines_keep_the_line_numbers_right():
     assert impact.affected_lines(diff, [[3, 3]]) == []
 
 
-def test_a_record_that_no_longer_holds_is_left_out_of_the_union(repo):
+def test_the_union_spans_kept_records_even_when_one_no_longer_holds(repo):
+    # stale() judges each record against its own inputs; the union feeding it spans every kept
+    # record, so a line only the older run reached is still judged (over-selection, never a skip).
     store = impact.Store(repo, {})
     was = impact.state({"a.py": "100644:1"})
     now = impact.state({"a.py": "100644:2"})
@@ -201,7 +232,7 @@ def test_a_record_that_no_longer_holds_is_left_out_of_the_union(repo):
     store.add("unit", "cmd", {"a.py": now["a.py"]}, 0.1, now, lines={"a.py": [[5, 6]]})
 
     records = store.records("unit", "cmd")
-    assert store.executed_lines(records, now) == {"a.py": [[5, 6]]}
+    assert impact._line_union(records) == {"a.py": [[1, 2], [5, 6]]}
 
 
 SOURCE = "\n".join(f"{word} = {number}" for number, word in enumerate(

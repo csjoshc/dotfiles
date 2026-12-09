@@ -9,7 +9,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
+TOOL = ROOT / "lib" / "tools" / "hub_budget.py"  # link-ok: the dry-run contract is the CLI's, run as the tool itself
 sys.path.insert(0, str(ROOT / "lib" / "tools"))
 import push_gate  # noqa: E402  # link-ok: base package owns the repository tooling
 
@@ -112,3 +115,15 @@ def test_sync_prunes_stale_recount_notes_with_the_count(tmp_path):
     assert push_gate.hub_sync_file(budget, check=False) == ["src/hub.py"]
     text = budget.read_text()
     assert "recounted" not in text and "many readers" in text and "readers =" not in text
+
+
+@pytest.mark.slow
+def test_sync_dry_run_writes_nothing(tmp_path):
+    # Through the command line, as the contention tests run theirs: importing hub_budget here
+    # would grow the import closure of tests/repo by that module.
+    root = repo(tmp_path / "repo", CLASSIFIED)
+    done = subprocess.run([sys.executable, "-B", str(TOOL),
+                           "sync", "hub-budget.toml", "--dry-run"], cwd=root,
+                          capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert (root / "hub-budget.toml").read_text() == CLASSIFIED, "a dry run must not mutate the checkout"

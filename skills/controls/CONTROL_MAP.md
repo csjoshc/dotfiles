@@ -49,3 +49,56 @@ Read it through `SKILL.md`, which decides which rows apply to a change.
 | Stale units | `test-impact stale` | which units this checkout's change reruns |
 | Suite seconds and cases | `tdd --budget suite-budget.toml --runner tests/run.sh fast`, `tdd --budget suite-budget.toml budget` | what the loop costs |
 | Hubs, leaves, depth hotspots | `cleanup` (`tree`, `arch`) | where to place work so its body is small |
+
+## Tools, scripts and skills by property
+
+The same enforcement, read by tool instead of by control: which tool automates a clean-code
+property, in which languages, and whether it blocks a change or only advises. `Scope` is the
+honest column: a tool is language-specific unless it says otherwise, and the gaps it exposes
+(no JS line coverage, no agnostic complexity) are the buy-versus-build list.
+
+`tests/repo/control_map_test.py` fails until every pre-commit hook id in `.pre-commit-config.yaml`
+and every script in `lib/tools/` has a row here, so this table cannot quietly rot. Skills are
+listed where they carry a clean-code procedure; they are procedures an agent follows, never
+hooks - the test does not cover them.
+
+| Tool | Automates / enforces | Scope | Force |
+|---|---|---|---|
+| `git` (plumbing: `merge-base`, `merge-file`, `merge-tree`, `cat-file --batch`) | diff, merge and history primitives every gate below builds on | any repo | hook (through scripts) |
+| `pre-commit` | runs the hook table below at commit, push and merge stages | any | hook |
+| `gitleaks` (hook `gitleaks`) | secrets never enter a commit | any | hook |
+| `ruff` (hook `ruff`) | python lint; its C901 scores feed the complexity ratchet | python | hook |
+| `mypy` (hook `mypy`) | types, unannotated bodies included | python | hook |
+| `shellcheck` (hook `shellcheck`) | shell lint at the warning tier | shell (not zsh) | hook |
+| `selene` (hook `selene`) | Lua lint against `selene.toml` | lua | hook |
+| `lib/tools/coupling.py` (hooks `coupling`, `coupling-against`) | NCCD against its ceiling, new loops, fan-out, first cross-folder read | path reads in py/sh/lua/ps/js/ts/toml/yaml - agnostic by design | hook + measure |
+| `lib/tools/edit_check.py` (hooks `edit-check`, `edit-check-shell`, `edit-check-moved`) | per-edit report: loops a diff adds, stricter lint on changed lines, stale moved-path references | coupling's readers | hook (report) |
+| `lib/tools/import_closure.py` (hook `import-closure`) | no test tree reaches more of the package than at its base | python imports | hook |
+| `lib/tools/complexity_ratchet.py` + `lib/tools/js_complexity.py` (hook `complexity-ratchet`) | no function above complexity 10, no module growth past its line ceiling | python via Ruff C901; JS by hand lexer (known gap: no parser-backed scorer) | hook |
+| `lib/tools/contention.py` (hook `contention`) | a new shared interface or loosened cap needs a split plan; caps only fall | hub-budget TOML | hook |
+| `lib/tools/push_gate.py` (hook `push-gate`) | no push with a stale test-impact unit or an over-ceiling hub for the pushed tree | any (record-driven) | hook |
+| `lib/tools/unified.py` | the one hunk header/body definition read by impact, edit_check and the av diff renderer | git diff text | hook (inside tools) |
+| `lib/tools/impact.py` (hook `test-impact-catch-up`) | blast radius: atime read tracing, staleness, prove/scramble, reader counts, executed-line records | reads: any language; executed lines: python via coverage combine+json through the clone venv, sqlite fallback (JS pending) | hook + measure |
+| `lib/tools/hub_budget.py` | derived hub counts; drops stored classified counts so branches stop colliding | hub-budget TOML | measure |
+| `lib/tools/managed_merge.py` | rechecks a merge candidate's evidence and submits the checked head; board-UI smoke gate | any | hook (at merge) |
+| `lib/tools/merge_queue.py` | validates a PR batch on one integration tree and resolves derived-budget conflicts by their own semantics; never merges | git + `gh` | procedure (plan only) |
+| `lib/tools/merge_base.py` | the main-side parent a merge-of-main ratchet is judged against | git | hook (inside the ratchets, lazy-imported) |
+| `lib/tools/gate_lock.py` | host-wide run slots for longruns and container suites, so gates do not oversubscribe the host | any | measure (inside `longrun.sh`) |
+| `lib/tools/longrun_retention.py` | reports log bundles past retention instead of growing the store unbounded | any | measure |
+| `lib/tools/apply_prepush_guard.py` | keeps a hand-written pre-push hook ahead of the generated one at install time | git hooks | hook (install time) |
+| `utils/tools/terminal_bindings.py` (hook `terminal-bindings`) | every shortcut behaviour has a record or a named gap in every terminal target | terminal configs | hook |
+| `utils/tools/syntax_check.py` (hook `syntax-check`) | shipped configs parse (lua/ps/zsh/bash/js/json/toml/plist/yaml), so Windows/WSL breakage shows on the Mac | per-language parsers, optional ones skip | hook |
+| `skills/skillsmith/scripts/skill_audit.py` (hook `skill-audit`) | the skills tree's own lint: frontmatter, refs, line budget | skills markdown | hook |
+| `skills/tdd/scripts/tdd.py` (hook `suite-budget`) | commented-out test count and suite time ceilings may only fall | any | hook + measure |
+| `tests/scope.py` | blast radius before the run: files and test functions a path reaches | any (record-driven) | measure |
+| `coverage` + `pytest`/`xdist` (dev deps) | test execution and executed-line collection feeding impact records | python | measure |
+| `vitest` + `@vitest/coverage-v8` (dev deps) | JS component tests and their coverage data | js/jsx | measure |
+| `playwright` (dev dep) | browser end-to-end journeys against a real Chrome | any browser | measure |
+| `gh` CLI | PR listing and merge mechanics the queue and managed merge drive | GitHub | procedure |
+| `dt` (hook `dt`) | post-merge/post-rewrite drift notice, fail-open | this repo's setup | hook (notice only) |
+| skill `controls` | routes each change to the controls above and collects their evidence | any | judgment |
+| skill `cleanup` | dependency graph, hubs and hotspots; where new code belongs so its body is small | any | judgment + measure |
+| skill `tdd` | test tiers, budgets and the red-green loop | any | judgment |
+| skill `verify` | completion claims checked against machine evidence | any | judgment |
+| skill `pr-review` | adversarial review against the coded standards catalog | any | judgment |
+| skill `spec` | seams and acceptance agreed before code, so testability is designed in | any | judgment |

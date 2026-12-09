@@ -64,7 +64,7 @@ def main(argv: list[str]) -> int:
                   file=sys.stderr)
         return 1 if over else 0
     try:
-        result = push_gate.hub_sync(root, args.paths, args.check)
+        result = push_gate.hub_sync(root, args.paths, args.check or args.dry_run)
     except ValueError as error:
         print(f"hub_budget: {error}", file=sys.stderr)
         return 2

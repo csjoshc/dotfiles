@@ -68,6 +68,10 @@ def entries(found: dict[str, str]) -> Entry:
         hubs, dirs = push_gate.hub_entries(text), push_gate.dir_entries(text)
         for section, listed in (("hub", hubs), ("dirs", dirs)):
             for entry in listed:
+                # A lockfile or built asset is not an interface (push_gate's exclusion): its
+                # entry is ignored there, so removing or adding one is no ceiling change here.
+                if section == "hub" and push_gate.excluded_hub(str(entry["path"])):
+                    continue
                 key = (section, str(entry["path"]))
                 if key in result:
                     raise ValueError(f"{push_gate.HUB_BUDGET}: {key[1]!r} is listed in both "
@@ -152,7 +156,8 @@ def main(argv: list[str]) -> int:
                         help="the revision to compare with (default: origin/main)")
     args = parser.parse_args(argv)
     root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel").stdout.strip())
-    # Imported here, so a test that imports this module to check a budget reaches no git helper.
+    # Imported here, so a test that imports this module to check a budget reaches no git helper
+    # and the import-closure ratchet does not grow by testing it.
     import merge_base
 
     if git(root, "rev-parse", "--verify", args.base).returncode:

@@ -127,6 +127,8 @@ from functools import cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 CONFIG = "test-impact.toml"
 OLD = 946684800  # 2000-01-01: a read moves an access time that is older than the modification time
 NAMES = ":names"  # the input that stands for the list of file names, for a unit that read git's index
@@ -273,7 +275,7 @@ def merge_ranges(ranges: Iterable[Sequence[int]]) -> list[list[int]]:
     skipped line is the one mistake this format cannot make, so merging errs toward over-selection.
     Inverted or empty ranges are dropped.
     """
-    spans = sorted((min(start, end), max(start, end)) for start, end in ranges if start <= end)
+    spans = sorted((start, end) for start, end in ranges if start <= end)
     merged: list[list[int]] = []
     for start, end in spans:
         if merged and start <= merged[-1][1] + 1:
@@ -311,53 +313,6 @@ def _line_union(records: Iterable[dict]) -> dict[str, list[list[int]] | None]:
             elif found.get(path, []) is not None:
                 found[path] = merge_ranges([*(found.get(path) or []), *ranges])
     return found
-
-
-HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
-
-
-def _diff_hunks(diff: str) -> list[tuple[int, int, int, int, list[str]]] | None:
-    """Each hunk as old start, old count, new start, new count and its body tags, in order.
-
-    A hunk is read by its counts, not by where the next header appears, so a body cut short (or a
-    header that does not parse) gives None: a truncated or hand-made diff cannot be trusted to
-    have kept every changed line.
-    """
-    lines = diff.splitlines()
-    hunks: list[tuple[int, int, int, int, list[str]]] = []
-    at = 0
-    while at < len(lines):
-        found = HUNK.match(lines[at])
-        if not found:
-            at += 1
-            continue
-        old_start = int(found[1])
-        old_count = int(found[2]) if found[2] is not None else 1
-        new_start = int(found[3])
-        new_count = int(found[4]) if found[4] is not None else 1
-        at += 1
-        body: list[str] = []
-        old_left, new_left = old_count, new_count
-        while at < len(lines) and (old_left or new_left):
-            tag = lines[at][:1] or " "
-            if tag == "\\":  # "\ No newline at end of file": it says nothing about lines
-                at += 1
-                continue
-            if tag == "-":
-                old_left -= 1
-            elif tag == "+":
-                new_left -= 1
-            elif tag == " ":
-                old_left -= 1
-                new_left -= 1
-            else:
-                break
-            body.append(tag)
-            at += 1
-        if old_left or new_left:
-            return None
-        hunks.append((old_start, old_count, new_start, new_count, body))
-    return hunks
 
 
 def _within(ranges: Iterable[Sequence[int]], line: int) -> bool:
@@ -404,10 +359,11 @@ def affected_lines(diff: str, executed: Iterable[Sequence[int]] | None,
       executed code does (a new import, a redefined name). A file with no executed line has none to
       reach, so an insertion there is not affected.
     """
+    import unified  # here: a top-level import would grow the import closure test trees reach
     ranges = None if executed is None else merge_ranges(executed)
     if ranges is None or not parses:
         return None
-    hunks = _diff_hunks(diff)
+    hunks = unified.hunks(diff)
     if hunks is None:
         return None
     if not hunks:
@@ -547,15 +503,6 @@ class Store:
             scratch = target.with_suffix(f".{os.getpid()}.tmp")
             scratch.write_text(json.dumps(kept))
             scratch.replace(target)
-
-    def executed_lines(self, records: list[dict], now: dict[str, str]) -> dict[str, list[list[int]] | None]:
-        """Per file, the executed lines across the kept records that still hold for this tree.
-
-        A value is the merged union of ranges, or None for whole-file fallback: a holding record that
-        read the file without a line map (an old record, or a file read as data) proves no line set,
-        and a missing line map is never an empty one. The records are the ones `stale` may fall back on.
-        """
-        return _line_union(record for record in records if not changed(record, now, self))
 
     def snapshot(self, record: dict) -> list[str] | None:
         """The file names there were when this record passed, or None when that list is gone."""
@@ -1255,16 +1202,74 @@ def _clone_relative(path: str, slot: Path) -> str | None:
     return None
 
 
+def _coverage_json_lines(report: object, slot: Path, tracked: set[str]) -> dict[str, list[int]]:
+    """Executed lines from a coverage json report, filtered to tracked clone-relative Python files."""
+    found: dict[str, list[int]] = {}
+    files = report.get("files") if isinstance(report, Mapping) else None
+    for path, info in (files or {}).items():
+        rel = _clone_relative(str(path), slot)
+        if rel is None or rel not in tracked or _file_suffix(rel) not in LINE_SUFFIXES:
+            continue
+        numbers = info.get("executed_lines") if isinstance(info, Mapping) else None
+        lines = {int(number) for number in numbers or [] if isinstance(number, int)}
+        lines.discard(0)
+        source = slot / rel
+        if source.is_file():
+            total = len(source.read_bytes().splitlines())
+            lines = {line for line in lines if line <= total}
+        if lines:
+            found[rel] = sorted(lines)
+    return found
+
+
+def _coverage_via_api(slot: Path, declared: Path, tracked: set[str]) -> tuple[dict[str, list[int]], bool] | None:
+    """Executed lines via coverage's public combine+json route, or None when it cannot run here.
+
+    The clone keeps its `.venv` ([env]/keep), whose interpreter ran the unit under coverage, so it
+    has the package this process may not. `coverage combine` merges the parallel data files with
+    coverage's own logic and `coverage json` reports the plain executed set - branch data included,
+    where the sqlite reader below must refuse it. None (no such interpreter, a failed run, an
+    unreadable report) leaves the caller to the fallback reader."""
+    python = slot / ".venv" / "bin" / "python"
+    if not python.is_file():
+        python = slot / ".venv" / "Scripts" / "python.exe"
+    if not python.is_file():
+        return None
+    candidates = [declared] if declared.is_file() else []
+    if declared.parent.is_dir():
+        candidates += sorted(p for p in declared.parent.glob(declared.name + ".*") if p.is_file())
+    if not candidates:
+        return {}, False
+    env = cleaned_env(overrides={"COVERAGE_FILE": str(declared)})
+    out = declared.parent / "impact-coverage.json"
+    for argv in ([str(python), "-m", "coverage", "combine"], [str(python), "-m", "coverage", "json", "-o", str(out)]):
+        try:
+            done = subprocess.run(argv, cwd=declared.parent, capture_output=True, text=True, timeout=120,
+                                  check=False, env=env)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if done.returncode != 0:
+            return None
+    try:
+        report = json.loads(out.read_text())
+    except (OSError, ValueError):
+        return None
+    return _coverage_json_lines(report, slot, tracked), True
+
+
 def _coverage_lines(slot: Path, declared: Path, tracked: set[str]) -> tuple[dict[str, list[int]], bool]:
     """Executed lines per tracked Python file in the clone, merged over coverage's data files.
+
+    The fallback reader, used only when `_coverage_via_api` cannot run in the clone.
 
     `declared` is the COVERAGE_FILE a unit's [env] named (its {scratch} already substituted): the
     file itself plus its parallel-mode siblings (`<name>.<host>.<pid>.<random>`), written by xdist
     workers and by child processes coverage started for itself. The data is coverage's SQLite file,
     read with stdlib sqlite3 only - this tool runs in the push gate's Python, which has no coverage
     package, and a wrong decode must fall back to whole-file, never invent a line set. So a file
-    whose data does not read as plain (non-branch) line coverage, a path outside the clone or
-    untracked, a non-Python file, and a line past the file's end all contribute nothing.
+    whose data does not read as plain (non-branch) line coverage in the schema version this reader
+    was written against (7), a path outside the clone or untracked, a non-Python file, and a line
+    past the file's end all contribute nothing.
     """
     candidates = [declared] if declared.is_file() else []
     if declared.parent.is_dir():
@@ -1276,6 +1281,8 @@ def _coverage_lines(slot: Path, declared: Path, tracked: set[str]) -> tuple[dict
                 meta = dict(db.execute("select key, value from meta"))
                 if meta.get("has_arcs") == "1":
                     continue  # branch data: its line_bits are not the plain executed set this reader trusts
+                if db.execute("select version from coverage_schema").fetchall() != [(7,)]:
+                    continue  # a schema this reader predates: its bit packing is not assumed, whole-file stands
                 paths = dict(db.execute("select id, path from file"))
                 rows = db.execute("select file_id, numbits from line_bits").fetchall()
         except sqlite3.Error:
@@ -1330,7 +1337,8 @@ def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log:
             seconds = time.monotonic() - start
             if code == 0 and given.get("COVERAGE_FILE"):
                 tick = time.monotonic()
-                lines, found = _coverage_lines(slot, Path(given["COVERAGE_FILE"]), set(names))
+                lines, found = _coverage_via_api(slot, Path(given["COVERAGE_FILE"]), set(names)) \
+                    or _coverage_lines(slot, Path(given["COVERAGE_FILE"]), set(names))
                 coverage_seconds = time.monotonic() - tick if found else None
             said = {line.strip() for line in reported.read_text().split("\n")} - {""}
     finally:

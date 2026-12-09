@@ -16,8 +16,8 @@ from playwright.sync_api import expect
 
 pytestmark = pytest.mark.e2e
 
-# The generation stamp diff.py writes in a diff page's subtitle.
-STAMP = re.compile(r"generated \d{4}-\d\d-\d\d \d\d:\d\d · HEAD (?:[0-9a-f]+|none) · base (?:[0-9a-f]+|none)")
+# The generation stamp diff.py writes on a diff page's subtitle element.
+GENERATION = re.compile(r'data-generation="([^"]+)"')
 
 
 class Repo:
@@ -61,9 +61,9 @@ class Diff:
         return diff.build(request)
 
     def generation(self) -> str:
-        found = STAMP.search(self.page.read_text())
+        found = GENERATION.search(self.page.read_text())
         assert found, "the diff page carries its generation stamp"
-        return found.group(0)
+        return found.group(1)
 
 
 @pytest.fixture()

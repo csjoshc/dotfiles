@@ -30,9 +30,11 @@ def kind_of(path: Path) -> str:
     raise ValueError(f"av: {path} is neither markdown nor html")
 
 
-# The generation stamp of a diff page, in its subtitle: when the builder made it, and the two SHAs
-# it read (diff.py). A comment made on the page carries it, and a send after a rebuild is refused.
-GENERATION = re.compile(r"generated \d{4}-\d\d-\d\d \d\d:\d\d · HEAD (?:[0-9a-f]+|none) · base (?:[0-9a-f]+|none)")
+# The generation stamp of a diff page, on its subtitle element's data-generation (diff.py): when
+# the builder made it, and the two SHAs it read. A comment made on the page carries it, and a send
+# after a rebuild is refused. A page built before the attribute existed reads "" and is let through,
+# as it was before the stamp existed.
+GENERATION = re.compile(r'data-generation="([^"]+)"')
 def diff_generation(path: Path) -> str:
     """The generation stamp of the diff page at `path`, or "" when the file is no diff page."""
     try:
@@ -40,7 +42,7 @@ def diff_generation(path: Path) -> str:
     except OSError:
         return ""
     found = GENERATION.search(text)
-    return found.group(0) if found else ""
+    return found.group(1) if found else ""
 
 
 def render_markdown(path: Path) -> str:
