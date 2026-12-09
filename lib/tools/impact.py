@@ -93,6 +93,8 @@ Records live under the repo's git directory (test-impact/), shared by its worktr
 passing run also records the lines coverage saw execute in each Python file it read, merged over every
 parallel data file the run (and any Python child it started) left in the run's scratch; a file coverage
 never saw keeps the whole-file rule, and a change to lines a unit never executed does not rerun it.
+When [env] declares VITEST_COVERAGE_FILE, a passing run also records the lines a vitest
+coverage-final report saw execute in each JS/TS file it read, under the same rule.
 
 Porting to another repo: commit test-impact.toml and ignore nothing for the tool itself — everything it
 makes lives under .git/test-impact/. The workflow's own dirs do want .gitignore entries: .agent-local/
@@ -385,8 +387,10 @@ def affected_lines(diff: str, executed: Iterable[Sequence[int]] | None,
     return merge_ranges(affected)
 
 
-# v0 collects lines only for Python; another language keeps the whole-file rule until it does.
-LINE_SUFFIXES = (".py",)
+# Line coverage is collected for Python (coverage) and for JS/TS (a vitest coverage-final
+# report); every other suffix keeps the whole-file rule.
+LINE_SUFFIXES = (".py", ".js", ".jsx", ".ts", ".tsx")
+JS_SUFFIXES = LINE_SUFFIXES[1:]
 
 
 def _blob_text(root: Path, sha: str) -> str | None:
@@ -420,13 +424,40 @@ def _blob_diff(root: Path, old_sha: str, new_sha: str,
     return text
 
 
+@cache
 def _compiles(path: str, text: str) -> bool:
-    """Whether the new file still compiles; only Python has a verdict in v0."""
-    try:
-        compile(text, path, "exec")
-    except (SyntaxError, ValueError):
+    """Whether the new file still parses, by a verdict its own toolchain gives.
+
+    Python compiles in-process. A JS/TS file is checked with `node --check` on a scratch copy
+    carrying its suffix, when a node is on PATH. No node, or a failed check - a syntax error,
+    or the JSX/TSX/TS syntax current node --check does not accept - is no verdict in the file's
+    favour: False keeps the whole-file rule rather than guessing that it parses. Cached, since
+    one scan judges the same moved file once per record that read it.
+    """
+    if _file_suffix(path) == ".py":
+        try:
+            compile(text, path, "exec")
+        except (SyntaxError, ValueError):
+            return False
+        return True
+    if _file_suffix(path) not in JS_SUFFIXES:
         return False
-    return True
+    node = shutil.which("node")
+    if node is None:
+        return False
+    scratch: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile("w", suffix=_file_suffix(path), delete=False,
+                                         encoding="utf-8") as tmp:
+            tmp.write(text)
+            scratch = Path(tmp.name)
+        done = subprocess.run([node, "--check", str(scratch)], capture_output=True, check=False, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    finally:
+        if scratch is not None:
+            scratch.unlink(missing_ok=True)
+    return done.returncode == 0
 
 
 def _line_unchanged(root: Path, path: str, was: str, now: str,
@@ -453,7 +484,7 @@ def _line_unchanged(root: Path, path: str, was: str, now: str,
     diff = _blob_diff(root, old_sha, new_sha, diff_cache)
     if diff is None:
         return False
-    parses = _compiles(path, new) if _file_suffix(path) == ".py" else True
+    parses = _compiles(path, new)
     return affected_lines(diff, executed, parses) == []
 
 
@@ -1360,11 +1391,106 @@ def _coverage_lines(slot: Path, declared: Path, tracked: set[str]) -> tuple[dict
     return {rel: sorted(lines) for rel, lines in found.items()}, bool(candidates)
 
 
+def _mapping(value: object) -> Mapping:
+    """`value` when it is a mapping, else an empty one: a report is another tool's output."""
+    return value if isinstance(value, Mapping) else {}
+
+
+def _span_lines(start: object, end: object, total: int) -> range:
+    """Lines `start`..`end` inclusive within a file of `total` lines, clamped to its end.
+
+    Empty when `start` is no line; an `end` that is no line, or before `start`, counts as `start`.
+    """
+    if not isinstance(start, int) or start < 1:
+        return range(0)
+    if not isinstance(end, int) or end < start:
+        end = start
+    return range(start, min(end, total) + 1) if total else range(start, start + 1)
+
+
+def _loc_lines(loc: Mapping, total: int) -> range:
+    """The lines one istanbul location spans, from its start and end line numbers."""
+    return _span_lines(_mapping(loc.get("start")).get("line"), _mapping(loc.get("end")).get("line"), total)
+
+
+def _branch_lines(branch: Mapping, counts: object, total: int) -> set[int]:
+    """Lines a taken branch outcome ran in a file of `total` lines.
+
+    An outcome contributes its location's lines, or the branch's own line when its location
+    carries none, as v8's empty locations do.
+    """
+    found: set[int] = set()
+    raw_locations = branch.get("locations")
+    locations: list[Any] = raw_locations if isinstance(raw_locations, list) else []
+    for index, hits in enumerate(counts if isinstance(counts, list) else []):
+        if not isinstance(hits, int) or hits <= 0:
+            continue
+        taken = _loc_lines(_mapping(locations[index] if index < len(locations) else {}), total)
+        found.update(taken or _span_lines(branch.get("line"), branch.get("line"), total))
+    return found
+
+
+def _vitest_coverage_lines(report: object, slot: Path, tracked: set[str]) -> dict[str, list[int]]:
+    """Executed lines from a vitest coverage-final report, filtered to tracked clone-relative JS files.
+
+    The report maps each source path to istanbul data converted from v8 coverage: `statementMap`/
+    `s` (each statement's line range and hit count), `branchMap`/`b` (each branch outcome's
+    location and hits) and `fnMap`/`f` (each function's declaration line and hits). A line is
+    executed when any of these saw a hit on it: a statement contributes every line it spans (a
+    multi-line call or JSX element runs as one statement, so the run reached its later lines
+    too), a taken branch contributes its outcome's lines - or the branch's own line when the
+    outcome's location carries none, as v8's empty locations do - and a called function
+    contributes its declaration line, which no statement range covers (a function declaration
+    has no statement of its own). Lines past the file's end contribute nothing.
+    """
+    found: dict[str, list[int]] = {}
+    for path, info in _mapping(report).items():
+        entry = _mapping(info)
+        rel = _clone_relative(str(entry.get("path") or path), slot)
+        if rel is None or rel not in tracked or _file_suffix(rel) not in JS_SUFFIXES:
+            continue
+        source = slot / rel
+        total = len(source.read_bytes().splitlines()) if source.is_file() else 0
+        lines: set[int] = set()
+        statements, branches = _mapping(entry.get("statementMap")), _mapping(entry.get("branchMap"))
+        for statement_id, hits in _mapping(entry.get("s")).items():
+            if isinstance(hits, int) and hits > 0:
+                lines.update(_loc_lines(_mapping(statements.get(statement_id)), total))
+        for branch_id, counts in _mapping(entry.get("b")).items():
+            lines.update(_branch_lines(_mapping(branches.get(branch_id)), counts, total))
+        functions = _mapping(entry.get("fnMap"))
+        for function_id, hits in _mapping(entry.get("f")).items():
+            if isinstance(hits, int) and hits > 0:
+                function = _mapping(functions.get(function_id))
+                declared = function.get("line") or _mapping(function.get("decl")).get("line") \
+                    or _mapping(_mapping(function.get("decl")).get("start")).get("line")
+                lines.update(_span_lines(declared, declared, total))
+        if lines:
+            found[rel] = sorted(lines)
+    return found
+
+
+def _js_coverage_lines(slot: Path, declared: Path, tracked: set[str]) -> tuple[dict[str, list[int]], bool]:
+    """Executed JS lines per tracked file from the vitest report at `declared`.
+
+    `declared` is the VITEST_COVERAGE_FILE a unit's [env] named (its {scratch} already
+    substituted): the one coverage-final report the run left there. No file there is no data;
+    a file that does not read as JSON contributes nothing, so the whole-file rule stands.
+    """
+    if not declared.is_file():
+        return {}, False
+    try:
+        report = json.loads(declared.read_text())
+    except (OSError, ValueError):
+        return {}, True
+    return _vitest_coverage_lines(report, slot, tracked), True
+
+
 def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log: Path, seconds: float = float("inf")) -> tuple[int, list[str], float, list[str], dict[str, list[int]], float | None]:  # noqa: PLR0913
     """Run one unit in its clone, which holds `names`, for at most `seconds`: its exit status, the paths it
     read, the seconds it took, the files and directories (`dir/`) of the clone it wrote to or removed, the
-    executed lines coverage left when [env] declared COVERAGE_FILE ({} otherwise), and the seconds that
-    reading them took (None when no coverage data was there to read)."""
+    executed lines coverage left when [env] declared COVERAGE_FILE or VITEST_COVERAGE_FILE ({} otherwise),
+    and the seconds that reading them took (None when no coverage data was there to read)."""
     folders = sorted({str(parent) + "/" for name in names for parent in Path(name).parents})
     index = slot / ".git/index"  # no git call here: git maps its index into memory, and that moves the time again later
     paths = [slot / name for name in [*names, *folders]]
@@ -1397,6 +1523,13 @@ def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log:
                 lines, found = _coverage_via_api(slot, Path(given["COVERAGE_FILE"]), set(names)) \
                     or _coverage_lines(slot, Path(given["COVERAGE_FILE"]), set(names))
                 coverage_seconds = time.monotonic() - tick if found else None
+            if code == 0 and given.get("VITEST_COVERAGE_FILE"):
+                tick = time.monotonic()
+                js_lines, js_found = _js_coverage_lines(slot, Path(given["VITEST_COVERAGE_FILE"]), set(names))
+                for path, nums in js_lines.items():
+                    lines[path] = sorted(set(lines.get(path, [])) | set(nums))
+                if js_found:
+                    coverage_seconds = (coverage_seconds or 0.0) + time.monotonic() - tick
             said = {line.strip() for line in reported.read_text().split("\n")} - {""}
     finally:
         removed(scratch)

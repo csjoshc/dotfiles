@@ -8,6 +8,11 @@
 # from impact.dir_reader_counts, both over newest records for the pushed tree. One entry per line.
 
 hub = [
+{ path = "wezterm/lib/links.lua", kind = "classified", plan = "split the shared import so units read only the module they test when the package init stops pulling every sibling; until then classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps
 { path = "wezterm/lib/look.lua", kind = "cap", readers = 83, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
+{ path = "wezterm/lib/platform.lua", kind = "classified", plan = "split the shared import so units read only the module they test when the package init stops pulling every sibling; until then classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps
+{ path = "wezterm/lib/prune.lua", kind = "classified", plan = "split the shared import so units read only the module they test when the package init stops pulling every sibling; until then classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps
+{ path = "wezterm/lib/shortcuts.lua", kind = "classified", plan = "split the shared import so units read only the module they test when the package init stops pulling every sibling; until then classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps
+{ path = "wezterm/lib/util.lua", kind = "classified", plan = "split the shared import so units read only the module they test when the package init stops pulling every sibling; until then classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps
 ]
 
