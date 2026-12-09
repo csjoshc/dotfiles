@@ -36,8 +36,9 @@ def repo(root: Path, budget: str = BASE) -> Path:
     return root
 
 
-def run_tool(root: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([sys.executable, "-B", str(TOOL), "--staged"], cwd=root,
+def run_tool(root: Path, base: str | None = None, staged: bool = True) -> subprocess.CompletedProcess[str]:
+    extra = (["--staged"] if staged else []) + (["--base", base] if base is not None else [])
+    return subprocess.run([sys.executable, "-B", str(TOOL), *extra], cwd=root,
                           capture_output=True, text=True)
 
 
@@ -240,9 +241,39 @@ def test_a_merge_of_main_still_refuses_a_branch_entry_without_a_plan(tmp_path):
     assert done.returncode == 1 and "src/new.py" in done.stderr and "no split plan" in done.stderr
 
 
-def test_a_plain_commit_is_unchanged_by_the_merge_exemption(tmp_path):
-    # No merge in progress: origin/main's entry is still a removal, as before the exemption.
+def test_a_main_side_entry_after_the_branch_point_is_not_charged_to_the_branch(tmp_path):
+    # No merge in progress, and no explicit --base: the default base is the merge-base with
+    # origin/main, which predates the cap entry main added after the branch point, so its
+    # absence on this branch is no removal. The staged judgment uses the same branch point,
+    # because the index sits on HEAD.
     root = tmp_path / "repo"
     ahead_repo(root)
     done = run_tool(root)
+    assert done.returncode == 0, done.stderr
+
+
+def test_a_branch_entry_without_a_plan_still_refuses_against_the_merge_base(tmp_path):
+    # The merge-base default does not excuse the branch's own growth: an unplanned entry the
+    # branch adds after the branch point is refused, merge in progress or not.
+    root = tmp_path / "repo"
+    ahead_repo(root)
+    done = ratchet(root, budget(HUB, '{ path = "src/new.py", kind = "classified", reason = "branch fan-in" }'))
+    assert done.returncode == 1 and "src/new.py" in done.stderr and "no split plan" in done.stderr
+
+
+def test_a_committed_branch_is_judged_against_the_merge_base_without_staged(tmp_path):
+    # Without --staged the judged tree is HEAD itself, and the default base is still the
+    # merge-base: the cap entry main added after the branch point is not a removal there.
+    root = tmp_path / "repo"
+    ahead_repo(root)
+    done = run_tool(root, staged=False)
+    assert done.returncode == 0, done.stderr
+
+
+def test_an_explicit_base_is_unchanged_by_the_merge_base_default(tmp_path):
+    # An explicit --base origin/main still judges against the tip, merge exemption aside:
+    # with no merge in progress, origin/main's entry is still a removal on this branch.
+    root = tmp_path / "repo"
+    ahead_repo(root)
+    done = run_tool(root, base="origin/main")
     assert done.returncode == 1 and "src/cap.py is removed" in done.stderr

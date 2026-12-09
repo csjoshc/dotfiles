@@ -8,6 +8,10 @@ ancestor of origin/main is judged against that parent - main's side of the merge
 branch's delta is held to the ratchet. A branch merged into main has no such parent (the branch
 is not an ancestor of main), so it is judged as before, and a plain commit is too. The ratchets
 stay absolute; this only moves the base a merge is measured from.
+
+`merge_base` below is the branch point itself, for ratchets whose default base is the
+merge-base with main rather than main's tip: entries main gained after the branch point
+are main's, not the branch's, and must not be charged to it.
 """
 from __future__ import annotations
 
@@ -29,6 +33,12 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
 def _ancestor(root: Path, commit: str, of: str) -> bool:
     """Whether `commit` is an ancestor of (or equal to) `of`, the condition the owner set."""
     return _git(root, "merge-base", "--is-ancestor", commit, of).returncode == 0
+
+
+def merge_base(root: Path, rev: str = "HEAD", main_ref: str = MAIN) -> str | None:
+    """The best common ancestor of `rev` and `main_ref`, or None when they share none."""
+    found = _git(root, "merge-base", rev, main_ref).stdout.split()
+    return found[0] if len(found) == 1 else None
 
 
 def main_parent(root: Path, rev: str = "HEAD", main_ref: str = MAIN) -> str | None:
