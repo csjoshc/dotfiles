@@ -242,3 +242,30 @@ def test_a_dirs_section_survives_hub_budget_at_into_a_dir_budget(tmp_path):
     assert push_gate.hub_entries(merged)[0]["path"] == "src/hub.py"
     problems = push_gate.hub_problems({}, [], dirs=push_gate.DirBudget({"src/": ["a", "b", "c"]}, listed, None))
     assert problems == []
+
+
+LOCK = '[[hub]]\npath = "package-lock.json"\nkind = "classified"\nreason = "not an interface"\n'
+MANY = [f"unit{i}" for i in range(100)]
+
+
+def test_a_lockfile_or_built_asset_with_many_readers_is_not_a_hub():
+    # Tests scan the tree, so a lockfile collects readers; nothing imports it, so neither its
+    # count nor an entry for it is judged, while the same count on source code still refuses.
+    assert push_gate.hub_problems({"package-lock.json": MANY}, []) == []
+    assert push_gate.hub_problems({"package-lock.json": MANY}, push_gate.hub_entries(LOCK)) == []
+    assert push_gate.hub_problems({"av/web/dist/bundle.js": MANY}, []) == []
+    assert len(push_gate.hub_problems({"src/hub.py": MANY}, [])) == 1
+    # A source file that merely looks generated is not excluded.
+    assert len(push_gate.hub_problems({"src/generated.py": MANY}, [])) == 1
+
+
+def test_an_entry_for_an_excluded_path_is_ignored_with_a_note(tmp_path, capsys):
+    # The entry is dropped with a note, not refused as an entry for no file of the tree.
+    def run(hubs):
+        return push_gate.check(BRANCH, tmp_path, {"a" * 40: "b" * 40}.__getitem__, lambda _: "", lambda _: {},
+                               hubs_of=lambda _: hubs, hub_budget_of=lambda _: LOCK)
+
+    assert run({"package-lock.json": MANY}) == ""
+    err = capsys.readouterr().err
+    assert "note: package-lock.json" in err and "ignored" in err
+    assert run({}) == ""

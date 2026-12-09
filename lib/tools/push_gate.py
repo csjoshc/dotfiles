@@ -70,6 +70,20 @@ HUB_READERS = re.compile(r"\breaders\s*=\s*\d+\s*,?\s*")
 HUB_REASON_TAIL = re.compile(r"; recounted \d{4}-\d{2}-\d{2}[^;\"]*")
 # An unlisted file past this many readers needs an entry saying why, or a narrower read.
 HUB_LIMIT = 50
+# Lockfiles and build outputs many units read as data, but nothing imports: they are not
+# interfaces. Exact names and the ignored build folders, so a source file that merely looks
+# generated (a `lock.py`, a `dist` module) is still a hub.
+HUB_EXCLUDED_NAMES = frozenset({
+    "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "uv.lock",
+    "Cargo.lock", "go.sum", "composer.lock", "Gemfile.lock",
+})
+HUB_EXCLUDED_DIRS = ("av/web/dist/", "av/web/node_modules/", "__pycache__/", ".venv/")
+
+
+def excluded_hub(path: str) -> bool:
+    """Whether a path is a lockfile or built asset, which hub accounting ignores."""
+    return (path.rsplit("/", 1)[-1] in HUB_EXCLUDED_NAMES
+            or any(path.startswith(folder) or f"/{folder}" in path for folder in HUB_EXCLUDED_DIRS))
 KINDS = ("test",)
 KEYS = {"kind", "match", "why", "follow_up", "review_by"}
 TEXT = ("match", "why", "follow_up")
@@ -231,18 +245,20 @@ def _cap_problem(path: str, readers: list[str], entry: dict[str, Any],
 
 def _file_hub_problems(counts: Mapping[str, Sequence[str]], listed: list[dict[str, Any]],
                        base_counts: Mapping[str, Sequence[str]] | None) -> list[str]:
-    """File-section refusals: listed files over their entry, and unlisted files past the limit."""
+    """File-section refusals: listed files over their entry, and unlisted files past the limit.
+    Lockfiles and built assets are dropped from both sides: their reads are data, not an interface."""
     problems: list[str] = []
-    entries = {entry["path"]: entry for entry in listed}
+    entries = {entry["path"]: entry for entry in listed if not excluded_hub(entry["path"])}
+    active = {path: readers for path, readers in counts.items() if not excluded_hub(path)}
     for path in sorted(entries):
         entry = entries[path]
         # Counts holds every tracked file of the tree, so an absent path was typoed,
         # ./-prefixed, or renamed away: the entry caps nothing and must not pass silently.
-        if path not in counts:
+        if path not in active:
             problems.append(f"{path} has a hub entry but is not a file of this tree; "
                             "fix its path or remove the entry")
             continue
-        readers = sorted(counts[path])
+        readers = sorted(active[path])
         if entry["kind"] != "cap":
             # A classified entry documents a shared file; its count is derived and printed by
             # hub_budget.py, never stored, so two branches adding a reader edit no line here.
@@ -250,9 +266,9 @@ def _file_hub_problems(counts: Mapping[str, Sequence[str]], listed: list[dict[st
         if len(readers) <= entry["readers"]:
             continue
         problems.append(_cap_problem(path, readers, entry, base_counts, "read"))
-    for path in sorted(counts):
-        if path not in entries and len(counts[path]) > HUB_LIMIT:
-            problems.append(f"{path} has {len(counts[path])} readers and no hub entry; "
+    for path in sorted(active):
+        if path not in entries and len(active[path]) > HUB_LIMIT:
+            problems.append(f"{path} has {len(active[path])} readers and no hub entry; "
                             "add a classified entry with its disposition, or narrow the read")
     return problems
 
@@ -304,6 +320,13 @@ def _growth_notes(counts: Mapping[str, Sequence[str]] | None, listed: Sequence[d
     return notes
 
 
+def _excluded_notes(listed: Sequence[dict[str, Any]]) -> list[str]:
+    """Entries hub accounting ignores because they name a lockfile or built asset, said aloud
+    so the entry is not mistaken for an enforced cap."""
+    return [f"note: {entry['path']} is a lockfile or built asset, not an interface; its hub entry is ignored"
+            for entry in listed if excluded_hub(entry["path"])]
+
+
 def hub_problems(counts: Mapping[str, Sequence[str]] | None,
                  listed: list[dict[str, Any]],
                  base_counts: Mapping[str, Sequence[str]] | None = None,
@@ -347,6 +370,8 @@ def hub_rows(root: Path, tree: str) -> list[HubRow]:
     found: list[HubRow] = []
     for section, entries, measured in (("hub", hubs, counts), ("dirs", dirs, dir_counts)):
         for entry in entries:
+            if section == "hub" and excluded_hub(entry["path"]):
+                continue
             found.append({"section": section, "path": entry["path"], "kind": entry["kind"],
                           "ceiling": entry.get("readers"), "readers": len(measured.get(entry["path"], ())),
                           "reason": entry["reason"]})
@@ -629,7 +654,7 @@ def hub_refusals(ref: str, sha: str,
     hubs, listings = _hub_lists(hub_budget_of(sha))
     base_hubs = hub_base_of(sha) if hub_base_of else None
     base_listings = dir_base_of(sha) if dir_base_of else None
-    notes = _growth_notes(hubs_of(sha), hubs, base_hubs)
+    notes = _excluded_notes(hubs) + _growth_notes(hubs_of(sha), hubs, base_hubs)
     if dirs_of:
         notes += _growth_notes(dirs_of(sha), listings, base_listings)
     for note in notes:
