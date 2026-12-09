@@ -3,9 +3,23 @@
 
 The measurement in the blast-radius report ranks files by open-PR touches plus churn, which
 needs the network and access times. This check needs neither: it judges the committed hub
-budget, the repo's own declaration of which files many units share, against origin/main.
+budget, the repo's own declaration of which files many units share, against its base.
 
-  python3 -B contention.py --staged [--base origin/main]
+  python3 -B contention.py --staged [--base <rev>]
+
+The default base is the merge-base of HEAD with origin/main, not origin/main's tip:
+entries main gained after the branch point are main's, not the branch's, so they are
+neither removals the branch must explain nor ceilings it may raise to. An explicit
+`--base` is judged exactly as given, against that revision (the merge-of-main
+exemption below still applies when it names origin/main, as before).
+
+`--staged` judges the index, which has no commit of its own: the commit it will become
+sits on HEAD, so its branch point is the same merge-base(HEAD, origin/main). A merge
+in progress is the exception, because that prospective commit's second parent is
+MERGE_HEAD, not HEAD's history: when MERGE_HEAD is an ancestor of origin/main the
+index is judged against it, just as a completed merge commit is judged against its
+main parent. Both merged-parent cases take precedence over the merge-base, which for
+a merge commit is usually that same parent anyway.
 
 Rules, each deterministic from the base tree's budget text and the index's:
 
@@ -160,23 +174,33 @@ def problems(base: Entry, now: Entry, files: set[str], base_texts: dict[str, str
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="contention.py", description=__doc__.splitlines()[0])
     parser.add_argument("--staged", action="store_true", help="judge the index against --base")
-    parser.add_argument("--base", default="origin/main",
-                        help="the revision to compare with (default: origin/main)")
+    parser.add_argument("--base", default=None,
+                        help="the revision to compare with (default: the merge-base of HEAD "
+                             "with origin/main)")
     args = parser.parse_args(argv)
     root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel").stdout.strip())
     # Imported here, so a test that imports this module to check a budget reaches no git helper
     # and the import-closure ratchet does not grow by testing it.
     import merge_base
 
-    if git(root, "rev-parse", "--verify", args.base).returncode:
-        print(f"contention: no {args.base} commit to compare with; nothing to ratchet", file=sys.stderr)
+    requested = args.base or merge_base.MAIN
+    if git(root, "rev-parse", "--verify", requested).returncode:
+        print(f"contention: no {requested} commit to compare with; nothing to ratchet", file=sys.stderr)
         return 0
     # A merge of main in carries main's own budget; judge it against the main it merged, not a
-    # newer origin/main whose entries the merge cannot have. An explicit --base is left alone.
-    base_ref = args.base
-    if args.base == merge_base.MAIN:
+    # newer origin/main whose entries the merge cannot have. This applies to the default and
+    # to an explicit origin/main, as before; any other explicit --base is left alone.
+    merged = None
+    if requested == merge_base.MAIN:
         merged = merge_base.staged_main_parent(root) if args.staged else merge_base.main_parent(root)
-        base_ref = merged or args.base
+    if merged:
+        base_ref = merged
+    elif args.base is None:
+        # No common ancestor (unrelated histories) has no branch point to judge from, so the
+        # tip is the fallback, as before the default moved to the merge-base.
+        base_ref = merge_base.merge_base(root) or merge_base.MAIN
+    else:
+        base_ref = requested
     target = ":" if args.staged else "HEAD"
     try:
         base_texts, now_texts = texts(root, base_ref), texts(root, target)
