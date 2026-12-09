@@ -68,6 +68,80 @@ def test_the_union_spans_every_kept_record_that_holds(repo):
     assert store.executed_lines(records, now) == {"a.py": [[1, 3], [8, 9]]}
 
 
+def unified(*lines: str) -> str:
+    """A unified diff from its lines, headers included, each written with its diff prefix."""
+    return "".join(f"{line}\n" for line in lines)
+
+
+EXECUTED = [[3, 5]]
+
+
+@pytest.mark.pure
+def test_a_change_to_an_executed_line_is_affected():
+    diff = unified("@@ -4 +4 @@", "-old", "+new")
+    assert impact.affected_lines(diff, EXECUTED) == [[4, 4]]
+
+
+@pytest.mark.pure
+def test_a_change_to_only_unexecuted_lines_is_not_affected():
+    diff = unified("@@ -8 +8 @@", "-old", "+new")
+    assert impact.affected_lines(diff, EXECUTED) == []
+
+
+@pytest.mark.pure
+def test_deleting_an_executed_line_is_affected_and_maps_to_its_neighbours():
+    diff = unified("@@ -4 +3,0 @@", "-old")
+    assert impact.affected_lines(diff, EXECUTED) == [[3, 4]]
+
+
+@pytest.mark.pure
+def test_deleting_only_unexecuted_lines_is_not_affected():
+    diff = unified("@@ -8 +7,0 @@", "-old")
+    assert impact.affected_lines(diff, EXECUTED) == []
+
+
+@pytest.mark.pure
+def test_an_insertion_between_executed_lines_is_affected():
+    diff = unified("@@ -5,0 +6 @@", "+new")
+    assert impact.affected_lines(diff, [[3, 3], [7, 7]]) == [[6, 6]]
+
+
+@pytest.mark.pure
+def test_an_insertion_before_the_first_or_after_the_last_executed_line_is_affected():
+    assert impact.affected_lines(unified("@@ -0,0 +1 @@", "+new"), EXECUTED) == [[1, 1]]
+    assert impact.affected_lines(unified("@@ -9,0 +10 @@", "+new"), EXECUTED) == [[10, 10]]
+
+
+@pytest.mark.pure
+def test_a_new_file_that_no_longer_parses_maps_every_line():
+    diff = unified("@@ -4 +4 @@", "-old", "+new")
+    assert impact.affected_lines(diff, EXECUTED, parses=False) is None
+
+
+@pytest.mark.pure
+def test_no_line_set_maps_every_line():
+    diff = unified("@@ -4 +4 @@", "-old", "+new")
+    assert impact.affected_lines(diff, None) is None
+
+
+@pytest.mark.pure
+def test_a_diff_that_does_not_parse_maps_every_line():
+    diff = unified("@@ -4,2 +4 @@", "-old")  # the header promises two old lines, the body has one
+    assert impact.affected_lines(diff, EXECUTED) is None
+
+
+@pytest.mark.pure
+def test_an_empty_diff_touches_nothing():
+    assert impact.affected_lines("", EXECUTED) == []
+
+
+@pytest.mark.pure
+def test_context_lines_keep_the_line_numbers_right():
+    diff = unified("@@ -3,3 +3,3 @@", " three", "-four", "+FOUR", " five")
+    assert impact.affected_lines(diff, [[4, 4]]) == [[4, 4]]
+    assert impact.affected_lines(diff, [[3, 3]]) == []
+
+
 def test_a_record_that_no_longer_holds_is_left_out_of_the_union(repo):
     store = impact.Store(repo, {})
     was = impact.state({"a.py": "100644:1"})
