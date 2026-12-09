@@ -1,7 +1,6 @@
 import json
 import os
 import queue
-import secrets
 import socket
 import sys
 import tempfile
@@ -11,6 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
+from port_support import neighbours
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "av"))
 
@@ -21,26 +21,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "av"))
 @pytest.fixture(autouse=True)
 def av_state(tmp_path, monkeypatch):
     monkeypatch.setenv("AV_STATE", str(tmp_path / "state"))
-
-
-def neighbours() -> list[socket.socket]:
-    """Sockets bound to three free loopback ports in a row, in port order. The ports are below the ones
-    the system gives to outgoing connections (49152 and up on macOS, 32768 and up on Linux). macOS gives
-    those out in rising order, so a port it picked has neighbours that are next in line: released for a
-    listener to bind, one goes to whichever process connects first, and the listener finds it taken."""
-    from avlib import core
-
-    while True:
-        first = 20000 + secrets.randbelow(12000)
-        held: list[socket.socket] = []
-        try:
-            for port in (first, first + 1, first + 2):
-                held.append(socket.socket())
-                held[-1].bind((core.HOST, port))
-            return held
-        except OSError:  # one of the three is taken
-            for taken in held:
-                taken.close()
 
 
 @pytest.fixture(scope="session")
@@ -72,9 +52,10 @@ def web_dist(tmp_path_factory):
 
 @contextmanager
 def _hold_ports(monkeypatch):
-    """The API, shell and content ports of a server the test starts: the three sockets that hold them, in that
-    order, with AV_PORT naming the first. A held port cannot go to another process; close its socket when the
-    listener is about to bind there."""
+    """The API, shell and content ports of a server the test starts: the three sockets that hold them, in
+    that order, with AV_PORT naming the first. A server takes them on its first start (the fds are
+    inherited or the sockets are released to it), so a restart binds the same ports with nothing left
+    listening in between."""
     held = neighbours()
     monkeypatch.setenv("AV_PORT", str(held[0].getsockname()[1]))
     yield held
@@ -161,9 +142,15 @@ def _listen(held_ports, monkeypatch):
     streams = _streams(monkeypatch, answering)
 
     def start():
-        for held in held_ports:
-            held.close()
-        running.extend(_kept(httpd, answering) for httpd in server.listen())
+        if held_ports:
+            # The first start: the server takes the held sockets, so nothing is left listening here.
+            for held in held_ports:
+                held.listen()
+            fds = [held.detach() for held in held_ports]
+            held_ports.clear()
+            running.extend(_kept(httpd, answering) for httpd in server.listen(inherited=fds))
+        else:  # a restart: the ports are free again, and AV_PORT still names them
+            running.extend(_kept(httpd, answering) for httpd in server.listen())
         # shutdown() waits for the loop's next poll, and stop() shuts the three down one after another.
         for httpd in running:
             threading.Thread(target=httpd.serve_forever, args=(0.002,), daemon=True).start()
@@ -266,12 +253,24 @@ def av_server(tmp_path, held_ports):
     running = []
 
     def start():
-        for held in held_ports:
-            held.close()  # the server's three ports, kept from other processes until it is about to bind them
+        if held_ports:
+            for held in held_ports:
+                held.listen()
+            fds = [held.fileno() for held in held_ports]
+        else:  # a restart: bind the same ports as before
+            fds = []
+        listening = ["--listening", *map(str, fds)] if fds else []
         with output.open("a") as log:
             proc = subprocess.Popen(
-                [sys.executable, str(AV), "server", "run"], stdin=subprocess.DEVNULL, stdout=log, stderr=log
+                [sys.executable, str(AV), "server", "run", *listening],
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=log,
+                pass_fds=fds,
             )
+        for held in held_ports:
+            held.close()
+        held_ports.clear()
         running.append(proc)
 
         def answering():

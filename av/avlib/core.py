@@ -27,6 +27,8 @@ from typing import Any
 from avlib import atomic
 
 HOST = "127.0.0.1"
+# The board server's address, which users bookmark (BOM.md). A test or a per-run server sets AV_PORT
+# instead, so several can run on one host; nothing else reads this default.
 DEFAULT_PORT = 7530
 
 

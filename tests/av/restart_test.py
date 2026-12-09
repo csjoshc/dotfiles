@@ -2,6 +2,7 @@
 directory, starts `av.py server run` from the copy on its own ports and state directory, and edits the
 copy. No file of the checkout is edited, and no server but the test's own is asked anything."""
 
+import contextlib
 import http.client
 import json
 import os
@@ -67,17 +68,26 @@ class Copy:
 
     def start(self) -> int:
         """Start the server from the copy, wait until it answers, and answer its pid."""
-        for kept in self.held:
-            kept.close()
+        if self.held:
+            for kept in self.held:
+                kept.listen()
+            fds = [kept.fileno() for kept in self.held]
+        else:  # a restart: bind the same ports as before
+            fds = []
+        listening = ["--listening", *map(str, fds)] if fds else []
         with self.log.open("a") as log:
             self.first = subprocess.Popen(
-                [sys.executable, str(self.av / "av.py"), "server", "run"],
+                [sys.executable, str(self.av / "av.py"), "server", "run", *listening],
                 stdout=log,
                 stderr=log,
                 stdin=subprocess.DEVNULL,
                 start_new_session=True,
+                pass_fds=fds,
                 env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
             )
+        for kept in self.held:
+            kept.close()
+        self.held.clear()
         until("the server answers", lambda: self.version() is not None)
         assert self.pid() == self.first.pid
         return self.first.pid
@@ -229,6 +239,34 @@ def test_a_code_change_brings_up_a_new_process_on_the_same_ports(copy):
     until("the new version answers", lambda: copy.version() == changed)
     assert copy.restarted(changed) != old
     assert copy.failures() == []
+
+
+@contextlib.contextmanager
+def default_port_taken():
+    """The API's default port held as another server holds it: a per-run server must not need it."""
+    held = socket.socket()
+    closed = False
+    try:
+        held.bind((core.HOST, core.DEFAULT_PORT))
+        held.listen()
+    except OSError:  # a real server is on it already: the same condition, and not ours to close
+        held.close()
+        closed = True
+    try:
+        yield
+    finally:
+        if not closed:
+            held.close()
+
+
+def test_a_restart_does_not_need_the_default_port(copy):
+    """Another server on 7530 (the port users bookmark) does not hold this one's restart back."""
+    with default_port_taken():
+        old = copy.start()
+        changed = copy.edit("# a change\n")
+        until("the new version answers", lambda: copy.version() == changed)
+        assert copy.restarted(changed) != old
+        assert copy.failures() == []
 
 
 
