@@ -117,7 +117,7 @@ import tempfile
 import threading
 import time
 import tomllib
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from functools import cache
 from pathlib import Path
@@ -262,6 +262,33 @@ def units(config: dict, files: list[str], inside: str | None = None) -> dict[str
     return found
 
 
+def merge_ranges(ranges: Iterable[Sequence[int]]) -> list[list[int]]:
+    """The ranges as sorted, non-overlapping `[start, end]` pairs, 1-based and inclusive.
+
+    Adjacent, overlapping and duplicate ranges merge: a wider range only ever selects more, and a
+    skipped line is the one mistake this format cannot make, so merging errs toward over-selection.
+    Inverted or empty ranges are dropped.
+    """
+    spans = sorted((min(start, end), max(start, end)) for start, end in ranges if start <= end)
+    merged: list[list[int]] = []
+    for start, end in spans:
+        if merged and start <= merged[-1][1] + 1:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    return merged
+
+
+def normalize_lines(lines: Mapping[str, Iterable[Sequence[int]]]) -> dict[str, list[list[int]]]:
+    """Each file's ranges merged; a file with no range left is omitted, never kept as an empty set."""
+    normalized: dict[str, list[list[int]]] = {}
+    for path, ranges in lines.items():
+        merged = merge_ranges(ranges)
+        if merged:
+            normalized[path] = merged
+    return normalized
+
+
 class Store:
     """The passing records of each unit: what it read, with the hash each input had."""
 
@@ -306,8 +333,14 @@ class Store:
         except (OSError, ValueError):
             return []
 
-    def add(self, name: str, command: str, inputs: dict[str, str | None], seconds: float, now: dict[str, str]) -> None:
-        """Record a pass: the inputs with their hashes, and the file names there were, kept once per list."""
+    # A record is exactly these fields, so the writer takes them apart rather than a bag.
+    def add(self, name: str, command: str, inputs: dict[str, str | None], seconds: float, now: dict[str, str],  # noqa: PLR0913
+            lines: Mapping[str, Iterable[Sequence[int]]] | None = None) -> None:
+        """Record a pass: the inputs with their hashes, and the file names there were, kept once per list.
+
+        `lines` is the optional sibling map of executed line ranges per file: `inputs` keeps its exact
+        meaning and hash, so a reader that ignores it reads the record as before.
+        """
         (self.kept / "names").mkdir(exist_ok=True)
         names = self.kept / "names" / now[NAMES]
         if not names.exists():
@@ -320,10 +353,34 @@ class Store:
         with target.with_suffix(".lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             record = {"inputs": inputs, "seconds": round(seconds, 2), "names": now[NAMES]}
+            if executed := normalize_lines(lines or {}):
+                record["lines"] = executed
             kept = [record, *self.records(name, command)][:KEPT]
             scratch = target.with_suffix(f".{os.getpid()}.tmp")
             scratch.write_text(json.dumps(kept))
             scratch.replace(target)
+
+    def executed_lines(self, records: list[dict], now: dict[str, str]) -> dict[str, list[list[int]] | None]:
+        """Per file, the executed lines across the kept records that still hold for this tree.
+
+        A value is the merged union of ranges, or None for whole-file fallback: a holding record that
+        read the file without a line map (an old record, or a file read as data) proves no line set,
+        and a missing line map is never an empty one. The records are the ones `stale` may fall back on.
+        """
+        found: dict[str, list[list[int]] | None] = {}
+        for record in records:
+            if changed(record, now, self):
+                continue
+            line_map = record.get("lines") or {}
+            for path in record["inputs"]:
+                if path.endswith("/") or path == NAMES:
+                    continue
+                ranges = line_map.get(path)
+                if ranges is None:
+                    found[path] = None
+                elif found.get(path, []) is not None:
+                    found[path] = merge_ranges([*(found.get(path) or []), *ranges])
+        return found
 
     def snapshot(self, record: dict) -> list[str] | None:
         """The file names there were when this record passed, or None when that list is gone."""
