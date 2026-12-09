@@ -20,6 +20,7 @@ from impact_support import (
     seeded_repo,
     slot_dir,
     subprocess,
+    sys,
 )
 
 pytestmark = pytest.mark.slow
@@ -368,3 +369,139 @@ def test_a_missing_nested_record_makes_its_parent_stale(repo, capsys):
     assert "inside suite: 0 affected, 1 without baseline evidence" in capsys.readouterr().out
     assert ran(capsys)[:2] == (0, ["pass suite"])
     assert impact.stale_units(repo) == {}
+
+
+LIBMOD = ('IMPORTED = "yes"\n'
+          '\n'
+          'def called():\n'
+          '    return "called"\n'
+          '\n'
+          'def uncalled():\n'
+          '    return "uncalled"\n')
+
+CHILDMOD = ('def child_called():\n'
+            '    return "child"\n'
+            '\n'
+            'def child_uncalled():\n'
+            '    return "nope"\n')
+
+
+def coverage_unit(repo, test_text, extra=None, extra_run="", batch=False):
+    """One pytest unit in the fixture repo, run under coverage with its data in the run's scratch."""
+    (repo / "checks").mkdir(exist_ok=True)
+    (repo / "checks/libmod.py").write_text(LIBMOD)
+    (repo / "data.txt").write_text("payload\n")
+    (repo / "checks/test_one.py").write_text(test_text)
+    for name, text in (extra or {}).items():
+        path = repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    (repo / "test-impact.toml").write_text(
+        '[env]\nCOVERAGE_FILE = "{scratch}/coverage"\nCOVERAGE_PROCESS_START = "{scratch}/process.ini"\n'
+        + ('[batch]\nleast = 2\nmost = 20\n' if batch else "")
+        + '[[unit]]\nfiles = ["checks/test_*.py"]\n'
+        + ("batch = true\n" if batch else "")
+        + f'run = "{sys.executable} -B -m coverage run --parallel-mode -m pytest -q -p no:cacheprovider {extra_run} {{file}}"\n')
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "coverage fixture")
+
+
+def records_of(repo, name):
+    config = impact.tomllib.loads((repo / "test-impact.toml").read_text())
+    store = impact.Store(repo, config)
+    return store.records(name, impact.units(config, impact.listed(repo))[name])
+
+
+def lines_of(repo, name):
+    [record] = records_of(repo, name)
+    return record
+
+
+def test_a_pytest_unit_records_its_import_lines(repo, capsys):
+    coverage_unit(repo, 'import libmod\n\ndef test_imported():\n    assert libmod.IMPORTED == "yes"\n')
+    assert ran(capsys)[0] == 0
+    record = lines_of(repo, "checks/test_one.py")
+    # Import-time lines only: the assignment and the two `def` lines, never a function body.
+    assert record["lines"]["checks/libmod.py"] == [[1, 1], [3, 3], [6, 6]]
+
+
+def test_a_called_functions_lines_are_recorded(repo, capsys):
+    coverage_unit(repo, 'import libmod\n\ndef test_called():\n    assert libmod.called() == "called"\n')
+    assert ran(capsys)[0] == 0
+    record = lines_of(repo, "checks/test_one.py")
+    assert record["lines"]["checks/libmod.py"] == [[1, 1], [3, 4], [6, 6]]
+
+
+def test_a_data_file_gets_no_line_set(repo, capsys):
+    coverage_unit(repo, 'from pathlib import Path\n\nimport libmod\n\n'
+                        'def test_data():\n    root = Path(__file__).parents[1]\n'
+                        '    assert (root / "data.txt").read_text() == "payload\\n"\n'
+                        '    assert libmod.IMPORTED == "yes"\n')
+    assert ran(capsys)[0] == 0
+    record = lines_of(repo, "checks/test_one.py")
+    assert "data.txt" in record["inputs"]
+    assert "data.txt" not in record.get("lines", {})
+    # Positive control: collection ran, so the absence above is the data file's, not a silent no-op.
+    assert record["lines"]["checks/libmod.py"] == [[1, 1], [3, 3], [6, 6]]
+
+
+def test_a_file_absent_from_coverage_gets_no_empty_line_set(repo, capsys):
+    coverage_unit(repo, 'from pathlib import Path\n\nimport other\n\ndef test_reads_source():\n'
+                        '    text = Path(__file__).with_name("libmod.py").read_text()\n'
+                        '    assert "IMPORTED" in text and other.VALUE == "other"\n',
+                  extra={"checks/other.py": 'VALUE = "other"\n'})
+    assert ran(capsys)[0] == 0
+    record = lines_of(repo, "checks/test_one.py")
+    assert "checks/libmod.py" in record["inputs"], "the unit read the file, as data"
+    assert "checks/libmod.py" not in record.get("lines", {}), "never imported, so no line set - not an empty one"
+    assert record["lines"]["checks/other.py"] == [[1, 1]], "positive control: collection ran for the imported file"
+
+
+def test_a_failing_run_records_nothing(repo, capsys):
+    coverage_unit(repo, 'import libmod\n\ndef test_passes():\n    assert libmod.called() == "called"\n')
+    assert ran(capsys)[0] == 0
+    passing = records_of(repo, "checks/test_one.py")
+    assert passing and passing[0].get("lines"), "positive control: the passing run recorded executed lines"
+    (repo / "checks/test_one.py").write_text('import libmod\n\ndef test_fails():\n    assert libmod.called() == "nope"\n')
+    assert ran(capsys, "run", "--all")[0] == 1
+    assert records_of(repo, "checks/test_one.py") == passing
+
+
+def test_a_batch_member_records_no_siblings_lines(repo, capsys):
+    coverage_unit(repo, 'import libmod\n\ndef test_one():\n    assert libmod.called() == "called"\n',
+                  extra={"checks/test_two.py": 'import libmod\n\ndef test_two():\n'
+                                               '    assert libmod.uncalled() == "uncalled"\n'},
+                  batch=True)
+    assert ran(capsys)[0] == 0
+    one = lines_of(repo, "checks/test_one.py")
+    two = lines_of(repo, "checks/test_two.py")
+    assert "checks/test_two.py" not in one.get("lines", {})
+    assert "checks/test_one.py" not in two.get("lines", {})
+    assert "checks/test_one.py" in one.get("lines", {}), "its own test file keeps its lines"
+
+
+def test_xdist_data_files_are_merged(repo, capsys):
+    coverage_unit(repo, 'import libmod\n\ndef test_called():\n    assert libmod.called() == "called"\n',
+                  extra_run="-n 2")
+    assert ran(capsys)[0] == 0
+    record = lines_of(repo, "checks/test_one.py")
+    # The worker that ran the test executed line 4; the main process never did. Merged, it is there.
+    assert 4 in {line for start, end in record["lines"]["checks/libmod.py"] for line in range(start, end + 1)}
+
+
+def test_a_child_processes_lines_are_recorded(repo, capsys):
+    coverage_unit(repo, 'import subprocess\nimport sys\nfrom pathlib import Path\n\n'
+                        'def test_child():\n    here = Path(__file__).parent\n'
+                        '    subprocess.run([sys.executable, str(here / "child.py")], check=True)\n',
+                  extra={"checks/childmod.py": CHILDMOD,
+                         "checks/child.py": 'import childmod\n\nprint(childmod.child_called())\n'})
+    assert ran(capsys)[0] == 0
+    record = lines_of(repo, "checks/test_one.py")
+    assert record["lines"]["checks/childmod.py"] == [[1, 2], [4, 4]]
+
+
+def test_the_result_line_reports_the_coverage_seconds(repo, capsys):
+    coverage_unit(repo, 'import libmod\n\ndef test_called():\n    assert libmod.called() == "called"\n')
+    assert impact.main(["run"]) == 0
+    line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("pass checks/test_one.py"))
+    assert "(+" in line and line.rstrip().endswith("s coverage)"), line

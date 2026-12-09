@@ -89,7 +89,10 @@ test-impact run|stale|prove --inside UNIT   the same for the units that run insi
 test-impact copy DIR               a copy of the checkout for a test to work in (see above)
 test-impact reads DIR              tell which files of that copy were read
 Records live under the repo's git directory (test-impact/), shared by its worktrees; a change to [env] or
-`keep` starts them over, since it changes what a trace can see.
+`keep` starts them over, since it changes what a trace can see. When [env] declares COVERAGE_FILE, a
+passing run also records the lines coverage saw execute in each Python file it read, merged over every
+parallel data file the run (and any Python child it started) left in the run's scratch; a file coverage
+never saw keeps the whole-file rule, and a change to lines a unit never executed does not rerun it.
 
 Porting to another repo: commit test-impact.toml and ignore nothing for the tool itself — everything it
 makes lives under .git/test-impact/. The workflow's own dirs do want .gitignore entries: .agent-local/
@@ -111,6 +114,7 @@ import re
 import shlex
 import shutil
 import signal
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -1236,25 +1240,98 @@ def removed(scratch: tempfile.TemporaryDirectory[str]) -> None:
             time.sleep(0.05)
 
 
-def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log: Path, seconds: float = float("inf")) -> tuple[int, list[str], float, list[str]]:
+def _clone_relative(path: str, slot: Path) -> str | None:
+    """A recorded absolute path as a clone-relative one, or None when it is not in the clone.
+
+    Coverage records the paths Python saw, which are under the slot as the command was given it; a
+    symlinked scratch or checkout root can make that spelling differ from the slot's, so the resolved
+    spelling is tried too. Anything still outside the clone (the interpreter's own libraries) is not
+    a tracked file and proves nothing here.
+    """
+    for root in (slot, slot.resolve()):
+        rel = os.path.relpath(path, root)
+        if rel != ".." and not rel.startswith(".." + os.sep):
+            return Path(rel).as_posix()
+    return None
+
+
+def _coverage_lines(slot: Path, declared: Path, tracked: set[str]) -> tuple[dict[str, list[int]], bool]:
+    """Executed lines per tracked Python file in the clone, merged over coverage's data files.
+
+    `declared` is the COVERAGE_FILE a unit's [env] named (its {scratch} already substituted): the
+    file itself plus its parallel-mode siblings (`<name>.<host>.<pid>.<random>`), written by xdist
+    workers and by child processes coverage started for itself. The data is coverage's SQLite file,
+    read with stdlib sqlite3 only - this tool runs in the push gate's Python, which has no coverage
+    package, and a wrong decode must fall back to whole-file, never invent a line set. So a file
+    whose data does not read as plain (non-branch) line coverage, a path outside the clone or
+    untracked, a non-Python file, and a line past the file's end all contribute nothing.
+    """
+    candidates = [declared] if declared.is_file() else []
+    if declared.parent.is_dir():
+        candidates += sorted(p for p in declared.parent.glob(declared.name + ".*") if p.is_file())
+    found: dict[str, set[int]] = {}
+    for candidate in candidates:
+        try:
+            with sqlite3.connect(f"file:{candidate}?mode=ro", uri=True) as db:
+                meta = dict(db.execute("select key, value from meta"))
+                if meta.get("has_arcs") == "1":
+                    continue  # branch data: its line_bits are not the plain executed set this reader trusts
+                paths = dict(db.execute("select id, path from file"))
+                rows = db.execute("select file_id, numbits from line_bits").fetchall()
+        except sqlite3.Error:
+            continue  # not (or no longer) a readable coverage file: no lines from it, whole-file stands
+        for file_id, numbits in rows:
+            rel = _clone_relative(paths[file_id], slot) if file_id in paths else None
+            if rel is None or rel not in tracked or _file_suffix(rel) not in LINE_SUFFIXES:
+                continue
+            lines = {byte_i * 8 + bit_i for byte_i, byte in enumerate(numbits or b"")
+                     for bit_i in range(8) if byte >> bit_i & 1}
+            lines.discard(0)  # coverage marks an empty file with line 0; no such line can be judged
+            source = slot / rel
+            if source.is_file():
+                total = len(source.read_bytes().splitlines())
+                lines = {line for line in lines if line <= total}
+            if lines:
+                found.setdefault(rel, set()).update(lines)
+    return {rel: sorted(lines) for rel, lines in found.items()}, bool(candidates)
+
+
+def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log: Path, seconds: float = float("inf")) -> tuple[int, list[str], float, list[str], dict[str, list[int]], float | None]:  # noqa: PLR0913
     """Run one unit in its clone, which holds `names`, for at most `seconds`: its exit status, the paths it
-    read, the seconds it took, and the files and directories (`dir/`) of the clone it wrote to or removed."""
+    read, the seconds it took, the files and directories (`dir/`) of the clone it wrote to or removed, the
+    executed lines coverage left when [env] declared COVERAGE_FILE ({} otherwise), and the seconds that
+    reading them took (None when no coverage data was there to read)."""
     folders = sorted({str(parent) + "/" for name in names for parent in Path(name).parents})
     index = slot / ".git/index"  # no git call here: git maps its index into memory, and that moves the time again later
     paths = [slot / name for name in [*names, *folders]]
     set_back([index, *paths])
     written = [os.lstat(path).st_mtime_ns if os.path.lexists(path) else 0 for path in paths]
     scratch = tempfile.TemporaryDirectory(prefix="test-impact-")
+    lines: dict[str, list[int]] = {}
+    coverage_seconds: float | None = None
     try:
         with log.open("w") as out:
             reported = Path(scratch.name) / "reads"
             reported.touch()
             given = {key: value.replace("{scratch}", scratch.name) for key, value in env.items()}
+            # Coverage in a child the unit starts (a helper, an xdist worker) starts itself from
+            # COVERAGE_PROCESS_START; the config it needs is parallel-mode data beside the main
+            # run's, so it is written here when the declared path is in this run's scratch - a path
+            # naming a committed config is the caller's to own and is left alone.
+            if given.get("COVERAGE_FILE"):
+                start_file = Path(given.get("COVERAGE_PROCESS_START") or Path(scratch.name) / "process.ini")
+                given["COVERAGE_PROCESS_START"] = str(start_file)
+                if start_file.is_relative_to(scratch.name) and not start_file.exists():
+                    start_file.write_text("[run]\nparallel = true\n")
             start = time.monotonic()
             code = ended(command.replace("{scratch}", scratch.name), seconds, cwd=slot, stdout=out, stderr=subprocess.STDOUT,
                          env=cleaned_env(overrides={**given, "TEST_IMPACT_READS": str(reported),
                                                     "TEST_IMPACT_ROOT": str(slot)}))
             seconds = time.monotonic() - start
+            if code == 0 and given.get("COVERAGE_FILE"):
+                tick = time.monotonic()
+                lines, found = _coverage_lines(slot, Path(given["COVERAGE_FILE"]), set(names))
+                coverage_seconds = time.monotonic() - tick if found else None
             said = {line.strip() for line in reported.read_text().split("\n")} - {""}
     finally:
         removed(scratch)
@@ -1263,7 +1340,7 @@ def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log:
         read.add(NAMES)
     wrote = [name for name, path, was in zip([*names, *folders], paths, written, strict=True)
              if was != (os.lstat(path).st_mtime_ns if os.path.lexists(path) else 0)]
-    return code, sorted(read | {name if name == "./" else name.removeprefix("./") for name in said}), seconds, wrote
+    return code, sorted(read | {name if name == "./" else name.removeprefix("./") for name in said}), seconds, wrote, lines, coverage_seconds
 
 
 def held(records: list[dict], now: dict[str, str], store: Store) -> dict | None:
@@ -1351,18 +1428,26 @@ def plan(config: dict, wanted: dict[str, str], store: Store, files: list[str], p
     return sorted(scheduled(wanted, templates, config), key=lambda job: (-slowest(job), job.names[0]))
 
 
-def record(store: Store, wanted: dict[str, str], job: Job, read: Iterable[str], seconds: float,
-           now: dict[str, str]) -> None:
+def record(store: Store, wanted: dict[str, str], job: Job, read: Iterable[str], seconds: float,  # noqa: PLR0913
+           now: dict[str, str], lines: Mapping[str, Iterable[int]] | None = None,
+           coverage_seconds: float | None = None) -> None:
     """One record per member of a passing job, its siblings' own files left out of its reads.
 
     A batch imports its siblings, so their files are not this unit's reads: keeping them would make every
     sibling edit rerun the batch. `prove` catches one that is both a sibling and a file the unit opens.
+    The executed lines are filtered the same way, to this member's own inputs: a batch shares one
+    coverage dataset, so a sibling test file's lines would otherwise be credited to every member.
     """
     siblings = set(job.names)
     for member in job.names:
         inputs = unit_inputs(store, member, set(read) - (siblings - {member}))
-        store.add(member, wanted[member], {path: now.get(path) for path in sorted(inputs)}, seconds, now)
-        print(f"pass {member} {seconds:.1f}s", flush=True)
+        # Coverage gives line numbers; a record stores ranges, so each line is its own range here
+        # and Store.add merges the neighbours.
+        own = {path: [[line, line] for line in nums] for path, nums in (lines or {}).items() if path in inputs}
+        store.add(member, wanted[member], {path: now.get(path) for path in sorted(inputs)}, seconds, now,
+                  lines=own or None)
+        suffix = f" (+{coverage_seconds:.1f}s coverage)" if coverage_seconds is not None else ""
+        print(f"pass {member} {seconds:.1f}s{suffix}", flush=True)
 
 
 def sharing(job: Job) -> str:
@@ -1407,7 +1492,8 @@ def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dic
                     scrambled = scramble(slot, root, inputs | store.stamp_files, files)
                     quiet = time.monotonic() + SETTLE
                 time.sleep(max(0.0, quiet - time.monotonic()))
-                code, read, seconds, wrote = traced(slot, files, job.command, env, log, max(limit(config, n) for n in job.names))
+                code, read, seconds, wrote, lines, coverage_seconds = traced(
+                    slot, files, job.command, env, log, max(limit(config, n) for n in job.names))
                 if any(not path.endswith("/") for path in wrote):
                     quiet = None  # the next unit gets the files back as they were
                 else:
@@ -1427,7 +1513,7 @@ def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dic
                     tail = "\n".join(log.read_text(errors="replace").splitlines()[-30:]) if code else ""
                     print(f"unproved {name} (exit {code}, {why}){'; the end of ' + str(log) + ':' if code else ''}\n{tail}".rstrip(), flush=True)
                 elif code == 0:
-                    record(store, wanted, job, read, seconds, now)
+                    record(store, wanted, job, read, seconds, now, lines, coverage_seconds)
                 else:
                     failed.extend(job.names)
                     tail = "\n".join(log.read_text(errors="replace").splitlines()[-30:])

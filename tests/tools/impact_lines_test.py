@@ -2,6 +2,7 @@
 # ruff: noqa: F401, F811 - the repo fixture is imported for pytest to discover
 
 import json
+import sqlite3
 import subprocess
 
 from impact_support import impact, pytest, repo
@@ -67,6 +68,55 @@ def test_the_union_spans_every_kept_record_that_holds(repo):
     records = store.records("unit", "cmd")
     assert len(records) == 2
     assert store.executed_lines(records, now) == {"a.py": [[1, 3], [8, 9]]}
+
+
+def _coverage_db(path, files, arcs="0"):
+    """A coverage data file with the schema the decoder reads: line n is bit n of the numbits blob."""
+    db = sqlite3.connect(path)
+    db.executescript("create table meta (key text, value text);"
+                     "create table file (id integer primary key, path text);"
+                     "create table line_bits (file_id integer, context_id integer, numbits blob);")
+    db.execute("insert into meta values ('has_arcs', ?)", (arcs,))
+    for file_id, name, nums in files:
+        db.execute("insert into file values (?, ?)", (file_id, name))
+        blob: bytearray = bytearray(max(nums, default=0) // 8 + 1) if nums else bytearray()
+        for num in nums:
+            blob[num // 8] |= 1 << num % 8
+        db.execute("insert into line_bits values (?, 1, ?)", (file_id, bytes(blob)))
+    db.commit()
+    db.close()
+
+
+@pytest.mark.pure
+def test_coverage_data_decodes_to_merged_executed_lines(tmp_path):
+    slot = tmp_path / "slot"
+    (slot / "pkg").mkdir(parents=True)
+    (slot / "pkg/mod.py").write_text("a\nb\nc\nd\ne\n")
+    (slot / "data.txt").write_text("a\nb\nc\nd\ne\n")
+    _coverage_db(tmp_path / "coverage", [
+        (1, str(slot / "pkg/mod.py"), [1, 3]),
+        (2, str(slot / "data.txt"), [2]),
+        (3, "/outside/mod.py", [4]),
+    ])
+    _coverage_db(tmp_path / "coverage.host.pid1.X", [(1, str(slot / "pkg/mod.py"), [3, 5, 99])])
+
+    lines, found = impact._coverage_lines(slot, tmp_path / "coverage", {"pkg/mod.py", "data.txt"})
+
+    assert found
+    # Parallel files merge; the data file and the outside path contribute nothing, and line 99 is past the file's end.
+    assert lines == {"pkg/mod.py": [1, 3, 5]}
+
+
+@pytest.mark.pure
+def test_branch_coverage_data_is_not_decoded(tmp_path):
+    slot = tmp_path / "slot"
+    slot.mkdir()
+    (slot / "mod.py").write_text("a\n")
+    _coverage_db(tmp_path / "coverage", [(1, str(slot / "mod.py"), [1])], arcs="1")
+
+    lines, found = impact._coverage_lines(slot, tmp_path / "coverage", {"mod.py"})
+
+    assert found and lines == {}, "branch data keeps the whole-file rule rather than a guessed line set"
 
 
 def unified(*lines: str) -> str:
@@ -169,6 +219,9 @@ def committed(root, name: str, text: str) -> str:
     path = root / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
+    # A same-size edit backdated by Repo.write_text can match the index stat, so `git add` stages
+    # nothing and the commit exits 1 (reproduced 6/10 without this, 0/10 with it): touch breaks the tie.
+    path.touch()
     commit_all(root, name)
     return impact.blobs(root)[name]
 
