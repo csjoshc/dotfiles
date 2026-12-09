@@ -329,3 +329,80 @@ def test_a_file_that_no_longer_parses_stales_on_any_change(repo):
     # Line 9 is unexecuted, so a compiling edit would hold; a syntax error maps every line.
     committed(repo, "mod.py", SOURCE.replace("nine = 9", "nine = ("))
     assert impact.stale([record], impact.state(impact.blobs(repo)), store) == ["mod.py"]
+
+
+def test_each_blob_and_diff_is_fetched_once_per_store_however_often_it_is_judged(repo, monkeypatch):
+    old = committed(repo, "mod.py", SOURCE)
+    store = impact.Store(repo, {})
+    record = recorded({"mod.py": old}, {"mod.py": [[5, 5]]})
+    committed(repo, "mod.py", SOURCE.replace("nine = 9", "nine = 90"))
+    now = impact.state(impact.blobs(repo))
+
+    real_run = subprocess.run
+    fetches: list = []
+
+    def counting(argv, *args, **kwargs):
+        if isinstance(argv, (list, tuple)) and argv[:1] == ["git"] and ("cat-file" in argv or "--unified=0" in argv):
+            fetches.append(argv)
+        return real_run(argv, *args, **kwargs)
+
+    monkeypatch.setattr(impact.subprocess, "run", counting)
+    assert impact.changed(record, now, store, {"mod.py": [[5, 5]]}) == []
+    assert impact.changed(record, now, store, {"mod.py": [[5, 5]]}) == []
+    assert impact.stale([record], now, store) is None
+    assert len(fetches) == 3, "two blobs and one diff, however often the same change is judged on this Store"
+    # The same blobs judged against different executed lines are a different question: a fresh
+    # verdict from the cached fetches, never the earlier unit's answer, and still no new fetch.
+    assert impact.changed(record, now, store, {"mod.py": [[9, 9]]}) == ["mod.py"]
+    assert len(fetches) == 3
+    # The cache lives on the Store (one stale_units call): a new Store fetches again.
+    assert impact.changed(record, now, impact.Store(repo, {}), {"mod.py": [[5, 5]]}) == []
+    assert len(fetches) == 6
+
+
+def test_stale_units_agrees_with_stale_held_and_run_selection_on_an_unexecuted_only_change(repo, capsys):
+    committed(repo, "hub.py", SOURCE)
+    (repo / "checks/u1.py").write_text("value = 1\n")
+    (repo / "test-impact.toml").write_text('[[unit]]\nfiles = ["checks/*.py"]\nrun = "true {file}"\n')
+    commit_all(repo, "parity fixture")
+    store = impact.Store(repo, {})
+    unit = "checks/u1.py"
+    config = impact.tomllib.loads((repo / "test-impact.toml").read_text())
+    command = impact.units(config, impact.listed(repo))[unit]
+    before = impact.state(impact.blobs(repo))
+    store.add(unit, command, {unit: before[unit], "hub.py": before["hub.py"]}, 0.1, before,
+              lines={"hub.py": [[5, 5]], unit: [[1, 1]]})
+    committed(repo, "hub.py", SOURCE.replace("nine = 9", "nine = 90"))
+
+    records = store.records(unit, command)
+    now = impact.state(impact.blobs(repo))
+    assert impact.stale(records, now, store) is None
+    assert impact.held(records, now, store) is not None
+    # The push gate's call shape (`lambda sha: impact.stale_units(root, sha)` in push_gate.main).
+    assert impact.stale_units(repo) == {}
+    assert impact.stale_units(repo, "HEAD") == {}
+    assert impact.main(["stale"]) == 0 and capsys.readouterr().out == ""
+    # tests/run.sh --fast delegates its selection to this same `impact.py run` pending() path.
+    assert impact.main(["run"]) == 0 and "1 unchanged" in capsys.readouterr().out
+
+    committed(repo, "hub.py", SOURCE.replace("five = 5", "five = 50"))
+    now = impact.state(impact.blobs(repo))
+    assert impact.stale(records, now, store) == ["hub.py"]
+    assert impact.held(records, now, store) is None
+    assert impact.stale_units(repo, "HEAD") == {unit: ["hub.py"]}
+    assert impact.main(["stale"]) == 0 and capsys.readouterr().out == "checks/u1.py: hub.py\n"
+
+
+def test_a_radius_baseline_that_holds_by_the_line_rule_is_not_missing_evidence(repo):
+    committed(repo, "hub.py", SOURCE)
+    store = impact.Store(repo, {})
+    store.add("unit", "cmd", {"hub.py": impact.state(impact.blobs(repo))["hub.py"]}, 0.1,
+              impact.state(impact.blobs(repo)), lines={"hub.py": [[5, 5]]})
+    committed(repo, "hub.py", SOURCE.replace("nine = 9", "nine = 90"))
+    base = impact.state(impact.blobs(repo))
+    committed(repo, "hub.py", SOURCE.replace("nine = 9", "nine = 900"))
+    now = impact.state(impact.blobs(repo))
+
+    affected, missing = impact.changed_units(((store, base), (store, now)), {"unit": "cmd"}, {"unit": "cmd"})
+
+    assert (affected, missing) == ({}, set())
