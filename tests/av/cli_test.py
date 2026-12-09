@@ -165,6 +165,7 @@ def test_a_server_that_cannot_bind_a_port_names_it(held_ports, monkeypatch, caps
     api_port, shell_port, content_port = (held.getsockname()[1] for held in held_ports)
     for free in held_ports[:2]:
         free.close()  # the content port stays taken, by the third socket
+    held_ports[2].listen()  # listening, not merely bound: SO_REUSEADDR would let a second bind succeed
 
     def started(signum, frame):
         raise AssertionError("the server started")

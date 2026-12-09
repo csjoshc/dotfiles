@@ -8,6 +8,7 @@ requires-python = ">=3.12"
 [dependency-groups]
 # `uv run pytest` installs these into .venv/ and pins them in uv.lock.
 dev = [
+    "coverage>=7",
     "playwright>=1",
     "pytest>=9",
     "pytest-xdist>=3",

@@ -39,6 +39,7 @@ class Cli:
         self.home, self.monkeypatch, self.capsys = home, monkeypatch, capsys
         self.opened: list[str] = []
         monkeypatch.setattr(av, "open_url", self.open_url)  # the real one runs macOS `open`
+        monkeypatch.setattr(av.core, "remote_host", lambda: None)  # local machine, whatever host runs the suite
         monkeypatch.setattr(av, "harness_process", lambda: None)  # the real one runs ps
         # git looks no higher than the test's own directory, wherever the runner put it: a ceiling is
         # a directory git does not go up into.
