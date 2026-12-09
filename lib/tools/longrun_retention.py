@@ -15,7 +15,8 @@ RETENTION_SECONDS = 30 * 86400
 
 def git_output(repo: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
     env = {key: value for key, value in os.environ.items()
-           if key not in {"GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE"}}
+           if key not in {"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_DIR",
+                          "GIT_INDEX_FILE", "GIT_NAMESPACE", "GIT_OBJECT_DIRECTORY", "GIT_WORK_TREE"}}
     return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, check=False, env=env)
 
 

@@ -66,7 +66,9 @@ def scores(path: str, source: str) -> dict[tuple[str, int], int]:
 
 
 def source(revision: str) -> str | None:
-    run = subprocess.run(["git", "show", revision], capture_output=True, text=True, check=False)
+    import impact  # here: a top-level import would grow the import-closure test trees reach
+    run = subprocess.run(["git", "show", revision], capture_output=True, text=True, check=False,
+                         env=impact.cleaned_env())
     return run.stdout if run.returncode == 0 else None
 
 
@@ -141,7 +143,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument("paths", nargs="*", help="the staged files, as pre-commit names them")
     args = parser.parse_args(argv)
     # A merge of main in carries main's own complexity; judge it against main's side, not the branch.
-    # Imported here, so a test that imports this module to check a score reaches no git helper.
+    # Imported here, so a test that imports this module to check a score reaches no git helper
+    # and the import-closure ratchet does not grow by testing it.
     import merge_base
 
     base = merge_base.staged_main_parent(Path.cwd()) or "HEAD"

@@ -273,7 +273,7 @@ def merge_ranges(ranges: Iterable[Sequence[int]]) -> list[list[int]]:
     skipped line is the one mistake this format cannot make, so merging errs toward over-selection.
     Inverted or empty ranges are dropped.
     """
-    spans = sorted((min(start, end), max(start, end)) for start, end in ranges if start <= end)
+    spans = sorted((start, end) for start, end in ranges if start <= end)
     merged: list[list[int]] = []
     for start, end in spans:
         if merged and start <= merged[-1][1] + 1:
@@ -547,15 +547,6 @@ class Store:
             scratch = target.with_suffix(f".{os.getpid()}.tmp")
             scratch.write_text(json.dumps(kept))
             scratch.replace(target)
-
-    def executed_lines(self, records: list[dict], now: dict[str, str]) -> dict[str, list[list[int]] | None]:
-        """Per file, the executed lines across the kept records that still hold for this tree.
-
-        A value is the merged union of ranges, or None for whole-file fallback: a holding record that
-        read the file without a line map (an old record, or a file read as data) proves no line set,
-        and a missing line map is never an empty one. The records are the ones `stale` may fall back on.
-        """
-        return _line_union(record for record in records if not changed(record, now, self))
 
     def snapshot(self, record: dict) -> list[str] | None:
         """The file names there were when this record passed, or None when that list is gone."""
@@ -1263,8 +1254,9 @@ def _coverage_lines(slot: Path, declared: Path, tracked: set[str]) -> tuple[dict
     workers and by child processes coverage started for itself. The data is coverage's SQLite file,
     read with stdlib sqlite3 only - this tool runs in the push gate's Python, which has no coverage
     package, and a wrong decode must fall back to whole-file, never invent a line set. So a file
-    whose data does not read as plain (non-branch) line coverage, a path outside the clone or
-    untracked, a non-Python file, and a line past the file's end all contribute nothing.
+    whose data does not read as plain (non-branch) line coverage in the schema version this reader
+    was written against (7), a path outside the clone or untracked, a non-Python file, and a line
+    past the file's end all contribute nothing.
     """
     candidates = [declared] if declared.is_file() else []
     if declared.parent.is_dir():
@@ -1276,6 +1268,8 @@ def _coverage_lines(slot: Path, declared: Path, tracked: set[str]) -> tuple[dict
                 meta = dict(db.execute("select key, value from meta"))
                 if meta.get("has_arcs") == "1":
                     continue  # branch data: its line_bits are not the plain executed set this reader trusts
+                if db.execute("select version from coverage_schema").fetchall() != [(7,)]:
+                    continue  # a schema this reader predates: its bit packing is not assumed, whole-file stands
                 paths = dict(db.execute("select id, path from file"))
                 rows = db.execute("select file_id, numbits from line_bits").fetchall()
         except sqlite3.Error:

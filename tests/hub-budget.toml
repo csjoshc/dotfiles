@@ -10,7 +10,6 @@
 # ceiling (av 1.76, harness 1.70 measured) and neither folder carries a file of its own. Every
 # other folder file names only its own folder's files and listings.
 hub = [
-{ path = "av/acp/package-lock.json", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps
 { path = "av/acp/package.json", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps
 { path = "av/adapters/omp/av-inbox.js", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps
 { path = "av/attach_setup.py", kind = "cap", readers = 95, reason = "av runtime code read across the av suites; hold the reader count at landing and narrow any new read" },  # link-ok: entry names the hub file it caps
@@ -157,7 +156,6 @@ hub = [
 { path = "av/component.json", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps
 { path = "av/remote-host.json", kind = "classified", reason = "shared harness or config catalogue read wholesale by the checks that guard it; record growth in the same change" },  # link-ok: entry names the hub file it caps
 { path = "av/runtime.py", kind = "cap", readers = 363, reason = "av runtime code read across the av suites; hold the reader count at landing and narrow any new read" },  # link-ok: entry names the hub file it caps
-{ path = "av/web/package-lock.json", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps
 { path = "av/web/package.json", kind = "classified", reason = "shared harness or config catalogue read wholesale by the checks that guard it; record growth in the same change" },  # link-ok: entry names the hub file it caps
 { path = "av/web/src/App.jsx", kind = "cap", readers = 90, reason = "av web app import fan-out; hold the reader count at landing and narrow any new read" },  # link-ok: entry names the hub file it caps
 { path = "av/web/src/App.test.jsx", kind = "cap", readers = 90, reason = "av web app import fan-out; hold the reader count at landing and narrow any new read" },  # link-ok: entry names the hub file it caps
@@ -585,7 +583,7 @@ hub = [
 { path = "tests/av/passkey_race_test.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps
 { path = "tests/av/passkey_test.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps
 { path = "tests/av/pickup_test.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps
-{ path = "tests/av/port_support.py", kind = "classified", plan = "one allocator by design; split only if a second port family appears", readers = 355, reason = "one OS-assigned port allocator shared by every av server test; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
+{ path = "tests/av/port_support.py", kind = "classified", plan = "one allocator by design; split only if a second port family appears", reason = "one OS-assigned port allocator shared by every av server test; hold the reader count at landing and record growth in the same change" }, # link-ok: entry names the hub file it caps
 { path = "tests/av/procs_test.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps
 { path = "tests/av/proxy_test.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps
 { path = "tests/av/public_names_test.py", kind = "classified", reason = "widely read file; hold the reader count at landing and record growth in the same change" },  # link-ok: entry names the hub file it caps

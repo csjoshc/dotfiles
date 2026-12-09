@@ -54,6 +54,7 @@ import collections
 import contextlib
 import itertools
 import math
+import os
 import posixpath
 import re
 import subprocess
@@ -105,11 +106,24 @@ class Checkout:
     modules: Mapping[str, str]
 
 
+# Git-dir steering a hook exports for the caller's repo: leaked in, it overrides -C discovery.
+# The same set impact.cleaned_env drops; spelled here because this tool must run copied alone
+# (the work template installs it singly), so it imports no sibling.
+_GIT_STEERING = frozenset({
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_DIR", "GIT_INDEX_FILE",
+    "GIT_NAMESPACE", "GIT_OBJECT_DIRECTORY", "GIT_WORK_TREE",
+})
+
+
+def _env() -> dict[str, str]:
+    return {name: value for name, value in os.environ.items() if name not in _GIT_STEERING}
+
+
 def git(root: Path, *args: str) -> str | None:
     """A git command's output in `root`; None when it fails, as `show HEAD:path` does for a new file."""
     try:
         done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, encoding="utf-8", errors="replace",
-                              timeout=GIT_TIMEOUT, check=False)
+                              timeout=GIT_TIMEOUT, check=False, env=_env())
     except subprocess.TimeoutExpired:
         return None
     return done.stdout if done.returncode == 0 else None
@@ -129,7 +143,7 @@ def blobs(root: Path, names: list[str], timeout: float = GIT_TIMEOUT) -> dict[st
     for all of them: a commit of 200 files paid 400 process starts. A call that fails ends the run."""
     try:
         done = subprocess.run(["git", "-C", str(root), "cat-file", "--batch"], input="".join(f"{name}\n" for name in names).encode(),
-                              capture_output=True, timeout=timeout, check=False)
+                              capture_output=True, timeout=timeout, check=False, env=_env())
     except subprocess.TimeoutExpired:
         raise SystemExit(f"coupling: git cat-file --batch timed out in {root}") from None
     if done.returncode != 0:
@@ -765,7 +779,8 @@ def run_against(root: Path, ref: str, budget: Path | None, budget_path: Path | N
 
 def main(argv: list[str]) -> int:
     global GIT_TIMEOUT
-    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=30, check=False)
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=30,
+                         check=False, env=_env())
     if top.returncode != 0:
         print("coupling: not inside a git checkout", file=sys.stderr)
         return 2
