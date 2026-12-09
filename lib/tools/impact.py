@@ -396,6 +396,30 @@ def _blob_text(root: Path, sha: str) -> str | None:
     return shown.stdout.decode("utf-8", "replace") if shown.returncode == 0 else None
 
 
+def _blob_text_cached(root: Path, sha: str, cache: dict[str, str | None] | None) -> str | None:
+    """`_blob_text` remembered by blob id: one hub blob is fetched once per Store, not once per reader."""
+    if cache is None:
+        return _blob_text(root, sha)
+    if sha not in cache:
+        cache[sha] = _blob_text(root, sha)
+    return cache[sha]
+
+
+def _blob_diff(root: Path, old_sha: str, new_sha: str,
+               cache: dict[tuple[str, str], str | None] | None) -> str | None:
+    """The zero-context diff of two blobs, or None when git cannot diff them; remembered by blob pair."""
+    key = (old_sha, new_sha)
+    if cache is not None and key in cache:
+        return cache[key]
+    diff = subprocess.run(["git", "-C", str(root), "diff", "--unified=0", "--no-color", "--no-ext-diff",
+                           "--no-textconv", old_sha, new_sha], capture_output=True, text=True,
+                          check=False, env=cleaned_env())
+    text = diff.stdout if diff.returncode == 0 else None
+    if cache is not None:
+        cache[key] = text
+    return text
+
+
 def _compiles(path: str, text: str) -> bool:
     """Whether the new file still compiles; only Python has a verdict in v0."""
     try:
@@ -406,13 +430,16 @@ def _compiles(path: str, text: str) -> bool:
 
 
 def _line_unchanged(root: Path, path: str, was: str, now: str,
-                    executed: Iterable[Sequence[int]] | None) -> bool:
+                    executed: Iterable[Sequence[int]] | None, *,
+                    blob_cache: dict[str, str | None] | None = None,
+                    diff_cache: dict[tuple[str, str], str | None] | None = None) -> bool:
     """Whether a moved file's change reaches no executed line, so the unit cannot see it.
 
     Coverage is a lower bound and an insertion may reach any executed line, so only an empty
     `affected_lines` proves the change safe. A missing line set, a blob git no longer holds, a mode
     change, a diff that does not parse and a new file that does not compile all keep the whole-file
     rule: skipping a unit a change could break is the one mistake that cannot be taken back.
+    `blob_cache` and `diff_cache` (a Store's, when it calls) fetch each blob and diff once.
     """
     if executed is None or _file_suffix(path) not in LINE_SUFFIXES:
         return False
@@ -420,16 +447,14 @@ def _line_unchanged(root: Path, path: str, was: str, now: str,
     new_mode, _, new_sha = now.partition(":")
     if old_mode != new_mode:
         return False  # a chmod reruns readers as a rewrite does
-    old, new = _blob_text(root, old_sha), _blob_text(root, new_sha)
+    old, new = _blob_text_cached(root, old_sha, blob_cache), _blob_text_cached(root, new_sha, blob_cache)
     if old is None or new is None:
         return False
-    diff = subprocess.run(["git", "-C", str(root), "diff", "--unified=0", "--no-color", "--no-ext-diff",
-                           "--no-textconv", old_sha, new_sha], capture_output=True, text=True,
-                          check=False, env=cleaned_env())
-    if diff.returncode != 0:
+    diff = _blob_diff(root, old_sha, new_sha, diff_cache)
+    if diff is None:
         return False
     parses = _compiles(path, new) if _file_suffix(path) == ".py" else True
-    return affected_lines(diff.stdout, executed, parses) == []
+    return affected_lines(diff, executed, parses) == []
 
 
 class Store:
@@ -454,6 +479,11 @@ class Store:
         self.gone: dict[tuple[str, str], list[str]] = {}
         self.snapshots: dict[str, list[str]] = {}
         self.listing_indexes: dict[str, dict[str, tuple[set[str], list[str], dict[str, list[str]]]]] = {}
+        # Line verdicts and the fetches beneath them, for this Store's lifetime (one stale_units call):
+        # a hub file with a hundred readers is fetched and diffed once, however many units judge it.
+        self.line_unchanged_cache: dict[tuple[Any, ...], bool] = {}
+        self.blob_text_cache: dict[str, str | None] = {}
+        self.blob_diff_cache: dict[tuple[str, str], str | None] = {}
         self.inputs: dict[str, list[str]] = config.get("inputs", {})
         # Files every unit reads just to start: a change is a rebuild, and the stamp unit is the one that reruns.
         stamp = config.get("stamp", {})
@@ -526,6 +556,25 @@ class Store:
             had = self.snapshot(record) or []
             self.gone[key] = sorted(path for path in had if path and path not in now)
         return self.gone[key]
+
+    def line_unchanged(self, path: str, was: str, now: str,
+                       executed: Iterable[Sequence[int]] | None) -> bool:
+        """`_line_unchanged` remembered on this Store, keyed by path, both ids and the executed ranges.
+
+        Different executed ranges against the same blobs are a different question: the verdict is
+        answered afresh from the cached blob texts and diff, never served from another unit's verdict.
+        """
+        if not hasattr(self, "line_unchanged_cache"):  # a Store built without __init__, as some tests do
+            self.line_unchanged_cache = {}
+            self.blob_text_cache = {}
+            self.blob_diff_cache = {}
+        ranges = None if executed is None else [list(span) for span in executed]
+        key: tuple[Any, ...] = (path, was, now, None if ranges is None else tuple(tuple(span) for span in ranges))
+        if key not in self.line_unchanged_cache:
+            self.line_unchanged_cache[key] = _line_unchanged(
+                self.root, path, was, now, ranges,
+                blob_cache=self.blob_text_cache, diff_cache=self.blob_diff_cache)
+        return self.line_unchanged_cache[key]
 
 
 def holders(path: str) -> Iterator[str]:
@@ -742,6 +791,13 @@ def _listing_data(store: Store, record: dict, before: list[str], now: dict[str, 
                         _cached_index(store, now[NAMES], current_files))
 
 
+def _line_holds(store: Store, path: str, was: str, now: str,
+                executed: Iterable[Sequence[int]] | None) -> bool:
+    """A Store's remembered verdict; a store-shaped stand-in without one fetches for itself."""
+    check = getattr(store, "line_unchanged", None)
+    return check(path, was, now, executed) if check is not None else _line_unchanged(store.root, path, was, now, executed)
+
+
 def changed(record: dict, now: dict[str, str], store: Store,
             lines: Mapping[str, list[list[int]] | None] | None = None) -> list[str]:
     """The inputs that changed since this record passed, and — as the clearer reason — the files that went
@@ -753,7 +809,8 @@ def changed(record: dict, now: dict[str, str], store: Store,
     so a record from before snapshots existed can never be read as independent of a listing.
 
     `lines` is the per-file executed-line union a moved code file is judged against; None keeps every
-    moved input whole-file, which is still the rule for every caller but `stale` and `held`.
+    moved input whole-file. Every staleness caller passes the union (`stale`, `held`, and the
+    `radius --base` baseline in `changed_units`), so they all judge a moved file the same way.
     """
     moved = {path for path, was in record["inputs"].items() if now.get(path) != was}
     listings = {path for path in moved if path.endswith("/") or path == NAMES}
@@ -764,7 +821,7 @@ def changed(record: dict, now: dict[str, str], store: Store,
     if lines is not None:
         moved = {path for path in moved
                  if path not in now or path.endswith("/") or path == NAMES
-                 or not _line_unchanged(store.root, path, record["inputs"][path], now[path], lines.get(path))}
+                 or not _line_holds(store, path, record["inputs"][path], now[path], lines.get(path))}
     why = [f"{path} (removed)" if path not in now else path for path in moved]
     if any(path.endswith("/") for path in moved):
         why += [f"{path} (removed)" for path in store.removed(record, now)
@@ -1843,7 +1900,11 @@ def changed_units(revisions: tuple[tuple[Store, dict[str, str]], tuple[Store, di
         if name not in previous or before_store.path(name, previous[name]) != store.path(name, command):
             affected[name] = "new or changed unit configuration"
             continue
-        baseline = [record for record in store.records(name, command) if not changed(record, before, store)]
+        # The baseline holds at `before` exactly as held() judges it there, line union included:
+        # a record holding only by that rule must not read as missing baseline evidence.
+        records = store.records(name, command)
+        lines = _line_union(records)
+        baseline = [record for record in records if not changed(record, before, store, lines)]
         why = stale(baseline, now, store)
         if why:
             affected[name] = ", ".join(why)
