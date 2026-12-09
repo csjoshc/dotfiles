@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 from fnmatch import fnmatchcase
+from pathlib import Path
 
 from js_complexity import JS_EXTENSIONS
 from js_complexity import analyze as _js_analyze
@@ -83,12 +84,12 @@ def fingerprints(path: str, text: str) -> dict[tuple[str, int], str]:
     return asts(text)
 
 
-def touched_scores() -> dict[tuple[tuple[str, int], str], list[int]]:
-    """Lendable HEAD scores of functions that left a supported file the commit touches.
+def touched_scores(base: str = "HEAD") -> dict[tuple[tuple[str, int], str], list[int]]:
+    """Lendable scores of functions that left a supported file the commit touches.
 
     Pre-commit names only the staged paths that still exist, so the deleted ones are listed here.
-    Without rename detection a rename is its source deleted, which is the path HEAD has.
-    A HEAD function lends its score only when it left its file: the staged version of that path
+    Without rename detection a rename is its source deleted, which is the path `base` has.
+    A function at `base` lends its score only when it left its file: the staged version of that path
     holds neither a complex function under that key nor the same fingerprint, and a deleted file has no
     staged version, so each of its functions has left.
     The dict answered holds a list of scores for each function key and fingerprint, so two files that
@@ -96,6 +97,8 @@ def touched_scores() -> dict[tuple[tuple[str, int], str], list[int]]:
     copy of those lists.
     """
     command = ["git", "diff", "--cached", "--name-only", "--no-renames", "--diff-filter=DM", "-z"]
+    if base != "HEAD":
+        command.append(base)  # a bare diff already means HEAD, and works in a repo with no commit yet
     run = subprocess.run(command, capture_output=True, text=True, check=False)
     if run.returncode != 0:
         raise RuntimeError(f"cannot list staged changes: {run.stderr.strip()}")
@@ -103,9 +106,9 @@ def touched_scores() -> dict[tuple[tuple[str, int], str], list[int]]:
     for path in run.stdout.split("\0"):
         if not _supported(path):
             continue
-        previous = source(f"HEAD:{path}")
+        previous = source(f"{base}:{path}")
         if previous is None:
-            raise RuntimeError(f"cannot read HEAD file: {path}")
+            raise RuntimeError(f"cannot read {base} file: {path}")
         print_of = fingerprints(path, previous)
         staged = source(f":{path}")
         held = fingerprints(path, staged) if staged is not None else {}
@@ -137,13 +140,18 @@ def main(argv: list[str]) -> int:
                         help="a path --max-lines holds; `*` crosses `/`; repeatable")
     parser.add_argument("paths", nargs="*", help="the staged files, as pre-commit names them")
     args = parser.parse_args(argv)
+    # A merge of main in carries main's own complexity; judge it against main's side, not the branch.
+    # Imported here, so a test that imports this module to check a score reaches no git helper.
+    import merge_base
+
+    base = merge_base.staged_main_parent(Path.cwd()) or "HEAD"
     failed = False
     pool: dict[tuple[tuple[str, int], str], list[int]] | None = None
     for path in dict.fromkeys(args.paths):
         staged = source(f":{path}")
         if staged is None:
             raise RuntimeError(f"cannot read staged file: {path}")
-        previous = source(f"HEAD:{path}")
+        previous = source(f"{base}:{path}")
         failed |= too_long(path, staged, previous, args.max_lines, args.lines_path)
         if not _supported(path):
             continue
@@ -152,10 +160,10 @@ def main(argv: list[str]) -> int:
         for (name, ordinal), score in scores(path, staged).items():
             old = before.get((name, ordinal))
             if old is None:
-                # No score here at HEAD: take what a function that left its file lends, once.
+                # No score here at the base: take what a function that left its file lends, once.
                 # The pop spends it, so a second staged copy in this run is held to 10.
                 if pool is None:
-                    pool = touched_scores()
+                    pool = touched_scores(base)
                 if staged_prints is None:
                     staged_prints = fingerprints(path, staged)
                 lent = pool.get(((name, ordinal), staged_prints[name, ordinal]))

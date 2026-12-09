@@ -152,16 +152,25 @@ def main(argv: list[str]) -> int:
                         help="the revision to compare with (default: origin/main)")
     args = parser.parse_args(argv)
     root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel").stdout.strip())
+    # Imported here, so a test that imports this module to check a budget reaches no git helper.
+    import merge_base
+
     if git(root, "rev-parse", "--verify", args.base).returncode:
         print(f"contention: no {args.base} commit to compare with; nothing to ratchet", file=sys.stderr)
         return 0
+    # A merge of main in carries main's own budget; judge it against the main it merged, not a
+    # newer origin/main whose entries the merge cannot have. An explicit --base is left alone.
+    base_ref = args.base
+    if args.base == merge_base.MAIN:
+        merged = merge_base.staged_main_parent(root) if args.staged else merge_base.main_parent(root)
+        base_ref = merged or args.base
     target = ":" if args.staged else "HEAD"
     try:
-        base_texts, now_texts = texts(root, args.base), texts(root, target)
+        base_texts, now_texts = texts(root, base_ref), texts(root, target)
         base, now = entries(base_texts), entries(now_texts)
         files = set((git(root, "ls-files") if args.staged else
                      git(root, "ls-tree", "-r", "--name-only", "HEAD")).stdout.splitlines())
-        found = problems(base, now, files, base_texts, now_texts, args.base)
+        found = problems(base, now, files, base_texts, now_texts, base_ref)
     except ValueError as error:
         print(f"contention: {error}", file=sys.stderr)
         return 1
