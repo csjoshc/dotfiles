@@ -235,6 +235,91 @@ def test_status_reports_load_against_cpu_count(tmp_path):
     assert re.match(r"load [0-9.]+ on \d+ cpus", out), out
 
 
+def cpu_count():
+    out = subprocess.run(["getconf", "_NPROCESSORS_ONLN"], capture_output=True, text=True, timeout=10).stdout.strip()
+    return int(out) if out.isdigit() else os.cpu_count() or 1
+
+
+def rigged_start(tmp_path, load, *, override=False, name="strict"):
+    """A start under a rigged 1-minute load (LONG_RUNNING_LOADAVG), holding the strict token."""
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("LONG_RUNNING_STRICT_LOAD_OK", "LONG_RUNNING_LOADAVG", "DT_FULL_SUITE_OK")}
+    env.update({"LONG_RUNNING_LOADAVG": str(load), "DT_FULL_SUITE_OK": "1",
+                "XDG_STATE_HOME": str(tmp_path / "state")})
+    if override:
+        env["LONG_RUNNING_STRICT_LOAD_OK"] = "1"
+    return longrun("start", name, "--dir", str(tmp_path / "logs"), "--", "true", env=env, cwd=tmp_path)
+
+
+def started_log(result):
+    m = re.search(r"log=(\S+)", result.stdout)
+    assert m, result.stdout
+    return m.group(1)
+
+
+def test_strict_load_gate_refuses_over_threshold(tmp_path):
+    r = rigged_start(tmp_path, 2 * cpu_count() + 1)
+
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert "load" in r.stderr and "LONG_RUNNING_STRICT_LOAD_OK" in r.stderr, r.stderr
+    assert not list((tmp_path / "logs").glob("strict-*.log")), "a refused start created a job log"
+
+
+def test_strict_load_gate_override_allows(tmp_path):
+    refused = rigged_start(tmp_path, 2 * cpu_count() + 1)
+    assert refused.returncode == 2, refused.stdout + refused.stderr
+    r = rigged_start(tmp_path, 2 * cpu_count() + 1, override=True)
+
+    assert r.returncode == 0, r.stderr
+    assert "started strict" in r.stdout, r.stdout
+    log = started_log(r)
+    assert longrun("wait", log, "--max", "10").returncode == 0
+
+
+def test_strict_load_gate_allows_under_threshold(tmp_path):
+    # red-first: exempt allow direction passes at base by construction; the refusal half is
+    # pinned by test_strict_load_gate_refuses_over_threshold.
+    # Rigged at exactly 2x CPUs: the gate refuses only load that exceeds the threshold.
+    r = rigged_start(tmp_path, f"{2 * cpu_count()}.0")
+
+    assert r.returncode == 0, r.stderr
+    assert "started strict" in r.stdout, r.stdout
+    log = started_log(r)
+    assert longrun("wait", log, "--max", "10").returncode == 0
+
+
+def test_strict_load_gate_leaves_other_starts_alone(tmp_path):
+    # red-first: exempt preservation passes at base by construction; this pins the gate's
+    # scope (strict starts only) so widening it to every start fails here on purpose.
+    r = rigged_start(tmp_path, 4 * cpu_count(), name="quick")
+
+    assert r.returncode == 0, r.stderr
+    assert "started quick" in r.stdout, r.stdout
+    log = started_log(r)
+    assert longrun("wait", log, "--max", "10").returncode == 0
+
+
+def test_strict_load_gate_refuses_while_catch_up_runs(jobs, tmp_path):
+    # A catch-up is an `impact` job still running in this log dir; load is rigged low,
+    # so only the catch-up can refuse the strict start.
+    logs = tmp_path / "logs"
+    release = tmp_path / "release"
+    catch_up, _ = jobs("impact", HOLD, logs, RELEASE=str(release))
+    assert wait_until(lambda: ran(catch_up))
+
+    refused = rigged_start(tmp_path, "0")
+    assert refused.returncode == 2, refused.stdout + refused.stderr
+    assert "catch-up" in refused.stderr and catch_up in refused.stderr, refused.stderr
+
+    allowed = rigged_start(tmp_path, "0", override=True)
+    assert allowed.returncode == 0, allowed.stderr
+    log = started_log(allowed)
+    assert longrun("wait", log, "--max", "10").returncode == 0
+
+    release.touch()
+    assert longrun("wait", catch_up, "--max", "10").returncode == 0
+
+
 def test_eta_appears_after_one_recorded_run(jobs, tmp_path):
     logs = tmp_path / "logs"
     first, out = jobs("quick", ["true"], logs)
