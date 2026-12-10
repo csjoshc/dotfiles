@@ -399,7 +399,7 @@ def test_stale_units_agrees_with_stale_held_and_run_selection_on_an_unexecuted_o
     assert impact.stale(records, now, store) == ["hub.py"]
     assert impact.held(records, now, store) is None
     assert impact.stale_units(repo, "HEAD") == {unit: ["hub.py"]}
-    assert impact.main(["stale"]) == 0 and capsys.readouterr().out == "checks/u1.py: hub.py\n"
+    assert impact.main(["stale"]) == 0 and capsys.readouterr().out == "stale by input:\n  hub.py: 1 unit\n"
 
 
 def test_a_radius_baseline_that_holds_by_the_line_rule_is_not_missing_evidence(repo):
