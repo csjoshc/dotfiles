@@ -8,6 +8,7 @@
   "bootstrap-wsl.sh",
   "components.json",
   "conftest.py",
+  "hub-budget.toml",
   "lua54.yml",
   "pyproject.toml",
   "selene.toml",
