@@ -210,7 +210,7 @@ def test_max_processes_caps_the_worker_pool(repo, monkeypatch, capsys):
     assert impact.main(["run", "--all"]) == 0
     assert seen == [3]
 
-def test_a_split_batch_records_each_file_with_only_its_own_reads(repo, capsys):
+def test_a_split_batch_records_exclude_sibling_and_other_chunk_files(repo, capsys):
     # red-first: exempt - pins existing record exactness across a split; scheduling already chunks by `most`.
     for i in range(4):
         (repo / f"src/lib{i}.sh").write_text(f"lib{i}() {{ echo {i}; }}\n")
@@ -227,6 +227,8 @@ def test_a_split_batch_records_each_file_with_only_its_own_reads(repo, capsys):
         assert f"checks/part{i}.check" in inputs and f"src/lib{i}.sh" in inputs
         assert all(f"checks/part{j}.check" not in inputs for j in range(4) if j != i)
         assert all(f"src/lib{j}.sh" not in inputs for j in range(4) if j // 2 != i // 2)
+        # Same-chunk sibling libs stay credited by design; pinned so changing that is deliberate.
+        assert f"src/lib{i + 1 if i % 2 == 0 else i - 1}.sh" in inputs
 
 def grouped_stale_repo(repo, capsys):
     """Three units reading src/greet.sh pass, the input changes, and a fourth unit appears with no record."""
