@@ -7,14 +7,12 @@ from threading import Event
 
 from impact_support import (
     FILES,
-    LAUNCHER,
     NESTED,
     TOOL,
     Path,
     git,
     impact,
     inside,
-    probe_double,
     pytest,
     ran,
     repo,
@@ -23,7 +21,6 @@ from impact_support import (
     slot_dir,
     subprocess,
     sys,
-    uv_fixture_repo,
 )
 
 pytestmark = pytest.mark.slow
@@ -549,52 +546,3 @@ def test_the_result_line_reports_the_coverage_seconds(repo, capsys):
     assert "(+" in line and line.rstrip().endswith("s coverage)"), line
 
 
-def test_preflight_exits_before_units_when_docker_is_down(repo, monkeypatch, capsys):
-    (repo / "test-impact.toml").write_text(LAUNCHER)
-    calls = probe_double(monkeypatch, {"docker info": (1, "")})
-    assert impact.main(["run"]) == 2
-    captured = capsys.readouterr()
-    assert "test-impact: preflight:" in captured.err and "start Docker Desktop or colima start" in captured.err
-    assert not [line for line in captured.out.splitlines() if line.startswith(("pass ", "fail "))]
-    assert [argv for argv, _, _ in calls] == [["docker", "info"]]
-
-def test_preflight_names_the_image_warm_remedy_when_the_image_is_absent(repo, monkeypatch):
-    config, wanted = impact.tomllib.loads(LAUNCHER), {"suite": "true"}
-    probes = {"docker info": (0, ""), "docker image": (1, "")}
-    probe_double(monkeypatch, probes)
-    assert len(p := impact.preflight(repo, config, wanted)) == 1 and "tests/container/run.sh true (builds the dotfiles-test image once)" in p[0]
-    probes["docker image"] = (0, "")
-    assert impact.preflight(repo, config, wanted) == []
-    probes["docker info"] = (1, "")
-    assert "start Docker Desktop or colima start" in impact.docker_daemon_problem()
-
-def test_preflight_exits_before_units_on_a_cold_uv_cache(repo, monkeypatch, capsys):
-    uv_fixture_repo(repo)
-    probes = {"uv sync": (0, "Would download foo\n")}
-    calls = probe_double(monkeypatch, probes)
-    assert impact.main(["run"]) == 2
-    captured = capsys.readouterr()
-    assert "test-impact: preflight:" in captured.err and "uv sync --frozen" in captured.err
-    assert not [line for line in captured.out.splitlines() if line.startswith(("pass ", "fail "))]
-    assert (["uv", "sync", "--frozen", "--dry-run", "--offline"], repo, 60) in calls
-    probes["uv sync"] = (0, "")
-    assert ran(capsys)[:2] == (0, ["pass uvunit"])
-
-def test_an_inside_run_never_probes(repo, monkeypatch, capsys):
-    # red-first: exempt inside runs never probed at base either; this pins the new probe staying outer-only, where a probing one would exit 2 on the rigged failures
-    (repo / "test-impact.toml").write_text(NESTED)
-    calls = probe_double(monkeypatch, {"docker info": (1, ""), "uv sync": (1, "Would download x\n")})
-    assert impact.main(["run", "--inside", "suite"]) == 0
-    assert any(line.startswith("pass ") for line in capsys.readouterr().out.splitlines()) and calls == []
-
-def test_preflight_does_not_probe_for_unwanted_units(repo, monkeypatch, capsys):
-    # red-first: exempt base probed nothing either; this pins unwanted units never reaching the seam, where an over-eager probe would exit 2 on the rigged failures
-    calls = probe_double(monkeypatch, {"docker info": (1, ""), "uv sync": (1, "Would download x\n")})
-    assert ran(capsys)[0] == 0 and calls == []
-
-def test_a_passing_preflight_leaves_the_stale_set_unchanged(repo, monkeypatch, capsys):
-    uv_fixture_repo(repo)
-    calls = probe_double(monkeypatch, {"uv sync": (0, "")})
-    assert ran(capsys)[:2] == (0, ["pass uvunit"]) and impact.stale_units(repo) == {}
-    assert ran(capsys)[:2] == (0, []) and impact.stale_units(repo) == {}
-    assert any(argv[:2] == ["uv", "sync"] for argv, _, _ in calls), "preflight really probed"

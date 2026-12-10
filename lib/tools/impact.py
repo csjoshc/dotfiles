@@ -1838,20 +1838,25 @@ def docker_daemon_problem() -> str | None:
     return _docker_daemon_problem(Path.cwd())
 
 
-def preflight(root: Path, config: dict, wanted: Mapping[str, str] | Iterable[str]) -> list[str]:
+def preflight(root: Path, config: dict, wanted: Mapping[str, str],
+              tree_files: Iterable[str] | None = None) -> list[str]:
     """Read-only precondition problems for a run about to execute `wanted`, each naming its remedy.
 
-    Docker is probed only when a wanted unit is a container launcher (the `Store.launchers`
-    derivation: a config entry carrying `inside`), and the configured image only once the daemon
-    answers. The uv cache is probed only when uv, pyproject.toml and uv.lock are all there and a
-    wanted command runs uv, by a `--dry-run --offline` sync whose `Would download` line (or a
-    non-zero exit) says the locked environment is not cached. Nothing here syncs, starts a
-    service, writes state or probes DNS, and there is no switch to skip it.
+    `wanted` is a name->command mapping: names drive the docker leg, commands the uv leg, and no
+    other form can drive both. Docker is probed only when a wanted unit is a container launcher
+    (the `Store.launchers` derivation: a config entry carrying `inside`), and the configured image
+    only once the daemon answers. The uv cache is probed only when uv, pyproject.toml and uv.lock
+    are all there and a wanted command runs uv, by a `--dry-run --offline` sync whose `Would
+    download` line (or a non-zero exit) says the locked environment is not cached. Nothing here
+    syncs, starts a service, writes state or probes DNS, and there is no switch to skip it.
+
+    `tree_files`, when given (the pushed tree's names from `preflight_for_tree`), gates the uv leg
+    on that tree's pyproject.toml/uv.lock presence; the dry-run itself still executes in `root`,
+    whose cache is machine-level, so a pushed lockfile *content* change is not what is probed.
+    This leg only ever surfaces a remedy - no verdict depends on it.
     """
-    if isinstance(wanted, Mapping):
-        names, commands = set(wanted), [str(command) for command in wanted.values()]
-    else:
-        names, commands = set(wanted), [str(command) for command in wanted]
+    names, commands = set(wanted), [str(command) for command in wanted.values()]
+    present = set(tree_files) if tree_files is not None else None
     problems: list[str] = []
     launchers = {entry["inside"] for entry in config.get("unit", []) if entry.get("inside")}
     if names & launchers:
@@ -1868,7 +1873,9 @@ def preflight(root: Path, config: dict, wanted: Mapping[str, str] | Iterable[str
                     remedy = (warm if isinstance(warm, str) and warm.strip()
                               else f"build the {image} image once before running")
                     problems.append(f"docker image {image} is absent; warm it with: {remedy}")
-    if (shutil.which("uv") and (root / "pyproject.toml").is_file() and (root / "uv.lock").is_file()
+    lockfiles = present if present is not None else {
+        name for name in ("pyproject.toml", "uv.lock") if (root / name).is_file()}
+    if (shutil.which("uv") and {"pyproject.toml", "uv.lock"} <= lockfiles
             and any(re.search(r"\buv\s+(?:run|sync)\b", command) for command in commands)):
         done = _run_probe(["uv", "sync", "--frozen", "--dry-run", "--offline"], root, timeout=60)
         if done.returncode != 0 or "Would download" in (done.stdout or "") + (done.stderr or ""):
@@ -1883,7 +1890,8 @@ def preflight_for_tree(root: Path, tree: str) -> list[str]:
     if text is None:
         return []
     config = tomllib.loads(text)
-    return preflight(root, config, units(config, sorted(blobs(root, tree))))
+    found = blobs(root, tree)
+    return preflight(root, config, units(config, sorted(found)), tree_files=set(found))
 
 
 def stale_units(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
