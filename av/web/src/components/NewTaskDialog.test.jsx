@@ -85,7 +85,13 @@ describe("NewTaskDialog", () => {
     actions.runAction.mockResolvedValue({ done: true });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    // The landed message is held state: press Done when one shows, or it leaks into the next test.
+    const done = screen.queryByRole("button", { name: "Done" });
+    if (done) {
+      fireEvent.click(done);
+      await flush();
+    }
     cleanup();
     document.body.replaceChildren();
     vi.restoreAllMocks();
