@@ -7,7 +7,7 @@ description: "Runs the architecture and test controls that govern a change: rout
 
 The repo states its architecture and test rules in prose spread across `standards/`, `tdd/`, `shared/` and the hook scripts.
 Nothing invokes them at the moment they matter, so each change either re-derives them or skips them.
-This skill is that invocation: three modes, each ending on a checkable artifact.
+This skill is that invocation: three modes, each ending on a checkable artifact, plus a method for reshaping the machinery itself (below).
 
 It does not restate a rule.
 The home files stay authoritative, as `STANDARDS.md` requires.
@@ -120,18 +120,13 @@ Tests cross the same seam callers use, against the shipped configuration, never 
 
 For machinery reshaped under this section, generated compendia are outputs only and never committed inputs.
 Checks recompute them from sources; a committed copy would become a stale snapshot that checks then trust.
-The sole exception is the bundled packet, committed as verified output under a planned commit-time freshness check and never hand-edited.
-A generated file may be committed only under that exception, regenerated in the same slice that changes its sources.
-Every other generated file in such a reshape stays uncommitted, or is deleted before the slice lands.
-
-Bundler delivery is planned for the chapter slice: chapter sources are authored separately, split by facet, and a bundler emits them into the single-file packet consumers copy alone.
-Reviewers read the chapter diffs; the packet diff is generated noise.
-Until that slice lands here, bundler delivery and its freshness check are planned, not enforced.
+A generated file may be committed only under a commit-time freshness check, and regenerated in the same slice that changes its sources.
+That check does not exist yet, so until it lands no generated file is committed; one already committed is deleted before the slice lands.
 
 Contention decides where declarations live.
 A declaration belongs beside what it declares, so concurrent edits land in different files.
 A central table that every folder edits, and a god file that every change touches, are the shapes to split first.
-Per-folder declarations are the planned remedy, owned by the folder they describe.
+Per-folder declarations are the planned remedy for the future coupling and pack use, owned by the folder they describe; today's `component.json` is the dt manifest.
 
 A reshape is verdict-preserving.
 Characterization goldens and replay proof come first, before the structure moves.
@@ -143,9 +138,9 @@ What a reshape slice owes, and where it lands:
 
 | Evidence | Lands in |
 |---|---|
-| characterization and replay, recorded before the move | check |
-| differential delta, empty or slice-attributable only | check |
-| `coupling.py --against`, `test-impact stale`, budget and `pre-commit` rows with real output | check |
+| characterization and replay, recorded before the move | local run, no gate command yet: recorded in the PR |
+| differential delta, empty or slice-attributable only | local run, no gate command yet: recorded in the PR |
+| `coupling.py --against`, `test-impact stale`, budget, `pre-commit` and `tests/scope.py` rows with real output | check |
 | CCD and NCCD before and after, with the folder count and the reader count | report |
 | any changed verdict, named as a bugfix with its own test | report |
 
@@ -156,11 +151,11 @@ Current levels for the undelivered parts (`hook`, `measure` and `judgment` are C
 | seam, facet and placement choices in a reshape | judgment |
 | the outputs only rule for generated compendia | judgment |
 | characterization, replay and differential proof in a reshape | judgment |
-| the pure-core chapter form (reader/graph/judged pure, IO in the adapter) | planned |
-| bundler delivery and the packet freshness check | planned |
-| future coupling/pack use of per-folder cards (today's `component.json` is the dt manifest) and a generated wiring sheet | planned |
+| the pure-core form (reader/graph/judged pure, IO in the adapter) | planned |
+| a committed generated bundle and its freshness check | planned |
+| future coupling/pack use of per-folder declarations and a generated wiring table | planned |
 
-The schema and pack track is a future, planned slice.
+Any schema or pack work is a future, planned slice.
 It is never documented as built, and no row above claims it as enforced.
 
 ## Refusals
