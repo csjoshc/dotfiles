@@ -55,6 +55,7 @@ NOT_ANSWERING = """<!doctype html>
 <body>
 <p>The app at {origin} is not answering: {cause}.</p>
 <p>Reload this page once it runs again.</p>
+<script>parent.postMessage({{avDown: true}}, "*")</script>
 </body>
 </html>
 """
@@ -76,12 +77,13 @@ class _Down(Exception):
         self.cause = cause
 
 
-def _cause(error: BaseException) -> str:
+def _cause(error: BaseException, broke_off: bool = False) -> str:
     """Why an app did not answer, for the page a frame shows instead. Never the exception's own
-    text, which says only how this machine's sockets failed."""
+    text, which says only how this machine's sockets failed. `broke_off` says its headers had
+    already come, so it broke off while answering rather than before it."""
     if isinstance(error, TimeoutError):
         return f"it took the connection but sent no answer within {ANSWER_TIMEOUT:g} seconds"
-    return "it hung up before answering"
+    return "it broke off while answering" if broke_off else "it hung up before answering"
 
 
 def serve(
@@ -248,11 +250,9 @@ def _pass_on(
     length = answer.length  # None when the app sends chunks, or closes where the body ends
     blocks: Iterator[bytes]
     if proxy.injects(handler.headers.items(), answer.status, sent, length):
-        held, injected = _bridge_prefix(answer)
-        # A declared length grows by the tag. With none declared, no length is said from here: the
-        # body ends where this connection closes, as one request to a connection allows.
-        if injected and length is not None:
-            length += len(content.BRIDGE_TAG)
+        # The feeder re-frames the length itself: declared plus the tag, or the bytes actually held
+        # when the app closed early. With none declared, no length is said from here.
+        held, _injected, length = _bridge_prefix(answer, length, sock)
         blocks = itertools.chain([held], _blocks(answer))
     else:
         blocks = _blocks(answer)
@@ -261,32 +261,56 @@ def _pass_on(
         handler.wfile.write(block)
 
 
-def _bridge_prefix(answer: http.client.HTTPResponse) -> tuple[bytes, bool]:
+def _bridge_prefix(
+    answer: http.client.HTTPResponse, declared: int | None, sock: socket.socket | None
+) -> tuple[bytes, bool, int | None]:
     """The start of an answer's body, read until the bridge tag's place is decided or the head bound
     is passed, with the tag in it when one goes in, and whether it did. Reads stop one byte past the
     bound, so deciding that takes no more than that. At the bound, a closed doctype or html tag is
-    still a safe place; with none, the bytes go out as they came, with no tag before an unseen doctype."""
+    still a safe place; with none, the bytes go out as they came, with no tag before an unseen doctype.
+    `declared` is the length the app said, re-framed to the bytes actually held when the app closes
+    its body early under it. The socket keeps the answer timeout while the prefix is read, so an app
+    that stalls before deciding gets the not-answering page instead of a frame that never loads."""
     held = b""
     safe = 0
-    while True:
-        try:
-            piece = answer.read1(min(BLOCK, kinds.HEAD_CAP + 1 - len(held)))
-        except (OSError, http.client.HTTPException) as e:
-            raise _Down(_cause(e)) from e
-        if not piece:
-            if not held:
-                return held, False
-            at, _ = content.scan_head(held, True)
-            assert at is not None  # a final scan always decides
-            return held[:at] + content.BRIDGE_TAG + held[at:], True
-        held += piece
-        at, safe = content.scan_head(held, False)
-        if at is not None:
-            return held[:at] + content.BRIDGE_TAG + held[at:], True
-        if len(held) > kinds.HEAD_CAP:
-            if safe > 0:
-                return held[:safe] + content.BRIDGE_TAG + held[safe:], True
-            return held, False
+    # The timeout is best-effort on both ends: a Connection: close answer hands http.client's socket
+    # to the response and closes it once read, so setting (or clearing) one time can find it gone.
+    if sock is not None:
+        with contextlib.suppress(OSError):
+            sock.settimeout(ANSWER_TIMEOUT)
+    try:
+        while True:
+            try:
+                piece = answer.read1(min(BLOCK, kinds.HEAD_CAP + 1 - len(held)))
+            except (OSError, http.client.HTTPException) as e:
+                raise _Down(_cause(e, broke_off=True)) from e
+            if not piece:
+                if not held:
+                    return held, False, declared
+                # The app closed its body here: frame what was actually held, not what it declared.
+                actual = len(held) if declared is None or declared > len(held) else declared
+                at, _ = content.scan_head(held, True)
+                assert at is not None  # a final scan always decides
+                return held[:at] + content.BRIDGE_TAG + held[at:], True, actual + len(content.BRIDGE_TAG)
+            held += piece
+            at, safe = content.scan_head(held, False)
+            if at is not None and (declared is None or declared > kinds.HEAD_CAP):
+                # Streaming on from here: a declared length grows by the tag, and an app that
+                # closes early under it truncates like any pass-through. Within the bound the
+                # feeder instead reads to the end below, so its framing counts what actually came.
+                tagged = held[:at] + content.BRIDGE_TAG + held[at:]
+                grown = declared + len(content.BRIDGE_TAG) if declared is not None else None
+                return tagged, True, grown
+            if len(held) > kinds.HEAD_CAP:
+                if safe > 0:
+                    tagged = held[:safe] + content.BRIDGE_TAG + held[safe:]
+                    grown = declared + len(content.BRIDGE_TAG) if declared is not None else None
+                    return tagged, True, grown
+                return held, False, declared
+    finally:
+        if sock is not None:
+            with contextlib.suppress(OSError):
+                sock.settimeout(None)
 
 
 def _begin(handler: BaseHTTPRequestHandler, answer: http.client.HTTPResponse, headers: proxy.Headers) -> None:

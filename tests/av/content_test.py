@@ -133,6 +133,8 @@ SPLIT_EDGES = {
     "edge: capitals": b"<!DOCTYPE HTML><HTML><HEAD>" + b'<SCRIPT SRC="own.js"></SCRIPT></HEAD></HTML>',
     "edge: a script before the head": b"<html>" + OWN + b"<head><title>x</title></head></html>",
     "edge: a script in capitals before the head": b'<HTML><ScRiPt src="own.js"></ScRiPt><HEAD></HEAD></HTML>',
+    "edge: a scripts tag is no script": b"<html><scripts>" + OWN + b"</scripts><head></head></html>",
+    "edge: a script word inside a quoted attribute": b'<html data-x="<script>"><head>' + OWN + b"</head></html>",
     "edge: an html tag that never closes, small": b"<html " * 30,
     "edge: a quotation that never closes, small": b'<html data-x="' + b"x" * 80,
     "edge: nothing": b"",

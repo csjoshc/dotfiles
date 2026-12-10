@@ -1,6 +1,7 @@
 """The framed page in a real Chrome: its sandbox, the bridge's messages, and what a page may do to the
 shell. Every test names with `# browser reason:` the one assertion a component or route test cannot make."""
 
+import gzip
 import json
 import socket
 import urllib.parse
@@ -37,7 +38,6 @@ from playwright.sync_api import expect
 
 pytestmark = pytest.mark.e2e
 
-
 def test_a_selection_in_a_framed_page_is_filed_with_its_context(page, report_page):
     # browser reason: a real drag in a cross-origin frame reports the text shown and the space where two rows meet
     select_row(page, MARCH)
@@ -45,7 +45,6 @@ def test_a_selection_in_a_framed_page_is_filed_with_its_context(page, report_pag
     assert (filed.kind, filed.text) == ("comment", "say by how much")
     # The frame's text is the three rows, a space where two meet, and nothing of the shell around it.
     assert filed.args == {"selection": "March", "prefix": "Sales by month ", "suffix": " April"}
-
 
 def test_a_comment_made_on_another_file_of_the_pages_directory_names_that_file(show, page, tmp_path, inbox):
     # browser reason: a real link click moves the frame to another file, and the shell keeps filing in the opened one
@@ -70,7 +69,6 @@ def test_a_comment_made_on_another_file_of_the_pages_directory_names_that_file(s
     [message] = received()
     assert f'Request {filed.id}: a passage at "/figures.html"' in message.splitlines()
 
-
 def test_the_frame_is_sandboxed_without_top_navigation_and_sends_no_referrer(page, opened):
     # browser reason: the browser's own sandbox flags and referrer policy on the iframe
     opened(*shows(0, 'state.textContent = document.referrer || "no referrer"'))
@@ -90,7 +88,6 @@ def test_the_frame_is_sandboxed_without_top_navigation_and_sends_no_referrer(pag
     assert page.evaluate(frames) == [[allowed, "no-referrer"]]
     # What the policy is for: the shell's address holds the signed id, and the page is told nothing of it.
     assert passage_on(page, 0) == "no referrer"
-
 
 def test_a_page_script_cannot_file_a_request(show, page, tmp_path, opened):
     # browser reason: a script in a frame on another origin reaches no port the shell uses
@@ -127,7 +124,6 @@ setInterval(() => {
 }, 20)
 """
 
-
 def test_bridge_messages_alone_never_draft_or_file_a_comment(page, opened):
     # browser reason: real postMessage traffic from the frame arriving while the page is live
     report = opened(line(0, "Sales by month"), f"<script>{MESSAGES}</script>")
@@ -153,7 +149,6 @@ setInterval(() => {
   parent.postMessage({ type: "picked", target, description }, "*")
 }, 20)
 """
-
 
 def test_messages_in_a_loop_leave_the_typed_comment_in_its_box(page, opened):
     # browser reason: real key events typed while the frame keeps posting messages
@@ -413,7 +408,6 @@ def test_a_shell_opened_in_a_popup_tab_follows_a_pages_link(show, page, tmp_path
     expect(page).to_have_url(month_url)
     wait_for(lambda: passage_on(page, 0) == "Sales by month", "the month's page to report a selection")
 
-
 def test_a_server_restart_reloads_the_shell_and_keeps_the_draft_and_the_typed_comment(page, report_page, av_server):
     # browser reason: a live page reloads itself when its server restarts, keeping store and typed text
     comment_on_row(page, MARCH, "say by how much")
@@ -437,7 +431,6 @@ def test_a_server_restart_reloads_the_shell_and_keeps_the_draft_and_the_typed_co
     # The content port serves the page again, and the frame shows it: a selection in it is reported.
     assert wait_for(lambda: passage_on(page, 0), "the frame to report a selection") == "Sales by month"
 
-
 def test_a_change_beside_the_page_reloads_the_frame_and_not_the_shell(page, report_page):
     # browser reason: the frame reloads on a change on disk while the shell document stays
     assert passage_on(page, MARCH) == "March"
@@ -452,7 +445,6 @@ def test_a_change_beside_the_page_reloads_the_frame_and_not_the_shell(page, repo
     else:
         raise AssertionError("the frame never showed the page as it was changed on disk")
     assert page.evaluate("window.openedBeforeTheChange === true"), "the shell is the document it was"
-
 
 def test_shell_remembers_frame_route(show, page, tmp_path):
     # browser reason: a link inside the frame moves it on another origin, where only the route the
@@ -485,7 +477,6 @@ def test_shell_remembers_frame_route(show, page, tmp_path):
     else:
         raise AssertionError("the frame never reloaded")
     assert framed.url.endswith("/figures.html")
-
 
 def test_a_frame_that_never_reports_ready_says_comments_are_unavailable(show, page, tmp_path):
     # browser reason: a frame holding a non-HTML file, and one whose bridge request is aborted, paint no comments
@@ -520,7 +511,6 @@ def test_a_frame_that_never_reports_ready_says_comments_are_unavailable(show, pa
     wait_for(says_so, "the line once the page has loaded without its bridge")
     assert passage_on(page, 0) is None, "nothing reports a selection"
 
-
 def test_a_framed_page_keeps_its_local_storage_across_a_reload(page, opened):
     # browser reason: the frame's own origin keeps localStorage across a reload
     # red-first: exempt preservation; a page kept its storage across a reload when it was the top window. This
@@ -536,7 +526,6 @@ def test_a_framed_page_keeps_its_local_storage_across_a_reload(page, opened):
     assert first.startswith("token-") and len(first) > len("token-")
     page.reload()
     assert wait_for(lambda: passage_on(page, 0), "the page to show its token again") == first
-
 
 def test_a_cookie_set_by_one_page_is_not_seen_by_another(show, page, tmp_path):
     # browser reason: two real tabs keep their cookies apart by origin
@@ -558,7 +547,6 @@ def test_a_cookie_set_by_one_page_is_not_seen_by_another(show, page, tmp_path):
     south = page.context.new_page()
     south.goto(urls[1])
     assert wait_for(lambda: passage_on(south, 0), "the second page to show its cookies") == "no cookies"
-
 
 def test_a_form_in_the_framed_page_submits_inside_the_frame(page, opened):
     # browser reason: a real form submit stays in the sandboxed frame
@@ -583,7 +571,6 @@ def test_a_form_in_the_framed_page_submits_inside_the_frame(page, opened):
     wait_for(lambda: passage_on(page, 1) == "Figures for the north", "the frame to show the form's result")
     assert page.evaluate("window.openedBeforeTheForm === true"), "the shell is the document it was"
 
-
 def test_a_cold_app_upgrades_in_place_when_it_starts_answering(av_server, page, tmp_path):
     # browser reason: the frame reloads itself in the live shell once its app starts listening
     with socket.socket() as held:
@@ -598,3 +585,15 @@ def test_a_cold_app_upgrades_in_place_when_it_starts_answering(av_server, page, 
         wait_for(lambda: not page.locator("#av-unavailable").is_visible(), "the frame to upgrade once the app answers")
         assert passage_on(page, 0) == "Cold app"
     assert page.evaluate("window.openedBeforeTheApp === true"), "the shell was not reloaded"
+
+def test_a_bridgeless_app_document_is_left_alone(av_server, page, tmp_path):
+    # browser reason: only av's own not-answering page earns a retry; a live bridgeless document stays
+    with Upstream() as upstream:
+        upstream.answers["/"] = Answer(200, [("Content-Type", "text/html"), ("Content-Encoding", "gzip")],
+                                      gzip.compress(html_page(line(0, "No bridge")).encode()))
+        (tmp_path / "project").mkdir()
+        page.goto(api_show(url=upstream.origin, project=str(tmp_path / "project")))
+        wait_for(lambda: page.locator("#av-unavailable").is_visible(), "the line for a bridgeless document")
+        page.evaluate("window.loadedOnce = (window.loadedOnce || 0) + 1")
+        page.wait_for_timeout(7000)  # past two retry cycles: a retry would have reloaded the frame
+        assert page.evaluate("window.loadedOnce") == 1

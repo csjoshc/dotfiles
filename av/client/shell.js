@@ -469,6 +469,8 @@ if (frame) {
     // Any window can post here. Only the frame's own window, while it holds a document of the frame's
     // origin, is the page; what it says is still page data, so bridgeMessage checks it.
     if (event.source !== frame.contentWindow || event.origin !== frameOrigin) return;
+    // Av's own not-answering page, from the frame's origin: the cold-app retry's one true signal.
+    watch.sawDown(event);
     const message = bridgeMessage(event.data, caps);
     if (!message) return;
     if (message.route) address = routedAddress(message.route, address, frameOrigin);
