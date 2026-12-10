@@ -995,6 +995,19 @@ def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dic
     return len(failed)
 
 
+def _tree_names(root: Path, tree: str) -> list[str]:
+    # -z: git quotes names with non-ASCII or special bytes, which would hide a nested config.
+    shown = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "-z", "--name-only", tree],
+                           capture_output=True, check=False, env=cleaned_env())
+    return [name for name in shown.stdout.decode(errors="replace").split("\0") if name] \
+        if shown.returncode == 0 else []
+
+
+def _config_from_names(names: list[str]) -> str:
+    nested = [name for name in names if name.count("/") == 1 and name.endswith("/" + CONFIG)]
+    return CONFIG if CONFIG in names or len(nested) != 1 else nested[0]
+
+
 def config_path(root: Path, tree: str | None = None) -> str:
     """The config's own location: at the root, else alone in a direct subdirectory.
 
@@ -1002,27 +1015,187 @@ def config_path(root: Path, tree: str | None = None) -> str:
     the folder that owns the config. A tree with a root config keeps the root contract.
     """
     if tree:
-        # -z: git quotes names with non-ASCII or special bytes, which would hide a nested config.
-        shown = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "-z", "--name-only", tree],
-                               capture_output=True, check=False, env=cleaned_env())
-        names = [name for name in shown.stdout.decode(errors="replace").split("\0") if name] if shown.returncode == 0 else []
-        nested = [name for name in names if name.count("/") == 1 and name.endswith("/" + CONFIG)]
-        return CONFIG if CONFIG in names or len(nested) != 1 else nested[0]
+        return _config_from_names(_tree_names(root, tree))
     if (root / CONFIG).is_file():
         return CONFIG
     nested = sorted(path.relative_to(root).as_posix() for path in root.glob(f"*/{CONFIG}"))
     return nested[0] if len(nested) == 1 else CONFIG
 
 
-def settings(root: Path, tree: str | None = None) -> str | None:
-    """The selected config text in the checkout, or in commit `tree`; None when there is none."""
+def _fragment_home(folder: str) -> str:
+    """The folder a config in `folder` keeps its fragments in: `test-impact.d/` beside it."""
+    frag = CONFIG.removesuffix(".toml") + ".d"
+    return f"{folder}/{frag}" if folder else frag
+
+
+def _classify_fragments(names: Iterable[str], folder: str) -> tuple[list[str], list[str], list[str]]:
+    """(direct, deep, outside) fragment paths among `names`, each relative to the checkout root.
+
+    A fragment is a `.toml` file directly in the config folder's fragment folder. A `.toml` below
+    that folder is deep; a fragment folder anywhere else holds fragments outside their folder.
+    """
+    frag = CONFIG.removesuffix(".toml") + ".d"
+    direct: list[str] = []
+    deep: list[str] = []
+    outside: list[str] = []
+    for name in sorted(set(names)):
+        parts = name.split("/")
+        if frag not in parts or not parts[-1].endswith(".toml"):
+            continue
+        at = parts.index(frag)
+        if "/".join(parts[:at]) == folder:
+            (direct if len(parts) - at == 2 else deep).append(name)
+        else:
+            outside.append(name)
+    return direct, deep, outside
+
+
+def _checkout_fragment_names(root: Path, folder: str) -> list[str]:
+    """Fragment-looking paths on disk in the checkout.
+
+    The config folder's fragment folder whole, plus the root's and each direct subdirectory's:
+    config selection itself looks no deeper, so a stray fragment folder further down is not this
+    config's to refuse.
+    """
+    frag = CONFIG.removesuffix(".toml") + ".d"
+    found = set()
+    for home in {_fragment_home(folder), frag, f"*/{frag}"}:
+        for pattern in (f"{home}/*.toml", f"{home}/**/*.toml"):
+            for path in root.glob(pattern):
+                if path.is_file():
+                    found.add(path.relative_to(root).as_posix())
+    return sorted(found)
+
+
+def _conflict_name(key: str, root_value: object, frag_value: object) -> str:
+    """The first differing leaf under a restated scalar, sorted so the refusal is stable."""
+    if isinstance(root_value, dict) and isinstance(frag_value, dict):
+        for sub in sorted(set(root_value) | set(frag_value)):
+            if root_value.get(sub) != frag_value.get(sub):
+                return f"{key}.{sub}"
+    return key
+
+
+def _check_units(entries: object, origin: str, named: dict, file_units: dict) -> None:
+    """Refuse duplicate units among `entries`, recording each in `named` or `file_units`.
+
+    A name repeats nowhere in its scope, and no file unit repeats its files, command and
+    excludes: either would let one spelling silently drop the other, record key and all.
+    """
+    if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
+        raise ValueError(f"{origin}: unit is not a list of [[unit]] entries")
+    for entry in entries:
+        if "name" in entry:
+            key = (entry.get("inside"), str(entry["name"]))
+            if key in named:
+                raise ValueError(f"duplicate unit {entry['name']!r} in {origin} (already in {named[key]})")
+            named[key] = origin
+        elif "files" in entry:
+            if not isinstance(entry["files"], list):
+                raise ValueError(f"{origin}: a unit's files is not a list")
+            file_key = (entry.get("inside"), tuple(entry["files"]), entry.get("run"),
+                        tuple(entry.get("exclude", ())))
+            if file_key in file_units:
+                raise ValueError(f"duplicate unit files={entry['files']!r} run={entry.get('run')!r} "
+                                 f"in {origin} (already in {file_units[file_key]})")
+            file_units[file_key] = origin
+        else:
+            raise ValueError(f"{origin}: a unit names neither name nor files")
+
+
+def _fragment_config_text(path: str, root_text: str, fragments: list[tuple[str, str]]) -> str:
+    """The root text with validated fragments' `[[unit]]` entries appended after it.
+
+    A fragment carries `[[unit]]` only: any other key is a scalar, refused named, as a conflict
+    when it restates the root's value differently.
+    """
+    root = tomllib.loads(root_text)
+    named: dict[tuple[object, str], str] = {}
+    file_units: dict[tuple[object, ...], str] = {}
+    _check_units(root.get("unit", []), path, named, file_units)
+    texts = [root_text]
+    for name, text in fragments:
+        frag = tomllib.loads(text)
+        for key, value in frag.items():
+            if key == "unit":
+                continue
+            if key in root and root[key] != value:
+                leaf = _conflict_name(key, root[key], value)
+                raise ValueError(f"{name}: conflicting scalar {leaf!r} differs from {path}; "
+                                 "scalars stay in the root file")
+            raise ValueError(f"{name}: {key!r} is not [[unit]]; fragments carry [[unit]] only "
+                             f"and scalars stay in {path}")
+        _check_units(frag.get("unit", []), name, named, file_units)
+        texts.append(text)
+    return "\n".join(text.rstrip("\n") for text in texts) + "\n"
+
+
+def _settings_source(root: Path, tree: str | None) -> tuple[str, str | None, list[str], list[str], list[str], Any]:
+    """(config path, root text, direct/deep/outside fragments, reader) for one mode.
+
+    Tree mode reads through git (`ls-tree` names, `show` texts); checkout mode reads the disk,
+    where a fragment symlinked out of its folder counts as outside it.
+    """
     if tree:
-        path = config_path(root, tree)
-        shown = subprocess.run(["git", "-C", str(root), "show", f"{tree}:{path}"], capture_output=True, text=True,
-                               check=False, env=cleaned_env())
-        return shown.stdout if shown.returncode == 0 else None
+        names = _tree_names(root, tree)
+        path = _config_from_names(names)
+        folder = path.rsplit("/", 1)[0] if "/" in path else ""
+
+        def read(name: str) -> str:
+            shown = subprocess.run(["git", "-C", str(root), "show", f"{tree}:{name}"], capture_output=True,
+                                   text=True, check=False, env=cleaned_env())
+            if shown.returncode != 0:
+                raise ValueError(f"{name}: cannot read it from {tree}")
+            return shown.stdout
+
+        try:
+            root_text: str | None = read(path)
+        except ValueError:
+            root_text = None
+        direct, deep, outside = _classify_fragments(names, folder)
+        return path, root_text, direct, deep, outside, read
     path = config_path(root)
-    return (root / path).read_text() if (root / path).is_file() else None
+    folder = path.rsplit("/", 1)[0] if "/" in path else ""
+    root_text = (root / path).read_text() if (root / path).is_file() else None
+    direct, deep, outside = _classify_fragments(_checkout_fragment_names(root, folder), folder)
+    home_dir = (root / _fragment_home(folder)).resolve()
+    for name in list(direct):
+        candidate = root / name
+        if candidate.is_symlink() and not candidate.resolve().is_relative_to(home_dir):
+            direct.remove(name)
+            outside.append(name)
+    return path, root_text, direct, deep, outside, lambda name: (root / name).read_text()
+
+
+def settings(root: Path, tree: str | None = None) -> str | None:
+    """The selected config text in the checkout, or in commit `tree`; None when there is none.
+
+    The one loader behind every config read: fragments directly in the config folder's
+    `test-impact.d/` folder merge their `[[unit]]` entries into this text, in either mode,
+    while every scalar stays in the root file. Deep or out-of-folder fragments, conflicting
+    scalars and duplicate units refuse (see `_fragment_config_text`), and so does a tree
+    holding fragments but no root file: the old single-file read returned None there, dropping
+    every unit the fragments named. With no fragments the root text is returned as it stands.
+    """
+    path, root_text, direct, deep, outside, read = _settings_source(root, tree)
+    folder = path.rsplit("/", 1)[0] if "/" in path else ""
+    home = _fragment_home(folder)
+    if deep:
+        raise ValueError(f"{deep[0]}: fragment deeper than one level below {home}; "
+                         f"fragments sit directly in {home}")
+    if root_text is None:
+        if direct or outside:
+            present = ", ".join(sorted([*direct, *outside]))
+            raise ValueError(f"{path}: fragments {present} but no root config file; a fragment-only "
+                             f"tree refuses rather than dropping its units, since scalars stay in {path}")
+        return None
+    if outside:
+        raise ValueError(f"{outside[0]}: fragment outside its folder ({folder or '.'}); "
+                         f"fragments sit in {home}")
+    if not direct:
+        _check_units(tomllib.loads(root_text).get("unit", []), path, {}, {})
+        return root_text
+    return _fragment_config_text(path, root_text, [(name, read(name)) for name in direct])
 
 
 def config_label(root: Path, tree: str | None = None) -> str:

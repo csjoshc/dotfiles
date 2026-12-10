@@ -12,6 +12,9 @@ import pytest
 import repo_scan
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "lib/tools"))  # link-ok: base package owns the repository tooling
+import impact  # noqa: E402  # link-ok: base package owns the repository tooling
+
 LIST = REPO / "tests/timing-tests.toml"
 # What test-impact.toml's pytest units pass to pytest: a unit that failed under load would block a push.  link-ok: this test holds the filter the config passes to pytest
 UNITS_FILTER = "not e2e and not timing"
@@ -34,7 +37,7 @@ def problems(marked: set[str], listed: set[str]) -> list[str]:
 @pytest.mark.slow  # starts two pytest runs (2.4 s); the full suite and test-impact keep it
 def test_a_test_impact_unit_deselects_timing(tmp_path: Path):
     # red-first: exempt pins the kept invariant that test-impact's units deselect timing; the filter moved here, the behavior did not change
-    assert f'-m "{UNITS_FILTER}"' in (REPO / "tests/test-impact.toml").read_text()
+    assert f'-m "{UNITS_FILTER}"' in (impact.settings(REPO) or "")
     for name in ("pyproject.toml", "conftest.py"):
         shutil.copy2(REPO / name, tmp_path / name)
     (tmp_path / "lib").mkdir()

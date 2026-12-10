@@ -35,7 +35,8 @@ def test_container_suite_checks_are_units_inside_their_suite(suite, syntax, floo
     # boundary reason: read the suite runners' actual platform-specific listings
     listed = [file for command in commands for file in subprocess.run(
         command, capture_output=True, text=True, timeout=60, check=True).stdout.split()]
-    config = tomllib.loads((ROOT / "tests/test-impact.toml").read_text())
+    # red-first: exempt the loader migration preserves the registry this test reads
+    config = tomllib.loads(impact.settings(ROOT) or "")
     units = [unit for unit in config["unit"] if unit.get("inside") == suite]
     # A runner unit runs through the suite's own script; a direct unit carries the extra host run of a
     # file another folder owns (a test of tests/ on Linux), so the runner need not name it.
