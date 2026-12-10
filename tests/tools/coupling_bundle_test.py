@@ -46,6 +46,38 @@ def test_duplicate_top_level_definition_is_a_bundle_error():
 
 
 @pytest.mark.pure
+def test_duplicate_inside_a_try_block_is_a_bundle_error():
+    chapters = [b"try:\n    same = 1\nexcept Exception:\n    pass\n", b"same = 2\n"]
+    with pytest.raises(bundler().BundleError, match="same"):
+        bundler().bundle(chapters)
+
+
+@pytest.mark.pure
+def test_duplicate_within_one_chapter_is_a_bundle_error():
+    with pytest.raises(bundler().BundleError, match="value"):
+        bundler().bundle([b"value = 1\nvalue = 2\n"])
+
+
+@pytest.mark.pure
+def test_try_except_fallback_same_name_in_one_chapter_bundles():
+    bundled = bundler().bundle([b"try:\n    value = 1\nexcept Exception:\n    value = 2\n"])
+    assert b"value" in bundled
+
+
+@pytest.mark.pure
+def test_star_imports_are_not_tracked_as_duplicate_names():
+    # Star-imported names are uncovered by duplicate detection (documented in the bundler);
+    # two star imports must not false-positive as duplicates of each other.
+    bundler().bundle([b"from a import *\n", b"from b import *\n"])
+
+
+@pytest.mark.pure
+def test_misplaced_future_import_is_a_bundle_error():
+    with pytest.raises(bundler().BundleError):
+        bundler().bundle([b"value = 1\n", b"from __future__ import annotations\n"])
+
+
+@pytest.mark.pure
 def test_packet_header_is_fixed_and_imports_are_stdlib_only():
     text = PACKET.read_text()
     lines = text.splitlines()
@@ -116,7 +148,7 @@ def fixture_repo(tmp_path: Path) -> Path:
         "lib/common.sh": "echo shared\n",
         "lib/settings.json": '{"hook": "app/main.py"}\n',
         "docs/guide.md": "Run app/main.py.\n",
-        "budget.toml": "max_nccd = 99.0\n",
+        "budget.toml": "max_nccd = 99.0\n\n[nccd_folders]\napp = 99.0\nlib = 99.0\n",
     })
 
 
@@ -156,10 +188,27 @@ def test_tampered_packet_fails_the_bundle_check(tmp_path):
 
 
 @pytest.mark.slow
+def test_non_utf8_chapter_fails_the_bundle_check_cleanly(tmp_path):
+    tools = tmp_path / "lib" / "tools"
+    (tools / "coupling_src").mkdir(parents=True)
+    shutil.copy(BUNDLER, tools / "coupling_bundle.py")
+    shutil.copy(PACKET, tools / "coupling.py")
+    for name in bundler().CHAPTER_NAMES:
+        shutil.copy(SRC / name, tools / "coupling_src" / name)
+    with (tools / "coupling_src" / "reader.pyfrag").open("ab") as handle:
+        handle.write(b"\xff\xfe\n")
+    done = subprocess.run([sys.executable, "-B", str(tools / "coupling_bundle.py"), "--check"],
+                          cwd=tmp_path, capture_output=True, text=True, timeout=60, check=False)
+    assert done.returncode == 1 and "coupling_bundle:" in done.stderr and "Traceback" not in done.stderr
+
+
+@pytest.mark.slow
 def test_head_and_split_packets_agree_on_fixture_modes(fixture_repo, tmp_path):
     base = subprocess.run(["git", "-C", str(ROOT), "merge-base", "origin/main", "HEAD"],
                           capture_output=True, text=True, check=False)
     if base.returncode != 0:
+        # A real checkout (with .git) must have a merge-base; only the archive export may skip.
+        assert not (ROOT / ".git").exists(), base.stderr
         pytest.skip("no origin/main merge-base in this checkout")
     head_packet = tmp_path / "head-coupling.py"
     shown = subprocess.run(["git", "-C", str(ROOT), "show", f"{base.stdout.strip()}:lib/tools/coupling.py"],
@@ -167,7 +216,7 @@ def test_head_and_split_packets_agree_on_fixture_modes(fixture_repo, tmp_path):
     assert shown.returncode == 0, shown.stderr.decode()
     head_packet.write_bytes(shown.stdout)
     modes = [
-        [], ["app"], ["app", "lib"], ["lib", "app"], ["nowhere"],
+        [], ["app"], ["lib"], ["app", "lib"], ["lib", "app"], ["nowhere"],
         ["--budget"], ["--budget", "b.toml"], ["--budget=b.toml"],
         ["--staged"],
         ["--against", "main"],

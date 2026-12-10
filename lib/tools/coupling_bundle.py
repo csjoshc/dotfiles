@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import ast
 import sys
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -37,21 +37,71 @@ class BundleError(Exception):
     """Chapters that cannot form one packet: a duplicate top-level name, or no chapters at all."""
 
 
-def _top_level_names(tree: ast.Module) -> set[str]:
-    names: set[str] = set()
-    for node in tree.body:
+def _direct_names(node: ast.stmt) -> list[str]:
+    """Names one simple statement defines at module level. Star imports define none here: the names
+    they bring in are not tracked, so two star imports never read as duplicates of each other."""
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return [node.name]
+    if isinstance(node, ast.Assign):
+        return [child.id for target in node.targets for child in ast.walk(target) if isinstance(child, ast.Name)]
+    if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+        return [node.target.id]
+    if isinstance(node, ast.Import):
+        return [alias.asname or alias.name.split(".")[0] for alias in node.names]
+    if isinstance(node, ast.ImportFrom):
+        return [alias.asname or alias.name for alias in node.names if alias.name != "*"]
+    return []
+
+
+def _child_bodies(node: ast.stmt) -> Iterator[list[ast.stmt]]:
+    """Statement lists nested directly in a compound statement: branches, loops, handlers, cases."""
+    for field in ("body", "orelse", "finalbody"):
+        if body := getattr(node, field, None):
+            yield body
+    for handler in getattr(node, "handlers", []):
+        yield handler.body
+    for case in getattr(node, "cases", []):
+        yield case.body
+
+
+def _all_names(stmts: Iterable[ast.stmt], out: set[str] | None = None) -> set[str]:
+    """Every module-level name defined in `stmts`, recursing into compound bodies (if/try/loops/with)
+    but never into function or class bodies, whose names are not packet-level definitions."""
+    if out is None:
+        out = set()
+    for node in stmts:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            names.add(node.name)
-        elif isinstance(node, ast.Assign):
-            for target in node.targets:
-                names.update(child.id for child in ast.walk(target) if isinstance(child, ast.Name))
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-            names.add(node.target.id)
-        elif isinstance(node, ast.Import):
-            names.update(alias.asname or alias.name.split(".")[0] for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            names.update(alias.asname or alias.name for alias in node.names)
-    return names
+            out.add(node.name)
+            continue
+        out.update(_direct_names(node))
+        targets = [getattr(node, "target", None)] + [i.optional_vars for i in getattr(node, "items", [])]
+        for target in targets:
+            if target is not None:
+                out.update(child.id for child in ast.walk(target) if isinstance(child, ast.Name))
+        for body in _child_bodies(node):
+            _all_names(body, out)
+    return out
+
+
+def _unconditional_duplicates(stmts: Iterable[ast.stmt]) -> list[str]:
+    """Names defined twice in one unconditional sequence. Alternative branches (try/except fallback,
+    if/else) may each define the same name once: branch names merge into the sequence afterwards."""
+    seen: set[str] = set()
+    duplicates: list[str] = []
+    compound = (ast.If, ast.Try, ast.For, ast.AsyncFor, ast.While, ast.With, ast.AsyncWith,
+                ast.Match, getattr(ast, "TryStar", ast.Try))
+    for node in stmts:
+        if isinstance(node, compound):
+            for name in sorted(_all_names([node])):
+                if name in seen:
+                    duplicates.append(name)
+                seen.add(name)
+            continue
+        for name in _direct_names(node):
+            if name in seen:
+                duplicates.append(name)
+            seen.add(name)
+    return duplicates
 
 
 def bundle(chapters: Iterable[bytes | str]) -> bytes:
@@ -69,20 +119,31 @@ def bundle(chapters: Iterable[bytes | str]) -> bytes:
             tree = ast.parse(chunk.decode())
         except (SyntaxError, UnicodeDecodeError) as exc:
             raise BundleError(f"chapter {index} does not parse: {exc}") from exc
-        for name in sorted(_top_level_names(tree)):
-            if name in seen and seen[name] != index:
+        repeated = _unconditional_duplicates(tree.body)
+        if repeated:
+            raise BundleError(f"duplicate top-level definition {repeated[0]!r} in chapter {index}")
+        for name in sorted(_all_names(tree.body)):
+            if name in seen:
                 raise BundleError(f"duplicate top-level definition {name!r} in chapters {seen[name]} and {index}")
             seen[name] = index
         chunks.append(chunk)
     if not chunks:
         raise BundleError("no chapters to bundle")
-    return b"\n\n\n".join(chunk.rstrip(b"\n") for chunk in chunks) + b"\n"
+    bundled = b"\n\n\n".join(chunk.rstrip(b"\n") for chunk in chunks) + b"\n"
+    try:
+        compile(bundled, "coupling.py", "exec")
+    except SyntaxError as exc:
+        raise BundleError(f"bundled packet does not compile: {exc}") from exc
+    return bundled
 
 
 def _read_bytes(path: Path) -> bytes:
     """A file's bytes read with ``newline=""``: no host translation, then encoded back unchanged."""
-    with path.open(encoding="utf-8", newline="") as handle:
-        return handle.read().encode()
+    try:
+        with path.open(encoding="utf-8", newline="") as handle:
+            return handle.read().encode()
+    except UnicodeDecodeError as exc:
+        raise BundleError(f"{path.name}: not valid UTF-8: {exc}") from exc
 
 
 def _write_bytes(path: Path, data: bytes) -> None:
@@ -109,7 +170,7 @@ def main(argv: list[str]) -> int:
     if check:
         try:
             current = _read_bytes(PACKET_PATH)
-        except OSError:
+        except (OSError, BundleError):
             current = None
         if current != bundled:
             print("coupling_bundle: coupling.py is stale against its chapters; "
