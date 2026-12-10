@@ -302,7 +302,7 @@ describe("NewTaskDialog", () => {
     expect(actions.runAction).toHaveBeenCalledWith(
       { uid: "r1/dot-9", repo: "r1", id: "dot-9" },
       "start",
-      { harness: "claude" },
+      { harness: "claude", inline: true },
     );
     const landed = document.getElementById("new-task-landed");
     expect(landed?.getAttribute("role")).toBe("status");
@@ -393,5 +393,49 @@ describe("NewTaskDialog", () => {
     expect(screen.queryByText(/Started with/)).toBeNull();
     fireEvent.click(document.getElementById("new-task-done"));
     expect(dispatch).toHaveBeenCalledWith(closeDialog());
+  });
+
+  it("says when the state filter hides the new task, as the board would", async () => {
+    // A fresh task stands in To do with no request, so a Needs-you state filter holds it out.
+    const state = dialogState(board, [setFilter("state", "needs_you")]);
+    render(<NewTaskDialog state={state} dispatch={vi.fn()} />);
+    await flush();
+
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Plain task" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await flush();
+
+    expect(document.getElementById("new-task-landed")?.textContent).toContain(
+      "It is hidden by the current filter.",
+    );
+  });
+
+  it("does not say hidden when the epic filter is the no-epic lane and the task is loose", async () => {
+    const state = dialogState(board, [setFilter("epic", "none")]);
+    render(<NewTaskDialog state={state} dispatch={vi.fn()} />);
+    await flush();
+
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Loose task" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await flush();
+
+    expect(document.getElementById("new-task-landed")?.textContent).not.toContain(
+      "hidden by the current filter",
+    );
+  });
+
+  it("reads a field-qualified search term as the board does, not as a bare word", async () => {
+    // `repo:dotfiles` matches the new task by its repo's name: not hidden.
+    const state = dialogState(board, [setQuery("repo:dotfiles")]);
+    render(<NewTaskDialog state={state} dispatch={vi.fn()} />);
+    await flush();
+
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Plain task" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await flush();
+
+    expect(document.getElementById("new-task-landed")?.textContent).not.toContain(
+      "hidden by the current filter",
+    );
   });
 });

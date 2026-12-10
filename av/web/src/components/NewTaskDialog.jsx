@@ -7,6 +7,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { createPlan, createTask, runAction } from "../actions.js";
+import { parseQuery } from "../state/query.js";
+import { passes } from "../state/selectors.js";
 import { closeDialog, select, setFilter, setQuery } from "../state/store.js";
 import "./NewTaskDialog.css";
 
@@ -94,19 +96,43 @@ const titleDescribedBy = (hasNote, isAtCap) =>
   [hasNote && "new-task-title-note", isAtCap && "new-task-title-cap"].filter(Boolean).join(" ") ||
   undefined;
 
-// Hidden is judged at submit, against the filters and search as they stand then.
+// The view a create will hold: an open task at the head of To do, under its epic when one was
+// picked, held by no agent yet. The board's search reads its first details line as the summary.
+function prospectiveTask(pickedRepo, pickedParent, options, titleText, detailsText) {
+  const when = new Date().toISOString();
+  return {
+    column: "todo",
+    state: "ready",
+    request: null,
+    repo: pickedRepo,
+    epic: options.find((option) => option.value === pickedParent)?.key ?? null,
+    agent: null,
+    title: titleText,
+    summary: detailsText.split("\n")[0] ?? "",
+    line: "",
+    pr: null,
+    id: "",
+    created: when,
+    updated: when,
+  };
+}
+
+// Hidden is judged at submit, against the filters and search as they stand then, by the same
+// check the board filters with.
 function hidesNewTask(stateValue, pickedRepo, pickedParent, options, titleText, detailsText) {
-  const epicKey = options.find((option) => option.value === pickedParent)?.key;
-  const haystack = `${titleText} ${detailsText}`.toLowerCase();
-  const terms = (stateValue.query || "").split(/\s+/).filter(Boolean);
-  return Boolean(
-    (stateValue.filters.repo && stateValue.filters.repo !== pickedRepo) ||
-      (stateValue.filters.epic && epicKey !== stateValue.filters.epic) ||
-      terms.some((term) => !haystack.includes(term.toLowerCase())),
+  const prospective = prospectiveTask(pickedRepo, pickedParent, options, titleText, detailsText);
+  return !passes(
+    prospective,
+    stateValue.epics ?? [],
+    stateValue.repos,
+    stateValue.filters,
+    parseQuery(stateValue.query || ""),
+    Date.now(),
   );
 }
 
-// The card's own Start path: the plan is fetched inside and refusals come back as said.
+// The card's own Start path: the plan is fetched inside and refusals come back as said. Inline,
+// because the landed line tells the refusal itself; the toast would only repeat it.
 async function startCreated(pickedRepo, bead, pickedHarness, wantStart) {
   if (!wantStart) return { started: null, startSaid: "" };
   let answer;
@@ -114,7 +140,7 @@ async function startCreated(pickedRepo, bead, pickedHarness, wantStart) {
     answer = await runAction(
       { uid: `${pickedRepo}/${bead}`, repo: pickedRepo, id: bead },
       "start",
-      { harness: pickedHarness },
+      { harness: pickedHarness, inline: true },
     );
   } catch (error) {
     answer = { done: false, said: error?.message || "The server did not say why" };
@@ -123,19 +149,19 @@ async function startCreated(pickedRepo, bead, pickedHarness, wantStart) {
   return { started, startSaid: started ? "" : answer?.said || "The server did not say why" };
 }
 
-function landedText(landed, harness) {
+function landedText(landed) {
   const mood = landed.started
-    ? ` Started with ${harness}.`
+    ? ` Started with ${landed.harness}.`
     : landed.started === false
       ? ` Not started: ${landed.startSaid}`
       : "";
   return `Created ${landed.bead} in ${landed.repoName}.${mood}`;
 }
 
-function LandedMessage({ landed, harness, onClear, onDone }) {
+function LandedMessage({ landed, onClear, onDone, doneRef }) {
   return (
     <div id="new-task-landed" role="status" className="new-task-landed">
-      <p>{landedText(landed, harness)}</p>
+      <p>{landedText(landed)}</p>
       {landed.hidden && <p>It is hidden by the current filter.</p>}
       <div className="new-task-actions">
         {landed.hidden && (
@@ -145,6 +171,7 @@ function LandedMessage({ landed, harness, onClear, onDone }) {
         )}
         <button
           id="new-task-done"
+          ref={doneRef}
           type="button"
           className="av-button"
           data-variant="primary"
@@ -159,6 +186,7 @@ function LandedMessage({ landed, harness, onClear, onDone }) {
 
 export function NewTaskDialog({ state, dispatch }) {
   const titleRef = useRef(null);
+  const doneRef = useRef(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -167,6 +195,10 @@ export function NewTaskDialog({ state, dispatch }) {
     };
   }, []);
   const { title, details, sending, landed } = useSyncExternalStore(subscribe, snapshot);
+  // Create unmounts its own button for the landed line: Done takes the focus it occupied.
+  useEffect(() => {
+    doneRef.current?.focus();
+  }, [landed]);
   const [repo, setRepo] = useState(() => initialRepoOf(state));
   const [parent, setParent] = useState(() => initialParentOf(state));
   const [plan, setPlan] = useState(null); // what /create-plan answered: harnesses, default, caps
@@ -268,6 +300,7 @@ export function NewTaskDialog({ state, dispatch }) {
       landed: {
         bead: answer.bead,
         repoName: repoNameOf(state, pickedRepo),
+        harness: pickedHarness,
         started,
         startSaid,
         hidden,
@@ -334,7 +367,7 @@ export function NewTaskDialog({ state, dispatch }) {
           >
           <Dialog.Title className="new-task-heading">New task</Dialog.Title>
           {landed ? (
-            <LandedMessage landed={landed} harness={harness} onClear={clearFilters} onDone={close} />
+            <LandedMessage landed={landed} onClear={clearFilters} onDone={close} doneRef={doneRef} />
           ) : (
             <>
           <div className="new-task-fields">

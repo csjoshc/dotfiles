@@ -70,6 +70,12 @@ export function filterTasks(tasks, epics, repos, filters, terms, now) {
   return tasks.filter((task) => fails(task)?.length === 0);
 }
 
+/** Whether one task passes every filter and search term: the check behind `filterTasks`, for a
+ * task the board does not hold yet (what a create will hold). */
+export function passes(task, epics, repos, filters, terms, now) {
+  return failing(epics, repos, filters, terms, now)(task)?.length === 0;
+}
+
 /**
  * For each filter field, the values left to choose, as `{value, name, count}`: those of the tasks
  * that pass the search terms and every other field's filter. `name` is the repo's name or the

@@ -379,7 +379,11 @@ def test_an_earlier_create_keeps_a_new_draft(board_at, held_create):
     held_create.release()
 
     wait_for(lambda: any(v["title"] == "First task" for v in _tasks()), "the first task to be created")
-    wait_for(lambda: _js(page, "!document.getElementById('new-task-create')?.ariaBusy"), "the create to settle")
+    # The earlier create lands across the reopen: its line replaces the form, and the new draft
+    # typed behind it is held, shown again when Done closes and the dialog reopens.
+    wait_for(lambda: _in_page(page, "new-task-landed"), "the earlier create's landed line")
+    page("click", "#new-task-done")
+    _open_dialog(page)
     assert _field(page, "new-task-title") == "Another draft"
     assert _field(page, "new-task-details") == "Keep these details"
 
