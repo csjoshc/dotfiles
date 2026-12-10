@@ -76,7 +76,7 @@ def test_smearing_ignores_mixed_stamp_and_other_reasons(repo):
     store.add("lister", "cat pyproject.toml cfg/a.py",
               {"pyproject.toml": found["pyproject.toml"], "cfg/a.py": found["cfg/a.py"], "cfg/": now["cfg/"]}, 0.1, now)
     (repo / "pyproject.toml").write_text("[project]\n")
-    (repo / "data" / "one.txt").write_text("9\n")
+    (repo / "data" / "one.txt").write_text("99\n")  # size differs: a same-size rewrite can hide in git's index stat
     (repo / "cfg" / "b.py").write_text("b = 2\n")
     report = impact.work_report(repo)
     assert report is not None and report["stale"] == 3 and report["smeared"] == 0, report
