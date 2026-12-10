@@ -1,6 +1,7 @@
-"""Under By epic every lane has a quick-add behind its band's "+ Add task", in a real Chrome driven by agent-browser: a task added in an epic's
-lane is created under that epic's bead, in the repo the lane head names, and shows in that lane. The seeded board
-(two repos sharing one epic) and the page come from this directory's conftest."""
+"""Under By epic every lane has a "+ Add task" button that opens the New task dialog seeded from the
+lane, in a real Chrome driven by agent-browser: a task added in an epic's lane is created under that
+epic's bead, in the repo the lane head names, and shows in that lane. The seeded board (two repos
+sharing one epic) and the page come from this directory's conftest."""
 
 import json
 
@@ -47,19 +48,55 @@ def _made(seed, repo: str, title: str) -> dict | None:
     return next((bead for bead in tracker.bd.beads.values() if bead["title"] == title), None)
 
 
-def _adding(page, lane: str, field: str) -> None:
-    """Open the lane (an idle epic's starts folded) and its band's "+ Add task", which shows `field`."""
+def _field(page, element_id: str) -> str:
+    """The value a field of the dialog holds."""
+    return page("get", "value", f"#{element_id}")["value"]
+
+
+def _note(page, element_id: str) -> str:
+    """What a status line of the dialog says, or "" while it is not drawn."""
+    return _js(page, f"document.getElementById({json.dumps(element_id)})?.textContent ?? ''")
+
+
+def _add_button_in(lane: str) -> str:
+    """The expression finding `lane`'s "+ Add task" button, whatever id the band gives it."""
+    return f"[...document.querySelectorAll('#{lane} button')].find((el) => el.textContent.trim() === '+ Add task')"
+
+
+def _open_lane(page, lane: str) -> None:
+    """Open the lane (an idle epic's starts folded)."""
     wait_for(lambda: _in_page(page, f"{lane}-toggle"), f"{lane}'s band")
     if _js(page, f"document.getElementById('{lane}-toggle').getAttribute('aria-expanded')") == "false":
         page("click", f"#{lane}-toggle")
-    wait_for(lambda: _in_page(page, f"{lane}-add"), f"{lane}'s add")
-    page("click", f"#{lane}-add")
-    wait_for(lambda: _in_page(page, field), field)
 
 
-def _add(page, lane: str, title: str) -> None:
-    page("fill", f"#{lane}-quickadd-input", title)
-    page("press", "Enter")
+def _open_dialog(page, lane: str) -> None:
+    """Open the lane and press its "+ Add task", which opens New task seeded from the lane."""
+    _open_lane(page, lane)
+    button = _add_button_in(lane)
+    wait_for(lambda: _js(page, f"!!({button})?.checkVisibility()"), f"{lane}'s Add task button")
+    _js(page, f"({button}).click(); 'clicked'")
+    wait_for(lambda: _in_page(page, "new-task-title"), "the dialog's title")
+
+
+def _create(page, title: str) -> str:
+    """Fill the title, create, and answer the landed word once it shows."""
+    page("fill", "#new-task-title", title)
+    page("click", "#new-task-create")
+    wait_for(lambda: _in_page(page, "new-task-landed"), "the landed word")
+    return _note(page, "new-task-landed")
+
+
+def _done(page) -> None:
+    """Close the dialog on its landed word."""
+    page("click", "#new-task-done")
+    wait_for(lambda: not _in_page(page, "new-task-dialog"), "the dialog to close")
+
+
+def _cancel(page) -> None:
+    """Close the dialog without creating."""
+    page("click", "#new-task-cancel")
+    wait_for(lambda: not _in_page(page, "new-task-dialog"), "the dialog to close")
 
 
 def _in_lane_todo(page, lane: str, title: str) -> bool:
@@ -69,23 +106,27 @@ def _in_lane_todo(page, lane: str, title: str) -> bool:
     )
 
 
-def test_every_lane_has_a_quick_add(board_at):
+def test_every_lane_has_an_add_task_button(board_at):
     page, seed = board_at("group=epic")
     wait_for(lambda: _in_page(page, "lane-none"), "the lanes to draw")
-    names = {repo["key"]: repo["name"] for repo in _snapshot()["repos"]}
     entry = _shared_epic()
     lane = _lane(entry)
     first = entry["repos"][0]
-    _adding(page, lane, f"{lane}-quickadd-input")
-    _adding(page, "lane-none", "col-todo-quickadd-input")
-    assert page("is", "visible", f"#{lane}-quickadd-input")["visible"]
-    label = f"Add a task to {entry['title']} in {names[first]}"
-    placeholder = _js(page, f"document.getElementById('{lane}-quickadd-input').placeholder")
-    assert (placeholder, _js(page, f"document.getElementById('{lane}-quickadd-input').ariaLabel")) == (label, label)
-    # The no-epic lane is drawn last and keeps its own quick-add.
+    lanes = [*(_lane(each) for each in _snapshot()["epics"]), "lane-none"]
+    for each in lanes:
+        _open_lane(page, each)
+        button = _add_button_in(each)
+        wait_for(lambda button=button: _js(page, f"!!({button})?.checkVisibility()"), f"{each}'s Add task button")
+    _open_dialog(page, lane)
+    assert _field(page, "new-task-repo") == first
+    assert _field(page, "new-task-parent") == _bead_of(entry, first)
+    _cancel(page)
+    # The no-epic lane is drawn last and keeps its own Add task button.
     assert _js(page, "[...document.querySelectorAll('.lane')].at(-1).id") == "lane-none"
-    assert _js(page, "document.getElementById('col-todo-quickadd-input')?.closest('.lane')?.id") == "lane-none"
-    assert _js(page, "document.querySelectorAll('.quick-add input').length") == 2
+    _open_dialog(page, "lane-none")
+    assert _field(page, "new-task-parent") == ""
+    assert _field(page, "new-task-repo") == first
+    _cancel(page)
 
 
 def test_a_task_added_in_a_lane_joins_its_epic(board_at):
@@ -93,51 +134,54 @@ def test_a_task_added_in_a_lane_joins_its_epic(board_at):
     entry = _shared_epic()
     lane = _lane(entry)
     first = entry["repos"][0]
-    _adding(page, lane, f"{lane}-quickadd-input")
+    _open_dialog(page, lane)
+    assert _field(page, "new-task-repo") == first
+    assert _field(page, "new-task-parent") == _bead_of(entry, first)
 
-    _add(page, lane, "Write the lane notes")
+    said = _create(page, "Write the lane notes")
 
-    wait_for(lambda: _in_lane_todo(page, lane, "Write the lane notes"), "the new card in the epic's lane")
     bead = _made(seed, first, "Write the lane notes")
     assert bead is not None and FakeBd._parent(bead) == _bead_of(entry, first)
     [view] = [view for view in _snapshot()["tasks"] if view["title"] == "Write the lane notes"]
     assert view["epic"] == entry["key"]
-    assert page("get", "value", f"#{lane}-quickadd-input")["value"] == ""
-    assert _js(page, "document.activeElement?.id") == f"{lane}-quickadd-input"
-
+    assert view["id"] in said or view["short"] in said, said
+    assert first in said, said
+    _done(page)
+    wait_for(lambda: _in_lane_todo(page, lane, "Write the lane notes"), "the new card in the epic's lane")
 
 
 def test_a_shared_epics_lane_adds_to_the_repo_in_view(board_at):
     page, seed = board_at("group=epic&repo=south")
     entry = _shared_epic()
     lane = _lane(entry)
-    _adding(page, lane, f"{lane}-quickadd-input")
-    assert "in south" in _js(page, f"document.getElementById('{lane}-quickadd-input').placeholder")
+    _open_dialog(page, lane)
+    assert _field(page, "new-task-repo") == "south"
+    assert _field(page, "new-task-parent") == _bead_of(entry, "south")
 
-    _add(page, lane, "Tidy the south labels")
+    said = _create(page, "Tidy the south labels")
 
-    wait_for(lambda: _made(seed, "south", "Tidy the south labels") is not None, "the task in the second repo")
+    assert "south" in said, said
     bead = _made(seed, "south", "Tidy the south labels")
     assert bead is not None and FakeBd._parent(bead) == _bead_of(entry, "south")
     assert _made(seed, entry["repos"][0], "Tidy the south labels") is None
-
+    _done(page)
 
 
 def test_a_refused_lane_add_keeps_the_text(board_at, seeded, monkeypatch):
     seeded()
     answer_writes(monkeypatch, lambda project, argv: (1, "the tracker refuses the create"))
     page, _ = board_at("group=epic")
-    lane = _lane(_shared_epic())
-    _adding(page, lane, f"{lane}-quickadd-input")
-    _adding(page, "lane-none", "col-todo-quickadd-input")
-    page("fill", "#col-todo-quickadd-input", "Left alone")
+    entry = _shared_epic()
+    lane = _lane(entry)
+    first = entry["repos"][0]
+    _open_dialog(page, lane)
+    page("fill", "#new-task-title", "Never lands")
+    page("fill", "#new-task-details", "Kept text.")
+    page("click", "#new-task-create")
 
-    _add(page, lane, "Never lands")
-
-    wait_for(lambda: _in_page(page, f"{lane}-quickadd-error"), "the reason to show")
-    assert "the tracker refuses the create" in _js(page, f"document.getElementById('{lane}-quickadd-error').textContent")
-    assert page("get", "value", f"#{lane}-quickadd-input")["value"] == "Never lands"
-    # No other lane's input changes.
-    assert page("get", "value", "#col-todo-quickadd-input")["value"] == "Left alone"
-    assert not _in_page(page, "col-todo-quickadd-error")
-
+    wait_for(lambda: "the tracker refuses the create" in _note(page, "new-task-said"), "the refusal to show")
+    assert _in_page(page, "new-task-dialog")
+    assert not _in_page(page, "new-task-landed")
+    assert _field(page, "new-task-title") == "Never lands"
+    assert _field(page, "new-task-details") == "Kept text."
+    assert _field(page, "new-task-parent") == _bead_of(entry, first)

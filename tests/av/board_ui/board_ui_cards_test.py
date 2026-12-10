@@ -209,9 +209,9 @@ def test_an_empty_board_keeps_its_columns(board_at):
         head = f"{col}-head"
         assert page("is", "visible", f"#{head}")["visible"], head
         assert "0" in _js(page, f"document.getElementById({json.dumps(head)}).textContent")
-    assert page("is", "visible", "#col-todo-quickadd-input")["visible"]
+    assert page("is", "visible", "#col-todo-add")["visible"]
     assert not _in_page(page, "board-no-match")
-    assert not _in_page(page, "col-todo-quickadd-error")
+    assert not _in_page(page, "new-task-landed")
 
 
 def test_no_match_says_so_on_the_board(board_at):

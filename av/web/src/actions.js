@@ -26,7 +26,7 @@ const out = new Set();
 /** Read a repo's create plan (available harnesses, default and field caps). */
 export const createPlan = (repo, options) => api.post("/create-plan", { repo }, options);
 
-/** Create a new task on the board: shared by QuickAdd and NewTaskDialog. */
+/** Create a new task on the board: the New task dialog posts it. */
 export const createTask = (body, options) => api.post("/create", body, options);
 
 /** Send a reply to a task's agent. */

@@ -1,6 +1,6 @@
-/* What sits around a board's lanes: the selection bar under it, each lane's quick-add and its
-   repo chip, the empty board and the repos it cannot read, and the fit of an ungrouped board to
-   its view. The lanes, columns and heads are BoardView.css; the cards BoardCards.css. */
+/* What sits around a board's lanes: the selection bar under it, each lane's add button, the
+   empty board and the repos it cannot read, and the fit of an ungrouped board to its view. The
+   lanes, columns and heads are BoardView.css; the cards BoardCards.css. */
 
 /* The selection bar: in the page's foot slot under the board's view (App), a bar of its own height
    as wide as the view, so it never stands over a card, a lane's band or the drawer beside it. */
@@ -69,33 +69,6 @@
   color: var(--st-failed, var(--fg));
 }
 
-/* The quick-add at the top of each lane's To do. */
-.quick-add {
-  margin-bottom: var(--space-1);
-}
-.quick-add input {
-  box-sizing: border-box;
-  width: 100%;
-  padding: var(--space-1) var(--space-2);
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--radius-1);
-  background: var(--bg);
-  color: var(--fg);
-  font: inherit;
-}
-.quick-add input::placeholder {
-  color: var(--fg-soft);
-}
-.quick-add input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-.quick-add-error {
-  margin: var(--space-1) 0 0;
-  color: var(--err);
-  font-size: var(--type-small);
-}
-
 /* A board with no task yet says what a task here is. */
 .board-welcome {
   margin: 0 0 var(--space-3);
@@ -110,36 +83,10 @@
   margin-bottom: var(--space-3);
 }
 
-/* The quick-add's repo chip, beside its field while every repo is shown. */
-.quick-add:has(.quick-add-repo) {
-  display: flex;
-  gap: var(--space-1);
-}
-.quick-add:has(.quick-add-repo) input {
-  flex: 1;
-  min-width: 0;
-}
-.quick-add-repo {
-  flex: none;
-  max-width: 6rem;
-  padding: 0 var(--space-1);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-pill);
-  background: var(--bg-raised);
-  color: var(--fg-soft);
-  font: inherit;
-  font-size: var(--type-small);
-  cursor: pointer;
-}
-.quick-add-repo:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
 /* On a desktop window an ungrouped board fits the view under the filter bar and each column scrolls
    on its own under its head, so a long To do moves no other column's cards or heads. The view keeps
    its sideways scroll for the drawer. The column's padding gives the cards' focus ring and the
-   selected card's ring room inside the scroller; the margin takes it back. Its quick-add and
+   selected card's ring room inside the scroller; the margin takes it back. Its add button and
    Done's caption stay at its top. A grouped board keeps the one scrolling view: its lanes are many. */
 @media (min-width: 64rem) {
   .board-view:has(> .board-canvas.flat) {

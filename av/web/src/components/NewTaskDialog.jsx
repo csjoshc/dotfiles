@@ -1,17 +1,21 @@
 // The New task modal the header's New task opens: a Base UI dialog over the board holding the
-// repo, the title, the details and the agent. Create posts one /create; on its success the dialog
-// closes and the new card is selected and scrolled into view when its event arrives, and on a
-// refusal or a server that does not answer the dialog stays open with the server's sentence. Text
-// typed is a draft kept for the next open; the page's reload is the draft's end.
+// repo, the epic or parent, the title, the details and the agent. Create posts one /create with
+// the parent ("" for none); on success the new card is selected and scrolled into view, and a
+// landed message stays instead of closing, saying whether the optional start ran. A refusal or a
+// server that does not answer keeps the dialog open with the server's sentence. Text typed is a
+// draft kept for the next open; the page's reload is the draft's end.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Dialog } from "@base-ui/react/dialog";
-import { createPlan, createTask } from "../actions.js";
-import { closeDialog, select } from "../state/store.js";
+import { createPlan, createTask, runAction } from "../actions.js";
+import { parseQuery } from "../state/query.js";
+import { passes } from "../state/selectors.js";
+import { closeDialog, select, setFilter, setQuery } from "../state/store.js";
 import "./NewTaskDialog.css";
 
-// The draft text and in-flight create belong to the page across reopens; repo and agent are read
-// again each time so they follow the filter and the plan, never a stale choice.
-let held = { title: "", details: "", revision: 0, sending: false };
+// The draft text, the in-flight create and its landed message belong to the page across reopens,
+// so a create finishing after a close and reopen still lands in the open dialog; repo and agent
+// are read again each time so they follow the filter and the plan, never a stale choice.
+let held = { title: "", details: "", revision: 0, sending: false, landed: null };
 const listeners = new Set();
 const snapshot = () => held;
 function update(changes) {
@@ -26,7 +30,7 @@ function subscribe(tell) {
 let stopWatching = null;
 
 // Scroll a new card into view once it is drawn on the board: it lands through the board's live
-// event after the dialog has closed. Scoped to `.board-canvas` so non-board views attach nothing.
+// event while the landed message shows. Scoped to `.board-canvas` so non-board views attach nothing.
 const bringIntoView = (bead) => {
   stopWatching?.();
   stopWatching = null;
@@ -62,8 +66,135 @@ const bringIntoView = (bead) => {
   stopWatching = stop;
 };
 
+// The parent choices are a repo's epics as bead ids: a uid is `<repo>/<bead>`, aligned by index.
+const parentOptionsFor = (epics, forRepo) =>
+  (epics ?? [])
+    .map((entry) => {
+      const at = entry.repos?.indexOf(forRepo) ?? -1;
+      const uid = at >= 0 ? entry.uids?.[at] : undefined;
+      return uid ? { value: uid.slice(forRepo.length + 1), title: entry.title, key: entry.key } : null;
+    })
+    .filter(Boolean);
+
+// A parent the repo does not offer is no parent, whatever a stale choice or seed said.
+const effectiveParentOf = (options, parent) =>
+  options.some((option) => option.value === parent) ? parent : "";
+
+// A seed names the repo and parent to start from; a seed repo the board lacks falls back as usual.
+const initialRepoOf = (stateValue) => {
+  const wanted = stateValue.dialog?.seed?.repo;
+  return wanted && stateValue.repos.some((entry) => entry.key === wanted)
+    ? wanted
+    : stateValue.filters.repo || stateValue.repos[0]?.key || "";
+};
+const initialParentOf = (stateValue) => stateValue.dialog?.seed?.parent ?? "";
+
+const repoNameOf = (stateValue, repoKey) =>
+  stateValue.repos.find((entry) => entry.key === repoKey)?.name ?? repoKey;
+
+// Where the focus goes on close: back to whoever opened the dialog (a lane's add press keeps the
+// owner's place), or to the header's New task button when that element is gone.
+const backToOpener = (opener) =>
+  opener?.isConnected ? opener : document.getElementById("header-new-task");
+
+const titleDescribedBy = (hasNote, isAtCap) =>
+  [hasNote && "new-task-title-note", isAtCap && "new-task-title-cap"].filter(Boolean).join(" ") ||
+  undefined;
+
+// The view a create will hold: an open task at the head of To do, under its epic when one was
+// picked, held by no agent yet. The board's search reads its first details line as the summary.
+function prospectiveTask(pickedRepo, pickedParent, options, titleText, detailsText) {
+  const when = new Date().toISOString();
+  return {
+    column: "todo",
+    state: "ready",
+    request: null,
+    repo: pickedRepo,
+    epic: options.find((option) => option.value === pickedParent)?.key ?? null,
+    agent: null,
+    title: titleText,
+    summary: detailsText.split("\n")[0] ?? "",
+    line: "",
+    pr: null,
+    id: "",
+    created: when,
+    updated: when,
+  };
+}
+
+// Hidden is judged at submit, against the filters and search as they stand then, by the same
+// check the board filters with.
+function hidesNewTask(stateValue, pickedRepo, pickedParent, options, titleText, detailsText) {
+  const prospective = prospectiveTask(pickedRepo, pickedParent, options, titleText, detailsText);
+  return !passes(
+    prospective,
+    stateValue.epics ?? [],
+    stateValue.repos,
+    stateValue.filters,
+    parseQuery(stateValue.query || ""),
+    Date.now(),
+  );
+}
+
+// The card's own Start path: the plan is fetched inside and refusals come back as said. Inline,
+// because the landed line tells the refusal itself; the toast would only repeat it.
+async function startCreated(pickedRepo, bead, pickedHarness, wantStart) {
+  if (!wantStart) return { started: null, startSaid: "" };
+  let answer;
+  try {
+    answer = await runAction(
+      { uid: `${pickedRepo}/${bead}`, repo: pickedRepo, id: bead },
+      "start",
+      { harness: pickedHarness, inline: true },
+    );
+  } catch (error) {
+    answer = { done: false, said: error?.message || "The server did not say why" };
+  }
+  const started = answer?.done === true;
+  return { started, startSaid: started ? "" : answer?.said || "The server did not say why" };
+}
+
+function landedText(landed) {
+  const mood = landed.started
+    ? ` Started with ${landed.harness}.`
+    : landed.started === false
+      ? ` Not started: ${landed.startSaid}`
+      : "";
+  return `Created ${landed.bead} in ${landed.repoName}.${mood}`;
+}
+
+function LandedMessage({ landed, onClear, onDone, doneRef }) {
+  return (
+    <div id="new-task-landed" role="status" className="new-task-landed">
+      <p>{landedText(landed)}</p>
+      {landed.hidden && <p>It is hidden by the current filter.</p>}
+      <div className="new-task-actions">
+        {landed.hidden && (
+          <button id="new-task-clear-filters" type="button" className="av-button" onClick={onClear}>
+            Clear filters
+          </button>
+        )}
+        <button
+          id="new-task-done"
+          ref={doneRef}
+          type="button"
+          className="av-button"
+          data-variant="primary"
+          onClick={onDone}
+        >
+          Done
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function NewTaskDialog({ state, dispatch }) {
   const titleRef = useRef(null);
+  const doneRef = useRef(null);
+  // Whoever opened the dialog takes the focus back on close (a lane's add press keeps the owner's
+  // place); the header's New task button stands in when it is gone or nothing held focus.
+  const opener = useRef(document.activeElement);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -71,12 +202,21 @@ export function NewTaskDialog({ state, dispatch }) {
       mounted.current = false;
     };
   }, []);
-  const { title, details, sending } = useSyncExternalStore(subscribe, snapshot);
-  const [repo, setRepo] = useState(() => state.filters.repo || state.repos[0]?.key || "");
+  const { title, details, sending, landed } = useSyncExternalStore(subscribe, snapshot);
+  // Create unmounts its own button for the landed line: Done takes the focus it occupied.
+  useEffect(() => {
+    doneRef.current?.focus();
+  }, [landed]);
+  const [repo, setRepo] = useState(() => initialRepoOf(state));
+  const [parent, setParent] = useState(() => initialParentOf(state));
   const [plan, setPlan] = useState(null); // what /create-plan answered: harnesses, default, caps
   const [harness, setHarness] = useState("");
+  const [startIt, setStartIt] = useState(false);
   const [titleNote, setTitleNote] = useState("");
   const [said, setSaid] = useState(""); // the server's sentence, on a refusal or no answer
+
+  const options = parentOptionsFor(state.epics, repo);
+  const effectiveParent = effectiveParentOf(options, parent);
 
   // The plan — the agents and the caps — once, as the dialog opens: the repo the ask names is the
   // one the dialog opened on, and its offers do not change while the dialog is open.
@@ -110,11 +250,14 @@ export function NewTaskDialog({ state, dispatch }) {
   // The details keep every character; over the cap they say so and Create waits.
   const overCap = detailsCap !== undefined && details.length > detailsCap;
 
+  const clearFilters = () => {
+    for (const field of Object.keys(state.filters)) dispatch(setFilter(field, ""));
+    dispatch(setQuery(""));
+  };
+
   const close = () => {
+    update({ landed: null });
     dispatch(closeDialog());
-    // The store's change unmounts the dialog outright, so the library's own return of the focus
-    // never runs; the focus goes back to the button the dialog opened from here.
-    requestAnimationFrame(() => document.getElementById("header-new-task")?.focus());
   };
 
   const submit = async () => {
@@ -127,18 +270,47 @@ export function NewTaskDialog({ state, dispatch }) {
     }
     if (current.sending || overCap) return;
     const { revision } = current;
+    const pickedRepo = repo;
+    const pickedParent = effectiveParent;
+    const pickedHarness = harness;
+    const wantStart = startIt;
+    const hidden = hidesNewTask(state, pickedRepo, pickedParent, options, name, current.details);
     update({ sending: true });
-    const answer = await createTask({ repo, title: name, details: current.details, harness });
-    update({ sending: false });
+    const answer = await createTask({
+      repo: pickedRepo,
+      title: name,
+      details: current.details,
+      harness: pickedHarness,
+      parent: pickedParent,
+    });
     if (!answer.done) {
+      update({ sending: false });
       if (mounted.current) setSaid(answer.said || "Nothing was created");
       return;
     }
     const sameDraft = snapshot().revision === revision;
     if (sameDraft) update({ title: "", details: "" });
-    dispatch(select(`${repo}/${answer.bead}`));
+    dispatch(select(`${pickedRepo}/${answer.bead}`));
     bringIntoView(answer.bead);
-    if (sameDraft && listeners.size > 0) close();
+    const { started, startSaid } = await startCreated(
+      pickedRepo,
+      answer.bead,
+      pickedHarness,
+      wantStart,
+    );
+    // Sending ends only here, so Enter cannot create a second task while the start runs. The
+    // landed message is held state: closing and reopening mid-create still shows it on success.
+    update({
+      sending: false,
+      landed: {
+        bead: answer.bead,
+        repoName: repoNameOf(state, pickedRepo),
+        harness: pickedHarness,
+        started,
+        startSaid,
+        hidden,
+      },
+    });
   };
 
   // Enter in the title is Create, unless an IME is still composing the half-typed text — a keydown
@@ -159,6 +331,15 @@ export function NewTaskDialog({ state, dispatch }) {
     ) {
       event.preventDefault();
       void submit();
+    }
+  };
+
+  const repoChanged = (event) => {
+    const nextRepo = event.target.value;
+    update((was) => ({ ...was, revision: was.revision + 1 }));
+    setRepo(nextRepo);
+    if (!parentOptionsFor(state.epics, nextRepo).some((option) => option.value === parent)) {
+      setParent("");
     }
   };
 
@@ -187,9 +368,13 @@ export function NewTaskDialog({ state, dispatch }) {
             id="new-task-dialog"
             className="new-task-popup"
             initialFocus={titleRef}
-            finalFocus={() => document.getElementById("header-new-task")}
+            finalFocus={() => backToOpener(opener.current)}
           >
           <Dialog.Title className="new-task-heading">New task</Dialog.Title>
+          {landed ? (
+            <LandedMessage landed={landed} onClear={clearFilters} onDone={close} doneRef={doneRef} />
+          ) : (
+            <>
           <div className="new-task-fields">
             <label className="new-task-field">
               <span className="new-task-label">Repo</span>
@@ -198,14 +383,35 @@ export function NewTaskDialog({ state, dispatch }) {
                   id="new-task-repo"
                   className="av-field new-task-select"
                   value={repo}
-                  onChange={(event) => {
-                    update((was) => ({ ...was, revision: was.revision + 1 }));
-                    setRepo(event.target.value);
-                  }}
+                  onChange={repoChanged}
                 >
                   {state.repos.map((entry) => (
                     <option key={entry.key} value={entry.key}>
                       {entry.name}
+                    </option>
+                  ))}
+                </select>
+                <svg className="new-task-caret" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M4 6l4 4 4-4" />
+                </svg>
+              </span>
+            </label>
+            <label className="new-task-field">
+              <span className="new-task-label">Epic / parent</span>
+              <span className="new-task-control">
+                <select
+                  id="new-task-parent"
+                  className="av-field new-task-select"
+                  value={effectiveParent}
+                  onChange={(event) => {
+                    update((was) => ({ ...was, revision: was.revision + 1 }));
+                    setParent(event.target.value);
+                  }}
+                >
+                  <option value="">No epic</option>
+                  {options.map((option) => (
+                    <option key={option.key} value={option.value}>
+                      {option.title}
                     </option>
                   ))}
                 </select>
@@ -223,11 +429,7 @@ export function NewTaskDialog({ state, dispatch }) {
                 type="text"
                 value={title}
                 maxLength={titleCap}
-                aria-describedby={
-                  [titleNote && "new-task-title-note", atCap && "new-task-title-cap"]
-                    .filter(Boolean)
-                    .join(" ") || undefined
-                }
+                aria-describedby={titleDescribedBy(titleNote, atCap)}
                 onChange={titleChanged}
                 onKeyDown={enterCreates}
               />
@@ -294,6 +496,16 @@ export function NewTaskDialog({ state, dispatch }) {
                 </svg>
               </span>
             </label>
+            <label className="new-task-field new-task-check">
+              <input
+                id="new-task-start"
+                type="checkbox"
+                checked={startIt}
+                disabled={sending}
+                onChange={(event) => setStartIt(event.target.checked)}
+              />
+              <span>Start it when created</span>
+            </label>
           </div>
           {said && (
             <p id="new-task-said" className="av-status" data-state="error" role="alert">
@@ -316,6 +528,8 @@ export function NewTaskDialog({ state, dispatch }) {
               {sending ? "Creating…" : "Create"}
             </button>
           </div>
+            </>
+          )}
           </Dialog.Popup>
         </Dialog.Viewport>
       </Dialog.Portal>

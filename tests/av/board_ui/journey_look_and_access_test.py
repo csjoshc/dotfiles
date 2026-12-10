@@ -259,7 +259,7 @@ def test_form_fields_have_labels(board_at, seeded, subtests):
     seed = seeded()
     ready, working = _view(seed.task("ready")), _view(seed.task("working"))
     page = _board(board_at)
-    fields = {"the filter": "filter-input", "the quick-add": "col-todo-quickadd-input"}
+    fields = {"the filter": "filter-input"}
     for name, element in fields.items():
         with subtests.test(name):
             assert _js(page, f"window.avName(document.getElementById('{element}'))")

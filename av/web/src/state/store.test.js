@@ -134,7 +134,7 @@ describe("server events", () => {
     expect(other.hovered).toBe("r1/b");
     expect(other.drawer).toEqual({ uid: "r1/b", part: "activity" });
     expect(other.detail).toEqual({ description_html: "<p>Why</p>" });
-    expect(other.dialog).toEqual({ name: "cancel", uid: "r1/b" });
+    expect(other.dialog).toEqual({ name: "cancel", uid: "r1/b", seed: null });
 
     const state = reducer(before, store.removed({ uid: "r1/b" }));
     expect(uids(state)).toEqual(["r1/a", "r1/c"]);
@@ -336,10 +336,19 @@ describe("the owner's presses", () => {
     expect(fresh.alerts).toBe(true);
 
     const merge = reducer(fresh, store.openDialog("merge", "r1/a"));
-    expect(merge.dialog).toEqual({ name: "merge", uid: "r1/a" });
+    expect(merge.dialog).toEqual({ name: "merge", uid: "r1/a", seed: null });
     const help = reducer(merge, store.openDialog("help"));
-    expect(help.dialog).toEqual({ name: "help", uid: null });
-    expect(reducer(help, store.closeDialog()).dialog).toBeNull();
+    expect(help.dialog).toEqual({ name: "help", uid: null, seed: null });
+    const seeded = reducer(
+      help,
+      store.openDialog("new-task", null, { repo: "dotfiles", parent: "dotfiles-abc" }),
+    );
+    expect(seeded.dialog).toEqual({
+      name: "new-task",
+      uid: null,
+      seed: { repo: "dotfiles", parent: "dotfiles-abc" },
+    });
+    expect(reducer(seeded, store.closeDialog()).dialog).toBeNull();
 
     expect(reducer(fresh, store.setZoom(120)).zoom).toBe(120);
     expect(reducer(fresh, store.setAlerts(false)).alerts).toBe(false);

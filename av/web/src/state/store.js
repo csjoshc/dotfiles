@@ -51,7 +51,7 @@ export const initialState = (fromUrl = {}) => ({
   bulk: [], // uids checked for a bulk action
   hovered: null, // a uid
   drawer: null, // {uid, part}: part is the drawer part to scroll to, or null
-  dialog: null, // {name, uid}: name is new-task, cancel, merge, help or attention
+  dialog: null, // {name, uid, seed}: name is new-task, cancel, merge, help or attention
   zoom: 100, // per cent; the app loads and saves it, and alerts, in localStorage
   alerts: true, // the owner's switch, not whether the browser allows a notification
   pending: {}, // uid -> the verbs pressed and not yet answered
@@ -167,6 +167,9 @@ function context(state, back) {
   return { ...state, filterContext, filters: { ...state.filters, state: "needs_you" } };
 }
 
+// The dialog an openDialog action names: `uid` for cancel and merge, `seed` for a seeded New task.
+const dialogOf = (action) => ({ name: action.name, uid: action.uid ?? null, seed: action.seed ?? null });
+
 function reducer(state, action) {
   switch (action.type) {
     case "snapshot":
@@ -243,7 +246,7 @@ function reducer(state, action) {
     case "closeDrawer":
       return state.drawer ? { ...state, drawer: null, detail: null } : state;
     case "openDialog":
-      return { ...state, dialog: { name: action.name, uid: action.uid ?? null } };
+      return { ...state, dialog: dialogOf(action) };
     case "closeDialog":
       return put(state, "dialog", null);
     case "setZoom":
@@ -331,7 +334,8 @@ export const hover = (uid) => ({ type: "hover", uid });
 export const openDrawer = (uid, part) => ({ type: "openDrawer", uid, part });
 export const closeDrawer = () => ({ type: "closeDrawer" });
 // `uid` is the task a cancel or a merge is about; the other dialogs have none.
-export const openDialog = (name, uid) => ({ type: "openDialog", name, uid });
+// `seed` ({repo, parent}) seeds the New task dialog from a lane add; null otherwise.
+export const openDialog = (name, uid, seed = null) => ({ type: "openDialog", name, uid, seed });
 export const closeDialog = () => ({ type: "closeDialog" });
 export const setZoom = (zoom) => ({ type: "setZoom", zoom });
 export const setAlerts = (alerts) => ({ type: "setAlerts", alerts });
