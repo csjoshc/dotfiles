@@ -42,6 +42,15 @@ def test_a_record_roundtrips_its_lines_and_inputs_unchanged(repo):
     assert record["lines"] == {"a.py": [[1, 4], [9, 9]], "b.py": [[5, 6]]}
 
 
+def test_store_collects_container_launchers_from_inside_units(repo):
+    store = impact.Store(repo, {"unit": [
+        {"name": "wsl", "run": "x"},
+        {"inside": "wsl", "name": "check", "run": "y"},
+        {"name": "plain", "run": "z"},
+    ]})
+    assert store.launchers == {"wsl"}
+
+
 def test_an_old_record_reads_and_a_file_without_lines_is_whole_file(repo):
     store = impact.Store(repo, {})
     now = impact.state({"a.py": "100644:1", "data.txt": "100644:2"})

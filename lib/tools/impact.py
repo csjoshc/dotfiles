@@ -522,6 +522,9 @@ class Store:
         self.stamp_unit: str | None = stamp.get("unit")
         # Units that read a stamped file as data keep it: their change must still rerun them.
         self.stamp_kept: set[str] = set(stamp.get("except", ()))
+        # Container launchers: judged by their own file inputs and pending()'s inside-unit
+        # propagation, never by listing inputs they merely exec through (staleness smearing).
+        self.launchers: set[str] = {entry["inside"] for entry in config.get("unit", []) if entry.get("inside")}
         # A record holds only for the way it was traced: one made before a cache was turned off under [env],
         # or by an older trace that missed a kind of read, lacks inputs, and would keep its unit skipped.
         self.traced = json.dumps([TRACE, config.get("env", {}), config.get("keep", [])], sort_keys=True)
@@ -830,7 +833,7 @@ def _line_holds(store: Store, path: str, was: str, now: str,
 
 
 def changed(record: dict, now: dict[str, str], store: Store,
-            lines: Mapping[str, list[list[int]] | None] | None = None) -> list[str]:
+            lines: Mapping[str, list[list[int]] | None] | None = None, name: str | None = None) -> list[str]:
     """The inputs that changed since this record passed, and — as the clearer reason — the files that went
     away from a directory it read, which is why that `dir/` input changed. A removed file reruns no unit
     that read neither it nor a directory that held it.
@@ -844,6 +847,11 @@ def changed(record: dict, now: dict[str, str], store: Store,
     `radius --base` baseline in `changed_units`), so they all judge a moved file the same way.
     """
     moved = {path for path, was in record["inputs"].items() if now.get(path) != was}
+    if name is not None and name in getattr(store, "launchers", set()):
+        # A launcher's inside units judge listings themselves (pending propagates their staleness);
+        # its own listing reads are exec-through noise, and a sibling added to a listed directory
+        # must not smear the container awake. Its file inputs still count in full.
+        moved = {path for path in moved if not path.endswith("/") and path != NAMES}
     listings = {path for path in moved if path.endswith("/") or path == NAMES}
     if listings and (before := store.snapshot(record)) is not None:
         data = _listing_data(store, record, before, now)
@@ -860,13 +868,13 @@ def changed(record: dict, now: dict[str, str], store: Store,
     return sorted(why)
 
 
-def stale(records: list[dict], now: dict[str, str], store: Store) -> list[str] | None:
+def stale(records: list[dict], now: dict[str, str], store: Store, name: str | None = None) -> list[str] | None:
     """None when a record still holds; else what changed for the newest record ([] for no record)."""
     if not records:
         return []
     lines = _line_union(records)
-    newest = changed(records[0], now, store, lines)
-    if not newest or any(not changed(record, now, store, lines) for record in records[1:]):
+    newest = changed(records[0], now, store, lines, name)
+    if not newest or any(not changed(record, now, store, lines, name) for record in records[1:]):
         return None
     return newest
 
@@ -1541,10 +1549,10 @@ def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log:
     return code, sorted(read | {name if name == "./" else name.removeprefix("./") for name in said}), seconds, wrote, lines, coverage_seconds
 
 
-def held(records: list[dict], now: dict[str, str], store: Store) -> dict | None:
+def held(records: list[dict], now: dict[str, str], store: Store, name: str | None = None) -> dict | None:
     """The record that still holds for the checkout, if one does."""
     lines = _line_union(records)
-    return next((record for record in records if not changed(record, now, store, lines)), None)
+    return next((record for record in records if not changed(record, now, store, lines, name)), None)
 
 
 def unit_inputs(store: Store, name: str, read: Iterable[str]) -> set[str]:
@@ -1685,7 +1693,7 @@ def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dic
                     quiet = time.monotonic() + SETTLE
                 log = store.dir / "logs" / f"{slots.name}-{store.path(name, job.command).stem}.log"
                 if prove:
-                    inputs = set((held(store.records(name, wanted[name]), now, store) or {"inputs": {}})["inputs"])
+                    inputs = set((held(store.records(name, wanted[name]), now, store, name) or {"inputs": {}})["inputs"])
                     # A stamped file is only read to start the unit: kept, since scrambling it would stop the run itself.
                     scrambled = scramble(slot, root, inputs | store.stamp_files, files)
                     quiet = time.monotonic() + SETTLE
@@ -1965,7 +1973,7 @@ def catch_up(root: Path) -> int:
 
 def reasons(all_units: dict[str, str], store: Store, now: dict[str, str]) -> Iterator[tuple[str, list[str]]]:
     for name, command in sorted(all_units.items()):
-        why = stale(store.records(name, command), now, store)
+        why = stale(store.records(name, command), now, store, name)
         if why is not None:
             yield name, why
 
@@ -2037,8 +2045,8 @@ def changed_units(revisions: tuple[tuple[Store, dict[str, str]], tuple[Store, di
         # a record holding only by that rule must not read as missing baseline evidence.
         records = store.records(name, command)
         lines = _line_union(records)
-        baseline = [record for record in records if not changed(record, before, store, lines)]
-        why = stale(baseline, now, store)
+        baseline = [record for record in records if not changed(record, before, store, lines, name)]
+        why = stale(baseline, now, store, name)
         if why:
             affected[name] = ", ".join(why)
         elif why == []:
@@ -2197,7 +2205,8 @@ def run_selected(args: argparse.Namespace, root: Path, config: dict, store: Stor
           f"in {time.monotonic() - start:.0f}s")
     if nested and not failures:
         # What the unit that runs this depends on: every input of every unit inside, run just now or not.
-        records = (held(store.records(name, command), now, store) for name, command in units(config, files, args.inside).items())
+        records = (held(store.records(name, command), now, store, name)
+                   for name, command in units(config, files, args.inside).items())
         with open(os.environ["TEST_IMPACT_READS"], "a") as out:
             out.write("".join(f"{path}\n" for record in records if record for path in record["inputs"]))
     return 1 if failures else 0

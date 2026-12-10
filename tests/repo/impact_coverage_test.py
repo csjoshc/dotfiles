@@ -23,6 +23,7 @@ class StubStore:
     def __init__(self, before: list[str] | None) -> None:
         self.before = before
         self.listing_indexes: dict = {}
+        self.launchers: set[str] = set()
 
     def snapshot(self, record: dict) -> list[str] | None:
         return self.before
@@ -41,8 +42,11 @@ def record_of(before: list[str], opened: list[str], listings: list[str]) -> dict
     return {"inputs": inputs, "names": "snapshot", "seconds": 0.1}
 
 
-def changed_of(before: list[str], opened: list[str], listings: list[str], current: list[str]) -> list[str]:
-    return impact.changed(record_of(before, opened, listings), state_of(current), StubStore(before))
+def changed_of(before: list[str], opened: list[str], listings: list[str], current: list[str],
+               name: str | None = None, launchers: set[str] | None = None) -> list[str]:
+    store = StubStore(before)
+    store.launchers = launchers or set()
+    return impact.changed(record_of(before, opened, listings), state_of(current), store, name=name)
 
 
 @pytest.mark.pure
@@ -320,3 +324,25 @@ def test_reader_counts_use_the_newest_record_not_whichever_held(tmp_path: Path):
     assert counts["src/other.py"] == [unit] and counts["src/a.py"] == [unit]
     listings = impact.dir_reader_counts(repo)
     assert listings is not None and listings["src/"] == [unit] and listings[impact.NAMES] == []
+
+
+@pytest.mark.pure
+def test_a_launcher_ignores_listing_changes_its_inside_units_do_not_read():
+    # A container launcher execs through a directory without enumerating it: a sibling addition
+    # must not smear it stale. The same record under a non-launcher name keeps the verdict.
+    before = ["lib/tools/a.py", "lib/tools/b.py", "tests/run.sh"]
+    opened = [*before]
+    current = [*before, "lib/tools/c.py"]
+    assert changed_of(before, opened, ["lib/tools/"], current) == ["lib/tools/"]
+    assert changed_of(before, opened, ["lib/tools/"], current, name="wsl", launchers={"wsl"}) == []
+
+
+@pytest.mark.pure
+def test_a_launcher_still_stales_on_its_own_file_change():
+    before = ["lib/tools/a.py", "tests/run.sh"]
+    record = record_of(before, [*before], ["lib/tools/"])
+    store = StubStore(before)
+    store.launchers = {"wsl"}
+    now = state_of([*before, "lib/tools/c.py"])
+    now["tests/run.sh"] = "100644:other"
+    assert impact.changed(record, now, store, name="wsl") == ["tests/run.sh"]
