@@ -11,7 +11,9 @@ That is the worst case an edit can wait on: `<runner> --fast` itself runs only t
 change reaches, so its time is the change's, not a ceiling's.
 
 The budget file and the runner are passed in, never spelled here: naming the caller's files
-would itself read them, and folder coupling counts that read against this folder.
+would itself read them, and folder coupling counts that read against this folder. When the
+budget sets a work key, `--work-cmd` is passed in the same way and its printed JSON report is
+checked beside the seconds; this tool never reads record storage itself.
 
 Seconds, not case counts: a case costs what it runs, and the fast tier is what an edit waits on.
 A new test per edge case still earns its review, but the gate weighs the time it adds to the loop.
@@ -23,12 +25,13 @@ may not fit by commenting or skipping tests).
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import subprocess
 import sys
 import time
 import tomllib
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -48,6 +51,8 @@ REQUIRED = {"max_disabled_cases", "max_fast_seconds", "max_fast_seconds_board",
             "max_strict_seconds", "max_strict_seconds_board", "max_nccd"}
 # Optional tables: per-folder NCCD ceilings for the folders over the 1.0 standard.
 OPTIONAL = {"nccd_folders"}
+# Optional work keys, judged from the report `--work-cmd` prints, never from record storage.
+WORK_KEYS = ("max_stale_units", "max_smeared_units", "min_covered_fraction")
 
 
 class BudgetError(Exception):
@@ -63,6 +68,9 @@ class Budget:
     max_strict_seconds_board: float
     max_nccd: float = 3.90
     nccd_folders: dict[str, float] = field(default_factory=dict)
+    max_stale_units: int | None = None
+    max_smeared_units: int | None = None
+    min_covered_fraction: float | None = None
 
 
 def _number(where: str, value: object, *, whole: bool = True, minimum: float = 1) -> float:
@@ -81,7 +89,7 @@ def load_budget(path: Path) -> Budget:
     except (OSError, tomllib.TOMLDecodeError) as exc:
         raise BudgetError(f"cannot read {path}: {exc}") from exc
     missing = REQUIRED - data.keys()
-    unknown = data.keys() - REQUIRED - OPTIONAL
+    unknown = data.keys() - REQUIRED - OPTIONAL - set(WORK_KEYS)
     if missing:
         raise BudgetError(f"{path}: missing {', '.join(sorted(missing))}")
     if unknown:
@@ -99,7 +107,18 @@ def load_budget(path: Path) -> Budget:
     if not fast <= strict < strict_board or fast > fast_board:
         raise BudgetError(f"{path}: need max_fast_seconds <= max_strict_seconds < max_strict_seconds_board, "
                           "and max_fast_seconds <= max_fast_seconds_board")
+    fraction = None
+    if "min_covered_fraction" in data:
+        fraction = float(_number(f"{path}: min_covered_fraction", data["min_covered_fraction"],
+                                 whole=False, minimum=0))
+        if not 0 < fraction <= 1:
+            raise BudgetError(f"{path}: min_covered_fraction must be above 0 and at most 1, not {fraction!r}")
     return Budget(
+        max_stale_units=(int(_number(f"{path}: max_stale_units", data["max_stale_units"], minimum=0))
+                         if "max_stale_units" in data else None),
+        max_smeared_units=(int(_number(f"{path}: max_smeared_units", data["max_smeared_units"], minimum=0))
+                           if "max_smeared_units" in data else None),
+        min_covered_fraction=fraction,
         max_disabled_cases=int(_number(f"{path}: max_disabled_cases", data["max_disabled_cases"], minimum=0)),
         max_fast_seconds=fast,
         max_fast_seconds_board=fast_board,
@@ -172,6 +191,56 @@ def violations(disabled: int, budget: Budget) -> list[str]:
         return [f"{disabled} commented-out tests > max_disabled_cases {budget.max_disabled_cases}: "
                 "delete the test deliberately, or fix and reinstate it"]
     return []
+
+
+def has_work_keys(budget: Budget) -> bool:
+    return any(getattr(budget, key) is not None for key in WORK_KEYS)
+
+
+def _report_count(report: Mapping[str, object], key: str) -> int:
+    value = report.get(key)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise BudgetError(f"work report: {key} must be a whole number at least 0, not {value!r}")
+    return value
+
+
+def work_violations(report: Mapping[str, object], budget: Budget) -> list[str]:
+    """Work-ceiling problems in a report, naming the measured numbers; [] when every set key passes."""
+    problems: list[str] = []
+    stale = _report_count(report, "stale") if budget.max_stale_units is not None else 0
+    if budget.max_stale_units is not None and stale > budget.max_stale_units:
+        problems.append(f"work report: {stale} stale units > max_stale_units "
+                        f"{budget.max_stale_units}: run the stale units first")
+    smeared = _report_count(report, "smeared") if budget.max_smeared_units is not None else 0
+    if budget.max_smeared_units is not None and smeared > budget.max_smeared_units:
+        problems.append(f"work report: {smeared} smeared units > max_smeared_units "
+                        f"{budget.max_smeared_units}: a stamp change must rerun only its stamp unit")
+    if budget.min_covered_fraction is not None:
+        units, covered = _report_count(report, "units"), _report_count(report, "covered")
+        if units == 0 or covered / units < budget.min_covered_fraction:
+            # Zero units is below any positive minimum, never a vacuous full coverage.
+            problems.append(f"work report: covered fraction {covered}/{units} is below "
+                            f"min_covered_fraction {budget.min_covered_fraction:g}: "
+                            "record passing runs for the cold units before claiming coverage")
+    return problems
+
+
+def run_work_command(command: str, repo: Path) -> dict[str, object]:
+    """Run the caller's work command in the checkout root and read its JSON report off stdout."""
+    done = subprocess.run(command, shell=True, cwd=repo, capture_output=True, text=True, check=False)
+    if done.returncode != 0:
+        raise BudgetError(f"--work-cmd failed (exit {done.returncode}): {(done.stderr or done.stdout).strip()}")
+    try:
+        report = json.loads(done.stdout)
+    except ValueError as exc:
+        raise BudgetError(f"--work-cmd did not print a JSON work report: {exc}") from exc
+    if not isinstance(report, dict):
+        raise BudgetError("--work-cmd did not print a JSON work report object")
+    for key in ("units", "covered", "stale", "smeared"):
+        value = report.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise BudgetError(f"--work-cmd report: {key} must be a whole number at least 0, not {value!r}")
+    return report
 
 
 def hints(disabled: int, budget: Budget) -> list[str]:
@@ -258,13 +327,16 @@ def run_strict(budget: Budget, run: Callable[[], int], clock: Callable[[], float
     return run_tier(run, clock, limit, where, command, budget_label)
 
 
-def _flag_problem(args: argparse.Namespace) -> str | None:
+def _flag_problem(args: argparse.Namespace, budget: Budget | None = None) -> str | None:
     """Why the invocation cannot run as given, naming the missing flag; None when it can. The budget
-    is needed by every subcommand and the runner by the tiers, and neither has a default."""
+    is needed by every subcommand and the runner by the tiers, and neither has a default. The work
+    command is needed only once the budget sets a work key, which only the loaded budget can say."""
     if args.budget is None:
         return "--budget is required: pass --budget <budget-file>"
     if args.command != "budget" and args.runner is None:
         return f"--runner is required for {args.command}: pass --runner <runner>"
+    if budget is not None and has_work_keys(budget) and getattr(args, "work_cmd", None) is None:
+        return "--work-cmd is required: pass --work-cmd <command> (the budget sets work keys)"
     return None
 
 
@@ -297,6 +369,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                         help="the suite budget file to check against (required)")
     parser.add_argument("--runner", type=Path, default=None,
                         help="the test runner for fast/strict, run with the tier's own flags (required there)")
+    parser.add_argument("--work-cmd", default=None,
+                        help="shell command printing the work report JSON (required when the budget sets work keys)")
     sub = parser.add_subparsers(dest="command", required=True)
     for name, help_text in (
             ("budget", "check the budget file passed with --budget"),
@@ -305,6 +379,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         child = sub.add_parser(name, help=help_text)
         child.add_argument("--budget", type=Path, default=argparse.SUPPRESS, help=argparse.SUPPRESS)
         child.add_argument("--runner", type=Path, default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+        child.add_argument("--work-cmd", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if (problem := _flag_problem(args)) is not None:
         print(f"tdd: {problem}", file=sys.stderr)
@@ -312,13 +387,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         repo = repo_root()
         budget = load_budget(args.budget if args.budget.is_absolute() else repo / args.budget)
+        if (problem := _flag_problem(args, budget)) is not None:
+            print(f"tdd: {problem}", file=sys.stderr)
+            return 2
         disabled = disabled_tests(repo)
         base = base_disabled_tests(repo)
+        work = work_violations(run_work_command(args.work_cmd, repo), budget) if has_work_keys(budget) else []
     except BudgetError as exc:
         print(f"tdd: {exc}", file=sys.stderr)
         return 2
     _report(disabled, budget)
-    problems = violations(disabled, budget) + ceiling_above_base(budget.max_disabled_cases, base)
+    problems = violations(disabled, budget) + ceiling_above_base(budget.max_disabled_cases, base) + work
     if problems:
         return _fail(problems)
     for hint in hints(disabled, budget):

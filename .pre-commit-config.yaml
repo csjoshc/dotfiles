@@ -151,7 +151,7 @@ repos:
         # Greps the tracked tests and compares with suite-budget.toml, so a suite cannot fit
         # by commenting a test out. `tdd --budget suite-budget.toml --runner tests/run.sh fast`
         # runs the same gate and the time ceiling locally.
-        entry: python -B skills/tdd/scripts/tdd.py --budget suite-budget.toml budget
+        entry: python -B skills/tdd/scripts/tdd.py --budget suite-budget.toml --work-cmd "python -B lib/tools/impact.py work" budget
         language: python
         stages: [pre-push]
         always_run: true

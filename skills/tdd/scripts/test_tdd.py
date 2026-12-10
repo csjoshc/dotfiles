@@ -187,3 +187,67 @@ def test_a_missing_budget_flag_is_refused_before_any_note(capsys: pytest.Capture
 def test_a_missing_runner_flag_is_refused_for_a_tier(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
     assert tdd.main(["--budget", str(tmp_path / "budget.toml"), "fast"]) == 2
     assert "--runner" in capsys.readouterr().err
+
+
+def _work_budget(path: Path) -> Path:
+    path.write_text("max_disabled_cases = 0\nmax_fast_seconds = 60\nmax_fast_seconds_board = 300\n"
+                    "max_strict_seconds = 240\nmax_strict_seconds_board = 1200\nmax_nccd = 1.0\n"
+                    "max_stale_units = 50\nmax_smeared_units = 0\nmin_covered_fraction = 0.9\n")
+    return path
+
+
+def _stub_work(tmp_path: Path, report: dict) -> str:
+    stub = tmp_path / "stub_work.py"
+    stub.write_text(f"import json\nprint(json.dumps({report!r}))\n")
+    return f"{sys.executable} -B {stub}"
+
+
+def _clean_report(**overrides: object) -> dict:
+    report: dict[str, object] = {"units": 10, "covered": 10, "cold": 0, "stale": 0, "smeared": 0,
+                                 "by_input": {}}
+    report.update(overrides)
+    return report
+
+
+def _chdir_checkout(tmp_path: Path, monkeypatch) -> Path:
+    # `tdd budget` reads the checkout it runs in, so the stub tests run in a throwaway one.
+    root = tmp_path / "checkout"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", "--template=", str(root)], check=True, timeout=30)
+    monkeypatch.chdir(root)
+    return root
+
+
+@pytest.mark.slow  # starts git to make the throwaway checkout the budget is read in
+def test_a_work_report_over_its_ceilings_fails_the_budget(tmp_path: Path, monkeypatch, capsys):
+    _chdir_checkout(tmp_path, monkeypatch)
+    command = _stub_work(tmp_path, _clean_report(stale=99, smeared=5))
+    assert tdd.main(["--budget", str(_work_budget(tmp_path / "budget.toml")),
+                     "--work-cmd", command, "budget"]) == 1
+    err = capsys.readouterr().err
+    assert "99 stale units > max_stale_units 50" in err
+    assert "5 smeared units > max_smeared_units 0" in err
+
+
+@pytest.mark.slow  # starts git to make the throwaway checkout the budget is read in
+def test_work_keys_without_a_work_command_are_refused(tmp_path: Path, monkeypatch, capsys):
+    _chdir_checkout(tmp_path, monkeypatch)
+    path = _work_budget(tmp_path / "budget.toml")
+    assert tdd.main(["--budget", str(path), "budget"]) == 2
+    assert "--work-cmd" in capsys.readouterr().err
+    # A report under every ceiling, with coverage met, passes.
+    command = _stub_work(tmp_path, _clean_report(stale=3, smeared=0, covered=9, cold=1))
+    assert tdd.main(["--budget", str(path), "--work-cmd", command, "budget"]) == 0
+
+
+@pytest.mark.slow  # starts git to make the throwaway checkout the budget is read in
+def test_zero_smearing_below_the_coverage_threshold_still_fails(tmp_path: Path, monkeypatch, capsys):
+    _chdir_checkout(tmp_path, monkeypatch)
+    command = _stub_work(tmp_path, _clean_report(covered=4, cold=6, stale=0, smeared=0))
+    assert tdd.main(["--budget", str(_work_budget(tmp_path / "budget.toml")),
+                     "--work-cmd", command, "budget"]) == 1
+    err = capsys.readouterr().err
+    assert "4/10" in err and "min_covered_fraction 0.9" in err
+    # A tree with zero units has no coverage to claim either.
+    assert tdd.work_violations(_clean_report(units=0, covered=0, cold=0), budget(
+        max_stale_units=50, max_smeared_units=0, min_covered_fraction=0.9))
