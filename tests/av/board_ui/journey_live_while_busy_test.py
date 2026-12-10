@@ -140,7 +140,6 @@ def _top(page, element_id: str) -> float:
     return _js(page, f"document.getElementById({json.dumps(element_id)}).getBoundingClientRect().top")
 
 
-# The seed, and the changes that reach the page live.
 
 
 def _views() -> dict[str, dict]:
@@ -314,16 +313,17 @@ def test_the_new_task_dialog_keeps_focus_when_cards_arrive(board_at, seeded, pos
     page("click", "#col-todo-add")
     wait_for(lambda: _in_page(page, "new-task-title"), "the dialog's title")
     before = _types(page, "#new-task-title", "Draft the changelog", back=4)
+    # The dialog's create plan is read once at open; typing and arrivals post nothing more.
+    read = posts.routes()
 
     repo.tracker.bd.create("Arrives in To do")
     _looks(repo)
     wait_for(lambda: _titled(page, "Arrives in To do") == ("todo", "ready"), "the new card in To do")
     assert _seen(page, "#new-task-dialog")
     assert _field(page, "#new-task-title") == before
-    assert posts.routes() == {}
+    assert posts.routes() == read and "/create" not in read
 
 
-# The place on the page.
 
 
 def test_the_board_does_not_jump_when_cards_move_above(board_at, seeded):
