@@ -1907,6 +1907,51 @@ def stale_units(root: Path, tree: str | None = None) -> dict[str, list[str]] | N
     return pending(config, all_units, Store(root, config), state(found), files) if all_units else None
 
 
+def launchers_at(root: Path, tree: str | None = None) -> set[str]:
+    """The subscope launcher names of the checkout's, or of commit `tree`'s, selected config:
+    the units an `inside` entry names, exactly as `Store.launchers` derives them."""
+    text = settings(root, tree)
+    if text is None:
+        return set()
+    config = tomllib.loads(text)
+    return {entry["inside"] for entry in config.get("unit", []) if entry.get("inside")}
+
+
+def launcher_own_reasons(root: Path, tree: str | None = None) -> dict[str, list[str]]:
+    """Per launcher of the checkout or commit `tree`, why its own record is stale without any
+    input an inside unit also read, so the push gate can tell a launcher's own change from
+    staleness `pending` propagated from inside. Sharing is judged over each inside unit's
+    newest record only (`reader_counts`' basis); an inside unit with no record shares nothing,
+    and a launcher with no record blocks as unproven. Never parses stale reason strings."""
+    text = settings(root, tree)
+    if text is None:
+        return {}
+    found = blobs(root, tree)
+    config = tomllib.loads(text)
+    files = sorted(found)
+    store, now = Store(root, config), state(found)
+    top = units(config, files)
+    by_launcher: dict[str, list[str]] = {}
+    for launcher in sorted(launchers_at(root, tree)):
+        command = top.get(launcher)
+        records = store.records(launcher, command) if command is not None else []
+        if not records:
+            by_launcher[launcher] = ["no passing run recorded"]
+            continue
+        why = stale(records, now, store, launcher)
+        if why is None:
+            by_launcher[launcher] = []
+            continue
+        shared: set[str] = set()
+        for name, inside_command in units(config, files, launcher).items():
+            inside_records = store.records(name, inside_command)
+            if inside_records:
+                shared.update(inside_records[0].get("inputs", {}))
+        alone = sorted({path.removesuffix(" (removed)") for path in why} - shared)
+        by_launcher[launcher] = alone
+    return by_launcher
+
+
 def _newest_reads(root: Path, tree: str | None = None) -> tuple[dict[str, str], dict[str, dict[str, str]]] | None:
     """The tree's `state()` and each top-level unit's newest record inputs, or None exactly as
     `stale_units`: no config, or a config whose units name no file there is. A unit with no

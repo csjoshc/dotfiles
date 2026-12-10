@@ -546,3 +546,43 @@ def test_the_result_line_reports_the_coverage_seconds(repo, capsys):
     assert "(+" in line and line.rstrip().endswith("s coverage)"), line
 
 
+def test_launchers_at_names_the_subscope_launchers_of_a_tree(repo):
+    (repo / "test-impact.toml").write_text(
+        '[[unit]]\nname = "suite"\nrun = "true"\n'
+        '[[unit]]\nname = "other"\nrun = "true"\n'
+        '[[unit]]\nname = "plain"\nrun = "true"\n'
+        '[[unit]]\ninside = "suite"\nname = "in-a"\nrun = "true"\n'
+        '[[unit]]\ninside = "other"\nname = "in-b"\nrun = "true"\n')
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "launchers")
+    tree = impact.git(repo, "rev-parse", "HEAD^{tree}").strip()
+    assert impact.launchers_at(repo, tree) == {"suite", "other"}
+
+
+def test_launcher_own_reasons_block_only_launcher_alone_changes(repo):
+    for name in ("runner.sh", "shared.sh", "clean.sh", "inside.sh"):
+        (repo / name).write_text(f"{name}\n")
+    text = "".join(
+        f'[[unit]]\nname = "{name}"\nrun = "true"\n'
+        f'[[unit]]\ninside = "{name}"\nname = "in-{name}"\nrun = "true"\n'
+        for name in ("alone", "shared", "clean", "fresh"))
+    (repo / "test-impact.toml").write_text(text)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "launchers with records to seed")
+    tree = impact.git(repo, "rev-parse", "HEAD^{tree}").strip()
+    config = impact.tomllib.loads(text)
+    current, now = impact.blobs(repo, tree), impact.state(impact.blobs(repo, tree))
+    store = impact.Store(repo, config)
+    # `alone` changed on its runner file, which no inside unit read; `shared` changed on a file
+    # its inside unit also read; `clean` did not change; `fresh` holds no record at all.
+    store.add("alone", "true", {"runner.sh": "0:old"}, 0, now)
+    store.add("in-alone", "true", {"inside.sh": current["inside.sh"]}, 0, now)
+    store.add("shared", "true", {"shared.sh": "0:old"}, 0, now)
+    store.add("in-shared", "true", {"shared.sh": current["shared.sh"]}, 0, now)
+    store.add("clean", "true", {"clean.sh": current["clean.sh"]}, 0, now)
+    assert impact.launcher_own_reasons(repo, tree) == {
+        "alone": ["runner.sh"],
+        "clean": [],
+        "fresh": ["no passing run recorded"],
+        "shared": [],
+    }

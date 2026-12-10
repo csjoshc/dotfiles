@@ -4,4 +4,9 @@
 # review_by = a TOML date at most 30 days ahead. Past that date the entry no longer excuses its failure.
 # Renew the date after re-checking the entry; remove it in the change that fixes it. The gate reads the
 # list from the pushed tree.
+# kind = "missing_prereq" instead names one test-impact unit exactly, with no wildcard and no trailing `/`.
+# Such an entry excuses that unit's staleness only while the push gate's live Docker probe finds Docker
+# unreachable, the unit is a launcher of the pushed tree with no launcher-alone change, and review_by is
+# today or later; the gate discloses every excusal on stderr. It never excuses a launcher's own changed
+# inputs, and it changes nothing for a direct `impact run`, whose preflight still exits the run.
 failure = []
