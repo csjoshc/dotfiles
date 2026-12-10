@@ -170,6 +170,32 @@ def test_a_unit_declared_to_read_a_stamped_file_keeps_it(repo, capsys):
     (repo / "pyproject.toml").write_text("[tool.pytest]\n")
     assert sorted(impact.stale_units(repo) or {}) == ["checks/stamp.check", "stamp"]
 
+def _stamp_gate_repo(repo, capsys):
+    # Mirrors the real config shape: two stamp files, a startup-only reader, a data reader in
+    # `except` that asserts on uv.lock, and a reader of an unrelated file.
+    for name in ("greet.check", "sum.check", "count.check", "told.check"):
+        (repo / "checks" / name).unlink()
+    (repo / "pyproject.toml").write_text("[project]\nname = 'fixture'\n")
+    (repo / "uv.lock").write_text("lock v1\n")
+    (repo / "checks/startup.check").write_text("cat pyproject.toml uv.lock >/dev/null\n")
+    (repo / "checks/data.check").write_text('[ "$(cat uv.lock)" = "lock v1" ]\n')
+    (repo / "checks/unrelated.check").write_text('[ "$(cat data/one.txt)" = "1" ]\n')
+    (repo / "test-impact.toml").write_text(
+        '[stamp]\nfiles = ["pyproject.toml", "uv.lock"]\nunit = "stamp"\nexcept = ["checks/data.check"]\n'
+        '[[unit]]\nname = "stamp"\nrun = "cat pyproject.toml uv.lock >/dev/null"\n'
+        '[[unit]]\nfiles = ["checks/*.check"]\nrun = "sh {file}"\n')
+    assert ran(capsys)[0] == 0
+
+def test_a_stamp_only_change_reruns_only_the_stamp_unit_and_except_readers(repo, capsys):
+    _stamp_gate_repo(repo, capsys)
+    (repo / "uv.lock").write_text("lock v2\n")
+    assert impact.stale_units(repo) == {"stamp": ["uv.lock"], "checks/data.check": ["uv.lock"]}
+
+def test_an_unrelated_change_does_not_rerun_stamp_except_units_for_the_stamp(repo, capsys):
+    _stamp_gate_repo(repo, capsys)
+    (repo / "data/one.txt").write_text("2\n")
+    assert impact.stale_units(repo) == {"checks/unrelated.check": ["data/one.txt"]}
+
 def test_a_stamped_file_is_kept_from_scrambling_in_prove(repo, capsys):
     # prove scrambles every file a record does not list; a stamped file is read to start, so it stays as it is.
     (repo / "pyproject.toml").write_text("")
