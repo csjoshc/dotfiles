@@ -2196,6 +2196,44 @@ def stale_units(root: Path, tree: str | None = None) -> dict[str, list[str]] | N
     return pending(config, all_units, Store(root, config), state(found), files) if all_units else None
 
 
+def work_report(root: Path, tree: str | None = None) -> dict | None:
+    """The judged tree's stale, covered, cold and smeared counts, or None exactly as `stale_units`.
+
+    `smeared` covers stamp reasons only: listing-input precision is enforced inside
+    `changed()` and has no separate count here. A cold unit (no record) is stale
+    but never covered, so a smeared 0 over cold units claims nothing.
+    """
+    text = settings(root, tree)
+    if text is None:
+        return None
+    found = blobs(root, tree)
+    config = tomllib.loads(text)
+    files = sorted(found)
+    all_units = units(config, files)
+    if not all_units:
+        return None
+    store = Store(root, config)
+    return _work_counts(config, all_units, store, state(found), files)
+
+
+def _work_counts(config: dict, all_units: dict[str, str], store: Store, now: dict[str, str],
+                 files: list[str]) -> dict:
+    """`work_report`'s counts over units already judged for this tree; the `work` verb prints these."""
+    why = pending(config, all_units, store, now, files)
+    by_input: dict[str, int] = {}
+    for paths in why.values():
+        key = paths[0] if paths else "no passing run recorded"
+        by_input[key] = by_input.get(key, 0) + 1
+    covered = sum(1 for name, command in all_units.items() if store.records(name, command))
+    # A nested suite's reason is a sentence, not a path, so it never reads as a stamp file.
+    smeared = sum(1 for name, paths in why.items()
+                  if name != store.stamp_unit and name not in store.stamp_kept and paths
+                  and all(path.removesuffix(" (removed)") in store.stamp_files for path in paths))
+    return {"units": len(all_units), "covered": covered, "cold": len(all_units) - covered,
+            "stale": len(why), "smeared": smeared,
+            "by_input": {key: by_input[key] for key in sorted(by_input)}}
+
+
 def launchers_at(root: Path, tree: str | None = None) -> set[str]:
     """The subscope launcher names of the checkout's, or of commit `tree`'s, selected config:
     the units an `inside` entry names, exactly as `Store.launchers` derives them."""
@@ -2543,7 +2581,7 @@ def revision_radius(root: Path, base: str, config: dict, store: Store, now: dict
 def arguments(argv: list[str]) -> tuple[argparse.ArgumentParser, argparse.Namespace]:
     parser = argparse.ArgumentParser(prog="test-impact", description=(__doc__ or "").split("\n", 1)[0])
     parser.add_argument("action", choices=("run", "stale", "why", "inputs", "radius", "readers", "prove", "copy",
-                                           "reads", "catch-up", "archive", "restore"))
+                                           "reads", "catch-up", "archive", "restore", "work"))
     parser.add_argument("names", nargs="*", metavar="UNIT")
     parser.add_argument("--all", action="store_true", help="run: every unit, stale or not")
     parser.add_argument("--full", action="store_true", help="stale: the per-unit list, not the grouping by input")
@@ -2552,7 +2590,7 @@ def arguments(argv: list[str]) -> tuple[argparse.ArgumentParser, argparse.Namesp
     parser.add_argument("--inside", metavar="UNIT", help="the units that run inside this one, for its command to run")
     # An option may sit between the action and its units (`run --all one.check`).
     args = parser.parse_intermixed_args(argv)
-    if args.tree and args.action not in {"stale", "why", "inputs", "radius", "readers"}:
+    if args.tree and args.action not in {"stale", "why", "inputs", "radius", "readers", "work"}:
         parser.error("--tree is only supported by read-only commands")
     if args.base and (args.action != "radius" or args.names):
         parser.error("--base requires radius without unit names")
@@ -2591,6 +2629,15 @@ def report(args: argparse.Namespace, root: Path, config: dict, store: Store, now
         return archive_restore(args, store)
     if args.action == "readers":
         print("".join(f"{name}\n" for name in readers(config, store, files, args.names)), end="")
+        return 0
+    if args.action == "work":
+        if args.names:
+            print(f"test-impact: work takes no unit names: {', '.join(args.names)}", file=sys.stderr)
+            return 2
+        if not all_units:
+            print(f"test-impact: no {config_label(root, args.tree)} in this git checkout", file=sys.stderr)
+            return 2
+        print(json.dumps(_work_counts(config, all_units, store, now, files), sort_keys=True))
         return 0
     unknown = sorted(set(args.names) - set(all_units))
     if unknown:

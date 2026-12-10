@@ -22,6 +22,12 @@ max_disabled_cases = 0
 # these ceilings are today's measures and may only fall toward it, never rise above the base
 # they are judged against. Per-folder ceilings list only the folders over the standard.
 max_nccd = 1.71
+# Work-based budgets beside the seconds, from the S-1 spike baselines (2026-12-10): 0 stale at
+# bb254209, 21 stale at main after a hub change; covered 618/618 and 616/616; smeared 0 at both.
+# Checked from the `test-impact work` report passed with `--work-cmd`, never from record storage.
+max_stale_units = 50
+max_smeared_units = 0
+min_covered_fraction = 0.9
 [nccd_folders]
 av = 1.58
 harness = 1.62
