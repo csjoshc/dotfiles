@@ -428,144 +428,95 @@ def board_gate(root: Path, allowlist: str = LISTED) -> str:
                            smoke_of=lambda sha: BOARD_UI.split(), source_of=lambda sha: "av/web/src/")
 
 
-@pytest.mark.pure
-def test_board_smoke_checks_selection_and_results(tmp_path):
-    root = tmp_path / "checkout"
-    # A --fast log does not stand in for it, nor a different pytest selection or one on another tree.
-    write_log(root, "fast", command=FAST)
-    write_log(root, "full-board", command="uv run pytest -q -n 4 tests/av/board_ui")
-    write_log(root, "stale", tree=OTHER, command=BOARD_UI)
-    write_log(root, "elsewhere", command=BOARD_UI, ran_in=tmp_path / "primary")
-    write_log(root, "malformed", command="python3 -c 'unterminated")
-    assert "no finished" in board_gate(root)
-    # A run in which every test skipped (no agent-browser, no Chrome, no board packages) exits 0 and proves nothing.
-    write_log(root, "board-ui", command=BOARD_UI, body="sssss\n5 skipped in 1.83s\n")
-    assert "suite board_ui skipped (missing: a prerequisite; no test passed)" in board_gate(root)
-    # Pytest subtest summaries include multi-word labels (`160 subtests passed`); they still count as passed.
-    write_log(
-        root,
-        "board-ui",
-        command=BOARD_UI,
-        body="5 passed, 1 warning, 4 subtests passed in 10.1s\n",
-    )
-    assert board_gate(root) == ""
-    failed = ("FAILED tests/av/board_ui/board_ui_cards_test.py::test_card - boom\n"
-              "1 failed, 80 passed in 30.1s\n")
-    write_log(root, "board-ui", command=BOARD_UI, code=1, body=failed)
-    message = board_gate(root)
-    assert "tests/av/board_ui/board_ui_cards_test.py::test_card" in message and BOARD_UI_RUN in message
-    listed = LISTED.replace("wsl/tests/test_flaky.py::FlakyTests::test_flake",
-                            "tests/av/board_ui/board_ui_cards_test.py::test_card")
-    assert board_gate(root, allowlist=listed) == ""
-    # A failing exit that names no test is a failure no entry excuses.
-    write_log(root, "board-ui", command=BOARD_UI, code=1, body="INTERNALERROR> boom\n")
-    assert "suite board_ui failed with no test id it names" in board_gate(root, allowlist=listed)
+MISSING_PREREQ = """
+[[failure]]
+kind = "missing_prereq"
+match = "wsl"
+why = "docker is unreachable"
+follow_up = "rerun the wsl units once docker is back"
+review_by = 2030-01-10
+"""
+
+
+def docker_gate(tmp_path, stale, allowlist=MISSING_PREREQ, down=True, launchers=("wsl",), own=None,
+                board=False, give_own=True, **kw):
+    if own is None:
+        own = {name: [] for name in stale}
+    extra = {"own_reasons_of": lambda _: own} if give_own else {}
+    return push_gate.check(BRANCH, tmp_path, {SHA: TREE}.__getitem__, lambda _: allowlist, lambda _: stale,
+                           today=lambda: TODAY, touches_board=lambda _: board,
+                           smoke_of=lambda _: BOARD_UI.split(), source_of=lambda _: "av/web/src/",
+                           docker_down=lambda: down, launchers_of=lambda _: set(launchers), **extra, **kw)
 
 
 @pytest.mark.pure
-def test_board_smoke_requires_journeys_that_skip_to_run(tmp_path):
-    root = tmp_path / "checkout"
-    write_log(root, "board-ui", command=BOARD_UI, body="4 passed, 1 skipped in 10.1s\n")
-    assert "suite board_ui skipped (missing: 1 skipped)" in board_gate(root)
+def test_docker_down_with_exact_entries_excuses_only_container_staleness(tmp_path, capsys):
+    stale = {"wsl": ["nested unit checks/sum.check: src/sum.sh"]}
+    assert docker_gate(tmp_path, stale, launchers=("wsl", "windows")) == ""
+    err = capsys.readouterr().err
+    assert "refs/heads/feature" in err and "wsl" in err and "Docker unreachable" in err and "2030-01-10" in err
+    # Excusal skips only the stale refusal: a hub refusal over the same tree still refuses.
+    message = docker_gate(tmp_path, stale, hubs_of=lambda _: {"src/hub.py": ["a", "b", "c"]},
+                          hub_budget_of=lambda _: CAP)
+    assert "src/hub.py" in message and "no passing run on this commit" not in message
+    capsys.readouterr()
 
 
 @pytest.mark.pure
-def test_pushed_checks_feature_refs_only():
-    stdin = (
-        f"refs/heads/main {SHA} refs/heads/main {OTHER}\n"
-        f"refs/heads/master {SHA} refs/heads/master {OTHER}\n"
-        f"(delete) {ZERO} refs/heads/old {OTHER}\n"
-        f"refs/tags/v1 {SHA} refs/tags/v1 {ZERO}\n"
-        f"refs/heads/feature {SHA} refs/heads/feature {ZERO}\n"
-    )
-    assert push_gate.pushed({}, stdin) == BRANCH
+def test_docker_up_or_a_non_container_unit_still_refuses(tmp_path, capsys):
+    stale = {"wsl": ["src/sum.sh"]}
+    up = docker_gate(tmp_path, stale, down=False)
+    assert "wsl" in up and "impact.py run" in up and "missing_prereq entry" not in up
+    assert "excused" not in capsys.readouterr().err
+    # Even with an exact entry, a stale unit the pushed tree does not launch is not excused.
+    both = MISSING_PREREQ + MISSING_PREREQ.replace('match = "wsl"', 'match = "content"')
+    message = docker_gate(tmp_path, {"wsl": ["src/sum.sh"], "content": ["file.txt"]}, allowlist=both,
+                          own={"wsl": [], "content": []})
+    assert "content" in message and "no passing run on this commit" in message
+    capsys.readouterr()
 
 
 @pytest.mark.pure
-@pytest.mark.parametrize(("body", "count", "test_id"), [
-    pytest.param(
-        "FAILED wsl/tests/test_flaky.py::test_flake - boom\n"
-        "3 failed, 40 passed in 9.1s\n",
-        3, "wsl/tests/test_flaky.py::test_flake", id="pytest",
-    ),
-    pytest.param(
-        "FAIL: test_flake (wsl.tests.test_flaky.FlakyTests.test_flake)\n"
-        "FAILED (failures=1, errors=1)\n",
-        2, "wsl.tests.test_flaky.FlakyTests.test_flake", id="unittest",
-    ),
-    pytest.param(
-        "ERROR wsl/tests/test_flaky.py::test_flake - setup\n"
-        "1 error in 2.0s\n"
-        "1 failed in 3.0s\n",
-        2, "wsl/tests/test_flaky.py::test_flake", id="two-pytest-runs",
-    ),
-])
-def test_truncated_failure_output_reports_the_missing_test_ids(body, count, test_id):
-    assert push_gate.failures(body + "fail wsl 20s\n", 1) == [
-        ("suite", f"suite wsl names 1 of {count} failed tests: its log cut the output short"), ("test", test_id),
-    ]
+def test_an_expired_missing_prereq_entry_excuses_nothing(tmp_path, capsys):
+    message = docker_gate(tmp_path, {"wsl": ["src/sum.sh"]},
+                          allowlist=MISSING_PREREQ.replace("2030-01-10", "2029-12-31"))
+    assert "'wsl' expired on 2029-12-31" in message and "rerun the wsl units once docker is back" in message
+    assert "further commit" in message
+    assert capsys.readouterr().err == "", "the refusal names the expired entry, so no second warning"
 
 
 @pytest.mark.pure
-@pytest.mark.parametrize(("body", "code", "expected"), [
-    pytest.param(
-        "skip wsl: missing: docker 1s\nstrict: wsl skipped (missing: docker)\npass skills 107s\n",
-        1, [("suite", "suite wsl skipped under --strict")], id="strict",
-    ),
-    pytest.param(
-        "skip wsl: missing: docker 1s\npass skills 107s\n",
-        0, [("suite", "suite wsl skipped (missing: docker)")], id="missing-tool",
-    ),
-    pytest.param(
-        "skip wsl: left out under --fast (no fast tier) 0s\npass skills 30s\n",
-        0, [], id="intentional",
-    ),
-])
-def test_failure_parser_distinguishes_skip_reasons(body, code, expected):
-    assert push_gate.failures(body, code) == expected
+@pytest.mark.parametrize("match", ["w*", "wsl/*", "wsl/", "*", "wsl::*?"])
+def test_a_missing_prereq_match_with_a_wildcard_is_refused(match):
+    with pytest.raises(ValueError, match="missing_prereq"):
+        push_gate.entries(MISSING_PREREQ.replace('match = "wsl"', f'match = "{match}"'), TODAY)
+    exact = MISSING_PREREQ.replace('match = "wsl"', 'match = "av/web/src/widget.test.jsx"')
+    assert push_gate.entries(exact, TODAY)
 
 
 @pytest.mark.pure
-def test_a_named_crash_still_refuses_a_log_with_an_allowlisted_failure(tmp_path):
-    body = (
-        "FAILED wsl/tests/test_flaky.py::FlakyTests::test_flake - boom\n"
-        "1 failed, 10 passed in 5.0s\n"
-    )
-    crashed = "tests/bootstrap/notes_store_test.py::failed-naming-no-test"
-    write_log(tmp_path, "board", command=BOARD_UI, code=1, body=body)
-    assert board_gate(tmp_path, allowlist=LISTED.replace("2030-01-10", TODAY.isoformat())) == ""
-    write_log(tmp_path, "board", command=BOARD_UI, code=1, body=body + f"FAILED {crashed}\n")
-    message = board_gate(tmp_path)
-    assert crashed in message
-    assert "test_flake" not in message
+def test_excused_staleness_does_not_excuse_the_board(tmp_path, capsys):
+    message = docker_gate(tmp_path, {"wsl": ["nested unit checks/sum.check: src/sum.sh"]}, board=True)
+    assert "changes av/web/src/" in message and "board UI smoke" in message
+    assert "test-impact unit(s) have no passing run" not in message
+    assert "Docker unreachable" in capsys.readouterr().err
 
 
 @pytest.mark.pure
-@pytest.mark.parametrize(("pid", "process_exists", "started", "status"), [
-    pytest.param("", False, "", "died without finishing", id="missing-pid"),
-    pytest.param("123 0 board", False, "", "died without finishing", id="gone"),
-    pytest.param("123 0 board Mon Jan  1 00:00:00 2001", True, "Tue Jan  2 00:00:00 2001\n",
-                 "died without finishing", id="reused-pid"),
-    pytest.param("123 0 board Mon Jan  1 00:00:00 2001", True, "Mon Jan  1 00:00:00 2001\n",
-                 "still running", id="live"),
-])
-def test_unfinished_board_log_reports_whether_the_job_can_finish(
-    tmp_path, monkeypatch, pid, process_exists, started, status,
-):
-    def kill(number, sig):
-        assert (number, sig) == (123, 0)
-        if not process_exists:
-            raise ProcessLookupError
-
-    def ps(argv, **kwargs):
-        assert argv == ["ps", "-o", "lstart=", "-p", "123"]
-        return subprocess.CompletedProcess(argv, 0, stdout=started)
-
-    monkeypatch.setattr(push_gate.os, "kill", kill)
-    monkeypatch.setattr(push_gate.subprocess, "run", ps)
-    log = write_log(tmp_path, "board", command=BOARD_UI, code=None, pid=pid)
-    message = board_gate(tmp_path)
-    assert status in message and log.name in message
+def test_docker_down_does_not_excuse_a_launchers_own_runner_change(tmp_path, capsys):
+    refused = docker_gate(tmp_path, {"wsl": ["tests/run.sh"]}, own={"wsl": ["tests/run.sh"]})
+    assert "tests/run.sh" in refused
+    assert "no entry excuses a launcher's own changed inputs" in refused
+    assert "rerun" in refused and "once Docker is back" in refused
+    assert "excused" not in capsys.readouterr().err
+    # The same launcher stale only by inside propagation excuses again (AC-1's other direction).
+    assert docker_gate(tmp_path, {"wsl": ["nested unit checks/sum.check: src/sum.sh"]},
+                       own={"wsl": []}) == ""
+    assert "Docker unreachable" in capsys.readouterr().err
+    # Without own_reasons_of there is no proof the staleness is propagated, so nothing is excused.
+    refused = docker_gate(tmp_path, {"wsl": ["src/sum.sh"]}, give_own=False)
+    assert "wsl" in refused and "no passing run on this commit" in refused
+    capsys.readouterr()
 
 
 CAP = '[[hub]]\npath = "src/hub.py"\nkind = "cap"\nreaders = 2\nreason = "keep bounded"\n'

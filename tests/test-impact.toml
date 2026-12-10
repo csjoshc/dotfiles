@@ -5,6 +5,9 @@
 # pytest's exit 5 is "nothing collected": a file whose tests are all e2e or timing has nothing to run.
 # At most half this host's CPUs run a unit at once: a 4-core Pi 400 runs two.
 jobs = 4
+# One total-process budget beside jobs: no host runs more than this many unit processes at once,
+# whatever its CPU count or jobs setting would otherwise allow.
+max_processes = 4
 # uv's environment is rebuilt from uv.lock, which every `uv run` reads; anything else a unit leaves in its clone goes.
 keep = [".venv"]
 
@@ -38,7 +41,7 @@ docker_image_warm = "tests/container/run.sh true (builds the dotfiles-test image
 # tests/repo/impact_batch_test.py keeps that list to the files whose tests start one.
 [batch]
 least = 4   # fewer stale files than this in a directory run one process each, as a targeted run wants
-most = 20   # files per process: a directory's whole module graph in one interpreter is memory on the Pi
+most = 8    # files per process: a directory's whole module graph in one interpreter is memory on the Pi
 
 [env]
 PYTHONPYCACHEPREFIX = "{scratch}/pyc"

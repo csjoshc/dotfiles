@@ -85,14 +85,17 @@ def excluded_hub(path: str) -> bool:
     """Whether a path is a lockfile or built asset, which hub accounting ignores."""
     return (path.rsplit("/", 1)[-1] in HUB_EXCLUDED_NAMES
             or any(path.startswith(folder) or f"/{folder}" in path for folder in HUB_EXCLUDED_DIRS))
-KINDS = ("test",)
+KINDS = ("test", "missing_prereq")
 KEYS = {"kind", "match", "why", "follow_up", "review_by"}
 TEXT = ("match", "why", "follow_up")
 # The furthest review date an entry may carry, so each one is looked at again within a month.
 HORIZON = timedelta(days=30)
-# A match names a test file (a directory with no wildcard, then a file name that starts with a letter of its
+# A test match names a test file (a directory with no wildcard, then a file name that starts with a letter of its
 # own, up to `.py::`) or a module (up to its first dot), so no entry excuses a directory: not `wsl/*`.
 NAMED = re.compile(r"(?:[^*?\[]*/)?[^*?\[/][^/]*\.py::|[^*?\[/.]+\.")
+# A missing_prereq match is one pushed unit's exact name: alphanumerics and `_./-` only, so no
+# wildcard excuses a unit nobody listed, and no trailing folder slash names a directory of units.
+EXACT_UNIT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_./-]*")
 RUNNING, DIED = "running", "died"
 
 SUITE = re.compile(r"^(pass|fail|skip) ([a-z0-9_]+)\b")
@@ -131,10 +134,11 @@ def pushed(env: dict[str, str], stdin: str, cwd: Path = Path()) -> list[tuple[st
 
 
 def entries(text: str, today: date) -> list[dict[str, Any]]:
-    """The allowlist: [[failure]] tables with exactly a kind, a match naming a file or module, a reason,
-    a follow-up and a review_by date at most HORIZON after today, each match listed once. Anything else is
-    refused, since a lax entry could excuse a failure nobody reviewed, and a second copy would outlive the
-    fix that removes the first. A past review_by still loads: check() stops it excusing failures."""
+    """The allowlist: [[failure]] tables with exactly a kind (`test`, or `missing_prereq` for one unit's
+    exact name), a match naming a file or module (or that exact unit name), a reason, a follow-up and a
+    review_by date at most HORIZON after today, each match listed once. Anything else is refused, since a
+    lax entry could excuse a failure nobody reviewed, and a second copy would outlive the fix that removes
+    the first. A past review_by still loads: check() stops it excusing failures."""
     listed = tomllib.loads(text).get("failure", [])
     if not isinstance(listed, list) or not all(isinstance(entry, dict) for entry in listed):
         raise ValueError(f"{ALLOWLIST}: failures are [[failure]] tables, one per entry")
@@ -148,7 +152,11 @@ def entries(text: str, today: date) -> list[dict[str, Any]]:
         if entry["review_by"] > today + HORIZON:
             raise ValueError(f"{ALLOWLIST}: review_by is at most {HORIZON.days} days after today ({today}): "
                              f"{entry['match']!r} has {entry['review_by']}")
-        if not NAMED.match(entry["match"]):
+        if entry["kind"] == "missing_prereq":
+            if not EXACT_UNIT.fullmatch(entry["match"]) or entry["match"].endswith("/"):
+                raise ValueError(f"{ALLOWLIST}: missing_prereq match is an exact unit name with no "
+                                 f"wildcard and no trailing '/': {entry['match']!r}")
+        elif not NAMED.match(entry["match"]):
             raise ValueError(f"{ALLOWLIST}: match names a test file or module before any wildcard: {entry['match']!r}")
     matches = [entry["match"] for entry in listed]
     if twice := sorted({match for match in matches if matches.count(match) > 1}):
@@ -579,9 +587,12 @@ def failures(text: str, code: int) -> list[tuple[str, str]]:
 
 
 def listed(failure: tuple[str, str], allowed: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """The first entry that matches this failure, if any."""
+    """The first entry that matches this failure, if any. Log failures match by fnmatch; a
+    missing_prereq entry matches only its exact unit name, never a pattern."""
     kind, name = failure
-    return next((entry for entry in allowed if entry["kind"] == kind and fnmatch.fnmatchcase(name, entry["match"])),
+    return next((entry for entry in allowed if entry["kind"] == kind
+                 and (name == entry["match"] if entry["kind"] == "missing_prereq"
+                      else fnmatch.fnmatchcase(name, entry["match"]))),
                 None)
 
 
@@ -668,6 +679,44 @@ def stale_problem(ref: str, stale: dict[str, list[str]], note: str = "") -> str:
             f"content:\n  {units}{more}\nRun:\n  {RUN_IMPACT}" + (f"\n{note}" if note else ""))
 
 
+def _docker_excusal(ref: str, sha: str, stale: dict[str, list[str]], allowed: list[dict[str, Any]],  # noqa: PLR0913
+                    expired: list[dict[str, Any]], docker_down: Callable[[], bool] | None,
+                    launchers_of: Callable[[str], set[str]] | None,
+                    own_reasons_of: Callable[[str], dict[str, list[str]]] | None
+                    ) -> tuple[bool, list[str], list[str]]:
+    """Whether this stale set is excused while Docker is unreachable, the remedy lines when it is
+    not, and the expired missing_prereq matches the refusal already names. Excusal needs the live
+    probe true now, every stale unit a launcher of the pushed tree with no launcher-alone reasons,
+    and a live exact missing_prereq entry per unit; a missing callable excuses nothing, so older
+    callers keep the plain refusal. Docker is probed at most once here, and only for stale units."""
+    if docker_down is None or not docker_down():
+        return False, [], []
+    launchers = launchers_of(sha) if launchers_of else set()
+    own = own_reasons_of(sha) if own_reasons_of else None
+    live = {entry["match"]: entry for entry in allowed if entry["kind"] == "missing_prereq"}
+    if (set(stale) <= launchers and own is not None
+            and all(unit in own and not own[unit] for unit in stale)
+            and all(unit in live for unit in stale)):
+        named = ", ".join(f"{unit} (review_by {live[unit]['review_by']})" for unit in sorted(stale))
+        print(f"push-gate: {ref}: excused stale unit(s) {named} while Docker unreachable", file=sys.stderr)
+        return True, [], []
+    blocking = {unit: own[unit] for unit in sorted(stale) if own and own.get(unit)}
+    if blocking:
+        named_inputs = "; ".join(f"{unit}: {', '.join(reasons)}" for unit, reasons in blocking.items())
+        lines = [f"push-gate: {ref}: no entry excuses a launcher's own changed inputs ({named_inputs}); "
+                 "rerun them once Docker is back"]
+    else:
+        lines = [f"push-gate: {ref}: add a missing_prereq entry with the exact unit name, a why, a follow-up "
+                 f"and a review_by at most {HORIZON.days} days out to {ALLOWLIST} in a further commit, "
+                 "then push again"]
+    cited = []
+    for entry in expired:
+        if entry["kind"] == "missing_prereq" and entry["match"] in stale:
+            cited.append(entry["match"])
+            lines.append(f"push-gate: {ref}: {expired_note(entry)} excuses nothing")
+    return False, lines, cited
+
+
 def warn_expired(expired: list[dict[str, Any]], cited: list[str]) -> None:
     """Tell the person about an entry past its review date that no refusal already names."""
     for entry in expired:
@@ -749,7 +798,10 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
           dir_base_of: CountsOf | None = None,
           base_listed_of: Callable[[str], AbstractSet[str]] | None = None,
           repair: Callable[[str], tuple[bool, str]] | None = None,
-          preflight_of: Callable[[str], list[str]] | None = None) -> str:
+          preflight_of: Callable[[str], list[str]] | None = None,
+          docker_down: Callable[[], bool] | None = None,
+          launchers_of: Callable[[str], set[str]] | None = None,
+          own_reasons_of: Callable[[str], dict[str, list[str]]] | None = None) -> str:
     """Empty when every ref may be pushed, else why not and what to run.
     `stale_of` gives the test-impact units with no passing run on a sha's content, None without a config.
     `touches_board` says whether a sha changes its board source compared with its branch baseline; such a sha needs a
@@ -764,7 +816,12 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
     `hub_base_of`/`dir_base_of` give the base tree's file and listing counts for cap delta
     naming, and `dirs_of` a sha's listing counts; each is judged only when given.
     `preflight_of` gives a sha's preflight problems, surfaced only inside a refusal this check
-    already issues for that ref: alone they never change the verdict."""
+    already issues for that ref: alone they never change the verdict.
+    `docker_down`, `launchers_of` and `own_reasons_of` feed the one probe-bound exception to the
+    stale refusal: while the live probe says Docker is unreachable, staleness of a pushed-tree
+    launcher with no launcher-alone reasons and a live exact `missing_prereq` entry is excused
+    (disclosed on stderr); hub and board verdicts are still judged. Direct `impact run` semantics
+    are unchanged - preflight exits the run, and only this gate branch may pass a push."""
     problems: list[str] = []
     for ref, sha in dict.fromkeys(refs):
         before = len(problems)
@@ -780,13 +837,18 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
         allowed = [entry for entry in allowlist if entry["review_by"] >= now]
         expired = [entry for entry in allowlist if entry["review_by"] < now]
         cited: list[str] = []  # expired entries the refusal names, so they are not warned about twice
+        excused = False
         if stale is None:
             problems.append(f"push-gate: {ref}: no {impact.config_label(root, tree)} to say what this change reaches, and no "
                             "other evidence is taken")
         elif stale:
             stale, note = clear(sha, stale, stale_of, repair)
             if stale:
-                problems.append(stale_problem(ref, stale, note))
+                excused, remedy, lapsed = _docker_excusal(ref, sha, stale, allowed, expired, docker_down,
+                                                          launchers_of, own_reasons_of)
+                cited += lapsed
+                if not excused:
+                    problems.append(stale_problem(ref, stale, "\n".join(part for part in [note, *remedy] if part)))
         problems.extend(hub_refusals(ref, sha, hubs_of, hub_budget_of, hub_base_of, dirs_of, dir_base_of,
                                      base_listed_of))
         if board:
@@ -794,7 +856,7 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
                 raise ValueError("push-gate: a board change needs its smoke command and source, but check() "
                                  "was given no smoke_of/source_of")
             smoke, source = smoke_of(sha), source_of(sha)
-            problems.extend(stale_web_problems(ref, stale or {}, source))
+            problems.extend(stale_web_problems(ref, {} if excused else stale or {}, source))
             passed, unexplained, unfinished = judge(root, tree, exactly(smoke), allowed, expired, suite="board_ui")
             if not passed:
                 problems.append(f"push-gate: {ref}: it changes {source}, so it needs the board UI smoke tests.\n"
@@ -938,7 +1000,10 @@ def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], boo
                         dirs_of=lambda sha: impact.dir_reader_counts(root, sha),
                         dir_base_of=lambda sha: impact.dir_reader_counts(root, main_tip),
                         repair=lambda sha: refresh_tree(root, git(root, "rev-parse", f"{sha}^{{tree}}")),
-                        preflight_of=lambda sha: impact.preflight_for_tree(root, sha))
+                        preflight_of=lambda sha: impact.preflight_for_tree(root, sha),
+                        docker_down=lambda: impact.docker_daemon_problem() is not None,
+                        launchers_of=lambda sha: impact.launchers_at(root, sha),
+                        own_reasons_of=lambda sha: impact.launcher_own_reasons(root, sha))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         message = f"push-gate: cannot check this push: {error}"
     if message:

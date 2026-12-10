@@ -91,6 +91,17 @@ def seeded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seeded_repo: Path) -
     monkeypatch.chdir(root)
     return root
 
+def records_of(repo: Path, name: str) -> list[dict]:
+    config = impact.tomllib.loads((repo / "test-impact.toml").read_text())
+    store = impact.Store(repo, config)
+    return store.records(name, impact.units(config, impact.listed(repo))[name])
+
+
+def lines_of(repo: Path, name: str) -> dict:
+    [record] = records_of(repo, name)
+    return record
+
+
 def slot_dir(root: Path) -> Path:
     """The slots directory run() names for this checkout, as the seeded fixture renames it."""
     root = Path(root).resolve()

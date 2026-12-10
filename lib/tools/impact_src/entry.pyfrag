@@ -1,0 +1,527 @@
+def launcher_own_reasons(root: Path, tree: str | None = None) -> dict[str, list[str]]:
+    """Per launcher of the checkout or commit `tree`, why its own record is stale without any
+    input an inside unit also read, so the push gate can tell a launcher's own change from
+    staleness `pending` propagated from inside. Sharing is judged over each inside unit's
+    newest record only (`reader_counts`' basis); an inside unit with no record shares nothing,
+    and a launcher with no record blocks as unproven. Never parses stale reason strings."""
+    text = settings(root, tree)
+    if text is None:
+        return {}
+    found = blobs(root, tree)
+    config = tomllib.loads(text)
+    files = sorted(found)
+    store, now = Store(root, config), state(found)
+    top = units(config, files)
+    by_launcher: dict[str, list[str]] = {}
+    for launcher in sorted(launchers_at(root, tree)):
+        command = top.get(launcher)
+        records = store.records(launcher, command) if command is not None else []
+        if not records:
+            by_launcher[launcher] = ["no passing run recorded"]
+            continue
+        why = stale(records, now, store, launcher)
+        if why is None:
+            by_launcher[launcher] = []
+            continue
+        shared: set[str] = set()
+        for name, inside_command in units(config, files, launcher).items():
+            inside_records = store.records(name, inside_command)
+            if inside_records:
+                shared.update(inside_records[0].get("inputs", {}))
+        alone = sorted({path.removesuffix(" (removed)") for path in why} - shared)
+        by_launcher[launcher] = alone
+    return by_launcher
+
+
+def _newest_reads(root: Path, tree: str | None = None) -> tuple[dict[str, str], dict[str, dict[str, str]]] | None:
+    """The tree's `state()` and each top-level unit's newest record inputs, or None exactly as
+    `stale_units`: no config, or a config whose units name no file there is. A unit with no
+    record at all is absent, its reads unknown until it runs. The newest record is the one
+    basis both counts below share (see `reader_counts`)."""
+    text = settings(root, tree)
+    if text is None:
+        return None
+    found = blobs(root, tree)
+    config = tomllib.loads(text)
+    files = sorted(found)
+    all_units = units(config, files)
+    if not all_units:
+        return None
+    store = Store(root, config)
+    reads: dict[str, dict[str, str]] = {}
+    for name, command in sorted(all_units.items()):
+        records = store.records(name, command)
+        if records:
+            reads[name] = records[0].get("inputs", {})
+    return state(found), reads
+
+
+def reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
+    """Each tracked file of the checkout or of commit `tree` mapped to the sorted top-level units
+    whose newest record reads it; None without a config, exactly as stale_units. A unit counts as
+    a reader of its own file, and a unit with no record at all is skipped rather than guessed at:
+    its reads are unknown until it runs.
+
+    The newest record (`records[0]`, the basis `radius` already uses) is the canonical basis,
+    not whichever kept record happens to hold for the judged tree. `held()` vintage is a
+    property of the tree being judged, so the same unit could count at one tree from an old
+    record and at the next from a newer one, swinging a hub count by units nobody added or
+    removed. The newest record is still a choice, but it is the most recent evidence of what
+    the unit reads: refreshing a unit changes its count because its reads changed, and a unit
+    that narrows its reads shows it immediately, at the next count.
+    """
+    counted = _newest_reads(root, tree)
+    if counted is None:
+        return None
+    now, reads = counted
+    files = sorted(name for name in now if not name.endswith("/") and name != NAMES)
+    counts: dict[str, list[str]] = {name: [] for name in files}
+    for name in sorted(reads):
+        if name in counts:
+            counts[name].append(name)
+        for path in reads[name]:
+            if path in counts and path != name:
+                counts[path].append(name)
+    return {path: sorted(units_) for path, units_ in counts.items()}
+
+
+def dir_reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
+    """Each listing input of the checkout or of commit `tree` mapped to the sorted top-level
+    units whose newest record records it: every `dir/` key of the tree's state (`./` for the
+    root listing, `folder/` for a folder) and `:names` for the repo-wide name list; None
+    without a config, exactly as `reader_counts`, whose newest-record basis this shares.
+    A unit is listed under a folder only when its newest record holds that `dir/` input: a
+    unit does not count for the folder its own file sits in, only for listings it took."""
+    counted = _newest_reads(root, tree)
+    if counted is None:
+        return None
+    now, reads = counted
+    listings = sorted(name for name in now if name.endswith("/") or name == NAMES)
+    counts: dict[str, list[str]] = {name: [] for name in listings}
+    for name in sorted(reads):
+        for path in reads[name]:
+            if path in counts:
+                counts[path].append(name)
+    return {path: sorted(units_) for path, units_ in counts.items()}
+
+
+
+
+def stale_units(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
+    """Each stale unit of the checkout, or of commit `tree`, with its changed inputs; None without a config,
+    or with one whose units name no file there is: no unit is stale then, and nothing was tested either."""
+    text = settings(root, tree)
+    if text is None:
+        return None
+    found = blobs(root, tree)
+    config = tomllib.loads(text)
+    files = sorted(found)
+    all_units = units(config, files)
+    return pending(config, all_units, Store(root, config), state(found), files) if all_units else None
+
+
+def work_report(root: Path, tree: str | None = None) -> dict | None:
+    """The judged tree's stale, covered, cold and smeared counts, or None exactly as `stale_units`.
+
+    `smeared` covers stamp reasons only: listing-input precision is enforced inside
+    `changed()` and has no separate count here. A cold unit (no record) is stale
+    but never covered, so a smeared 0 over cold units claims nothing.
+    """
+    text = settings(root, tree)
+    if text is None:
+        return None
+    found = blobs(root, tree)
+    config = tomllib.loads(text)
+    files = sorted(found)
+    all_units = units(config, files)
+    if not all_units:
+        return None
+    store = Store(root, config)
+    return _work_counts(config, all_units, store, state(found), files)
+
+
+def _work_counts(config: dict, all_units: dict[str, str], store: Store, now: dict[str, str],
+                 files: list[str]) -> dict:
+    """`work_report`'s counts over units already judged for this tree; the `work` verb prints these."""
+    why = pending(config, all_units, store, now, files)
+    by_input: dict[str, int] = {}
+    for paths in why.values():
+        key = paths[0] if paths else "no passing run recorded"
+        by_input[key] = by_input.get(key, 0) + 1
+    covered = sum(1 for name, command in all_units.items() if store.records(name, command))
+    # A nested suite's reason is a sentence, not a path, so it never reads as a stamp file.
+    smeared = sum(1 for name, paths in why.items()
+                  if name != store.stamp_unit and name not in store.stamp_kept and paths
+                  and all(path.removesuffix(" (removed)") in store.stamp_files for path in paths))
+    return {"units": len(all_units), "covered": covered, "cold": len(all_units) - covered,
+            "stale": len(why), "smeared": smeared,
+            "by_input": {key: by_input[key] for key in sorted(by_input)}}
+
+
+
+# The runner that keeps a long job out of the terminal, and the line it writes for one. A catch-up is a job
+# of its own, so two pushes never run the same units twice.
+LONGRUN = Path(__file__).resolve().with_name("longrun.sh")
+
+STARTED = re.compile(r"^longrun: impact in (.+?): .*impact\.py\b.* run\b")
+
+
+def log_dir(root: Path) -> Path:
+    """This checkout's longrun log directory, resolved as longrun.sh does: $LONGRUN_DIR, else the toplevel."""
+    return Path(os.environ.get("LONGRUN_DIR") or root / ".agent-local/logs")
+
+
+def job_alive(log: Path) -> bool:
+    """longrun.sh's own test, so a job it would report dead is dead here too: <log>.pid holds the pid and
+    the start time ps gave it; a killed job never writes .exit, and its pid may be reused since."""
+    pid_file = log.with_name(log.name + ".pid")
+    fields = pid_file.read_text(errors="replace").split(maxsplit=3) if pid_file.is_file() else []
+    if len(fields) < 3 or not fields[0].isdigit():
+        return False
+    try:
+        os.kill(int(fields[0]), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    if len(fields) < 4:
+        return True
+    started = subprocess.run(["ps", "-o", "lstart=", "-p", fields[0]], capture_output=True, text=True,
+                             env=cleaned_env()).stdout
+    return started.split() == fields[3].split()
+
+
+def running(root: Path) -> tuple[Path, str] | None:
+    """The newest `impact run` longrun started in this checkout and is still running, with its state line;
+    None when the newest one there ended, so a caller can start a fresh run."""
+    logs = log_dir(root)
+    if not logs.is_dir():
+        return None
+    for log in sorted(logs.glob("impact-*.log"), key=lambda path: path.stat().st_mtime, reverse=True):
+        try:
+            state_line, command = log.read_text(errors="replace").splitlines()[:2]
+        except (OSError, ValueError):
+            continue
+        match = STARTED.match(command)
+        if not match or os.path.realpath(match[1]) != os.path.realpath(root):
+            continue
+        if log.with_name(log.name + ".exit").is_file() or not job_alive(log):
+            return None
+        return log, state_line
+    return None
+
+
+def start(root: Path) -> Path | None:
+    """Start `impact run` through longrun and give its log; None when longrun would not start one."""
+    done = subprocess.run([str(LONGRUN), "start", "impact", "--", sys.executable, "-B",
+                           str(Path(__file__).resolve()), "run"],
+                          cwd=root, capture_output=True, text=True, check=False, env=cleaned_env())
+    found = re.search(r"log=(\S+)", done.stdout)
+    return Path(found[1]) if found else None
+
+
+def primary(root: Path) -> bool:
+    """False in a linked worktree, whose branch content is its own business; dt's hook uses the same rule."""
+    out = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-dir",
+                          "--git-common-dir"], capture_output=True, text=True, env=cleaned_env())
+    dirs = out.stdout.splitlines()
+    return out.returncode != 0 or len(dirs) != 2 or os.path.realpath(dirs[0]) == os.path.realpath(dirs[1])
+
+
+def catch_up(root: Path) -> int:
+    """Start the queued run when this checkout has stale units, so a later push meets records and not a wall
+    of units another merge invalidated. Silent when there is nothing to do, and one job at a time."""
+    if not primary(root):
+        return 0
+    stale = stale_units(root)
+    if not stale:
+        return 0
+    job = running(root)
+    if job:
+        print(f"test-impact: {len(stale)} unit(s) stale; the catch-up started earlier is still running ({job[0]})")
+        return 0
+    log = start(root)
+    print(f"test-impact: {len(stale)} unit(s) stale; started the catch-up ({log})" if log else
+          f"test-impact: {len(stale)} unit(s) stale; longrun could not start the catch-up")
+    return 0
+
+
+
+def _reason_groups(why: dict[str, list[str]]) -> list[tuple[str, list[str]]]:
+    """Stale units grouped by the first input `pending()` named for each, largest group first.
+
+    A unit with no passing record has no reason, so it groups under that absence; a nested
+    suite's one `nested unit ...` reason is its whole key.
+    """
+    groups: dict[str, list[str]] = {}
+    for name, paths in why.items():
+        key = paths[0] if paths else "no passing run recorded"
+        groups.setdefault(key, []).append(name)
+    return sorted(groups.items(), key=lambda item: (-len(item[1]), item[0]))
+
+
+def _print_stale(args: argparse.Namespace, why: dict[str, list[str]]) -> None:
+    """`stale` grouped by input (or its `--full` list), and `why` per unit: one printer for both verdicts."""
+    if args.action == "stale" and not args.full:
+        if why:
+            print("stale by input:")
+            for key, names in _reason_groups(why):
+                print(f"  {key}: {len(names)} {'unit' if len(names) == 1 else 'units'}")
+        return
+    for name, paths in why.items():
+        shown = paths if args.action == "why" else paths[:1]
+        more = f" and {len(paths) - 1} more" if len(paths) > 1 and args.action == "stale" else ""
+        print(f"{name}: {', '.join(shown) + more if paths else 'no passing run recorded'}")
+
+
+def readers(config: dict, store: Store, files: list[str], paths: list[str]) -> dict[str, list[str]]:
+    """The units whose newest record lists one of `paths`, or that are one of them, each with what it read:
+    every unit, the ones inside another too, and stale or not, since a stale unit still read what it read."""
+    insides = [None, *subscopes(config)]
+    everywhere = {name: command for inside in insides for name, command in units(config, files, inside).items()}
+    found = {}
+    for name, command in sorted(everywhere.items()):
+        read: dict[str, str] = next(iter(store.records(name, command)), {"inputs": {}})["inputs"]
+        if name in paths or any(path in read for path in paths):
+            found[name] = sorted(read)
+    return found
+
+
+def radius(all_units: dict[str, str], store: Store, files: list[str]) -> str:
+    """How far one file's change reaches, from each unit's newest record: the sign of a suite that is
+    turning back into "run everything"."""
+    reruns = dict.fromkeys(files, 0)
+    unknown = 0
+    for name, command in all_units.items():
+        records = store.records(name, command)
+        unknown += not records
+        for path in records[0]["inputs"] if records else ():
+            if path in reruns:
+                reruns[path] += 1
+    if not reruns:
+        return f"{len(all_units)} units; no files in this tree"
+    counts = sorted(reruns.values())
+    middle = counts[len(counts) // 2] if len(counts) % 2 else (counts[len(counts) // 2 - 1] + counts[len(counts) // 2]) / 2
+    wide = sorted(((count, path) for path, count in reruns.items() if count > len(all_units) / 2), reverse=True)
+    lines = [f"{len(all_units)} units; a change to one file reruns {sum(counts) / len(counts):.1f} of them on average (median {middle:g})"]
+    if wide:
+        lines += ["files that rerun more than half of the units:", *(f"  {count:4d}  {path}" for count, path in wide)]
+    if unknown:
+        lines.append(f"{unknown} units have no passing record; counts use recorded reads only")
+    return "\n".join(lines)
+
+
+def changed_units(revisions: tuple[tuple[Store, dict[str, str]], tuple[Store, dict[str, str]]],
+                  previous: dict[str, str], current: dict[str, str]) -> tuple[dict[str, str], set[str]]:
+    (before_store, before), (store, now) = revisions
+    affected: dict[str, str] = {}
+    missing: set[str] = set()
+    for name, command in sorted(current.items()):
+        if name not in previous or before_store.path(name, previous[name]) != store.path(name, command):
+            affected[name] = "new or changed unit configuration"
+            continue
+        # The baseline holds at `before` exactly as held() judges it there, line union included:
+        # a record holding only by that rule must not read as missing baseline evidence.
+        records = store.records(name, command)
+        lines = _line_union(records)
+        baseline = [record for record in records if not changed(record, before, store, lines, name)]
+        why = stale(baseline, now, store, name)
+        if why:
+            affected[name] = ", ".join(why)
+        elif why == []:
+            missing.add(name)
+    return affected, missing
+
+
+def revision_radius(root: Path, base: str, config: dict, store: Store, now: dict[str, str],
+                    files: list[str], inside: str | None) -> str:
+    before_config = tomllib.loads(settings(root, base) or "")
+    before_store = Store(root, before_config)
+    before_blobs = blobs(root, base)
+    before_files = sorted(before_blobs)
+    revisions = ((before_store, state(before_blobs)), (store, now))
+    scopes = [inside] if inside is not None else [*subscopes(config), None]
+    reports: dict[str | None, list[str]] = {}
+    nested: dict[str, str | None] = {}
+    for scope in scopes:
+        previous = units(before_config, before_files, scope)
+        current = units(config, files, scope)
+        affected, missing = changed_units(revisions, previous, current)
+        if scope is None:
+            for suite, reason in nested.items():
+                if suite in current and suite not in affected:
+                    if reason:
+                        affected[suite] = reason
+                    else:
+                        missing.add(suite)
+            missing.difference_update(affected)
+        elif affected or missing:
+            nested[scope] = f"nested unit {next(iter(affected))} affected" if affected else None
+        label = "top-level" if scope is None else f"inside {scope}"
+        reports[scope] = [f"{label}: {len(affected)} affected, {len(missing)} without baseline evidence, {len(current)} total",
+                          *(f"  {name}: {reason}" for name, reason in sorted(affected.items())),
+                          *(f"  {name}: no passing baseline record" for name in sorted(missing))]
+    return "\n".join(line for scope in reversed(scopes) for line in reports[scope])
+
+
+def arguments(argv: list[str]) -> tuple[argparse.ArgumentParser, argparse.Namespace]:
+    parser = argparse.ArgumentParser(prog="test-impact", description=(__doc__ or "").split("\n", 1)[0])
+    parser.add_argument("action", choices=("run", "stale", "why", "inputs", "radius", "readers", "prove", "copy",
+                                           "reads", "catch-up", "archive", "restore", "work"))
+    parser.add_argument("names", nargs="*", metavar="UNIT")
+    parser.add_argument("--all", action="store_true", help="run: every unit, stale or not")
+    parser.add_argument("--full", action="store_true", help="stale: the per-unit list, not the grouping by input")
+    parser.add_argument("--tree", metavar="REV", help="stale: judge this commit, not the checkout")
+    parser.add_argument("--base", metavar="REV", help="radius: compare against passing records for this revision")
+    parser.add_argument("--inside", metavar="UNIT", help="the units that run inside this one, for its command to run")
+    # An option may sit between the action and its units (`run --all one.check`).
+    args = parser.parse_intermixed_args(argv)
+    if args.tree and args.action not in {"stale", "why", "inputs", "radius", "readers", "work"}:
+        parser.error("--tree is only supported by read-only commands")
+    if args.base and (args.action != "radius" or args.names):
+        parser.error("--base requires radius without unit names")
+    if args.full and args.action != "stale":
+        parser.error("--full is only supported by stale")
+    return parser, args
+
+
+def resolve_revisions(root: Path, parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    for option in ("base", "tree"):
+        if revision := getattr(args, option):
+            try:
+                setattr(args, option, git(root, "rev-parse", "--verify", "--end-of-options", f"{revision}^{{tree}}").strip())
+            except subprocess.CalledProcessError:
+                parser.error(f"--{option}: cannot resolve {revision!r} to a Git tree")
+
+
+def archive_restore(args: argparse.Namespace, store: Store) -> int:
+    """`archive`/`restore` with one optional directory; a refusal prints its reason and exits 2."""
+    if len(args.names) > 1:
+        print(f"test-impact: {args.action}: takes at most one directory", file=sys.stderr)
+        return 2
+    place = Path(args.names[0]) if args.names else None
+    try:
+        store.archive(place) if args.action == "archive" else store.restore(place)
+    except ArchiveRefused as error:
+        print(f"test-impact: {args.action}: {error}", file=sys.stderr)
+        return 2
+    return 0
+
+
+def report(args: argparse.Namespace, root: Path, config: dict, store: Store, now: dict[str, str],
+           files: list[str], all_units: dict[str, str]) -> int | None:
+    """The actions that print a report and finish before a unit runs; None means a unit is picked."""
+    if args.action in ("archive", "restore"):
+        return archive_restore(args, store)
+    if args.action == "readers":
+        print("".join(f"{name}\n" for name in readers(config, store, files, args.names)), end="")
+        return 0
+    if args.action == "work":
+        if args.names:
+            print(f"test-impact: work takes no unit names: {', '.join(args.names)}", file=sys.stderr)
+            return 2
+        if not all_units:
+            print(f"test-impact: no {config_label(root, args.tree)} in this git checkout", file=sys.stderr)
+            return 2
+        print(json.dumps(_work_counts(config, all_units, store, now, files), sort_keys=True))
+        return 0
+    unknown = sorted(set(args.names) - set(all_units))
+    if unknown:
+        print(f"test-impact: no unit named {', '.join(unknown)}", file=sys.stderr)
+        return 2
+    if args.action == "radius":
+        print(revision_radius(root, args.base, config, store, now, files, args.inside) if args.base
+              else radius(all_units, store, files))
+        return 0
+    if args.action == "inputs":
+        picked = {name: all_units[name] for name in args.names} if args.names else all_units
+        for name, command in picked.items():
+            record: dict[str, Any] = next(iter(store.records(name, command)), {"inputs": {}})
+            print("".join(f"{path}\n" for path in sorted(record["inputs"])), end="")
+        return 0
+    return None
+
+
+def main(argv: list[str]) -> int:
+    parser, args = arguments(argv)
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False,
+                         env=cleaned_env())
+    root = Path(top.stdout.strip())
+    if args.action in ("copy", "reads"):
+        if top.returncode != 0 or len(args.names) != 1:
+            parser.error(f"{args.action} takes one directory, inside a git checkout")
+        if args.action == "reads":
+            report_reads(root, Path(args.names[0]))
+        else:
+            copy_checkout(root, Path(args.names[0]))
+            mark_unread(root, Path(args.names[0]))
+        return 0
+    if args.action == "catch-up":
+        if top.returncode != 0:
+            print(f"test-impact: no {config_label(root)} in this git checkout", file=sys.stderr)
+            return 2
+        return catch_up(root)
+    if top.returncode == 0:
+        resolve_revisions(root, parser, args)
+    text = settings(root, args.tree) if top.returncode == 0 else None
+    if text is None:
+        print(f"test-impact: no {config_label(root)} in this git checkout", file=sys.stderr)
+        return 2
+    config = tomllib.loads(text)
+    # Run by a unit, in its clone: every file is committed there, and asking git's index would count as that unit's read.
+    nested = args.inside is not None and in_unit(root)
+    found = blobs(root, "HEAD" if nested else args.tree)
+    files = sorted(found)
+    all_units, store, now = units(config, files, args.inside), Store(root, config), state(found)
+    done = report(args, root, config, store, now, files, all_units)
+    if done is not None:
+        return done
+    picked = {name: all_units[name] for name in args.names} if args.names else all_units
+    why = pending(config, picked, store, now, files, args.inside)
+    if args.action in ("stale", "why"):
+        _print_stale(args, why)
+        return 0
+    return run_selected(args, root, config, store, picked, now, files, why, nested)
+
+
+def run_selected(args: argparse.Namespace, root: Path, config: dict, store: Store, picked: dict[str, str],
+                 now: dict[str, str], files: list[str], why: dict[str, list[str]], nested: bool) -> int:
+    # Outer runs only, before any unit or record write: an inside run is already inside the
+    # environment this probe checks the host for, so it never probes.
+    if args.inside is None and not nested:
+        if problems := preflight(root, config, picked):
+            for problem in problems:
+                print(f"test-impact: preflight: {problem}", file=sys.stderr)
+            return 2
+    if not times_move(store.dir):
+        print("test-impact: this filesystem does not move access times (mounted noatime?), so reads cannot be seen", file=sys.stderr)
+        return 2
+    start = time.monotonic()
+    proving = args.action == "prove" or (nested and bool(os.environ.get("TEST_IMPACT_PROVE")))
+    if proving:
+        for name in why:
+            print(f"stale {name}: run it first")
+        wanted = {name: picked[name] for name in picked if name not in why}
+    else:
+        wanted = picked if args.all else {name: picked[name] for name in why}
+    try:
+        failures = run(root, config, store, wanted, now, files, prove=proving) if wanted else 0
+    except SnapshotChanged as error:
+        print(f"test-impact: {error}", file=sys.stderr)
+        return 2
+    if proving:
+        print(f"test-impact: {len(wanted) - failures} proved, {failures + len(why)} not in {time.monotonic() - start:.0f}s")
+        return 1 if failures or why else 0
+    print(f"test-impact: {len(wanted) - failures} passed, {failures} failed, {len(picked) - len(wanted)} unchanged "
+          f"in {time.monotonic() - start:.0f}s")
+    if nested and not failures:
+        # What the unit that runs this depends on: every input of every unit inside, run just now or not.
+        records = (held(store.records(name, command), now, store, name)
+                   for name, command in units(config, files, args.inside).items())
+        with open(os.environ["TEST_IMPACT_READS"], "a") as out:
+            out.write("".join(f"{path}\n" for record in records if record for path in record["inputs"]))
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -4,6 +4,12 @@
 # review_by = a TOML date at most 30 days ahead. Past that date the entry no longer excuses its failure.
 # Renew the date after re-checking the entry; remove it in the change that fixes it. The gate reads the
 # list from the pushed tree.
+# kind = "missing_prereq" instead names one test-impact unit exactly, with no wildcard and no trailing `/`.
+# Such an entry excuses that unit's staleness only while the push gate's live Docker probe finds Docker
+# unreachable, the unit is a launcher of the pushed tree with no launcher-alone change, and review_by is
+# today or later; the gate discloses every excusal on stderr. It never excuses a launcher's own changed
+# inputs, and it changes nothing for a direct `impact run`, whose preflight still exits the run.
+#
 # Entries below are the failures of the 2026-12-09 strict run (exit 1, load 87-140 on 8 CPUs), minus the
 # ones that run fixed in the same change: the orca chord census, the conftest shadowing, the support.py
 # and passkey_test.py collisions, and the seeded-home wezterm-build row.
@@ -294,4 +300,3 @@ match = "tests/av/riddle/riddle_journey_unhappy3_test.py::test_markup_the_owner_
 why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
 follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
 review_by = 2027-01-08
-

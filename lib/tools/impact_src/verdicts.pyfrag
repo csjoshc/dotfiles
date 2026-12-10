@@ -1,0 +1,91 @@
+def _line_holds(store: Store, path: str, was: str, now: str,
+                executed: Iterable[Sequence[int]] | None) -> bool:
+    """A Store's remembered verdict; a store-shaped stand-in without one fetches for itself."""
+    check = getattr(store, "line_unchanged", None)
+    return check(path, was, now, executed) if check is not None else _line_unchanged(store.root, path, was, now, executed)
+
+
+def changed(record: dict, now: dict[str, str], store: Store,
+            lines: Mapping[str, list[list[int]] | None] | None = None, name: str | None = None) -> list[str]:
+    """The inputs that changed since this record passed, and — as the clearer reason — the files that went
+    away from a directory it read, which is why that `dir/` input changed. A removed file reruns no unit
+    that read neither it nor a directory that held it.
+
+    A listing input (`dir/` or `:names`) that moved counts only when `listing_sensitive` says the
+    unit's hold on that listing was real; without the record's kept names snapshot it always counts,
+    so a record from before snapshots existed can never be read as independent of a listing.
+
+    `lines` is the per-file executed-line union a moved code file is judged against; None keeps every
+    moved input whole-file. Every staleness caller passes the union (`stale`, `held`, and the
+    `radius --base` baseline in `changed_units`), so they all judge a moved file the same way.
+
+    A container launcher (`name` in `store.launchers`) ignores listing inputs entirely: `pending`
+    propagates inside-unit staleness to it, and its own file inputs still count. That is the
+    anti-smearing rule - a sibling added to a directory the launcher exec'd through must not
+    start a container no inside unit needs. Propagation is one level deep (the current config's
+    shape): a launcher nested inside another launcher would lose listing-only deeper changes,
+    though deeper file inputs still arrive through its `TEST_IMPACT_READS` records.
+    """
+    moved = {path for path, was in record["inputs"].items() if now.get(path) != was}
+    if name is not None and name in getattr(store, "launchers", set()):
+        # A launcher's inside units judge listings themselves (pending propagates their staleness);
+        # its own listing reads are exec-through noise, and a sibling added to a listed directory
+        # must not smear the container awake. Its file inputs still count in full.
+        moved = {path for path in moved if not path.endswith("/") and path != NAMES}
+    listings = {path for path in moved if path.endswith("/") or path == NAMES}
+    if listings and (before := store.snapshot(record)) is not None:
+        data = _listing_data(store, record, before, now)
+        moved = {path for path in moved
+                 if path not in listings or _listing_sensitive_sets(path, data)}
+    if lines is not None:
+        moved = {path for path in moved
+                 if path not in now or path.endswith("/") or path == NAMES
+                 or not _line_holds(store, path, record["inputs"][path], now[path], lines.get(path))}
+    why = [f"{path} (removed)" if path not in now else path for path in moved]
+    if any(path.endswith("/") for path in moved):
+        why += [f"{path} (removed)" for path in store.removed(record, now)
+                if path not in record["inputs"] and any(d in moved for d in holders(path))]
+    return sorted(why)
+
+
+def stale(records: list[dict], now: dict[str, str], store: Store, name: str | None = None) -> list[str] | None:
+    """None when a record still holds; else what changed for the newest record ([] for no record)."""
+    if not records:
+        return []
+    lines = _line_union(records)
+    newest = changed(records[0], now, store, lines, name)
+    if not newest or any(not changed(record, now, store, lines, name) for record in records[1:]):
+        return None
+    return newest
+
+
+
+def held(records: list[dict], now: dict[str, str], store: Store, name: str | None = None) -> dict | None:
+    """The record that still holds for the checkout, if one does."""
+    lines = _line_union(records)
+    return next((record for record in records if not changed(record, now, store, lines, name)), None)
+
+
+
+def reasons(all_units: dict[str, str], store: Store, now: dict[str, str]) -> Iterator[tuple[str, list[str]]]:
+    for name, command in sorted(all_units.items()):
+        why = stale(store.records(name, command), now, store, name)
+        if why is not None:
+            yield name, why
+
+
+def subscopes(config: dict) -> list[str]:
+    return sorted({entry["inside"] for entry in config.get("unit", []) if "inside" in entry})
+
+
+def pending(config: dict, picked: dict[str, str], store: Store, now: dict[str, str],  # noqa: PLR0913
+            files: list[str], inside: str | None = None) -> dict[str, list[str]]:
+    why = dict(reasons(picked, store, now))
+    if inside is None:
+        for suite in subscopes(config):
+            if suite in picked and suite not in why:
+                children = reasons(units(config, files, suite), store, now)
+                if first := next(children, None):
+                    name, inputs = first
+                    why[suite] = [f"nested unit {name}: {inputs[0] if inputs else 'no passing run recorded'}"]
+    return dict(sorted(why.items()))

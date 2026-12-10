@@ -13,8 +13,10 @@ from impact_support import (
     git,
     impact,
     inside,
+    lines_of,
     pytest,
     ran,
+    records_of,
     repo,
     seeded,
     seeded_repo,
@@ -157,11 +159,8 @@ def test_a_process_a_unit_leaves_writing_in_its_directory_does_not_break_the_run
     # Overlapping runs slow a unit's leftovers (a server, a .pyc under PYTHONPYCACHEPREFIX) enough that they
     # still write in {scratch} after the shell ends, and the cleanup's rmdir met a refilled directory.
     writer = tmp_path / "writer.py"
-    writer.write_text("import sys, time\n"
-                      "i, end = 0, time.monotonic() + 1.5\n" "while time.monotonic() < end:\n"
-                      "    try:\n" "        open(f'{sys.argv[1]}/{i}', 'w').close()\n"
-                      "    except OSError:\n" "        break\n"
-                      "    i += 1\n")
+    writer.write_text("import sys, time\n" "i, end = 0, time.monotonic() + 1.5\n" "while time.monotonic() < end:\n"
+                      "    try:\n" "        open(f'{sys.argv[1]}/{i}', 'w').close()\n" "    except OSError:\n" "        break\n" "    i += 1\n")
     (repo / "test-impact.toml").write_text(
         f'[[unit]]\nname = "leaves"\nrun = "mkdir {{scratch}}/w && python3 {writer} {{scratch}}/w >/dev/null 2>&1 & '
         f'while [ ! -e {{scratch}}/w/100 ]; do sleep 0.01; done"\n')
@@ -197,6 +196,39 @@ def test_a_batch_job_prints_its_starting_line_with_the_sharing_suffix(repo, caps
                                             '[[unit]]\nfiles = ["checks/*.check"]\nbatch = true\nrun = "sh {file}"\n')
     assert impact.main(["run", "--all"]) == 0
     assert "run checks/count.check (and 3 more in one process)" in capsys.readouterr().out.splitlines()
+
+def test_max_processes_caps_the_worker_pool(repo, monkeypatch, capsys):
+    units = "".join(f'[[unit]]\nname = "u{i}"\nrun = "true"\n' for i in range(6))
+    (repo / "test-impact.toml").write_text(f"jobs = 8\nmax_processes = 3\n{units}")
+    seen = []
+    class Capturing(ThreadPoolExecutor):
+        def __init__(self, *args, **kwargs):
+            seen.append(kwargs.get("max_workers", args[0] if args else None))
+            super().__init__(*args, **kwargs)
+    monkeypatch.setattr(impact, "ThreadPoolExecutor", Capturing)
+    monkeypatch.setattr(impact.os, "cpu_count", lambda: 16)
+    assert impact.main(["run", "--all"]) == 0
+    assert seen == [3]
+
+def test_a_split_batch_records_exclude_sibling_and_other_chunk_files(repo, capsys):
+    # red-first: exempt - pins existing record exactness across a split; scheduling already chunks by `most`.
+    for i in range(4):
+        (repo / f"src/lib{i}.sh").write_text(f"lib{i}() {{ echo {i}; }}\n")
+        (repo / f"checks/part{i}.check").write_text(f'. src/lib{i}.sh\n[ "$(lib{i})" = {i} ]\n')
+    (repo / "test-impact.toml").write_text('[batch]\nleast = 2\nmost = 2\n[[unit]]\nfiles = ["checks/part*.check"]\n'
+                                            'batch = true\nrun = "for f in {file}; do sh \\"$f\\"; done"\n')
+    git(repo, "add", "-A"); git(repo, "commit", "-qm", "split batch")
+    assert impact.main(["run", "--all"]) == 0
+    starting = sorted(line for line in capsys.readouterr().out.splitlines() if line.startswith("run "))
+    assert starting == ["run checks/part0.check (and 1 more in one process)",
+                        "run checks/part2.check (and 1 more in one process)"]
+    for i in range(4):
+        [member] = records_of(repo, f"checks/part{i}.check"); inputs = member["inputs"]
+        assert f"checks/part{i}.check" in inputs and f"src/lib{i}.sh" in inputs
+        assert all(f"checks/part{j}.check" not in inputs for j in range(4) if j != i)
+        assert all(f"src/lib{j}.sh" not in inputs for j in range(4) if j // 2 != i // 2)
+        # Same-chunk sibling libs stay credited by design; pinned so changing that is deliberate.
+        assert f"src/lib{i + 1 if i % 2 == 0 else i - 1}.sh" in inputs
 
 def grouped_stale_repo(repo, capsys):
     """Three units reading src/greet.sh pass, the input changes, and a fourth unit appears with no record."""
@@ -413,19 +445,9 @@ def test_a_missing_nested_record_makes_its_parent_stale(repo, capsys):
     assert impact.stale_units(repo) == {}
 
 
-LIBMOD = ('IMPORTED = "yes"\n'
-          '\n'
-          'def called():\n'
-          '    return "called"\n'
-          '\n'
-          'def uncalled():\n'
-          '    return "uncalled"\n')
+LIBMOD = ('IMPORTED = "yes"\n\ndef called():\n    return "called"\n\ndef uncalled():\n    return "uncalled"\n')
 
-CHILDMOD = ('def child_called():\n'
-            '    return "child"\n'
-            '\n'
-            'def child_uncalled():\n'
-            '    return "nope"\n')
+CHILDMOD = ('def child_called():\n    return "child"\n\ndef child_uncalled():\n    return "nope"\n')
 
 
 def coverage_unit(repo, test_text, extra=None, extra_run="", batch=False):
@@ -445,17 +467,6 @@ def coverage_unit(repo, test_text, extra=None, extra_run="", batch=False):
         + f'run = "{sys.executable} -B -m coverage run --parallel-mode -m pytest -q -p no:cacheprovider {extra_run} {{file}}"\n')
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", "coverage fixture")
-
-
-def records_of(repo, name):
-    config = impact.tomllib.loads((repo / "test-impact.toml").read_text())
-    store = impact.Store(repo, config)
-    return store.records(name, impact.units(config, impact.listed(repo))[name])
-
-
-def lines_of(repo, name):
-    [record] = records_of(repo, name)
-    return record
 
 
 def test_a_pytest_unit_records_its_import_lines(repo, capsys):
@@ -546,3 +557,43 @@ def test_the_result_line_reports_the_coverage_seconds(repo, capsys):
     assert "(+" in line and line.rstrip().endswith("s coverage)"), line
 
 
+def test_launchers_at_names_the_subscope_launchers_of_a_tree(repo):
+    (repo / "test-impact.toml").write_text(
+        '[[unit]]\nname = "suite"\nrun = "true"\n'
+        '[[unit]]\nname = "other"\nrun = "true"\n'
+        '[[unit]]\nname = "plain"\nrun = "true"\n'
+        '[[unit]]\ninside = "suite"\nname = "in-a"\nrun = "true"\n'
+        '[[unit]]\ninside = "other"\nname = "in-b"\nrun = "true"\n')
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "launchers")
+    tree = impact.git(repo, "rev-parse", "HEAD^{tree}").strip()
+    assert impact.launchers_at(repo, tree) == {"suite", "other"}
+
+
+def test_launcher_own_reasons_block_only_launcher_alone_changes(repo):
+    for name in ("runner.sh", "shared.sh", "clean.sh", "inside.sh"):
+        (repo / name).write_text(f"{name}\n")
+    text = "".join(
+        f'[[unit]]\nname = "{name}"\nrun = "true"\n'
+        f'[[unit]]\ninside = "{name}"\nname = "in-{name}"\nrun = "true"\n'
+        for name in ("alone", "shared", "clean", "fresh"))
+    (repo / "test-impact.toml").write_text(text)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "launchers with records to seed")
+    tree = impact.git(repo, "rev-parse", "HEAD^{tree}").strip()
+    config = impact.tomllib.loads(text)
+    current, now = impact.blobs(repo, tree), impact.state(impact.blobs(repo, tree))
+    store = impact.Store(repo, config)
+    # `alone` changed on its runner file, which no inside unit read; `shared` changed on a file
+    # its inside unit also read; `clean` did not change; `fresh` holds no record at all.
+    store.add("alone", "true", {"runner.sh": "0:old"}, 0, now)
+    store.add("in-alone", "true", {"inside.sh": current["inside.sh"]}, 0, now)
+    store.add("shared", "true", {"shared.sh": "0:old"}, 0, now)
+    store.add("in-shared", "true", {"shared.sh": current["shared.sh"]}, 0, now)
+    store.add("clean", "true", {"clean.sh": current["clean.sh"]}, 0, now)
+    assert impact.launcher_own_reasons(repo, tree) == {
+        "alone": ["runner.sh"],
+        "clean": [],
+        "fresh": ["no passing run recorded"],
+        "shared": [],
+    }

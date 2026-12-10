@@ -203,6 +203,44 @@ def test_non_utf8_chapter_fails_the_bundle_check_cleanly(tmp_path):
 
 
 @pytest.mark.slow
+def test_default_invocation_still_bundles_coupling():
+    # red-first: exempt preservation check - the pre-generalization bundler already did this (AC-1)
+    assert bundler().bundle(bundler().read_chapters()) == PACKET.read_bytes()
+    done = subprocess.run([sys.executable, "-B", str(BUNDLER), "--check"], cwd=ROOT,
+                          capture_output=True, text=True, timeout=60, check=False)
+    assert done.returncode == 0, done.stderr
+    assert bundler().bundle([b"value = 1\n"], packet_name="impact.py") == b"value = 1\n"
+    with pytest.raises(bundler().BundleError, match="impact.py"):
+        bundler().bundle([b"value = 1\n", b"from __future__ import annotations\n"], packet_name="impact.py")
+
+
+@pytest.mark.slow
+def test_explicit_src_packet_and_chapters_bundle_in_a_temp_tree(tmp_path):
+    tools = tmp_path / "lib" / "tools"
+    src = tools / "chapters"
+    src.mkdir(parents=True)
+    shutil.copy(BUNDLER, tools / "coupling_bundle.py")
+    (src / "header.pyfrag").write_text("from __future__ import annotations\n\n\nvalue = 1\n\n")
+    (src / "main.pyfrag").write_text("def get() -> int:\n    return value\n")
+    packet = tools / "other.py"
+    copied_bundler = tools / "coupling_bundle.py"
+
+    def run(*args: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, "-B", str(copied_bundler), *args], cwd=tmp_path,
+                              capture_output=True, text=True, timeout=60, check=False)
+
+    generated = run("--src", str(src), "--packet", str(packet), "--chapters", "header,main")
+    assert generated.returncode == 0, generated.stderr
+    assert packet.read_text().endswith("def get() -> int:\n    return value\n")
+    assert run("--src", str(src), "--packet", str(packet), "--chapters", "header.pyfrag,main.pyfrag", "--check").returncode == 0
+    with packet.open("a") as handle:
+        handle.write("# tampered\n")
+    tampered = run("--src", str(src), "--packet", str(packet), "--chapters", "header,main", "--check")
+    assert tampered.returncode != 0 and "stale" in tampered.stderr and "other.py" in tampered.stderr
+    assert run("--bogus").returncode == 2
+
+
+@pytest.mark.slow
 def test_head_and_split_packets_agree_on_fixture_modes(fixture_repo, tmp_path):
     base = subprocess.run(["git", "-C", str(ROOT), "merge-base", "origin/main", "HEAD"],
                           capture_output=True, text=True, check=False)

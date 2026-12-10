@@ -1,0 +1,102 @@
+def _host_key() -> str:
+    return f"{platform.node()}|{platform.system()}|{platform.machine()}"
+
+
+def _interpreter_key() -> str:
+    # platform.implementation() is platform.python_implementation() on current Pythons.
+    return f"{platform.python_version()}|{platform.python_implementation()}"
+
+
+
+DOCKER_REMEDY = "start Docker Desktop or colima start"  # the remedy tests/container/run.sh names for a dead engine
+
+
+def _run_probe(argv: list[str], cwd: Path, timeout: float = 15) -> subprocess.CompletedProcess[str]:
+    """One read-only probe process, through this seam so tests can stub argv results.
+
+    A missing tool or a timeout is a failed probe (a non-zero result), never an exception a caller
+    has to distinguish from the tool answering badly.
+    """
+    try:
+        return subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=timeout,
+                              check=False, env=cleaned_env())
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return subprocess.CompletedProcess(argv, 127, stdout="", stderr=str(error))
+
+
+def _docker_daemon_problem(cwd: Path) -> str | None:
+    if _run_probe(["docker", "info"], cwd).returncode != 0:
+        return f"docker is unreachable: {DOCKER_REMEDY}"
+    return None
+
+
+def docker_daemon_problem() -> str | None:
+    """Whether docker answers now, or the one problem naming its remedy; None when it answers."""
+    return _docker_daemon_problem(Path.cwd())
+
+
+def preflight(root: Path, config: dict, wanted: Mapping[str, str],
+              tree_files: Iterable[str] | None = None) -> list[str]:
+    """Read-only precondition problems for a run about to execute `wanted`, each naming its remedy.
+
+    `wanted` is a name->command mapping: names drive the docker leg, commands the uv leg, and no
+    other form can drive both. Docker is probed only when a wanted unit is a container launcher: a
+    launcher (the `Store.launchers` derivation: a config entry carrying `inside`) in a config that
+    declares `[preflight] docker_image`. A nested-suite launcher with no container image is not one,
+    and probing Docker for it refuses runs that need no engine. The configured image
+    only once the daemon answers. The uv cache is probed only when uv, pyproject.toml and uv.lock
+    are all there and a wanted command runs uv, by a `--dry-run --offline` sync whose `Would
+    download` line (or a non-zero exit) says the locked environment is not cached. Nothing here
+    syncs, starts a service, writes state or probes DNS, and there is no switch to skip it.
+
+    `tree_files`, when given (the pushed tree's names from `preflight_for_tree`), gates the uv leg
+    on that tree's pyproject.toml/uv.lock presence; the dry-run itself still executes in `root`,
+    whose cache is machine-level, so a pushed lockfile *content* change is not what is probed.
+    This leg only ever surfaces a remedy - no verdict depends on it.
+    """
+    names, commands = set(wanted), [str(command) for command in wanted.values()]
+    present = set(tree_files) if tree_files is not None else None
+    problems: list[str] = []
+    launchers = {entry["inside"] for entry in config.get("unit", []) if entry.get("inside")}
+    section = config.get("preflight")
+    if not isinstance(section, dict):
+        section = {}
+    image = section.get("docker_image")
+    if names & launchers and isinstance(image, str) and image.strip():
+        if problem := _docker_daemon_problem(root):
+            problems.append(problem)
+        elif _run_probe(["docker", "image", "inspect", image], root).returncode != 0:
+            warm = section.get("docker_image_warm")
+            remedy = (warm if isinstance(warm, str) and warm.strip()
+                      else f"build the {image} image once before running")
+            problems.append(f"docker image {image} is absent; warm it with: {remedy}")
+    lockfiles = present if present is not None else {
+        name for name in ("pyproject.toml", "uv.lock") if (root / name).is_file()}
+    if (shutil.which("uv") and {"pyproject.toml", "uv.lock"} <= lockfiles
+            and any(re.search(r"\buv\s+(?:run|sync)\b", command) for command in commands)):
+        done = _run_probe(["uv", "sync", "--frozen", "--dry-run", "--offline"], root, timeout=60)
+        if done.returncode != 0 or "Would download" in (done.stdout or "") + (done.stderr or ""):
+            problems.append("the uv cache does not hold the locked environment; "
+                            "run `uv sync --frozen` once with network")
+    return problems
+
+
+def preflight_for_tree(root: Path, tree: str) -> list[str]:
+    """`preflight` for a commit: that tree's own config, with every unit of the tree wanted."""
+    text = settings(root, tree)
+    if text is None:
+        return []
+    config = tomllib.loads(text)
+    found = blobs(root, tree)
+    return preflight(root, config, units(config, sorted(found)), tree_files=set(found))
+
+
+
+def launchers_at(root: Path, tree: str | None = None) -> set[str]:
+    """The subscope launcher names of the checkout's, or of commit `tree`'s, selected config:
+    the units an `inside` entry names, exactly as `Store.launchers` derives them."""
+    text = settings(root, tree)
+    if text is None:
+        return set()
+    config = tomllib.loads(text)
+    return {entry["inside"] for entry in config.get("unit", []) if entry.get("inside")}
