@@ -101,6 +101,66 @@ The distinction is the reason this skill exists.
 The bottom three are judgment, and no hook can take them.
 This skill moves that judgment to the edit, where it is cheap, instead of review, where it is not.
 
+## Reshaping machinery
+
+When a slice reshapes CI machinery or the architecture that governs it, follow this method.
+It is a method, not a new gate: nothing below changes gate behaviour, and undelivered parts are labelled planned.
+
+| Layer | Owns | Why it owns it |
+|---|---|---|
+| parse behavior | inferred edges and facts read from the sources themselves | a parse cannot drift from the code it reads; a hand-copied edge list can |
+| declare contracts and authored wiring | constants, contracts, and the wiring a human meant | intent is authored once, beside what it declares, and reviewed as prose |
+| generate the rest | derived tables and compendia | a generated output is recomputed from its sources, so it cannot go stale unnoticed |
+
+The shape inside a layer is a pure core with a thin IO adapter and constant contracts.
+Reader, graph and judged logic stay pure over data in and data out.
+Git, disk and other IO sit in the adapter, and entry printing and orchestration stay separate from both.
+Contracts and constants that callers cross do not move during a reshape.
+Tests cross the same seam callers use, against the shipped configuration, never against build fragments directly.
+
+Generated compendia are outputs only and never committed inputs.
+Checks recompute them from sources; a committed copy would become a stale snapshot that checks then trust.
+The sole exception is the bundled packet, committed as verified output under a planned commit-time freshness check and never hand-edited.
+A generated file may be committed only under that exception, regenerated in the same slice that changes its sources.
+Every other generated file stays uncommitted, or is deleted before the slice lands.
+
+Bundler delivery is planned for the chapter slice: chapter sources are authored separately, split by facet, and a bundler emits them into the single-file packet consumers copy alone.
+Reviewers read the chapter diffs; the packet diff is generated noise.
+Until that slice lands here, bundler delivery and its freshness check are planned, not enforced.
+
+Contention decides where declarations live.
+A declaration belongs beside what it declares, so concurrent edits land in different files.
+A central table that every folder edits, and a god file that every change touches, are the shapes to split first.
+Per-folder declarations are the planned remedy, owned by the folder they describe.
+
+A reshape is verdict-preserving.
+Characterization goldens and replay proof come first, before the structure moves.
+Differential proof then runs the old and new forms on the same input in every mode and publishes the delta.
+An empty delta, or one attributable only to files the slice added, is the pass condition.
+A changed verdict is a named bugfix with its own test, never a rider on the reshape and never a re-blessed golden.
+
+What a reshape slice owes, and where it lands:
+
+| Evidence | Lands in |
+|---|---|
+| characterization and replay, recorded before the move | check |
+| differential delta, empty or pilot-attributable only | check |
+| `coupling.py --against`, `test-impact stale`, budget and `pre-commit` rows with real output | check |
+| CCD and NCCD before and after, with the folder count and the reader count | report |
+| any changed verdict, named as a bugfix with its own test | report |
+
+Current levels for the undelivered parts, in `CONTROL_MAP.md` terms:
+
+| Mechanism | Level |
+|---|---|
+| seam, facet and placement choices in a reshape | judgment |
+| the outputs only rule for generated compendia | judgment |
+| bundler delivery and the packet freshness check | planned |
+| per-folder schema and pack declarations (`component.json` cards, a generated wiring sheet) | planned |
+
+The schema and pack track is a future, planned slice.
+It is never documented as built, and no row above claims it as enforced.
+
 ## Refusals
 
 - Never raises a ceiling in `suite-budget.toml`; a rise is a policy change that must say why.
