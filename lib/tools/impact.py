@@ -516,7 +516,8 @@ def _manifest_path(dest: Path) -> Path:
 
 def _bad_archive_path(relative: str) -> bool:
     folder, _, name = relative.partition("/")
-    return folder not in ("records", "names") or not name or "/" in name or name in (".", "..")
+    return (folder not in ("records", "names") or not name or "/" in name or "\\" in relative
+            or name in (".", ".."))
 
 
 def _manifest_files(manifest: dict) -> dict[str, str]:
@@ -632,6 +633,7 @@ class Store:
         """The stamp+inputs fingerprint an archive is keyed to: a stamp change invalidates a restore."""
         traced = json.loads(getattr(self, "traced", json.dumps([TRACE, {}, []], sort_keys=True)))
         material = [sorted(getattr(self, "stamp_files", set())), sorted(getattr(self, "stamp_kept", set())),
+                    getattr(self, "stamp_unit", None), getattr(self, "docker_image", None),
                     [[unit, sorted(set(paths))] for unit, paths in sorted(getattr(self, "inputs", {}).items())],
                     traced]
         return hashlib.blake2b(json.dumps(material, sort_keys=True).encode(), digest_size=16).hexdigest()
@@ -654,8 +656,11 @@ class Store:
 
     def _default_archive(self, host: str, interpreter: str, image: str | None, stamp_inputs: str) -> Path:
         state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+        # The kept store identity is in the material: two stores with equal config must never
+        # share a default archive (one re-archive would rmtree the other's only copy).
         material = {"version": 1, "host": host, "interpreter": interpreter, "image": image,
-                    "stamp_inputs": stamp_inputs, "trace": getattr(self, "traced", "")}
+                    "store": str(self.kept.resolve()), "stamp_inputs": stamp_inputs,
+                    "trace": getattr(self, "traced", "")}
         fingerprint = hashlib.blake2b(json.dumps(material, sort_keys=True).encode(), digest_size=16).hexdigest()[:16]
         return state / "test-impact" / "archives" / fingerprint
 
@@ -695,10 +700,15 @@ class Store:
         target = Path(dest) if dest is not None else self._default_archive(host, interpreter, image, stamp_inputs)
         if target.resolve() == self.kept.resolve():
             raise ArchiveRefused("archive destination is the kept store itself")
+        if target.is_dir():
+            stray = sorted(p.name for p in target.iterdir() if p.name not in ("records", "names"))
+            if stray:
+                raise ArchiveRefused(f"archive destination holds entries outside records/ and names/: {stray}")
         records_dir, names_dir = self.kept / "records", self.kept / "names"
         records = sorted(records_dir.glob("*.json")) if records_dir.is_dir() else []
-        names = sorted(path for path in names_dir.iterdir() if path.is_file()) if names_dir.is_dir() else []
-        handles = self._held_record_locks(records, create=True)
+        # Names scratch files (.tmp from a concurrent add()) are installs in flight, never archived.
+        names = sorted(path for path in names_dir.iterdir()
+                       if path.is_file() and not path.name.endswith(".tmp")) if names_dir.is_dir() else []
         files: dict[str, str] = {}
         try:
             for folder, sources in (("records", records), ("names", names)):
@@ -706,21 +716,58 @@ class Store:
                 shutil.rmtree(managed, ignore_errors=True)
                 managed.mkdir(parents=True, exist_ok=True)
                 for source in sources:
-                    data = source.read_bytes()
+                    # Per-record lock-copy-release: a torn cross-record snapshot is acceptable
+                    # (each record is copied atomically; verdicts fail safe on any mismatch),
+                    # while holding every lock for the whole copy would starve writers.
+                    data = self._copy_locked(source) if folder == "records" else source.read_bytes()
                     (managed / source.name).write_bytes(data)
                     files[f"{folder}/{source.name}"] = hashlib.sha256(data).hexdigest()
-        finally:
-            for handle in handles:
-                handle.close()
+        except BaseException:
+            shutil.rmtree(target, ignore_errors=True)
+            raise
         manifest = {"version": 1, "host": host, "interpreter": interpreter, "image": image,
                     "stamp_inputs": stamp_inputs, "trace": getattr(self, "traced", ""), "files": files}
         _manifest_path(target).write_text(json.dumps(manifest, sort_keys=True))
         return target
 
+    def _copy_locked(self, source: Path) -> bytes:
+        """One record's bytes under its own lock, taken without blocking or the archive refuses."""
+        lock = source.with_suffix(".lock")
+        handle = lock.open("a+")
+        try:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise ArchiveRefused(f"record lock held: {lock}") from None
+            return source.read_bytes()
+        finally:
+            handle.close()
+
+    def _rollback_restore(self, moved_in: list[str], moved_aside: list[str],
+                          aside: dict[str, Path], exc: BaseException) -> None:
+        """Undo a partial swap in reverse; any rollback failure is named in the refusal."""
+        failures: list[str] = []
+        for folder in reversed(moved_in):
+            try:
+                shutil.rmtree(self.kept / folder)
+            except OSError as error:
+                failures.append(f"{folder} removal: {error}")
+        for folder in reversed(moved_aside):
+            if not (self.kept / folder).exists() and aside[folder].exists():
+                try:
+                    aside[folder].rename(self.kept / folder)
+                except OSError as error:
+                    failures.append(f"{folder} restore: {error}")
+        if failures:
+            raise ArchiveRefused(
+                f"restore swap failed ({exc}); rollback incomplete: {failures}; "
+                f"aside folders kept beside the store") from exc
+
     def _swap_restored(self, staging: Path) -> None:
         """Swap the staged records and names into the kept store, all-or-nothing.
 
-        The current folders rename aside first; a failure while installing restores them.
+        Each folder renames aside, then installs; a failure rolls back per folder in reverse
+        and any rollback failure is named (aside folders then stay beside the store for recovery).
         """
         aside = {folder: self.kept / f"{folder}.restore-old-{os.getpid()}" for folder in ("records", "names")}
         moved_aside: list[str] = []
@@ -729,17 +776,14 @@ class Store:
             for folder in ("records", "names"):
                 current = self.kept / folder
                 if current.exists():
-                    shutil.rmtree(aside[folder], ignore_errors=True)
+                    if aside[folder].exists():
+                        shutil.rmtree(aside[folder])
                     current.rename(aside[folder])
                     moved_aside.append(folder)
                 (staging / folder).rename(current)
                 moved_in.append(folder)
-        except BaseException:
-            for folder in moved_in:
-                shutil.rmtree(self.kept / folder, ignore_errors=True)
-            for folder in moved_aside:
-                if aside[folder].exists():
-                    aside[folder].rename(self.kept / folder)
+        except BaseException as exc:
+            self._rollback_restore(moved_in, moved_aside, aside, exc)
             raise
         for folder in moved_aside:
             shutil.rmtree(aside[folder], ignore_errors=True)
@@ -759,12 +803,25 @@ class Store:
         files = self._restore_manifest(source, (("host", host), ("interpreter", interpreter),
                                                 ("image", image), ("stamp_inputs", stamp_inputs)))
         records_dir = self.kept / "records"
+        names_dir = self.kept / "names"
+
+        def listed(folder: Path, pattern: str) -> list[str]:
+            return sorted(p.name for p in folder.glob(pattern)) if folder.is_dir() else []
+
         existing = sorted(records_dir.glob("*.json")) if records_dir.is_dir() else []
+        existing_names = [name for name in listed(names_dir, "*") if not name.endswith(".tmp")]
         incoming = sorted({self.kept / relative for relative in files if relative.startswith("records/")})
-        handles = self._held_record_locks(sorted(set(existing) | set(incoming)), create=False)
+        # create=True: locks for incoming records too, so a writer finishing a brand-new record
+        # mid-restore is refused by its own lock instead of being silently swapped away.
+        handles = self._held_record_locks(sorted(set(existing) | set(incoming)), create=True)
         staging = self.kept.parent / f"{self.kept.name}.restore-tmp-{os.getpid()}"
         try:
             self._stage_archive(source, staging, files)
+            now_records = listed(records_dir, "*.json")
+            now_names = [name for name in listed(names_dir, "*") if not name.endswith(".tmp")]
+            if now_records != [p.name for p in existing] or now_names != existing_names:
+                raise ArchiveRefused(
+                    f"store changed during restore staging: records {now_records}, names {now_names}")
             self._swap_restored(staging)
         finally:
             shutil.rmtree(staging, ignore_errors=True)

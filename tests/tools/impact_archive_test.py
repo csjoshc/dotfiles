@@ -198,3 +198,69 @@ def test_restore_refuses_when_the_image_changed(repo, tmp_path, monkeypatch, cap
     assert impact.main(["restore", str(dest)]) == 2
     captured = capsys.readouterr()
     assert "test-impact: restore:" in captured.err and "image" in captured.err
+
+
+def test_restore_refuses_when_a_writer_adds_a_record_mid_restore(seeded, tmp_path, monkeypatch, capsys):
+    dest = tmp_path / "archive"
+    assert impact.main(["archive", str(dest)]) == 0
+    store = impact.Store(seeded, impact.tomllib.loads((seeded / "test-impact.toml").read_text()))
+    original = impact.Store._stage_archive
+
+    def staging_then_write(self, source, staging, files):
+        original(self, source, staging, files)
+        (self.kept / "records" / "newunit.json").write_text("{}")
+
+    monkeypatch.setattr(impact.Store, "_stage_archive", staging_then_write)
+    assert impact.main(["restore", str(dest)]) == 2
+    captured = capsys.readouterr()
+    assert "changed during restore staging" in captured.err
+    assert (store.kept / "records" / "newunit.json").is_file(), "the mid-restore writer's record survives"
+
+
+def test_default_archive_destinations_differ_across_stores(seeded, seeded_repo, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    config = impact.tomllib.loads((seeded / "test-impact.toml").read_text())
+    first = impact.Store(seeded, config).archive()
+    second = impact.Store(seeded_repo, config).archive()
+    assert first != second and first.is_dir() and second.is_dir()
+
+
+def test_archive_refuses_a_destination_with_stray_entries(seeded, tmp_path, capsys):
+    dest = tmp_path / "archive"
+    dest.mkdir()
+    (dest / "keepme.txt").write_text("mine")
+    assert impact.main(["archive", str(dest)]) == 2
+    captured = capsys.readouterr()
+    assert "outside records/ and names/" in captured.err and "keepme.txt" in captured.err
+    assert (dest / "keepme.txt").read_text() == "mine"
+
+
+def test_bad_archive_path_rejects_backslashes():
+    assert impact._bad_archive_path("records/a\\b")
+    assert impact._bad_archive_path("records/sub\\..\\evil")
+    assert not impact._bad_archive_path("records/ok.json")
+
+
+def test_restore_refuses_when_stamp_unit_or_image_name_changed(repo, tmp_path, monkeypatch, capsys):
+    # Same image Id either way: refusal must come from the stamp_inputs fingerprint, not the image key.
+    probe_double(monkeypatch, {"docker image": (0, '[{"Id": "sha256:one"}]')})
+    config = ('[stamp]\nfiles = ["data/one.txt"]\nunit = "names"\n'
+              '[preflight]\ndocker_image = "dotfiles-test"\n'
+              '[[unit]]\nname = "names"\nrun = "true"\n')
+    (repo / "test-impact.toml").write_text(config)
+    dest = tmp_path / "archive"
+    assert impact.main(["archive", str(dest)]) == 0
+    (repo / "test-impact.toml").write_text(config.replace('unit = "names"', 'unit = "other"'))
+    assert impact.main(["restore", str(dest)]) == 2
+    assert "stamp_inputs" in capsys.readouterr().err
+    (repo / "test-impact.toml").write_text(config.replace('"dotfiles-test"', '"other-image"'))
+    assert impact.main(["restore", str(dest)]) == 2
+    assert "stamp_inputs" in capsys.readouterr().err
+
+
+def test_archive_skips_names_scratch_files(seeded, tmp_path):
+    store = impact.Store(seeded, impact.tomllib.loads((seeded / "test-impact.toml").read_text()))
+    (store.kept / "names" / "cafe.123.456.tmp").write_text("partial")
+    dest = tmp_path / "archive"
+    store.archive(dest)
+    assert not any(path.endswith(".tmp") for path in archived_files(dest))
