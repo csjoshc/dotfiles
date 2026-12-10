@@ -849,7 +849,9 @@ def changed(record: dict, now: dict[str, str], store: Store,
     A container launcher (`name` in `store.launchers`) ignores listing inputs entirely: `pending`
     propagates inside-unit staleness to it, and its own file inputs still count. That is the
     anti-smearing rule - a sibling added to a directory the launcher exec'd through must not
-    start a container no inside unit needs.
+    start a container no inside unit needs. Propagation is one level deep (the current config's
+    shape): a launcher nested inside another launcher would lose listing-only deeper changes,
+    though deeper file inputs still arrive through its `TEST_IMPACT_READS` records.
     """
     moved = {path for path, was in record["inputs"].items() if now.get(path) != was}
     if name is not None and name in getattr(store, "launchers", set()):

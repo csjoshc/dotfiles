@@ -338,6 +338,15 @@ def test_a_launcher_ignores_listing_changes_its_inside_units_do_not_read():
 
 
 @pytest.mark.pure
+def test_a_launcher_ignores_names_listing_changes_too():
+    # The :names half of the launcher filter: a repo-wide name-list addition that stales a
+    # listing-only unit must not stale the launcher (its inside units judge listings themselves).
+    before = ["lib/tools/a.py", "lib/tools/b.py"]
+    assert changed_of(before, [], [impact.NAMES], [*before, "new.py"]) == [impact.NAMES]
+    assert changed_of(before, [], [impact.NAMES], [*before, "new.py"], name="wsl", launchers={"wsl"}) == []
+
+
+@pytest.mark.pure
 def test_a_launcher_still_stales_on_its_own_file_change():
     before = ["lib/tools/a.py", "tests/run.sh"]
     record = record_of(before, [*before], ["lib/tools/"])
