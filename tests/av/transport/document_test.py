@@ -11,7 +11,7 @@ from avlib import content, core, kinds
 from avlib.routes import common
 from fixture_upstream import Answer
 from opened import frame_host, open_page
-from support import AS_A_FRAME, AS_A_SCRIPT, HTML, PAGE, THEIRS, ask, open_app
+from transport_support import AS_A_FRAME, AS_A_SCRIPT, HTML, PAGE, THEIRS, ask, open_app
 
 pytestmark = pytest.mark.pure
 

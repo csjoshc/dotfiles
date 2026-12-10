@@ -594,3 +594,34 @@ The plan prints the ordered `gh pr merge --merge <n>` commands and runs none: va
 A pull left out of the batch (draft, or filtered by number) is recorded with its reason rather than silently dropped.
 
 Rejected: letting the planner merge the batch (an agent merge needs the owner's "merge #N" in that turn); resolving every conflict by taking both (a conflict on the same lines would land two incompatible versions); validating each pull on its own branch (the batch's tree is what the base will hold).
+
+## Line-level staleness, derived hubs, and counts over wall-clock (2026-12-09)
+
+A unit that reads a hub file reran for any change to that file, including lines it never executed, and the hub budget stored reader counts every branch had to rewrite.
+The record now also carries the executed lines of the tracked code files it read, as merged ranges beside the inputs it already held.
+Pytest units collect them under coverage and vitest units from their coverage report; shell, PowerShell and container units keep the file-level rule, as does any file with no line set.
+
+**Decision:** a change that touches only unexecuted lines of a file does not stale its readers, and one that touches an executed line does.
+A pure insertion into a file with executed lines still stales, because it may sit between executed lines and change what they do.
+A new, deleted, mode-changed, unparseable or non-code file keeps the whole-file rule, and a file absent from the coverage data gets no line set rather than an empty one.
+Kept records are read as a union, since one run's lines are a lower bound on what a unit reaches.
+Over-selection is the safe error throughout: a skipped line is the one mistake the rule cannot make, so ranges merge, ambiguous diffs stale, and only an empty affected set proves a change unreachable.
+For JS, a statement contributes every line it spans, a taken branch its outcome's lines, and a called function its declaration line.
+A `node --check` verdict that cannot be had - no node, a syntax error, or JSX/TSX syntax it does not accept - keeps the whole-file rule instead of guessing that the file parses.
+The 740-case property test states the soundness invariant directly: a verdict that holds implies no executed line changed and no insertion reached a file with executed lines.
+Replay over past merges is reported in counts, not seconds: whole-file selected a median 308.5 units per pull and line-level 273, with the method and its limits beside the numbers (`tests/tools/REPLAY.md`).
+
+Coverage lines come from coverage's public route first: the clone's own interpreter runs `coverage combine` and `coverage json`, which merges parallel data with coverage's own logic and includes branch data.
+The stdlib sqlite reader stays only as the fallback for when that route cannot run in the clone.
+It refuses branch data and any schema other than the one it was written against, and a wrong decode falls back to whole-file rather than inventing a line set.
+
+Hub budget entries now carry policy only - path, kind, cap ceiling, reason and split plan - and counts and dispositions are derived from the records at gate time.
+A classified entry documents a shared file and stores no count, so two branches adding a reader edit no line in the budget file.
+An unlisted file past the limit is a derived hub, named by its measured category, and is refused only when it crossed the limit since the base.
+Grandfathering takes either signal: the base counts, or listing in the base tree's budget.
+Each alone is fragile - a record restart evicts base-vintage counts, while the base listing lives in git history and survives restarts - and after the deriving change merges, healthy base counts carry the grandfather again.
+
+Gate evidence is deterministic counts - units selected, files read, process starts, reader counts - never a wall-clock baseline, because the host is never idle and those numbers measure the machine rather than the rule.
+Wall-clock survives only where it belongs: a ceiling the fast tier must fit on its own host, a deadline that may only fail a run, and tests that depend on load marked `timing` and left out of a unit's verdict.
+
+Rejected: a module-level staleness rule (import-time lines are executed by every importer, so coverage already covers them); storing counts in the budget file (every branch rewrites the same lines and loses merges to them); a single grandfather signal (either one alone breaks on a record restart); the sqlite reader as the primary route (it refuses the branch data the public route reports correctly); and reporting replay savings in seconds (not reproducible on the next machine).

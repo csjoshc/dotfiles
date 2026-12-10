@@ -25,14 +25,20 @@ def _handlers() -> set:
 
 
 def _conftest():
-    """This directory's conftest, which pytest has loaded under the name `conftest`.
+    """This directory's conftest, loaded by path under a name of its own.
 
-    The repo's root conftest.py has the same module name, so it is imported by that name rather than
-    from the file, and mypy does not take the root one's attributes for this one's.
+    The repo's root conftest.py has the same module name and wins `import conftest` whenever a
+    full collection loads both, so importing by name handed these tests the root module in a
+    --strict run while they passed alone.
     """
-    import importlib
+    import importlib.util
 
-    return importlib.import_module("conftest")
+    path = Path(__file__).parent / "conftest.py"
+    spec = importlib.util.spec_from_file_location("av_conftest_under_test", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def test_each_run_gets_three_consecutive_ports_from_the_os():

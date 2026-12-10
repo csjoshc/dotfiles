@@ -219,8 +219,10 @@ class RealRepoTests(unittest.TestCase):
     def test_clean_seeded_home_is_ok_or_skip_everywhere(self):
         # Every row but brew-shadow: bin/ shadows Homebrew's skillshare on purpose, so on a machine that has
         # the formula that check reports the stub; the test below keeps it to the stubs. And but the rows
-        # `dt up` builds outside the repo, which have a test of their own.
-        self.restrict(*(cid for cid in self.manifest_ids() if cid not in ("brew-shadow", *BUILT_BY_DT_UP)))
+        # `dt up` builds outside the repo, which have a test of their own. And but wezterm-build: it compares
+        # the host's WezTerm binary with WEZTERM_KNOWN_GOOD, so a seeded home on a host with a newer build
+        # drifts through no fault of the seeding; check_test.py covers the pin itself.
+        self.restrict(*(cid for cid in self.manifest_ids() if cid not in ("brew-shadow", "wezterm-build", *BUILT_BY_DT_UP)))
         self.stamp_all()
         result = self.dt("--json")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

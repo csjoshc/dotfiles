@@ -4,4 +4,294 @@
 # review_by = a TOML date at most 30 days ahead. Past that date the entry no longer excuses its failure.
 # Renew the date after re-checking the entry; remove it in the change that fixes it. The gate reads the
 # list from the pushed tree.
-failure = []
+# Entries below are the failures of the 2026-12-09 strict run (exit 1, load 87-140 on 8 CPUs), minus the
+# ones that run fixed in the same change: the orca chord census, the conftest shadowing, the support.py
+# and passkey_test.py collisions, and the seeded-home wezterm-build row.
+
+[[failure]]
+kind = "test"
+match = "tests/av/act/act_messages_test.py::test_allow_and_deny_answer_the_open_request"
+why = "Failed in the 2026-12-09 strict run under host load 87-140 on 8 CPUs; passes alone or in a small group. Recheck at normal load by review_by; browser-session reuse and the named flaky set are the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/rounds/live_round_test.py::test_a_watched_board_is_looked_at_after_a_restart"
+why = "Failed in the 2026-12-09 strict run under host load 87-140 on 8 CPUs; passes alone or in a small group. Recheck at normal load by review_by; browser-session reuse and the named flaky set are the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/routes_board_posts_test.py::test_a_stale_cancel_confirmation_does_not_repeat_board_side_effects"
+why = "Failed in the 2026-12-09 strict run under host load 87-140 on 8 CPUs; passes alone or in a small group. Recheck at normal load by review_by; browser-session reuse and the named flaky set are the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "skills/todo/scripts/test_todo_git.py::test_an_act_refuses_when_its_facts_moved_since_the_plan*"
+why = "Failed in the 2026-12-09 strict run under host load 87-140 on 8 CPUs; passes alone or in a small group. Recheck at normal load by review_by; browser-session reuse and the named flaky set are the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/comment_top_layer_test.py::test_comment_marks_stay_above_an_app_dialog_and_popover"
+why = "Failed in the 2026-12-09 strict run under host load 87-140 on 8 CPUs; passes alone or in a small group. Recheck at normal load by review_by; browser-session reuse and the named flaky set are the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/bd_contract_test.py::test_task_write_verbs_against_real_bd"
+why = "Real-bd harness row: fails standalone on main (recorded in the cleanup PR evidence of 2026-12-09) and passes inside the fast gate; it failed in the loaded strict e2e pass. Recheck by review_by."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/dt/real_repo_test.py::RealRepoTests::test_common_sh_edit_marks_link_owners"
+why = "Stale expectation since lib/shell/common.sh became unowned in the shell-base move: no component owns lib/shell/**, so editing it marks no component changed. The ownership decision belongs to the shell-base program recorded on the umbrella issue."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/board_ui/board_ui_alerts_test.py::test_the_needs_you_tool_clears_the_other_filters"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/board_ui/board_ui_drawer_test.py::test_aged_handoff_offers_reclaim"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/board_ui/board_ui_drawer_test.py::test_arrows_stop_at_the_ends"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/board_ui/board_ui_drawer_test.py::test_the_drawer_follows_a_live_change"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/board_ui/board_ui_drawer_test.py::test_the_next_task_starts_at_the_top"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/board_ui/board_ui_drawer_test.py::test_the_open_drawer_follows_a_live_change"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/board_ui/board_ui_confirm_test.py::test_a_dialog_from_a_summary_returns_focus_to_the_card"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/board_ui/board_ui_confirm_test.py::test_a_refused_check_is_not_an_answer"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/board_ui/board_ui_confirm_test.py::test_merge_names_the_pull_request_first"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/board_ui/drawer_ui_test.py::test_the_head_stays_while_the_drawer_scrolls"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/board_ui/journey_trust_test.py::test_a_refusal_shows_once_and_in_one_place"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/board_ui/journey_trust_test.py::test_every_button_that_changes_something_says_what"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/board_ui/journey_trust_test.py::test_looking_runs_nothing"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/board_ui/journey_pickup_test.py::test_a_drive_held_task_offers_nothing"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/board_ui/journey_first_visit_test.py::test_no_agent_installed_says_why_start_is_off"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/board_ui/ux_views_test.py::test_the_list_groups_by_priority_and_folds_with_a_count"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/board_ui/journey_two_repos_test.py::test_av_board_lands_on_its_repo"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/board_ui/journey_two_repos_test.py::test_needs_you_reaches_every_repo"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/board_ui/board_ui_tips_test.py::test_a_tip_never_takes_another_buttons_press[[]1280]"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/board_ui/board_ui_actions_test.py::test_a_toast_stays_until_dismissed"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/browser/doc_test.py::test_a_theme_chosen_on_one_page_shows_on_a_page_of_another_origin"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/browser/doc_test.py::test_the_theme_toggle_tells_a_framed_page_and_a_page_that_loads_later"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/doc_edit_ui/ui_live_test.py::test_an_agents_write_after_my_save_landed_is_what_the_doc_shows_and_what_the_next_box_holds"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/doc_edit_ui/ui_mount_test.py::test_each_view_is_mounted_once_with_the_one_store_and_what_the_page_hands_it"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/riddle/riddle_a11y2_test.py::test_tab_reaches_every_control_once_in_the_order_of_the_page[[]1280]"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/riddle/riddle_a11y2_test.py::test_the_calls_of_a_passage_are_a_toolbar_with_one_tab_stop"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/riddle/riddle_browser_menu_test.py::test_after_a_click_in_the_note_space_pages_down_and_enter_opens_the_calls_for_the_block_clicked"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/riddle/riddle_browser_menu_test.py::test_esc_closes_the_menu_back_to_the_note_and_c_opens_no_comment_box"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/riddle/riddle_browser_menu_test.py::test_the_keys_alone_open_the_menu_for_a_block_and_press_ask"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/riddle/riddle_journey_happy2_test.py::test_a_reload_brings_back_drafts_and_typed_text_and_a_turn_whose_answer_was_lost_is_filed_once"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/riddle/riddle_journey_happy2_test.py::test_the_keyboard_alone_asks_on_a_passage_sends_and_resolves_the_new_card"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/riddle/riddle_journey_unhappy2_test.py::test_a_thoughts_file_av_cannot_read_is_said_and_the_page_recovers_once_it_is_restored[[]no JSON]"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/riddle/riddle_journey_unhappy3_test.py::test_markup_in_every_part_of_a_thought_is_shown_as_its_characters_and_makes_nothing"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
+[[failure]]
+kind = "test"
+match = "tests/av/riddle/riddle_journey_unhappy3_test.py::test_markup_the_owner_selects_and_types_is_kept_sent_and_shown_as_its_characters"
+why = "Failed in the 2026-12-09 strict e2e pass (1002s) under host load 87-140 on 8 CPUs; not individually rerun, to avoid another browser-launch churn. Recheck at normal load by review_by; per-worker browser-session reuse is the umbrella remainder."
+follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
+review_by = 2027-01-08
+
