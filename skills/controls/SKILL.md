@@ -69,7 +69,7 @@ Record the command's output, never a summary of it.
 | Command | Pass condition |
 |---|---|
 | `python3 -B lib/tools/coupling.py --against origin/main --budget suite-budget.toml` | exit 0: no new loop, no NCCD above the ceiling, and each new link carries a `link-ok:` reason |
-| `test-impact stale` | empty, or the listed units are the ones this change expects; then `test-impact run` |
+| `test-impact stale` | empty, or the listed units (`--full` for names; grouped by input by default) are the ones this change expects; then `test-impact run` |
 | `tdd --budget suite-budget.toml budget` | the commented-out count did not grow |
 | `pre-commit run --files <paths>` | every hook passes |
 | `python3 -B tests/scope.py --paths <paths>` | the reader set matches the one named in plan |
