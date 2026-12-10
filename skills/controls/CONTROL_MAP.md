@@ -1,6 +1,6 @@
 # Control map
 
-One row per control this repo states, with where the statement lives and what enforces it.
+One row per control: where it lives and what enforces it.
 Read it through `SKILL.md`, which decides which rows apply to a change.
 
 `Enforced` is one of:
@@ -63,10 +63,9 @@ Read it through `SKILL.md`, which decides which rows apply to a change.
 
 ## Tools, scripts and skills by property
 
-The same enforcement, read by tool instead of by control: which tool automates a clean-code
-property, in which languages, and whether it blocks a change or only advises. `Scope` is the
-honest column: a tool is language-specific unless it says otherwise, and the gaps it exposes
-(no JS line coverage, no agnostic complexity) are the buy-versus-build list.
+The same enforcement by tool: what it automates, its languages, and whether it blocks or only
+advises. `Scope` is the honest column: a tool is language-specific unless stated, and gaps it
+exposes (no JS line coverage, no agnostic complexity) are the buy-versus-build list.
 
 `tests/repo/control_map_test.py` fails until every pre-commit hook id in `.pre-commit-config.yaml`
 and every script in `lib/tools/` has a row here, so this table cannot quietly rot. Skills are
@@ -94,6 +93,7 @@ hooks - the test does not cover them.
 | `lib/tools/managed_merge.py` | rechecks a merge candidate's evidence and submits the checked head; board-UI smoke gate | any | hook (at merge) |
 | `lib/tools/merge_queue.py` | validates a PR batch on one integration tree and resolves derived-budget conflicts by their own semantics; never merges | git + `gh` | procedure (plan only) |
 | `lib/tools/merge_base.py` | the main-side parent a merge-of-main ratchet is judged against | git | hook (inside the ratchets, lazy-imported) |
+| `lib/tools/ancestor_audit.py` | merged-ancestor audit: merged PRs whose commit is off the default branch | any | measure |
 | `lib/tools/gate_lock.py` | host-wide run slots for longruns and container suites, so gates do not oversubscribe the host | any | measure (inside `longrun.sh`) |
 | `lib/tools/longrun_retention.py` | reports log bundles past retention instead of growing the store unbounded | any | measure |
 | `lib/tools/apply_prepush_guard.py` | keeps a hand-written pre-push hook ahead of the generated one at install time | git hooks | hook (install time) |
