@@ -1237,8 +1237,10 @@ def single_parent_patches(ticket: Ticket, seen: LandingSeen) -> bool:
 
 def carries_reviewed_patch(ticket: Ticket, seen: LandingSeen) -> bool:
     """Whether the candidate's diff is byte-for-byte the reviewed commit's diff. Full diffs, not
-    patch-ids, so whitespace the reviewer saw cannot change on the way to the feature branch."""
-    return (single_parent_patches(ticket, seen) and bool(seen.reviewed_diff)
+    patch-ids, so whitespace the reviewer saw cannot change on the way to the feature branch.
+    An empty diff is a diff that was read, not one left unread: a zero-diff reviewed commit
+    carries on its empty pick."""
+    return (single_parent_patches(ticket, seen) and seen.reviewed_diff is not None
             and seen.reviewed_diff == seen.candidate_diff)
 
 
@@ -1700,7 +1702,9 @@ def act_landing(facts: Facts, ticket: Ticket, worker: Worker, seen: LandingSeen,
                                exists=True, git_file=True, tip=facts.feature_tip)
         case Step.PICK:
             try:
-                drive_ops.run(scratch, "cherry-pick", reviewed)
+                # --allow-empty: a reviewed zero-diff commit picks as an empty candidate instead of
+                # refusing and looping; for a pick with changes it changes nothing.
+                drive_ops.run(scratch, "cherry-pick", "--allow-empty", reviewed)
             except TodoError:
                 drive_ops.run(scratch, "cherry-pick", "--abort", allowed=(0, 128))
                 raise
