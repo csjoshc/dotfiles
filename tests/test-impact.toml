@@ -25,6 +25,12 @@ except = [
 name = "env stamp"
 run = "uv sync --frozen"
 
+# Preflight (impact.preflight) probes this image once, before any unit, when a container unit is wanted.
+# A missing image fails the run up front naming the warm remedy, instead of failing mid-run per unit.
+[preflight]
+docker_image = "dotfiles-test"
+docker_image_warm = "tests/container/run.sh true (builds the dotfiles-test image once)"
+
 # A pytest unit that marks itself `batch = true` may run several of one directory's stale files in one
 # process: every start pays the imports again, and on the Pi that is most of a full run. A batch records each
 # file with its siblings' own files left out of its reads, so a later edit still reruns only what reads it.

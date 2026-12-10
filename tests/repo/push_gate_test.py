@@ -33,8 +33,7 @@ FAST = "tests/run.sh --fast"
 
 
 def write_log(root: Path, name: str, tree: str = TREE, command: str = "tests/run.sh --strict",
-              code: int | None = 0, body: str = "pass wsl 20s\n", ran_in: Path | None = None,
-              pid: str = "") -> Path:
+              code: int | None = 0, body: str = "pass wsl 20s\n", ran_in: Path | None = None, pid: str = "") -> Path:
     """A longrun.sh log in root's .agent-local/logs, of `command` started in `ran_in` (default: root).
     For an unfinished run, pid holds the contents of its optional .pid sidecar."""
     logs = root / ".agent-local/logs"
@@ -50,9 +49,7 @@ def write_log(root: Path, name: str, tree: str = TREE, command: str = "tests/run
 
 @pytest.mark.pure
 @pytest.mark.parametrize(("unit", "touches_board"), [
-    ("wsl", False),
-    ("windows", False),
-    ("skills/hooks/adapters/omp/merge-gate.test.ts", False),
+    ("wsl", False), ("windows", False), ("skills/hooks/adapters/omp/merge-gate.test.ts", False),
     ("av/web/src/fixture-board.test.jsx", True),
 ])
 def test_no_log_covers_a_stale_unit(tmp_path, unit, touches_board):
@@ -160,6 +157,16 @@ def test_a_stale_push_starts_the_catch_up_and_passes_once_the_records_land(tmp_p
     assert push_gate.check(BRANCH, tmp_path, {SHA: TREE}.__getitem__, lambda _: "", lambda _: next(reads),
                            repair=repair) == ""
     assert asked == [SHA]
+
+
+@pytest.mark.pure
+def test_preflight_problems_surface_in_a_refusal_without_changing_the_verdict(tmp_path):
+    def check(stale):
+        return push_gate.check(BRANCH, tmp_path, {SHA: TREE}.__getitem__, lambda _: "", lambda _: stale,
+                               preflight_of=lambda _: ["docker is unreachable (start Docker Desktop or colima start)"])
+    error = check({"wsl": ["file.txt"]})
+    assert "wsl" in error and "start Docker Desktop or colima start" in error and "preflight" in error
+    assert check({}) == "", "preflight problems alone do not refuse in this ticket"
 
 
 @pytest.mark.pure
@@ -271,8 +278,7 @@ def test_the_board_smoke_tier_keeps_a_journey():
 
 def commit_units(root: Path) -> str:
     (root / "tests").mkdir(parents=True, exist_ok=True)
-    (root / "tests/test-impact.toml").write_text(
-        '[managed_merge]\nboard_source = "av/web/src/"\n'
+    (root / "tests/test-impact.toml").write_text('[managed_merge]\nboard_source = "av/web/src/"\n'
         'board_smoke = ["uv", "run", "pytest", "-q", "-n", "4", "tests/av/board_ui", "-m", "board_smoke"]\n'
         '[[unit]]\nname = "content"\nrun = "grep -q content file.txt"\n')
     git_in(root, "add", "-A")
@@ -403,8 +409,7 @@ def test_the_board_smoke_command_comes_from_the_pushed_tree(passing_repo, capsys
     board_source.parent.mkdir(parents=True)
     board_source.write_text("export {};\n")
     (root / "tests").mkdir(parents=True, exist_ok=True)
-    (root / "tests/test-impact.toml").write_text(
-        '[managed_merge]\nboard_source = "av/web/src/"\n'
+    (root / "tests/test-impact.toml").write_text('[managed_merge]\nboard_source = "av/web/src/"\n'
         'board_smoke = ["pytest", "-q", "tests/av/board_ui", "-m", "board_smoke"]\n'
         '[[unit]]\nname = "content"\nrun = "grep -q content file.txt"\n')
     git_in(root, "add", "-A")
@@ -413,8 +418,7 @@ def test_the_board_smoke_command_comes_from_the_pushed_tree(passing_repo, capsys
     write_log(root, "default-board-ui", tree, command=BOARD_UI, body="5 passed in 10.1s\n")
     assert push(root, sha) == 1
     assert "longrun.sh start board-ui -- pytest -q tests/av/board_ui -m board_smoke" in capsys.readouterr().err
-    write_log(root, "board-ui", tree, command="pytest -q tests/av/board_ui -m board_smoke",
-              body="7 passed in 3.0s\n")
+    write_log(root, "board-ui", tree, command="pytest -q tests/av/board_ui -m board_smoke", body="7 passed in 3.0s\n")
     assert push(root, sha) == 0, capsys.readouterr().err
 
 
@@ -498,8 +502,7 @@ def test_pushed_checks_feature_refs_only():
 ])
 def test_truncated_failure_output_reports_the_missing_test_ids(body, count, test_id):
     assert push_gate.failures(body + "fail wsl 20s\n", 1) == [
-        ("suite", f"suite wsl names 1 of {count} failed tests: its log cut the output short"),
-        ("test", test_id),
+        ("suite", f"suite wsl names 1 of {count} failed tests: its log cut the output short"), ("test", test_id),
     ]
 
 

@@ -121,6 +121,37 @@ def inside(capsys: pytest.CaptureFixture[str], *argv: str) -> list[str]:
     assert impact.main([*argv, "--inside", "suite"]) == 0
     return capsys.readouterr().out.splitlines()
 
+def probe_double(monkeypatch: pytest.MonkeyPatch,
+                 probes: dict[str, tuple[int, str]]) -> list[tuple[list[str], Path, float]]:
+    """Rig impact._run_probe: probes maps 'docker info' / 'docker image' / 'uv sync' to (exit, stdout)."""
+    calls: list[tuple[list[str], Path, float]] = []
+
+    def fake(argv: list[str], cwd: Path, timeout: float = 15) -> subprocess.CompletedProcess[str]:
+        calls.append((list(argv), Path(cwd), timeout))
+        code, out = probes.get(" ".join(argv[:2]), (0, ""))
+        return subprocess.CompletedProcess(argv, code, stdout=out, stderr="")
+
+    monkeypatch.setattr(impact, "_run_probe", fake)
+    return calls
+
+
+LAUNCHER = ('[preflight]\ndocker_image = "dotfiles-test"\n'
+            'docker_image_warm = "tests/container/run.sh true (builds the dotfiles-test image once)"\n'
+            '[[unit]]\nname = "suite"\nrun = "true"\n'
+            '[[unit]]\ninside = "suite"\nname = "in"\nrun = "true"\n')
+
+
+def uv_fixture_repo(repo: Path) -> None:
+    """pyproject and lockfile plus one unit whose command text carries `uv run` in a comment.
+
+    Preflight keys on the command text, so that puts the unit under its uv probe while the
+    fixture's own run stays a harmless `true`.
+    """
+    (repo / "pyproject.toml").write_text('[project]\nname = "fixture"\nversion = "0.1.0"\n')
+    (repo / "uv.lock").write_text("# lock\n")
+    (repo / "test-impact.toml").write_text('[[unit]]\nname = "uvunit"\nrun = "true # uv run"\n')
+
+
 def bare_value(root: Path) -> tuple[str, str]:
     config = subprocess.run(["git", "-C", str(root), "config", "--bool", "core.bare"],
                             capture_output=True, text=True, check=True).stdout.strip()
