@@ -149,6 +149,9 @@ def test_two_folder_report_matches_the_golden_on_a_fixture(tmp_path, monkeypatch
 
 def test_disk_fallback_crossings_match_the_golden(layered):
     # No supplied texts: crossings reads the fixture repo from disk through checkout().
+    # Same seam as test_crossings_are_the_reads_that_leave_their_folder_a_tests_included in
+    # coupling_reads_test.py (the repo fixture); layered adds a root-level top.sh read and the
+    # one/two/three shell-only cycle, which that case does not cover.
     assert coupling.crossings(coupling.checkout(layered)) == [
         ("app/run.sh", "lib/common.sh"), ("one/a.sh", "two/b.sh"), ("three/c.sh", "one/a.sh"),
         ("top.sh", "app/run.sh"), ("two/b.sh", "three/c.sh")]

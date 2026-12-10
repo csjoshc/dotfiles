@@ -96,6 +96,17 @@ def test_differential_harness_against_itself_has_empty_delta(repo):
     assert verdict_delta(PACKET, PACKET, repo, modes) == []
 
 
+def test_differential_harness_detects_a_mutant_packet(repo, tmp_path):
+    # A mutant differing only in the --budget error text must be caught on exactly that mode:
+    # the detection the facet split relies on, proven committed rather than assumed.
+    mutant = tmp_path / "coupling.py"
+    changed = PACKET.read_text().replace(
+        "coupling: --budget needs a path", "coupling: mutant needs a path", 1)
+    assert changed != PACKET.read_text()
+    mutant.write_text(changed)
+    assert verdict_delta(PACKET, mutant, repo, [["--budget"], []]) == [("--budget",)]
+
+
 def _collected(extra: list[str]) -> int:
     """One pytest collection over the four suites (parametrized counts are collection facts), as a subprocess."""
     done = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:xdist", *extra, *FOUR_SUITES],
