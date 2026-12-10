@@ -16,9 +16,9 @@ import impact  # noqa: E402  # link-ok: base package owns the repository tooling
 import managed_merge as managed  # noqa: E402  # link-ok: base package owns the repository tooling
 
 CONFIG = """\
-[managed_merge]
-board_source = "av/web/src/"
-board_smoke = ["uv", "run", "pytest", "-q", "-n", "4", "tests/av/board_ui", "-m", "board_smoke"]
+[extra_gates]
+source = "av/web/src/"
+smoke = ["uv", "run", "pytest", "-q", "-n", "4", "tests/av/board_ui", "-m", "board_smoke"]
 [[unit]]
 files = ["tests/*_test.py"]
 run = "true"
@@ -240,7 +240,7 @@ def test_board_candidate_requires_smoke_evidence(repo, monkeypatch):
     submitted: list = []
     wired(repo, monkeypatch, [repo["base"], head], submitted)
     outcome = managed.merge(repo["root"], "7")
-    assert not outcome.merged and "board smoke" in outcome.said
+    assert not outcome.merged and "extra-gate smoke" in outcome.said
     assert submitted == []
     tree = managed.candidate_tree(repo["root"], repo["base"], head)
     log = repo["root"] / ".agent-local" / "logs" / "board-ui.log"
@@ -255,7 +255,37 @@ def test_board_candidate_requires_smoke_evidence(repo, monkeypatch):
                    "uv run pytest -q -n 4 tests/av/board_ui -m board_smoke\n0 passed, 5 xfailed in 12.00s\n"
                    )
     outcome = managed.merge(repo["root"], "7")
-    assert not outcome.merged and "board smoke" in outcome.said
+    assert not outcome.merged and "extra-gate smoke" in outcome.said
+
+
+def test_extra_gate_command_comes_from_base_tree(repo, monkeypatch):
+    pass_record(repo["root"], "src/app.py")
+    # The head rewrites its own smoke command to a trivial one and changes the gate's source.
+    (repo["root"] / "av" / "web" / "src").mkdir(parents=True)
+    (repo["root"] / "av" / "web" / "src" / "Board.jsx").write_text("export const a = 1\n")
+    (repo["root"] / "tests" / "test-impact.toml").write_text(CONFIG.replace(
+        'smoke = ["uv", "run", "pytest", "-q", "-n", "4", "tests/av/board_ui", "-m", "board_smoke"]', 'smoke = ["true"]'))
+    git_in(repo["root"], "add", "-A")
+    git_in(repo["root"], "commit", "-q", "-m", "tamper with the gate")
+    head = git_in(repo["root"], "rev-parse", "HEAD")
+    submitted: list = []
+    wired(repo, monkeypatch, [repo["base"], head], submitted)
+    tree = managed.candidate_tree(repo["root"], repo["base"], head)
+    logs = repo["root"] / ".agent-local" / "logs"
+    logs.mkdir(parents=True)
+    trivial = logs / "trivial.log"
+    trivial.write_text(f"state={tree}\nlongrun: trivial in {repo['root']}: true\n1 passed in 1.00s\n")
+    trivial.with_name(trivial.name + ".exit").write_text("0\n")
+    outcome = managed.merge(repo["root"], "7")
+    # The candidate's trivial command is ignored: the base tree's command still governs.
+    assert not outcome.merged and submitted == []
+    assert "uv run pytest -q -n 4 tests/av/board_ui -m board_smoke" in outcome.said
+    log = logs / "board-ui.log"
+    log.write_text(f"state={tree}\nlongrun: board-ui in {repo['root']}: "
+                   "uv run pytest -q -n 4 tests/av/board_ui -m board_smoke\n7 passed in 12.00s\n")
+    log.with_name(log.name + ".exit").write_text("0\n")
+    outcome = managed.merge(repo["root"], "7")
+    assert outcome.merged, outcome.said
 
 
 def test_candidate_over_a_cap_hub_entry_is_refused(repo, monkeypatch):
@@ -368,10 +398,10 @@ def test_candidate_tree_merge_tree_drops_the_leaked_git_dir_vars(tmp_path: Path,
 
 
 @pytest.mark.pure
-def test_board_changed_diff_drops_the_leaked_git_dir_vars(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_extra_gate_changed_diff_drops_the_leaked_git_dir_vars(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     seen = _leak_and_capture(monkeypatch, lambda argv: (1, ""))
-    monkeypatch.setattr(managed.impact, "board_source", lambda root, rev: "src/")
-    assert managed.board_changed(tmp_path, "base", "tree")
+    monkeypatch.setattr(managed.impact, "extra_gate", lambda root, rev=None: ("src/", ["smoke"]))
+    assert managed.extra_gate_changed(tmp_path, "base", "tree")
     assert seen and all(not set(env) & impact.GIT_STEERING_VARS for env in seen)
     assert all(env["PATH"] == os.environ["PATH"] for env in seen)
 

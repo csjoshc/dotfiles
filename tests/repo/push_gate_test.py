@@ -30,6 +30,11 @@ review_by = 2030-01-10
 # The gate's clock in these tests, so an entry's review date never depends on the calendar.
 TODAY = date(2030, 1, 1)
 FAST = "tests/run.sh --fast"
+# The gate section the base (origin/main) tree carries: the push gate reads its source and
+# smoke command from there, never from the pushed tree.
+GATE_CONFIG = ('[extra_gates]\nsource = "av/web/src/"\n'
+               'smoke = ["uv", "run", "pytest", "-q", "-n", "4", "tests/av/board_ui", "-m", "board_smoke"]\n'
+               '[[unit]]\nname = "content"\nrun = "grep -q content file.txt"\n')
 
 
 def write_log(root: Path, name: str, tree: str = TREE, command: str = "tests/run.sh --strict",
@@ -48,19 +53,19 @@ def write_log(root: Path, name: str, tree: str = TREE, command: str = "tests/run
 
 
 @pytest.mark.pure
-@pytest.mark.parametrize(("unit", "touches_board"), [
+@pytest.mark.parametrize(("unit", "touches_gate"), [
     ("wsl", False), ("windows", False), ("skills/hooks/adapters/omp/merge-gate.test.ts", False),
     ("av/web/src/fixture-board.test.jsx", True),
 ])
-def test_no_log_covers_a_stale_unit(tmp_path, unit, touches_board):
+def test_no_log_covers_a_stale_unit(tmp_path, unit, touches_gate):
     write_log(tmp_path, "fast", command=FAST, body="pass bootstrap 20s\n")
 
-    if touches_board:
+    if touches_gate:
         write_log(tmp_path, "board-ui", command=BOARD_UI, body="5 passed in 1.0s\n")
 
     def check(stale):
         return push_gate.check(BRANCH, tmp_path, {SHA: TREE}.__getitem__, lambda _: "", lambda _: stale,
-                               touches_board=lambda _: touches_board,
+                               touches_gate=lambda _: touches_gate,
                                smoke_of=lambda _: BOARD_UI.split(), source_of=lambda _: "av/web/src/")
 
     error = check({unit: []})
@@ -69,7 +74,7 @@ def test_no_log_covers_a_stale_unit(tmp_path, unit, touches_board):
     write_log(tmp_path, "strict", body=f"pass {unit} 20s\n")
     assert check({unit: []}) == error
     assert ".agent-local/logs" not in error
-    if touches_board:
+    if touches_gate:
         assert "stale Vitest units" in error
         assert check({}) == ""
 
@@ -93,7 +98,10 @@ def push(root: Path, sha: str, fetch=fetched) -> int:
 def build_repo(root: Path) -> None:
     """A branch one commit past origin/main; file.txt is a path no group covers."""
     git_in(root.parent, "init", "-q", "--template=", str(root))
-    git_in(root, "commit", "-q", "--allow-empty", "-m", "base")
+    (root / "tests").mkdir(parents=True)
+    (root / "tests/test-impact.toml").write_text(GATE_CONFIG)
+    git_in(root, "add", "-A")
+    git_in(root, "commit", "-q", "-m", "base")
     git_in(root, "update-ref", "refs/remotes/origin/main", "HEAD")
     (root / "file.txt").write_text("content\n")
     git_in(root, "add", "file.txt")
@@ -133,6 +141,19 @@ def advance_origin_main(root: Path, tree: str | None = None) -> str:
     base = git_in(root, "rev-parse", "refs/remotes/origin/main")
     tip = git_in(root, "commit-tree", "-p", base, "-m", "another PR", tree or f"{base}^{{tree}}")
     git_in(root, "update-ref", "refs/remotes/origin/main", tip)
+    return tip
+
+
+def advance_main_with_config(root: Path, config: str) -> str:
+    """origin/main gains a commit whose selected config is `config`, as a merged base change would give."""
+    main_tip = git_in(root, "rev-parse", "refs/remotes/origin/main")
+    git_in(root, "checkout", "-q", main_tip)
+    (root / "tests/test-impact.toml").write_text(config)
+    git_in(root, "add", "-A")
+    git_in(root, "commit", "-qm", "base gate config")
+    tip = git_in(root, "rev-parse", "HEAD")
+    git_in(root, "update-ref", "refs/remotes/origin/main", tip)
+    git_in(root, "checkout", "-q", "-")
     return tip
 
 
@@ -278,11 +299,9 @@ def test_the_board_smoke_tier_keeps_a_journey():
 
 def commit_units(root: Path) -> str:
     (root / "tests").mkdir(parents=True, exist_ok=True)
-    (root / "tests/test-impact.toml").write_text('[managed_merge]\nboard_source = "av/web/src/"\n'
-        'board_smoke = ["uv", "run", "pytest", "-q", "-n", "4", "tests/av/board_ui", "-m", "board_smoke"]\n'
-        '[[unit]]\nname = "content"\nrun = "grep -q content file.txt"\n')
+    (root / "tests/test-impact.toml").write_text(GATE_CONFIG)
     git_in(root, "add", "-A")
-    git_in(root, "commit", "-qm", "units")
+    git_in(root, "commit", "-q", "--allow-empty", "-m", "units")
     return git_in(root, "rev-parse", "HEAD")
 
 
@@ -367,7 +386,7 @@ def test_an_unused_expired_entry_only_warns(tmp_path, capsys):
 
 
 BOARD_UI = "uv run pytest -q -n 4 tests/av/board_ui -m board_smoke"
-BOARD_UI_RUN = "~/dotfiles/lib/tools/longrun.sh start board-ui -- " + BOARD_UI
+BOARD_UI_RUN = str(push_gate.impact.LONGRUN) + " start board-ui -- " + BOARD_UI
 
 
 def test_divergent_feature_board_change_still_needs_smoke_proof(passing_repo, capsys):
@@ -402,29 +421,56 @@ def test_push_reads_allowlist_from_the_pushed_tree(passing_repo, capsys, allowli
     assert push(root, sha) == 0, capsys.readouterr().err
 
 
-def test_the_board_smoke_command_comes_from_the_pushed_tree(passing_repo, capsys):
-    """A configured command is the one the gate asks for, and a log of the default does not stand in for it."""
+def test_extra_gate_candidate_tamper_is_ignored(passing_repo, capsys):
+    """The pushed tree rewrites its own smoke command to a trivial one: the base tree's command still
+    governs, so a log of the trivial command does not stand in for it."""
     root = passing_repo
     board_source = root / "av/web/src/app.ts"
     board_source.parent.mkdir(parents=True)
     board_source.write_text("export {};\n")
     (root / "tests").mkdir(parents=True, exist_ok=True)
-    (root / "tests/test-impact.toml").write_text('[managed_merge]\nboard_source = "av/web/src/"\n'
-        'board_smoke = ["pytest", "-q", "tests/av/board_ui", "-m", "board_smoke"]\n'
+    (root / "tests/test-impact.toml").write_text('[extra_gates]\nsource = "av/web/src/"\n'
+        'smoke = ["true"]\n'
         '[[unit]]\nname = "content"\nrun = "grep -q content file.txt"\n')
     git_in(root, "add", "-A")
     git_in(root, "commit", "-qm", "board source")
     sha, tree = git_in(root, "rev-parse", "HEAD", "HEAD^{tree}").split()
-    write_log(root, "default-board-ui", tree, command=BOARD_UI, body="5 passed in 10.1s\n")
+    write_log(root, "trivial", tree, command="true", body="1 passed in 1.0s\n")
     assert push(root, sha) == 1
-    assert "longrun.sh start board-ui -- pytest -q tests/av/board_ui -m board_smoke" in capsys.readouterr().err
-    write_log(root, "board-ui", tree, command="pytest -q tests/av/board_ui -m board_smoke", body="7 passed in 3.0s\n")
+    err = capsys.readouterr().err
+    assert BOARD_UI_RUN in err and "start board-ui -- true" not in err
+    write_log(root, "board-ui", tree, command=BOARD_UI, body="7 passed in 3.0s\n")
+    assert push(root, sha) == 0, capsys.readouterr().err
+
+
+def test_extra_gate_missing_key_refuses(passing_repo, capsys):
+    """The base tree names a source but no smoke command: the push refuses naming the missing key."""
+    root = passing_repo
+    sha = git_in(root, "rev-parse", "HEAD")
+    advance_main_with_config(root, '[extra_gates]\nsource = "av/web/src/"\n'
+                                   '[[unit]]\nname = "content"\nrun = "grep -q content file.txt"\n')
+    assert push(root, sha) == 1
+    assert "[extra_gates] smoke is missing" in capsys.readouterr().err
+
+
+def test_extra_gate_explicitly_disabled_skips(passing_repo, capsys):
+    """enabled = false in the base config is the explicit disable: a source-touching change
+    needs no smoke log."""
+    root = passing_repo
+    advance_main_with_config(root, '[extra_gates]\nenabled = false\n'
+                                   '[[unit]]\nname = "content"\nrun = "grep -q content file.txt"\n')
+    board_source = root / "av/web/src/app.ts"
+    board_source.parent.mkdir(parents=True)
+    board_source.write_text("export {};\n")
+    git_in(root, "add", "av")
+    git_in(root, "commit", "-qm", "board source")
+    sha = git_in(root, "rev-parse", "HEAD")
     assert push(root, sha) == 0, capsys.readouterr().err
 
 
 def board_gate(root: Path, allowlist: str = LISTED) -> str:
     return push_gate.check(BRANCH, root, {SHA: TREE}.__getitem__, lambda sha: allowlist, lambda sha: {},
-                           today=lambda: TODAY, touches_board=lambda sha: True,
+                           today=lambda: TODAY, touches_gate=lambda sha: True,
                            smoke_of=lambda sha: BOARD_UI.split(), source_of=lambda sha: "av/web/src/")
 
 
@@ -444,7 +490,7 @@ def docker_gate(tmp_path, stale, allowlist=MISSING_PREREQ, down=True, launchers=
         own = {name: [] for name in stale}
     extra = {"own_reasons_of": lambda _: own} if give_own else {}
     return push_gate.check(BRANCH, tmp_path, {SHA: TREE}.__getitem__, lambda _: allowlist, lambda _: stale,
-                           today=lambda: TODAY, touches_board=lambda _: board,
+                           today=lambda: TODAY, touches_gate=lambda _: board,
                            smoke_of=lambda _: BOARD_UI.split(), source_of=lambda _: "av/web/src/",
                            docker_down=lambda: down, launchers_of=lambda _: set(launchers), **extra, **kw)
 
@@ -497,7 +543,7 @@ def test_a_missing_prereq_match_with_a_wildcard_is_refused(match):
 @pytest.mark.pure
 def test_excused_staleness_does_not_excuse_the_board(tmp_path, capsys):
     message = docker_gate(tmp_path, {"wsl": ["nested unit checks/sum.check: src/sum.sh"]}, board=True)
-    assert "changes av/web/src/" in message and "board UI smoke" in message
+    assert "changes av/web/src/" in message and "extra gate smoke" in message
     assert "test-impact unit(s) have no passing run" not in message
     assert "Docker unreachable" in capsys.readouterr().err
 

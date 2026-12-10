@@ -146,8 +146,8 @@ def test_hub_budget_at_calls_drop_the_leaked_git_dir_vars(tmp_path: Path, monkey
 
 
 @pytest.mark.pure
-def test_touches_board_git_calls_drop_the_leaked_git_dir_vars(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    # touches_board is a closure inside main(): drive it through main with check/pushed stubbed,
+def test_touches_gate_git_calls_drop_the_leaked_git_dir_vars(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    # touches_gate is a closure inside main(): drive it through main with check/pushed stubbed,
     # capturing at the module subprocess seam its merge-base and diff calls actually use.
     sha = "a" * 40
 
@@ -160,11 +160,11 @@ def test_touches_board_git_calls_drop_the_leaked_git_dir_vars(tmp_path: Path, mo
 
     seen = _install_fake_run(monkeypatch, push_gate, replies)
     monkeypatch.setattr(push_gate, "pushed", lambda *args, **kwargs: [("refs/heads/feature", sha)])
-    monkeypatch.setattr(push_gate.impact, "board_source", lambda root, rev: "src/")
+    monkeypatch.setattr(push_gate.impact, "extra_gate", lambda root, rev=None: ("src/", ["smoke"]))
     touched: list[bool] = []
 
     def fake_check(*args, **kwargs):
-        touched.append(kwargs["touches_board"](sha))
+        touched.append(kwargs["touches_gate"](sha))
         return ""
 
     monkeypatch.setattr(push_gate, "check", fake_check)

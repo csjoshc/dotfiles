@@ -1029,30 +1029,36 @@ def config_label(root: Path, tree: str | None = None) -> str:
     return config_path(root, tree)
 
 
-def _managed_merge_value(root: Path, tree: str | None, key: str) -> object:
-    """[managed_merge] `key` in the selected config, in the checkout or in commit `tree`. A missing key
-    is a refusal naming it: the board gate has no rule to check against, so it must not pass."""
+def extra_gate(root: Path, tree: str | None = None) -> tuple[str, list[str]] | None:
+    """The extra gate in the selected config of commit `tree`, or of the checkout when no tree is given:
+    (source prefix, smoke argv), or None when the gate does not run. Callers pass the base tree, so a
+    candidate cannot author its own evidence rule by rewriting its config.
+
+    A tree naming no [extra_gates] section has no gate (None). In checkout mode a missing section refuses:
+    the caller asked in a checkout, so a gate is expected there, and passing silently would read as disabled.
+    A present section runs unless `enabled = false` is explicit, the one silent skip. An enabled section
+    missing a required key refuses naming it; the smoke command must be a non-empty argv list."""
     text = settings(root, tree)
-    section = tomllib.loads(text).get("managed_merge") if text else None
-    value = section.get(key) if isinstance(section, dict) else None
-    if not value:
-        raise ValueError(f"{config_label(root, tree)}: [managed_merge] {key} is missing, so the board gate cannot be checked")
-    return value
-
-
-def board_smoke(root: Path, tree: str | None = None) -> list[str]:
-    """The command whose log proves the board: [managed_merge] board_smoke in the tree's own
-    selected test-impact.toml. The push gate and the managed merge both demand it, so a change to the rule lands here once."""
-    configured = _managed_merge_value(root, tree, "board_smoke")
-    if not isinstance(configured, list):
-        raise ValueError(f"{config_label(root, tree)}: [managed_merge] board_smoke is not a command list")
-    return [str(word) for word in configured]
-
-
-def board_source(root: Path, tree: str | None = None) -> str:
-    """The board's source path: [managed_merge] board_source in the tree's own test-impact config,
-    the one spelling both gates diff and name."""
-    configured = _managed_merge_value(root, tree, "board_source")
-    if not isinstance(configured, str):
-        raise ValueError(f"{config_label(root, tree)}: [managed_merge] board_source is not a path")
-    return configured
+    section = tomllib.loads(text).get("extra_gates") if text else None
+    if section is None:
+        if tree:
+            return None
+        raise ValueError(f"{config_label(root, tree)}: [extra_gates] is missing, so the extra gate cannot be checked")
+    if not isinstance(section, dict):
+        raise ValueError(f"{config_label(root, tree)}: [extra_gates] is not a table")
+    enabled = section.get("enabled", True)
+    if type(enabled) is not bool:
+        raise ValueError(f"{config_label(root, tree)}: [extra_gates] enabled is not a boolean")
+    if not enabled:
+        return None
+    source = section.get("source")
+    if not source:
+        raise ValueError(f"{config_label(root, tree)}: [extra_gates] source is missing, so the extra gate cannot be checked")
+    if not isinstance(source, str):
+        raise ValueError(f"{config_label(root, tree)}: [extra_gates] source is not a path")
+    smoke = section.get("smoke")
+    if not smoke:
+        raise ValueError(f"{config_label(root, tree)}: [extra_gates] smoke is missing, so the extra gate cannot be checked")
+    if not isinstance(smoke, list) or not all(isinstance(word, str) and word for word in smoke):
+        raise ValueError(f"{config_label(root, tree)}: [extra_gates] smoke is not a command list")
+    return source, list(smoke)
