@@ -15,9 +15,9 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, act, board, views
+from avlib import acp, act, views
 from avlib.act import refresher
-from avlib.board import joined
+from avlib.board import joined, live
 from avlib.routes import board_stream, shell
 from board_ui_support import attr_of as _attr
 from board_ui_support import element_marked as _marked
@@ -389,7 +389,7 @@ def test_done_stays_unfolded(board_at, seeded):
     seed = seeded(repos=1, tasks=0)
     repo = seed.repos[0]
     finishing, _other = (repo.tracker.bd.create(title) for title in ("Land the parser fix", "Review the docs"))
-    board.refresh(repo.project)
+    live.refresh(repo.project)
     short = _view(finishing)["short"]
     page = _board(board_at)
     assert _card(page, short) == ("todo", "ready")
@@ -413,7 +413,7 @@ def test_graph_nodes_hold_their_place(board_at, seeded):
     bd.block(second, first)
     bd.block(third, second)
     bd.block(fourth, first)
-    board.refresh(repo.project)
+    live.refresh(repo.project)
     changed = _view(first)
     page = _board(board_at, "view=graph")
     places = (
@@ -503,7 +503,7 @@ def test_focus_stays_in_the_drawer_when_its_button_goes(board_at, seeded, posts)
     repo = seed.repos[0]
     bead = repo.tracker.bd.create("HOLD the docs build")
     seed.agents[bead] = FakeAgent(session=f"sess-{bead}", turns={"HOLD": _holds})
-    board.refresh(repo.project)
+    live.refresh(repo.project)
     short = _view(bead)["short"]
     page = _board(board_at)
     drawer = _open(page, short)
@@ -582,7 +582,7 @@ def test_findings_change_while_the_panel_is_open(board_at, seeded):
     old = bd.create("Archive the ancient work")
     assert bd.run(["bd", "close", old, "--reason", "landed long ago"]) == 0
     bd.beads[old]["closed_at"] = (bd.now - timedelta(days=91)).isoformat()
-    board.refresh(repo.project)
+    live.refresh(repo.project)
     page = _board(board_at)
     wait_for(lambda: _attr(page, "header-attention", "data-count") == "1", "the one finding counted")
     page("click", "#header-attention")

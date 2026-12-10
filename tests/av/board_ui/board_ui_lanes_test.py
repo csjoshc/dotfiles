@@ -5,8 +5,8 @@ directory's conftest."""
 import json
 
 import pytest
-from avlib import act, board, views
-from avlib.board import joined
+from avlib import act, views
+from avlib.board import joined, live
 from avlib.routes import board_stream
 from board_ui_support import (
     card_column as _card_column,
@@ -166,7 +166,7 @@ def test_epics_of_one_slug_share_no_id(board_at, seeded):
     bd = seed.repos[0].tracker.bd
     for title in ("Ship v1.0", "Ship v1 0", "修正する", "設計する"):
         bd.create(f"A child of {title}", parent=bd.create(title, kind="epic"))
-    board.refresh(seed.repos[0].project)
+    live.refresh(seed.repos[0].project)
     page, _ = board_at("group=epic")
     lanes = "[...document.querySelectorAll('.lane')].map((el) => el.id)"
     repeated = (
@@ -187,7 +187,7 @@ def test_epics_of_one_slug_share_no_id(board_at, seeded):
     # Two more made while the page is open: no snapshot names their beads, and their lanes share no id.
     for title in ("Plan a.b", "Plan a b"):
         bd.create(f"A child of {title}", parent=bd.create(title, kind="epic"))
-    board.refresh(seed.repos[0].project)
+    live.refresh(seed.repos[0].project)
     board_stream.watched(seed.repos[0].project)
     wait_for(lambda: len(_js(page, lanes)) == 8, "the two new epics' lanes")
     assert _js(page, repeated) == []

@@ -18,7 +18,7 @@ import subprocess
 
 import make_fixtures
 from act_support import FORWARDED, Tracker, kept_pulls, opened, owners_passkey, shown
-from avlib import board
+from avlib.board import live
 from fake_bd import answer_reads
 
 pytestmark = pytest.mark.pure
@@ -458,7 +458,7 @@ def test_a_merge_drops_the_kept_pulls_and_the_board_shows_what_gh_says_now(repo:
     cache = kept_pulls(repo)
     repo.listed = "MERGED"  # what gh says from the merge on; the kept answer still says open
     # While the kept answer is young the board reads it and does not ask gh.
-    board.refresh(repo.project)
+    live.refresh(repo.project)
     assert repo.lists == 0 and shown(repo.project, repo.task) == "in_review"
     kept_during: list[bool] = []
 

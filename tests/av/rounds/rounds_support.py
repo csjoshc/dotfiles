@@ -5,7 +5,9 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
-from avlib import board, views
+from avlib import views
+from avlib.board import inputs
+from avlib.board import state as board_state
 from fake_bd import FakeBd
 
 NOW = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
@@ -32,7 +34,7 @@ class World:
         )
 
     def look(self) -> dict:
-        got = board.collect(self.root, self.root / "board" / "index.html", self.bd.now)
+        got = inputs.collect(self.root, self.root / "board" / "index.html", self.bd.now)
         assert got is not None
         return {**got[1], "agents": dict(self.agents)}
 
@@ -57,7 +59,7 @@ class World:
 
     def state(self, bead: str) -> str:
         data = self.look()
-        return board.task_state(next(i for i in data["issues"] if i["id"] == bead), data)
+        return board_state.task_state(next(i for i in data["issues"] if i["id"] == bead), data)
 
     def start(self, bead: str) -> None:
         """What a start from the board leaves on the tracker: its run record in the bead's metadata."""

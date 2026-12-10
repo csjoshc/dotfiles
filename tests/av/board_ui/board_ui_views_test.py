@@ -9,7 +9,7 @@ import json
 from datetime import timedelta
 from typing import cast
 
-from avlib import board
+from avlib.board import live
 from board_ui_support import (
     box_or_none as _box,
 )
@@ -174,7 +174,7 @@ def test_the_list_keeps_old_done_tasks(board_at, seeded):
     assert repo.tracker.bd.run(["bd", "close", bead, "--reason", "landed long ago"]) == 0
     quiet = (repo.tracker.bd.now - timedelta(days=10)).isoformat()
     repo.tracker.bd.beads[bead].update(created_at=quiet, updated_at=quiet, closed_at=quiet)
-    board.refresh(repo.project)
+    live.refresh(repo.project)
     page, _ = board_at("view=list")
     view = next(view for view in _tasks() if view["id"] == bead)
     wait_for(lambda: _in_page(page, "list-table"), "the list table to draw")
@@ -209,7 +209,7 @@ def test_a_wide_graph_scrolls(board_at, seeded):
         later = repo.tracker.bd.create(f"Chain link {link}")
         repo.tracker.bd.block(later, earlier)
         earlier = later
-    board.refresh(repo.project)
+    live.refresh(repo.project)
     page, _ = board_at("view=graph&graph-done=1")
     page("set", "viewport", "800", "600")
     last = next(view for view in _tasks() if view["id"] == earlier)

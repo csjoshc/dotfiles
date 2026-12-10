@@ -19,7 +19,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, act, board, procs, runs
+from avlib import acp, act, procs, runs
+from avlib.board import inputs
 from fake_bd import answer_reads
 from git_support import commit
 
@@ -82,7 +83,7 @@ def tip_of(world: SimpleNamespace, branch: str) -> str:
 
 def read(world: SimpleNamespace) -> dict:
     """What a look at the board reads now."""
-    got = board.collect(world.project, now=world.bd.now)
+    got = inputs.collect(world.project, now=world.bd.now)
     assert got is not None
     return got[1]
 

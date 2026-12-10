@@ -11,7 +11,8 @@ from typing import Any
 
 import pytest
 from act_support import URL, Host, Tracker, meta, opened, owners_passkey, shown, shown_view
-from avlib import acp, act, board, procs, runs
+from avlib import acp, act, procs, runs
+from avlib.board import state
 from fake_bd import answer_writes, is_record
 from git_support import git, kept_to
 
@@ -187,7 +188,7 @@ def test_cancel_closes_the_pull_and_the_worktree_and_keeps_the_branch(tracker: T
     assert answer.done and "Pull request #7 was closed." in answer.said
     assert host.agents == {} and host.ran == [["gh", "pr", "close", "7"]] and host.worktrees == {}
     assert f"task/{bead}" in host.branches and f"task/{bead}" in host.origin
-    assert tracker.bd.beads[bead]["close_reason"] == board.CANCEL_REASON and shown(tracker.project, bead) == "cancelled"
+    assert tracker.bd.beads[bead]["close_reason"] == state.CANCEL_REASON and shown(tracker.project, bead) == "cancelled"
 
 
 

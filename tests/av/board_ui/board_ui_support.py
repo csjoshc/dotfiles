@@ -14,8 +14,8 @@ from datetime import timedelta
 from typing import Any
 
 import board_seed
-from avlib import acp, act, board, core, passkey, views
-from avlib.board import joined
+from avlib import acp, act, core, passkey, views
+from avlib.board import joined, live
 from avlib.routes import board_stream
 from board_waits import gone, shown, until
 from browser_support import make_fixtures, wait_for
@@ -440,7 +440,7 @@ def card_in(page: Any, card_id: str, column: str) -> bool:
 def stamp_close(seed: Any, repo: int, bead: str, days: float) -> None:
     """Move a closed bead's close to `days` before the time the page reads."""
     seed.repos[repo].tracker.bd.beads[bead]["closed_at"] = (board_seed.NOW - timedelta(days=days)).isoformat()
-    board.refresh(seed.repos[repo].project)  # as a watcher process leaves it
+    live.refresh(seed.repos[repo].project)  # as a watcher process leaves it
     board_stream.watched(seed.repos[repo].project)
 
 
@@ -468,7 +468,7 @@ def view_of(bead: str) -> dict:
 
 
 def refresh_repo(repo: Any) -> None:
-    board.refresh(repo.project)
+    live.refresh(repo.project)
     board_stream.watched(repo.project)
 
 

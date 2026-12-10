@@ -5,8 +5,9 @@ import queue
 import threading
 
 import pytest
-from avlib import board, deliver
+from avlib import deliver
 from avlib.board import joined
+from avlib.board import repos as repos_board
 from avlib.routes import board_repos, board_stream, shell
 from board_support import _issue, _opened, _shape, _started, _url
 
@@ -18,8 +19,8 @@ def published(tmp_path, monkeypatch):
     repos = {tmp_path / "north": "north", tmp_path / "south": "south"}
     for project in repos:
         project.mkdir()
-    monkeypatch.setattr(board, "registered", lambda: dict(repos))
-    monkeypatch.setattr(board, "hub_page", lambda: "hub")
+    monkeypatch.setattr(repos_board, "registered", lambda: dict(repos))
+    monkeypatch.setattr(repos_board, "hub_page", lambda: "hub")
     monkeypatch.setattr(board_stream, "_LAST", {})
     monkeypatch.setattr(board_stream, "_STALE", set())
     monkeypatch.setattr(board_stream, "_FILLING", {})
@@ -32,7 +33,7 @@ def published(tmp_path, monkeypatch):
 def test_a_look_during_a_connections_collect_is_not_undone_by_the_older_collect(published, monkeypatch):
     root, sent = published
     north = root / "north"
-    monkeypatch.setattr(board, "registered", lambda: {north: "north"})
+    monkeypatch.setattr(repos_board, "registered", lambda: {north: "north"})
     collecting, release = threading.Event(), threading.Event()
 
     def collected(project):
@@ -105,7 +106,7 @@ def opening(tmp_path, monkeypatch):
     """One registered repo, north, whose board page is subscribed as "s"; no repo kept yet."""
     north = tmp_path / "north"
     north.mkdir()
-    monkeypatch.setattr(board, "registered", lambda: {north: "north"})
+    monkeypatch.setattr(repos_board, "registered", lambda: {north: "north"})
     monkeypatch.setattr(board_stream, "_signed", lambda: "s")
     monkeypatch.setattr(board_stream, "_LAST", {})
     monkeypatch.setattr(board_stream, "_STALE", set())

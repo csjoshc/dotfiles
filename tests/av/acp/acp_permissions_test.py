@@ -5,8 +5,9 @@ import json
 
 import pytest
 from acp_support import start, status, until
-from avlib import acp, board, views
+from avlib import acp, views
 from avlib.acp import client, permissions
+from avlib.board import state as board_state
 from fake_acp import FakeAgent
 
 pytestmark = pytest.mark.pure
@@ -20,9 +21,9 @@ def detail(task):
     """The task as the board's client gets it (`views.task_view`), its agent's status as this server holds it."""
     run = {"av_worktree": str(task["worktree"]), "av_branch": "task/p-1", "av_base": "main"}
     issue = {"id": "p-1", "title": "t", "status": "in_progress", "priority": 2, "issue_type": "task", "metadata": run}
-    data = board.shape(json.dumps(issue), "[]")
+    data = board_state.shape(json.dumps(issue), "[]")
     data["agents"] = acp.statuses(task["project"])
-    return board.task_state(data["issues"][0], data), views.task_view(data["issues"][0], data, "r")
+    return board_state.task_state(data["issues"][0], data), views.task_view(data["issues"][0], data, "r")
 
 
 def verbs(view):

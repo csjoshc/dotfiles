@@ -16,8 +16,9 @@ import shlex
 from datetime import UTC, datetime
 from pathlib import Path
 
-from avlib import acp, board, procs, runs
+from avlib import acp, procs, runs
 from avlib.act.press import Answer, Press, Refused, bring_back, run_of
+from avlib.board import state
 
 # A session id an attach command may name: the ids the harnesses give (UUIDs, `thread-...`), never a word a shell reads.
 _SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
@@ -76,7 +77,7 @@ def _release(project: Path, issue: dict, session: str) -> acp.Refusal | None:
         if isinstance(pid, acp.Refusal):
             return pid
         _RELEASED[key] = pid
-    elif not board.handed(issue):
+    elif not state.handed(issue):
         _RELEASED.setdefault(key, 0)
     return None
 
@@ -123,7 +124,7 @@ def _record_then_release(project: Path, issue: dict, run: runs.Run, cut: bool) -
     being one the caller answers to copy by hand. The record comes first: a command bd would not record
     is one the panel may never copy, so its agent stays held."""
     bead = issue["id"]
-    written = not board.handed(issue)
+    written = not state.handed(issue)
     if written:
         refused = runs.mark(project, bead, runs.TERMINAL, CUT if cut else COPIED)
         if refused:
@@ -147,7 +148,7 @@ def hand_off(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     A hand-off that could not be recorded or released leaves its agent held, and the answer carries the
     command to copy by hand."""
     bead = press.bead
-    why = board.no_terminal(issue, data)
+    why = state.no_terminal(issue, data)
     if why:
         raise Refused(why)
     run = run_of(issue)
@@ -161,7 +162,7 @@ def hand_off(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     else:
         # Read before release: after it the agent is gone from the table.
         cut = (acp.status(run.session) or {}).get("status") in _TURN
-    command = _attach(run, acp.HARNESSES[run.harness or board.harness(issue)], CONTINUE_TEXT if cut else "")
+    command = _attach(run, acp.HARNESSES[run.harness or state.harness(issue)], CONTINUE_TEXT if cut else "")
     if not command:
         return Answer(False, f"Nothing to copy: the session id of {bead} is not one a shell can be given.")
     restored = bring_back(project, run)

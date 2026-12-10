@@ -7,7 +7,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import board, passkey, registry
+from avlib import passkey, registry
+from avlib.board import inputs, live, paths
 from browser_support import (
     make_fixtures,
     wait_for,
@@ -53,15 +54,15 @@ def tasks(listeners, web_dist, tmp_path, monkeypatch):
     host.install(monkeypatch)
     answer_reads(monkeypatch, tracker.answer)
     answer_writes(monkeypatch, lambda where, argv: (tracker.run(argv), tracker.printed))
-    monkeypatch.setattr(board.inputs, "fix", lambda where, argv: tracker.run(argv) == 0)
+    monkeypatch.setattr(inputs, "fix", lambda where, argv: tracker.run(argv) == 0)
     board_seed.drop_kept_boards()
     start, _ = listeners
     start()
 
     def opened(page, bead: str) -> dict:
-        board.refresh(project)
-        registry.save_page("proj", str(board.page_path(project)))
-        hub = board.hub_path()
+        live.refresh(project)
+        registry.save_page("proj", str(paths.page_path(project)))
+        hub = paths.hub_path()
         hub.parent.mkdir(parents=True, exist_ok=True)
         hub.write_text("<html><body><p>The one board.</p></body></html>")
         signed = open_page(hub)
@@ -71,7 +72,7 @@ def tasks(listeners, web_dist, tmp_path, monkeypatch):
         return view
 
     def refreshed() -> None:
-        board.refresh(project)
+        live.refresh(project)
         board_stream.watched(project)
 
     yield SimpleNamespace(tracker=tracker, host=host, opened=opened, refreshed=refreshed)

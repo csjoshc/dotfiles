@@ -21,7 +21,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from avlib import board, core, deliver, view_changes, views
+from avlib import core, deliver, view_changes, views
 from avlib.board import joined, repos
 from avlib.board.reviews import REVIEW
 
@@ -121,7 +121,7 @@ def open_stream(q: queue.Queue) -> None:
     subscriber, a fresh collect kept for the looks after it to diff against. It is built and put under
     _LOCK, so a look's events published under it reach `q` after the snapshot, never before it to be
     undone by it. A full `q` raises queue.Full."""
-    found = board.registered()
+    found = repos.registered()
     with _LOCK:
         _OPENING.add(q)
     try:
@@ -260,7 +260,7 @@ def _publish_open(events: list[tuple[str, dict]]) -> None:
 def _repo(project: Path) -> tuple[str, str] | None:
     """(key, name) of the repo `project` is, as the board's routes name it, or None when its own
     board is not among av's pages."""
-    found = board.registered()
+    found = repos.registered()
     real = os.path.realpath(project)
     match = next((p for p in found if os.path.realpath(p) == real), None)
     return (found[match], joined.names(found)[match]) if match is not None else None
@@ -268,7 +268,7 @@ def _repo(project: Path) -> tuple[str, str] | None:
 
 def _signed() -> str | None:
     """The signed id of the board page, while it is among av's pages."""
-    page_id = board.hub_page()
+    page_id = repos.hub_page()
     return core.sign(page_id) if page_id else None
 
 

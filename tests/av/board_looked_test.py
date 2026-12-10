@@ -12,8 +12,9 @@ from pathlib import Path
 
 import pytest
 from act_support import Tracker
-from avlib import act, board, registry, server
+from avlib import act, registry, server
 from avlib.act import refresher
+from avlib.board import inputs, live, paths
 from fake_bd import answer_reads, answer_writes
 
 pytestmark = pytest.mark.pure
@@ -27,14 +28,14 @@ def trackers(monkeypatch: pytest.MonkeyPatch) -> Callable[[Path], Tracker]:
     made: dict[Path, Tracker] = {}
     answer_reads(monkeypatch, lambda project, *args: made[project].read(project, *args))
     answer_writes(monkeypatch, lambda project, argv: made[project].run(project, argv))
-    monkeypatch.setattr(board.inputs, "fix", lambda project, argv: made[project].bd.run(argv) == 0)
-    refresh = board.refresh
+    monkeypatch.setattr(inputs, "fix", lambda project, argv: made[project].bd.run(argv) == 0)
+    refresh = live.refresh
 
     def again(project: Path, path: Path | None = None, now: datetime | None = None,
               seen: Callable[[dict], None] | None = None) -> Path | None:
         return refresh(project, path, now or made[project].bd.now, seen=seen)
 
-    monkeypatch.setattr(board, "refresh", again)
+    monkeypatch.setattr(live, "refresh", again)
 
     def add(project: Path) -> Tracker:
         made[project] = Tracker(project)
@@ -79,11 +80,11 @@ def test_a_press_on_a_watched_board_looks_and_leaves_the_pages_to_the_watcher(
         tmp_path: Path, trackers, monkeypatch: pytest.MonkeyPatch):
     tracker = trackers(tmp_path)
     bead = tracker.bd.create("one task")
-    assert board.refresh(tmp_path) is not None
-    snapshot = board.snapshot_path(board.page_path(tmp_path))
+    assert live.refresh(tmp_path) is not None
+    snapshot = paths.snapshot_path(paths.page_path(tmp_path))
     before = snapshot.read_text()
     told = _listens(monkeypatch)
-    monkeypatch.setattr(board, "watch_running", lambda project: True)
+    monkeypatch.setattr(live, "watch_running", lambda project: True)
 
     assert act.step(tmp_path, "close", bead).done
 
@@ -98,7 +99,7 @@ def test_an_agents_change_tells_the_look_listeners(tmp_path: Path, trackers, mon
     told = _listens(monkeypatch)
     tracker = trackers(tmp_path)
     bead = tracker.bd.create("one task")
-    monkeypatch.setattr(board, "watch_running", lambda project: False)
+    monkeypatch.setattr(live, "watch_running", lambda project: False)
 
     refresher.changed(tmp_path)
     _done_refreshing(tmp_path)
@@ -117,11 +118,11 @@ def test_the_servers_round_tells_the_look_listeners(tmp_path: Path, trackers, mo
     watched.bd.create("another task")
     # Each board's page is written once, so the round finds it among av's pages.
     for tracker in (one, watched):
-        assert board.refresh(tracker.project) is not None
-        registry.save_page(f"p-{tracker.project.name}", str(board.page_path(tracker.project)))
+        assert live.refresh(tracker.project) is not None
+        registry.save_page(f"p-{tracker.project.name}", str(paths.page_path(tracker.project)))
     told = _listens(monkeypatch)
     # A board whose own watcher runs keeps its pages; the round looks at it all the same.
-    monkeypatch.setattr(board, "watch_running", lambda project: project == watched.project)
+    monkeypatch.setattr(live, "watch_running", lambda project: project == watched.project)
     monkeypatch.setattr(server, "_RETIRED", threading.Event())
 
     assert server.sweep_boards() == [one.project]
@@ -138,10 +139,10 @@ def test_a_look_that_read_nothing_tells_no_one_and_a_raising_listener_stops_noth
     tracker = trackers(tmp_path)
     bead = tracker.bd.create("one task")
     # The board is among av's pages, so the round looks at it.
-    assert board.refresh(tmp_path) is not None
-    registry.save_page("b", str(board.page_path(tmp_path)))
+    assert live.refresh(tmp_path) is not None
+    registry.save_page("b", str(paths.page_path(tmp_path)))
     told = _listens(monkeypatch)
-    monkeypatch.setattr(board, "watch_running", lambda project: False)
+    monkeypatch.setattr(live, "watch_running", lambda project: False)
     # bd gives no answer now: a look that read nothing tells no one, at any of the three places.
     answer_reads(monkeypatch, lambda project, *args: None)
 

@@ -8,7 +8,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from avlib import acp, board, pulls
+from avlib import acp, pulls
+from avlib.board import inputs
+from avlib.board import state as board_state
 from avlib.routes import board_stream
 from fake_bd import answer_reads
 
@@ -37,7 +39,7 @@ def _opened() -> dict:
 def _shape(issues: Iterable[dict], ready: Iterable[str] = ()) -> dict:
     """board.shape over the two bd answers: export's JSONL, then `bd ready --json`."""
     exported = "\n".join(json.dumps(i) for i in issues)
-    return board.shape(exported, json.dumps([{"id": r} for r in ready]))
+    return board_state.shape(exported, json.dumps([{"id": r} for r in ready]))
 
 
 def _started(branch: str, **meta: str) -> dict:
@@ -75,7 +77,7 @@ def _every_state() -> dict:
         _issue("p-draft", status="in_progress", external_ref="gh-12", **_started("task/draft")),
         _issue("p-landed", status="closed", close_reason="landed 0a1b2c3 on feat/x", closed_at="2026-11-10T00:00:00Z"),
         _issue("p-closed", status="closed", close_reason="Closed from the board", closed_at="2026-11-10T00:00:00Z"),
-        _issue("p-cancelled", status="closed", close_reason=board.CANCEL_REASON, closed_at="2026-11-10T00:00:00Z"),
+        _issue("p-cancelled", status="closed", close_reason=board_state.CANCEL_REASON, closed_at="2026-11-10T00:00:00Z"),
     ]
     data = _shape(issues, ready=["p-ready"])
     data["agents"] = {
@@ -94,7 +96,7 @@ def _every_state() -> dict:
 
 
 def _states(data: dict) -> dict[str, str]:
-    return {i["id"]: board.task_state(i, data) for i in data["issues"]}
+    return {i["id"]: board_state.task_state(i, data) for i in data["issues"]}
 
 
 def _tracked(
@@ -110,7 +112,7 @@ def _tracked(
 
     answer_reads(monkeypatch, lambda project, *args: answers[args[0]])
     monkeypatch.setattr(pulls, "_gh", gh)
-    got = board.collect(tmp_path, tmp_path / "out" / "index.html")
+    got = inputs.collect(tmp_path, tmp_path / "out" / "index.html")
     assert got is not None
     return got[0], got[1], calls
 
@@ -135,7 +137,7 @@ def _collected(
     answers["where"] = None  # bd names no tracker elsewhere: the project's own
     answer_reads(monkeypatch, lambda project, *args: answers[args[0]])
     monkeypatch.setattr(pulls, "_gh", lambda project: json.dumps(list(listed)))
-    got = board.collect(tmp_path, tmp_path / "out" / "index.html", now)
+    got = inputs.collect(tmp_path, tmp_path / "out" / "index.html", now)
     assert got is not None
     return got
 

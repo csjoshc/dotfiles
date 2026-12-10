@@ -20,8 +20,8 @@ import shutil
 from pathlib import Path
 
 import pytest
-from avlib import acp, act, board, core, passkey, pickup, pulls, runs, threads, views
-from avlib.board import joined
+from avlib import acp, act, core, passkey, pickup, pulls, runs, threads, views
+from avlib.board import inputs, joined, live, paths
 from avlib.routes import board_stream
 from board_ui_support import in_page as _in_page
 from board_ui_support import js as _js
@@ -115,12 +115,12 @@ def _record(seed, repo: int, bead: str) -> dict:
 
 
 def _filed(project: Path, bead: str) -> list[str]:
-    return [request.text for request in threads.Thread(board.task_subject(project, bead)).requests.values()]
+    return [request.text for request in threads.Thread(paths.task_subject(project, bead)).requests.values()]
 
 
 def _look(project: Path) -> None:
     """The server's look at the board: what it reads now, told to the look listeners."""
-    got = board.collect(project)
+    got = inputs.collect(project)
     assert got is not None
     act.settle(project, got[1], act.press.show)
 
@@ -167,7 +167,7 @@ def _plan(seed, repo: int, monkeypatch) -> tuple[str, Path]:
     seed.agents["p-x"] = FakeAgent(session="sess-p-x", turns={"Drive": lambda fake, process: fake.held()})
     epic = where.tracker.bd.create("the plan", kind="epic", spec_id=DAG)
     where.tracker.bd.create("ticket one", parent=epic)
-    board.refresh(where.project)
+    live.refresh(where.project)
     return epic, worktree
 
 
@@ -186,7 +186,7 @@ def _opened_pull(seed, repo: int, bead: str, number: int, branch: str) -> None:
         }
     )
     where.tracker.bd.beads[bead]["external_ref"] = f"gh-{number}"
-    board.refresh(where.project)
+    live.refresh(where.project)
     board_stream.watched(where.project)
 
 
@@ -264,7 +264,7 @@ def test_the_plan_and_a_task_are_started_then_left_alone(board_at, owner, monkey
     south = seed.repos[1]
     ready = south.tracker.bd.create("REPORT the release notes")
     seed.agents[ready] = FakeAgent(session=f"sess-{ready}", turns={"REPORT": lambda fake, process: fake.held()})
-    board.refresh(south.project)
+    live.refresh(south.project)
     page = _board(board_at)
     with subtests.test("the plan's epic"):
         _press(page, f"south/{epic}", "start")
@@ -380,7 +380,7 @@ def test_av_tb_takes_the_stopped_task_and_refuses_a_second_take(board_at, owner,
     with subtests.test("the first take binds it"):
         answer = pickup.take(south.project, bead, "codex", "s-new", 100)
         assert answer["ok"], answer
-        board.refresh(south.project)
+        live.refresh(south.project)
         board_stream.watched(south.project)
         wait_for(
             lambda: _shown(page, f"south/{bead}").get("label") == "Handed to a terminal", "the board to show it taken"
@@ -402,7 +402,7 @@ def test_a_task_left_alone_is_continued_three_times_then_needs_you(board_at, own
     page = _board(board_at)
     bead = south.tracker.bd.create("REPORT the release notes")
     fake = seed.agents[bead] = FakeAgent(session=f"sess-{bead}", turns={"REPORT": _quiet})
-    board.refresh(south.project)
+    live.refresh(south.project)
     board_stream.watched(south.project)
     _press(page, f"south/{bead}", "start")
     # Between two turns the task needs no one yet: the brief and three continues are its prompts.

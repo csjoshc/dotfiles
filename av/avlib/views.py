@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from avlib import board, kinds, runs, sweep
+from avlib import kinds, runs, sweep
 from avlib.board import state
 
 EVENTS = ("snapshot", "task", "agent", "permission", "removed", "repo", "activity", "epics", "restart")
@@ -133,11 +133,11 @@ def _handoff(i: dict) -> dict | None:
 def task_view(i: dict, data: dict, repo_key: str) -> dict:
     """One task's view: every field the client needs of a bead, JSON-safe."""
     bead = i["id"]
-    name = board.task_state(i, data)
-    column = "working" if name == "stopped" and board.handed(i) else COLUMNS[name]
+    name = state.task_state(i, data)
+    column = "working" if name == "stopped" and state.handed(i) else COLUMNS[name]
     hand = _handoff(i)
     # Reclaim is drawn by the drawer's hand-off chip, once the hand-off is aged, never as a bar button.
-    offered = tuple(verb for verb in board.actions(i, data) if verb != "take_back")
+    offered = tuple(verb for verb in state.actions(i, data) if verb != "take_back")
     # `answer` names no board action: the card's hover button opens the permission request.
     request = _card(data["agents"].get(bead)) if name in ("needs_you", "in_review") else None
     primary = "answer" if request else next((verb for verb in state.PRIMARY.get(name, ()) if verb in offered), "")
@@ -148,14 +148,14 @@ def task_view(i: dict, data: dict, repo_key: str) -> dict:
         "short": bead.removeprefix(data["prefix"]).replace(".", "-"),
         "title": i.get("title") or "",
         "state": name,
-        "substate": board.substate(i, data, name),
+        "substate": state.substate(i, data, name),
         "column": column,
         # A claim with no run record: the holder is no agent of this board.
-        "label": "Claimed outside the board" if name == "held" else board.label(i, data, name),
+        "label": "Claimed outside the board" if name == "held" else state.label(i, data, name),
         "line": _task_line(i, data, name, data["agents"].get(bead)),
         "agent": _agent(i, data, bead),
         "handoff": hand,
-        "harness": board.harness(i),
+        "harness": state.harness(i),
         "actions": [_action(i, data, name, verb, primary) for verb in offered],
         "primary": primary,
         "request": request,
@@ -183,16 +183,16 @@ def task_view(i: dict, data: dict, repo_key: str) -> dict:
 
 def _action(i: dict, data: dict, name: str, verb: str, primary: str) -> dict:
     """One offered action: its words from the board's table, and why a press would be refused."""
-    label, tip = board.ACTIONS[verb]
-    if verb == "resume" and board.handed(i):
-        tip = board.TAKE_BACK
+    label, tip = state.ACTIONS[verb]
+    if verb == "resume" and state.handed(i):
+        tip = state.TAKE_BACK
     disabled = ""
     if verb == "terminal":
-        disabled = board.no_terminal(i, data)
+        disabled = state.no_terminal(i, data)
     elif verb == "merge":
         disabled = data.get("merge") or ""
     elif verb == "release":
-        disabled = board.release_refusal(i)
+        disabled = state.release_refusal(i)
     return {
         "verb": verb,
         "label": label,
@@ -364,5 +364,5 @@ def _agent(i: dict, data: dict, bead: str) -> dict | None:
     run = data["runs"].get(bead)
     if not run or not run.get("av_session"):
         return None
-    harness = run.get("av_harness") or board.harness(i)
+    harness = run.get("av_harness") or state.harness(i)
     return {"harness": harness, "session": run["av_session"], "label": f"{harness} · {run['av_session'][:4]}"}

@@ -15,7 +15,8 @@ from pathlib import Path
 
 import pytest
 from act_support import FORWARDED, Repo, Tracker, kept_pulls, shown
-from avlib import act, board, views
+from avlib import act, views
+from avlib.board import inputs, paths
 from fake_bd import answer_reads, answer_writes
 
 pytestmark = pytest.mark.pure
@@ -129,7 +130,7 @@ def test_a_step_leaves_the_board_page_showing_what_it_did(tracker: Tracker, monk
     bead = tracker.bd.create("one task")
     assert tracker.bd.run(f"bd update {bead} --status in_progress") == 0
     # No watcher and no page yet: the step itself writes it, before it answers.
-    assert not board.page_path(tracker.project).exists()
+    assert not paths.page_path(tracker.project).exists()
     assert act.step(tracker.project, "release", bead).done
     assert shown(tracker.project, bead) == "ready"
     assert act.step(tracker.project, "close", bead).done
@@ -175,8 +176,8 @@ def garbled(repo: Repo, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def unwritable(repo: Repo, monkeypatch: pytest.MonkeyPatch) -> None:
     # A file where the board's directory would be: neither the page nor the kept pulls can be there.
-    board.page_path(repo.project).parent.parent.mkdir(parents=True)
-    board.page_path(repo.project).parent.write_text("")
+    paths.page_path(repo.project).parent.parent.mkdir(parents=True)
+    paths.page_path(repo.project).parent.write_text("")
 
 
 @pytest.mark.parametrize("broken", [unreadable, garbled, unwritable])
@@ -200,7 +201,7 @@ def test_a_board_that_cannot_be_refreshed_does_not_change_the_answer(repo: Repo,
     assert (answer.done, answer.said) == (False, "Not merged. no such pull")
     # Each of the five was followed by a try at the board, and none left a page. Where nothing can be
     # written the try after a merge ends at the kept pulls it cannot drop, before the tracker is read.
-    assert repo.tracker.refreshes() == (3 if broken is unwritable else 5) and not board.page_path(repo.project).is_file()
+    assert repo.tracker.refreshes() == (3 if broken is unwritable else 5) and not paths.page_path(repo.project).is_file()
 
 
 
@@ -224,11 +225,11 @@ def test_a_press_that_ran_nothing_refreshes_nothing_and_keeps_the_pulls(repo: Re
     repo.outcomes["merge-base"], repo.answer = (0, ""), {}
     assert "the passkey was refused" in act.merge(repo.project, repo.task, 7, repo.confirmed()).said
     assert repo.merges() == [] and repo.tracker.refreshes() == 0
-    assert cache.read_bytes() == kept and not board.page_path(repo.project).exists()
+    assert cache.read_bytes() == kept and not paths.page_path(repo.project).exists()
     # The same merge, confirmed: the pulls are dropped and the board is written.
     repo.answer = "owner"
     assert act.merge(repo.project, repo.task, 7, repo.confirmed()).done
-    assert repo.tracker.refreshes() == 1 and repo.lists == 1 and board.page_path(repo.project).exists()
+    assert repo.tracker.refreshes() == 1 and repo.lists == 1 and paths.page_path(repo.project).exists()
 
 
 
@@ -260,7 +261,7 @@ def test_a_release_is_refused_in_the_words_the_board_disables_it_with(tracker: T
     assert tracker.bd.run(f"bd update {bead} --claim") == 0
     with pytest.raises(act.Refused) as refused:
         act.step(tracker.project, "release", bead)
-    got = board.collect(tracker.project, now=tracker.bd.now)
+    got = inputs.collect(tracker.project, now=tracker.bd.now)
     assert got is not None
     data = got[1]
     [issue] = [i for i in data["issues"] if i["id"] == bead]

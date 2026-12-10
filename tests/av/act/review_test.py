@@ -11,7 +11,8 @@ from pathlib import Path
 
 import pytest
 from act_support import HEAD, URL, Agents, Host, Tracker, meta, opened, owners_passkey, publish_pull
-from avlib import act, board, threads
+from avlib import act, threads
+from avlib.board import inputs, paths, state
 from fake_acp import FakeAgent
 
 pytestmark = pytest.mark.pure
@@ -47,7 +48,7 @@ def _git(host: Host, calls: list[list[str]]):
 
 def filed(project: Path, bead: str) -> list:
     """The requests filed on a task's thread, oldest first."""
-    return list(threads.Thread(board.task_subject(project, bead)).requests.values())
+    return list(threads.Thread(paths.task_subject(project, bead)).requests.values())
 
 
 def test_request_review_starts_a_reviewer_on_the_pulls_head(tracker: Tracker, host: Host, agents: Agents,
@@ -137,13 +138,13 @@ def test_a_failed_review_offers_request_review_again(tracker: Tracker, host: Hos
     answer = act.step(tracker.project, "review", bead)
 
     assert not answer.done and "the model is overloaded" in answer.said and not worktree.exists()
-    got = board.collect(tracker.project)
+    got = inputs.collect(tracker.project)
     assert got is not None
     issue, data = next(i for i in got[1]["issues"] if i["id"] == bead), got[1]
-    assert board.task_state(issue, data) == "in_review"
+    assert state.task_state(issue, data) == "in_review"
     assert data["reviews"][bead] == {"status": "failed", "cause": "the model is overloaded"}
-    assert "review" in board.actions(issue, data)
-    assert board.label(issue, data, "in_review") == "In review, review failed: the model is overloaded"
+    assert "review" in state.actions(issue, data)
+    assert state.label(issue, data, "in_review") == "In review, review failed: the model is overloaded"
 
 
 
@@ -187,10 +188,10 @@ def test_a_review_whose_turn_fails_can_be_asked_again(tracker: Tracker, host: Ho
     # the task offers Request review again.
     agents.until("the failed reviewer is ended", lambda: agents.status(f"{bead}:review") == {})
     agents.until("the review worktree is removed", lambda: not worktree.exists())
-    got = board.collect(tracker.project)
+    got = inputs.collect(tracker.project)
     assert got is not None
     issue, data = next(i for i in got[1]["issues"] if i["id"] == bead), got[1]
-    assert "review" in board.actions(issue, data)
+    assert "review" in state.actions(issue, data)
 
     answer = act.step(tracker.project, "review", bead)
 

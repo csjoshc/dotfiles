@@ -33,8 +33,9 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, board, deliver, pulls, runs, sweep
+from avlib import acp, deliver, pulls, runs, sweep
 from avlib.act import behind, press
+from avlib.board import paths
 
 AUTO_CONTINUE_TEXT = "Continue until the task is done, tests pass and a PR is open; ask if you're blocked."
 # Continues a task gets in a row before the next quiet end is the user's again.
@@ -216,7 +217,7 @@ def _continue(project: Path, bead: str) -> None:
     # bead's telling.
     if not _after_the_judgement(project, bead, sends, spent, count):
         return
-    deliver.submit_request(board.task_subject(project, bead), "chat", AUTO_CONTINUE_TEXT)
+    deliver.submit_request(paths.task_subject(project, bead), "chat", AUTO_CONTINUE_TEXT)
 
 
 def _judged(project: Path, bead: str, key: tuple[str, str], ended: str, now: dict | None,

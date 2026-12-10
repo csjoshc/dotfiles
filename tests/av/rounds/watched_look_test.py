@@ -11,8 +11,9 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from avlib import act, board, registry, server
+from avlib import act, registry, server
 from avlib.act import refresher
+from avlib.board import live, paths
 from rounds_support import World
 
 pytestmark = pytest.mark.pure
@@ -43,7 +44,7 @@ def test_attended_derived_from_persisted_marks(world: World, host, fixes, servin
     task = world.bd.create("one task")
     assert act.step(world.root, "start", task).done
     assert act.step(world.root, "terminal", task).done
-    registry.save_page("b", str(board.page_path(world.root)))
+    registry.save_page("b", str(paths.page_path(world.root)))
     # No look of this process is kept: the bead's mark and its run are what attendance is derived from.
     assert not hasattr(refresher, "_SEEN")
 
@@ -52,7 +53,7 @@ def test_attended_derived_from_persisted_marks(world: World, host, fixes, servin
     # The hand-off is taken back: the marks say a task with a run and neither an agent nor a hand-off.
     # A refresh reads that first: attendance comes from the collect its snapshot names.
     assert world.bd.run(["bd", "update", task, "--unset-metadata", "av_terminal"]) == 0
-    board.refresh(world.root)
+    live.refresh(world.root)
     assert refresher.attended() == []
 
 
@@ -61,19 +62,19 @@ def test_a_watched_board_still_has_its_hand_offs_looked_at(world: World, host, f
     assert act.step(world.root, "start", task).done
     # Copy attach command hands the task to a terminal: the look that press made found the board attended.
     assert act.step(world.root, "terminal", task).done
-    registry.save_page("b", str(board.page_path(world.root)))
+    registry.save_page("b", str(paths.page_path(world.root)))
     assert refresher.attended() == [world.root]
     # `av board` is open: the board's own watcher writes its pages, and the server's refresh leaves it alone.
-    monkeypatch.setattr(board, "watch_running", lambda project: True)
+    monkeypatch.setattr(live, "watch_running", lambda project: True)
     refreshed: list[Path] = []
-    refresh = board.refresh
+    refresh = live.refresh
 
     def counted(project: Path, path: Path | None = None, now: datetime | None = None,
                 seen: Callable[[dict], None] | None = None) -> Path | None:
         refreshed.append(project)
         return refresh(project, path, now, seen=seen)
 
-    monkeypatch.setattr(board, "refresh", counted)
+    monkeypatch.setattr(live, "refresh", counted)
     # The command is pasted: a TUI works in the task's worktree.
     host.users[str(world.root / ".worktrees" / task)] = [("codex", 4242)]
 
@@ -92,9 +93,9 @@ def test_the_round_takes_the_conversation_back_once_the_terminal_ends(world: Wor
     task = world.bd.create("one task")
     assert act.step(world.root, "start", task).done
     assert act.step(world.root, "terminal", task).done
-    registry.save_page("b", str(board.page_path(world.root)))
+    registry.save_page("b", str(paths.page_path(world.root)))
     # Its own watcher keeps the board's pages, or the server's refresh does: the round looks either way.
-    monkeypatch.setattr(board, "watch_running", lambda project: watched)
+    monkeypatch.setattr(live, "watch_running", lambda project: watched)
     worktree = str(world.root / ".worktrees" / task)
     session = world.bd.beads[task]["metadata"]["av_session"]
     # The command is pasted, and one round sees the TUI at work in the worktree.

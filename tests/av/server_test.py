@@ -15,7 +15,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, board, core, deliver, passkey, registry, restart, server, threads
+from avlib import acp, core, deliver, passkey, registry, restart, server, threads
+from avlib.board import paths
 from fake_bd import answer_writes
 from opened import open_page
 from server_doubles_support import STEP, Bd, Gh, board_page
@@ -215,7 +216,6 @@ def test_a_page_that_takes_no_event_is_dropped_and_keeps_no_more_of_them():
     assert "asleep" not in deliver.SUBSCRIBERS and waiting.qsize() == deliver.BACKLOG
 
 
-
 def test_unsubscribe_removes_empty_key_from_subscribers():
     signed = "closed-page"
     q1 = deliver.subscribe(signed)
@@ -280,7 +280,7 @@ def test_a_server_whose_code_did_not_change_starts_no_restart(servers, starts):
 
 def _the_board() -> str:
     """The signed id of the one board's page, opened over the hub file."""
-    path = board.hub_path()
+    path = paths.hub_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("<html><body><p>The one board.</p></body></html>")
     return open_page(path)

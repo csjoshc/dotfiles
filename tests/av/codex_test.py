@@ -6,7 +6,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from avlib import acp, act, board, codex, deliver, pulls, registry, threads
+from avlib import acp, act, codex, deliver, pulls, registry, threads
+from avlib.board import inputs, paths
 from fake_acp import FakeAgent
 from fake_bd import FakeBd, answer_reads, answer_writes
 
@@ -105,7 +106,7 @@ def test_a_reply_to_a_session_in_the_terminal_goes_through_the_harness_delivery(
     bead = bd.create("one task", metadata=run)
     assert bd.run(f"bd update {bead} --status in_progress") == 0
     answer_reads(monkeypatch, lambda project, *args: bd.answer(project, *args))
-    monkeypatch.setattr(board.inputs, "fix", lambda project, argv: bd.run(argv) == 0)
+    monkeypatch.setattr(inputs, "fix", lambda project, argv: bd.run(argv) == 0)
     answer_writes(monkeypatch, lambda project, argv: (bd.run(argv), ""))
     monkeypatch.setattr(pulls, "_gh", lambda project: "[]")
     monkeypatch.setattr(acp, "offers", lambda project: {})
@@ -114,7 +115,7 @@ def test_a_reply_to_a_session_in_the_terminal_goes_through_the_harness_delivery(
     monkeypatch.setattr(acp, "_spawn", lambda row, cwd: spawned.append(cwd))
     # The start bound the task's subject to its session, as act.lifecycle._bound does.
     registry.note_session(registry.SessionIdentity("thread-1", "codex", cwd=str(worktree)))
-    registry.bind(board.task_subject(tmp_path, bead), "thread-1")
+    registry.bind(paths.task_subject(tmp_path, bead), "thread-1")
 
     answer = act.reply(tmp_path, bead, "Use the second parser.")
 

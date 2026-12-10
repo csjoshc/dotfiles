@@ -9,8 +9,9 @@ from pathlib import Path
 
 import pytest
 from act_support import NOW, Host, Tracker, opened, shown_view
-from avlib import acp, act, board, codex, deliver, pulls, render, runs
+from avlib import acp, act, codex, deliver, pulls, render, runs
 from avlib import tracker as avlib_tracker
+from avlib.board import paths
 from behind_support import ODD, RESUMED, TEXT, filed, mark, merge, pull, shown, started, stopped
 from fake_bd import FakeBd, answer_reads, answer_writes
 
@@ -297,7 +298,7 @@ def test_a_send_that_fails_stops_no_other(tracker: Tracker, host: Host, monkeypa
     submit = deliver.submit_request
 
     def submits(subject: str, kind: str, text: str) -> dict:
-        if subject == board.task_subject(tracker.project, broken):
+        if subject == paths.task_subject(tracker.project, broken):
             raise OSError("the thread's journal could not be written")
         return submit(subject, kind, text)
 

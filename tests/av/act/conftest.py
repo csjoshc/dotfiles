@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 from act_support import _ACP, Agents, Host, Repo, Tracker
-from avlib import acp, act, board, pulls
+from avlib import acp, act, pulls
+from avlib.board import inputs, live
 from fake_bd import answer_reads, answer_writes
 
 
@@ -17,9 +18,11 @@ def tracker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Tracker:
     answer_writes(monkeypatch, made.run)
     # The refresh a press makes: its fixes run on the tracker, and it measures from the tracker's time,
     # so no claim of a test goes stale as the days pass.
-    monkeypatch.setattr(board.inputs, "fix", lambda project, argv: made.bd.run(argv) == 0)
-    refresh = board.refresh
-    monkeypatch.setattr(board, "refresh", lambda project, seen=None: refresh(project, now=made.bd.now, seen=made.saw))
+    monkeypatch.setattr(inputs, "fix", lambda project, argv: made.bd.run(argv) == 0)
+    refresh = live.refresh
+    stand_in = lambda project, seen=None: refresh(project, now=made.bd.now, seen=made.saw)
+    stand_in.__wrapped__ = refresh  # type: ignore[attr-defined]  # a test that passes its own seen reaches the real refresh here
+    monkeypatch.setattr(live, "refresh", stand_in)
     return made
 
 

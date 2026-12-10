@@ -117,12 +117,12 @@ def test_a_harness_with_no_resume_command_offers_no_attach(monkeypatch):
     carries no resume command, so the board refuses the hand-off instead of copying a form that opens
     nothing. opencode's own row keeps its TUI continue command; the live test proved the ACP id is
     the TUI's session id, not the TUI command itself."""
-    from avlib import board
+    from avlib.board import state
 
     issue = {"id": "wb-1", "metadata": {"av_harness": "opencode"}}
-    assert board.no_terminal(issue, {"runs": {}}) == ""
+    assert state.no_terminal(issue, {"runs": {}}) == ""
     monkeypatch.setitem(acp.HARNESSES, "opencode", acp.Harness("opencode", "opencode", ("acp",)))
-    assert board.no_terminal(issue, {"runs": {}}) == (
+    assert state.no_terminal(issue, {"runs": {}}) == (
         "opencode has no command that continues this conversation in a terminal")
 
 

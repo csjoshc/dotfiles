@@ -18,7 +18,8 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from avlib import acp, act, board, passkey, procs, pulls, runs, views
+from avlib import acp, act, passkey, procs, pulls, runs, views
+from avlib.board import paths
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -190,7 +191,7 @@ class Repo:
 
 def kept_pulls(repo: Repo, state: str = "open") -> Path:
     """The answer from gh the board keeps beside its page, written now, so it is under a minute old."""
-    cache = board.page_path(repo.project).with_name(pulls.CACHE)
+    cache = paths.page_path(repo.project).with_name(pulls.CACHE)
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps([{"number": 7, "state": state, "url": URL}]))
     return cache

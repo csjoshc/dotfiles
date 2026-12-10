@@ -6,7 +6,8 @@ Pure."""
 from pathlib import Path
 
 import pytest
-from avlib import board, views
+from avlib import views
+from avlib.board import plans, state
 from board_support import _issue, _shape, _started, _url
 
 pytestmark = pytest.mark.pure
@@ -35,12 +36,12 @@ def test_a_drive_held_task_is_working_by_the_drives_agent():
     )
     [task] = data["issues"]
     # The server holds no agent for it, and still the task is Working: the drive's own agent runs it.
-    assert board.task_state(task, data) == "working"
-    assert board.label(task, data, "working") == "Working: /todo drive (codex 01234567)"
+    assert state.task_state(task, data) == "working"
+    assert state.label(task, data, "working") == "Working: /todo drive (codex 01234567)"
     # A record that names no session: the chip says the drive alone.
     data = _shape([_issue("p-1", status="in_progress", **_drive_run(av_harness="codex"))])
     [task] = data["issues"]
-    assert board.label(task, data, "working") == "Working: /todo drive"
+    assert state.label(task, data, "working") == "Working: /todo drive"
 
 
 def test_a_drive_run_on_a_released_bead_is_ignored():
@@ -50,7 +51,7 @@ def test_a_drive_run_on_a_released_bead_is_ignored():
         [_issue("p-1", **_drive_run()), _issue("p-2")],
         ready=["p-1", "p-2"],
     )
-    states = {i["id"]: board.task_state(i, data) for i in data["issues"]}
+    states = {i["id"]: state.task_state(i, data) for i in data["issues"]}
     assert states == {"p-1": "ready", "p-2": "ready"}
 
 
@@ -58,19 +59,19 @@ def test_a_drive_run_on_a_released_bead_is_ignored():
 def test_a_plans_child_offers_no_action():
     data = _plan_board(_issue("p-1.1", deps=[("p-1", "parent-child")]))
     by_id = {i["id"]: i for i in data["issues"]}
-    assert board.plan_of(by_id["p-1"], data) == _DAG
+    assert plans.plan_of(by_id["p-1"], data) == _DAG
     # The epic's children are the plan's tickets: the drive moves them, not the board.
     child = by_id["p-1.1"]
-    assert board.task_state(child, data) == "ready"
-    assert board.actions(child, data) == ()
+    assert state.task_state(child, data) == "ready"
+    assert state.actions(child, data) == ()
     # A child is no epic: it is of no plan itself.
-    assert board.plan_of(child, data) == ""
+    assert plans.plan_of(child, data) == ""
     # A plan spec the project does not hold names no plan: the epic itself waits for its files
     # (board_plan_epic_test.py), and its child waits with it.
     missing = _plan_board(_issue("p-1.1", deps=[("p-1", "parent-child")]), specs=False)
     by_id = {i["id"]: i for i in missing["issues"]}
-    assert board.plan_of(by_id["p-1"], missing) == ""
-    assert board.actions(by_id["p-1.1"], missing) == ()
+    assert plans.plan_of(by_id["p-1"], missing) == ""
+    assert state.actions(by_id["p-1.1"], missing) == ()
 
 
 
@@ -88,8 +89,8 @@ def test_a_plans_child_in_review_offers_no_action():
     by_id = {i["id"]: i for i in data["issues"]}
     for bead in ("p-1.1", "p-1.2"):
         child = by_id[bead]
-        assert board.task_state(child, data) == "in_review"
-        assert board.actions(child, data) == ()
+        assert state.task_state(child, data) == "in_review"
+        assert state.actions(child, data) == ()
 
 
 
@@ -99,7 +100,7 @@ def test_a_held_child_of_a_plan_is_offered_no_action_in_the_json():
     held = _issue("p-1.1", status="in_progress", assignee="drive", deps=[("p-1", "parent-child")])
     data = _plan_board(held)
     child = next(i for i in data["issues"] if i["id"] == "p-1.1")
-    assert board.task_state(child, data) == "held" and board.actions(child, data) == ()
+    assert state.task_state(child, data) == "held" and state.actions(child, data) == ()
     view = views.task_view(child, data, "dot")
     assert (view["state"], view["actions"], view["primary"]) == ("held", [], "")
     # Under an epic whose plan file the project does not hold, the child still waits with it.
@@ -114,5 +115,5 @@ def test_a_child_of_a_plain_epic_still_starts():
     # red-first: exempt preservation; a Ready child of an epic that holds no plan file keeps its Start.
     data = _plan_board(_issue("p-1.1", deps=[("p-1", "parent-child")]), epic_spec=None)
     child = next(i for i in data["issues"] if i["id"] == "p-1.1")
-    assert board.actions(child, data) == ("start", "cancel")
+    assert state.actions(child, data) == ("start", "cancel")
 

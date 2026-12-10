@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 import runtime
+from avlib.board import live, paths, repos
 
 pytestmark = pytest.mark.pure
 
@@ -179,10 +180,10 @@ def test_missing_venv_warns_on_board_and_status(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(av, "running_version", lambda: None)
     monkeypatch.setattr(av, "git_top", lambda: str(tmp_path))
     monkeypatch.setattr(av, "shutil", SimpleNamespace(which=lambda name: "/usr/bin/bd"))
-    monkeypatch.setattr(av.board, "refresh", lambda root: tmp_path / "board.json")
-    monkeypatch.setattr(av.board, "ensure_watcher", lambda root: None)
-    monkeypatch.setattr(av.board, "hub_path", lambda: tmp_path / "hub.json")
-    monkeypatch.setattr(av.board, "write_hub", lambda: tmp_path / "hub.json")
+    monkeypatch.setattr(live, "refresh", lambda root: tmp_path / "board.json")
+    monkeypatch.setattr(live, "ensure_watcher", lambda root: None)
+    monkeypatch.setattr(paths, "hub_path", lambda: tmp_path / "hub.json")
+    monkeypatch.setattr(repos, "write_hub", lambda: tmp_path / "hub.json")
     monkeypatch.setattr(av, "show", lambda path, agent: {"id": "proj.board"})
     monkeypatch.setattr(av, "ensure", lambda: None)
     monkeypatch.setattr(av, "open_shell", lambda *args: None)

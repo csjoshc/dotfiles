@@ -16,7 +16,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, board, content, core, harness, kinds, proxy, registry, render, subjects, threads, views
+from avlib import acp, content, core, harness, kinds, proxy, registry, render, subjects, threads, views
+from avlib.board import paths, repos
 
 SUBSCRIBERS: dict[str, list[queue.Queue]] = {}
 LOCK = threading.Lock()
@@ -382,12 +383,12 @@ def _kept_page(row: str) -> str | None:
     if not isinstance(read, subjects.File):
         return None
     path = Path(read.path)
-    if board.is_hub(path):
-        kept = board.hub_page()
+    if paths.is_hub(path):
+        kept = repos.hub_page()
     else:
-        project = board.project_of(path)
-        kept = board.registered().get(project) if project else None
-    if kept is None and not board.is_hub(path) and not board.is_page(path):
+        project = paths.project_of(path)
+        kept = repos.registered().get(project) if project else None
+    if kept is None and not paths.is_hub(path) and not paths.is_page(path):
         kept = _opened_page(path)
     # A revoked id is never handed back: the next opening mints a fresh one and rebinds it.
     return None if kept and core.revoked(kept) else kept

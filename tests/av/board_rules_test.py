@@ -8,7 +8,8 @@ import json
 from pathlib import Path
 
 import pytest
-from avlib import acp, act, board, pulls
+from avlib import acp, act, pulls
+from avlib.board import live, paths, plans, reviews, state
 from board_support import _every_state, _issue, _shape, _started
 from fake_bd import answer_reads
 
@@ -17,12 +18,12 @@ pytestmark = pytest.mark.pure
 
 def test_a_label_rule_speaks_after_the_built_in_labels(monkeypatch: pytest.MonkeyPatch):
     data = _every_state()
-    monkeypatch.setattr(board.state, "LABELS", (lambda i, data, name: "a rule's words",))
+    monkeypatch.setattr(state, "LABELS", (lambda i, data, name: "a rule's words",))
     ready = next(i for i in data["issues"] if i["id"] == "p-ready")
     blocked = next(i for i in data["issues"] if i["id"] == "p-blocked")
-    assert board.label(ready, data, "ready") == "a rule's words"
+    assert state.label(ready, data, "ready") == "a rule's words"
     # A built-in label speaks first: the rule is not asked for a task that waits on a blocker.
-    assert board.label(blocked, data, "waiting") == "Waiting on ready"
+    assert state.label(blocked, data, "waiting") == "Waiting on ready"
 
 
 def test_label_rules_are_asked_in_order_then_the_plain_word(monkeypatch: pytest.MonkeyPatch):
@@ -42,12 +43,12 @@ def test_label_rules_are_asked_in_order_then_the_plain_word(monkeypatch: pytest.
         asked.append("third")
         return "the third's words"
 
-    monkeypatch.setattr(board.state, "LABELS", (first, second, third))
-    assert board.label(task, data, "ready") == "the second's words"
+    monkeypatch.setattr(state, "LABELS", (first, second, third))
+    assert state.label(task, data, "ready") == "the second's words"
     assert asked == ["first", "second"]
     # When every rule answers "" the chip says the state's plain word.
-    monkeypatch.setattr(board.state, "LABELS", (first, lambda i, data, name: ""))
-    assert board.label(task, data, "ready") == "Ready"
+    monkeypatch.setattr(state, "LABELS", (first, lambda i, data, name: ""))
+    assert state.label(task, data, "ready") == "Ready"
 
 
 
@@ -64,14 +65,14 @@ def test_offer_rules_are_a_chain(monkeypatch: pytest.MonkeyPatch):
         seen.append(so_far)
         return (*so_far, "two")
 
-    monkeypatch.setattr(board.state, "OFFERS", (first, second))
-    assert board.actions(task, data) == ("one", "two")
+    monkeypatch.setattr(state, "OFFERS", (first, second))
+    assert state.actions(task, data) == ("one", "two")
     assert seen == [("reply", "diff", "terminal", "stop", "cancel"), ("one",)]
 
 
 
 def test_a_rule_modules_action_joins_the_boards_actions(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setitem(board.plans.ACTIONS, "plan_step", ("Plan step", "What a press on it does."))
+    monkeypatch.setitem(plans.ACTIONS, "plan_step", ("Plan step", "What a press on it does."))
     # A second copy is loaded by path: panel.py and the package hold the real ACTIONS by name.
     spec = importlib.util.spec_from_file_location(  # link-ok: second-copy load is the behavior under test
         "board_state_second", Path(__file__).resolve().parents[2] / "av" / "avlib" / "board" / "state.py"
@@ -80,7 +81,7 @@ def test_a_rule_modules_action_joins_the_boards_actions(monkeypatch: pytest.Monk
     second = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(second)
     assert second.ACTIONS["plan_step"] == ("Plan step", "What a press on it does.")
-    assert second.ACTIONS["start"] == board.ACTIONS["start"]
+    assert second.ACTIONS["start"] == state.ACTIONS["start"]
 
 
 
@@ -97,7 +98,7 @@ def test_a_press_on_an_action_a_rule_removed_is_refused(tmp_path: Path, monkeypa
         return 0, ""
 
     monkeypatch.setattr(act.press, "call", no_run)
-    monkeypatch.setattr(board.state, "OFFERS", (lambda i, data, name, so_far: tuple(a for a in so_far if a != "stop"),))
+    monkeypatch.setattr(state, "OFFERS", (lambda i, data, name, so_far: tuple(a for a in so_far if a != "stop"),))
     with pytest.raises(act.Refused, match="^p-1 is Working now; Stop is not one of its actions$"):
         act.step(tmp_path, "stop", "p-1")
     assert ran == []
@@ -110,31 +111,29 @@ def test_the_live_children_rule_is_plans_offers(monkeypatch: pytest.MonkeyPatch)
         ready=["p-epic"],
     )
     epic = next(i for i in data["issues"] if i["id"] == "p-epic")
-    assert board.state.OFFERS == (board.plans.offers, board.reviews.offers)
-    assert board.actions(epic, data) == ("cancel",)
+    assert state.OFFERS == (plans.offers, reviews.offers)
+    assert state.actions(epic, data) == ("cancel",)
     # With no rule in the chain the built-in answer stands: the rule that spoke is plans.offers.
-    monkeypatch.setattr(board.state, "OFFERS", ())
-    assert board.actions(epic, data) == ("start", "cancel")
+    monkeypatch.setattr(state, "OFFERS", ())
+    assert state.actions(epic, data) == ("start", "cancel")
 
 
 
-def test_the_boards_public_names_import_from_the_package():
-    assert board.label is board.state.label
-    assert board.state_word is board.state.state_word
-    assert board.plan_of is board.plans.plan_of
-    assert board.attended is board.live.attended
-    assert board.task_kept is board.paths.task_kept
+def test_the_boards_public_names_live_on_their_submodules():
+    from avlib import board
+
+    # The package init re-exports nothing: each public name is read on its owning submodule.
     for name in ("label", "state_word", "plan_of", "attended", "task_kept"):
-        assert name in board.__all__
-    assert board.state_word("ready") == "Ready"
-    assert board.plan_of({}, {}) == ""
-    assert board.attended({}) is False
-    assert board.shape("", "[]")["reviews"] == {}
+        assert not hasattr(board, name), name
+    assert state.state_word("ready") == "Ready"
+    assert plans.plan_of({}, {}) == ""
+    assert live.attended({}) is False
+    assert state.shape("", "[]")["reviews"] == {}
 
 
 
 def test_task_kept_answers_what_its_callers_read(tmp_path: Path):
-    kept = board.task_kept(tmp_path, "p-1")
+    kept = paths.task_kept(tmp_path, "p-1")
     assert kept.name == "p-1.kept.json"
-    assert kept.parent == Path(board.task_subject(tmp_path, "p-1")).parent
+    assert kept.parent == Path(paths.task_subject(tmp_path, "p-1")).parent
 

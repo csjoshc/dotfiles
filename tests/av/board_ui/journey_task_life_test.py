@@ -15,13 +15,12 @@ from collections import Counter
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, act, board, core, passkey, pulls, views
-from avlib.board import joined
+from avlib import acp, act, core, passkey, pulls, views
+from avlib.board import joined, live
+from avlib.board import state as board_state
 from avlib.routes import board_stream, shell
 from board_ui_support import attr_of as _attr
-from board_ui_support import (
-    in_page as _in_page,
-)
+from board_ui_support import in_page as _in_page
 from board_ui_support import (
     js as _js,
 )
@@ -298,7 +297,7 @@ def _view(bead: str) -> dict:
 def _watched(repo) -> None:
     """One round of the board's watch on a repo: a refresh, as a watcher process leaves it, and the
     server's notice that its snapshot moved."""
-    board.refresh(repo.project)
+    live.refresh(repo.project)
     board_stream.watched(repo.project)
 
 
@@ -313,7 +312,7 @@ def _scripted(seed, title: str, repo: int = 0, **made) -> tuple[str, FakeAgent]:
 def _started(seed, bead: str, status: str, repo: int = 0) -> None:
     """Start the task's agent, as a press of Start does, and wait until the board shows the status
     its agent then holds."""
-    project, shows = seed.repos[repo].project, board.state._AGENT_STATES[status]
+    project, shows = seed.repos[repo].project, board_state._AGENT_STATES[status]
     assert act.step(project, "start", bead).done
     seed.until(f"{bead} is {status}", lambda: acp.held(project).get(bead, {}).get("status") == status)
 
@@ -723,7 +722,7 @@ def test_a_task_goes_from_start_to_merged(board_at, seeded, posts, page, monkeyp
     bead = repo.tracker.bd.create(TITLE, description="Say what the board is for while it holds no task.")
     turns = {"SHIP": _works(gates), "PUBLISH": _publishes(gates, seed.host, bead)}
     fake = seed.agents[bead] = FakeAgent(session=f"sess-{bead}", hold_new=session, turns=turns)
-    board.refresh(repo.project)
+    live.refresh(repo.project)
     view = _view(bead)
     page = _board(board_at, unfold=False)
     page("eval", NOTIFICATIONS)
@@ -801,7 +800,7 @@ def test_a_failed_start_then_try_again(board_at, seeded, posts):
     _owner(); seed = seeded()  # one line: the file is at its length ratchet
     # Its agent asks for a sign-in before it opens a session: a start that fails, with that cause.
     bead, fake = _scripted(seed, "HOLD the docs build", needs_login=True, turns={"HOLD": _holds})
-    board.refresh(seed.repos[0].project)
+    live.refresh(seed.repos[0].project)
     cause = "Sign in to codex in a terminal, then press Try again."
     short = _view(bead)["short"]
     page = _board(board_at)
@@ -855,7 +854,7 @@ def test_cancel_then_reopen(board_at, seeded, posts):
     _moves(page, short, "done", "cancelled")
     assert _chip(page, drawer) == "Cancelled"
     assert _offers(page, drawer) == ["Reopen"] and _filled(page, drawer) == ["Reopen"]
-    assert repo.tracker.bd.beads[bead]["close_reason"] == board.CANCEL_REASON
+    assert repo.tracker.bd.beads[bead]["close_reason"] == board_state.CANCEL_REASON
 
     page("click", f"#{drawer}-action-reopen")
     _moves(page, short, "needs_you", "stopped")
@@ -874,7 +873,7 @@ def test_a_merged_prerequisite_frees_its_dependent(board_at, seeded, posts, monk
     review = seed.task("in_review")
     waiting = south.tracker.bd.create("Announce the seeded board's page")
     south.tracker.bd.block(waiting, review)
-    board.refresh(south.project)
+    live.refresh(south.project)
     needed, dependent = _view(review), _view(waiting)
     assert dependent["needs"] == [needed["uid"]]
     page = _board(board_at)
@@ -921,7 +920,7 @@ def test_epic_progress_moves_as_a_child_finishes(board_at, seeded):
     children = [bd.create(f"Release step {n}", parent=epic) for n in range(1, 6)]
     for child in children[:3]:
         assert bd.run(["bd", "close", child, "--reason", "landed on main"]) == 0
-    board.refresh(repo.project)
+    live.refresh(repo.project)
     lane = f"lane-{_view(epic)['short']}"
     page, _ = board_at("group=epic")
     wait_for(lambda: "3/5 done" in _text(page, f"{lane}-head"), "the lane's head to read 3 of 5")

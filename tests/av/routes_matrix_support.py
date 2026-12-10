@@ -23,7 +23,8 @@ from typing import Any
 
 import pytest
 from act_support import HEAD, NOW, Host, Tracker, opened, owners_passkey
-from avlib import act, board, core, deliver, edit, passkey, proxy, pulls, render
+from avlib import act, core, deliver, edit, passkey, proxy, pulls, render
+from avlib.board import inputs, paths
 from avlib.riddle import acts, setup
 from avlib.routes import board_web, common, riddle_web
 from fake_bd import FakeBd, answer_reads, answer_writes
@@ -190,7 +191,7 @@ class World:
         own = self.project.resolve()
         answer_reads(self.monkeypatch, lambda where, *args: self.tracker.read(where, *args) if Path(where).resolve() == own else None)
         answer_writes(self.monkeypatch, self.tracker.run)
-        self.monkeypatch.setattr(board.inputs, "fix", lambda where, argv: False)
+        self.monkeypatch.setattr(inputs, "fix", lambda where, argv: False)
         # contract: av/avlib/core.py, run(argv, timeout, cwd) -> (exit status, printed): the one process
         # helper of `av tb`. Its bd call goes to the tracker; the process table is not read.
         self.monkeypatch.setattr(core, "run", lambda argv, timeout, cwd=None: self.tracker.run(cwd, argv) if argv[0] == "bd" else (1, ""))
@@ -232,7 +233,7 @@ class World:
         self.app = open_app(self.api, self.shop, self.origin)["id"]
         self.repo = open_page(board_page(self.project))
         self.key = self.repo.partition(".")[0]
-        hub = board.hub_path()
+        hub = paths.hub_path()
         hub.parent.mkdir(parents=True)
         hub.write_text("<html><body><p>The one board.</p></body></html>")
         self.hub = open_page(hub)

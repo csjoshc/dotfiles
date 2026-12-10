@@ -12,7 +12,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import board, core, pulls, registry
+from avlib import core, pulls, registry
+from avlib.board import paths
 from avlib.routes import shell
 
 HERE = Path(__file__).resolve().parent
@@ -131,7 +132,7 @@ def _reset_shared_board(state: Path, seed) -> None:
         (state / name).unlink(missing_ok=True)
     shutil.rmtree(state / "threads", ignore_errors=True)
     for repo in seed.repos:
-        registry.save_page(repo.key, str(board.page_path(repo.project)))
+        registry.save_page(repo.key, str(paths.page_path(repo.project)))
 
 
 @pytest.fixture()
@@ -172,7 +173,7 @@ def _make_board_at(page, seeded):
 
     def signed() -> str:
         if not shown:
-            hub = board.hub_path()
+            hub = paths.hub_path()
             hub.parent.mkdir(parents=True, exist_ok=True)
             hub.write_text("<html><body><p>The one board.</p></body></html>")
             shown.append(open_page(hub))

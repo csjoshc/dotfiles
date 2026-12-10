@@ -39,9 +39,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, board, passkey, pulls, runs
+from avlib import acp, passkey, pulls, runs
 from avlib.act import hooks, lifecycle, plans, press, teardown
 from avlib.act.press import FETCH_TIMEOUT, SAID_CAP, TIMEOUT, Answer, Refused, ask, beads, show
+from avlib.board import inputs, paths, state
 
 # The one merge implementation, shared with staged terminal commands; the import is a read of lib/.
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib" / "tools"))  # link-ok: base package owns the repository tooling
@@ -59,8 +60,8 @@ def _tracked(project: Path, bead: Any) -> tuple[int, dict]:
         raise Refused("the project's tracker holds no such bead")
     issue, ref = held[bead], held[bead].get("external_ref")
     number = pulls.number(ref if isinstance(ref, str) else None)
-    if number is None and (run := board.run_record(issue)):
-        found = board.tracked_pulls(project, [issue], {bead: run}, board.page_path(project).with_name(pulls.CACHE))
+    if number is None and (run := state.run_record(issue)):
+        found = inputs.tracked_pulls(project, [issue], {bead: run}, paths.page_path(project).with_name(pulls.CACHE))
         number = found[bead]["number"] if bead in found else None
     if number is None:
         raise Refused(f"{bead} tracks no pull request")
@@ -381,7 +382,7 @@ def _cleaned(project: Path, issue: dict, head: str) -> tuple[list[str], str]:
     # The task is closed only after the clean-up: a look that came meanwhile would find a live task whose
     # terminal ended, and take its conversation back into the worktree being removed (takeback.py).
     unforgotten = []
-    if board.handed(issue) and (refused := runs.forget(project, issue["id"], [runs.TERMINAL])):
+    if state.handed(issue) and (refused := runs.forget(project, issue["id"], [runs.TERMINAL])):
         unforgotten = [f"Its hand-off to a terminal could not be forgotten ({refused.said})."]
     own = plans.branch(project, issue)
     said, ended = _ended(project, issue, run)
@@ -406,7 +407,7 @@ def _ended(project: Path, issue: dict, run: runs.Run) -> tuple[str, bool]:
         with lifecycle.LOCK:
             lifecycle.CANCELLED.add((str(project), bead))
         return f"Its agent still runs in {worktree}: it was starting, and is stopped once it has started, {kept}.", False
-    if board.handed(issue):
+    if state.handed(issue):
         return "Its conversation was handed to a terminal: no agent of this server ran it.", True
     return "No agent was running on it.", True
 

@@ -11,8 +11,9 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 from act_support import URL, Host, Tracker, meta, opened, owners_passkey, shown
-from avlib import acp, act, board, procs, runs
+from avlib import acp, act, procs, runs
 from avlib import tracker as avlib_tracker
+from avlib.board import inputs, live, state
 from fake_bd import is_read, is_record
 
 pytestmark = pytest.mark.pure
@@ -33,7 +34,7 @@ def until(what: str, held: Callable[[], bool]) -> None:
 
 def read(tracker: Tracker) -> dict:
     """What a look at the board reads now."""
-    got = board.collect(tracker.project, now=tracker.bd.now)
+    got = inputs.collect(tracker.project, now=tracker.bd.now)
     assert got is not None
     return got[1]
 
@@ -42,7 +43,7 @@ def label(tracker: Tracker, bead: str) -> str:
     """What the task's chip says of the tracker and the agents as they are now, whatever page is written."""
     data = read(tracker)
     issue = next(i for i in data["issues"] if i["id"] == bead)
-    return board.label(issue, data, board.task_state(issue, data))
+    return state.label(issue, data, state.task_state(issue, data))
 
 
 def handed(tracker: Tracker, host: Host, marker: str = "copied") -> tuple[str, str]:
@@ -132,7 +133,8 @@ def looks_between_calls(tracker: Tracker, monkeypatch: pytest.MonkeyPatch, armed
 def press_looks(tracker: Tracker, monkeypatch: pytest.MonkeyPatch) -> None:
     """The refresh a press makes tells the look listeners, as it does in the server: the shared fixture's
     refresh leaves them out."""
-    monkeypatch.setattr(board, "refresh", lambda project, seen=None: board.live.refresh(project, now=tracker.bd.now, seen=seen))
+    refresh = getattr(live.refresh, "__wrapped__", live.refresh)
+    monkeypatch.setattr(live, "refresh", lambda project, seen=None: refresh(project, now=tracker.bd.now, seen=seen))
 
 
 @pytest.fixture()

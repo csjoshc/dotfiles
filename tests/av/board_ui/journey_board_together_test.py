@@ -17,8 +17,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, act, board, core, passkey, pulls, views
-from avlib.board import joined
+from avlib import acp, act, core, passkey, pulls, views
+from avlib.board import joined, live
+from avlib.board import state as board_state
 from avlib.routes import board_stream, shell
 from board_ui_support import js as _js
 from board_waits import armed, gone, shown, until
@@ -180,7 +181,7 @@ def _view(bead: str) -> dict:
 
 
 def _watched(repo) -> None:
-    board.refresh(repo.project)
+    live.refresh(repo.project)
     board_stream.watched(repo.project)
 
 
@@ -265,7 +266,7 @@ def _open(page, short: str) -> str:
 
 def _started(seed, bead: str, status: str, repo) -> None:
     project = repo.project
-    shows = board.state._AGENT_STATES[status]
+    shows = board_state._AGENT_STATES[status]
     assert act.step(project, "start", bead).done
     seed.until(f"{bead} is {status}", lambda: acp.held(project).get(bead, {}).get("status") == status)
 
@@ -365,7 +366,7 @@ def test_two_tasks_cross_the_board_together(board_at, seeded, posts, page, monke
     )
     bead_b = repo.tracker.bd.create(TITLE_B)
     seed.agents[bead_b] = FakeAgent(session=f"sess-{bead_b}", turns={"PLAN": _plans(gates["plan ends"])})
-    board.refresh(repo.project)
+    live.refresh(repo.project)
     view_a, view_b = _view(bead_a), _view(bead_b)
 
     page = _board(board_at)

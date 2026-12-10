@@ -19,8 +19,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from avlib import board, core, deliver, view_detail, views
-from avlib.board import joined
+from avlib import core, deliver, view_detail, views
+from avlib.board import joined, paths, repos, state
 from avlib.routes import board_repos
 from avlib.routes.common import Handler
 
@@ -44,7 +44,7 @@ def board_json(handler: Handler, signed: str, row: str, rest: str) -> None:
 def _repo(key: str) -> tuple[Path, dict | None] | tuple[None, None]:
     """(project, data) of the repo `key` names, its data of the gather `board.json` is of;
     (None, None) when the key names no repo of the board, data None when its tracker cannot be read."""
-    page_ids = {page_id: project for project, page_id in board.registered().items()}
+    page_ids = {page_id: project for project, page_id in repos.registered().items()}
     if key not in page_ids:
         return None, None
     return page_ids[key], joined.data_of(key)
@@ -59,7 +59,7 @@ def task_json(handler: Handler, signed: str, row: str, rest: str) -> None:
     if project is None:
         return handler._reject(404, "not found")
     bead = query.get("bead", [""])[0]
-    issue = board.issue_of(data, bead)
+    issue = state.issue_of(data, bead)
     if issue is None or data is None:
         return handler._reject(404, "not found")
     # A renderer that cannot run is av's failure: the shared handler logs it and answers 500.
@@ -81,11 +81,11 @@ def _ticket(row: str, body: dict[str, Any]) -> dict[str, Any]:
         raise core.Refused("the post names no repo")
     data = joined.data_of(body.get("repo") or "")
     bead = body.get("bead")
-    issue = board.issue_of(data, bead)
+    issue = state.issue_of(data, bead)
     spec = (data or {}).get("specs", {}).get(issue["spec_id"]) if issue and issue.get("spec_id") else None
     if spec is None:
         raise core.Refused(f"{bead} names no ticket file")
-    url, _ = deliver.show_bound(spec, board.task_subject(project, str(bead)))
+    url, _ = deliver.show_bound(spec, paths.task_subject(project, str(bead)))
     return {"url": url}
 
 

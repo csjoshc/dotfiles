@@ -9,8 +9,8 @@ packages or the file skips.
 import json
 
 import pytest
-from avlib import acp, act, board, views
-from avlib.board import joined
+from avlib import acp, act, views
+from avlib.board import joined, state
 from avlib.routes import board_stream
 from board_ui_support import in_page as _in_page
 from board_ui_support import js as _js
@@ -115,7 +115,7 @@ def _scripted(seed, title: str, repo: int = 0, **made) -> tuple[str, FakeAgent]:
 def _started(seed, bead: str, status: str, repo: int = 0) -> None:
     """Start the task's agent, as a press of Start does, and wait until the board shows the status
     its agent then holds."""
-    project, shows = seed.repos[repo].project, board.state._AGENT_STATES[status]
+    project, shows = seed.repos[repo].project, state._AGENT_STATES[status]
     assert act.step(project, "start", bead).done
     seed.until(f"{bead} is {status}", lambda: acp.held(project).get(bead, {}).get("status") == status)
 

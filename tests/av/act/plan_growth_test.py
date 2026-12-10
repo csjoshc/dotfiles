@@ -3,7 +3,8 @@ and a plan's Reopen opens again only the tickets its Cancel on the board closed.
 
 import pytest
 from act_support import Tracker
-from avlib import act, board
+from avlib import act
+from avlib.board import state
 
 PLAN_CANCEL = "Cancelled by the plan: covered by another ticket"
 
@@ -32,7 +33,7 @@ def test_a_plans_reopen_leaves_what_the_plan_cancelled(tracker: Tracker):
     dropped, cancelled = (tracker.bd.create(title, parent=epic) for title in ("ticket dropped", "ticket cancelled"))
     assert tracker.bd.run(["bd", "close", dropped, "--reason", PLAN_CANCEL]) == 0
     for bead in (cancelled, epic):
-        assert tracker.bd.run(["bd", "close", bead, "--reason", board.CANCEL_REASON]) == 0
+        assert tracker.bd.run(["bd", "close", bead, "--reason", state.CANCEL_REASON]) == 0
 
     back = act.step(tracker.project, "reopen", epic)
 

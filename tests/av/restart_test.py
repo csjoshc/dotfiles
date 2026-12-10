@@ -586,9 +586,9 @@ def test_a_session_that_cannot_reattach_shows_stopped_with_the_reason(tasks, cap
     assert f"its worktree {tasks.worktrees['p-3']} is gone" in said["p-3"] and "Stopped" in said["p-3"]
 
 
-
 def test_starting_timeout_force_kill(tasks, monkeypatch):
-    from avlib import acp, board
+    from avlib import acp
+    from avlib.board import state
     from fake_acp import FakeAgent
 
     # A start that stays Starting past its timeout is force-killed, not left for ever. The
@@ -615,8 +615,8 @@ def test_starting_timeout_force_kill(tasks, monkeypatch):
 
     # The drawer names the remedy for a task held under a lease, and says nothing when there is none.
     held_run = {"id": "p-1", "status": "in_progress", "lease_expires_at": "2026-12-07T12:00:00Z"}
-    assert board.release_refusal(held_run) == "It is claimed with a lease: bd reclaim --id p-1 takes it once the lease is dead"
-    assert board.release_refusal({"id": "p-1", "status": "in_progress"}) == ""
+    assert state.release_refusal(held_run) == "It is claimed with a lease: bd reclaim --id p-1 takes it once the lease is dead"
+    assert state.release_refusal({"id": "p-1", "status": "in_progress"}) == ""
 
 
 

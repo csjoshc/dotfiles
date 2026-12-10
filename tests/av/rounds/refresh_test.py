@@ -8,8 +8,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import act, board, passkey, pulls, render
+from avlib import act, passkey, pulls, render
 from avlib.act import landing
+from avlib.board import inputs
 from fake_bd import answer_writes
 from lifecycle_support import attention, refreshed, shown, snapshot, task_in, thread
 from rounds_support import World
@@ -128,7 +129,7 @@ def test_a_reclaim_that_released_nothing_is_not_noted_as_a_release(world: World,
         asked.append(argv)
         return True
 
-    monkeypatch.setattr(board.inputs, "fix", accept)
+    monkeypatch.setattr(inputs, "fix", accept)
     html = refreshed(world)
     # The claim is still held, so the board says nothing on the bead: a note would move its update
     # time and hide the quiet claim for two more days.
@@ -165,7 +166,7 @@ def test_the_release_beside_a_quiet_task_with_no_lease_is_the_call_its_button_ru
     by_hand = copy.deepcopy(world.bd)
     assert by_hand.run(offer["command"]) == 0
     answer_writes(monkeypatch, lambda project, argv: (world.bd.run(argv), ""))
-    monkeypatch.setattr(board.inputs, "fix", lambda project, argv: False)  # the press alone: its refresh applies no fix
+    monkeypatch.setattr(inputs, "fix", lambda project, argv: False)  # the press alone: its refresh applies no fix
     assert act.step(world.root, offer["ask"], task).done
     assert world.bd.beads == by_hand.beads and world.bd.beads[task]["status"] == "open"
 
@@ -190,7 +191,7 @@ def test_a_fix_the_tracker_refuses_stays_a_finding(world: World, monkeypatch: py
         asked.append(argv)
         return False
 
-    monkeypatch.setattr(board.inputs, "fix", refuse)
+    monkeypatch.setattr(inputs, "fix", refuse)
     for _ in range(2):
         view = attention(refreshed(world))
         assert [f["uid"] for f in view] == [f"r/{task}"] and "PR #7 merged" in view[0]["command"]

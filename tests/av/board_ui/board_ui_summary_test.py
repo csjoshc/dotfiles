@@ -5,7 +5,8 @@ import json
 import threading
 
 import pytest
-from avlib import act, board
+from avlib import act
+from avlib.board import live
 from avlib.routes import board_stream, shell
 from board_ui_support import (
     card_in as _card_in,
@@ -42,7 +43,7 @@ def test_hover_shows_the_summary_and_primary_action(board_at, seeded):
     seed = seeded()
     bd = seed.repos[0].tracker.bd
     bead = bd.create("Summarise the hover", description="The first line.\nA second line.\n")
-    board.refresh(seed.repos[0].project)
+    live.refresh(seed.repos[0].project)
     page, _ = board_at()
     view = next(v for v in _tasks() if v["id"] == bead)
     assert view["primary"] == "start"
@@ -61,7 +62,7 @@ def test_selection_highlights_prerequisites_and_dependents(board_at, seeded):
     [dependent] = [b["id"] for b in south.tracker.bd.beads.values() if b["title"] == "Backfill the seed's notes"]
     extra = south.tracker.bd.create("Read the backfilled notes")
     south.tracker.bd.block(extra, dependent)
-    board.refresh(south.project)
+    live.refresh(south.project)
     page, _ = board_at()
     tasks = _tasks()
     view = next(v for v in tasks if v["id"] == dependent)

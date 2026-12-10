@@ -23,9 +23,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, act, board, registry
+from avlib import acp, act, registry
 from avlib.act import landing
-from avlib.board import joined
+from avlib.board import inputs, joined, live, paths
 from avlib.routes import board_stream
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -171,8 +171,8 @@ def build(
     for index, repo in enumerate(made[1:], start=1):
         _seed_more(repo, index, seed, host, agents)
     for repo in made:
-        board.refresh(repo.project)
-        registry.save_page(repo.key, str(board.page_path(repo.project)))
+        live.refresh(repo.project)
+        registry.save_page(repo.key, str(paths.page_path(repo.project)))
     if tasks is None:
         _stale_claim(made[0])
     return seed
@@ -210,8 +210,8 @@ def _route(repos: list[Repo], monkeypatch: pytest.MonkeyPatch) -> None:
     measure from its tracker's own time, so no claim of a seed goes stale as the real days pass."""
     answer_reads(monkeypatch, lambda project, *args: _tracker(repos, project).read(project, *args))
     answer_writes(monkeypatch, lambda project, argv: _tracker(repos, project).run(project, argv))
-    monkeypatch.setattr(board.inputs, "fix", lambda project, argv: _tracker(repos, project).bd.run(argv) == 0)
-    refresh = getattr(board.refresh, "__wrapped__", board.refresh)
+    monkeypatch.setattr(inputs, "fix", lambda project, argv: _tracker(repos, project).bd.run(argv) == 0)
+    refresh = getattr(live.refresh, "__wrapped__", live.refresh)
     # `seen` is handed to the refresh, as the real one's caller passes it: a look after a press
     # reaches the settle hooks here too.
 
@@ -219,7 +219,7 @@ def _route(repos: list[Repo], monkeypatch: pytest.MonkeyPatch) -> None:
         return refresh(project, now=_tracker(repos, project).bd.now, seen=seen)
 
     routed.__wrapped__ = refresh  # type: ignore[attr-defined]
-    monkeypatch.setattr(board, "refresh", routed)
+    monkeypatch.setattr(live, "refresh", routed)
 
 
 def _tracker(repos: list[Repo], where: Path | str) -> Tracker:

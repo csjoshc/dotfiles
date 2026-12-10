@@ -18,9 +18,10 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
-from avlib import acp, board, pulls, runs, sweep
+from avlib import acp, pulls, runs, sweep
 from avlib.act import hooks, lifecycle, messages, press, teardown
 from avlib.act.press import ANSWER_WAIT, FETCH_TIMEOUT, Answer, Press, ask
+from avlib.board import state as board_state
 from avlib.board.reviews import REVIEW
 
 # The reviews this server holds, (project, reviewer key) -> what an end follows: the task's bead, the
@@ -36,7 +37,7 @@ def request_review(project: Path, issue: dict, data: dict, press: Press) -> Answ
     task's run does not carry, and answered undone when a worktree an earlier review left holds
     changes, when the pull's head cannot be fetched or the worktree made, or the agent cannot start."""
     bead, pull, number = press.bead, data["pulls"][press.bead], data["pulls"][press.bead]["number"]
-    name = board.DEFAULT_HARNESS
+    name = board_state.DEFAULT_HARNESS
     row, why = lifecycle.harness_row(name)
     if row is None:
         return Answer(False, f"Nothing started: {why}.")

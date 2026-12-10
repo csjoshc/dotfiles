@@ -30,22 +30,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import runtime  # noqa: E402
-from avlib import (  # noqa: E402
-    board,
-    core,
-    diff,
-    harness,
-    pages,
-    passkey,
-    proxy,
-    render,
-    server,
-    tasks,
-    threads,
-    transport,
-    views,
-)
+from avlib import core, diff, harness, pages, passkey, proxy, render, server, tasks, threads, transport, views  # noqa: E402
 from avlib import rex_api as rex  # noqa: E402
+from avlib.board import inputs, live, paths, repos  # noqa: E402
 
 
 def die(msg: str) -> NoReturn:
@@ -449,7 +436,7 @@ def cmd_diff(args: argparse.Namespace) -> None:
 def cmd_board(args: argparse.Namespace) -> None:
     """The repo's beads issues as a live page; a detached `--watch` loop keeps it current."""
     if args.watch:
-        board.watch(Path(args.watch))
+        live.watch(Path(args.watch))
         return
     refuse_pane(args.place)
     if shutil.which("bd") is None:
@@ -462,7 +449,7 @@ def cmd_board(args: argparse.Namespace) -> None:
     if args.action == "sweep":
         # A report on stdout: no page, no watcher, and no fix is run. All it makes is the directory an
         # export it hands over is written to (board.collect).
-        got = board.collect(root) or die(f"no beads database under {root} (bd init)")
+        got = inputs.collect(root) or die(f"no beads database under {root} (bd init)")
         found = got[1]["findings"]
         if args.json:
             print(json.dumps(found, indent=2))
@@ -470,10 +457,10 @@ def cmd_board(args: argparse.Namespace) -> None:
             for f in found:
                 print(f"{f['bead'] or '-'}\t{f['rule']}\t{f['command'] or '-'}")
         return
-    path = board.refresh(root)
+    path = live.refresh(root)
     if path is None:
         die(f"no beads database under {root} (bd init)")
-    board.ensure_watcher(root)
+    live.ensure_watcher(root)
     # The file, for `av message respond`; stdout stays the page URL alone.
     print(f"av: board page {path}", file=sys.stderr)
     _warn_venv()
@@ -481,10 +468,10 @@ def cmd_board(args: argparse.Namespace) -> None:
     # The page id the board's page row is opened under is the repo's key on the one board: what
     # board.json, a post and a `#repo=` filter name it by.
     repo = show(path, args.agent)["id"].rpartition(".")[0]
-    hub = board.hub_path()
+    hub = paths.hub_path()
     if not hub.exists():
         # The hub's file is the one board's subject, a one-line record.
-        board.write_hub()
+        repos.write_hub()
     # Its page too, for `av message respond`.
     print(f"av: hub page {hub}", file=sys.stderr)
     open_shell(show(hub, args.agent), args, f"#repo={repo}")
@@ -495,9 +482,9 @@ def open_hub(args: argparse.Namespace) -> None:
     subject is the hub's file, a one-line record (`board.write_hub`); the client reads each repo from
     `board.json`. The page is kept at one address, so a link or a per-repo board's redirect lands on
     the same page."""
-    if not board.registered():
+    if not repos.registered():
         die("no board is registered with av; run av board in a repo first")
-    path = board.write_hub()
+    path = repos.write_hub()
     # The file, for `av message respond`; stdout stays the page URL alone.
     print(f"av: hub page {path}", file=sys.stderr)
     _warn_venv()
@@ -718,7 +705,7 @@ def _tb_projects() -> list[Path]:
     """The checkouts `av tb` reads: the caller's repository, else every repository whose board is
     registered with av."""
     top = git_top()
-    return [Path(top)] if top else sorted(board.registered())
+    return [Path(top)] if top else sorted(repos.registered())
 
 
 def _tb_agent(agent: dict | None) -> str:
@@ -967,12 +954,12 @@ def cmd_task(args: argparse.Namespace) -> None:
         _task_end(1, {"ok": False, "kind": "failure", "said": "not in a repository, and --repo names none"}, args.json)
     project = Path(top)
     try:
-        got = board.collect(project)
+        got = inputs.collect(project)
         if got is None:
             _task_end(1, {"ok": False, "kind": "failure", "said": f"the tracker of {project} gave no answer"}, args.json)
         # A repo's board key is its page id, which a task's repo, uid and dependency refs carry; an
         # unregistered repo has no page, so its directory name stands in.
-        key = board.key_of(project)
+        key = repos.key_of(project)
         snap = views.snapshot([(key or project.name, project.name, got[1])])
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         _task_end(1, {"ok": False, "kind": "failure", "said": f"the board of {project} could not be read: {e}"}, args.json)

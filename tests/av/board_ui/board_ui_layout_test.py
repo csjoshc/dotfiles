@@ -8,8 +8,8 @@ refusal toast's width and colours. The seeded board and the page come from this 
 import json
 
 import pytest
-from avlib import board, views
-from avlib.board import joined
+from avlib import views
+from avlib.board import joined, live
 from board_ui_support import (
     box as _box,
 )
@@ -62,7 +62,7 @@ def test_a_long_title_wraps_to_two_lines_and_the_tag_sits_under_it(board_at, see
     bead = seed.repos[0].tracker.bd
     waiting = seed.task("waiting")
     bead.beads[waiting]["title"] = long
-    board.refresh(seed.repos[0].project)
+    live.refresh(seed.repos[0].project)
     page, _ = board_at()
     _desktop(page)
     view = _view(seed, "waiting")
@@ -301,7 +301,7 @@ def test_a_draft_pull_request_says_draft_on_its_card(board_at, seeded):
     for pull in seed.host.pulls:
         pull["isDraft"] = True
     for repo in seed.repos:
-        board.refresh(repo.project)
+        live.refresh(repo.project)
     review = _view(seed, "in_review")
     assert review["pr"]["state"] == "draft", review["pr"]
     page, _ = board_at()

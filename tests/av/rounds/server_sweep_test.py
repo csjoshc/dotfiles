@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from avlib import board
+from avlib.board import live, paths
 from rounds_support import World
 
 pytestmark = pytest.mark.pure
@@ -17,8 +17,8 @@ def test_the_server_refreshes_a_board_no_one_has_open(world: World, fixes, monke
     task = world.bd.create("one task", external_ref="gh-7")
     world.gh[7] = "open"
     # `av board`, once: the board's page is among av's pages from then on.
-    assert board.refresh(world.root) == board.page_path(world.root) and fixes == []
-    registry.save_page("b", str(board.page_path(world.root)))
+    assert live.refresh(world.root) == paths.page_path(world.root) and fixes == []
+    registry.save_page("b", str(paths.page_path(world.root)))
     # The pull merges on GitHub: nothing on this machine hears of it, and no one runs `av board`.
     world.gh[7] = "merged"
     assert server.sweep_boards() == [world.root]
@@ -26,7 +26,7 @@ def test_the_server_refreshes_a_board_no_one_has_open(world: World, fixes, monke
     assert world.state(task) == "done"
     # A board whose own watcher runs is left to it: that one looks every two seconds.
     world.bd.run(f"bd reopen {task}")
-    monkeypatch.setattr(board, "watch_running", lambda top: True)
+    monkeypatch.setattr(live, "watch_running", lambda top: True)
     assert server.sweep_boards() == [] and world.bd.beads[task]["status"] == "open"
 
 
@@ -35,24 +35,24 @@ def test_a_board_that_cannot_be_refreshed_does_not_stop_the_servers_sweep(world:
 
     broken = world.root / "broken"
     for project in (broken, world.root):
-        board.page_path(project).parent.mkdir(parents=True)
-        board.page_path(project).write_text("<p>board</p>")
-        registry.save_page(project.name, str(board.page_path(project)))
+        paths.page_path(project).parent.mkdir(parents=True)
+        paths.page_path(project).write_text("<p>board</p>")
+        registry.save_page(project.name, str(paths.page_path(project)))
     task = world.bd.create("one task", external_ref="gh-7")
     world.gh[7] = "merged"
-    refresh = board.refresh
+    refresh = live.refresh
 
     def failing(project: Path, path: Path | None = None, now: datetime | None = None, seen=None) -> Path | None:
         if project == broken:
             raise OSError("its tracker is on a disk that went away")
         return refresh(project, path, now)
 
-    monkeypatch.setattr(board, "refresh", failing)
+    monkeypatch.setattr(live, "refresh", failing)
     assert server.sweep_boards() == [world.root] and world.bd.beads[task]["status"] == "closed"
     said = capsys.readouterr().out
     assert str(broken) in said and "went away" in said
     # A tracker that gives no answer (bd missing, or out of time) is said too.
-    monkeypatch.setattr(board, "refresh", lambda project, path=None, now=None, seen=None: None)
+    monkeypatch.setattr(live, "refresh", lambda project, path=None, now=None, seen=None: None)
     assert server.sweep_boards() == []
     assert capsys.readouterr().out.count("bd gave no answer") == 2
 

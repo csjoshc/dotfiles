@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 from act_support import Agents, Host, Tracker, opened, owners_passkey
-from avlib import act, board, procs
+from avlib import act, procs
+from avlib.board import live, paths
 from fake_bd import answer_writes
 
 pytestmark = pytest.mark.pure
@@ -262,8 +263,9 @@ def test_a_look_reaches_the_looked_listeners_through_seen(tracker: Tracker, host
         shaped.append(data)
         act.settle(tracker.project, data, changed)
 
-    # board.live.refresh: the tracker fixture's stand-in on the package takes no `seen`.
-    assert board.live.refresh(tracker.project, now=tracker.bd.now, seen=seen) == board.page_path(tracker.project)
+    # The real refresh under the tracker fixture's stand-in, which takes no `seen` of its own.
+    real_refresh = getattr(live.refresh, "__wrapped__", live.refresh)
+    assert real_refresh(tracker.project, now=tracker.bd.now, seen=seen) == paths.page_path(tracker.project)
 
     [(project, data, handed)] = looked
     assert project == tracker.project and data is shaped[0] and handed is changed
@@ -303,7 +305,8 @@ def test_a_listener_that_raises_changes_no_answer_and_is_logged(tracker: Tracker
     cancelled = act.step(tracker.project, "cancel", bead)
     agents.until("the listener hears the task has no agent", lambda: ("STATUS", bead, None) in told)
     back = act.step(tracker.project, "reopen", bead)
-    board.live.refresh(tracker.project, now=tracker.bd.now, seen=lambda data: act.settle(tracker.project, data, lambda project: None))
+    real_refresh = getattr(live.refresh, "__wrapped__", live.refresh)
+    real_refresh(tracker.project, now=tracker.bd.now, seen=lambda data: act.settle(tracker.project, data, lambda project: None))
 
     # Each press answers as it does with the listener after the broken one alone.
     own = f"{bead} was cancelled. Its agent was stopped. The worktree at {worktree} was removed; its branch task/{bead} was kept."

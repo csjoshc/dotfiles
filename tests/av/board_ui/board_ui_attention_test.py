@@ -10,9 +10,9 @@ from datetime import timedelta
 from pathlib import Path
 
 import board_seed
-from avlib import act, board, views
+from avlib import act, views
 from avlib import tracker as tracker
-from avlib.board import joined
+from avlib.board import joined, live, paths
 from avlib.routes import board_stream
 from board_ui_support import contrast as _contrast
 from board_ui_support import dispatch as _dispatch
@@ -97,7 +97,7 @@ def _old_closed(repo) -> None:
     bead = bd.create("Archive the ancient work")
     assert bd.run(["bd", "close", bead, "--reason", "landed long ago"]) == 0
     bd.beads[bead]["closed_at"] = (bd.now - timedelta(days=91)).isoformat()
-    board.refresh(repo.project)
+    live.refresh(repo.project)
 
 
 # The ticket file the two-finding bead names: a long unbroken word is the panel's worst wrap case.
@@ -208,7 +208,7 @@ def test_a_finding_with_no_command_needs_a_decision(seeded, board_at):
     seed = seeded()
     north = seed.repos[0]
     gone = north.tracker.bd.create("Track the ticket that is gone", spec_id="tickets/gone.md")
-    board.refresh(north.project)
+    live.refresh(north.project)
     page, _ = board_at()
     wait_for(lambda: _count(page) == str(_expected()), "the findings counted")
     _open_panel(page)
@@ -361,7 +361,7 @@ def test_a_task_with_two_findings_loses_only_the_fixed(seeded, board_at):
 
     reclaims = lambda: [call for call in north.tracker.calls if call[1][:2] == ["bd", "reclaim"]]
     before = len(reclaims())
-    snapshot = board.snapshot_path(board.page_path(north.project))
+    snapshot = paths.snapshot_path(paths.page_path(north.project))
     text = snapshot.read_text()
     # Its rule's fold lists the seed's other stale claims above it: bring it into the panel's view.
     _js(page, f"document.getElementById('attention-{view['short']}-stale-claim-fix').scrollIntoView({{block: 'center'}}); 1")
@@ -393,7 +393,7 @@ def test_the_panel_stays_open_when_the_last_finding_leaves(seeded, board_at):
     _open_panel(page)
     _js(page, "document.querySelector('.attention-close').focus(); 1")
 
-    snapshot = board.snapshot_path(board.page_path(north.project))
+    snapshot = paths.snapshot_path(paths.page_path(north.project))
     text = snapshot.read_text()
     # A press without focusing the fix, so only the panel's own behaviour can move focus.
     _js(page, f"document.getElementById('attention-{view['short']}-stale-claim-fix').click()")

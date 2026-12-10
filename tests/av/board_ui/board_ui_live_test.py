@@ -11,8 +11,8 @@ import threading
 
 import board_seed
 import pytest
-from avlib import board, core, deliver, views
-from avlib.board import joined
+from avlib import core, deliver, views
+from avlib.board import joined, live, paths, repos
 from avlib.routes import board_stream, shell
 from board_ui_support import dispatch as _dispatch
 from board_ui_support import in_page as _there
@@ -204,7 +204,7 @@ def test_a_change_updates_in_place_without_a_reload(board_at):
     title = "Make the board's empty state read best"
     assert len(title) == len(changed["title"]) and title != changed["title"]
     north.tracker.bd.beads[changed["id"]]["title"] = title
-    board.refresh(north.project)  # as a watcher process leaves it
+    live.refresh(north.project)  # as a watcher process leaves it
     board_stream.watched(north.project)  # and the server's watch sees the snapshot move
 
     wait_for(lambda: title in _text(page, f"card-{changed['short']}"), "the card to show its new title")
@@ -240,7 +240,7 @@ def test_a_reconnect_catches_up_from_the_snapshot(board_at, listeners, streams):
 
     def rename():
         north.tracker.bd.beads[changed["id"]]["title"] = title
-        board.refresh(north.project)
+        live.refresh(north.project)
 
     _restart(listeners, streams, rename)
 
@@ -274,7 +274,7 @@ def test_a_late_board_json_never_undoes_a_live_change(board_at, monkeypatch):
         # A change reaches the page on its stream while board.json, read before the change, is out.
         title = "Renamed after board.json was read"
         north.tracker.bd.beads[changed["id"]]["title"] = title
-        board.refresh(north.project)
+        live.refresh(north.project)
         board_stream.watched(north.project)
         heard = f"state.tasks.find((task) => task.uid === {json.dumps(changed['uid'])})?.title"
         wait_for(lambda: _state(page, heard) == title, "the change to reach the page's store")
@@ -379,7 +379,7 @@ def test_a_board_with_no_repo_says_how_to_add_one(board_at, seeded):
     tasks = _tasks()
     # A repo is on the board while its own board page is among av's pages: with the files gone, none is.
     for repo in seed.repos:
-        board.page_path(repo.project).unlink()
+        paths.page_path(repo.project).unlink()
     page, _ = board_at()
     wait_for(lambda: _there(page, "board-empty"), "the board to say it holds no repo")
     said = _text(page, "board-empty")
@@ -425,7 +425,7 @@ def test_a_view_the_client_cannot_draw_never_blanks_the_page(board_at):
     broken = _view(seed, "ready")
     _loaded(page, _tasks())
     title = "A view with no actions"
-    hub = board.hub_page()
+    hub = repos.hub_page()
     assert hub is not None
     deliver.publish(core.sign(hub), "task", {"task": {**broken, "title": title, "actions": None}})
 

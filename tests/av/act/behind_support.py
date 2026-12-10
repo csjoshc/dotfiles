@@ -6,7 +6,9 @@ from pathlib import Path
 import make_fixtures
 import pytest
 from act_support import HEAD, URL, Host, Tracker, opened
-from avlib import act, board, passkey, runs, threads
+from avlib import act, passkey, runs, threads
+from avlib.board import inputs, paths
+from avlib.board import state as board_state
 
 TEXT = (
     "Main moved: pull request #7 merged into main. Bring your branch up to date: git fetch origin, then git merge "
@@ -33,7 +35,7 @@ def stopped(tracker: Tracker, title: str = "a stopped task") -> str:
 
 def filed(project: Path, bead: str) -> list[str]:
     """The texts of the requests filed on a task's thread, oldest first."""
-    return [request.text for request in threads.Thread(board.task_subject(project, bead)).requests.values()]
+    return [request.text for request in threads.Thread(paths.task_subject(project, bead)).requests.values()]
 
 
 def mark(tracker: Tracker, bead: str) -> str:
@@ -58,11 +60,11 @@ def pull(host: Host, bead: str, number: int) -> None:
 
 def shown(tracker: Tracker, bead: str) -> tuple[str, str, tuple[str, ...]]:
     """(state, chip, actions) of a task as the board reads it now."""
-    got = board.collect(tracker.project)
+    got = inputs.collect(tracker.project)
     assert got is not None
     issue = next(i for i in got[1]["issues"] if i["id"] == bead)
-    state = board.task_state(issue, got[1])
-    return state, board.label(issue, got[1], state), board.actions(issue, got[1])
+    state = board_state.task_state(issue, got[1])
+    return state, board_state.label(issue, got[1], state), board_state.actions(issue, got[1])
 
 
 def behind(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch) -> str:

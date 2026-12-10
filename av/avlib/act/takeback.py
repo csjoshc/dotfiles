@@ -42,8 +42,9 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
-from avlib import board, procs, runs
+from avlib import procs, runs
 from avlib.act import handoff, lifecycle, press
+from avlib.board import state
 
 # What the agent is told when the board takes its conversation back by itself.
 TERMINAL_ENDED_TEXT = "The terminal session on this task ended. Continue the task where you left off."
@@ -84,7 +85,7 @@ def _users(issue: dict, data: dict) -> list[tuple[str, int]] | None:
     """The processes that work in a handed-off task's worktree, or None when nothing may follow from them: the
     board offers no Resume on the task, or they cannot be listed."""
     run = runs.read(issue)
-    if run is None or "resume" not in board.actions(issue, data):
+    if run is None or "resume" not in state.actions(issue, data):
         return None
     users = procs.users(Path(run.worktree))
     return None if isinstance(users, str) else users

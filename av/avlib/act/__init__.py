@@ -65,7 +65,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, board
+from avlib import acp
 from avlib.act import autocontinue, behind, hooks, owed, plans, review, sent, takeback
 from avlib.act.cancelling import cancel, cancel_plan, reopen
 from avlib.act.handoff import hand_off, reclaim
@@ -96,6 +96,7 @@ from avlib.act.press import (
     show,
     task,
 )
+from avlib.board import state
 
 # What other code reads as `act.<name>`: the public names defined below, and those the modules of this
 # package define, re-exported.
@@ -179,7 +180,7 @@ def step(project: Path, verb: Any, bead: Any, harness: Any = None, folder: Any =
     held = beads(project)
     if bead not in held:
         raise Refused("the project's tracker holds no such bead")
-    if verb == "release" and (why := board.release_refusal(held[bead])):
+    if verb == "release" and (why := state.release_refusal(held[bead])):
         raise Refused(f"{bead}: {why}")
     try:
         status, said = ask(project, _CALLS[verb](bead))
@@ -224,7 +225,7 @@ def create_plan() -> dict:
     """What the panel's New task section shows: every harness of acp's table with why it cannot start here ("" when
     it can), the default one, and the caps of the title and the details. Reads, and runs nothing."""
     harnesses = [{"name": name, "available": row.available()} for name, row in acp.HARNESSES.items()]
-    return {"harnesses": harnesses, "default": board.DEFAULT_HARNESS, "caps": {"title": TITLE_CAP, "details": DETAILS_CAP}}
+    return {"harnesses": harnesses, "default": state.DEFAULT_HARNESS, "caps": {"title": TITLE_CAP, "details": DETAILS_CAP}}
 
 
 # The listeners of each moment hooks.py tells, in the order they are told. Each list is filled in place: hooks

@@ -5,7 +5,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from avlib import board, core, runs, tracker
+from avlib import core, runs, tracker
+from avlib.board import inputs
 
 pytestmark = pytest.mark.pure
 
@@ -39,8 +40,8 @@ def test_every_bd_call_goes_through_run(tmp_path: Path, monkeypatch: pytest.Monk
         return 0, "[]" if argv[1] == "ready" else ""
 
     monkeypatch.setattr(tracker, "run", run)
-    board.collect(tmp_path)
-    assert board.inputs.fix(tmp_path, ["bd", "close", "p-1", "--reason", "x"])
+    inputs.collect(tmp_path)
+    assert inputs.fix(tmp_path, ["bd", "close", "p-1", "--reason", "x"])
     assert runs.touch(tmp_path, "p-1", "2026-11-18T10:00:00Z") is None
     assert [argv[:2] for argv in seen] == [["bd", "export"], ["bd", "ready"], ["bd", "close"], ["bd", "update"]]
 

@@ -28,9 +28,9 @@ def test_long_text_widens_nothing(board_at, seeded, subtests):
     long_line = "y" * 500
     bead = north.tracker.bd.create(long_title)
     north.tracker.bd.beads[bead]["description"] = long_line
-    from avlib import board as _board_mod
+    from avlib.board import live
 
-    _board_mod.refresh(north.project)
+    live.refresh(north.project)
     tasks = _tasks()
     view = next(v for v in tasks if v["id"] == bead)
     page, _ = board_at()
