@@ -669,114 +669,6 @@ def held(records: list[dict], now: dict[str, str], store: Store, name: str | Non
 
 
 
-def launcher_own_reasons(root: Path, tree: str | None = None) -> dict[str, list[str]]:
-    """Per launcher of the checkout or commit `tree`, why its own record is stale without any
-    input an inside unit also read, so the push gate can tell a launcher's own change from
-    staleness `pending` propagated from inside. Sharing is judged over each inside unit's
-    newest record only (`reader_counts`' basis); an inside unit with no record shares nothing,
-    and a launcher with no record blocks as unproven. Never parses stale reason strings."""
-    text = settings(root, tree)
-    if text is None:
-        return {}
-    found = blobs(root, tree)
-    config = tomllib.loads(text)
-    files = sorted(found)
-    store, now = Store(root, config), state(found)
-    top = units(config, files)
-    by_launcher: dict[str, list[str]] = {}
-    for launcher in sorted(launchers_at(root, tree)):
-        command = top.get(launcher)
-        records = store.records(launcher, command) if command is not None else []
-        if not records:
-            by_launcher[launcher] = ["no passing run recorded"]
-            continue
-        why = stale(records, now, store, launcher)
-        if why is None:
-            by_launcher[launcher] = []
-            continue
-        shared: set[str] = set()
-        for name, inside_command in units(config, files, launcher).items():
-            inside_records = store.records(name, inside_command)
-            if inside_records:
-                shared.update(inside_records[0].get("inputs", {}))
-        alone = sorted({path.removesuffix(" (removed)") for path in why} - shared)
-        by_launcher[launcher] = alone
-    return by_launcher
-
-
-def _newest_reads(root: Path, tree: str | None = None) -> tuple[dict[str, str], dict[str, dict[str, str]]] | None:
-    """The tree's `state()` and each top-level unit's newest record inputs, or None exactly as
-    `stale_units`: no config, or a config whose units name no file there is. A unit with no
-    record at all is absent, its reads unknown until it runs. The newest record is the one
-    basis both counts below share (see `reader_counts`)."""
-    text = settings(root, tree)
-    if text is None:
-        return None
-    found = blobs(root, tree)
-    config = tomllib.loads(text)
-    files = sorted(found)
-    all_units = units(config, files)
-    if not all_units:
-        return None
-    store = Store(root, config)
-    reads: dict[str, dict[str, str]] = {}
-    for name, command in sorted(all_units.items()):
-        records = store.records(name, command)
-        if records:
-            reads[name] = records[0].get("inputs", {})
-    return state(found), reads
-
-
-def reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
-    """Each tracked file of the checkout or of commit `tree` mapped to the sorted top-level units
-    whose newest record reads it; None without a config, exactly as stale_units. A unit counts as
-    a reader of its own file, and a unit with no record at all is skipped rather than guessed at:
-    its reads are unknown until it runs.
-
-    The newest record (`records[0]`, the basis `radius` already uses) is the canonical basis,
-    not whichever kept record happens to hold for the judged tree. `held()` vintage is a
-    property of the tree being judged, so the same unit could count at one tree from an old
-    record and at the next from a newer one, swinging a hub count by units nobody added or
-    removed. The newest record is still a choice, but it is the most recent evidence of what
-    the unit reads: refreshing a unit changes its count because its reads changed, and a unit
-    that narrows its reads shows it immediately, at the next count.
-    """
-    counted = _newest_reads(root, tree)
-    if counted is None:
-        return None
-    now, reads = counted
-    files = sorted(name for name in now if not name.endswith("/") and name != NAMES)
-    counts: dict[str, list[str]] = {name: [] for name in files}
-    for name in sorted(reads):
-        if name in counts:
-            counts[name].append(name)
-        for path in reads[name]:
-            if path in counts and path != name:
-                counts[path].append(name)
-    return {path: sorted(units_) for path, units_ in counts.items()}
-
-
-def dir_reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
-    """Each listing input of the checkout or of commit `tree` mapped to the sorted top-level
-    units whose newest record records it: every `dir/` key of the tree's state (`./` for the
-    root listing, `folder/` for a folder) and `:names` for the repo-wide name list; None
-    without a config, exactly as `reader_counts`, whose newest-record basis this shares.
-    A unit is listed under a folder only when its newest record holds that `dir/` input: a
-    unit does not count for the folder its own file sits in, only for listings it took."""
-    counted = _newest_reads(root, tree)
-    if counted is None:
-        return None
-    now, reads = counted
-    listings = sorted(name for name in now if name.endswith("/") or name == NAMES)
-    counts: dict[str, list[str]] = {name: [] for name in listings}
-    for name in sorted(reads):
-        for path in reads[name]:
-            if path in counts:
-                counts[path].append(name)
-    return {path: sorted(units_) for path, units_ in counts.items()}
-
-
-
 def reasons(all_units: dict[str, str], store: Store, now: dict[str, str]) -> Iterator[tuple[str, list[str]]]:
     for name, command in sorted(all_units.items()):
         why = stale(store.records(name, command), now, store, name)
@@ -2352,6 +2244,115 @@ def launchers_at(root: Path, tree: str | None = None) -> set[str]:
         return set()
     config = tomllib.loads(text)
     return {entry["inside"] for entry in config.get("unit", []) if entry.get("inside")}
+
+
+def launcher_own_reasons(root: Path, tree: str | None = None) -> dict[str, list[str]]:
+    """Per launcher of the checkout or commit `tree`, why its own record is stale without any
+    input an inside unit also read, so the push gate can tell a launcher's own change from
+    staleness `pending` propagated from inside. Sharing is judged over each inside unit's
+    newest record only (`reader_counts`' basis); an inside unit with no record shares nothing,
+    and a launcher with no record blocks as unproven. Never parses stale reason strings."""
+    text = settings(root, tree)
+    if text is None:
+        return {}
+    found = blobs(root, tree)
+    config = tomllib.loads(text)
+    files = sorted(found)
+    store, now = Store(root, config), state(found)
+    top = units(config, files)
+    by_launcher: dict[str, list[str]] = {}
+    for launcher in sorted(launchers_at(root, tree)):
+        command = top.get(launcher)
+        records = store.records(launcher, command) if command is not None else []
+        if not records:
+            by_launcher[launcher] = ["no passing run recorded"]
+            continue
+        why = stale(records, now, store, launcher)
+        if why is None:
+            by_launcher[launcher] = []
+            continue
+        shared: set[str] = set()
+        for name, inside_command in units(config, files, launcher).items():
+            inside_records = store.records(name, inside_command)
+            if inside_records:
+                shared.update(inside_records[0].get("inputs", {}))
+        alone = sorted({path.removesuffix(" (removed)") for path in why} - shared)
+        by_launcher[launcher] = alone
+    return by_launcher
+
+
+def _newest_reads(root: Path, tree: str | None = None) -> tuple[dict[str, str], dict[str, dict[str, str]]] | None:
+    """The tree's `state()` and each top-level unit's newest record inputs, or None exactly as
+    `stale_units`: no config, or a config whose units name no file there is. A unit with no
+    record at all is absent, its reads unknown until it runs. The newest record is the one
+    basis both counts below share (see `reader_counts`)."""
+    text = settings(root, tree)
+    if text is None:
+        return None
+    found = blobs(root, tree)
+    config = tomllib.loads(text)
+    files = sorted(found)
+    all_units = units(config, files)
+    if not all_units:
+        return None
+    store = Store(root, config)
+    reads: dict[str, dict[str, str]] = {}
+    for name, command in sorted(all_units.items()):
+        records = store.records(name, command)
+        if records:
+            reads[name] = records[0].get("inputs", {})
+    return state(found), reads
+
+
+def reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
+    """Each tracked file of the checkout or of commit `tree` mapped to the sorted top-level units
+    whose newest record reads it; None without a config, exactly as stale_units. A unit counts as
+    a reader of its own file, and a unit with no record at all is skipped rather than guessed at:
+    its reads are unknown until it runs.
+
+    The newest record (`records[0]`, the basis `radius` already uses) is the canonical basis,
+    not whichever kept record happens to hold for the judged tree. `held()` vintage is a
+    property of the tree being judged, so the same unit could count at one tree from an old
+    record and at the next from a newer one, swinging a hub count by units nobody added or
+    removed. The newest record is still a choice, but it is the most recent evidence of what
+    the unit reads: refreshing a unit changes its count because its reads changed, and a unit
+    that narrows its reads shows it immediately, at the next count.
+    """
+    counted = _newest_reads(root, tree)
+    if counted is None:
+        return None
+    now, reads = counted
+    files = sorted(name for name in now if not name.endswith("/") and name != NAMES)
+    counts: dict[str, list[str]] = {name: [] for name in files}
+    for name in sorted(reads):
+        if name in counts:
+            counts[name].append(name)
+        for path in reads[name]:
+            if path in counts and path != name:
+                counts[path].append(name)
+    return {path: sorted(units_) for path, units_ in counts.items()}
+
+
+def dir_reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
+    """Each listing input of the checkout or of commit `tree` mapped to the sorted top-level
+    units whose newest record records it: every `dir/` key of the tree's state (`./` for the
+    root listing, `folder/` for a folder) and `:names` for the repo-wide name list; None
+    without a config, exactly as `reader_counts`, whose newest-record basis this shares.
+    A unit is listed under a folder only when its newest record holds that `dir/` input: a
+    unit does not count for the folder its own file sits in, only for listings it took."""
+    counted = _newest_reads(root, tree)
+    if counted is None:
+        return None
+    now, reads = counted
+    listings = sorted(name for name in now if name.endswith("/") or name == NAMES)
+    counts: dict[str, list[str]] = {name: [] for name in listings}
+    for name in sorted(reads):
+        for path in reads[name]:
+            if path in counts:
+                counts[path].append(name)
+    return {path: sorted(units_) for path, units_ in counts.items()}
+
+
 
 
 def stale_units(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:

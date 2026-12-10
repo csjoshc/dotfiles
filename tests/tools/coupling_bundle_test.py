@@ -235,7 +235,7 @@ def test_explicit_src_packet_and_chapters_bundle_in_a_temp_tree(tmp_path):
     assert run("--src", str(src), "--packet", str(packet), "--chapters", "header.pyfrag,main.pyfrag", "--check").returncode == 0
     with packet.open("a") as handle:
         handle.write("# tampered\n")
-    tampered = run("--src", str(src), "--packet", str(packet), "--check")
+    tampered = run("--src", str(src), "--packet", str(packet), "--chapters", "header,main", "--check")
     assert tampered.returncode != 0 and "stale" in tampered.stderr and "other.py" in tampered.stderr
     assert run("--bogus").returncode == 2
 

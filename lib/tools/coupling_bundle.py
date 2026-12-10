@@ -178,28 +178,43 @@ def _chapter_names(src_dir: Path, explicit: str | None) -> tuple[str, ...]:
                      for name in explicit.split(",") if name.strip())
     if preset := CHAPTER_PRESETS.get(src_dir.name):
         return preset
-    found = sorted(path.name for path in src_dir.glob("*.pyfrag"))
-    middle = [name for name in found if name not in ("header.pyfrag", "entry.pyfrag")]
-    return tuple([name for name in found if name == "header.pyfrag"] + middle
-                 + [name for name in found if name == "entry.pyfrag"])
+    # No silent alphabetical fallback: a renamed copy of a known chapter set would bundle in the
+    # wrong order (header/entry aside, middle order is load-bearing), so unknown dirs must say.
+    raise BundleError(f"unknown chapter directory {src_dir.name}: pass --chapters explicitly")
+
+
+def _taken_value(argv: list[str], index: int, seen: set[str]) -> tuple[str, str, int] | None:
+    """One `--option value` / `--option=value` pair taken at `index`, recorded in `seen`; None on a
+    missing, empty, flag-like or duplicate option."""
+    option, separator, value = argv[index].partition("=")
+    if option in seen:
+        return None
+    seen.add(option)
+    if not separator:
+        index += 1
+        if index >= len(argv):
+            return None
+        value = argv[index]
+    if not value or value.startswith("-"):
+        return None
+    return option, value, index
 
 
 def _parse(argv: list[str]) -> tuple[bool, Path, Path, str | None] | None:
     """`--check` plus optional `--src`/`--packet`/`--chapters` (space or `=` form); None on any other shape,
     with the coupling paths as defaults so a plain `--check` is the original invocation."""
     check, src_dir, packet, chapters = False, SRC_DIR, PACKET_PATH, None
+    seen: set[str] = set()
     index = 0
     while index < len(argv):
         arg = argv[index]
-        if arg == "--check":
+        if arg == "--check" and not check:
             check = True
         elif arg in ("--src", "--packet", "--chapters") or any(arg.startswith(f"{opt}=") for opt in ("--src", "--packet", "--chapters")):
-            option, separator, value = arg.partition("=")
-            if not separator:
-                index += 1
-                if index >= len(argv):
-                    return None
-                value = argv[index]
+            taken = _taken_value(argv, index, seen)
+            if taken is None:
+                return None
+            option, value, index = taken
             if option == "--src":
                 src_dir = Path(value)
             elif option == "--packet":
@@ -209,6 +224,9 @@ def _parse(argv: list[str]) -> tuple[bool, Path, Path, str | None] | None:
         else:
             return None
         index += 1
+    # A non-default source must name its packet: defaulting it would silently overwrite coupling.py.
+    if src_dir != SRC_DIR and "--packet" not in seen:
+        return None
     return check, src_dir, packet, chapters
 
 
@@ -220,8 +238,8 @@ def main(argv: list[str]) -> int:
               "[--chapters a,b,c]", file=sys.stderr)
         return 2
     check, src_dir, packet, chapters_arg = parsed
-    names = _chapter_names(src_dir, chapters_arg)
     try:
+        names = _chapter_names(src_dir, chapters_arg)
         bundled = bundle(read_chapters(src_dir, names), packet_name=packet.name)
     except (BundleError, OSError) as exc:
         print(f"coupling_bundle: {exc}", file=sys.stderr)

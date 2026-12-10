@@ -36,6 +36,8 @@ def base_packet(tmp_path: Path) -> Path:
     shown = subprocess.run(["git", "-C", str(ROOT), "show", f"{BASE_REV}:lib/tools/impact.py"],
                            capture_output=True, check=False)
     if shown.returncode != 0:
+        # A real checkout must have the base packet; only the git-less archive export may skip.
+        assert not (ROOT / ".git").exists(), shown.stderr.decode()
         pytest.skip(f"base packet unavailable: {shown.stderr.decode().strip()}")
     packet = tmp_path / "base-impact.py"
     packet.write_bytes(shown.stdout)
@@ -88,9 +90,12 @@ def test_a_tampered_impact_packet_fails_the_bundle_check(tmp_path):
 
 
 @pytest.mark.pure
-def test_pure_chapters_name_their_one_io_exception():
+def test_pure_chapters_name_their_io_exceptions():
+    # Verdicts reach IO only through the Store adapter calls its code names (snapshot/removed/
+    # line_unchanged on the passed-in store); every other IO shape is forbidden outright.
     verdicts = (SRC / "verdicts.pyfrag").read_text()
-    assert "subprocess" not in verdicts
+    for token in ("subprocess", "_blob_text", "_blob_diff", "blobs(", "settings(", "Store("):
+        assert token not in verdicts, token
     lines_text = (SRC / "lines.pyfrag").read_text()
     tree = ast.parse(lines_text)
     compiles = next(node for node in tree.body
@@ -110,8 +115,8 @@ def test_store_path_bytes_are_identical_before_and_after_the_split(tmp_path):
         ("checks/greet.check", "sh checks/greet.check", [], {}, [], {}),
         ("checks/greet.check", "sh checks/greet.check", ["src/greet.sh"], {}, [], {}),
         ("unit with spaces/ü", "run --flag 'x y'", ["b.txt", "a.txt", "a.txt"], {"k": "v"}, ["KEEP"], {"x": "1"}),
-        ("names", "git ls-files >/dev/null", [], {"stamp": "overlay"}, [], {"files": ["pyproject.toml"]}),
-        ("a" * 120, "true", ["z.py", "m.py", "a.py"], {}, [], {"unit": "stamp", "except": ["a" * 120]}),
+        ("names", "git ls-files >/dev/null", [], {"stamp": "overlay"}, [], {"files": ["pyproject.toml"], "docker_image": "dotfiles-test"}),
+        ("a" * 120, "true", ["z.py", "m.py", "a.py"], {}, [], {"unit": "stamp", "except": ["a" * 120], "docker_image": "other-image"}),
         ("checks/sum.check", "sh checks/sum.check", ["src/sum.sh"], {}, ["pyproject.toml"], {}),
     ]
     for name, command, declared, env, keep, stamp in cases:
@@ -125,9 +130,10 @@ def test_store_path_bytes_are_identical_before_and_after_the_split(tmp_path):
             store.stamp_files = set(stamp_config.get("files", ()))
             store.stamp_unit = stamp_config.get("unit")
             store.stamp_kept = set(stamp_config.get("except", ()))
-            paths.append(store.path(name, command))
+            store.docker_image = stamp_config.get("docker_image")
+            paths.append((store.path(name, command), store._archive_stamp_inputs()))
         assert paths[0] == paths[1], (name, command, declared)
-        assert paths[0].name.encode() == paths[1].name.encode()
+        assert paths[0][0].name.encode() == paths[1][0].name.encode()
 
 
 @pytest.mark.slow
@@ -205,7 +211,8 @@ def test_base_and_split_packets_agree_on_fixture_verdicts_and_outputs(seeded, tm
         manifest = json.loads(dest.with_name(dest.name + ".manifest.json").read_text())
         files = {str(path.relative_to(dest)): path.read_bytes()
                  for path in sorted(dest.rglob("*")) if path.is_file()}  # scan-ok: archive contents are the comparison
-        archives[label] = (result[1:], manifest, files)
+        archives[label] = (result[1:], manifest, files,
+                           dest.with_name(dest.name + ".manifest.json").read_bytes())
     assert archives["base"] == archives["split"]
 
 
@@ -221,6 +228,10 @@ def test_the_split_packet_copied_alone_runs_its_verbs(seeded, tmp_path):
     assert rc == 0 and "checks/greet.check" in full
     rc, work, _ = run_copied(PACKET, case, ["work"])
     assert rc == 0 and json.loads(work)["stale"] >= 1
+    for argv in (["stale"], ["work"]):
+        intree = subprocess.run([sys.executable, "-B", str(PACKET), *argv], cwd=case,
+                                capture_output=True, text=True, timeout=120, check=False)
+        assert run_copied(PACKET, case, argv) == (intree.returncode, intree.stdout, intree.stderr), argv
     dest = tmp_path / "alone-archive"
     rc, _, err = run_copied(PACKET, case, ["archive", str(dest)])
     assert rc == 0, err
