@@ -1,0 +1,13 @@
+{
+ "name": "u07-dt-lint",
+ "root": "nx/projects/u07-dt-lint",
+ "targets": {
+  "test": {
+   "executor": "nx:run-commands",
+   "options": {
+    "command": "env -u DT_REPO -u DT_MANIFEST python3 -B utils/tools/dt.py lint"
+   },
+   "inputs": []
+  }
+ }
+}

@@ -1,0 +1,13 @@
+{
+ "name": "u12-tests",
+ "root": "nx/projects/u12-tests",
+ "targets": {
+  "test": {
+   "executor": "nx:run-commands",
+   "options": {
+    "command": "wsl/tests/run.sh --strict {args.file}"
+   },
+   "inputs": []
+  }
+ }
+}

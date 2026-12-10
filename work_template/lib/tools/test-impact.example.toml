@@ -1,0 +1,33 @@
+# Example test-impact config for a repo adopting the vendored gate kit.
+# Copy this file to test-impact.toml at the repo root (or alone in a direct
+# subdirectory), then adjust the unit glob and commands to the repo.
+# The kit itself is lib/tools/{impact,unified,longrun.sh,gate_lock,push_gate};
+# nothing it runs needs a checkout of the repo the kit was copied from.
+
+jobs = 2
+
+# A project venv a unit may leave in its clone for the next one; anything else
+# a unit leaves is removed, since a cache can answer a read without the file
+# being read. Drop this line if the repo has no such folder.
+keep = [".venv"]
+
+[env]
+PYTHONPYCACHEPREFIX = "{scratch}/pyc"
+# Coverage line precision: a passing run records the lines it executed in each
+# Python file it read, so a change to a line no unit executed does not rerun
+# it. The run command below wraps pytest in coverage to match; drop both
+# COVERAGE lines and the coverage wrapper together to run whole-file instead.
+COVERAGE_FILE = "{scratch}/coverage"
+COVERAGE_PROCESS_START = "{scratch}/process.ini"
+
+# The extra gate: a pushed change under `source` also needs a passing log of
+# the `smoke` command, read from the base tree's config by the push gate.
+# Set enabled = true (or drop the line) and fill both keys to turn it on.
+[extra_gates]
+enabled = false
+# source = "web/src/"
+# smoke = ["python3", "-m", "pytest", "-q", "tests/smoke", "-m", "smoke"]
+
+[[unit]]
+files = ["tests/*_test.py"]
+run = "python3 -B -m coverage run --parallel-mode -m pytest -q -p no:cacheprovider {file}"

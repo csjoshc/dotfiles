@@ -61,6 +61,9 @@ repos:
         language: python
         types_or: [python, javascript, jsx]
         require_serial: true
+        # Vendored copies are byte-identical to their lib/tools originals (the template sync
+        # gate proves it) and are judged there; counting them again punishes vendoring itself.
+        exclude: ^work_template/lib/tools/.*
       - id: coupling-bundle
         name: coupling bundle (packet matches its chapters)
         # Freshness first: a chapter edit without regeneration fails here, before coupling judges the packet.

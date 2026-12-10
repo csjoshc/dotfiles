@@ -1,0 +1,13 @@
+{
+ "name": "u20-unit",
+ "root": "nx/projects/u20-unit",
+ "targets": {
+  "test": {
+   "executor": "nx:run-commands",
+   "options": {
+    "command": "uv run -q -- python -B -m pytest -q -p no:cacheprovider {args.file}"
+   },
+   "inputs": []
+  }
+ }
+}
