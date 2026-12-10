@@ -43,6 +43,12 @@ docker_image_warm = "tests/container/run.sh true (builds the dotfiles-test image
 least = 4   # fewer stale files than this in a directory run one process each, as a targeted run wants
 most = 8    # files per process: a directory's whole module graph in one interpreter is memory on the Pi
 
+# Nx execution layer, off by default: when enabled, top-level units Nx can express run through the tracked
+# nx/projects/<unit>/project.json targets with the Nx cache skipped, inside the same traced clones.
+# Records stay the only evidence either way; toggling this reruns units cold under the other command identity.
+[nx]
+enabled = false
+
 [env]
 PYTHONPYCACHEPREFIX = "{scratch}/pyc"
 # A pytest unit's command runs under coverage (below); its data lands here, in the run's own scratch, and

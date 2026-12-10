@@ -1,0 +1,13 @@
+{
+ "name": "u16-tests",
+ "root": "nx/projects/u16-tests",
+ "targets": {
+  "test": {
+   "executor": "nx:run-commands",
+   "options": {
+    "command": "linux/tests/run.sh --strict {args.file}"
+   },
+   "inputs": []
+  }
+ }
+}
