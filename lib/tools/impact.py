@@ -43,6 +43,7 @@ every input of all of them; `prove` reaches them the same way.
 
 test-impact.toml at the root of the repo, or alone in a direct subdirectory (this repo):
   jobs = 4                        # clones that run units at the same time, at most half the host's CPUs
+  max_processes = 4               # total-process budget: caps those workers on any host, when positive
   timeout = 600                   # seconds a unit may run before it is stopped and fails; a named unit may set its own
   keep = [".venv"]                # what a unit may leave in its clone for the next one; anything else it leaves is
                                   # removed, since a cache (a .pyc) answers a read without the file being read
@@ -51,7 +52,7 @@ test-impact.toml at the root of the repo, or alone in a direct subdirectory (thi
   unit = "env stamp"              # (a named unit, with [inputs] naming the files too)
   [batch]                         # a `[[unit]]` with `batch = true` runs one directory's stale files together
   least = 4                       # ... once at least this many of that directory are stale (else one process each)
-  most = 20                       # ... at most this many files in one process, since they share an interpreter
+  most = 8                        # ... at most this many files in one process, since they share an interpreter
   [env]                           # set for every unit; {scratch}, here and in `run`, is a directory made for that one run
   PYTHONPYCACHEPREFIX = "{scratch}/pyc"   # a cached .pyc answers an import without the source being read
   [[unit]]
@@ -88,6 +89,12 @@ test-impact readers PATH...        the units whose last passing run read one of 
 test-impact prove [UNIT...]        rerun each unit with the files it is not recorded to read scrambled; exit 1
                                    when one fails or reads one of them, so its record misses an input
 test-impact run|stale|prove --inside UNIT   the same for the units that run inside UNIT
+test-impact archive [DIR]          copy the records and name lists to DIR (default: under the state
+                                   dir), with an external <DIR>.manifest.json beside it; no slots,
+                                   logs or lock files, and a refusal while a record lock is held
+test-impact restore [DIR]          restore such an archive into the kept store: refuses on any
+                                   host, interpreter, image or stamp fingerprint mismatch, a digest
+                                   mismatch, or a held record lock, then swaps the staged copy in
 test-impact copy DIR               a copy of the checkout for a test to work in (see above)
 test-impact reads DIR              tell which files of that copy were read
 Records live under the repo's git directory (test-impact/), shared by its worktrees; a change to [env] or
@@ -103,6 +110,7 @@ makes lives under .git/test-impact/. The workflow's own dirs do want .gitignore 
 (run logs) and .worktrees/ (linked checkouts). This repo also gets .agent-local/ from the user's global
 gitignore, so a new repo needs the line where that file does not reach (CI, other machines, other users).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -114,6 +122,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import platform
 import re
 import shlex
 import shutil
@@ -134,23 +143,34 @@ from typing import Any, NamedTuple
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 CONFIG = "test-impact.toml"
+
 OLD = 946684800  # 2000-01-01: a read moves an access time that is older than the modification time
+
 NAMES = ":names"  # the input that stands for the list of file names, for a unit that read git's index
+
 KEPT = 8  # passing records kept per unit, so switching between branches does not rerun what passed there
+
 # A suffix class of one shared file (lib/caller_env.txt) is a file read, not an enumeration of its
 # suffix: below this size at record time, opening every file of a suffix proves no listing dependence.
 LISTING_SUFFIX_MIN = 2
+
 TRACE = 4  # previous clones could record a pass under a file mode they did not test
+
 SLOTS = 64  # slot numbers one checkout hands out at once; probing past this many held locks refuses
+
 BASE = "refs/test-impact/base"  # in a clone: the checkout's commit, under the commit of its uncommitted files
+
 # On macOS a file that was written, put in place by a rename, or mapped into memory (git maps its index) has
 # its access time moved once more, up to about a second later (measured on APFS: 1.03 s at most), which would
 # read as the next unit's doing. So a unit waits this long after such a file was last touched. Linux moves the
 # time when the file is read and not again.
 SETTLE = 1.25 if sys.platform == "darwin" else 0.0
+
 # Seconds one unit may run unless the config says otherwise, and the seconds it then has to end when asked.
 TIMEOUT, GRACE = 600.0, 10.0
+
 SCRAMBLED = b"\0test-impact prove: this file is not an input of the unit under proof\n"
+
 # Git hooks export these naming the caller's repo. Leaked into a unit's `git init` they
 # initialise the leaked gitdir instead and set its core.bare=true there.
 GIT_STEERING_VARS = frozenset({
@@ -164,112 +184,26 @@ GIT_STEERING_VARS = frozenset({
 })
 
 
-def cleaned_env(base: Mapping[str, str] | None = None,
-                overrides: Mapping[str, str] | None = None) -> dict[str, str]:
-    """`base` (else os.environ) plus `overrides`, with every git-steering variable taken out."""
-    env = {name: value for name, value in (os.environ if base is None else base).items()
-           if name not in GIT_STEERING_VARS}
-    env.update({name: value for name, value in (overrides or {}).items()
-                if name not in GIT_STEERING_VARS})
-    return env
+
+class _ListingData(NamedTuple):
+    """One record judged against one tree: the file sets, and each set's per-directory index."""
+
+    opened_files: set[str]
+    opened_entries: dict[str, set[str]]
+    before_files: set[str]
+    current_files: set[str]
+    before_index: dict[str, tuple[set[str], list[str], dict[str, list[str]]]]
+    current_index: dict[str, tuple[set[str], list[str], dict[str, list[str]]]]
 
 
-def git(root: Path, *args: str) -> str:
-    return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True,
-                          env=cleaned_env()).stdout
 
+# Not a dataclass: tests/bootstrap/conftest.py loads this file by spec without putting it in sys.modules,
+# and dataclass looks itself up there. A NamedTuple has what a job needs (equality, fields) without that.
+class Job(NamedTuple):
+    """One process: a single unit, or the units of one directory sharing its command."""
 
-def regular(root: Path, name: str) -> bool:
-    """Whether `name` in `root` is a file or a symlink and not a directory. An untracked nested checkout
-    is listed by git as one directory entry, and it holds nothing of this checkout."""
-    path = root / name
-    return os.path.lexists(path) and (path.is_symlink() or not path.is_dir())
-
-
-def listed(root: Path) -> list[str]:
-    """Every file of the checkout that git tracks or would track, as it is on disk."""
-    names = git(root, "ls-files", "-co", "--exclude-standard", "-z").split("\0")
-    return sorted({name for name in names if name and regular(root, name)})
-
-
-def file_id(root: Path, name: str, indexed_mode: str | None) -> str:
-    """A file's mode and the id git gives its content, so a chmod reruns its readers as a rewrite does."""
-    path = root / name
-    if path.is_symlink():
-        data = os.fsencode(os.readlink(path))
-        return "120000:" + hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
-    mode = indexed_mode or ("100755" if path.stat().st_mode & 0o100 else "100644")
-    return f"{mode}:{git(root, 'hash-object', f'--path={name}', '--', name).strip()}"
-
-
-def blobs(root: Path, tree: str | None = None) -> dict[str, str]:
-    """Each file's mode and content id: of commit `tree`, or of the checkout as it is on disk."""
-    if tree:
-        rows = (row.split("\t", 1) for row in git(root, "ls-tree", "-r", "-z", tree).split("\0") if row)
-        return {name: f"{meta.split()[0]}:{meta.split()[2]}" for meta, name in rows
-                if meta.split()[1] == "blob"}  # a gitlink's mode and sha say nothing of a file's content
-    rows = (row.split("\t", 1) for row in git(root, "ls-files", "-s", "-z").split("\0") if row)
-    found = {name: f"{meta.split()[0]}:{meta.split()[1]}" for meta, name in rows if meta.split()[0] != "160000"}
-    edited = git(root, "diff-files", "--name-only", "-z").split("\0") + git(root, "ls-files", "-o", "--exclude-standard", "-z").split("\0")
-    edits = sorted(set(filter(None, edited)))
-    tracks_mode = not edits or git(root, "config", "--type=bool", "--default=true", "--get", "core.filemode").strip() == "true"
-    for name in edits:
-        if not os.path.lexists(root / name):
-            found[name] = ""
-        elif regular(root, name):
-            indexed_mode = None if tracks_mode else (found.get(name, "100644").split(":", 1)[0])
-            found[name] = file_id(root, name, indexed_mode)
-        else:
-            found.pop(name, None)  # a nested checkout is no file of this tree
-    return {name: found[name] for name in sorted(found) if found[name]}
-
-
-def state(found: dict[str, str]) -> dict[str, str]:
-    """The blob ids, and per directory (`dir/`) a hash of the names in it, so a file added or removed changes
-    the list of names of the directory that held it."""
-    files = sorted(found)
-    found = dict(found)
-    children: dict[str, set[str]] = {}
-    for name in files:
-        parts = name.split("/")
-        for depth in range(len(parts)):
-            children.setdefault("/".join(parts[:depth]) + "/", set()).add(parts[depth])
-    for folder, names in children.items():
-        found[folder.lstrip("/") or "./"] = hashlib.blake2b("\0".join(sorted(names)).encode(), digest_size=16).hexdigest()
-    found[NAMES] = hashlib.blake2b("\0".join(files).encode(), digest_size=16).hexdigest()
-    return found
-
-
-def match(path: str, glob: str) -> bool:
-    """Standard glob semantics: `*` and `?` match within a `/`-separated segment, `**` crosses it.
-    fnmatch lets `*` cross, which surprised a second repo: `tests/test_*.py` matched
-    `tests/test_utils/__init__.py`. A `**` that shares its segment is a `*`."""
-    @cache
-    def take(rest: tuple[str, ...], left: tuple[str, ...]) -> bool:
-        if not left:
-            return not rest
-        if left[0] == "**":
-            return take(rest, left[1:]) or (bool(rest) and take(rest[1:], left))
-        return bool(rest) and fnmatch.fnmatchcase(rest[0], left[0]) and take(rest[1:], left[1:])
-
-    return take(tuple(path.split("/")), tuple(glob.split("/")))
-
-
-def units(config: dict, files: list[str], inside: str | None = None) -> dict[str, str]:
-    """Each unit's name and command; a `files` entry makes one unit per matching file, named after it.
-    Only the units that run inside the unit named `inside`, or with none, only the ones that run here."""
-    found: dict[str, str] = {}
-    for entry in config.get("unit", []):
-        if entry.get("inside") != inside:
-            continue
-        if "files" in entry:
-            for name in files:
-                if (any(match(name, glob) for glob in entry["files"])
-                        and not any(match(name, glob) for glob in entry.get("exclude", ()))):
-                    found[name] = entry["run"].replace("{file}", shlex.quote(name))
-        else:
-            found[entry["name"]] = entry["run"]
-    return found
+    names: tuple[str, ...]
+    command: str
 
 
 def merge_ranges(ranges: Iterable[Sequence[int]]) -> list[list[int]]:
@@ -392,38 +326,9 @@ def affected_lines(diff: str, executed: Iterable[Sequence[int]] | None,
 # Line coverage is collected for Python (coverage) and for JS/TS (a vitest coverage-final
 # report); every other suffix keeps the whole-file rule.
 LINE_SUFFIXES = (".py", ".js", ".jsx", ".ts", ".tsx")
+
 JS_SUFFIXES = LINE_SUFFIXES[1:]
 
-
-def _blob_text(root: Path, sha: str) -> str | None:
-    """The text of a recorded blob id, or None when git no longer holds it (gc) or cannot read it."""
-    shown = subprocess.run(["git", "-C", str(root), "cat-file", "blob", sha], capture_output=True,
-                           check=False, env=cleaned_env())
-    return shown.stdout.decode("utf-8", "replace") if shown.returncode == 0 else None
-
-
-def _blob_text_cached(root: Path, sha: str, cache: dict[str, str | None] | None) -> str | None:
-    """`_blob_text` remembered by blob id: one hub blob is fetched once per Store, not once per reader."""
-    if cache is None:
-        return _blob_text(root, sha)
-    if sha not in cache:
-        cache[sha] = _blob_text(root, sha)
-    return cache[sha]
-
-
-def _blob_diff(root: Path, old_sha: str, new_sha: str,
-               cache: dict[tuple[str, str], str | None] | None) -> str | None:
-    """The zero-context diff of two blobs, or None when git cannot diff them; remembered by blob pair."""
-    key = (old_sha, new_sha)
-    if cache is not None and key in cache:
-        return cache[key]
-    diff = subprocess.run(["git", "-C", str(root), "diff", "--unified=0", "--no-color", "--no-ext-diff",
-                           "--no-textconv", old_sha, new_sha], capture_output=True, text=True,
-                          check=False, env=cleaned_env())
-    text = diff.stdout if diff.returncode == 0 else None
-    if cache is not None:
-        cache[key] = text
-    return text
 
 
 @cache
@@ -490,128 +395,6 @@ def _line_unchanged(root: Path, path: str, was: str, now: str,
     return affected_lines(diff, executed, parses) == []
 
 
-class Store:
-    """The passing records of each unit: what it read, with the hash each input had."""
-
-    def __init__(self, root: Path, config: dict) -> None:
-        self.root = root
-        common = (root / git(root, "rev-parse", "--git-common-dir").strip()).resolve()
-        self.dir = common / "test-impact"
-        # Windows-mounted Git directories often use noatime; trace clones on the user's state filesystem.
-        if not times_move(common):
-            state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-            key = hashlib.blake2b(os.fsencode(common), digest_size=12).hexdigest()
-            self.dir = state / "test-impact" / key
-        # A run a unit started (`run --inside`) keeps its records where that unit's run keeps its own: its
-        # checkout is a clone, or a container, that does not last. Its clones and logs stay with it.
-        outer = os.environ.get("TEST_IMPACT_STORE") if in_unit(root) else None
-        self.kept = Path(outer) if outer else self.dir
-        (self.dir / "records").mkdir(parents=True, exist_ok=True)
-        (self.kept / "records").mkdir(parents=True, exist_ok=True)
-        (self.dir / ".metadata_never_index").touch()  # Spotlight reads what it indexes, which would count as a read
-        self.gone: dict[tuple[str, str], list[str]] = {}
-        self.snapshots: dict[str, list[str]] = {}
-        self.listing_indexes: dict[str, dict[str, tuple[set[str], list[str], dict[str, list[str]]]]] = {}
-        # Line verdicts and the fetches beneath them, for this Store's lifetime (one stale_units call):
-        # a hub file with a hundred readers is fetched and diffed once, however many units judge it.
-        self.line_unchanged_cache: dict[tuple[Any, ...], bool] = {}
-        self.blob_text_cache: dict[str, str | None] = {}
-        self.blob_diff_cache: dict[tuple[str, str], str | None] = {}
-        self.inputs: dict[str, list[str]] = config.get("inputs", {})
-        # Files every unit reads just to start: a change is a rebuild, and the stamp unit is the one that reruns.
-        stamp = config.get("stamp", {})
-        self.stamp_files: set[str] = set(stamp.get("files", ()))
-        self.stamp_unit: str | None = stamp.get("unit")
-        # Units that read a stamped file as data keep it: their change must still rerun them.
-        self.stamp_kept: set[str] = set(stamp.get("except", ()))
-        # Container launchers: judged by their own file inputs and pending()'s inside-unit
-        # propagation, never by listing inputs they merely exec through (staleness smearing).
-        self.launchers: set[str] = {entry["inside"] for entry in config.get("unit", []) if entry.get("inside")}
-        # A record holds only for the way it was traced: one made before a cache was turned off under [env],
-        # or by an older trace that missed a kind of read, lacks inputs, and would keep its unit skipped.
-        self.traced = json.dumps([TRACE, config.get("env", {}), config.get("keep", [])], sort_keys=True)
-
-    def path(self, name: str, command: str) -> Path:
-        key = f"{self.traced}\0{name}\0{command}"
-        if declared := self.inputs.get(name):
-            key += "\0" + json.dumps(sorted(set(declared)))
-        return self.kept / "records" / (hashlib.blake2b(key.encode(), digest_size=10).hexdigest() + ".json")
-
-    def records(self, name: str, command: str) -> list[dict]:
-        try:
-            return json.loads(self.path(name, command).read_text())
-        except (OSError, ValueError):
-            return []
-
-    # A record is exactly these fields, so the writer takes them apart rather than a bag.
-    def add(self, name: str, command: str, inputs: dict[str, str | None], seconds: float, now: dict[str, str],  # noqa: PLR0913
-            lines: Mapping[str, Iterable[Sequence[int]]] | None = None) -> None:
-        """Record a pass: the inputs with their hashes, and the file names there were, kept once per list.
-
-        `lines` is the optional sibling map of executed line ranges per file: `inputs` keeps its exact
-        meaning and hash, so a reader that ignores it reads the record as before.
-        """
-        (self.kept / "names").mkdir(exist_ok=True)
-        names = self.kept / "names" / now[NAMES]
-        if not names.exists():
-            # Whole or not there: a list cut short would hide the files a later change removes.
-            scratch = names.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")  # units end side by side
-            scratch.write_text("\0".join(path for path in now if not path.endswith("/") and path != NAMES))
-            scratch.replace(names)
-        target = self.path(name, command)
-        # Linked worktrees share records but hold separate locks while running tests.
-        with target.with_suffix(".lock").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            record = {"inputs": inputs, "seconds": round(seconds, 2), "names": now[NAMES]}
-            if executed := normalize_lines(lines or {}):
-                record["lines"] = executed
-            kept = [record, *self.records(name, command)][:KEPT]
-            scratch = target.with_suffix(f".{os.getpid()}.tmp")
-            scratch.write_text(json.dumps(kept))
-            scratch.replace(target)
-
-    def snapshot(self, record: dict) -> list[str] | None:
-        """The file names there were when this record passed, or None when that list is gone."""
-        key = record.get("names", "")
-        if not key:
-            return None
-        if key not in self.snapshots:
-            try:
-                self.snapshots[key] = [name for name in
-                                       (self.kept / "names" / key).read_text().split("\0") if name]
-            except OSError:
-                return None  # uncached: a list written later in this run must not stay invisible
-        return self.snapshots[key]
-
-    def removed(self, record: dict, now: dict[str, str]) -> list[str]:
-        """The files there were when this record passed that are gone now."""
-        key = (record.get("names", ""), now[NAMES])
-        if key not in self.gone:
-            # The list exists to name a removed file as the reason a `dir/` input changed; a list that
-            # is gone loses that naming, and the inputs alone still decide.
-            had = self.snapshot(record) or []
-            self.gone[key] = sorted(path for path in had if path and path not in now)
-        return self.gone[key]
-
-    def line_unchanged(self, path: str, was: str, now: str,
-                       executed: Iterable[Sequence[int]] | None) -> bool:
-        """`_line_unchanged` remembered on this Store, keyed by path, both ids and the executed ranges.
-
-        Different executed ranges against the same blobs are a different question: the verdict is
-        answered afresh from the cached blob texts and diff, never served from another unit's verdict.
-        """
-        if not hasattr(self, "line_unchanged_cache"):  # a Store built without __init__, as some tests do
-            self.line_unchanged_cache = {}
-            self.blob_text_cache = {}
-            self.blob_diff_cache = {}
-        ranges = None if executed is None else [list(span) for span in executed]
-        key: tuple[Any, ...] = (path, was, now, None if ranges is None else tuple(tuple(span) for span in ranges))
-        if key not in self.line_unchanged_cache:
-            self.line_unchanged_cache[key] = _line_unchanged(
-                self.root, path, was, now, ranges,
-                blob_cache=self.blob_text_cache, diff_cache=self.blob_diff_cache)
-        return self.line_unchanged_cache[key]
-
 
 def holders(path: str) -> Iterator[str]:
     """Each directory (`dir/`, keyed as `now` keys them) whose list of names holds the file `path`."""
@@ -625,16 +408,6 @@ def _file_suffix(path: str) -> str:
     name = path.rsplit("/", 1)[-1]
     return "." + name.rsplit(".", 1)[-1] if "." in name[1:] else ""
 
-
-class _ListingData(NamedTuple):
-    """One record judged against one tree: the file sets, and each set's per-directory index."""
-
-    opened_files: set[str]
-    opened_entries: dict[str, set[str]]
-    before_files: set[str]
-    current_files: set[str]
-    before_index: dict[str, tuple[set[str], list[str], dict[str, list[str]]]]
-    current_index: dict[str, tuple[set[str], list[str], dict[str, list[str]]]]
 
 
 def _directory_index(files: set[str]) -> dict[str, tuple[set[str], list[str], dict[str, list[str]]]]:
@@ -740,7 +513,7 @@ def _subdir_sensitive(changed_entry: str, prefix: str, data: _ListingData) -> bo
     return False
 
 
-def _changed_entry_sensitive(changed_entries: set[str], covered: set[str], data: _ListingData, prefix: str,
+def _changed_entry_sensitive(changed_entries: set[str], covered: set[str], data: _ListingData, prefix: str,  # noqa: PLR0913
                              before_immediate: list[str], current_immediate: list[str]) -> bool:
     immediate_entries = ({path[len(prefix):] for path in before_immediate}
                          | {path[len(prefix):] for path in current_immediate})
@@ -886,6 +659,568 @@ def stale(records: list[dict], now: dict[str, str], store: Store, name: str | No
     if not newest or any(not changed(record, now, store, lines, name) for record in records[1:]):
         return None
     return newest
+
+
+
+def held(records: list[dict], now: dict[str, str], store: Store, name: str | None = None) -> dict | None:
+    """The record that still holds for the checkout, if one does."""
+    lines = _line_union(records)
+    return next((record for record in records if not changed(record, now, store, lines, name)), None)
+
+
+
+def reasons(all_units: dict[str, str], store: Store, now: dict[str, str]) -> Iterator[tuple[str, list[str]]]:
+    for name, command in sorted(all_units.items()):
+        why = stale(store.records(name, command), now, store, name)
+        if why is not None:
+            yield name, why
+
+
+def subscopes(config: dict) -> list[str]:
+    return sorted({entry["inside"] for entry in config.get("unit", []) if "inside" in entry})
+
+
+def pending(config: dict, picked: dict[str, str], store: Store, now: dict[str, str],  # noqa: PLR0913
+            files: list[str], inside: str | None = None) -> dict[str, list[str]]:
+    why = dict(reasons(picked, store, now))
+    if inside is None:
+        for suite in subscopes(config):
+            if suite in picked and suite not in why:
+                children = reasons(units(config, files, suite), store, now)
+                if first := next(children, None):
+                    name, inputs = first
+                    why[suite] = [f"nested unit {name}: {inputs[0] if inputs else 'no passing run recorded'}"]
+    return dict(sorted(why.items()))
+
+
+class ArchiveRefused(RuntimeError):
+    """An archive or restore refused, carrying the reason the CLI prints."""
+
+
+
+def _manifest_path(dest: Path) -> Path:
+    return dest.parent / (dest.name + ".manifest.json")
+
+
+def _bad_archive_path(relative: str) -> bool:
+    folder, _, name = relative.partition("/")
+    return (folder not in ("records", "names") or not name or "/" in name or "\\" in relative
+            or name in (".", ".."))
+
+
+def _manifest_files(manifest: dict) -> dict[str, str]:
+    """The manifest's file digests, refused unless every name is a plain records/ or names/ entry."""
+    files = manifest.get("files")
+    if not isinstance(files, dict) or not all(isinstance(name, str) and isinstance(digest, str)
+                                              for name, digest in files.items()):
+        raise ArchiveRefused("archive manifest files are missing or malformed")
+    for relative in files:
+        if _bad_archive_path(relative):
+            raise ArchiveRefused(f"archive manifest names a bad path: {relative}")
+    return files
+
+
+# Store facets: path is core (pure keying); records, add, snapshot, removed,
+# line_unchanged, archive and restore are adapter (disk and lock IO).
+class Store:
+    """The passing records of each unit: what it read, with the hash each input had."""
+
+    def __init__(self, root: Path, config: dict) -> None:
+        self.root = root
+        common = (root / git(root, "rev-parse", "--git-common-dir").strip()).resolve()
+        self.dir = common / "test-impact"
+        # Windows-mounted Git directories often use noatime; trace clones on the user's state filesystem.
+        if not times_move(common):
+            state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+            key = hashlib.blake2b(os.fsencode(common), digest_size=12).hexdigest()
+            self.dir = state / "test-impact" / key
+        # A run a unit started (`run --inside`) keeps its records where that unit's run keeps its own: its
+        # checkout is a clone, or a container, that does not last. Its clones and logs stay with it.
+        outer = os.environ.get("TEST_IMPACT_STORE") if in_unit(root) else None
+        self.kept = Path(outer) if outer else self.dir
+        (self.dir / "records").mkdir(parents=True, exist_ok=True)
+        (self.kept / "records").mkdir(parents=True, exist_ok=True)
+        (self.dir / ".metadata_never_index").touch()  # Spotlight reads what it indexes, which would count as a read
+        self.gone: dict[tuple[str, str], list[str]] = {}
+        self.snapshots: dict[str, list[str]] = {}
+        self.listing_indexes: dict[str, dict[str, tuple[set[str], list[str], dict[str, list[str]]]]] = {}
+        # Line verdicts and the fetches beneath them, for this Store's lifetime (one stale_units call):
+        # a hub file with a hundred readers is fetched and diffed once, however many units judge it.
+        self.line_unchanged_cache: dict[tuple[Any, ...], bool] = {}
+        self.blob_text_cache: dict[str, str | None] = {}
+        self.blob_diff_cache: dict[tuple[str, str], str | None] = {}
+        self.inputs: dict[str, list[str]] = config.get("inputs", {})
+        # Files every unit reads just to start: a change is a rebuild, and the stamp unit is the one that reruns.
+        stamp = config.get("stamp", {})
+        self.stamp_files: set[str] = set(stamp.get("files", ()))
+        self.stamp_unit: str | None = stamp.get("unit")
+        # Units that read a stamped file as data keep it: their change must still rerun them.
+        self.stamp_kept: set[str] = set(stamp.get("except", ()))
+        # The inside image an archive is keyed to, when the config names one; None asks docker nothing.
+        preflight_section = config.get("preflight")
+        configured_image = preflight_section.get("docker_image") if isinstance(preflight_section, dict) else None
+        self.docker_image = configured_image if isinstance(configured_image, str) and configured_image.strip() else None
+        # Container launchers: judged by their own file inputs and pending()'s inside-unit
+        # propagation, never by listing inputs they merely exec through (staleness smearing).
+        self.launchers: set[str] = {entry["inside"] for entry in config.get("unit", []) if entry.get("inside")}
+        # A record holds only for the way it was traced: one made before a cache was turned off under [env],
+        # or by an older trace that missed a kind of read, lacks inputs, and would keep its unit skipped.
+        self.traced = json.dumps([TRACE, config.get("env", {}), config.get("keep", [])], sort_keys=True)
+
+    def path(self, name: str, command: str) -> Path:
+        key = f"{self.traced}\0{name}\0{command}"
+        if declared := self.inputs.get(name):
+            key += "\0" + json.dumps(sorted(set(declared)))
+        return self.kept / "records" / (hashlib.blake2b(key.encode(), digest_size=10).hexdigest() + ".json")
+
+    def records(self, name: str, command: str) -> list[dict]:
+        try:
+            return json.loads(self.path(name, command).read_text())
+        except (OSError, ValueError):
+            return []
+
+    # A record is exactly these fields, so the writer takes them apart rather than a bag.
+    def add(self, name: str, command: str, inputs: dict[str, str | None], seconds: float, now: dict[str, str],  # noqa: PLR0913
+            lines: Mapping[str, Iterable[Sequence[int]]] | None = None) -> None:
+        """Record a pass: the inputs with their hashes, and the file names there were, kept once per list.
+
+        `lines` is the optional sibling map of executed line ranges per file: `inputs` keeps its exact
+        meaning and hash, so a reader that ignores it reads the record as before.
+        """
+        (self.kept / "names").mkdir(exist_ok=True)
+        names = self.kept / "names" / now[NAMES]
+        if not names.exists():
+            # Whole or not there: a list cut short would hide the files a later change removes.
+            scratch = names.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")  # units end side by side
+            scratch.write_text("\0".join(path for path in now if not path.endswith("/") and path != NAMES))
+            scratch.replace(names)
+        target = self.path(name, command)
+        # Linked worktrees share records but hold separate locks while running tests.
+        with target.with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            record = {"inputs": inputs, "seconds": round(seconds, 2), "names": now[NAMES]}
+            if executed := normalize_lines(lines or {}):
+                record["lines"] = executed
+            kept = [record, *self.records(name, command)][:KEPT]
+            scratch = target.with_suffix(f".{os.getpid()}.tmp")
+            scratch.write_text(json.dumps(kept))
+            scratch.replace(target)
+
+    def snapshot(self, record: dict) -> list[str] | None:
+        """The file names there were when this record passed, or None when that list is gone."""
+        key = record.get("names", "")
+        if not key:
+            return None
+        if key not in self.snapshots:
+            try:
+                self.snapshots[key] = [name for name in
+                                       (self.kept / "names" / key).read_text().split("\0") if name]
+            except OSError:
+                return None  # uncached: a list written later in this run must not stay invisible
+        return self.snapshots[key]
+
+    def _archive_stamp_inputs(self) -> str:
+        """The stamp+inputs fingerprint an archive is keyed to: a stamp change invalidates a restore."""
+        traced = json.loads(getattr(self, "traced", json.dumps([TRACE, {}, []], sort_keys=True)))
+        material = [sorted(getattr(self, "stamp_files", set())), sorted(getattr(self, "stamp_kept", set())),
+                    getattr(self, "stamp_unit", None), getattr(self, "docker_image", None),
+                    [[unit, sorted(set(paths))] for unit, paths in sorted(getattr(self, "inputs", {}).items())],
+                    traced]
+        return hashlib.blake2b(json.dumps(material, sort_keys=True).encode(), digest_size=16).hexdigest()
+
+    def _archive_image(self) -> str | None:
+        """The configured docker image's Id through the probe seam; None when unconfigured or docker is silent."""
+        image = getattr(self, "docker_image", None)
+        if not image:
+            return None
+        done = _run_probe(["docker", "image", "inspect", image], self.root)
+        if done.returncode != 0 or not (done.stdout or "").strip():
+            return None
+        try:
+            shown = json.loads(done.stdout)
+        except ValueError:
+            return None
+        if isinstance(shown, list):
+            shown = shown[0] if shown else {}
+        return shown.get("Id") if isinstance(shown, dict) and isinstance(shown.get("Id"), str) else None
+
+    def _default_archive(self, host: str, interpreter: str, image: str | None, stamp_inputs: str) -> Path:
+        state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+        # The kept store identity is in the material: two stores with equal config must never
+        # share a default archive (one re-archive would rmtree the other's only copy).
+        material = {"version": 1, "host": host, "interpreter": interpreter, "image": image,
+                    "store": str(self.kept.resolve()), "stamp_inputs": stamp_inputs,
+                    "trace": getattr(self, "traced", "")}
+        fingerprint = hashlib.blake2b(json.dumps(material, sort_keys=True).encode(), digest_size=16).hexdigest()[:16]
+        return state / "test-impact" / "archives" / fingerprint
+
+    def _held_record_locks(self, records: list[Path], create: bool) -> list[Any]:
+        """Each record's lock taken without blocking, or a refusal naming the held lock.
+
+        The naming is add()'s: a record's lock is its path with the suffix swapped for `.lock`.
+        """
+        handles: list[Any] = []
+        try:
+            for record in records:
+                lock = record.with_suffix(".lock")
+                if create or lock.exists():
+                    handle = lock.open("a+")
+                    try:
+                        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        handle.close()
+                        raise ArchiveRefused(f"record lock held: {lock}") from None
+                    handles.append(handle)
+        except BaseException:
+            for handle in handles:
+                handle.close()
+            raise
+        return handles
+
+    def archive(self, dest: Path | None = None) -> Path:
+        """Copy the kept records and name lists to `dest`, with an external manifest beside it.
+
+        Slots, logs and lock files are never archived. Refuses while any record lock is held
+        and inside a unit, where the kept store is a clone's mounted store.
+        """
+        if in_unit(self.root):
+            raise ArchiveRefused("cannot archive inside a unit")
+        host, interpreter = _host_key(), _interpreter_key()
+        image, stamp_inputs = self._archive_image(), self._archive_stamp_inputs()
+        target = Path(dest) if dest is not None else self._default_archive(host, interpreter, image, stamp_inputs)
+        if target.resolve() == self.kept.resolve():
+            raise ArchiveRefused("archive destination is the kept store itself")
+        if target.is_dir():
+            stray = sorted(p.name for p in target.iterdir() if p.name not in ("records", "names"))
+            if stray:
+                raise ArchiveRefused(f"archive destination holds entries outside records/ and names/: {stray}")
+        records_dir, names_dir = self.kept / "records", self.kept / "names"
+        records = sorted(records_dir.glob("*.json")) if records_dir.is_dir() else []
+        # Names scratch files (.tmp from a concurrent add()) are installs in flight, never archived.
+        names = sorted(path for path in names_dir.iterdir()
+                       if path.is_file() and not path.name.endswith(".tmp")) if names_dir.is_dir() else []
+        files: dict[str, str] = {}
+        try:
+            for folder, sources in (("records", records), ("names", names)):
+                managed = target / folder
+                shutil.rmtree(managed, ignore_errors=True)
+                managed.mkdir(parents=True, exist_ok=True)
+                for source in sources:
+                    # Per-record lock-copy-release: a torn cross-record snapshot is acceptable
+                    # (each record is copied atomically; verdicts fail safe on any mismatch),
+                    # while holding every lock for the whole copy would starve writers.
+                    data = self._copy_locked(source) if folder == "records" else source.read_bytes()
+                    (managed / source.name).write_bytes(data)
+                    files[f"{folder}/{source.name}"] = hashlib.sha256(data).hexdigest()
+        except BaseException:
+            shutil.rmtree(target, ignore_errors=True)
+            raise
+        manifest = {"version": 1, "host": host, "interpreter": interpreter, "image": image,
+                    "stamp_inputs": stamp_inputs, "trace": getattr(self, "traced", ""), "files": files}
+        _manifest_path(target).write_text(json.dumps(manifest, sort_keys=True))
+        return target
+
+    def _copy_locked(self, source: Path) -> bytes:
+        """One record's bytes under its own lock, taken without blocking or the archive refuses."""
+        lock = source.with_suffix(".lock")
+        handle = lock.open("a+")
+        try:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise ArchiveRefused(f"record lock held: {lock}") from None
+            return source.read_bytes()
+        finally:
+            handle.close()
+
+    def _rollback_restore(self, moved_in: list[str], moved_aside: list[str],
+                          aside: dict[str, Path], exc: BaseException) -> None:
+        """Undo a partial swap in reverse; any rollback failure is named in the refusal."""
+        failures: list[str] = []
+        for folder in reversed(moved_in):
+            try:
+                shutil.rmtree(self.kept / folder)
+            except OSError as error:
+                failures.append(f"{folder} removal: {error}")
+        for folder in reversed(moved_aside):
+            if not (self.kept / folder).exists() and aside[folder].exists():
+                try:
+                    aside[folder].rename(self.kept / folder)
+                except OSError as error:
+                    failures.append(f"{folder} restore: {error}")
+        if failures:
+            raise ArchiveRefused(
+                f"restore swap failed ({exc}); rollback incomplete: {failures}; "
+                f"aside folders kept beside the store") from exc
+
+    def _swap_restored(self, staging: Path) -> None:
+        """Swap the staged records and names into the kept store, all-or-nothing.
+
+        Each folder renames aside, then installs; a failure rolls back per folder in reverse
+        and any rollback failure is named (aside folders then stay beside the store for recovery).
+        """
+        aside = {folder: self.kept / f"{folder}.restore-old-{os.getpid()}" for folder in ("records", "names")}
+        moved_aside: list[str] = []
+        moved_in: list[str] = []
+        try:
+            for folder in ("records", "names"):
+                current = self.kept / folder
+                if current.exists():
+                    if aside[folder].exists():
+                        shutil.rmtree(aside[folder])
+                    current.rename(aside[folder])
+                    moved_aside.append(folder)
+                (staging / folder).rename(current)
+                moved_in.append(folder)
+        except BaseException as exc:
+            self._rollback_restore(moved_in, moved_aside, aside, exc)
+            raise
+        for folder in moved_aside:
+            shutil.rmtree(aside[folder], ignore_errors=True)
+
+    def restore(self, src: Path | None = None) -> None:
+        """Restore an archive into the kept store, staging it whole before the swap.
+
+        Refuses, naming the mismatch, on a missing or unparseable manifest, a host,
+        interpreter, image or stamp_inputs mismatch, a digest mismatch after extraction,
+        a destination record lock held, or running inside a unit.
+        """
+        if in_unit(self.root):
+            raise ArchiveRefused("cannot restore inside a unit")
+        host, interpreter = _host_key(), _interpreter_key()
+        image, stamp_inputs = self._archive_image(), self._archive_stamp_inputs()
+        source = Path(src) if src is not None else self._default_archive(host, interpreter, image, stamp_inputs)
+        files = self._restore_manifest(source, (("host", host), ("interpreter", interpreter),
+                                                ("image", image), ("stamp_inputs", stamp_inputs)))
+        records_dir = self.kept / "records"
+        names_dir = self.kept / "names"
+
+        def listed(folder: Path, pattern: str) -> list[str]:
+            return sorted(p.name for p in folder.glob(pattern)) if folder.is_dir() else []
+
+        existing = sorted(records_dir.glob("*.json")) if records_dir.is_dir() else []
+        existing_names = [name for name in listed(names_dir, "*") if not name.endswith(".tmp")]
+        incoming = sorted({self.kept / relative for relative in files if relative.startswith("records/")})
+        # create=True: locks for incoming records too, so a writer finishing a brand-new record
+        # mid-restore is refused by its own lock instead of being silently swapped away.
+        handles = self._held_record_locks(sorted(set(existing) | set(incoming)), create=True)
+        staging = self.kept.parent / f"{self.kept.name}.restore-tmp-{os.getpid()}"
+        try:
+            self._stage_archive(source, staging, files)
+            now_records = listed(records_dir, "*.json")
+            now_names = [name for name in listed(names_dir, "*") if not name.endswith(".tmp")]
+            if now_records != [p.name for p in existing] or now_names != existing_names:
+                raise ArchiveRefused(
+                    f"store changed during restore staging: records {now_records}, names {now_names}")
+            self._swap_restored(staging)
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
+            for handle in handles:
+                handle.close()
+
+    def _restore_manifest(self, source: Path, expected: tuple[tuple[str, Any], ...]) -> dict[str, str]:
+        """The archived files of a manifest that matches this store on every keyed field, or a refusal."""
+        manifest_file = _manifest_path(source)
+        try:
+            manifest = json.loads(manifest_file.read_text())
+        except OSError:
+            raise ArchiveRefused(f"missing archive manifest: {manifest_file}") from None
+        except ValueError:
+            raise ArchiveRefused(f"unparseable archive manifest: {manifest_file}") from None
+        if not isinstance(manifest, dict):
+            raise ArchiveRefused(f"unparseable archive manifest: {manifest_file}")
+        if manifest.get("version") != 1:
+            raise ArchiveRefused(f"unsupported archive version: {manifest.get('version')!r}")
+        for field, current in expected:
+            if manifest.get(field) != current:
+                raise ArchiveRefused(f"{field} mismatch: archive has {manifest.get(field)!r}, "
+                                     f"this store has {current!r}")
+        return _manifest_files(manifest)
+
+    def _stage_archive(self, source: Path, staging: Path, files: Mapping[str, str]) -> None:
+        """Copy the archive into staging, verifying every manifest digest there before the swap."""
+        shutil.rmtree(staging, ignore_errors=True)
+        (staging / "records").mkdir(parents=True)
+        (staging / "names").mkdir(parents=True)
+        for relative, digest in sorted(files.items()):
+            try:
+                data = (source / relative).read_bytes()
+            except OSError:
+                raise ArchiveRefused(f"archived file missing: {relative}") from None
+            staged = staging / relative
+            staged.write_bytes(data)
+            if hashlib.sha256(staged.read_bytes()).hexdigest() != digest:
+                raise ArchiveRefused(f"digest mismatch for {relative}")
+
+    def removed(self, record: dict, now: dict[str, str]) -> list[str]:
+        """The files there were when this record passed that are gone now."""
+        key = (record.get("names", ""), now[NAMES])
+        if key not in self.gone:
+            # The list exists to name a removed file as the reason a `dir/` input changed; a list that
+            # is gone loses that naming, and the inputs alone still decide.
+            had = self.snapshot(record) or []
+            self.gone[key] = sorted(path for path in had if path and path not in now)
+        return self.gone[key]
+
+    def line_unchanged(self, path: str, was: str, now: str,
+                       executed: Iterable[Sequence[int]] | None) -> bool:
+        """`_line_unchanged` remembered on this Store, keyed by path, both ids and the executed ranges.
+
+        Different executed ranges against the same blobs are a different question: the verdict is
+        answered afresh from the cached blob texts and diff, never served from another unit's verdict.
+        """
+        if not hasattr(self, "line_unchanged_cache"):  # a Store built without __init__, as some tests do
+            self.line_unchanged_cache = {}
+            self.blob_text_cache = {}
+            self.blob_diff_cache = {}
+        ranges = None if executed is None else [list(span) for span in executed]
+        key: tuple[Any, ...] = (path, was, now, None if ranges is None else tuple(tuple(span) for span in ranges))
+        if key not in self.line_unchanged_cache:
+            self.line_unchanged_cache[key] = _line_unchanged(
+                self.root, path, was, now, ranges,
+                blob_cache=self.blob_text_cache, diff_cache=self.blob_diff_cache)
+        return self.line_unchanged_cache[key]
+
+
+def cleaned_env(base: Mapping[str, str] | None = None,
+                overrides: Mapping[str, str] | None = None) -> dict[str, str]:
+    """`base` (else os.environ) plus `overrides`, with every git-steering variable taken out."""
+    env = {name: value for name, value in (os.environ if base is None else base).items()
+           if name not in GIT_STEERING_VARS}
+    env.update({name: value for name, value in (overrides or {}).items()
+                if name not in GIT_STEERING_VARS})
+    return env
+
+
+def git(root: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True,
+                          env=cleaned_env()).stdout
+
+
+def regular(root: Path, name: str) -> bool:
+    """Whether `name` in `root` is a file or a symlink and not a directory. An untracked nested checkout
+    is listed by git as one directory entry, and it holds nothing of this checkout."""
+    path = root / name
+    return os.path.lexists(path) and (path.is_symlink() or not path.is_dir())
+
+
+def listed(root: Path) -> list[str]:
+    """Every file of the checkout that git tracks or would track, as it is on disk."""
+    names = git(root, "ls-files", "-co", "--exclude-standard", "-z").split("\0")
+    return sorted({name for name in names if name and regular(root, name)})
+
+
+def file_id(root: Path, name: str, indexed_mode: str | None) -> str:
+    """A file's mode and the id git gives its content, so a chmod reruns its readers as a rewrite does."""
+    path = root / name
+    if path.is_symlink():
+        data = os.fsencode(os.readlink(path))
+        return "120000:" + hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
+    mode = indexed_mode or ("100755" if path.stat().st_mode & 0o100 else "100644")
+    return f"{mode}:{git(root, 'hash-object', f'--path={name}', '--', name).strip()}"
+
+
+def blobs(root: Path, tree: str | None = None) -> dict[str, str]:
+    """Each file's mode and content id: of commit `tree`, or of the checkout as it is on disk."""
+    if tree:
+        rows = (row.split("\t", 1) for row in git(root, "ls-tree", "-r", "-z", tree).split("\0") if row)
+        return {name: f"{meta.split()[0]}:{meta.split()[2]}" for meta, name in rows
+                if meta.split()[1] == "blob"}  # a gitlink's mode and sha say nothing of a file's content
+    rows = (row.split("\t", 1) for row in git(root, "ls-files", "-s", "-z").split("\0") if row)
+    found = {name: f"{meta.split()[0]}:{meta.split()[1]}" for meta, name in rows if meta.split()[0] != "160000"}
+    edited = git(root, "diff-files", "--name-only", "-z").split("\0") + git(root, "ls-files", "-o", "--exclude-standard", "-z").split("\0")
+    edits = sorted(set(filter(None, edited)))
+    tracks_mode = not edits or git(root, "config", "--type=bool", "--default=true", "--get", "core.filemode").strip() == "true"
+    for name in edits:
+        if not os.path.lexists(root / name):
+            found[name] = ""
+        elif regular(root, name):
+            indexed_mode = None if tracks_mode else (found.get(name, "100644").split(":", 1)[0])
+            found[name] = file_id(root, name, indexed_mode)
+        else:
+            found.pop(name, None)  # a nested checkout is no file of this tree
+    return {name: found[name] for name in sorted(found) if found[name]}
+
+
+def state(found: dict[str, str]) -> dict[str, str]:
+    """The blob ids, and per directory (`dir/`) a hash of the names in it, so a file added or removed changes
+    the list of names of the directory that held it."""
+    files = sorted(found)
+    found = dict(found)
+    children: dict[str, set[str]] = {}
+    for name in files:
+        parts = name.split("/")
+        for depth in range(len(parts)):
+            children.setdefault("/".join(parts[:depth]) + "/", set()).add(parts[depth])
+    for folder, names in children.items():
+        found[folder.lstrip("/") or "./"] = hashlib.blake2b("\0".join(sorted(names)).encode(), digest_size=16).hexdigest()
+    found[NAMES] = hashlib.blake2b("\0".join(files).encode(), digest_size=16).hexdigest()
+    return found
+
+
+def match(path: str, glob: str) -> bool:
+    """Standard glob semantics: `*` and `?` match within a `/`-separated segment, `**` crosses it.
+    fnmatch lets `*` cross, which surprised a second repo: `tests/test_*.py` matched
+    `tests/test_utils/__init__.py`. A `**` that shares its segment is a `*`."""
+    @cache
+    def take(rest: tuple[str, ...], left: tuple[str, ...]) -> bool:
+        if not left:
+            return not rest
+        if left[0] == "**":
+            return take(rest, left[1:]) or (bool(rest) and take(rest[1:], left))
+        return bool(rest) and fnmatch.fnmatchcase(rest[0], left[0]) and take(rest[1:], left[1:])
+
+    return take(tuple(path.split("/")), tuple(glob.split("/")))
+
+
+def units(config: dict, files: list[str], inside: str | None = None) -> dict[str, str]:
+    """Each unit's name and command; a `files` entry makes one unit per matching file, named after it.
+    Only the units that run inside the unit named `inside`, or with none, only the ones that run here."""
+    found: dict[str, str] = {}
+    for entry in config.get("unit", []):
+        if entry.get("inside") != inside:
+            continue
+        if "files" in entry:
+            for name in files:
+                if (any(match(name, glob) for glob in entry["files"])
+                        and not any(match(name, glob) for glob in entry.get("exclude", ()))):
+                    found[name] = entry["run"].replace("{file}", shlex.quote(name))
+        else:
+            found[entry["name"]] = entry["run"]
+    return found
+
+
+
+def _blob_text(root: Path, sha: str) -> str | None:
+    """The text of a recorded blob id, or None when git no longer holds it (gc) or cannot read it."""
+    shown = subprocess.run(["git", "-C", str(root), "cat-file", "blob", sha], capture_output=True,
+                           check=False, env=cleaned_env())
+    return shown.stdout.decode("utf-8", "replace") if shown.returncode == 0 else None
+
+
+def _blob_text_cached(root: Path, sha: str, cache: dict[str, str | None] | None) -> str | None:
+    """`_blob_text` remembered by blob id: one hub blob is fetched once per Store, not once per reader."""
+    if cache is None:
+        return _blob_text(root, sha)
+    if sha not in cache:
+        cache[sha] = _blob_text(root, sha)
+    return cache[sha]
+
+
+def _blob_diff(root: Path, old_sha: str, new_sha: str,
+               cache: dict[tuple[str, str], str | None] | None) -> str | None:
+    """The zero-context diff of two blobs, or None when git cannot diff them; remembered by blob pair."""
+    key = (old_sha, new_sha)
+    if cache is not None and key in cache:
+        return cache[key]
+    diff = subprocess.run(["git", "-C", str(root), "diff", "--unified=0", "--no-color", "--no-ext-diff",
+                           "--no-textconv", old_sha, new_sha], capture_output=True, text=True,
+                          check=False, env=cleaned_env())
+    text = diff.stdout if diff.returncode == 0 else None
+    if cache is not None:
+        cache[key] = text
+    return text
+
 
 
 def times_move(folder: Path) -> bool:
@@ -1558,11 +1893,6 @@ def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log:
     return code, sorted(read | {name if name == "./" else name.removeprefix("./") for name in said}), seconds, wrote, lines, coverage_seconds
 
 
-def held(records: list[dict], now: dict[str, str], store: Store, name: str | None = None) -> dict | None:
-    """The record that still holds for the checkout, if one does."""
-    lines = _line_union(records)
-    return next((record for record in records if not changed(record, now, store, lines, name)), None)
-
 
 def unit_inputs(store: Store, name: str, read: Iterable[str]) -> set[str]:
     """What a passing unit records: what it read and declared, less the files it only started on.
@@ -1575,14 +1905,6 @@ def unit_inputs(store: Store, name: str, read: Iterable[str]) -> set[str]:
         inputs -= store.stamp_files
     return inputs
 
-
-# Not a dataclass: tests/bootstrap/conftest.py loads this file by spec without putting it in sys.modules,
-# and dataclass looks itself up there. A NamedTuple has what a job needs (equality, fields) without that.
-class Job(NamedTuple):
-    """One process: a single unit, or the units of one directory sharing its command."""
-
-    names: tuple[str, ...]
-    command: str
 
 
 def batch_templates(config: dict, files: list[str], inside: str | None = None) -> dict[str, tuple[str, str]]:
@@ -1665,6 +1987,16 @@ def record(store: Store, wanted: dict[str, str], job: Job, read: Iterable[str], 
         print(f"pass {member} {seconds:.1f}s{suffix}", flush=True)
 
 
+def worker_count(config: dict, planned: int) -> int:
+    """Workers for a run: `jobs`, the planned count and half the CPUs, capped by `max_processes` when set."""
+    cpus = max(os.cpu_count() or 1, 1)
+    workers = max(1, min(int(config.get("jobs", 4)), max(planned, 1), cpus // 2))
+    cap = config.get("max_processes")
+    if isinstance(cap, int) and not isinstance(cap, bool) and cap > 0:
+        workers = max(1, min(workers, cap))
+    return workers
+
+
 def sharing(job: Job) -> str:
     """How many more units a failed batch's log covers."""
     return f" (and {len(job.names) - 1} more in one process)" if len(job.names) > 1 else ""
@@ -1740,8 +2072,7 @@ def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dic
 
     # Each clone runs its own unit's subprocesses: half the host's CPUs keeps a 4-core Pi 400 at
     # two, where four made a pwsh start and a popup's 5 s poll miss under the load (issue #961).
-    cpus = max(os.cpu_count() or 1, 1)
-    jobs = max(1, min(int(config.get("jobs", 4)), max(len(planned), 1), cpus // 2))
+    jobs = worker_count(config, len(planned))
     with ThreadPoolExecutor(max_workers=max(jobs, 1)) as pool:
         for outcome in [pool.submit(worker) for _ in range(jobs)]:
             outcome.result()
@@ -1811,6 +2142,16 @@ def board_source(root: Path, tree: str | None = None) -> str:
     return configured
 
 
+def _host_key() -> str:
+    return f"{platform.node()}|{platform.system()}|{platform.machine()}"
+
+
+def _interpreter_key() -> str:
+    # platform.implementation() is platform.python_implementation() on current Pythons.
+    return f"{platform.python_version()}|{platform.python_implementation()}"
+
+
+
 DOCKER_REMEDY = "start Docker Desktop or colima start"  # the remedy tests/container/run.sh names for a dead engine
 
 
@@ -1843,8 +2184,10 @@ def preflight(root: Path, config: dict, wanted: Mapping[str, str],
     """Read-only precondition problems for a run about to execute `wanted`, each naming its remedy.
 
     `wanted` is a name->command mapping: names drive the docker leg, commands the uv leg, and no
-    other form can drive both. Docker is probed only when a wanted unit is a container launcher
-    (the `Store.launchers` derivation: a config entry carrying `inside`), and the configured image
+    other form can drive both. Docker is probed only when a wanted unit is a container launcher: a
+    launcher (the `Store.launchers` derivation: a config entry carrying `inside`) in a config that
+    declares `[preflight] docker_image`. A nested-suite launcher with no container image is not one,
+    and probing Docker for it refuses runs that need no engine. The configured image
     only once the daemon answers. The uv cache is probed only when uv, pyproject.toml and uv.lock
     are all there and a wanted command runs uv, by a `--dry-run --offline` sync whose `Would
     download` line (or a non-zero exit) says the locked environment is not cached. Nothing here
@@ -1859,20 +2202,18 @@ def preflight(root: Path, config: dict, wanted: Mapping[str, str],
     present = set(tree_files) if tree_files is not None else None
     problems: list[str] = []
     launchers = {entry["inside"] for entry in config.get("unit", []) if entry.get("inside")}
-    if names & launchers:
+    section = config.get("preflight")
+    if not isinstance(section, dict):
+        section = {}
+    image = section.get("docker_image")
+    if names & launchers and isinstance(image, str) and image.strip():
         if problem := _docker_daemon_problem(root):
             problems.append(problem)
-        else:
-            section = config.get("preflight")
-            if not isinstance(section, dict):
-                section = {}
-            image = section.get("docker_image")
-            if isinstance(image, str) and image.strip():
-                if _run_probe(["docker", "image", "inspect", image], root).returncode != 0:
-                    warm = section.get("docker_image_warm")
-                    remedy = (warm if isinstance(warm, str) and warm.strip()
-                              else f"build the {image} image once before running")
-                    problems.append(f"docker image {image} is absent; warm it with: {remedy}")
+        elif _run_probe(["docker", "image", "inspect", image], root).returncode != 0:
+            warm = section.get("docker_image_warm")
+            remedy = (warm if isinstance(warm, str) and warm.strip()
+                      else f"build the {image} image once before running")
+            problems.append(f"docker image {image} is absent; warm it with: {remedy}")
     lockfiles = present if present is not None else {
         name for name in ("pyproject.toml", "uv.lock") if (root / name).is_file()}
     if (shutil.which("uv") and {"pyproject.toml", "uv.lock"} <= lockfiles
@@ -1894,17 +2235,50 @@ def preflight_for_tree(root: Path, tree: str) -> list[str]:
     return preflight(root, config, units(config, sorted(found)), tree_files=set(found))
 
 
-def stale_units(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
-    """Each stale unit of the checkout, or of commit `tree`, with its changed inputs; None without a config,
-    or with one whose units name no file there is: no unit is stale then, and nothing was tested either."""
+
+def launchers_at(root: Path, tree: str | None = None) -> set[str]:
+    """The subscope launcher names of the checkout's, or of commit `tree`'s, selected config:
+    the units an `inside` entry names, exactly as `Store.launchers` derives them."""
     text = settings(root, tree)
     if text is None:
-        return None
+        return set()
+    config = tomllib.loads(text)
+    return {entry["inside"] for entry in config.get("unit", []) if entry.get("inside")}
+
+
+def launcher_own_reasons(root: Path, tree: str | None = None) -> dict[str, list[str]]:
+    """Per launcher of the checkout or commit `tree`, why its own record is stale without any
+    input an inside unit also read, so the push gate can tell a launcher's own change from
+    staleness `pending` propagated from inside. Sharing is judged over each inside unit's
+    newest record only (`reader_counts`' basis); an inside unit with no record shares nothing,
+    and a launcher with no record blocks as unproven. Never parses stale reason strings."""
+    text = settings(root, tree)
+    if text is None:
+        return {}
     found = blobs(root, tree)
     config = tomllib.loads(text)
     files = sorted(found)
-    all_units = units(config, files)
-    return pending(config, all_units, Store(root, config), state(found), files) if all_units else None
+    store, now = Store(root, config), state(found)
+    top = units(config, files)
+    by_launcher: dict[str, list[str]] = {}
+    for launcher in sorted(launchers_at(root, tree)):
+        command = top.get(launcher)
+        records = store.records(launcher, command) if command is not None else []
+        if not records:
+            by_launcher[launcher] = ["no passing run recorded"]
+            continue
+        why = stale(records, now, store, launcher)
+        if why is None:
+            by_launcher[launcher] = []
+            continue
+        shared: set[str] = set()
+        for name, inside_command in units(config, files, launcher).items():
+            inside_records = store.records(name, inside_command)
+            if inside_records:
+                shared.update(inside_records[0].get("inputs", {}))
+        alone = sorted({path.removesuffix(" (removed)") for path in why} - shared)
+        by_launcher[launcher] = alone
+    return by_launcher
 
 
 def _newest_reads(root: Path, tree: str | None = None) -> tuple[dict[str, str], dict[str, dict[str, str]]] | None:
@@ -1979,9 +2353,64 @@ def dir_reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str
     return {path: sorted(units_) for path, units_ in counts.items()}
 
 
+
+
+def stale_units(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
+    """Each stale unit of the checkout, or of commit `tree`, with its changed inputs; None without a config,
+    or with one whose units name no file there is: no unit is stale then, and nothing was tested either."""
+    text = settings(root, tree)
+    if text is None:
+        return None
+    found = blobs(root, tree)
+    config = tomllib.loads(text)
+    files = sorted(found)
+    all_units = units(config, files)
+    return pending(config, all_units, Store(root, config), state(found), files) if all_units else None
+
+
+def work_report(root: Path, tree: str | None = None) -> dict | None:
+    """The judged tree's stale, covered, cold and smeared counts, or None exactly as `stale_units`.
+
+    `smeared` covers stamp reasons only: listing-input precision is enforced inside
+    `changed()` and has no separate count here. A cold unit (no record) is stale
+    but never covered, so a smeared 0 over cold units claims nothing.
+    """
+    text = settings(root, tree)
+    if text is None:
+        return None
+    found = blobs(root, tree)
+    config = tomllib.loads(text)
+    files = sorted(found)
+    all_units = units(config, files)
+    if not all_units:
+        return None
+    store = Store(root, config)
+    return _work_counts(config, all_units, store, state(found), files)
+
+
+def _work_counts(config: dict, all_units: dict[str, str], store: Store, now: dict[str, str],
+                 files: list[str]) -> dict:
+    """`work_report`'s counts over units already judged for this tree; the `work` verb prints these."""
+    why = pending(config, all_units, store, now, files)
+    by_input: dict[str, int] = {}
+    for paths in why.values():
+        key = paths[0] if paths else "no passing run recorded"
+        by_input[key] = by_input.get(key, 0) + 1
+    covered = sum(1 for name, command in all_units.items() if store.records(name, command))
+    # A nested suite's reason is a sentence, not a path, so it never reads as a stamp file.
+    smeared = sum(1 for name, paths in why.items()
+                  if name != store.stamp_unit and name not in store.stamp_kept and paths
+                  and all(path.removesuffix(" (removed)") in store.stamp_files for path in paths))
+    return {"units": len(all_units), "covered": covered, "cold": len(all_units) - covered,
+            "stale": len(why), "smeared": smeared,
+            "by_input": {key: by_input[key] for key in sorted(by_input)}}
+
+
+
 # The runner that keeps a long job out of the terminal, and the line it writes for one. A catch-up is a job
 # of its own, so two pushes never run the same units twice.
 LONGRUN = Path(__file__).resolve().with_name("longrun.sh")
+
 STARTED = re.compile(r"^longrun: impact in (.+?): .*impact\.py\b.* run\b")
 
 
@@ -2064,29 +2493,6 @@ def catch_up(root: Path) -> int:
           f"test-impact: {len(stale)} unit(s) stale; longrun could not start the catch-up")
     return 0
 
-
-def reasons(all_units: dict[str, str], store: Store, now: dict[str, str]) -> Iterator[tuple[str, list[str]]]:
-    for name, command in sorted(all_units.items()):
-        why = stale(store.records(name, command), now, store, name)
-        if why is not None:
-            yield name, why
-
-
-def subscopes(config: dict) -> list[str]:
-    return sorted({entry["inside"] for entry in config.get("unit", []) if "inside" in entry})
-
-
-def pending(config: dict, picked: dict[str, str], store: Store, now: dict[str, str],
-            files: list[str], inside: str | None = None) -> dict[str, list[str]]:
-    why = dict(reasons(picked, store, now))
-    if inside is None:
-        for suite in subscopes(config):
-            if suite in picked and suite not in why:
-                children = reasons(units(config, files, suite), store, now)
-                if first := next(children, None):
-                    name, inputs = first
-                    why[suite] = [f"nested unit {name}: {inputs[0] if inputs else 'no passing run recorded'}"]
-    return dict(sorted(why.items()))
 
 
 def _reason_groups(why: dict[str, list[str]]) -> list[tuple[str, list[str]]]:
@@ -2209,7 +2615,7 @@ def revision_radius(root: Path, base: str, config: dict, store: Store, now: dict
 def arguments(argv: list[str]) -> tuple[argparse.ArgumentParser, argparse.Namespace]:
     parser = argparse.ArgumentParser(prog="test-impact", description=(__doc__ or "").split("\n", 1)[0])
     parser.add_argument("action", choices=("run", "stale", "why", "inputs", "radius", "readers", "prove", "copy",
-                                           "reads", "catch-up"))
+                                           "reads", "catch-up", "archive", "restore", "work"))
     parser.add_argument("names", nargs="*", metavar="UNIT")
     parser.add_argument("--all", action="store_true", help="run: every unit, stale or not")
     parser.add_argument("--full", action="store_true", help="stale: the per-unit list, not the grouping by input")
@@ -2218,7 +2624,7 @@ def arguments(argv: list[str]) -> tuple[argparse.ArgumentParser, argparse.Namesp
     parser.add_argument("--inside", metavar="UNIT", help="the units that run inside this one, for its command to run")
     # An option may sit between the action and its units (`run --all one.check`).
     args = parser.parse_intermixed_args(argv)
-    if args.tree and args.action not in {"stale", "why", "inputs", "radius", "readers"}:
+    if args.tree and args.action not in {"stale", "why", "inputs", "radius", "readers", "work"}:
         parser.error("--tree is only supported by read-only commands")
     if args.base and (args.action != "radius" or args.names):
         parser.error("--base requires radius without unit names")
@@ -2236,11 +2642,36 @@ def resolve_revisions(root: Path, parser: argparse.ArgumentParser, args: argpars
                 parser.error(f"--{option}: cannot resolve {revision!r} to a Git tree")
 
 
+def archive_restore(args: argparse.Namespace, store: Store) -> int:
+    """`archive`/`restore` with one optional directory; a refusal prints its reason and exits 2."""
+    if len(args.names) > 1:
+        print(f"test-impact: {args.action}: takes at most one directory", file=sys.stderr)
+        return 2
+    place = Path(args.names[0]) if args.names else None
+    try:
+        store.archive(place) if args.action == "archive" else store.restore(place)
+    except ArchiveRefused as error:
+        print(f"test-impact: {args.action}: {error}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def report(args: argparse.Namespace, root: Path, config: dict, store: Store, now: dict[str, str],
            files: list[str], all_units: dict[str, str]) -> int | None:
     """The actions that print a report and finish before a unit runs; None means a unit is picked."""
+    if args.action in ("archive", "restore"):
+        return archive_restore(args, store)
     if args.action == "readers":
         print("".join(f"{name}\n" for name in readers(config, store, files, args.names)), end="")
+        return 0
+    if args.action == "work":
+        if args.names:
+            print(f"test-impact: work takes no unit names: {', '.join(args.names)}", file=sys.stderr)
+            return 2
+        if not all_units:
+            print(f"test-impact: no {config_label(root, args.tree)} in this git checkout", file=sys.stderr)
+            return 2
+        print(json.dumps(_work_counts(config, all_units, store, now, files), sort_keys=True))
         return 0
     unknown = sorted(set(args.names) - set(all_units))
     if unknown:

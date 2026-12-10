@@ -48,6 +48,14 @@ def test_an_inside_run_never_probes(repo, monkeypatch, capsys):
     assert impact.main(["run", "--inside", "suite"]) == 0
     assert any(line.startswith("pass ") for line in capsys.readouterr().out.splitlines()) and calls == []
 
+def test_a_nested_suite_without_a_container_image_never_probes_docker(repo, monkeypatch, capsys):
+    # A launcher by derivation (it carries `inside` units) but no [preflight] docker_image: not a
+    # container launcher, so a down Docker must not refuse its run. Regression: the derivation alone
+    # probed, and every nested-suite test exited 2 wherever the fake HOME hid the Docker context.
+    (repo / "test-impact.toml").write_text(NESTED)
+    calls = probe_double(monkeypatch, {"docker info": (1, "")})
+    assert ran(capsys)[:2] == (0, ["pass suite"]) and calls == []
+
 def test_preflight_does_not_probe_for_unwanted_units(repo, monkeypatch, capsys):
     # red-first: exempt base probed nothing either; this pins unwanted units never reaching the seam, where an over-eager probe would exit 2 on the rigged failures
     calls = probe_double(monkeypatch, {"docker info": (1, ""), "uv sync": (1, "Would download x\n")})
