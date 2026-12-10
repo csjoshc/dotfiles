@@ -92,6 +92,11 @@ const initialParentOf = (stateValue) => stateValue.dialog?.seed?.parent ?? "";
 const repoNameOf = (stateValue, repoKey) =>
   stateValue.repos.find((entry) => entry.key === repoKey)?.name ?? repoKey;
 
+// Where the focus goes on close: back to whoever opened the dialog (a lane's add press keeps the
+// owner's place), or to the header's New task button when that element is gone.
+const backToOpener = (opener) =>
+  opener?.isConnected ? opener : document.getElementById("header-new-task");
+
 const titleDescribedBy = (hasNote, isAtCap) =>
   [hasNote && "new-task-title-note", isAtCap && "new-task-title-cap"].filter(Boolean).join(" ") ||
   undefined;
@@ -187,6 +192,9 @@ function LandedMessage({ landed, onClear, onDone, doneRef }) {
 export function NewTaskDialog({ state, dispatch }) {
   const titleRef = useRef(null);
   const doneRef = useRef(null);
+  // Whoever opened the dialog takes the focus back on close (a lane's add press keeps the owner's
+  // place); the header's New task button stands in when it is gone or nothing held focus.
+  const opener = useRef(document.activeElement);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -250,9 +258,6 @@ export function NewTaskDialog({ state, dispatch }) {
   const close = () => {
     update({ landed: null });
     dispatch(closeDialog());
-    // The store's change unmounts the dialog outright, so the library's own return of the focus
-    // never runs; the focus goes back to the button the dialog opened from here.
-    requestAnimationFrame(() => document.getElementById("header-new-task")?.focus());
   };
 
   const submit = async () => {
@@ -363,7 +368,7 @@ export function NewTaskDialog({ state, dispatch }) {
             id="new-task-dialog"
             className="new-task-popup"
             initialFocus={titleRef}
-            finalFocus={() => document.getElementById("header-new-task")}
+            finalFocus={() => backToOpener(opener.current)}
           >
           <Dialog.Title className="new-task-heading">New task</Dialog.Title>
           {landed ? (

@@ -131,6 +131,19 @@ describe("NewTaskDialog", () => {
     expect(screen.queryByLabelText("Title")).toBeNull();
   });
 
+  it("takes focus itself when it lands, where Create stood", async () => {
+    const state = dialogState(board);
+    render(<NewTaskDialog state={state} dispatch={vi.fn()} />);
+    await flush();
+
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Plain task" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await flush();
+
+    // Create unmounted for the landed line: Done holds the focus, not the page body.
+    expect(document.activeElement).toBe(document.getElementById("new-task-done"));
+  });
+
   it("creates nothing from an Enter an input method is composing, and the one after it creates once", async () => {
     const state = [snapshot(board), openDialog("new-task")].reduce(reducer, initialState());
     render(<NewTaskDialog state={state} dispatch={vi.fn()} />);

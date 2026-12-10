@@ -13,7 +13,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from avlib import act
+from avlib import act, passkey
 from avlib import tracker as tracker
 from avlib.board import joined
 from avlib.routes import board_stream, shell
@@ -26,7 +26,8 @@ from board_ui_support import (
 from board_ui_support import store_state as _state
 from board_ui_support import tasks as _tasks
 from board_waits import settled
-from browser_support import wait_for
+from browser_support import make_fixtures, wait_for
+from fake_acp import FakeAgent
 
 
 @pytest.fixture(autouse=True)
@@ -436,4 +437,33 @@ def test_the_helper_waits_for_the_board(board_at, monkeypatch):
     page, _seed = board_at()
     _open_dialog(page)
     assert _in_page(page, "new-task-dialog")
+
+
+def test_create_and_start_runs_the_new_tasks_agent(board_at, seeded):
+    """Start it when created: one Create posts the task, then the card's own Start press runs on
+    it, and the landed line says so. The fake stands in for the new bead's agent, so the start
+    completes in the page's own posts, not through a mock of them."""
+    seed = seeded(repos=1, tasks=0)
+    repo = seed.repos[0]
+    # The owner's passkey, without which the server refuses every start.
+    ticket = passkey.challenge("register")["publicKey"]["challenge"]
+    assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
+    # The fake tracker's next top-level bead id, known before the create posts.
+    bead = f"{repo.tracker.bd.prefix}-1"
+    fake = seed.agents[bead] = FakeAgent(session=f"sess-{bead}")
+
+    page, _seed = board_at()
+    _open_dialog(page)
+    _plan_landed(page)
+    page("fill", "#new-task-title", "Started on landing")
+    page("check", "#new-task-start")
+    page("click", "#new-task-create")
+    wait_for(lambda: _in_page(page, "new-task-landed"), "the landed line")
+    said = _js(page, "document.getElementById('new-task-landed').textContent")
+    assert "Started with" in said, said
+    view = wait_for(lambda: next((v for v in _tasks() if v["title"] == "Started on landing"), None), "the task")
+    assert view is not None
+    assert fake.prompts(), "the fake agent was started for the new bead"
+    page("click", "#new-task-done")
+    wait_for(lambda: not _in_page(page, "new-task-dialog"), "the dialog to close")
 
