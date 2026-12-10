@@ -26,6 +26,10 @@ ROOT = Path(__file__).resolve().parents[2]
 PACKET = ROOT / "lib/tools/coupling.py"  # link-ok: base package owns the repository tooling
 BUNDLER = ROOT / "lib/tools/coupling_bundle.py"  # link-ok: base package owns the repository tooling
 SRC = ROOT / "lib/tools/coupling_src"  # link-ok: base package owns the repository tooling
+EDIT_PACKET = ROOT / "lib/tools/edit_check.py"  # link-ok: base package owns the repository tooling
+EDIT_SRC = ROOT / "lib/tools/edit_check_src"  # link-ok: base package owns the repository tooling
+EDIT_BUNDLE_ENTRY = ("entry: python -B lib/tools/coupling_bundle.py --src lib/tools/edit_check_src "
+                     "--packet lib/tools/edit_check.py --check")
 
 
 @pytest.mark.pure
@@ -238,6 +242,56 @@ def test_explicit_src_packet_and_chapters_bundle_in_a_temp_tree(tmp_path):
     tampered = run("--src", str(src), "--packet", str(packet), "--chapters", "header,main", "--check")
     assert tampered.returncode != 0 and "stale" in tampered.stderr and "other.py" in tampered.stderr
     assert run("--bogus").returncode == 2
+
+
+@pytest.mark.slow
+def test_edit_check_preset_check_refuses_stale_packet(tmp_path):
+    tools = tmp_path / "lib" / "tools"
+    (tools / "edit_check_src").mkdir(parents=True)
+    shutil.copy(BUNDLER, tools / "coupling_bundle.py")
+    shutil.copy(EDIT_PACKET, tools / "edit_check.py")
+    for name in bundler().EDIT_CHECK_CHAPTER_NAMES:
+        shutil.copy(EDIT_SRC / name, tools / "edit_check_src" / name)
+    copied_bundler = tools / "coupling_bundle.py"
+
+    def check() -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, "-B", str(copied_bundler), "--src", str(tools / "edit_check_src"),
+                               "--packet", str(tools / "edit_check.py"), "--check"], cwd=tmp_path,
+                              capture_output=True, text=True, timeout=60, check=False)
+
+    fresh = check()
+    assert fresh.returncode == 0, fresh.stderr
+    with (tools / "edit_check.py").open("a") as handle:
+        handle.write("# tampered\n")
+    tampered = check()
+    assert tampered.returncode != 0 and "stale" in tampered.stderr and "edit_check.py" in tampered.stderr
+
+    # Freshness first, following the coupling and impact bundle entries, before coupling judges.
+    config = (ROOT / ".pre-commit-config.yaml").read_text()
+    bundle_at = config.index("entry: python -B lib/tools/coupling_bundle.py --check")
+    impact_at = config.index("entry: python -B lib/tools/coupling_bundle.py --src lib/tools/impact_src "
+                             "--packet lib/tools/impact.py --check")
+    edit_at = config.index(EDIT_BUNDLE_ENTRY)
+    coupling_at = config.index("entry: python -B lib/tools/coupling.py --staged\n")
+    assert bundle_at < impact_at < edit_at < coupling_at
+
+
+@pytest.mark.pure
+def test_edit_check_bundle_hook_targets_exist():
+    # Staged targets exist: the hooked bundle check names a chapter dir and packet that are in the tree.
+    config = (ROOT / ".pre-commit-config.yaml").read_text()
+    assert EDIT_BUNDLE_ENTRY in config
+    assert EDIT_SRC.is_dir() and EDIT_PACKET.is_file()
+    assert all((EDIT_SRC / name).is_file() for name in bundler().EDIT_CHECK_CHAPTER_NAMES)
+
+
+@pytest.mark.pure
+def test_bundled_packets_name_no_repo_paths_outside_config():
+    # red-first: exempt preservation check - config-only repo paths held before bundling (AC-2 packets)
+    for packet in (EDIT_PACKET, BUNDLER):
+        text = packet.read_text()
+        assert "/Users/" not in text and "~/dotfiles" not in text, packet
+        assert '"av/' not in text and "'av/" not in text, packet
 
 
 @pytest.mark.slow

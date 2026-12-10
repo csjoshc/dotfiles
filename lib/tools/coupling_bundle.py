@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bundle the coupling chapter fragments into the single-file packet at ``coupling.py``.
+"""Bundle chapter fragments into their single-file packets (``coupling.py`` by default).
 
 Chapters are concatenation fragments in one namespace, never imported standalone: the header chapter
 owns the shebang, docstring, ``__future__``, imports and shared types/constants, and the bundler
@@ -43,8 +43,19 @@ IMPACT_CHAPTER_NAMES = (
     "preflight.pyfrag",
     "entry.pyfrag",
 )
+EDIT_CHECK_CHAPTER_NAMES = (
+    "header.pyfrag",
+    "paths.pyfrag",
+    "tools.pyfrag",
+    "process.pyfrag",
+    "argv.pyfrag",
+    "scan.pyfrag",
+    "moved.pyfrag",
+    "entry.pyfrag",
+)
 # The known packets' chapter orders, by source directory name: an explicit --chapters overrides.
-CHAPTER_PRESETS = {"coupling_src": CHAPTER_NAMES, "impact_src": IMPACT_CHAPTER_NAMES}
+CHAPTER_PRESETS = {"coupling_src": CHAPTER_NAMES, "impact_src": IMPACT_CHAPTER_NAMES,
+                   "edit_check_src": EDIT_CHECK_CHAPTER_NAMES}
 
 
 class BundleError(Exception):
