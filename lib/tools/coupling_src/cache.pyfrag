@@ -1,0 +1,142 @@
+def _module_sha() -> str:
+    """Sha256 of this file's bytes at import: any edit busts a stale base cache."""
+    return _MODULE_SHA
+
+
+def _cache_file(root: Path, base: str) -> tuple[Path, str] | None:
+    """(cache path, `base`'s tree) under the git common dir, shared by every worktree of this repo."""
+    tree_out, common_out = git(root, "rev-parse", f"{base}^{{tree}}"), git(root, "rev-parse", "--git-common-dir")
+    if tree_out is None or common_out is None or not tree_out.strip() or not common_out.strip():
+        return None
+    common = Path(common_out.strip())
+    if not common.is_absolute():
+        common = root / common
+    return common / "coupling-cache" / f"{tree_out.strip()}-v{READER_VERSION}-{_module_sha()[:16]}.json", tree_out.strip()
+
+
+def _payload_digest(payload: Mapping[str, object]) -> str:
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _validated_payload(data: object, tree: str, before: Checkout) -> dict[str, Any] | None:
+    """The payload in `data` if it is this reader's entry for `tree` and `before`'s files, else None."""
+    if not isinstance(data, dict):
+        return None
+    payload = {key: data.get(key) for key in
+               ("version", "module", "python", "base", "tree", "files", "crossings", "inside")}
+    header = (payload["version"], payload["module"], payload["python"], payload["tree"], payload["files"])
+    wanted = (READER_VERSION, _module_sha(), f"{sys.version_info[0]}.{sys.version_info[1]}", tree,
+              sorted(before.files))
+    if (header != wanted or not isinstance(payload["base"], str) or data.get("digest") != _payload_digest(payload)
+            or not isinstance(payload["crossings"], list) or not isinstance(payload["inside"], dict)):
+        return None
+    return payload
+
+
+def _is_crossing(pair: object, before: Checkout) -> bool:
+    return (isinstance(pair, list) and len(pair) == 2 and all(isinstance(part, str) for part in pair)
+            and pair[0] in before.files)
+
+
+def _is_inside_entry(src: object, paths: object, before: Checkout) -> bool:
+    return (isinstance(src, str) and src in before.files and isinstance(paths, list)
+            and all(isinstance(part, str) for part in paths))
+
+
+def _cache_maps(payload: Mapping[str, Any], before: Checkout) -> tuple[list[tuple[str, str]], dict[str, set[str]],
+                                                                        dict[str, set[str]]] | None:
+    """(crossings, per-source outside reads, inside reads) of a validated payload; None if malformed."""
+    crossed: list[tuple[str, str]] = []
+    outside_map: dict[str, set[str]] = collections.defaultdict(set)
+    for pair in payload["crossings"]:
+        if not _is_crossing(pair, before):
+            return None
+        crossed.append((pair[0], pair[1]))
+        outside_map[pair[0]].add(pair[1])
+    inside_map: dict[str, set[str]] = {}
+    for src, paths in payload["inside"].items():
+        if not _is_inside_entry(src, paths, before):
+            return None
+        inside_map[src] = set(paths)
+    return crossed, outside_map, inside_map
+
+
+def _cache_matches_changed(before: Checkout, old: Mapping[str, str | None], outside_map: Mapping[str, set[str]],
+                           inside_map: Mapping[str, set[str]]) -> bool:
+    """Whether the cache agrees with this run's base blobs for the files it changed."""
+    for src, text in old.items():
+        if src not in before.files or not readable(src):
+            continue
+        if text is None:
+            if src in inside_map or src in outside_map:
+                return False
+            continue
+        outside_set, inside_set = _split_reads(reads(text, src, before), src, before)
+        if inside_map.get(src) != inside_set or outside_map.get(src, set()) != outside_set:
+            return False
+    return True
+
+
+def _load_base_cache(root: Path, base: str, before: Checkout,
+                     old: Mapping[str, str | None]) -> tuple[list[tuple[str, str]], dict[str, set[str]]] | None:
+    """The cached base crossings and inside reads for `base`'s tree; None on any doubt, to recompute.
+
+    A hit is rechecked against this run's base blobs for the files it changed: their reads must match
+    the cache. A file this run did not change is trusted to the tree sha - its on-disk text is its
+    base blob's, which is how the uncached fallback already reads it."""
+    found = _cache_file(root, base)
+    if found is None:
+        return None
+    path, tree = found
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    payload = _validated_payload(data, tree, before)
+    if payload is None:
+        return None
+    maps = _cache_maps(payload, before)
+    if maps is None:
+        return None
+    crossed, outside_map, inside_map = maps
+    return (crossed, inside_map) if _cache_matches_changed(before, old, outside_map, inside_map) else None
+
+
+def _store_base_cache(root: Path, base: str, before: Checkout, crossed: list[tuple[str, str]],
+                      inside_map: Mapping[str, Iterable[str]]) -> None:
+    """Write the base cache atomically (same-dir temp, rename); last writer wins, content deterministic.
+
+    A cache that cannot be written must never fail the gate it exists to speed up, so OSError is dropped."""
+    found = _cache_file(root, base)
+    if found is None:
+        return
+    path, tree = found
+    payload: dict[str, object] = {
+        "version": READER_VERSION, "module": _module_sha(),
+        "python": f"{sys.version_info[0]}.{sys.version_info[1]}", "base": str(base).strip(), "tree": tree,
+        "files": sorted(before.files), "crossings": [list(pair) for pair in crossed],
+        "inside": {src: sorted(paths) for src, paths in sorted(inside_map.items())},
+    }
+    tmp: Path | None = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # Bound the cache: one file per (tree, reader) would otherwise grow with every base that moves.
+        # Best effort only - a file another agent is reading unlinks cleanly under it on POSIX.
+        for stale in path.parent.iterdir():
+            with contextlib.suppress(OSError):
+                age = time.time() - stale.stat().st_mtime
+                if age > 86400 and (stale.suffix == ".tmp" or (stale.suffix == ".json" and age > 30 * 86400)):
+                    stale.unlink(missing_ok=True)
+        with tempfile.NamedTemporaryFile("w", dir=path.parent, prefix=f"{path.name}.", suffix=".tmp",
+                                         delete=False) as handle:
+            tmp = Path(handle.name)
+            json.dump({**payload, "digest": _payload_digest(payload)}, handle, sort_keys=True,
+                      separators=(",", ":"))
+            handle.write("\n")
+        with contextlib.suppress(OSError):  # the temp file is 0600; the cache names only tracked paths
+            os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except OSError:
+        if tmp is not None:
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)

@@ -1,0 +1,197 @@
+def folder(path: str) -> str:
+    """The top-level folder of a tracked path; `.` for a file at the checkout root."""
+    return path.split("/", 1)[0] if "/" in path else "."
+
+
+def is_test(path: str) -> bool:
+    """A test or a skill's eval fixture. Still a source: testing a folder brings along whatever its tests read."""
+    name = Path(path).name
+    return (bool({"tests", "evals"} & set(Path(path).parts[:-1])) or name.endswith("_test.py")
+            or name.startswith(("test_", "test.", "test-")) or ".test." in name)
+
+
+def at_checkout(node: ast.expr) -> bool:
+    # REPO and ROOT name the checkout; a lowercase name is a home, a tmp_path or a fixture repo.
+    return isinstance(node, ast.Name) and node.id.isupper()
+
+
+def strings(tree: ast.Module) -> Iterator[tuple[str, bool]]:
+    """Each string the code spells, docstrings aside, and whether it starts at the checkout: a pathlib join
+    onto a constant (`REPO / "lib" / "shell" / "common.sh"` is lib/shell/common.sh), or what follows `{REPO}` in an f-string."""
+    docstrings = set()
+    for node in ast.walk(tree):  # breadth first, so a docstring's owner comes before the docstring
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            if node.body and isinstance(first := node.body[0], ast.Expr):
+                docstrings.add(id(first.value))
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings:
+            yield node.value, False
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            root: ast.expr = node
+            parts: list[ast.expr] = []
+            while isinstance(root, ast.BinOp) and isinstance(root.op, ast.Div):
+                parts.insert(0, root.right)
+                root = root.left
+            names = []
+            for part in parts:
+                if not (isinstance(part, ast.Constant) and isinstance(part.value, str)):
+                    break
+                names.append(part.value)
+            if names:
+                yield "/".join(names), at_checkout(root)
+        elif isinstance(node, ast.JoinedStr):
+            for before, part in itertools.pairwise(node.values):
+                if isinstance(before, ast.FormattedValue) and at_checkout(before.value) and isinstance(part, ast.Constant):
+                    yield str(part.value), True
+
+
+def module_file(name: str, base: str, relative: bool, repo: Checkout) -> str | None:
+    """The tracked file a dotted module name means from directory `base`: beside it first, then, unless the
+    import is relative, the one file in the checkout of that name."""
+    parts = name.split(".") if name else []
+    if not relative and (not parts or parts[0] in sys.stdlib_module_names):
+        return None
+    beside = posixpath.normpath(posixpath.join(base, *parts))
+    for path in ((f"{beside}.py",) if parts else ()) + (f"{beside}/__init__.py",):
+        if path in repo.files:
+            return path
+    return None if relative else named(parts, repo)
+
+
+def named(parts: list[str], repo: Checkout) -> str | None:
+    """The one file in the checkout that a dotted name means from anywhere. A name of three or more parts is
+    looked up through its package first: where the parts before the last name an `__init__.py`, the last is
+    the module beside that file, else the package there. `act.press` names no file once a second directory
+    called `act` holds Python, and `avlib.act.press` still does. A name not found that way, and any shorter
+    one, is the file the checkout lists under its last two parts."""
+    package = named(parts[:-1], repo) if len(parts) > 2 else None
+    if package and package.endswith("/__init__.py"):
+        inside = f"{posixpath.dirname(package)}/{parts[-1]}"
+        for path in (f"{inside}.py", f"{inside}/__init__.py"):
+            if path in repo.files:
+                return path
+    return repo.modules.get(".".join(parts[-2:]))
+
+
+def imported(tree: ast.Module, src: str, repo: Checkout) -> Iterator[tuple[str, int]]:
+    """(file, line) for each import that names one tracked file. `from pkg import name` is the module
+    pkg/name.py when there is one, else the file of pkg itself."""
+    here = posixpath.dirname(src)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            wanted = [(alias.lineno, [alias.name]) for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            module = node.module or ""
+            wanted = [(alias.lineno, [f"{module}.{alias.name}".lstrip("."), module]) for alias in node.names]
+        else:
+            continue
+        level = getattr(node, "level", 0)
+        base = posixpath.normpath(posixpath.join(here, *[".."] * (level - 1))) if level else here
+        for line, names in wanted:
+            found = next((path for name in names if (path := module_file(name, base, bool(level), repo))), None)
+            if found:
+                yield found, line
+
+
+def marks(src: str, text: str) -> tuple[str | None, str | None] | None:
+    """The line and block comment of a source the token reader takes; None for any other file."""
+    if suffix := Path(src).suffix:
+        return SYNTAX.get(suffix)
+    shell = Path(src).name in RC_NAMES or re.match(r"#!.*\b(sh|bash|zsh)\b", text)
+    return SYNTAX[".sh"] if shell else None
+
+
+def spans(text: str, line: str | None, block: str | None) -> Iterator[tuple[str, bool]]:
+    """Source text as (piece, bare), comments dropped: the inside of each one-line quoted string, and the code
+    around it as bare. A string that runs over lines (a heredoc, a here-string) reads as bare code."""
+    if block:
+        text = re.sub(block, "", text, flags=re.DOTALL)
+    for row in text.splitlines():
+        if line:
+            row = re.split(rf"(?:^|\s){line}", row, maxsplit=1)[0]
+        end = 0
+        for match in QUOTED.finditer(row):
+            yield row[end:match.start()], True
+            yield match.group(1) if match.group(1) is not None else match.group(2), False
+            end = match.end()
+        yield row[end:], True
+
+
+def tracked(path: str, src: str, rooted: bool, repo: Checkout) -> str | None:
+    """The tracked file or dir that `path`, spelled in `src`, names."""
+    parts = path.split("/")
+    if not set(parts) - {".", ".."}:  # `..` alone is Lua's concatenation, `.` the shell's source
+        return None
+    if ".." in parts or parts[0] == ".":
+        # From the source's own directory; else what follows the last `..`, from the checkout
+        # (a file in a folder that is linked into a config dir climbs out of that dir).
+        own = posixpath.normpath(posixpath.join(posixpath.dirname(src), path))
+        rest = "/".join(parts[len(parts) - parts[::-1].index(".."):] if ".." in parts else parts[1:])
+        return next((p for p in (own, rest) if p in repo.files or p in repo.dirs), None)
+    # A one-segment dir (git, lib, zsh) is as often a command or a word.
+    if (path in repo.dirs and "/" in path) or (path in repo.files and ("/" in path or rooted)):
+        return path
+    return None
+
+
+def spelled(text: str, src: str, repo: Checkout, bare: bool = False, at_root: bool = False) -> Iterator[str]:
+    """The tracked paths one string or piece of code anchors; `bare` is code outside a string, where every
+    word stands alone, and `at_root` a string that starts at the checkout."""
+    whole = text.strip().rstrip("/\\*")  # `wezterm/lib/**` and `obsidian/plugins/` name the directory
+    for match in ANCHORED.finditer(text):
+        lead, path = match.group(1) or "", re.sub(r"[/\\]+", "/", match.group(2))
+        start = at_root and match.start() == 0
+        if lead or bare or start or match.group(0) == whole:
+            found = tracked(path, src, start or lead in AT_CHECKOUT, repo)
+            if found:
+                yield found
+
+
+def reads(text: str, src: str, repo: Checkout) -> set[str]:
+    """The tracked paths the text of source `src` reads: what it anchors and, for Python, what it imports."""
+    if src.endswith(".py"):
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:  # an edit in progress: nothing can be said about it yet
+            return set()
+        found = {p for piece, at_root in strings(tree) for p in spelled(piece, src, repo, at_root=at_root)}
+        return found | {path for path, _ in imported(tree, src, repo)}
+    syntax = marks(src, text)
+    return {p for piece, bare in spans(text, *syntax) for p in spelled(piece, src, repo, bare)} if syntax else set()
+
+
+def readable(path: str) -> bool:
+    """A file the reader takes: a suffix it knows or none."""
+    return Path(path).suffix in ("", ".py", *SYNTAX)
+
+
+def outside(text: str, src: str, repo: Checkout) -> set[str]:
+    """The reads of one source that leave its top-level folder; a directory ends in `/` and stands for all it holds."""
+    return {path if path in repo.files else path + "/" for path in reads(text, src, repo) if folder(path) != folder(src)}
+
+
+def inside(text: str, src: str, repo: Checkout) -> set[str]:
+    """The source files one source reads in its own top-level folder: the links a loop between files is made of."""
+    return {path for path in reads(text, src, repo) if folder(path) == folder(src) and path != src
+            and path in repo.files and readable(path)}
+
+
+def linked(text: str, src: str, repo: Checkout) -> set[str]:
+    """Every read of one source that can add a link: what leaves its top-level folder, and each file inside it."""
+    return outside(text, src, repo) | inside(text, src, repo)
+
+
+def line_of(text: str, path: str, src: str, repo: Checkout) -> int:
+    """The line of the import in `src` that reads `path`, else the first line that spells the last part of
+    `path`; 1 when none does."""
+    if src.endswith(".py"):
+        with contextlib.suppress(SyntaxError):
+            lines = [line for found, line in imported(ast.parse(text), src, repo) if found == path]
+            if lines:
+                return min(lines)
+    name = Path(path.rstrip("/")).name
+    rows = text.splitlines()
+    for word in (name, name.removesuffix(".py")):
+        for number, row in enumerate(rows, 1):
+            if word in row:
+                return number
+    return 1

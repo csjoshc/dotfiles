@@ -118,129 +118,6 @@ class Checkout:
     modules: Mapping[str, str]
 
 
-# Git-dir steering a hook exports for the caller's repo: leaked in, it overrides -C discovery.
-# The same set impact.cleaned_env drops; spelled here because this tool must run copied alone
-# (the work template installs it singly), so it imports no sibling.
-_GIT_STEERING = frozenset({
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_DIR", "GIT_INDEX_FILE",
-    "GIT_NAMESPACE", "GIT_OBJECT_DIRECTORY", "GIT_WORK_TREE",
-})
-
-
-def _env() -> dict[str, str]:
-    return {name: value for name, value in os.environ.items() if name not in _GIT_STEERING}
-
-
-def git(root: Path, *args: str) -> str | None:
-    """A git command's output in `root`; None when it fails, as `show HEAD:path` does for a new file."""
-    try:
-        done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, encoding="utf-8", errors="replace",
-                              timeout=GIT_TIMEOUT, check=False, env=_env())
-    except subprocess.TimeoutExpired:
-        return None
-    return done.stdout if done.returncode == 0 else None
-
-
-def changes(root: Path, *args: str) -> list[str]:
-    """The NUL-separated fields of a git listing a gate judges by. A listing that fails ends the run: read
-    as no change, it would pass a commit or a push nothing was checked in."""
-    out = git(root, *args)
-    if out is None:
-        raise SystemExit(f"coupling: git {' '.join(args)} failed or timed out in {root}")
-    return out.split("\0")
-
-
-def blobs(root: Path, names: list[str], timeout: float = GIT_TIMEOUT) -> dict[str, str | None]:
-    """The text of each object git names (`HEAD:path`, `:path`), None for one there is not, in one git call
-    for all of them: a commit of 200 files paid 400 process starts. A call that fails ends the run."""
-    try:
-        done = subprocess.run(["git", "-C", str(root), "cat-file", "--batch"], input="".join(f"{name}\n" for name in names).encode(),
-                              capture_output=True, timeout=timeout, check=False, env=_env())
-    except subprocess.TimeoutExpired:
-        raise SystemExit(f"coupling: git cat-file --batch timed out in {root}") from None
-    if done.returncode != 0:
-        raise SystemExit(f"coupling: git cat-file --batch failed in {root}")
-    found: dict[str, str | None] = {}
-    rest = done.stdout
-    for name in names:
-        head, _, rest = rest.partition(b"\n")
-        if head.endswith(b" missing"):
-            found[name] = None
-            continue
-        size = int(head.rsplit(b" ", 1)[1])
-        found[name], rest = rest[:size].decode("utf-8", "replace"), rest[size + 1:]
-    return found
-
-
-def link_modes(root: Path, *args: str) -> set[str]:
-    """The paths git lists in `args` with a link's mode: a link's blob is its target, not text to read."""
-    out = git(root, *args)
-    if out is None:
-        raise SystemExit(f"coupling: git {' '.join(args)} failed or timed out in {root}")
-    return {entry.split("\t", 1)[1] for entry in out.split("\0") if entry.split(" ", 1)[0] == "120000"}
-
-
-def tree_texts(root: Path, repo: Checkout, ref: str) -> dict[str, str | None]:
-    """The text of each readable file of `repo`, the tree of commit `ref`, in one git call; None for a link.
-
-    Measuring the graph before a change read every file of it once, which cost 10.8 s of a 13.6 s run over
-    WSL's /mnt/c: the filesystem, not the parsing, was the cost.
-    """
-    links = link_modes(root, "ls-tree", "-r", "-z", ref)
-    names = [path for path in repo.files if readable(path) and path not in links]
-    found = blobs(root, [f"{ref}:{path}" for path in names])
-    return {path: found[f"{ref}:{path}"] for path in names}
-
-
-def index_texts(root: Path, repo: Checkout) -> dict[str, str | None]:
-    """The text of each readable file of `repo`, the index's, in one git call; None for a link, as on disk."""
-    links = link_modes(root, "ls-files", "-s", "-z")
-    names = [path for path in repo.files if readable(path) and path not in links]
-    return blobs(root, [f":{path}" for path in names])
-
-
-def changed(root: Path, fields: Iterable[tuple[str, str]], then: str, now: str | Checkout) -> tuple[dict[str, str | None], dict[str, str | None]]:
-    """The text of each changed file a gate reads, before and after: (status, path) pairs, the files then at
-    `then:path`, and the files now at `now:path`, or on disk for a checkout. A Python file that does not
-    parse ends the run: read as a file with no reads, it would hide the link it adds."""
-    pairs = [(status, path) for status, path in fields if readable(path)]
-    texts = blobs(root, [f"{then}:{path}" for status, path in pairs if status != "A"]
-                  + [f"{now}:{path}" for status, path in pairs if status != "D" and isinstance(now, str)])
-    old = {path: None if status == "A" else texts[f"{then}:{path}"] for status, path in pairs}
-    new = {path: None if status == "D" else texts[f"{now}:{path}"] if isinstance(now, str) else on_disk(path, now)
-           for status, path in pairs}
-    for path, text in new.items():
-        if path.endswith(".py") and text is not None:
-            try:
-                ast.parse(text)
-            except SyntaxError as exc:
-                raise SystemExit(f"coupling: {path}:{exc.lineno}: does not parse, so what it reads cannot be judged") from None
-    return old, new
-
-
-def listed(root: Path, paths: Iterable[str]) -> Checkout:
-    """A checkout at `root` that tracks `paths`."""
-    tracked = sorted(set(paths))
-    python = [Path(p) for p in tracked if p.endswith(".py")]
-    stems = collections.Counter(p.stem for p in python)
-    holds = {p.parent for p in python}
-    homes = collections.Counter(d.name for d in holds)
-    alone = {d for d in holds if d.name and homes[d.name] == 1}  # the one directory of its name that holds Python
-    packaged = {f"{p.parent.name}.{p.stem}".removesuffix(".__init__"): p.as_posix() for p in python if p.parent in alone}
-    # A package in such a directory is named as a module there is; where both exist the module keeps the name,
-    # as it does in module_file.
-    nested = {f"{p.parent.parent.name}.{p.parent.name}": p.as_posix() for p in python
-              if p.stem == "__init__" and p.parent.parent in alone}
-    return Checkout(root, frozenset(tracked), frozenset(d.as_posix() for p in tracked for d in Path(p).parents) - {"."},
-                    nested | packaged | {p.stem: p.as_posix() for p in python if stems[p.stem] == 1})
-
-
-def checkout(root: Path, ref: str | None = None, extra: Iterable[str] = ()) -> Checkout:
-    """The files of the index, or of `ref` (none when there is no such commit), and `extra` paths with them."""
-    names = git(root, "ls-files") if ref is None else git(root, "ls-tree", "-r", "--name-only", ref)
-    return listed(root, {*(names or "").splitlines(), *extra})
-
-
 def folder(path: str) -> str:
     """The top-level folder of a tracked path; `.` for a file at the checkout root."""
     return path.split("/", 1)[0] if "/" in path else "."
@@ -407,11 +284,6 @@ def readable(path: str) -> bool:
     return Path(path).suffix in ("", ".py", *SYNTAX)
 
 
-def on_disk(path: str, repo: Checkout) -> str | None:
-    file = repo.root / path
-    return file.read_text(errors="replace") if file.is_file() and not file.is_symlink() else None
-
-
 def outside(text: str, src: str, repo: Checkout) -> set[str]:
     """The reads of one source that leave its top-level folder; a directory ends in `/` and stands for all it holds."""
     return {path if path in repo.files else path + "/" for path in reads(text, src, repo) if folder(path) != folder(src)}
@@ -428,28 +300,21 @@ def linked(text: str, src: str, repo: Checkout) -> set[str]:
     return outside(text, src, repo) | inside(text, src, repo)
 
 
-def within(repo: Checkout, top: str, texts: Mapping[str, str | None] | None = None) -> dict[str, set[str]]:
-    """Each source file of top-level folder `top`, with the files of that folder it reads; `texts` as in crossings.
-    A file that is read and has no text here (a link, or gone from disk) is in it too, reading nothing."""
-    texts = texts or {}
-    found = {src: inside(text, src, repo) for src in sorted(repo.files) if folder(src) == top and readable(src)
-             for text in [texts[src] if src in texts else on_disk(src, repo)] if text is not None}
-    return found | {path: set() for read in found.values() for path in read if path not in found}
-
-
-def _inside_folder(inside_map: Mapping[str, Iterable[str]], top: str) -> dict[str, set[str]]:
-    """`within` for a folder whose per-file inside reads are already known, read targets included."""
-    found = {src: set(paths) for src, paths in inside_map.items() if folder(src) == top}
-    return found | {path: set() for read in found.values() for path in read if path not in found}
-
-
-def crossings(repo: Checkout, texts: Mapping[str, str | None] | None = None) -> list[tuple[str, str]]:
-    """(source, path) for every read that leaves the source's top-level folder.
-    `texts` stands in for the files on disk: a text by path, or None for a file to leave out."""
-    texts = texts or {}
-    return sorted((src, path) for src in repo.files if readable(src)
-                  for text in [texts[src] if src in texts else on_disk(src, repo)] if text is not None
-                  for path in outside(text, src, repo))
+def line_of(text: str, path: str, src: str, repo: Checkout) -> int:
+    """The line of the import in `src` that reads `path`, else the first line that spells the last part of
+    `path`; 1 when none does."""
+    if src.endswith(".py"):
+        with contextlib.suppress(SyntaxError):
+            lines = [line for found, line in imported(ast.parse(text), src, repo) if found == path]
+            if lines:
+                return min(lines)
+    name = Path(path.rstrip("/")).name
+    rows = text.splitlines()
+    for word in (name, name.removesuffix(".py")):
+        for number, row in enumerate(rows, 1):
+            if word in row:
+                return number
+    return 1
 
 
 def graph(crossings: Iterable[tuple[str, str]]) -> tuple[dict[str, set[str]], dict[tuple[str, str], int]]:
@@ -496,13 +361,6 @@ def cuts(links: Graph, nodes: list[str]) -> dict[tuple[str, str], int]:
     return {(a, b): total - ccd({**links, a: links[a] - {b}}, nodes) for a in links for b in links[a]}
 
 
-def print_cuts(drops: Mapping[tuple[str, str], int], weight: Mapping[tuple[str, str], int]) -> None:
-    """The ten links whose cutting alone lowers CCD most, with the reads behind each, drop first."""
-    print("CCD drop from cutting one link (drop, link, reads behind it):")
-    for a, b in sorted(drops, key=lambda link: (-drops[link], weight[link], link))[:10]:
-        print(f"  {drops[(a, b)]:3d}  {a} -> {b}  ({weight[(a, b)]})")
-
-
 def way_out(ring: list[str], weight: Mapping[tuple[str, str], int]) -> tuple[list[str], list[tuple[str, str]]]:
     """The cheapest way out of a cycle: an order of its folders, top first, and the links that point up it,
     picked so that the fewest reads stand behind those links. Exact, over every subset of the cycle, so
@@ -539,23 +397,6 @@ def route(start: str, goal: str, links: Graph) -> list[str] | None:
                 seen.add(nxt)
                 chains.append([*chain, nxt])
     return None
-
-
-def line_of(text: str, path: str, src: str, repo: Checkout) -> int:
-    """The line of the import in `src` that reads `path`, else the first line that spells the last part of
-    `path`; 1 when none does."""
-    if src.endswith(".py"):
-        with contextlib.suppress(SyntaxError):
-            lines = [line for found, line in imported(ast.parse(text), src, repo) if found == path]
-            if lines:
-                return min(lines)
-    name = Path(path.rstrip("/")).name
-    rows = text.splitlines()
-    for word in (name, name.removesuffix(".py")):
-        for number, row in enumerate(rows, 1):
-            if word in row:
-                return number
-    return 1
 
 
 def looped(before: Checkout, after: Checkout, old: Mapping[str, str | None], new: Mapping[str, str | None],
@@ -628,32 +469,14 @@ def judged(before: Checkout, after: Checkout, old: Mapping[str, str | None],
     return sorted(found)
 
 
-def staged(root: Path) -> list[Finding]:
-    """What the index adds to the folder graph of HEAD; nothing in a repo with no commit to start from."""
-    if git(root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}") is None:
-        return []
-    # --no-renames: a moved file is a file removed and a file added, each judged where it is.
-    fields = changes(root, "diff", "--cached", "--no-renames", "--name-status", "-z")
-    old, new = changed(root, zip(fields[::2], fields[1::2], strict=False), "HEAD", "")
-    return judged(checkout(root, "HEAD"), checkout(root), old, new)
-
-
-def nccd_budget(budget: Path | None) -> tuple[float | None, dict[str, float]]:
-    """The NCCD ceilings in the caller's budget file: the repo-wide max_nccd and [nccd_folders] caps
-    for the folders over the 1.0 standard. The path is passed in, never spelled here: naming the
-    caller's file would itself be a read of it, and this tool runs in any checkout. No path, no
-    file or no keys, no ceilings. Parsed by line, not tomllib: this hook runs on every host
-    python3 the repo supports."""
-    if budget is None:
-        return None, {}
-    try:
-        lines = budget.read_text().splitlines()
-    except OSError:
-        return None, {}
+def budget_from_text(text: str) -> tuple[float | None, dict[str, float]]:
+    """The NCCD ceilings in a budget file's text: the repo-wide max_nccd and [nccd_folders] caps
+    for the folders over the 1.0 standard. No keys, no ceilings. Parsed by line, not tomllib:
+    this hook runs on every host python3 the repo supports."""
     ceiling: float | None = None
     folders: dict[str, float] = {}
     in_folders = False
-    for line in lines:
+    for line in text.splitlines():
         stripped = line.strip()
         if stripped.startswith("["):
             in_folders = stripped == "[nccd_folders]"
@@ -710,9 +533,156 @@ def budget_problems(
     return found
 
 
-def _module_sha() -> str:
-    """Sha256 of this file's bytes at import: any edit busts a stale base cache."""
-    return _MODULE_SHA
+# Git-dir steering a hook exports for the caller's repo: leaked in, it overrides -C discovery.
+# The same set impact.cleaned_env drops; spelled here because this tool must run copied alone
+# (the work template installs it singly), so it imports no sibling.
+_GIT_STEERING = frozenset({
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_DIR", "GIT_INDEX_FILE",
+    "GIT_NAMESPACE", "GIT_OBJECT_DIRECTORY", "GIT_WORK_TREE",
+})
+
+
+def _env() -> dict[str, str]:
+    return {name: value for name, value in os.environ.items() if name not in _GIT_STEERING}
+
+
+def git(root: Path, *args: str) -> str | None:
+    """A git command's output in `root`; None when it fails, as `show HEAD:path` does for a new file."""
+    try:
+        done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, encoding="utf-8", errors="replace",
+                              timeout=GIT_TIMEOUT, check=False, env=_env())
+    except subprocess.TimeoutExpired:
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def changes(root: Path, *args: str) -> list[str]:
+    """The NUL-separated fields of a git listing a gate judges by. A listing that fails ends the run: read
+    as no change, it would pass a commit or a push nothing was checked in."""
+    out = git(root, *args)
+    if out is None:
+        raise SystemExit(f"coupling: git {' '.join(args)} failed or timed out in {root}")
+    return out.split("\0")
+
+
+def blobs(root: Path, names: list[str], timeout: float = GIT_TIMEOUT) -> dict[str, str | None]:
+    """The text of each object git names (`HEAD:path`, `:path`), None for one there is not, in one git call
+    for all of them: a commit of 200 files paid 400 process starts. A call that fails ends the run."""
+    try:
+        done = subprocess.run(["git", "-C", str(root), "cat-file", "--batch"], input="".join(f"{name}\n" for name in names).encode(),
+                              capture_output=True, timeout=timeout, check=False, env=_env())
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"coupling: git cat-file --batch timed out in {root}") from None
+    if done.returncode != 0:
+        raise SystemExit(f"coupling: git cat-file --batch failed in {root}")
+    found: dict[str, str | None] = {}
+    rest = done.stdout
+    for name in names:
+        head, _, rest = rest.partition(b"\n")
+        if head.endswith(b" missing"):
+            found[name] = None
+            continue
+        size = int(head.rsplit(b" ", 1)[1])
+        found[name], rest = rest[:size].decode("utf-8", "replace"), rest[size + 1:]
+    return found
+
+
+def link_modes(root: Path, *args: str) -> set[str]:
+    """The paths git lists in `args` with a link's mode: a link's blob is its target, not text to read."""
+    out = git(root, *args)
+    if out is None:
+        raise SystemExit(f"coupling: git {' '.join(args)} failed or timed out in {root}")
+    return {entry.split("\t", 1)[1] for entry in out.split("\0") if entry.split(" ", 1)[0] == "120000"}
+
+
+def tree_texts(root: Path, repo: Checkout, ref: str) -> dict[str, str | None]:
+    """The text of each readable file of `repo`, the tree of commit `ref`, in one git call; None for a link.
+
+    Measuring the graph before a change read every file of it once, which cost 10.8 s of a 13.6 s run over
+    WSL's /mnt/c: the filesystem, not the parsing, was the cost.
+    """
+    links = link_modes(root, "ls-tree", "-r", "-z", ref)
+    names = [path for path in repo.files if readable(path) and path not in links]
+    found = blobs(root, [f"{ref}:{path}" for path in names])
+    return {path: found[f"{ref}:{path}"] for path in names}
+
+
+def index_texts(root: Path, repo: Checkout) -> dict[str, str | None]:
+    """The text of each readable file of `repo`, the index's, in one git call; None for a link, as on disk."""
+    links = link_modes(root, "ls-files", "-s", "-z")
+    names = [path for path in repo.files if readable(path) and path not in links]
+    return blobs(root, [f":{path}" for path in names])
+
+
+def changed(root: Path, fields: Iterable[tuple[str, str]], then: str, now: str | Checkout) -> tuple[dict[str, str | None], dict[str, str | None]]:
+    """The text of each changed file a gate reads, before and after: (status, path) pairs, the files then at
+    `then:path`, and the files now at `now:path`, or on disk for a checkout. A Python file that does not
+    parse ends the run: read as a file with no reads, it would hide the link it adds."""
+    pairs = [(status, path) for status, path in fields if readable(path)]
+    texts = blobs(root, [f"{then}:{path}" for status, path in pairs if status != "A"]
+                  + [f"{now}:{path}" for status, path in pairs if status != "D" and isinstance(now, str)])
+    old = {path: None if status == "A" else texts[f"{then}:{path}"] for status, path in pairs}
+    new = {path: None if status == "D" else texts[f"{now}:{path}"] if isinstance(now, str) else on_disk(path, now)
+           for status, path in pairs}
+    for path, text in new.items():
+        if path.endswith(".py") and text is not None:
+            try:
+                ast.parse(text)
+            except SyntaxError as exc:
+                raise SystemExit(f"coupling: {path}:{exc.lineno}: does not parse, so what it reads cannot be judged") from None
+    return old, new
+
+
+def listed(root: Path, paths: Iterable[str]) -> Checkout:
+    """A checkout at `root` that tracks `paths`."""
+    tracked = sorted(set(paths))
+    python = [Path(p) for p in tracked if p.endswith(".py")]
+    stems = collections.Counter(p.stem for p in python)
+    holds = {p.parent for p in python}
+    homes = collections.Counter(d.name for d in holds)
+    alone = {d for d in holds if d.name and homes[d.name] == 1}  # the one directory of its name that holds Python
+    packaged = {f"{p.parent.name}.{p.stem}".removesuffix(".__init__"): p.as_posix() for p in python if p.parent in alone}
+    # A package in such a directory is named as a module there is; where both exist the module keeps the name,
+    # as it does in module_file.
+    nested = {f"{p.parent.parent.name}.{p.parent.name}": p.as_posix() for p in python
+              if p.stem == "__init__" and p.parent.parent in alone}
+    return Checkout(root, frozenset(tracked), frozenset(d.as_posix() for p in tracked for d in Path(p).parents) - {"."},
+                    nested | packaged | {p.stem: p.as_posix() for p in python if stems[p.stem] == 1})
+
+
+def checkout(root: Path, ref: str | None = None, extra: Iterable[str] = ()) -> Checkout:
+    """The files of the index, or of `ref` (none when there is no such commit), and `extra` paths with them."""
+    names = git(root, "ls-files") if ref is None else git(root, "ls-tree", "-r", "--name-only", ref)
+    return listed(root, {*(names or "").splitlines(), *extra})
+
+
+def on_disk(path: str, repo: Checkout) -> str | None:
+    file = repo.root / path
+    return file.read_text(errors="replace") if file.is_file() and not file.is_symlink() else None
+
+
+def within(repo: Checkout, top: str, texts: Mapping[str, str | None] | None = None) -> dict[str, set[str]]:
+    """Each source file of top-level folder `top`, with the files of that folder it reads; `texts` as in crossings.
+    A file that is read and has no text here (a link, or gone from disk) is in it too, reading nothing."""
+    texts = texts or {}
+    found = {src: inside(text, src, repo) for src in sorted(repo.files) if folder(src) == top and readable(src)
+             for text in [texts[src] if src in texts else on_disk(src, repo)] if text is not None}
+    return found | {path: set() for read in found.values() for path in read if path not in found}
+
+
+def crossings(repo: Checkout, texts: Mapping[str, str | None] | None = None) -> list[tuple[str, str]]:
+    """(source, path) for every read that leaves the source's top-level folder.
+    `texts` stands in for the files on disk: a text by path, or None for a file to leave out."""
+    texts = texts or {}
+    return sorted((src, path) for src in repo.files if readable(src)
+                  for text in [texts[src] if src in texts else on_disk(src, repo)] if text is not None
+                  for path in outside(text, src, repo))
+
+
+def _inside_folder(inside_map: Mapping[str, Iterable[str]], top: str) -> dict[str, set[str]]:
+    """`within` for a folder whose per-file inside reads are already known, read targets included."""
+    found = {src: set(paths) for src, paths in inside_map.items() if folder(src) == top}
+    return found | {path: set() for read in found.values() for path in read if path not in found}
 
 
 def _split_reads(found: set[str], src: str, repo: Checkout) -> tuple[set[str], set[str]]:
@@ -739,6 +709,24 @@ def _base_reads(repo: Checkout, texts: Mapping[str, str | None]) -> tuple[list[t
         inside_map[src] = inside_set
         crossed.extend((src, path) for path in sorted(outside_set))
     return sorted(crossed), inside_map
+
+
+def nccd_budget(budget: Path | None) -> tuple[float | None, dict[str, float]]:
+    """The NCCD ceilings in the caller's budget file, read from disk and parsed by `budget_from_text`.
+    The path is passed in, never spelled here: naming the caller's file would itself be a read of it, and
+    this tool runs in any checkout. No path, no file or no keys, no ceilings."""
+    if budget is None:
+        return None, {}
+    try:
+        text = budget.read_text()
+    except OSError:
+        return None, {}
+    return budget_from_text(text)
+
+
+def _module_sha() -> str:
+    """Sha256 of this file's bytes at import: any edit busts a stale base cache."""
+    return _MODULE_SHA
 
 
 def _cache_file(root: Path, base: str) -> tuple[Path, str] | None:
@@ -880,6 +868,16 @@ def _store_base_cache(root: Path, base: str, before: Checkout, crossed: list[tup
                 tmp.unlink(missing_ok=True)
 
 
+def staged(root: Path) -> list[Finding]:
+    """What the index adds to the folder graph of HEAD; nothing in a repo with no commit to start from."""
+    if git(root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}") is None:
+        return []
+    # --no-renames: a moved file is a file removed and a file added, each judged where it is.
+    fields = changes(root, "diff", "--cached", "--no-renames", "--name-status", "-z")
+    old, new = changed(root, zip(fields[::2], fields[1::2], strict=False), "HEAD", "")
+    return judged(checkout(root, "HEAD"), checkout(root), old, new)
+
+
 def against(root: Path, base: str, budget: Path | None = None) -> tuple[list[Finding], tuple[int, float], tuple[int, float], dict[str, float], dict[str, float]]:
     """What the files on disk add to the folder graph of commit `base`, and (CCD, NCCD) then and now,
     repo-wide and for each folder the caller's budget file caps (none without one)."""
@@ -937,6 +935,13 @@ def edited(root: Path, paths: Iterable[str]) -> list[Finding]:
         return []
     old |= {path: git(root, "show", f"HEAD:{path}") for path in new if path not in old}
     return judged(before, after, old, new)
+
+
+def print_cuts(drops: Mapping[tuple[str, str], int], weight: Mapping[tuple[str, str], int]) -> None:
+    """The ten links whose cutting alone lowers CCD most, with the reads behind each, drop first."""
+    print("CCD drop from cutting one link (drop, link, reads behind it):")
+    for a, b in sorted(drops, key=lambda link: (-drops[link], weight[link], link))[:10]:
+        print(f"  {drops[(a, b)]:3d}  {a} -> {b}  ({weight[(a, b)]})")
 
 
 def split_budget(argv: list[str]) -> tuple[Path | None, list[str]] | None:

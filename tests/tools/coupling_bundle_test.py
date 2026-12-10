@@ -1,0 +1,181 @@
+"""The coupling packet is bundled from facet chapters: bundler purity, duplicate refusal, copied-alone
+runs, freshness, and HEAD-vs-split differential parity on fixtures."""
+
+import ast
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections.abc import Sequence
+from pathlib import Path
+
+import pytest
+from coupling_support import committed, coupling
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib/tools"))  # link-ok: base package owns the repository tooling
+
+
+def bundler():
+    """Imported inside a call: import closure counts only module-scope imports, so testing the
+    bundler does not grow the test tree's closure by the module it tests."""
+    import coupling_bundle  # link-ok: the test tree tests the bundler itself, imported in-call per the import-closure seam
+    return coupling_bundle
+
+ROOT = Path(__file__).resolve().parents[2]
+PACKET = ROOT / "lib/tools/coupling.py"  # link-ok: base package owns the repository tooling
+BUNDLER = ROOT / "lib/tools/coupling_bundle.py"  # link-ok: base package owns the repository tooling
+SRC = ROOT / "lib/tools/coupling_src"  # link-ok: base package owns the repository tooling
+
+
+@pytest.mark.pure
+def test_bundle_is_pure_and_regenerates_byte_identical():
+    before = PACKET.read_bytes()
+    chapters = bundler().read_chapters()
+    first = bundler().bundle(chapters)
+    second = bundler().bundle(chapters)
+    assert first == second == before
+    assert PACKET.read_bytes() == before
+
+
+@pytest.mark.pure
+def test_duplicate_top_level_definition_is_a_bundle_error():
+    chapters = [b"def same() -> None:\n    pass\n", b"def same() -> None:\n    pass\n"]
+    with pytest.raises(bundler().BundleError, match="same"):
+        bundler().bundle(chapters)
+
+
+@pytest.mark.pure
+def test_packet_header_is_fixed_and_imports_are_stdlib_only():
+    text = PACKET.read_text()
+    lines = text.splitlines()
+    assert lines[0] == "#!/usr/bin/env python3"
+    assert lines[1].startswith('"""')
+    head = "\n".join(lines[:60])
+    assert "/Users/" not in text and str(ROOT) not in head
+    assert not re.search(r"\b\d{4}-\d{2}-\d{2}[T ]\d{2}:", head)
+    tree = ast.parse(text)
+    imported: set[str] = set()
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            imported.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported.add(node.module.split(".")[0])
+    assert imported and imported <= sys.stdlib_module_names, imported - sys.stdlib_module_names
+
+
+@pytest.mark.pure
+def test_packet_namespace_and_patch_points_resolve_through_packet_globals(monkeypatch):
+    # red-first: exempt preservation check - the namespace must exist before the split and after it
+    names = [
+        "reads", "listed", "tree_ccd", "cycles", "cuts", "way_out", "folder", "readable", "main",
+        "git", "GIT_TIMEOUT", "subprocess", "_base_reads",
+        "edited", "is_test", "Checkout", "module_file", "on_disk", "blobs", "checkout",
+        "nccd_budget", "against",
+    ]
+    for name in names:
+        assert hasattr(coupling, name), name
+    # Every patch point a consumer or suite replaces resolves through the packet's own globals.
+    for owner_name, patched in (("outside", "reads"), ("checkout", "listed"), ("checkout", "git"),
+                                ("against", "_base_reads"), ("judged", "cycles"), ("judged", "within"),
+                                ("graph", "folder"), ("main", "cycles"), ("main", "cuts"),
+                                ("main", "tree_ccd"), ("main", "way_out"), ("main", "readable")):
+        assert getattr(coupling, owner_name).__globals__[patched] is getattr(coupling, patched), (owner_name, patched)
+
+    done = type("Done", (), {"returncode": 0, "stdout": "ok"})()
+    monkeypatch.setattr(coupling.subprocess, "run", lambda *args, **kwargs: done)
+    assert coupling.git(Path("."), "status") == "ok"
+
+    monkeypatch.setattr(coupling, "git", lambda root, *args: "a/x.py\ncore/notify.sh\n")
+    checked = coupling.checkout(Path("."))
+    assert checked.files == frozenset({"a/x.py", "core/notify.sh"})
+
+    monkeypatch.setattr(coupling, "reads", lambda text, src, repo: {"core/notify.sh"})
+    assert coupling.outside("anything", "a/x.py", checked) == {"core/notify.sh"}
+
+
+def run_copied(packet: Path, repo: Path, argv: Sequence[str]) -> tuple[int, str, str]:
+    with tempfile.TemporaryDirectory() as tmp:
+        copied = Path(tmp) / packet.name
+        shutil.copy(packet, copied)
+        done = subprocess.run([sys.executable, "-B", str(copied), *argv], cwd=repo,
+                              capture_output=True, text=True, timeout=120, check=False)
+        def clean(text: str) -> str:
+            return text.replace(str(copied), "<packet>").replace(str(repo), "<repo>")
+
+        return done.returncode, clean(done.stdout), clean(done.stderr)
+
+
+@pytest.fixture
+def fixture_repo(tmp_path: Path) -> Path:
+    return committed(tmp_path / "repo", {
+        "app/main.py": 'import helper\nCONFIG = "lib/settings.json"\n',
+        "app/tests/test_main.py": 'FIXTURE = "docs/guide.md"\n',
+        "app/run.sh": '. "$REPO/lib/common.sh"\n',
+        "lib/helper.py": '"""Shared."""\n',
+        "lib/common.sh": "echo shared\n",
+        "lib/settings.json": '{"hook": "app/main.py"}\n',
+        "docs/guide.md": "Run app/main.py.\n",
+        "budget.toml": "max_nccd = 99.0\n",
+    })
+
+
+@pytest.mark.slow
+def test_packet_copied_alone_runs_on_a_fixture_repo(fixture_repo):
+    # red-first: exempt preservation check - the pre-split packet already ran copied alone (AC-4)
+    rc, out, _ = run_copied(PACKET, fixture_repo, [])
+    assert rc == 0 and out.startswith("folders ")
+    rc, out, _ = run_copied(PACKET, fixture_repo, ["app", "lib"])
+    assert rc == 0 and "app/main.py -> lib/helper.py" in out
+
+
+@pytest.mark.slow
+def test_tampered_packet_fails_the_bundle_check(tmp_path):
+    tools = tmp_path / "lib" / "tools"
+    (tools / "coupling_src").mkdir(parents=True)
+    shutil.copy(BUNDLER, tools / "coupling_bundle.py")
+    shutil.copy(PACKET, tools / "coupling.py")
+    for name in bundler().CHAPTER_NAMES:
+        shutil.copy(SRC / name, tools / "coupling_src" / name)
+    copied_bundler = tools / "coupling_bundle.py"
+
+    def check() -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, "-B", str(copied_bundler), "--check"], cwd=tmp_path,
+                              capture_output=True, text=True, timeout=60, check=False)
+
+    assert check().returncode == 0
+    with (tools / "coupling.py").open("a") as handle:
+        handle.write("# tampered\n")
+    tampered = check()
+    assert tampered.returncode != 0 and "stale" in tampered.stderr
+
+    config = (ROOT / ".pre-commit-config.yaml").read_text()
+    bundle_at = config.index("entry: python -B lib/tools/coupling_bundle.py --check")
+    coupling_at = config.index("entry: python -B lib/tools/coupling.py --staged\n")
+    assert bundle_at < coupling_at
+
+
+@pytest.mark.slow
+def test_head_and_split_packets_agree_on_fixture_modes(fixture_repo, tmp_path):
+    base = subprocess.run(["git", "-C", str(ROOT), "merge-base", "origin/main", "HEAD"],
+                          capture_output=True, text=True, check=False)
+    if base.returncode != 0:
+        pytest.skip("no origin/main merge-base in this checkout")
+    head_packet = tmp_path / "head-coupling.py"
+    shown = subprocess.run(["git", "-C", str(ROOT), "show", f"{base.stdout.strip()}:lib/tools/coupling.py"],
+                           capture_output=True, check=False)
+    assert shown.returncode == 0, shown.stderr.decode()
+    head_packet.write_bytes(shown.stdout)
+    modes = [
+        [], ["app"], ["app", "lib"], ["lib", "app"], ["nowhere"],
+        ["--budget"], ["--budget", "b.toml"], ["--budget=b.toml"],
+        ["--staged"],
+        ["--against", "main"],
+        ["--against", "main", "--budget", "budget.toml"],
+        ["--against", "main", "--budget=budget.toml"],
+        ["--against", "main", "--budget"],
+        ["--against", "no-such-ref"],
+    ]
+    delta = [mode for mode in modes
+             if run_copied(head_packet, fixture_repo, mode) != run_copied(PACKET, fixture_repo, mode)]
+    assert delta == [], f"HEAD-vs-split delta on modes: {delta}"

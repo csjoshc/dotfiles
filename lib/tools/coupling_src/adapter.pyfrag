@@ -1,0 +1,189 @@
+# Git-dir steering a hook exports for the caller's repo: leaked in, it overrides -C discovery.
+# The same set impact.cleaned_env drops; spelled here because this tool must run copied alone
+# (the work template installs it singly), so it imports no sibling.
+_GIT_STEERING = frozenset({
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_DIR", "GIT_INDEX_FILE",
+    "GIT_NAMESPACE", "GIT_OBJECT_DIRECTORY", "GIT_WORK_TREE",
+})
+
+
+def _env() -> dict[str, str]:
+    return {name: value for name, value in os.environ.items() if name not in _GIT_STEERING}
+
+
+def git(root: Path, *args: str) -> str | None:
+    """A git command's output in `root`; None when it fails, as `show HEAD:path` does for a new file."""
+    try:
+        done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, encoding="utf-8", errors="replace",
+                              timeout=GIT_TIMEOUT, check=False, env=_env())
+    except subprocess.TimeoutExpired:
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def changes(root: Path, *args: str) -> list[str]:
+    """The NUL-separated fields of a git listing a gate judges by. A listing that fails ends the run: read
+    as no change, it would pass a commit or a push nothing was checked in."""
+    out = git(root, *args)
+    if out is None:
+        raise SystemExit(f"coupling: git {' '.join(args)} failed or timed out in {root}")
+    return out.split("\0")
+
+
+def blobs(root: Path, names: list[str], timeout: float = GIT_TIMEOUT) -> dict[str, str | None]:
+    """The text of each object git names (`HEAD:path`, `:path`), None for one there is not, in one git call
+    for all of them: a commit of 200 files paid 400 process starts. A call that fails ends the run."""
+    try:
+        done = subprocess.run(["git", "-C", str(root), "cat-file", "--batch"], input="".join(f"{name}\n" for name in names).encode(),
+                              capture_output=True, timeout=timeout, check=False, env=_env())
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"coupling: git cat-file --batch timed out in {root}") from None
+    if done.returncode != 0:
+        raise SystemExit(f"coupling: git cat-file --batch failed in {root}")
+    found: dict[str, str | None] = {}
+    rest = done.stdout
+    for name in names:
+        head, _, rest = rest.partition(b"\n")
+        if head.endswith(b" missing"):
+            found[name] = None
+            continue
+        size = int(head.rsplit(b" ", 1)[1])
+        found[name], rest = rest[:size].decode("utf-8", "replace"), rest[size + 1:]
+    return found
+
+
+def link_modes(root: Path, *args: str) -> set[str]:
+    """The paths git lists in `args` with a link's mode: a link's blob is its target, not text to read."""
+    out = git(root, *args)
+    if out is None:
+        raise SystemExit(f"coupling: git {' '.join(args)} failed or timed out in {root}")
+    return {entry.split("\t", 1)[1] for entry in out.split("\0") if entry.split(" ", 1)[0] == "120000"}
+
+
+def tree_texts(root: Path, repo: Checkout, ref: str) -> dict[str, str | None]:
+    """The text of each readable file of `repo`, the tree of commit `ref`, in one git call; None for a link.
+
+    Measuring the graph before a change read every file of it once, which cost 10.8 s of a 13.6 s run over
+    WSL's /mnt/c: the filesystem, not the parsing, was the cost.
+    """
+    links = link_modes(root, "ls-tree", "-r", "-z", ref)
+    names = [path for path in repo.files if readable(path) and path not in links]
+    found = blobs(root, [f"{ref}:{path}" for path in names])
+    return {path: found[f"{ref}:{path}"] for path in names}
+
+
+def index_texts(root: Path, repo: Checkout) -> dict[str, str | None]:
+    """The text of each readable file of `repo`, the index's, in one git call; None for a link, as on disk."""
+    links = link_modes(root, "ls-files", "-s", "-z")
+    names = [path for path in repo.files if readable(path) and path not in links]
+    return blobs(root, [f":{path}" for path in names])
+
+
+def changed(root: Path, fields: Iterable[tuple[str, str]], then: str, now: str | Checkout) -> tuple[dict[str, str | None], dict[str, str | None]]:
+    """The text of each changed file a gate reads, before and after: (status, path) pairs, the files then at
+    `then:path`, and the files now at `now:path`, or on disk for a checkout. A Python file that does not
+    parse ends the run: read as a file with no reads, it would hide the link it adds."""
+    pairs = [(status, path) for status, path in fields if readable(path)]
+    texts = blobs(root, [f"{then}:{path}" for status, path in pairs if status != "A"]
+                  + [f"{now}:{path}" for status, path in pairs if status != "D" and isinstance(now, str)])
+    old = {path: None if status == "A" else texts[f"{then}:{path}"] for status, path in pairs}
+    new = {path: None if status == "D" else texts[f"{now}:{path}"] if isinstance(now, str) else on_disk(path, now)
+           for status, path in pairs}
+    for path, text in new.items():
+        if path.endswith(".py") and text is not None:
+            try:
+                ast.parse(text)
+            except SyntaxError as exc:
+                raise SystemExit(f"coupling: {path}:{exc.lineno}: does not parse, so what it reads cannot be judged") from None
+    return old, new
+
+
+def listed(root: Path, paths: Iterable[str]) -> Checkout:
+    """A checkout at `root` that tracks `paths`."""
+    tracked = sorted(set(paths))
+    python = [Path(p) for p in tracked if p.endswith(".py")]
+    stems = collections.Counter(p.stem for p in python)
+    holds = {p.parent for p in python}
+    homes = collections.Counter(d.name for d in holds)
+    alone = {d for d in holds if d.name and homes[d.name] == 1}  # the one directory of its name that holds Python
+    packaged = {f"{p.parent.name}.{p.stem}".removesuffix(".__init__"): p.as_posix() for p in python if p.parent in alone}
+    # A package in such a directory is named as a module there is; where both exist the module keeps the name,
+    # as it does in module_file.
+    nested = {f"{p.parent.parent.name}.{p.parent.name}": p.as_posix() for p in python
+              if p.stem == "__init__" and p.parent.parent in alone}
+    return Checkout(root, frozenset(tracked), frozenset(d.as_posix() for p in tracked for d in Path(p).parents) - {"."},
+                    nested | packaged | {p.stem: p.as_posix() for p in python if stems[p.stem] == 1})
+
+
+def checkout(root: Path, ref: str | None = None, extra: Iterable[str] = ()) -> Checkout:
+    """The files of the index, or of `ref` (none when there is no such commit), and `extra` paths with them."""
+    names = git(root, "ls-files") if ref is None else git(root, "ls-tree", "-r", "--name-only", ref)
+    return listed(root, {*(names or "").splitlines(), *extra})
+
+
+def on_disk(path: str, repo: Checkout) -> str | None:
+    file = repo.root / path
+    return file.read_text(errors="replace") if file.is_file() and not file.is_symlink() else None
+
+
+def within(repo: Checkout, top: str, texts: Mapping[str, str | None] | None = None) -> dict[str, set[str]]:
+    """Each source file of top-level folder `top`, with the files of that folder it reads; `texts` as in crossings.
+    A file that is read and has no text here (a link, or gone from disk) is in it too, reading nothing."""
+    texts = texts or {}
+    found = {src: inside(text, src, repo) for src in sorted(repo.files) if folder(src) == top and readable(src)
+             for text in [texts[src] if src in texts else on_disk(src, repo)] if text is not None}
+    return found | {path: set() for read in found.values() for path in read if path not in found}
+
+
+def crossings(repo: Checkout, texts: Mapping[str, str | None] | None = None) -> list[tuple[str, str]]:
+    """(source, path) for every read that leaves the source's top-level folder.
+    `texts` stands in for the files on disk: a text by path, or None for a file to leave out."""
+    texts = texts or {}
+    return sorted((src, path) for src in repo.files if readable(src)
+                  for text in [texts[src] if src in texts else on_disk(src, repo)] if text is not None
+                  for path in outside(text, src, repo))
+
+
+def _inside_folder(inside_map: Mapping[str, Iterable[str]], top: str) -> dict[str, set[str]]:
+    """`within` for a folder whose per-file inside reads are already known, read targets included."""
+    found = {src: set(paths) for src, paths in inside_map.items() if folder(src) == top}
+    return found | {path: set() for read in found.values() for path in read if path not in found}
+
+
+def _split_reads(found: set[str], src: str, repo: Checkout) -> tuple[set[str], set[str]]:
+    """One file's reads as (outside as `outside` spells them, inside as `inside` does), one parse."""
+    outside_set = {path if path in repo.files else path + "/" for path in found if folder(path) != folder(src)}
+    inside_set = {path for path in found if folder(path) == folder(src) and path != src
+                  and path in repo.files and readable(path)}
+    return outside_set, inside_set
+
+
+def _base_reads(repo: Checkout, texts: Mapping[str, str | None]) -> tuple[list[tuple[str, str]], dict[str, set[str]]]:
+    """Every readable file's crossings and inside reads, each file parsed once; `texts` as in `crossings`.
+
+    Files with no text (a link, or gone) are in neither half, as in `crossings` and `within`."""
+    crossed: list[tuple[str, str]] = []
+    inside_map: dict[str, set[str]] = {}
+    for src in sorted(repo.files):
+        if not readable(src):
+            continue
+        text = texts[src] if src in texts else on_disk(src, repo)
+        if text is None:
+            continue
+        outside_set, inside_set = _split_reads(reads(text, src, repo), src, repo)
+        inside_map[src] = inside_set
+        crossed.extend((src, path) for path in sorted(outside_set))
+    return sorted(crossed), inside_map
+
+
+def nccd_budget(budget: Path | None) -> tuple[float | None, dict[str, float]]:
+    """The NCCD ceilings in the caller's budget file, read from disk and parsed by `budget_from_text`.
+    The path is passed in, never spelled here: naming the caller's file would itself be a read of it, and
+    this tool runs in any checkout. No path, no file or no keys, no ceilings."""
+    if budget is None:
+        return None, {}
+    try:
+        text = budget.read_text()
+    except OSError:
+        return None, {}
+    return budget_from_text(text)

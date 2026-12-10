@@ -71,7 +71,7 @@ hooks - the test does not cover them.
 | `mypy` (hook `mypy`) | types, unannotated bodies included | python | hook |
 | `shellcheck` (hook `shellcheck`) | shell lint at the warning tier | shell (not zsh) | hook |
 | `selene` (hook `selene`) | Lua lint against `selene.toml` | lua | hook |
-| `lib/tools/coupling.py` (hooks `coupling`, `coupling-against`) | NCCD against its ceiling, new loops, fan-out, first cross-folder read | path reads in py/sh/lua/ps/js/ts/toml/yaml - agnostic by design | hook + measure |
+| `lib/tools/coupling.py` (hooks `coupling`, `coupling-against`) | NCCD against its ceiling, new loops, fan-out, first cross-folder read; the packet is bundled from `lib/tools/coupling_src/` chapters by `lib/tools/coupling_bundle.py` (hook `coupling-bundle` runs `coupling_bundle.py --check` first, so a chapter edit without regeneration fails before coupling judges anything) | path reads in py/sh/lua/ps/js/ts/toml/yaml - agnostic by design | hook + measure |
 | `lib/tools/edit_check.py` (hooks `edit-check`, `edit-check-shell`, `edit-check-moved`) | per-edit report: loops a diff adds, stricter lint on changed lines, stale moved-path references | coupling's readers | hook (report) |
 | `lib/tools/import_closure.py` (hook `import-closure`) | no test tree reaches more of the package than at its base | python imports | hook |
 | `lib/tools/complexity_ratchet.py` + `lib/tools/js_complexity.py` (hook `complexity-ratchet`) | no function above complexity 10, no module growth past its line ceiling | python via Ruff C901; JS by hand lexer (known gap: no parser-backed scorer) | hook |

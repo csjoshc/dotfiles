@@ -61,6 +61,12 @@ repos:
         language: python
         types_or: [python, javascript, jsx]
         require_serial: true
+      - id: coupling-bundle
+        name: coupling bundle (packet matches its chapters)
+        # Freshness first: a chapter edit without regeneration fails here, before coupling judges the packet.
+        entry: python -B lib/tools/coupling_bundle.py --check
+        language: python
+        pass_filenames: false
       - id: coupling
         name: coupling (no new loop between top-level folders, or between files inside one)
         # Fails a staged change that puts two folders on a loop they were not on: a new link where the
