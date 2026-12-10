@@ -10,6 +10,9 @@ this script; the packet they copy alone is the only coupling code that ships.
 Run inside ``lib/tools``'s checkout:
 python3 -B coupling_bundle.py           regenerate ``coupling.py`` from ``coupling_src/``
 python3 -B coupling_bundle.py --check   exit 1 when the packet is stale against its chapters
+
+``--src DIR``, ``--packet PATH`` and ``--chapters a,b,c`` bundle another packet the same way;
+with no options the coupling packet above is the default, so its hook entry is unchanged.
 """
 
 from __future__ import annotations
@@ -31,6 +34,17 @@ CHAPTER_NAMES = (
     "cache.pyfrag",
     "entry.pyfrag",
 )
+IMPACT_CHAPTER_NAMES = (
+    "header.pyfrag",
+    "lines.pyfrag",
+    "verdicts.pyfrag",
+    "store.pyfrag",
+    "tracing.pyfrag",
+    "preflight.pyfrag",
+    "entry.pyfrag",
+)
+# The known packets' chapter orders, by source directory name: an explicit --chapters overrides.
+CHAPTER_PRESETS = {"coupling_src": CHAPTER_NAMES, "impact_src": IMPACT_CHAPTER_NAMES}
 
 
 class BundleError(Exception):
@@ -104,7 +118,7 @@ def _unconditional_duplicates(stmts: Iterable[ast.stmt]) -> list[str]:
     return duplicates
 
 
-def bundle(chapters: Iterable[bytes | str]) -> bytes:
+def bundle(chapters: Iterable[bytes | str], packet_name: str = "coupling.py") -> bytes:
     """The packet bytes for `chapters`, in order, without writing anything.
 
     Pure and deterministic: each chapter keeps its own bytes apart from trailing newlines, chapters
@@ -131,7 +145,7 @@ def bundle(chapters: Iterable[bytes | str]) -> bytes:
         raise BundleError("no chapters to bundle")
     bundled = b"\n\n\n".join(chunk.rstrip(b"\n") for chunk in chunks) + b"\n"
     try:
-        compile(bundled, "coupling.py", "exec")
+        compile(bundled, packet_name, "exec")
     except SyntaxError as exc:
         raise BundleError(f"bundled packet does not compile: {exc}") from exc
     return bundled
@@ -156,28 +170,79 @@ def read_chapters(src_dir: Path = SRC_DIR, names: Sequence[str] = CHAPTER_NAMES)
     return [_read_bytes(src_dir / name) for name in names]
 
 
+def _chapter_names(src_dir: Path, explicit: str | None) -> tuple[str, ...]:
+    """The chapter order for `src_dir`: `--chapters` when given, else the known packet's preset
+    for that directory name, else the directory's fragments with header first and entry last."""
+    if explicit is not None:
+        return tuple(name.strip() if name.strip().endswith(".pyfrag") else f"{name.strip()}.pyfrag"
+                     for name in explicit.split(",") if name.strip())
+    if preset := CHAPTER_PRESETS.get(src_dir.name):
+        return preset
+    found = sorted(path.name for path in src_dir.glob("*.pyfrag"))
+    middle = [name for name in found if name not in ("header.pyfrag", "entry.pyfrag")]
+    return tuple([name for name in found if name == "header.pyfrag"] + middle
+                 + [name for name in found if name == "entry.pyfrag"])
+
+
+def _parse(argv: list[str]) -> tuple[bool, Path, Path, str | None] | None:
+    """`--check` plus optional `--src`/`--packet`/`--chapters` (space or `=` form); None on any other shape,
+    with the coupling paths as defaults so a plain `--check` is the original invocation."""
+    check, src_dir, packet, chapters = False, SRC_DIR, PACKET_PATH, None
+    index = 0
+    while index < len(argv):
+        arg = argv[index]
+        if arg == "--check":
+            check = True
+        elif arg in ("--src", "--packet", "--chapters") or any(arg.startswith(f"{opt}=") for opt in ("--src", "--packet", "--chapters")):
+            option, separator, value = arg.partition("=")
+            if not separator:
+                index += 1
+                if index >= len(argv):
+                    return None
+                value = argv[index]
+            if option == "--src":
+                src_dir = Path(value)
+            elif option == "--packet":
+                packet = Path(value)
+            else:
+                chapters = value
+        else:
+            return None
+        index += 1
+    return check, src_dir, packet, chapters
+
+
 def main(argv: list[str]) -> int:
     """Regenerate the packet, or with ``--check`` only report whether it is stale."""
-    check = argv == ["--check"]
-    if argv and not check:
-        print("coupling_bundle: usage: coupling_bundle.py [--check]", file=sys.stderr)
+    parsed = _parse(argv)
+    if parsed is None:
+        print("coupling_bundle: usage: coupling_bundle.py [--check] [--src DIR] [--packet PATH] "
+              "[--chapters a,b,c]", file=sys.stderr)
         return 2
+    check, src_dir, packet, chapters_arg = parsed
+    names = _chapter_names(src_dir, chapters_arg)
     try:
-        bundled = bundle(read_chapters())
+        bundled = bundle(read_chapters(src_dir, names), packet_name=packet.name)
     except (BundleError, OSError) as exc:
         print(f"coupling_bundle: {exc}", file=sys.stderr)
         return 1
     if check:
         try:
-            current = _read_bytes(PACKET_PATH)
+            current = _read_bytes(packet)
         except (OSError, BundleError):
             current = None
         if current != bundled:
-            print("coupling_bundle: coupling.py is stale against its chapters; "
-                  "regenerate it with python3 -B lib/tools/coupling_bundle.py", file=sys.stderr)
+            if src_dir == SRC_DIR and packet == PACKET_PATH and chapters_arg is None:
+                print("coupling_bundle: coupling.py is stale against its chapters; "
+                      "regenerate it with python3 -B lib/tools/coupling_bundle.py", file=sys.stderr)
+            else:
+                chapters = f" --chapters {chapters_arg}" if chapters_arg is not None else ""
+                print(f"coupling_bundle: {packet.name} is stale against its chapters; "
+                      f"regenerate it with python3 -B lib/tools/coupling_bundle.py "
+                      f"--src {src_dir} --packet {packet}{chapters}", file=sys.stderr)
             return 1
         return 0
-    _write_bytes(PACKET_PATH, bundled)
+    _write_bytes(packet, bundled)
     return 0
 
 
