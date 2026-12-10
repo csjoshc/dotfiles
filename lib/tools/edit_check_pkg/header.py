@@ -91,3 +91,12 @@ class Finding:
 
 class ToolFailed(Exception):
     """A tool crashed, timed out or printed nonsense; the message is the one line the agent sees."""
+
+
+__all__ = [  # shared packet names re-exported for standalone module import; stripped from the packet
+    "argparse", "ast", "configparser", "io", "json", "os", "re", "shlex", "subprocess", "sys",
+    "tokenize", "tomllib", "Callable", "Iterator", "ThreadPoolExecutor", "dataclass", "fnmatchcase",
+    "Path", "NamedTuple", "TOOL_TIMEOUT", "PROBE_TIMEOUT", "MAX_FINDINGS", "HEADER",
+    "COUPLING_HEADER", "BUG_CLASS", "PATCH_PATH", "PATH_KEYS", "PATCH_KEYS", "MAX_PATH_DEPTH",
+    "SHELL_SHEBANG", "MYPY_LINE", "LUAC_LINE", "Finding", "ToolFailed",
+]

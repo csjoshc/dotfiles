@@ -1,3 +1,13 @@
+from __future__ import annotations
+
+import os
+import subprocess
+from collections.abc import Iterator
+from pathlib import Path
+
+from .header import MAX_PATH_DEPTH, PATCH_KEYS, PATCH_PATH, PATH_KEYS, PROBE_TIMEOUT, ToolFailed
+
+
 def _named_paths(value: object, depth: int = 0) -> Iterator[str]:
     """Strings under a path key and items of a `paths` list, in order, searched MAX_PATH_DEPTH levels deep."""
     if depth > MAX_PATH_DEPTH:

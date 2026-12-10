@@ -1,3 +1,17 @@
+from __future__ import annotations
+
+import ast
+import io
+import shlex
+import tokenize
+from pathlib import Path
+from typing import NamedTuple
+
+from .argv import QUOTED_SPAN, SCAN_OK, _bare_git_subcommand, _dotted_name, _literal_argv
+from .header import Finding
+from .process import ASYNCIO_ATTRS, OS_PROCESS_ATTRS, PROCESS_CALLS, SUBPROCESS_ATTRS, pytest_file
+
+
 class ScanAliases(NamedTuple):
     """Local names for the scan calls: walk/glob functions, module aliases, process callables."""
 

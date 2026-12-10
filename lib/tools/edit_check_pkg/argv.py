@@ -1,3 +1,10 @@
+from __future__ import annotations
+
+import ast
+import re
+import shlex
+from pathlib import Path
+
 SCAN_OK = re.compile(r"scan-ok:\s*\S")
 QUOTED_SPAN = re.compile(r"'[^']*'|\"[^\"]*\"")
 SHELL_OPERATORS = {"&&", "||", ";", "|", ">", ">>", "<", "2>", "2>>", "&", "#", "(", ")"}

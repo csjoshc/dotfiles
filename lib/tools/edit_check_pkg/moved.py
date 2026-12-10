@@ -1,3 +1,14 @@
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+from pathlib import Path
+
+from .header import Finding, ToolFailed
+from .paths import _git, locate
+
+
 def _dated_record(rel: str) -> bool:
     """Whether rel sits in the dated records tree, spelled in parts so this tool reads no path there."""
     parts = Path(rel).parts

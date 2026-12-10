@@ -1,3 +1,14 @@
+from __future__ import annotations
+
+import ast
+import io
+import re
+import tokenize
+from collections.abc import Iterator
+from pathlib import Path
+
+from .header import Finding
+
 PROCESS_CALLS = {
     "subprocess.run", "subprocess.Popen", "subprocess.call", "subprocess.check_call",
     "subprocess.check_output", "os.system", "os.popen", "asyncio.create_subprocess_exec",

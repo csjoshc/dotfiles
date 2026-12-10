@@ -1,3 +1,21 @@
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import tomllib
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from .header import COUPLING_HEADER, HEADER, MAX_FINDINGS, SHELL_SHEBANG, Finding, ToolFailed
+from .moved import _moved_findings
+from .paths import _git, edited_paths, lines_changed, locate, staged_source
+from .process import edited_process_findings, process_findings
+from .scan import edited_scan_findings, scan_findings
+from .tools import luac_findings, mypy_findings, ratchet_findings, ruff_findings, selene_findings, shellcheck_findings
+
 Checker = Callable[[Path, Path], list[Finding]]
 # One function per tool, keyed by extension, so a new language adds an entry, not a branch.
 CHECKERS: dict[str, tuple[Checker, ...]] = {
