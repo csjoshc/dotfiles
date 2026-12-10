@@ -10,9 +10,10 @@ import { createPlan, createTask, runAction } from "../actions.js";
 import { closeDialog, select, setFilter, setQuery } from "../state/store.js";
 import "./NewTaskDialog.css";
 
-// The draft text and in-flight create belong to the page across reopens; repo and agent are read
-// again each time so they follow the filter and the plan, never a stale choice.
-let held = { title: "", details: "", revision: 0, sending: false };
+// The draft text, the in-flight create and its landed message belong to the page across reopens,
+// so a create finishing after a close and reopen still lands in the open dialog; repo and agent
+// are read again each time so they follow the filter and the plan, never a stale choice.
+let held = { title: "", details: "", revision: 0, sending: false, landed: null };
 const listeners = new Set();
 const snapshot = () => held;
 function update(changes) {
@@ -165,13 +166,12 @@ export function NewTaskDialog({ state, dispatch }) {
       mounted.current = false;
     };
   }, []);
-  const { title, details, sending } = useSyncExternalStore(subscribe, snapshot);
+  const { title, details, sending, landed } = useSyncExternalStore(subscribe, snapshot);
   const [repo, setRepo] = useState(() => initialRepoOf(state));
   const [parent, setParent] = useState(() => initialParentOf(state));
   const [plan, setPlan] = useState(null); // what /create-plan answered: harnesses, default, caps
   const [harness, setHarness] = useState("");
   const [startIt, setStartIt] = useState(false);
-  const [landed, setLanded] = useState(null); // the created task, once Create has succeeded
   const [titleNote, setTitleNote] = useState("");
   const [said, setSaid] = useState(""); // the server's sentence, on a refusal or no answer
 
@@ -216,6 +216,7 @@ export function NewTaskDialog({ state, dispatch }) {
   };
 
   const close = () => {
+    update({ landed: null });
     dispatch(closeDialog());
     // The store's change unmounts the dialog outright, so the library's own return of the focus
     // never runs; the focus goes back to the button the dialog opened from here.
@@ -260,17 +261,18 @@ export function NewTaskDialog({ state, dispatch }) {
       pickedHarness,
       wantStart,
     );
-    // Sending ends only here, so Enter cannot create a second task while the start runs.
-    update({ sending: false });
-    if (mounted.current) {
-      setLanded({
+    // Sending ends only here, so Enter cannot create a second task while the start runs. The
+    // landed message is held state: closing and reopening mid-create still shows it on success.
+    update({
+      sending: false,
+      landed: {
         bead: answer.bead,
         repoName: repoNameOf(state, pickedRepo),
         started,
         startSaid,
         hidden,
-      });
-    }
+      },
+    });
   };
 
   // Enter in the title is Create, unless an IME is still composing the half-typed text — a keydown

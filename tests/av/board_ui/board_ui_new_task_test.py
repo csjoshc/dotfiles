@@ -358,7 +358,8 @@ def test_a_reopened_dialog_does_not_create_twice(board_at, seeded, held_create):
     made = lambda: [v for v in _tasks() if v["title"] == "Once, across a closed dialog"]
     wait_for(lambda: made(), "the task in the tracker")
     assert len(made()) == 1 and len(_creates(seed)) == 1
-    # The draft is filed: the next open starts blank.
+    # The reopened dialog shows the landed line; Done files it, and the next open starts blank.
+    _landed_done(page)
     _open_dialog(page)
     assert _field(page, "new-task-title") == ""
 

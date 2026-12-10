@@ -119,8 +119,10 @@ describe("NewTaskDialog", () => {
     await act(async () => finishCreate({ done: true, bead: "dot-9" }));
     expect(dispatch).toHaveBeenCalledWith(select("r1/dot-9"));
     expect(dispatch).not.toHaveBeenCalledWith(closeDialog());
-    // The remounted dialog is a fresh instance: the shared draft is cleared, and it stays open.
-    expect(screen.getByLabelText("Title").value).toBe("");
+    // The remounted dialog shows the landed message for the create that finished across the
+    // reopen, and the shared draft is cleared behind it.
+    expect(screen.getByText(/Created dot-9 in/)).toBeTruthy();
+    expect(screen.queryByLabelText("Title")).toBeNull();
   });
 
   it("creates nothing from an Enter an input method is composing, and the one after it creates once", async () => {
