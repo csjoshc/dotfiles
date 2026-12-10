@@ -15,6 +15,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "lib/tools"))  # link-ok: base package owns the repository tooling
 import impact  # noqa: E402  # link-ok: base package owns the repository tooling
+import push_gate  # noqa: E402  # link-ok: base package owns the repository tooling
 
 
 class StubStore:
@@ -324,6 +325,56 @@ def test_reader_counts_use_the_newest_record_not_whichever_held(tmp_path: Path):
     assert counts["src/other.py"] == [unit] and counts["src/a.py"] == [unit]
     listings = impact.dir_reader_counts(repo)
     assert listings is not None and listings["src/"] == [unit] and listings[impact.NAMES] == []
+
+
+def reader_repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)  # boundary reason: scratch repo setup
+    for name in ("src/a.py", "src/b.py", "src/hub.py", "src/other.py"):
+        (repo / name).write_text("x = 1\n")
+    (repo / "test-impact.toml").write_text('[[unit]]\nfiles = ["src/*.py"]\nrun = "true"\n')
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*git, "add", "-A"], check=True, capture_output=True)  # boundary reason: scratch repo setup
+    subprocess.run([*git, "commit", "-qm", "base"], check=True, capture_output=True)  # boundary reason: scratch repo setup
+    return repo
+
+
+def add_reads(repo: Path, unit: str, reads: list[str]) -> None:
+    config = tomllib.loads((repo / "test-impact.toml").read_text())
+    command = impact.units(config, impact.listed(repo))[unit]
+    now = impact.state(impact.blobs(repo))
+    impact.Store(repo, config).add(unit, command, {path: now[path] for path in reads}, 0.1, now)
+
+
+def test_reader_display_lowers_after_narrowed_read(tmp_path: Path):
+    # red-first: exempt ruling rescinds the union-for-caps split; tests pin the newest basis already landed
+    repo = reader_repo(tmp_path)
+    add_reads(repo, "src/a.py", ["src/hub.py", "src/other.py"])  # wide record, kept
+    add_reads(repo, "src/a.py", ["src/other.py"])  # newest record narrowed, and it holds
+    add_reads(repo, "src/b.py", ["src/hub.py"])
+    config = tomllib.loads((repo / "test-impact.toml").read_text())
+    records = impact.Store(repo, config).records("src/a.py", impact.units(config, impact.listed(repo))["src/a.py"])
+    assert "src/hub.py" in records[1]["inputs"], "the older wide record is still kept"
+    counts = impact.reader_counts(repo)
+    assert counts is not None and counts["src/hub.py"] == ["src/b.py"], "display drops a.py at the next count"
+    assert counts["src/other.py"] == ["src/a.py"]
+
+
+def test_reader_cap_never_undercounts(tmp_path: Path):
+    # red-first: exempt ruling rescinds the union-for-caps split; tests pin the newest basis already landed
+    repo = reader_repo(tmp_path)
+    add_reads(repo, "src/a.py", ["src/hub.py", "src/other.py"])  # wide record, kept
+    add_reads(repo, "src/a.py", ["src/other.py"])  # newest record narrowed away from the hub
+    add_reads(repo, "src/b.py", ["src/hub.py"])  # b's newest record still reads the hub
+    counts = impact.reader_counts(repo)
+    assert counts is not None and counts["src/hub.py"] == ["src/b.py"]
+    at_cap = [{"path": "src/hub.py", "kind": "cap", "readers": 1, "reason": "hold at one"}]
+    assert push_gate.hub_problems(counts, at_cap, base_counts={}) == [], "no union resurrection of a.py"
+    below_cap = [{"path": "src/hub.py", "kind": "cap", "readers": 0, "reason": "hold at none"}]
+    problems = push_gate.hub_problems(counts, below_cap, base_counts={})
+    assert len(problems) == 1 and "src/hub.py has 1 readers" in problems[0], "b is never missed by the cap"
+    assert "delta readers vs the base: src/b.py" in problems[0]
 
 
 @pytest.mark.pure

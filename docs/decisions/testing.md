@@ -574,12 +574,15 @@ A changed subdir entry is also judged by the files changed beneath it, with suff
 `:names` is the root case of the same rule, with whole paths as entries and repo-wide suffix groups.
 A record whose snapshot is gone stays sensitive, so an old record is never read as independent of a listing it may have asserted over.
 Hub counts now use each unit's newest record (`records[0]`, the basis `radius` already uses) as the canonical basis, replacing held-record vintage, which swung counts by -40 to +19 at an unchanged tree, while staleness itself still uses held records.
+**Ruling (2026-12-10):** that newest-record basis is the one basis for every reader count, display and cap alike, and the proposed union-for-caps/newest-for-display split is rescinded.
+A cap therefore never undercounts the newest evidence (every unit whose newest record reads the file is counted) and never resurrects a reader a newer record narrowed away, though an older kept record still reads it.
+The counts report and the push gate's cap refusal judge the same `reader_counts` output, so the two cannot disagree on the same records.
 A cap refusal now names the delta readers against the base instead of the alphabetical tail of the reader list.
 Conftest-chain files (`lib/platform/*.sh`, `utils/tools/dt*.py`) are classified, not caps, because tests/repo units read them through the conftest/dt import chain, so each new tests/repo unit adds a reader by construction and no narrowing of that unit can remove it.
 No cap entry is raised in this workstream: the only cap changes are the ten conversions (5 `lib/platform/*.sh` + 5 `utils/tools/dt*.py`) to classified at their canonical counts, each reasoned in-entry.
 Classified recounts move only with dated in-entry reasons, and directory-reader (`dirs`) ceilings start classified at their canonical counts.
 
-Rejected: whole-directory coverage only (a pattern-finder test that opens every `.lua` file but not every directory name would lose a new `.lua` file); counting a suffix group of one (the singleton refutation above); raising caps to absorb vintage swing (that bakes measurement noise in as policy).
+Rejected: whole-directory coverage only (a pattern-finder test that opens every `.lua` file but not every directory name would lose a new `.lua` file); counting a suffix group of one (the singleton refutation above); raising caps to absorb vintage swing (that bakes measurement noise in as policy); a union over kept records for caps only, with newest for display (a narrowed reader would count toward its cap until the wide record aged out of the kept window, so display and cap would disagree on the same records, and the cap would refuse on reads the newest evidence says are gone).
 
 ## DRY-037 - A merge batch is validated as one branch and merged by the owner (2026-12-07)
 

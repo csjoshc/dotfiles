@@ -2581,6 +2581,14 @@ def reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str]] |
     removed. The newest record is still a choice, but it is the most recent evidence of what
     the unit reads: refreshing a unit changes its count because its reads changed, and a unit
     that narrows its reads shows it immediately, at the next count.
+
+    Display and cap share this one basis: the counts report prints from it and the push
+    gate's cap refusal judges the same counts, so a cap can neither miss a newest reader
+    nor resurrect one a newer record narrowed away. There is no union-over-kept basis for
+    caps: that would keep counting a reader until its wide record aged out of the kept
+    window, and the cap would refuse on reads the newest evidence says are gone.
+    Staleness is the different question `held()` answers - whether any kept record still
+    holds for this tree - and keeps its own basis.
     """
     counted = _newest_reads(root, tree)
     if counted is None:
