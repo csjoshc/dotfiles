@@ -73,6 +73,7 @@ def test_an_upstream_that_stopped_gets_the_not_answering_page_and_the_listener_s
     assert (status, headers.get_content_type()) == (502, "text/html")
     page = body.decode(headers.get_content_charset())
     assert "not answering" in page and upstream.origin in page
+    assert "nothing is listening there yet" in page
     # The page is the frame host's own, for the frame to show: its shell may frame it, and it has no
     # bridge, so the shell says comments are unavailable.
     assert headers.get_all("Content-Security-Policy") == [f"frame-ancestors http://{app}.localhost:{core.page_port()}"]
@@ -86,6 +87,7 @@ def test_an_upstream_that_stopped_gets_the_not_answering_page_and_the_listener_s
         status, headers, body = ask(app, "/api/items", method, sent, posted)
         assert (status, headers.get_content_type()) == (502, "text/plain"), method
         assert b"not answering" in body and b"<" not in body, method
+        assert b"nothing is listening there yet" in body, method
     # The listener is still up: a file page is served right after.
     status, _, body = ask(file_page, "/report.html")
     assert status == 200 and b"quarterly figures" in body
@@ -105,6 +107,7 @@ def test_an_app_that_hangs_up_before_it_answers_is_not_answering(servers):
     listening.close()
     assert (status, headers.get_content_type()) == (502, "text/html")
     assert b"not answering" in body
+    assert b"it hung up before answering" in body
 
 
 def test_an_app_that_takes_the_request_and_says_nothing_is_not_answering(servers, monkeypatch):
@@ -116,6 +119,7 @@ def test_an_app_that_takes_the_request_and_says_nothing_is_not_answering(servers
     status, _, body = ask(app, headers=AS_A_FRAME)
     listening.close()
     assert status == 502 and b"not answering" in body
+    assert b"it took the connection but sent no answer within 0.3 seconds" in body
 
 
 def test_an_upstream_that_answers_with_avs_marker_is_not_proxied(servers, upstream):

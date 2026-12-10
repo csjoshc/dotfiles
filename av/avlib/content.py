@@ -80,6 +80,28 @@ def page_url(page_id: str, subject: str) -> str:
     return f"http://{shell_host(page_id, subject)}/p/{core.sign(page_id)}/"
 
 
+def scan_head(prefix: bytes, final: bool) -> tuple[int | None, int]:
+    """Where the bridge tag goes in `prefix`, and the last safe point before it. The second value is
+    the end of the last closed doctype or html tag, or 0. `prefix` is all there is when `final`, or
+    the start of a document still coming when not: the first value is then None while a later byte
+    could still move the place, which is whenever no certain head or script has been seen."""
+    at = 0
+    for found in _BEFORE_SCRIPTS.finditer(prefix):
+        name = (found.group(1) or b"").lower()
+        closed = prefix.endswith(b">", found.start(), found.end())
+        if name == b"script":
+            # The delimiter after the name is already seen, so the name itself is certain.
+            return at, at
+        if not closed:
+            # A token that could still close - or be swallowed by an earlier one that does.
+            return (at, at) if final else (None, at)
+        if name:
+            at = found.end()
+        if name == b"head":
+            return at, at
+    return (at, at) if final else (None, at)
+
+
 def add_bridge(document: bytes) -> bytes:
     """The document with the bridge tag ahead of every script of the page: after the head tag, else
     after the html tag, else at the start. A doctype stays ahead of it, since anything before a doctype
@@ -89,14 +111,6 @@ def add_bridge(document: bytes) -> bytes:
     so the tag goes where the search had got to, and the document is read once whatever it holds. Bytes
     in and out: a document can declare any encoding, and its tag names are ASCII bytes in every one a
     browser reads but UTF-16, which is not handled."""
-    at = 0
-    for found in _BEFORE_SCRIPTS.finditer(document):
-        name = (found.group(1) or b"").lower()
-        closed = document.endswith(b">", found.start(), found.end())
-        if name == b"script" or not closed:
-            break
-        if name:
-            at = found.end()
-        if name == b"head":
-            break
+    at, _ = scan_head(document, True)
+    assert at is not None  # a final scan always decides
     return document[:at] + BRIDGE_TAG + document[at:]

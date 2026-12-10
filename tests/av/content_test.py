@@ -123,6 +123,66 @@ def test_a_tag_that_never_closes_is_read_once(document):
     assert seconds < 2
 
 
+# Cut at every byte below: inside a comment opener, inside a quoted attribute holding a >, between a
+# head name and its delimiter, in capitals, and inside a script that comes before any head.
+SPLIT_EDGES = {
+    "edge: a comment holding a head": b"<!-- a <head> in a note --><html><head>" + OWN + b"</head></html>",
+    "edge: a comment that never closes": b"<!doctype html><!-- left open <html><head>" + OWN + b"</head></html>",
+    "edge: a quoted attribute holding a >": b'<html data-arrow="a>b"><head>' + OWN + b"</head></html>",
+    "edge: a head name and its space": b"<html><head >" + OWN + b"</head></html>",
+    "edge: capitals": b"<!DOCTYPE HTML><HTML><HEAD>" + b'<SCRIPT SRC="own.js"></SCRIPT></HEAD></HTML>',
+    "edge: a script before the head": b"<html>" + OWN + b"<head><title>x</title></head></html>",
+    "edge: a script in capitals before the head": b'<HTML><ScRiPt src="own.js"></ScRiPt><HEAD></HEAD></HTML>',
+    "edge: an html tag that never closes, small": b"<html " * 30,
+    "edge: a quotation that never closes, small": b'<html data-x="' + b"x" * 80,
+    "edge: nothing": b"",
+}
+# DOCUMENTS holds (ahead, rest) pairs, so its documents are joined here.
+AT_EVERY_SPLIT = {
+    **{name: ahead + rest for name, (ahead, rest) in DOCUMENTS.items()},
+    **{f"before the head: {name}": ahead + HEAD_REST for name, ahead in BEFORE_THE_HEAD.items()},
+    **SPLIT_EDGES,
+}
+
+
+def streamed_tagged(document, blocks):
+    """The document tagged as a reader fed `blocks` in turn would tag it: the scan decides as soon
+    as it can, and only the end decides what is still open."""
+    held = b""
+    at = None
+    for block in blocks:
+        held += block
+        at, _ = content.scan_head(held, False)
+        if at is not None:
+            break
+    if at is None:
+        at, _ = content.scan_head(held, True)
+    assert at is not None
+    return document[:at] + content.BRIDGE_TAG + document[at:]
+
+
+@pytest.mark.parametrize("document", AT_EVERY_SPLIT.values(), ids=list(AT_EVERY_SPLIT))
+def test_streamed_scanning_at_every_split_puts_the_tag_where_add_bridge_does(document):
+    expected = content.add_bridge(document)
+    for split in range(len(document) + 1):
+        assert streamed_tagged(document, [document[:split], document[split:]]) == expected, split
+
+
+@pytest.mark.parametrize("document", AT_EVERY_SPLIT.values(), ids=list(AT_EVERY_SPLIT))
+def test_streamed_scanning_a_byte_at_a_time_puts_the_tag_where_add_bridge_does(document):
+    by_byte = [document[i : i + 1] for i in range(len(document))]
+    assert streamed_tagged(document, by_byte) == content.add_bridge(document)
+
+
+@pytest.mark.parametrize("document", NEVER_CLOSED.values(), ids=list(NEVER_CLOSED))
+def test_the_never_closed_documents_at_their_joints(document):
+    # Rescanning a 300 KB document at every byte is squared in its length. The joints are where a
+    # decision could turn; the small copies in SPLIT_EDGES above take every byte.
+    joints = {0, 1, 2, 5, 6, 7, 12, 13, len(document) // 2, len(document) - 1, len(document)}
+    expected = content.add_bridge(document)
+    for split in sorted(joints):
+        assert streamed_tagged(document, [document[:split], document[split:]]) == expected, split
+
 
 # Each is one tag from its `<html` to the end of the document: 300 KB of it for the search to read.
 LONG_TAGS = {
