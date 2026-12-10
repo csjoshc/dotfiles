@@ -43,6 +43,7 @@ every input of all of them; `prove` reaches them the same way.
 
 test-impact.toml at the root of the repo, or alone in a direct subdirectory (this repo):
   jobs = 4                        # clones that run units at the same time, at most half the host's CPUs
+  max_processes = 4               # total-process budget: caps those workers on any host, when positive
   timeout = 600                   # seconds a unit may run before it is stopped and fails; a named unit may set its own
   keep = [".venv"]                # what a unit may leave in its clone for the next one; anything else it leaves is
                                   # removed, since a cache (a .pyc) answers a read without the file being read
@@ -51,7 +52,7 @@ test-impact.toml at the root of the repo, or alone in a direct subdirectory (thi
   unit = "env stamp"              # (a named unit, with [inputs] naming the files too)
   [batch]                         # a `[[unit]]` with `batch = true` runs one directory's stale files together
   least = 4                       # ... once at least this many of that directory are stale (else one process each)
-  most = 20                       # ... at most this many files in one process, since they share an interpreter
+  most = 8                        # ... at most this many files in one process, since they share an interpreter
   [env]                           # set for every unit; {scratch}, here and in `run`, is a directory made for that one run
   PYTHONPYCACHEPREFIX = "{scratch}/pyc"   # a cached .pyc answers an import without the source being read
   [[unit]]
@@ -1944,6 +1945,16 @@ def record(store: Store, wanted: dict[str, str], job: Job, read: Iterable[str], 
         print(f"pass {member} {seconds:.1f}s{suffix}", flush=True)
 
 
+def worker_count(config: dict, planned: int) -> int:
+    """Workers for a run: `jobs`, the planned count and half the CPUs, capped by `max_processes` when set."""
+    cpus = max(os.cpu_count() or 1, 1)
+    workers = max(1, min(int(config.get("jobs", 4)), max(planned, 1), cpus // 2))
+    cap = config.get("max_processes")
+    if isinstance(cap, int) and not isinstance(cap, bool) and cap > 0:
+        workers = max(1, min(workers, cap))
+    return workers
+
+
 def sharing(job: Job) -> str:
     """How many more units a failed batch's log covers."""
     return f" (and {len(job.names) - 1} more in one process)" if len(job.names) > 1 else ""
@@ -2019,8 +2030,7 @@ def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dic
 
     # Each clone runs its own unit's subprocesses: half the host's CPUs keeps a 4-core Pi 400 at
     # two, where four made a pwsh start and a popup's 5 s poll miss under the load (issue #961).
-    cpus = max(os.cpu_count() or 1, 1)
-    jobs = max(1, min(int(config.get("jobs", 4)), max(len(planned), 1), cpus // 2))
+    jobs = worker_count(config, len(planned))
     with ThreadPoolExecutor(max_workers=max(jobs, 1)) as pool:
         for outcome in [pool.submit(worker) for _ in range(jobs)]:
             outcome.result()

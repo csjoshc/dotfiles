@@ -230,6 +230,17 @@ def test_the_solo_av_unit_is_exactly_the_server_starting_files():
     assert not wrong, f"av files not in exactly one top unit (the wrapper exempt): {wrong}"
 
 
+def test_the_batch_cap_splits_a_directory_across_processes():
+    config = tomllib.loads((ROOT / "tests/test-impact.toml").read_text())
+    assert config["batch"]["most"] == 8
+    assert config["max_processes"] == 4
+    names = [f"tests/repo/cap_{i:02d}_test.py" for i in range(10)]
+    wanted = {name: f"pytest {name}" for name in names}
+    templates = {name: ("pytest ", "") for name in names}
+    jobs = impact.scheduled(wanted, templates, config)
+    assert [len(job.names) for job in jobs] == [8, 2]
+
+
 def test_a_new_file_using_a_server_fixture_would_be_solo(tmp_path: Path):
     av = tmp_path / "tests" / "av"
     av.mkdir(parents=True)
