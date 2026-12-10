@@ -845,6 +845,11 @@ def changed(record: dict, now: dict[str, str], store: Store,
     `lines` is the per-file executed-line union a moved code file is judged against; None keeps every
     moved input whole-file. Every staleness caller passes the union (`stale`, `held`, and the
     `radius --base` baseline in `changed_units`), so they all judge a moved file the same way.
+
+    A container launcher (`name` in `store.launchers`) ignores listing inputs entirely: `pending`
+    propagates inside-unit staleness to it, and its own file inputs still count. That is the
+    anti-smearing rule - a sibling added to a directory the launcher exec'd through must not
+    start a container no inside unit needs.
     """
     moved = {path for path, was in record["inputs"].items() if now.get(path) != was}
     if name is not None and name in getattr(store, "launchers", set()):

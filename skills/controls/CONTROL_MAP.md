@@ -78,7 +78,7 @@ hooks - the test does not cover them.
 | `lib/tools/contention.py` (hook `contention`) | a new shared interface or loosened cap needs a split plan; caps only fall | hub-budget TOML | hook |
 | `lib/tools/push_gate.py` (hook `push-gate`) | no push with a stale test-impact unit or an over-ceiling hub for the pushed tree | any (record-driven) | hook |
 | `lib/tools/unified.py` | the one hunk header/body definition read by impact, edit_check and the av diff renderer | git diff text | hook (inside tools) |
-| `lib/tools/impact.py` (hook `test-impact-catch-up`) | blast radius: atime read tracing, staleness, prove/scramble, reader counts, executed-line records | reads: any language; executed lines: python via coverage combine+json through the clone venv, sqlite fallback (JS pending) | hook + measure |
+| `lib/tools/impact.py` (hook `test-impact-catch-up`) | blast radius: atime read tracing, staleness precision (no listing/stamp smearing; container launchers judge by file inputs + inside units), prove/scramble, reader counts, executed-line records | reads: any language; executed lines: python via coverage combine+json through the clone venv, sqlite fallback (JS pending) | hook + measure |
 | `lib/tools/hub_budget.py` | derived hub counts; drops stored classified counts so branches stop colliding | hub-budget TOML | measure |
 | `lib/tools/managed_merge.py` | rechecks a merge candidate's evidence and submits the checked head; board-UI smoke gate | any | hook (at merge) |
 | `lib/tools/merge_queue.py` | validates a PR batch on one integration tree and resolves derived-budget conflicts by their own semantics; never merges | git + `gh` | procedure (plan only) |

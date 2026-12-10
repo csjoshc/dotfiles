@@ -134,6 +134,13 @@ Differential proof then runs the old and new forms on the same input in every mo
 An empty delta, or one attributable only to files the slice added, is the pass condition.
 A changed verdict is a named bugfix with its own test, never a rider on the reshape and never a re-blessed golden.
 
+Staleness must be precise, never smeared.
+A unit goes stale only from inputs it actually read: files it opened, listings it genuinely enumerated, or changed lines it executed.
+A bare directory it exec'd through, a stamp file every unit starts on, or a container launcher whose inside units are fresh must not stale it.
+Container launchers are judged by their own file inputs plus their inside units' verdicts, never by listing inputs.
+When a change's stale set contains units whose only intersecting inputs are listings or stamps they never read as data, that is a defect in the recorder or the verdict, fixed with a fixture case - not accepted as noise.
+Uncertainty still reruns: no record, an unparseable diff, or missing coverage all stale fail-safe; precision removes only proven non-reads.
+
 What a reshape slice owes, and where it lands:
 
 | Evidence | Lands in |
