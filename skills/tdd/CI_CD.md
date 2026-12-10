@@ -25,6 +25,10 @@ There is no map from paths to tests to keep; the folder-level target (deep modul
 The `suite-budget` pre-push hook runs `tdd --budget suite-budget.toml budget`, which fails a suite whose commented-out tests grew past `suite-budget.toml`, and refuses a ceiling above the same count on `origin/main`; `tdd --budget suite-budget.toml --runner tests/run.sh fast` checks the same count and runs `tests/run.sh --fast --all`, the whole fast tier, under its time ceiling (60 s, 300 s on the Pi 400).
 `tdd --budget suite-budget.toml --runner tests/run.sh strict` runs the merge-time total under `max_strict_seconds` (300 s here, 1200 s on the Pi 400): that is the run a restored e2e block spends, so the number goes in the folder PR.
 The rules behind a gate of this shape are in [TEST_CRAFT.md](TEST_CRAFT.md#suite-gates-and-ratchets).
+Work budgets beside seconds: `test-impact work` feeds the stale/smeared/covered ceilings, judged after catch-up (smeared means zero: a recorder defect).
+Preflight refuses before units when Docker (configured launchers only) or the uv cache is down, naming the remedy.
+While Docker is down, a dated `missing_prereq` entry may excuse a stale launcher at the push gate, disclosed; its own changed inputs still refuse.
+Records travel: `archive`/`restore` move records under a fingerprint manifest, refusing mismatch.
 
 ---
 

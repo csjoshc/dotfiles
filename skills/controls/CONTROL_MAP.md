@@ -9,6 +9,13 @@ Read it through `SKILL.md`, which decides which rows apply to a change.
 - **measure**: a script prints the number, and only the ceiling part fails.
 - **judgment**: nothing fails; authoring and review are the only enforcement.
 
+## Contents
+
+- [Architecture and design](#architecture-and-design)
+- [Tests and gates](#tests-and-gates)
+- [Measures](#measures)
+- [Tools, scripts and skills by property](#tools-scripts-and-skills-by-property)
+
 ## Architecture and design
 
 | Control | Home | Script or gate | Enforced |
@@ -37,6 +44,9 @@ Read it through `SKILL.md`, which decides which rows apply to a change.
 | A folder PR adds at most 2 s to its slowest suite | `suite-budget.toml`, `AGENTS.md` | `tdd --budget suite-budget.toml --runner tests/run.sh strict` before merge | measure |
 | Board UI smoke for a change under `av/web/src/` | `tests/test-impact.toml` | `lib/tools/managed_merge.py` | hook |
 | A known failure carries a reason and a `review_by` date | `lib/tools/known-failures.toml` | `lib/tools/push_gate.py` | hook |
+| Work budgets beside seconds | `suite-budget.toml` | `tdd --budget suite-budget.toml budget` hook | hook |
+| Preflight refuses before units | `[preflight]` in `tests/test-impact.toml` | `lib/tools/impact.py` | hook |
+| Docker-down excusal, probe-bound, dated | `lib/tools/known-failures.toml` | `lib/tools/push_gate.py` | hook |
 | A rule that must always hold is a hook | `shared/HOOK_PRINCIPLES.md` | none | judgment |
 
 ## Measures
@@ -47,6 +57,7 @@ Read it through `SKILL.md`, which decides which rows apply to a change.
 | Loops, fan-out, first cross-folder read | `lib/tools/edit_check.py`, `coupling.py --staged` | what a diff adds to the graph |
 | Readers per path | `python3 -B tests/scope.py --paths` | how many test files and functions a change reaches |
 | Stale units | `test-impact stale` | which units this checkout's change reruns, grouped by input with counts; `--full` names each |
+| Work report | `test-impact work` | units/covered/cold/stale/smeared JSON for a tree |
 | Suite seconds and cases | `tdd --budget suite-budget.toml --runner tests/run.sh fast`, `tdd --budget suite-budget.toml budget` | what the loop costs |
 | Hubs, leaves, depth hotspots | `cleanup` (`tree`, `arch`) | where to place work so its body is small |
 
@@ -76,9 +87,9 @@ hooks - the test does not cover them.
 | `lib/tools/import_closure.py` (hook `import-closure`) | no test tree reaches more of the package than at its base | python imports | hook |
 | `lib/tools/complexity_ratchet.py` + `lib/tools/js_complexity.py` (hook `complexity-ratchet`) | no function above complexity 10, no module growth past its line ceiling | python via Ruff C901; JS by hand lexer (known gap: no parser-backed scorer) | hook |
 | `lib/tools/contention.py` (hook `contention`) | a new shared interface or loosened cap needs a split plan; caps only fall | hub-budget TOML | hook |
-| `lib/tools/push_gate.py` (hook `push-gate`) | no push with a stale test-impact unit or an over-ceiling hub for the pushed tree | any (record-driven) | hook |
+| `lib/tools/push_gate.py` (hook `push-gate`) | no push with a stale test-impact unit or an over-ceiling hub; probe-bound Docker-down excusal | any (record-driven) | hook |
 | `lib/tools/unified.py` | the one hunk header/body definition read by impact, edit_check and the av diff renderer | git diff text | hook (inside tools) |
-| `lib/tools/impact.py` (hook `test-impact-catch-up`) | blast radius: atime read tracing, staleness precision (no listing/stamp smearing; container launchers judge by file inputs + inside units), prove/scramble, reader counts, executed-line records; the packet is bundled from `lib/tools/impact_src/` chapters by `lib/tools/coupling_bundle.py` (hook `impact-bundle` runs `coupling_bundle.py --src lib/tools/impact_src --packet lib/tools/impact.py --check` first, so a chapter edit without regeneration fails before impact judges anything) | reads: any language; executed lines: python via coverage combine+json through the clone venv, sqlite fallback (JS pending) | hook + measure |
+| `lib/tools/impact.py` (hook `test-impact-catch-up`) | blast radius: atime read tracing, staleness precision (no listing/stamp smearing; container launchers judge by file inputs + inside units), prove/scramble, reader counts, executed-line records, archive/restore, work report, preflight; the packet is bundled from `lib/tools/impact_src/` chapters by `lib/tools/coupling_bundle.py` (hook `impact-bundle` runs `coupling_bundle.py --src lib/tools/impact_src --packet lib/tools/impact.py --check` first, so a chapter edit without regeneration fails before impact judges anything) | reads: any language; executed lines: python via coverage combine+json through the clone venv, sqlite fallback (JS pending) | hook + measure |
 | `lib/tools/hub_budget.py` | derived hub counts; drops stored classified counts so branches stop colliding | hub-budget TOML | measure |
 | `lib/tools/managed_merge.py` | rechecks a merge candidate's evidence and submits the checked head; board-UI smoke gate | any | hook (at merge) |
 | `lib/tools/merge_queue.py` | validates a PR batch on one integration tree and resolves derived-budget conflicts by their own semantics; never merges | git + `gh` | procedure (plan only) |
