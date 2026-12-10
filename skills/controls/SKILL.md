@@ -112,17 +112,17 @@ It is a method, not a new gate: nothing below changes gate behaviour, and undeli
 | declare contracts and authored wiring | constants, contracts, and the wiring a human meant | intent is authored once, beside what it declares, and reviewed as prose |
 | generate the rest | derived tables and compendia | a generated output is recomputed from its sources, so it cannot go stale unnoticed |
 
-The shape inside a layer is a pure core with a thin IO adapter and constant contracts.
+In the reshaped form this method prescribes, the shape inside a layer is a pure core with a thin IO adapter and constant contracts.
 Reader, graph and judged logic stay pure over data in and data out.
 Git, disk and other IO sit in the adapter, and entry printing and orchestration stay separate from both.
 Contracts and constants that callers cross do not move during a reshape.
 Tests cross the same seam callers use, against the shipped configuration, never against build fragments directly.
 
-Generated compendia are outputs only and never committed inputs.
+For machinery reshaped under this section, generated compendia are outputs only and never committed inputs.
 Checks recompute them from sources; a committed copy would become a stale snapshot that checks then trust.
 The sole exception is the bundled packet, committed as verified output under a planned commit-time freshness check and never hand-edited.
 A generated file may be committed only under that exception, regenerated in the same slice that changes its sources.
-Every other generated file stays uncommitted, or is deleted before the slice lands.
+Every other generated file in such a reshape stays uncommitted, or is deleted before the slice lands.
 
 Bundler delivery is planned for the chapter slice: chapter sources are authored separately, split by facet, and a bundler emits them into the single-file packet consumers copy alone.
 Reviewers read the chapter diffs; the packet diff is generated noise.
@@ -144,19 +144,21 @@ What a reshape slice owes, and where it lands:
 | Evidence | Lands in |
 |---|---|
 | characterization and replay, recorded before the move | check |
-| differential delta, empty or pilot-attributable only | check |
+| differential delta, empty or slice-attributable only | check |
 | `coupling.py --against`, `test-impact stale`, budget and `pre-commit` rows with real output | check |
 | CCD and NCCD before and after, with the folder count and the reader count | report |
 | any changed verdict, named as a bugfix with its own test | report |
 
-Current levels for the undelivered parts, in `CONTROL_MAP.md` terms:
+Current levels for the undelivered parts (`hook`, `measure` and `judgment` are CONTROL_MAP terms; `planned` is this section's label for mechanisms not yet built):
 
 | Mechanism | Level |
 |---|---|
 | seam, facet and placement choices in a reshape | judgment |
 | the outputs only rule for generated compendia | judgment |
+| characterization, replay and differential proof in a reshape | judgment |
+| the pure-core chapter form (reader/graph/judged pure, IO in the adapter) | planned |
 | bundler delivery and the packet freshness check | planned |
-| per-folder schema and pack declarations (`component.json` cards, a generated wiring sheet) | planned |
+| future coupling/pack use of per-folder cards (today's `component.json` is the dt manifest) and a generated wiring sheet | planned |
 
 The schema and pack track is a future, planned slice.
 It is never documented as built, and no row above claims it as enforced.
