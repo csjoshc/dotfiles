@@ -95,6 +95,13 @@ test-impact archive [DIR]          copy the records and name lists to DIR (defau
 test-impact restore [DIR]          restore such an archive into the kept store: refuses on any
                                    host, interpreter, image or stamp fingerprint mismatch, a digest
                                    mismatch, or a held record lock, then swaps the staged copy in
+test-impact retain [--apply]     expire store litter within count and order bounds only (never
+                                    by age): records past the per-unit kept count, name lists no
+                                    remaining record references, and slot clones a non-blocking
+                                    flock probe finds unheld whose holder pid is dead or
+                                    unrecorded. Without --apply it only reports what it would
+                                    drop and changes nothing; --apply archives the whole store
+                                    first (as `archive` does) and then drops
 test-impact copy DIR               a copy of the checkout for a test to work in (see above)
 test-impact reads DIR              tell which files of that copy were read
 Records live under the repo's git directory (test-impact/), shared by its worktrees; a change to [env] or

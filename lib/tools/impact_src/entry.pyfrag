@@ -367,13 +367,15 @@ def revision_radius(root: Path, base: str, config: dict, store: Store, now: dict
 def arguments(argv: list[str]) -> tuple[argparse.ArgumentParser, argparse.Namespace]:
     parser = argparse.ArgumentParser(prog="test-impact", description=(__doc__ or "").split("\n", 1)[0])
     parser.add_argument("action", choices=("run", "stale", "why", "inputs", "radius", "readers", "prove", "copy",
-                                           "reads", "catch-up", "archive", "restore", "work"))
+                                           "reads", "catch-up", "archive", "restore", "work", "retain"))
     parser.add_argument("names", nargs="*", metavar="UNIT")
     parser.add_argument("--all", action="store_true", help="run: every unit, stale or not")
     parser.add_argument("--full", action="store_true", help="stale: the per-unit list, not the grouping by input")
     parser.add_argument("--tree", metavar="REV", help="stale: judge this commit, not the checkout")
     parser.add_argument("--base", metavar="REV", help="radius: compare against passing records for this revision")
     parser.add_argument("--inside", metavar="UNIT", help="the units that run inside this one, for its command to run")
+    parser.add_argument("--apply", action="store_true",
+                        help="retain: drop what the dry run reports (archives the whole store first)")
     # An option may sit between the action and its units (`run --all one.check`).
     args = parser.parse_intermixed_args(argv)
     if args.tree and args.action not in {"stale", "why", "inputs", "radius", "readers", "work"}:
@@ -382,6 +384,10 @@ def arguments(argv: list[str]) -> tuple[argparse.ArgumentParser, argparse.Namesp
         parser.error("--base requires radius without unit names")
     if args.full and args.action != "stale":
         parser.error("--full is only supported by stale")
+    if args.apply and args.action != "retain":
+        parser.error("--apply is only supported by retain")
+    if args.action == "retain" and args.names:
+        parser.error("retain takes no unit names")
     return parser, args
 
 
@@ -395,13 +401,21 @@ def resolve_revisions(root: Path, parser: argparse.ArgumentParser, args: argpars
 
 
 def archive_restore(args: argparse.Namespace, store: Store) -> int:
-    """`archive`/`restore` with one optional directory; a refusal prints its reason and exits 2."""
+    """`archive`/`restore` with one optional directory, and `retain` beside them.
+
+    A refusal prints its reason and exits 2; retain prints its lines (dry-run unless `--apply`).
+    """
     if len(args.names) > 1:
         print(f"test-impact: {args.action}: takes at most one directory", file=sys.stderr)
         return 2
     place = Path(args.names[0]) if args.names else None
     try:
-        store.archive(place) if args.action == "archive" else store.restore(place)
+        if args.action == "retain":
+            print("\n".join(store.retain(applying=args.apply)))
+        elif args.action == "archive":
+            store.archive(place)
+        else:
+            store.restore(place)
     except ArchiveRefused as error:
         print(f"test-impact: {args.action}: {error}", file=sys.stderr)
         return 2
@@ -411,7 +425,7 @@ def archive_restore(args: argparse.Namespace, store: Store) -> int:
 def report(args: argparse.Namespace, root: Path, config: dict, store: Store, now: dict[str, str],
            files: list[str], all_units: dict[str, str]) -> int | None:
     """The actions that print a report and finish before a unit runs; None means a unit is picked."""
-    if args.action in ("archive", "restore"):
+    if args.action in ("archive", "restore", "retain"):
         return archive_restore(args, store)
     if args.action == "readers":
         print("".join(f"{name}\n" for name in readers(config, store, files, args.names)), end="")

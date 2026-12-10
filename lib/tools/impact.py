@@ -95,6 +95,13 @@ test-impact archive [DIR]          copy the records and name lists to DIR (defau
 test-impact restore [DIR]          restore such an archive into the kept store: refuses on any
                                    host, interpreter, image or stamp fingerprint mismatch, a digest
                                    mismatch, or a held record lock, then swaps the staged copy in
+test-impact retain [--apply]     expire store litter within count and order bounds only (never
+                                    by age): records past the per-unit kept count, name lists no
+                                    remaining record references, and slot clones a non-blocking
+                                    flock probe finds unheld whose holder pid is dead or
+                                    unrecorded. Without --apply it only reports what it would
+                                    drop and changes nothing; --apply archives the whole store
+                                    first (as `archive` does) and then drops
 test-impact copy DIR               a copy of the checkout for a test to work in (see above)
 test-impact reads DIR              tell which files of that copy were read
 Records live under the repo's git directory (test-impact/), shared by its worktrees; a change to [env] or
@@ -1051,6 +1058,192 @@ class Store:
             staged.write_bytes(data)
             if hashlib.sha256(staged.read_bytes()).hexdigest() != digest:
                 raise ArchiveRefused(f"digest mismatch for {relative}")
+
+    def _records_at(self, path: Path) -> list | None:
+        """One record file's records as a list, or None when it is not a readable record list."""
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, list) else None
+
+    @staticmethod
+    def _referenced_names(records: list) -> set[str]:
+        return {record["names"] for record in records
+                if isinstance(record, dict) and isinstance(record.get("names"), str) and record["names"]}
+
+    def _retain_name_files(self) -> list[Path]:
+        """The name lists on disk; a `.tmp` list is one an add() is installing, never litter."""
+        names_dir = self.kept / "names"
+        if not names_dir.is_dir():
+            return []
+        return sorted(path for path in names_dir.iterdir()
+                      if path.is_file() and not path.name.endswith(".tmp"))
+
+    @staticmethod
+    def _holder_pid(lock: Path) -> int | None:
+        """The holder pid a slot lock records (its first token), or None when it records none."""
+        try:
+            fields = lock.read_text(errors="replace").split()
+        except OSError:
+            return None
+        if not fields or not fields[0].isdigit():
+            return None
+        return int(fields[0]) or None
+
+    def _slot_probe(self, lock: Path) -> tuple[bool, int | None, Any]:
+        """Probe a slot lock without blocking: (unheld, holder pid, handle holding the probe).
+
+        The handle is held only when the probe took the lock; a caller that will not delete
+        closes it at once. Opening never creates the lock, so a dry run writes nothing here.
+        A failed probe means a live holder has the clone, whatever pid the lock records.
+        """
+        pid = self._holder_pid(lock)
+        if not lock.exists():
+            return True, pid, None
+        try:
+            handle = lock.open("r+")
+        except OSError:
+            return False, pid, None
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            handle.close()
+            return False, pid, None
+        return True, pid, handle
+
+    def _retain_slots(self) -> list[tuple[Path, Path, int | None]]:
+        """Slot clones that may expire: probe unheld and holder pid dead or unrecorded.
+
+        Flock is released when a holder dies, so an unheld slot recording no pid has no
+        live holder either; a recorded live pid (reused, or a holder between runs) keeps it.
+        """
+        found: list[tuple[Path, Path, int | None]] = []
+        slots = self.dir / "slots"
+        if not slots.is_dir():
+            return found
+        for cohort in sorted(entry for entry in slots.iterdir() if entry.is_dir()):
+            for clone in sorted(entry for entry in cohort.iterdir()
+                                if entry.is_dir() and entry.name.isdigit()):
+                lock = cohort / f"{clone.name}.lock"
+                unheld, pid, handle = self._slot_probe(lock)
+                if handle is not None:
+                    handle.close()
+                if unheld and (pid is None or not alive(pid)):
+                    found.append((clone, lock, pid))
+        return found
+
+    def _retain_plan(self) -> dict[str, Any]:
+        """What retaining would drop now: records past KEPT per file, name lists no remaining
+        record references, and expirable slots. One unreadable record file blocks name expiry,
+        since its references cannot be judged; its own records stay untouched either way.
+        """
+        records_dir = self.kept / "records"
+        files = sorted(records_dir.glob("*.json")) if records_dir.is_dir() else []
+        trims: list[tuple[Path, int]] = []
+        referenced: set[str] = set()
+        unreadable = False
+        for path in files:
+            data = self._records_at(path)
+            if data is None:
+                unreadable = True
+                continue
+            if len(data) > KEPT:
+                trims.append((path, len(data) - KEPT))
+            referenced.update(self._referenced_names(data[:KEPT]))
+        names = [] if unreadable else [path for path in self._retain_name_files()
+                                       if path.name not in referenced]
+        return {"records": trims, "names": names, "slots": self._retain_slots(),
+                "unreadable": unreadable}
+
+    @staticmethod
+    def _retain_lines(plan: dict[str, Any], verb: str) -> list[str]:
+        lines = []
+        for path, dropped in plan["records"]:
+            lines.append(f"  record {path.name}: {verb} {dropped} beyond kept count {KEPT}")
+        for path in plan["names"]:
+            lines.append(f"  names {path.name}: {verb} (unreferenced)")
+        for clone, _lock, pid in plan["slots"]:
+            holder = f"holder pid {pid} dead" if pid is not None else "no holder pid recorded"
+            lines.append(f"  slot {clone}: {verb} (unheld, {holder})")
+        return lines
+
+    def _trim_records(self, path: Path) -> int:
+        """Drop records past KEPT from one file under its lock; 0 when held or within count."""
+        with path.with_suffix(".lock").open("a+") as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return 0
+            data = self._records_at(path)
+            if data is None or len(data) <= KEPT:
+                return 0
+            scratch = path.with_suffix(f".{os.getpid()}.tmp")
+            scratch.write_text(json.dumps(data[:KEPT]))
+            scratch.replace(path)
+            return len(data) - KEPT
+
+    def _drop_unreferenced_names(self) -> list[Path]:
+        """Unlink name lists no record on disk references now; none when a file is unreadable."""
+        records_dir = self.kept / "records"
+        files = sorted(records_dir.glob("*.json")) if records_dir.is_dir() else []
+        referenced: set[str] = set()
+        for path in files:
+            data = self._records_at(path)
+            if data is None:
+                return []
+            referenced.update(self._referenced_names(data))
+        dropped = []
+        for path in self._retain_name_files():
+            if path.name not in referenced:
+                path.unlink()
+                dropped.append(path)
+        return dropped
+
+    def _drop_slots(self, planned: list[tuple[Path, Path, int | None]]) -> list[tuple[Path, Path, int | None]]:
+        """Expire planned slots, re-probing each under the probe lock so no acquirer races the delete."""
+        dropped: list[tuple[Path, Path, int | None]] = []
+        for clone, lock, _pid in planned:
+            unheld, holder, handle = self._slot_probe(lock)
+            try:
+                if not unheld or (holder is not None and alive(holder)):
+                    continue
+                _discard_slot(clone)
+                if handle is not None:
+                    handle.seek(0)
+                    handle.truncate(0)
+                dropped.append((clone, lock, holder))
+            finally:
+                if handle is not None:
+                    handle.close()
+        return dropped
+
+    def retain(self, applying: bool = False) -> list[str]:
+        """Report (or, when `applying`, drop) what retention expires, as lines for the CLI.
+
+        Count and order only, never age: records past the per-unit kept count (the newest
+        kept, as add() keeps them), name lists no remaining record references, and slot
+        clones a non-blocking flock probe finds unheld with a dead or unrecorded holder pid.
+        Applying archives the whole store first through archive(), so a refusal there drops
+        nothing; a dry run archives nothing and changes no bytes.
+        """
+        if in_unit(self.root):
+            raise ArchiveRefused("cannot retain inside a unit")
+        plan = self._retain_plan()
+        if not applying:
+            lines = self._retain_lines(plan, "would drop")
+            return [f"retain (dry-run): {len(lines)} to drop", *lines] if lines else ["retain (dry-run): nothing to drop"]
+        if not (plan["records"] or plan["names"] or plan["slots"]):
+            return ["retain: nothing to drop"]
+        dest = self.archive()
+        trimmed: list[tuple[Path, int]] = []
+        for path, _planned in plan["records"]:
+            if dropped := self._trim_records(path):
+                trimmed.append((path, dropped))
+        applied = {"records": trimmed, "names": self._drop_unreferenced_names(),
+                   "slots": self._drop_slots(plan["slots"]), "unreadable": False}
+        lines = [f"retain: archived {dest} first", *self._retain_lines(applied, "dropped")]
+        return lines if len(lines) > 1 else [*lines, "  nothing dropped (planned items were held or already gone)"]
 
     def removed(self, record: dict, now: dict[str, str]) -> list[str]:
         """The files there were when this record passed that are gone now."""
@@ -2621,13 +2814,15 @@ def revision_radius(root: Path, base: str, config: dict, store: Store, now: dict
 def arguments(argv: list[str]) -> tuple[argparse.ArgumentParser, argparse.Namespace]:
     parser = argparse.ArgumentParser(prog="test-impact", description=(__doc__ or "").split("\n", 1)[0])
     parser.add_argument("action", choices=("run", "stale", "why", "inputs", "radius", "readers", "prove", "copy",
-                                           "reads", "catch-up", "archive", "restore", "work"))
+                                           "reads", "catch-up", "archive", "restore", "work", "retain"))
     parser.add_argument("names", nargs="*", metavar="UNIT")
     parser.add_argument("--all", action="store_true", help="run: every unit, stale or not")
     parser.add_argument("--full", action="store_true", help="stale: the per-unit list, not the grouping by input")
     parser.add_argument("--tree", metavar="REV", help="stale: judge this commit, not the checkout")
     parser.add_argument("--base", metavar="REV", help="radius: compare against passing records for this revision")
     parser.add_argument("--inside", metavar="UNIT", help="the units that run inside this one, for its command to run")
+    parser.add_argument("--apply", action="store_true",
+                        help="retain: drop what the dry run reports (archives the whole store first)")
     # An option may sit between the action and its units (`run --all one.check`).
     args = parser.parse_intermixed_args(argv)
     if args.tree and args.action not in {"stale", "why", "inputs", "radius", "readers", "work"}:
@@ -2636,6 +2831,10 @@ def arguments(argv: list[str]) -> tuple[argparse.ArgumentParser, argparse.Namesp
         parser.error("--base requires radius without unit names")
     if args.full and args.action != "stale":
         parser.error("--full is only supported by stale")
+    if args.apply and args.action != "retain":
+        parser.error("--apply is only supported by retain")
+    if args.action == "retain" and args.names:
+        parser.error("retain takes no unit names")
     return parser, args
 
 
@@ -2649,13 +2848,21 @@ def resolve_revisions(root: Path, parser: argparse.ArgumentParser, args: argpars
 
 
 def archive_restore(args: argparse.Namespace, store: Store) -> int:
-    """`archive`/`restore` with one optional directory; a refusal prints its reason and exits 2."""
+    """`archive`/`restore` with one optional directory, and `retain` beside them.
+
+    A refusal prints its reason and exits 2; retain prints its lines (dry-run unless `--apply`).
+    """
     if len(args.names) > 1:
         print(f"test-impact: {args.action}: takes at most one directory", file=sys.stderr)
         return 2
     place = Path(args.names[0]) if args.names else None
     try:
-        store.archive(place) if args.action == "archive" else store.restore(place)
+        if args.action == "retain":
+            print("\n".join(store.retain(applying=args.apply)))
+        elif args.action == "archive":
+            store.archive(place)
+        else:
+            store.restore(place)
     except ArchiveRefused as error:
         print(f"test-impact: {args.action}: {error}", file=sys.stderr)
         return 2
@@ -2665,7 +2872,7 @@ def archive_restore(args: argparse.Namespace, store: Store) -> int:
 def report(args: argparse.Namespace, root: Path, config: dict, store: Store, now: dict[str, str],
            files: list[str], all_units: dict[str, str]) -> int | None:
     """The actions that print a report and finish before a unit runs; None means a unit is picked."""
-    if args.action in ("archive", "restore"):
+    if args.action in ("archive", "restore", "retain"):
         return archive_restore(args, store)
     if args.action == "readers":
         print("".join(f"{name}\n" for name in readers(config, store, files, args.names)), end="")
