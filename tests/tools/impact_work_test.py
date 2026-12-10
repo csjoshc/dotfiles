@@ -24,6 +24,8 @@ def test_the_work_report_counts_stale_covered_and_cold_units(repo, capsys):
     line = capsys.readouterr().out.strip()
     assert line == json.dumps(expected, sort_keys=True)
     assert json.loads(line) == expected
+    assert impact.main(["work", "bogus"]) == 2
+    assert "takes no unit names" in capsys.readouterr().err
 
 
 def test_smearing_counts_only_non_except_stamp_readers(repo):
@@ -52,6 +54,49 @@ def test_smearing_counts_only_non_except_stamp_readers(repo):
     assert impact.work_report(repo) == {
         "units": 5, "covered": 5, "cold": 0, "stale": 4, "smeared": 1,
         "by_input": {"nested unit in: pyproject.toml": 1, "pyproject.toml": 3}}
+
+
+def test_smearing_ignores_mixed_stamp_and_other_reasons(repo):
+    # A reader stale by the stamp file AND by data or a listing is not smeared: the stamp
+    # change is not its only reason, so counting it would punish a real read.
+    (repo / "pyproject.toml").write_text("")
+    (repo / "cfg" / "a.py").parent.mkdir(exist_ok=True)
+    (repo / "cfg" / "a.py").write_text("a = 1\n")
+    (repo / "test-impact.toml").write_text(
+        '[stamp]\nfiles = ["pyproject.toml"]\nunit = "stamp"\n'
+        '[[unit]]\nname = "stamp"\nrun = "cat pyproject.toml"\n'
+        '[[unit]]\nname = "mixed"\nrun = "cat pyproject.toml data/one.txt"\n'
+        '[[unit]]\nname = "lister"\nrun = "cat pyproject.toml cfg/a.py"\n')
+    config = impact.tomllib.loads((repo / "test-impact.toml").read_text())
+    found = impact.blobs(repo)
+    store, now = impact.Store(repo, config), impact.state(found)
+    store.add("stamp", "cat pyproject.toml", {"pyproject.toml": found["pyproject.toml"]}, 0.1, now)
+    store.add("mixed", "cat pyproject.toml data/one.txt",
+              {"pyproject.toml": found["pyproject.toml"], "data/one.txt": found["data/one.txt"]}, 0.1, now)
+    store.add("lister", "cat pyproject.toml cfg/a.py",
+              {"pyproject.toml": found["pyproject.toml"], "cfg/a.py": found["cfg/a.py"], "cfg/": now["cfg/"]}, 0.1, now)
+    (repo / "pyproject.toml").write_text("[project]\n")
+    (repo / "data" / "one.txt").write_text("9\n")
+    (repo / "cfg" / "b.py").write_text("b = 2\n")
+    report = impact.work_report(repo)
+    assert report is not None and report["stale"] == 3 and report["smeared"] == 0, report
+
+
+def test_smearing_counts_a_removed_stamp_file(repo):
+    (repo / "pyproject.toml").write_text("")
+    (repo / "test-impact.toml").write_text(
+        '[stamp]\nfiles = ["pyproject.toml"]\nunit = "stamp"\n'
+        '[[unit]]\nname = "stamp"\nrun = "cat pyproject.toml"\n'
+        '[[unit]]\nname = "reader"\nrun = "cat pyproject.toml"\n')
+    config = impact.tomllib.loads((repo / "test-impact.toml").read_text())
+    found = impact.blobs(repo)
+    store, now = impact.Store(repo, config), impact.state(found)
+    store.add("stamp", "cat pyproject.toml", {"pyproject.toml": found["pyproject.toml"]}, 0.1, now)
+    store.add("reader", "cat pyproject.toml", {"pyproject.toml": found["pyproject.toml"]}, 0.1, now)
+    (repo / "pyproject.toml").unlink()
+    report = impact.work_report(repo)
+    assert report is not None and report["smeared"] == 1, report
+    assert report["by_input"] == {"pyproject.toml (removed)": 2}, report
 
 
 def test_work_report_is_none_exactly_where_stale_units_are_none(repo, capsys):

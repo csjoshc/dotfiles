@@ -251,3 +251,12 @@ def test_zero_smearing_below_the_coverage_threshold_still_fails(tmp_path: Path, 
     # A tree with zero units has no coverage to claim either.
     assert tdd.work_violations(_clean_report(units=0, covered=0, cold=0), budget(
         max_stale_units=50, max_smeared_units=0, min_covered_fraction=0.9))
+
+
+@pytest.mark.slow  # starts git to make the throwaway checkout the budget is read in
+def test_a_work_report_with_covered_over_units_is_refused(tmp_path: Path, monkeypatch, capsys):
+    _chdir_checkout(tmp_path, monkeypatch)
+    command = _stub_work(tmp_path, _clean_report(units=10, covered=11, cold=0))
+    assert tdd.main(["--budget", str(_work_budget(tmp_path / "budget.toml")),
+                     "--work-cmd", command, "budget"]) == 2
+    assert "covered 11 exceeds units 10" in capsys.readouterr().err

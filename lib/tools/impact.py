@@ -2631,8 +2631,11 @@ def report(args: argparse.Namespace, root: Path, config: dict, store: Store, now
         print("".join(f"{name}\n" for name in readers(config, store, files, args.names)), end="")
         return 0
     if args.action == "work":
+        if args.names:
+            print(f"test-impact: work takes no unit names: {', '.join(args.names)}", file=sys.stderr)
+            return 2
         if not all_units:
-            print(f"test-impact: no {config_label(root)} in this git checkout", file=sys.stderr)
+            print(f"test-impact: no {config_label(root, args.tree)} in this git checkout", file=sys.stderr)
             return 2
         print(json.dumps(_work_counts(config, all_units, store, now, files), sort_keys=True))
         return 0

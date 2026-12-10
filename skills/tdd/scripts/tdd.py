@@ -240,6 +240,8 @@ def run_work_command(command: str, repo: Path) -> dict[str, object]:
         value = report.get(key)
         if isinstance(value, bool) or not isinstance(value, int) or value < 0:
             raise BudgetError(f"--work-cmd report: {key} must be a whole number at least 0, not {value!r}")
+    if report["covered"] > report["units"]:
+        raise BudgetError(f"--work-cmd report: covered {report['covered']} exceeds units {report['units']}")
     return report
 
 
@@ -335,7 +337,10 @@ def _flag_problem(args: argparse.Namespace, budget: Budget | None = None) -> str
         return "--budget is required: pass --budget <budget-file>"
     if args.command != "budget" and args.runner is None:
         return f"--runner is required for {args.command}: pass --runner <runner>"
-    if budget is not None and has_work_keys(budget) and getattr(args, "work_cmd", None) is None:
+    # Work ceilings gate only the `budget` check (the pre-push hook); fast/strict are seconds
+    # gates and must run the tier without a work command ever being required.
+    if (args.command == "budget" and budget is not None and has_work_keys(budget)
+            and getattr(args, "work_cmd", None) is None):
         return "--work-cmd is required: pass --work-cmd <command> (the budget sets work keys)"
     return None
 
@@ -392,7 +397,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 2
         disabled = disabled_tests(repo)
         base = base_disabled_tests(repo)
-        work = work_violations(run_work_command(args.work_cmd, repo), budget) if has_work_keys(budget) else []
+        work = (work_violations(run_work_command(args.work_cmd, repo), budget)
+                if args.command == "budget" and has_work_keys(budget) else [])
     except BudgetError as exc:
         print(f"tdd: {exc}", file=sys.stderr)
         return 2
