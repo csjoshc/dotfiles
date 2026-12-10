@@ -186,7 +186,7 @@ class Upstream:
     `answers` maps a path, without its query, to what the app answers there, to a WebSocket handshake
     too; any other path is a 404, or the echo for a handshake."""
 
-    def __init__(self, host: str = "127.0.0.1") -> None:
+    def __init__(self, host: str = "127.0.0.1", port: int = 0) -> None:
         self.answers: dict[str, Answer] = {}
         self.requests: list[Request] = []
         # Set when a WebSocket ended with no close frame: the other end went away.
@@ -204,7 +204,7 @@ class Upstream:
                 app._connections += 1
                 return accepted
 
-        self._server = Server((host, 0), type("Handler", (_Handler,), {"app": self}))
+        self._server = Server((host, port), type("Handler", (_Handler,), {"app": self}))
         self.host = host
         self.port: int = self._server.server_address[1]
         self.origin = f"http://[{host}]:{self.port}" if ":" in host else f"http://{host}:{self.port}"

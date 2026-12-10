@@ -2,6 +2,7 @@
 shell. Every test names with `# browser reason:` the one assertion a component or route test cannot make."""
 
 import json
+import socket
 import urllib.parse
 
 import pytest
@@ -9,6 +10,7 @@ from avlib import core, deliver, threads
 from browser_support import (
     POSTS,
     ROW,
+    api_show,
     at,
     html_page,
     line,
@@ -16,6 +18,7 @@ from browser_support import (
     shows,
     wait_for,
 )
+from fixture_upstream import Answer, Upstream
 from page_support import (
     APRIL,
     MARCH,
@@ -579,3 +582,19 @@ def test_a_form_in_the_framed_page_submits_inside_the_frame(page, opened):
     assert not box_is_open(page)
     wait_for(lambda: passage_on(page, 1) == "Figures for the north", "the frame to show the form's result")
     assert page.evaluate("window.openedBeforeTheForm === true"), "the shell is the document it was"
+
+
+def test_a_cold_app_upgrades_in_place_when_it_starts_answering(av_server, page, tmp_path):
+    # browser reason: the frame reloads itself in the live shell once its app starts listening
+    with socket.socket() as held:
+        held.bind(("127.0.0.1", 0))
+        port = held.getsockname()[1]
+    (tmp_path / "project").mkdir()
+    page.goto(api_show(url=f"http://127.0.0.1:{port}", project=str(tmp_path / "project")))
+    wait_for(lambda: page.locator("#av-unavailable").is_visible(), "the line while the app is not answering")
+    page.evaluate("window.openedBeforeTheApp = true")
+    with Upstream(port=port) as upstream:
+        upstream.answers["/"] = Answer(200, [("Content-Type", "text/html")], html_page(line(0, "Cold app")).encode())
+        wait_for(lambda: not page.locator("#av-unavailable").is_visible(), "the frame to upgrade once the app answers")
+        assert passage_on(page, 0) == "Cold app"
+    assert page.evaluate("window.openedBeforeTheApp === true"), "the shell was not reloaded"
