@@ -304,43 +304,175 @@ def show(av_server):
     return lambda path, **session: api_show(path=str(path), **session)
 
 
-@pytest.fixture()
-def page(short_dir):
-    """Runs one agent-browser command in this test's own session and returns its data."""
-    import json
-    import os
-    import subprocess
-    import uuid
+class _ClearFailed(Exception):
+    """One step of clearing the reused session refused, so it cannot be trusted for the next test."""
 
-    from browser_support import AGENT_BROWSER, chrome
 
-    assert AGENT_BROWSER
-    session = f"av-{uuid.uuid4().hex[:12]}"
-    # No AGENT_BROWSER_* setting of the caller (a profile, a browser to attach to) reaches the test.
-    env = {k: v for k, v in os.environ.items() if not k.startswith("AGENT_BROWSER_")}
-    env["AGENT_BROWSER_SOCKET_DIR"] = str(short_dir)
-    if found := chrome():
-        env["AGENT_BROWSER_EXECUTABLE_PATH"] = str(found)
+# What a page clears of its own origin, through the page itself: local and session storage, every
+# IndexedDB database, every Cache Storage entry and any service worker registration. Each store is
+# attempted alone, because about:blank and data: pages refuse some of them and hold none of the rest.
+_CLEAR_ORIGIN = """
+(async () => {
+  const attempt = async (fn) => { try { return await fn(); } catch { return null; } };
+  await attempt(() => localStorage.clear());
+  await attempt(() => sessionStorage.clear());
+  await attempt(async () => {
+    const databases = await indexedDB.databases();
+    await Promise.all(databases.map((d) => new Promise((done) => {
+      const request = indexedDB.deleteDatabase(d.name);
+      request.onsuccess = request.onerror = request.onblocked = () => done(null);
+    })));
+  });
+  await attempt(async () => {
+    for (const name of await caches.keys()) await caches.delete(name);
+  });
+  await attempt(async () => {
+    const registrations = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(registrations.map((r) => r.unregister()));
+  });
+  return "cleared";
+})()
+"""
 
-    def run(*args):
-        return subprocess.run(
-            [AGENT_BROWSER, "--session", session, "--json", *args], capture_output=True, text=True, env=env, timeout=90
+
+class _BrowserWorker:
+    """The one agent-browser session this xdist worker reuses for every test's `page`.
+
+    Launching a browser per test was the cost; the session now lives for the worker and each test
+    acquires it fresh: the tabs it left are cleared of their origins' storage and closed, cookies,
+    extra headers, network routes and logs are cleared, and the viewport and colour scheme a test
+    set are put back to the launch defaults. A clear that fails retires the session and launches
+    its replacement, because a session that refused to clear cannot be trusted clean."""
+
+    def __init__(self):
+        import subprocess
+        import uuid
+
+        from browser_support import AGENT_BROWSER, chrome
+
+        assert AGENT_BROWSER
+        self._subprocess = subprocess
+        self._uuid = uuid
+        self._socket_dir = tempfile.TemporaryDirectory(prefix="av-", dir="/tmp")
+        # No AGENT_BROWSER_* setting of the caller (a profile, a browser to attach to) reaches the test.
+        env = {k: v for k, v in os.environ.items() if not k.startswith("AGENT_BROWSER_")}
+        env["AGENT_BROWSER_SOCKET_DIR"] = self._socket_dir.name
+        if found := chrome():
+            env["AGENT_BROWSER_EXECUTABLE_PATH"] = str(found)
+        self._env = env
+        self.session_name: str | None = None
+        self.launches = 0
+        # The canary test's seam: fail the next clear, so the retire-and-replace path has a failure.
+        self.fail_next_clear = False
+        self._viewport: tuple[int, int] | None = None
+        self._scheme = "dark"
+
+    def _run(self, *args):
+        from browser_support import AGENT_BROWSER
+
+        return self._subprocess.run(
+            [AGENT_BROWSER, "--session", self.session_name, "--json", *args],
+            capture_output=True,
+            text=True,
+            env=self._env,
+            timeout=90,
         )
 
-    def command(*args):
-        done = run(*args)
+    def _command(self, *args):
+        done = self._run(*args)
         assert done.returncode == 0, f"agent-browser {' '.join(args)}: {done.stdout}{done.stderr}"
         return json.loads(done.stdout)["data"]
 
-    launched = run("open", "about:blank")
-    try:
+    def _launch(self):
+        self.session_name = f"av-{self._uuid.uuid4().hex[:12]}"
+        launched = self._run("open", "about:blank")
         if "Auto-launch failed" in launched.stdout:
+            self.session_name = None
             pytest.skip(f"missing: a Chrome agent-browser can drive ({json.loads(launched.stdout)['error']})")
         assert launched.returncode == 0, f"agent-browser open: {launched.stdout}{launched.stderr}"
-        yield command
+        self.launches += 1
+        # The defaults a fresh launch starts from, captured before any test can move them: clearing
+        # puts a later test back to these, not to a guessed size or scheme.
+        shown = json.loads(
+            self._command(
+                "eval",
+                "JSON.stringify({width: innerWidth, height: innerHeight, "
+                "dark: matchMedia('(prefers-color-scheme: dark)').matches})",
+            )["result"]
+        )
+        self._viewport = (shown["width"], shown["height"])
+        self._scheme = "dark" if shown["dark"] else "light"
+
+    def _clear(self):
+        if self.fail_next_clear:
+            self.fail_next_clear = False
+            raise _ClearFailed("clear failed (injected by the canary test)")
+
+        def must(*args):
+            try:
+                done = self._run(*args)
+            except self._subprocess.TimeoutExpired as failed:
+                raise _ClearFailed(f"agent-browser {' '.join(args)} timed out: {failed}") from failed
+            if done.returncode != 0:
+                raise _ClearFailed(f"agent-browser {' '.join(args)}: {done.stdout}{done.stderr}")
+            return json.loads(done.stdout)["data"]
+
+        tabs = must("tab", "list").get("tabs", [])
+        for tab in tabs:
+            must("tab", tab["tabId"])
+            must("frame", "main")
+            must("eval", _CLEAR_ORIGIN)
+        must("cookies", "clear")
+        # A fresh tab first, because the last tab cannot be closed; the new one is the test's tab.
+        fresh = must("tab", "new", "about:blank")
+        for tab in tabs:
+            must("tab", "close", tab["tabId"])
+        must("tab", fresh["tabId"])
+        must("set", "headers", "{}")
+        must("set", "offline", "off")
+        must("set", "media", self._scheme)
+        assert self._viewport is not None
+        must("set", "viewport", str(self._viewport[0]), str(self._viewport[1]))
+        must("network", "unroute")
+        must("network", "requests", "--clear")
+        must("console", "--clear")
+        must("errors", "--clear")
+
+    def acquire(self):
+        """The page command for the next test: the reused session cleared, or its replacement."""
+        if self.session_name is None:
+            self._launch()
+        else:
+            try:
+                self._clear()
+            except _ClearFailed:
+                self._run("close")
+                self.session_name = None
+                self._launch()
+        return self._command
+
+    def close(self):
+        if self.session_name is not None:
+            self._run("close")
+            self.session_name = None
+        self._socket_dir.cleanup()
+
+
+@pytest.fixture(scope="session")
+def browser_session():
+    """This worker's reused agent-browser session, launched on its first test and closed at the end
+    of the worker's run: one launch per xdist worker instead of one per test."""
+    worker = _BrowserWorker()
+    try:
+        yield worker
     finally:
-        closed = run("close")
-        assert closed.returncode == 0, f"agent-browser close: {closed.stdout}{closed.stderr}"
+        worker.close()
+
+
+@pytest.fixture()
+def page(browser_session):
+    """Runs one agent-browser command in this worker's reused session, cleared for this test."""
+    return browser_session.acquire()
 
 
 @pytest.fixture()
