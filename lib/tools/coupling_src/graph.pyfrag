@@ -1,0 +1,80 @@
+def graph(crossings: Iterable[tuple[str, str]]) -> tuple[dict[str, set[str]], dict[tuple[str, str], int]]:
+    """Each folder's direct links, and how many reads stand behind each link."""
+    links: dict[str, set[str]] = collections.defaultdict(set)
+    weight: collections.Counter[tuple[str, str]] = collections.Counter()
+    for src, path in crossings:
+        links[folder(src)].add(folder(path))
+        weight[(folder(src), folder(path))] += 1
+    return dict(links), dict(weight)
+
+
+def reach(node: str, links: Graph) -> set[str]:
+    """Every folder `node` reads, directly or through another."""
+    seen: set[str] = set()
+    stack = [node]
+    while stack:
+        for nxt in links.get(stack.pop(), ()):
+            if nxt not in seen:
+                seen.add(nxt)
+                stack.append(nxt)
+    return seen
+
+
+def ccd(links: Graph, nodes: list[str]) -> int:
+    return sum(len(reach(node, links) | {node}) for node in nodes)
+
+
+def tree_ccd(count: int) -> float:
+    """The CCD of a balanced binary tree of `count` nodes."""
+    return (count + 1) * math.log2(count + 1) - count
+
+
+def cycles(links: Graph, nodes: list[str]) -> list[list[str]]:
+    """Each set of folders that all reach one another, sorted."""
+    reached = {node: reach(node, links) for node in nodes}
+    rings = {tuple(sorted(m for m in reached[n] if n in reached[m])) for n in nodes if n in reached[n]}
+    return [list(ring) for ring in sorted(rings)]
+
+
+def cuts(links: Graph, nodes: list[str]) -> dict[tuple[str, str], int]:
+    """For each link, how far CCD falls when that link alone is removed."""
+    total = ccd(links, nodes)
+    return {(a, b): total - ccd({**links, a: links[a] - {b}}, nodes) for a in links for b in links[a]}
+
+
+def way_out(ring: list[str], weight: Mapping[tuple[str, str], int]) -> tuple[list[str], list[tuple[str, str]]]:
+    """The cheapest way out of a cycle: an order of its folders, top first, and the links that point up it,
+    picked so that the fewest reads stand behind those links. Exact, over every subset of the cycle, so
+    it is quick up to about 18 folders."""
+    size = len(ring)
+    into = [[weight.get((ring[low], ring[high]), 0) for low in range(size)] for high in range(size)]
+    # Per set of folders already placed at the bottom: the fewest reads pointing up, and the last one placed.
+    best = [(0, -1)] + [(sys.maxsize, -1)] * ((1 << size) - 1)
+    for placed in range(1 << size):
+        below = [low for low in range(size) if placed >> low & 1]
+        for high in range(size):
+            if not placed >> high & 1:
+                cost = best[placed][0] + sum(into[high][low] for low in below)
+                if cost < best[placed | 1 << high][0]:
+                    best[placed | 1 << high] = (cost, high)
+    order, placed = [], (1 << size) - 1
+    while placed:
+        order.append(ring[best[placed][1]])
+        placed ^= 1 << best[placed][1]
+    rank = {name: at for at, name in enumerate(order)}
+    return order, sorted((a, b) for a, b in weight if a in rank and b in rank and rank[a] > rank[b])
+
+
+def route(start: str, goal: str, links: Graph) -> list[str] | None:
+    """The shortest chain of links from `start` to `goal`, both ends included; None when there is none."""
+    chains = collections.deque([[start]])
+    seen = {start}
+    while chains:
+        chain = chains.popleft()
+        for nxt in sorted(links.get(chain[-1], ())):
+            if nxt == goal:
+                return [*chain, nxt]
+            if nxt not in seen:
+                seen.add(nxt)
+                chains.append([*chain, nxt])
+    return None

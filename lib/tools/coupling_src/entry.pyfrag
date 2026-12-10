@@ -1,0 +1,180 @@
+def staged(root: Path) -> list[Finding]:
+    """What the index adds to the folder graph of HEAD; nothing in a repo with no commit to start from."""
+    if git(root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}") is None:
+        return []
+    # --no-renames: a moved file is a file removed and a file added, each judged where it is.
+    fields = changes(root, "diff", "--cached", "--no-renames", "--name-status", "-z")
+    old, new = changed(root, zip(fields[::2], fields[1::2], strict=False), "HEAD", "")
+    return judged(checkout(root, "HEAD"), checkout(root), old, new)
+
+
+def against(root: Path, base: str, budget: Path | None = None) -> tuple[list[Finding], tuple[int, float], tuple[int, float], dict[str, float], dict[str, float]]:
+    """What the files on disk add to the folder graph of commit `base`, and (CCD, NCCD) then and now,
+    repo-wide and for each folder the caller's budget file caps (none without one)."""
+    fields = changes(root, "diff", "--no-renames", "--name-status", "-z", base)
+    untracked = [path for path in changes(root, "ls-files", "-o", "--exclude-standard", "-z") if path]
+    before, after = checkout(root, base), checkout(root, extra=untracked)
+    old, new = changed(root, [*zip(fields[::2], fields[1::2], strict=False), *(("A", path) for path in untracked)], base, after)
+
+    folder_caps = nccd_budget(budget)[1]
+    # The base side depends only on `base`'s tree and this reader, so it is cached under the git common
+    # dir and shared by worktrees; the after side is this checkout, parsed fresh every run.
+    cached = _load_base_cache(root, base, before, old)
+    if cached is None:
+        base_crossings, base_inside = _base_reads(before, old)
+        _store_base_cache(root, base, before, base_crossings, base_inside)
+    else:
+        base_crossings, base_inside = cached
+
+    def measure(repo: Checkout, texts: Mapping[str, str | None],
+                precomputed: list[tuple[str, str]] | None = None) -> tuple[int, float]:
+        nodes = sorted({folder(path) for path in repo.files})
+        total = ccd(graph(precomputed if precomputed is not None else crossings(repo, texts))[0], nodes)
+        return total, total / tree_ccd(len(nodes))
+
+    def measure_folders(repo: Checkout, texts: Mapping[str, str | None],
+                        precomputed: Mapping[str, Iterable[str]] | None = None) -> dict[str, float]:
+        found = {}
+        for name in folder_caps:
+            files = _inside_folder(precomputed, name) if precomputed is not None else within(repo, name, texts)
+            if files:
+                found[name] = ccd(files, sorted(files)) / tree_ccd(len(files))
+        return found
+
+    return (judged(before, after, old, new, base_crossings, base_inside),
+            measure(before, old, base_crossings), measure(after, {}),
+            measure_folders(before, old, base_inside), measure_folders(after, {}))
+
+
+def edited(root: Path, paths: Iterable[str]) -> list[Finding]:
+    """What the files at `paths`, as they are on disk, add to the graphs of HEAD; nothing without a HEAD.
+    This runs after every edit, so it stops as soon as no file reads more than it did: one git call for a
+    file that reads nothing, two for an edit that adds no read."""
+    paths = [path for path in paths if readable(path)]
+    if not paths:
+        return []
+    after = checkout(root, extra=paths)
+    new = {path: text for path in paths if (text := on_disk(path, after)) is not None}
+    now = {path: linked(text, path, after) for path, text in new.items()}
+    old = {path: git(root, "show", f"HEAD:{path}") for path in new if now[path]}
+    # A first look with one file list: the files of HEAD cost another call, and differ only by what is staged.
+    if all(now[path] <= linked(text or "", path, after) for path, text in old.items()):
+        return []
+    before = checkout(root, "HEAD")
+    if not before.files:
+        return []
+    old |= {path: git(root, "show", f"HEAD:{path}") for path in new if path not in old}
+    return judged(before, after, old, new)
+
+
+def print_cuts(drops: Mapping[tuple[str, str], int], weight: Mapping[tuple[str, str], int]) -> None:
+    """The ten links whose cutting alone lowers CCD most, with the reads behind each, drop first."""
+    print("CCD drop from cutting one link (drop, link, reads behind it):")
+    for a, b in sorted(drops, key=lambda link: (-drops[link], weight[link], link))[:10]:
+        print(f"  {drops[(a, b)]:3d}  {a} -> {b}  ({weight[(a, b)]})")
+
+
+def split_budget(argv: list[str]) -> tuple[Path | None, list[str]] | None:
+    """`--budget PATH` (or `--budget=PATH`) out of `argv`, with what is left; None, with the reason
+    printed, when the flag has no path or stands without --against, the only mode that reads one."""
+    budget: Path | None = None
+    rest: list[str] = []
+    index = 0
+    while index < len(argv):
+        arg = argv[index]
+        if arg == "--budget" and index + 1 < len(argv):
+            budget, index = Path(argv[index + 1]), index + 2
+        elif arg.startswith("--budget="):
+            budget, index = Path(arg.partition("=")[2]), index + 1
+        elif arg == "--budget":
+            print("coupling: --budget needs a path", file=sys.stderr)
+            return None
+        else:
+            rest.append(arg)
+            index += 1
+    if budget is not None and rest[:1] != ["--against"]:
+        print("coupling: --budget is only for --against", file=sys.stderr)
+        return None
+    return budget, rest
+
+
+def run_against(root: Path, ref: str, budget: Path | None, budget_path: Path | None) -> int:
+    """The --against gate: measures on both sides of the merge-base with `ref`, the findings, and the
+    caller's ceilings when a budget path was passed (shown as passed, read from the root)."""
+    base = git(root, "merge-base", ref, "HEAD")
+    if base is None:
+        print(f"coupling: no merge-base with {ref}", file=sys.stderr)
+        return 2
+    added, (was, was_n), (now, now_n), was_folders, now_folders = against(root, base.strip(), budget_path)
+    print(f"CCD {was} -> {now}, NCCD {was_n:.2f} -> {now_n:.2f}")
+    print("".join(f"{path}:{line}: {code} {message}\n" for path, line, code, message in added), end="")
+    ceiling, caps = nccd_budget(budget_path)
+    over = budget_problems(was_n, now_n, ceiling, was_folders, now_folders, caps, budget)
+    print("".join(f"budget: {problem}\n" for problem in over), end="")
+    rose = now_n > was_n + 1e-9 and any(code in ("tangle", "fan-out") for _, _, code, _ in added)
+    return 1 if rose or over or any(code == "loop" for _, _, code, _ in added) else 0
+
+
+def main(argv: list[str]) -> int:
+    global GIT_TIMEOUT
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=30,
+                         check=False, env=_env())
+    if top.returncode != 0:
+        print("coupling: not inside a git checkout", file=sys.stderr)
+        return 2
+    root = Path(top.stdout.strip())
+    # A relative --budget path is read from the checkout root, wherever this runs from.
+    split = split_budget(argv)
+    if split is None:
+        return 2
+    budget, argv = split
+    budget_path = budget if budget is None or budget.is_absolute() else root / budget
+    if argv[:1] == ["--against"] and len(argv) == 2:
+        GIT_TIMEOUT = GATE_TIMEOUT
+        return run_against(root, argv[1], budget, budget_path)
+    if argv == ["--staged"]:
+        loops = [finding for finding in staged(root) if finding[2] == "loop"]
+        print("".join(f"{path}:{line}: {code} {message}\n" for path, line, code, message in loops), end="")
+        return 1 if loops else 0
+    repo = checkout(root)
+    if len(argv) == 1:
+        files = within(repo, argv[0].rstrip("/") or ".")
+        if not files:
+            print(f"coupling: no source files in top-level folder {argv[0]}", file=sys.stderr)
+            return 2
+        total, tree = ccd(files, sorted(files)), tree_ccd(len(files))
+        print(f"files {len(files)}, links {sum(map(len, files.values()))} (a tree has {len(files) - 1})")
+        print(f"CCD {total}, balanced binary tree {tree:.0f}, NCCD {total / tree:.2f}")
+        print("".join(f"cycle of {len(ring)}: {' '.join(ring)}\n" for ring in cycles(files, sorted(files))), end="")
+        wide = sorted((src for src in files if len(files[src]) > 3), key=lambda src: (-len(files[src]), src))
+        if wide:
+            print("reads more than three: " + ", ".join(f"{src} {len(files[src])}" for src in wide))
+        weight = {(a, b): 1 for a, links in files.items() for b in links}
+        print_cuts(cuts(files, sorted(files)), weight)
+        return 0
+    found = crossings(repo)
+    if argv:
+        print("".join(f"{src} -> {path}\n" for src, path in found if [folder(src), folder(path)] == argv[:2]), end="")
+        return 0
+    links, weight = graph(found)
+    nodes = sorted({folder(path) for path in repo.files})
+    total, tree = ccd(links, nodes), tree_ccd(len(nodes))
+    print(f"folders {len(nodes)}, links {len(weight)} (a tree has {len(nodes) - 1})")
+    print(f"CCD {total}, balanced binary tree {tree:.0f}, NCCD {total / tree:.2f}")
+    for ring in cycles(links, nodes):
+        order, up = way_out(ring, weight)
+        freed = ccd({a: {b for b in links[a] if (a, b) not in up} for a in links}, nodes)
+        print(f"cycle of {len(ring)}: {' '.join(ring)}")
+        print(f"  out of it by moving {sum(weight[link] for link in up)} reads, for CCD {freed} and NCCD {freed / tree:.2f};"
+              " the links that point up this order:")
+        print(f"  {' > '.join(order)}")
+        print("".join(f"    {a} -> {b}  ({weight[(a, b)]})\n" for a, b in sorted(up, key=lambda link: -weight[link])), end="")
+    pairs = sorted(f"{a}-{b}" for a, b in weight if a < b and (b, a) in weight)
+    print(f"two-way pairs {len(pairs)}: {' '.join(pairs)}")
+    print("children: " + ", ".join(f"{a} {len(links[a])}" for a in sorted(links, key=lambda a: (-len(links[a]), a))))
+    print_cuts(cuts(links, nodes), weight)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,132 @@
+def looped(before: Checkout, after: Checkout, old: Mapping[str, str | None], new: Mapping[str, str | None],
+           before_inside: Mapping[str, Iterable[str]] | None = None) -> list[Finding]:
+    """The loops a change adds between the files of one top-level folder: a file now reads one that already
+    reaches it. A loop is not new when it has no more files than one that held every file of it that was
+    there before: a link added inside it, or a file renamed on it."""
+    added = {src: inside(text, src, after) - inside(old.get(src) or "", src, before)
+             for src, text in new.items() if text is not None and readable(src)}
+    found: list[Finding] = []
+    for top in sorted({folder(src) for src, paths in added.items() if paths}):
+        was = within(before, top, old) if before_inside is None else _inside_folder(before_inside, top)
+        now = within(after, top, new)
+        rings = [set(ring) for ring in cycles(was, sorted(was))]
+        for ring in cycles(now, sorted(now)):
+            kept = set(ring) & set(was)
+            if kept and any(kept <= held and len(ring) <= len(held) for held in rings):
+                continue
+            for src in sorted(set(ring) & set(added)):
+                text = new[src] or ""
+                for path in sorted(added[src] & set(ring)):
+                    line, back = line_of(text, path, src, after), route(path, src, now) or []
+                    if not any(ALLOWED.search(row) for row in text.splitlines()[max(line - 2, 0):line]):
+                        found.append((src, line, "loop", f"this file now reads {path}, which already reaches it ({' -> '.join(back)}); "
+                                      "move what both need below them, or say why on this line: link-ok: <reason>"))
+    return found
+
+
+def judged(before: Checkout, after: Checkout, old: Mapping[str, str | None],
+           new: Mapping[str, str | None], base_crossings: list[tuple[str, str]] | None = None,
+           before_inside: Mapping[str, Iterable[str]] | None = None) -> list[Finding]:
+    """What a change adds to the folder graph, and the loops it adds between the files of one folder, as the
+    module docstring names them. `old` and `new` hold the text of each changed file before and after, None
+    for no file; `before` and `after` are the files of the two states, since a path is a read only where it
+    is tracked."""
+    sources = {src: text for src, text in new.items() if text is not None and readable(src)}
+    found = looped(before, after, old, new, before_inside)
+    added = {src: outside(text, src, after) - outside(old.get(src) or "", src, before) for src, text in sources.items()}
+    if not any(added.values()):
+        return sorted(found)
+    baseline = crossings(before, old) if base_crossings is None else base_crossings
+    links, _ = graph(baseline)
+    known = {path for _, path in baseline}
+    now = {a: set(b) for a, b in links.items()}
+    for src, paths in added.items():
+        now.setdefault(folder(src), set()).update(folder(path) for path in paths)
+    wider: dict[str, tuple[str, int]] = {}  # per folder with a new link, where its first one is
+    for src in sorted(added):
+        text, rows = sources[src], sources[src].splitlines()
+        for path in sorted(added[src], key=lambda path: (line_of(text, path, src, after), path)):
+            line, a, b = line_of(text, path, src, after), folder(src), folder(path)
+            if any(ALLOWED.search(row) for row in rows[max(line - 2, 0):line]):
+                continue
+            if b in links.get(a, ()):
+                if path not in known:
+                    found.append((src, line, "interface", f"first read of {path} from outside {b}, which joins {b}'s interface"))
+                continue
+            wider.setdefault(a, (src, line))
+            back = route(b, a, now)
+            if back and route(a, b, links) and route(b, a, links):
+                found.append((src, line, "tangle", f"{a} now reads {b} inside the loop they are both on ({' -> '.join(back)}); "
+                              "one more link to move before it opens"))
+            elif back:
+                found.append((src, line, "loop", f"{a} now reads {b}, and {b} already reaches {a} ({' -> '.join(back)}); "
+                              "move what both need below them, or say why on this line: link-ok: <reason>"))
+    for a, (src, line) in wider.items():
+        if len(now[a]) > 3:
+            fresh = ", ".join(sorted(now[a] - links.get(a, set())))
+            found.append((src, line, "fan-out", f"{a} now reads {len(now[a])} folders with {fresh}; a tree has 2 or 3"))
+    return sorted(found)
+
+
+def budget_from_text(text: str) -> tuple[float | None, dict[str, float]]:
+    """The NCCD ceilings in a budget file's text: the repo-wide max_nccd and [nccd_folders] caps
+    for the folders over the 1.0 standard. No keys, no ceilings. Parsed by line, not tomllib:
+    this hook runs on every host python3 the repo supports."""
+    ceiling: float | None = None
+    folders: dict[str, float] = {}
+    in_folders = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("["):
+            in_folders = stripped == "[nccd_folders]"
+            continue
+        name, sep, value = stripped.partition("=")
+        if not sep:
+            continue
+        try:
+            number = float(value.strip())
+        except ValueError:
+            continue
+        if in_folders:
+            folders[name.strip()] = number
+        elif name.strip() == "max_nccd":
+            ceiling = number
+    return ceiling, folders
+
+
+def _ceiling_problems(name: str, then: float | None, today: float | None, cap: float, where: str) -> list[str]:
+    """One ceiling's problems: over its measure now, above the base measure, or above today's
+    measure (a ceiling left over a fallen measure blocks every later push until it is dropped)."""
+    found: list[str] = []
+    if today is not None and round(today, 2) > cap:
+        found.append(f"NCCD {name}: {today:.2f} > ceiling {cap:g}{where}: "
+                     "cut a link (the printed way out names the cheapest), the standard is 1.0")
+    if then is not None and cap > round(then, 2):
+        found.append(f"NCCD ceiling {cap:g} for {name} > {then:.2f} on the base: "
+                     "a ceiling may only fall as the measure falls")
+    if today is not None and cap > round(today, 2):
+        found.append(f"NCCD ceiling {cap:g} for {name} > {today:.2f} now: "
+                     "a ceiling must equal today's measure; drop it in the same change that drops the measure")
+    return found
+
+
+def budget_problems(
+    was: float | None,
+    now: float | None,
+    ceiling: float | None,
+    was_folders: Mapping[str, float],
+    now_folders: Mapping[str, float],
+    caps: Mapping[str, float],
+    budget: Path | str | None = None,
+) -> list[str]:
+    """Why an NCCD measure breaks its ceiling, at the 2dp the ceilings are written in: over the
+    ceiling now, a ceiling raised above the base measure (a ceiling may only fall, as the
+    budget file's commented-out ceiling beside these has always had to), or a ceiling left
+    above today's measure. At 2dp a ceiling must equal today's measure to pass."""
+    found: list[str] = []
+    where = f" in {budget}" if budget is not None else " in the budget file"
+    if ceiling is not None:
+        found += _ceiling_problems("repo", was, now, ceiling, where)
+    for name, cap in sorted(caps.items()):
+        found += _ceiling_problems(name, was_folders.get(name), now_folders.get(name), cap, where)
+    return found

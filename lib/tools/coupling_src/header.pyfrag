@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Folder coupling of a git checkout: which top-level folder reads which, and how far that is from a tree.
+
+A read is a tracked path the code anchors: a whole string or a bare word, or a path after a variable, a
+`/` or a `..` (`$REPO/bin/notify-tmux.sh`, `REPO .. "/lib/project_label.py"`, `../harness/managed.json`). A path inside
+a sentence, a comment or a docstring is a mention and is left out. A Python import is a read too: of the
+module beside the source, as on sys.path, else of the one file in the checkout of that name, alone (`lease`)
+or with its package (`avlib.core`). A package is its `__init__.py`, named the same two ways (`board`,
+`avlib.board`). A longer name is read through its package: `avlib.act.press` is `press.py` beside
+`avlib/act/__init__.py`, whatever other directory is named `act`.
+Read this way: Python, shell (a shebang or an rc name marks a file with no suffix), Lua, PowerShell,
+JavaScript and TypeScript, and the JSON, TOML, YAML and tmux files that name paths as data.
+Not seen: a path built at run time, a file reached through an installed link (`~/.local/bin/...`), a glob
+under a one-word dir (`wsl/*.py`), and prose (Markdown). A test is a source like any other: testing a folder
+brings along whatever its tests read, so test-time coupling counts toward the folder's measure, and a loop
+a test closes fails the gates the way one in shipped code does.
+Nor, between files of one folder, a Lua `require` or a shell file sourced by its bare name (`. "$here/lib.sh"`).
+
+The measure is Lakos's (Large-Scale C++ Software Design, 1996, chapter 4), with a top-level folder as his
+component; `.` is the files at the checkout root. CCD (cumulative component dependency) is, for each
+folder, itself plus every folder it reaches, summed: what a test of each folder brings along. NCCD is CCD
+over the CCD of a balanced binary tree with as many folders, (N+1)*log2(N+1) - N. About 1.0 is a tree,
+under it is flatter, over it is more tangled, and a cycle costs most: every folder on it brings all the
+others. Nothing is stored: compare a run on a branch with a run on main.
+
+A change is judged against the commit it starts from, so there is no list to keep:
+loop       a new link between two folders that puts them on a loop they were not on: the folder read
+           already reaches the reader. `--staged` exits 1 on one; a reason on the line that spells the
+           path, as `link-ok: <reason>`, lets it through. The same holds one level down, between two
+           files of one top-level folder: a file that now reads a file which already reaches it.
+tangle     a new link between two folders that were on one loop already.
+fan-out    a new link that leaves a folder reading more than three others.
+interface  the first read of a file from outside its folder, along a link that exists.
+lib/tools/edit_check.py prints all three after an edit, in a repo whose root pyproject sets
+`coupling = true` under [tool.edit_check].
+
+Run inside the checkout:
+python3 -B coupling.py           the measure, each cycle with the cheapest way out of it, and the links
+                                 whose removal lowers CCD most
+python3 -B coupling.py A B       the reads behind the link from folder A to folder B
+python3 -B coupling.py A         the same measure inside folder A, with its files as the components
+python3 -B coupling.py --staged  the loops the index adds to HEAD (pre-commit)
+python3 -B coupling.py --against REF [--budget PATH]
+                                 CCD and NCCD at the merge-base with REF and now, and what the change
+                                 adds; exit 1 on a new loop, between folders or inside one, or when NCCD rose
+                                 and a new link (a tangle or a fan-out) has no `link-ok:` reason (pre-push).
+                                 PATH is the caller's NCCD ceiling file, read only when passed (this repo's
+                                 pre-push hook passes its own); without it there are no ceilings
+"""
+from __future__ import annotations
+
+import ast
+import collections
+import contextlib
+import hashlib
+import itertools
+import json
+import math
+import os
+import posixpath
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+# Variables that hold the checkout. A root-level file needs one before it: a bare README.md or AGENTS.md
+# is as often in a home or a temp repo.
+AT_CHECKOUT = ("$REPO/", "$repo/")
+# The line and block comment of each kind of source the token reader takes; JSON has neither. `#{` is a
+# tmux format and `${x#y}` a shell expansion, so a `#` opens a comment only before a space or a `!`.
+HASH = r"#(?=[\s!]|$)"
+SYNTAX: dict[str, tuple[str | None, str | None]] = {
+    **dict.fromkeys((".sh", ".bash", ".zsh", ".toml", ".yaml", ".yml", ".conf"), (HASH, None)),
+    **dict.fromkeys((".ps1", ".psm1"), (HASH, r"<#.*?#>")),
+    **dict.fromkeys((".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"), ("//", r"/\*.*?\*/")),
+    ".lua": ("--", None),
+    ".json": (None, None),
+}
+RC_NAMES = {"zshrc", "zprofile", "zshenv", "bashrc"}
+QUOTED = re.compile(r'"((?:[^"\\]|\\.)*)"|\'([^\']*)\'')
+# A path and what anchors it: a variable (`$REPO/`, `${repo}/`, `$env:HOME\`), the end of an expansion or
+# a placeholder (`}/`, `)/`), or a bare separator after a concatenation.
+ANCHORED = re.compile(r"(\$\{?[\w:]+\}?[/\\]+|[})\]][/\\]+|[/\\]+)?([\w.-]+(?:[/\\]+[\w.-]+)*)")
+
+ALLOWED = re.compile(r"link-ok:\s*\S")
+# Seconds per git call. A per-edit run sits in a hook the harness kills at 15 s, so it stays short; the
+# pre-push gate has no such budget and lists a whole-repo diff, which a WSL checkout on /mnt/c took 21 s over.
+GIT_TIMEOUT = 5.0
+GATE_TIMEOUT = 120.0
+# Bump when a reader change could alter a cached base side beyond what the module hash below already
+# catches (any edit to this file changes that hash, so this is the belt to its braces).
+READER_VERSION = 1
+try:  # hashed at import, so the key names the reader actually loaded, not a later edit in a long process
+    _MODULE_SHA = hashlib.sha256(Path(__file__).resolve().read_bytes()).hexdigest()
+except OSError:
+    _MODULE_SHA = "unknown"
+
+Graph = Mapping[str, set[str]]
+Finding = tuple[str, int, str, str]  # path, line, code, message
+
+
+@dataclass(frozen=True)
+class Checkout:
+    """A checkout's tracked files, the directories that hold them, and each Python module one file alone names
+    (two files share `conftest` or `run`, so those name neither). A file is named with its directory too
+    (`avlib.core`, and `avlib` for its `__init__.py`) when one directory of that name holds Python, and so is
+    the `__init__.py` of a package in that directory (`avlib.board`). A longer name has no entry here: `named`
+    looks it up through the entry of its package (`avlib.board.state` is `state.py` beside the file of
+    `avlib.board`), so a second directory called `board` hides no module of the package."""
+    root: Path
+    files: frozenset[str]
+    dirs: frozenset[str]
+    modules: Mapping[str, str]
