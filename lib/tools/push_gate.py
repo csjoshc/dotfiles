@@ -686,6 +686,21 @@ def stale_web_problems(ref: str, stale: dict[str, list[str]], source: str) -> li
             f"Run:\n  {RUN_IMPACT} {shlex.join(units)}"]
 
 
+def _preflight_lines(ref: str, sha: str,
+                     preflight_of: Callable[[str], list[str]] | None) -> list[str]:
+    """Preflight problems dressed as gate lines; surfacing only, they never refuse on their own."""
+    if preflight_of is None:
+        return []
+    return [f"push-gate: {ref}: preflight: {problem}" for problem in preflight_of(sha)]
+
+
+def _surface_preflight(problems: list[str], before: int, ref: str, sha: str,
+                       preflight_of: Callable[[str], list[str]] | None) -> None:
+    """Append a ref's preflight problems when this check already refused it something."""
+    if len(problems) > before:
+        problems.extend(_preflight_lines(ref, sha, preflight_of))
+
+
 CountsOf = Callable[[str], Mapping[str, Sequence[str]] | None]
 
 
@@ -733,7 +748,8 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
           dirs_of: CountsOf | None = None,
           dir_base_of: CountsOf | None = None,
           base_listed_of: Callable[[str], AbstractSet[str]] | None = None,
-          repair: Callable[[str], tuple[bool, str]] | None = None) -> str:
+          repair: Callable[[str], tuple[bool, str]] | None = None,
+          preflight_of: Callable[[str], list[str]] | None = None) -> str:
     """Empty when every ref may be pushed, else why not and what to run.
     `stale_of` gives the test-impact units with no passing run on a sha's content, None without a config.
     `touches_board` says whether a sha changes its board source compared with its branch baseline; such a sha needs a
@@ -746,14 +762,18 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
     `hubs_of` gives a sha's newest-record reader counts and `hub_budget_of` its budget text;
     both or neither, and the hub refusal is judged before the empty-stale continue below.
     `hub_base_of`/`dir_base_of` give the base tree's file and listing counts for cap delta
-    naming, and `dirs_of` a sha's listing counts; each is judged only when given."""
-    problems = []
+    naming, and `dirs_of` a sha's listing counts; each is judged only when given.
+    `preflight_of` gives a sha's preflight problems, surfaced only inside a refusal this check
+    already issues for that ref: alone they never change the verdict."""
+    problems: list[str] = []
     for ref, sha in dict.fromkeys(refs):
+        before = len(problems)
         stale = stale_of(sha) if stale_of else None
         board = bool(touches_board and touches_board(sha))
         if stale == {} and not board:
             problems.extend(hub_refusals(ref, sha, hubs_of, hub_budget_of, hub_base_of, dirs_of, dir_base_of,
                                          base_listed_of))
+            _surface_preflight(problems, before, ref, sha, preflight_of)
             continue
         now = today()
         tree, allowlist = tree_of(sha), entries(allowlist_of(sha), now)
@@ -782,6 +802,7 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
                                           unexplained, unfinished))
                 cited += unexplained[2] if unexplained else []
         warn_expired(expired, cited)
+        _surface_preflight(problems, before, ref, sha, preflight_of)
     return "\n".join(problems)
 
 
@@ -916,7 +937,8 @@ def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], boo
                                                     hub_entries(hub_budget_at(root, main_tip))},
                         dirs_of=lambda sha: impact.dir_reader_counts(root, sha),
                         dir_base_of=lambda sha: impact.dir_reader_counts(root, main_tip),
-                        repair=lambda sha: refresh_tree(root, git(root, "rev-parse", f"{sha}^{{tree}}")))
+                        repair=lambda sha: refresh_tree(root, git(root, "rev-parse", f"{sha}^{{tree}}")),
+                        preflight_of=lambda sha: impact.preflight_for_tree(root, sha))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         message = f"push-gate: cannot check this push: {error}"
     if message:

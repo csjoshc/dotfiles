@@ -130,9 +130,7 @@ def test_slot_allocation_probes_lowest_free_and_refuses_past_its_bound(tmp_path)
             handle.close()
 
 def test_a_reported_path_tracks_missing_files_and_mode_only_changes(repo, capsys):
-    (repo / "test-impact.toml").write_text(
-        '[[unit]]\nname = "mode"\nrun = "echo data/optional >> $TEST_IMPACT_READS; test ! -x data/optional"\n'
-    )
+    (repo / "test-impact.toml").write_text('[[unit]]\nname = "mode"\nrun = "echo data/optional >> $TEST_IMPACT_READS; test ! -x data/optional"\n')
     assert ran(capsys)[:2] == (0, ["pass mode"])
     path = repo / "data/optional"
     path.write_text("data\n")
@@ -144,9 +142,7 @@ def test_a_reported_path_tracks_missing_files_and_mode_only_changes(repo, capsys
     assert ran(capsys, "run", "--all")[:2] == (1, ["fail mode"])
 
 def test_a_declared_absent_input_is_rechecked_after_it_is_added(repo, capsys):
-    (repo / "test-impact.toml").write_text(
-        '[inputs]\nprobe = ["data/optional"]\n[[unit]]\nname = "probe"\nrun = "test ! -e data/optional"\n'
-    )
+    (repo / "test-impact.toml").write_text('[inputs]\nprobe = ["data/optional"]\n[[unit]]\nname = "probe"\nrun = "test ! -e data/optional"\n')
     assert ran(capsys)[:2] == (0, ["pass probe"])
     (repo / "data/optional").write_text("unexpected\n")
     assert ran(capsys)[:2] == (1, ["fail probe"])
@@ -162,12 +158,9 @@ def test_a_process_a_unit_leaves_writing_in_its_directory_does_not_break_the_run
     # still write in {scratch} after the shell ends, and the cleanup's rmdir met a refilled directory.
     writer = tmp_path / "writer.py"
     writer.write_text("import sys, time\n"
-                      "i, end = 0, time.monotonic() + 1.5\n"
-                      "while time.monotonic() < end:\n"
-                      "    try:\n"
-                      "        open(f'{sys.argv[1]}/{i}', 'w').close()\n"
-                      "    except OSError:\n"
-                      "        break\n"
+                      "i, end = 0, time.monotonic() + 1.5\n" "while time.monotonic() < end:\n"
+                      "    try:\n" "        open(f'{sys.argv[1]}/{i}', 'w').close()\n"
+                      "    except OSError:\n" "        break\n"
                       "    i += 1\n")
     (repo / "test-impact.toml").write_text(
         f'[[unit]]\nname = "leaves"\nrun = "mkdir {{scratch}}/w && python3 {writer} {{scratch}}/w >/dev/null 2>&1 & '
@@ -175,8 +168,7 @@ def test_a_process_a_unit_leaves_writing_in_its_directory_does_not_break_the_run
     assert ran(capsys)[:2] == (0, ["pass leaves"])
 
 def test_a_directory_a_unit_leaves_without_write_permission_does_not_break_the_run(repo, capsys):
-    (repo / "test-impact.toml").write_text(
-        '[[unit]]\nname = "locked"\nrun = "mkdir {scratch}/ro && touch {scratch}/ro/f && chmod 555 {scratch}/ro"\n')
+    (repo / "test-impact.toml").write_text('[[unit]]\nname = "locked"\nrun = "mkdir {scratch}/ro && touch {scratch}/ro/f && chmod 555 {scratch}/ro"\n')
     assert ran(capsys)[:2] == (0, ["pass locked"])
 
 def test_all_runs_every_unit_and_a_name_runs_that_one(seeded, capsys):
@@ -449,8 +441,7 @@ def coverage_unit(repo, test_text, extra=None, extra_run="", batch=False):
     (repo / "test-impact.toml").write_text(
         '[env]\nCOVERAGE_FILE = "{scratch}/coverage"\nCOVERAGE_PROCESS_START = "{scratch}/process.ini"\n'
         + ('[batch]\nleast = 2\nmost = 20\n' if batch else "")
-        + '[[unit]]\nfiles = ["checks/test_*.py"]\n'
-        + ("batch = true\n" if batch else "")
+        + '[[unit]]\nfiles = ["checks/test_*.py"]\n' + ("batch = true\n" if batch else "")
         + f'run = "{sys.executable} -B -m coverage run --parallel-mode -m pytest -q -p no:cacheprovider {extra_run} {{file}}"\n')
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", "coverage fixture")
@@ -519,8 +510,7 @@ def test_a_failing_run_records_nothing(repo, capsys):
 
 def test_a_batch_member_records_no_siblings_lines(repo, capsys):
     coverage_unit(repo, 'import libmod\n\ndef test_one():\n    assert libmod.called() == "called"\n',
-                  extra={"checks/test_two.py": 'import libmod\n\ndef test_two():\n'
-                                               '    assert libmod.uncalled() == "uncalled"\n'},
+                  extra={"checks/test_two.py": 'import libmod\n\ndef test_two():\n' '    assert libmod.uncalled() == "uncalled"\n'},
                   batch=True)
     assert ran(capsys)[0] == 0
     one = lines_of(repo, "checks/test_one.py")
@@ -543,8 +533,7 @@ def test_a_child_processes_lines_are_recorded(repo, capsys):
     coverage_unit(repo, 'import subprocess\nimport sys\nfrom pathlib import Path\n\n'
                         'def test_child():\n    here = Path(__file__).parent\n'
                         '    subprocess.run([sys.executable, str(here / "child.py")], check=True)\n',
-                  extra={"checks/childmod.py": CHILDMOD,
-                         "checks/child.py": 'import childmod\n\nprint(childmod.child_called())\n'})
+                  extra={"checks/childmod.py": CHILDMOD, "checks/child.py": 'import childmod\n\nprint(childmod.child_called())\n'})
     assert ran(capsys)[0] == 0
     record = lines_of(repo, "checks/test_one.py")
     assert record["lines"]["checks/childmod.py"] == [[1, 2], [4, 4]]
@@ -555,3 +544,5 @@ def test_the_result_line_reports_the_coverage_seconds(repo, capsys):
     assert impact.main(["run"]) == 0
     line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("pass checks/test_one.py"))
     assert "(+" in line and line.rstrip().endswith("s coverage)"), line
+
+
