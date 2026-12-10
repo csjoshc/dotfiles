@@ -73,9 +73,11 @@ test-impact.toml at the root of the repo, or alone in a direct subdirectory (thi
 
 test-impact run [--all] [UNIT...]  run the stale units, the slowest first, or every one with --all; exit 1
                                    when a unit fails
-test-impact stale [--tree REV]     the stale units, each with the first input that changed; with --tree, for
-                                   that commit and its own selected test-impact.toml (at the root, else alone
-                                   in a direct subdirectory) (what a push gate asks)
+test-impact stale [--tree REV] [--full]
+                                   the stale units grouped by the first input that changed, with counts;
+                                   --full lists each unit with that input; with --tree, for that commit and
+                                   its own selected test-impact.toml (at the root, else alone in a direct
+                                   subdirectory) (what a push gate asks)
 test-impact why UNIT               every input of one unit that changed
 test-impact inputs UNIT            what its last passing run read
 test-impact radius                 how many units a change to one file reruns, and the files that rerun most
@@ -1705,6 +1707,8 @@ def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dic
                     scrambled = scramble(slot, root, inputs | store.stamp_files, files)
                     quiet = time.monotonic() + SETTLE
                 time.sleep(max(0.0, quiet - time.monotonic()))
+                # Name the job before it runs, so a slow unit is not read as a hung run.
+                print(f"run {name}{sharing(job)}", flush=True)
                 code, read, seconds, wrote, lines, coverage_seconds = traced(
                     slot, files, job.command, env, log, max(limit(config, n) for n in job.names))
                 if any(not path.endswith("/") for path in wrote):
@@ -2002,6 +2006,33 @@ def pending(config: dict, picked: dict[str, str], store: Store, now: dict[str, s
     return dict(sorted(why.items()))
 
 
+def _reason_groups(why: dict[str, list[str]]) -> list[tuple[str, list[str]]]:
+    """Stale units grouped by the first input `pending()` named for each, largest group first.
+
+    A unit with no passing record has no reason, so it groups under that absence; a nested
+    suite's one `nested unit ...` reason is its whole key.
+    """
+    groups: dict[str, list[str]] = {}
+    for name, paths in why.items():
+        key = paths[0] if paths else "no passing run recorded"
+        groups.setdefault(key, []).append(name)
+    return sorted(groups.items(), key=lambda item: (-len(item[1]), item[0]))
+
+
+def _print_stale(args: argparse.Namespace, why: dict[str, list[str]]) -> None:
+    """`stale` grouped by input (or its `--full` list), and `why` per unit: one printer for both verdicts."""
+    if args.action == "stale" and not args.full:
+        if why:
+            print("stale by input:")
+            for key, names in _reason_groups(why):
+                print(f"  {key}: {len(names)} {'unit' if len(names) == 1 else 'units'}")
+        return
+    for name, paths in why.items():
+        shown = paths if args.action == "why" else paths[:1]
+        more = f" and {len(paths) - 1} more" if len(paths) > 1 and args.action == "stale" else ""
+        print(f"{name}: {', '.join(shown) + more if paths else 'no passing run recorded'}")
+
+
 def readers(config: dict, store: Store, files: list[str], paths: list[str]) -> dict[str, list[str]]:
     """The units whose newest record lists one of `paths`, or that are one of them, each with what it read:
     every unit, the ones inside another too, and stale or not, since a stale unit still read what it read."""
@@ -2098,6 +2129,7 @@ def arguments(argv: list[str]) -> tuple[argparse.ArgumentParser, argparse.Namesp
                                            "reads", "catch-up"))
     parser.add_argument("names", nargs="*", metavar="UNIT")
     parser.add_argument("--all", action="store_true", help="run: every unit, stale or not")
+    parser.add_argument("--full", action="store_true", help="stale: the per-unit list, not the grouping by input")
     parser.add_argument("--tree", metavar="REV", help="stale: judge this commit, not the checkout")
     parser.add_argument("--base", metavar="REV", help="radius: compare against passing records for this revision")
     parser.add_argument("--inside", metavar="UNIT", help="the units that run inside this one, for its command to run")
@@ -2107,6 +2139,8 @@ def arguments(argv: list[str]) -> tuple[argparse.ArgumentParser, argparse.Namesp
         parser.error("--tree is only supported by read-only commands")
     if args.base and (args.action != "radius" or args.names):
         parser.error("--base requires radius without unit names")
+    if args.full and args.action != "stale":
+        parser.error("--full is only supported by stale")
     return parser, args
 
 
@@ -2179,10 +2213,7 @@ def main(argv: list[str]) -> int:
     picked = {name: all_units[name] for name in args.names} if args.names else all_units
     why = pending(config, picked, store, now, files, args.inside)
     if args.action in ("stale", "why"):
-        for name, paths in why.items():
-            shown = paths if args.action == "why" else paths[:1]
-            more = f" and {len(paths) - 1} more" if len(paths) > 1 and args.action == "stale" else ""
-            print(f"{name}: {', '.join(shown) + more if paths else 'no passing run recorded'}")
+        _print_stale(args, why)
         return 0
     return run_selected(args, root, config, store, picked, now, files, why, nested)
 

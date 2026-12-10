@@ -275,14 +275,14 @@ def test_a_commit_is_judged_by_its_own_content_whatever_the_checkout_holds(seede
     assert impact.main(["stale", "--tree", base]) == 0
     assert capsys.readouterr().out == ""
     assert impact.main(["stale", "--tree", "HEAD"]) == 0
-    assert capsys.readouterr().out == "checks/sum.check: src/sum.sh\n"
+    assert capsys.readouterr().out == "stale by input:\n  src/sum.sh: 1 unit\n"
     assert sorted(impact.stale_units(seeded, "HEAD") or {}) == ["checks/sum.check"]
 
 def test_stale_and_why_name_the_input_that_changed_and_inputs_lists_what_a_unit_read(seeded, capsys):
     ran(capsys)
     (seeded / "src/sum.sh").write_text("total() { echo 5; }\n")
     assert impact.main(["stale"]) == 0
-    assert capsys.readouterr().out == "checks/sum.check: src/sum.sh\n"
+    assert capsys.readouterr().out == "stale by input:\n  src/sum.sh: 1 unit\n"
     assert impact.main(["why", "checks/sum.check"]) == 0
     assert capsys.readouterr().out == "checks/sum.check: src/sum.sh\n"
     assert impact.main(["inputs", "checks/greet.check"]) == 0

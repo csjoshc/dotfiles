@@ -185,6 +185,56 @@ def test_all_runs_every_unit_and_a_name_runs_that_one(seeded, capsys):
     assert ran(capsys, "run", "--all", "checks/sum.check")[:2] == (0, ["pass checks/sum.check"])
     assert impact.main(["run", "no/such.check"]) == 2
 
+def test_each_job_prints_a_starting_line_naming_it(repo, capsys):
+    (repo / "test-impact.toml").write_text('jobs = 1\n[[unit]]\nname = "a slow"\nrun = "sleep 0.2"\n'
+                                            '[[unit]]\nname = "z quick"\nrun = "true"\n')
+    assert impact.main(["run"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "run a slow"
+    assert lines.index("run a slow") < next(i for i, line in enumerate(lines) if line.startswith("pass a slow"))
+
+def test_a_failing_job_prints_its_starting_line_first(repo, capsys):
+    (repo / "test-impact.toml").write_text('jobs = 1\n[[unit]]\nname = "bad"\nrun = "false"\n')
+    assert impact.main(["run"]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "run bad"
+    assert lines.index("run bad") < next(i for i, line in enumerate(lines) if line.startswith("fail bad"))
+
+def test_a_batch_job_prints_its_starting_line_with_the_sharing_suffix(repo, capsys):
+    (repo / "test-impact.toml").write_text('[batch]\nleast = 2\nmost = 20\n'
+                                            '[[unit]]\nfiles = ["checks/*.check"]\nbatch = true\nrun = "sh {file}"\n')
+    assert impact.main(["run", "--all"]) == 0
+    assert "run checks/count.check (and 3 more in one process)" in capsys.readouterr().out.splitlines()
+
+def grouped_stale_repo(repo, capsys):
+    """Three units reading src/greet.sh pass, the input changes, and a fourth unit appears with no record."""
+    units = "".join(f'[[unit]]\nname = "{name}"\nrun = "cat src/greet.sh >/dev/null"\n' for name in "abc")
+    (repo / "test-impact.toml").write_text(f"jobs = 1\n{units}")
+    assert ran(capsys)[:2] == (0, ["pass a", "pass b", "pass c"])
+    (repo / "src/greet.sh").write_text('greet() { echo "changed $1"; }\n')
+    (repo / "test-impact.toml").write_text(f'jobs = 1\n{units}[[unit]]\nname = "d"\nrun = "true"\n')
+
+def test_stale_groups_reasons_by_input_with_counts(repo, capsys):
+    grouped_stale_repo(repo, capsys)
+    assert impact.main(["stale"]) == 0
+    assert capsys.readouterr().out == (
+        "stale by input:\n"
+        "  src/greet.sh: 3 units\n"
+        "  no passing run recorded: 1 unit\n")
+
+def test_stale_full_flag_keeps_the_per_unit_list(repo, capsys):
+    grouped_stale_repo(repo, capsys)
+    assert impact.main(["stale", "--full"]) == 0
+    assert capsys.readouterr().out == (
+        "a: src/greet.sh\n"
+        "b: src/greet.sh\n"
+        "c: src/greet.sh\n"
+        "d: no passing run recorded\n")
+    with pytest.raises(SystemExit):
+        impact.main(["why", "a", "--full"])
+    with pytest.raises(SystemExit):
+        impact.main(["run", "--full"])
+
 @pytest.mark.slow
 def test_concurrent_writers_keep_both_passing_records(repo, monkeypatch):
     first, second = impact.Store(repo, {}), impact.Store(repo, {})
@@ -343,7 +393,7 @@ def test_a_unit_that_runs_units_of_its_own_reruns_only_the_stale_ones_and_has_al
     (repo / "data/one.txt").write_text("changed, and no unit inside reads it\n")
     assert ran(capsys)[:2] == (0, [])
     (repo / "src/sum.sh").write_text("total() { echo $(( $1 + $2 + 0 )); }\n")
-    assert inside(capsys, "stale") == ["checks/sum.check: src/sum.sh"]
+    assert inside(capsys, "stale") == ["stale by input:", "  src/sum.sh: 1 unit"]
     assert ran(capsys)[:2] == (0, ["pass suite"])
     assert inside(capsys, "stale") == []
     log = next(path for path in (repo / ".git/test-impact/logs").iterdir())
@@ -354,7 +404,7 @@ def test_a_unit_inside_that_fails_fails_the_unit_that_runs_it(repo, capsys):
     (repo / "src/greet.sh").write_text('greet() { echo "hi $1"; }\n')
     status, units, _ = ran(capsys)  # the lines of the units inside are in the log's tail, which a failure prints
     assert status == 1 and "fail suite" in units and "pass suite" not in units
-    assert inside(capsys, "stale") == ["checks/greet.check: no passing run recorded"]
+    assert inside(capsys, "stale") == ["stale by input:", "  no passing run recorded: 1 unit"]
 
 def test_a_missing_nested_record_makes_its_parent_stale(repo, capsys):
     (repo / "test-impact.toml").write_text(NESTED)

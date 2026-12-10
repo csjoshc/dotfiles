@@ -28,7 +28,9 @@ def test_prove_reaches_the_units_inside(repo, capsys):
     (repo / "checks/greet.check").unlink()  # or src/greet.sh is an input of the suite, and stays as it is
     assert ran(capsys)[:2] == (0, ["pass suite"])
     assert impact.main(["prove"]) == 1
-    assert capsys.readouterr().out.splitlines()[0].startswith("unproved suite (exit 1")
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "run suite"
+    assert any(line.startswith("unproved suite (exit 1") for line in lines)
 
 def test_readers_names_the_units_whose_last_passing_run_read_a_path(seeded, capsys):
     ran(capsys)
@@ -61,7 +63,8 @@ def test_the_slowest_units_start_first(repo, capsys):
                                            '[[unit]]\nname = "z slow"\nrun = "sleep 0.5"\n')
     ran(capsys)
     assert impact.main(["run", "--all"]) == 0
-    assert [line.split()[1] for line in capsys.readouterr().out.splitlines()[:2]] == ["z", "a"]
+    starting = [line for line in capsys.readouterr().out.splitlines() if line.startswith("run ")]
+    assert starting == ["run z slow", "run a quick"]
 
 @pytest.mark.slow
 def test_a_folder_with_no_config_is_refused(tmp_path, monkeypatch, capsys):
