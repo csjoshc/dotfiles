@@ -21,7 +21,7 @@ DT_FULL_SUITE_OK=1 "$lr" start strict --serial strict:2 -- tests/run.sh --strict
 - `wait` watches only its job's `.pid` and `.exit`, and `stop <log>` kills only its job's process group.
 - Never find, wait on, or kill a process by name (`pgrep -f`, `pkill -f`, `ps | grep`): another session may be running the same command.
 - Never write to a fixed `/tmp` path; two sessions would share it.
-- Before blaming load, read `longrun.sh status`: the load average against the CPU count.
+- Before blaming load or starting `strict`, read `longrun.sh status`: load several times the CPU count flakes unrelated units.
 - `--serial strict:2` queues a full suite in one of two host-wide slots (`gate_lock.py`); the log names the holder. Use the command `lib/tools/push_gate.py` prints. Nothing types into an agent's pane.
 
 ## Logs

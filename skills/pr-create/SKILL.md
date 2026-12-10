@@ -91,6 +91,7 @@ Before opening a PR, collect feasible evidence for the applicable checks below. 
 - [ ] Screenshot or recording (UI changes only)
 - [ ] curl response (API changes only)
 - [ ] Reproduction test (bug fixes only — must fail on `main`, pass on branch)
+- [ ] Landed check (stacked PRs: merged into an intermediate branch shows MERGED but is not on the default branch; verify the merge commit is its ancestor before recording landed)
 
 A claim of "fixed" without evidence remains unverified. Call the Skill tool with `verify`.
 
