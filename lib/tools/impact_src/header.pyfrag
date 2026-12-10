@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""test-impact: rerun only the tests whose inputs changed, in any git repo and for any language.
+
+A unit is one command: a test file, or a whole suite. When a unit passes, the files it read are recorded with
+their modes and content hashes, and it is skipped for as long as every one of them is unchanged. A read is taken from
+file access times, not from parsing code: each unit runs in a private clone of the checkout whose access
+times were set back, and a file or directory is an input when its time moved. A unit's inputs can only grow
+through a change to an input it already has, and that change reruns it, so a skipped unit would pass again.
+A unit that asks git what the checkout holds (`git ls-files`, `git status`) reads the index, so the list of
+file names is an input of that unit too. A `dir/` input's hash is of the names in the directory, so a file
+that is removed or renamed reruns the units that read it or a directory whose list of names it was in (a
+directory removed whole likewise reaches the units that read it, what was under it, or the list of names it
+was in); a new file reaches the same units the same way. A listing input reruns a unit only when its
+dependence on the listing is real (see `listing_sensitive`): a directory an import merely listed must not
+rerun its unit for an unrelated file, while a unit that opened nothing under the listing, the changed
+entry, every entry, or every file of the changed suffix still reruns. A record whose kept name list is
+gone stays sensitive, so an old record is never quietly taken as proving a unit is now independent of a
+listing it may have asserted over.
+Access times miss inputs outside the checkout (tool versions, the network, the clock), reads answered by
+a cache, and paths checked only with stat. Declare stat-only paths as described below.
+On macOS execve() of a file moves its directory's
+access time, so a directory that holds a script a unit runs is an input of it whether the unit listed it or
+only ran the script — telling the two apart is impossible at the access-time level, and a removal under
+such a directory reruns the unit anyway. Turn such caches off under [env]; a full run stays the backstop.
+
+Two kinds of test read files where access times in the clone do not show it, and each has to say so.
+A unit's command finds the clone in $TEST_IMPACT_ROOT, and the file to say it in in $TEST_IMPACT_READS:
+- One that runs elsewhere (a container): it writes the paths it read there, one per line (`dir/` for a
+  directory it listed, `:names` for git's index), to that file. Report a path tested for existence the same
+  way, including when it is missing. `[inputs]` declares such paths by unit name for checks that cannot report.
+- One that works in a copy of the checkout: the clone's HEAD holds every file, uncommitted ones too, so the
+  copy can come from git (`git archive HEAD`), which reads none of them; what is then read in the copy has to
+  be told. `test-impact copy DIR` makes such a copy and `test-impact reads DIR` tells, before the copy is
+  removed; in Python, copy_checkout(), mark_unread() and report_reads() here.
+The push gate, tests/scope.py and todo.py import this file too: stale_units(), and readers() with Store and CONFIG.
+`test-impact prove` checks all of this: it runs each unit with every file its record does not list replaced
+by text no test can use, and the unit must pass without reading one of them.
+
+A suite that runs elsewhere as one unit (a container) can have its test files as units there: they carry
+`inside = "<that unit>"`, and its command runs `test-impact run --inside <that unit>` where it runs. That
+run keeps its records with this one's ($TEST_IMPACT_STORE), reruns only its stale units, and tells this one
+every input of all of them; `prove` reaches them the same way.
+
+test-impact.toml at the root of the repo, or alone in a direct subdirectory (this repo):
+  jobs = 4                        # clones that run units at the same time, at most half the host's CPUs
+  max_processes = 4               # total-process budget: caps those workers on any host, when positive
+  timeout = 600                   # seconds a unit may run before it is stopped and fails; a named unit may set its own
+  keep = [".venv"]                # what a unit may leave in its clone for the next one; anything else it leaves is
+                                  # removed, since a cache (a .pyc) answers a read without the file being read
+  [stamp]                         # files every unit reads to start (`uv run` reads pyproject and uv.lock): a change
+  files = ["pyproject.toml"]      # to one reruns only the unit named here, which must keep them as inputs
+  unit = "env stamp"              # (a named unit, with [inputs] naming the files too)
+  [batch]                         # a `[[unit]]` with `batch = true` runs one directory's stale files together
+  least = 4                       # ... once at least this many of that directory are stale (else one process each)
+  most = 8                        # ... at most this many files in one process, since they share an interpreter
+  [env]                           # set for every unit; {scratch}, here and in `run`, is a directory made for that one run
+  PYTHONPYCACHEPREFIX = "{scratch}/pyc"   # a cached .pyc answers an import without the source being read
+  [[unit]]
+  files = ["tests/*_test.py"]     # one unit per tracked file that matches; `*` stays within a path
+                                  # segment, `**` crosses `/` (tests/**/*_test.py reaches every depth)
+  exclude = ["tests/slow/*"]      # but not these
+  batch = true                    # its `run` names the file once, so the directory's files share one start
+  run = "python3 -m pytest -q {file}"
+  [[unit]]
+  name = "lint"
+  run = "make lint"
+  [[unit]]
+  name = "linux"                  # one unit here: a container that runs the units inside it
+  run = "container/run.sh test-impact run --inside linux"
+  [[unit]]
+  inside = "linux"
+  files = ["linux/tests/*_test.py"]
+  run = "python3 -m pytest -q {file}"
+
+test-impact run [--all] [UNIT...]  run the stale units, the slowest first, or every one with --all; exit 1
+                                   when a unit fails
+test-impact stale [--tree REV] [--full]
+                                   the stale units grouped by the first input that changed, with counts;
+                                   --full lists each unit with that input; with --tree, for that commit and
+                                   its own selected test-impact.toml (at the root, else alone in a direct
+                                   subdirectory) (what a push gate asks)
+test-impact why UNIT               every input of one unit that changed
+test-impact inputs UNIT            what its last passing run read
+test-impact radius                 how many units a change to one file reruns, and the files that rerun most
+test-impact radius --base REV [--tree REV]
+                                   affected units by scope, with missing baseline evidence shown separately;
+                                   without --tree the destination is the working tree
+test-impact readers PATH...        the units whose last passing run read one of these files, one per line
+test-impact prove [UNIT...]        rerun each unit with the files it is not recorded to read scrambled; exit 1
+                                   when one fails or reads one of them, so its record misses an input
+test-impact run|stale|prove --inside UNIT   the same for the units that run inside UNIT
+test-impact archive [DIR]          copy the records and name lists to DIR (default: under the state
+                                   dir), with an external <DIR>.manifest.json beside it; no slots,
+                                   logs or lock files, and a refusal while a record lock is held
+test-impact restore [DIR]          restore such an archive into the kept store: refuses on any
+                                   host, interpreter, image or stamp fingerprint mismatch, a digest
+                                   mismatch, or a held record lock, then swaps the staged copy in
+test-impact copy DIR               a copy of the checkout for a test to work in (see above)
+test-impact reads DIR              tell which files of that copy were read
+Records live under the repo's git directory (test-impact/), shared by its worktrees; a change to [env] or
+`keep` starts them over, since it changes what a trace can see. When [env] declares COVERAGE_FILE, a
+passing run also records the lines coverage saw execute in each Python file it read, merged over every
+parallel data file the run (and any Python child it started) left in the run's scratch; a file coverage
+never saw keeps the whole-file rule, and a change to lines a unit never executed does not rerun it.
+When [env] declares VITEST_COVERAGE_FILE, a passing run also records the lines a vitest
+coverage-final report saw execute in each JS/TS file it read, under the same rule.
+
+Porting to another repo: commit test-impact.toml and ignore nothing for the tool itself — everything it
+makes lives under .git/test-impact/. The workflow's own dirs do want .gitignore entries: .agent-local/
+(run logs) and .worktrees/ (linked checkouts). This repo also gets .agent-local/ from the user's global
+gitignore, so a new repo needs the line where that file does not reach (CI, other machines, other users).
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import errno
+import fcntl
+import filecmp
+import fnmatch
+import hashlib
+import json
+import os
+import platform
+import re
+import shlex
+import shutil
+import signal
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import tomllib
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from functools import cache
+from pathlib import Path
+from typing import Any, NamedTuple
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+CONFIG = "test-impact.toml"
+
+OLD = 946684800  # 2000-01-01: a read moves an access time that is older than the modification time
+
+NAMES = ":names"  # the input that stands for the list of file names, for a unit that read git's index
+
+KEPT = 8  # passing records kept per unit, so switching between branches does not rerun what passed there
+
+# A suffix class of one shared file (lib/caller_env.txt) is a file read, not an enumeration of its
+# suffix: below this size at record time, opening every file of a suffix proves no listing dependence.
+LISTING_SUFFIX_MIN = 2
+
+TRACE = 4  # previous clones could record a pass under a file mode they did not test
+
+SLOTS = 64  # slot numbers one checkout hands out at once; probing past this many held locks refuses
+
+BASE = "refs/test-impact/base"  # in a clone: the checkout's commit, under the commit of its uncommitted files
+
+# On macOS a file that was written, put in place by a rename, or mapped into memory (git maps its index) has
+# its access time moved once more, up to about a second later (measured on APFS: 1.03 s at most), which would
+# read as the next unit's doing. So a unit waits this long after such a file was last touched. Linux moves the
+# time when the file is read and not again.
+SETTLE = 1.25 if sys.platform == "darwin" else 0.0
+
+# Seconds one unit may run unless the config says otherwise, and the seconds it then has to end when asked.
+TIMEOUT, GRACE = 600.0, 10.0
+
+SCRAMBLED = b"\0test-impact prove: this file is not an input of the unit under proof\n"
+
+# Git hooks export these naming the caller's repo. Leaked into a unit's `git init` they
+# initialise the leaked gitdir instead and set its core.bare=true there.
+GIT_STEERING_VARS = frozenset({
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_WORK_TREE",
+})
+
+
+
+class _ListingData(NamedTuple):
+    """One record judged against one tree: the file sets, and each set's per-directory index."""
+
+    opened_files: set[str]
+    opened_entries: dict[str, set[str]]
+    before_files: set[str]
+    current_files: set[str]
+    before_index: dict[str, tuple[set[str], list[str], dict[str, list[str]]]]
+    current_index: dict[str, tuple[set[str], list[str], dict[str, list[str]]]]
+
+
+
+# Not a dataclass: tests/bootstrap/conftest.py loads this file by spec without putting it in sys.modules,
+# and dataclass looks itself up there. A NamedTuple has what a job needs (equality, fields) without that.
+class Job(NamedTuple):
+    """One process: a single unit, or the units of one directory sharing its command."""
+
+    names: tuple[str, ...]
+    command: str

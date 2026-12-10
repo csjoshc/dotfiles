@@ -1,0 +1,392 @@
+def merge_ranges(ranges: Iterable[Sequence[int]]) -> list[list[int]]:
+    """The ranges as sorted, non-overlapping `[start, end]` pairs, 1-based and inclusive.
+
+    Adjacent, overlapping and duplicate ranges merge: a wider range only ever selects more, and a
+    skipped line is the one mistake this format cannot make, so merging errs toward over-selection.
+    Inverted or empty ranges are dropped.
+    """
+    spans = sorted((start, end) for start, end in ranges if start <= end)
+    merged: list[list[int]] = []
+    for start, end in spans:
+        if merged and start <= merged[-1][1] + 1:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    return merged
+
+
+def normalize_lines(lines: Mapping[str, Iterable[Sequence[int]]]) -> dict[str, list[list[int]]]:
+    """Each file's ranges merged; a file with no range left is omitted, never kept as an empty set."""
+    normalized: dict[str, list[list[int]]] = {}
+    for path, ranges in lines.items():
+        merged = merge_ranges(ranges)
+        if merged:
+            normalized[path] = merged
+    return normalized
+
+
+def _line_union(records: Iterable[dict]) -> dict[str, list[list[int]] | None]:
+    """Per file, the union of the kept records' line maps; None when one read it without a map.
+
+    One run executes a lower bound of a file's lines, so a line only another run reached must still
+    be judged: the union can only add lines, and a missing map stays whole-file, never an empty set.
+    """
+    found: dict[str, list[list[int]] | None] = {}
+    for record in records:
+        line_map = record.get("lines") or {}
+        for path in record["inputs"]:
+            if path.endswith("/") or path == NAMES:
+                continue
+            ranges = line_map.get(path)
+            if ranges is None:
+                found[path] = None
+            elif found.get(path, []) is not None:
+                found[path] = merge_ranges([*(found.get(path) or []), *ranges])
+    return found
+
+
+def _within(ranges: Iterable[Sequence[int]], line: int) -> bool:
+    return any(start <= line <= end for start, end in ranges)
+
+
+def _hunk_groups(old_start: int, new_start: int, body: list[str]) -> Iterator[tuple[list[int], list[int], int]]:
+    """Each maximal run of changed lines in a hunk: the old lines it removed, the new lines it added,
+    and the new line that follows it (what a deletion maps to)."""
+    old_line, new_line = old_start, new_start
+    at = 0
+    while at < len(body):
+        if body[at] == " ":
+            old_line, new_line, at = old_line + 1, new_line + 1, at + 1
+            continue
+        removed: list[int] = []
+        added: list[int] = []
+        while at < len(body) and body[at] != " ":
+            if body[at] == "-":
+                removed.append(old_line)
+                old_line += 1
+            else:
+                added.append(new_line)
+                new_line += 1
+            at += 1
+        yield removed, added, new_line
+
+
+def affected_lines(diff: str, executed: Iterable[Sequence[int]] | None,
+                   parses: bool = True) -> list[list[int]] | None:
+    """The new-file line ranges a unified diff touches that can reach a line the unit executed.
+
+    `executed` is the file's executed line ranges in the old file (a record's line map), or None for
+    whole-file fallback; `parses` is the caller's verdict on the new file, since only it has the text.
+    The result is merged, 1-based and inclusive, in the NEW file's numbering, and None when every
+    line may be affected: no line set, a new file that does not parse, a diff that does not parse,
+    or a deletion with no line left to map to. [] means the change touches nothing executed.
+
+    The rule errs toward over-selection, because a skipped line is the one mistake it cannot make:
+    - a hunk group that removes or rewrites an executed old line is affected, and maps to its new lines;
+    - a pure deletion of an executed line maps to the lines on either side of where it was;
+    - a pure insertion is affected whenever the file has any executed line: it may sit between
+      executed lines, before the first or after the last, and each of those can change what the
+      executed code does (a new import, a redefined name). A file with no executed line has none to
+      reach, so an insertion there is not affected.
+    """
+    import unified  # here: a top-level import would grow the import closure test trees reach
+    ranges = None if executed is None else merge_ranges(executed)
+    if ranges is None or not parses:
+        return None
+    hunks = unified.hunks(diff)
+    if hunks is None:
+        return None
+    if not hunks:
+        # A diff with no hunk changed no line (it may be a mode or rename change): over-select rather
+        # than skip, since a binary change is shown the same way.
+        return [] if not diff.strip() else None
+    affected: list[list[int]] = []
+    for old_start, old_count, new_start, new_count, body in hunks:
+        first_old = old_start + (0 if old_count else 1)
+        first_new = new_start + (0 if new_count else 1)
+        for removed, added, following in _hunk_groups(first_old, first_new, body):
+            touched = any(_within(ranges, line) for line in removed) if removed else bool(ranges)
+            if not touched:
+                continue
+            if added:
+                affected.append([added[0], added[-1]])
+            else:
+                affected.append([max(following - 1, 1), following])
+    return merge_ranges(affected)
+
+
+# Line coverage is collected for Python (coverage) and for JS/TS (a vitest coverage-final
+# report); every other suffix keeps the whole-file rule.
+LINE_SUFFIXES = (".py", ".js", ".jsx", ".ts", ".tsx")
+
+JS_SUFFIXES = LINE_SUFFIXES[1:]
+
+
+
+@cache
+def _compiles(path: str, text: str) -> bool:
+    """Whether the new file still parses, by a verdict its own toolchain gives.
+
+    Python compiles in-process. A JS/TS file is checked with `node --check` on a scratch copy
+    carrying its suffix, when a node is on PATH. No node, or a failed check - a syntax error,
+    or the JSX/TSX/TS syntax current node --check does not accept - is no verdict in the file's
+    favour: False keeps the whole-file rule rather than guessing that it parses. Cached, since
+    one scan judges the same moved file once per record that read it.
+    """
+    if _file_suffix(path) == ".py":
+        try:
+            compile(text, path, "exec")
+        except (SyntaxError, ValueError):
+            return False
+        return True
+    if _file_suffix(path) not in JS_SUFFIXES:
+        return False
+    node = shutil.which("node")
+    if node is None:
+        return False
+    scratch: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile("w", suffix=_file_suffix(path), delete=False,
+                                         encoding="utf-8") as tmp:
+            tmp.write(text)
+            scratch = Path(tmp.name)
+        done = subprocess.run([node, "--check", str(scratch)], capture_output=True, check=False, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    finally:
+        if scratch is not None:
+            scratch.unlink(missing_ok=True)
+    return done.returncode == 0
+
+
+def _line_unchanged(root: Path, path: str, was: str, now: str,
+                    executed: Iterable[Sequence[int]] | None, *,
+                    blob_cache: dict[str, str | None] | None = None,
+                    diff_cache: dict[tuple[str, str], str | None] | None = None) -> bool:
+    """Whether a moved file's change reaches no executed line, so the unit cannot see it.
+
+    Coverage is a lower bound and an insertion may reach any executed line, so only an empty
+    `affected_lines` proves the change safe. A missing line set, a blob git no longer holds, a mode
+    change, a diff that does not parse and a new file that does not compile all keep the whole-file
+    rule: skipping a unit a change could break is the one mistake that cannot be taken back.
+    `blob_cache` and `diff_cache` (a Store's, when it calls) fetch each blob and diff once.
+    """
+    if executed is None or _file_suffix(path) not in LINE_SUFFIXES:
+        return False
+    old_mode, _, old_sha = was.partition(":")
+    new_mode, _, new_sha = now.partition(":")
+    if old_mode != new_mode:
+        return False  # a chmod reruns readers as a rewrite does
+    old, new = _blob_text_cached(root, old_sha, blob_cache), _blob_text_cached(root, new_sha, blob_cache)
+    if old is None or new is None:
+        return False
+    diff = _blob_diff(root, old_sha, new_sha, diff_cache)
+    if diff is None:
+        return False
+    parses = _compiles(path, new)
+    return affected_lines(diff, executed, parses) == []
+
+
+
+def holders(path: str) -> Iterator[str]:
+    """Each directory (`dir/`, keyed as `now` keys them) whose list of names holds the file `path`."""
+    yield "./"
+    parts = path.split("/")[:-1]
+    for depth in range(1, len(parts) + 1):
+        yield "/".join(parts[:depth]) + "/"
+
+
+def _file_suffix(path: str) -> str:
+    name = path.rsplit("/", 1)[-1]
+    return "." + name.rsplit(".", 1)[-1] if "." in name[1:] else ""
+
+
+
+def _directory_index(files: set[str]) -> dict[str, tuple[set[str], list[str], dict[str, list[str]]]]:
+    """Each directory key (as state() keys them) to its entries, immediate and recursive-by-suffix files."""
+    index: dict[str, tuple[set[str], list[str], dict[str, list[str]]]] = {}
+    for path in files:
+        suffix = _file_suffix(path)
+        parts = path.split("/")
+        for depth, entry in enumerate(parts):
+            folder = "/".join(parts[:depth]) + "/" if depth else "./"
+            entries, immediate, groups = index.setdefault(folder, (set(), [], {}))
+            entries.add(entry)
+            groups.setdefault(suffix, []).append(path)
+            if depth == len(parts) - 1:
+                immediate.append(path)
+    return index
+
+
+def _opened_entries(opened_files: set[str]) -> dict[str, set[str]]:
+    """Each directory key to the immediate entries of it that some opened file sits under."""
+    by_folder: dict[str, set[str]] = {}
+    for path in opened_files:
+        parts = path.split("/")
+        for depth, entry in enumerate(parts):
+            folder = "/".join(parts[:depth]) + "/" if depth else "./"
+            by_folder.setdefault(folder, set()).add(entry)
+    return by_folder
+
+
+def _cached_index(store: Store, key: str, files: set[str]) -> dict[str, tuple[set[str], list[str], dict[str, list[str]]]]:
+    """The directory index of a file list, reused across the units a scan judges against it.
+
+    Both keys used here are NAMES-style hashes of a whole file list, so a hit is the same list
+    by content, never a list a later tree merely resembles.
+    """
+    if not key:
+        return _directory_index(files)
+    index = store.listing_indexes.get(key)
+    if index is None:
+        index = store.listing_indexes[key] = _directory_index(files)
+    return index
+
+
+def _opened_group(opened_files: set[str], group: list[str]) -> bool:
+    """Whether a record-time suffix group of at least LISTING_SUFFIX_MIN files was opened in full."""
+    return bool(group) and len(group) >= LISTING_SUFFIX_MIN and all(path in opened_files for path in group)
+
+
+def _names_sensitive(data: _ListingData) -> bool:
+    changed = data.before_files ^ data.current_files
+    if not changed:
+        return False
+    if not data.opened_files or (data.before_files and data.before_files <= data.opened_files):
+        return True
+    groups = data.before_index.get("./", (set(), [], {}))[2]
+    return any(path in data.opened_files or _opened_group(data.opened_files, groups.get(_file_suffix(path), []))
+               for path in changed)
+
+
+def _listing_prefix(folder: str) -> str:
+    # Folders here are dir keys from state() or normalized by listing_sensitive: they end in '/'.
+    return "" if folder == "./" else folder
+
+
+def _excluded_subdirs(data: _ListingData, prefix: str, subdirs: set[str], suffix: str) -> set[str]:
+    """Record-time subdirs of this directory the unit entered for no file of `suffix`.
+
+    Entry is per suffix, not per subtree as a whole: windows_reach opened .sh files under
+    wezterm/tests/ yet no .lua there, and it is the .lua finder whose group is being reckoned.
+    """
+    entered = {path[len(prefix):].split("/", 1)[0] for path in data.opened_files
+               if path.startswith(prefix) and _file_suffix(path) == suffix}
+    return subdirs - entered
+
+
+def _subdir_sensitive(changed_entry: str, prefix: str, data: _ListingData) -> bool:
+    """Whether files changed beneath a new or gone subdir entry make its parent listing sensitive.
+
+    The entry itself was never opened and has no suffix, but a finder over every file of a suffix
+    in the whole tree below this directory must rerun when such a file arrives under a new subdir,
+    so the suffix groups here are reckoned recursively under the directory, not by immediate files.
+    Subtrees the unit never entered for that suffix are left out of the group: a finder that skips
+    wezterm/tests/ opened every .lua it ever looked at, and counting the skipped files against it
+    would make its sensitivity depend on files outside its own assertion.
+    """
+    entries, immediate, groups = data.before_index.get(prefix or "./", (set(), [], {}))
+    immediate_names = {path[len(prefix):] for path in immediate}
+    subdirs = entries - immediate_names
+    beneath = prefix + changed_entry + "/"
+    changed_files = [path for path in data.before_files ^ data.current_files if path.startswith(beneath)]
+    excluded_by_suffix: dict[str, set[str]] = {}
+    for path in changed_files:
+        if path in data.opened_files:
+            return True
+        excluded = excluded_by_suffix.setdefault(
+            _file_suffix(path), _excluded_subdirs(data, prefix, subdirs, _file_suffix(path)))
+        if path[len(prefix):].split("/", 1)[0] in excluded:
+            continue
+        group = [name for name in groups.get(_file_suffix(path), [])
+                 if name[len(prefix):].split("/", 1)[0] not in excluded]
+        if _opened_group(data.opened_files, group):
+            return True
+    return False
+
+
+def _changed_entry_sensitive(changed_entries: set[str], covered: set[str], data: _ListingData, prefix: str,  # noqa: PLR0913
+                             before_immediate: list[str], current_immediate: list[str]) -> bool:
+    immediate_entries = ({path[len(prefix):] for path in before_immediate}
+                         | {path[len(prefix):] for path in current_immediate})
+    for changed_entry in changed_entries:
+        if changed_entry in covered:
+            return True
+        if changed_entry in immediate_entries:
+            group = [path for path in before_immediate if _file_suffix(path) == _file_suffix(changed_entry)]
+            if _opened_group(data.opened_files, group):
+                return True
+        elif _subdir_sensitive(changed_entry, prefix, data):
+            return True
+    return False
+
+
+def _dir_sensitive(folder: str, data: _ListingData) -> bool:
+    prefix = _listing_prefix(folder)
+    key = prefix or "./"
+    before_entries, before_immediate, _groups = data.before_index.get(key, (set(), [], {}))
+    current_entries, current_immediate, _now_groups = data.current_index.get(key, (set(), [], {}))
+    changed_entries = before_entries ^ current_entries
+    if not changed_entries:
+        return False
+    covered = data.opened_entries.get(key)
+    if not covered:
+        return True
+    if before_entries and before_entries <= covered:
+        return True
+    return _changed_entry_sensitive(changed_entries, covered, data, prefix, before_immediate, current_immediate)
+
+
+def _listing_sensitive_sets(folder: str, data: _ListingData) -> bool:
+    if folder == NAMES:
+        return _names_sensitive(data)
+    return _dir_sensitive(folder, data)
+
+
+def listing_sensitive(folder: str, opened: Iterable[str], before: Iterable[str], current: Iterable[str]) -> bool:
+    """Whether a changed listing should rerun the unit that recorded it.
+
+    A `dir/` listing holds the immediate entry names of its directory, so opened files map to their
+    immediate entry first (a subdir entry counts as opened when any file under it was opened) and
+    suffix groups then apply to immediate files only. `:names` is the root case with whole paths as
+    its entries: its list is every file path in the repo, so its suffix groups are repo-wide, and
+    grouping root-level files instead would make nearly every index reader sensitive to any addition.
+
+    Sensitive means the unit opened nothing under the listing (its assertion is about the listing
+    itself), opened a changed entry, opened every entry, or opened every file of the changed
+    entry's suffix group at record time, the group holding at least LISTING_SUFFIX_MIN files then.
+    Nothing else about the listing reruns it: an unrelated addition, or a deeper addition under an
+    entry whose name never changed, leaves it standing. A changed subdir entry is judged by the
+    files changed beneath it, their suffix groups reckoned recursively under the directory over
+    the subtrees the unit entered for that suffix, so a finder over every `.lua` outside
+    wezterm/tests/ reruns
+    for a new `.lua` in a new subdir beside them. Groups are judged at record time, never from
+    the tree now, which would let the very file that arrived make its own suffix class look
+    enumerated.
+
+    Accepted residual: a suffix class of one file confers nothing, so a globber that was its
+    directory's only reader of a suffix misses the first matching addition there, while a one-entry
+    directory still reruns because opening its only entry is opening every entry.
+    Accepted residual: `:names` misses most additions for a unit that asserted over the name list
+    while opening only unrelated files, because the snapshot cannot tell it from an incidental
+    index reader.
+    Accepted residual: a subtree the unit never entered for a suffix is invisible to its parent
+    listing for that suffix, so an addition inside it does not rerun the unit through that
+    listing (its own dir/ input may).
+    """
+    if folder != NAMES and folder != "./" and not folder.endswith("/"):
+        folder += "/"
+    opened_files, before_files, current_files = set(opened), set(before), set(current)
+    data = _ListingData(opened_files, _opened_entries(opened_files), before_files, current_files,
+                        _directory_index(before_files), _directory_index(current_files))
+    return _listing_sensitive_sets(folder, data)
+
+
+def _listing_data(store: Store, record: dict, before: list[str], now: dict[str, str]) -> _ListingData:
+    """The file sets and indexes one record's listings are judged with, built once for all of them."""
+    before_files = set(before)
+    current_files = {path for path in now if not path.endswith("/") and path != NAMES}
+    opened_files = {path for path in record["inputs"] if not path.endswith("/") and path != NAMES}
+    return _ListingData(opened_files, _opened_entries(opened_files), before_files, current_files,
+                        _cached_index(store, record.get("names", ""), before_files),
+                        _cached_index(store, now[NAMES], current_files))
