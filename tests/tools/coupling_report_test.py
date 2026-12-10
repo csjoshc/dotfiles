@@ -133,3 +133,25 @@ def test_against_a_branch_fails_a_rise_that_comes_with_a_fourth_folder_and_passe
     assert status == 1 and lines[0].startswith("CCD 16 -> ") and "fan-out app now reads 4 folders" in lines[1]
     reasoned = wide.replace('"$REPO/two/b.sh"', '"$REPO/two/b.sh"  # link-ok: the installer of all four')
     assert against(layered, {"app/run.sh": reasoned}, monkeypatch, capsys)[0] == 0
+
+def test_two_folder_report_matches_the_golden_on_a_fixture(tmp_path, monkeypatch, capsys):
+    two = committed(tmp_path / "repo", {
+        "alpha/run.sh": '. "$REPO/beta/lib.sh"\necho "$REPO/beta/data.json"\n',
+        "beta/lib.sh": '. "$REPO/alpha/run.sh"\necho "$REPO/alpha/extra.txt"\n',
+        "beta/data.json": "{}\n",
+        "alpha/extra.txt": "x\n",
+    })
+    monkeypatch.chdir(two)
+    assert coupling.main(["alpha", "beta"]) == 0
+    assert capsys.readouterr().out == "alpha/run.sh -> beta/data.json\nalpha/run.sh -> beta/lib.sh\n"
+    assert coupling.main(["beta", "alpha"]) == 0
+    assert capsys.readouterr().out == "beta/lib.sh -> alpha/extra.txt\nbeta/lib.sh -> alpha/run.sh\n"
+
+def test_disk_fallback_crossings_match_the_golden(layered):
+    # No supplied texts: crossings reads the fixture repo from disk through checkout().
+    # Same seam as test_crossings_are_the_reads_that_leave_their_folder_a_tests_included in
+    # coupling_reads_test.py (the repo fixture); layered adds a root-level top.sh read and the
+    # one/two/three shell-only cycle, which that case does not cover.
+    assert coupling.crossings(coupling.checkout(layered)) == [
+        ("app/run.sh", "lib/common.sh"), ("one/a.sh", "two/b.sh"), ("three/c.sh", "one/a.sh"),
+        ("top.sh", "app/run.sh"), ("two/b.sh", "three/c.sh")]
