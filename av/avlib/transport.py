@@ -53,8 +53,9 @@ NOT_ANSWERING = """<!doctype html>
 <title>Not answering</title>
 </head>
 <body>
-<p>The app at {origin} is not answering.</p>
+<p>The app at {origin} is not answering: {cause}.</p>
 <p>Reload this page once it runs again.</p>
+<script>parent.postMessage({{avDown: true}}, "*")</script>
 </body>
 </html>
 """
@@ -69,7 +70,20 @@ class _Refusal(Exception):
 
 
 class _Down(Exception):
-    """The app took no connection, or broke off before it answered."""
+    """The app took no connection, or broke off before it answered, and why not, in safe words."""
+
+    def __init__(self, cause: str = "it hung up before answering") -> None:
+        super().__init__(cause)
+        self.cause = cause
+
+
+def _cause(error: BaseException, broke_off: bool = False) -> str:
+    """Why an app did not answer, for the page a frame shows instead. Never the exception's own
+    text, which says only how this machine's sockets failed. `broke_off` says its headers had
+    already come, so it broke off while answering rather than before it."""
+    if isinstance(error, TimeoutError):
+        return f"it took the connection but sent no answer within {ANSWER_TIMEOUT:g} seconds"
+    return "it broke off while answering" if broke_off else "it hung up before answering"
 
 
 def serve(
@@ -101,13 +115,13 @@ def serve(
                     _pass_on(handler, app, frame_host, shell, upstream)
         except _Refusal as refusal:
             _say(handler, refusal.status, "text/plain", str(refusal))
-        except _Down:
+        except _Down as down:
             # A frame gets a page to show, which its shell alone may frame; a script or a fetch, a line.
             if proxy.is_document(asked):
-                page = NOT_ANSWERING.format(origin=escape(upstream))
+                page = NOT_ANSWERING.format(origin=escape(upstream), cause=escape(down.cause))
                 _say(handler, 502, "text/html; charset=utf-8", page, f"frame-ancestors {shell}")
             else:
-                _say(handler, 502, "text/plain", f"the app at {upstream} is not answering")
+                _say(handler, 502, "text/plain", f"the app at {upstream} is not answering: {down.cause}")
 
 
 def _sent_body(handler: BaseHTTPRequestHandler, asked: proxy.Headers) -> tuple[proxy.Headers, Iterator[bytes]]:
@@ -164,16 +178,30 @@ def _left(deadline: float) -> float:
 
 def _connect(upstream: str, deadline: float | None = None) -> http.client.HTTPConnection:
     """A connection to the app, at the first of its addresses that takes one, each tried until
-    `deadline` when there is one."""
+    `deadline` when there is one. When none takes one, the _Down says why, by what each attempt did."""
+    tried = timed_out = unreachable = False
     for host, port in proxy.addresses(upstream):
-        with contextlib.suppress(OSError):
+        tried = True
+        try:
             timeout = CONNECT_TIMEOUT if deadline is None else _left(deadline)
             app = http.client.HTTPConnection(host, port, timeout=timeout)
             app.connect()
             # The limit was for connecting. An answer can be a stream that stays open, or a socket.
             app.sock.settimeout(None)
             return app
-    raise _Down
+        except ConnectionRefusedError:
+            pass
+        except TimeoutError:
+            timed_out = True
+        except OSError:
+            unreachable = True
+    if timed_out:
+        cause = "it did not take the connection in time"
+    elif tried and not unreachable:
+        cause = "nothing is listening there yet"
+    else:
+        cause = "it could not be reached"
+    raise _Down(cause)
 
 
 def _ask(
@@ -194,7 +222,7 @@ def _ask(
     try:
         app.endheaders(body)
     except OSError as e:
-        raise _Down from e
+        raise _Down(_cause(e)) from e
 
 
 def _pass_on(
@@ -208,7 +236,7 @@ def _pass_on(
         answer = app.getresponse()
         sock.settimeout(None)  # the limit was for the head: a body can be a stream that stays open
     except (OSError, http.client.HTTPException) as e:
-        raise _Down from e
+        raise _Down(_cause(e)) from e
     sent: proxy.Headers = answer.getheaders()
     if proxy.from_av(sent):
         raise _Refusal(502, FROM_AV)
@@ -220,20 +248,69 @@ def _pass_on(
         # No body follows, whatever the headers say of one: they go on as the app sent them.
         return _begin(handler, answer, headers)
     length = answer.length  # None when the app sends chunks, or closes where the body ends
-    blocks = _blocks(answer)
-    if proxy.buffered(handler.headers.items(), answer.status, sent, length, kinds.HTML_CAP):
-        try:
-            held = answer.read(kinds.HTML_CAP + 1)
-        except (OSError, http.client.HTTPException) as e:
-            raise _Down from e
-        if 0 < len(held) <= kinds.HTML_CAP:
-            held = content.add_bridge(held)
-            length = len(held)
-        # With no byte in it, or over the cap, what was held goes out as it came, and the rest behind it.
-        blocks = itertools.chain([held], blocks)
+    blocks: Iterator[bytes]
+    if proxy.injects(handler.headers.items(), answer.status, sent, length):
+        # The feeder re-frames the length itself: declared plus the tag, or the bytes actually held
+        # when the app closed early. With none declared, no length is said from here.
+        held, _injected, length = _bridge_prefix(answer, length, sock)
+        blocks = itertools.chain([held], _blocks(answer))
+    else:
+        blocks = _blocks(answer)
     _begin(handler, answer, _with_length(headers, length))
     for block in blocks:
         handler.wfile.write(block)
+
+
+def _bridge_prefix(
+    answer: http.client.HTTPResponse, declared: int | None, sock: socket.socket | None
+) -> tuple[bytes, bool, int | None]:
+    """The start of an answer's body, read until the bridge tag's place is decided or the head bound
+    is passed, with the tag in it when one goes in, and whether it did. Reads stop one byte past the
+    bound, so deciding that takes no more than that. At the bound, a closed doctype or html tag is
+    still a safe place; with none, the bytes go out as they came, with no tag before an unseen doctype.
+    `declared` is the length the app said, re-framed to the bytes actually held when the app closes
+    its body early under it. The socket keeps the answer timeout while the prefix is read, so an app
+    that stalls before deciding gets the not-answering page instead of a frame that never loads."""
+    held = b""
+    safe = 0
+    # The timeout is best-effort on both ends: a Connection: close answer hands http.client's socket
+    # to the response and closes it once read, so setting (or clearing) one time can find it gone.
+    if sock is not None:
+        with contextlib.suppress(OSError):
+            sock.settimeout(ANSWER_TIMEOUT)
+    try:
+        while True:
+            try:
+                piece = answer.read1(min(BLOCK, kinds.HEAD_CAP + 1 - len(held)))
+            except (OSError, http.client.HTTPException) as e:
+                raise _Down(_cause(e, broke_off=True)) from e
+            if not piece:
+                if not held:
+                    return held, False, declared
+                # The app closed its body here: frame what was actually held, not what it declared.
+                actual = len(held) if declared is None or declared > len(held) else declared
+                at, _ = content.scan_head(held, True)
+                assert at is not None  # a final scan always decides
+                return held[:at] + content.BRIDGE_TAG + held[at:], True, actual + len(content.BRIDGE_TAG)
+            held += piece
+            at, safe = content.scan_head(held, False)
+            if at is not None and (declared is None or declared > kinds.HEAD_CAP):
+                # Streaming on from here: a declared length grows by the tag, and an app that
+                # closes early under it truncates like any pass-through. Within the bound the
+                # feeder instead reads to the end below, so its framing counts what actually came.
+                tagged = held[:at] + content.BRIDGE_TAG + held[at:]
+                grown = declared + len(content.BRIDGE_TAG) if declared is not None else None
+                return tagged, True, grown
+            if len(held) > kinds.HEAD_CAP:
+                if safe > 0:
+                    tagged = held[:safe] + content.BRIDGE_TAG + held[safe:]
+                    grown = declared + len(content.BRIDGE_TAG) if declared is not None else None
+                    return tagged, True, grown
+                return held, False, declared
+    finally:
+        if sock is not None:
+            with contextlib.suppress(OSError):
+                sock.settimeout(None)
 
 
 def _begin(handler: BaseHTTPRequestHandler, answer: http.client.HTTPResponse, headers: proxy.Headers) -> None:
@@ -264,7 +341,7 @@ def _accepted(app: socket.socket) -> bool:
     try:
         return app.recv(len(SWITCHING), socket.MSG_PEEK | socket.MSG_WAITALL) == SWITCHING
     except OSError as e:
-        raise _Down from e
+        raise _Down(_cause(e)) from e
 
 
 def _open(handler: BaseHTTPRequestHandler, app: socket.socket) -> None:
@@ -275,7 +352,7 @@ def _open(handler: BaseHTTPRequestHandler, app: socket.socket) -> None:
     try:
         head, behind = _head(app)
     except OSError as e:
-        raise _Down from e
+        raise _Down(_cause(e)) from e
     if proxy.from_av(http.client.parse_headers(io.BytesIO(head.partition(b"\r\n")[2] + b"\r\n")).items()):
         raise _Refusal(502, FROM_AV)
     handler.wfile.write(head)
@@ -309,7 +386,7 @@ def _head(app: socket.socket, deadline: float | None = None) -> tuple[bytes, byt
             app.settimeout(_left(deadline))
         more = app.recv(BLOCK)
         if not more or len(got) > BLOCK:  # the app hung up, or sends a head that never ends
-            raise _Down
+            raise _Down("it hung up before answering")
         got += more
     head, _, behind = got.partition(b"\r\n\r\n")
     return head + b"\r\n", behind
