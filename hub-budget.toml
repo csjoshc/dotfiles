@@ -1,0 +1,12 @@
+# Reader ceilings for the root files many test units read (the push gate and
+# the managed merge read every folder's budget file together). Each entry has exactly: path,
+# kind = "cap" or "classified", and reason. A cap entry carries a human-owned readers ceiling
+# and refuses any reader past it. A classified entry stores no count: the gate derives it from
+# the newest records at run time and prints it (hub_budget.py counts), so two branches adding a
+# reader edit no line. File counts come from
+# impact.reader_counts and listing counts (`dirs` below, `:names` and `./` in the root file)
+# from impact.dir_reader_counts, both over newest records for the pushed tree. One entry per line.
+
+hub = [
+{ path = ".pre-commit-config.yaml", kind = "classified", plan = "split the hook definitions so a unit reads only its own hook's config when a second config family appears; until then classified", reason = "repo-wide gate config read by every lint-shaped unit; hold the reader count at landing and narrow any new read" },  # link-ok: entry names the hub file it caps
+]

@@ -18,7 +18,7 @@ from pathlib import Path
 
 MERGEABLE_WAIT = float(os.environ.get("SIDE_PANE_MERGEABLE_WAIT", "2"))
 RUN_TIMEOUT = 30.0  # seconds one gh or rex call may take
-MANAGED = Path(__file__).resolve().parents[2] / "lib" / "tools" / "managed_merge.py"  # link-ok: base package owns the repository tooling
+MANAGED = Path(__file__).resolve().parents[3] / "lib" / "tools" / "managed_merge.py"  # link-ok: base package owns the repository tooling
 # A merge method or an auto/admin switch would change or skip the commit the candidate checked.
 ALTERS = {"--squash": "--squash", "-s": "--squash", "--rebase": "--rebase", "-r": "--rebase",
           "--auto": "--auto", "--admin": "--admin", "--disable-auto": "--disable-auto"}

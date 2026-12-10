@@ -4,6 +4,7 @@ Four classes, one seam each: WezTerm, tmux, Rex and a Mac shell with no terminal
 side_pane_backend_test.py covers what side_pane.py decides before a CLI is called.
 """
 
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -130,6 +131,8 @@ class SidePaneTmuxTests(unittest.TestCase):
         # A staged `gh pr merge` becomes the shared managed merge, so its lock and re-check run.
         self.assertIn("send-keys -t 42 -l python3 ", calls)
         self.assertIn("managed_merge.py merge 12", calls)
+        staged = next(line.split(" -l ", 1)[1] for line in calls.splitlines() if "managed_merge.py merge 12" in line)
+        self.assertTrue(Path(shlex.split(staged)[1]).is_file(), staged)
 
     def test_a_merge_behind_its_base_is_not_staged(self):
         # GitHub can merge it cleanly, but the merged main is one the branch's tests never ran on.
