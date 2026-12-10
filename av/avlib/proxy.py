@@ -1,6 +1,6 @@
 """The app proxy's decisions, as plain functions: which upstream av may forward to and at which
-addresses, which request is refused for its Origin, which headers each side gets, which answer is
-held for the bridge tag, where a redirect points, and which answer to the probe of `av page` is an
+addresses, which request is refused for its Origin, which headers each side gets, which answer
+gets the bridge tag, where a redirect points, and which answer to the probe of `av page` is an
 app's page. No socket, no registry read and no environment read here: av's ports, the frame host and
 the shell's origin come in as arguments. The transport that moves the bytes (transport.py) calls
 these in a fixed order.
@@ -228,16 +228,15 @@ def response_headers(headers: Headers, shell_origin: str) -> Headers:
     return [*kept, ("Content-Security-Policy", f"frame-ancestors {shell_origin}")]
 
 
-def buffered(asked: Headers, status: int, headers: Headers, length: int | None, cap: int) -> bool:
-    """Whether an answer is held back so the bridge tag can go into it: a whole HTML document, sent
-    for a document request, that is not content-encoded and declares a length of one byte up to
-    `cap`. `asked` is the request's headers and `status` the answer's: HTML a script fetched is that
-    script's to read, and a 206 is a part of a document, placed by its Content-Range. `length` is
-    None when the answer declares none: it is then read until it ends or passes the cap, and only the
-    transport sees whether it held a byte. Any other answer is passed on as it arrives."""
+def injects(asked: Headers, status: int, headers: Headers, length: int | None) -> bool:
+    """Whether the bridge tag goes into an answer: a whole HTML document, sent for a document
+    request, that is not content-encoded and is not of a declared length of 0. `asked` is the
+    request's headers and `status` the answer's: HTML a script fetched is that script's to read,
+    and a 206 is a part of a document, placed by its Content-Range. A length of None, when the
+    answer declares none, still counts: the transport may find the document had no byte in it."""
     if not is_document(asked) or status == 206 or not is_html(headers) or _values(headers, "Content-Encoding"):
         return False
-    return length is None or 0 < length <= cap
+    return length != 0
 
 
 def same_app(url: str, upstream: str) -> bool:

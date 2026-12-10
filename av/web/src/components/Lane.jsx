@@ -110,7 +110,7 @@ export function ColumnHeads({ cols, rails, fold }) {
   );
 }
 
-function Column({ col, dispatch, chain, linked, selected, relating, scrollParent, quickAdd, colPrefix, headed, epicTitles, marks, rail, capped, unfolded, onFold, bulk, onBulk }) {
+function Column({ col, dispatch, chain, linked, selected, relating, scrollParent, addTask, colPrefix, headed, epicTitles, marks, rail, capped, unfolded, onFold, bulk, onBulk }) {
   const { key, list, hidden, count } = col;
   const [more, setMore] = useState(false);
   const own = useRef(null);
@@ -162,9 +162,9 @@ function Column({ col, dispatch, chain, linked, selected, relating, scrollParent
     <div className={`col-wrap${rail ? " rail" : ""}`}>
       {headed && <ColumnHead colKey={key} colId={colId} count={count} rail={rail} />}
       <div className={`col${key === "done" && !unfolded ? " folded" : ""}`} id={colId} data-col={key} ref={own}>
-        {(quickAdd || caption) && (
+        {(addTask || caption) && (
           <div className="col-top">
-            {quickAdd}
+            {addTask}
             {caption}
           </div>
         )}
@@ -196,15 +196,9 @@ function Column({ col, dispatch, chain, linked, selected, relating, scrollParent
   );
 }
 
-// The lane's add: a "+ Add task" press in its band that opens the quick-add there.
-function AddTask({ slug, quickAdd }) {
-  const [adding, setAdding] = useState(false);
-  if (adding) return <div className="lane-add">{quickAdd(slug, true)}</div>;
-  return (
-    <button type="button" className="lane-add-open" id={`lane-${slug}-add`} onClick={() => setAdding(true)}>
-      + Add task
-    </button>
-  );
+// The lane's add: its button in the band, which opens the seeded New task dialog itself.
+function AddTask({ slug, addTask }) {
+  return <div className="lane-add">{addTask(slug)}</div>;
 }
 
 export function Lane({
@@ -222,7 +216,7 @@ export function Lane({
   selected,
   relating,
   scrollParent,
-  quickAdd,
+  addTask,
   epicTitles,
   marks,
   rails,
@@ -243,7 +237,7 @@ export function Lane({
   // `aria-controls` names one; ungrouped they keep the bare col-<key> ids.
   const colPrefix = grouped ? `lane-${slug}-` : "";
   // The add sits in the band where there is one; a flat board and a board with no epic keep the
-  // quick-add field at the top of To do.
+  // add button at the top of To do.
   const banded = grouped && !headless;
   // An open lane with no card to draw (its Done folded) is its band alone, with no blank row under it.
   const bare = banded && cols.every((col) => col.list.length === 0);
@@ -259,7 +253,7 @@ export function Lane({
           selected={selected}
           relating={relating}
           scrollParent={scrollParent}
-          quickAdd={col.key === "todo" && !banded ? quickAdd(slug) : null}
+          addTask={col.key === "todo" && !banded ? addTask(slug) : null}
           colPrefix={colPrefix}
           headed={!grouped}
           epicTitles={grouped ? null : epicTitles}
@@ -347,7 +341,7 @@ export function Lane({
                 </button>
               </span>
             )}
-            {open && !finished && quickAdd(slug) && <AddTask slug={slug} quickAdd={quickAdd} />}
+            {open && !finished && addTask(slug) && <AddTask slug={slug} addTask={addTask} />}
           </span>
         </header>
       )}

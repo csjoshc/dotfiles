@@ -8,7 +8,7 @@ from fake_bd import answer_reads
 from opened import open_page
 from server_doubles_support import board_page
 from server_support import call, own_host, page
-from support import choose, served_theme
+from shell_support import choose, served_theme
 
 pytestmark = pytest.mark.pure
 

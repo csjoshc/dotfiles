@@ -11,7 +11,7 @@ import pytest
 from avlib import content, core, deliver, proxy, threads, transport
 from fixture_upstream import Answer
 from opened import frame_host, open_page
-from support import AS_A_FRAME, HTML, PAGE, ask, open_app, send, whole
+from transport_support import AS_A_FRAME, HTML, PAGE, ask, open_app, send, whole
 
 pytestmark = pytest.mark.pure
 
@@ -73,6 +73,7 @@ def test_an_upstream_that_stopped_gets_the_not_answering_page_and_the_listener_s
     assert (status, headers.get_content_type()) == (502, "text/html")
     page = body.decode(headers.get_content_charset())
     assert "not answering" in page and upstream.origin in page
+    assert "nothing is listening there yet" in page
     # The page is the frame host's own, for the frame to show: its shell may frame it, and it has no
     # bridge, so the shell says comments are unavailable.
     assert headers.get_all("Content-Security-Policy") == [f"frame-ancestors http://{app}.localhost:{core.page_port()}"]
@@ -86,6 +87,7 @@ def test_an_upstream_that_stopped_gets_the_not_answering_page_and_the_listener_s
         status, headers, body = ask(app, "/api/items", method, sent, posted)
         assert (status, headers.get_content_type()) == (502, "text/plain"), method
         assert b"not answering" in body and b"<" not in body, method
+        assert b"nothing is listening there yet" in body, method
     # The listener is still up: a file page is served right after.
     status, _, body = ask(file_page, "/report.html")
     assert status == 200 and b"quarterly figures" in body
@@ -105,6 +107,7 @@ def test_an_app_that_hangs_up_before_it_answers_is_not_answering(servers):
     listening.close()
     assert (status, headers.get_content_type()) == (502, "text/html")
     assert b"not answering" in body
+    assert b"it hung up before answering" in body
 
 
 def test_an_app_that_takes_the_request_and_says_nothing_is_not_answering(servers, monkeypatch):
@@ -116,6 +119,52 @@ def test_an_app_that_takes_the_request_and_says_nothing_is_not_answering(servers
     status, _, body = ask(app, headers=AS_A_FRAME)
     listening.close()
     assert status == 502 and b"not answering" in body
+    assert b"it took the connection but sent no answer within 0.3 seconds" in body
+
+
+def test_an_app_that_closes_early_under_its_declared_length_is_framed_by_what_came(servers):
+    # It declares 9999 bytes, sends a head that decides the tag, then closes: the answer to the
+    # client carries the bytes that came plus the tag, framed to that count, never the declaration.
+    sent = b"<!doctype html><html><head><title>t</title>"
+    listening = socket.create_server((core.HOST, 0))
+
+    def answer_then_close():
+        accepted, _ = listening.accept()
+        accepted.recv(65536)
+        accepted.sendall(
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 9999\r\n\r\n" + sent
+        )
+        accepted.close()
+
+    threading.Thread(target=answer_then_close, daemon=True).start()
+    app = open_app(f"http://127.0.0.1:{listening.getsockname()[1]}")
+    status, headers, body = ask(app, headers=AS_A_FRAME)
+    listening.close()
+    assert status == 200
+    assert body.count(content.BRIDGE_TAG) == 1
+    assert body.replace(content.BRIDGE_TAG, b"") == sent
+    assert headers.get_all("Content-Length") == [str(len(body))]
+
+
+def test_an_app_that_stalls_before_the_tag_is_decided_gets_the_not_answering_page(servers, monkeypatch):
+    # Headers come, then nothing: the prefix wait keeps the answer timeout, so the frame gets the
+    # not-answering page (naming the break-off) instead of a load that never arrives.
+    monkeypatch.setattr(transport, "ANSWER_TIMEOUT", 0.3)
+    listening = socket.create_server((core.HOST, 0))
+    held = []
+
+    def stall():
+        accepted, _ = listening.accept()
+        held.append(accepted)
+        accepted.recv(65536)
+        accepted.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 5000\r\n\r\n")
+
+    threading.Thread(target=stall, daemon=True).start()
+    app = open_app(f"http://127.0.0.1:{listening.getsockname()[1]}")
+    status, _, body = ask(app, headers=AS_A_FRAME)
+    listening.close()
+    assert status == 502 and b"not answering" in body
+    assert b"it took the connection but sent no answer within 0.3 seconds" in body
 
 
 def test_an_upstream_that_answers_with_avs_marker_is_not_proxied(servers, upstream):

@@ -46,7 +46,7 @@ Read it through `SKILL.md`, which decides which rows apply to a change.
 | CCD, NCCD | `python3 -B lib/tools/coupling.py` | how far the folder graph is from a tree |
 | Loops, fan-out, first cross-folder read | `lib/tools/edit_check.py`, `coupling.py --staged` | what a diff adds to the graph |
 | Readers per path | `python3 -B tests/scope.py --paths` | how many test files and functions a change reaches |
-| Stale units | `test-impact stale` | which units this checkout's change reruns |
+| Stale units | `test-impact stale` | which units this checkout's change reruns, grouped by input with counts; `--full` names each |
 | Suite seconds and cases | `tdd --budget suite-budget.toml --runner tests/run.sh fast`, `tdd --budget suite-budget.toml budget` | what the loop costs |
 | Hubs, leaves, depth hotspots | `cleanup` (`tree`, `arch`) | where to place work so its body is small |
 

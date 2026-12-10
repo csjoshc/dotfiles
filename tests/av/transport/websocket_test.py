@@ -12,7 +12,7 @@ import pytest
 from avlib import core, proxy
 from fixture_upstream import Answer
 from opened import frame_host
-from support import HTML, PAGE, Opened, foreign_origins, open_app, whole
+from transport_support import HTML, PAGE, Opened, foreign_origins, open_app, whole
 
 pytestmark = pytest.mark.pure
 

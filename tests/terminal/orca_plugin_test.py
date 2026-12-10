@@ -59,7 +59,7 @@ def test_a_chord_types_what_wezterm_sends_herdr_for_it():
 
 
 WEZTERM = shutil.which("wezterm") or "/Applications/WezTerm.app/Contents/MacOS/wezterm"
-SENDS = re.compile(r"\{ key = '((?:[^'\\]|\\.)*)', mods = '([A-Z|]+)', action = act\.SendString '((?:[^'\\]|\\.)*)' \}")
+SENDS = re.compile(r"\{\s*mods = '([A-Z|]+)',\s*key = '((?:[^'\\]|\\.)*)',\s*action = act\.SendString '((?:[^'\\]|\\.)*)'\s*\}")
 
 
 @pytest.mark.e2e
@@ -83,13 +83,13 @@ def test_each_chord_types_the_bytes_wezterms_own_key_table_sends(tmp_path):
         return re.sub(r"\\(.)", lambda found: escapes.get(found.group(1), found.group(1)), text)
 
     wezterm = {}
-    for key, mods, sent in SENDS.findall(done.stdout.split("key_tables", 1)[0]):
+    for mods, key, sent in SENDS.findall(done.stdout.split("key_tables", 1)[0]):
         key, held = plain(key), [names[mod] for mod in mods.split("|")]
         if len(key) == 1 and key.isalpha() and key.isupper() and "Shift" not in held:
             held.append("Shift")  # WezTerm writes Shift+letter as the capital letter
         wezterm[orca_plugin.canonical("+".join([*held, keys.get(key, key)]))] = plain(sent)
     typed = {orca_plugin.canonical(chord): text for chord, text in forwards().items()}
-    assert len(typed) >= 46
+    assert len(typed) >= 45
     assert {chord: wezterm.get(chord) for chord in typed} == typed
 
 

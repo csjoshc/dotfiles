@@ -457,7 +457,8 @@ if (frame) {
   const app = frame.hasAttribute("data-app");
   const opened = new URL(address).pathname;
   const unavailable = document.querySelector("#av-unavailable");
-  const watch = frameWatch(frame, frameOrigin, unavailable);
+  // A cold app reloads in place through the same load the reload event uses (below, once defined).
+  const watch = frameWatch(frame, frameOrigin, unavailable, () => loadFrame());
   // Each document the frame loads says `ready` once, around the frame's load event. A load with no
   // `ready` is a page the bridge is not in: its tag was blocked, or a link took the frame to a file
   // that is not HTML or to another site. The bridge posts before the load event; the wait covers a
@@ -468,6 +469,8 @@ if (frame) {
     // Any window can post here. Only the frame's own window, while it holds a document of the frame's
     // origin, is the page; what it says is still page data, so bridgeMessage checks it.
     if (event.source !== frame.contentWindow || event.origin !== frameOrigin) return;
+    // Av's own not-answering page, from the frame's origin: the cold-app retry's one true signal.
+    watch.sawDown(event);
     const message = bridgeMessage(event.data, caps);
     if (!message) return;
     if (message.route) address = routedAddress(message.route, address, frameOrigin);

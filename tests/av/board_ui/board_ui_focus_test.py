@@ -72,8 +72,8 @@ def test_tab_walks_a_card_its_summary_and_back(board_at):
     page, _ = board_at(repos=1, tasks=2)
     first, second = (f"card-{view['short']}" for view in _tasks())
     wait_for(lambda: _in_page(page, first), "the cards")
-    page("click", "#col-todo-quickadd-input")
-    assert _focused(page) == "col-todo-quickadd-input"
+    _js(page, "document.getElementById('col-todo-add').focus()")
+    assert _focused(page) == "col-todo-add"
 
     page("press", "Tab")
     wait_for(lambda: _focused(page) == first, "Tab to reach the first card")
@@ -113,7 +113,7 @@ def test_j_walks_every_card_of_the_seeded_board_with_one_tab_stop(board_at, seed
         if _js(page, "document.getElementById('lanes-fold').textContent") == "Expand all":
             page("click", "#lanes-fold")
     else:
-        wait_for(lambda: _in_page(page, "col-todo-quickadd-input"), "the board")
+        wait_for(lambda: _in_page(page, "col-todo-add"), "the board")
     for fold in _js(page, "[...document.querySelectorAll('.col-fold')].map((el) => el.id)"):
         page("click", f"#{fold}")
 

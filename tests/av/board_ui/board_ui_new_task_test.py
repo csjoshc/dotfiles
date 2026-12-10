@@ -13,7 +13,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from avlib import act
+from avlib import act, passkey
 from avlib import tracker as tracker
 from avlib.board import joined
 from avlib.routes import board_stream, shell
@@ -26,7 +26,8 @@ from board_ui_support import (
 from board_ui_support import store_state as _state
 from board_ui_support import tasks as _tasks
 from board_waits import settled
-from browser_support import wait_for
+from browser_support import make_fixtures, wait_for
+from fake_acp import FakeAgent
 
 
 @pytest.fixture(autouse=True)
@@ -93,6 +94,13 @@ def _plan_landed(page) -> None:
     )
 
 
+def _landed_done(page) -> None:
+    """Wait for the created task's landed line, press Done, wait for the dialog to close."""
+    wait_for(lambda: _in_page(page, "new-task-landed"), "the landed line")
+    page("click", "#new-task-done")
+    wait_for(lambda: not _in_page(page, "new-task-dialog"), "the dialog to close")
+
+
 def _creates(seed, repo: int = 0) -> list[list[str]]:
     """The `bd create` calls the repo's tracker took: what a post of the dialog's Create runs."""
     return [argv for _, argv in seed.repos[repo].tracker.calls if argv[:2] == ["bd", "create"]]
@@ -127,7 +135,7 @@ def test_create_lands_in_ready_in_the_chosen_repo(board_at):
     page("fill", "#new-task-title", "The modal's first task")
     page("fill", "#new-task-details", "The details the modal filed.")
     page("click", "#new-task-create")
-    wait_for(lambda: not _in_page(page, "new-task-dialog"), "the dialog to close")
+    _landed_done(page)
     view = lambda: next((v for v in _tasks() if v["title"] == "The modal's first task"), None)
     wait_for(lambda: view() is not None, "the task in the second repo's tracker")
     made = view()
@@ -238,7 +246,7 @@ def test_cmd_enter_creates_from_the_details(board_at):
     assert _field(page, "new-task-details") == "First line.\n"
     wait_for(lambda: _in_page(page, "new-task-dialog"), "the dialog still open")
     page("press", "Control+Enter")
-    wait_for(lambda: not _in_page(page, "new-task-dialog"), "the create to close the dialog")
+    _landed_done(page)
     wait_for(lambda: [v for v in _tasks() if v["title"] == "Made with a chord"], "the task")
 
 
@@ -252,7 +260,7 @@ def test_a_double_create_makes_one_task(board_at, seeded):
         page,
         "const button = document.getElementById('new-task-create'); button.click(); button.click(); 'sent'",
     )
-    wait_for(lambda: not _in_page(page, "new-task-dialog"), "the dialog to close")
+    _landed_done(page)
     wait_for(lambda: [v for v in _tasks() if v["title"] == "Only once"], "the task")
     assert len([v for v in _tasks() if v["title"] == "Only once"]) == 1
     assert len(_creates(seed)) == 1
@@ -271,7 +279,7 @@ def test_an_agent_that_is_not_installed_cannot_be_picked(board_at, seeded):
     assert "its binary is not on this machine" in found["text"] + found["title"], found
     page("fill", "#new-task-title", "Still created")
     page("click", "#new-task-create")
-    wait_for(lambda: not _in_page(page, "new-task-dialog"), "the dialog to close")
+    _landed_done(page)
     wait_for(lambda: [v for v in _tasks() if v["title"] == "Still created"], "the task")
 
 
@@ -315,6 +323,8 @@ def test_focus_returns_to_new_task(board_at):
         if how == "create":
             page("fill", "#new-task-title", "Focus walks home")
             page("click", "#new-task-create")
+            wait_for(lambda: _in_page(page, "new-task-landed"), "the landed line")
+            page("click", "#new-task-done")
         elif how == "cancel":
             page("click", "#new-task-cancel")
         else:
@@ -349,7 +359,8 @@ def test_a_reopened_dialog_does_not_create_twice(board_at, seeded, held_create):
     made = lambda: [v for v in _tasks() if v["title"] == "Once, across a closed dialog"]
     wait_for(lambda: made(), "the task in the tracker")
     assert len(made()) == 1 and len(_creates(seed)) == 1
-    # The draft is filed: the next open starts blank.
+    # The reopened dialog shows the landed line; Done files it, and the next open starts blank.
+    _landed_done(page)
     _open_dialog(page)
     assert _field(page, "new-task-title") == ""
 
@@ -369,7 +380,11 @@ def test_an_earlier_create_keeps_a_new_draft(board_at, held_create):
     held_create.release()
 
     wait_for(lambda: any(v["title"] == "First task" for v in _tasks()), "the first task to be created")
-    wait_for(lambda: _js(page, "!document.getElementById('new-task-create')?.ariaBusy"), "the create to settle")
+    # The earlier create lands across the reopen: its line replaces the form, and the new draft
+    # typed behind it is held, shown again when Done closes and the dialog reopens.
+    wait_for(lambda: _in_page(page, "new-task-landed"), "the earlier create's landed line")
+    page("click", "#new-task-done")
+    _open_dialog(page)
     assert _field(page, "new-task-title") == "Another draft"
     assert _field(page, "new-task-details") == "Keep these details"
 
@@ -422,4 +437,33 @@ def test_the_helper_waits_for_the_board(board_at, monkeypatch):
     page, _seed = board_at()
     _open_dialog(page)
     assert _in_page(page, "new-task-dialog")
+
+
+def test_create_and_start_runs_the_new_tasks_agent(board_at, seeded):
+    """Start it when created: one Create posts the task, then the card's own Start press runs on
+    it, and the landed line says so. The fake stands in for the new bead's agent, so the start
+    completes in the page's own posts, not through a mock of them."""
+    seed = seeded(repos=1, tasks=0)
+    repo = seed.repos[0]
+    # The owner's passkey, without which the server refuses every start.
+    ticket = passkey.challenge("register")["publicKey"]["challenge"]
+    assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
+    # The fake tracker's next top-level bead id, known before the create posts.
+    bead = f"{repo.tracker.bd.prefix}-1"
+    fake = seed.agents[bead] = FakeAgent(session=f"sess-{bead}")
+
+    page, _seed = board_at()
+    _open_dialog(page)
+    _plan_landed(page)
+    page("fill", "#new-task-title", "Started on landing")
+    page("check", "#new-task-start")
+    page("click", "#new-task-create")
+    wait_for(lambda: _in_page(page, "new-task-landed"), "the landed line")
+    said = _js(page, "document.getElementById('new-task-landed').textContent")
+    assert "Started with" in said, said
+    view = wait_for(lambda: next((v for v in _tasks() if v["title"] == "Started on landing"), None), "the task")
+    assert view is not None
+    assert fake.prompts(), "the fake agent was started for the new bead"
+    page("click", "#new-task-done")
+    wait_for(lambda: not _in_page(page, "new-task-dialog"), "the dialog to close")
 

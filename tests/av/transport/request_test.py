@@ -10,7 +10,7 @@ import pytest
 from avlib import content, core
 from fixture_upstream import Answer
 from opened import frame_host
-from support import AS_A_FRAME, HTML, PAGE, ask, foreign_origins, open_app, send, whole
+from transport_support import AS_A_FRAME, HTML, PAGE, ask, foreign_origins, open_app, send, whole
 
 pytestmark = pytest.mark.pure
 

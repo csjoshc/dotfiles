@@ -11,7 +11,7 @@ from avlib import content, core, kinds
 from avlib.routes import common
 from fixture_upstream import Answer
 from opened import frame_host, open_page
-from support import AS_A_FRAME, AS_A_SCRIPT, HTML, PAGE, THEIRS, ask, open_app
+from transport_support import AS_A_FRAME, AS_A_SCRIPT, HTML, PAGE, THEIRS, ask, open_app
 
 pytestmark = pytest.mark.pure
 
@@ -23,15 +23,16 @@ def test_an_app_page_gets_the_bridge_tag_and_is_otherwise_the_upstreams(servers,
     released.set()
     sent_in_chunks = Answer(headers=[HTML], body=PAGE[:40], rest=PAGE[40:], release=released)
     app = open_app(upstream.origin)
-    for path, answer in (("/", sent_whole), ("/settings", sent_in_chunks)):
+    for path, answer, declared in (("/", sent_whole, True), ("/settings", sent_in_chunks, False)):
         upstream.answers[path] = answer
         status, headers, body = ask(app, path, headers=AS_A_FRAME)
         assert (status, headers.get_all("Content-Type")) == (200, ["text/html; charset=latin-1"]), path
         assert body.count(content.BRIDGE_TAG) == 1, path
         assert body.index(content.BRIDGE_TAG) < body.index(b'<script src="/app.js">'), path
         assert body.replace(content.BRIDGE_TAG, b"") == PAGE, path
-        # The length is of the body that was sent, the tag in it, and nothing says it comes in chunks.
-        assert headers.get_all("Content-Length") == [str(len(body))], path
+        # A declared length grows by the tag. With none - the app sent chunks - no length is said:
+        # the body ends where the connection closes, and nothing says it comes in chunks either.
+        assert headers.get_all("Content-Length") == ([str(len(body))] if declared else None), path
         assert headers.get_all("Transfer-Encoding") is None, path
     # A document is asked for unencoded, so the tag can go into it.
     assert [request.values("Accept-Encoding") for request in upstream.requests] == [["identity"], ["identity"]]
@@ -123,9 +124,9 @@ def test_html_sent_encoded_anyway_passes_through_without_the_tag(servers, upstre
     assert headers.get_all("Content-Length") == [str(len(encoded))]
 
 
-def test_html_over_the_cap_passes_through_without_the_tag(servers, upstream, monkeypatch):
+def test_html_over_the_cap_still_gets_the_tag_at_its_head(servers, upstream, monkeypatch):
     cap = 4096
-    monkeypatch.setattr(kinds, "HTML_CAP", cap)
+    monkeypatch.setattr(kinds, "HEAD_CAP", cap)
     at_once = threading.Event()
     at_once.set()
     one_over, far_over = (PAGE * 100)[: cap + 1], PAGE * 3000
@@ -144,11 +145,55 @@ def test_html_over_the_cap_passes_through_without_the_tag(servers, upstream, mon
         upstream.answers["/"] = answer
         status, headers, body = ask(app, headers=AS_A_FRAME)
         assert (status, headers.get_all("Content-Type")) == (200, ["text/html; charset=latin-1"]), what
-        assert body == answer.body + answer.rest, what
+        # The head is within the bound, so the tag goes in there however long the body behind it is:
+        # exactly one tag, ahead of the page's first script, and the app's bytes otherwise untouched.
+        assert body.count(content.BRIDGE_TAG) == 1, what
+        assert body.index(content.BRIDGE_TAG) < body.index(b'<script src="/app.js">'), what
+        assert body.replace(content.BRIDGE_TAG, b"") == answer.body + answer.rest, what
+        # A declared length grows by the tag; chunks from the app get no length from here.
         assert headers.get_all("Content-Length") == (None if answer.release else [str(len(body))]), what
-    # The cap is the last length that gets the tag.
-    upstream.answers["/"] = Answer(headers=[HTML], body=(PAGE * 100)[:cap])
-    assert ask(app, headers=AS_A_FRAME)[2].count(content.BRIDGE_TAG) == 1
+
+
+def test_a_head_after_the_bound_passes_through_untagged(servers, upstream, monkeypatch):
+    cap = 4096
+    monkeypatch.setattr(kinds, "HEAD_CAP", cap)
+    at_once = threading.Event()
+    at_once.set()
+    # No closed doctype or html tag within the bound, and the head itself past it: putting the tag
+    # at the start would put it before a doctype nobody has seen, and so quirks mode.
+    untagged = b"x" * (cap + 100) + b'<head><script src="/app.js"></script></head>'
+    # A closed html tag within the bound is a safe place, and the tag goes there.
+    tagged_at_html = b"<!doctype html><html>" + b"x" * (cap + 100) + b'<head><script src="/app.js"></script></head>'
+    cases = {
+        "no safe place, its length declared": (Answer(headers=[HTML], body=untagged), untagged, 0, None),
+        "no safe place, no length declared": (
+            Answer(headers=[HTML], body=untagged[:100], rest=untagged[100:], release=at_once),
+            untagged,
+            0,
+            None,
+        ),
+        "a safe place, its length declared": (Answer(headers=[HTML], body=tagged_at_html), tagged_at_html, 1, 21),
+        "a safe place, no length declared": (
+            Answer(headers=[HTML], body=tagged_at_html[:100], rest=tagged_at_html[100:], release=at_once),
+            tagged_at_html,
+            1,
+            21,
+        ),
+    }
+    app = open_app(upstream.origin)
+    for what, (answer, sent, tags, at) in cases.items():
+        upstream.answers["/"] = answer
+        status, headers, body = ask(app, headers=AS_A_FRAME)
+        assert (status, headers.get_all("Content-Type")) == (200, ["text/html; charset=latin-1"]), what
+        assert body.count(content.BRIDGE_TAG) == tags, what
+        if tags:
+            assert body.index(content.BRIDGE_TAG) == at, what
+            assert body.replace(content.BRIDGE_TAG, b"") == sent, what
+        else:
+            assert body == sent, what
+        # A declared length counts only the tag, when one went in. Chunks get no length either way.
+        expected = [str(len(body))] if answer.release is None else None
+        assert headers.get_all("Content-Length") == expected, what
 
 
 def test_html_a_script_fetched_passes_without_the_bridge_tag(servers, upstream):

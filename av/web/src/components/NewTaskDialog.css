@@ -108,3 +108,20 @@
   justify-content: flex-end;
   gap: var(--space-2);
 }
+
+/* The start choice sits with the fields it rides on, in one row. */
+.new-task-check {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The landed message takes the fields' place: its sentences, then its presses at the end. */
+.new-task-landed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.new-task-landed p {
+  margin: 0;
+}

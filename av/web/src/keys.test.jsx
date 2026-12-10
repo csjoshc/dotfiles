@@ -215,3 +215,25 @@ it("useKeys binds its keydown listener once across re-renders and reads latest s
   unmount();
   expect(remove.mock.calls.filter(([name]) => name === "keydown")).toHaveLength(1);
 });
+
+it("Esc in a field leaves the field only, and the selection stays", async () => {
+  const start = [snapshot(board), select("r1/b")].reduce(reducer, initialState());
+  const sent = [];
+  const dispatch = (action) => sent.push(action);
+  const user = userEvent.setup();
+  render(
+    <>
+      <Keys state={start} dispatch={dispatch} tasks={start.tasks} now={0} />
+      <input aria-label="Filter tasks" defaultValue="zeb" />
+    </>,
+  );
+
+  const field = document.querySelector("input");
+  field.focus();
+  await user.keyboard("{Escape}");
+
+  // The field kept its text and lost focus; nothing cleared the selection.
+  expect(field.value).toBe("zeb");
+  expect(document.activeElement).not.toBe(field);
+  expect(sent).not.toContainEqual(select(null));
+});
