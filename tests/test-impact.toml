@@ -236,6 +236,8 @@ run = "WEZTERM_TEST_STRICT=1 wezterm/tests/run.sh {file}"
 # The container suites. --strict: a suite that skips for a missing engine has passed nothing.
 # Off Linux they run in the container, which reports what they read there (tests/container/run.sh);
 # the checks of each are units inside it (below), so one container run reruns only those whose inputs changed.
+# A launcher's own verdict ignores listing inputs (impact.py launchers): inside units judge
+# listings themselves, so an unrelated sibling never starts a container by smearing.
 [[unit]]
 name = "wsl"
 timeout = 1200  # the image build on a cold cache comes before the run
