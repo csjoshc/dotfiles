@@ -88,6 +88,12 @@ test-impact readers PATH...        the units whose last passing run read one of 
 test-impact prove [UNIT...]        rerun each unit with the files it is not recorded to read scrambled; exit 1
                                    when one fails or reads one of them, so its record misses an input
 test-impact run|stale|prove --inside UNIT   the same for the units that run inside UNIT
+test-impact archive [DIR]          copy the records and name lists to DIR (default: under the state
+                                   dir), with an external <DIR>.manifest.json beside it; no slots,
+                                   logs or lock files, and a refusal while a record lock is held
+test-impact restore [DIR]          restore such an archive into the kept store: refuses on any
+                                   host, interpreter, image or stamp fingerprint mismatch, a digest
+                                   mismatch, or a held record lock, then swaps the staged copy in
 test-impact copy DIR               a copy of the checkout for a test to work in (see above)
 test-impact reads DIR              tell which files of that copy were read
 Records live under the repo's git directory (test-impact/), shared by its worktrees; a change to [env] or
@@ -114,6 +120,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import platform
 import re
 import shlex
 import shutil
@@ -490,6 +497,41 @@ def _line_unchanged(root: Path, path: str, was: str, now: str,
     return affected_lines(diff, executed, parses) == []
 
 
+class ArchiveRefused(RuntimeError):
+    """An archive or restore refused, carrying the reason the CLI prints."""
+
+
+def _host_key() -> str:
+    return f"{platform.node()}|{platform.system()}|{platform.machine()}"
+
+
+def _interpreter_key() -> str:
+    # platform.implementation() is platform.python_implementation() on current Pythons.
+    return f"{platform.python_version()}|{platform.python_implementation()}"
+
+
+def _manifest_path(dest: Path) -> Path:
+    return dest.parent / (dest.name + ".manifest.json")
+
+
+def _bad_archive_path(relative: str) -> bool:
+    folder, _, name = relative.partition("/")
+    return (folder not in ("records", "names") or not name or "/" in name or "\\" in relative
+            or name in (".", ".."))
+
+
+def _manifest_files(manifest: dict) -> dict[str, str]:
+    """The manifest's file digests, refused unless every name is a plain records/ or names/ entry."""
+    files = manifest.get("files")
+    if not isinstance(files, dict) or not all(isinstance(name, str) and isinstance(digest, str)
+                                              for name, digest in files.items()):
+        raise ArchiveRefused("archive manifest files are missing or malformed")
+    for relative in files:
+        if _bad_archive_path(relative):
+            raise ArchiveRefused(f"archive manifest names a bad path: {relative}")
+    return files
+
+
 class Store:
     """The passing records of each unit: what it read, with the hash each input had."""
 
@@ -524,6 +566,10 @@ class Store:
         self.stamp_unit: str | None = stamp.get("unit")
         # Units that read a stamped file as data keep it: their change must still rerun them.
         self.stamp_kept: set[str] = set(stamp.get("except", ()))
+        # The inside image an archive is keyed to, when the config names one; None asks docker nothing.
+        preflight_section = config.get("preflight")
+        configured_image = preflight_section.get("docker_image") if isinstance(preflight_section, dict) else None
+        self.docker_image = configured_image if isinstance(configured_image, str) and configured_image.strip() else None
         # Container launchers: judged by their own file inputs and pending()'s inside-unit
         # propagation, never by listing inputs they merely exec through (staleness smearing).
         self.launchers: set[str] = {entry["inside"] for entry in config.get("unit", []) if entry.get("inside")}
@@ -582,6 +628,239 @@ class Store:
             except OSError:
                 return None  # uncached: a list written later in this run must not stay invisible
         return self.snapshots[key]
+
+    def _archive_stamp_inputs(self) -> str:
+        """The stamp+inputs fingerprint an archive is keyed to: a stamp change invalidates a restore."""
+        traced = json.loads(getattr(self, "traced", json.dumps([TRACE, {}, []], sort_keys=True)))
+        material = [sorted(getattr(self, "stamp_files", set())), sorted(getattr(self, "stamp_kept", set())),
+                    getattr(self, "stamp_unit", None), getattr(self, "docker_image", None),
+                    [[unit, sorted(set(paths))] for unit, paths in sorted(getattr(self, "inputs", {}).items())],
+                    traced]
+        return hashlib.blake2b(json.dumps(material, sort_keys=True).encode(), digest_size=16).hexdigest()
+
+    def _archive_image(self) -> str | None:
+        """The configured docker image's Id through the probe seam; None when unconfigured or docker is silent."""
+        image = getattr(self, "docker_image", None)
+        if not image:
+            return None
+        done = _run_probe(["docker", "image", "inspect", image], self.root)
+        if done.returncode != 0 or not (done.stdout or "").strip():
+            return None
+        try:
+            shown = json.loads(done.stdout)
+        except ValueError:
+            return None
+        if isinstance(shown, list):
+            shown = shown[0] if shown else {}
+        return shown.get("Id") if isinstance(shown, dict) and isinstance(shown.get("Id"), str) else None
+
+    def _default_archive(self, host: str, interpreter: str, image: str | None, stamp_inputs: str) -> Path:
+        state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+        # The kept store identity is in the material: two stores with equal config must never
+        # share a default archive (one re-archive would rmtree the other's only copy).
+        material = {"version": 1, "host": host, "interpreter": interpreter, "image": image,
+                    "store": str(self.kept.resolve()), "stamp_inputs": stamp_inputs,
+                    "trace": getattr(self, "traced", "")}
+        fingerprint = hashlib.blake2b(json.dumps(material, sort_keys=True).encode(), digest_size=16).hexdigest()[:16]
+        return state / "test-impact" / "archives" / fingerprint
+
+    def _held_record_locks(self, records: list[Path], create: bool) -> list[Any]:
+        """Each record's lock taken without blocking, or a refusal naming the held lock.
+
+        The naming is add()'s: a record's lock is its path with the suffix swapped for `.lock`.
+        """
+        handles: list[Any] = []
+        try:
+            for record in records:
+                lock = record.with_suffix(".lock")
+                if create or lock.exists():
+                    handle = lock.open("a+")
+                    try:
+                        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        handle.close()
+                        raise ArchiveRefused(f"record lock held: {lock}") from None
+                    handles.append(handle)
+        except BaseException:
+            for handle in handles:
+                handle.close()
+            raise
+        return handles
+
+    def archive(self, dest: Path | None = None) -> Path:
+        """Copy the kept records and name lists to `dest`, with an external manifest beside it.
+
+        Slots, logs and lock files are never archived. Refuses while any record lock is held
+        and inside a unit, where the kept store is a clone's mounted store.
+        """
+        if in_unit(self.root):
+            raise ArchiveRefused("cannot archive inside a unit")
+        host, interpreter = _host_key(), _interpreter_key()
+        image, stamp_inputs = self._archive_image(), self._archive_stamp_inputs()
+        target = Path(dest) if dest is not None else self._default_archive(host, interpreter, image, stamp_inputs)
+        if target.resolve() == self.kept.resolve():
+            raise ArchiveRefused("archive destination is the kept store itself")
+        if target.is_dir():
+            stray = sorted(p.name for p in target.iterdir() if p.name not in ("records", "names"))
+            if stray:
+                raise ArchiveRefused(f"archive destination holds entries outside records/ and names/: {stray}")
+        records_dir, names_dir = self.kept / "records", self.kept / "names"
+        records = sorted(records_dir.glob("*.json")) if records_dir.is_dir() else []
+        # Names scratch files (.tmp from a concurrent add()) are installs in flight, never archived.
+        names = sorted(path for path in names_dir.iterdir()
+                       if path.is_file() and not path.name.endswith(".tmp")) if names_dir.is_dir() else []
+        files: dict[str, str] = {}
+        try:
+            for folder, sources in (("records", records), ("names", names)):
+                managed = target / folder
+                shutil.rmtree(managed, ignore_errors=True)
+                managed.mkdir(parents=True, exist_ok=True)
+                for source in sources:
+                    # Per-record lock-copy-release: a torn cross-record snapshot is acceptable
+                    # (each record is copied atomically; verdicts fail safe on any mismatch),
+                    # while holding every lock for the whole copy would starve writers.
+                    data = self._copy_locked(source) if folder == "records" else source.read_bytes()
+                    (managed / source.name).write_bytes(data)
+                    files[f"{folder}/{source.name}"] = hashlib.sha256(data).hexdigest()
+        except BaseException:
+            shutil.rmtree(target, ignore_errors=True)
+            raise
+        manifest = {"version": 1, "host": host, "interpreter": interpreter, "image": image,
+                    "stamp_inputs": stamp_inputs, "trace": getattr(self, "traced", ""), "files": files}
+        _manifest_path(target).write_text(json.dumps(manifest, sort_keys=True))
+        return target
+
+    def _copy_locked(self, source: Path) -> bytes:
+        """One record's bytes under its own lock, taken without blocking or the archive refuses."""
+        lock = source.with_suffix(".lock")
+        handle = lock.open("a+")
+        try:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise ArchiveRefused(f"record lock held: {lock}") from None
+            return source.read_bytes()
+        finally:
+            handle.close()
+
+    def _rollback_restore(self, moved_in: list[str], moved_aside: list[str],
+                          aside: dict[str, Path], exc: BaseException) -> None:
+        """Undo a partial swap in reverse; any rollback failure is named in the refusal."""
+        failures: list[str] = []
+        for folder in reversed(moved_in):
+            try:
+                shutil.rmtree(self.kept / folder)
+            except OSError as error:
+                failures.append(f"{folder} removal: {error}")
+        for folder in reversed(moved_aside):
+            if not (self.kept / folder).exists() and aside[folder].exists():
+                try:
+                    aside[folder].rename(self.kept / folder)
+                except OSError as error:
+                    failures.append(f"{folder} restore: {error}")
+        if failures:
+            raise ArchiveRefused(
+                f"restore swap failed ({exc}); rollback incomplete: {failures}; "
+                f"aside folders kept beside the store") from exc
+
+    def _swap_restored(self, staging: Path) -> None:
+        """Swap the staged records and names into the kept store, all-or-nothing.
+
+        Each folder renames aside, then installs; a failure rolls back per folder in reverse
+        and any rollback failure is named (aside folders then stay beside the store for recovery).
+        """
+        aside = {folder: self.kept / f"{folder}.restore-old-{os.getpid()}" for folder in ("records", "names")}
+        moved_aside: list[str] = []
+        moved_in: list[str] = []
+        try:
+            for folder in ("records", "names"):
+                current = self.kept / folder
+                if current.exists():
+                    if aside[folder].exists():
+                        shutil.rmtree(aside[folder])
+                    current.rename(aside[folder])
+                    moved_aside.append(folder)
+                (staging / folder).rename(current)
+                moved_in.append(folder)
+        except BaseException as exc:
+            self._rollback_restore(moved_in, moved_aside, aside, exc)
+            raise
+        for folder in moved_aside:
+            shutil.rmtree(aside[folder], ignore_errors=True)
+
+    def restore(self, src: Path | None = None) -> None:
+        """Restore an archive into the kept store, staging it whole before the swap.
+
+        Refuses, naming the mismatch, on a missing or unparseable manifest, a host,
+        interpreter, image or stamp_inputs mismatch, a digest mismatch after extraction,
+        a destination record lock held, or running inside a unit.
+        """
+        if in_unit(self.root):
+            raise ArchiveRefused("cannot restore inside a unit")
+        host, interpreter = _host_key(), _interpreter_key()
+        image, stamp_inputs = self._archive_image(), self._archive_stamp_inputs()
+        source = Path(src) if src is not None else self._default_archive(host, interpreter, image, stamp_inputs)
+        files = self._restore_manifest(source, (("host", host), ("interpreter", interpreter),
+                                                ("image", image), ("stamp_inputs", stamp_inputs)))
+        records_dir = self.kept / "records"
+        names_dir = self.kept / "names"
+
+        def listed(folder: Path, pattern: str) -> list[str]:
+            return sorted(p.name for p in folder.glob(pattern)) if folder.is_dir() else []
+
+        existing = sorted(records_dir.glob("*.json")) if records_dir.is_dir() else []
+        existing_names = [name for name in listed(names_dir, "*") if not name.endswith(".tmp")]
+        incoming = sorted({self.kept / relative for relative in files if relative.startswith("records/")})
+        # create=True: locks for incoming records too, so a writer finishing a brand-new record
+        # mid-restore is refused by its own lock instead of being silently swapped away.
+        handles = self._held_record_locks(sorted(set(existing) | set(incoming)), create=True)
+        staging = self.kept.parent / f"{self.kept.name}.restore-tmp-{os.getpid()}"
+        try:
+            self._stage_archive(source, staging, files)
+            now_records = listed(records_dir, "*.json")
+            now_names = [name for name in listed(names_dir, "*") if not name.endswith(".tmp")]
+            if now_records != [p.name for p in existing] or now_names != existing_names:
+                raise ArchiveRefused(
+                    f"store changed during restore staging: records {now_records}, names {now_names}")
+            self._swap_restored(staging)
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
+            for handle in handles:
+                handle.close()
+
+    def _restore_manifest(self, source: Path, expected: tuple[tuple[str, Any], ...]) -> dict[str, str]:
+        """The archived files of a manifest that matches this store on every keyed field, or a refusal."""
+        manifest_file = _manifest_path(source)
+        try:
+            manifest = json.loads(manifest_file.read_text())
+        except OSError:
+            raise ArchiveRefused(f"missing archive manifest: {manifest_file}") from None
+        except ValueError:
+            raise ArchiveRefused(f"unparseable archive manifest: {manifest_file}") from None
+        if not isinstance(manifest, dict):
+            raise ArchiveRefused(f"unparseable archive manifest: {manifest_file}")
+        if manifest.get("version") != 1:
+            raise ArchiveRefused(f"unsupported archive version: {manifest.get('version')!r}")
+        for field, current in expected:
+            if manifest.get(field) != current:
+                raise ArchiveRefused(f"{field} mismatch: archive has {manifest.get(field)!r}, "
+                                     f"this store has {current!r}")
+        return _manifest_files(manifest)
+
+    def _stage_archive(self, source: Path, staging: Path, files: Mapping[str, str]) -> None:
+        """Copy the archive into staging, verifying every manifest digest there before the swap."""
+        shutil.rmtree(staging, ignore_errors=True)
+        (staging / "records").mkdir(parents=True)
+        (staging / "names").mkdir(parents=True)
+        for relative, digest in sorted(files.items()):
+            try:
+                data = (source / relative).read_bytes()
+            except OSError:
+                raise ArchiveRefused(f"archived file missing: {relative}") from None
+            staged = staging / relative
+            staged.write_bytes(data)
+            if hashlib.sha256(staged.read_bytes()).hexdigest() != digest:
+                raise ArchiveRefused(f"digest mismatch for {relative}")
 
     def removed(self, record: dict, now: dict[str, str]) -> list[str]:
         """The files there were when this record passed that are gone now."""
@@ -2254,7 +2533,7 @@ def revision_radius(root: Path, base: str, config: dict, store: Store, now: dict
 def arguments(argv: list[str]) -> tuple[argparse.ArgumentParser, argparse.Namespace]:
     parser = argparse.ArgumentParser(prog="test-impact", description=(__doc__ or "").split("\n", 1)[0])
     parser.add_argument("action", choices=("run", "stale", "why", "inputs", "radius", "readers", "prove", "copy",
-                                           "reads", "catch-up"))
+                                           "reads", "catch-up", "archive", "restore"))
     parser.add_argument("names", nargs="*", metavar="UNIT")
     parser.add_argument("--all", action="store_true", help="run: every unit, stale or not")
     parser.add_argument("--full", action="store_true", help="stale: the per-unit list, not the grouping by input")
@@ -2281,9 +2560,25 @@ def resolve_revisions(root: Path, parser: argparse.ArgumentParser, args: argpars
                 parser.error(f"--{option}: cannot resolve {revision!r} to a Git tree")
 
 
+def archive_restore(args: argparse.Namespace, store: Store) -> int:
+    """`archive`/`restore` with one optional directory; a refusal prints its reason and exits 2."""
+    if len(args.names) > 1:
+        print(f"test-impact: {args.action}: takes at most one directory", file=sys.stderr)
+        return 2
+    place = Path(args.names[0]) if args.names else None
+    try:
+        store.archive(place) if args.action == "archive" else store.restore(place)
+    except ArchiveRefused as error:
+        print(f"test-impact: {args.action}: {error}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def report(args: argparse.Namespace, root: Path, config: dict, store: Store, now: dict[str, str],
            files: list[str], all_units: dict[str, str]) -> int | None:
     """The actions that print a report and finish before a unit runs; None means a unit is picked."""
+    if args.action in ("archive", "restore"):
+        return archive_restore(args, store)
     if args.action == "readers":
         print("".join(f"{name}\n" for name in readers(config, store, files, args.names)), end="")
         return 0
