@@ -7,7 +7,7 @@ description: "Runs the architecture and test controls that govern a change: rout
 
 The repo states its architecture and test rules in prose spread across `standards/`, `tdd/`, `shared/` and the hook scripts.
 Nothing invokes them at the moment they matter, so each change either re-derives them or skips them.
-This skill is that invocation: three modes, each ending on a checkable artifact.
+This skill is that invocation: three modes, each ending on a checkable artifact, plus a method for reshaping the machinery itself (below).
 
 It does not restate a rule.
 The home files stay authoritative, as `STANDARDS.md` requires.
@@ -100,6 +100,63 @@ The distinction is the reason this skill exists.
 
 The bottom three are judgment, and no hook can take them.
 This skill moves that judgment to the edit, where it is cheap, instead of review, where it is not.
+
+## Reshaping machinery
+
+When a slice reshapes CI machinery or the architecture that governs it, follow this method.
+It is a method, not a new gate: nothing below changes gate behaviour, and undelivered parts are labelled planned.
+
+| Layer | Owns | Why it owns it |
+|---|---|---|
+| parse behavior | inferred edges and facts read from the sources themselves | a parse cannot drift from the code it reads; a hand-copied edge list can |
+| declare contracts and authored wiring | constants, contracts, and the wiring a human meant | intent is authored once, beside what it declares, and reviewed as prose |
+| generate the rest | derived tables and compendia | a generated output is recomputed from its sources, so it cannot go stale unnoticed |
+
+In the reshaped form this method prescribes, the shape inside a layer is a pure core with a thin IO adapter and constant contracts.
+Reader, graph and judged logic stay pure over data in and data out.
+Git, disk and other IO sit in the adapter, and entry printing and orchestration stay separate from both.
+Contracts and constants that callers cross do not move during a reshape.
+Tests cross the same seam callers use, against the shipped configuration, never against build fragments directly.
+
+For machinery reshaped under this section, generated compendia are outputs only and never committed inputs.
+Checks recompute them from sources; a committed copy would become a stale snapshot that checks then trust.
+A generated file may be committed only under a commit-time freshness check, and regenerated in the same slice that changes its sources.
+That check does not exist yet, so until it lands no generated file is committed; one already committed is deleted before the slice lands.
+
+Contention decides where declarations live.
+A declaration belongs beside what it declares, so concurrent edits land in different files.
+A central table that every folder edits, and a god file that every change touches, are the shapes to split first.
+Per-folder declarations are the planned remedy for the future coupling and pack use, owned by the folder they describe; today's `component.json` is the dt manifest.
+
+A reshape is verdict-preserving.
+Characterization goldens and replay proof come first, before the structure moves.
+Differential proof then runs the old and new forms on the same input in every mode and publishes the delta.
+An empty delta, or one attributable only to files the slice added, is the pass condition.
+A changed verdict is a named bugfix with its own test, never a rider on the reshape and never a re-blessed golden.
+
+What a reshape slice owes, and where it lands:
+
+| Evidence | Lands in |
+|---|---|
+| characterization and replay, recorded before the move | local run, no gate command yet: recorded in the PR |
+| differential delta, empty or slice-attributable only | local run, no gate command yet: recorded in the PR |
+| `coupling.py --against`, `test-impact stale`, budget, `pre-commit` and `tests/scope.py` rows with real output | check |
+| CCD and NCCD before and after, with the folder count and the reader count | report |
+| any changed verdict, named as a bugfix with its own test | report |
+
+Current levels for the undelivered parts (`hook`, `measure` and `judgment` are CONTROL_MAP terms; `planned` is this section's label for mechanisms not yet built):
+
+| Mechanism | Level |
+|---|---|
+| seam, facet and placement choices in a reshape | judgment |
+| the outputs only rule for generated compendia | judgment |
+| characterization, replay and differential proof in a reshape | judgment |
+| the pure-core form (reader/graph/judged pure, IO in the adapter) | planned |
+| a committed generated bundle and its freshness check | planned |
+| future coupling/pack use of per-folder declarations and a generated wiring table | planned |
+
+Any schema or pack work is a future, planned slice.
+It is never documented as built, and no row above claims it as enforced.
 
 ## Refusals
 
