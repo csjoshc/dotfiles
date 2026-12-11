@@ -264,6 +264,84 @@ def test_a_batch_stops_at_most_and_starts_at_least():
         impact.Job(("names",), "git ls-files"),
         impact.Job(("one/lone.check",), "sh one/lone.check"), impact.Job(("one/two.check",), "sh one/two.check")]
 
+def test_exclude_units_derives_exceptions_from_other_file_units():
+    config = tomllib.loads('''[[unit]]
+files = ["tests/**/*.py"]
+exclude_units = true
+batch = true
+run = "pytest {file}"
+[[unit]]
+files = ["tests/slow_test.py"]
+run = "pytest --slow {file}"
+[[unit]]
+inside = "container"
+files = ["tests/inside_test.py"]
+run = "pytest {file}"
+''')
+    files = ["tests/fast_test.py", "tests/slow_test.py", "tests/inside_test.py"]
+
+    assert impact.units(config, files) == {
+        "tests/fast_test.py": "pytest tests/fast_test.py",
+        "tests/slow_test.py": "pytest --slow tests/slow_test.py",
+        "tests/inside_test.py": "pytest tests/inside_test.py",
+    }
+    assert impact.units(config, files, "container") == {
+        "tests/inside_test.py": "pytest tests/inside_test.py",
+    }
+    assert impact.batch_templates(config, files) == {
+        "tests/fast_test.py": ("pytest ", ""),
+        "tests/inside_test.py": ("pytest ", ""),
+    }
+    overlap = tomllib.loads('''[[unit]]
+files = ["tests/**/*.py"]
+exclude_units = true
+run = "pytest {file}"
+[[unit]]
+files = ["tests/example_test.py"]
+run = "pytest --a {file}"
+[[unit]]
+files = ["tests/example_test.py"]
+run = "pytest --b {file}"
+''')
+    with pytest.raises(ValueError, match="overlapping file units"):
+        impact.units(overlap, ["tests/example_test.py"])
+
+
+def test_overlapping_file_units_refuse_without_fallback():
+    config = tomllib.loads('''[[unit]]
+files = ["tests/**/*.py"]
+run = "pytest {file}"
+[[unit]]
+files = ["tests/example_test.py"]
+run = "pytest --special {file}"
+''')
+    with pytest.raises(ValueError, match="selected by overlapping file units"):
+        impact.units(config, ["tests/example_test.py"])
+    with pytest.raises(ValueError, match="selected by overlapping file units"):
+        impact.batch_templates(config, ["tests/example_test.py"])
+
+
+def test_exclude_units_refuses_multiple_fallbacks():
+    config = tomllib.loads('''[[unit]]
+files = ["tests/**/*.py"]
+exclude_units = true
+run = "pytest {file}"
+[[unit]]
+files = ["tests/**/test_*.py"]
+exclude_units = true
+run = "pytest {file}"
+''')
+    with pytest.raises(ValueError, match="only one exclude_units fallback"):
+        impact.units(config, ["tests/example_test.py"])
+
+
+def test_exclude_units_must_be_boolean(tmp_path):
+    (tmp_path / "test-impact.toml").write_text(
+        '[[unit]]\nfiles = ["*.py"]\nexclude_units = ["other"]\nrun = "pytest {file}"\n')
+    with pytest.raises(ValueError, match="exclude_units must be true or false"):
+        impact.settings(tmp_path)
+
+
 def test_a_config_whose_units_name_no_file_says_nothing_about_a_commit(repo):
     (repo / "test-impact.toml").write_text('[[unit]]\nfiles = ["checks/*.gone"]\nrun = "sh {file}"\n')
     assert impact.stale_units(repo) is None
