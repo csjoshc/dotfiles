@@ -1,5 +1,5 @@
 """The tasks a merge leaves behind their base: the listener of a task's end (`ended`), put in its list
-(hooks.py) by act/__init__.py. What a task marked behind is told when its agent is continued is
+(hooks.py) by act/landing.py. What a task marked behind is told when its agent is continued is
 lifecycle.py's (`owed`, `after`), which reads the same text (`runs.UPDATE_TEXT`) this module tells a
 running task with now.
 

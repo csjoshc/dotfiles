@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 from act_support import HEAD, URL, Host, Tracker, meta, shown
-from avlib import act, passkey, pulls, runs
+from avlib import passkey, pulls, runs
 from avlib.board import live, paths, state
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fixtures" / "webauthn"))
@@ -29,6 +29,8 @@ import copy
 import make_fixtures  # noqa: E402
 from act_support import owners_passkey
 from avlib import procs
+from avlib.act import cancelling, landing, press
+from avlib.act.landing import step
 from fake_bd import answer_writes, is_record
 
 DAG = ".agent-local/plan/p-x/task-sequence.md"
@@ -89,7 +91,7 @@ def feature(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch) -> Fe
             return made.remotes
         return run(cwd, argv, timeout)
 
-    monkeypatch.setattr(act.press, "call", git_or_gh)
+    monkeypatch.setattr(press, "call", git_or_gh)
     return made
 
 
@@ -129,7 +131,7 @@ def test_plan_start_runs_the_drive_in_the_feature_worktree(tracker: Tracker, hos
     tracker.bd.block(two, one)
     worktree = str(feature.worktree)
 
-    answer = act.step(tracker.project, "start", epic)
+    answer = step(tracker.project, "start", epic)
 
     assert answer.done, answer.said
     # The worktree the DAG names, on the branch it names, and the run that names them and origin's default as base.
@@ -159,19 +161,19 @@ def test_plan_start_runs_the_drive_in_the_feature_worktree(tracker: Tracker, hos
     assert Path(paths.task_subject(tracker.project, epic)).read_text() == brief
 
     # A second Start while the drive runs is refused, and starts nothing.
-    with pytest.raises(act.Refused, match=f"^{epic} is Working now; Start is not one of its actions$"):
-        act.step(tracker.project, "start", epic)
+    with pytest.raises(press.Refused, match=f"^{epic} is Working now; Start is not one of its actions$"):
+        step(tracker.project, "start", epic)
     assert len(host.agents) == 1 and feature.made == [(worktree, BRANCH)]
 
 
 def test_a_plan_whose_conversation_is_gone_is_briefed_as_a_drive_again(tracker: Tracker, host: Host, feature: Feature):
     epic = feature.epic()
-    assert act.step(tracker.project, "start", epic).done
-    assert act.step(tracker.project, "stop", epic).done
+    assert step(tracker.project, "start", epic).done
+    assert step(tracker.project, "stop", epic).done
     old_session = meta(tracker, epic)["av_session"]
     host.lost = {old_session}
 
-    answer = act.step(tracker.project, "resume", epic)
+    answer = step(tracker.project, "resume", epic)
 
     assert answer.done and "a fresh agent was briefed" in answer.said
     fresh = host.agent(epic)
@@ -187,13 +189,13 @@ def test_a_plan_a_drive_runs_outside_the_board_is_not_started(tracker: Tracker, 
     assert tracker.bd.run(["bd", "update", held, "--status", "in_progress"]) == 0
 
     # A ticket in progress under an epic the board did not start: a drive runs the plan somewhere else.
-    with pytest.raises(act.Refused, match=f"^{epic} is Ready now; Start is not one of its actions$"):
-        act.step(tracker.project, "start", epic)
+    with pytest.raises(press.Refused, match=f"^{epic} is Ready now; Start is not one of its actions$"):
+        step(tracker.project, "start", epic)
     assert host.agents == {} and host.worktrees == {} and feature.made == [] and "metadata" not in tracker.bd.beads[epic]
 
     # Once no ticket is in progress the Start is offered again, with a live ticket still under the epic.
     assert tracker.bd.run(["bd", "close", held, "--reason", "landed 0a1b2c3 on csjoshc/p-x"]) == 0
-    assert act.step(tracker.project, "start", epic).done
+    assert step(tracker.project, "start", epic).done
     assert host.agent(epic)["worktree"] == str(feature.worktree) and statuses(tracker, later) == ["open"]
 
 
@@ -233,7 +235,7 @@ def test_plan_start_refuses_a_dag_it_cannot_own(tracker: Tracker, host: Host, fe
     tracker.bd.create("ticket one", parent=epic)
     before = copy.deepcopy(tracker.bd.beads)
 
-    answer = act.step(tracker.project, "start", epic)
+    answer = step(tracker.project, "start", epic)
 
     # The answer says which line of the DAG it is, and nothing was made or set: no worktree, no agent, no run.
     assert not answer.done and answer.said.startswith("Nothing started: ")
@@ -260,7 +262,7 @@ def test_plan_start_refuses_a_worktree_reached_through_a_link(tracker: Tracker, 
     epic = feature.epic()
     before = copy.deepcopy(tracker.bd.beads)
 
-    answer = act.step(project, "start", epic)
+    answer = step(project, "start", epic)
 
     said = f"Nothing started: the Feature-Worktree its DAG names, {feature.worktree}, is, or is reached through, a symbolic link."
     assert (answer.done, answer.said) == (False, said)
@@ -296,10 +298,10 @@ def test_an_epic_whose_plan_is_no_file_of_the_plan_directory_starts_nothing(trac
     if which in ("missing", "no markdown"):
         # The board holds no such plan (`board.plans.unavailable`), so it offers the epic no Start and the
         # press is refused before any validation runs.
-        with pytest.raises(act.Refused, match="Start is not one of its actions"):
-            act.step(project, "start", epic)
+        with pytest.raises(press.Refused, match="Start is not one of its actions"):
+            step(project, "start", epic)
     else:
-        answer = act.step(project, "start", epic)
+        answer = step(project, "start", epic)
 
         # No ticket is under the epic, so the board offers it a Start. It names a plan, and is started as one or
         # not at all: neither as the drive of the file elsewhere, nor as one task in a worktree of its own.
@@ -314,18 +316,18 @@ def test_a_dag_that_names_a_key_twice_or_another_default_branch_starts_nothing(t
     # Origin's default branch is trunk here: the plan may not work on it, and main is a branch like any other.
     feature.default = "trunk"
     feature.write(Feature_Branch="trunk")
-    answer = act.step(tracker.project, "start", epic)
+    answer = step(tracker.project, "start", epic)
     assert (answer.done, answer.said) == (False, "Nothing started: the Feature-Branch its DAG names, trunk, is origin's default branch.")
     # A second Feature-Branch line: neither is taken.
     feature.write()
     feature.dag.write_text(feature.dag.read_text() + "\nFeature-Branch: csjoshc/other\n")
-    answer = act.step(tracker.project, "start", epic)
+    answer = step(tracker.project, "start", epic)
     assert not answer.done and "names Feature-Branch more than once" in answer.said
     assert host.worktrees == {} and host.agents == {} and statuses(tracker, epic) == ["open"]
     # The same lines inside a code fence are an example, not the header.
     feature.write()
     feature.dag.write_text(feature.dag.read_text() + "\n```\nFeature-Branch: csjoshc/other\n```\n")
-    assert act.step(tracker.project, "start", epic).done and host.worktrees == {str(feature.worktree): BRANCH}
+    assert step(tracker.project, "start", epic).done and host.worktrees == {str(feature.worktree): BRANCH}
 
 
 
@@ -333,7 +335,7 @@ def test_a_plan_whose_remotes_cannot_be_listed_starts_nothing(tracker: Tracker, 
     epic = feature.epic()
     feature.remotes = (128, "fatal: not a git repository")
 
-    answer = act.step(tracker.project, "start", epic)
+    answer = step(tracker.project, "start", epic)
 
     # Whether the branch is a remote's is not known, so it is not taken for the plan's own.
     said = f"the Feature-Branch its DAG names, {BRANCH}, could not be told from a remote's branch: git did not list the project's remotes"
@@ -347,7 +349,7 @@ def test_a_feature_worktree_on_another_branch_starts_nothing(tracker: Tracker, h
     feature.worktree.mkdir(parents=True)
     host.worktrees[str(feature.worktree)] = "csjoshc/another"
 
-    answer = act.step(tracker.project, "start", epic)
+    answer = step(tracker.project, "start", epic)
 
     said = f"No worktree could be made, so {epic} is open again: the worktree at {feature.worktree} is on csjoshc/another, not on {BRANCH}"
     assert (answer.done, answer.said) == (False, said)
@@ -365,7 +367,7 @@ def test_plan_start_refuses_a_feature_worktree_another_process_works_in(tracker:
     host.users[str(feature.worktree)] = [("claude", 4321)]
     before = copy.deepcopy(tracker.bd.beads)
 
-    answer = act.step(tracker.project, "start", epic)
+    answer = step(tracker.project, "start", epic)
 
     # As a Resume: the process is named, and nothing is set or started beside it.
     said = f"Nothing started: claude (pid 4321) still runs in {feature.worktree}: quit it there, then Start."
@@ -375,14 +377,14 @@ def test_plan_start_refuses_a_feature_worktree_another_process_works_in(tracker:
     # Where the processes cannot be listed, none is known to have left: nothing starts either.
     using = procs.users
     monkeypatch.setattr(procs, "users", lambda worktree: "av cannot see which processes work in it on plan9")
-    answer = act.step(tracker.project, "start", epic)
+    answer = step(tracker.project, "start", epic)
     assert (answer.done, answer.said) == (False, "Nothing started: av cannot see which processes work in it on plan9.")
     assert tracker.bd.beads == before and host.agents == {}
 
     # Once it quit, the Start runs the drive in the worktree that is there.
     monkeypatch.setattr(procs, "users", using)
     host.users.clear()
-    assert act.step(tracker.project, "start", epic).done
+    assert step(tracker.project, "start", epic).done
     assert host.agent(epic)["worktree"] == str(feature.worktree) and feature.made == []
 
 
@@ -397,7 +399,7 @@ def test_a_plan_run_bd_will_not_record_leaves_the_feature_worktree(tracker: Trac
     record = tracker.run
     answer_writes(monkeypatch, lambda project, argv: (1, "Error: database is locked") if is_record(argv) else record(project, argv))
 
-    answer = act.step(tracker.project, "start", epic)
+    answer = step(tracker.project, "start", epic)
 
     # Nothing started, and the worktree is the plan's, not this start's: it and its branch stay.
     assert not answer.done and f"so nothing was started, and {epic} is open again." in answer.said
@@ -409,12 +411,12 @@ def test_a_plan_run_bd_will_not_record_leaves_the_feature_worktree(tracker: Trac
 
 def test_a_merged_plan_loses_its_branch_here_and_on_origin(tracker: Tracker, host: Host, feature: Feature, monkeypatch: pytest.MonkeyPatch):
     epic = feature.epic()
-    assert act.step(tracker.project, "start", epic).done
+    assert step(tracker.project, "start", epic).done
     in_review(feature, monkeypatch, epic)
     live.refresh(tracker.project)
     assert shown(tracker.project, epic) == "in_review"
 
-    answer = act.merge(tracker.project, epic, 7, owners_passkey())
+    answer = landing.merge(tracker.project, epic, 7, owners_passkey())
 
     assert answer.done, answer.said
     assert f"The worktree at {feature.worktree} was removed and its branch {BRANCH} deleted." in answer.said
@@ -429,7 +431,7 @@ def test_a_merged_plan_loses_its_branch_here_and_on_origin(tracker: Tracker, hos
 def test_a_plan_clean_up_never_deletes_the_default_branch(tracker: Tracker, host: Host, feature: Feature, monkeypatch: pytest.MonkeyPatch,
                                                          names_main: str, main: str):
     epic = feature.epic()
-    assert act.step(tracker.project, "start", epic).done
+    assert step(tracker.project, "start", epic).done
     in_review(feature, monkeypatch, epic)
     host.branches.add("main")
     host.origin.add("main")
@@ -439,7 +441,7 @@ def test_a_plan_clean_up_never_deletes_the_default_branch(tracker: Tracker, host
     if names_main == "the run and the DAG":
         feature.write(Feature_Branch=main)
 
-    answer = act.merge(tracker.project, epic, 7, owners_passkey())
+    answer = landing.merge(tracker.project, epic, 7, owners_passkey())
 
     # The merge is done, and its clean-up deleted main neither here nor on origin: no push asked origin to.
     assert answer.done, answer.said
@@ -454,7 +456,7 @@ def test_a_plan_clean_up_never_deletes_the_default_branch(tracker: Tracker, host
 def test_a_plan_clean_up_deletes_no_branch_spelled_as_another_ref(tracker: Tracker, host: Host, feature: Feature,
                                                                  monkeypatch: pytest.MonkeyPatch, spelled: str):
     epic = feature.epic()
-    assert act.step(tracker.project, "start", epic).done
+    assert step(tracker.project, "start", epic).done
     in_review(feature, monkeypatch, epic)
     host.branches |= {"main", "release"}
     host.origin |= {"main", "release"}
@@ -463,7 +465,7 @@ def test_a_plan_clean_up_deletes_no_branch_spelled_as_another_ref(tracker: Track
     assert tracker.bd.run(["bd", "update", epic, "--set-metadata", f"av_branch={spelled}"]) == 0
     feature.write(Feature_Branch=spelled)
 
-    answer = act.merge(tracker.project, epic, 7, owners_passkey())
+    answer = landing.merge(tracker.project, epic, 7, owners_passkey())
 
     # The merge is done; the DAG vouches for no branch, so none is deleted here and no push asks origin to:
     # main, release and the branch the plan's drive worked on are where they were.
@@ -482,12 +484,12 @@ def test_cancel_and_reopen_of_a_plan_carry_its_children(tracker: Tracker, host: 
     # A live ticket waits on the one made after it, as a plan's tickets wait on each other: bd closes the one
     # that waits only after the other.
     tracker.bd.block(waits, held)
-    assert act.step(tracker.project, "start", epic).done
+    assert step(tracker.project, "start", epic).done
     assert tracker.bd.run(["bd", "update", held, "--status", "in_progress"]) == 0  # the drive works it
     host.origin.add(BRANCH)
     host.pulls.append({"number": 7, "state": "OPEN", "isDraft": False, "url": URL, "title": "t", "headRefName": BRANCH})
 
-    answer = act.step(tracker.project, "cancel", epic)
+    answer = step(tracker.project, "cancel", epic)
 
     # As a task's Cancel: the agent stopped, the pull request closed, the worktree removed, the branch kept.
     assert answer.done, answer.said
@@ -499,7 +501,7 @@ def test_cancel_and_reopen_of_a_plan_carry_its_children(tracker: Tracker, host: 
     assert reasons(tracker, epic, held, waits) == [state.CANCEL_REASON] * 3 and reasons(tracker, landed) == ["landed 0a1b2c3 on csjoshc/p-x"]
     assert "Live tickets of the plan that were cancelled: 2." in answer.said and shown(tracker.project, epic) == "cancelled"
 
-    back = act.step(tracker.project, "reopen", epic)
+    back = step(tracker.project, "reopen", epic)
 
     # All three are open again, the landed ticket stays closed, and the epic shows Stopped on its branch.
     assert back.done, back.said
@@ -516,8 +518,8 @@ def test_the_cancel_read_of_a_plan_names_the_live_tickets_its_cancel_closes(trac
     tracker.bd.block(waits, held)  # in the order its Cancel closes them: a ticket before those that wait on it
 
     # The epic's read names the live tickets alone, as {id, title}; a task's read names none.
-    assert act.cancel_plan(tracker.project, epic)["children"] == [{"id": held, "title": "ticket held"}, {"id": waits, "title": "ticket waits"}]
-    assert "children" not in act.cancel_plan(tracker.project, task)
+    assert cancelling.cancel_plan(tracker.project, epic)["children"] == [{"id": held, "title": "ticket held"}, {"id": waits, "title": "ticket waits"}]
+    assert "children" not in cancelling.cancel_plan(tracker.project, task)
     assert host.ran == []  # the read runs nothing
 
 
@@ -528,7 +530,7 @@ def test_a_ticket_bd_will_not_close_is_named_and_the_rest_are_closed(tracker: Tr
     tracker.bd.block(stuck, outside)  # bd closes no task before what blocks it
     tracker.says = "cannot close blocked issue"
 
-    answer = act.step(tracker.project, "cancel", epic)
+    answer = step(tracker.project, "cancel", epic)
 
     # The refusal is a sentence and the other ticket is closed; bd then keeps the epic open over its live ticket.
     assert not answer.done and f"{stuck} was not cancelled: cannot close blocked issue." in answer.said
@@ -543,7 +545,7 @@ def test_a_cancel_of_a_plain_epic_closes_no_child(tracker: Tracker, host: Host, 
     epic = tracker.bd.create("an epic of no plan", kind="epic")
     child = tracker.bd.create("its task", parent=epic)
 
-    answer = act.step(tracker.project, "cancel", epic)
+    answer = step(tracker.project, "cancel", epic)
 
     # bd keeps a parent open over its live child, as before: the one close asked for was the epic's.
     assert not answer.done and statuses(tracker, epic, child) == ["open", "open"]

@@ -4,7 +4,9 @@ with its agents and worktrees in memory (act_support.Host)."""
 from pathlib import Path
 
 import pytest
-from avlib import act, runs
+from avlib import runs
+from avlib.act import lifecycle
+from avlib.act.landing import step
 from avlib.board import inputs, paths, state
 from lifecycle_support import refreshed
 from rounds_support import World
@@ -23,7 +25,7 @@ def _now_shows(world: World, bead: str) -> tuple[str, tuple[str, ...]]:
 def test_start_puts_an_agent_to_work_in_its_own_worktree(world: World, host):
     task = world.bd.create("Add the thing", description="Make the thing.", spec_id="tickets/thing.md")
     assert _now_shows(world, task) == ("ready", ("start", "cancel"))
-    assert act.step(world.root, "start", task).done
+    assert step(world.root, "start", task).done
     worktree = str(world.root / ".worktrees" / task)
     bead = world.bd.beads[task]
     agent = host.agent(task)
@@ -46,27 +48,27 @@ def test_start_puts_an_agent_to_work_in_its_own_worktree(world: World, host):
 
 def test_stop_then_resume_continues_the_same_session(world: World, host):
     task = world.bd.create("one task")
-    assert act.step(world.root, "start", task, harness="devin").done
+    assert step(world.root, "start", task, harness="devin").done
     session = host.agent(task)["session"]
-    assert act.step(world.root, "stop", task).done
+    assert step(world.root, "stop", task).done
     assert host.agents == {} and _now_shows(world, task) == ("stopped", ("resume", "reply", "diff", "terminal", "cancel"))
-    answer = act.step(world.root, "resume", task)
+    answer = step(world.root, "resume", task)
     assert answer.done and "continues its own conversation" in answer.said
     agent = host.agent(task)
     assert (agent["session"], agent["worktree"], agent["harness"]) == (session, str(world.root / ".worktrees" / task), "devin")
-    assert agent["texts"] == [act.RESUME_TEXT] and world.bd.beads[task]["metadata"]["av_session"] == session
+    assert agent["texts"] == [lifecycle.RESUME_TEXT] and world.bd.beads[task]["metadata"]["av_session"] == session
     assert _now_shows(world, task)[0] == "working"
 
 
 def test_resume_restores_a_worktree_removed_by_hand(world: World, host):
     task = world.bd.create("one task")
-    assert act.step(world.root, "start", task).done
+    assert step(world.root, "start", task).done
     session = host.agent(task)["session"]
-    assert act.step(world.root, "stop", task).done
+    assert step(world.root, "stop", task).done
     worktree = world.root / ".worktrees" / task
     worktree.rmdir()  # git tidy, or a hand, removed it; the branch stays
     del host.worktrees[str(worktree)]
-    answer = act.step(world.root, "resume", task)
+    answer = step(world.root, "resume", task)
     assert answer.done and f"Its worktree was brought back on task/{task}." in answer.said
     assert host.worktrees == {str(worktree): f"task/{task}"} and host.agent(task)["session"] == session
     assert host.agent(task)["worktree"] == str(worktree)
@@ -74,16 +76,16 @@ def test_resume_restores_a_worktree_removed_by_hand(world: World, host):
 
 def test_a_task_whose_agent_ended_shows_stopped_with_resume(world: World, host):
     task = world.bd.create("one task")
-    assert act.step(world.root, "start", task).done
+    assert step(world.root, "start", task).done
     assert _now_shows(world, task)[0] == "working"
     host.end_all()  # the server restarts: every agent it held ends
     assert _now_shows(world, task) == ("stopped", ("resume", "reply", "diff", "terminal", "cancel"))
 
 
 def test_a_running_agent_keeps_its_task_from_the_stale_claim_sweep(world: World, host, fixes, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(act.lifecycle, "_now", lambda: world.bd.now)
+    monkeypatch.setattr(lifecycle, "_now", lambda: world.bd.now)
     task = world.bd.create("one task")
-    assert act.step(world.root, "start", task).done
+    assert step(world.root, "start", task).done
     alive = host.agent(task)["alive"]
     started = world.bd.beads[task]["updated_at"]
     world.bd.pass_time(minutes=20)
@@ -102,12 +104,12 @@ def test_a_running_agent_keeps_its_task_from_the_stale_claim_sweep(world: World,
 
 def test_reopen_brings_a_cancelled_task_back_to_where_it_was(world: World, host):
     started, never = world.bd.create("started"), world.bd.create("never started")
-    assert act.step(world.root, "start", started).done
-    assert act.step(world.root, "cancel", started).done and act.step(world.root, "cancel", never).done
+    assert step(world.root, "start", started).done
+    assert step(world.root, "cancel", started).done and step(world.root, "cancel", never).done
     assert [_now_shows(world, bead) for bead in (started, never)] == [("cancelled", ("reopen",))] * 2
     assert host.worktrees == {}
-    answer = act.step(world.root, "reopen", started)
+    answer = step(world.root, "reopen", started)
     assert answer.done and f"brought back on task/{started}" in answer.said
     assert host.worktrees == {str(world.root / ".worktrees" / started): f"task/{started}"}
     assert _now_shows(world, started)[0] == "stopped"
-    assert act.step(world.root, "reopen", never).done and _now_shows(world, never) == ("ready", ("start", "cancel"))
+    assert step(world.root, "reopen", never).done and _now_shows(world, never) == ("ready", ("start", "cancel"))

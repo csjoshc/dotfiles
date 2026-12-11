@@ -1,6 +1,6 @@
 """The clean-up a merge or a Cancel still owes a task whose worktree it kept: the listeners of the task's end
 (`ended`), of its reopen (`reopened`) and of a look at the board (`looked`), put in their lists (hooks.py) by
-act/__init__.py.
+act/landing.py.
 
 A clean-up that keeps the worktree for a process still running in it — the user's own, or the agent a merge
 could not end — marks the bead `av_cleanup` (runs.CLEANUP) with how the task ended, "merge" or "cancel". Each

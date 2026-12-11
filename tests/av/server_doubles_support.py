@@ -59,7 +59,8 @@ class Gh:
     on its run's branch, and the git calls of its worktree's teardown reach the same runner."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, run: dict | None = None) -> None:
-        from avlib import act, passkey, pulls, runs
+        from avlib import passkey, pulls, runs
+        from avlib.act import landing, press
 
         self.calls: list[tuple[Path, list[str]]] = []
         self.reads: list[int] = []
@@ -88,10 +89,10 @@ class Gh:
         # contract: av/avlib/pulls.py, _view(project, number) -> str | None: what `gh pr view` printed.
         monkeypatch.setattr(pulls, "_view", self.view)
         # contract: av/avlib/act/press.py, call(project, argv, timeout) -> (exit status, what the call printed).
-        monkeypatch.setattr(act.press, "call", self.run)
+        monkeypatch.setattr(press, "call", self.run)
         # contract: lib/tools/managed_merge.py, merge(project, pr, base, head, repo) -> Result:
         # the one gh merge call, answered by the same runner as act's own calls.
-        monkeypatch.setattr(act.landing.managed_merge, "merge", self.managed_merge)
+        monkeypatch.setattr(landing.managed_merge, "merge", self.managed_merge)
         # The owner's passkey is the fixtures' test key, registered for the passkey window's origin: what
         # each check of a passkey decides is passkey_test.py's and act_landing_test.py's.
         self.count = 0

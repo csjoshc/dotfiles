@@ -17,7 +17,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, act, core, passkey, pulls, views
+from avlib import acp, core, passkey, pulls, views
+from avlib.act import hooks, press
+from avlib.act.landing import step
 from avlib.board import joined, live
 from avlib.board import state as board_state
 from avlib.routes import board_stream, shell
@@ -42,7 +44,7 @@ CLIPBOARD = (
 def _served(monkeypatch):
     """What `server.serve` wires and the listeners these tests run under leave out: the look listener
     that publishes a press's refresh, and the one listener of every agent's activity entries."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
+    monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
     acp.listen(board_stream.activity)
     yield
     acp.listen(None)
@@ -267,7 +269,7 @@ def _open(page, short: str) -> str:
 def _started(seed, bead: str, status: str, repo) -> None:
     project = repo.project
     shows = board_state._AGENT_STATES[status]
-    assert act.step(project, "start", bead).done
+    assert step(project, "start", bead).done
     seed.until(f"{bead} is {status}", lambda: acp.held(project).get(bead, {}).get("status") == status)
 
     def shown() -> bool:
@@ -420,7 +422,7 @@ def test_two_tasks_cross_the_board_together(board_at, seeded, posts, page, monke
         # Request review makes the reviewer a worktree and a fake of its own (`review-<bead>`). Its
         # turn holds until released, so the board's "reviewing" can be read while it runs.
         calls: list[list[str]] = []
-        monkeypatch.setattr(act.press, "call", _git(seed.host, calls))
+        monkeypatch.setattr(press, "call", _git(seed.host, calls))
         reviewer = FakeAgent(session=f"sess-review-{bead_a}", turns={"Review": lambda fake, process: fake.held()})
         seed.agents[f"review-{bead_a}"] = reviewer
         shown(page, drawer_a + "-action-review", "Request review to be offered")

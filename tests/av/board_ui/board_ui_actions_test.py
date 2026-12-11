@@ -9,7 +9,8 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from avlib import act, views
+from avlib import views
+from avlib.act import hooks, press
 from avlib.board import joined
 from avlib.routes import board_stream, shell
 from board_ui_support import (
@@ -62,7 +63,7 @@ from browser_support import wait_for
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a press's refresh would settle to LOOKED with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
+    monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
 
 
 @pytest.fixture()
@@ -409,7 +410,7 @@ def test_view_changes_opens_a_new_tab(board_at, seeded, monkeypatch):
             return 0, change
         return run(cwd, argv, timeout)
 
-    monkeypatch.setattr(act.press, "call", git)
+    monkeypatch.setattr(press, "call", git)
     page, view, drawer = _open(board_at, seed.task("working"))
     diff = f"{drawer}-action-diff"
     wait_for(lambda: _in_page(page, diff), "View changes")

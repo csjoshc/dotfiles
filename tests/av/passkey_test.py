@@ -206,7 +206,7 @@ def test_start_blocked_until_passkey_enrolled(monkeypatch, tmp_path):
         ran.append(args)
         return press.Answer(True, "started")
 
-    monkeypatch.setattr(board_posts.act, "step", step)
+    monkeypatch.setattr(board_posts, "step", step)
     with pytest.raises(press.Refused, match="av passkey register"):
         board_posts._step("row", {"verb": "start", "bead": "b1"})
     assert ran == []

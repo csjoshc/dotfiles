@@ -1,4 +1,4 @@
-"""act.merge against real git, and the task it leaves behind: once one task's pull request merged, the branch
+"""landing.merge against real git, and the task it leaves behind: once one task's pull request merged, the branch
 of another task cut from the same main no longer contains origin's main, and the merge's answer counts it.
 
 The repositories, the tracker and gh are `world`'s (conftest.py): only gh is replaced, and every git call is
@@ -11,10 +11,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import act, runs
+from avlib import runs
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from avlib.act import landing
 from fake_bd import answer_writes
 from git_support import git  # noqa: E402
 
@@ -38,7 +39,7 @@ def test_a_merge_counts_the_tasks_it_left_behind(world: SimpleNamespace, monkeyp
     answer_writes(monkeypatch, lambda project, argv: (world.bd.run(argv), ""))
     assert contains_main(world)
 
-    answer = act.merge(world.project, world.task, 7, world.ticket)
+    answer = landing.merge(world.project, world.task, 7, world.ticket)
 
     assert answer.done, answer.said
     # Main moved on origin, and the other task's branch was cut before it did.

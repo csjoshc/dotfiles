@@ -5,7 +5,7 @@ from this directory's conftest."""
 
 import board_seed
 import pytest
-from avlib import act
+from avlib.act import hooks
 from avlib.routes import board_stream
 from board_ui_support import (
     in_page as _in_page,
@@ -32,7 +32,7 @@ from browser_support import wait_for
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a press's refresh would settle to LOOKED with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
+    monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
 
 
 def _focused(page) -> str:

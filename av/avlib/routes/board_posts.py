@@ -19,8 +19,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from avlib import act, core, tasks
+from avlib import core, tasks
 from avlib.act import refresher
+from avlib.act.cancelling import cancel_plan
+from avlib.act.landing import create_plan, merge, merge_plan, register_passkey, step
+from avlib.act.lifecycle import start_plan
+from avlib.act.messages import create, reply, view_changes
+from avlib.act.press import enrolled, named, task
 from avlib.routes import board_repos
 
 
@@ -40,8 +45,8 @@ def _step(row: str, body: dict[str, Any]) -> dict[str, Any]:
     if project is None:
         raise core.Refused("only a board page runs a step")
     if body.get("verb") in ("start", "trust_start"):
-        act.enrolled()
-    answer = act.step(project, body.get("verb"), body.get("bead"), body.get("harness"), body.get("folder"), refresher.changed,
+        enrolled()
+    answer = step(project, body.get("verb"), body.get("bead"), body.get("harness"), body.get("folder"), refresher.changed,
                       body.get("request"))
     return {"done": answer.done, "said": answer.said}
 
@@ -64,9 +69,9 @@ def _merging(row: str, body: dict[str, Any]) -> Path:
 
 
 def _pull(row: str, body: dict[str, Any]) -> dict[str, Any]:
-    """What a board's panel shows before a merge, read by act for the posted bead (act.merge_plan): only
+    """What a board's panel shows before a merge, read by act for the posted bead (landing.merge_plan): only
     the bead is read from the post. Raises ValueError when the page is no board, and when act refuses."""
-    return act.merge_plan(_merging(row, body), body.get("bead"))
+    return merge_plan(_merging(row, body), body.get("bead"))
 
 
 def _merge(row: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -74,16 +79,16 @@ def _merge(row: str, body: dict[str, Any]) -> dict[str, Any]:
     it. Only the bead, the number and the passkey challenge are read from the post; act reads everything
     else again, and waits for the passkey window's answer. Raises ValueError when the page is no board,
     and when act refuses the bead or the number."""
-    answer = act.merge(_merging(row, body), body.get("bead"), body.get("number"), body.get("ticket"))
+    answer = merge(_merging(row, body), body.get("bead"), body.get("number"), body.get("ticket"))
     return {"done": answer.done, "said": answer.said}
 
 
 def _register(row: str, body: dict[str, Any]) -> dict[str, Any]:
     """Have act register the passkey the window made for the posted registration challenge
-    (act.register_passkey): what a board panel's Register a passkey waits on. Raises ValueError when the
+    (landing.register_passkey): what a board panel's Register a passkey waits on. Raises ValueError when the
     page is no board."""
     _merging(row, body)
-    answer = act.register_passkey(body.get("ticket"))
+    answer = register_passkey(body.get("ticket"))
     return {"done": answer.done, "said": answer.said}
 
 
@@ -95,7 +100,7 @@ def _reply(row: str, body: dict[str, Any]) -> dict[str, Any]:
     project = _board_project(row, body)
     if project is None:
         raise core.Refused("only a board page replies to a task's agent")
-    return act.reply(project, body.get("bead"), body.get("text"), refresher.changed)
+    return reply(project, body.get("bead"), body.get("text"), refresher.changed)
 
 
 def _changes(row: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -104,7 +109,7 @@ def _changes(row: str, body: dict[str, Any]) -> dict[str, Any]:
     project = _board_project(row, body)
     if project is None:
         raise core.Refused("only a board page shows a task's changes")
-    return act.view_changes(project, body.get("bead"))
+    return view_changes(project, body.get("bead"))
 
 
 def _creating(row: str, body: dict[str, Any]) -> Path:
@@ -120,13 +125,13 @@ def _create(row: str, body: dict[str, Any]) -> dict[str, Any]:
     carries page text to a call. Only the title, the details, the harness and the parent (the epic of the lane it
     was added in) are read; act checks each against its rules and hands them to bd as option values. Raises
     ValueError when the page is no board, and when act refuses."""
-    return act.create(_creating(row, body), body.get("title"), body.get("details"), body.get("harness"), body.get("parent"))
+    return create(_creating(row, body), body.get("title"), body.get("details"), body.get("harness"), body.get("parent"))
 
 
 def _create_plan(row: str, body: dict[str, Any]) -> dict[str, Any]:
     """What a board's panel shows before a New task: the harnesses and the caps, read by act. Nothing runs."""
     _creating(row, body)
-    return act.create_plan()
+    return create_plan()
 
 
 def _task(row: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -142,8 +147,8 @@ def _task(row: str, body: dict[str, Any]) -> dict[str, Any]:
     verb = body.get("verb")
     if verb in ("edit", "dep_add", "dep_remove"):
         # A bead the tracker does not hold is refused before bd is asked to write it.
-        bead = act.named(body.get("bead"))
-        act.task(project, bead)
+        bead = named(body.get("bead"))
+        task(project, bead)
     if verb == "edit":
         answer = tasks.edit(project, bead, **{name: body[name] for name in tasks.FIELDS if name in body})
     elif verb in ("dep_add", "dep_remove"):
@@ -168,7 +173,7 @@ def _task(row: str, body: dict[str, Any]) -> dict[str, Any]:
 POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
     "/act": _step,
     "/task": _task,
-    "/cancel-plan": lambda row, body: _plan(row, body, act.cancel_plan),
+    "/cancel-plan": lambda row, body: _plan(row, body, cancel_plan),
     "/create": _create,
     "/create-plan": _create_plan,
     "/diff": _changes,
@@ -176,5 +181,5 @@ POSTS: dict[str, Callable[[str, dict[str, Any]], dict[str, Any]]] = {
     "/pull": _pull,
     "/register": _register,
     "/reply": _reply,
-    "/start-plan": lambda row, body: _plan(row, body, act.start_plan),
+    "/start-plan": lambda row, body: _plan(row, body, start_plan),
 }

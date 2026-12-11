@@ -20,7 +20,9 @@ import shutil
 from pathlib import Path
 
 import pytest
-from avlib import acp, act, core, passkey, pickup, pulls, runs, threads, views
+from avlib import acp, core, passkey, pickup, pulls, runs, threads, views
+from avlib.act import autocontinue, hooks, press, takeback
+from avlib.act.landing import step
 from avlib.board import inputs, joined, live, paths
 from avlib.routes import board_stream
 from board_ui_support import in_page as _in_page
@@ -45,7 +47,7 @@ REVIEWED = "Run pr-fix"
 @pytest.fixture(autouse=True)
 def _served(monkeypatch):
     """The look listener `server.serve` adds and the one listener of every agent's activity entries."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
+    monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
     acp.listen(board_stream.activity)
     yield
     acp.listen(None)
@@ -82,7 +84,7 @@ def owner(seeded, monkeypatch):
             return 0, ""
         return host.run(cwd, argv, timeout)
 
-    monkeypatch.setattr(act.press, "call", git)
+    monkeypatch.setattr(press, "call", git)
     return seed
 
 
@@ -122,7 +124,7 @@ def _look(project: Path) -> None:
     """The server's look at the board: what it reads now, told to the look listeners."""
     got = inputs.collect(project)
     assert got is not None
-    act.settle(project, got[1], act.press.show)
+    hooks.settle(project, got[1], press.show)
 
 
 def _quiet(fake, process) -> str:
@@ -139,7 +141,7 @@ def _started(seed, repo: int, title: str, **made) -> str:
     bead = where.tracker.bd.create(title)
     if made:
         seed.agents[bead] = FakeAgent(session=f"sess-{bead}", **made)
-    assert act.step(where.project, "start", bead).done
+    assert step(where.project, "start", bead).done
     return bead
 
 
@@ -326,7 +328,7 @@ def test_a_terminal_hand_off_is_taken_back_when_the_tui_quits(board_at, owner, s
         _look(south.project)
     with subtests.test("the board takes the conversation back"):
         fake = seed.agents[bead]
-        seed.until("the session is continued", lambda: act.takeback.TERMINAL_ENDED_TEXT in fake.prompts()[-1])
+        seed.until("the session is continued", lambda: takeback.TERMINAL_ENDED_TEXT in fake.prompts()[-1])
         wait_for(
             lambda: _shown(page, f"south/{bead}").get("label") != "Handed to a terminal", "the board to take it back"
         )
@@ -338,7 +340,7 @@ def test_a_merge_tells_the_running_tasks_and_marks_the_stopped_one(board_at, own
     seed = owner
     south = seed.repos[1]
     epic, _ = _plan(seed, 1, monkeypatch)
-    assert act.step(south.project, "start", epic).done
+    assert step(south.project, "start", epic).done
     running = _started(seed, 1, "WAIT on the docs build")
     seed.until("the task works", lambda: _held(south.project, running) == "working")
     stopped, merged = seed.task("stopped", 1), seed.task("in_review", 1)
@@ -398,7 +400,7 @@ def test_av_tb_takes_the_stopped_task_and_refuses_a_second_take(board_at, owner,
 def test_a_task_left_alone_is_continued_three_times_then_needs_you(board_at, owner, monkeypatch):
     seed = owner
     south = seed.repos[1]
-    monkeypatch.setattr(act.autocontinue, "AUTO_CONTINUES", 3)
+    monkeypatch.setattr(autocontinue, "AUTO_CONTINUES", 3)
     page = _board(board_at)
     bead = south.tracker.bd.create("REPORT the release notes")
     fake = seed.agents[bead] = FakeAgent(session=f"sess-{bead}", turns={"REPORT": _quiet})
@@ -411,7 +413,7 @@ def test_a_task_left_alone_is_continued_three_times_then_needs_you(board_at, own
     wait_for(lambda: _shown(page, f"south/{bead}").get("state") == "needs_you", "the task to need you")
     # A fourth continue the cap failed to stop would have come by the time the board showed Needs you.
     assert len(fake.prompts()) == 4
-    assert all(act.autocontinue.AUTO_CONTINUE_TEXT in prompt for prompt in fake.prompts()[1:])
+    assert all(autocontinue.AUTO_CONTINUE_TEXT in prompt for prompt in fake.prompts()[1:])
 
 
 
@@ -419,7 +421,7 @@ def test_a_merged_plan_leaves_nothing_behind(board_at, owner, monkeypatch, subte
     seed = owner
     south = seed.repos[1]
     epic, worktree = _plan(seed, 1, monkeypatch)
-    assert act.step(south.project, "start", epic).done
+    assert step(south.project, "start", epic).done
     # The drive landed its one ticket and opened the plan's pull request.
     [ticket] = [b for b, held in south.tracker.bd.beads.items() if held["title"] == "ticket one"]
     assert south.tracker.bd.run(["bd", "close", ticket, "--reason", "landed on the feature branch"]) == 0

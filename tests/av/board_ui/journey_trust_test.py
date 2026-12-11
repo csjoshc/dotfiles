@@ -15,20 +15,16 @@ from collections import Counter
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, act, core, passkey, pulls, views
+from avlib import acp, core, passkey, pulls, views
+from avlib.act import hooks
+from avlib.act.landing import step
 from avlib.board import joined, live
 from avlib.routes import board_api, board_stream, shell
 from board_ui_support import attr_of as _attr
 from board_ui_support import in_page as _in_page
-from board_ui_support import (
-    js as _js,
-)
-from board_ui_support import (
-    read,
-)
-from board_ui_support import (
-    store_state as _store,
-)
+from board_ui_support import js as _js
+from board_ui_support import read
+from board_ui_support import store_state as _store
 from board_ui_support import text_of as _text
 from board_ui_support import times_shown as _times_shown
 from board_waits import armed, gone, shown, until
@@ -68,7 +64,7 @@ NOTIFICATIONS = """(() => {
 def _served(monkeypatch):
     """What `server.serve` wires and the listeners these tests run under leave out: the look listener
     that publishes a press's refresh, and the one listener of every agent's activity entries."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
+    monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
     acp.listen(board_stream.activity)
     yield
     acp.listen(None)
@@ -362,7 +358,7 @@ def test_bead_text_never_runs_anywhere(board_at, seeded, posts, page, tmp_path, 
     wait_for(lambda: _js(page, "document.querySelector('.card') !== null"), "the board to load")
 
     # Started once the page is up, so its request is news the alerts raise.
-    assert act.step(north.project, "start", bead).done
+    assert step(north.project, "start", bead).done
     seed.until(f"{bead} asks", lambda: bool(fake.asked))
     view = wait_for(lambda: (v := _view(bead))["request"] and v, "the board to show the request")
     short = view["short"]
@@ -616,7 +612,7 @@ def test_the_card_is_the_only_way_to_allow(board_at, seeded, posts, page, tmp_pa
     bead = north.tracker.bd.create("ABANDON the old exports")
     fake = seed.agents[bead] = FakeAgent(session=f"sess-{bead}")
     _board(board_at)
-    assert act.step(north.project, "start", bead).done
+    assert step(north.project, "start", bead).done
     seed.until(f"{bead} asks", lambda: bool(fake.asked))
     view = wait_for(lambda: (v := _view(bead))["request"] and v, "the board to show the request")
     short = view["short"]

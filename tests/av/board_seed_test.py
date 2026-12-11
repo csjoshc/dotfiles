@@ -11,7 +11,8 @@ from typing import Any, cast
 
 import board_seed
 import pytest
-from avlib import acp, act, tracker
+from avlib import acp, tracker
+from avlib.act.landing import step
 from avlib.board import inputs, joined, repos
 from avlib.board import state as board_state
 from avlib.routes import board_stream
@@ -104,7 +105,7 @@ def test_a_step_reaches_the_tracker_of_its_repo(tmp_path: Path, monkeypatch):
 
     before = north.tracker.bd.export()
     bead = south.tracker.bd.create("Scratch the routing check")
-    assert act.step(south.project, "cancel", bead).done
+    assert step(south.project, "cancel", bead).done
     assert south.tracker.bd.beads[bead]["status"] == "closed"
     assert north.tracker.bd.export() == before
 
@@ -119,7 +120,7 @@ def test_an_empty_repo_on_request(tmp_path: Path, monkeypatch):
 
 
 def _starting_threads() -> set[threading.Thread]:
-    """Every live thread running `_starting`'s `act.step` call."""
+    """Every live thread running `_starting`'s `landing.step` call."""
     return {t for t in threading.enumerate() if t.name.endswith("(step)") and t.is_alive()}
 
 

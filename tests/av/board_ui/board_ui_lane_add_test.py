@@ -6,7 +6,8 @@ sharing one epic) and the page come from this directory's conftest."""
 import json
 
 import pytest
-from avlib import act, views
+from avlib import views
+from avlib.act import hooks
 from avlib.board import joined
 from avlib.routes import board_stream
 from board_ui_support import in_page as _in_page
@@ -18,7 +19,7 @@ from fake_bd import FakeBd, answer_writes
 @pytest.fixture(autouse=True)
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks: these listeners never call `serve`."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
+    monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
 
 
 def _snapshot() -> dict:

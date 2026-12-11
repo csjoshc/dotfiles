@@ -4,7 +4,7 @@ reaches journey_narrow_test's shared read-only board. The helpers are that file'
 imports as the other journey files import each other's."""
 
 import pytest
-from avlib import act
+from avlib.act import hooks
 from avlib.routes import board_stream
 from board_ui_support import tasks as _tasks
 from browser_support import wait_for
@@ -15,7 +15,7 @@ from journey_narrow_test import _box, _loaded, _measured, _open, _page_scrolls_s
 def _looked(monkeypatch):
     """The look listener journey_narrow_test's `_looked` wires: the listeners this file runs under
     never call `serve`, so a press's refresh would settle to LOOKED with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
+    monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
 
 
 def test_long_text_widens_nothing(board_at, seeded, subtests):

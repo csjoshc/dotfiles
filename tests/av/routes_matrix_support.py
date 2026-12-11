@@ -23,7 +23,7 @@ from typing import Any
 
 import pytest
 from act_support import HEAD, NOW, Host, Tracker, opened, owners_passkey
-from avlib import act, core, deliver, edit, passkey, proxy, pulls, render
+from avlib import core, deliver, edit, passkey, proxy, pulls, render
 from avlib.board import inputs, paths
 from avlib.riddle import acts, setup
 from avlib.routes import board_web, common, riddle_web
@@ -36,6 +36,8 @@ from server_support import as_the_shell, open_app
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
 import make_fixtures
+from avlib.act import press
+from avlib.act.landing import step
 
 AV = Path(__file__).resolve().parents[2] / "av"
 WAIT = 3.0  # seconds an answer is given: every route of the matrix answers in milliseconds
@@ -237,7 +239,7 @@ class World:
         hub.parent.mkdir(parents=True)
         hub.write_text("<html><body><p>The one board.</p></body></html>")
         self.hub = open_page(hub)
-        assert act.step(self.project, "start", self.running).done
+        assert step(self.project, "start", self.running).done
         self.filed = deliver.submit_request(deliver.canonical(str(self.plan)), "chat", "A request to answer.")["request"]["id"]
 
     # What a route's valid request needs first, made when it is asked for.
@@ -250,7 +252,7 @@ class World:
     def stopped(self) -> str:
         """A task that was started and stopped: the state `av tb take` takes one in."""
         bead = self.tracker.bd.create("A task that was stopped")
-        assert act.step(self.project, "start", bead).done and act.step(self.project, "stop", bead).done
+        assert step(self.project, "start", bead).done and step(self.project, "stop", bead).done
         return bead
 
     def rev(self) -> str:
@@ -285,7 +287,7 @@ class World:
             self.host.ran.append(argv)
             return (0, "abc1234\n") if "merge-base" in argv else (0, DIFF)
 
-        self.monkeypatch.setattr(act.press, "call", git)
+        self.monkeypatch.setattr(press, "call", git)
         return self.running
 
     def pull(self) -> str:

@@ -1,4 +1,4 @@
-"""act.merge's clean-up against real git: what a done merge leaves of a task's worktree and branches.
+"""landing.merge's clean-up against real git: what a done merge leaves of a task's worktree and branches.
 
 The repositories are made as fast_forward_test.py makes them, under the test's own temp directory: a bare
 one as `origin`, a clone that stands in for GitHub's side of the merge, and the board's project, whose
@@ -16,10 +16,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import act
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from avlib.act import landing
 from git_support import commit, git  # noqa: E402
 
 # Each test makes three repositories and a merge through real git: over a second.
@@ -46,7 +46,7 @@ def test_the_clean_up_leaves_nothing_of_the_task_behind(world: SimpleNamespace):
     project, worktree, branch = world.project, world.worktree, world.branch
     before = {"primary": checkout(project), "beside": checkout(world.beside)}
 
-    answer = act.merge(project, world.task, 7, world.ticket)
+    answer = landing.merge(project, world.task, 7, world.ticket)
 
     assert answer.done, answer.said
     assert f"The worktree at {worktree} was removed and its branch {branch} deleted." in answer.said
@@ -74,7 +74,7 @@ def test_a_branch_pushed_again_after_the_merge_stays_on_origin(world: SimpleName
 
     world.after_merge = pushed_again
 
-    answer = act.merge(world.project, world.task, 7, world.ticket)
+    answer = landing.merge(world.project, world.task, 7, world.ticket)
 
     assert answer.done
     assert f"The branch {world.branch} was not deleted on origin: it holds commits pushed after the merge." in answer.said

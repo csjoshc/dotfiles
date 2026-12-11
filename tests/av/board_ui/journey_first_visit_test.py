@@ -11,7 +11,8 @@ import http.client
 import json
 
 import pytest
-from avlib import acp, act, core, passkey
+from avlib import acp, core, passkey
+from avlib.act import hooks
 from avlib.routes import board_stream
 from board_ui_support import attr_of as _attr
 from board_ui_support import (
@@ -38,7 +39,7 @@ from fake_acp import FakeAgent
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a press's refresh would settle to LOOKED with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
+    monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
 
 
 @pytest.fixture(autouse=True)

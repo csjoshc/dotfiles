@@ -9,8 +9,10 @@ from pathlib import Path
 
 import pytest
 from act_support import Host, Tracker, meta
-from avlib import act, core, pickup, registry, runs  # link-ok: the test drives the module it covers
+from avlib import core, pickup, registry, runs  # link-ok: the test drives the module it covers
 from avlib import tracker as tracker_module
+from avlib.act import press
+from avlib.act.landing import step
 from avlib.board import inputs, live, paths, state
 from fake_bd import answer_reads, answer_writes
 
@@ -52,12 +54,12 @@ def host(tracker: Tracker, monkeypatch: pytest.MonkeyPatch) -> Host:
 
 
 def started(tracker: Tracker, bead: str) -> None:
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
 
 
 def stopped(tracker: Tracker, bead: str) -> None:
     started(tracker, bead)
-    assert act.step(tracker.project, "stop", bead).done
+    assert step(tracker.project, "stop", bead).done
 
 
 def test_tasks_lists_the_live_tasks_with_their_agent(tracker, host):
@@ -270,11 +272,11 @@ def test_start_take_race_one_owner(tracker, host, monkeypatch):
         return real(proj, argv)
 
     monkeypatch.setattr(tracker_module, "run", racing)
-    starts: list[act.Answer] = []
+    starts: list[press.Answer] = []
     takes: list[dict] = []
 
     def start() -> None:
-        starts.append(act.step(project, "start", bead))
+        starts.append(step(project, "start", bead))
 
     def take() -> None:
         takes.append(pickup.take(project, bead, "devin", "s-99", 4242))

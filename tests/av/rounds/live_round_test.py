@@ -11,8 +11,9 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from avlib import acp, act, pulls, registry, server
-from avlib.act import refresher
+from avlib import acp, pulls, registry, server
+from avlib.act import refresher, takeback
+from avlib.act.landing import step
 from avlib.board import inputs, live, paths, state
 from fake_bd import answer_reads
 from rounds_support import World
@@ -305,8 +306,8 @@ def test_attended_reads_the_kept_collect_and_says_when_the_tracker_gives_no_answ
 def test_a_watched_board_is_looked_at_after_a_restart(world: World, host, fixes, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(server, "_RETIRED", threading.Event())
     task = world.bd.create("one task")
-    assert act.step(world.root, "start", task).done
-    assert act.step(world.root, "terminal", task).done
+    assert step(world.root, "start", task).done
+    assert step(world.root, "terminal", task).done
     registry.save_page("b", str(paths.page_path(world.root)))
     worktree = str(world.root / ".worktrees" / task)
 
@@ -328,11 +329,11 @@ def test_a_watched_board_is_looked_at_after_a_restart(world: World, host, fixes,
 
     # The look reads the worktree, finds no TUI, and takes the conversation back.
     _until("the take-back continues the task's session", lambda: len(host.agents) == 1)
-    assert host.agent(task)["texts"] == [act.takeback.TERMINAL_ENDED_TEXT]
+    assert host.agent(task)["texts"] == [takeback.TERMINAL_ENDED_TEXT]
     # The take-back forgets the hand-off after it continues the session, on its own thread.
     _until("the take-back forgets the bead's hand-off", lambda: marker() is None)
     # What it read is kept as any look's is: the minute round still comes to the board.
     assert refresher.attended() == [world.root]
-    _until("the threads of the take-back end", lambda: not act.takeback._TAKING)
+    _until("the threads of the take-back end", lambda: not takeback._TAKING)
     _done_refreshing()
 

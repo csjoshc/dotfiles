@@ -14,7 +14,8 @@ from datetime import timedelta
 from typing import Any
 
 import board_seed
-from avlib import acp, act, core, passkey, views
+from avlib import acp, core, passkey, views
+from avlib.act.landing import step
 from avlib.board import joined, live
 from avlib.routes import board_stream
 from board_waits import gone, shown, until
@@ -488,7 +489,7 @@ def asking(seed: Any, title: str = "ABANDON the archive prune", **made: Any) -> 
     bead = repo.tracker.bd.create(title)
     if made:
         seed.agents[bead] = FakeAgent(session=f"sess-{bead}", first_request=7001, **made)
-    assert act.step(repo.project, "start", bead).done
+    assert step(repo.project, "start", bead).done
     seed.until(f"{bead} asks", lambda: acp.held(repo.project).get(bead, {}).get("status") == "waiting")
     # The agent's change of status refreshes the board on its own thread: a second refresh here
     # would write the same file beside it.

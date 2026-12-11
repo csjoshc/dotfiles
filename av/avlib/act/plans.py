@@ -12,7 +12,7 @@ path its epic names, or nothing is started (`_dag`). `branch` is the same rule a
 branch the end of a plan may delete, here and on origin.
 
 A Cancel closes a plan's live tickets with its epic (`cancelling`), and a Reopen opens them again (`reopened`,
-a listener hooks.py tells, put in its list by act/__init__.py, as `ended` is). The tickets are closed before the
+a listener hooks.py tells, put in its list by act/landing.py, as `ended` is). The tickets are closed before the
 epic and never after it, so `ended` has nothing to do: bd closes no parent over a live child.
 
 Only the DAG's two header lines are read, in todo.py's format and not with its code: av imports no skill. Of

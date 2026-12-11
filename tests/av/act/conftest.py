@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 from act_support import _ACP, Agents, Host, Repo, Tracker
-from avlib import acp, act, pulls
+from avlib import acp, pulls
+from avlib.act import landing, press
 from avlib.board import inputs, live
 from fake_bd import answer_reads, answer_writes
 
@@ -34,9 +35,9 @@ def repo(tracker: Tracker, monkeypatch: pytest.MonkeyPatch) -> Repo:
     # contract: av/avlib/pulls.py, _gh(project) -> str | None: what `gh pr list` printed.
     monkeypatch.setattr(pulls, "_gh", made.gh_list)
     # contract: av/avlib/act/press.py, call(project, argv, timeout) -> (exit status, what the call printed).
-    monkeypatch.setattr(act.press, "call", made.run)
+    monkeypatch.setattr(press, "call", made.run)
     # contract: lib/tools/managed_merge.py, merge(project, pr, base, head, repo) -> Result.
-    monkeypatch.setattr(act.landing.managed_merge, "merge", made.managed_merge)
+    monkeypatch.setattr(landing.managed_merge, "merge", made.managed_merge)
     return made
 
 

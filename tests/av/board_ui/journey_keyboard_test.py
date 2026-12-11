@@ -10,7 +10,8 @@ the tests read.
 import json
 
 import pytest
-from avlib import acp, act
+from avlib import acp
+from avlib.act import hooks
 from avlib.routes import board_stream
 from board_ui_support import attr_of as _attr
 from board_ui_support import in_page as _in_page
@@ -34,7 +35,7 @@ from browser_support import wait_for
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a press's refresh would settle to LOOKED with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
+    monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
 
 
 @pytest.fixture(autouse=True)
