@@ -1,7 +1,0 @@
-{
- "name": "dotfiles",
- "private": true,
- "devDependencies": {
-  "nx": "24.1.0"
- }
-}

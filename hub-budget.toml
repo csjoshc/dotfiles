@@ -9,5 +9,4 @@
 
 hub = [
 { path = ".pre-commit-config.yaml", kind = "classified", plan = "split the hook definitions so a unit reads only its own hook's config when a second config family appears; until then classified", reason = "repo-wide gate config read by every lint-shaped unit; hold the reader count at landing and narrow any new read" },  # link-ok: entry names the hub file it caps
-{ path = "package.json", kind = "classified", plan = "split the nx pin so a unit reads only its project config when a second tool pin family appears; until then classified", reason = "root nx/toolchain pin read by every harness-shaped unit; hold the reader count at landing and narrow any new read" },  # link-ok: entry names the hub file it caps
 ]
