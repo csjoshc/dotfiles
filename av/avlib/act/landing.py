@@ -46,8 +46,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, passkey, pulls, runs
-from avlib.acp import harnesses
+from avlib import passkey, pulls, runs
+from avlib.acp import harnesses, supervisor
 from avlib.act import (
     autocontinue,
     behind,
@@ -430,14 +430,14 @@ def _ended(project: Path, issue: dict, run: runs.Run) -> tuple[str, bool]:
     starting is stopped once it has started, as at a Cancel. A session handed to a terminal is not this
     server's to end: what still runs in the worktree keeps it (`teardown`)."""
     bead, worktree, kept = issue["id"], run.worktree, "so the worktree and its branch were kept"
-    if run.session and acp.holds(run.session):
-        pid = acp.release(run.session)
-        if isinstance(pid, acp.Refusal):
+    if run.session and supervisor.holds(run.session):
+        pid = supervisor.release(run.session)
+        if isinstance(pid, supervisor.Refusal):
             return f"Its agent still runs in {worktree}: it was not stopped ({pid.said}), {kept}.", False
         if _outlives(pid):
             return f"Its agent still runs in {worktree}: its process ({pid}) did not end when it was stopped, {kept}.", False
         return "Its agent was stopped.", True
-    if (acp.statuses(project).get(bead) or {}).get("status") == "starting":
+    if (supervisor.statuses(project).get(bead) or {}).get("status") == "starting":
         with lifecycle.LOCK:
             lifecycle.CANCELLED.add((str(project), bead))
         return f"Its agent still runs in {worktree}: it was starting, and is stopped once it has started, {kept}.", False
@@ -447,7 +447,7 @@ def _ended(project: Path, issue: dict, run: runs.Run) -> tuple[str, bool]:
 
 
 def _outlives(pid: int) -> bool:
-    """Whether a process of the group a stopped agent led (acp._Group) is still there. What tests replace."""
+    """Whether a process of the group a stopped agent led (supervisor._Group) is still there. What tests replace."""
     if pid <= 0:  # 0 would name this server's own group
         return False
     try:

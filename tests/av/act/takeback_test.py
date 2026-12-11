@@ -11,8 +11,9 @@ from types import SimpleNamespace
 
 import pytest
 from act_support import Agents, Host, Tracker, meta, shown
-from avlib import acp, procs, runs
+from avlib import procs, runs
 from avlib import tracker as avlib_tracker
+from avlib.acp import supervisor
 from avlib.act import hooks, press, takeback
 from avlib.act.landing import step
 from avlib.board import inputs, state
@@ -100,7 +101,7 @@ def handed_idle(tracker: Tracker, agents: Agents, fake: FakeAgent | None = None)
     assert step(tracker.project, "start", bead).done
     agents.until("the brief's turn ends", lambda: agents.status(bead) == {"status": "idle"})
     assert step(tracker.project, "terminal", bead).done
-    assert meta(tracker, bead)["av_terminal"] == "copied" and not acp.holds(meta(tracker, bead)["av_session"])
+    assert meta(tracker, bead)["av_terminal"] == "copied" and not supervisor.holds(meta(tracker, bead)["av_session"])
     return bead, str(tracker.project / ".worktrees" / bead), agents.fakes[bead]
 
 
@@ -166,10 +167,10 @@ def refused(host: Host, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     def transient(spec, held, text=""):
         asked.append(text)
         host.failed[spec.bead] = "session/resume had no answer in 120 s"
-        return acp.Refusal(host.failed[spec.bead])
+        return supervisor.Refusal(host.failed[spec.bead])
 
-    # contract: av/avlib/acp/__init__.py, resume(spec, session, text) -> (session, how) | Refusal.
-    monkeypatch.setattr(acp, "resume", transient)
+    # contract: av/avlib/acp/supervisor.py, resume(spec, session, text) -> (session, how) | Refusal.
+    monkeypatch.setattr(supervisor, "resume", transient)
     return asked
 
 
@@ -182,8 +183,8 @@ def resumes(host: Host, monkeypatch: pytest.MonkeyPatch) -> list[str]:
         asked.append(text)
         return host.resume(spec, held, text)
 
-    # contract: av/avlib/acp/__init__.py, resume(spec, session, text) -> (session, how) | Refusal.
-    monkeypatch.setattr(acp, "resume", counted)
+    # contract: av/avlib/acp/supervisor.py, resume(spec, session, text) -> (session, how) | Refusal.
+    monkeypatch.setattr(supervisor, "resume", counted)
     return asked
 
 
@@ -229,11 +230,11 @@ def test_the_board_takes_the_conversation_back_when_the_terminal_ends(tracker: T
     assert "av_terminal" not in meta(tracker, bead) and meta(tracker, bead)["av_session"] == session
     # The task works on, and Stop ends it as it ends any running task.
     agents.until("the task is at work", lambda: label(tracker, bead).startswith("Working"))
-    assert step(tracker.project, "stop", bead).done and not acp.holds(session)
+    assert step(tracker.project, "stop", bead).done and not supervisor.holds(session)
     assert label(tracker, bead) == "Stopped"
     # The hand-off was taken back once: a look after the Stop starts nothing.
     look(tracker)
-    assert len(fake.spawned) == 2 and not acp.holds(session)
+    assert len(fake.spawned) == 2 and not supervisor.holds(session)
 
 
 def test_short_terminal_session_taken_back(tracker: Tracker, host: Host, resumes: list[str],
@@ -356,7 +357,7 @@ def test_nothing_is_taken_back_while_a_process_stays_in_the_worktree(tracker: Tr
     # A Resume is refused for that same process, and the hand-off stays as it was for both.
     answer = step(tracker.project, "resume", bead)
     assert not answer.done and "zsh (pid 4243) still runs in" in answer.said
-    assert meta(tracker, bead)["av_terminal"] == "attached" and len(fake.spawned) == 1 and not acp.holds(session)
+    assert meta(tracker, bead)["av_terminal"] == "attached" and len(fake.spawned) == 1 and not supervisor.holds(session)
     # The shell leaves: the next look takes the conversation back.
     host.users[worktree] = []
     look(tracker)
@@ -375,8 +376,8 @@ def test_a_look_never_waits_for_an_agent(tracker: Tracker, host: Host, monkeypat
         assert answer.wait(10)
         return host.resume(spec, held, text)
 
-    # contract: av/avlib/acp/__init__.py, resume(spec, session, text) -> (session, how) | Refusal.
-    monkeypatch.setattr(acp, "resume", slow)
+    # contract: av/avlib/acp/supervisor.py, resume(spec, session, text) -> (session, how) | Refusal.
+    monkeypatch.setattr(supervisor, "resume", slow)
 
     with finished():
         looking = threading.Thread(target=look, args=(tracker,), daemon=True)

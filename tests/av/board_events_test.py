@@ -16,7 +16,8 @@ from pathlib import Path
 import pytest
 
 # link-ok: the module under test — this file is its unit
-from avlib import acp, core, deliver, registry, view_changes, views
+from avlib import core, deliver, registry, view_changes, views
+from avlib.acp import supervisor
 from avlib.act import hooks, press
 from avlib.act.landing import step
 from avlib.board import inputs, live, paths
@@ -33,7 +34,7 @@ def _end_agents(monkeypatch):
     _ = monkeypatch  # tear down before monkeypatch unwinds so background threads join under fakes
     yield
     close_all(0.5)
-    acp.listen(None)
+    supervisor.listen(None)
     board_stream._LAST.clear()
     deliver.SUBSCRIBERS.clear()
 
@@ -207,7 +208,7 @@ def test_agent_activity_reaches_the_board(tmp_path: Path, monkeypatch: pytest.Mo
     seed = build(tmp_path, monkeypatch)
     signed = _board_page()
     q = deliver.subscribe(signed)
-    acp.listen(board_stream.activity)
+    supervisor.listen(board_stream.activity)
 
     bead = seed.task("working")
     agent = seed.agents[bead]
@@ -250,7 +251,7 @@ def test_a_reviewers_activity_reaches_its_tasks_card(tmp_path: Path, monkeypatch
 
     monkeypatch.setattr(press, "call", git)
     q = deliver.subscribe(signed)
-    acp.listen(board_stream.activity)
+    supervisor.listen(board_stream.activity)
     told: list[tuple] = []
 
     def fixing() -> bool:

@@ -21,8 +21,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, procs, pulls, registry, runs
-from avlib.acp import client, harnesses
+from avlib import procs, pulls, registry, runs
+from avlib.acp import client, harnesses, supervisor
 from avlib.act import hooks, plans, press, sent, teardown
 from avlib.act.press import (
     MISMATCH,
@@ -174,7 +174,7 @@ def _last_message(project: Path, bead: str) -> str:
         text = entry.get("text")
         if entry.get("kind") == "agent" and isinstance(text, str) and text:
             return text
-    return acp.last_message(project, bead)
+    return supervisor.last_message(project, bead)
 
 
 # The tasks cancelled while their agent was still starting, whose agent ends once it has a session.
@@ -211,7 +211,7 @@ def _callbacks(project: Path, changed: Callable[[Path], None]) -> client.Callbac
     def on_change(key: str) -> None:
         changed(project)
         with LOCK:
-            status = acp.statuses(project).get(key)
+            status = supervisor.statuses(project).get(key)
             # Read under the lock: a failure told late, after a press took its send, frees nothing.
             if (status or {}).get("status") != "failed":
                 _RETRIED.discard((str(project), key))
@@ -224,33 +224,33 @@ def _callbacks(project: Path, changed: Callable[[Path], None]) -> client.Callbac
     return client.Callbacks(on_change, lambda bead: alive(project, bead))
 
 
-def reattach(spec: client.AgentSpec, session: str, changed: Callable[[Path], None]) -> str | acp.Refusal:
+def reattach(spec: client.AgentSpec, session: str, changed: Callable[[Path], None]) -> str | supervisor.Refusal:
     """Continue a task's agent that a server handing over held, with no prompt and the callbacks a board start
     gives: "resume" or "load", or why not. A worktree that is gone is not brought back here: the task shows
     Stopped, and Resume brings it back as it continues the task. A turn that failed stays failed over the
     handover: the record the leaving server wrote names no status, so the failure the kept file holds is
     put back on the agent, and the task shows Failed and offers Try again, as it did before."""
     if not Path(spec.worktree).is_dir():
-        return acp.Refusal(f"its worktree {spec.worktree} is gone")
-    got = acp.reattach(replace(spec, callbacks=_callbacks(spec.project, changed)), session)
-    if isinstance(got, acp.Refusal):
+        return supervisor.Refusal(f"its worktree {spec.worktree} is gone")
+    got = supervisor.reattach(replace(spec, callbacks=_callbacks(spec.project, changed)), session)
+    if isinstance(got, supervisor.Refusal):
         # Why the handover could not continue: a drawer and an Attention finding read it after a restart.
         if refused := runs.fail_reattach(spec.project, spec.bead, got.said):
             print(f"av: {spec.bead}: its reattach failure was not kept ({refused.said})", flush=True)
     else:
         runs.clear_ops(spec.project, spec.bead, [runs.REATTACH_FAILED])
         if cause := sent.cause(spec.project, spec.bead):
-            agent = acp.holding(session)
+            agent = supervisor.holding(session)
             if agent is not None:
                 agent._fail(cause)
     return got
 
 
-class _Unrecorded(acp.Refusal):
+class _Unrecorded(supervisor.Refusal):
     """A new session bd would not record: its agent was stopped, and the task shows Stopped."""
 
 
-def _bound(project: Path, run: runs.Run, bead: str, session: str | None) -> acp.Refusal | None:
+def _bound(project: Path, run: runs.Run, bead: str, session: str | None) -> supervisor.Refusal | None:
     """A start or a resume of a task's agent is over: `session` is the one it has, or None when it was refused.
     A session is recorded, and the task's subject bound to it, so av requests on the task reach the agent. A task
     cancelled while its agent was starting has its agent stopped instead; a start that was refused leaves no
@@ -266,11 +266,11 @@ def _bound(project: Path, run: runs.Run, bead: str, session: str | None) -> acp.
     if session is None:
         return None
     if cancelled:
-        acp.stop(session)
+        supervisor.stop(session)
         return None
     refused = runs.record(project, bead, replace(run, session=session))
     if refused and session != run.session:
-        acp.stop(session)
+        supervisor.stop(session)
         print(f"av: {bead}: its agent was stopped, since its session {session} could not be recorded: {refused.said}", flush=True)
         return _Unrecorded(refused.said)
     registry.note_session(registry.SessionIdentity(session, harnesses.HARNESSES[run.harness].binary, cwd=run.worktree))
@@ -278,8 +278,8 @@ def _bound(project: Path, run: runs.Run, bead: str, session: str | None) -> acp.
     return None
 
 
-def background(begin: Callable[[], Any], then: Callable[[str | None], acp.Refusal | None], wait: float = START_WAIT) -> Any:
-    """Run `begin` (acp.start or acp.resume) on a thread of its own, then `then` with the session it answers, or
+def background(begin: Callable[[], Any], then: Callable[[str | None], supervisor.Refusal | None], wait: float = START_WAIT) -> Any:
+    """Run `begin` (supervisor.start or supervisor.resume) on a thread of its own, then `then` with the session it answers, or
     with None when it was refused, and answer within `wait`: `then`'s refusal, else `begin`'s answer; None
     while it still starts. A press passes press.ANSWER_WAIT, under the page's own wait, so a slow start
     answers that it runs on instead of being cut by the page; the thread keeps waiting for its session."""
@@ -288,7 +288,7 @@ def background(begin: Callable[[], Any], then: Callable[[str | None], acp.Refusa
 
     def run() -> None:
         got = begin()
-        refused = then(None if isinstance(got, acp.Refusal) else got if isinstance(got, str) else got[0])
+        refused = then(None if isinstance(got, supervisor.Refusal) else got if isinstance(got, str) else got[0])
         box.append(refused or got)
         done.set()
 
@@ -319,14 +319,14 @@ def _launch(launch: _Launch) -> Answer:
     sent.keep(launch.project, bead, launch.brief)
     calls = _callbacks(launch.project, launch.changed)
 
-    def bound(session: str | None) -> acp.Refusal | None:
+    def bound(session: str | None) -> supervisor.Refusal | None:
         refused = _bound(launch.project, run, bead, session)
         if session and refused is None and launch.on_bound:
             launch.on_bound()
         return refused
 
     got = background(
-        lambda: acp.start(client.AgentSpec(launch.project, bead, Path(run.worktree), run.harness, calls), launch.brief, launch.trust),
+        lambda: supervisor.start(client.AgentSpec(launch.project, bead, Path(run.worktree), run.harness, calls), launch.brief, launch.trust),
         bound,
         wait=press.ANSWER_WAIT,
     )
@@ -335,7 +335,7 @@ def _launch(launch: _Launch) -> Answer:
     if isinstance(got, _Unrecorded):
         return Answer(False, f"{run.harness} started on {bead} and was stopped again: bd would not record its session ({got.said}), and no press "
                              f"reaches an agent the tracker does not name. The worktree at {run.worktree} and its run stay; Resume starts it again.")
-    if isinstance(got, acp.Refusal):
+    if isinstance(got, supervisor.Refusal):
         # What to do next, once: the worktree and its run stay, and the drawer shows where it is.
         cause = got.said.rstrip(".")
         then = "" if "Try again" in cause else " Press Try again to start it again."
@@ -405,18 +405,18 @@ def continue_session(project: Path, issue: dict, run: runs.Run, text: str, chang
         sent.keep(project, bead, text)
         calls = _callbacks(project, changed)
         got = background(
-            lambda: acp.resume(client.AgentSpec(project, bead, Path(run.worktree), run.harness, calls), run.session, text),
+            lambda: supervisor.resume(client.AgentSpec(project, bead, Path(run.worktree), run.harness, calls), run.session, text),
             lambda session: _continued(project, issue, run, update, session),
             wait=press.ANSWER_WAIT,
         )
         if got is None:
             return Answer(True, f"{restored}{run.harness} is taking up its conversation on {bead}.{unread}")
-        if not isinstance(got, acp.Refusal):
+        if not isinstance(got, supervisor.Refusal):
             return Answer(True, f"{restored}{run.harness} continues its own conversation on {bead} ({got[1]}).{unread}")
         if not got.gone:
             # A refusal that is not gone keeps the conversation and starts nothing new. The press the
             # board shows next is named: Try again when the refusal left the task failed, else Resume.
-            again = "Try again" if (acp.statuses(project).get(bead) or {}).get("status") == "failed" else "Resume"
+            again = "Try again" if (supervisor.statuses(project).get(bead) or {}).get("status") == "failed" else "Resume"
             return Answer(False, f"{restored}Nothing resumed: {got.said}. Its conversation is kept; {again} resumes it.{unread}")
         said = got.said
     # A run exists only from a start the user pressed, trust included, so the fresh agent is trusted too.
@@ -427,7 +427,7 @@ def continue_session(project: Path, issue: dict, run: runs.Run, text: str, chang
     return Answer(fresh.done, restored + lost + fresh.said + unread)
 
 
-def _continued(project: Path, issue: dict, run: runs.Run, update: str, session: str | None) -> acp.Refusal | None:
+def _continued(project: Path, issue: dict, run: runs.Run, update: str, session: str | None) -> supervisor.Refusal | None:
     """The session a resume answered: bound to the task, and only a recorded one clears the reattach
     failure. It is the callback a slow resume finishes in, so nothing clears at the press's return."""
     refused = _bound(project, run, issue["id"], session)
@@ -443,7 +443,7 @@ def _clear_reattach(project: Path, issue: dict) -> None:
         print(f"av: {issue['id']}: its reattach failure was not removed ({kept.said}): Attention shows it still", flush=True)
 
 
-def _caught_up(project: Path, bead: str, update: str, back: object, refused: acp.Refusal | None) -> acp.Refusal | None:
+def _caught_up(project: Path, bead: str, update: str, back: object, refused: supervisor.Refusal | None) -> supervisor.Refusal | None:
     """A task that was behind main was sent `update` (`owed`), and its agent is `back`: its session, or
     a fresh start that took. Unless `_bound` `refused` the session, the mark goes (runs.BEHIND), so the chip
     says so no longer and nothing sends the text again. Answers `refused`, for the resume that asked."""
@@ -456,7 +456,7 @@ def stop(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     run = run_of(issue)
     if isinstance(run, Answer):
         return run
-    refused = acp.stop(run.session) if run.session else acp.Refusal("its agent has no session yet")
+    refused = supervisor.stop(run.session) if run.session else supervisor.Refusal("its agent has no session yet")
     if refused:
         return Answer(False, f"Nothing stopped: {refused.said}")
     return Answer(True, f"The agent on {press.bead} was stopped. Its worktree, branch and any pull request stay; Resume continues it.")
@@ -492,18 +492,18 @@ def try_again(project: Path, issue: dict, data: dict, press: Press) -> Answer:
                                   press.changed, on_bound=lambda: _clear_reattach(project, issue)))
         return Answer(started.done, restored + started.said)
     text = text or RESUME_TEXT
-    if acp.holds(run.session):
+    if supervisor.holds(run.session):
         # One send for a failure, decided under the lock: a press is refused, as a second press after a restart
         # is, while a send is taken, and when the agent is failed no longer: its turn took up since the press read it.
         key = (str(project), press.bead)
         with LOCK:
-            failed = (acp.statuses(project).get(press.bead) or {}).get("status") == "failed"
+            failed = (supervisor.statuses(project).get(press.bead) or {}).get("status") == "failed"
             if key in _RETRIED or not failed or runs.retry_armed(issue):
                 return Answer(False, f"Nothing sent: an agent already runs {press.bead}")
             _RETRIED.add(key)
         if refused := runs.arm_retry(project, press.bead):
             print(f"av: {press.bead}: its Try again send was not kept ({refused.said})", flush=True)
-        refused = acp.send(run.session, text)
+        refused = supervisor.send(run.session, text)
         if refused:
             with LOCK:
                 _RETRIED.discard(key)

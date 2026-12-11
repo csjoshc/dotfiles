@@ -20,7 +20,8 @@ import shutil
 from pathlib import Path
 
 import pytest
-from avlib import acp, core, passkey, pickup, pulls, runs, threads, views
+from avlib import core, passkey, pickup, pulls, runs, threads, views
+from avlib.acp import supervisor
 from avlib.act import autocontinue, hooks, press, takeback
 from avlib.act.landing import step
 from avlib.board import inputs, joined, live, paths
@@ -48,9 +49,9 @@ REVIEWED = "Run pr-fix"
 def _served(monkeypatch):
     """The look listener `server.serve` adds and the one listener of every agent's activity entries."""
     monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
-    acp.listen(board_stream.activity)
+    supervisor.listen(board_stream.activity)
     yield
-    acp.listen(None)
+    supervisor.listen(None)
 
 
 @pytest.fixture()
@@ -109,7 +110,7 @@ def _shown(page, uid: str) -> dict:
 
 
 def _held(project: Path, bead: str) -> str:
-    return acp.held(project).get(bead, {}).get("status", "")
+    return supervisor.held(project).get(bead, {}).get("status", "")
 
 
 def _record(seed, repo: int, bead: str) -> dict:

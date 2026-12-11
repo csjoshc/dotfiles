@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from act_support import Agents, Host, Tracker, meta
-from avlib import acp
+from avlib.acp import supervisor
 from avlib.act import autocontinue
 from avlib.act.landing import step
 from fake_acp import FakeAgent
@@ -85,7 +85,7 @@ def test_a_kept_question_survives_an_aborted_end_and_is_spent_at_the_next_judgem
 
     # The cap stops the next end's send: judged, but nothing sent - and nothing spent.
     monkeypatch.setattr(auto, "AUTO_CONTINUES", 0)
-    assert acp.send(session, "PLAIN now") is None
+    assert supervisor.send(session, "PLAIN now") is None
     agents.until("the plain turn ends", lambda: agents.status(bead) == {"status": "idle"})
     end = time.monotonic() + 0.5
     while time.monotonic() < end and len(fake.prompts()) == 2:
@@ -96,7 +96,7 @@ def test_a_kept_question_survives_an_aborted_end_and_is_spent_at_the_next_judgem
     # The next quiet end is judged and continued: the kept question is spent there, and the count
     # of continues sent in a row is kept with it.
     monkeypatch.setattr(auto, "AUTO_CONTINUES", 3)
-    assert acp.send(session, "PLAIN again") is None
+    assert supervisor.send(session, "PLAIN again") is None
     agents.until("the continue is prompted", lambda: len(fake.prompts()) == 4)
     assert auto.AUTO_CONTINUE_TEXT in fake.prompts()[-1]
     agents.until("the kept question is spent", lambda: "av_asked" not in tracker.bd.beads[bead]["metadata"])

@@ -10,9 +10,9 @@ from typing import Any
 
 import pytest
 from act_support import URL, Agents, Host, Tracker, meta, shown
-from avlib import acp, core, deliver, registry, tasks, threads
+from avlib import core, deliver, registry, tasks, threads
 from avlib import tracker as avlib_tracker
-from avlib.acp import client, harnesses, permissions
+from avlib.acp import client, harnesses, permissions, supervisor
 from avlib.act import lifecycle, messages, press
 from avlib.act.landing import step
 from avlib.board import paths
@@ -32,7 +32,7 @@ def test_allow_and_deny_answer_the_open_request(tracker: Tracker, agents: Agents
 
     assert answer.done and agents.answers(bead) == [{"outcome": {"outcome": "selected", "optionId": "yes"}}]
     agents.until("the turn goes on to its end", lambda: agents.status(bead) == {"status": "idle"})
-    acp.send(meta(tracker, bead)["av_session"], "ASK again")
+    supervisor.send(meta(tracker, bead)["av_session"], "ASK again")
     request = agents.waiting(bead)
     assert step(tracker.project, "deny", bead, request=str(request["id"])).done
     assert agents.answers(bead)[1:] == [{"outcome": {"outcome": "selected", "optionId": "no"}}]
@@ -83,7 +83,7 @@ def test_a_stale_or_foreign_request_id_answers_nothing(tracker: Tracker, agents:
     with pytest.raises(press.Refused, match=f"^{press.NOT_OPEN}; {one} is Needs you now$"):
         step(tracker.project, "allow", one, request=str(first["id"]))
     # A newer request: the card that was read named the old one.
-    acp.send(meta(tracker, one)["av_session"], "ASK again")
+    supervisor.send(meta(tracker, one)["av_session"], "ASK again")
     newer = agents.waiting(one)
     with pytest.raises(press.Refused, match=f"^{press.NOT_OPEN}"):
         step(tracker.project, "deny", one, request=str(first["id"]))
@@ -133,8 +133,8 @@ def test_a_reply_outside_the_states_that_offer_it_files_nothing(tracker: Tracker
     # Its agent asks a permission: Allow and Deny answer it, and a Reply would talk past the open request.
     options = [{"optionId": "y", "kind": "allow_once"}, {"optionId": "n", "kind": "reject_once"}]
     card = permissions.card(7, {"title": "Run it", "kind": "execute", "rawInput": {"command": "rm -rf build"}}, options)
-    live = acp.statuses
-    monkeypatch.setattr(acp, "statuses", lambda project: live(project) | {asks: {"status": "waiting", "request": card}})
+    live = supervisor.statuses
+    monkeypatch.setattr(supervisor, "statuses", lambda project: live(project) | {asks: {"status": "waiting", "request": card}})
     sent = list(host.agent(asks)["texts"])
 
     for bead, state in ((ready, "Ready"), (held, "Held"), (done, "Done"), (asks, "Needs you")):

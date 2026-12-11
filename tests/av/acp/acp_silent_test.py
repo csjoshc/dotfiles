@@ -10,8 +10,7 @@ from typing import Any
 
 import pytest
 from acp_support import SOON, start, status, until
-from avlib import acp
-from avlib.acp import client
+from avlib.acp import client, supervisor
 from fake_acp import FakeAgent
 
 pytestmark = pytest.mark.pure
@@ -31,7 +30,7 @@ def test_a_silent_turn_waits_on_the_user(silent, fake, task):
     until("the turn is marked silent", lambda: "silent" in (status(task) or {}))
     assert status(task) == {"status": "waiting", "silent": 0,
                             "detail": "No word from the agent for 0 minutes"}
-    assert acp.in_flight() == 1  # still the agent's turn: it may come back
+    assert supervisor.in_flight() == 1  # still the agent's turn: it may come back
 
 
 def test_silent_turn_names_last_tool(silent, fake, task):
@@ -49,7 +48,7 @@ def test_still_working_resets_heard_at(silent, fake, task):
     # does not re-mark at the next poll, and the mark is gone now.
     session = start(task, "HANG on the first line")
     until("the turn is marked silent", lambda: "silent" in (status(task) or {}))
-    agent = acp.holding(session)
+    agent = supervisor.holding(session)
     assert agent is not None
     before = agent._heard_at
 
@@ -69,7 +68,7 @@ def test_a_silent_turn_that_speaks_again_is_working(silent, monkeypatch, task):
         return fake.held()
 
     fake = FakeAgent(turns={"SPEAK": holds_then_speaks})
-    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+    monkeypatch.setattr(supervisor, "_spawn", fake.spawn)
     try:
         start(task, "SPEAK when you can")
         until("the turn is silent", lambda: "silent" in (status(task) or {}))
@@ -79,7 +78,7 @@ def test_a_silent_turn_that_speaks_again_is_working(silent, monkeypatch, task):
         until("the update makes it working again",
               lambda: status(task) == {"status": "working", "detail": "Back at it"})
     finally:
-        acp.end_all(0.5)
+        supervisor.end_all(0.5)
 
 
 
@@ -87,7 +86,7 @@ def test_a_reply_to_a_silent_turn_interrupts_it(silent, fake, task):
     session = start(task, "HANG on the first line")
     until("the turn is silent", lambda: "silent" in (status(task) or {}))
 
-    assert acp.send(session, "here is what you needed") is None
+    assert supervisor.send(session, "here is what you needed") is None
 
     until("the reply is prompted", lambda: fake.prompts()[-1:] == ["here is what you needed"])
     assert fake.methods()[-2:] == ["session/cancel", "session/prompt"]
@@ -112,7 +111,7 @@ def test_any_word_from_the_agent_returns_the_turn_to_working(silent, monkeypatch
         {"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "Back at it", "status": "in_progress"},
     ]
     fake = FakeAgent(turns={"MUM": speaks_when_given})
-    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+    monkeypatch.setattr(supervisor, "_spawn", fake.spawn)
     try:
         start(task, "MUM is the word")
         for word in words:
@@ -124,7 +123,7 @@ def test_any_word_from_the_agent_returns_the_turn_to_working(silent, monkeypatch
         fake.release()
         until("the turn ends", lambda: status(task) == {"status": "idle"})
     finally:
-        acp.end_all(0.5)
+        supervisor.end_all(0.5)
 
 
 
@@ -135,11 +134,11 @@ def test_a_text_queued_before_the_mark_waits_for_the_turn(silent, monkeypatch, t
         return fake.held()  # a silent turn the test ends with release()
 
     fake = FakeAgent(turns={"HUSH": hush})
-    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+    monkeypatch.setattr(supervisor, "_spawn", fake.spawn)
     try:
         session = start(task, "HUSH now")
         until("the turn runs", lambda: (status(task) or {}).get("status") == "working")
-        assert acp.send(session, "queued while working") is None
+        assert supervisor.send(session, "queued while working") is None
 
         until("the turn is silent", lambda: "silent" in (status(task) or {}))
         marked = time.monotonic()
@@ -154,7 +153,7 @@ def test_a_text_queued_before_the_mark_waits_for_the_turn(silent, monkeypatch, t
         assert "session/cancel" not in fake.methods()
         until("the turns end", lambda: status(task) == {"status": "idle"})
     finally:
-        acp.end_all(0.5)
+        supervisor.end_all(0.5)
 
 
 
@@ -170,7 +169,7 @@ def test_the_count_restarts_at_the_answer_to_a_request(monkeypatch, fake, task):
     asked = time.monotonic()
     until("the bound passes", lambda: time.monotonic() > asked + 1.25 * 2.0)
 
-    assert acp.answer(session, fake.asked[-1], "yes") is None
+    assert supervisor.answer(session, fake.asked[-1], "yes") is None
     answered = time.monotonic()
     until("the answer ends the wait", lambda: (status(task) or {}).get("status") == "working")
 
@@ -192,7 +191,7 @@ def test_a_turn_that_keeps_talking_is_never_silent(silent, monkeypatch, task):
         return "end_turn"
 
     fake = FakeAgent(turns={"CHATTY": chatty})
-    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+    monkeypatch.setattr(supervisor, "_spawn", fake.spawn)
     shown = []
     try:
         start(task, "CHATTY away", on_change=lambda bead: shown.append(status(task)))
@@ -202,7 +201,7 @@ def test_a_turn_that_keeps_talking_is_never_silent(silent, monkeypatch, task):
         assert len([s for s in shown if s and s["status"] == "working"]) > 1
         assert all("silent" not in s for s in shown if s)
     finally:
-        acp.end_all(0.5)
+        supervisor.end_all(0.5)
 
 
 
@@ -215,7 +214,7 @@ def test_a_permission_request_is_not_silence(silent, fake, task):
 
     until("the bound passes", lambda: time.monotonic() > asked + 3 * BOUND)
 
-    [asked_at] = [entry["at"] for entry in acp.activity(task["project"], "p-1") if entry["kind"] == "permission"]
+    [asked_at] = [entry["at"] for entry in supervisor.activity(task["project"], "p-1") if entry["kind"] == "permission"]
     assert status(task) == {"status": "waiting", "request": {
         "id": 1001, "kind": "execute", "title": "Delete the build folder", "shown": "```\nrm -rf build\n```",
         "allow": "yes", "deny": "no", "asked_at": asked_at,

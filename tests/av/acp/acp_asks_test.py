@@ -4,8 +4,7 @@ message is a question, `reason` the ACP stop reason when it is not end_turn (acp
 
 import pytest
 from acp_support import start, status, until
-from avlib import acp
-from avlib.acp import client
+from avlib.acp import client, supervisor
 from fake_acp import FakeAgent
 
 pytestmark = pytest.mark.pure
@@ -17,11 +16,11 @@ def scripted(monkeypatch):
 
     def make(**given):
         fake = FakeAgent(**given)
-        monkeypatch.setattr(acp, "_spawn", fake.spawn)
+        monkeypatch.setattr(supervisor, "_spawn", fake.spawn)
         return fake
 
     yield make
-    acp.end_all(0.5)
+    supervisor.end_all(0.5)
 
 
 def chunk(text):
@@ -47,11 +46,11 @@ def test_an_ended_turn_says_whether_it_asks(scripted, task):
     session = start(task, "PLAIN now")
     until("the statement's turn ends", lambda: status(task) == {"status": "idle"})
 
-    assert acp.send(session, "QUERY now") is None
+    assert supervisor.send(session, "QUERY now") is None
     until("the question's turn ends", lambda: status(task) == {"status": "idle", "asks": True})
 
     # A Markdown closer or quote after the mark is trimmed first: this still asks.
-    assert acp.last_message(task["project"], task["bead"]) == "Which way should I take? *"
+    assert supervisor.last_message(task["project"], task["bead"]) == "Which way should I take? *"
     assert len(fake.prompts()) == 2
 
 
@@ -82,7 +81,7 @@ def test_a_cancelled_end_says_why_it_stopped(scripted, task, monkeypatch):
                     on_change=lambda bead: seen.append(dict(status(task) or {})))
     until("the turn is silent", lambda: "silent" in (status(task) or {}))
 
-    assert acp.send(session, "interrupt it") is None
+    assert supervisor.send(session, "interrupt it") is None
     until("the interrupt's own turn ends", lambda: status(task) == {"status": "idle"})
 
     assert {"status": "idle", "reason": "cancelled"} in seen

@@ -9,8 +9,9 @@ from pathlib import Path
 
 import pytest
 from act_support import NOW, Host, Tracker, opened, shown_view
-from avlib import acp, codex, deliver, pulls, render, runs
+from avlib import codex, deliver, pulls, render, runs
 from avlib import tracker as avlib_tracker
+from avlib.acp import supervisor
 from avlib.act import behind, hooks, press
 from avlib.act.landing import step
 from avlib.board import paths
@@ -166,8 +167,8 @@ def test_an_agent_the_server_holds_is_told_and_a_failed_one_marked(tracker: Trac
                                                                    agent: dict, told: bool):
     merged = opened(tracker, host, monkeypatch)
     bead = started(tracker)
-    live = acp.statuses
-    monkeypatch.setattr(acp, "statuses", lambda project: live(project) | {bead: agent})
+    live = supervisor.statuses
+    monkeypatch.setattr(supervisor, "statuses", lambda project: live(project) | {bead: agent})
 
     assert merge(tracker, merged).done
 

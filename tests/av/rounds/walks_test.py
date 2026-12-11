@@ -7,7 +7,8 @@ from collections import deque
 from collections.abc import Callable
 
 import pytest
-from avlib import acp, passkey, pulls
+from avlib import passkey, pulls
+from avlib.acp import supervisor
 from avlib.act.landing import step
 from avlib.board import inputs
 from fake_bd import answer_writes
@@ -41,7 +42,7 @@ def test_every_command_the_board_hands_over_is_one_bd_takes_in_every_state_the_t
 ):
     # Each branch has its own pull state; trust and passkeys are fixed for this walk.
     monkeypatch.setattr(pulls, "read", lambda project, _cache: pulls.now(project) or {})
-    monkeypatch.setattr(acp, "offers", lambda _project: {})
+    monkeypatch.setattr(supervisor, "offers", lambda _project: {})
     monkeypatch.setattr(passkey, "available", lambda: "")
     drift = _drift(thread(world))
     seen, queue, refused = {world.key()}, deque([(world.bd, dict(world.gh), "the scaffold")]), []

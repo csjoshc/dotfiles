@@ -5,8 +5,7 @@ import dataclasses
 from pathlib import Path
 
 import pytest
-from avlib import acp
-from avlib.acp import client, harnesses
+from avlib.acp import client, harnesses, supervisor
 
 pytestmark = pytest.mark.pure
 
@@ -59,10 +58,10 @@ def test_codex_trust_is_offered_only_for_an_untrusted_repository_and_nothing_is_
 
     assert codex.trust_offer(worktree) is None
     assert codex.trust_offer(untrusted) == {"folder": str(other)}
-    said = acp.start(client.AgentSpec(other, "p-1", untrusted, "codex"), "brief")
-    assert isinstance(said, acp.Refusal) and str(other) in said.said
+    said = supervisor.start(client.AgentSpec(other, "p-1", untrusted, "codex"), "brief")
+    assert isinstance(said, supervisor.Refusal) and str(other) in said.said
     assert fake.spawned == []
-    assert acp.start(client.AgentSpec(other, "p-1", untrusted, "codex"), "brief", trust=True) == "sess-1"
+    assert supervisor.start(client.AgentSpec(other, "p-1", untrusted, "codex"), "brief", trust=True) == "sess-1"
     assert config.read_bytes() == before
 
 

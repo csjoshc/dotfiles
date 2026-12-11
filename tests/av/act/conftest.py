@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 from act_support import _ACP, Agents, Host, Repo, Tracker
-from avlib import acp, pulls
+from avlib import pulls
+from avlib.acp import supervisor
 from avlib.act import landing, press
 from avlib.board import inputs, live
 from fake_bd import answer_reads, answer_writes
@@ -52,8 +53,8 @@ def host(tracker: Tracker, monkeypatch: pytest.MonkeyPatch) -> Host:
 def agents(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
     made = Agents(tracker.project)
     for name, real in _ACP.items():
-        monkeypatch.setattr(acp, name, real)
-    monkeypatch.setattr(acp, "_HOST", True)
-    monkeypatch.setattr(acp, "_spawn", made.spawn)
+        monkeypatch.setattr(supervisor, name, real)
+    monkeypatch.setattr(supervisor, "_HOST", True)
+    monkeypatch.setattr(supervisor, "_spawn", made.spawn)
     yield made
-    acp.end_all(0.5)
+    supervisor.end_all(0.5)

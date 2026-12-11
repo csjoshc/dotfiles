@@ -18,8 +18,8 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
-from avlib import acp, pulls, runs, sweep
-from avlib.acp import client
+from avlib import pulls, runs, sweep
+from avlib.acp import client, supervisor
 from avlib.act import hooks, lifecycle, messages, press, teardown
 from avlib.act.press import ANSWER_WAIT, FETCH_TIMEOUT, Answer, Press, ask
 from avlib.board import state as board_state
@@ -57,14 +57,14 @@ def request_review(project: Path, issue: dict, data: dict, press: Press) -> Answ
               "session": None, "started": threading.Event()}
     _REVIEWS[record["key"]] = record
     got = lifecycle.background(
-        lambda: acp.start(client.AgentSpec(project, key, made, name, _callbacks(project, press.changed)),
+        lambda: supervisor.start(client.AgentSpec(project, key, made, name, _callbacks(project, press.changed)),
                           _brief(made, pull), trusted),
         lambda session: _holding(record, session),
         wait=ANSWER_WAIT,
     )
     if got is None:
         return Answer(True, f"{name} is starting on the review of pull request #{number} for {bead}; the board shows reviewing.")
-    if isinstance(got, acp.Refusal):
+    if isinstance(got, supervisor.Refusal):
         _clear(project, made)
         return Answer(False, f"{name} did not start the review: {got.said}. The board shows the review failed.")
     return Answer(True, f"{name} is reviewing pull request #{number} in {made}; its findings go to {bead}'s agent when its turn ends.")
@@ -126,12 +126,12 @@ def _callbacks(project: Path, changed: Callable[[Path], None]) -> client.Callbac
 
     def on_change(key: str) -> None:
         changed(project)
-        hooks.status_changed(project, key, acp.statuses(project).get(key))
+        hooks.status_changed(project, key, supervisor.statuses(project).get(key))
 
     return client.Callbacks(on_change, lambda key: lifecycle.alive(project, key.partition(":")[0]))
 
 
-def _holding(record: dict, session: str | None) -> acp.Refusal | None:
+def _holding(record: dict, session: str | None) -> supervisor.Refusal | None:
     """A reviewer's start answered: its session is recorded, or the record of a refused start is
     dropped. When the record is already gone — the task's end, or the review's own, took it while the
     start ran — the reviewer the start opened is ended at once, or nothing would hold it. `started` is
@@ -141,7 +141,7 @@ def _holding(record: dict, session: str | None) -> acp.Refusal | None:
     elif record["key"] in _REVIEWS:
         record["session"] = session
     else:
-        acp.stop(session)
+        supervisor.stop(session)
     record["started"].set()
     return None
 
@@ -173,7 +173,7 @@ def _finish(project: Path, record: dict) -> None:
     once, to fix the findings with pr-fix."""
     record["started"].wait(lifecycle.START_WAIT)
     if record["session"]:
-        refused = acp.stop(record["session"])
+        refused = supervisor.stop(record["session"])
         if refused:
             print(f"av: the reviewer of {record['bead']} was not ended: {refused.said}", flush=True)
     _clear(project, Path(record["worktree"]))
@@ -199,7 +199,7 @@ def _failed(project: Path, record: dict) -> None:
     There is nothing to fix, so the task's agent is not told."""
     record["started"].wait(lifecycle.START_WAIT)
     if record["session"]:
-        refused = acp.stop(record["session"])
+        refused = supervisor.stop(record["session"])
         if refused:
             print(f"av: the reviewer of {record['bead']} was not ended: {refused.said}", flush=True)
     _clear(project, Path(record["worktree"]))
@@ -219,7 +219,7 @@ def ended(project: Path, issue: dict, how: str, kept: str) -> list[str]:
         session = record["session"]
     held = None
     if session is None:
-        held = next((a for a in acp.live() if a["bead"] == key and a["project"] == client.project_key(project)), None)
+        held = next((a for a in supervisor.live() if a["bead"] == key and a["project"] == client.project_key(project)), None)
         session = held["session"] if held else None
     if record is not None:
         worktree = Path(record["worktree"])
@@ -228,7 +228,7 @@ def ended(project: Path, issue: dict, how: str, kept: str) -> list[str]:
     else:
         return []
     if session is not None:
-        refused = acp.stop(session)
+        refused = supervisor.stop(session)
         said = ["Its reviewer was stopped." if refused is None else f"Its reviewer was not stopped: {refused.said}."]
     elif record is not None and not record["started"].is_set():
         # Its start still answers: the session is ended once it is recorded (_holding).

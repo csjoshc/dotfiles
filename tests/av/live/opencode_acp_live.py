@@ -17,8 +17,7 @@ import unittest
 from pathlib import Path
 
 import acp_smoke_live
-from avlib import acp
-from avlib.acp import client, harnesses
+from avlib.acp import client, harnesses, supervisor
 
 
 class OpencodeSmoke(acp_smoke_live.Smoke, unittest.TestCase):
@@ -29,11 +28,11 @@ class OpencodeResume(unittest.TestCase):
     def test_an_acp_session_id_continues_in_the_tui(self) -> None:
         if harnesses.HARNESSES["opencode"].missing():
             self.skipTest(harnesses.HARNESSES["opencode"].missing())
-        acp.host()
+        supervisor.host()
         with tempfile.TemporaryDirectory(prefix="av-opencode-resume-") as top:
             repo = acp_smoke_live.scratch_repository(Path(top))
             try:
-                session = acp.start(client.AgentSpec(repo, "resume-1", repo, "opencode"),
+                session = supervisor.start(client.AgentSpec(repo, "resume-1", repo, "opencode"),
                                     "Reply with the one word READY. Run no tool.", trust=True)
                 self.assertIsInstance(session, str, session)
                 assert isinstance(session, str)
@@ -41,7 +40,7 @@ class OpencodeResume(unittest.TestCase):
                 self.assertEqual(acp_smoke_live.until_settled(self, repo, "resume-1"), {"status": "idle"})
                 # The ACP agent held the session; end it before the TUI takes the session, or two
                 # writers contend for it while the first turn may still be running.
-                acp.end_all()
+                supervisor.end_all()
 
                 listed = subprocess.run(["opencode", "session", "list"], cwd=repo, capture_output=True,
                                         text=True, timeout=60)
@@ -55,7 +54,7 @@ class OpencodeResume(unittest.TestCase):
                 self.assertEqual(continued.returncode, 0, continued.stderr[-1000:])
                 self.assertIn("AGAIN", continued.stdout)
             finally:
-                acp.end_all()
+                supervisor.end_all()
 
 
 if __name__ == "__main__":

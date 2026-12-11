@@ -5,8 +5,8 @@ import json
 
 import pytest
 from acp_support import start, status, until
-from avlib import acp, views
-from avlib.acp import client, permissions
+from avlib import views
+from avlib.acp import client, permissions, supervisor
 from avlib.board import state as board_state
 from fake_acp import FakeAgent
 
@@ -22,7 +22,7 @@ def detail(task):
     run = {"av_worktree": str(task["worktree"]), "av_branch": "task/p-1", "av_base": "main"}
     issue = {"id": "p-1", "title": "t", "status": "in_progress", "priority": 2, "issue_type": "task", "metadata": run}
     data = board_state.shape(json.dumps(issue), "[]")
-    data["agents"] = acp.statuses(task["project"])
+    data["agents"] = supervisor.statuses(task["project"])
     return board_state.task_state(data["issues"][0], data), views.task_view(data["issues"][0], data, "r")
 
 
@@ -34,7 +34,7 @@ def test_a_permission_request_puts_the_task_in_needs_you_with_the_request(fake, 
     start(task, "ASK before deleting")
 
     until("the permission shows", lambda: (status(task) or {}).get("status") == "waiting")
-    [asked] = [entry for entry in acp.activity(task["project"], "p-1") if entry["kind"] == "permission"]
+    [asked] = [entry for entry in supervisor.activity(task["project"], "p-1") if entry["kind"] == "permission"]
     assert status(task) == {"status": "waiting", "request": {
         "id": 1001, "kind": "execute", "title": "Delete the build folder", "shown": "```\nrm -rf build\n```",
         "allow": "yes", "deny": "no", "asked_at": asked["at"],
@@ -107,15 +107,15 @@ def test_queued_permissions_keep_their_own_time_and_refuse_a_stale_answer(fake, 
     second = fake._request(fake.process)
     until(
         "the second question is logged",
-        lambda: any(event["at"] == second_at for event in acp.activity(task["project"], "p-1")),
+        lambda: any(event["at"] == second_at for event in supervisor.activity(task["project"], "p-1")),
     )
     card = detail(task)[1]["request"]
     assert (card["id"], card["asked_at"]) == (first, first_at)
 
-    assert acp.answer(session, first, "no") is None
+    assert supervisor.answer(session, first, "no") is None
     card = detail(task)[1]["request"]
     assert (card["id"], card["asked_at"]) == (second, second_at)
-    assert isinstance(acp.answer(session, first, "yes"), acp.Refusal)
+    assert isinstance(supervisor.answer(session, first, "yes"), supervisor.Refusal)
     assert fake.answer_to(second) is None
 
 
@@ -130,7 +130,7 @@ OPTIONS = {
 def asking(monkeypatch, task, kinds):
     """A task whose agent asks with the options of `kinds`, waiting: (its fake, the request)."""
     fake = FakeAgent(options=[OPTIONS[k] for k in kinds])
-    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+    monkeypatch.setattr(supervisor, "_spawn", fake.spawn)
     start(task, "ASK first")
     until("the permission shows", lambda: (status(task) or {}).get("status") == "waiting")
     return fake, status(task)["request"]
@@ -143,12 +143,12 @@ def test_the_card_answers_once_only_and_never_always_allows(monkeypatch, task):
         assert (request["allow"], request["deny"]) == ("once", "no")
         _, view = detail(task)
         assert [v for v in ("allow", "deny", "reply") if v in verbs(view)] == ["allow", "deny"]
-        said = acp.answer("sess-1", request["id"], "always")
-        assert isinstance(said, acp.Refusal) and "always" in said.said
+        said = supervisor.answer("sess-1", request["id"], "always")
+        assert isinstance(said, supervisor.Refusal) and "always" in said.said
         assert answers(fake) == [] and status(task)["status"] == "waiting"
-        assert acp.answer("sess-1", request["id"], request["allow"]) is None
+        assert supervisor.answer("sess-1", request["id"], request["allow"]) is None
         until("the answer arrives", lambda: answers(fake) == [{"outcome": {"outcome": "selected", "optionId": "once"}}])
-        acp.end_all(0.5)
+        supervisor.end_all(0.5)
 
         # No allow_once: Deny alone, and the card says where to answer it.
         fake, request = asking(monkeypatch, task, ["allow_always", "reject_once"])
@@ -156,15 +156,15 @@ def test_the_card_answers_once_only_and_never_always_allows(monkeypatch, task):
         _, view = detail(task)
         assert "allow" not in verbs(view) and "deny" in verbs(view)
         assert view["request"]["note"] == "This agent only offers to always allow; answer it in its terminal (Copy attach command)."
-        acp.end_all(0.5)
+        supervisor.end_all(0.5)
 
         # No reject_once: Deny is the remembered refusal, still a refusal.
         fake, request = asking(monkeypatch, task, ["allow_once", "allow_always", "reject_always"])
         assert (request["allow"], request["deny"]) == ("once", "never")
-        assert acp.answer("sess-1", request["id"], request["deny"]) is None
+        assert supervisor.answer("sess-1", request["id"], request["deny"]) is None
         until("the answer arrives", lambda: answers(fake) == [{"outcome": {"outcome": "selected", "optionId": "never"}}])
     finally:
-        acp.end_all(0.5)
+        supervisor.end_all(0.5)
 
 
 @pytest.mark.slow
@@ -176,7 +176,7 @@ def test_the_card_answers_once_only_and_never_always_allows(monkeypatch, task):
 ])
 def test_a_request_the_board_cannot_show_whole_is_denied(monkeypatch, task, capsys, tool, why):
     fake = FakeAgent(tool={"toolCallId": "t9", **tool})
-    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+    monkeypatch.setattr(supervisor, "_spawn", fake.spawn)
     seen = []
     try:
         start(task, "ASK to write", on_change=lambda bead: seen.append(status(task)))
@@ -188,7 +188,7 @@ def test_a_request_the_board_cannot_show_whole_is_denied(monkeypatch, task, caps
         log = capsys.readouterr().out
         assert "p-1" in log and "denied" in log and why in log
     finally:
-        acp.end_all(0.5)
+        supervisor.end_all(0.5)
 
 
 @pytest.mark.slow
@@ -197,15 +197,15 @@ def test_unshown_request_renders_with_reason(monkeypatch, task):
     the reason in the drawer, not only in the server's log."""
     fake = FakeAgent(tool={"toolCallId": "t9", "title": "Look at it", "kind": "fetch",
                            "content": [{"type": "image"}]})
-    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+    monkeypatch.setattr(supervisor, "_spawn", fake.spawn)
     try:
         start(task, "ASK to look")
         until("the agent is answered", lambda: answers(fake))
         until("the turn ends", lambda: status(task) == {"status": "idle"})
-        said = [entry["text"] for entry in acp.activity(task["project"], "p-1") if entry["kind"] == "permission"]
+        said = [entry["text"] for entry in supervisor.activity(task["project"], "p-1") if entry["kind"] == "permission"]
         assert said == ["Look at it", "denied unshown: its content holds a block of type image, which the board cannot draw as text"]
     finally:
-        acp.end_all(0.5)
+        supervisor.end_all(0.5)
 
 
 @pytest.mark.slow
@@ -219,10 +219,10 @@ def test_a_turn_end_or_stop_withdraws_the_open_request(fake, task):
 
     until("the turn ends", lambda: status(task) == {"status": "idle"})
     assert detail(task)[1]["request"] is None
-    assert isinstance(acp.answer(session, request["id"], "yes"), acp.Refusal) and answers(fake) == []
+    assert isinstance(supervisor.answer(session, request["id"], "yes"), supervisor.Refusal) and answers(fake) == []
 
-    acp.send(session, "ABANDON again")
+    supervisor.send(session, "ABANDON again")
     until("the second permission shows", lambda: (status(task) or {}).get("status") == "waiting")
-    assert acp.stop(session) is None
+    assert supervisor.stop(session) is None
     assert answers(fake) == [{"outcome": {"outcome": "cancelled"}}]
     assert status(task) is None and detail(task)[1]["request"] is None

@@ -5,8 +5,7 @@ import threading
 import time
 
 import pytest
-from avlib import acp
-from avlib.acp import client, harnesses
+from avlib.acp import client, harnesses, supervisor
 from fake_acp import FakeAgent
 
 pytestmark = pytest.mark.pure
@@ -26,17 +25,17 @@ def scripted(monkeypatch):
 
     def make(**given):
         fake = FakeAgent(**given)
-        monkeypatch.setattr(acp, "_spawn", fake.spawn)
+        monkeypatch.setattr(supervisor, "_spawn", fake.spawn)
         return fake
 
     yield make
-    acp.end_all(0.5)
+    supervisor.end_all(0.5)
 
 
 @pytest.fixture()
 def task(tmp_path, monkeypatch):
     """A task with a worktree, in a process that is the av server: statuses are this process's own."""
-    monkeypatch.setattr(acp, "_HOST", True)
+    monkeypatch.setattr(supervisor, "_HOST", True)
     # A row with no mode, model or trust: the fake agent speaks the protocol.
     monkeypatch.setitem(harnesses.HARNESSES, "plain", harnesses.Harness("plain", "plain"))
     worktree = tmp_path / "repo" / ".worktrees" / "p-1"
@@ -46,15 +45,15 @@ def task(tmp_path, monkeypatch):
 
 def start(task, brief, trust=False, on_change=None, on_alive=None):
     spec = client.AgentSpec(task["project"], task["bead"], task["worktree"], "plain", client.Callbacks(on_change, on_alive))
-    return acp.start(spec, brief, trust)
+    return supervisor.start(spec, brief, trust)
 
 
 def resume(task):
-    return acp.resume(client.AgentSpec(task["project"], task["bead"], task["worktree"], "plain"), "sess-1")
+    return supervisor.resume(client.AgentSpec(task["project"], task["bead"], task["worktree"], "plain"), "sess-1")
 
 
 def status(task):
-    return acp.statuses(task["project"]).get(task["bead"])
+    return supervisor.statuses(task["project"]).get(task["bead"])
 
 
 def test_a_turn_script_runs_the_turn_of_its_word(scripted, task):
@@ -86,11 +85,11 @@ def test_a_script_ends_its_turn_as_a_built_in_turn_does(scripted, task):
     until("the turn fails", lambda: (status(task) or {}).get("status") == "failed")
     assert status(task) == {"status": "failed", "cause": "out of credit"}
 
-    acp.send(session, "SILENT now")
+    supervisor.send(session, "SILENT now")
     assert returned.wait(SOON)
     time.sleep(0.05)
     # The process still runs, so any answer to the prompt would have ended the turn: it is still open.
-    assert status(task) == {"status": "working"} and acp.in_flight() == 1
+    assert status(task) == {"status": "working"} and supervisor.in_flight() == 1
 
 
 
@@ -109,7 +108,7 @@ def test_a_script_wins_over_the_built_in_turn_of_its_word(scripted, task):
     until("the scripted turn ends", lambda: shown[-1:] == [{"status": "idle"}])
     assert ran == ["script"] and shown == [{"status": "working"}, {"status": "idle"}]
 
-    acp.send(session, "carry on")
+    supervisor.send(session, "carry on")
     until("the plain turn ends", lambda: len(shown) >= 5)
     assert shown[2:] == [{"status": "working"}, {"status": "working", "detail": "Read the brief"}, {"status": "idle"}]
     assert ran == ["script"]
@@ -131,9 +130,9 @@ def test_a_script_sends_updates_and_waits_through_public_methods(scripted, task)
     fake.release()
     until("the turn ends", lambda: status(task) == {"status": "idle"})
 
-    acp.send(session, "LOOK again")
+    supervisor.send(session, "LOOK again")
     until("the second turn waits", lambda: status(task) == {"status": "working", "detail": "Look around"})
-    assert acp.stop(session) is None  # sends session/cancel and waits for the turn to end
+    assert supervisor.stop(session) is None  # sends session/cancel and waits for the turn to end
 
     assert ended == ["end_turn", "cancelled"]
 
@@ -148,7 +147,7 @@ def test_a_request_answer_takes_its_method(scripted, task):
 
     said = resume(task)
 
-    assert said == acp.Refusal("Session not found")
+    assert said == supervisor.Refusal("Session not found")
     assert status(task) == {"status": "failed", "cause": "Session not found"}
     assert fake.methods() == ["initialize", "session/resume"]  # initialize, with no entry, was answered as ever
 
@@ -173,7 +172,7 @@ def test_an_answer_may_leave_a_request_or_hand_it_back(scripted, task):
     process, rid = left[0]
     process.say({"jsonrpc": "2.0", "id": rid, "error": {"code": -32002, "message": "Answered late"}})
     resuming.join(SOON)
-    assert got == [acp.Refusal("Answered late")]
+    assert got == [supervisor.Refusal("Answered late")]
 
     passed = []
 

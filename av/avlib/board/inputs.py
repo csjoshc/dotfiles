@@ -11,7 +11,8 @@ import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from avlib import acp, passkey, pulls, sweep, tracker
+from avlib import passkey, pulls, sweep, tracker
+from avlib.acp import supervisor
 from avlib.board.paths import page_path, task_kept
 from avlib.board.reviews import REVIEW
 from avlib.board.state import DONE_DAYS, shape
@@ -211,13 +212,13 @@ def collect(project: Path, page: Path | None = None, now: datetime | None = None
     data["landed"] = landed(data["specs"], data["issues"])
     data["pulls"] = tracked_pulls(project, data["issues"], data["runs"], (page or page_path(project)).with_name(pulls.CACHE))
     # Only a started task has an agent to ask after; the server answers from its own, a watcher asks it.
-    agents = acp.statuses(project) if data["runs"] else {}
+    agents = supervisor.statuses(project) if data["runs"] else {}
     # A reviewer's status, held under <bead>:review, is the review's, in `reviews`, not the task's agent's.
     data["agents"] = {key: agent for key, agent in agents.items() if not key.endswith(REVIEW)}
     # The last message each agent said, so an exhausted task's chip can carry it: the activity is this
     # process's, as the statuses are; a watcher asks the server for statuses alone and gets no message.
     for bead, agent in data["agents"].items():
-        if said := acp.last_said(project, bead):
+        if said := supervisor.last_said(project, bead):
             agent["message"] = said
     data["reviews"] = {key[: -len(REVIEW)]: agent for key, agent in agents.items() if key.endswith(REVIEW)}
     # A failure the status listener kept on disk stands in for the status a restart no longer holds:
@@ -226,7 +227,7 @@ def collect(project: Path, page: Path | None = None, now: datetime | None = None
             if bead not in data["agents"] and (cause := _kept_failure(project, bead))}
     data["agents"] |= kept
     data["merge"] = passkey.available()
-    data["trust"] = acp.offers(project)
+    data["trust"] = supervisor.offers(project)
     stamps = "".join(f"{spec} {path.stat().st_mtime_ns}\n" for spec, path in sorted(data["specs"].items()))
     stamps += "".join(f"{bead} {p['state']} {p['url']}\n" for bead, p in sorted(data["pulls"].items()))
     stamps += "".join(f"{bead} {json.dumps(agent, sort_keys=True)}\n" for bead, agent in sorted((agents | kept).items()))

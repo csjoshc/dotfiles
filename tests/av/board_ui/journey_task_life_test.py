@@ -15,7 +15,8 @@ from collections import Counter
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, core, passkey, pulls, views
+from avlib import core, passkey, pulls, views
+from avlib.acp import supervisor
 from avlib.act import hooks, lifecycle
 from avlib.act.landing import step
 from avlib.board import joined, live
@@ -74,9 +75,9 @@ def _served(monkeypatch):
     """What `server.serve` wires and the listeners these tests run under leave out: the look listener
     that publishes a press's refresh, and the one listener of every agent's activity entries."""
     monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
-    acp.listen(board_stream.activity)
+    supervisor.listen(board_stream.activity)
     yield
-    acp.listen(None)
+    supervisor.listen(None)
 
 
 @pytest.fixture()
@@ -312,7 +313,7 @@ def _started(seed, bead: str, status: str, repo: int = 0) -> None:
     its agent then holds."""
     project, shows = seed.repos[repo].project, board_state._AGENT_STATES[status]
     assert step(project, "start", bead).done
-    seed.until(f"{bead} is {status}", lambda: acp.held(project).get(bead, {}).get("status") == status)
+    seed.until(f"{bead} is {status}", lambda: supervisor.held(project).get(bead, {}).get("status") == status)
 
     def shown() -> bool:
         tasks = views.snapshot(joined.gather())["tasks"]
@@ -371,8 +372,7 @@ def _unfold_done(page) -> None:
     the open drawer can sit over it, so the press goes through the page."""
     fold = until(page, "document.querySelector('.col-fold')?.id", "a card hidden in Done", seconds=30)
     _js(page, f"document.getElementById({json.dumps(fold)}).click()")
-    until(
-        page,
+    until(page,
         f"document.getElementById({json.dumps(fold)})?.getAttribute('aria-expanded') === 'true'",
         "Done to unfold",
         seconds=30,
@@ -738,7 +738,7 @@ def test_a_task_goes_from_start_to_merged(board_at, seeded, posts, page, monkeyp
         uid=view["uid"],
         short=view["short"],
         drawer=drawer,
-        status=lambda: acp.held(repo.project).get(bead, {}).get("status"),
+        status=lambda: supervisor.held(repo.project).get(bead, {}).get("status"),
     )
     steps = {
         "starts": _starts,
@@ -781,7 +781,7 @@ def test_stop_then_resume(board_at, seeded, posts):
     assert _offers(page, drawer)[0] == "Resume" and _filled(page, drawer) == ["Resume"]
     shown = _hover(page, short)
     assert (shown["label"], shown["verb"], shown["words"]) == ("Stopped", "resume", "Resume")
-    assert posts.verbs() == ["stop"] and not acp.holds(f"sess-{bead}")
+    assert posts.verbs() == ["stop"] and not supervisor.holds(f"sess-{bead}")
 
     page("click", f"#card-{short}-action-resume")
     _moves(page, short, "working", "working")

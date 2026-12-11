@@ -1,6 +1,6 @@
 """An ACP agent in this process, on three pipes, standing in for an agent's ACP server. No process starts.
 
-`FakeAgent.spawn` stands where `acp._spawn` starts a real server: it answers a `Process` whose stdin,
+`FakeAgent.spawn` stands where `supervisor._spawn` starts a real server: it answers a `Process` whose stdin,
 stdout and stderr are pipes to a thread speaking ACP v1 (JSON-RPC 2.0, one message per line).
 
 The contract the client under test can rely on:
@@ -158,7 +158,7 @@ class FakeAgent:
         self._turns = 0
         self._lock = threading.Lock()
 
-    # The seam: what acp._spawn would start.
+    # The seam: what supervisor._spawn would start.
     def spawn(self, row: Any, cwd: Any) -> Process:
         process = Process(self)
         self.spawned.append((process, str(cwd)))

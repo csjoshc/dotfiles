@@ -8,7 +8,7 @@ import json
 import threading
 
 import pytest
-from avlib import acp
+from avlib.acp import supervisor
 from avlib.board import live
 from avlib.routes import board_stream
 from board_ui_support import colour_of as _colour
@@ -36,9 +36,9 @@ def _activity_feed():
     """The live half of the feed: agent entries reach the board page through the one activity
     listener, which `server.serve` sets to `board_stream.activity` and the `listeners` fixture —
     `server.listen` alone — leaves unset. These tests wire it as serve does."""
-    acp.listen(board_stream.activity)
+    supervisor.listen(board_stream.activity)
     yield
-    acp.listen(None)
+    supervisor.listen(None)
 
 
 def _refresh(repo) -> None:

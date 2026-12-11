@@ -5,7 +5,7 @@ step. In memory (Host, FakeBd). Pure: no process starts."""
 
 import pytest
 from act_support import Host, Tracker, meta, shown, shown_view
-from avlib import acp
+from avlib.acp import supervisor
 from avlib.act import messages
 from avlib.act.landing import step
 
@@ -24,13 +24,13 @@ def test_a_transient_resume_refusal_keeps_the_conversation(tracker: Tracker, hos
     bead = stopped(tracker, host)
     session = meta(tracker, bead)["av_session"]
 
-    # What acp.resume answers when the process started but the resume failed, as a session/resume
+    # What supervisor.resume answers when the process started but the resume failed, as a session/resume
     # that timed out leaves it: the task failed with the cause, and the conversation is kept.
     def transient(spec, held, text=""):
         host.failed[spec.bead] = "session/resume had no answer in 120 s"
-        return acp.Refusal(host.failed[spec.bead])
+        return supervisor.Refusal(host.failed[spec.bead])
 
-    monkeypatch.setattr(acp, "resume", transient)
+    monkeypatch.setattr(supervisor, "resume", transient)
 
     answer = step(tracker.project, "resume", bead)
 
@@ -42,7 +42,7 @@ def test_a_transient_resume_refusal_keeps_the_conversation(tracker: Tracker, hos
     assert shown(tracker.project, bead) == "failed"
     assert shown_view(tracker.project, bead)["label"] == f"Failed: {host.failed[bead]}"
     # Try again is what resumes it now: the same session, in a new agent.
-    monkeypatch.setattr(acp, "resume", host.resume)
+    monkeypatch.setattr(supervisor, "resume", host.resume)
     assert step(tracker.project, "try_again", bead).done
     assert host.agent(bead)["session"] == session and host.agent(bead)["resumed"]
 
@@ -52,9 +52,9 @@ def test_a_resume_refused_before_any_process_names_resume(tracker: Tracker, host
     bead = stopped(tracker, host)
     session = meta(tracker, bead)["av_session"]
 
-    # What acp.resume answers when no process ever started, as a spawn that failed or an agent the
+    # What supervisor.resume answers when no process ever started, as a spawn that failed or an agent the
     # task already has leaves it: no failed agent, so the task shows Stopped as it did.
-    monkeypatch.setattr(acp, "resume", lambda *args, **kwargs: acp.Refusal("an agent already runs it"))
+    monkeypatch.setattr(supervisor, "resume", lambda *args, **kwargs: supervisor.Refusal("an agent already runs it"))
 
     answer = step(tracker.project, "resume", bead)
 

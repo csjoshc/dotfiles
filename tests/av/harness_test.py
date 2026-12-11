@@ -6,8 +6,8 @@ import os
 from typing import Any
 
 import pytest
-from avlib import acp, claude, codex, deliver, harness, opencode, registry, threads
-from avlib.acp import harnesses
+from avlib import claude, codex, deliver, harness, opencode, registry, threads
+from avlib.acp import harnesses, supervisor
 
 pytestmark = pytest.mark.pure
 
@@ -24,7 +24,7 @@ def sent(monkeypatch):
     monkeypatch.setattr(
         codex, "post", lambda sid, text, config_dir=None: recorded.append(("codex", sid, config_dir or "", text))
     )
-    monkeypatch.setattr(acp, "holds", lambda sid: False)
+    monkeypatch.setattr(supervisor, "holds", lambda sid: False)
     return recorded
 
 
@@ -94,8 +94,8 @@ def test_a_session_with_nothing_behind_it_is_unreachable(name, sent, monkeypatch
 def test_a_session_the_server_holds_over_acp_is_reachable_and_takes_a_prompt(name, sent, monkeypatch):
     """Whatever its harness: an agent av started itself is prompted, not held for a hook."""
     prompted: list[tuple[str, str]] = []
-    monkeypatch.setattr(acp, "holds", lambda sid: True)
-    monkeypatch.setattr(acp, "send", lambda sid, text: prompted.append((sid, text)))
+    monkeypatch.setattr(supervisor, "holds", lambda sid: True)
+    monkeypatch.setattr(supervisor, "send", lambda sid, text: prompted.append((sid, text)))
     monkeypatch.setattr(claude, "socket_for", lambda sid: None)
     codex_and_opencode(monkeypatch, False)
     row = {"harness": name}
@@ -106,8 +106,8 @@ def test_a_session_the_server_holds_over_acp_is_reachable_and_takes_a_prompt(nam
 
 @pytest.mark.slow
 def test_an_acp_refusal_leaves_the_post_undelivered(monkeypatch):
-    monkeypatch.setattr(acp, "holds", lambda sid: True)
-    monkeypatch.setattr(acp, "send", lambda sid, text: type("Refused", (), {"said": "the agent ended"})())
+    monkeypatch.setattr(supervisor, "holds", lambda sid: True)
+    monkeypatch.setattr(supervisor, "send", lambda sid, text: type("Refused", (), {"said": "the agent ended"})())
     harness.reachable(SESSION, {"harness": "codex"})
     with pytest.raises(OSError, match="the agent ended"):
         harness.post(SESSION, {"harness": "codex"}, "hi")
@@ -227,8 +227,8 @@ def test_a_post_harness_is_delivered_at_once(name, bound, sent, monkeypatch):
 @pytest.mark.slow
 @pytest.mark.parametrize("name", ["freebuff"])
 def test_a_pull_harness_av_holds_over_acp_is_posted_like_any_other(name, bound, sent, monkeypatch):
-    monkeypatch.setattr(acp, "holds", lambda sid: True)
-    monkeypatch.setattr(acp, "send", lambda sid, text: None)
+    monkeypatch.setattr(supervisor, "holds", lambda sid: True)
+    monkeypatch.setattr(supervisor, "send", lambda sid, text: None)
     subject, rid = bound(name)
     assert deliver.try_flush(subject) is True
     assert threads.Thread(subject).requests[rid].delivered is True

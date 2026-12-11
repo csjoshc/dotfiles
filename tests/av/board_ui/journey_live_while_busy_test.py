@@ -15,7 +15,8 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, views
+from avlib import views
+from avlib.acp import supervisor
 from avlib.act import hooks, refresher
 from avlib.act.landing import step
 from avlib.board import joined, live
@@ -42,9 +43,9 @@ def _served(monkeypatch):
     """What `server.serve` wires and the listeners these tests run under leave out: the look listener
     that publishes a refresh, and the one listener of every agent's activity entries."""
     monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
-    acp.listen(board_stream.activity)
+    supervisor.listen(board_stream.activity)
     yield
-    acp.listen(None)
+    supervisor.listen(None)
 
 
 @pytest.fixture()
@@ -75,8 +76,7 @@ def posts():
 def _field(page, selector: str) -> dict:
     """What a text field holds for the person typing in it: its text, its caret, whether it has the
     focus, and whether its element is still the one typed in."""
-    return _js(
-        page,
+    return _js(page,
         f"""((el) => el && {{ text: el.value, caret: [el.selectionStart, el.selectionEnd],
           focused: document.activeElement === el, same: el.avKept === "marked" }})(
           document.querySelector({json.dumps(selector)}))""",
@@ -171,7 +171,7 @@ def _working(seed, title: str, **fields: str) -> tuple[str, FakeAgent]:
     bead = repo.tracker.bd.create(title, **fields)
     fake = seed.agents[bead] = FakeAgent(session=f"sess-{bead}", turns={"HOLD": _holds})
     assert step(repo.project, "start", bead, changed=refresher.changed).done
-    seed.until(f"{bead} works", lambda: acp.held(repo.project).get(bead, {}).get("status") == "working")
+    seed.until(f"{bead} works", lambda: supervisor.held(repo.project).get(bead, {}).get("status") == "working")
     wait_for(lambda: _view(bead)["state"] == "working", f"the board to show {bead} Working")
     return bead, fake
 

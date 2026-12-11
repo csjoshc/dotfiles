@@ -9,7 +9,7 @@ import json
 from contextlib import contextmanager
 
 import pytest
-from avlib import acp
+from avlib.acp import supervisor
 from avlib.act import hooks, messages
 from avlib.routes import board_stream
 from board_ui_support import (
@@ -40,9 +40,9 @@ STATES = ("ready", "starting", "working", "needs_you", "failed", "stopped", "in_
 def _served(monkeypatch):
     """The look listener `server.serve` adds and the one listener of every agent's activity entries."""
     monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
-    acp.listen(board_stream.activity)
+    supervisor.listen(board_stream.activity)
     yield
-    acp.listen(None)
+    supervisor.listen(None)
 
 
 class _Checks:

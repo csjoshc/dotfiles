@@ -8,7 +8,8 @@ import json
 from pathlib import Path
 
 import pytest
-from avlib import acp, pulls
+from avlib import pulls
+from avlib.acp import supervisor
 from avlib.act import press
 from avlib.act.landing import step
 from avlib.board import live, paths, plans, reviews, state
@@ -91,7 +92,7 @@ def test_a_press_on_an_action_a_rule_removed_is_refused(tmp_path: Path, monkeypa
     issues = [_issue("p-1", status="in_progress", **_started("task/work"))]
     answers = {"export": "\n".join(json.dumps(i) for i in issues), "ready": "[]"}
     answer_reads(monkeypatch, lambda project, *args: answers.get(args[0]))
-    monkeypatch.setattr(acp, "statuses", lambda project: {"p-1": {"status": "working"}})
+    monkeypatch.setattr(supervisor, "statuses", lambda project: {"p-1": {"status": "working"}})
     monkeypatch.setattr(pulls, "_gh", lambda project: "[]")
     ran: list[list[str]] = []
 

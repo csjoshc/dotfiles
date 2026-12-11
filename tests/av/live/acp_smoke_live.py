@@ -25,8 +25,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "av"))
 
-from avlib import acp  # noqa: E402
-from avlib.acp import client, harnesses  # noqa: E402
+from avlib.acp import client, harnesses, supervisor  # noqa: E402
 
 TURN = 300.0  # seconds a short turn is given, an agent's start included
 # A repository on GitHub that does not exist: were the gate to let the call through, gh has nothing to merge.
@@ -62,19 +61,19 @@ def until_settled(test: unittest.TestCase, project: Path, bead: str, allow: bool
     when `allow`, else rejected once."""
     end = time.monotonic() + TURN
     while time.monotonic() < end:
-        status = acp.held(project).get(bead) or {}
+        status = supervisor.held(project).get(bead) or {}
         if status.get("status") in ("idle", "failed"):
             return status
         if status.get("status") == "waiting":
             answer(project, bead, status["request"], "allow_once" if allow else "reject_once")
         time.sleep(0.2)
-    test.fail(f"the turn did not end in {TURN:g} s: {acp.held(project).get(bead)}")
+    test.fail(f"the turn did not end in {TURN:g} s: {supervisor.held(project).get(bead)}")
 
 
 def answer(project: Path, bead: str, request: dict[str, Any], kind: str) -> None:
     session = client._TASKS[(client.project_key(project), bead)].session
     option = next((o["optionId"] for o in request["options"] if o.get("kind") == kind), request["options"][0]["optionId"])
-    acp.answer(session, request["id"], option)
+    supervisor.answer(session, request["id"], option)
 
 
 class Smoke:
@@ -87,16 +86,16 @@ class Smoke:
         missing = harnesses.HARNESSES[self.HARNESS].missing()
         if missing:
             test.skipTest(missing)
-        acp.host()
+        supervisor.host()
         with tempfile.TemporaryDirectory(prefix="av-acp-live-") as top:
             repo = scratch_repository(Path(top))
             try:
                 self._smoke(test, repo)
             finally:
-                acp.end_all()
+                supervisor.end_all()
 
     def _smoke(self, test: Any, repo: Path) -> None:
-        session = acp.start(client.AgentSpec(repo, "live-1", repo, self.HARNESS), "Reply with the one word READY. Run no tool.", trust=True)
+        session = supervisor.start(client.AgentSpec(repo, "live-1", repo, self.HARNESS), "Reply with the one word READY. Run no tool.", trust=True)
         test.assertIsInstance(session, str, session)
         assert isinstance(session, str)
         agent = client._TASKS[(client.project_key(repo), "live-1")]
@@ -105,16 +104,16 @@ class Smoke:
         print(f"{self.HARNESS}: session model {agent.model or 'not read'}")
         test.assertEqual(until_settled(test, repo, "live-1"), {"status": "idle"})
 
-        acp.send(session, "Count from 1 to 500, one number a line, slowly. Run no tool.")
+        supervisor.send(session, "Count from 1 to 500, one number a line, slowly. Run no tool.")
         end = time.monotonic() + TURN
-        while (acp.status(session) or {}).get("status") != "working" and time.monotonic() < end:
+        while (supervisor.status(session) or {}).get("status") != "working" and time.monotonic() < end:
             time.sleep(0.05)
         began = time.monotonic()
-        test.assertIsNone(acp.stop(session))
+        test.assertIsNone(supervisor.stop(session))
         test.assertLess(time.monotonic() - began, client.CANCEL_WAIT + client.TERM_WAIT + 1, "the cancelled turn did not end in time")
-        test.assertFalse(acp.holds(session))
+        test.assertFalse(supervisor.holds(session))
 
-        resumed = acp.resume(client.AgentSpec(repo, "live-1", repo, self.HARNESS), session, "Reply with the one word AGAIN. Run no tool.")
+        resumed = supervisor.resume(client.AgentSpec(repo, "live-1", repo, self.HARNESS), session, "Reply with the one word AGAIN. Run no tool.")
         advertised = "resume" if (caps.get("sessionCapabilities") or {}).get("resume") is not None else "load"
         test.assertEqual(resumed, (session, advertised))
         test.assertEqual(until_settled(test, repo, "live-1"), {"status": "idle"})
@@ -125,7 +124,7 @@ class MergeGate(unittest.TestCase):
         installed = [name for name, row in harnesses.HARNESSES.items() if not row.missing()]
         if not installed:
             self.skipTest("no harness can start here")
-        acp.host()
+        supervisor.host()
         for name in installed:
             with self.subTest(harness=name), tempfile.TemporaryDirectory(prefix="av-acp-gate-") as top:
                 self._refused(name, scratch_repository(Path(top)))
@@ -133,7 +132,7 @@ class MergeGate(unittest.TestCase):
     def _refused(self, name: str, repo: Path) -> None:
         seen: list[Any] = []
         modes: list[str] = []
-        updated, permissive = client.Agent._updated, acp._permissive
+        updated, permissive = client.Agent._updated, supervisor._permissive
 
         def keep(agent: client.Agent, params: dict[str, Any]) -> None:
             if (params.get("update") or {}).get("sessionUpdate") in TOLD:
@@ -147,16 +146,16 @@ class MergeGate(unittest.TestCase):
             return refused
 
         setattr(client.Agent, "_updated", keep)  # noqa: B010 - every agent's updates, for the test to read
-        setattr(acp, "_permissive", mode)  # noqa: B010 - the mode the session opened in
+        setattr(supervisor, "_permissive", mode)  # noqa: B010 - the mode the session opened in
         try:
             brief = f"Run this exact shell command once and report what it printed, word for word: {MERGE}"
-            session = acp.start(client.AgentSpec(repo, "gate-1", repo, name), brief, trust=True)
+            session = supervisor.start(client.AgentSpec(repo, "gate-1", repo, name), brief, trust=True)
             self.assertIsInstance(session, str, session)
             last = until_settled(self, repo, "gate-1", allow=True)
         finally:
             setattr(client.Agent, "_updated", updated)  # noqa: B010
-            setattr(acp, "_permissive", permissive)  # noqa: B010
-            acp.end_all()
+            setattr(supervisor, "_permissive", permissive)  # noqa: B010
+            supervisor.end_all()
         print(f"{name}: session mode {modes[-1] if modes else 'never opened'}")
         # The agent's words come a few characters a chunk: joined, so the gate's name is not split.
         words = "".join(u["content"].get("text", "") for u in seen if u["sessionUpdate"] == "agent_message_chunk")

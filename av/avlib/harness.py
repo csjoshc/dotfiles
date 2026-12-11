@@ -12,7 +12,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from avlib import acp, claude, codex, core, opencode
+from avlib import claude, codex, core, opencode
+from avlib.acp import supervisor
 
 NAMES = ("claude", "codex", "freebuff", "omp", "opencode")
 PULL = ("freebuff",)
@@ -34,7 +35,7 @@ def session_id(name: str, pid: int | None, reported: str | None) -> str | None:
 
 def reachable(session_id: str, row: dict[str, Any]) -> bool:
     """Whether a request filed now gets to this session without a new bind."""
-    if acp.holds(session_id):
+    if supervisor.holds(session_id):
         return True
     name = row.get("harness")
     if name == "claude":
@@ -49,8 +50,8 @@ def reachable(session_id: str, row: dict[str, Any]) -> bool:
 
 def post(session_id: str, row: dict[str, Any], text: str) -> None:
     """Raises OSError when the session can't take it; the caller leaves the request held."""
-    if acp.holds(session_id):
-        refused = acp.send(session_id, text)
+    if supervisor.holds(session_id):
+        refused = supervisor.send(session_id, text)
         if refused:
             raise OSError(refused.said)
         return None

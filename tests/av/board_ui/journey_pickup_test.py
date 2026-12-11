@@ -15,7 +15,8 @@ from collections import Counter
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, core, passkey, pulls
+from avlib import core, passkey, pulls
+from avlib.acp import supervisor
 from avlib.act import hooks
 from avlib.act.landing import step
 from avlib.routes import board_stream, shell
@@ -50,9 +51,9 @@ WINDOWS = (
 def _served(monkeypatch):
     """The look listener `server.serve` adds and the one listener of every agent's activity entries."""
     monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
-    acp.listen(board_stream.activity)
+    supervisor.listen(board_stream.activity)
     yield
-    acp.listen(None)
+    supervisor.listen(None)
 
 
 @pytest.fixture()
@@ -390,7 +391,7 @@ def test_the_merge_answer_is_shown_whole(board_at, seeded, monkeypatch):
     for title in ("WAIT on the docs build", "WAIT on the lint run"):
         bead = south.tracker.bd.create(title)
         assert step(south.project, "start", bead).done
-        seed.until(f"{bead} works", lambda bead=bead: acp.held(south.project).get(bead, {}).get("status") == "working")
+        seed.until(f"{bead} works", lambda bead=bead: supervisor.held(south.project).get(bead, {}).get("status") == "working")
 
     def gh_view(project, number):
         [pull] = [pull for pull in seed.host.pulls if pull["number"] == number]

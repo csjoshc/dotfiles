@@ -16,8 +16,8 @@ import shlex
 from datetime import UTC, datetime
 from pathlib import Path
 
-from avlib import acp, procs, runs
-from avlib.acp import harnesses
+from avlib import procs, runs
+from avlib.acp import harnesses, supervisor
 from avlib.act.press import Answer, Press, Refused, bring_back, run_of
 from avlib.board import state
 
@@ -31,8 +31,8 @@ CUT = runs.CUT
 CONTINUE_TEXT = "Continue where you left off."
 # The statuses of a held agent whose turn a release would cut; an idle, starting or failed agent has none.
 _TURN = ("working", "waiting")
-# The agent each hand-off released, by (project, bead): the pid acp.release answered, which led a process group
-# and a session (acp._spawn), so what that agent left running is told from a terminal by them. 0 for a
+# The agent each hand-off released, by (project, bead): the pid supervisor.release answered, which led a process group
+# and a session (supervisor._spawn), so what that agent left running is told from a terminal by them. 0 for a
 # hand-off that released none. Kept in this process alone: a hand-off an earlier server made names none here.
 _RELEASED: dict[tuple[str, str], int] = {}
 
@@ -65,7 +65,7 @@ def _attach(run: runs.Run, row: harnesses.Harness, prompt: str = "") -> str:
     return "(cd '" + run.worktree.replace("'", "'\\''") + "' && " + resume + ")"
 
 
-def _release(project: Path, issue: dict, session: str) -> acp.Refusal | None:
+def _release(project: Path, issue: dict, session: str) -> supervisor.Refusal | None:
     """Release the agent this server holds on `session`, and note which agent the hand-off released
     (`_RELEASED`): after the hand-off is recorded, so a look between the two finds the record with no
     released agent and marks nothing attached (a delay, never a false take-back). A
@@ -73,9 +73,9 @@ def _release(project: Path, issue: dict, session: str) -> acp.Refusal | None:
     the same hand-off released one; one that copies the command of an earlier hand-off again notes nothing.
     None, or why the agent was not released."""
     key = (str(project), issue["id"])
-    if acp.holds(session):
-        pid = acp.release(session)
-        if isinstance(pid, acp.Refusal):
+    if supervisor.holds(session):
+        pid = supervisor.release(session)
+        if isinstance(pid, supervisor.Refusal):
             return pid
         _RELEASED[key] = pid
     elif not state.handed(issue):
@@ -162,7 +162,7 @@ def hand_off(project: Path, issue: dict, data: dict, press: Press) -> Answer:
         cut = marker == CUT
     else:
         # Read before release: after it the agent is gone from the table.
-        cut = (acp.status(run.session) or {}).get("status") in _TURN
+        cut = (supervisor.status(run.session) or {}).get("status") in _TURN
     command = _attach(run, harnesses.HARNESSES[run.harness or state.harness(issue)], CONTINUE_TEXT if cut else "")
     if not command:
         return Answer(False, f"Nothing to copy: the session id of {bead} is not one a shell can be given.")
@@ -172,7 +172,7 @@ def hand_off(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     stopped = _record_then_release(project, issue, run, cut)
     if stopped:
         # Only a command with no agent behind it may be pasted: a held session would get a second writer.
-        if acp.holds(run.session):
+        if supervisor.holds(run.session):
             return stopped
         return Answer(False, f"{stopped.said} The command, to copy by hand: {command}")
     return Answer(True, command)

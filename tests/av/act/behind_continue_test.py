@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 from act_support import Agents, Host, Tracker, opened
-from avlib import acp, codex, pulls
+from avlib import codex, pulls
+from avlib.acp import supervisor
 from avlib.act import messages
 from avlib.act.landing import step
 from behind_support import RESUMED, TEXT, behind, filed, mark, merge, pull, shown, started, stopped
@@ -121,11 +122,11 @@ def test_a_try_again_after_a_refused_resume_sends_the_update_once(tracker: Track
     # the task shows Failed, its conversation and the text it was to be sent are kept.
     def transient(spec, held, text=""):
         host.failed[spec.bead] = "session/resume had no answer in 120 s"
-        return acp.Refusal(host.failed[spec.bead])
+        return supervisor.Refusal(host.failed[spec.bead])
 
-    monkeypatch.setattr(acp, "resume", transient)
+    monkeypatch.setattr(supervisor, "resume", transient)
     assert not step(tracker.project, "resume", bead).done and mark(tracker, bead) == "7"
-    monkeypatch.setattr(acp, "resume", host.resume)
+    monkeypatch.setattr(supervisor, "resume", host.resume)
 
     assert step(tracker.project, "try_again", bead).done
 

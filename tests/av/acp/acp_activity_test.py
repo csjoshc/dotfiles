@@ -1,4 +1,4 @@
-"""The agent's activity log (acp/client.py), read as acp.activity, acp.listen and acp.last_message,
+"""The agent's activity log (acp/client.py), read as supervisor.activity, supervisor.listen and supervisor.last_message,
 against the in-process fake agent (fake_acp.py). Pure: no process starts."""
 
 
@@ -7,8 +7,7 @@ from datetime import datetime
 
 import pytest
 from acp_support import start, status, until
-from avlib import acp
-from avlib.acp import client
+from avlib.acp import client, supervisor
 from fake_acp import FakeAgent
 
 pytestmark = pytest.mark.pure
@@ -20,22 +19,22 @@ def scripted(monkeypatch):
 
     def make(**given):
         fake = FakeAgent(**given)
-        monkeypatch.setattr(acp, "_spawn", fake.spawn)
+        monkeypatch.setattr(supervisor, "_spawn", fake.spawn)
         return fake
 
     yield make
-    acp.end_all(0.5)
+    supervisor.end_all(0.5)
 
 
 @pytest.fixture()
 def listen():
     """Sets the one activity listener, cleared after the test."""
-    yield acp.listen
-    acp.listen(None)
+    yield supervisor.listen
+    supervisor.listen(None)
 
 
 def activity(task):
-    return acp.activity(task["project"], task["bead"])
+    return supervisor.activity(task["project"], task["bead"])
 
 
 def chunk(text):
@@ -165,7 +164,7 @@ def test_a_listener_gets_a_copy_and_a_long_message_is_cut_as_it_grows(scripted, 
     listen(lambda project, bead, entry: heard.append(entry))
 
     session = start(task, "WORK on it")
-    agent = acp.holding(session)
+    agent = supervisor.holding(session)
     assert agent is not None
     until("the turn's updates landed", lambda: agent._saying == "c" * 2000)
 
@@ -180,7 +179,7 @@ def test_a_listener_gets_a_copy_and_a_long_message_is_cut_as_it_grows(scripted, 
 
     fake.release()
     until("the turn ends", lambda: (status(task) or {}).get("status") == "idle")
-    assert acp.last_message(task["project"], task["bead"]) == "c" * 2000
+    assert supervisor.last_message(task["project"], task["bead"]) == "c" * 2000
 
 
 
@@ -208,10 +207,10 @@ def test_replayed_history_is_not_activity(scripted, task):
 
     scripted(resume=False, answers={"session/load": replayed})
 
-    got = acp.resume(client.AgentSpec(task["project"], task["bead"], task["worktree"], "opencode"), "sess-1")
+    got = supervisor.resume(client.AgentSpec(task["project"], task["bead"], task["worktree"], "opencode"), "sess-1")
     assert got == ("sess-1", "load")
     assert activity(task) == []
-    assert acp.last_message(task["project"], task["bead"]) == ""
+    assert supervisor.last_message(task["project"], task["bead"]) == ""
 
 
 
@@ -228,7 +227,7 @@ def test_a_permission_entry_names_a_call_the_request_gives_by_id_alone(scripted,
 
     request = status(task)["request"]
     assert request["title"] == "Delete the build folder"
-    assert acp.answer(session, request["id"], request["allow"]) is None
+    assert supervisor.answer(session, request["id"], request["allow"]) is None
     until("the turn ends", lambda: (status(task) or {}).get("status") == "idle")
 
     entries = [entry for entry in activity(task) if entry["kind"] == "permission"]
@@ -241,7 +240,7 @@ def test_permission_asks_and_answers_are_activity(fake, task):
     until("the permission shows", lambda: (status(task) or {}).get("status") == "waiting")
 
     request = status(task)["request"]
-    assert acp.answer(session, request["id"], request["allow"]) is None
+    assert supervisor.answer(session, request["id"], request["allow"]) is None
     until("the turn ends", lambda: (status(task) or {}).get("status") == "idle")
 
     entries = [entry for entry in activity(task) if entry["kind"] == "permission"]
@@ -255,7 +254,7 @@ def test_a_denial_is_logged_as_denied(fake, task):
     until("the permission shows", lambda: (status(task) or {}).get("status") == "waiting")
 
     request = status(task)["request"]
-    assert acp.answer(session, request["id"], request["deny"]) is None
+    assert supervisor.answer(session, request["id"], request["deny"]) is None
     until("the turn ends", lambda: (status(task) or {}).get("status") == "idle")
 
     entries = [entry for entry in activity(task) if entry["kind"] == "permission"]
@@ -286,7 +285,7 @@ def test_a_failed_turn_is_logged_with_its_cause(fake, task):
 
 
 def test_a_turn_whose_answer_names_no_stop_reason_is_logged_as_ended(scripted, task):
-    # red-first: exempt the log already says this; nothing held the entry, and acp.activity did not name it
+    # red-first: exempt the log already says this; nothing held the entry, and supervisor.activity did not name it
     scripted(turns={"WORK": lambda fake, process: ""})
 
     start(task, "WORK on it")
@@ -303,7 +302,7 @@ def test_a_question_sent_as_soon_as_permission_is_granted_survives(scripted, tas
     session = start(task, "ASK first")
     until("the permission shows", lambda: (status(task) or {}).get("status") == "waiting")
     request = status(task)["request"]
-    agent = acp.holding(session)
+    agent = supervisor.holding(session)
     assert agent is not None
     put = agent._put
 
@@ -314,10 +313,10 @@ def test_a_question_sent_as_soon_as_permission_is_granted_survives(scripted, tas
 
     with monkeypatch.context() as patch:
         patch.setattr(agent, "_put", put_and_yield)
-        assert acp.answer(session, request["id"], request["allow"]) is None
+        assert supervisor.answer(session, request["id"], request["allow"]) is None
     fake.release()
     until("the turn ends", lambda: status(task) == {"status": "idle", "asks": True})
-    assert acp.last_message(task["project"], task["bead"]) == "What next?"
+    assert supervisor.last_message(task["project"], task["bead"]) == "What next?"
 
 
 
@@ -354,7 +353,7 @@ def test_the_tool_kind_is_kept_after_a_permission_is_answered(scripted, task):
 
     until("the permission shows", lambda: (status(task) or {}).get("status") == "waiting")
     request = status(task)["request"]
-    assert acp.answer(session, request["id"], request["allow"]) is None
+    assert supervisor.answer(session, request["id"], request["allow"]) is None
 
     until("the working status was told", lambda: shown and shown[-1].get("status") == "working")
     assert shown[-1] == {"status": "working", "detail": "Run a command", "kind": "execute"}
@@ -413,14 +412,14 @@ def test_last_message_is_what_the_agent_said_last_in_the_turn(scripted, task):
 
     session = start(task, "CHAT now")
     until("the chat turn ends", lambda: (status(task) or {}).get("status") == "idle")
-    assert acp.last_message(task["project"], task["bead"]) == "first second"
+    assert supervisor.last_message(task["project"], task["bead"]) == "first second"
 
-    assert acp.send(session, "QUIET now") is None
+    assert supervisor.send(session, "QUIET now") is None
     until("the quiet turn is prompted", lambda: len(fake.prompts()) == 2)
     until("the quiet turn ends", lambda: status(task) == {"status": "idle"})
-    assert acp.last_message(task["project"], task["bead"]) == ""
+    assert supervisor.last_message(task["project"], task["bead"]) == ""
 
-    assert acp.last_message(task["project"], "no-such-bead") == ""
+    assert supervisor.last_message(task["project"], "no-such-bead") == ""
 
 
 
@@ -432,7 +431,7 @@ def test_last_message_is_set_before_the_idle_status_is_told(scripted, task):
     scripted(turns={"CHAT": chat})
     heard = []
     start(task, "CHAT now", on_change=lambda bead: heard.append(
-        ((status(task) or {}).get("status"), acp.last_message(task["project"], bead))))
+        ((status(task) or {}).get("status"), supervisor.last_message(task["project"], bead))))
 
     until("the turn ends", lambda: (status(task) or {}).get("status") == "idle")
     until("the idle change was told", lambda: any(shown == "idle" for shown, _ in heard))
@@ -452,7 +451,7 @@ def test_a_plan_update_with_no_step_in_progress_starts_the_last_message_again(sc
     start(task, "CHAT now")
     until("the turn ends", lambda: (status(task) or {}).get("status") == "idle")
 
-    assert acp.last_message(task["project"], task["bead"]) == "B?"
+    assert supervisor.last_message(task["project"], task["bead"]) == "B?"
 
 
 
@@ -498,7 +497,7 @@ def test_a_tool_call_with_an_unreadable_id_starts_the_last_message_again(scripte
 
     entries = activity(task)
     assert [entry["kind"] for entry in entries] == ["you", "agent", "agent", "turn"]
-    assert acp.last_message(task["project"], task["bead"]) == "B?"
+    assert supervisor.last_message(task["project"], task["bead"]) == "B?"
 
 
 
@@ -524,7 +523,7 @@ def test_a_turn_the_agents_exit_ends_has_its_last_message_when_failed_is_told(sc
     seen = []
 
     def watch(bead):
-        seen.append(((status(task) or {}).get("status"), acp.last_message(task["project"], bead)))
+        seen.append(((status(task) or {}).get("status"), supervisor.last_message(task["project"], bead)))
 
     def first(text):
         def turn(fake, process):
@@ -542,12 +541,12 @@ def test_a_turn_the_agents_exit_ends_has_its_last_message_when_failed_is_told(sc
     scripted(turns={"FIRST": first("First turn's question?"), "EXITS": exits})
     session = start(task, "FIRST go", on_change=watch)
     until("the first turn ends", lambda: (status(task) or {}).get("status") == "idle")
-    assert acp.send(session, "EXITS go") is None
+    assert supervisor.send(session, "EXITS go") is None
     until("the failure is told", lambda: any(s == "failed" for s, _ in seen))
     until("the turn is fully done", lambda: all(a.between.is_set() for a in client._TASKS.values()))
 
     assert next(msg for s, msg in seen if s == "failed") == "Second turn's words"
-    assert acp.last_message(task["project"], task["bead"]) == "Second turn's words"
+    assert supervisor.last_message(task["project"], task["bead"]) == "Second turn's words"
 
     seen.clear()
 
@@ -561,12 +560,12 @@ def test_a_turn_the_agents_exit_ends_has_its_last_message_when_failed_is_told(sc
     scripted(turns={"FIRST": first("Middle turn's question?"), "GARBLED": garbled})
     session = start(task, "FIRST go", on_change=watch)
     until("the first turn ends", lambda: (status(task) or {}).get("status") == "idle")
-    assert acp.send(session, "GARBLED go") is None
+    assert supervisor.send(session, "GARBLED go") is None
     until("the failure is told", lambda: any(s == "failed" for s, _ in seen))
     until("the turn is fully done", lambda: all(a.between.is_set() for a in client._TASKS.values()))
 
     assert next(msg for s, msg in seen if s == "failed") == "Third turn's words"
-    assert acp.last_message(task["project"], task["bead"]) == "Third turn's words"
+    assert supervisor.last_message(task["project"], task["bead"]) == "Third turn's words"
 
 
 
@@ -582,7 +581,7 @@ def test_a_long_last_message_keeps_its_end(scripted, task):
     start(task, "CHAT now")
     until("the turn ends", lambda: (status(task) or {}).get("status") == "idle")
 
-    assert acp.last_message(task["project"], task["bead"]) == said[-2000:]
+    assert supervisor.last_message(task["project"], task["bead"]) == said[-2000:]
     agent = [entry for entry in activity(task) if entry["kind"] == "agent"]
     assert len(agent) == 1 and agent[0]["text"] == said[:2000]
 

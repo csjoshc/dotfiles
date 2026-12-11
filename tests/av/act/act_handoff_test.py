@@ -6,8 +6,9 @@ import shlex
 
 import pytest
 from act_support import _REAL_HARNESSES, Agents, Host, Tracker, meta, shown_view
-from avlib import acp, runs
+from avlib import runs
 from avlib import tracker as avlib_tracker
+from avlib.acp import supervisor
 from avlib.act.landing import step
 from fake_bd import is_record
 
@@ -28,7 +29,7 @@ def test_copy_attach_command_hands_the_session_over(tracker: Tracker, host: Host
     # A subshell: the user's own shell never moves into the worktree, so clean-up does not find it there later.
     assert answer.said == f"(cd '{worktree}' && codex resume {session})"
     # The server's agent ended before the answer: one process writes the session at a time.
-    assert "session/cancel" in fake.methods() and fake.process.ended.is_set() and not acp.holds(session)
+    assert "session/cancel" in fake.methods() and fake.process.ended.is_set() and not supervisor.holds(session)
     # The turn it ended was mid-run, so the hand-off is a cut one; the fake row names no {prompt} word,
     # so the command stays plain here.
     assert meta(tracker, bead)["av_terminal"] == "cut"
@@ -92,7 +93,7 @@ def test_clipboard_refusal_leaves_agent_held(tracker: Tracker, host: Host, monke
     # a second writer on a session the server still holds.
     assert not answer.done and "still held" in answer.said
     assert "codex resume" not in answer.said
-    assert acp.holds(session) and "av_terminal" not in meta(tracker, bead)
+    assert supervisor.holds(session) and "av_terminal" not in meta(tracker, bead)
 
 
 def test_reclaim_forgets_an_aged_hand_off(tracker: Tracker, host: Host):

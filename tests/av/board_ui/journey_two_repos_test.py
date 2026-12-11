@@ -10,7 +10,7 @@ import re
 
 import board_seed
 import pytest
-from avlib import acp
+from avlib.acp import supervisor
 from avlib.act import hooks
 from avlib.routes import board_stream
 from board_ui_support import in_page as _there
@@ -403,10 +403,10 @@ def test_needs_you_reaches_every_repo(board_at, seeded):
     north, south = seed.repos[0], seed.repos[1]
     # The second repo's In review task's agent asks a permission: it waits on the owner.
     bead = seed.task("in_review", 1)
-    assert acp.send(f"sess-{bead}", "ASK to clear the build folder") is None
+    assert supervisor.send(f"sess-{bead}", "ASK to clear the build folder") is None
     seed.until(
         f"{bead} waits on a permission",
-        lambda: acp.held(south.project).get(bead, {}).get("status") == "waiting",
+        lambda: supervisor.held(south.project).get(bead, {}).get("status") == "waiting",
     )
     asking = wait_for(
         lambda: next((view for view in _tasks() if view["id"] == bead and view["request"]), None),

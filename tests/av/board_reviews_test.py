@@ -7,7 +7,7 @@ status to `data["reviews"]`. Pure.
 from pathlib import Path
 
 import pytest
-from avlib import acp
+from avlib.acp import supervisor
 from avlib.board import state
 from board_support import _NOON, _asking, _collected, _issue, _shape, _started, _url
 
@@ -83,7 +83,7 @@ def test_the_actions_words_say_what_a_review_is():
 def test_collect_moves_a_reviewers_status_out_of_the_tasks_agents(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     issues = [_issue("p-1", status="in_progress", **_started("task/p-1"))]
     agents = {"p-1": {"status": "working"}, "p-1:review": {"status": "working", "detail": "reads the diff"}}
-    monkeypatch.setattr(acp, "statuses", lambda project: dict(agents))
+    monkeypatch.setattr(supervisor, "statuses", lambda project: dict(agents))
 
     before, data = _collected(tmp_path, monkeypatch, issues, _NOON)
 

@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 from act_support import Agents, Tracker, shown
-from avlib import acp, passkey, pulls
-from avlib.acp import client
+from avlib import passkey, pulls
+from avlib.acp import client, supervisor
 from avlib.board import live, paths
 from fake_acp import FakeAgent
 from fake_bd import answer_writes
@@ -34,7 +34,7 @@ URL = "https://github.com/o/r/pull/7"
 
 def _restarted() -> None:
     """The server restarted: its agents and what act kept of them in memory are gone; the kept file stays."""
-    acp.end_all(0.5)
+    supervisor.end_all(0.5)
     lifecycle._TOUCHED.clear()
     lifecycle.CANCELLED.clear()
 
@@ -177,7 +177,7 @@ def test_a_kept_failure_ends_with_its_task(tracker: Tracker, agents: Agents, hos
     assert step(tracker.project, "start", bead).done
     agents.until("the turn failed", lambda: agents.status(bead).get("status") == "failed")
     agents.until("the failure is kept", lambda: _kept(tracker.project, bead).get("failed") == "the model is overloaded")
-    acp.end_all(0.5)  # its agent is gone, as a restart left the task
+    supervisor.end_all(0.5)  # its agent is gone, as a restart left the task
     kept = paths.task_kept(tracker.project, bead)
     live.refresh(tracker.project)
     assert shown(tracker.project, bead) == "failed"  # the kept file is what shows it
@@ -194,7 +194,7 @@ def test_a_kept_failure_ends_with_its_task(tracker: Tracker, agents: Agents, hos
     agents.until("the turn ended", lambda: agents.status(bead).get("status") == "idle")
     kept = paths.task_kept(tracker.project, bead)
     agents.until("the turn's keep is gone", lambda: not kept.exists())
-    acp.end_all(0.5)  # the agent is gone, as a restart left the task; an end that way tells nothing
+    supervisor.end_all(0.5)  # the agent is gone, as a restart left the task; an end that way tells nothing
     kept.write_text(json.dumps({"text": "the brief", "failed": "the model is overloaded"}))
     assert kept.exists()
 
@@ -214,8 +214,8 @@ def test_a_handed_over_failure_still_offers_try_again(tracker: Tracker, agents: 
 
     # The server hands over: the live agents it records end with it; the next process reattaches
     # each one held, as server.reattach_agents does through lifecycle.reattach.
-    [held] = acp.live()
-    acp.end_all(0.5)
+    [held] = supervisor.live()
+    supervisor.end_all(0.5)
     got = lifecycle.reattach(client.AgentSpec(Path(held["project"]), bead, Path(held["worktree"]), held["harness"]),
                        held["session"], lambda project: None)
 
@@ -282,7 +282,7 @@ def test_a_renamed_runs_merge_ends_the_kept_failure(tracker: Tracker, agents: Ag
     agents.until("the turn ended", lambda: agents.status(bead).get("status") == "idle")
     kept = paths.task_kept(tracker.project, bead)
     agents.until("the turn's keep is gone", lambda: not kept.exists())
-    acp.end_all(0.5)
+    supervisor.end_all(0.5)
     # The branch the run records is not the one runs.make names: renamed, and pushed under that name.
     tracker.bd.run(["bd", "update", bead, "--set-metadata", "av_branch=feature/x"])
     host.branches.add("feature/x")
@@ -386,7 +386,7 @@ def test_try_again_sends_the_message_once(tracker: Tracker, agents: Agents, monk
     # already have been taken — the moment the presses were measured at.
     gate, entered = threading.Event(), threading.Event()
     sends: list[str] = []
-    real_send = acp.send
+    real_send = supervisor.send
 
     def held_send(session: str, text: str):
         entered.set()
@@ -394,7 +394,7 @@ def test_try_again_sends_the_message_once(tracker: Tracker, agents: Agents, monk
         sends.append(text)
         return real_send(session, text)
 
-    monkeypatch.setattr(acp, "send", held_send)
+    monkeypatch.setattr(supervisor, "send", held_send)
     answers: list = []
 
     def press() -> None:
@@ -475,7 +475,7 @@ def test_a_press_that_read_failed_before_the_retried_turn_took_up_sends_nothing(
     # A text sent a second time would wait behind the retried turn and prompt at its end: none does.
     fake.release()
     agents.until("the retried turn ended", lambda: agents.status(bead).get("status") == "idle")
-    assert acp.in_flight() == 0 and fake.prompts() == [brief, brief]
+    assert supervisor.in_flight() == 0 and fake.prompts() == [brief, brief]
 
 
 
@@ -504,7 +504,7 @@ def test_a_failure_told_late_frees_no_send_taken_since(tracker: Tracker, agents:
             taken.set()
             assert go.wait(5)
 
-    acp.listen(held_take_up)
+    supervisor.listen(held_take_up)
     try:
         first = step(tracker.project, "try_again", bead)
         told.set()
@@ -514,14 +514,14 @@ def test_a_failure_told_late_frees_no_send_taken_since(tracker: Tracker, agents:
         second = step(tracker.project, "try_again", bead)
     finally:
         go.set()
-        acp.listen(None)
+        supervisor.listen(None)
 
     assert first.done, first.said
     assert (second.done, second.said) == (False, f"Nothing sent: an agent already runs {bead}")
     agents.until("the retried turn runs", lambda: len(fake.prompts()) == 2)
     fake.release()
     agents.until("the retried turn ended", lambda: agents.status(bead).get("status") == "idle")
-    assert acp.in_flight() == 0 and fake.prompts() == [brief, brief]
+    assert supervisor.in_flight() == 0 and fake.prompts() == [brief, brief]
 
 
 
@@ -569,7 +569,7 @@ def test_a_retry_armed_before_a_restart_is_freed_when_the_retried_turn_takes_up(
             taken.set()
             assert go.wait(5)
 
-    acp.listen(held_take_up)
+    supervisor.listen(held_take_up)
     try:
         first = step(tracker.project, "try_again", bead)
         agents.until("the retried text was taken", taken.is_set)
@@ -579,7 +579,7 @@ def test_a_retry_armed_before_a_restart_is_freed_when_the_retried_turn_takes_up(
         assert "av_retry" in tracker.bd.beads[bead]["metadata"]
     finally:
         go.set()
-        acp.listen(None)
+        supervisor.listen(None)
 
     agents.until("the retried turn failed again",
                  lambda: len(fake.prompts()) == 2 and agents.status(bead).get("status") == "failed")

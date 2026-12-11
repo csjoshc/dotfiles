@@ -11,7 +11,8 @@ from typing import Any, cast
 
 import board_seed
 import pytest
-from avlib import acp, tracker
+from avlib import tracker
+from avlib.acp import supervisor
 from avlib.act.landing import step
 from avlib.board import inputs, joined, repos
 from avlib.board import state as board_state
@@ -74,7 +75,7 @@ def test_the_default_seed_holds_what_the_board_tests_need(tmp_path: Path, monkey
     assert any(i.get("spec_id") in north["specs"] for i in north["issues"])
 
     # One task's agent waits on a permission request it has not been answered.
-    asking = acp.held(seed.repos[0].project)[seed.task("needs_you")]
+    asking = supervisor.held(seed.repos[0].project)[seed.task("needs_you")]
     assert asking["status"] == "waiting" and isinstance(asking["request"], dict)
 
     # One repo has a stale-claim finding.
@@ -157,7 +158,7 @@ def test_seeded_teardown_joins_every_starting_thread(listeners, tmp_path: Path, 
 
 def test_end_agents_depends_on_monkeypatch_and_joins_before_undo(tmp_path: Path):
     """Every `_end_agents` fixture calling `close_all` declares `monkeypatch` so pytest always
-    tears it down before `monkeypatch` restores `avlib.tracker.run` / `board.refresh` / `acp._spawn`,
+    tears it down before `monkeypatch` restores `avlib.tracker.run` / `board.refresh` / `supervisor._spawn`,
     joining every `_starting` thread while the fakes are still installed."""
     av_tests = Path(__file__).resolve().parent
     checked: set[str] = set()
@@ -259,7 +260,7 @@ def test_close_all_joins_remaining_seeds_and_threads_when_one_sticks(monkeypatch
     seed2._threads = cast(list[threading.Thread], [other])
 
     monkeypatch.setattr(board_seed, "_ACTIVE", [seed1, seed2])
-    monkeypatch.setattr(acp, "end_all", lambda grace=0.5: None)
+    monkeypatch.setattr(supervisor, "end_all", lambda grace=0.5: None)
 
     with pytest.raises(AssertionError, match="stuck-1"):
         close_all(0.0)

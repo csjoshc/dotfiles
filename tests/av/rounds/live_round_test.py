@@ -11,7 +11,8 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from avlib import acp, pulls, registry, server
+from avlib import pulls, registry, server
+from avlib.acp import supervisor
 from avlib.act import refresher, takeback
 from avlib.act.landing import step
 from avlib.board import inputs, live, paths, state
@@ -105,7 +106,7 @@ def test_the_live_round_refreshes_only_attended_boards(
     task = world.bd.create("one task")
     world.start(task)
     # The server holds an agent on this board's task and none on the other's.
-    monkeypatch.setattr(acp, "statuses", lambda project: {task: {"status": "working"}} if project == world.root else {})
+    monkeypatch.setattr(supervisor, "statuses", lambda project: {task: {"status": "working"}} if project == world.root else {})
     _registered(world.root, other)
     # The first full round looks at every board and keeps what each look read.
     assert server.sweep_boards() == [world.root, other]
@@ -123,7 +124,7 @@ def test_the_round_stops_looking_at_a_board_no_longer_registered(
     gone = tmp_path / "gone"
     task = world.bd.create("one task")
     world.start(task)
-    monkeypatch.setattr(acp, "statuses", lambda project: {task: {"status": "working"}})
+    monkeypatch.setattr(supervisor, "statuses", lambda project: {task: {"status": "working"}})
     _registered(world.root, gone)
     assert server.sweep_boards() == [world.root, gone]
     assert refresher.attended() == [world.root, gone]
@@ -144,7 +145,7 @@ def test_a_pull_opened_during_a_turn_shows_at_the_next_live_round(
         world: World, fixes, kept, monkeypatch: pytest.MonkeyPatch):
     task = world.bd.create("one task")
     world.start(task)
-    monkeypatch.setattr(acp, "statuses", lambda project: {task: {"status": "working"}})
+    monkeypatch.setattr(supervisor, "statuses", lambda project: {task: {"status": "working"}})
     _registered(world.root)
     assert server.sweep_boards() == [world.root]
 
@@ -208,7 +209,7 @@ def test_the_live_round_leaves_a_watched_board_to_its_watcher(
     other = tmp_path / "other"
     task = world.bd.create("one task")
     world.start(task)
-    monkeypatch.setattr(acp, "statuses", lambda project: {task: {"status": "working"}})
+    monkeypatch.setattr(supervisor, "statuses", lambda project: {task: {"status": "working"}})
     _registered(world.root, other)
     assert server.sweep_boards() == [world.root, other]
     # The other's own watcher holds it now: the live round leaves it to the watcher.
@@ -227,7 +228,7 @@ def test_a_live_round_goes_on_past_a_board_it_cannot_refresh(
     broken = tmp_path / "broken"
     task = world.bd.create("one task")
     world.start(task)
-    monkeypatch.setattr(acp, "statuses", lambda project: {task: {"status": "working"}})
+    monkeypatch.setattr(supervisor, "statuses", lambda project: {task: {"status": "working"}})
     _registered(world.root, broken)
     assert server.sweep_boards() == [world.root, broken]
     # One board cannot be refreshed; the other is still looked at, and this one is tried again.

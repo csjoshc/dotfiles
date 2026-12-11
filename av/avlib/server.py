@@ -41,8 +41,8 @@ from pathlib import Path
 from typing import Any
 
 import runtime
-from avlib import acp, atomic, core, deliver, edit, harness, registry, render, restart, subjects, threads
-from avlib.acp import client
+from avlib import atomic, core, deliver, edit, harness, registry, render, restart, subjects, threads
+from avlib.acp import client, supervisor
 from avlib.act import hooks, refresher
 from avlib.act.lifecycle import reattach
 from avlib.board import paths, repos
@@ -332,7 +332,7 @@ DRAIN = 10.0
 
 def in_flight() -> int:
     """Requests in flight, and agents' turns running or queued: a restart would cut either."""
-    return common.flying() + acp.in_flight()
+    return common.flying() + supervisor.in_flight()
 
 
 def restart_when_idle(wait: float = 0.0) -> None:
@@ -388,7 +388,7 @@ def drain(until: float) -> int:
     return 0
 
 
-# The agents a process that handed over held, in av's state directory: {"at": epoch seconds, "agents": acp.live()}.
+# The agents a process that handed over held, in av's state directory: {"at": epoch seconds, "agents": supervisor.live()}.
 RECORD = "agents.json"
 _HELD = ("project", "bead", "harness", "session", "worktree")
 
@@ -397,8 +397,8 @@ def leave() -> None:
     """End every agent this process holds, as it leaves. After a handover the live ones are noted first, and
     their record is written once they have ended, so the next process never continues a session this one
     still has open. Leaving any other way records nothing."""
-    held = acp.live() if _RETIRED.is_set() else []
-    acp.end_all()
+    held = supervisor.live() if _RETIRED.is_set() else []
+    supervisor.end_all()
     if not held:
         return
     path = core.state_dir() / RECORD
@@ -436,7 +436,7 @@ def _held(path: Path) -> list[dict[str, str]]:
 def _reattach(agent: dict[str, str]) -> None:
     got = reattach(client.AgentSpec(Path(agent["project"]), agent["bead"], Path(agent["worktree"]), agent["harness"]),
                        agent["session"], refresher.changed)
-    if isinstance(got, acp.Refusal):
+    if isinstance(got, supervisor.Refusal):
         print(f"av: {agent['bead']} was not reattached ({got.said}); it shows Stopped, and Resume continues it", flush=True)
 
 
@@ -496,11 +496,11 @@ def serve(inherited: Sequence[int] = (), serving: Callable[[], None] = lambda: N
     `supervised` says launchd owns starting and restarting this server, so a code change leaves to it."""
     global _SUPERVISED
     _SUPERVISED = supervised
-    acp.host()
+    supervisor.host()
     # The board page's listener: every agent's activity entry is published as it lands. The live
     # round's attended boards come from what a refresh persists (`refresher.attended`), not from a
     # listener of this process, so nothing else is wired here.
-    acp.listen(board_stream.activity)
+    supervisor.listen(board_stream.activity)
     hooks.LOOKED.append(board_stream.looked)
     listeners = listen(inherited)
     # Told before any listener answers: it writes server.pid, which a caller that saw /health then reads.

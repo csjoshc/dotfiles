@@ -11,8 +11,9 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 from act_support import URL, Host, Tracker, meta, opened, owners_passkey, shown
-from avlib import acp, procs, runs
+from avlib import procs, runs
 from avlib import tracker as avlib_tracker
+from avlib.acp import supervisor
 from avlib.act import cancelling, handoff, hooks, landing, press
 from avlib.act.landing import step
 from avlib.board import inputs, live, state
@@ -163,8 +164,8 @@ def resumes(host: Host, monkeypatch: pytest.MonkeyPatch) -> list[str]:
         asked.append(text)
         return host.resume(spec, held, text)
 
-    # contract: av/avlib/acp/__init__.py, resume(spec, session, text) -> (session, how) | Refusal.
-    monkeypatch.setattr(acp, "resume", counted)
+    # contract: av/avlib/acp/supervisor.py, resume(spec, session, text) -> (session, how) | Refusal.
+    monkeypatch.setattr(supervisor, "resume", counted)
     return asked
 
 

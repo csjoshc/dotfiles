@@ -5,7 +5,8 @@ import os
 import stat
 
 import pytest
-from avlib import acp, atomic, core, registry, server
+from avlib import atomic, core, registry, server
+from avlib.acp import supervisor
 
 pytestmark = pytest.mark.pure
 
@@ -58,8 +59,8 @@ def test_the_registry_and_the_agents_record_take_no_fixed_temp_name(monkeypatch)
     assert registry.bound("a.md") == "s1"
 
     monkeypatch.setattr(server._RETIRED, "is_set", lambda: True)
-    monkeypatch.setattr(acp, "live", lambda: [{"session": "s1"}])
-    monkeypatch.setattr(acp, "end_all", lambda: None)
+    monkeypatch.setattr(supervisor, "live", lambda: [{"session": "s1"}])
+    monkeypatch.setattr(supervisor, "end_all", lambda: None)
     server.leave()
     assert '"agents": [{"session": "s1"}]' in (state / server.RECORD).read_text()
 

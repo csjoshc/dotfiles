@@ -18,8 +18,8 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from avlib import acp, passkey, procs, pulls, runs, views
-from avlib.acp import client, harnesses
+from avlib import passkey, procs, pulls, runs, views
+from avlib.acp import client, harnesses, supervisor
 from avlib.board import paths
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -256,7 +256,7 @@ class Host:
         for name in ("make", "restore", "teardown"):
             monkeypatch.setattr(runs, name, getattr(self, name))
         for name in ("start", "stop", "resume", "send", "release", "holds", "statuses", "offers"):
-            monkeypatch.setattr(acp, name, getattr(self, name))
+            monkeypatch.setattr(supervisor, name, getattr(self, name))
         monkeypatch.setattr(harnesses, "HARNESSES", self.rows)
         monkeypatch.setattr(press, "call", self.run)
         monkeypatch.setattr(teardown, "kept_files", lambda worktree: list(self.dirty.get(str(worktree), [])))
@@ -308,43 +308,43 @@ class Host:
 
     # acp
 
-    def start(self, spec: client.AgentSpec, brief: str, trust: bool = False) -> str | acp.Refusal:
+    def start(self, spec: client.AgentSpec, brief: str, trust: bool = False) -> str | supervisor.Refusal:
         bead, harness, worktree = spec.bead, spec.harness, spec.worktree
         if self.rows[harness].offer and not trust:
-            return acp.Refusal(f"{harness} does not trust it yet")
+            return supervisor.Refusal(f"{harness} does not trust it yet")
         if self.fails:
             self.failed[bead], self.fails = self.fails, ""
-            return acp.Refusal(self.failed[bead])
+            return supervisor.Refusal(self.failed[bead])
         self.failed.pop(bead, None)
         session = f"s-{next(self._sessions)}"
         self.agents[session] = {"bead": bead, "harness": harness, "worktree": str(worktree), "texts": [brief], "trust": trust,
                                 "alive": spec.callbacks.on_alive}
         return session
 
-    def resume(self, spec: client.AgentSpec, session: str, text: str = "") -> tuple[str, str] | acp.Refusal:
+    def resume(self, spec: client.AgentSpec, session: str, text: str = "") -> tuple[str, str] | supervisor.Refusal:
         bead, harness, worktree = spec.bead, spec.harness, spec.worktree
         if not self.resumable:
-            return acp.Refusal(f"{harness} cannot continue a conversation: Resume starts a fresh agent", gone=True)
+            return supervisor.Refusal(f"{harness} cannot continue a conversation: Resume starts a fresh agent", gone=True)
         if session in self.lost:
             self.failed[bead] = "Session not found"
-            return acp.Refusal("Session not found", gone=True)
+            return supervisor.Refusal("Session not found", gone=True)
         self.agents[session] = {"bead": bead, "harness": harness, "worktree": str(worktree), "texts": [text], "resumed": True,
                                 "alive": spec.callbacks.on_alive}
         return session, "load"
 
-    def stop(self, session: str) -> acp.Refusal | None:
+    def stop(self, session: str) -> supervisor.Refusal | None:
         if session not in self.agents:
-            return acp.Refusal(f"no agent of this server holds {session}")
+            return supervisor.Refusal(f"no agent of this server holds {session}")
         del self.agents[session]
         return None
 
-    def send(self, session: str, text: str) -> acp.Refusal | None:
+    def send(self, session: str, text: str) -> supervisor.Refusal | None:
         self.agents[session]["texts"].append(text)
         return None
 
-    def release(self, session: str) -> int | acp.Refusal:
+    def release(self, session: str) -> int | supervisor.Refusal:
         if session not in self.agents:
-            return acp.Refusal(f"no agent of this server holds {session}")
+            return supervisor.Refusal(f"no agent of this server holds {session}")
         del self.agents[session]
         return 4242
 
@@ -457,7 +457,7 @@ def owners_passkey(head: str = HEAD, answer: object = "owner") -> str:
 
 
 # Allow and Deny: acp itself runs each task's agent, a fake one per bead (fake_acp.py), over Host's runs and gh.
-_ACP = {name: getattr(acp, name) for name in ("start", "stop", "resume", "send", "holds", "statuses", "release")}
+_ACP = {name: getattr(supervisor, name) for name in ("start", "stop", "resume", "send", "holds", "statuses", "release")}
 # The installed harness table, captured here: Host.install rebinds harnesses.HARNESSES to its fake
 # rows, so a test that seeds a fake row from the real one reads this dict, never the rebound name.
 _REAL_HARNESSES = harnesses.HARNESSES
@@ -482,7 +482,7 @@ class Agents:
         return self.fakes[bead].spawn(row, cwd)
 
     def status(self, bead: str) -> dict:
-        return acp.statuses(self.project).get(bead) or {}
+        return supervisor.statuses(self.project).get(bead) or {}
 
     def until(self, what: str, held: Callable[[], bool]) -> None:
         end = time.monotonic() + SOON

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from avlib import pulls
-from avlib.acp import client
+from avlib.acp import client, supervisor
 from avlib.board import live, paths
 from avlib.board import state as board_state
 from board_support import _answers, _issue, _started
@@ -155,11 +155,11 @@ def test_a_refresh_runs_no_fix_for_a_finding_that_needs_a_decision(tmp_path: Pat
 
 def test_the_watcher_reads_agent_status_from_the_server(tmp_path: Path, monkeypatch, listeners):
     # This process stands for the watcher (acp is not hosting), and its listeners for the server holding the agent.
-    from avlib import acp, core
+    from avlib import core
     from fake_acp import FakeAgent
 
     fake = FakeAgent()
-    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+    monkeypatch.setattr(supervisor, "_spawn", fake.spawn)
     answers = {"export": json.dumps(_issue("p-1", status="in_progress", **_started("task/p-1"))), "ready": "[]"}
     answer_reads(monkeypatch, lambda project, *args: answers[args[0]])
     monkeypatch.setattr(pulls, "_gh", lambda project: "[]")
@@ -173,15 +173,15 @@ def test_the_watcher_reads_agent_status_from_the_server(tmp_path: Path, monkeypa
         return board_state.task_state(seen[0]["issues"][0], seen[0])
 
     try:
-        acp.start(client.AgentSpec(tmp_path, "p-1", tmp_path, "opencode"), "WAIT on the tests")
+        supervisor.start(client.AgentSpec(tmp_path, "p-1", tmp_path, "opencode"), "WAIT on the tests")
         end = time.monotonic() + 5
-        while acp.held(tmp_path).get("p-1", {}).get("status") != "working" and time.monotonic() < end:
+        while supervisor.held(tmp_path).get("p-1", {}).get("status") != "working" and time.monotonic() < end:
             time.sleep(0.005)
         assert state() == "working"
         stop_listeners()
         assert state() == "stopped"
     finally:
-        acp.end_all(0.5)
+        supervisor.end_all(0.5)
 
 
 

@@ -1,24 +1,23 @@
 """The fixtures the acp tests share: each test is the av server, a fake agent, and a task with a worktree."""
 
 import pytest
-from avlib import acp
-from avlib.acp import harnesses
+from avlib.acp import harnesses, supervisor
 from fake_acp import FakeAgent
 
 
 @pytest.fixture(autouse=True)
 def hosting(monkeypatch):
     """Each test is the av server: statuses are this process's own."""
-    monkeypatch.setattr(acp, "_HOST", True)
+    monkeypatch.setattr(supervisor, "_HOST", True)
 
 
 @pytest.fixture()
 def fake(monkeypatch):
     """A fake agent every start or resume spawns; whatever a test leaves running is ended after it."""
     agent = FakeAgent()
-    monkeypatch.setattr(acp, "_spawn", agent.spawn)
+    monkeypatch.setattr(supervisor, "_spawn", agent.spawn)
     yield agent
-    acp.end_all(0.5)
+    supervisor.end_all(0.5)
 
 
 @pytest.fixture()
