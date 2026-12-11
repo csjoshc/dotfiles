@@ -44,7 +44,9 @@ def _wired(entry: str) -> dict[str, list[str]]:
 
 
 @pytest.mark.parametrize("entry", ["avlib.act.refresher", "avlib.act.lifecycle",
-                                   "avlib.act.landing", "avlib.act.hooks"])
+                                   "avlib.act.landing", "avlib.act.hooks",
+                                   "avlib.act.review", "avlib.act.press",
+                                   "avlib.server"])
 def test_importing_one_act_module_registers_every_listener(entry: str):
     assert _wired(entry) == EXPECTED
 
