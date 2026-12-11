@@ -837,7 +837,9 @@ class Store:
         """
         names_dir = self.kept / "names"
         names_dir.mkdir(parents=True, exist_ok=True)
-        handle = (names_dir / ".lock").open("a+")
+        # At the kept root, not in names/: that folder holds name lists only, and an
+        # archive copies folder contents verbatim.
+        handle = (self.kept / ".names.lock").open("a+")
         fcntl.flock(handle, fcntl.LOCK_EX)
         return handle
 
@@ -931,11 +933,9 @@ class Store:
                 raise ArchiveRefused(f"archive destination holds entries outside records/ and names/: {stray}")
         records_dir, names_dir = self.kept / "records", self.kept / "names"
         records = sorted(records_dir.glob("*.json")) if records_dir.is_dir() else []
-        # Names scratch files (.tmp from a concurrent add()) are installs in flight, never archived;
-        # the names lock file is synchronization, not a name list.
+        # Names scratch files (.tmp from a concurrent add()) are installs in flight, never archived.
         names = sorted(path for path in names_dir.iterdir()
-                       if path.is_file() and not path.name.endswith(".tmp") and path.name != ".lock") \
-            if names_dir.is_dir() else []
+                       if path.is_file() and not path.name.endswith(".tmp")) if names_dir.is_dir() else []
         files: dict[str, str] = {}
         try:
             for folder, sources in (("records", records), ("names", names)):
@@ -1103,15 +1103,12 @@ class Store:
                 if isinstance(record, dict) and isinstance(record.get("names"), str) and record["names"]}
 
     def _retain_name_files(self) -> list[Path]:
-        """The name lists on disk; a `.tmp` list is one an add() is installing, never litter.
-
-        The names lock file is synchronization, not a list, so it is never planned for a drop.
-        """
+        """The name lists on disk; a `.tmp` list is one an add() is installing, never litter."""
         names_dir = self.kept / "names"
         if not names_dir.is_dir():
             return []
         return sorted(path for path in names_dir.iterdir()
-                      if path.is_file() and not path.name.endswith(".tmp") and path.name != ".lock")
+                      if path.is_file() and not path.name.endswith(".tmp"))
 
     @staticmethod
     def _holder_pid(lock: Path) -> int | None:
