@@ -6,7 +6,9 @@ file it names). Resolution is textual, as coupling's is: it is not a sys.path, s
 reaches only by adding a directory to sys.path at run time is not seen. The closure counts every
 package module a test tree reaches, not just the ones it names. Only module-scope imports count: a
 function-local import runs when the function does, not when the module loads. Test modules are
-followed but not counted, so a shared test helper still contributes what it reads.
+followed but not counted, so a shared test helper still contributes what it reads. A package
+`__init__.py` whose module-scope pass finds no imports counts no module either, for the same reason:
+its docstring pulls nothing in, so moving its code into a submodule is not growth by construction.
 
 A test tree is a directory holding test files, discovered from the tracked tree: nothing is listed
 here, and a new suite is measured as soon as it exists. Its closure is compared, by how many modules
@@ -150,6 +152,7 @@ class Parsed:
         self.texts, self.repo, self.raw = texts, repo, raw
         self.by_file: dict[str, set[str]] = {}
         self.lookup: dict[tuple[str, str, int], str | None] = {}
+        self.inits: dict[str, bool] = {}
 
     def of(self, src: str) -> set[str]:
         if src not in self.by_file:
@@ -186,9 +189,25 @@ class Parsed:
             folder = posixpath.dirname(folder)
         return found
 
+    def importless_init(self, path: str) -> bool:
+        """Whether a package init pulls nothing in: a module-scope pass over it finds no imports.
+
+        A text that does not parse counts as today, because nothing can be said about it yet."""
+        if posixpath.basename(path) != "__init__.py":
+            return False
+        if path not in self.inits:
+            text = self.texts.get(path)
+            try:
+                self.inits[path] = text is not None and not spellings(ast.parse(text))
+            except SyntaxError:
+                self.inits[path] = False
+        return self.inits[path]
+
 
 def closure(starts: Iterable[str], parsed: Parsed) -> Closure:
-    """Every package module reachable from `starts`, following imports through test modules too."""
+    """Every package module reachable from `starts`, following imports through test modules too.
+
+    An importless package init is reached but contributes no module, as the module docstring says."""
     seen: set[str] = set()
     stack = list(starts)
     while stack:
@@ -197,7 +216,8 @@ def closure(starts: Iterable[str], parsed: Parsed) -> Closure:
             continue
         seen.add(src)
         stack.extend(sorted(parsed.of(src) - seen))
-    return frozenset(path for path in seen if not coupling.is_test(path))
+    return frozenset(path for path in seen
+                     if not coupling.is_test(path) and not parsed.importless_init(path))
 
 
 def measure(files: Iterable[str], parsed: Parsed) -> dict[str, Closure]:
