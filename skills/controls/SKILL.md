@@ -7,7 +7,7 @@ description: "Runs the architecture and test controls that govern a change: rout
 
 The repo states its architecture and test rules in prose spread across `standards/`, `tdd/`, `shared/` and the hook scripts.
 Nothing invokes them at the moment they matter, so each change either re-derives them or skips them.
-This skill is that invocation: three modes, each ending on a checkable artifact, plus a method for reshaping the machinery itself (below).
+This skill is that invocation: four modes, each ending on a checkable artifact, plus a method for reshaping the machinery itself (below).
 
 It does not restate a rule.
 The home files stay authoritative, as `STANDARDS.md` requires.
@@ -16,6 +16,7 @@ The home files stay authoritative, as `STANDARDS.md` requires.
 
 | Mode | When | Ends with |
 |---|---|---|
+| `advise` | before or during investigation, in any Git checkout | a read-only advisory from the installed coupling tool |
 | `plan` | before the first edit | a control table for this change in the transcript |
 | `check` | after edits, before a PR | one row per command with its real output and pass condition |
 | `report` | in the PR body | the evidence paragraph, then `verify` |
@@ -36,6 +37,16 @@ Classify the paths the change touches, then read only the homes that govern them
 
 When two homes disagree, the home file wins and the other is fixed.
 `STANDARDS.md` names the home for each surface.
+
+## advise
+
+Resolve the installed `coupling.py` path from the repository that contains this skill, or resolve an existing `coupling` launcher to its target. Then, from the root of the target Git checkout, run:
+
+```
+python3 -B /absolute/path/to/coupling.py --advisory
+```
+
+Use `--advisory --json` for structured output. The target repository need not contain `lib/tools`, a budget file, Dotfiles standards, or hooks. The command reads tracked files and reports only relationships its readers resolve; coverage is partial, and no findings does not mean the checkout is clean. It starts no tests, services, or hooks and does not run `check` for you. Use `check` separately when verifying a change in this Dotfiles repository.
 
 ## plan
 
