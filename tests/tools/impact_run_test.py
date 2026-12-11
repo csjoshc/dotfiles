@@ -150,8 +150,7 @@ def test_a_declared_absent_input_is_rechecked_after_it_is_added(repo, capsys):
     assert ran(capsys)[:2] == (1, ["fail probe"])
 
 def test_each_run_of_a_unit_gets_a_directory_of_its_own_in_its_command_and_its_environment(repo, capsys):
-    (repo / "test-impact.toml").write_text('[env]\nOUT = "{scratch}/out"\n[[unit]]\nname = "scratch"\n'
-                                           'run = "test -d {scratch} && test ! -e $OUT && touch $OUT"\n')
+    (repo / "test-impact.toml").write_text('[env]\nOUT = "{scratch}/out"\n[[unit]]\nname = "scratch"\n' 'run = "test -d {scratch} && test ! -e $OUT && touch $OUT"\n')
     assert ran(capsys)[:2] == (0, ["pass scratch"])
     assert ran(capsys, "run", "--all")[:2] == (0, ["pass scratch"]), "the second run starts with an empty directory again"
 
@@ -177,8 +176,7 @@ def test_all_runs_every_unit_and_a_name_runs_that_one(seeded, capsys):
     assert impact.main(["run", "no/such.check"]) == 2
 
 def test_each_job_prints_a_starting_line_naming_it(repo, capsys):
-    (repo / "test-impact.toml").write_text('jobs = 1\n[[unit]]\nname = "a slow"\nrun = "sleep 0.2"\n'
-                                            '[[unit]]\nname = "z quick"\nrun = "true"\n')
+    (repo / "test-impact.toml").write_text('jobs = 1\n[[unit]]\nname = "a slow"\nrun = "sleep 0.2"\n' '[[unit]]\nname = "z quick"\nrun = "true"\n')
     assert impact.main(["run"]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == "run a slow"
@@ -192,8 +190,7 @@ def test_a_failing_job_prints_its_starting_line_first(repo, capsys):
     assert lines.index("run bad") < next(i for i, line in enumerate(lines) if line.startswith("fail bad"))
 
 def test_a_batch_job_prints_its_starting_line_with_the_sharing_suffix(repo, capsys):
-    (repo / "test-impact.toml").write_text('[batch]\nleast = 2\nmost = 20\n'
-                                            '[[unit]]\nfiles = ["checks/*.check"]\nbatch = true\nrun = "sh {file}"\n')
+    (repo / "test-impact.toml").write_text('[batch]\nleast = 2\nmost = 20\n' '[[unit]]\nfiles = ["checks/*.check"]\nbatch = true\nrun = "sh {file}"\n')
     assert impact.main(["run", "--all"]) == 0
     assert "run checks/count.check (and 3 more in one process)" in capsys.readouterr().out.splitlines()
 
@@ -241,19 +238,12 @@ def grouped_stale_repo(repo, capsys):
 def test_stale_groups_reasons_by_input_with_counts(repo, capsys):
     grouped_stale_repo(repo, capsys)
     assert impact.main(["stale"]) == 0
-    assert capsys.readouterr().out == (
-        "stale by input:\n"
-        "  src/greet.sh: 3 units\n"
-        "  no passing run recorded: 1 unit\n")
+    assert capsys.readouterr().out == ("stale by input:\n" "  src/greet.sh: 3 units\n" "  no passing run recorded: 1 unit\n")
 
 def test_stale_full_flag_keeps_the_per_unit_list(repo, capsys):
     grouped_stale_repo(repo, capsys)
     assert impact.main(["stale", "--full"]) == 0
-    assert capsys.readouterr().out == (
-        "a: src/greet.sh\n"
-        "b: src/greet.sh\n"
-        "c: src/greet.sh\n"
-        "d: no passing run recorded\n")
+    assert capsys.readouterr().out == ("a: src/greet.sh\n" "b: src/greet.sh\n" "c: src/greet.sh\n" "d: no passing run recorded\n")
     with pytest.raises(SystemExit):
         impact.main(["why", "a", "--full"])
     with pytest.raises(SystemExit):
@@ -389,13 +379,11 @@ def test_prove_fails_a_unit_that_reads_a_file_its_record_lacks_even_when_it_pass
 def test_what_a_unit_leaves_in_its_clone_is_gone_before_the_next_unit_unless_the_config_keeps_it(repo, capsys):
     # An ignored file is what a cache is: a .pyc left by one unit would answer the next one's import unread.
     (repo / ".gitignore").write_text("*.cache\nkept/\n")
-    (repo / "test-impact.toml").write_text('jobs = 1\nkeep = ["kept"]\n[[unit]]\nname = "leaves"\n'
-                                           'run = "touch left.cache src/left.cache && mkdir -p kept && touch kept/venv"\n'
+    (repo / "test-impact.toml").write_text('jobs = 1\nkeep = ["kept"]\n[[unit]]\nname = "leaves"\n' 'run = "touch left.cache src/left.cache && mkdir -p kept && touch kept/venv"\n'
                                            '[[unit]]\nname = "looks"\nrun = "test ! -e left.cache -a ! -e src/left.cache -a -e kept/venv"\n')
     assert ran(capsys)[:2] == (0, ["pass leaves", "pass looks"])
     # A unit that changed a file of the checkout: the next one gets the file as it was.
-    (repo / "test-impact.toml").write_text('jobs = 1\n[[unit]]\nname = "edits"\nrun = "echo changed > data/one.txt"\n'
-                                           '[[unit]]\nname = "reads"\nrun = "test $(cat data/one.txt) = 1"\n')
+    (repo / "test-impact.toml").write_text('jobs = 1\n[[unit]]\nname = "edits"\nrun = "echo changed > data/one.txt"\n' '[[unit]]\nname = "reads"\nrun = "test $(cat data/one.txt) = 1"\n')
     assert ran(capsys)[:2] == (0, ["pass edits", "pass reads"])
 
 def test_a_change_to_what_a_trace_can_see_reruns_every_unit(seeded, capsys):
@@ -560,8 +548,7 @@ def test_the_result_line_reports_the_coverage_seconds(repo, capsys):
 
 def test_launchers_at_names_the_subscope_launchers_of_a_tree(repo):
     (repo / "test-impact.toml").write_text(
-        '[[unit]]\nname = "suite"\nrun = "true"\n'
-        '[[unit]]\nname = "other"\nrun = "true"\n'
+        '[[unit]]\nname = "suite"\nrun = "true"\n' '[[unit]]\nname = "other"\nrun = "true"\n'
         '[[unit]]\nname = "plain"\nrun = "true"\n'
         '[[unit]]\ninside = "suite"\nname = "in-a"\nrun = "true"\n'
         '[[unit]]\ninside = "other"\nname = "in-b"\nrun = "true"\n')
@@ -598,3 +585,16 @@ def test_launcher_own_reasons_block_only_launcher_alone_changes(repo):
         "fresh": ["no passing run recorded"],
         "shared": [],
     }
+
+@pytest.mark.pure
+def test_start_launch_carries_the_host_wide_serial_class(tmp_path, monkeypatch):
+    # Every catch-up launches through start(): this argv is the host-wide bound (serial width 2), so any checkout's catch-up queues instead of stacking worker pools.
+    seen = []
+    def fake_run(argv, **kwargs):
+        seen.append((list(argv), kwargs))
+        return subprocess.CompletedProcess(argv, 0, stdout=f"longrun: started impact log={tmp_path / 'job.log'} eta=unknown\n", stderr="")
+    monkeypatch.setattr(impact.subprocess, "run", fake_run)
+    assert impact.start(tmp_path) == tmp_path / "job.log"
+    [(argv, kwargs)] = seen
+    assert argv == [str(impact.LONGRUN), "start", "impact", "--serial", "impact:2", "--", sys.executable, "-B", str(Path(impact.__file__).resolve()), "run"]
+    assert kwargs["cwd"] == tmp_path

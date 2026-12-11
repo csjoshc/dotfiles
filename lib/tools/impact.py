@@ -3024,6 +3024,12 @@ def _work_counts(config: dict, all_units: dict[str, str], store: Store, now: dic
 # of its own, so two pushes never run the same units twice.
 LONGRUN = Path(__file__).resolve().with_name("longrun.sh")
 
+# The serial class every catch-up launches through (`longrun.sh start impact --serial impact:2 -- ...`):
+# at most two catch-up runs host-wide at once, so concurrent checkouts cannot stack unbounded worker
+# pools on one host. The class is per user/host (longrun's lock_path), never per checkout; `running()`
+# below stays the per-checkout fast path ahead of this queue.
+CATCHUP_SERIAL = "impact:2"
+
 STARTED = re.compile(r"^longrun: impact in (.+?): .*impact\.py\b.* run\b")
 
 
@@ -3073,8 +3079,8 @@ def running(root: Path) -> tuple[Path, str] | None:
 
 
 def start(root: Path) -> Path | None:
-    """Start `impact run` through longrun and give its log; None when longrun would not start one."""
-    done = subprocess.run([str(LONGRUN), "start", "impact", "--", sys.executable, "-B",
+    """Start `impact run` through longrun's serial class and give its log; None when longrun would not start one."""
+    done = subprocess.run([str(LONGRUN), "start", "impact", "--serial", CATCHUP_SERIAL, "--", sys.executable, "-B",
                            str(Path(__file__).resolve()), "run"],
                           cwd=root, capture_output=True, text=True, check=False, env=cleaned_env())
     found = re.search(r"log=(\S+)", done.stdout)
