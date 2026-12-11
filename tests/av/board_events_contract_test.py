@@ -8,6 +8,7 @@ reducer, and the dispatch and the state change are observed - no client source i
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -136,3 +137,28 @@ def test_the_client_hears_every_board_event_and_no_other(tmp_path):
         deliver.publish("a page nobody has open", name, {})
     with pytest.raises(ValueError, match="no page listens for renamed"):
         deliver.publish("a page nobody has open", "renamed", {})
+
+
+def test_board_events_are_registered_at_the_publishing_entries_not_at_import():
+    """Importing board_stream alone does not register board events with deliver; its
+    publishing entries register them, at the entry, before they publish."""
+    av = Path(__file__).resolve().parents[2] / "av"
+    code = (
+        f"import sys; sys.path.insert(0, r{str(av)!r})\n"
+        "from avlib import deliver\n"
+        "def accepted(event):\n"
+        "    try:\n"
+        "        deliver.publish('page', event, {})\n"
+        "    except ValueError:\n"
+        "        return False\n"
+        "    return True\n"
+        "print('before', accepted('restart'))\n"
+        "from avlib.routes import board_stream\n"
+        "print('after-import', accepted('restart'))\n"
+        "board_stream.visibility({'state': 'idle', 'version': '', 'reason': ''}, [])\n"
+        "print('after-visibility', accepted('restart'))\n"
+    )
+    # boundary reason: only a fresh interpreter proves what its imports registered
+    done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.splitlines() == ["before False", "after-import False", "after-visibility True"]
