@@ -944,6 +944,44 @@ def print_cuts(drops: Mapping[tuple[str, str], int], weight: Mapping[tuple[str, 
         print(f"  {drops[(a, b)]:3d}  {a} -> {b}  ({weight[(a, b)]})")
 
 
+def advisory_report(repo: Checkout) -> dict[str, Any]:
+    """A read-only explanation of graph risks, backed by reads the reader could resolve."""
+    found = crossings(repo)
+    links, _ = graph(found)
+    nodes = sorted({folder(path) for path in repo.files})
+    evidence: dict[tuple[str, str], dict[str, object]] = {}
+    for src, target in found:
+        pair = (folder(src), folder(target))
+        source_text = on_disk(src, repo) or ""
+        evidence.setdefault(pair, {"source": src, "line": line_of(source_text, target, src, repo), "target": target})
+    findings = []
+    for ring in cycles(links, nodes):
+        edges = [evidence[(source, target)] for source in ring for target in sorted(links.get(source, set()))
+                 if target in ring and (source, target) in evidence]
+        findings.append({"kind": "cycle", "folders": ring, "evidence": edges,
+                         "consequence": "Changes in these folders can propagate around the dependency loop.",
+                         "next_step": "Move shared behavior into a lower-level folder, then make each folder depend on it."})
+    unsupported = sorted(path for path in repo.files if Path(path).suffix not in ("", ".py", *SYNTAX))
+    return {"coverage": {"status": "partial", "readers": "tracked paths resolved by coupling's language readers",
+                          "unsupported_files": unsupported}, "findings": findings}
+
+
+def print_advisory(report: Mapping[str, Any], as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(report, sort_keys=True))
+        return
+    coverage = report["coverage"]
+    print(f"coverage: partial ({len(coverage['unsupported_files'])} unsupported tracked files)")
+    for item in report["findings"]:
+        print(f"cycle group (folders that reach one another): {', '.join(item['folders'])}")
+        for edge in item["evidence"]:
+            print(f"  evidence: {edge['source']}:{edge['line']} reads {edge['target']}")
+        print(f"  consequence: {item['consequence']}")
+        print(f"  next step: {item['next_step']}")
+    if not report["findings"]:
+        print("no cycle findings in the reads this tool resolved")
+
+
 def split_budget(argv: list[str]) -> tuple[Path | None, list[str]] | None:
     """`--budget PATH` (or `--budget=PATH`) out of `argv`, with what is left; None, with the reason
     printed, when the flag has no path or stands without --against, the only mode that reads one."""
@@ -985,6 +1023,24 @@ def run_against(root: Path, ref: str, budget: Path | None, budget_path: Path | N
     return 1 if rose or over or any(code == "loop" for _, _, code, _ in added) else 0
 
 
+def report_folder(repo: Checkout, name: str) -> int:
+    """The within-folder report: its read graph, shape, cycles and cheapest cuts."""
+    files = within(repo, name.rstrip("/") or ".")
+    if not files:
+        print(f"coupling: no source files in top-level folder {name}", file=sys.stderr)
+        return 2
+    total, tree = ccd(files, sorted(files)), tree_ccd(len(files))
+    print(f"files {len(files)}, links {sum(map(len, files.values()))} (a tree has {len(files) - 1})")
+    print(f"CCD {total}, balanced binary tree {tree:.0f}, NCCD {total / tree:.2f}")
+    print("".join(f"cycle of {len(ring)}: {' '.join(ring)}\n" for ring in cycles(files, sorted(files))), end="")
+    wide = sorted((src for src in files if len(files[src]) > 3), key=lambda src: (-len(files[src]), src))
+    if wide:
+        print("reads more than three: " + ", ".join(f"{src} {len(files[src])}" for src in wide))
+    weight = {(a, b): 1 for a, links in files.items() for b in links}
+    print_cuts(cuts(files, sorted(files)), weight)
+    return 0
+
+
 def main(argv: list[str]) -> int:
     global GIT_TIMEOUT
     top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=30,
@@ -999,6 +1055,9 @@ def main(argv: list[str]) -> int:
         return 2
     budget, argv = split
     budget_path = budget if budget is None or budget.is_absolute() else root / budget
+    if argv in (["--advisory"], ["--advisory", "--json"]):
+        print_advisory(advisory_report(checkout(root)), "--json" in argv)
+        return 0
     if argv[:1] == ["--against"] and len(argv) == 2:
         GIT_TIMEOUT = GATE_TIMEOUT
         return run_against(root, argv[1], budget, budget_path)
@@ -1008,20 +1067,7 @@ def main(argv: list[str]) -> int:
         return 1 if loops else 0
     repo = checkout(root)
     if len(argv) == 1:
-        files = within(repo, argv[0].rstrip("/") or ".")
-        if not files:
-            print(f"coupling: no source files in top-level folder {argv[0]}", file=sys.stderr)
-            return 2
-        total, tree = ccd(files, sorted(files)), tree_ccd(len(files))
-        print(f"files {len(files)}, links {sum(map(len, files.values()))} (a tree has {len(files) - 1})")
-        print(f"CCD {total}, balanced binary tree {tree:.0f}, NCCD {total / tree:.2f}")
-        print("".join(f"cycle of {len(ring)}: {' '.join(ring)}\n" for ring in cycles(files, sorted(files))), end="")
-        wide = sorted((src for src in files if len(files[src]) > 3), key=lambda src: (-len(files[src]), src))
-        if wide:
-            print("reads more than three: " + ", ".join(f"{src} {len(files[src])}" for src in wide))
-        weight = {(a, b): 1 for a, links in files.items() for b in links}
-        print_cuts(cuts(files, sorted(files)), weight)
-        return 0
+        return report_folder(repo, argv[0])
     found = crossings(repo)
     if argv:
         print("".join(f"{src} -> {path}\n" for src, path in found if [folder(src), folder(path)] == argv[:2]), end="")
