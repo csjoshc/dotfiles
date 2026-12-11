@@ -23,13 +23,14 @@ A merge that merged tells its listeners last (hooks.ENDED), after the clean-up a
 why the worktree stayed; their sentences follow the fast-forward's.
 
 It also holds the one dispatch every board press goes through (`step` runs a verb on a bead, `create_plan`
-says what the panel's New task section shows) and wires the hooks lists at the end of this module: landing
-already sits on lifecycle and plans, and none of the submodules a press runs (`cancelling`, `handoff`,
-`messages`, `review`) imports landing, so the dispatch lives here rather than in a new module.
+says what the panel's New task section shows): landing already sits on lifecycle and plans, and none of
+the submodules a press runs (`cancelling`, `handoff`, `messages`, `review`) imports landing, so the
+dispatch lives here rather than in a new module. The hooks lists are wired by hooks.py itself, on first
+use, so an import that never reaches this module still tells every listener.
 
 `_outlives` is read here by that name, so a test replaces it on this module. Of the act modules it
-imports press, hooks, plans, lifecycle, teardown and refresher, and for the dispatch autocontinue, behind,
-cancelling, handoff, messages, owed, review, sent and takeback: refresher's refresh is wired into press here
+imports press, hooks, plans, lifecycle, teardown and refresher, and for the dispatch autocontinue, cancelling,
+handoff, messages and review: refresher's refresh is wired into press here
 (`press.set_refresh`) and called here after a merge (`_after_merge`), so press reads no act module;
 the tasks cancelled while starting (`lifecycle.LOCK`, `lifecycle.CANCELLED`) are lifecycle's, the removal of a
 worktree (`teardown.remove`) teardown's, and the branch a plan's clean-up may delete and the rule for a plain
@@ -48,20 +49,7 @@ from typing import Any
 
 from avlib import passkey, pulls, runs
 from avlib.acp import harnesses, supervisor
-from avlib.act import (
-    autocontinue,
-    behind,
-    hooks,
-    lifecycle,
-    owed,
-    plans,
-    press,
-    refresher,
-    review,
-    sent,
-    takeback,
-    teardown,
-)
+from avlib.act import autocontinue, hooks, lifecycle, plans, press, refresher, review, teardown
 from avlib.act.cancelling import cancel, reopen
 from avlib.act.handoff import hand_off, reclaim
 from avlib.act.lifecycle import resume, start, stop, try_again
@@ -590,11 +578,3 @@ def create_plan() -> dict:
     it can), the default one, and the caps of the title and the details. Reads, and runs nothing."""
     rows = [{"name": name, "available": row.available()} for name, row in harnesses.HARNESSES.items()]
     return {"harnesses": rows, "default": state.DEFAULT_HARNESS, "caps": {"title": TITLE_CAP, "details": DETAILS_CAP}}
-
-
-# The listeners of each moment hooks.py tells, in the order they are told. Each list is filled in place: hooks
-# tells whatever its list holds when the moment comes.
-hooks.STATUS[:] = [sent.status, review.status, autocontinue.status]
-hooks.ENDED[:] = [review.ended, behind.ended, plans.ended, owed.ended, sent.ended]
-hooks.REOPENED[:] = [plans.reopened, owed.reopened]
-hooks.LOOKED[:] = [takeback.looked, owed.looked]
