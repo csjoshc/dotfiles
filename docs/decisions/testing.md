@@ -614,9 +614,8 @@ A `node --check` verdict that cannot be had - no node, a syntax error, or JSX/TS
 The 740-case property test states the soundness invariant directly: a verdict that holds implies no executed line changed and no insertion reached a file with executed lines.
 Replay over past merges is reported in counts, not seconds: whole-file selected a median 308.5 units per pull and line-level 273, with the method and its limits beside the numbers (`tests/tools/REPLAY.md`).
 
-Coverage lines come from coverage's public route first: the clone's own interpreter runs `coverage combine` and `coverage json`, which merges parallel data with coverage's own logic and includes branch data.
-The stdlib sqlite reader stays only as the fallback for when that route cannot run in the clone.
-It refuses branch data and any schema other than the one it was written against, and a wrong decode falls back to whole-file rather than inventing a line set.
+Coverage lines come from coverage's public route: the clone's own interpreter runs `coverage combine` and `coverage json`, which merges parallel data with coverage's own logic and includes branch runs.
+If that route is unavailable, fails, or produces unreadable data, no line set is recorded and the conservative whole-file rule applies. The collector does not read coverage's private storage format.
 
 Hub budget entries now carry policy only - path, kind, cap ceiling, reason and split plan - and counts and dispositions are derived from the records at gate time.
 A classified entry documents a shared file and stores no count, so two branches adding a reader edit no line in the budget file.

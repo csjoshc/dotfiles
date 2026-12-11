@@ -456,15 +456,16 @@ def coverage_unit(repo, test_text, extra=None, extra_run="", batch=False):
     (repo / "checks/libmod.py").write_text(LIBMOD)
     (repo / "data.txt").write_text("payload\n")
     (repo / "checks/test_one.py").write_text(test_text)
+    (repo / ".gitignore").write_text(".venv\n")
     for name, text in (extra or {}).items():
         path = repo / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
     (repo / "test-impact.toml").write_text(
-        '[env]\nCOVERAGE_FILE = "{scratch}/coverage"\nCOVERAGE_PROCESS_START = "{scratch}/process.ini"\n'
+        'keep = [".venv"]\n[env]\nCOVERAGE_FILE = "{scratch}/coverage"\nCOVERAGE_PROCESS_START = "{scratch}/process.ini"\n'
         + ('[batch]\nleast = 2\nmost = 20\n' if batch else "")
         + '[[unit]]\nfiles = ["checks/test_*.py"]\n' + ("batch = true\n" if batch else "")
-        + f'run = "{sys.executable} -B -m coverage run --parallel-mode -m pytest -q -p no:cacheprovider {extra_run} {{file}}"\n')
+        + f'run = "test -e .venv || ln -s {sys.prefix} .venv; {sys.executable} -B -m coverage run --parallel-mode -m pytest -q -p no:cacheprovider {extra_run} {{file}}"\n')
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", "coverage fixture")
 

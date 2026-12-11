@@ -65,7 +65,7 @@ Read it through `SKILL.md`, which decides which rows apply to a change.
 
 The same enforcement by tool: what it automates, its languages, and whether it blocks or only
 advises. `Scope` is the honest column: a tool is language-specific unless stated, and gaps it
-exposes (no JS line coverage, no agnostic complexity) are the buy-versus-build list.
+exposes (no agnostic complexity) are the buy-versus-build list.
 
 `tests/repo/control_map_test.py` fails until every pre-commit hook id in `.pre-commit-config.yaml`
 and every script in `lib/tools/` has a row here, so this table cannot quietly rot. Skills are
@@ -88,7 +88,7 @@ hooks - the test does not cover them.
 | `lib/tools/contention.py` (hook `contention`) | a new shared interface or loosened cap needs a split plan; caps only fall | hub-budget TOML | hook |
 | `lib/tools/push_gate.py` (hook `push-gate`) | no push with a stale test-impact unit or an over-ceiling hub; probe-bound Docker-down excusal | any (record-driven) | hook |
 | `lib/tools/unified.py` | the one hunk header/body definition read by impact, edit_check and the av diff renderer | git diff text | hook (inside tools) |
-| `lib/tools/impact.py` (hook `test-impact-catch-up`) | blast radius: atime read tracing, staleness precision (no listing/stamp smearing; container launchers judge by file inputs + inside units), prove/scramble, reader counts, executed-line records, archive/restore, work report, preflight; the packet is bundled from `lib/tools/impact_src/` chapters by `lib/tools/coupling_bundle.py` (hook `impact-bundle` runs `coupling_bundle.py --src lib/tools/impact_src --packet lib/tools/impact.py --check` first, so a chapter edit without regeneration fails before impact judges anything) | reads: any language; executed lines: python via coverage combine+json through the clone venv, sqlite fallback (JS pending) | hook + measure |
+| `lib/tools/impact.py` (hook `test-impact-catch-up`) | blast radius: atime read tracing, staleness precision (no listing/stamp smearing; container launchers judge by file inputs + inside units), prove/scramble, reader counts, executed-line records, archive/restore, work report, preflight; the packet is bundled from `lib/tools/impact_src/` chapters by `lib/tools/coupling_bundle.py` (hook `impact-bundle` runs `coupling_bundle.py --src lib/tools/impact_src --packet lib/tools/impact.py --check` first, so a chapter edit without regeneration fails before impact judges anything) | reads: any language; executed lines: Python via coverage combine+json in the clone venv; JS/TS via Vitest coverage-final JSON; missing data keeps whole-file invalidation | hook + measure |
 | `lib/tools/hub_budget.py` | derived hub counts; drops stored classified counts so branches stop colliding | hub-budget TOML | measure |
 | `lib/tools/managed_merge.py` | rechecks a merge candidate's evidence and submits the checked head; board-UI smoke gate | any | hook (at merge) |
 | `lib/tools/merge_queue.py` | validates a PR batch on one integration tree and resolves derived-budget conflicts by their own semantics; never merges | git + `gh` | procedure (plan only) |
