@@ -123,20 +123,6 @@ review_by = 2027-01-10
 
 [[failure]]
 kind = "test"
-match = "tests/av/browser/doc_test.py::test_a_theme_chosen_on_one_page_shows_on_a_page_of_another_origin"
-why = "Timed out waiting for the framed page to follow the system theme again. Rechecked 2026-12-11 at normal load (8 CPUs, load roughly 2-8), file-by-file: still fails, twice. Retained; recheck again by review_by."
-follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
-review_by = 2027-01-10
-
-[[failure]]
-kind = "test"
-match = "tests/av/browser/doc_test.py::test_the_theme_toggle_tells_a_framed_page_and_a_page_that_loads_later"
-why = "Timed out waiting for the framed page to be told the theme. Rechecked 2026-12-11 at normal load (8 CPUs, load roughly 2-8), file-by-file: still fails, twice. Retained; recheck again by review_by."
-follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
-review_by = 2027-01-10
-
-[[failure]]
-kind = "test"
 match = "tests/av/doc_edit_ui/ui_live_test.py::test_an_agents_write_after_my_save_landed_is_what_the_doc_shows_and_what_the_next_box_holds"
 why = "The choices dict differs from the expected names/plan.md shape. Rechecked 2026-12-11 at normal load (8 CPUs, load roughly 2-8), file-by-file: still fails, twice. Retained; recheck again by review_by."
 follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
