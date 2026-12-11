@@ -3,23 +3,21 @@ before a merge with its passkey step, `merge`, its clean-up (`_cleaned`) and `fa
 `register_passkey`, the registration a first merge needs. The passkey challenge a merge spends is issued
 and checked here alone, bound to one pull by `_binding`.
 
-A merge is not undone. `merge` runs gh's merge call only for the number of the pull the task tracks
-as the board finds it (the tracker's own ref, else the pull on its run's branch), after reading the
-pull again and checking it, and routes/board_posts.py reaches it only from the Confirm button of av's own panel.
-Nothing a page says but a bead id is part of it. A local process can post what that button posts, so
-the Confirm is not proof of who pressed it: the last thing before the call is the owner's passkey
-(passkey.py), an assertion over a challenge issued for that pull's repo, number and head.
+A merge is not undone. `merge` runs gh's merge call only for the number of the pull the task tracks as the board
+finds it (the tracker's own ref, else the pull on its run's branch), after reading the pull again and checking
+it, and routes/board_posts.py reaches it only from the Confirm button of av's own panel. Nothing a page says
+but a bead id is part of it. A local process can post what that button posts, so the Confirm is not proof of
+who pressed it: the last thing before the call is the owner's passkey (passkey.py), an assertion over a
+challenge issued for that pull's repo, number and head.
 
-A merge that answered done is followed by its clean-up (`_cleaned`), each step a sentence and never an
-exception: a hand-off to a terminal is forgotten, which says nothing unless bd refuses; the task's agent is
-ended; its worktree is torn down with its local branch (runs.teardown),
-unless the agent would not end, a process still works in it (`procs.users`) or files there are not committed;
-its branch is deleted on origin, and
-only a branch named for the task (`task/<bead>`), or for a plan's epic the branch its DAG names now
-(plans.branch), which is never origin's default branch; then `fast_forward`: one fast-forward-only pull in the
-project's primary checkout, or a sentence saying why that checkout was left alone. The pull moves a
-branch only forward to what origin holds, and the push deletes only the task's own branch, named by its full
-ref as its lease is.
+A merge that answered done is followed by its clean-up (`_cleaned`), each step a sentence and never an exception:
+a hand-off to a terminal is forgotten, which says nothing unless bd refuses; the task's agent is ended; its
+worktree is torn down with its local branch (runs.teardown), unless the agent would not end, a process still
+works in it (`procs.users`) or files there are not committed; its branch is deleted on origin, and only a branch
+named for the task (`task/<bead>`), or for a plan's epic the branch its DAG names now (plans.branch), which is
+never origin's default branch; then `fast_forward`: one fast-forward-only pull in the project's primary
+checkout, or a sentence saying why that checkout was left alone. The pull moves a branch only forward to
+what origin holds, and the push deletes only the task's own branch, named by its full ref as its lease is.
 
 A merge that merged tells its listeners last (hooks.ENDED), after the clean-up and the fast-forward, with
 why the worktree stayed; their sentences follow the fast-forward's.
@@ -30,10 +28,12 @@ already sits on lifecycle and plans, and none of the submodules a press runs (`c
 `messages`, `review`) imports landing, so the dispatch lives here rather than in a new module.
 
 `_outlives` is read here by that name, so a test replaces it on this module. Of the act modules it
-imports press, hooks, plans, lifecycle and teardown, and for the dispatch autocontinue, behind,
-cancelling, handoff, messages, owed, review, sent and takeback: the tasks cancelled while starting (`lifecycle.LOCK`,
-`lifecycle.CANCELLED`) are lifecycle's, the removal of a worktree (`teardown.remove`) teardown's, and the branch a plan's
-clean-up may delete and the rule for a plain branch name (`_other_ref`) are plans'.
+imports press, hooks, plans, lifecycle, teardown and refresher, and for the dispatch autocontinue, behind,
+cancelling, handoff, messages, owed, review, sent and takeback: refresher's refresh is wired into press here
+(`press.set_refresh`) and called here after a merge (`_after_merge`), so press reads no act module;
+the tasks cancelled while starting (`lifecycle.LOCK`, `lifecycle.CANCELLED`) are lifecycle's, the removal of a
+worktree (`teardown.remove`) teardown's, and the branch a plan's clean-up may delete and the rule for a plain
+branch name (`_other_ref`) are plans'.
 """
 
 from __future__ import annotations
@@ -47,7 +47,20 @@ from pathlib import Path
 from typing import Any
 
 from avlib import acp, passkey, pulls, runs
-from avlib.act import autocontinue, behind, hooks, lifecycle, owed, plans, press, review, sent, takeback, teardown
+from avlib.act import (
+    autocontinue,
+    behind,
+    hooks,
+    lifecycle,
+    owed,
+    plans,
+    press,
+    refresher,
+    review,
+    sent,
+    takeback,
+    teardown,
+)
 from avlib.act.cancelling import cancel, reopen
 from avlib.act.handoff import hand_off, reclaim
 from avlib.act.lifecycle import resume, start, stop, try_again
@@ -59,13 +72,16 @@ from avlib.board import inputs, paths, state
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib" / "tools"))  # link-ok: base package owns the repository tooling
 import managed_merge  # link-ok: the shared managed merge is the only merge path
 
+# A press asks for its board refresh through press.show; landing, the dispatch that runs presses,
+# wires refresher's refresh in here, so press itself reads no act module.
+press.set_refresh(refresher.refresh)
+
 
 def _tracked(project: Path, bead: Any) -> tuple[int, dict]:
-    """(the number of the pull request `bead` tracks, the bead's row), found as the board finds it
-    (board.tracked_pulls): the one its ref names, else the one whose head branch is its run's branch. Only
-    a bead with no ref asks gh's list. Raises Refused when the tracker cannot be read, for a bead that is
-    not, whole, an id the tracker holds, and for one with neither a ref naming a pull request nor a pull on
-    its run's branch."""
+    """(the number of the pull request `bead` tracks, the bead's row), found as the board finds it (board.tracked_pulls):
+    the one its ref names, else the one whose head branch is its run's branch. Only a bead with no ref asks gh's
+    list. Raises Refused when the tracker cannot be read, for a bead that is not, whole, an id the tracker holds,
+    and for one with neither a ref naming a pull request nor a pull on its run's branch."""
     held = beads(project)
     if not isinstance(bead, str) or bead not in held:
         raise Refused("the project's tracker holds no such bead")
@@ -100,17 +116,13 @@ def merge_plan(project: Path, bead: Any) -> dict:
     shown = {name: pull[name] for name in ("repo", "base", "number", "title", "state")}
     held = passkey.registered()
     step = {
-        "ready": passkey.available(),
-        "registered": held,
+        "ready": passkey.available(), "registered": held,
         "ticket": passkey.challenge("merge", _binding(pull))["challenge"],
         "register": "" if held else passkey.challenge("register")["publicKey"]["challenge"],
     }
     return shown | {
-        "mergeable": pull["mergeable"],
-        "head": pull["head"],
-        "checks": pull.get("checks") or [],
-        "blocked": _preflight(pull),
-        "passkey": step,
+        "mergeable": pull["mergeable"], "head": pull["head"],
+        "checks": pull.get("checks") or [], "blocked": _preflight(pull), "passkey": step,
     }
 
 
@@ -336,7 +348,18 @@ def _merge(project: Path, issue: dict, number: int, ticket: str, issued: tuple) 
     try:
         return _merged(project, pull, issue)
     finally:
-        show(project, merged=True)
+        _after_merge(project)
+
+
+def _after_merge(project: Path) -> None:
+    """Drop the pulls the board keeps for a minute, so gh is asked what became of the pull, then
+    refresh the page from that fresh answer (refresher.refresh, seen=True). Where the kept pulls
+    cannot be dropped, no page can be written either, and the page is left as it was."""
+    try:
+        paths.page_path(project).with_name(pulls.CACHE).unlink(missing_ok=True)
+    except OSError:
+        return
+    refresher.refresh(project, seen=True)
 
 
 def _unconfirmed(ticket: str, bound: tuple, shown: tuple) -> str:

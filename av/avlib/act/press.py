@@ -3,7 +3,9 @@ avlib.tracker), what a call said, cut for the page (`ask`), the task and the run
 (`beads`, `task`, `offered`, `run_of`, `bring_back`), the refresh that follows a call (`show`), and
 what a press is and answers (`Press`, `Answer`, `Refused`). The other act modules start a process only
 through here, as `press.call(...)` or through `ask`, so a test that replaces `call` on this module and
-`tracker.run` replaces every process a press starts. Of the act modules it imports refresher alone.
+`tracker.run` replaces every process a press starts. Of the act modules it imports none: the refresh
+a press asks for (`show`) is wired in by landing, the dispatch that runs presses, so press reads no
+sibling and recompiles with none of them.
 """
 
 from __future__ import annotations
@@ -15,9 +17,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from avlib import core, passkey, pulls, runs, tracker
-from avlib.act import refresher
-from avlib.board import inputs, paths
+from avlib import core, passkey, runs, tracker
+from avlib.board import inputs
 from avlib.board import state as board_state
 
 TIMEOUT = tracker.TIMEOUT  # seconds bd is given, and git to compare two commits it holds
@@ -102,18 +103,25 @@ def beads(project: Path) -> dict[str, dict]:
     return held
 
 
-def show(project: Path, merged: bool = False) -> None:
-    """Bring the project's board page up to date after a call that ran, whatever it answered: the one
-    refresh (`refresher.refresh`), a board whose watcher runs looked at all the same. After a merge call
-    the pulls the board keeps for a minute are dropped first, so gh is asked what became of the pull.
-    The call is done by now and its answer is not this function's to change: a refresh that fails is
-    said in the log, and like a board directory that cannot be written, leaves the page as it was."""
-    if merged:
-        try:
-            paths.page_path(project).with_name(pulls.CACHE).unlink(missing_ok=True)
-        except OSError:  # where the kept pulls cannot be dropped, no page can be written either
-            return
-    refresher.refresh(project, seen=True)
+# The refresh `show` asks for, wired by landing when it is imported (see `set_refresh`): None until
+# then, and a show with no dispatch loaded leaves the page as it was, as a failed refresh does.
+_refresh: Callable[..., bool] | None = None
+
+
+def set_refresh(refresh: Callable[..., bool]) -> None:
+    """Landing wires the board refresh a press asks for (refresher.refresh) here, at its import."""
+    global _refresh
+    _refresh = refresh
+
+
+def show(project: Path) -> None:
+    """Bring the project's board page up to date after a call that ran, whatever it answered: the
+    refresh landing wired (`_refresh`, refresher.refresh), a board whose watcher runs looked at all
+    the same. The call is done by now and its answer is not this function's to change: a refresh that
+    fails is said in the log, and like a board directory that cannot be written, leaves the page as
+    it was."""
+    if _refresh is not None:
+        _refresh(project, seen=True)
 
 
 @dataclass(frozen=True)
