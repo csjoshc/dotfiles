@@ -41,7 +41,7 @@ import subprocess
 import sys
 import time
 import tomllib
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from datetime import date, timedelta
 from pathlib import Path
@@ -85,6 +85,10 @@ HUB_EXCLUDED_NAMES = frozenset({
     "Cargo.lock", "go.sum", "composer.lock", "Gemfile.lock",
 })
 HUB_EXCLUDED_DIRS = ("av/web/dist/", "av/web/node_modules/", "__pycache__/", ".venv/")
+# The pinned-basis flag is host environment, read only at the push-gate and managed-merge
+# entry points: a candidate tree's config must never choose how its own evidence is judged.
+PINNED_ENV = "TEST_IMPACT_PINNED_BASIS"
+PINNED_MODES = ("off", "shadow", "on")
 
 
 def excluded_hub(path: str) -> bool:
@@ -505,14 +509,17 @@ def derived_category(path: str, readers: Sequence[str], scanners: set[str]) -> s
     return "runtime"
 
 
-def hub_rows(root: Path, tree: str) -> list[HubRow]:
+def hub_rows(root: Path, tree: str, basis: impact.Basis | None = None) -> list[HubRow]:
     """One row per budget entry at `tree`, plus a derived row per unlisted file or listing past
     the limit: section, path, kind, stored ceiling, derived readers. A derived row's reason is
-    its measured category (`scan`/`runtime`/`listing`), never a stored sentence."""
+    its measured category (`scan`/`runtime`/`listing`), never a stored sentence. With `basis`,
+    both counts come from that one capture."""
     text = hub_budget_at(root, tree)
     hubs, dirs = hub_entries(text), dir_entries(text)
-    counts = impact.reader_counts(root, tree) or {}
-    dir_counts = impact.dir_reader_counts(root, tree) or {}
+    counts = (impact.reader_counts(root, tree, basis) if basis is not None
+              else impact.reader_counts(root, tree)) or {}
+    dir_counts = (impact.dir_reader_counts(root, tree, basis) if basis is not None
+                  else impact.dir_reader_counts(root, tree)) or {}
     scanners = scanner_units(counts)
     found: list[HubRow] = []
     for section, entries, measured in (("hub", hubs, counts), ("dirs", dirs, dir_counts)):
@@ -580,6 +587,151 @@ def render_hub_rows(found: list[HubRow]) -> str:
     return "\n".join(lines)
 
 
+def pinned_mode() -> str:
+    """The host's pinned-basis mode: off (live, today's behaviour), shadow, or on.
+
+    Read from the host environment only, never from a candidate tree's config. An unknown
+    value is off: the live path is the safe default until the flip that removes it."""
+    mode = os.environ.get(PINNED_ENV, "off").strip().lower()
+    return mode if mode in PINNED_MODES else "off"
+
+
+def log_basis_divergence(store_dir: Path | None, basis: impact.Basis, leg: str, pinned: Any,  # noqa: PLR0913
+                         live: Any, changed_units: Iterable[str]) -> None:
+    """Append one shadow divergence to the store's log: basis digest, changed units, both verdicts.
+
+    Best-effort: a log that cannot be written warns on stderr and never refuses a push."""
+    if store_dir is None:
+        return
+    entry = {"basis": basis.digest, "leg": leg, "changed_units": sorted(changed_units),
+             "pinned": pinned, "live": live, "cold": basis.cold_units(), "corrupt": basis.corrupt_units()}
+    try:
+        with (store_dir / "basis-divergences.log").open("a") as stream:
+            stream.write(json.dumps(entry, sort_keys=True) + "\n")
+    except OSError as error:
+        print(f"push-gate: warning: cannot log the pinned-basis divergence: {error}", file=sys.stderr)
+
+
+def _counts_divergence(pinned: Any, live: Any) -> tuple[Any, Any]:
+    """The differing paths of two reader-count maps, as (pinned, live) summaries for the log."""
+    if pinned is None or live is None:
+        return pinned, live
+    differing = [path for path in sorted(set(pinned) | set(live)) if pinned.get(path) != live.get(path)]
+    return ({path: pinned.get(path) for path in differing}, {path: live.get(path) for path in differing})
+
+
+class PinnedGate:
+    """One basis per key for a gate's impact legs: `trees_of(key)` names the trees to capture.
+
+    Off calls the live impact functions exactly as before. On judges every leg over the
+    captured basis. Shadow judges both ways, decides by the live verdict, and logs each
+    divergence (and every corrupt-at-capture record, counted) under the store dir.
+    A repair invalidates the key: the next capture is a new segment, named as such by
+    the caller. The smoke-log list is taken with the basis: a log that appears after
+    capture cannot enter this evaluation, while a listed log's own contents are
+    finish-once files judged as they stand at the smoke leg.
+    """
+
+    def __init__(self, root: Path, mode: str, trees_of: Callable[[Any], Iterable[str | None]]) -> None:
+        if mode not in PINNED_MODES:
+            raise ValueError(f"push-gate: pinned-basis mode is one of {PINNED_MODES}: {mode!r}")
+        self.root, self.mode, self.trees_of = root, mode, trees_of
+        self._bases: dict[Any, impact.Basis] = {}
+        self._logs: dict[Any, list[Path]] = {}
+
+    def basis_for(self, key: Any) -> impact.Basis | None:
+        """The captured basis for `key`, captured on first use; None in off mode."""
+        if self.mode == "off":
+            return None
+        if key not in self._bases:
+            basis = impact.capture_basis(self.root, tuple(self.trees_of(key)))
+            self._bases[key] = basis
+            self._logs[key] = self._snapshot_logs()
+            if self.mode == "shadow" and (corrupt := basis.corrupt_units()):
+                log_basis_divergence(basis.store_dir, basis, "capture", corrupt, corrupt, corrupt)
+        return self._bases[key]
+
+    def _snapshot_logs(self) -> list[Path]:
+        logs = self.root / ".agent-local/logs"
+        return sorted(logs.glob("*.log")) if logs.is_dir() else []
+
+    def log_snapshot(self, key: Any) -> list[Path]:
+        """The smoke-log paths listed when `key`'s basis was captured."""
+        if key not in self._logs:
+            self._logs[key] = self._snapshot_logs()
+        return list(self._logs[key])
+
+    def invalidate(self, key: Any) -> None:
+        """Drop `key`'s capture: its next leg recaptures, which is a new basis segment."""
+        self._bases.pop(key, None)
+        self._logs.pop(key, None)
+
+    def describe(self, key: Any) -> str:
+        """`key`'s basis disclosure, or "" in off mode."""
+        basis = self.basis_for(key)
+        return basis.describe() if basis is not None else ""
+
+    def _changed(self, key: Any, basis: impact.Basis) -> list[str]:
+        fresh = impact.capture_basis(self.root, tuple(self.trees_of(key)))
+        return basis.changed_vs(fresh)
+
+    def stale_of(self, key: Any) -> dict[str, list[str]] | None:
+        """Stale units for `key`: pinned in on mode, decided live (and logged) in shadow."""
+        if self.mode == "off":
+            return impact.stale_units(self.root, key)
+        basis = self.basis_for(key)
+        if self.mode == "on":
+            return impact.stale_units(self.root, key, basis)
+        return self._shadow(key, "stale", impact.stale_units(self.root, key, basis),
+                            impact.stale_units(self.root, key),
+                            lambda pinned, live: (sorted(pinned) if pinned is not None else None,
+                                                  sorted(live) if live is not None else None))
+
+    def counts_of(self, key: Any, tree: str) -> Mapping[str, Sequence[str]] | None:
+        """Reader counts for `tree` under `key`'s basis, by the same mode rule as `stale_of`."""
+        if self.mode == "off":
+            return impact.reader_counts(self.root, tree)
+        basis = self.basis_for(key)
+        if self.mode == "on":
+            return impact.reader_counts(self.root, tree, basis)
+        return self._shadow(key, "counts", impact.reader_counts(self.root, tree, basis),
+                            impact.reader_counts(self.root, tree), _counts_divergence)
+
+    def dir_counts_of(self, key: Any, tree: str) -> Mapping[str, Sequence[str]] | None:
+        """Listing reader counts for `tree` under `key`'s basis, by the same mode rule."""
+        if self.mode == "off":
+            return impact.dir_reader_counts(self.root, tree)
+        basis = self.basis_for(key)
+        if self.mode == "on":
+            return impact.dir_reader_counts(self.root, tree, basis)
+        return self._shadow(key, "dir_counts", impact.dir_reader_counts(self.root, tree, basis),
+                            impact.dir_reader_counts(self.root, tree), _counts_divergence)
+
+    def own_reasons_of(self, key: Any) -> dict[str, list[str]]:
+        """Launcher-own reasons for `key`, by the same mode rule as `stale_of`."""
+        if self.mode == "off":
+            return impact.launcher_own_reasons(self.root, key)
+        basis = self.basis_for(key)
+        if self.mode == "on":
+            return impact.launcher_own_reasons(self.root, key, basis)
+        return self._shadow(key, "own_reasons", impact.launcher_own_reasons(self.root, key, basis),
+                            impact.launcher_own_reasons(self.root, key),
+                            lambda pinned, live: ({name: pinned[name] for name in sorted(pinned)},
+                                                  {name: live[name] for name in sorted(live)}))
+
+    def _shadow(self, key: Any, leg: str, pinned: Any, live: Any,
+                summarize: Callable[[Any, Any], tuple[Any, Any]]) -> Any:
+        """The live verdict, logging the pinned one beside it when a publication tore them apart."""
+        if pinned == live:
+            return live
+        basis = self.basis_for(key)
+        assert basis is not None  # shadow mode always captures, above
+        pinned_summary, live_summary = summarize(pinned, live)
+        log_basis_divergence(basis.store_dir, basis, leg, pinned_summary, live_summary,
+                             self._changed(key, basis))
+        return live
+
+
 def refresh(root: Path, tree: str) -> tuple[bool, str]:
     """Make this tree's records current before a push is refused: start the queued run when the checkout
     holds exactly that tree, wait REPAIR_WAIT for it, and say whether to re-read the records. The second
@@ -616,13 +768,19 @@ def exactly(wanted: list[str]) -> Accepts:
     return accepts
 
 
-def run_logs(root: Path, tree: str, accepts: Accepts) -> Iterator[tuple[Path, int | str]]:
+def run_logs(root: Path, tree: str, accepts: Accepts,
+             logs: Iterable[Path] | None = None) -> Iterator[tuple[Path, int | str]]:
     """Newest first: each log of a command `accepts` takes, run from this checkout on this tree, with its
-    exit code once finished, else RUNNING or DIED."""
-    logs = root / ".agent-local/logs"
-    if not logs.is_dir():
-        return
-    for log in sorted(logs.glob("*.log"), key=lambda path: path.stat().st_mtime, reverse=True):
+    exit code once finished, else RUNNING or DIED. `logs`, when given, is the path list captured
+    with the evaluation's basis: a log appearing after capture never enters that evaluation."""
+    if logs is None:
+        folder = root / ".agent-local/logs"
+        candidates = sorted(folder.glob("*.log"), key=lambda path: path.stat().st_mtime, reverse=True) \
+            if folder.is_dir() else []
+    else:
+        candidates = sorted((path for path in logs if path.is_file()),
+                            key=lambda path: path.stat().st_mtime, reverse=True)
+    for log in candidates:
         with log.open(errors="replace") as stream:
             state, command = stream.readline().strip(), stream.readline().rstrip("\n")
         match = LONGRUN.match(command)
@@ -711,7 +869,7 @@ def pytest_suite_result(text: str, code: int, suite: str) -> str:
 
 
 def judge(root: Path, tree: str, accepts: Accepts, allowed: list[dict[str, Any]], expired: list[dict[str, Any]],
-          suite: str = "", required_suites: frozenset[str] = frozenset()
+          suite: str = "", required_suites: frozenset[str] = frozenset(), logs: Iterable[Path] | None = None
           ) -> tuple[bool, tuple[Path, list[str], list[str]] | None, dict[str, Path]]:
     """Whether a finished log of this tree passes or fails only on allowed entries; else the newest failing
     log with what no entry excuses and the expired entries that alone matched, and the unfinished logs.
@@ -719,7 +877,7 @@ def judge(root: Path, tree: str, accepts: Accepts, allowed: list[dict[str, Any]]
     a code-0 run whose summary shows no passed test reads as the suite skipped for a missing prerequisite."""
     unfinished: dict[str, Path] = {}
     unexplained: tuple[Path, list[str], list[str]] | None = None
-    for log, code in run_logs(root, tree, accepts):
+    for log, code in run_logs(root, tree, accepts, logs):
         if isinstance(code, str):
             unfinished.setdefault(code, log)
             continue
@@ -869,17 +1027,63 @@ def hub_refusals(ref: str, sha: str,
     hubs, listings = _hub_lists(hub_budget_of(sha))
     base_hubs = hub_base_of(sha) if hub_base_of else None
     base_listings = dir_base_of(sha) if dir_base_of else None
-    notes = _excluded_notes(hubs) + _growth_notes(hubs_of(sha), hubs, base_hubs)
+    # Each count read once for this verdict: notes and refusals must judge the same vintage.
+    counts = hubs_of(sha)
+    listing_counts = dirs_of(sha) if dirs_of else None
+    notes = _excluded_notes(hubs) + _growth_notes(counts, hubs, base_hubs)
     if dirs_of:
-        notes += _growth_notes(dirs_of(sha), listings, base_listings)
+        notes += _growth_notes(listing_counts, listings, base_listings)
     for note in notes:
         # A note, not a refusal: the classification is the acknowledgment, this only shows it.
         print(f"push-gate: {ref}: {note}", file=sys.stderr)
     return [f"push-gate: {ref}: {problem}" for problem in
-            hub_problems(hubs_of(sha), hubs,
+            hub_problems(counts, hubs,
                          base_counts=base_hubs,
-                         dirs=DirBudget(dirs_of(sha) if dirs_of else None, listings, base_listings),
+                         dirs=DirBudget(listing_counts, listings, base_listings),
                          base_listed=base_listed_of(sha) if base_listed_of else None)]
+
+
+def _disclose_basis(ref: str, basis_of: Callable[[str], impact.Basis | None] | None,
+                    sha: str) -> impact.Basis | None:
+    """The basis this evaluation judges `sha` over, disclosed on stderr; None without one."""
+    basis = basis_of(sha) if basis_of else None
+    if basis is not None:
+        print(f"push-gate: {ref}: {basis.describe()}", file=sys.stderr)
+    return basis
+
+
+def _repair_segment(basis: impact.Basis | None, basis_of: Callable[[str], impact.Basis | None] | None,
+                    sha: str) -> tuple[impact.Basis | None, str]:
+    """After a repair, the recaptured basis and its segment-break line, when the digest moved."""
+    if basis is None or basis_of is None:
+        return basis, ""
+    recaptured = basis_of(sha)
+    if recaptured is None or recaptured.digest == basis.digest:
+        return basis, ""
+    segment = (f"push-gate: basis changed after repair: {basis.digest} -> {recaptured.digest}; "
+               f"changed units: {', '.join(recaptured.changed_vs(basis)) or 'none named'}")
+    return recaptured, segment
+
+
+def _extra_gate_problems(ref: str, sha: str, root: Path, tree: str, stale: dict[str, list[str]],  # noqa: PLR0913
+                         allowed: list[dict[str, Any]], expired: list[dict[str, Any]],
+                         smoke_of: Callable[[str], list[str]] | None,
+                         source_of: Callable[[str], str] | None,
+                         log_snapshot_of: Callable[[str], Sequence[Path] | None] | None) -> tuple[list[str], list[str]]:
+    """The extra-gate refusal for one sha (plus the expired matches it cites), or []s when its log passes."""
+    if smoke_of is None or source_of is None:
+        raise ValueError("push-gate: an extra-gate change needs its smoke command and source, but check() "
+                         "was given no smoke_of/source_of")
+    smoke, source = smoke_of(sha), source_of(sha)
+    problems = stale_web_problems(ref, stale, source)
+    passed, unexplained, unfinished = judge(root, tree, exactly(smoke), allowed, expired, suite="extra_gate",
+                                            logs=log_snapshot_of(sha) if log_snapshot_of else None)
+    if not passed:
+        problems.append(f"push-gate: {ref}: it changes {source}, so it needs the extra gate smoke tests.\n"
+                        + refusal(ref, root, tree, shlex.join(smoke), EXTRA_GATE_RUN + shlex.join(smoke),
+                                  unexplained, unfinished))
+        return problems, unexplained[2] if unexplained else []
+    return problems, []
 
 
 def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str],
@@ -899,7 +1103,9 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
           preflight_of: Callable[[str], list[str]] | None = None,
           docker_down: Callable[[], bool] | None = None,
           launchers_of: Callable[[str], set[str]] | None = None,
-          own_reasons_of: Callable[[str], dict[str, list[str]]] | None = None) -> str:
+          own_reasons_of: Callable[[str], dict[str, list[str]]] | None = None,
+          basis_of: Callable[[str], impact.Basis | None] | None = None,
+          log_snapshot_of: Callable[[str], Sequence[Path] | None] | None = None) -> str:
     """Empty when every ref may be pushed, else why not and what to run.
     `stale_of` gives the test-impact units with no passing run on a sha's content, None without a config.
     `touches_gate` says whether a sha changes the extra gate's source compared with its branch baseline; such a sha needs a
@@ -919,10 +1125,14 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
     stale refusal: while the live probe says Docker is unreachable, staleness of a pushed-tree
     launcher with no launcher-alone reasons and a live exact `missing_prereq` entry is excused
     (disclosed on stderr); hub and extra-gate verdicts are still judged. Direct `impact run` semantics
-    are unchanged - preflight exits the run, and only this gate branch may pass a push."""
+    are unchanged - preflight exits the run, and only this gate branch may pass a push.
+    `basis_of`, when given, discloses the basis this evaluation judges over on stderr, and a
+    repair that recaptures is named as a basis-changed segment break; `log_snapshot_of` pins
+    the smoke leg to the log list captured with that basis."""
     problems: list[str] = []
     for ref, sha in dict.fromkeys(refs):
         before = len(problems)
+        basis = _disclose_basis(ref, basis_of, sha)
         stale = stale_of(sha) if stale_of else None
         gate = bool(touches_gate and touches_gate(sha))
         if stale == {} and not gate:
@@ -941,6 +1151,12 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
                             "other evidence is taken")
         elif stale:
             stale, note = clear(sha, stale, stale_of, repair)
+            # Repair published records: a new segment, named in the refusal and on stderr.
+            basis, segment = _repair_segment(basis, basis_of, sha)
+            if segment:
+                print(segment, file=sys.stderr)
+                if stale:
+                    note = "\n".join(part for part in (note, segment) if part)
             if stale:
                 excused, remedy, lapsed = _docker_excusal(ref, sha, stale, allowed, expired, docker_down,
                                                           launchers_of, own_reasons_of)
@@ -950,17 +1166,11 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
         problems.extend(hub_refusals(ref, sha, hubs_of, hub_budget_of, hub_base_of, dirs_of, dir_base_of,
                                      base_listed_of))
         if gate:
-            if smoke_of is None or source_of is None:
-                raise ValueError("push-gate: an extra-gate change needs its smoke command and source, but check() "
-                                 "was given no smoke_of/source_of")
-            smoke, source = smoke_of(sha), source_of(sha)
-            problems.extend(stale_web_problems(ref, {} if excused else stale or {}, source))
-            passed, unexplained, unfinished = judge(root, tree, exactly(smoke), allowed, expired, suite="extra_gate")
-            if not passed:
-                problems.append(f"push-gate: {ref}: it changes {source}, so it needs the extra gate smoke tests.\n"
-                                + refusal(ref, root, tree, shlex.join(smoke), EXTRA_GATE_RUN + shlex.join(smoke),
-                                          unexplained, unfinished))
-                cited += unexplained[2] if unexplained else []
+            smoke_problems, smoke_cited = _extra_gate_problems(
+                ref, sha, root, tree, {} if excused else stale or {}, allowed, expired,
+                smoke_of, source_of, log_snapshot_of)
+            problems.extend(smoke_problems)
+            cited += smoke_cited
         warn_expired(expired, cited)
         _surface_preflight(problems, before, ref, sha, preflight_of)
     return "\n".join(problems)
@@ -1111,24 +1321,36 @@ def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], boo
 
         # The base tree governs: a pushed commit rewriting its own [extra_gates] keys cannot
         # weaken or trivialise the smoke evidence origin/main demands for its source.
+        # The pinned gate is the one capture behind every impact leg (host flag only); a
+        # repair that ran invalidates it, so the re-read after repair is a named new segment.
+        gate = PinnedGate(root, pinned_mode(), lambda sha: (sha, main_tip))
+
+        def repair_gate(sha: str) -> tuple[bool, str]:
+            done, note = refresh_tree(root, git(root, "rev-parse", f"{sha}^{{tree}}"))
+            if done:
+                gate.invalidate(sha)
+            return done, note
+
         message = check(refs, root, lambda sha: git(root, "rev-parse", f"{sha}^{{tree}}"),
                         lambda sha: allowlist_at(root, sha),
-                        lambda sha: impact.stale_units(root, sha),
+                        gate.stale_of,
                         touches_gate=lambda sha: touches_extra_gate(root, main_tip, sha),
                         smoke_of=lambda sha: require_base_extra_gate(root, main_tip)[1],
                         source_of=lambda sha: require_base_extra_gate(root, main_tip)[0],
-                        hubs_of=lambda sha: impact.reader_counts(root, sha),
+                        hubs_of=lambda sha: gate.counts_of(sha, sha),
                         hub_budget_of=lambda sha: hub_budget_at(root, sha),
-                        hub_base_of=lambda sha: impact.reader_counts(root, main_tip),
+                        hub_base_of=lambda sha: gate.counts_of(sha, main_tip),
                         base_listed_of=lambda sha: {entry["path"] for entry in
                                                     hub_entries(hub_budget_at(root, main_tip))},
-                        dirs_of=lambda sha: impact.dir_reader_counts(root, sha),
-                        dir_base_of=lambda sha: impact.dir_reader_counts(root, main_tip),
-                        repair=lambda sha: refresh_tree(root, git(root, "rev-parse", f"{sha}^{{tree}}")),
+                        dirs_of=lambda sha: gate.dir_counts_of(sha, sha),
+                        dir_base_of=lambda sha: gate.dir_counts_of(sha, main_tip),
+                        repair=repair_gate,
                         preflight_of=lambda sha: impact.preflight_for_tree(root, sha),
                         docker_down=lambda: impact.docker_daemon_problem() is not None,
                         launchers_of=lambda sha: impact.launchers_at(root, sha),
-                        own_reasons_of=lambda sha: impact.launcher_own_reasons(root, sha))
+                        own_reasons_of=gate.own_reasons_of,
+                        basis_of=gate.basis_for,
+                        log_snapshot_of=lambda sha: gate.log_snapshot(sha) if gate.mode != "off" else None)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         message = f"push-gate: cannot check this push: {error}"
     finally:

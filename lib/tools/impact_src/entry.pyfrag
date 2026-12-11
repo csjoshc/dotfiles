@@ -1,4 +1,12 @@
-def launcher_own_reasons(root: Path, tree: str | None = None) -> dict[str, list[str]]:
+def _basis_store(root: Path, tree: str | None, config: dict, text: str,
+                 basis: Basis | None) -> Store:
+    """The pinned store for `tree` when `basis` captured it, else a live one (today's behaviour)."""
+    if basis is not None and (pinned := basis.store_for(tree, text)) is not None:
+        return pinned
+    return Store(root, config)
+
+
+def launcher_own_reasons(root: Path, tree: str | None = None, basis: Basis | None = None) -> dict[str, list[str]]:
     """Per launcher of the checkout or commit `tree`, why its own record is stale without any
     input an inside unit also read, so the push gate can tell a launcher's own change from
     staleness `pending` propagated from inside. Sharing is judged over each inside unit's
@@ -10,7 +18,7 @@ def launcher_own_reasons(root: Path, tree: str | None = None) -> dict[str, list[
     found = blobs(root, tree)
     config = tomllib.loads(text)
     files = sorted(found)
-    store, now = Store(root, config), state(found)
+    store, now = _basis_store(root, tree, config, text, basis), state(found)
     top = units(config, files)
     by_launcher: dict[str, list[str]] = {}
     for launcher in sorted(launchers_at(root, tree)):
@@ -33,7 +41,8 @@ def launcher_own_reasons(root: Path, tree: str | None = None) -> dict[str, list[
     return by_launcher
 
 
-def _newest_reads(root: Path, tree: str | None = None) -> tuple[dict[str, str], dict[str, dict[str, str]]] | None:
+def _newest_reads(root: Path, tree: str | None = None,
+                  basis: Basis | None = None) -> tuple[dict[str, str], dict[str, dict[str, str]]] | None:
     """The tree's `state()` and each top-level unit's newest record inputs, or None exactly as
     `stale_units`: no config, or a config whose units name no file there is. A unit with no
     record at all is absent, its reads unknown until it runs. The newest record is the one
@@ -47,7 +56,7 @@ def _newest_reads(root: Path, tree: str | None = None) -> tuple[dict[str, str], 
     all_units = units(config, files)
     if not all_units:
         return None
-    store = Store(root, config)
+    store = _basis_store(root, tree, config, text, basis)
     reads: dict[str, dict[str, str]] = {}
     for name, command in sorted(all_units.items()):
         records = store.records(name, command)
@@ -56,7 +65,8 @@ def _newest_reads(root: Path, tree: str | None = None) -> tuple[dict[str, str], 
     return state(found), reads
 
 
-def reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
+def reader_counts(root: Path, tree: str | None = None,
+                  basis: Basis | None = None) -> dict[str, list[str]] | None:
     """Each tracked file of the checkout or of commit `tree` mapped to the sorted top-level units
     whose newest record reads it; None without a config, exactly as stale_units. A unit counts as
     a reader of its own file, and a unit with no record at all is skipped rather than guessed at:
@@ -78,7 +88,7 @@ def reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str]] |
     Staleness is the different question `held()` answers - whether any kept record still
     holds for this tree - and keeps its own basis.
     """
-    counted = _newest_reads(root, tree)
+    counted = _newest_reads(root, tree, basis)
     if counted is None:
         return None
     now, reads = counted
@@ -93,14 +103,15 @@ def reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str]] |
     return {path: sorted(units_) for path, units_ in counts.items()}
 
 
-def dir_reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
+def dir_reader_counts(root: Path, tree: str | None = None,
+                      basis: Basis | None = None) -> dict[str, list[str]] | None:
     """Each listing input of the checkout or of commit `tree` mapped to the sorted top-level
     units whose newest record records it: every `dir/` key of the tree's state (`./` for the
     root listing, `folder/` for a folder) and `:names` for the repo-wide name list; None
     without a config, exactly as `reader_counts`, whose newest-record basis this shares.
     A unit is listed under a folder only when its newest record holds that `dir/` input: a
     unit does not count for the folder its own file sits in, only for listings it took."""
-    counted = _newest_reads(root, tree)
+    counted = _newest_reads(root, tree, basis)
     if counted is None:
         return None
     now, reads = counted
@@ -115,9 +126,10 @@ def dir_reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str
 
 
 
-def stale_units(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
+def stale_units(root: Path, tree: str | None = None, basis: Basis | None = None) -> dict[str, list[str]] | None:
     """Each stale unit of the checkout, or of commit `tree`, with its changed inputs; None without a config,
-    or with one whose units name no file there is: no unit is stale then, and nothing was tested either."""
+    or with one whose units name no file there is: no unit is stale then, and nothing was tested either.
+    With `basis`, the records judged are the captured ones for `tree`."""
     text = settings(root, tree)
     if text is None:
         return None
@@ -125,15 +137,18 @@ def stale_units(root: Path, tree: str | None = None) -> dict[str, list[str]] | N
     config = tomllib.loads(text)
     files = sorted(found)
     all_units = units(config, files)
-    return pending(config, all_units, Store(root, config), state(found), files) if all_units else None
+    store = _basis_store(root, tree, config, text, basis)
+    return pending(config, all_units, store, state(found), files) if all_units else None
 
 
-def work_report(root: Path, tree: str | None = None) -> dict | None:
+def work_report(root: Path, tree: str | None = None, basis: Basis | None = None) -> dict | None:
     """The judged tree's stale, covered, cold and smeared counts, or None exactly as `stale_units`.
 
     `smeared` covers stamp reasons only: listing-input precision is enforced inside
     `changed()` and has no separate count here. A cold unit (no record) is stale
-    but never covered, so a smeared 0 over cold units claims nothing.
+    but never covered, so a smeared 0 over cold units claims nothing. Without a
+    `basis` this report captures its own, so its covered count is read from the
+    same records `pending` judged, never re-read a second time.
     """
     text = settings(root, tree)
     if text is None:
@@ -144,7 +159,7 @@ def work_report(root: Path, tree: str | None = None) -> dict | None:
     all_units = units(config, files)
     if not all_units:
         return None
-    store = Store(root, config)
+    store = _basis_store(root, tree, config, text, basis or capture_basis(root, (tree,)))
     return _work_counts(config, all_units, store, state(found), files)
 
 

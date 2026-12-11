@@ -1600,6 +1600,246 @@ class Store:
         return self.line_unchanged_cache[key]
 
 
+class _UnitBasis(NamedTuple):
+    """One unit's captured record file: its path, raw-file digest, capture status and records."""
+
+    path: Path
+    digest: str
+    status: str  # ok, missing or corrupt at capture time
+    records: list[dict]
+
+
+class _TreeBasis(NamedTuple):
+    """One tree's captured basis: the config captured under, its store, and each unit's capture."""
+
+    tree: str
+    config_digest: str
+    traced: str
+    store: Store | None
+    units: dict[tuple[str, str], _UnitBasis]
+    names_lists: dict[str, list[str] | None]
+    names_digests: dict[str, str]
+
+
+class _PinnedStore(Store):
+    """A Store serving one captured basis: records and name lists from memory, never disk.
+
+    The rest delegates through the copied store state: blob text and line verdicts are
+    content-addressed by git id, so they cannot tear across a concurrent publication.
+    """
+
+    _basis_units: dict[tuple[str, str], _UnitBasis]
+    _basis_names: dict[str, list[str] | None]
+    _basis_gone: dict[tuple[str, str], list[str]]
+
+    def records(self, name: str, command: str) -> list[dict]:
+        unit = self._basis_units.get((name, command))
+        if unit is None or unit.status != "ok":
+            return []
+        return json.loads(json.dumps(unit.records))  # a copy: a caller must not mutate the pin
+
+    def snapshot(self, record: dict) -> list[str] | None:
+        key = record.get("names", "")
+        if not key:
+            return None
+        names = self._basis_names.get(key)
+        return list(names) if names is not None else None
+
+    def removed(self, record: dict, now: dict[str, str]) -> list[str]:
+        key = (record.get("names", ""), now[NAMES])
+        if key not in self._basis_gone:
+            had = self.snapshot(record) or []
+            self._basis_gone[key] = sorted(path for path in had if path and path not in now)
+        return self._basis_gone[key]
+
+
+class Basis:
+    """One evaluation's captured test-impact evidence, held in memory for that evaluation only.
+
+    Captured per tree and config: each unit's record path and raw-file digest, its status
+    (ok, missing or corrupt at capture), a deep copy of its records, and the name lists
+    those records reference. A verdict judged over one basis cannot be torn by another
+    branch publishing records mid-evaluation, and names its basis digest so a fresh
+    evaluation is recognisably a different segment.
+    """
+
+    def __init__(self, captures: dict[str, _TreeBasis]) -> None:
+        self.captures = captures
+        self.segments: list[str] = []
+        self.store_dir: Path | None = next(
+            (captured.store.kept for captured in captures.values() if captured.store is not None), None)
+        self.digest = self._digest()
+
+    def _digest(self) -> str:
+        material = []
+        for key in sorted(self.captures):
+            captured = self.captures[key]
+            units = []
+            for (name, _command), unit in sorted(captured.units.items()):
+                names: list[str] = sorted({captured.names_digests.get(record.get("names", ""), "")
+                                           for record in unit.records if isinstance(record, dict)})
+                units.append([name, unit.digest, unit.status, names])
+            material.append([key, captured.config_digest, captured.traced, units,
+                             sorted(captured.names_digests.items())])
+        return hashlib.blake2b(json.dumps(material, sort_keys=True).encode(), digest_size=16).hexdigest()
+
+    def _named(self, wanted: str) -> list[str]:
+        names: set[str] = set()
+        for captured in self.captures.values():
+            names.update(name for (name, _command), unit in captured.units.items()
+                         if unit.status == wanted or (wanted == "missing" and unit.status == "ok"
+                                                       and not unit.records))
+        return sorted(names)
+
+    def cold_units(self) -> list[str]:
+        """Units with no usable record at capture: missing, or a record file holding no records."""
+        return self._named("missing")
+
+    def corrupt_units(self) -> list[str]:
+        """Units whose record file was unreadable at capture, as distinct from merely cold."""
+        return self._named("corrupt")
+
+    def unit_status(self, name: str) -> str:
+        """The capture status of `name` in the first captured tree that addresses it."""
+        for captured in self.captures.values():
+            for (unit_name, _command), unit in captured.units.items():
+                if unit_name == name:
+                    return unit.status
+        return "missing"
+
+    def changed_vs(self, other: Basis) -> list[str]:
+        """Unit names whose captured record digest or status differs from `other`'s basis."""
+        changed = set()
+        for key in set(self.captures) | set(other.captures):
+            mine = self.captures.get(key)
+            theirs = other.captures.get(key)
+            names = ({name for name, _command in mine.units} if mine else set()) | \
+                ({name for name, _command in theirs.units} if theirs else set())
+            for name in names:
+                def fingerprint(captured: _TreeBasis | None, unit_name: str) -> tuple[str, str] | None:
+                    found = [(unit.digest, unit.status) for (n, _c), unit in
+                             (captured.units.items() if captured else []) if n == unit_name]
+                    return found[0] if found else None
+
+                if fingerprint(mine, name) != fingerprint(theirs, name):
+                    changed.add(name)
+        return sorted(changed)
+
+    def size_bytes(self) -> int:
+        """The pin's approximate in-memory size: its records and name lists as JSON text."""
+        total = 0
+        for captured in self.captures.values():
+            for unit in captured.units.values():
+                total += len(json.dumps(unit.records).encode()) + len(unit.digest)
+            for names in captured.names_lists.values():
+                total += len("\0".join(names).encode()) if names else 0
+        return total
+
+    def describe(self) -> str:
+        """The basis disclosure for gate output: digest, cold and corrupt sets, segment breaks."""
+        units = {name for captured in self.captures.values() for name, _command in captured.units}
+        cold, corrupt = self.cold_units(), self.corrupt_units()
+        text = (f"basis {self.digest}: {len(units)} unit(s) captured, {len(cold)} cold "
+                f"({', '.join(cold) or 'none'})")
+        if corrupt:
+            text += f", {len(corrupt)} corrupt ({', '.join(corrupt)})"
+        if self.segments:
+            text += "; segments: " + "; ".join(self.segments)
+        return text
+
+    def store_for(self, tree: str | None, config_text: str | None = None) -> Store | None:
+        """The pinned store view for `tree`, or None when this basis captured no such tree.
+
+        A config text whose digest differs from the captured one (a checkout edited since
+        capture) also serves no pin: judging new units over old records would tear the
+        other way. Callers fall back to a live store only in that case.
+        """
+        captured = self.captures.get(tree or "")
+        if captured is None or captured.store is None:
+            return None
+        if config_text is not None and hashlib.blake2b(
+                config_text.encode(), digest_size=16).hexdigest() != captured.config_digest:
+            return None
+        view = object.__new__(_PinnedStore)
+        view.__dict__.update(captured.store.__dict__)
+        view._basis_units = captured.units
+        view._basis_names = captured.names_lists
+        view._basis_gone = {}
+        return view
+
+
+def _capture_unit(store: Store, name: str, command: str,
+                  names_lists: dict[str, list[str] | None], names_digests: dict[str, str]) -> _UnitBasis:
+    """One unit's capture: raw bytes digested first, parsed second, so corrupt is corrupt, not cold.
+
+    A missing or corrupt file keeps today's per-leg meaning through an empty record list
+    (stale: stale, hub: absent), but its status stays named in the basis instead of
+    dissolving into that emptiness.
+    """
+    path = store.path(name, command)
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return _UnitBasis(path, "", "missing", [])
+    digest = hashlib.blake2b(raw, digest_size=16).hexdigest()
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        return _UnitBasis(path, digest, "corrupt", [])
+    if not isinstance(parsed, list):
+        return _UnitBasis(path, digest, "corrupt", [])
+    records = json.loads(json.dumps(parsed))  # records are JSON by construction; this deep-copies
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        key = record.get("names", "")
+        if not key or key in names_lists:
+            continue
+        try:
+            raw_names = (store.kept / "names" / key).read_bytes()
+        except OSError:
+            names_lists[key] = None
+            names_digests[key] = ""
+            continue
+        names_digests[key] = hashlib.blake2b(raw_names, digest_size=16).hexdigest()
+        try:
+            names_lists[key] = [name_ for name_ in raw_names.decode().split("\0") if name_]
+        except UnicodeDecodeError:
+            names_lists[key] = None
+    return _UnitBasis(path, digest, "ok", records)
+
+
+def capture_basis(root: Path, trees: Iterable[str | None] = (None,)) -> Basis:
+    """Capture the record files of every unit in every scope at each of `trees`, in memory only.
+
+    No lock is taken and nothing is written beyond the store directories a Store already
+    creates: another branch publishing mid-capture changes only unread units' vintages,
+    exactly as a live read would, while every unit read here is frozen from this point on.
+    """
+    captures: dict[str, _TreeBasis] = {}
+    for tree in trees:
+        key = tree or ""
+        if key in captures:
+            continue
+        text = settings(root, tree)
+        if text is None:
+            captures[key] = _TreeBasis(key, "", "", None, {}, {}, {})
+            continue
+        config = tomllib.loads(text)
+        files = sorted(blobs(root, tree))
+        store = Store(root, config)
+        names_lists: dict[str, list[str] | None] = {}
+        names_digests: dict[str, str] = {}
+        addressed = {pair for scope in [None, *subscopes(config)]
+                     for pair in units(config, files, scope).items()}
+        captured_units = {pair: _capture_unit(store, pair[0], pair[1], names_lists, names_digests)
+                          for pair in sorted(addressed)}
+        captures[key] = _TreeBasis(
+            key, hashlib.blake2b(text.encode(), digest_size=16).hexdigest(), store.traced, store,
+            captured_units, names_lists, names_digests)
+    return Basis(captures)
+
+
 def cleaned_env(base: Mapping[str, str] | None = None,
                 overrides: Mapping[str, str] | None = None) -> dict[str, str]:
     """`base` (else os.environ) plus `overrides`, with every git-steering variable taken out."""
@@ -2950,7 +3190,15 @@ def launchers_at(root: Path, tree: str | None = None) -> set[str]:
     return {entry["inside"] for entry in config.get("unit", []) if entry.get("inside")}
 
 
-def launcher_own_reasons(root: Path, tree: str | None = None) -> dict[str, list[str]]:
+def _basis_store(root: Path, tree: str | None, config: dict, text: str,
+                 basis: Basis | None) -> Store:
+    """The pinned store for `tree` when `basis` captured it, else a live one (today's behaviour)."""
+    if basis is not None and (pinned := basis.store_for(tree, text)) is not None:
+        return pinned
+    return Store(root, config)
+
+
+def launcher_own_reasons(root: Path, tree: str | None = None, basis: Basis | None = None) -> dict[str, list[str]]:
     """Per launcher of the checkout or commit `tree`, why its own record is stale without any
     input an inside unit also read, so the push gate can tell a launcher's own change from
     staleness `pending` propagated from inside. Sharing is judged over each inside unit's
@@ -2962,7 +3210,7 @@ def launcher_own_reasons(root: Path, tree: str | None = None) -> dict[str, list[
     found = blobs(root, tree)
     config = tomllib.loads(text)
     files = sorted(found)
-    store, now = Store(root, config), state(found)
+    store, now = _basis_store(root, tree, config, text, basis), state(found)
     top = units(config, files)
     by_launcher: dict[str, list[str]] = {}
     for launcher in sorted(launchers_at(root, tree)):
@@ -2985,7 +3233,8 @@ def launcher_own_reasons(root: Path, tree: str | None = None) -> dict[str, list[
     return by_launcher
 
 
-def _newest_reads(root: Path, tree: str | None = None) -> tuple[dict[str, str], dict[str, dict[str, str]]] | None:
+def _newest_reads(root: Path, tree: str | None = None,
+                  basis: Basis | None = None) -> tuple[dict[str, str], dict[str, dict[str, str]]] | None:
     """The tree's `state()` and each top-level unit's newest record inputs, or None exactly as
     `stale_units`: no config, or a config whose units name no file there is. A unit with no
     record at all is absent, its reads unknown until it runs. The newest record is the one
@@ -2999,7 +3248,7 @@ def _newest_reads(root: Path, tree: str | None = None) -> tuple[dict[str, str], 
     all_units = units(config, files)
     if not all_units:
         return None
-    store = Store(root, config)
+    store = _basis_store(root, tree, config, text, basis)
     reads: dict[str, dict[str, str]] = {}
     for name, command in sorted(all_units.items()):
         records = store.records(name, command)
@@ -3008,7 +3257,8 @@ def _newest_reads(root: Path, tree: str | None = None) -> tuple[dict[str, str], 
     return state(found), reads
 
 
-def reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
+def reader_counts(root: Path, tree: str | None = None,
+                  basis: Basis | None = None) -> dict[str, list[str]] | None:
     """Each tracked file of the checkout or of commit `tree` mapped to the sorted top-level units
     whose newest record reads it; None without a config, exactly as stale_units. A unit counts as
     a reader of its own file, and a unit with no record at all is skipped rather than guessed at:
@@ -3030,7 +3280,7 @@ def reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str]] |
     Staleness is the different question `held()` answers - whether any kept record still
     holds for this tree - and keeps its own basis.
     """
-    counted = _newest_reads(root, tree)
+    counted = _newest_reads(root, tree, basis)
     if counted is None:
         return None
     now, reads = counted
@@ -3045,14 +3295,15 @@ def reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str]] |
     return {path: sorted(units_) for path, units_ in counts.items()}
 
 
-def dir_reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
+def dir_reader_counts(root: Path, tree: str | None = None,
+                      basis: Basis | None = None) -> dict[str, list[str]] | None:
     """Each listing input of the checkout or of commit `tree` mapped to the sorted top-level
     units whose newest record records it: every `dir/` key of the tree's state (`./` for the
     root listing, `folder/` for a folder) and `:names` for the repo-wide name list; None
     without a config, exactly as `reader_counts`, whose newest-record basis this shares.
     A unit is listed under a folder only when its newest record holds that `dir/` input: a
     unit does not count for the folder its own file sits in, only for listings it took."""
-    counted = _newest_reads(root, tree)
+    counted = _newest_reads(root, tree, basis)
     if counted is None:
         return None
     now, reads = counted
@@ -3067,9 +3318,10 @@ def dir_reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str
 
 
 
-def stale_units(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
+def stale_units(root: Path, tree: str | None = None, basis: Basis | None = None) -> dict[str, list[str]] | None:
     """Each stale unit of the checkout, or of commit `tree`, with its changed inputs; None without a config,
-    or with one whose units name no file there is: no unit is stale then, and nothing was tested either."""
+    or with one whose units name no file there is: no unit is stale then, and nothing was tested either.
+    With `basis`, the records judged are the captured ones for `tree`."""
     text = settings(root, tree)
     if text is None:
         return None
@@ -3077,15 +3329,18 @@ def stale_units(root: Path, tree: str | None = None) -> dict[str, list[str]] | N
     config = tomllib.loads(text)
     files = sorted(found)
     all_units = units(config, files)
-    return pending(config, all_units, Store(root, config), state(found), files) if all_units else None
+    store = _basis_store(root, tree, config, text, basis)
+    return pending(config, all_units, store, state(found), files) if all_units else None
 
 
-def work_report(root: Path, tree: str | None = None) -> dict | None:
+def work_report(root: Path, tree: str | None = None, basis: Basis | None = None) -> dict | None:
     """The judged tree's stale, covered, cold and smeared counts, or None exactly as `stale_units`.
 
     `smeared` covers stamp reasons only: listing-input precision is enforced inside
     `changed()` and has no separate count here. A cold unit (no record) is stale
-    but never covered, so a smeared 0 over cold units claims nothing.
+    but never covered, so a smeared 0 over cold units claims nothing. Without a
+    `basis` this report captures its own, so its covered count is read from the
+    same records `pending` judged, never re-read a second time.
     """
     text = settings(root, tree)
     if text is None:
@@ -3096,7 +3351,7 @@ def work_report(root: Path, tree: str | None = None) -> dict | None:
     all_units = units(config, files)
     if not all_units:
         return None
-    store = Store(root, config)
+    store = _basis_store(root, tree, config, text, basis or capture_basis(root, (tree,)))
     return _work_counts(config, all_units, store, state(found), files)
 
 

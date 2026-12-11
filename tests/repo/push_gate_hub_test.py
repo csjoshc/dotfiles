@@ -11,6 +11,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "lib" / "tools"))
+import impact  # noqa: E402  # link-ok: base package owns the repository tooling
 import push_gate  # noqa: E402  # link-ok: base package owns the repository tooling
 
 CAP = '[[hub]]\npath = "src/hub.py"\nkind = "cap"\nreaders = 2\nreason = "keep bounded"\n'
@@ -291,3 +292,128 @@ def test_an_entry_for_an_excluded_path_is_ignored_with_a_note(tmp_path, capsys):
     err = capsys.readouterr().err
     assert "note: package-lock.json" in err and "ignored" in err
     assert run({}) == ""
+
+
+def test_hub_counts_are_read_once_for_the_notes_and_the_refusal(tmp_path):
+    # One verdict, one vintage: growth notes and the cap refusal judge the same read, so a
+    # publication landing between them cannot make the note and the refusal disagree.
+    calls: dict[str, int] = {"hubs": 0, "dirs": 0}
+
+    def hubs(_sha):
+        calls["hubs"] += 1
+        return {"src/hub.py": ["a", "b", "c"]}
+
+    def dirs(_sha):
+        calls["dirs"] += 1
+        return {"src/": ["a", "b", "c"]}
+
+    message = push_gate.check(BRANCH, tmp_path, {"a" * 40: "b" * 40}.__getitem__, lambda _: "", lambda _: {},
+                              hubs_of=hubs, hub_budget_of=lambda _: CAP + DIR_CAP,
+                              hub_base_of=lambda _: {}, dirs_of=dirs, dir_base_of=lambda _: {})
+    assert "src/hub.py" in message and "src/" in message
+    assert calls == {"hubs": 1, "dirs": 1}
+
+
+class StubBasis:
+    """A basis stand-in naming its digest and cold set, for check()'s disclosure plumbing."""
+
+    def __init__(self, digest: str, changed: tuple[str, ...] = ()) -> None:
+        self.digest, self._changed = digest, changed
+
+    def describe(self) -> str:
+        return f"basis {self.digest}: 3 unit(s) captured, 1 cold (u3)"
+
+    def changed_vs(self, other: "StubBasis") -> list[str]:
+        return list(self._changed)
+
+
+def test_check_discloses_the_basis_and_names_a_repair_segment_break(tmp_path, capsys):
+    bases = iter([StubBasis("aaaa1111"), StubBasis("bbbb2222", ("u1", "u2"))])
+    stale_calls: list[str] = []
+
+    def stale_of(sha):
+        stale_calls.append(sha)
+        return {"u1": ["src/app.py"]}
+
+    message = push_gate.check(BRANCH, tmp_path, {"a" * 40: "b" * 40}.__getitem__, lambda _: "", stale_of,
+                              repair=lambda _sha: (True, "repaired"),
+                              basis_of=lambda _sha: next(bases))
+    err = capsys.readouterr().err
+    assert "basis aaaa1111" in err and "1 cold (u3)" in err
+    assert "basis changed after repair: aaaa1111 -> bbbb2222" in message
+    assert "changed units: u1, u2" in message and stale_calls == ["a" * 40, "a" * 40]
+
+
+def _hub_counts_repo(root: Path) -> impact.Store:
+    """A committed repo whose units a and b each read src/hub.py and list src/, with both halves classified."""
+    import tomllib
+
+    git_in(root.parent, "init", "-q", "--template=", str(root))
+    (root / "src").mkdir()
+    (root / "src" / "hub.py").write_text("x = 1\n")
+    (root / "src" / "hub-budget.toml").write_text(
+        CAP.replace('kind = "cap"', 'kind = "classified"').replace("readers = 2\n", "")
+        + DIR_CLASSIFIED.replace("readers = 2\n", ""))
+    (root / "test-impact.toml").write_text(
+        '[[unit]]\nname = "a"\nrun = "true"\n[[unit]]\nname = "b"\nrun = "true"\n')
+    git_in(root, "add", "-A")
+    git_in(root, "commit", "-qm", "budget and units")
+    config = tomllib.loads((root / "test-impact.toml").read_text())
+    store = impact.Store(root, config)
+    now = impact.state(impact.blobs(root))
+    for name in ("a", "b"):
+        store.add(name, "true", {"src/hub.py": now["src/hub.py"], "src/": now["src/"]}, 0.1, now)
+    return store
+
+
+def _readers_by_path(rows) -> dict[str, int]:
+    return {row["path"]: row["readers"] for row in rows}
+
+
+def test_hub_rows_judge_both_count_halves_over_one_captured_basis(tmp_path):
+    # The counts report's two halves (files and listings) come from one vintage: a narrower
+    # record published after capture moves neither half of the pinned rows.
+    root = tmp_path / "repo"
+    store = _hub_counts_repo(root)
+    basis = impact.capture_basis(root, ("HEAD",))
+    before = push_gate.hub_rows(root, "HEAD", basis)
+    assert _readers_by_path(before)["src/hub.py"] == 2 and _readers_by_path(before)["src/"] == 2
+
+    now = impact.state(impact.blobs(root))
+    store.add("a", "true", {}, 0.1, now)
+
+    assert push_gate.hub_rows(root, "HEAD", basis) == before
+    assert _readers_by_path(push_gate.hub_rows(root, "HEAD"))["src/hub.py"] == 1
+
+
+@pytest.mark.slow
+def test_hub_budget_counts_discloses_its_basis_on_stderr(tmp_path):
+    # The CLI captures once and discloses on stderr, so the table on stdout stays machine-clean.
+    # Run as a subprocess: importing hub_budget here would grow this tree's import closure.
+    root = tmp_path / "repo"
+    _hub_counts_repo(root)
+    done = subprocess.run([sys.executable, "-B", str(ROOT / "lib" / "tools" / "hub_budget.py"),
+                           "counts", "--tree", "HEAD"], cwd=root, capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    assert "src/hub.py" in done.stdout and "readers 2" in done.stdout
+    assert "basis " in done.stderr
+
+
+def test_a_smoke_log_listed_after_capture_cannot_enter_the_evaluation(tmp_path):
+    # The smoke leg is pinned to the log list captured with the basis: a passing log that
+    # appears after capture belongs to the next evaluation, not this one.
+    tree, sha = "b" * 40, "a" * 40
+    logs = tmp_path / ".agent-local" / "logs"
+    logs.mkdir(parents=True)
+    command = "uv run pytest -q -n 4 tests/av/board_ui -m board_smoke"
+    (logs / "board-ui.log").write_text(
+        f"state={tree}\nlongrun: board-ui in {tmp_path}: {command} \n5 passed in 1.0s\n")
+    (logs / "board-ui.log.exit").write_text("0\n")
+
+    def run(snapshot):
+        return push_gate.check(BRANCH, tmp_path, {sha: tree}.__getitem__, lambda _: "", lambda _: {},
+                               touches_gate=lambda _: True, smoke_of=lambda _: command.split(),
+                               source_of=lambda _: "av/web/src/", log_snapshot_of=lambda _: snapshot)
+
+    assert run(None) == ""
+    assert "extra gate smoke" in run([])

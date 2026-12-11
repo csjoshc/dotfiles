@@ -54,7 +54,13 @@ def main(argv: list[str]) -> int:
     root = Path(subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True,
                                check=True, env=impact.cleaned_env()).stdout.strip())
     if args.verb == "counts":
-        found = push_gate.hub_rows(root, args.tree)
+        # One capture for both count halves: a report whose numbers came from two record
+        # vintages would print a hub total no single store ever held.
+        gate = push_gate.PinnedGate(root, "on", lambda rev: (rev,))
+        basis = gate.basis_for(args.tree)
+        if basis is not None:
+            print(f"hub_budget: {basis.describe()}", file=sys.stderr)
+        found = push_gate.hub_rows(root, args.tree, basis)
         if found and not any(row["readers"] for row in found):
             # Every count is derived from held records: none means the tree has never run its units.
             print("hub_budget: no reader records for this tree, so every count is 0 (run test-impact first)",

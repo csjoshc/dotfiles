@@ -85,6 +85,7 @@ class Check:
     gate: bool = False
     smoke: Path | None = None
     problems: list[str] = field(default_factory=list)
+    basis: str = ""  # the captured-basis digest judged over, "" when the pinned flag is off
 
 
 @dataclass
@@ -216,13 +217,17 @@ def extra_gate_changed(project: Path, base: str, tree: str) -> bool:
     return code == 1
 
 
-def smoke_log(project: Path, base: str, tree: str) -> Path | None:
+def smoke_log(project: Path, base: str, tree: str, logs: list[Path] | None = None) -> Path | None:
     """The newest finished log of the extra gate's smoke command that ran on `tree`, passed and skipped nothing.
     The command is the base tree's: impact.extra_gate reads the shared rule from the base's test-impact.toml,
-    so a candidate rewriting its own smoke command cannot trivialise the evidence demanded."""
-    logs = project / ".agent-local/logs"
-    if not logs.is_dir():
+    so a candidate rewriting its own smoke command cannot trivialise the evidence demanded.
+    `logs`, when given, is the path list captured with the evaluation's basis."""
+    folder = project / ".agent-local/logs"
+    if logs is None and not folder.is_dir():
         return None
+    candidates = sorted(folder.glob("*.log"), key=lambda path: path.stat().st_mtime, reverse=True) \
+        if logs is None else sorted((path for path in logs if path.is_file()),
+                                    key=lambda path: path.stat().st_mtime, reverse=True)
     try:
         gate = impact.extra_gate(project, base)
     except ValueError as error:
@@ -230,7 +235,7 @@ def smoke_log(project: Path, base: str, tree: str) -> Path | None:
     if gate is None:
         return None
     wanted = gate[1]
-    for log in sorted(logs.glob("*.log"), key=lambda path: path.stat().st_mtime, reverse=True):
+    for log in candidates:
         with log.open(errors="replace") as stream:
             state, command = stream.readline().strip(), stream.readline().rstrip("\n")
         match = LONGRUN.match(command)
@@ -254,7 +259,14 @@ def smoke_log(project: Path, base: str, tree: str) -> Path | None:
 def check(project: Path, pr: str, base_sha: str, head_sha: str) -> Check:
     """Everything the candidate for these two tips needs, without writing to a checkout."""
     found = Check(base=base_sha, head=head_sha, tree=candidate_tree(project, base_sha, head_sha))
-    stale = impact.stale_units(project, found.tree)
+    # One capture under the merge lock (merge() holds it here) for the stale judgment, both
+    # hub counts and their base deltas, so a concurrent publication cannot tear the candidate
+    # against its base. In off mode the gate calls the live functions exactly as before.
+    gate = push_gate.PinnedGate(project, push_gate.pinned_mode(), lambda tree: (tree, base_sha))
+    if (basis := gate.basis_for(found.tree)) is not None:
+        found.basis = basis.digest
+        print(f"managed-merge: candidate {basis.describe()}", file=sys.stderr)
+    stale = gate.stale_of(found.tree)
     if stale is None:
         found.problems.append(f"{impact.config_label(project, found.tree)} names no test-impact units, so the candidate has no evidence to check")
     found.stale = stale or {}
@@ -263,18 +275,19 @@ def check(project: Path, pr: str, base_sha: str, head_sha: str) -> Check:
     try:
         budget = push_gate.hub_budget_at(project, found.tree)
         hub_messages = push_gate.hub_problems(
-            impact.reader_counts(project, found.tree),
+            gate.counts_of(found.tree, found.tree),
             push_gate.hub_entries(budget),
-            base_counts=impact.reader_counts(project, base_sha),
-            dirs=push_gate.DirBudget(impact.dir_reader_counts(project, found.tree),
+            base_counts=gate.counts_of(found.tree, base_sha),
+            dirs=push_gate.DirBudget(gate.dir_counts_of(found.tree, found.tree),
                                      push_gate.dir_entries(budget),
-                                     impact.dir_reader_counts(project, base_sha)))
+                                     gate.dir_counts_of(found.tree, base_sha)))
     except ValueError as error:
         raise Refused(str(error)) from error
     found.problems.extend(hub_messages)
     found.gate = extra_gate_changed(project, base_sha, found.tree)
     if found.gate:
-        found.smoke = smoke_log(project, base_sha, found.tree)
+        found.smoke = smoke_log(project, base_sha, found.tree,
+                                gate.log_snapshot(found.tree) if gate.mode != "off" else None)
         if found.smoke is None:
             found.problems.append(smoke_message(project, base_sha, found.tree))
     return found

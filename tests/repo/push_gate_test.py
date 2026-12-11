@@ -595,3 +595,4 @@ def test_push_with_a_malformed_hub_entry_refuses_naming_it(tmp_path):
     for budget in bad:
         with pytest.raises(ValueError, match=r"hub-budget\.toml: .*src/hub\.py"): hub_expect(tmp_path, {"src/hub.py": ["a"]}, budget)
     with pytest.raises(ValueError, match="both or neither"): push_gate.check(BRANCH, tmp_path, {SHA: TREE}.__getitem__, lambda _: "", lambda _: {}, hubs_of=lambda _: {})
+
