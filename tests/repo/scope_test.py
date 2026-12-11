@@ -7,6 +7,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tests"))
+sys.path.insert(0, str(REPO / "lib/tools"))  # link-ok: base package owns the repository tooling
+import impact  # noqa: E402  # link-ok: base package owns the repository tooling
 import scope  # noqa: E402
 
 
@@ -40,10 +42,9 @@ def test_riddle_smoke_unit_selected_by_scope():
     test file a change reaches; the runner that will carry the marker joins the gate with the tests."""
     markers = tomllib.loads((REPO / "pyproject.toml").read_text())["tool"]["pytest"]["ini_options"]["markers"]
     assert any(marker.startswith("riddle_smoke:") for marker in markers), "the marker pytest runs is registered"
-    impact = tomllib.loads((REPO / "tests/test-impact.toml").read_text())
-    [unit] = [unit for unit in impact["unit"] if "tests/**/*_test.py" in unit.get("files", ())]
-    excluded = [path for path in unit.get("exclude", []) if path.startswith("tests/av/riddle")]
-    # The server-starting riddle files run solo in test-impact records, outside the batch unit.
+    impact_config = tomllib.loads((REPO / "tests/test-impact.toml").read_text())
+    # The server-starting riddle files run solo in test-impact records, outside the batch unit:
+    # the batch expansion itself leaves them out, with no hand-kept exclusion list to keep in step.
     solo = [
         "tests/av/riddle/riddle_components_test.py",
         "tests/av/riddle/riddle_doc_event_test.py",
@@ -55,7 +56,8 @@ def test_riddle_smoke_unit_selected_by_scope():
         "tests/av/riddle/riddle_thought_api_test.py",
         "tests/av/riddle/riddle_thought_cli_test.py",
     ]
-    assert excluded == solo, "the server-starting riddle files run solo, outside the batch unit"
+    batched = set(impact.batch_templates(impact_config, solo))
+    assert not batched, "the server-starting riddle files run solo, outside the batch unit"
     assert (REPO / "tests/av/riddle").is_dir()
     assert "riddle_smoke" in (REPO / "tests/test-impact.toml").read_text(), "the gate's intent is recorded where it is wired"
 

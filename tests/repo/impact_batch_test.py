@@ -215,17 +215,17 @@ def test_the_solo_av_unit_is_exactly_the_server_starting_files():
     computed = server_starting(ROOT)
     assert computed == solo, (f"add to the solo unit: {sorted(computed - solo)}; "
                               f"remove from the solo unit: {sorted(solo - computed)}")
-    not_excluded = solo - set(batches[0].get("exclude", ()))
-    assert not not_excluded, f"solo files not excluded from the batch unit: {sorted(not_excluded)}"
     av_files = sorted(path.relative_to(ROOT).as_posix() for path in (ROOT / "tests" / "av").rglob("*_test.py"))
+    # The batch unit derives its files from the units selecting them, so a solo file is out of the
+    # batch by the expansion itself, not by a hand-kept exclusion list.
+    batched = set(impact.batch_templates(config, av_files))
+    not_excluded = solo & batched
+    assert not not_excluded, f"solo files in the batch unit: {sorted(not_excluded)}"
+    entries = [unit for unit in units if unit.get("inside") is None]
     counts = {name: 0 for name in av_files}
-    for unit in units:
-        if unit.get("inside") is not None or "files" not in unit:
-            continue
-        for name in av_files:
-            if any(impact.match(name, glob) for glob in unit["files"]) \
-                    and not any(impact.match(name, glob) for glob in unit.get("exclude", ())):
-                counts[name] += 1
+    for _entry, names in impact._file_members(entries, av_files):
+        for name in names:
+            counts[name] += 1
     wrong = {name: count for name, count in counts.items() if count != (0 if name == WRAPPER else 1)}
     assert not wrong, f"av files not in exactly one top unit (the wrapper exempt): {wrong}"
 
