@@ -2,7 +2,6 @@
 # ruff: noqa: F401, F811 - the repo fixture is imported for pytest to discover
 
 import json
-import sqlite3
 import subprocess
 
 from impact_support import impact, pytest, repo
@@ -79,45 +78,6 @@ def test_the_union_spans_every_kept_record_that_holds(repo):
     assert impact._line_union(records) == {"a.py": [[1, 3], [8, 9]]}
 
 
-def _coverage_db(path, files, arcs="0", schema=7):
-    """A coverage data file with the schema the decoder reads: line n is bit n of the numbits blob."""
-    db = sqlite3.connect(path)
-    db.executescript("create table meta (key text, value text);"
-                     "create table coverage_schema (version integer);"
-                     "create table file (id integer primary key, path text);"
-                     "create table line_bits (file_id integer, context_id integer, numbits blob);")
-    db.execute("insert into meta values ('has_arcs', ?)", (arcs,))
-    db.execute("insert into coverage_schema values (?)", (schema,))
-    for file_id, name, nums in files:
-        db.execute("insert into file values (?, ?)", (file_id, name))
-        blob: bytearray = bytearray(max(nums, default=0) // 8 + 1) if nums else bytearray()
-        for num in nums:
-            blob[num // 8] |= 1 << num % 8
-        db.execute("insert into line_bits values (?, 1, ?)", (file_id, bytes(blob)))
-    db.commit()
-    db.close()
-
-
-@pytest.mark.pure
-def test_coverage_data_decodes_to_merged_executed_lines(tmp_path):
-    slot = tmp_path / "slot"
-    (slot / "pkg").mkdir(parents=True)
-    (slot / "pkg/mod.py").write_text("a\nb\nc\nd\ne\n")
-    (slot / "data.txt").write_text("a\nb\nc\nd\ne\n")
-    _coverage_db(tmp_path / "coverage", [
-        (1, str(slot / "pkg/mod.py"), [1, 3]),
-        (2, str(slot / "data.txt"), [2]),
-        (3, "/outside/mod.py", [4]),
-    ])
-    _coverage_db(tmp_path / "coverage.host.pid1.X", [(1, str(slot / "pkg/mod.py"), [3, 5, 99])])
-
-    lines, found = impact._coverage_lines(slot, tmp_path / "coverage", {"pkg/mod.py", "data.txt"})
-
-    assert found
-    # Parallel files merge; the data file and the outside path contribute nothing, and line 99 is past the file's end.
-    assert lines == {"pkg/mod.py": [1, 3, 5]}
-
-
 @pytest.mark.pure
 def test_a_coverage_json_report_decodes_to_executed_lines(tmp_path):
     slot = tmp_path / "slot"
@@ -134,27 +94,72 @@ def test_a_coverage_json_report_decodes_to_executed_lines(tmp_path):
 
 
 @pytest.mark.pure
-def test_branch_coverage_data_is_not_decoded(tmp_path):
+def test_public_coverage_combine_and_json_report_supply_executed_lines(tmp_path, monkeypatch):
     slot = tmp_path / "slot"
-    slot.mkdir()
-    (slot / "mod.py").write_text("a\n")
-    _coverage_db(tmp_path / "coverage", [(1, str(slot / "mod.py"), [1])], arcs="1")
+    python = slot / ".venv/bin/python"
+    python.parent.mkdir(parents=True)
+    python.touch()
+    source = slot / "mod.py"
+    source.write_text("a\nb\nc\n")
+    declared = tmp_path / "coverage"
+    declared.touch()
+    calls = []
 
-    lines, found = impact._coverage_lines(slot, tmp_path / "coverage", {"mod.py"})
+    def run(argv, **kwargs):
+        calls.append(argv)
+        if argv[3] == "json":
+            (declared.parent / "impact-coverage.json").write_text(json.dumps({
+                "files": {str(source): {"executed_lines": [1, 3], "summary": {"num_branches": 2}}}
+            }))
+        return subprocess.CompletedProcess(argv, 0)
 
-    assert found and lines == {}, "branch data keeps the whole-file rule rather than a guessed line set"
+    monkeypatch.setattr(impact.subprocess, "run", run)
+    lines, found = impact._coverage_lines(slot, declared, {"mod.py"})
+
+    assert found and lines == {"mod.py": [1, 3]}
+    assert [call[2:4] for call in calls] == [["coverage", "combine"], ["coverage", "json"]]
 
 
 @pytest.mark.pure
-def test_an_unknown_coverage_schema_is_not_decoded(tmp_path):
+def test_public_coverage_without_clone_venv_uses_this_process(tmp_path, monkeypatch):
+    # A kit repo runs plain `python3` and carries no `.venv` into its clone; the process running
+    # the gate has coverage, so the public route still supplies the executed lines.
     slot = tmp_path / "slot"
     slot.mkdir()
-    (slot / "mod.py").write_text("a\n")
-    _coverage_db(tmp_path / "coverage", [(1, str(slot / "mod.py"), [1])], schema=8)
+    source = slot / "mod.py"
+    source.write_text("a\nb\nc\n")
+    declared = tmp_path / "coverage"
+    declared.touch()
+    calls = []
 
-    lines, found = impact._coverage_lines(slot, tmp_path / "coverage", {"mod.py"})
+    def run(argv, **kwargs):
+        calls.append(argv)
+        if argv[3] == "json":
+            (declared.parent / "impact-coverage.json").write_text(json.dumps({
+                "files": {str(source): {"executed_lines": [2], "summary": {"covered_lines": 1}}}
+            }))
+        return subprocess.CompletedProcess(argv, 0)
 
-    assert found and lines == {}, "a schema this reader predates keeps the whole-file rule"
+    monkeypatch.setattr(impact.subprocess, "run", run)
+    lines, found = impact._coverage_lines(slot, declared, {"mod.py"})
+
+    assert found and lines == {"mod.py": [2]}
+    assert calls and calls[0][0] == impact.sys.executable
+
+
+@pytest.mark.pure
+def test_unavailable_public_coverage_route_keeps_whole_file_rule(tmp_path, monkeypatch):
+    slot = tmp_path / "slot"
+    slot.mkdir()
+    declared = tmp_path / "coverage"
+    declared.write_bytes(b"opaque coverage data")
+    monkeypatch.setattr(impact, "_coverage_via_api", lambda *_: None)
+
+    lines, found = impact._coverage_lines(slot, declared, {"mod.py"})
+
+    assert not found and lines == {}, "unsupported coverage must never become an empty execution set"
+    assert impact.affected_lines("@@ -1 +1 @@\n-old\n+new\n", None) is None
+
 
 
 def unified(*lines: str) -> str:
