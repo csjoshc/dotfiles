@@ -71,3 +71,9 @@ BOOTSTRAP_VSCODE_USER_DIR
 # Where a unit's vitest coverage report lands: leaked in, a traced run could read the caller's
 # report instead of its own run's.
 VITEST_COVERAGE_FILE
+
+# test-impact overrides a session sets for its own runs: leaked into a bare-pytest subprocess, the
+# pinned-basis value would judge over the caller's capture and jobs/caps would leak flakiness.
+TEST_IMPACT_PINNED_BASIS
+TEST_IMPACT_JOBS
+TEST_IMPACT_MAX_PROCESSES

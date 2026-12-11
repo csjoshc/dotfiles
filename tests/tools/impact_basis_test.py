@@ -13,9 +13,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib" / "tools"))
 import push_gate  # noqa: E402  # link-ok: base package owns the repository tooling
-from impact_support import impact, pytest, repo  # noqa: E402
+from impact_support import git, impact, pytest, repo  # noqa: E402
 
 pytestmark = pytest.mark.slow
+
+ROOT = Path(__file__).resolve().parents[2]
+PACKET = ROOT / "lib/tools/impact.py"  # link-ok: base package owns the repository tooling
 
 GREET = "checks/greet.check"
 SUM = "checks/sum.check"
@@ -185,3 +188,53 @@ def test_the_pinned_store_serves_captured_records_and_name_lists(repo):
     # The names snapshot is the captured list, not whatever the store holds now.
     assert store.snapshot(records[0]) is not None
     assert HUB in (store.snapshot(records[0]) or [])
+
+
+def test_corrupt_record_only_in_the_other_trees_unit_set_does_not_refuse_this_trees_counts(repo):
+    branch_a(repo)
+    base = impact.git(repo, "rev-parse", "HEAD").strip()
+    record_path(repo, COUNT).write_text("not json\n")
+    # The candidate drops count.check, so its unit set never addresses the corrupt record.
+    (repo / COUNT).unlink()
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "drop count")
+    candidate = impact.git(repo, "rev-parse", "HEAD").strip()
+    basis = impact.capture_basis(repo, (candidate, base))
+
+    assert basis.corrupt_units(candidate) == []
+    assert basis.corrupt_units(base) == [COUNT]
+    # The whole-basis disclosure still names the corrupt unit; only the refusal is per-tree.
+    assert COUNT in basis.describe()
+
+    counts = impact.reader_counts(repo, candidate, basis)
+    assert counts is not None and COUNT not in counts
+    assert impact.dir_reader_counts(repo, candidate, basis) is not None
+    for judge in (impact.reader_counts, impact.dir_reader_counts):
+        with pytest.raises(ValueError, match="record for unit checks/count.check is unreadable; rerun it"):
+            judge(repo, base, basis)
+
+
+def test_basis_has_no_dead_pin_fields_and_describe_stays_honest(repo):
+    branch_a(repo)
+    record_path(repo, COUNT).write_text("not json\n")
+    basis = impact.capture_basis(repo)
+
+    assert not hasattr(basis, "segments")
+    assert not hasattr(basis, "store_dir")
+    assert not hasattr(impact.Basis, "size_bytes")
+    described = basis.describe()
+    assert basis.digest[:12] in described and COUNT in described and SUM in described
+    assert "segments" not in described
+
+
+def test_the_impact_packet_holds_no_dead_basis_fields():
+    # Only the packet is read here: the bundle check proves it is the fragments verbatim.
+    text = PACKET.read_text()
+    for dead in ("segments", "size_bytes", "store_dir"):
+        assert dead not in text, f"{dead} remains in the impact packet"
+
+
+def test_caller_env_drops_the_test_impact_session_overrides():
+    entries = {line.split()[0] for line in (ROOT / "lib/caller_env.txt").read_text().splitlines()
+               if line.strip() and not line.startswith("#")}
+    assert {"TEST_IMPACT_PINNED_BASIS", "TEST_IMPACT_JOBS", "TEST_IMPACT_MAX_PROCESSES"} <= entries
