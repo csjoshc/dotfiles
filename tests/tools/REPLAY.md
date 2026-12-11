@@ -8,49 +8,49 @@ Run date: 2026-12-11. PRs replayed: 20.
 
 - Selection: the newest 20 merged PRs as of 2026-12-11, with no cutoff, from `gh pr list --state merged --limit 300`, newest first.
 - Per PR, the diff is first parent to merge commit. Three arms count a unit from its newest record (mapped by unit name from today's records; a unit also reads its own file). Whole-file: it reads a changed file, or a listing the diff made sensitive. Line-only (the ablation arm): line-judged changed reads alone, listings ignored. Line+listing (the production shape): line-judged reads or a sensitive listing. A changed code file present on both sides with an executed-line union is judged by the parent-to-merge diff: affected lines are computed by `impact.affected_lines`, so any insertion into a file with executed lines counts, as does a removal or rewrite of an executed line. Code files are Python (`.py`) and JS/TS (`.js`, `.jsx`, `.ts`, `.tsx`); pairs are reported split by that kind below. Added, deleted, other-suffix, mode-changed, unparseable and no-line-set files keep the whole-file judgement, as do listings in the arms that include them.
-- Approximation: exact replay is not attempted (see spot checks for the era basis at the newest merge). Today's reads and executed lines are mapped onto the merge trees by unit name; lines may have shifted since, files have moved, and units added after a merge are excluded (the unmatched column). Inside units are counted only as their top-level unit. Coverage at the mapping date: 627 of 627 current units have a record (499 with executed lines in their newest record), totalling 64397 newest-record file reads; units with no record are skipped, and the per-PR matched/unmatched column shows that coverage at each merge tree.
+- Approximation: exact replay is not attempted (see spot checks for the era basis at the newest merge). Today's reads and executed lines are mapped onto the merge trees by unit name; lines may have shifted since, files have moved, and units added after a merge are excluded (the unmatched column). Inside units are counted only as their top-level unit. Coverage at the mapping date: 631 of 631 current units have a record (475 with executed lines in their newest record), totalling 70100 newest-record file reads; units with no record are skipped, and the per-PR matched/unmatched column shows that coverage at each merge tree.
 - Sample shape: read the medians with the per-PR counts and per-kind pair counts, not alone. A window dominated by merges that touch hub files or the selector itself (pure insertions, file moves) saves little by construction, and totals over such a window do not generalise to ordinary change traffic.
 
 ## Summary (medians of counts over the replayed PRs)
 
-- Whole-file units selected per PR: median 277.5.
-- Line-only units selected per PR: median 277.
-- Line+listing units selected per PR: median 277.5.
-- Unit runs avoided by the line rule per PR (whole-file minus line+listing): median 0, total 4 over 20 PRs (each avoided unit is at least one avoided run; batched units share a process start, so process starts avoided are at most the unit runs avoided and roughly one per non-batched unit). Medians are per column: most PRs avoid none, so the avoided median is 0 even where the whole-file and line+listing medians differ.
-- Ablation - units added by listing sensitivity per PR (line+listing minus line-only): median 0, total 156 over 20 PRs. This is the listing rule's own number: units the line judgement alone would not select, selected only because a changed listing is sensitive.
-- Changed Python (.py) file reads judged with a line set: 25 of 7154 hold at line level ((unit, file) pairs the PR touched); a pair holding does not save the unit when another changed file in the same PR still selects it.
+- Whole-file units selected per PR: median 328.5.
+- Line-only units selected per PR: median 321.5.
+- Line+listing units selected per PR: median 328.5.
+- Unit runs avoided by the line rule per PR (whole-file minus line+listing): median 0, total 5 over 20 PRs (each avoided unit is at least one avoided run; batched units share a process start, so process starts avoided are at most the unit runs avoided and roughly one per non-batched unit). Medians are per column: most PRs avoid none, so the avoided median is 0 even where the whole-file and line+listing medians differ.
+- Ablation - units added by listing sensitivity per PR (line+listing minus line-only): median 0.5, total 162 over 20 PRs. This is the listing rule's own number: units the line judgement alone would not select, selected only because a changed listing is sensitive.
+- Changed Python (.py) file reads judged with a line set: 1467 of 14297 hold at line level ((unit, file) pairs the PR touched); a pair holding does not save the unit when another changed file in the same PR still selects it.
 - Changed JS/TS file reads judged with a line set: none judged in this window (0 pairs) ((unit, file) pairs the PR touched, `.js`/`.jsx`/`.ts`/`.tsx`); as with Python, a holding pair does not save the unit when another changed file in the same PR still selects it.
 
 ## Per PR
 
 | PR | merged | merge | files | whole-file | line-only | line+listing | avoided by line | added by listing | python pairs held/total | js pairs held/total | matched/unmatched units |
 |---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1182 | 2026-12-11 | 5a8863254 | 7 | 285 | 285 | 285 | 0 | 0 | 0/198 | 0/0 | 627/1 |
-| 1181 | 2026-12-11 | 0649a6277 | 9 | 286 | 286 | 286 | 0 | 0 | 0/197 | 0/0 | 627/1 |
-| 1180 | 2026-12-11 | c9a774f97 | 5 | 52 | 52 | 52 | 0 | 0 | 0/23 | 0/0 | 627/1 |
-| 1179 | 2026-12-11 | e2755a8c4 | 235 | 469 | 461 | 469 | 0 | 8 | 20/3999 | 0/0 | 627/1 |
-| 1166 | 2026-12-10 | cb1198039 | 6 | 26 | 26 | 26 | 0 | 0 | 0/0 | 0/0 | 623/0 |
-| 1165 | 2026-12-10 | 8068f8d66 | 4 | 39 | 39 | 39 | 0 | 0 | 0/5 | 0/0 | 623/0 |
-| 1159 | 2026-12-10 | e5684e9e2 | 28 | 309 | 299 | 309 | 0 | 10 | 0/370 | 0/0 | 623/0 |
-| 1164 | 2026-12-10 | 4b931cb77 | 12 | 291 | 291 | 291 | 0 | 0 | 0/785 | 0/0 | 619/0 |
-| 1163 | 2026-12-10 | fb59f2217 | 13 | 308 | 298 | 308 | 0 | 10 | 0/193 | 0/0 | 622/1 |
-| 1162 | 2026-12-10 | 909336a1e | 7 | 306 | 297 | 306 | 0 | 9 | 0/194 | 0/0 | 621/1 |
-| 1161 | 2026-12-10 | 1b602b536 | 5 | 278 | 278 | 278 | 0 | 0 | 0/201 | 0/0 | 620/1 |
-| 1160 | 2026-12-10 | f900c6e87 | 2 | 295 | 278 | 295 | 0 | 17 | 0/193 | 0/0 | 620/1 |
-| 1158 | 2026-12-10 | e763cdaeb | 1 | 14 | 14 | 14 | 0 | 0 | 0/1 | 0/0 | 619/0 |
-| 1157 | 2026-12-10 | bee4fbd40 | 7 | 294 | 277 | 294 | 0 | 17 | 0/365 | 0/0 | 619/0 |
-| 1156 | 2026-12-10 | 974214c95 | 8 | 277 | 277 | 277 | 0 | 0 | 0/194 | 0/0 | 618/0 |
-| 1150 | 2026-12-10 | c98035372 | 19 | 61 | 36 | 61 | 0 | 25 | 1/9 | 0/0 | 618/0 |
-| 1155 | 2026-12-10 | 2f195b0af | 6 | 276 | 276 | 276 | 0 | 0 | 0/193 | 0/0 | 617/1 |
-| 1154 | 2026-12-10 | ce0e8ab13 | 27 | 97 | 93 | 93 | 4 | 0 | 4/11 | 0/0 | 617/1 |
-| 1153 | 2026-12-10 | 1dbd303ca | 12 | 92 | 66 | 92 | 0 | 26 | 0/23 | 0/0 | 617/1 |
-| 1152 | 2026-12-10 | 0aba9b74a | 2 | 49 | 15 | 49 | 0 | 34 | 0/0 | 0/0 | 616/1 |
+| 1190 | 2026-12-11 | 36c42c935 | 24 | 82 | 49 | 82 | 0 | 33 | 0/0 | 0/0 | 631/0 |
+| 1189 | 2026-12-11 | e74df7662 | 18 | 528 | 527 | 528 | 0 | 1 | 2/575 | 0/0 | 631/0 |
+| 1188 | 2026-12-11 | 1749b142c | 32 | 292 | 289 | 289 | 3 | 0 | 4/242 | 0/0 | 629/0 |
+| 1187 | 2026-12-11 | 5549e939a | 92 | 330 | 305 | 330 | 0 | 25 | 116/3197 | 0/0 | 629/0 |
+| 1186 | 2026-12-11 | 0b0120d14 | 5 | 271 | 271 | 271 | 0 | 0 | 0/696 | 0/0 | 628/0 |
+| 1185 | 2026-12-11 | 72f6dd321 | 99 | 273 | 271 | 271 | 2 | 0 | 1292/1968 | 0/0 | 628/0 |
+| 1184 | 2026-12-11 | 8d0332d98 | 13 | 343 | 326 | 343 | 0 | 17 | 0/394 | 0/0 | 628/0 |
+| 1183 | 2026-12-11 | 441aff2ce | 107 | 378 | 368 | 378 | 0 | 10 | 21/254 | 0/0 | 627/0 |
+| 1182 | 2026-12-11 | 5a8863254 | 7 | 325 | 325 | 325 | 0 | 0 | 0/216 | 0/0 | 627/1 |
+| 1181 | 2026-12-11 | 0649a6277 | 9 | 327 | 327 | 327 | 0 | 0 | 0/215 | 0/0 | 627/1 |
+| 1180 | 2026-12-11 | c9a774f97 | 5 | 51 | 51 | 51 | 0 | 0 | 0/8 | 0/0 | 627/1 |
+| 1179 | 2026-12-11 | e2755a8c4 | 235 | 462 | 454 | 462 | 0 | 8 | 32/4401 | 0/0 | 627/1 |
+| 1166 | 2026-12-10 | cb1198039 | 6 | 19 | 19 | 19 | 0 | 0 | 0/0 | 0/0 | 623/0 |
+| 1165 | 2026-12-10 | 8068f8d66 | 4 | 32 | 32 | 32 | 0 | 0 | 0/5 | 0/0 | 623/0 |
+| 1159 | 2026-12-10 | e5684e9e2 | 28 | 355 | 334 | 355 | 0 | 21 | 0/394 | 0/0 | 623/0 |
+| 1164 | 2026-12-10 | 4b931cb77 | 12 | 338 | 338 | 338 | 0 | 0 | 0/875 | 0/0 | 619/0 |
+| 1163 | 2026-12-10 | fb59f2217 | 13 | 353 | 332 | 353 | 0 | 21 | 0/214 | 0/0 | 622/1 |
+| 1162 | 2026-12-10 | 909336a1e | 7 | 341 | 332 | 341 | 0 | 9 | 0/214 | 0/0 | 621/1 |
+| 1161 | 2026-12-10 | 1b602b536 | 5 | 318 | 318 | 318 | 0 | 0 | 0/215 | 0/0 | 620/1 |
+| 1160 | 2026-12-10 | f900c6e87 | 2 | 335 | 318 | 335 | 0 | 17 | 0/214 | 0/0 | 620/1 |
 
 ## Spot checks
 
 - Cached line judge against `impact._line_unchanged`: 3/3 sampled pairs agree.
-- `impact.stale_units` at the newest replayed merge (5a8863254) reports 20 stale units, and 500 of its 628 era records carry executed lines (era [env] declares COVERAGE_FILE: yes). The replay maps today's records by name onto every merge tree instead, so one record basis covers all replayed PRs; era records are not used.
-- Largest saving: PR 1154 avoids 4 unit runs; for example tests/av/board_ui/board_ui_cards_test.py reads tests/av/board_ui/board_ui_cards_test.py and every changed code file it reads holds at line level, so the line+listing rule selects it for none of them while the whole-file rule selects it for each.
+- `impact.stale_units` at the newest replayed merge (36c42c935) reports 70 stale units, and 475 of its 631 era records carry executed lines (era [env] declares COVERAGE_FILE: yes). The replay maps today's records by name onto every merge tree instead, so one record basis covers all replayed PRs; era records are not used.
+- Largest saving: PR 1188 avoids 3 unit runs; for example tests/av/doc_edit_ui/ui_mount_test.py reads tests/av/doc_edit_ui/ui_mount_test.py and every changed code file it reads holds at line level, so the line+listing rule selects it for none of them while the whole-file rule selects it for each.
 
 ## Difflib oracle
 
@@ -61,4 +61,4 @@ Over the 740 property cases, a difflib-produced diff fed to the same parser agre
 - Missed-selection caveat: a suffix class of one file confers nothing, so a globber that was its directory's only reader of a suffix misses the first matching addition there (a one-entry directory still reruns: opening its only entry is opening every entry).
 - Missed-selection caveat: `:names` misses most additions for a unit that asserted over the name list while opening only unrelated files, because the snapshot cannot tell it from an incidental index reader.
 - Missed-selection caveat: a subtree the unit never entered for a suffix is invisible to its parent listing for that suffix, so an addition inside it does not rerun the unit through that listing (its own `dir/` input may).
-- Decision: narrow - keep listing sensitivity (it adds 156 selections beyond line-only, 3.8% of the line+listing arm) but narrow the line arm, which avoids only 4 of 4104 whole-file selections (0.1%) in this window.
+- Decision: retire the line arm and keep listing sensitivity - the line rule avoids only 5 of 5753 whole-file selections (0.1%) in this window, with the largest single-PR saving 3 unit runs, so no demonstrated hotspot exists to narrow it to; listing sensitivity adds 162 selections beyond line-only (2.8% of the line+listing arm) and stays.

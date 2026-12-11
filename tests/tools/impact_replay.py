@@ -283,9 +283,12 @@ def decision_sentence(rows: list[dict]) -> str:
                 f"{whole} whole-file selections ({line_pct}) and listing sensitivity adds {listing_added} "
                 f"beyond line-only ({listing_pct}), each under 1% in this window.")
     if listing_works:
-        return (f"Decision: narrow - keep listing sensitivity (it adds {listing_added} selections beyond "
-                f"line-only, {listing_pct} of the line+listing arm) but narrow the line arm, which avoids only "
-                f"{avoided} of {whole} whole-file selections ({line_pct}) in this window.")
+        largest = max((row["whole"] - row["line_listing"] for row in rows), default=0)
+        return (f"Decision: retire the line arm and keep listing sensitivity - the line rule avoids only "
+                f"{avoided} of {whole} whole-file selections ({line_pct}) in this window, with the largest "
+                f"single-PR saving {largest} unit runs, so no demonstrated hotspot exists to narrow it to; "
+                f"listing sensitivity adds {listing_added} selections beyond line-only ({listing_pct} of the "
+                f"line+listing arm) and stays.")
     return (f"Decision: narrow - keep the line arm (it avoids {avoided} of {whole} whole-file selections, "
             f"{line_pct}) but narrow listing sensitivity, which adds only {listing_added} selections beyond "
             f"line-only ({listing_pct}) here.")
