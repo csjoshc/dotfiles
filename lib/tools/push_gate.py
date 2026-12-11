@@ -593,7 +593,11 @@ def pinned_mode() -> str:
 
     Read from the host environment only, never from a candidate tree's config. Pinned is the
     default, and an unknown value pins too: only an explicit `off` opts a host out to the
-    live reads, as an operator escape hatch."""
+    live reads, as an operator escape hatch. Retirement condition for `off`: the pinned
+    default has judged every gate entry point (this gate, managed merge, hub budget)
+    through one full strict run and one calendar month of merges with no evaluation
+    needing live reads for a correct verdict; the decision is recorded on #1177, and
+    until it is taken `off` stays as the escape hatch."""
     mode = os.environ.get(PINNED_ENV, "on").strip().lower()
     return mode if mode in PINNED_MODES else "on"
 
@@ -604,7 +608,8 @@ class PinnedGate:
     On (the default) judges every leg over the captured basis, so a publication landing
     mid-evaluation cannot move any verdict in it. Off is the explicit operator opt-out:
     every leg then calls the live impact functions exactly as before the flip, and there
-    is no second judging to compare against. A repair invalidates the key: the next
+    is no second judging to compare against. The opt-out's retirement condition is stated
+    on `pinned_mode`. A repair invalidates the key: the next
     capture is a new segment, named as such by the caller. The smoke-log list is taken
     with the basis: a log that appears after capture cannot enter this evaluation, while
     a listed log's own contents are finish-once files judged as they stand at the smoke leg.
