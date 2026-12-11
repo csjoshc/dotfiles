@@ -13,7 +13,7 @@ from board_ui_support import graph_edges as _edges
 from board_ui_support import ground as _ground
 from board_ui_support import in_page as _in_page
 from board_ui_support import js as _js
-from board_ui_support import ordered_tasks as _ordered
+from board_ui_support import list_ready_shorts as _ready_shorts
 from board_ui_support import rgb as _rgb
 from board_ui_support import tasks as _tasks
 from browser_support import wait_for
@@ -143,7 +143,7 @@ def test_the_list_sorts_by_ready_order_first_and_by_any_header_it_is_given(board
     page = _list(board_at)
     assert _sorts(page) == {"Priority": "ascending"}
     rows = "[...document.querySelectorAll('.list-row')].map((el) => el.id)"
-    assert _js(page, rows) == [f"row-{task['short']}" for task in _ordered(_tasks())]
+    assert _js(page, rows) == [f"row-{short}" for short in _ready_shorts(page)]
     arrow = "(name) => [...document.querySelectorAll('#list-table th')].find((th) => th.textContent.startsWith(name)).querySelector('.list-sort-arrow').textContent"
     press = "(name) => [...document.querySelectorAll('#list-table th button')].find((b) => b.textContent.startsWith(name)).click()"
 

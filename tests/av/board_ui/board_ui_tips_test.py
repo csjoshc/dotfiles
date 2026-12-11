@@ -223,6 +223,14 @@ def test_a_tip_never_takes_another_buttons_press(board_at, seeded, posts, width)
         # A Reply scrolled the drawer to its box, and the pointer lies where it last pressed: the
         # bar is brought back, and the pointer comes to the button from outside it.
         _js(page, f"document.getElementById('{drawer}-actions').scrollIntoView()")
+        if width == 1280:
+            # The bar brought into view lands clear of the sticky head, not under it.
+            clear = _js(
+                page,
+                f"document.getElementById('{pressing}').getBoundingClientRect().top"
+                f" - document.getElementById('{drawer}-head').getBoundingClientRect().bottom",
+            )
+            assert clear >= 0, (width, rested, pressed, clear)
         page("mouse", "move", "1", "1")
         page("hover", f"#{resting}")
         box = _resting_box(page, f"{resting}-tip")

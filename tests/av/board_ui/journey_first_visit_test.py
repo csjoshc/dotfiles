@@ -22,6 +22,7 @@ from board_ui_support import (
 from board_ui_support import (
     js as _js,
 )
+from board_ui_support import register_owner as _owner
 from board_ui_support import (
     store_state as _state,
 )
@@ -294,6 +295,9 @@ def test_a_first_task_summary_says_there_is_no_description(board_at):
 
 
 def test_no_agent_installed_says_why_start_is_off(board_at, seeded):
+    # Enrolled first: Start refuses on the missing passkey before it ever reaches whether
+    # an agent can start here, so the not-installed refusal is first only for an enrolled owner.
+    _owner()
     seed = seeded(repos=1, tasks=0)
     for row in seed.host.rows.values():
         row.why = f"{row.name} is not installed"

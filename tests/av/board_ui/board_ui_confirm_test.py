@@ -361,8 +361,7 @@ def test_merge_names_the_pull_request_first(board_at, seeded, posts, gh):
     posts.release()
     wait_for(lambda: _in_page(page, "confirm-merge-go"), "Confirm merge")
     facts = _js(page, "[...document.querySelectorAll('#confirm-merge-pull dd')].map((dd) => dd.textContent)")
-    # The repo and number, the title as text with its markup unread, the base and the state.
-    assert facts == [f"south/app #{view['pr']['number']}", "Draw <b>the</b> page", "main", "open"]
+    assert facts == [f"south/app #{view['pr']['number']}", "Draw <b>the</b> page", "main", "open", "can merge", HEAD, "None"]
     assert _js(page, "document.querySelectorAll('#confirm-merge b').length") == 0
     assert _attr(page, "confirm-merge-go", "aria-describedby") == "confirm-merge-pull"
     repeated = _js(
@@ -437,7 +436,8 @@ def test_a_refused_check_is_not_an_answer(board_at, seeded, posts, gh):
         assert posts.made("/merge") == [] and _merges(seed) == [] and _state(page, view["uid"]) == "in_review"
         assert _attr(page, "confirm-merge-go", "aria-busy") == "true"
         assert _text(page, "confirm-merge-go") == "Waiting for your passkey…"
-        assert "Merging" not in _text(page, "confirm-merge")
+        assert "Merging…" not in _text(page, "confirm-merge")
+        assert "Merging from the board needs Chrome." in _text(page, "confirm-merge")  # the floor always carries the word
 
     page("click", "#confirm-merge-go")
     wait_for(lambda: posts.made("/register"), "the dialog to ask whether the window answered")

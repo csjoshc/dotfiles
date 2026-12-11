@@ -30,7 +30,7 @@ def failed(tmp_path_factory):
     return answer
 
 
-@pytest.mark.parametrize("file", FILES[:1], ids=[file.name.removesuffix(".test.mjs") for file in FILES[:1]])
+@pytest.mark.parametrize("file", FILES, ids=[file.name.removesuffix(".test.mjs") for file in FILES])
 def test_a_pure_module_of_the_page(file, failed):
     assert NODE
     if failed.get(file.resolve(), True):

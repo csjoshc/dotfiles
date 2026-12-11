@@ -168,7 +168,7 @@ def test_each_view_is_mounted_once_with_the_one_store_and_what_the_page_hands_it
         "views": ["box", "read", "toggle"],
         "same": True,
         "store": ["actions", "dispatch", "getState", "subscribe"],
-        "io": ["clock", "document", "drawn", "fetch", "id", "page", "storage"],
+        "io": ["ask", "clock", "document", "drawn", "fetch", "id", "page", "storage"],
         "page": "s.ig",
         "drawn": LOADED,
         "document": True,

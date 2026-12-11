@@ -325,12 +325,18 @@ def test_a_drive_held_task_offers_nothing(board_at, seeded):
     assert (shown["label"], shown["verb"]) == (label, "")
     _open(page, view["uid"], short)
     assert _bar(page, short) == []
+    # No button, but the empty bar prints why in one line.
     box = _js(
         page,
         f"(() => {{ const el = document.getElementById('drawer-{short}-actions');"
         " return [el.children.length, el.getBoundingClientRect().height]; })()",
     )
-    assert box == [0, 0], box
+    assert box[0] == 1 and box[1] > 0, box
+    said = _js(
+        page,
+        f"document.querySelector('#drawer-{short}-actions .action-none')?.textContent ?? ''",
+    )
+    assert said == f"No action is available: {label}.", said
 
 
 

@@ -376,12 +376,15 @@ class RealRepoTests(unittest.TestCase):
         self.assertEqual(by_id["vaults"]["state"], vaults_before["state"])
 
 
-    def test_common_sh_edit_marks_link_owners(self):
+    def test_common_sh_edit_marks_no_component_changed(self):
+        # lib/shell/** is unowned since the shell-base move (lib/component.json's unowned list),
+        # so editing lib/shell/common.sh marks no component - unlike an owned edit above.
         self.notify_setup()
         with open(self.repo / "lib/shell/common.sh", "a") as fh:  # link-ok: base package owns the shared shell library
             fh.write("# edited\n")
         states = self.states()
-        self.assertEqual((states["git"], states["agent-links"], states["vscode"]), ("changed", "changed", "ok"))
+        self.assertEqual((states["git"], states["agent-links"], states["vscode"]), ("ok", "ok", "ok"))
+        self.assertEqual(set(states.values()), {"ok"}, states)
 
 
     def test_dt_installs_its_own_name_and_fix_links_leaves_it_alone(self):

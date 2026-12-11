@@ -77,16 +77,18 @@
 @media (min-width: 64rem) {
   .drawer-head {
     position: sticky;
-    top: 0;
+    /* Sticky stops at the scroller's padding edge; offset by it so the head sits flush on top. */
+    top: calc(-1 * var(--space-4));
     z-index: 2;
     margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0;
     padding: var(--space-4) var(--space-4) var(--space-3);
     border-bottom: 1px solid var(--line);
     background: var(--bg);
   }
-  /* What the focus or an address brings into view lands under the head, not behind it. */
+  /* What the focus or an address brings into view lands under the head, not behind it. The head
+     measured 150px tall against the old 9rem (144px), so a part brought into view slid 6px under it. */
   .drawer-scroll {
-    scroll-padding-top: 9rem;
+    scroll-padding-top: 11rem;
     /* The browser anchors its scroll to the first part in view, which the sticky head no longer is:
        a change of the type's size (the theme's) would then move the reading place. It stays put, as
        it did while the head was the anchor. */

@@ -128,7 +128,6 @@ def test_the_keyboard_alone_asks_on_a_passage_sends_and_resolves_the_new_card(ri
     walked = [stop.strip() for stop in keys_until(riddle, "Tab", "the note")]
     assert walked == ["Export", "", "", "A−", "100%", "A+", "the note"], "the header, then the note"
     riddle.page("press", "ArrowDown")
-    riddle.page("press", "ArrowDown")
     wait_for(lambda: owner.passage(riddle, P50, outlined), "the outline around the paragraph the arrows reached")
     riddle.page("press", "Enter")
     riddle.wait(f'{FOCUSED} === "Riddle this"', "the menu's first call")
@@ -145,13 +144,19 @@ def test_the_keyboard_alone_asks_on_a_passage_sends_and_resolves_the_new_card(ri
     # The file keeps the block's words from their first letter to their last, so without its full stop.
     assert owner.said(riddle) == [(paragraph.rstrip("."), "you", question, "ask", True)] and owner.bar_status(riddle) == held(1)
 
-    # Back from the field by Shift+Tab: the card's buttons come just before the bar.
-    assert keys_until(riddle, "Shift+Tab", "Resolve") == ["Dismiss", "Resolve"]
+    # The agent's answer clears the wait: a card that still waits cannot be resolved, so the
+    # keys below resolve the answered card.
+    riddle.say({"text": "At the beta load it holds."}, owner.request_of(riddle, question))
+    assert owner.card_says(riddle, waiting["id"], "riddle: At the beta load it holds.")["states"] == []
+
+    # Back from the field by Shift+Tab: the margin's filter field (no words of its own) comes
+    # first, then the card's buttons, which stand just before the bar.
+    assert keys_until(riddle, "Shift+Tab", "Resolve") == ["", "Dismiss", "Resolve"]
     assert riddle.js(f"document.querySelector({owner.card_at(waiting['id'])!r}).contains(document.activeElement)") is True
     riddle.page("press", "Enter")
     riddle.wait('!document.querySelector("#rd-margin .rd-card .rd-line")', "the card to fold")
     folded = owner.card(riddle, waiting["id"])
-    assert (folded["states"], folded["buttons"]) == ([WAITING, "Resolved"], ["Reopen", "Show"])
+    assert (folded["states"], folded["buttons"]) == (["Resolved"], ["Reopen", "Show"])
     assert owner.state(riddle, waiting["id"]) == "resolved"
     riddle.wait(f'{FOCUSED} === "Reopen"', "the keyboard still on the button it pressed")
 

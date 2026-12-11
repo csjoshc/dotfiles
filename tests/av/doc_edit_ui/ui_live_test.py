@@ -525,6 +525,7 @@ def test_an_agents_write_after_my_save_landed_is_what_the_doc_shows_and_what_the
     assert on_disk() == written.encode()
 
     # A box opened on that block holds the agent's lines, not the text I saved, and writes nothing.
+    # My landed save left a restore point, so the box offers to put the file back to it.
     page("click", ".av-doc p code")
     wait_for(lambda: box(page).get("mine") == THEIRS, "a box to open on the agent's lines")
     assert box(page) == {
@@ -534,7 +535,7 @@ def test_an_agents_write_after_my_save_landed_is_what_the_doc_shows_and_what_the
         "disk": None,
         "save": "Save",
         "saveDisabled": False,
-        "choices": {},
+        "choices": {"av-edit-restore": "Restore"},
     }
     assert saves(page) == [1, 1]
     assert on_disk() == written.encode()
