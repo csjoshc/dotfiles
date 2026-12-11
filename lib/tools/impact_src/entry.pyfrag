@@ -171,6 +171,12 @@ def _work_counts(config: dict, all_units: dict[str, str], store: Store, now: dic
 # of its own, so two pushes never run the same units twice.
 LONGRUN = Path(__file__).resolve().with_name("longrun.sh")
 
+# The serial class every catch-up launches through (`longrun.sh start impact --serial impact:2 -- ...`):
+# at most two catch-up runs host-wide at once, so concurrent checkouts cannot stack unbounded worker
+# pools on one host. The class is per user/host (longrun's lock_path), never per checkout; `running()`
+# below stays the per-checkout fast path ahead of this queue.
+CATCHUP_SERIAL = "impact:2"
+
 STARTED = re.compile(r"^longrun: impact in (.+?): .*impact\.py\b.* run\b")
 
 
@@ -220,8 +226,8 @@ def running(root: Path) -> tuple[Path, str] | None:
 
 
 def start(root: Path) -> Path | None:
-    """Start `impact run` through longrun and give its log; None when longrun would not start one."""
-    done = subprocess.run([str(LONGRUN), "start", "impact", "--", sys.executable, "-B",
+    """Start `impact run` through longrun's serial class and give its log; None when longrun would not start one."""
+    done = subprocess.run([str(LONGRUN), "start", "impact", "--serial", CATCHUP_SERIAL, "--", sys.executable, "-B",
                            str(Path(__file__).resolve()), "run"],
                           cwd=root, capture_output=True, text=True, check=False, env=cleaned_env())
     found = re.search(r"log=(\S+)", done.stdout)
@@ -408,10 +414,24 @@ def resolve_revisions(root: Path, parser: argparse.ArgumentParser, args: argpars
                 parser.error(f"--{option}: cannot resolve {revision!r} to a Git tree")
 
 
-def archive_restore(args: argparse.Namespace, store: Store) -> int:
+def _retain_addressed(action: str, config: dict, store: Store, files: list[str]) -> set[Path] | None:
+    """Every current unit's record path in every scope for retain; None for the other actions.
+
+    Every scope, whatever --inside narrowed the picked units to: a record any current
+    unit addresses is live, even one running inside another unit.
+    """
+    if action != "retain":
+        return None
+    return {store.path(name, command) for scope in [None, *subscopes(config)]
+            for name, command in units(config, files, scope).items()}
+
+
+def archive_restore(args: argparse.Namespace, store: Store,
+                    addressed: set[Path] | None = None) -> int:
     """`archive`/`restore` with one optional directory, and `retain` beside them.
 
     A refusal prints its reason and exits 2; retain prints its lines (dry-run unless `--apply`).
+    `addressed` is every current unit's record path in every scope, for retain's orphan bound.
     """
     if len(args.names) > 1:
         print(f"test-impact: {args.action}: takes at most one directory", file=sys.stderr)
@@ -419,7 +439,7 @@ def archive_restore(args: argparse.Namespace, store: Store) -> int:
     place = Path(args.names[0]) if args.names else None
     try:
         if args.action == "retain":
-            print("\n".join(store.retain(applying=args.apply)))
+            print("\n".join(store.retain(applying=args.apply, addressed=addressed)))
         elif args.action == "archive":
             store.archive(place)
         else:
@@ -434,7 +454,7 @@ def report(args: argparse.Namespace, root: Path, config: dict, store: Store, now
            files: list[str], all_units: dict[str, str]) -> int | None:
     """The actions that print a report and finish before a unit runs; None means a unit is picked."""
     if args.action in ("archive", "restore", "retain"):
-        return archive_restore(args, store)
+        return archive_restore(args, store, _retain_addressed(args.action, config, store, files))
     if args.action == "readers":
         print("".join(f"{name}\n" for name in readers(config, store, files, args.names)), end="")
         return 0

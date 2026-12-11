@@ -11,7 +11,10 @@ first pushed ref, as PRE_COMMIT_* variables; run as a plain git pre-push hook, i
 It never runs a unit itself: when units are stale it starts the queued `impact run` for this tree, waits a
 bounded REPAIR_WAIT, and passes the push when the records land; past that it names the running log to retry
 against. A checkout holding content other than the pushed commit cannot be repaired that way, and keeps the
-old refusal with the command.
+old refusal with the command. One writer per (repository, branch) at a time: the judgment runs under a
+host-wide flock in the user state dir, and a concurrent push of the same branch is refused at once naming
+its holder. Different branches and repositories never contend, and the kernel releases the lock when a
+holder dies, so there is no stale lock to clear.
 
 The common ancestor with origin/main determines which paths the feature changed. A change under the extra
 gate's source also needs a log of its smoke tests, whose source and command impact.extra_gate selects from
@@ -27,13 +30,16 @@ limit with no entry refuses, and a directory listing over its `dirs` entry refus
 The managed merge shares this one hub evaluation over its candidate.
 """
 
+import fcntl
 import fnmatch
+import hashlib
 import json
 import os
 import re
 import shlex
 import subprocess
 import sys
+import time
 import tomllib
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
@@ -131,6 +137,98 @@ def pushed(env: dict[str, str], stdin: str, cwd: Path = Path()) -> list[tuple[st
         refs = [(parts[2], parts[1]) for line in stdin.splitlines() if len(parts := line.split()) == 4]
     return [(ref, sha) for ref, sha in refs
             if sha != ZERO and ref not in OPEN and not ref.startswith("refs/tags/")]
+
+
+def writer_state_dir() -> Path:
+    """Where host-wide push writer locks live; read per call, so a test's XDG_STATE_HOME holds."""
+    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "push-gate"
+
+
+def branch_lock_key(repository: str, ref: str) -> str:
+    return hashlib.blake2b(f"{repository}\0{ref}".encode(), digest_size=16).hexdigest()
+
+
+def branch_lock_path(repository: str, ref: str) -> Path:
+    return writer_state_dir() / f"{branch_lock_key(repository, ref)}.lock"
+
+
+def repo_identity(root: Path) -> str:
+    """The repository every checkout of it shares: its origin URL when it has one (so separate
+    clones contend), else its common git dir (so a remote-less scratch repo still locks).
+    Trailing slash and `.git` are spelling, not identity. Never raises: an unidentifiable
+    checkout falls back to itself rather than refusing a push it cannot key."""
+    try:
+        remote = git(root, "remote", "get-url", "origin").rstrip("/")
+    except (OSError, subprocess.CalledProcessError):
+        remote = ""
+    if remote:
+        return remote[:-4] if remote.endswith(".git") else remote
+    try:
+        common = Path(git(root, "rev-parse", "--git-common-dir"))
+    except (OSError, subprocess.CalledProcessError):
+        return str(root.resolve())
+    return str((common if common.is_absolute() else root / common).resolve())
+
+
+class BranchWriterLock:
+    """One (repository, branch) writer, host-wide, held only while the push gate judges.
+
+    Reuses gate_lock's private open, non-blocking try and holder-label read. gate_lock's
+    exec-and-wait loop and managed_merge's Lock both queue their waiter, which a hook must
+    never do - a second writer here is refused at once instead. managed_merge's lock is the
+    merge-submit serialization per repository and base, a different job, and stays untouched.
+    The kernel drops the flock when its holder exits, so a dead holder leaves nothing stale."""
+
+    def __init__(self, repository: str, ref: str, checkout: Path) -> None:
+        self.path, self.ref = branch_lock_path(repository, ref), ref
+        self.label = f"pid {os.getpid()} checkout {checkout} branch {ref}"
+        self.fd = -1
+
+    def acquire(self) -> str:
+        """Take the lock and return ""; or take nothing and return the refusal naming the holder."""
+        # Function-local: a module-level import would grow every test tree reaching this
+        # module by gate_lock (import_closure counts module-scope imports only).
+        import gate_lock
+
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.fd = gate_lock.open_private(str(self.path), "push-gate")
+        if gate_lock.try_lock([self.fd]) is None:
+            # The holder writes its label just after locking; gate_lock polls the same way.
+            held = gate_lock.holders([self.fd])
+            for _ in range(20):
+                if held != "an unknown run":
+                    break
+                time.sleep(0.05)
+                held = gate_lock.holders([self.fd])
+            os.close(self.fd)
+            self.fd = -1
+            return (f"push-gate: {self.ref}: another push of this branch holds the writer lock "
+                    f"(held by {held}); wait for that push to finish, then retry the push")
+        os.ftruncate(self.fd, 0)
+        os.pwrite(self.fd, self.label.encode(), 0)
+        return ""
+
+    def release(self) -> None:
+        if self.fd < 0:
+            return
+        os.ftruncate(self.fd, 0)
+        fcntl.flock(self.fd, fcntl.LOCK_UN)
+        os.close(self.fd)
+        self.fd = -1
+
+
+def acquire_branch_locks(repository: str, refs: Sequence[str], checkout: Path) -> tuple[list[BranchWriterLock], str]:
+    """Every distinct ref's writer lock, taken in ref order so two multi-ref pushes cannot
+    deadlock each other; on contention, release what was taken and return the one refusal."""
+    held: list[BranchWriterLock] = []
+    for ref in sorted(set(refs)):
+        lock = BranchWriterLock(repository, ref, checkout)
+        if refusal := lock.acquire():
+            for taken in held:
+                taken.release()
+            return [], refusal
+        held.append(lock)
+    return held, ""
 
 
 def entries(text: str, today: date) -> list[dict[str, Any]]:
@@ -995,10 +1093,17 @@ def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], boo
          refresh_tree: Callable[[Path, str], tuple[bool, str]] = refresh) -> int:
     root = Path(git(cwd, "rev-parse", "--show-toplevel"))
 
+    held: list[BranchWriterLock] = []
     try:
         refs = pushed(env, stdin, root)
         if not refs:
             return 0
+        # One writer per branch: held across fetch and check (refresh wait and hub checks
+        # included), released however this hook exits, including a refusal inside check.
+        held, message = acquire_branch_locks(repo_identity(root), [ref for ref, _ in refs], root)
+        if message:
+            print(message, file=sys.stderr)
+            return 1
         if not fetch(root):
             print("push-gate: warning: could not fetch origin main; using the local origin/main for the extra-gate diff",
                   file=sys.stderr)
@@ -1026,6 +1131,9 @@ def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], boo
                         own_reasons_of=lambda sha: impact.launcher_own_reasons(root, sha))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         message = f"push-gate: cannot check this push: {error}"
+    finally:
+        for lock in reversed(held):
+            lock.release()
     if message:
         print(message, file=sys.stderr)
         return 1

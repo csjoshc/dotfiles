@@ -44,6 +44,9 @@ every input of all of them; `prove` reaches them the same way.
 test-impact.toml at the root of the repo, or alone in a direct subdirectory (this repo):
   jobs = 4                        # clones that run units at the same time, at most half the host's CPUs
   max_processes = 4               # total-process budget: caps those workers on any host, when positive
+                                  # TEST_IMPACT_JOBS / TEST_IMPACT_MAX_PROCESSES (positive integers) replace
+                                  # jobs / max_processes for that run and drop the half-CPU ceiling: the
+                                  # operator accepts that risk knowingly. Invalid values are ignored.
   timeout = 600                   # seconds a unit may run before it is stopped and fails; a named unit may set its own
   keep = [".venv"]                # what a unit may leave in its clone for the next one; anything else it leaves is
                                   # removed, since a cache (a .pyc) answers a read without the file being read
@@ -97,11 +100,16 @@ test-impact restore [DIR]          restore such an archive into the kept store: 
                                    mismatch, or a held record lock, then swaps the staged copy in
 test-impact retain [--apply]     expire store litter within count and order bounds only (never
                                     by age): records past the per-unit kept count, name lists no
-                                    remaining record references, and slot clones a non-blocking
+                                    remaining record references, slot clones a non-blocking
                                     flock probe finds unheld whose holder pid is dead or
-                                    unrecorded. Without --apply it only reports what it would
-                                    drop and changes nothing; --apply archives the whole store
-                                    first (as `archive` does) and then drops
+                                    unrecorded, record files no current unit in any scope
+                                    addresses, empty slot cohorts with their build litter and
+                                    broken entries, and logs whose record is gone; each
+                                    category is reported with its bytes. Without --apply it
+                                    only reports what it would drop and changes nothing;
+                                    --apply archives the whole store first (as `archive`
+                                    does) and then drops, each item rechecked under its
+                                    flock probe
 test-impact copy DIR               a copy of the checkout for a test to work in (see above)
 test-impact reads DIR              tell which files of that copy were read
 Records live under the repo's git directory (test-impact/), shared by its worktrees; a change to [env] or
@@ -1132,28 +1140,139 @@ class Store:
                     found.append((clone, lock, pid))
         return found
 
-    def _retain_plan(self) -> dict[str, Any]:
+    @staticmethod
+    def _tree_bytes(path: Path) -> int:
+        """Bytes held by a file or folder's files; a symlink counts as itself, a vanished entry 0."""
+        if path.is_symlink() or not path.is_dir():
+            try:
+                return path.lstat().st_size
+            except OSError:
+                return 0
+        total = 0
+        for folder, _subfolders, files in os.walk(path):  # scan-ok: bytes of the one planned path being dropped
+            for name in files:
+                try:
+                    total += (Path(folder) / name).lstat().st_size
+                except OSError:
+                    continue
+        return total
+
+    def _cohort_held(self, cohort: Path) -> bool:
+        """Whether any slot lock in `cohort` is held now: a failed probe, or a recorded live pid."""
+        if not cohort.is_dir():
+            return False
+        for entry in sorted(cohort.iterdir()):
+            if not (entry.is_file() and entry.name.endswith(".lock") and entry.name[:-5].isdigit()):
+                continue
+            unheld, pid, handle = self._slot_probe(entry)
+            if handle is not None:
+                handle.close()
+            if not unheld or (pid is not None and alive(pid)):
+                return True
+        return False
+
+    @staticmethod
+    def _tmp_pid(name: str) -> int | None:
+        """The builder pid a `.tmp-<slot>-<pid>-<ns>` litter name records, or None."""
+        fields = name.split("-")
+        return int(fields[2]) if len(fields) > 2 and fields[2].isdigit() else None
+
+    def _retain_cohort_litter(self) -> tuple[list[tuple[Path, int]], list[tuple[Path, int]], list[tuple[Path, int]]]:
+        """Empty cohorts, `.tmp-*` litter and broken slot entries, each with its byte count.
+
+        An empty cohort holds no numeric clone entry (only locks, litter or broken
+        entries); it drops whole only when no slot in it is held, as do the litter
+        and broken entries reported separately in a cohort that still holds clones.
+        A broken entry is neither a numeric clone or lock nor `.tmp-*` litter: run()
+        creates nothing else in a cohort, so anything else there is not a live slot.
+        """
+        cohorts: list[tuple[Path, int]] = []
+        litter: list[tuple[Path, int]] = []
+        broken: list[tuple[Path, int]] = []
+        slots = self.dir / "slots"
+        if not slots.is_dir():
+            return cohorts, litter, broken
+        for cohort in sorted(entry for entry in slots.iterdir() if entry.is_dir()):
+            entries = sorted(cohort.iterdir())
+            clones = [entry for entry in entries if entry.name.isdigit()]
+            if not clones:
+                if not self._cohort_held(cohort):
+                    cohorts.append((cohort, self._tree_bytes(cohort)))
+                continue
+            if self._cohort_held(cohort):
+                continue
+            for entry in entries:
+                if entry.name.isdigit() or (entry.name.endswith(".lock") and entry.name[:-5].isdigit()):
+                    continue
+                if entry.name.startswith(".tmp-"):
+                    pid = self._tmp_pid(entry.name)
+                    if pid is None or not alive(pid):
+                        litter.append((entry, self._tree_bytes(entry)))
+                else:
+                    broken.append((entry, self._tree_bytes(entry)))
+        return cohorts, litter, broken
+
+    def _retain_logs(self, stems: set[str]) -> list[tuple[Path, int]]:
+        """Store logs whose record stem is gone, in cohorts with no held slot, with byte counts.
+
+        A log is named `<cohort>-<record stem>.log` by run(); `stems` holds the
+        records that still exist after every deletion this plan already makes.
+        """
+        found: list[tuple[Path, int]] = []
+        logs = self.dir / "logs"
+        if not logs.is_dir():
+            return found
+        held: dict[str, bool] = {}
+        for path in sorted(entry for entry in logs.iterdir() if entry.is_file()):
+            if not path.name.endswith(".log"):
+                continue
+            cohort_name, separator, stem = path.name[:-4].partition("-")
+            if not separator or not stem or stem in stems:
+                continue
+            if cohort_name not in held:
+                held[cohort_name] = self._cohort_held(self.dir / "slots" / cohort_name)
+            if not held[cohort_name]:
+                found.append((path, self._tree_bytes(path)))
+        return found
+
+    def _retain_plan(self, addressed: set[Path] | None = None) -> dict[str, Any]:
         """What retaining would drop now: records past KEPT per file, name lists no remaining
-        record references, and expirable slots. One unreadable record file blocks name expiry,
-        since its references cannot be judged; its own records stay untouched either way.
+        record references, expirable slots, and the whole-store bounds: record files no
+        addressed path names (`addressed` None, a direct caller that passed none, keeps
+        every record), empty slot cohorts with their litter and broken entries, and logs
+        whose record is gone. One unreadable record file blocks name expiry, since its
+        references cannot be judged; its own records stay untouched either way.
         """
         records_dir = self.kept / "records"
         files = sorted(records_dir.glob("*.json")) if records_dir.is_dir() else []
-        trims: list[tuple[Path, int]] = []
-        referenced: set[str] = set()
-        unreadable = False
+        unreadable_paths: set[Path] = set()
+        readable: dict[Path, list] = {}
         for path in files:
             data = self._records_at(path)
             if data is None:
-                unreadable = True
+                unreadable_paths.add(path)
+            else:
+                readable[path] = data
+        orphans = ([] if addressed is None else
+                   [path for path in files if path not in addressed and path not in unreadable_paths])
+        orphan_paths = set(orphans)
+        trims: list[tuple[Path, int]] = []
+        referenced: set[str] = set()
+        for path, data in readable.items():
+            if path in orphan_paths:
                 continue
             if len(data) > KEPT:
                 trims.append((path, len(data) - KEPT))
             referenced.update(self._referenced_names(data[:KEPT]))
-        names = [] if unreadable else [path for path in self._retain_name_files()
-                                       if path.name not in referenced]
+        names = ([] if unreadable_paths else [path for path in self._retain_name_files()
+                                              if path.name not in referenced])
+        cohorts, litter, broken = self._retain_cohort_litter()
+        stems = {path.stem for path in files} - {path.stem for path in orphans}
         return {"records": trims, "names": names, "slots": self._retain_slots(),
-                "unreadable": unreadable}
+                "orphan_records": [(path, self._tree_bytes(path) + self._tree_bytes(path.with_suffix(".lock")))
+                                   for path in orphans],
+                "cohorts": cohorts, "litter": litter, "broken": broken,
+                "logs": self._retain_logs(stems), "unreadable": bool(unreadable_paths)}
 
     @staticmethod
     def _retain_lines(plan: dict[str, Any], verb: str) -> list[str]:
@@ -1165,6 +1284,16 @@ class Store:
         for clone, _lock, pid in plan["slots"]:
             holder = f"holder pid {pid} dead" if pid is not None else "no holder pid recorded"
             lines.append(f"  slot {clone}: {verb} (unheld, {holder})")
+        for path, size in plan["orphan_records"]:
+            lines.append(f"  orphan record {path.name}: {verb} (unaddressed, {size} bytes)")
+        for path, size in plan["cohorts"]:
+            lines.append(f"  empty cohort {path}: {verb} (no numeric clone, {size} bytes)")
+        for path, size in plan["litter"]:
+            lines.append(f"  slot litter {path}: {verb} ({size} bytes)")
+        for path, size in plan["broken"]:
+            lines.append(f"  broken slot dir {path}: {verb} (no numeric clone, {size} bytes)")
+        for path, size in plan["logs"]:
+            lines.append(f"  log {path}: {verb} (orphan, {size} bytes)")
         return lines
 
     def _trim_records(self, path: Path) -> int:
@@ -1217,30 +1346,227 @@ class Store:
                     handle.close()
         return dropped
 
-    def retain(self, applying: bool = False) -> list[str]:
+    def _drop_orphan_records(self, planned: list[tuple[Path, int]],
+                             addressed: set[Path] | None) -> list[tuple[Path, int]]:
+        """Unlink unaddressed record files and their locks, each rechecked under its lock probe."""
+        dropped: list[tuple[Path, int]] = []
+        keep = addressed or set()
+        for path, size in planned:
+            if path in keep or not path.is_file():
+                continue
+            lock = path.with_suffix(".lock")
+            with lock.open("a+") as handle:
+                try:
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    continue
+                if path in keep or not path.is_file():
+                    continue
+                path.unlink()
+                lock.unlink(missing_ok=True)
+                dropped.append((path, size))
+        return dropped
+
+    def _drop_litter(self, planned: list[tuple[Path, int]]) -> list[tuple[Path, int]]:
+        """Discard planned `.tmp-*` litter, rechecked under its slot lock and its cohort's probes."""
+        dropped: list[tuple[Path, int]] = []
+        for path, size in planned:
+            if not os.path.lexists(path) or self._cohort_held(path.parent):
+                continue
+            pid = self._tmp_pid(path.name)
+            if pid is not None and alive(pid):
+                continue
+            fields = path.name.split("-")
+            number = fields[1] if len(fields) > 1 else ""
+            if not number.isdigit():
+                _discard_slot(path)
+                dropped.append((path, size))
+                continue
+            unheld, holder, handle = self._slot_probe(path.parent / f"{number}.lock")
+            try:
+                if not unheld or (holder is not None and alive(holder)):
+                    continue
+                _discard_slot(path)
+                dropped.append((path, size))
+            finally:
+                if handle is not None:
+                    handle.close()
+        return dropped
+
+    def _drop_broken(self, planned: list[tuple[Path, int]]) -> list[tuple[Path, int]]:
+        """Discard planned broken slot entries, rechecked against no slot held in their cohort."""
+        dropped: list[tuple[Path, int]] = []
+        for path, size in planned:
+            if not os.path.lexists(path) or self._cohort_held(path.parent):
+                continue
+            _discard_slot(path)
+            dropped.append((path, size))
+        return dropped
+
+    def _claim_cohort_locks(self, cohort: Path) -> list[Any] | None:
+        """Every slot lock in `cohort` flocked, or None when the cohort is not claimable.
+
+        Not claimable means a slot lock is held, or one records a live holder pid.
+        Missing lock files are created: a worker starting after the claim finds every
+        slot number held and cannot begin a clone in the cohort until the claim is
+        released, so a caller can delete or unlink under it without racing a
+        half-built clone. The cohort directory itself must already exist.
+        """
+        handles: list[Any] = []
+        for number in range(SLOTS):
+            try:
+                handle = (cohort / f"{number}.lock").open("a+")
+            except OSError:
+                break
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                handle.close()
+                break
+            handles.append(handle)
+        else:
+            if not self._cohort_live_pid(cohort):
+                return handles
+        for handle in handles:
+            handle.close()
+        return None
+
+    def _cohort_live_pid(self, cohort: Path) -> bool:
+        """Whether any slot lock in `cohort` records a live holder pid."""
+        for entry in sorted(cohort.iterdir()):
+            if entry.is_file() and entry.name.endswith(".lock") and entry.name[:-5].isdigit():
+                pid = self._holder_pid(entry)
+                if pid is not None and alive(pid):
+                    return True
+        return False
+
+    def _drop_claimed_cohort(self, cohort: Path) -> bool:
+        """Delete a claimed cohort by renaming it aside, then removing the renamed tree.
+
+        The rename closes the race: a run starting afterwards recreates the cohort
+        path (run() mkdirs it) and builds there, disjoint from the renamed tree,
+        instead of having the tree it is building in removed from under it. The
+        caller holds every slot lock in the cohort throughout.
+        """
+        trash = cohort.parent / f".{cohort.name}.retain-{os.getpid()}"
+        try:
+            os.rename(cohort, trash)
+            shutil.rmtree(trash)
+        except OSError:
+            return False
+        return True
+
+    def _drop_cohorts(self, planned: list[tuple[Path, int]]) -> list[tuple[Path, int]]:
+        """Remove planned empty cohorts whole, under a claim on every slot lock."""
+        dropped: list[tuple[Path, int]] = []
+        for cohort, size in planned:
+            if not cohort.is_dir():
+                continue
+            handles = self._claim_cohort_locks(cohort)
+            if handles is None:
+                continue
+            try:
+                if any(entry.name.isdigit() for entry in cohort.iterdir()):
+                    continue
+                if self._drop_claimed_cohort(cohort):
+                    dropped.append((cohort, size))
+            except OSError:
+                continue
+            finally:
+                for handle in handles:
+                    handle.close()
+        return dropped
+
+    def _unlink_claimed_logs(self, cohort: Path, items: list[tuple[Path, int, str]],
+                             created: bool) -> list[tuple[Path, int]]:
+        """One cohort's orphan logs unlinked under its slot-lock claim.
+
+        A cohort dir this call created (its logs outlived it) is removed again under
+        the same claim once its logs are gone, unless a clone has appeared in it.
+        """
+        handles = self._claim_cohort_locks(cohort)
+        if handles is None:
+            return []
+        dropped: list[tuple[Path, int]] = []
+        try:
+            records_dir = self.kept / "records"
+            stems = ({path.stem for path in records_dir.glob("*.json")}
+                     if records_dir.is_dir() else set())
+            for path, size, stem in items:
+                if stem not in stems and path.is_file():
+                    path.unlink(missing_ok=True)
+                    dropped.append((path, size))
+            if created and not any(entry.name.isdigit() for entry in cohort.iterdir()):
+                self._drop_claimed_cohort(cohort)
+        except OSError:
+            pass
+        finally:
+            for handle in handles:
+                handle.close()
+        return dropped
+
+    def _drop_logs(self, planned: list[tuple[Path, int]]) -> list[tuple[Path, int]]:
+        """Unlink planned orphan logs under a claim on their cohort's slot locks.
+
+        Logs are grouped by cohort and unlinked while every slot lock in the cohort
+        is held, so a holder gaining the cohort mid-apply either blocks the claim
+        (the logs stay) or cannot acquire a slot at all (a loud failure in its run,
+        never a log unlinked under a live holder).
+        """
+        dropped: list[tuple[Path, int]] = []
+        groups: dict[str, list[tuple[Path, int, str]]] = {}
+        for path, size in planned:
+            cohort_name, separator, stem = path.name[:-4].partition("-")
+            if separator:
+                groups.setdefault(cohort_name, []).append((path, size, stem))
+        for cohort_name, items in groups.items():
+            cohort = self.dir / "slots" / cohort_name
+            created = not cohort.is_dir()
+            if created:
+                try:
+                    cohort.mkdir(parents=True)
+                except OSError:
+                    continue
+            dropped.extend(self._unlink_claimed_logs(cohort, items, created))
+        return dropped
+
+    def retain(self, applying: bool = False, addressed: set[Path] | None = None) -> list[str]:
         """Report (or, when `applying`, drop) what retention expires, as lines for the CLI.
 
         Count and order only, never age: records past the per-unit kept count (the newest
-        kept, as add() keeps them), name lists no remaining record references, and slot
-        clones a non-blocking flock probe finds unheld with a dead or unrecorded holder pid.
-        Applying archives the whole store first through archive(), so a refusal there drops
-        nothing; a dry run archives nothing and changes no bytes.
+        kept, as add() keeps them), name lists no remaining record references, slot clones
+        a non-blocking flock probe finds unheld with a dead or unrecorded holder pid, and
+        the whole-store bounds: record files whose path no unit in `addressed` addresses
+        (None keeps every record), empty slot cohorts with `.tmp-*` litter and broken
+        entries, and logs whose record is gone. Every deletion is rechecked under a
+        held flock (cohorts and their logs under a claim on every slot lock in the
+        cohort, held through the delete). Applying archives the whole store first
+        through archive(), so a refusal there drops nothing; a dry run archives
+        nothing and changes no bytes.
         """
         if in_unit(self.root):
             raise ArchiveRefused("cannot retain inside a unit")
-        plan = self._retain_plan()
+        plan = self._retain_plan(addressed)
         if not applying:
             lines = self._retain_lines(plan, "would drop")
             return [f"retain (dry-run): {len(lines)} to drop", *lines] if lines else ["retain (dry-run): nothing to drop"]
-        if not (plan["records"] or plan["names"] or plan["slots"]):
+        if not any(plan[key] for key in ("records", "names", "slots", "orphan_records",
+                                         "cohorts", "litter", "broken", "logs")):
             return ["retain: nothing to drop"]
         dest = self.archive()
+        # Orphans first: the name lists only they referenced are then unreferenced for real.
+        orphan_dropped = self._drop_orphan_records(plan["orphan_records"], addressed)
         trimmed: list[tuple[Path, int]] = []
         for path, _planned in plan["records"]:
             if dropped := self._trim_records(path):
                 trimmed.append((path, dropped))
         applied = {"records": trimmed, "names": self._drop_unreferenced_names(),
-                   "slots": self._drop_slots(plan["slots"]), "unreadable": False}
+                   "slots": self._drop_slots(plan["slots"]),
+                   "orphan_records": orphan_dropped,
+                   "litter": self._drop_litter(plan["litter"]),
+                   "broken": self._drop_broken(plan["broken"]),
+                   "cohorts": self._drop_cohorts(plan["cohorts"]),
+                   "logs": self._drop_logs(plan["logs"]), "unreadable": False}
         lines = [f"retain: archived {dest} first", *self._retain_lines(applied, "dropped")]
         return lines if len(lines) > 1 else [*lines, "  nothing dropped (planned items were held or already gone)"]
 
@@ -2162,11 +2488,33 @@ def record(store: Store, wanted: dict[str, str], job: Job, read: Iterable[str], 
         print(f"pass {member} {seconds:.1f}s{suffix}", flush=True)
 
 
+def _env_positive_int(name: str) -> int | None:
+    """The positive integer in env `name`, or None when unset or not one: garbage is ignored, never fatal."""
+    raw = os.environ.get(name)
+    if raw is None:
+        return None
+    try:
+        value = int(raw)
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
 def worker_count(config: dict, planned: int) -> int:
-    """Workers for a run: `jobs`, the planned count and half the CPUs, capped by `max_processes` when set."""
-    cpus = max(os.cpu_count() or 1, 1)
-    workers = max(1, min(int(config.get("jobs", 4)), max(planned, 1), cpus // 2))
-    cap = config.get("max_processes")
+    """Workers for a run: `jobs` and the planned count, capped by `max_processes` when set.
+
+    On the config path half the CPUs cap workers too. TEST_IMPACT_JOBS and
+    TEST_IMPACT_MAX_PROCESSES (positive integers) replace the config values, and an explicit
+    override of either drops the half-CPU ceiling: the operator accepts that risk knowingly.
+    """
+    jobs_override = _env_positive_int("TEST_IMPACT_JOBS")
+    cap_override = _env_positive_int("TEST_IMPACT_MAX_PROCESSES")
+    jobs = jobs_override if jobs_override is not None else int(config.get("jobs", 4))
+    limits = [jobs, max(planned, 1)]
+    if jobs_override is None and cap_override is None:
+        limits.append(max(os.cpu_count() or 1, 1) // 2)
+    workers = max(1, min(limits))
+    cap = cap_override if cap_override is not None else config.get("max_processes")
     if isinstance(cap, int) and not isinstance(cap, bool) and cap > 0:
         workers = max(1, min(workers, cap))
     return workers
@@ -2775,6 +3123,12 @@ def _work_counts(config: dict, all_units: dict[str, str], store: Store, now: dic
 # of its own, so two pushes never run the same units twice.
 LONGRUN = Path(__file__).resolve().with_name("longrun.sh")
 
+# The serial class every catch-up launches through (`longrun.sh start impact --serial impact:2 -- ...`):
+# at most two catch-up runs host-wide at once, so concurrent checkouts cannot stack unbounded worker
+# pools on one host. The class is per user/host (longrun's lock_path), never per checkout; `running()`
+# below stays the per-checkout fast path ahead of this queue.
+CATCHUP_SERIAL = "impact:2"
+
 STARTED = re.compile(r"^longrun: impact in (.+?): .*impact\.py\b.* run\b")
 
 
@@ -2824,8 +3178,8 @@ def running(root: Path) -> tuple[Path, str] | None:
 
 
 def start(root: Path) -> Path | None:
-    """Start `impact run` through longrun and give its log; None when longrun would not start one."""
-    done = subprocess.run([str(LONGRUN), "start", "impact", "--", sys.executable, "-B",
+    """Start `impact run` through longrun's serial class and give its log; None when longrun would not start one."""
+    done = subprocess.run([str(LONGRUN), "start", "impact", "--serial", CATCHUP_SERIAL, "--", sys.executable, "-B",
                            str(Path(__file__).resolve()), "run"],
                           cwd=root, capture_output=True, text=True, check=False, env=cleaned_env())
     found = re.search(r"log=(\S+)", done.stdout)
@@ -3012,10 +3366,24 @@ def resolve_revisions(root: Path, parser: argparse.ArgumentParser, args: argpars
                 parser.error(f"--{option}: cannot resolve {revision!r} to a Git tree")
 
 
-def archive_restore(args: argparse.Namespace, store: Store) -> int:
+def _retain_addressed(action: str, config: dict, store: Store, files: list[str]) -> set[Path] | None:
+    """Every current unit's record path in every scope for retain; None for the other actions.
+
+    Every scope, whatever --inside narrowed the picked units to: a record any current
+    unit addresses is live, even one running inside another unit.
+    """
+    if action != "retain":
+        return None
+    return {store.path(name, command) for scope in [None, *subscopes(config)]
+            for name, command in units(config, files, scope).items()}
+
+
+def archive_restore(args: argparse.Namespace, store: Store,
+                    addressed: set[Path] | None = None) -> int:
     """`archive`/`restore` with one optional directory, and `retain` beside them.
 
     A refusal prints its reason and exits 2; retain prints its lines (dry-run unless `--apply`).
+    `addressed` is every current unit's record path in every scope, for retain's orphan bound.
     """
     if len(args.names) > 1:
         print(f"test-impact: {args.action}: takes at most one directory", file=sys.stderr)
@@ -3023,7 +3391,7 @@ def archive_restore(args: argparse.Namespace, store: Store) -> int:
     place = Path(args.names[0]) if args.names else None
     try:
         if args.action == "retain":
-            print("\n".join(store.retain(applying=args.apply)))
+            print("\n".join(store.retain(applying=args.apply, addressed=addressed)))
         elif args.action == "archive":
             store.archive(place)
         else:
@@ -3038,7 +3406,7 @@ def report(args: argparse.Namespace, root: Path, config: dict, store: Store, now
            files: list[str], all_units: dict[str, str]) -> int | None:
     """The actions that print a report and finish before a unit runs; None means a unit is picked."""
     if args.action in ("archive", "restore", "retain"):
-        return archive_restore(args, store)
+        return archive_restore(args, store, _retain_addressed(args.action, config, store, files))
     if args.action == "readers":
         print("".join(f"{name}\n" for name in readers(config, store, files, args.names)), end="")
         return 0

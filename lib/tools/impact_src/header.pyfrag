@@ -44,6 +44,9 @@ every input of all of them; `prove` reaches them the same way.
 test-impact.toml at the root of the repo, or alone in a direct subdirectory (this repo):
   jobs = 4                        # clones that run units at the same time, at most half the host's CPUs
   max_processes = 4               # total-process budget: caps those workers on any host, when positive
+                                  # TEST_IMPACT_JOBS / TEST_IMPACT_MAX_PROCESSES (positive integers) replace
+                                  # jobs / max_processes for that run and drop the half-CPU ceiling: the
+                                  # operator accepts that risk knowingly. Invalid values are ignored.
   timeout = 600                   # seconds a unit may run before it is stopped and fails; a named unit may set its own
   keep = [".venv"]                # what a unit may leave in its clone for the next one; anything else it leaves is
                                   # removed, since a cache (a .pyc) answers a read without the file being read
@@ -97,11 +100,16 @@ test-impact restore [DIR]          restore such an archive into the kept store: 
                                    mismatch, or a held record lock, then swaps the staged copy in
 test-impact retain [--apply]     expire store litter within count and order bounds only (never
                                     by age): records past the per-unit kept count, name lists no
-                                    remaining record references, and slot clones a non-blocking
+                                    remaining record references, slot clones a non-blocking
                                     flock probe finds unheld whose holder pid is dead or
-                                    unrecorded. Without --apply it only reports what it would
-                                    drop and changes nothing; --apply archives the whole store
-                                    first (as `archive` does) and then drops
+                                    unrecorded, record files no current unit in any scope
+                                    addresses, empty slot cohorts with their build litter and
+                                    broken entries, and logs whose record is gone; each
+                                    category is reported with its bytes. Without --apply it
+                                    only reports what it would drop and changes nothing;
+                                    --apply archives the whole store first (as `archive`
+                                    does) and then drops, each item rechecked under its
+                                    flock probe
 test-impact copy DIR               a copy of the checkout for a test to work in (see above)
 test-impact reads DIR              tell which files of that copy were read
 Records live under the repo's git directory (test-impact/), shared by its worktrees; a change to [env] or

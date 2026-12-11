@@ -476,3 +476,61 @@ def test_a_checkout_that_changes_during_sync_cannot_record_a_pass(repo, capsys, 
     assert impact.main(["run", "checks/sum.check"]) == 2
     assert "checkout changed while preparing the test clone" in capsys.readouterr().err
     assert (impact.stale_units(repo) or {})["checks/sum.check"] == []
+
+
+@pytest.mark.pure
+def test_worker_count_env_jobs_raises_above_config(monkeypatch):
+    monkeypatch.setattr(impact.os, "cpu_count", lambda: 32)
+    monkeypatch.delenv("TEST_IMPACT_JOBS", raising=False)
+    monkeypatch.delenv("TEST_IMPACT_MAX_PROCESSES", raising=False)
+    config = {"jobs": 4}
+    assert impact.worker_count(config, 20) == 4
+    monkeypatch.setenv("TEST_IMPACT_JOBS", "6")
+    assert impact.worker_count(config, 20) == 6
+    # The half-CPU ceiling belongs to the config path: an explicit env override drops it.
+    monkeypatch.setattr(impact.os, "cpu_count", lambda: 8)
+    assert impact.worker_count(config, 20) == 6
+
+
+@pytest.mark.pure
+def test_worker_count_env_max_processes_caps_below_jobs(monkeypatch):
+    monkeypatch.setattr(impact.os, "cpu_count", lambda: 64)
+    monkeypatch.delenv("TEST_IMPACT_JOBS", raising=False)
+    monkeypatch.delenv("TEST_IMPACT_MAX_PROCESSES", raising=False)
+    config = {"jobs": 8}
+    assert impact.worker_count(config, 20) == 8
+    monkeypatch.setenv("TEST_IMPACT_MAX_PROCESSES", "3")
+    assert impact.worker_count(config, 20) == 3
+    monkeypatch.setenv("TEST_IMPACT_JOBS", "6")
+    monkeypatch.setenv("TEST_IMPACT_MAX_PROCESSES", "2")
+    assert impact.worker_count(config, 20) == 2
+
+
+@pytest.mark.pure
+def test_worker_count_env_max_processes_alone_also_drops_half_cpu_ceiling(monkeypatch):
+    # An explicit override of either variable takes the env path, half-CPU ceiling gone.
+    monkeypatch.setattr(impact.os, "cpu_count", lambda: 8)
+    monkeypatch.delenv("TEST_IMPACT_JOBS", raising=False)
+    monkeypatch.setenv("TEST_IMPACT_MAX_PROCESSES", "6")
+    assert impact.worker_count({"jobs": 8}, 20) == 6
+
+
+@pytest.mark.pure
+def test_worker_count_unset_env_keeps_config_path(monkeypatch):
+    # red-first: exempt pins unchanged behavior when no env override is set
+    monkeypatch.delenv("TEST_IMPACT_JOBS", raising=False)
+    monkeypatch.delenv("TEST_IMPACT_MAX_PROCESSES", raising=False)
+    monkeypatch.setattr(impact.os, "cpu_count", lambda: 8)
+    assert impact.worker_count({"jobs": 8, "max_processes": 7}, 20) == 4
+    monkeypatch.setattr(impact.os, "cpu_count", lambda: 32)
+    assert impact.worker_count({"jobs": 8, "max_processes": 3}, 20) == 3
+
+
+@pytest.mark.parametrize("value", ["", "x", "2.5", "0", "-3"])
+@pytest.mark.pure
+def test_worker_count_invalid_env_values_are_ignored(monkeypatch, value):
+    # red-first: exempt pins unchanged behavior for garbage env values; a naive env-present check would fail this
+    monkeypatch.setattr(impact.os, "cpu_count", lambda: 8)
+    monkeypatch.setenv("TEST_IMPACT_JOBS", value)
+    monkeypatch.setenv("TEST_IMPACT_MAX_PROCESSES", value)
+    assert impact.worker_count({"jobs": 8, "max_processes": 7}, 20) == 4
