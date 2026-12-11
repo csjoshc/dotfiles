@@ -42,6 +42,7 @@ from typing import Any
 
 import runtime
 from avlib import acp, atomic, core, deliver, edit, harness, registry, render, restart, subjects, threads
+from avlib.acp import client
 from avlib.act import hooks, refresher
 from avlib.act.lifecycle import reattach
 from avlib.board import paths, repos
@@ -433,7 +434,7 @@ def _held(path: Path) -> list[dict[str, str]]:
 
 
 def _reattach(agent: dict[str, str]) -> None:
-    got = reattach(acp.AgentSpec(Path(agent["project"]), agent["bead"], Path(agent["worktree"]), agent["harness"]),
+    got = reattach(client.AgentSpec(Path(agent["project"]), agent["bead"], Path(agent["worktree"]), agent["harness"]),
                        agent["session"], refresher.changed)
     if isinstance(got, acp.Refusal):
         print(f"av: {agent['bead']} was not reattached ({got.said}); it shows Stopped, and Resume continues it", flush=True)

@@ -5,7 +5,7 @@ in a terminal."""
 import shlex
 
 import pytest
-from act_support import Agents, Host, Tracker, meta, shown_view
+from act_support import _REAL_HARNESSES, Agents, Host, Tracker, meta, shown_view
 from avlib import acp, runs
 from avlib import tracker as avlib_tracker
 from avlib.act.landing import step
@@ -53,7 +53,7 @@ def test_the_attach_command_quotes_the_worktree_for_a_shell(tracker: Tracker, ho
 
 def test_the_attach_command_leaves_out_the_prompt_word_of_the_real_codex_row(tracker: Tracker, host: Host):
     # The real row's words, not the fake's: Copy attach carries no first prompt, so `{prompt}` is left out.
-    host.rows["codex"].resume = acp.harnesses.HARNESSES["codex"].resume
+    host.rows["codex"].resume = _REAL_HARNESSES["codex"].resume
     bead = tracker.bd.create("one task")
     assert step(tracker.project, "start", bead).done
 

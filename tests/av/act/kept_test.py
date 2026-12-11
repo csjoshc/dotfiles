@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from act_support import Agents, Tracker, shown
 from avlib import acp, passkey, pulls
+from avlib.acp import client
 from avlib.board import live, paths
 from fake_acp import FakeAgent
 from fake_bd import answer_writes
@@ -215,7 +216,7 @@ def test_a_handed_over_failure_still_offers_try_again(tracker: Tracker, agents: 
     # each one held, as server.reattach_agents does through lifecycle.reattach.
     [held] = acp.live()
     acp.end_all(0.5)
-    got = lifecycle.reattach(acp.AgentSpec(Path(held["project"]), bead, Path(held["worktree"]), held["harness"]),
+    got = lifecycle.reattach(client.AgentSpec(Path(held["project"]), bead, Path(held["worktree"]), held["harness"]),
                        held["session"], lambda project: None)
 
     # The task shows Failed with its cause and offers Try again, as it did before the handover.

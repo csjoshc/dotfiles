@@ -6,13 +6,14 @@ from pathlib import Path
 
 import pytest
 from avlib import acp
+from avlib.acp import client, harnesses
 
 pytestmark = pytest.mark.pure
 
 
 def test_the_opencode_row_reads_the_models_its_tui_last_used(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
-    models = acp.HARNESSES["opencode"].models
+    models = harnesses.HARNESSES["opencode"].models
     assert models is not None and models() == []
 
     state = tmp_path / ".local" / "state" / "opencode" / "model.json"
@@ -27,8 +28,8 @@ def test_the_opencode_row_reads_the_models_its_tui_last_used(monkeypatch, tmp_pa
 def test_plain_opencode_row_replaces_g_opencode():
     # The launcher row is gone, not shadowed: the plain row runs `opencode acp` itself and hands the
     # session back to the TUI by the same id, so there is no second opencode row to pick by mistake.
-    assert "g-opencode" not in acp.HARNESSES
-    row = acp.HARNESSES["opencode"]
+    assert "g-opencode" not in harnesses.HARNESSES
+    row = harnesses.HARNESSES["opencode"]
     assert (row.binary, row.args) == ("opencode", ("acp",))
     assert (row.adapter, row.binary_env) == ("", "")
     assert row.resume == ("opencode", "--session", "{session}")
@@ -53,52 +54,52 @@ def test_codex_trust_is_offered_only_for_an_untrusted_repository_and_nothing_is_
     config.write_text(f'model = "gpt"\n\n[projects."{trusted}"]\ntrust_level = "trusted"\n')
     before = config.read_bytes()
     monkeypatch.setenv("CODEX_HOME", str(home))
-    codex = acp.HARNESSES["codex"]
+    codex = harnesses.HARNESSES["codex"]
     worktree, untrusted = _repository(trusted), _repository(other)
 
     assert codex.trust_offer(worktree) is None
     assert codex.trust_offer(untrusted) == {"folder": str(other)}
-    said = acp.start(acp.AgentSpec(other, "p-1", untrusted, "codex"), "brief")
+    said = acp.start(client.AgentSpec(other, "p-1", untrusted, "codex"), "brief")
     assert isinstance(said, acp.Refusal) and str(other) in said.said
     assert fake.spawned == []
-    assert acp.start(acp.AgentSpec(other, "p-1", untrusted, "codex"), "brief", trust=True) == "sess-1"
+    assert acp.start(client.AgentSpec(other, "p-1", untrusted, "codex"), "brief", trust=True) == "sess-1"
     assert config.read_bytes() == before
 
 
 
 def test_start_offers_only_codex_opencode_freebuff():
     # Start and New task both list acp's table, so its rows are the offers.
-    assert list(acp.HARNESSES) == ["codex", "opencode", "freebuff-terminal"]
+    assert list(harnesses.HARNESSES) == ["codex", "opencode", "freebuff-terminal"]
 
 
 def test_available_says_why_a_harness_cannot_start(monkeypatch, tmp_path):
-    monkeypatch.setattr(acp.harnesses, "_find", lambda name: None)
-    for row in acp.HARNESSES.values():
+    monkeypatch.setattr(harnesses, "_find", lambda name: None)
+    for row in harnesses.HARNESSES.values():
         assert row.available() == f"{row.binary} is not installed"
 
-    monkeypatch.setattr(acp.harnesses, "_find", lambda name: f"/opt/bin/{name}")
-    monkeypatch.setattr(acp.harnesses.runtime, "home", lambda: tmp_path / "runtime")
-    assert acp.HARNESSES["codex"].available() == "the codex-acp adapter is not installed: run dt up av-runtime"
+    monkeypatch.setattr(harnesses, "_find", lambda name: f"/opt/bin/{name}")
+    monkeypatch.setattr(harnesses.runtime, "home", lambda: tmp_path / "runtime")
+    assert harnesses.HARNESSES["codex"].available() == "the codex-acp adapter is not installed: run dt up av-runtime"
 
     (tmp_path / "runtime" / "node_modules" / ".bin").mkdir(parents=True)
     (tmp_path / "runtime" / "node_modules" / ".bin" / "codex-acp").touch()
-    monkeypatch.setattr(acp.harnesses, "_NODE", None)
-    monkeypatch.setattr(acp.harnesses.shutil, "which", lambda name: "/usr/bin/node" if name == "node" else None)
-    monkeypatch.setattr(acp.harnesses, "_ask", lambda argv: "v20.11.0" if argv[-1] == "--version" else None)
-    assert acp.HARNESSES["codex"].available() == "the adapters need node 22 or later; found node 20"
+    monkeypatch.setattr(harnesses, "_NODE", None)
+    monkeypatch.setattr(harnesses.shutil, "which", lambda name: "/usr/bin/node" if name == "node" else None)
+    monkeypatch.setattr(harnesses, "_ask", lambda argv: "v20.11.0" if argv[-1] == "--version" else None)
+    assert harnesses.HARNESSES["codex"].available() == "the adapters need node 22 or later; found node 20"
     # Installed, but the merge gate not yet shown in its ACP sessions: not offered until it is.
-    unproven = acp.Harness("omp", "omp", ("acp",))
-    assert unproven.missing() == "" and unproven.available() == acp.UNPROVEN.format("omp")
+    unproven = harnesses.Harness("omp", "omp", ("acp",))
+    assert unproven.missing() == "" and unproven.available() == harnesses.UNPROVEN.format("omp")
     assert dataclasses.replace(unproven, gate=True).available() == ""
     # A terminal row is offered but never started: it says to take the task in a terminal.
-    terminal = acp.HARNESSES["freebuff-terminal"]
-    assert terminal.available() == acp.harnesses.TERMINAL
+    terminal = harnesses.HARNESSES["freebuff-terminal"]
+    assert terminal.available() == harnesses.TERMINAL
     with pytest.raises(OSError):
         terminal.launch()
     # The plain opencode row starts `opencode acp` with no launcher: installed means startable.
-    assert acp.HARNESSES["opencode"].missing() == ""
-    assert acp.HARNESSES["opencode"].available() == ""
-    assert acp.HARNESSES["opencode"].launch()[0][:2] == ["/opt/bin/opencode", "acp"]
+    assert harnesses.HARNESSES["opencode"].missing() == ""
+    assert harnesses.HARNESSES["opencode"].available() == ""
+    assert harnesses.HARNESSES["opencode"].launch()[0][:2] == ["/opt/bin/opencode", "acp"]
 
 
 
@@ -116,9 +117,9 @@ def test_a_run_stored_as_g_opencode_reads_as_the_opencode_row(monkeypatch):
     run = runs.read(issue)
     assert run is not None and run.harness == "opencode"
 
-    monkeypatch.setattr(acp.harnesses, "_find", lambda name: f"/opt/bin/{name}")
+    monkeypatch.setattr(harnesses, "_find", lambda name: f"/opt/bin/{name}")
     row, why = lifecycle.harness_row(run.harness)
-    assert why == "" and row is acp.HARNESSES["opencode"]
+    assert why == "" and row is harnesses.HARNESSES["opencode"]
 
     record = board_state.run_record(issue)
     assert record is not None and record["av_harness"] == "opencode"
@@ -131,5 +132,5 @@ def test_every_row_is_a_harness_av_knows():
     from avlib.board import state as board_state
 
     # The board's default harness is a row too: a task that names none still has one to start.
-    assert {row.binary for row in acp.HARNESSES.values()} <= set(harness.NAMES) and board_state.DEFAULT_HARNESS in acp.HARNESSES
+    assert {row.binary for row in harnesses.HARNESSES.values()} <= set(harness.NAMES) and board_state.DEFAULT_HARNESS in harnesses.HARNESSES
 

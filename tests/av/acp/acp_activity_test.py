@@ -208,7 +208,7 @@ def test_replayed_history_is_not_activity(scripted, task):
 
     scripted(resume=False, answers={"session/load": replayed})
 
-    got = acp.resume(acp.AgentSpec(task["project"], task["bead"], task["worktree"], "opencode"), "sess-1")
+    got = acp.resume(client.AgentSpec(task["project"], task["bead"], task["worktree"], "opencode"), "sess-1")
     assert got == ("sess-1", "load")
     assert activity(task) == []
     assert acp.last_message(task["project"], task["bead"]) == ""
@@ -544,7 +544,7 @@ def test_a_turn_the_agents_exit_ends_has_its_last_message_when_failed_is_told(sc
     until("the first turn ends", lambda: (status(task) or {}).get("status") == "idle")
     assert acp.send(session, "EXITS go") is None
     until("the failure is told", lambda: any(s == "failed" for s, _ in seen))
-    until("the turn is fully done", lambda: all(a.between.is_set() for a in acp._TASKS.values()))
+    until("the turn is fully done", lambda: all(a.between.is_set() for a in client._TASKS.values()))
 
     assert next(msg for s, msg in seen if s == "failed") == "Second turn's words"
     assert acp.last_message(task["project"], task["bead"]) == "Second turn's words"
@@ -563,7 +563,7 @@ def test_a_turn_the_agents_exit_ends_has_its_last_message_when_failed_is_told(sc
     until("the first turn ends", lambda: (status(task) or {}).get("status") == "idle")
     assert acp.send(session, "GARBLED go") is None
     until("the failure is told", lambda: any(s == "failed" for s, _ in seen))
-    until("the turn is fully done", lambda: all(a.between.is_set() for a in acp._TASKS.values()))
+    until("the turn is fully done", lambda: all(a.between.is_set() for a in client._TASKS.values()))
 
     assert next(msg for s, msg in seen if s == "failed") == "Third turn's words"
     assert acp.last_message(task["project"], task["bead"]) == "Third turn's words"

@@ -56,7 +56,7 @@ def test_the_card_shows_the_command_and_the_rest_of_its_input_in_one_fence():
         {"optionId": "yes", "name": "Allow once", "kind": "allow_once"},
         {"optionId": "no", "name": "Reject", "kind": "reject_once"},
     ]
-    card = acp.card(1001, {
+    card = permissions.card(1001, {
         "toolCallId": "t7", "title": "Echo the marks", "kind": "execute",
         "rawInput": {"command": command, "cwd": "/tmp"},
     }, options)
@@ -74,7 +74,7 @@ def test_a_detail_over_the_cap_is_cut_from_its_tail_and_keeps_the_command_and_lo
         {"optionId": "yes", "name": "Allow once", "kind": "allow_once"},
         {"optionId": "no", "name": "Reject", "kind": "reject_once"},
     ]
-    card = acp.card(1002, {
+    card = permissions.card(1002, {
         "toolCallId": "t8", "title": "Push it", "kind": "execute",
         "rawInput": {"command": "git push --force", "text": "x" * 9000},
         "locations": [{"path": "/repo/a.py", "line": 3}],

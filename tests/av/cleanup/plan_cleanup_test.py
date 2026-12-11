@@ -16,6 +16,7 @@ from types import SimpleNamespace
 
 import pytest
 from avlib import acp, runs
+from avlib.acp import harnesses
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -55,7 +56,7 @@ def host(world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> Host:
     made = Host(world.bd, world.project)
     for name in ("start", "stop", "resume", "send", "release", "holds", "statuses", "offers"):
         monkeypatch.setattr(acp, name, getattr(made, name))
-    monkeypatch.setattr(acp, "HARNESSES", made.rows)
+    monkeypatch.setattr(harnesses, "HARNESSES", made.rows)
     answer_writes(monkeypatch, lambda project, argv: (world.bd.run(argv), ""))
     return made
 

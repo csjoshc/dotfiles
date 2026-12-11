@@ -18,6 +18,7 @@ from pathlib import Path
 
 import acp_smoke_live
 from avlib import acp
+from avlib.acp import client, harnesses
 
 
 class OpencodeSmoke(acp_smoke_live.Smoke, unittest.TestCase):
@@ -26,13 +27,13 @@ class OpencodeSmoke(acp_smoke_live.Smoke, unittest.TestCase):
 
 class OpencodeResume(unittest.TestCase):
     def test_an_acp_session_id_continues_in_the_tui(self) -> None:
-        if acp.HARNESSES["opencode"].missing():
-            self.skipTest(acp.HARNESSES["opencode"].missing())
+        if harnesses.HARNESSES["opencode"].missing():
+            self.skipTest(harnesses.HARNESSES["opencode"].missing())
         acp.host()
         with tempfile.TemporaryDirectory(prefix="av-opencode-resume-") as top:
             repo = acp_smoke_live.scratch_repository(Path(top))
             try:
-                session = acp.start(acp.AgentSpec(repo, "resume-1", repo, "opencode"),
+                session = acp.start(client.AgentSpec(repo, "resume-1", repo, "opencode"),
                                     "Reply with the one word READY. Run no tool.", trust=True)
                 self.assertIsInstance(session, str, session)
                 assert isinstance(session, str)

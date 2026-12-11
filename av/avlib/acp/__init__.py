@@ -27,9 +27,10 @@ Every process starts through `_spawn`, which tests replace with a fake agent (te
 
 This module is the supervisor and the package's face. harnesses.py holds the table and what its rows
 probe, permissions.py the card, and client.py one agent's process and session (`Agent`) with the table
-of the agents this process holds. Every function that reads a name tests replace on the package
-(`HARNESSES`, `_spawn`, `_HOST`, and `resume` and `release`, which `reattach` and `stop` call) is
-defined here, so each of those names has one binding.
+of the agents this process holds; none of those names is re-exported here, so a reader imports the
+module that defines it. `HARNESSES` is read through harnesses.py, its one binding: tests replace it
+there. The names tests replace on this package (`_spawn`, `_HOST`, and `resume` and `release`, which
+`reattach` and `stop` call) are defined here.
 """
 
 from __future__ import annotations
@@ -47,41 +48,28 @@ from pathlib import Path
 from typing import Any
 
 from avlib import core
+from avlib.acp import harnesses
 from avlib.acp.client import (
     _OPENING,
     _TABLE,
     _TASKS,
-    CANCEL_WAIT,
     PROTOCOL,
     TERM_WAIT,
     Agent,
     AgentSpec,
-    Callbacks,
     _forget,
     _listen,
     project_key,
 )
-from avlib.acp.harnesses import DEFAULT_HARNESS, HARNESSES, UNPROVEN, Harness
-from avlib.acp.permissions import card
 
-# What other code reads as `acp.<name>`: the public names defined below, and those the modules of this
-# package define, re-exported.
+# What other code reads as `acp.<name>`: only what this module defines. The names client.py,
+# harnesses.py and permissions.py define are read from those modules, never re-exported here.
 __all__ = [
-    "Agent",
-    "AgentSpec",
-    "CANCEL_WAIT",
-    "Callbacks",
-    "DEFAULT_HARNESS",
-    "HARNESSES",
-    "Harness",
     "Refusal",
     "SETUP_WAIT",
     "STATUSES",
-    "TERM_WAIT",
-    "UNPROVEN",
     "activity",
     "answer",
-    "card",
     "end_all",
     "held",
     "holds",
@@ -92,7 +80,6 @@ __all__ = [
     "listen",
     "live",
     "offers",
-    "project_key",
     "reattach",
     "release",
     "resume",
@@ -120,7 +107,7 @@ class Refusal(core.Refusal):
 def offers(project: Path) -> dict[str, dict[str, str]]:
     """{harness: its trust offer} for each harness that can start here and asks one for `project`."""
     found = {}
-    for row in HARNESSES.values():
+    for row in harnesses.HARNESSES.values():
         offer = row.trust_offer(project) if row.trusts else None
         if offer and not row.available():
             found[row.name] = offer
@@ -143,7 +130,7 @@ class _Group(subprocess.Popen[bytes]):
                 super().send_signal(sig)
 
 
-def _spawn(row: Harness, cwd: Path) -> Any:
+def _spawn(row: harnesses.Harness, cwd: Path) -> Any:
     """Start a harness's ACP server in `cwd`: a Popen, or what a test gives in its place. Raises OSError."""
     argv, env = row.launch()
     return _Group(
@@ -170,7 +157,7 @@ def holding(session: str) -> Agent | None:
 
 def _open(spec: AgentSpec) -> Agent | Refusal:
     """A new agent process for a task, initialized, or why there is none."""
-    row = HARNESSES.get(spec.harness)
+    row = harnesses.HARNESSES.get(spec.harness)
     if row is None:
         return Refusal(f"{spec.harness!r} is no harness av starts over ACP")
     key = (project_key(spec.project), spec.bead)
@@ -233,7 +220,7 @@ def _failed(agent: Agent, answer: dict[str, Any], gone: bool = False) -> Refusal
 def _permissive(agent: Agent, opened: Any) -> dict[str, Any] | None:
     """Put a session just opened in its row's mode and on its row's model, each when the agent's answer
     `opened` offers it and it is not current: None, or the agent's answer when it refused."""
-    row = HARNESSES[agent.harness]
+    row = harnesses.HARNESSES[agent.harness]
     opened = opened if isinstance(opened, dict) else {}
     modes = opened.get("modes") if isinstance(opened.get("modes"), dict) else {}
     offered = [m.get("id") for m in modes.get("availableModes") or [] if isinstance(m, dict)]
@@ -260,7 +247,7 @@ def _permissive(agent: Agent, opened: Any) -> dict[str, Any] | None:
 def start(spec: AgentSpec, brief: str, trust: bool = False) -> str | Refusal:
     """Start a task's agent in its worktree and prompt the brief: the session id, or why not. A harness
     that asks for trust first (`trust_offer`) starts only with `trust`, the user's press."""
-    row = HARNESSES.get(spec.harness)
+    row = harnesses.HARNESSES.get(spec.harness)
     offer = row.trust_offer(Path(spec.worktree)) if row else None
     if offer and not trust:
         return Refusal(f"{spec.harness} does not trust {offer['folder']} yet: Trust and start asks first")

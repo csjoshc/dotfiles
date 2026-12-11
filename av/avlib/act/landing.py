@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import acp, passkey, pulls, runs
+from avlib.acp import harnesses
 from avlib.act import (
     autocontinue,
     behind,
@@ -118,8 +119,7 @@ def merge_plan(project: Path, bead: Any) -> dict:
     step = {
         "ready": passkey.available(), "registered": held,
         "ticket": passkey.challenge("merge", _binding(pull))["challenge"],
-        "register": "" if held else passkey.challenge("register")["publicKey"]["challenge"],
-    }
+        "register": "" if held else passkey.challenge("register")["publicKey"]["challenge"], }
     return shown | {
         "mergeable": pull["mergeable"], "head": pull["head"],
         "checks": pull.get("checks") or [], "blocked": _preflight(pull), "passkey": step,
@@ -588,8 +588,8 @@ _RUN: dict[str, Callable[[Path, dict, dict, Press], Answer]] = {
 def create_plan() -> dict:
     """What the panel's New task section shows: every harness of acp's table with why it cannot start here ("" when
     it can), the default one, and the caps of the title and the details. Reads, and runs nothing."""
-    harnesses = [{"name": name, "available": row.available()} for name, row in acp.HARNESSES.items()]
-    return {"harnesses": harnesses, "default": state.DEFAULT_HARNESS, "caps": {"title": TITLE_CAP, "details": DETAILS_CAP}}
+    rows = [{"name": name, "available": row.available()} for name, row in harnesses.HARNESSES.items()]
+    return {"harnesses": rows, "default": state.DEFAULT_HARNESS, "caps": {"title": TITLE_CAP, "details": DETAILS_CAP}}
 
 
 # The listeners of each moment hooks.py tells, in the order they are told. Each list is filled in place: hooks

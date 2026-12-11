@@ -12,7 +12,7 @@ import pytest
 from act_support import URL, Agents, Host, Tracker, meta, shown
 from avlib import acp, core, deliver, registry, tasks, threads
 from avlib import tracker as avlib_tracker
-from avlib.acp import client
+from avlib.acp import client, harnesses, permissions
 from avlib.act import lifecycle, messages, press
 from avlib.act.landing import step
 from avlib.board import paths
@@ -132,7 +132,7 @@ def test_a_reply_outside_the_states_that_offer_it_files_nothing(tracker: Tracker
     assert step(tracker.project, "start", asks).done
     # Its agent asks a permission: Allow and Deny answer it, and a Reply would talk past the open request.
     options = [{"optionId": "y", "kind": "allow_once"}, {"optionId": "n", "kind": "reject_once"}]
-    card = acp.card(7, {"title": "Run it", "kind": "execute", "rawInput": {"command": "rm -rf build"}}, options)
+    card = permissions.card(7, {"title": "Run it", "kind": "execute", "rawInput": {"command": "rm -rf build"}}, options)
     live = acp.statuses
     monkeypatch.setattr(acp, "statuses", lambda project: live(project) | {asks: {"status": "waiting", "request": card}})
     sent = list(host.agent(asks)["texts"])
@@ -344,7 +344,7 @@ def test_removed_harness_bead_migrates_by_edit(tracker: Tracker, host: Host):
     """A bead still naming a harness av no longer starts moves to a live one by the harness edit the panel
     and `av task edit` share: one bd metadata write, never a Cancel and Reopen."""
     bead = tracker.bd.create("carried by a harness av no longer starts")
-    assert "omp" not in acp.HARNESSES  # an older av's name for the row g-omp now is
+    assert "omp" not in harnesses.HARNESSES  # an older av's name for the row g-omp now is
     tracker.bd.beads[bead]["metadata"] = {"av_harness": "omp"}
 
     edited = tasks.edit(tracker.project, bead, harness="g-omp")

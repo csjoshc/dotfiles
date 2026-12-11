@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 from avlib import acp, passkey, procs, pulls, runs, views
+from avlib.acp import client, harnesses
 from avlib.board import paths
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -256,7 +257,7 @@ class Host:
             monkeypatch.setattr(runs, name, getattr(self, name))
         for name in ("start", "stop", "resume", "send", "release", "holds", "statuses", "offers"):
             monkeypatch.setattr(acp, name, getattr(self, name))
-        monkeypatch.setattr(acp, "HARNESSES", self.rows)
+        monkeypatch.setattr(harnesses, "HARNESSES", self.rows)
         monkeypatch.setattr(press, "call", self.run)
         monkeypatch.setattr(teardown, "kept_files", lambda worktree: list(self.dirty.get(str(worktree), [])))
         # contract: av/avlib/act/cancelling.py, on_origin(project, branch) -> bool: whether origin holds the branch.
@@ -307,7 +308,7 @@ class Host:
 
     # acp
 
-    def start(self, spec: acp.AgentSpec, brief: str, trust: bool = False) -> str | acp.Refusal:
+    def start(self, spec: client.AgentSpec, brief: str, trust: bool = False) -> str | acp.Refusal:
         bead, harness, worktree = spec.bead, spec.harness, spec.worktree
         if self.rows[harness].offer and not trust:
             return acp.Refusal(f"{harness} does not trust it yet")
@@ -320,7 +321,7 @@ class Host:
                                 "alive": spec.callbacks.on_alive}
         return session
 
-    def resume(self, spec: acp.AgentSpec, session: str, text: str = "") -> tuple[str, str] | acp.Refusal:
+    def resume(self, spec: client.AgentSpec, session: str, text: str = "") -> tuple[str, str] | acp.Refusal:
         bead, harness, worktree = spec.bead, spec.harness, spec.worktree
         if not self.resumable:
             return acp.Refusal(f"{harness} cannot continue a conversation: Resume starts a fresh agent", gone=True)
@@ -457,6 +458,9 @@ def owners_passkey(head: str = HEAD, answer: object = "owner") -> str:
 
 # Allow and Deny: acp itself runs each task's agent, a fake one per bead (fake_acp.py), over Host's runs and gh.
 _ACP = {name: getattr(acp, name) for name in ("start", "stop", "resume", "send", "holds", "statuses", "release")}
+# The installed harness table, captured here: Host.install rebinds harnesses.HARNESSES to its fake
+# rows, so a test that seeds a fake row from the real one reads this dict, never the rebound name.
+_REAL_HARNESSES = harnesses.HARNESSES
 
 
 # How long a condition a test waits on is given. Under a parallel run the board can take seconds
@@ -471,7 +475,7 @@ class Agents:
         self.project = project
         self.fakes: dict[str, FakeAgent] = {}
 
-    def spawn(self, row: acp.Harness, cwd: Path) -> Any:
+    def spawn(self, row: harnesses.Harness, cwd: Path) -> Any:
         bead = Path(cwd).name
         if bead not in self.fakes:
             self.fakes[bead] = FakeAgent(session=f"sess-{bead}", first_request=1001 + 100 * len(self.fakes))

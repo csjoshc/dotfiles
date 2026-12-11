@@ -5,8 +5,7 @@ marks the hand-off `cut`; any other answers the plain resume command and marks `
 import shlex
 
 import pytest
-from act_support import Agents, Host, Tracker, meta
-from avlib import acp
+from act_support import _REAL_HARNESSES, Agents, Host, Tracker, meta
 from avlib import tracker as avlib_tracker
 from avlib.act.landing import step
 from fake_bd import is_record
@@ -20,7 +19,7 @@ CONTINUE = "Continue where you left off."
 def resume(host: Host) -> None:
     """The fake codex row takes the installed table's resume command, so the command a cut hand-off
     answers is the one the real row builds."""
-    host.rows["codex"].resume = acp.harnesses.HARNESSES["codex"].resume
+    host.rows["codex"].resume = _REAL_HARNESSES["codex"].resume
 
 
 def test_a_hand_off_that_cuts_a_turn_copies_a_command_that_continues_it(tracker: Tracker, resume, agents: Agents):

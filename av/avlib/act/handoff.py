@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from avlib import acp, procs, runs
+from avlib.acp import harnesses
 from avlib.act.press import Answer, Press, Refused, bring_back, run_of
 from avlib.board import state
 
@@ -48,7 +49,7 @@ def pasted(project: Path, bead: str, users: list[tuple[str, int]]) -> bool:
     return any(not isinstance(user, procs.Process) or (user.leaders is not None and agent not in user.leaders) for user in users)
 
 
-def _attach(run: runs.Run, row: acp.Harness, prompt: str = "") -> str:
+def _attach(run: runs.Run, row: harnesses.Harness, prompt: str = "") -> str:
     """The command that takes the task's session up in a terminal: into the worktree, quoted for a POSIX shell,
     then the row's resume command, in a subshell. "" when the session id is not one a shell would read as one word.
     A row's `{prompt}` word takes `prompt`, quoted as one shell word, and is left out when there is none.
@@ -162,7 +163,7 @@ def hand_off(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     else:
         # Read before release: after it the agent is gone from the table.
         cut = (acp.status(run.session) or {}).get("status") in _TURN
-    command = _attach(run, acp.HARNESSES[run.harness or state.harness(issue)], CONTINUE_TEXT if cut else "")
+    command = _attach(run, harnesses.HARNESSES[run.harness or state.harness(issue)], CONTINUE_TEXT if cut else "")
     if not command:
         return Answer(False, f"Nothing to copy: the session id of {bead} is not one a shell can be given.")
     restored = bring_back(project, run)

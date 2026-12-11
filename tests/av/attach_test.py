@@ -25,7 +25,8 @@ from attach_support import (
     changed,
     session_link,
 )
-from avlib import acp, attach
+from avlib import attach
+from avlib.acp import harnesses
 
 # What SESSION_LINK stands for, as one line of sh.
 LINE = "cd '/tmp/wt it' && codex resume 0199aaaa-bbbb-cccc-dddd-eeeeffff0000"
@@ -182,8 +183,8 @@ def test_no_tailscale_name_refuses_a_remote_attach(home):
 def test_the_continue_prompt_is_a_fixed_word(home, monkeypatch):
     # Two rows of the test's own, so the table's rows can change: one that says {prompt}, one that does not.
     resume = ("codex", "resume", "{session}")
-    monkeypatch.setitem(acp.HARNESSES, "prompted", acp.Harness("prompted", "codex", resume=(*resume, "{prompt}")))
-    monkeypatch.setitem(acp.HARNESSES, "plain", acp.Harness("plain", "codex", resume=resume))
+    monkeypatch.setitem(harnesses.HARNESSES, "prompted", harnesses.Harness("prompted", "codex", resume=(*resume, "{prompt}")))
+    monkeypatch.setitem(harnesses.HARNESSES, "plain", harnesses.Harness("plain", "codex", resume=resume))
     cut = session_link(IDENTITY, WORKTREE, "prompted", SESSION, prompt="continue")
     assert cut == changed(SESSION_LINK, "harness", "prompted") + "&prompt=continue"
     folder = home / "wt it"

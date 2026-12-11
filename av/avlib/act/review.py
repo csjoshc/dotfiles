@@ -19,6 +19,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from avlib import acp, pulls, runs, sweep
+from avlib.acp import client
 from avlib.act import hooks, lifecycle, messages, press, teardown
 from avlib.act.press import ANSWER_WAIT, FETCH_TIMEOUT, Answer, Press, ask
 from avlib.board import state as board_state
@@ -56,7 +57,7 @@ def request_review(project: Path, issue: dict, data: dict, press: Press) -> Answ
               "session": None, "started": threading.Event()}
     _REVIEWS[record["key"]] = record
     got = lifecycle.background(
-        lambda: acp.start(acp.AgentSpec(project, key, made, name, _callbacks(project, press.changed)),
+        lambda: acp.start(client.AgentSpec(project, key, made, name, _callbacks(project, press.changed)),
                           _brief(made, pull), trusted),
         lambda session: _holding(record, session),
         wait=ANSWER_WAIT,
@@ -118,7 +119,7 @@ def _clear(project: Path, worktree: Path) -> str:
     return "" if status == 0 else f"git would not remove it: {said}"
 
 
-def _callbacks(project: Path, changed: Callable[[Path], None]) -> acp.Callbacks:
+def _callbacks(project: Path, changed: Callable[[Path], None]) -> client.Callbacks:
     """What the reviewer tells the server: its status changed, as a task agent's does; and it is alive —
     a heartbeat on the task's bead, the part of its key before the colon, which is all `runs.touch`
     takes."""
@@ -127,7 +128,7 @@ def _callbacks(project: Path, changed: Callable[[Path], None]) -> acp.Callbacks:
         changed(project)
         hooks.status_changed(project, key, acp.statuses(project).get(key))
 
-    return acp.Callbacks(on_change, lambda key: lifecycle.alive(project, key.partition(":")[0]))
+    return client.Callbacks(on_change, lambda key: lifecycle.alive(project, key.partition(":")[0]))
 
 
 def _holding(record: dict, session: str | None) -> acp.Refusal | None:
@@ -218,7 +219,7 @@ def ended(project: Path, issue: dict, how: str, kept: str) -> list[str]:
         session = record["session"]
     held = None
     if session is None:
-        held = next((a for a in acp.live() if a["bead"] == key and a["project"] == acp.project_key(project)), None)
+        held = next((a for a in acp.live() if a["bead"] == key and a["project"] == client.project_key(project)), None)
         session = held["session"] if held else None
     if record is not None:
         worktree = Path(record["worktree"])

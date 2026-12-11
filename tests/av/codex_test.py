@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from avlib import acp, codex, deliver, pulls, registry, threads
+from avlib.acp import client
 from avlib.act import messages
 from avlib.board import inputs, paths
 from fake_acp import FakeAgent
@@ -81,7 +82,7 @@ def test_a_session_held_over_acp_takes_a_post_through_the_client(cli, tmp_path, 
     monkeypatch.setattr(acp, "_HOST", True)
     (tmp_path / "wt").mkdir()
     try:
-        assert acp.start(acp.AgentSpec(tmp_path, "p-1", tmp_path / "wt", "codex"), "the brief", trust=True) == "thread-1"
+        assert acp.start(client.AgentSpec(tmp_path, "p-1", tmp_path / "wt", "codex"), "the brief", trust=True) == "thread-1"
 
         assert file_request(tmp_path / "doc.md", "shorten this") == (True, "waiting")
         end = time.monotonic() + 5

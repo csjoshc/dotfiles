@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from avlib import pulls
+from avlib.acp import client
 from avlib.board import live, paths
 from avlib.board import state as board_state
 from board_support import _answers, _issue, _started
@@ -172,7 +173,7 @@ def test_the_watcher_reads_agent_status_from_the_server(tmp_path: Path, monkeypa
         return board_state.task_state(seen[0]["issues"][0], seen[0])
 
     try:
-        acp.start(acp.AgentSpec(tmp_path, "p-1", tmp_path, "opencode"), "WAIT on the tests")
+        acp.start(client.AgentSpec(tmp_path, "p-1", tmp_path, "opencode"), "WAIT on the tests")
         end = time.monotonic() + 5
         while acp.held(tmp_path).get("p-1", {}).get("status") != "working" and time.monotonic() < end:
             time.sleep(0.005)

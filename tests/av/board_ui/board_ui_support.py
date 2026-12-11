@@ -15,6 +15,7 @@ from typing import Any
 
 import board_seed
 from avlib import acp, core, passkey, views
+from avlib.acp import client
 from avlib.act.landing import step
 from avlib.board import joined, live
 from avlib.routes import board_stream
@@ -538,7 +539,7 @@ def second_request(seed: Any, bead: str) -> int:
     fake.tool = SECOND_TOOL
     second = fake._request(fake.process)
     seed.until(
-        "the second request is open", lambda: second in acp._TASKS[(acp.project_key(repo.project), bead)].requests
+        "the second request is open", lambda: second in client._TASKS[(client.project_key(repo.project), bead)].requests
     )
     return second
 

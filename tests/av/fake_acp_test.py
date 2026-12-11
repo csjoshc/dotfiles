@@ -6,6 +6,7 @@ import time
 
 import pytest
 from avlib import acp
+from avlib.acp import client, harnesses
 from fake_acp import FakeAgent
 
 pytestmark = pytest.mark.pure
@@ -37,19 +38,19 @@ def task(tmp_path, monkeypatch):
     """A task with a worktree, in a process that is the av server: statuses are this process's own."""
     monkeypatch.setattr(acp, "_HOST", True)
     # A row with no mode, model or trust: the fake agent speaks the protocol.
-    monkeypatch.setitem(acp.HARNESSES, "plain", acp.Harness("plain", "plain"))
+    monkeypatch.setitem(harnesses.HARNESSES, "plain", harnesses.Harness("plain", "plain"))
     worktree = tmp_path / "repo" / ".worktrees" / "p-1"
     worktree.mkdir(parents=True)
     return {"project": tmp_path / "repo", "bead": "p-1", "worktree": worktree}
 
 
 def start(task, brief, trust=False, on_change=None, on_alive=None):
-    spec = acp.AgentSpec(task["project"], task["bead"], task["worktree"], "plain", acp.Callbacks(on_change, on_alive))
+    spec = client.AgentSpec(task["project"], task["bead"], task["worktree"], "plain", client.Callbacks(on_change, on_alive))
     return acp.start(spec, brief, trust)
 
 
 def resume(task):
-    return acp.resume(acp.AgentSpec(task["project"], task["bead"], task["worktree"], "plain"), "sess-1")
+    return acp.resume(client.AgentSpec(task["project"], task["bead"], task["worktree"], "plain"), "sess-1")
 
 
 def status(task):

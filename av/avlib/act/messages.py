@@ -7,7 +7,7 @@ on the task's subject (deliver), the path a comment takes; a New task's title, d
 `bd create` as the values of its options, each one element of one argv and never read by a shell.
 
 - Allow and Deny answer the permission request the task's agent waits on, the one the card showed and
-  no newer one, with its once-only options (acp.card); a request no longer open answers nothing.
+  no newer one, with its once-only options (permissions.card); a request no longer open answers nothing.
 - Reply files its text on the task's subject, bound to the task's session, so it reaches the agent as a
   prompt (next, during a turn); a task with a run and no agent has its session resumed for it first, so the
   reply is the agent's next message. View changes writes the task's diff, uncommitted changes included, as

@@ -20,7 +20,8 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, core, runs, tracker
+from avlib import core, runs, tracker
+from avlib.acp import harnesses
 
 TITLE_CAP = 200  # characters of a task's title
 # Characters of a task's details: as many as any text a page files, which is kinds.TEXT_CAP's. Read here
@@ -48,7 +49,7 @@ def create(project: Path, title: Any, details: Any = "", harness: Any = None, pa
     harness = _harness(harness)
     argv = ["bd", "create", "--title", _title(title, "a new task needs a title"), "--description", _details(details), "--silent"]
     argv += _under(parent)
-    if harness != acp.DEFAULT_HARNESS:
+    if harness != harnesses.DEFAULT_HARNESS:
         # A new bead holds no metadata yet, so --metadata, which replaces all of it, loses nothing.
         argv += ["--metadata", json.dumps({runs.HARNESS: harness})]
     status, said = _ask(project, argv)
@@ -57,7 +58,7 @@ def create(project: Path, title: Any, details: Any = "", harness: Any = None, pa
     bead = said.strip()
     if not runs.is_bead(bead):
         return _answer("create", "", 1, f"bd printed no bead id ({bead[:80]!r}): look at the board before you create it again.")
-    chosen = f" Start runs {harness} on it." if harness != acp.DEFAULT_HARNESS else ""
+    chosen = f" Start runs {harness} on it." if harness != harnesses.DEFAULT_HARNESS else ""
     return _answer("create", bead, 0, f"Created {bead}: it shows Ready on the board.{chosen}")
 
 
@@ -218,7 +219,7 @@ def _changes(fields: dict[str, Any]) -> list[str]:
         argv += ["--external-ref", _line(fields["external_ref"], "a task's pull request is text, such as gh-9", empty="")]
     if "harness" in fields:
         harness = _harness(fields["harness"])
-        argv += ["--unset-metadata", runs.HARNESS] if harness == acp.DEFAULT_HARNESS else ["--set-metadata", f"{runs.HARNESS}={harness}"]
+        argv += ["--unset-metadata", runs.HARNESS] if harness == harnesses.DEFAULT_HARNESS else ["--set-metadata", f"{runs.HARNESS}={harness}"]
     if not argv:
         raise Refused(f"an edit names a field to change: {', '.join(FIELDS)}")
     return argv
@@ -297,9 +298,9 @@ def _harness(value: Any) -> str:
     """A task's harness, `""` for the default: a row of acp's table, so a bead still naming a harness av no
     longer starts moves to a live one. Raises Refused for any other."""
     if value in (None, ""):
-        return acp.DEFAULT_HARNESS
-    if not isinstance(value, str) or value not in acp.HARNESSES:
-        raise Refused(f"{value!r} is no harness av starts; one of {', '.join(acp.HARNESSES)}")
+        return harnesses.DEFAULT_HARNESS
+    if not isinstance(value, str) or value not in harnesses.HARNESSES:
+        raise Refused(f"{value!r} is no harness av starts; one of {', '.join(harnesses.HARNESSES)}")
     return value
 
 

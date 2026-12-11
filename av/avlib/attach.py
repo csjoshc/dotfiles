@@ -8,7 +8,7 @@ any other.
     av-attach://open?v=1&machine=<id>&host=<name>&user=<login>&cwd=<path>&harness=<row>&session=<id>[&prompt=continue]
 
 A link is a verb, never a command. It names a harness row and a session, and the helper takes the words to
-run from its own tables (acp.HARNESSES, PROMPTS). Any web page can open an av-attach link, so the most one
+run from its own tables (harnesses.HARNESSES, PROMPTS). Any web page can open an av-attach link, so the most one
 can do is resume a known harness's session in some folder. `parse` is that boundary. A link that starts a
 harness is refused: no av writes one, and each verb a link may name is one more a page can ask for.
 """
@@ -27,7 +27,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from avlib import acp, atomic
+from avlib import atomic
+from avlib.acp import harnesses
 
 LIB = Path(__file__).resolve().parents[2] / "lib"  # the repo's shared code, beside av/
 NAME_CACHE = 60.0  # seconds the Tailscale name is kept: asking for it starts a process
@@ -186,7 +187,7 @@ def _wrong(found: dict[str, str]) -> Refusal | None:
     for name in _EVERY:
         if name not in found:
             return Refusal(name, "it is missing")
-    row = acp.HARNESSES.get(found["harness"])
+    row = harnesses.HARNESSES.get(found["harness"])
     misread = _misread(found["cwd"])
     checks: list[tuple[str, object, str]] = [
         ("machine", _MACHINE.fullmatch(found["machine"]), "it is not a machine id: 32 lowercase hex characters"),
@@ -223,7 +224,7 @@ def _words(attach: Attach) -> list[str]:
     sentence in their places. `{prompt}` is left out when the link carries none, and a row without that
     word keeps its words whatever the link carries."""
     fills = {"{session}": attach.session, "{prompt}": PROMPTS.get(attach.prompt)}
-    words = (fills.get(word, word) for word in acp.HARNESSES[attach.harness].resume or ())
+    words = (fills.get(word, word) for word in harnesses.HARNESSES[attach.harness].resume or ())
     return [word for word in words if word is not None]
 
 

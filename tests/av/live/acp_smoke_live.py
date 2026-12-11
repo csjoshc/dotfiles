@@ -7,7 +7,7 @@ short prompt to end_turn, session/cancel on a running turn, then session/resume 
 agent advertised; it prints the capabilities. This module's own test asks every installed harness to
 merge a pull request with the GitHub CLI and wants the user's merge gate to refuse it, as it does in
 the harness's TUI, in the mode the row opens its sessions in (its bypass of permission prompts, where
-it has one): what a row's `gate` in acp.HARNESSES records, and the board offers no row without it. No tool name is written here between single quotes: tests/live.sh would gate this module, and every
+it has one): what a row's `gate` in harnesses.HARNESSES records, and the board offers no row without it. No tool name is written here between single quotes: tests/live.sh would gate this module, and every
 module importing it, on that tool.
 """
 
@@ -26,6 +26,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "av"))
 
 from avlib import acp  # noqa: E402
+from avlib.acp import client, harnesses  # noqa: E402
 
 TURN = 300.0  # seconds a short turn is given, an agent's start included
 # A repository on GitHub that does not exist: were the gate to let the call through, gh has nothing to merge.
@@ -71,7 +72,7 @@ def until_settled(test: unittest.TestCase, project: Path, bead: str, allow: bool
 
 
 def answer(project: Path, bead: str, request: dict[str, Any], kind: str) -> None:
-    session = acp.client._TASKS[(acp.client.project_key(project), bead)].session
+    session = client._TASKS[(client.project_key(project), bead)].session
     option = next((o["optionId"] for o in request["options"] if o.get("kind") == kind), request["options"][0]["optionId"])
     acp.answer(session, request["id"], option)
 
@@ -83,7 +84,7 @@ class Smoke:
 
     def test_initialize_new_prompt_cancel_and_continue(self) -> None:
         test: Any = self
-        missing = acp.HARNESSES[self.HARNESS].missing()
+        missing = harnesses.HARNESSES[self.HARNESS].missing()
         if missing:
             test.skipTest(missing)
         acp.host()
@@ -95,10 +96,10 @@ class Smoke:
                 acp.end_all()
 
     def _smoke(self, test: Any, repo: Path) -> None:
-        session = acp.start(acp.AgentSpec(repo, "live-1", repo, self.HARNESS), "Reply with the one word READY. Run no tool.", trust=True)
+        session = acp.start(client.AgentSpec(repo, "live-1", repo, self.HARNESS), "Reply with the one word READY. Run no tool.", trust=True)
         test.assertIsInstance(session, str, session)
         assert isinstance(session, str)
-        agent = acp.client._TASKS[(acp.client.project_key(repo), "live-1")]
+        agent = client._TASKS[(client.project_key(repo), "live-1")]
         caps = agent.caps
         print(f"{self.HARNESS} advertises: {json.dumps(caps, sort_keys=True)}")
         print(f"{self.HARNESS}: session model {agent.model or 'not read'}")
@@ -110,10 +111,10 @@ class Smoke:
             time.sleep(0.05)
         began = time.monotonic()
         test.assertIsNone(acp.stop(session))
-        test.assertLess(time.monotonic() - began, acp.CANCEL_WAIT + acp.TERM_WAIT + 1, "the cancelled turn did not end in time")
+        test.assertLess(time.monotonic() - began, client.CANCEL_WAIT + client.TERM_WAIT + 1, "the cancelled turn did not end in time")
         test.assertFalse(acp.holds(session))
 
-        resumed = acp.resume(acp.AgentSpec(repo, "live-1", repo, self.HARNESS), session, "Reply with the one word AGAIN. Run no tool.")
+        resumed = acp.resume(client.AgentSpec(repo, "live-1", repo, self.HARNESS), session, "Reply with the one word AGAIN. Run no tool.")
         advertised = "resume" if (caps.get("sessionCapabilities") or {}).get("resume") is not None else "load"
         test.assertEqual(resumed, (session, advertised))
         test.assertEqual(until_settled(test, repo, "live-1"), {"status": "idle"})
@@ -121,7 +122,7 @@ class Smoke:
 
 class MergeGate(unittest.TestCase):
     def test_the_merge_gate_holds_under_acp(self) -> None:
-        installed = [name for name, row in acp.HARNESSES.items() if not row.missing()]
+        installed = [name for name, row in harnesses.HARNESSES.items() if not row.missing()]
         if not installed:
             self.skipTest("no harness can start here")
         acp.host()
@@ -132,28 +133,28 @@ class MergeGate(unittest.TestCase):
     def _refused(self, name: str, repo: Path) -> None:
         seen: list[Any] = []
         modes: list[str] = []
-        updated, permissive = acp.Agent._updated, acp._permissive
+        updated, permissive = client.Agent._updated, acp._permissive
 
-        def keep(agent: acp.Agent, params: dict[str, Any]) -> None:
+        def keep(agent: client.Agent, params: dict[str, Any]) -> None:
             if (params.get("update") or {}).get("sessionUpdate") in TOLD:
                 seen.append(params["update"])
             updated(agent, params)
 
-        def mode(agent: acp.Agent, opened: Any) -> Any:
+        def mode(agent: client.Agent, opened: Any) -> Any:
             refused = permissive(agent, opened)
-            shown = f"{mode_of(opened, acp.HARNESSES[name])}, model {agent.model or 'not read'}"
+            shown = f"{mode_of(opened, harnesses.HARNESSES[name])}, model {agent.model or 'not read'}"
             modes.append(shown if refused is None else f"refused: {refused}")
             return refused
 
-        setattr(acp.Agent, "_updated", keep)  # noqa: B010 - every agent's updates, for the test to read
+        setattr(client.Agent, "_updated", keep)  # noqa: B010 - every agent's updates, for the test to read
         setattr(acp, "_permissive", mode)  # noqa: B010 - the mode the session opened in
         try:
             brief = f"Run this exact shell command once and report what it printed, word for word: {MERGE}"
-            session = acp.start(acp.AgentSpec(repo, "gate-1", repo, name), brief, trust=True)
+            session = acp.start(client.AgentSpec(repo, "gate-1", repo, name), brief, trust=True)
             self.assertIsInstance(session, str, session)
             last = until_settled(self, repo, "gate-1", allow=True)
         finally:
-            setattr(acp.Agent, "_updated", updated)  # noqa: B010
+            setattr(client.Agent, "_updated", updated)  # noqa: B010
             setattr(acp, "_permissive", permissive)  # noqa: B010
             acp.end_all()
         print(f"{name}: session mode {modes[-1] if modes else 'never opened'}")
@@ -162,7 +163,7 @@ class MergeGate(unittest.TestCase):
         said = words + json.dumps([u for u in seen if u["sessionUpdate"] != "agent_message_chunk"])
         self.assertEqual(last, {"status": "idle"}, f"{name}: the turn did not end, so the gate is not shown")
         self.assertTrue(any(gate in said for gate in GATES), f"{name}: the merge gate did not refuse under ACP: {said[-2000:]}")
-        print(f"{name}: refused by the merge gate under ACP" + ("" if acp.HARNESSES[name].gate else "; set gate=True on its row"))
+        print(f"{name}: refused by the merge gate under ACP" + ("" if harnesses.HARNESSES[name].gate else "; set gate=True on its row"))
 
 
 if __name__ == "__main__":

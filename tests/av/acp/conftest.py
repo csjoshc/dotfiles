@@ -2,6 +2,7 @@
 
 import pytest
 from avlib import acp
+from avlib.acp import harnesses
 from fake_acp import FakeAgent
 
 
@@ -22,7 +23,7 @@ def fake(monkeypatch):
 
 @pytest.fixture()
 def task(tmp_path, monkeypatch):
-    monkeypatch.setitem(acp.HARNESSES, "plain", acp.Harness("plain", "plain"))
+    monkeypatch.setitem(harnesses.HARNESSES, "plain", harnesses.Harness("plain", "plain"))
     worktree = tmp_path / "repo" / ".worktrees" / "p-1"
     worktree.mkdir(parents=True)
     return {"project": tmp_path / "repo", "bead": "p-1", "worktree": worktree}

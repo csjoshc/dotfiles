@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 from avlib import acp, claude, core, deliver, passkey, registry, restart, threads
+from avlib.acp import client
 from avlib.routes import common
 from fake_acp import FakeAgent
 from opened import open_page
@@ -50,7 +51,7 @@ def test_task_statuses_need_the_api_token(servers, tmp_path, monkeypatch):
         return r.status, r.read().decode()
 
     try:
-        acp.start(acp.AgentSpec(tmp_path, "p-1", tmp_path, "opencode"), "WAIT here")
+        acp.start(client.AgentSpec(tmp_path, "p-1", tmp_path, "opencode"), "WAIT here")
         for token in (None, "wrong"):
             status, body = get(token)
             assert status == 401 and "sess-secret" not in body and "p-1" not in body

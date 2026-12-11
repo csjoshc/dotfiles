@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from avlib import acp, claude, codex, deliver, harness, opencode, registry, threads
+from avlib.acp import harnesses
 
 pytestmark = pytest.mark.pure
 
@@ -121,7 +122,7 @@ def test_a_harness_with_no_resume_command_offers_no_attach(monkeypatch):
 
     issue = {"id": "wb-1", "metadata": {"av_harness": "opencode"}}
     assert state.no_terminal(issue, {"runs": {}}) == ""
-    monkeypatch.setitem(acp.HARNESSES, "opencode", acp.Harness("opencode", "opencode", ("acp",)))
+    monkeypatch.setitem(harnesses.HARNESSES, "opencode", harnesses.Harness("opencode", "opencode", ("acp",)))
     assert state.no_terminal(issue, {"runs": {}}) == (
         "opencode has no command that continues this conversation in a terminal")
 
@@ -154,7 +155,7 @@ def test_removed_rows_take_no_new_starts():
         assert name not in harness.NAMES
         with pytest.raises(ValueError):
             harness.check(name)
-        assert name not in acp.HARNESSES
+        assert name not in harnesses.HARNESSES
         row, why = lifecycle.harness_row(name)
         assert row is None and name in why and "one of" in why
         # The refusal lists only the rows that are left.

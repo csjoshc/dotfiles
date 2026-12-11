@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from act_support import URL, Host, Tracker, meta, opened, owners_passkey, shown, shown_view
 from avlib import acp, procs, runs
+from avlib.acp import client
 from avlib.act import cancelling, landing, lifecycle, messages, press
 from avlib.act.landing import step
 from avlib.act.press import Answer
@@ -418,7 +419,7 @@ def test_a_reattached_agent_keeps_its_heartbeat(tracker: Tracker, host: Host, mo
     host.end_all()  # the server hands over: every agent it held ends
     changed: list[Path] = []
 
-    got = lifecycle.reattach(acp.AgentSpec(tracker.project, bead, Path(held["worktree"]), held["harness"]),
+    got = lifecycle.reattach(client.AgentSpec(tracker.project, bead, Path(held["worktree"]), held["harness"]),
                        held["session"], changed.append)
 
     assert got == "load"

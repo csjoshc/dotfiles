@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 from avlib import core, restart
+from avlib.acp import client
 
 # Every test but the first three starts servers and waits on them.
 pytestmark = pytest.mark.slow
@@ -159,7 +160,7 @@ def test_a_running_turn_holds_a_restart_back(tmp_path, monkeypatch):
 
     monkeypatch.setattr(server.restart, "start", start)
     try:
-        acp.start(acp.AgentSpec(tmp_path, "p-1", tmp_path, "opencode"), "WAIT on the tests")
+        acp.start(client.AgentSpec(tmp_path, "p-1", tmp_path, "opencode"), "WAIT on the tests")
         until("the turn runs", lambda: acp.in_flight() == 1)
         server.restart_when_idle(0.1)
         assert started == []
@@ -186,7 +187,7 @@ def test_restart_pending_notice_during_turn(tmp_path, monkeypatch):
     monkeypatch.setattr(server.restart, "start", lambda listening: started.append(1))
     restart.settled()
     try:
-        acp.start(acp.AgentSpec(tmp_path, "p-1", tmp_path, "opencode"), "WAIT on the tests")
+        acp.start(client.AgentSpec(tmp_path, "p-1", tmp_path, "opencode"), "WAIT on the tests")
         until("the turn runs", lambda: acp.in_flight() == 1)
         server.restart_when_idle(0.1)
         assert started == []
@@ -316,7 +317,6 @@ def test_a_restart_does_not_need_the_default_port(copy):
         until("the new version answers", lambda: copy.version() == changed)
         assert copy.restarted(changed) != old
         assert copy.failures() == []
-
 
 
 def get(port: int, path: str, host: str, token: str = "") -> int:
@@ -513,7 +513,7 @@ class Tasks:
         worktree = self.project / ".worktrees" / bead
         worktree.mkdir(parents=True)
         self.fakes[bead], self.worktrees[bead], self._by_cwd[str(worktree)] = fake, worktree, fake
-        acp.start(acp.AgentSpec(self.project, bead, worktree, "opencode"), f"brief {bead}")
+        acp.start(client.AgentSpec(self.project, bead, worktree, "opencode"), f"brief {bead}")
         until(f"{bead} is idle", lambda: self.statuses().get(bead) == IDLE)
 
     def statuses(self) -> dict:
@@ -600,7 +600,7 @@ def test_starting_timeout_force_kill(tasks, monkeypatch):
     worktree = tasks.project / ".worktrees" / "p-1"
     worktree.mkdir(parents=True)
     tasks._by_cwd[str(worktree)] = fake
-    started = threading.Thread(target=acp.start, args=(acp.AgentSpec(tasks.project, "p-1", worktree, "opencode"), "brief p-1"))
+    started = threading.Thread(target=acp.start, args=(client.AgentSpec(tasks.project, "p-1", worktree, "opencode"), "brief p-1"))
     started.start()
     try:
         until("the agent is spawned", lambda: fake.spawned)

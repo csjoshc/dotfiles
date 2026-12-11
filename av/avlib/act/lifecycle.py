@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from avlib import acp, procs, pulls, registry, runs
+from avlib.acp import client, harnesses
 from avlib.act import hooks, plans, press, sent, teardown
 from avlib.act.press import (
     MISMATCH,
@@ -44,9 +45,9 @@ RESUME_TEXT = "You were stopped. Continue the task where you left off."
 
 def harness_row(name: str | None) -> tuple[Any, str]:
     """(the harness row named, "") or (None, why it cannot start here)."""
-    row = acp.HARNESSES.get(name) if isinstance(name, str) else None
+    row = harnesses.HARNESSES.get(name) if isinstance(name, str) else None
     if row is None:
-        return None, f"{name!r} is no harness av starts; one of {', '.join(acp.HARNESSES)}"
+        return None, f"{name!r} is no harness av starts; one of {', '.join(harnesses.HARNESSES)}"
     why = row.available()
     return (None, f"{name} cannot start here: {why}") if why else (row, "")
 
@@ -201,7 +202,7 @@ def alive(project: Path, bead: str) -> None:
     runs.touch(project, bead, now.isoformat())
 
 
-def _callbacks(project: Path, changed: Callable[[Path], None]) -> acp.Callbacks:
+def _callbacks(project: Path, changed: Callable[[Path], None]) -> client.Callbacks:
     """What a task's agent tells the server: its status changed, and it is alive (`alive`). A change asks for
     the board's refresh, then has the status listeners told (hooks.STATUS) the status acp holds for the agent
     now, None when the task has none: acp names the agent and does not pass its status. A status that is
@@ -220,10 +221,10 @@ def _callbacks(project: Path, changed: Callable[[Path], None]) -> acp.Callbacks:
             runs.clear_ops(project, key, [runs.RETRY])
         hooks.status_changed(project, key, status)
 
-    return acp.Callbacks(on_change, lambda bead: alive(project, bead))
+    return client.Callbacks(on_change, lambda bead: alive(project, bead))
 
 
-def reattach(spec: acp.AgentSpec, session: str, changed: Callable[[Path], None]) -> str | acp.Refusal:
+def reattach(spec: client.AgentSpec, session: str, changed: Callable[[Path], None]) -> str | acp.Refusal:
     """Continue a task's agent that a server handing over held, with no prompt and the callbacks a board start
     gives: "resume" or "load", or why not. A worktree that is gone is not brought back here: the task shows
     Stopped, and Resume brings it back as it continues the task. A turn that failed stays failed over the
@@ -272,7 +273,7 @@ def _bound(project: Path, run: runs.Run, bead: str, session: str | None) -> acp.
         acp.stop(session)
         print(f"av: {bead}: its agent was stopped, since its session {session} could not be recorded: {refused.said}", flush=True)
         return _Unrecorded(refused.said)
-    registry.note_session(registry.SessionIdentity(session, acp.HARNESSES[run.harness].binary, cwd=run.worktree))
+    registry.note_session(registry.SessionIdentity(session, harnesses.HARNESSES[run.harness].binary, cwd=run.worktree))
     registry.bind(paths.task_subject(project, bead), session)
     return None
 
@@ -325,7 +326,7 @@ def _launch(launch: _Launch) -> Answer:
         return refused
 
     got = background(
-        lambda: acp.start(acp.AgentSpec(launch.project, bead, Path(run.worktree), run.harness, calls), launch.brief, launch.trust),
+        lambda: acp.start(client.AgentSpec(launch.project, bead, Path(run.worktree), run.harness, calls), launch.brief, launch.trust),
         bound,
         wait=press.ANSWER_WAIT,
     )
@@ -404,7 +405,7 @@ def continue_session(project: Path, issue: dict, run: runs.Run, text: str, chang
         sent.keep(project, bead, text)
         calls = _callbacks(project, changed)
         got = background(
-            lambda: acp.resume(acp.AgentSpec(project, bead, Path(run.worktree), run.harness, calls), run.session, text),
+            lambda: acp.resume(client.AgentSpec(project, bead, Path(run.worktree), run.harness, calls), run.session, text),
             lambda session: _continued(project, issue, run, update, session),
             wait=press.ANSWER_WAIT,
         )
@@ -519,8 +520,8 @@ def start_plan(project: Path, bead: Any) -> dict:
     `passkey` whether one is registered. Reads, and runs nothing. Raises Refused as a press would be."""
     bead = named(bead)
     issue, _ = offered(project, bead, "start")
-    rows = {name: row.available() for name, row in acp.HARNESSES.items()}
-    trust = {name: offer["folder"] for name, row in acp.HARNESSES.items() if not rows[name] and (offer := row.trust_offer(project))}
+    rows = {name: row.available() for name, row in harnesses.HARNESSES.items()}
+    trust = {name: offer["folder"] for name, row in harnesses.HARNESSES.items() if not rows[name] and (offer := row.trust_offer(project))}
     verbs = {verb: {"label": label, "tip": tip} for verb, (label, tip) in state.ACTIONS.items() if verb in ("start", "trust_start")}
     return {"harnesses": [{"name": name, "available": why} for name, why in rows.items()], "chosen": state.harness(issue), "trust": trust,
             "verbs": verbs, "passkey": {"registered": press.passkey_registered()}}

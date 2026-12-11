@@ -34,6 +34,5 @@ max_stale_units = 50
 max_smeared_units = 0
 min_covered_fraction = 0.9
 [nccd_folders]
-# av reset to today's measure after the deliver -> views cut (base 1.56 -> 1.53).
-av = 1.53
+av = 1.51
 harness = 1.62
