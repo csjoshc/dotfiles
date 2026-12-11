@@ -1,0 +1,80 @@
+---
+tags: [test-impact, retain, gates]
+---
+# Test-impact operations
+
+Operator semantics for the evidence store `lib/tools/impact.py` maintains: what `retain` drops, how the store is bounded, how catch-up capacity is kept host-wide, and how gate verdicts are pinned to one captured evidence basis.
+The rules below are the code's current behaviour, not aspirations; where a limit is proven, the proof and its boundary are stated.
+
+## Retain
+
+`test-impact retain` is a dry run by default and reports every planned drop with its reason and byte size.
+`test-impact retain --apply` archives the whole store first (through `archive`), then drops.
+A dry run changes no bytes.
+
+What a drop requires, beyond the plan:
+
+- Orphan records (no current unit addresses the path, in any scope) are dropped only when their content digest still equals the plan-time digest under the record lock.
+- A record republished to a planned orphan path after the archive copy therefore survives.
+- Orphan lock files are left behind: unlinking a held lock file would let a concurrent opener mint a second lock inode for the same record.
+- Addressed paths are recomputed from this checkout at apply time and unioned with the caller's set.
+- Units of a foreign checkout cannot be recomputed from here; their protection is the digest recheck in the previous bullet.
+- Name lists are dropped only when no record references them, rescanned under the names lock.
+- `add()` holds that same names lock across a whole publication, so a publisher cannot reference a list between the scan and its unlink.
+- Slot clones expire only when a non-blocking flock probe finds them unheld and the recorded holder pid is dead or absent.
+- Empty cohorts, `.tmp-*` litter and broken entries are deleted only under a claim on every slot lock in the cohort, held through the delete, so a worker starting mid-retain is never deleted under.
+- Records past the per-file kept count are trimmed under their lock; nothing expires by age, ever.
+
+Run the dry run first and read it; `--apply` is safe to run concurrently with other branches publishing, because every deletion revalidates under its lock, but the archive it takes is whole-store and its cost is the operator's to choose.
+
+## Store bounds
+
+`[store]` in `test-impact.toml` carries two keys; both have code defaults for repos that set neither.
+
+- `archive_generations` (default 3): archive fingerprint directories kept besides the current fingerprint's archive, which is exempt because it is the one `restore` picks.
+- Older fingerprint directories beyond the bound are planned and dropped by retain; one directory exists per fingerprint, so config changes accumulate these, never generations within one.
+- `max_bytes` (no default): a tracked-total limit for reporting.
+- Tracked bytes are records, names, logs and archives, summed exactly.
+- Slot clones are not summed: cohorts hold full clones (measured 2026-12-11 on this store: 355 cohorts, 4.5M files, ~140s to walk), so their bound is slot and cohort expiry above, reported by cohort count.
+- Over-limit is reported as an explicit excess line; addressed records are never evicted by byte pressure.
+
+Measured inventory at the bound's introduction (2026-12-11): records 0.40GB, names 0.01GB, logs 0.01GB, archives none yet, slots 281GB.
+This repo sets `archive_generations = 3` and `max_bytes = 10737418240` (10GiB tracked) in `tests/test-impact.toml`.
+
+## Capacity
+
+- Programmatic catch-up runs launch through `longrun.sh --serial impact:2`, so concurrent checkouts cannot stack unbounded worker pools on one host.
+- The push gate's printed remedy command uses the same serial class.
+- Per-host worker counts come from `jobs`/`max_processes` in config, overridable per invocation by the positive-integer environment variables `TEST_IMPACT_JOBS` and `TEST_IMPACT_MAX_PROCESSES`; unset or invalid values keep the configured defaults.
+- No scheduler service exists or is needed: the serial classes and caps above are the whole host-wide bound, demonstrated by the longrun serial-class tests.
+
+## Pinned evidence basis
+
+- A gate evaluation captures its basis once: candidate and base trees, config digest, and every addressed unit's record file (path, raw digest, status ok/missing/corrupt, parsed records) plus the name lists those records reference.
+- One record identity is captured once per evaluation and shared by every tree that addresses it, so a publication landing between the candidate and base captures cannot tear one evaluation into two vintages.
+- On the real store this halved capture memory and cut capture time roughly fivefold at the same basis digest (measured 2026-12-11).
+- Pinned judging is the default at every gate entry point (push gate, managed merge, hub budget).
+- `TEST_IMPACT_PINNED_BASIS=off` is the operator escape hatch to live reads; unknown values pin.
+- The opt-out's retirement condition is stated on `push_gate.pinned_mode` and recorded on https://github.com/csjoshc/dotfiles/issues/1177.
+- Corruption at capture refuses the hub-count leg by name for the affected tree; stale and work legs stay fail-closed as no usable record.
+
+## Branch lock limit
+
+- The push gate's per-(repository, branch) flock serializes judgment, one writer at a time, refusing a concurrent same-branch push at once naming its holder.
+- It does not extend through the mutation: a flock cannot outlive the hook process, and git performs the ref update after the hook exits, so no hook-side primitive can hold ownership through the push itself.
+- The mutation is guarded by the remote's non-fast-forward rejection, and on the merge path by the managed merge's lock, which is held through submission because that process lives to submit.
+- A second push whose judgment starts after the first's but whose transport lands first is caught by the server's ref check, not by this lock.
+
+## Staleness shape
+
+- Staleness is whole-file plus listing sensitivity: a unit reruns when a file it read changed, or a listing it read is sensitive to the change.
+- Line precision was retired 2026-12-11 (replay: 5 of 5753 selections avoided, median 0; see `tests/tools/REPLAY.md`).
+- Records written by older runs may carry executed-line maps; they are ignored, never trusted.
+- Adopters should drop `COVERAGE_FILE`, `COVERAGE_PROCESS_START` and `VITEST_COVERAGE_FILE` and any coverage wrapper from their `test-impact.toml`; keeping them is harmless but wastes the instrumentation.
+
+## Commands
+
+```sh
+test-impact retain
+test-impact retain --apply
+```
