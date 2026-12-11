@@ -25,6 +25,10 @@ from avlib import core, deliver, view_changes, views
 from avlib.board import joined, repos
 from avlib.board.reviews import REVIEW
 
+# The board page's event names are deliver's to take (publish) but views' to name: registered
+# here, the one module that reads both, so deliver reads no views.
+deliver.register_board_events(views.EVENTS)
+
 # What the board page was last told of each repo: {key: {"repo": <a snapshot repo entry>, "tasks":
 # {uid: the view published}}}. The diff of a look runs against it, and the new views take its place.
 _LAST: dict[str, dict[str, Any]] = {}

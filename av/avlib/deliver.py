@@ -12,11 +12,11 @@ import queue
 import secrets
 import threading
 import urllib.parse
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, content, core, harness, kinds, proxy, registry, render, subjects, threads, views
+from avlib import acp, content, core, harness, kinds, proxy, registry, render, subjects, threads
 from avlib.board import paths, repos
 
 SUBSCRIBERS: dict[str, list[queue.Queue]] = {}
@@ -32,12 +32,24 @@ BACKLOG = 64
 
 # The events a page is sent. Its client (client/shell.js) listens for each by name, and
 # tests/av/contract_test.py holds the two lists equal. The board page's client listens for
-# views.EVENTS instead: publish takes them too, and no other name.
+# views.EVENTS instead: routes/board_stream registers those names here at its import
+# (register_board_events), and publish takes them too, and no other name.
 EVENTS = ("thread", "doc", "reload", "thoughts", "theme")
+
+# The board page's event names, registered by routes/board_stream when it is imported: empty
+# until then, so a deliver with no board loaded takes the shell's names only.
+_BOARD_EVENTS: tuple[str, ...] = ()
+
+
+def register_board_events(events: Iterable[str]) -> None:
+    """routes/board_stream registers views.EVENTS here at its import, so publish takes the board
+    page's names without deliver reading views."""
+    global _BOARD_EVENTS
+    _BOARD_EVENTS = tuple(events)
 
 
 def publish(signed: str, event: str, data: dict[str, Any]) -> None:
-    if event not in EVENTS and event not in views.EVENTS:
+    if event not in EVENTS and event not in _BOARD_EVENTS:
         raise ValueError(f"no page listens for {event}")
     with LOCK:
         subs = list(SUBSCRIBERS.get(signed, []))
