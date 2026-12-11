@@ -1365,18 +1365,40 @@ def match(path: str, glob: str) -> bool:
     return take(tuple(path.split("/")), tuple(glob.split("/")))
 
 
+def _file_members(entries: list[dict], files: list[str]) -> list[tuple[dict, list[str]]]:
+    """Expand file units once; an opted-in fallback yields only files no other unit selects."""
+    fallbacks = [entry for entry in entries if entry.get("exclude_units")]
+    if len(fallbacks) > 1:
+        raise ValueError("only one exclude_units fallback is allowed in a unit scope")
+    memberships: dict[str, list[dict]] = {}
+    for entry in entries:
+        if "files" not in entry:
+            continue
+        for name in files:
+            if (any(match(name, glob) for glob in entry["files"])
+                    and not any(match(name, glob) for glob in entry.get("exclude", ()))):
+                memberships.setdefault(name, []).append(entry)
+    for name, owners in memberships.items():
+        specialized = [owner for owner in owners if not owner.get("exclude_units")]
+        if len(specialized) > 1:
+            raise ValueError(f"{name}: selected by overlapping file units")
+    return [(entry, [name for name, owners in memberships.items()
+                     if any(owner is entry for owner in owners) and (not entry.get("exclude_units")
+                                             or all(owner is entry for owner in owners))])
+            for entry in entries if "files" in entry]
+
+
 def units(config: dict, files: list[str], inside: str | None = None) -> dict[str, str]:
     """Each unit's name and command; a `files` entry makes one unit per matching file, named after it.
     Only the units that run inside the unit named `inside`, or with none, only the ones that run here."""
     found: dict[str, str] = {}
-    for entry in config.get("unit", []):
-        if entry.get("inside") != inside:
-            continue
+    entries = [entry for entry in config.get("unit", []) if entry.get("inside") == inside]
+    members = _file_members(entries, files)
+    for entry in entries:
         if "files" in entry:
-            for name in files:
-                if (any(match(name, glob) for glob in entry["files"])
-                        and not any(match(name, glob) for glob in entry.get("exclude", ()))):
-                    found[name] = entry["run"].replace("{file}", shlex.quote(name))
+            names = next(names for owner, names in members if owner is entry)
+            for name in names:
+                found[name] = entry["run"].replace("{file}", shlex.quote(name))
         else:
             found[entry["name"]] = entry["run"]
     return found
@@ -2070,16 +2092,13 @@ def batch_templates(config: dict, files: list[str], inside: str | None = None) -
     process, which is what keeps a targeted record exact. `prove` does not batch: it scrambles per unit.
     """
     found: dict[str, tuple[str, str]] = {}
-    for entry in config.get("unit", []):
-        if entry.get("inside") != inside or not entry.get("batch") or "files" not in entry:
+    entries = [entry for entry in config.get("unit", []) if entry.get("inside") == inside]
+    for entry, names in _file_members(entries, files):
+        if not entry.get("batch"):
             continue
         before, sep, after = entry["run"].partition("{file}")
-        if not sep:
-            continue
-        for name in files:
-            if (any(match(name, glob) for glob in entry["files"])
-                    and not any(match(name, glob) for glob in entry.get("exclude", ()))):
-                found[name] = (before, after)
+        if sep:
+            found.update({name: (before, after) for name in names})
     return found
 
 
@@ -2333,8 +2352,10 @@ def _check_units(entries: object, origin: str, named: dict, file_units: dict) ->
         elif "files" in entry:
             if not isinstance(entry["files"], list):
                 raise ValueError(f"{origin}: a unit's files is not a list")
+            if "exclude_units" in entry and not isinstance(entry["exclude_units"], bool):
+                raise ValueError(f"{origin}: exclude_units must be true or false")
             file_key = (entry.get("inside"), tuple(entry["files"]), entry.get("run"),
-                        tuple(entry.get("exclude", ())))
+                        tuple(entry.get("exclude", ())), entry.get("exclude_units", False))
             if file_key in file_units:
                 raise ValueError(f"duplicate unit files={entry['files']!r} run={entry.get('run')!r} "
                                  f"in {origin} (already in {file_units[file_key]})")
