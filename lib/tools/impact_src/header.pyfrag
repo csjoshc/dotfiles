@@ -44,6 +44,9 @@ every input of all of them; `prove` reaches them the same way.
 test-impact.toml at the root of the repo, or alone in a direct subdirectory (this repo):
   jobs = 4                        # clones that run units at the same time, at most half the host's CPUs
   max_processes = 4               # total-process budget: caps those workers on any host, when positive
+                                  # TEST_IMPACT_JOBS / TEST_IMPACT_MAX_PROCESSES (positive integers) replace
+                                  # jobs / max_processes for that run and drop the half-CPU ceiling: the
+                                  # operator accepts that risk knowingly. Invalid values are ignored.
   timeout = 600                   # seconds a unit may run before it is stopped and fails; a named unit may set its own
   keep = [".venv"]                # what a unit may leave in its clone for the next one; anything else it leaves is
                                   # removed, since a cache (a .pyc) answers a read without the file being read

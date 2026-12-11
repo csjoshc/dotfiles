@@ -44,6 +44,9 @@ every input of all of them; `prove` reaches them the same way.
 test-impact.toml at the root of the repo, or alone in a direct subdirectory (this repo):
   jobs = 4                        # clones that run units at the same time, at most half the host's CPUs
   max_processes = 4               # total-process budget: caps those workers on any host, when positive
+                                  # TEST_IMPACT_JOBS / TEST_IMPACT_MAX_PROCESSES (positive integers) replace
+                                  # jobs / max_processes for that run and drop the half-CPU ceiling: the
+                                  # operator accepts that risk knowingly. Invalid values are ignored.
   timeout = 600                   # seconds a unit may run before it is stopped and fails; a named unit may set its own
   keep = [".venv"]                # what a unit may leave in its clone for the next one; anything else it leaves is
                                   # removed, since a cache (a .pyc) answers a read without the file being read
@@ -2411,11 +2414,33 @@ def record(store: Store, wanted: dict[str, str], job: Job, read: Iterable[str], 
         print(f"pass {member} {seconds:.1f}s{suffix}", flush=True)
 
 
+def _env_positive_int(name: str) -> int | None:
+    """The positive integer in env `name`, or None when unset or not one: garbage is ignored, never fatal."""
+    raw = os.environ.get(name)
+    if raw is None:
+        return None
+    try:
+        value = int(raw)
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
 def worker_count(config: dict, planned: int) -> int:
-    """Workers for a run: `jobs`, the planned count and half the CPUs, capped by `max_processes` when set."""
-    cpus = max(os.cpu_count() or 1, 1)
-    workers = max(1, min(int(config.get("jobs", 4)), max(planned, 1), cpus // 2))
-    cap = config.get("max_processes")
+    """Workers for a run: `jobs` and the planned count, capped by `max_processes` when set.
+
+    On the config path half the CPUs cap workers too. TEST_IMPACT_JOBS and
+    TEST_IMPACT_MAX_PROCESSES (positive integers) replace the config values, and an explicit
+    override of either drops the half-CPU ceiling: the operator accepts that risk knowingly.
+    """
+    jobs_override = _env_positive_int("TEST_IMPACT_JOBS")
+    cap_override = _env_positive_int("TEST_IMPACT_MAX_PROCESSES")
+    jobs = jobs_override if jobs_override is not None else int(config.get("jobs", 4))
+    limits = [jobs, max(planned, 1)]
+    if jobs_override is None and cap_override is None:
+        limits.append(max(os.cpu_count() or 1, 1) // 2)
+    workers = max(1, min(limits))
+    cap = cap_override if cap_override is not None else config.get("max_processes")
     if isinstance(cap, int) and not isinstance(cap, bool) and cap > 0:
         workers = max(1, min(workers, cap))
     return workers
