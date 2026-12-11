@@ -25,7 +25,7 @@ Add a row only when no existing trigger covers the request; a skill whose only j
 | Self-check your branch | the harness's built-in code review | Cheaper than pr-review. |
 | Review someone else's PR | `pr-review` | Posts evidence-backed inline comments. |
 | Address review comments | `pr-fix` | One comment at a time. |
-| Audit a repo, package or directory | `cleanup` | For whole trees; branch diffs go to code review. |
+| Audit a repo, package or directory | `cleanup` | Use `cleanup coherence` for cognitive load and intellectual debt. Branch diffs go to code review. |
 | Explain why code or a decision is shaped a certain way | `docs` (`why`) | Reads commits, PR discussion and `docs/decisions/`; cites authors and marks inference. |
 | Strip unused template packages | `prune` | Run before `cleanup`. |
 | Document a fork | `/fork-audit` *(typed)* | |
