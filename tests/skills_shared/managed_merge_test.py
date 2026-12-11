@@ -1,6 +1,5 @@
 """The shared managed merge: one candidate, checked under a host lock, submitted only while it holds."""
 
-import json
 import os
 import shlex
 import subprocess
@@ -432,11 +431,12 @@ def capture_counter(monkeypatch) -> list:
     return calls
 
 
-def test_on_mode_captures_once_for_the_candidate_and_carries_its_digest(repo, monkeypatch, capsys):
+def test_default_mode_captures_once_for_the_candidate_and_carries_its_digest(repo, monkeypatch, capsys):
     # One capture under the merge lock serves the stale judgment and both hub deltas; the
     # candidate's basis digest rides on the Check so the verdict names its evidence vintage.
+    # No flag is set: the pinned basis is the default.
     pass_record(repo["root"], "src/app.py")
-    monkeypatch.setenv("TEST_IMPACT_PINNED_BASIS", "on")
+    monkeypatch.delenv("TEST_IMPACT_PINNED_BASIS", raising=False)
     calls = capture_counter(monkeypatch)
     wired(repo, monkeypatch, [repo["base"], repo["head"]], [])
     found = managed.check(repo["root"], "7", repo["base"], repo["head"])
@@ -444,17 +444,14 @@ def test_on_mode_captures_once_for_the_candidate_and_carries_its_digest(repo, mo
     assert len(calls) == 1 and found.basis in capsys.readouterr().err
 
 
-def test_shadow_counts_a_corrupt_record_and_still_decides_live(repo, monkeypatch):
-    # Corrupt at capture keeps today's meaning (cold, so stale) for the live decision, and
-    # is counted in the shadow log under the store instead of dissolving into cold.
+def test_a_corrupt_record_at_capture_refuses_the_hub_leg_by_name(repo, monkeypatch):
+    # Corrupt at capture refuses the hub leg naming the unreadable record; the stale leg over
+    # the same capture still fails closed (asserted in impact_basis_test), never excusing it.
     pass_record(repo["root"], "src/app.py")
     config = tomllib.loads((repo["root"] / "tests" / "test-impact.toml").read_text())
     store = impact.Store(repo["root"], config)
     store.path("tests/app_test.py", "true").write_text("not json\n")
-    monkeypatch.setenv("TEST_IMPACT_PINNED_BASIS", "shadow")
+    monkeypatch.delenv("TEST_IMPACT_PINNED_BASIS", raising=False)
     wired(repo, monkeypatch, [repo["base"], repo["head"]], [])
-    found = managed.check(repo["root"], "7", repo["base"], repo["head"])
-    assert found.stale and found.basis
-    log = store.kept / "basis-divergences.log"
-    entries = [json.loads(line) for line in log.read_text().splitlines()]
-    assert any("tests/app_test.py" in entry["corrupt"] for entry in entries)
+    with pytest.raises(managed.Refused, match="record for unit tests/app_test.py is unreadable; rerun it"):
+        managed.check(repo["root"], "7", repo["base"], repo["head"])

@@ -85,7 +85,7 @@ class Check:
     gate: bool = False
     smoke: Path | None = None
     problems: list[str] = field(default_factory=list)
-    basis: str = ""  # the captured-basis digest judged over, "" when the pinned flag is off
+    basis: str = ""  # the captured-basis digest judged over, "" only under the explicit off opt-out
 
 
 @dataclass
@@ -261,7 +261,8 @@ def check(project: Path, pr: str, base_sha: str, head_sha: str) -> Check:
     found = Check(base=base_sha, head=head_sha, tree=candidate_tree(project, base_sha, head_sha))
     # One capture under the merge lock (merge() holds it here) for the stale judgment, both
     # hub counts and their base deltas, so a concurrent publication cannot tear the candidate
-    # against its base. In off mode the gate calls the live functions exactly as before.
+    # against its base. Only the explicit off opt-out calls the live functions instead; a
+    # corrupt-at-capture record refuses the hub leg by name below (the Refused conversion).
     gate = push_gate.PinnedGate(project, push_gate.pinned_mode(), lambda tree: (tree, base_sha))
     if (basis := gate.basis_for(found.tree)) is not None:
         found.basis = basis.digest

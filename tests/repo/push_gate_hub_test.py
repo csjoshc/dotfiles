@@ -3,6 +3,7 @@
 Split from push_gate_test.py, which sits at the 600-line ratchet ceiling; the scratch-repo
 style and helpers mirror that file."""
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -384,6 +385,34 @@ def test_hub_rows_judge_both_count_halves_over_one_captured_basis(tmp_path):
 
     assert push_gate.hub_rows(root, "HEAD", basis) == before
     assert _readers_by_path(push_gate.hub_rows(root, "HEAD"))["src/hub.py"] == 1
+
+
+def test_hub_rows_refuse_a_corrupt_record_at_capture_but_stale_fails_closed(tmp_path):
+    # A corrupt record held at capture refuses the hub leg by name; the stale leg over the
+    # same basis still fails closed, listing the unit stale rather than excusing it.
+    root = tmp_path / "repo"
+    store = _hub_counts_repo(root)
+    store.path("a", "true").write_text("not json\n")
+    basis = impact.capture_basis(root, ("HEAD",))
+
+    with pytest.raises(ValueError, match="record for unit a is unreadable; rerun it"):
+        push_gate.hub_rows(root, "HEAD", basis)
+    assert "a" in impact.stale_units(root, "HEAD", basis)
+
+
+@pytest.mark.slow
+def test_hub_budget_counts_refuses_a_corrupt_record_at_capture_by_name(tmp_path):
+    # The counts CLI names the corrupt record on stderr and exits nonzero, never a traceback.
+    root = tmp_path / "repo"
+    store = _hub_counts_repo(root)
+    store.path("a", "true").write_text("not json\n")
+    env = {name: value for name, value in os.environ.items() if name != "TEST_IMPACT_PINNED_BASIS"}
+    done = subprocess.run([sys.executable, "-B", str(ROOT / "lib" / "tools" / "hub_budget.py"),
+                           "counts", "--tree", "HEAD"], cwd=root, capture_output=True, text=True,
+                          check=False, env=env)
+    assert done.returncode != 0, done.stdout + done.stderr
+    assert "record for unit a is unreadable; rerun it" in done.stderr
+    assert "Traceback" not in done.stderr
 
 
 @pytest.mark.slow

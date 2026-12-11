@@ -1699,6 +1699,16 @@ class Basis:
         """Units whose record file was unreadable at capture, as distinct from merely cold."""
         return self._named("corrupt")
 
+    def refuse_corrupt(self) -> None:
+        """Refuse a hub evaluation over this capture when a record was unreadable at capture.
+
+        A corrupt record reads as no record to the stale leg, which fails closed on its own;
+        the hub counts would silently drop that unit's reads, so they refuse by name instead.
+        """
+        if corrupt := self.corrupt_units():
+            raise ValueError("; ".join(
+                f"record for unit {name} is unreadable; rerun it" for name in corrupt))
+
     def unit_status(self, name: str) -> str:
         """The capture status of `name` in the first captured tree that addresses it."""
         for captured in self.captures.values():
@@ -1772,8 +1782,9 @@ def _capture_unit(store: Store, name: str, command: str,
                   names_lists: dict[str, list[str] | None], names_digests: dict[str, str]) -> _UnitBasis:
     """One unit's capture: raw bytes digested first, parsed second, so corrupt is corrupt, not cold.
 
-    A missing or corrupt file keeps today's per-leg meaning through an empty record list
-    (stale: stale, hub: absent), but its status stays named in the basis instead of
+    A missing or corrupt file keeps its per-leg meaning through an empty record list
+    (stale and work: fail closed as no usable record; hub counts over a basis refuse by
+    name, see `Basis.refuse_corrupt`), and its status stays named in the basis instead of
     dissolving into that emptiness.
     """
     path = store.path(name, command)
@@ -3238,7 +3249,9 @@ def _newest_reads(root: Path, tree: str | None = None,
     """The tree's `state()` and each top-level unit's newest record inputs, or None exactly as
     `stale_units`: no config, or a config whose units name no file there is. A unit with no
     record at all is absent, its reads unknown until it runs. The newest record is the one
-    basis both counts below share (see `reader_counts`)."""
+    basis both counts below share (see `reader_counts`). Over a captured `basis`, a record
+    corrupt at capture refuses by name (`Basis.refuse_corrupt`): the hub counts must not
+    silently drop that unit's reads, unlike the stale leg, which fails closed on its own."""
     text = settings(root, tree)
     if text is None:
         return None
@@ -3248,6 +3261,8 @@ def _newest_reads(root: Path, tree: str | None = None,
     all_units = units(config, files)
     if not all_units:
         return None
+    if basis is not None:
+        basis.refuse_corrupt()
     store = _basis_store(root, tree, config, text, basis)
     reads: dict[str, dict[str, str]] = {}
     for name, command in sorted(all_units.items()):
@@ -3278,7 +3293,9 @@ def reader_counts(root: Path, tree: str | None = None,
     caps: that would keep counting a reader until its wide record aged out of the kept
     window, and the cap would refuse on reads the newest evidence says are gone.
     Staleness is the different question `held()` answers - whether any kept record still
-    holds for this tree - and keeps its own basis.
+    holds for this tree - and keeps its own basis. Over a captured basis a corrupt-at-capture
+    record refuses by name instead of counting as absent (see `_newest_reads`); a live read
+    keeps the old skip.
     """
     counted = _newest_reads(root, tree, basis)
     if counted is None:

@@ -12,7 +12,9 @@ cap's human-owned ceiling) in the file a branch merges.
 
 `counts` reads the merged budget of the tree (`push_gate.hub_budget_at`, so a path listed in
 two folders' files is refused as the gate refuses it) and the reader counts of the same tree
-(`impact.reader_counts`, `impact.dir_reader_counts`, both newest-record based). A cap entry
+(`impact.reader_counts`, `impact.dir_reader_counts`, both newest-record based, over one captured
+basis by default - the same flag the gates read, so the report and the gate judge one vintage; a
+record corrupt at capture refuses by name instead of silently dropping its reads). A cap entry
 prints its ceiling beside the count; a classified entry prints the count alone. A file or
 listing past the limit with no entry gets a derived row instead: its disposition category
 (`scan`/`runtime`/`listing`, from reader breadth) is computed, never stored - those are the
@@ -56,11 +58,15 @@ def main(argv: list[str]) -> int:
     if args.verb == "counts":
         # One capture for both count halves: a report whose numbers came from two record
         # vintages would print a hub total no single store ever held.
-        gate = push_gate.PinnedGate(root, "on", lambda rev: (rev,))
+        gate = push_gate.PinnedGate(root, push_gate.pinned_mode(), lambda rev: (rev,))
         basis = gate.basis_for(args.tree)
         if basis is not None:
             print(f"hub_budget: {basis.describe()}", file=sys.stderr)
-        found = push_gate.hub_rows(root, args.tree, basis)
+        try:
+            found = push_gate.hub_rows(root, args.tree, basis)
+        except ValueError as error:
+            print(f"hub_budget: {error}", file=sys.stderr)
+            return 2
         if found and not any(row["readers"] for row in found):
             # Every count is derived from held records: none means the tree has never run its units.
             print("hub_budget: no reader records for this tree, so every count is 0 (run test-impact first)",

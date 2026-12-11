@@ -990,6 +990,16 @@ class Basis:
         """Units whose record file was unreadable at capture, as distinct from merely cold."""
         return self._named("corrupt")
 
+    def refuse_corrupt(self) -> None:
+        """Refuse a hub evaluation over this capture when a record was unreadable at capture.
+
+        A corrupt record reads as no record to the stale leg, which fails closed on its own;
+        the hub counts would silently drop that unit's reads, so they refuse by name instead.
+        """
+        if corrupt := self.corrupt_units():
+            raise ValueError("; ".join(
+                f"record for unit {name} is unreadable; rerun it" for name in corrupt))
+
     def unit_status(self, name: str) -> str:
         """The capture status of `name` in the first captured tree that addresses it."""
         for captured in self.captures.values():
@@ -1063,8 +1073,9 @@ def _capture_unit(store: Store, name: str, command: str,
                   names_lists: dict[str, list[str] | None], names_digests: dict[str, str]) -> _UnitBasis:
     """One unit's capture: raw bytes digested first, parsed second, so corrupt is corrupt, not cold.
 
-    A missing or corrupt file keeps today's per-leg meaning through an empty record list
-    (stale: stale, hub: absent), but its status stays named in the basis instead of
+    A missing or corrupt file keeps its per-leg meaning through an empty record list
+    (stale and work: fail closed as no usable record; hub counts over a basis refuse by
+    name, see `Basis.refuse_corrupt`), and its status stays named in the basis instead of
     dissolving into that emptiness.
     """
     path = store.path(name, command)

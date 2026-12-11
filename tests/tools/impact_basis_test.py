@@ -110,45 +110,64 @@ def test_a_corrupt_record_at_capture_is_named_corrupt_not_cold(repo):
     assert basis.digest[:12] in described and COUNT in described and SUM in described
 
 
-def test_shadow_matches_live_on_a_quiet_store_and_logs_no_divergence(repo, tmp_path, monkeypatch):
+def test_default_gate_verdicts_are_pinned_against_a_mid_evaluation_publication(repo, monkeypatch):
     branch_a(repo)
-    monkeypatch.setenv("TEST_IMPACT_PINNED_BASIS", "shadow")
-    gate = push_gate.PinnedGate(repo, "shadow", lambda key: (key,))
+    monkeypatch.delenv("TEST_IMPACT_PINNED_BASIS", raising=False)
+    assert push_gate.pinned_mode() == "on"
+    gate = push_gate.PinnedGate(repo, push_gate.pinned_mode(), lambda key: (key,))
 
-    assert gate.stale_of(None) == impact.stale_units(repo)
-    assert gate.counts_of(None, None) == impact.reader_counts(repo)
-    basis = gate.basis_for(None)
-    assert not (basis.store_dir / "basis-divergences.log").exists()
-
-
-def test_shadow_logs_a_divergence_only_when_a_publication_lands_mid_evaluation(repo, monkeypatch):
-    branch_a(repo)
-    gate = push_gate.PinnedGate(repo, "shadow", lambda key: (key,))
-    assert gate.stale_of(None) == {SUM: []}
-    basis = gate.basis_for(None)
+    before_stale = gate.stale_of(None)
+    before_counts = gate.counts_of(None, None)
+    assert before_stale == {SUM: []}
+    assert before_counts[HUB] == [COUNT, GREET]
 
     branch_b(repo)
 
-    # The shadow decision stays live; the divergence is logged against the pinned basis.
-    assert gate.stale_of(None) == {}
-    lines = (basis.store_dir / "basis-divergences.log").read_text().splitlines()
-    entries = [json.loads(line) for line in lines]
-    [entry] = [item for item in entries if item["leg"] == "stale"]
-    assert entry["basis"] == basis.digest
-    assert set(entry["changed_units"]) == {GREET, SUM}
-    assert entry["pinned"] == [SUM] and entry["live"] == []
+    # The default evaluation still judges the basis it captured; a fresh live read sees B.
+    assert gate.stale_of(None) == before_stale
+    assert gate.counts_of(None, None)[HUB] == [COUNT, GREET]
+    assert impact.stale_units(repo) == {}
+    assert impact.reader_counts(repo)[HUB] == [COUNT, SUM]
 
 
-def test_shadow_counts_a_corrupt_at_capture_record_in_its_log(repo):
+def test_explicit_off_is_the_live_escape_hatch_and_unknown_values_pin(repo, monkeypatch):
+    branch_a(repo)
+    monkeypatch.setenv("TEST_IMPACT_PINNED_BASIS", "off")
+    assert push_gate.pinned_mode() == "off"
+    gate = push_gate.PinnedGate(repo, push_gate.pinned_mode(), lambda key: (key,))
+    assert gate.basis_for(None) is None
+    assert gate.stale_of(None) == {SUM: []}
+
+    branch_b(repo)
+    assert gate.stale_of(None) == {}  # the explicit opt-out reads live, as before the flip
+
+    # No shadow mode remains to construct, and a leftover value pins rather than falling back live.
+    monkeypatch.setenv("TEST_IMPACT_PINNED_BASIS", "shadow")
+    assert push_gate.pinned_mode() == "on"
+    with pytest.raises(ValueError, match="pinned-basis mode"):
+        push_gate.PinnedGate(repo, "shadow", lambda key: (key,))
+
+
+def test_corrupt_at_capture_refuses_the_hub_counts_but_stale_stays_fail_closed(repo):
     branch_a(repo)
     record_path(repo, COUNT).write_text("not json\n")
-    gate = push_gate.PinnedGate(repo, "shadow", lambda key: (key,))
+    basis = impact.capture_basis(repo)
 
-    # Today's per-leg semantics stay: corrupt reads as cold to the live decision.
-    assert COUNT in gate.stale_of(None)
-    basis = gate.basis_for(None)
-    text = (basis.store_dir / "basis-divergences.log").read_text()
-    assert COUNT in text and "corrupt" in text
+    # Stale and work keep today's fail-closed meaning: corrupt reads as no usable record.
+    assert COUNT in impact.stale_units(repo, basis=basis)
+    report = impact.work_report(repo, basis=basis)
+    assert report is not None and report["stale"] >= 1
+
+    # The hub counts refuse by name instead of silently skipping the corrupt unit.
+    for counts in (impact.reader_counts, impact.dir_reader_counts):
+        with pytest.raises(ValueError, match="record for unit checks/count.check is unreadable; rerun it"):
+            counts(repo, basis=basis)
+    gate = push_gate.PinnedGate(repo, "on", lambda key: (key,))
+    with pytest.raises(ValueError, match="record for unit checks/count.check is unreadable; rerun it"):
+        gate.counts_of(None, None)
+
+    # Live counts keep today's skip: the corrupt unit is simply absent, and nothing raises.
+    assert COUNT not in impact.reader_counts(repo)[HUB]
 
 
 def test_the_pinned_store_serves_captured_records_and_name_lists(repo):

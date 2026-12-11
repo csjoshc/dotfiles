@@ -85,10 +85,11 @@ HUB_EXCLUDED_NAMES = frozenset({
     "Cargo.lock", "go.sum", "composer.lock", "Gemfile.lock",
 })
 HUB_EXCLUDED_DIRS = ("av/web/dist/", "av/web/node_modules/", "__pycache__/", ".venv/")
-# The pinned-basis flag is host environment, read only at the push-gate and managed-merge
-# entry points: a candidate tree's config must never choose how its own evidence is judged.
+# The pinned-basis flag is host environment, read only at the gate entry points: a candidate
+# tree's config must never choose how its own evidence is judged. Pinned is the default; the
+# only off is an explicit operator opt-out to the live reads below.
 PINNED_ENV = "TEST_IMPACT_PINNED_BASIS"
-PINNED_MODES = ("off", "shadow", "on")
+PINNED_MODES = ("off", "on")
 
 
 def excluded_hub(path: str) -> bool:
@@ -588,48 +589,25 @@ def render_hub_rows(found: list[HubRow]) -> str:
 
 
 def pinned_mode() -> str:
-    """The host's pinned-basis mode: off (live, today's behaviour), shadow, or on.
+    """The host's pinned-basis mode: on (judge over the captured basis), or off (live reads).
 
-    Read from the host environment only, never from a candidate tree's config. An unknown
-    value is off: the live path is the safe default until the flip that removes it."""
-    mode = os.environ.get(PINNED_ENV, "off").strip().lower()
-    return mode if mode in PINNED_MODES else "off"
-
-
-def log_basis_divergence(store_dir: Path | None, basis: impact.Basis, leg: str, pinned: Any,  # noqa: PLR0913
-                         live: Any, changed_units: Iterable[str]) -> None:
-    """Append one shadow divergence to the store's log: basis digest, changed units, both verdicts.
-
-    Best-effort: a log that cannot be written warns on stderr and never refuses a push."""
-    if store_dir is None:
-        return
-    entry = {"basis": basis.digest, "leg": leg, "changed_units": sorted(changed_units),
-             "pinned": pinned, "live": live, "cold": basis.cold_units(), "corrupt": basis.corrupt_units()}
-    try:
-        with (store_dir / "basis-divergences.log").open("a") as stream:
-            stream.write(json.dumps(entry, sort_keys=True) + "\n")
-    except OSError as error:
-        print(f"push-gate: warning: cannot log the pinned-basis divergence: {error}", file=sys.stderr)
-
-
-def _counts_divergence(pinned: Any, live: Any) -> tuple[Any, Any]:
-    """The differing paths of two reader-count maps, as (pinned, live) summaries for the log."""
-    if pinned is None or live is None:
-        return pinned, live
-    differing = [path for path in sorted(set(pinned) | set(live)) if pinned.get(path) != live.get(path)]
-    return ({path: pinned.get(path) for path in differing}, {path: live.get(path) for path in differing})
+    Read from the host environment only, never from a candidate tree's config. Pinned is the
+    default, and an unknown value pins too: only an explicit `off` opts a host out to the
+    live reads, as an operator escape hatch."""
+    mode = os.environ.get(PINNED_ENV, "on").strip().lower()
+    return mode if mode in PINNED_MODES else "on"
 
 
 class PinnedGate:
     """One basis per key for a gate's impact legs: `trees_of(key)` names the trees to capture.
 
-    Off calls the live impact functions exactly as before. On judges every leg over the
-    captured basis. Shadow judges both ways, decides by the live verdict, and logs each
-    divergence (and every corrupt-at-capture record, counted) under the store dir.
-    A repair invalidates the key: the next capture is a new segment, named as such by
-    the caller. The smoke-log list is taken with the basis: a log that appears after
-    capture cannot enter this evaluation, while a listed log's own contents are
-    finish-once files judged as they stand at the smoke leg.
+    On (the default) judges every leg over the captured basis, so a publication landing
+    mid-evaluation cannot move any verdict in it. Off is the explicit operator opt-out:
+    every leg then calls the live impact functions exactly as before the flip, and there
+    is no second judging to compare against. A repair invalidates the key: the next
+    capture is a new segment, named as such by the caller. The smoke-log list is taken
+    with the basis: a log that appears after capture cannot enter this evaluation, while
+    a listed log's own contents are finish-once files judged as they stand at the smoke leg.
     """
 
     def __init__(self, root: Path, mode: str, trees_of: Callable[[Any], Iterable[str | None]]) -> None:
@@ -644,11 +622,8 @@ class PinnedGate:
         if self.mode == "off":
             return None
         if key not in self._bases:
-            basis = impact.capture_basis(self.root, tuple(self.trees_of(key)))
-            self._bases[key] = basis
+            self._bases[key] = impact.capture_basis(self.root, tuple(self.trees_of(key)))
             self._logs[key] = self._snapshot_logs()
-            if self.mode == "shadow" and (corrupt := basis.corrupt_units()):
-                log_basis_divergence(basis.store_dir, basis, "capture", corrupt, corrupt, corrupt)
         return self._bases[key]
 
     def _snapshot_logs(self) -> list[Path]:
@@ -671,65 +646,24 @@ class PinnedGate:
         basis = self.basis_for(key)
         return basis.describe() if basis is not None else ""
 
-    def _changed(self, key: Any, basis: impact.Basis) -> list[str]:
-        fresh = impact.capture_basis(self.root, tuple(self.trees_of(key)))
-        return basis.changed_vs(fresh)
-
     def stale_of(self, key: Any) -> dict[str, list[str]] | None:
-        """Stale units for `key`: pinned in on mode, decided live (and logged) in shadow."""
-        if self.mode == "off":
-            return impact.stale_units(self.root, key)
-        basis = self.basis_for(key)
-        if self.mode == "on":
-            return impact.stale_units(self.root, key, basis)
-        return self._shadow(key, "stale", impact.stale_units(self.root, key, basis),
-                            impact.stale_units(self.root, key),
-                            lambda pinned, live: (sorted(pinned) if pinned is not None else None,
-                                                  sorted(live) if live is not None else None))
+        """Stale units for `key` over its captured basis (live in off mode)."""
+        return impact.stale_units(self.root, key, self.basis_for(key))
 
     def counts_of(self, key: Any, tree: str) -> Mapping[str, Sequence[str]] | None:
-        """Reader counts for `tree` under `key`'s basis, by the same mode rule as `stale_of`."""
-        if self.mode == "off":
-            return impact.reader_counts(self.root, tree)
-        basis = self.basis_for(key)
-        if self.mode == "on":
-            return impact.reader_counts(self.root, tree, basis)
-        return self._shadow(key, "counts", impact.reader_counts(self.root, tree, basis),
-                            impact.reader_counts(self.root, tree), _counts_divergence)
+        """Reader counts for `tree` under `key`'s basis (live in off mode).
+
+        Over a basis, a corrupt-at-capture record refuses by name here (see
+        `impact.reader_counts`); the stale and docker legs above keep failing closed."""
+        return impact.reader_counts(self.root, tree, self.basis_for(key))
 
     def dir_counts_of(self, key: Any, tree: str) -> Mapping[str, Sequence[str]] | None:
-        """Listing reader counts for `tree` under `key`'s basis, by the same mode rule."""
-        if self.mode == "off":
-            return impact.dir_reader_counts(self.root, tree)
-        basis = self.basis_for(key)
-        if self.mode == "on":
-            return impact.dir_reader_counts(self.root, tree, basis)
-        return self._shadow(key, "dir_counts", impact.dir_reader_counts(self.root, tree, basis),
-                            impact.dir_reader_counts(self.root, tree), _counts_divergence)
+        """Listing reader counts for `tree` under `key`'s basis (live in off mode)."""
+        return impact.dir_reader_counts(self.root, tree, self.basis_for(key))
 
     def own_reasons_of(self, key: Any) -> dict[str, list[str]]:
-        """Launcher-own reasons for `key`, by the same mode rule as `stale_of`."""
-        if self.mode == "off":
-            return impact.launcher_own_reasons(self.root, key)
-        basis = self.basis_for(key)
-        if self.mode == "on":
-            return impact.launcher_own_reasons(self.root, key, basis)
-        return self._shadow(key, "own_reasons", impact.launcher_own_reasons(self.root, key, basis),
-                            impact.launcher_own_reasons(self.root, key),
-                            lambda pinned, live: ({name: pinned[name] for name in sorted(pinned)},
-                                                  {name: live[name] for name in sorted(live)}))
-
-    def _shadow(self, key: Any, leg: str, pinned: Any, live: Any,
-                summarize: Callable[[Any, Any], tuple[Any, Any]]) -> Any:
-        """The live verdict, logging the pinned one beside it when a publication tore them apart."""
-        if pinned == live:
-            return live
-        basis = self.basis_for(key)
-        assert basis is not None  # shadow mode always captures, above
-        pinned_summary, live_summary = summarize(pinned, live)
-        log_basis_divergence(basis.store_dir, basis, leg, pinned_summary, live_summary,
-                             self._changed(key, basis))
-        return live
+        """Launcher-own reasons for `key` over its captured basis (live in off mode)."""
+        return impact.launcher_own_reasons(self.root, key, self.basis_for(key))
 
 
 def refresh(root: Path, tree: str) -> tuple[bool, str]:
