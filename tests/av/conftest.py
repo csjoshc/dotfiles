@@ -6,6 +6,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -308,21 +309,14 @@ class _ClearFailed(Exception):
     """One step of clearing the reused session refused, so it cannot be trusted for the next test."""
 
 
-# What a page clears of its own origin, through the page itself: local and session storage, every
-# IndexedDB database, every Cache Storage entry and any service worker registration. Each store is
+# What a page clears of its own origin, through the page itself, apart from IndexedDB: local and
+# session storage, every Cache Storage entry and any service worker registration. Each store is
 # attempted alone, because about:blank and data: pages refuse some of them and hold none of the rest.
-_CLEAR_ORIGIN = """
+_CLEAR_STORES = """
 (async () => {
   const attempt = async (fn) => { try { return await fn(); } catch { return null; } };
   await attempt(() => localStorage.clear());
   await attempt(() => sessionStorage.clear());
-  await attempt(async () => {
-    const databases = await indexedDB.databases();
-    await Promise.all(databases.map((d) => new Promise((done) => {
-      const request = indexedDB.deleteDatabase(d.name);
-      request.onsuccess = request.onerror = request.onblocked = () => done(null);
-    })));
-  });
   await attempt(async () => {
     for (const name of await caches.keys()) await caches.delete(name);
   });
@@ -330,6 +324,21 @@ _CLEAR_ORIGIN = """
     const registrations = await navigator.serviceWorker.getRegistrations();
     await Promise.all(registrations.map((r) => r.unregister()));
   });
+  return "cleared";
+})()
+"""
+
+# IndexedDB deletion is strict, unlike the stores above: a blocked delete means a live connection
+# still holds the database, so reporting it cleared would race the next test's acquisition.
+_CLEAR_INDEXEDDB = """
+(async () => {
+  const databases = await indexedDB.databases();
+  await Promise.all(databases.map((d) => new Promise((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(d.name);
+    request.onsuccess = () => resolve(null);
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => reject(new Error(`blocked: ${d.name}`));
+  })));
   return "cleared";
 })()
 """
@@ -403,6 +412,18 @@ class _BrowserWorker:
         self._viewport = (shown["width"], shown["height"])
         self._scheme = "dark" if shown["dark"] else "light"
 
+    @staticmethod
+    def _origins(tabs):
+        """The distinct http(s) origins the cleared tabs were on, in first-seen order."""
+        origins: list[str] = []
+        for tab in tabs:
+            parsed = urllib.parse.urlparse(tab.get("url") or "")
+            if parsed.scheme in ("http", "https") and parsed.netloc:
+                origin = f"{parsed.scheme}://{parsed.netloc}"
+                if origin not in origins:
+                    origins.append(origin)
+        return origins
+
     def _clear(self):
         if self.fail_next_clear:
             self.fail_next_clear = False
@@ -421,13 +442,20 @@ class _BrowserWorker:
         for tab in tabs:
             must("tab", tab["tabId"])
             must("frame", "main")
-            must("eval", _CLEAR_ORIGIN)
+            must("eval", _CLEAR_STORES)
         must("cookies", "clear")
         # A fresh tab first, because the last tab cannot be closed; the new one is the test's tab.
         fresh = must("tab", "new", "about:blank")
         for tab in tabs:
             must("tab", "close", tab["tabId"])
         must("tab", fresh["tabId"])
+        # IndexedDB goes last, from a fresh page on each cleared origin: the old tabs held the
+        # connections that block a delete, and about:blank is denied the IndexedDB API.
+        for origin in self._origins(tabs):
+            must("open", f"{origin}/")
+            must("frame", "main")
+            must("eval", _CLEAR_INDEXEDDB)
+        must("open", "about:blank")
         must("set", "headers", "{}")
         must("set", "offline", "off")
         must("set", "media", self._scheme)

@@ -1,9 +1,11 @@
 """Canaries for the reused agent-browser session: one phase writes a cookie, localStorage, sessionStorage,
 IndexedDB, a Cache Storage entry and an Authorization header on the canary origin, the next acquisition
-(the one the next test on the same worker gets) must find none of it. Both orders run."""
+(the one the next test on the same worker gets) must find none of it. Both orders run.
+A further phase holds an IndexedDB connection open in one of two tabs while clearing runs."""
 import http.server
 import json
 import threading
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -74,8 +76,22 @@ def _echoed_headers(page):
     return page("eval", "fetch('/echo').then((r) => r.text())")["result"]
 
 
-def _write(page, origin, marker):
+def _av_conftest():
+    """This directory's conftest, loaded by path under a name of its own: the repo's root conftest.py
+    has the same module name and wins `import conftest` whenever a full collection loads both."""
+    import importlib.util
+
+    path = Path(__file__).resolve().parents[1] / "conftest.py"
+    spec = importlib.util.spec_from_file_location("av_conftest_for_canary", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _write(page, origin, marker, hold=False):
     page("open", origin.url)
+    keep = "window.__canaryDb = db;" if hold else "db.close();"
     page(
         "eval",
         f"""
@@ -95,7 +111,7 @@ def _write(page, origin, marker):
     tx.oncomplete = resolve;
     tx.onerror = () => reject(tx.error);
   }});
-  db.close();
+  {keep}
   const cache = await caches.open("canary-cache-{marker}");
   await cache.put("/canary-entry", new Response("written-{marker}"));
   return "written";
@@ -135,6 +151,22 @@ def test_session_launched_once_per_worker(page, browser_session):
     browser_session.acquire()
     assert browser_session.launches == launches, "a second test on the worker launched a new browser"
     assert browser_session.session_name == session
+
+
+def test_canary_holding_tab_idb_cleared_only_after_tabs_close(page, browser_session, canary_origin):
+    _write(page, canary_origin, "delta", hold=True)
+    page("tab", "new", canary_origin.url)
+    assert "delta" in _state(page)
+    # While the holding tab lives, the strict IndexedDB clear must refuse, not report cleared: a
+    # blocked delete resolved as done is the race this phase exists to catch.
+    with pytest.raises(AssertionError, match="blocked: canary-db-delta"):
+        page("eval", _av_conftest()._CLEAR_INDEXEDDB)
+    assert "delta" in _state(page), "the blocked clear deleted or hid the held database"
+    session, launches = browser_session.session_name, browser_session.launches
+    fresh = browser_session.acquire()
+    assert browser_session.launches == launches, "clearing after closing the holders retired the session"
+    assert browser_session.session_name == session
+    _assert_absent(fresh, canary_origin, "delta")
 
 
 def test_failed_clear_retires_session(page, browser_session, canary_origin):
