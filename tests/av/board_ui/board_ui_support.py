@@ -9,8 +9,11 @@ from __future__ import annotations
 import http.client
 import json
 import re
+import shutil
+import subprocess
 from collections.abc import Sequence
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 import board_seed
@@ -250,20 +253,53 @@ def workflow_order(task: dict[str, Any]) -> int:
     return WORKFLOW.index(task["column"])
 
 
-def ready_order(task: dict[str, Any]) -> tuple:
-    """A task's place in the List's default order: bd ready - unblocked, then priority, then oldest."""
-    priority = task.get("priority")
-    return (
-        1 if task.get("blocked") else 0,
-        priority if priority is not None else 5,
-        task.get("created") or "",
-        task.get("id") or "",
+def list_ready_shorts(page: Any) -> list[str]:
+    """The store's task shorts in the List's default (bd ready) order, computed in the page.
+
+    Evaluated in the browser context from the store's tasks with the selectors rule
+    (LIST_SORTS.priority: unblocked, then priority, then oldest, then id): the JS unit
+    suites pin that rule itself, this asks only that the drawn List runs in it. No
+    Python copy of the tuple remains to drift from selectors.js."""
+    return js(
+        page,
+        "(() => {"
+        " const value = (task) => [task.blocked ? 1 : 0, task.priority ?? 5, Date.parse(task.created || '') || 0, task.id];"
+        " const compare = (a, b) => {"
+        "   for (let at = 0; at < a.length; at += 1) {"
+        "     const [x, y] = [a[at], b[at]];"
+        "     const step = typeof x === 'number' ? x - y"
+        "       : String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: 'base' });"
+        "     if (step) return step;"
+        "   }"
+        "   return 0;"
+        " };"
+        " return [...window.__board.getState().tasks]"
+        "   .sort((a, b) => compare(value(a), value(b))).map((task) => task.short);"
+        " })()",
     )
 
 
 def ordered_tasks(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The tasks in the List's default row order: bd ready."""
-    return sorted(items, key=ready_order)
+    """The tasks in the List's default row order, by executing selectors.js in node.
+
+    The page-less form for callers that hold task views but no page: node's real
+    `order('list', ...)` over the items, never a Python restatement of its rule."""
+    node = shutil.which("node")
+    assert node, "missing: node (the selectors oracle runs av/web/src/state/selectors.js)"
+    selectors = Path(__file__).resolve().parents[3] / "av/web/src/state/selectors.js"
+    script = (
+        f"import {{ order }} from {json.dumps(selectors.as_uri())};"
+        " let raw = ''; for await (const chunk of process.stdin) raw += chunk;"
+        " const tasks = JSON.parse(raw);"
+        " const byUid = new Map(tasks.map((task) => [task.uid, task]));"
+        " console.log(JSON.stringify(order('list', 'none', tasks, [], 0, null, {}).map((uid) => byUid.get(uid))));"
+    )
+    done = subprocess.run(
+        [node, "--input-type=module", "-e", script],
+        input=json.dumps(items), capture_output=True, text=True, timeout=60, check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    return json.loads(done.stdout)
 
 
 def graph_edges(items: list[dict[str, Any]]) -> set[tuple[str, str]]:
