@@ -4,15 +4,22 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tomllib
+from pathlib import Path
 from unittest import mock
 
-import codex
-import harnesslib
-import omp
 import pytest
-from harness_case import HarnessCase
-from harnesslib import ADAPTERS, HARNESS, REPO
+
+# harness/ holds codex/harnesslib/omp; seat it before importing them so this
+# file collects standalone, not only after a sibling imported harness_case first.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import codex  # noqa: E402
+import harnesslib  # noqa: E402
+import omp  # noqa: E402
+from harness_case import HarnessCase  # noqa: E402
+from harnesslib import ADAPTERS, HARNESS, REPO  # noqa: E402
 
 
 class CodexNotifyTests(HarnessCase):

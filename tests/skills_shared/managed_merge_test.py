@@ -314,6 +314,7 @@ def test_candidate_over_a_cap_hub_entry_is_refused(repo, monkeypatch):
 
 
 def test_candidate_over_a_cap_dir_entry_names_delta_readers_vs_the_base(repo, monkeypatch):
+    # red-first: exempt preservation check - off mode keeps today's threading, only the double's signature grew
     # Dir threading through managed.check: synthetic listing counts at the candidate tree and
     # at the base, a cap dirs entry in the candidate's budget. The refusal must name the two
     # delta readers, which only happens if base counts reach hub_problems.
@@ -335,7 +336,7 @@ def test_candidate_over_a_cap_dir_entry_names_delta_readers_vs_the_base(repo, mo
     current = {"src/": ["tests/app_test.py", "tests/b_test.py", "tests/c_test.py"]}
     at_base = {"src/": ["tests/app_test.py"]}
     monkeypatch.setattr(managed.impact, "dir_reader_counts",
-                        lambda root, tree=None: at_base if tree == repo["base"] else current)
+                        lambda root, tree=None, basis=None: at_base if tree == repo["base"] else current)
     submitted: list = []
     wired(repo, monkeypatch, [repo["base"], head], submitted)
     found = managed.check(repo["root"], "7", repo["base"], head)
@@ -416,3 +417,41 @@ def test_submit_gh_calls_drop_the_leaked_git_dir_vars(tmp_path: Path, monkeypatc
     assert len(seen) == 2
     assert all(not set(env) & impact.GIT_STEERING_VARS for env in seen)
     assert all(env["PATH"] == os.environ["PATH"] for env in seen)
+
+
+def capture_counter(monkeypatch) -> list:
+    calls: list = []
+    real = managed.impact.capture_basis
+
+    def counting(root, trees=(None,)):
+        calls.append(trees)
+        return real(root, trees)
+
+    monkeypatch.setattr(managed.impact, "capture_basis", counting)
+    return calls
+
+
+def test_default_mode_captures_once_for_the_candidate_and_carries_its_digest(repo, monkeypatch, capsys):
+    # One capture under the merge lock serves the stale judgment and both hub deltas; the
+    # candidate's basis digest rides on the Check so the verdict names its evidence vintage.
+    # No flag is set: the pinned basis is the default.
+    pass_record(repo["root"], "src/app.py")
+    monkeypatch.delenv("TEST_IMPACT_PINNED_BASIS", raising=False)
+    calls = capture_counter(monkeypatch)
+    wired(repo, monkeypatch, [repo["base"], repo["head"]], [])
+    found = managed.check(repo["root"], "7", repo["base"], repo["head"])
+    assert found.problems == [] and found.basis
+    assert len(calls) == 1 and found.basis in capsys.readouterr().err
+
+
+def test_a_corrupt_record_at_capture_refuses_the_hub_leg_by_name(repo, monkeypatch):
+    # Corrupt at capture refuses the hub leg naming the unreadable record; the stale leg over
+    # the same capture still fails closed (asserted in impact_basis_test), never excusing it.
+    pass_record(repo["root"], "src/app.py")
+    config = tomllib.loads((repo["root"] / "tests" / "test-impact.toml").read_text())
+    store = impact.Store(repo["root"], config)
+    store.path("tests/app_test.py", "true").write_text("not json\n")
+    monkeypatch.delenv("TEST_IMPACT_PINNED_BASIS", raising=False)
+    wired(repo, monkeypatch, [repo["base"], repo["head"]], [])
+    with pytest.raises(managed.Refused, match="record for unit tests/app_test.py is unreadable; rerun it"):
+        managed.check(repo["root"], "7", repo["base"], repo["head"])

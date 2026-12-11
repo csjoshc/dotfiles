@@ -16,7 +16,7 @@ The home files stay authoritative, as `STANDARDS.md` requires.
 
 | Mode | When | Ends with |
 |---|---|---|
-| `advise` | before or during investigation, in any Git checkout | a read-only advisory from the installed coupling tool |
+| `advise` | before or during investigation, in any Git checkout | a read-only advisory from the installed or vendored coupling tool |
 | `plan` | before the first edit | a control table for this change in the transcript |
 | `check` | after edits, before a PR | one row per command with its real output and pass condition |
 | `report` | in the PR body | the evidence paragraph, then `verify` |
@@ -47,6 +47,9 @@ python3 -B /absolute/path/to/coupling.py --advisory
 ```
 
 Use `--advisory --json` for structured output. The target repository need not contain `lib/tools`, a budget file, Dotfiles standards, or hooks. The command reads tracked files and reports only relationships its readers resolve; coverage is partial, and no findings does not mean the checkout is clean. It starts no tests, services, or hooks and does not run `check` for you. Use `check` separately when verifying a change in this Dotfiles repository.
+
+A vendored copy committed in the target repository (one stdlib-only file, run as `python3 -B tools/coupling.py --advisory`) resolves the tool the same way when no source checkout is on hand.
+That route is proven on a foreign fixture repo with a scratch HOME and no hooks, and [ADOPTION.md](ADOPTION.md) records its setup, dependencies and update ownership.
 
 ## plan
 
