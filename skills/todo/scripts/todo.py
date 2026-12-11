@@ -1236,12 +1236,19 @@ def single_parent_patches(ticket: Ticket, seen: LandingSeen) -> bool:
 
 
 def carries_reviewed_patch(ticket: Ticket, seen: LandingSeen) -> bool:
-    """Whether the candidate's diff is byte-for-byte the reviewed commit's diff. Full diffs, not
-    patch-ids, so whitespace the reviewer saw cannot change on the way to the feature branch.
+    """Whether the candidate's diff is the reviewed commit's diff, its git index lines aside.
+    Full diffs, not patch-ids, so whitespace the reviewer saw cannot change on the way to the
+    feature branch; but an index line names the parent and result blobs, which differ when an
+    intermediate ticket changed the same file before the pick, so they are dropped.
     An empty diff is a diff that was read, not one left unread: a zero-diff reviewed commit
     carries on its empty pick."""
-    return (single_parent_patches(ticket, seen) and seen.reviewed_diff is not None
-            and seen.reviewed_diff == seen.candidate_diff)
+    if not single_parent_patches(ticket, seen) or seen.reviewed_diff is None or seen.candidate_diff is None:
+        return False
+
+    def without_index_lines(diff: str) -> str:
+        return "".join(line for line in diff.splitlines(keepends=True) if not line.startswith("index "))
+
+    return without_index_lines(seen.reviewed_diff) == without_index_lines(seen.candidate_diff)
 
 
 def candidate_patch(ticket: Ticket, seen: LandingSeen) -> str:

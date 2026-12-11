@@ -248,6 +248,19 @@ def test_a_scratch_back_at_the_feature_tip_after_the_pick_refuses(tmp_path):
         "candidate does not contain the exact reviewed patch")
 
 
+def test_landing_accepts_a_pick_that_differs_from_the_reviewed_patch_only_in_index_lines(tmp_path):
+    # An intermediate ticket changed the same file, so the pick's parent blob differs and its index
+    # line names other blobs than the reviewed diff's, though the change carried is the same one.
+    reviewed = "diff --git a/a.py b/a.py\nindex 1111111..2222222 100644\n--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n+value = 1\n"
+    picked = reviewed.replace("index 1111111..2222222", "index 3333333..4444444")
+    only_index = {"reviewed_diff": reviewed, "candidate_diff": picked}
+    assert step(tmp_path, "picked", seen=only_index) == "ask for the test run"
+    assert step(tmp_path, "log-supplied", seen=only_index) == "archive the evidence"
+    # Dropping index lines must not widen acceptance: a different change in the hunk still refuses.
+    changed = {"reviewed_diff": reviewed, "candidate_diff": picked.replace("+value = 1", "+value = 2")}
+    assert refusal(tmp_path, "log-supplied", seen=changed) == "candidate does not contain the exact reviewed patch"
+
+
 def test_a_promoted_patch_rests_on_the_log_found_with_the_patch(tmp_path):
     # red-first: exempt preservation; restated with this file's refusal helper; the states and texts are the same
     # The feature holds the candidate and the Landed write was lost. The archived log is looked for with the
