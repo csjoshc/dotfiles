@@ -66,6 +66,75 @@ def _looked_after_settle() -> str:
     return done.stdout.strip()
 
 
+def test_show_without_landing_wired_warns_instead_of_silently_skipping_the_refresh():
+    """A press reaching show() through messages alone (landing never imported) is told
+    loudly that no refresh was wired, instead of the page silently staying as it was."""
+    code = (
+        f"import sys; sys.path.insert(0, r{str(AV)!r})\n"
+        "import avlib.act.messages\n"
+        "from pathlib import Path\n"
+        "from avlib.act import press\n"
+        "press.show(Path('.'))\n"
+        "press.show(Path('.'))\n"
+        "print('landing' if 'avlib.act.landing' in sys.modules else 'no-landing')\n"
+    )
+    # boundary reason: only a fresh interpreter proves which modules its import loaded
+    done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert "no refresh wired (landing not imported)" in done.stdout
+    assert done.stdout.count("no refresh wired") == 1, "the warning is told once, not per press"
+    assert done.stdout.strip().endswith("no-landing")
+
+
+def test_show_refreshes_once_landing_has_wired_it():
+    """Importing landing (the dispatch every board press goes through) wires refresher
+    into press.show: the next show asks the board's own refresh, seen=True."""
+    code = (
+        f"import sys; sys.path.insert(0, r{str(AV)!r})\n"
+        "from pathlib import Path\n"
+        "from avlib.act import refresher\n"
+        "calls = []\n"
+        "refresher.refresh = lambda project, seen=False: calls.append(seen) or True\n"
+        "import avlib.act.landing\n"
+        "from avlib.act import press\n"
+        "press.show(Path('.'))\n"
+        "print(calls)\n"
+    )
+    # boundary reason: only a fresh interpreter proves which modules its import loaded
+    done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip().endswith("[True]"), done.stdout
+
+
+def _ended_after_first_tell(entry: str) -> list[str]:
+    """The ENDED listeners after a first tell, in an interpreter that imported only `entry`."""
+    code = (
+        f"import sys; sys.path.insert(0, r{str(AV)!r}); import {entry}\n"
+        "from pathlib import Path\n"
+        "from avlib.act import hooks\n"
+        "hooks.task_ended(Path('.'), {}, 'cancel', '')\n"
+        "print('ENDED=' + ','.join(f'{f.__module__}.{f.__qualname__}' for f in hooks.ENDED))\n"
+    )
+    # boundary reason: only a fresh interpreter proves which modules its import loaded
+    done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, f"importing {entry} alone failed:\n{done.stderr}"
+    # Listener failures are told on stdout too; the marked line is the answer.
+    marked = [line for line in done.stdout.splitlines() if line.startswith("ENDED=")]
+    assert marked, done.stdout
+    names = marked[0].removeprefix("ENDED=")
+    return names.split(",") if names else []
+
+
+@pytest.mark.parametrize("entry", ["avlib.act.refresher", "avlib.act.lifecycle",
+                                   "avlib.act.landing", "avlib.act.hooks",
+                                   "avlib.act.review", "avlib.act.press",
+                                   "avlib.server"])
+def test_a_first_tell_from_any_entrypoint_wires_the_lists(entry: str):
+    # No list is read before the tell: entrypoints that tell hooks directly (refresher's
+    # settle, lifecycle's ends) must reach wired lists on that first tell alone.
+    assert _ended_after_first_tell(entry) == EXPECTED["ENDED"]
+
+
 def test_a_telling_before_any_read_wires_the_lists():
     # refresher tells LOOKED through hooks.settle: a look that comes before anything read a list
     # must still reach the listeners, not an empty list.
