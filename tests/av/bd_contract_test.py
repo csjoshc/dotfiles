@@ -171,13 +171,14 @@ def test_task_write_verbs_against_real_bd(tmp_path: Path):
     epic = tasks.create(repo, "the epic")["bead"]
     assert (_beads(repo)[one]["title"], _beads(repo)[one]["description"]) == ("the first task", "read the config")
 
+    # opencode is a live non-default harness row; g-omp exists only in fake-support tables.
     edited = tasks.edit(repo, one, title="the renamed task", details="new details", priority="1",
-                        external_ref="gh-9", spec_id="tickets/one.md", epic=epic, harness="g-omp")
+                        external_ref="gh-9", spec_id="tickets/one.md", epic=epic, harness="opencode")
     assert edited["ok"] and edited["verb"] == "edit" and edited["bead"] == one, edited
     bead = _beads(repo)[one]
     assert (bead["title"], bead["description"], bead["priority"], bead["external_ref"], bead["spec_id"]) == (
         "the renamed task", "new details", 1, "gh-9", "tickets/one.md")
-    assert bead["metadata"] == {"av_harness": "g-omp"} and _deps(bead) == [(epic, "parent-child")]
+    assert bead["metadata"] == {"av_harness": "opencode"} and _deps(bead) == [(epic, "parent-child")]
     # A field named empty is cleared, and the default harness is the absence of its key.
     assert tasks.edit(repo, one, epic="", external_ref="", harness="codex")["ok"]
     bead = _beads(repo)[one]
