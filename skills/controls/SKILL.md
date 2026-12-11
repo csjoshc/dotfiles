@@ -89,6 +89,7 @@ The distinction is the reason this skill exists.
 | Control | Enforced by | Moment |
 |---|---|---|
 | New loop, NCCD rise, fan-out, first cross-folder interface read | `lib/tools/coupling.py`, pre-commit and pre-push | edit and push |
+| Read-only cycle advisory with file and line evidence | `python3 -B lib/tools/coupling.py --advisory` (JSON: `--advisory --json`) | investigation; partial reader coverage is always stated |
 | Commented-out test growth | `tdd --budget suite-budget.toml budget`, `suite-budget.toml` | push |
 | Fast-tier time | `tdd --budget suite-budget.toml --runner tests/run.sh fast` (manual run, not a push hook) | local check |
 | Lint, types, shellcheck, edit ratchet | pre-commit hooks | commit |
@@ -120,8 +121,8 @@ Tests cross the same seam callers use, against the shipped configuration, never 
 
 For machinery reshaped under this section, generated compendia are outputs only and never committed inputs.
 Checks recompute them from sources; a committed copy would become a stale snapshot that checks then trust.
-A generated file may be committed only under a commit-time freshness check, and regenerated in the same slice that changes its sources.
-That check does not exist yet, so until it lands no generated file is committed; one already committed is deleted before the slice lands.
+The coupling packet is generated from its committed chapters and checked for freshness by the `coupling-bundle` hook before the coupling checks run.
+Regenerate it in the same slice that changes its sources; the bundle check rejects stale packets.
 
 Contention decides where declarations live.
 A declaration belongs beside what it declares, so concurrent edits land in different files.
@@ -159,7 +160,7 @@ Current levels for the undelivered parts (`hook`, `measure` and `judgment` are C
 | the outputs only rule for generated compendia | judgment |
 | characterization, replay and differential proof in a reshape | judgment |
 | the pure-core form (reader/graph/judged pure, IO in the adapter) | planned |
-| a committed generated bundle and its freshness check | planned |
+| a committed generated bundle and its freshness check | check |
 | future coupling/pack use of per-folder declarations and a generated wiring table | planned |
 
 Any schema or pack work is a future, planned slice.

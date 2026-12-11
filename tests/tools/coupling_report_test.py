@@ -146,6 +146,34 @@ def test_two_folder_report_matches_the_golden_on_a_fixture(tmp_path, monkeypatch
     assert capsys.readouterr().out == "alpha/run.sh -> beta/data.json\nalpha/run.sh -> beta/lib.sh\n"
     assert coupling.main(["beta", "alpha"]) == 0
     assert capsys.readouterr().out == "beta/lib.sh -> alpha/extra.txt\nbeta/lib.sh -> alpha/run.sh\n"
+    before = coupling.git(two, "status", "--porcelain=v1", "--untracked-files=all")
+    real_run, commands = coupling.subprocess.run, []
+
+    def watched_run(args, *positional, **kwargs):
+        commands.append(args)
+        return real_run(args, *positional, **kwargs)
+
+    monkeypatch.setattr(coupling.subprocess, "run", watched_run)
+    assert coupling.main(["--advisory", "--json"]) == 0
+    import json
+    report = json.loads(capsys.readouterr().out)
+    assert report["coverage"]["status"] == "partial"
+    assert report["findings"][0]["kind"] == "cycle"
+    assert report["findings"][0]["evidence"] == [
+        {"source": "alpha/run.sh", "line": 2, "target": "beta/data.json"},
+        {"source": "beta/lib.sh", "line": 2, "target": "alpha/extra.txt"},
+    ]
+    assert "move" in report["findings"][0]["next_step"].lower()
+    assert commands and all(args[0] == "git" for args in commands)
+    assert coupling.git(two, "status", "--porcelain=v1", "--untracked-files=all") == before == ""
+    assert coupling.main(["--advisory"]) == 0
+    output = capsys.readouterr().out
+    assert "coverage: partial" in output
+    assert "cycle group (folders that reach one another):" in output
+    assert "evidence: alpha/run.sh:" in output and "consequence:" in output and "next step:" in output
+    assert " -> " not in output
+    assert "no cycle findings" not in output
+    assert coupling.git(two, "status", "--porcelain=v1", "--untracked-files=all") == before
 
 def test_disk_fallback_crossings_match_the_golden(layered):
     # No supplied texts: crossings reads the fixture repo from disk through checkout().
