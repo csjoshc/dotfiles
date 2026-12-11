@@ -103,9 +103,12 @@ def beads(project: Path) -> dict[str, dict]:
     return held
 
 
-# The refresh `show` asks for, wired by landing when it is imported (see `set_refresh`): None until
-# then, and a show with no dispatch loaded leaves the page as it was, as a failed refresh does.
+# The refresh `show` asks for, wired by landing when it is imported (see `set_refresh`). Landing
+# is the one dispatch every board press goes through, so a production press always finds it set.
+# A caller reaching show() without landing (a submodule used alone) is told once, loudly, instead
+# of silently leaving the page as it was.
 _refresh: Callable[..., bool] | None = None
+_warned_unwired = False
 
 
 def set_refresh(refresh: Callable[..., bool]) -> None:
@@ -117,11 +120,18 @@ def set_refresh(refresh: Callable[..., bool]) -> None:
 def show(project: Path) -> None:
     """Bring the project's board page up to date after a call that ran, whatever it answered: the
     refresh landing wired (`_refresh`, refresher.refresh), a board whose watcher runs looked at all
-    the same. The call is done by now and its answer is not this function's to change: a refresh that
-    fails is said in the log, and like a board directory that cannot be written, leaves the page as
-    it was."""
-    if _refresh is not None:
-        _refresh(project, seen=True)
+    the same. With no refresh wired (landing never imported) the ask is logged once and the page
+    is left as it was. The call is done by now and its answer is not this function's to change: a
+    refresh that fails is said in the log, and like a board directory that cannot be written,
+    leaves the page as it was."""
+    global _warned_unwired
+    if _refresh is None:
+        if not _warned_unwired:
+            _warned_unwired = True
+            print("av: press.show called with no refresh wired (landing not imported); "
+                  "the board page was not refreshed", flush=True)
+        return
+    _refresh(project, seen=True)
 
 
 @dataclass(frozen=True)
