@@ -104,7 +104,7 @@ Skills are procedures, never hooks.
 | `lib/tools/contention.py` (hook `contention`) | a new shared interface or loosened cap needs a split plan | hub-budget TOML | hook |
 | `lib/tools/push_gate.py` (hook `push-gate`) | no stale unit or over-ceiling hub; Docker-down excusal | any (records) | hook |
 | `lib/tools/unified.py` | one hunk header/body definition | git diff text | inside tools |
-| `lib/tools/impact.py` (hooks `test-impact-catch-up`, `impact-bundle`) | blast radius, reads, staleness, prove, reader counts, executed lines, preflight; bundled by `coupling_bundle.py` | reads any language; executed lines py/js | hook + measure |
+| `lib/tools/impact.py` (hooks `test-impact-catch-up`, `impact-bundle`) | blast radius, whole-file reads and directory listings, prove, reader counts, preflight, bundled by `coupling_bundle.py` | any language | hook + measure |
 | `lib/tools/hub_budget.py` | derived hub counts, no stored classified counts | hub-budget TOML | measure |
 | `lib/tools/managed_merge.py` | rechecks a merge candidate and submits the checked head | any | hook (merge) |
 | `lib/tools/merge_queue.py` | validates a PR batch on one tree; never merges | git + gh | procedure |

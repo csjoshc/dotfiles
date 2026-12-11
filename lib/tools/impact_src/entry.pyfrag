@@ -356,11 +356,10 @@ def changed_units(revisions: tuple[tuple[Store, dict[str, str]], tuple[Store, di
         if name not in previous or before_store.path(name, previous[name]) != store.path(name, command):
             affected[name] = "new or changed unit configuration"
             continue
-        # The baseline holds at `before` exactly as held() judges it there, line union included:
-        # a record holding only by that rule must not read as missing baseline evidence.
+        # The baseline holds at `before` exactly as held() judges it there: a record
+        # holding there must not read as missing baseline evidence.
         records = store.records(name, command)
-        lines = _line_union(records)
-        baseline = [record for record in records if not changed(record, before, store, lines, name)]
+        baseline = [record for record in records if not changed(record, before, store, name)]
         why = stale(baseline, now, store, name)
         if why:
             affected[name] = ", ".join(why)
