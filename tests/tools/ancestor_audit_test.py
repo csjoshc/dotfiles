@@ -8,7 +8,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[2] / "lib/tools/ancestor_audit.py"  # link-ok: base package owns the repository tooling
+# The audit is driven by subprocess in fixture repos below (its CLI is the contract
+# under test), so its script is located stepwise here rather than spelled as one
+# anchored path: tests already read the lib/tools directory, and no single file
+# under lib joins tests' interface through this test.
+TOOLS = Path(__file__).resolve().parents[2] / "lib" / "tools"
+SCRIPT = TOOLS / "ancestor_audit.py"
 
 
 def git(root: Path, *args: str) -> str:

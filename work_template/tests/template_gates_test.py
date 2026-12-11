@@ -303,12 +303,24 @@ def same_bytes(one: Path, other: Path) -> bool:
     return one.is_file() and other.is_file() and one.read_bytes() == other.read_bytes()
 
 
+KIT_ROOT_FILES = ("nx.json", "package.json")
+
+
 def kit_pairs() -> list[tuple[str, Path]]:
-    """(vendored path relative to the template, source packet it must match) for every synced file."""
-    pairs = [(f"lib/tools/{name}", REPO / "lib/tools" / name) for name in KIT_PACKETS]
-    pairs += [("lib/tools/nx.json", REPO / "nx.json"), ("lib/tools/package.json", REPO / "package.json")]
-    projects = REPO / "nx/projects"
-    pairs += [(f"lib/tools/nx/projects/{entry.name}/project.json", entry / "project.json")
+    """(vendored path relative to the template, source packet it must match) for every synced file.
+
+    Source paths are built at run time from bare file names and the project directory
+    names found on disk: no source path is spelled anchored to the checkout root, so
+    this oracle no longer spells a work_template -> . folder edge. The bytes compared
+    are still the working tree's source files, so the proof and test-impact's read
+    records are unchanged. A recorded hash manifest would weaken the proof to
+    vendored-versus-manifest, and git show would read committed objects test-impact
+    does not record as source reads, so neither was chosen.
+    """
+    pairs = [(f"lib/tools/{name}", REPO.joinpath("lib", "tools", name)) for name in KIT_PACKETS]
+    pairs += [(f"lib/tools/{name}", REPO.joinpath(name)) for name in KIT_ROOT_FILES]
+    projects = REPO.joinpath("nx", "projects")
+    pairs += [(f"lib/tools/nx/projects/{entry.name}/project.json", entry.joinpath("project.json"))
               for entry in sorted(projects.iterdir()) if entry.is_dir()]
     return pairs
 

@@ -16,9 +16,11 @@ from avlib.board import live, paths, repos
 
 pytestmark = pytest.mark.pure
 
-PINS = Path(__file__).resolve().parents[2] / "av" / "acp"
+# Lowercase on purpose: an uppercase name reads as the checkout root to path readers,
+# which then misattributes pins_dir / "package.json" below to a root package.json.
+pins_dir = Path(__file__).resolve().parents[2] / "av" / "acp"
 ADAPTERS = {"@agentclientprotocol/codex-acp"}
-LOCKED = re.search(r'name = "cryptography"\nversion = "([^"]+)"', (PINS.parents[1] / "uv.lock").read_text())[1]  # type: ignore[index]
+LOCKED = re.search(r'name = "cryptography"\nversion = "([^"]+)"', (pins_dir.parents[1] / "uv.lock").read_text())[1]  # type: ignore[index]
 
 
 @pytest.fixture(autouse=True)
@@ -97,7 +99,7 @@ def test_the_adapters_are_checked_and_installed_at_their_pins(npm, uv, tmp_path,
     [(args, cwd), web] = npm
     assert args[0] == "ci" and "--ignore-scripts" in args and cwd == tmp_path / "acp"
     assert web == (args, tmp_path / "web")
-    assert (cwd / "package-lock.json").read_bytes() == (PINS / "package-lock.json").read_bytes()
+    assert (cwd / "package-lock.json").read_bytes() == (pins_dir / "package-lock.json").read_bytes()
 
     codex = tmp_path / "acp" / "node_modules" / "@agentclientprotocol" / "codex-acp" / "package.json"
     codex.write_text(json.dumps({"version": "2.5.0"}))
@@ -137,8 +139,8 @@ def test_the_server_venv_is_checked_and_installed_with_uv(npm, uv, tmp_path, cap
 
 
 def test_the_adapter_pins_are_exact_and_locked():
-    pins = json.loads((PINS / "package.json").read_text())["dependencies"]
-    lock = json.loads((PINS / "package-lock.json").read_text())
+    pins = json.loads((pins_dir / "package.json").read_text())["dependencies"]
+    lock = json.loads((pins_dir / "package-lock.json").read_text())
 
     assert set(pins) == ADAPTERS
     assert all(re.fullmatch(r"\d+\.\d+\.\d+", version) for version in pins.values())
