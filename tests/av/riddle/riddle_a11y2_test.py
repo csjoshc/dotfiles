@@ -60,12 +60,13 @@ def test_tab_reaches_every_control_once_in_the_order_of_the_page(walked, width):
     first = [stop["name"] for stop in read["forth"][:3]]
     assert first[0] == "Export" and first[1].startswith("Switch to ") and first[2] == "Help and keys", first
     assert [stop["name"] for stop in read["forth"][-3:]] == ["Message", "Add", "Send"]
-    # Down the margin: every control of a card before any of the card under it, and the dismissed list last.
+    # Down the margin: every control of a card before any of the card under it, then the dismissed
+    # list and the filter field, which are no card's (the drawer button stands hidden at this width).
     margin = [stop for stop in read["forth"] if stop["where"] == "margin"]
     cards = {stop["card"]: stop["cardTop"] for stop in margin if stop["card"]}
     assert len(cards) == 4 and list(cards.values()) == sorted(cards.values())
-    assert [stop["card"] for stop in margin] == sorted((stop["card"] for stop in margin if stop["card"]), key=list(cards).index) + [None]
-    assert margin[-1]["name"] == "1 dismissed"
+    assert [stop["card"] for stop in margin] == sorted((stop["card"] for stop in margin if stop["card"]), key=list(cards).index) + [None, None]
+    assert [stop["name"] for stop in margin[-2:]] == ["1 dismissed", "Filter thoughts"]
 
 
 @pytest.mark.parametrize("width", WIDTHS)
@@ -134,7 +135,6 @@ def test_the_calls_of_a_passage_are_a_toolbar_with_one_tab_stop(riddle):
     riddle.open(1280, 900)
     riddle.wait('!!document.querySelector("#rd-setup button")', "the page to be drawn")
     riddle.js('(document.querySelector(".av-doc").focus(), true)')
-    riddle.page("press", "ArrowDown")
     riddle.page("press", "ArrowDown")
     riddle.page("press", "Enter")
     riddle.wait(f'{FOCUSED} === "Riddle this"', "the keys on the first call")
