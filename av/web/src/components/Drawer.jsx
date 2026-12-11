@@ -127,6 +127,13 @@ function useDrawerKeys(state, dispatch, tasks, now, uid) {
   }, []);
 }
 
+/** Reset the scrolling parts to the top: they scroll inside the aside, so scrolling the aside (the old scroller) into view resets nothing. */
+function scrollPartsToTop(box) {
+  const scroller = box.current?.querySelector(".drawer-scroll");
+  if (scroller) scroller.scrollTop = 0;
+  else box.current?.scrollIntoView();
+}
+
 /** Manage focus entry, opener restoration, removal detection on unmount, and part scroll. */
 function useDrawerFocus(box, state, dispatch, tasks, task, now, uid, root) {
   const inside = useRef(false);
@@ -171,7 +178,8 @@ function useDrawerFocus(box, state, dispatch, tasks, task, now, uid, root) {
 
   useEffect(() => {
     const part = state.drawer.part && document.getElementById(drawerPart(root, state.drawer.part));
-    (part ?? box.current)?.scrollIntoView();
+    if (part) part.scrollIntoView();
+    else scrollPartsToTop(box);
   }, [box, root, state.drawer]);
 
   return {

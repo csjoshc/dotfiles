@@ -18,13 +18,6 @@
 
 [[failure]]
 kind = "test"
-match = "tests/av/board_ui/board_ui_alerts_test.py::test_the_needs_you_tool_clears_the_other_filters"
-why = "A needs-you filter stays set after the tool clears the others (assert not any(...)). Rechecked 2026-12-11 at normal load (8 CPUs, load roughly 2-8), file-by-file: still fails, twice. Retained; recheck again by review_by."
-follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
-review_by = 2027-01-10
-
-[[failure]]
-kind = "test"
 match = "tests/av/board_ui/board_ui_drawer_test.py::test_aged_handoff_offers_reclaim"
 why = "agent-browser cannot click #drawer-south-5-reclaim: covered by the drawer head section at its click point. Rechecked 2026-12-11 at normal load (8 CPUs, load roughly 2-8), file-by-file: still fails, twice. Retained; recheck again by review_by."
 follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
@@ -32,85 +25,8 @@ review_by = 2027-01-10
 
 [[failure]]
 kind = "test"
-match = "tests/av/board_ui/board_ui_drawer_test.py::test_the_drawer_follows_a_live_change"
-why = "Drawer scrollTop stays 0 (assert 0 > 0), so the live-change follow never starts. Rechecked 2026-12-11 at normal load (8 CPUs, load roughly 2-8), file-by-file: still fails, twice. Retained; recheck again by review_by."
-follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
-review_by = 2027-01-10
-
-[[failure]]
-kind = "test"
-match = "tests/av/board_ui/board_ui_drawer_test.py::test_the_next_task_starts_at_the_top"
-why = "Drawer scrollTop stays 0 (assert 0 > 0) before the next-task reset can be checked. Rechecked 2026-12-11 at normal load (8 CPUs, load roughly 2-8), file-by-file: still fails, twice. Retained; recheck again by review_by."
-follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
-review_by = 2027-01-10
-
-[[failure]]
-kind = "test"
-match = "tests/av/board_ui/board_ui_drawer_test.py::test_the_open_drawer_follows_a_live_change"
-why = "The drawer scrolls before the live change / scrollTop assertion fails. Rechecked 2026-12-11 at normal load (8 CPUs, load roughly 2-8), file-by-file: still fails, twice. Retained; recheck again by review_by."
-follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
-review_by = 2027-01-10
-
-[[failure]]
-kind = "test"
 match = "tests/av/board_ui/board_ui_confirm_test.py::test_a_dialog_from_a_summary_returns_focus_to_the_card"
 why = "Esc returns focus to card-south-6-bulk, not card-south-6. Rechecked 2026-12-11 at normal load (8 CPUs, load roughly 2-8), file-by-file: still fails, twice. Retained; recheck again by review_by."
-follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
-review_by = 2027-01-10
-
-[[failure]]
-kind = "test"
-match = "tests/av/board_ui/board_ui_confirm_test.py::test_a_refused_check_is_not_an_answer"
-why = "'Merging' appears in the merge panel text where the test asserts it absent. Rechecked 2026-12-11 at normal load (8 CPUs, load roughly 2-8), file-by-file: still fails, twice. Retained; recheck again by review_by."
-follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
-review_by = 2027-01-10
-
-[[failure]]
-kind = "test"
-match = "tests/av/board_ui/board_ui_confirm_test.py::test_merge_names_the_pull_request_first"
-why = "Panel names 3 extra items (first 'can merge') before the PR name/open state. Rechecked 2026-12-11 at normal load (8 CPUs, load roughly 2-8), file-by-file: still fails, twice. Retained; recheck again by review_by."
-follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
-review_by = 2027-01-10
-
-[[failure]]
-kind = "test"
-match = "tests/av/board_ui/drawer_ui_test.py::test_the_head_stays_while_the_drawer_scrolls"
-why = "The drawer does not scroll: scrollTop stays 0 after being set to 1e6. Rechecked 2026-12-11 at normal load (8 CPUs, load roughly 2-8), file-by-file: still fails, twice. Retained; recheck again by review_by."
-follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
-review_by = 2027-01-10
-
-[[failure]]
-kind = "test"
-match = "tests/av/board_ui/journey_trust_test.py::test_every_button_that_changes_something_says_what"
-why = "The 'Allow once' action button (drawer-north-6-action-allow) has empty text where a label is expected. Rechecked 2026-12-11 at normal load (8 CPUs, load roughly 2-8), file-by-file: still fails, twice. Retained; recheck again by review_by."
-follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
-review_by = 2027-01-10
-
-[[failure]]
-kind = "test"
-match = "tests/av/board_ui/journey_trust_test.py::test_looking_runs_nothing"
-why = "Timed out waiting for the Ready task's start plan to be read. Rechecked 2026-12-11 at normal load (8 CPUs, load roughly 2-8), file-by-file: still fails, twice. Retained; recheck again by review_by."
-follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
-review_by = 2027-01-10
-
-[[failure]]
-kind = "test"
-match = "tests/av/board_ui/journey_pickup_test.py::test_a_drive_held_task_offers_nothing"
-why = "Expected [0, 0], got [1, 17.390625]: a drive-held task still offers something. Rechecked 2026-12-11 at normal load (8 CPUs, load roughly 2-8), file-by-file: still fails, twice. Retained; recheck again by review_by."
-follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
-review_by = 2027-01-10
-
-[[failure]]
-kind = "test"
-match = "tests/av/board_ui/journey_first_visit_test.py::test_no_agent_installed_says_why_start_is_off"
-why = "Refusal toast is the passkey message, not 'codex is not installed': the passkey gate answers first. Rechecked 2026-12-11 at normal load (8 CPUs, load roughly 2-8), file-by-file: still fails, twice. Retained; recheck again by review_by."
-follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
-review_by = 2027-01-10
-
-[[failure]]
-kind = "test"
-match = "tests/av/board_ui/journey_two_repos_test.py::test_needs_you_reaches_every_repo"
-why = "Timed out waiting for the other repo's task in view. Rechecked 2026-12-11 at normal load (8 CPUs, load roughly 2-8), file-by-file: still fails, twice. Retained; recheck again by review_by."
 follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
 review_by = 2027-01-10
 

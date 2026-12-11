@@ -21,10 +21,10 @@ from avlib.act import hooks
 from avlib.act.landing import step
 from avlib.board import joined, live
 from avlib.routes import board_api, board_stream, shell
+from board_ui_support import HELPERS, read
 from board_ui_support import attr_of as _attr
 from board_ui_support import in_page as _in_page
 from board_ui_support import js as _js
-from board_ui_support import read
 from board_ui_support import store_state as _store
 from board_ui_support import text_of as _text
 from board_ui_support import times_shown as _times_shown
@@ -235,6 +235,7 @@ def test_looking_runs_nothing(board_at, seeded, posts, gh):
         _view(seed.task(state, repo)) for state, repo in (("ready", 0), ("working", 0), ("in_review", 1))
     )
     page = _board(board_at)
+    before = len(posts.made("/start-plan"))  # the Ready hover caches its plan by fields, so count from here
 
     # Hover and focus: each opens a summary.
     for view in (ready, working, review):
@@ -299,8 +300,7 @@ def test_looking_runs_nothing(board_at, seeded, posts, gh):
         seconds=30,
     )
 
-    # The last look: the Ready task's drawer reads its start plan, a read that does arrive.
-    before = len(posts.made("/start-plan"))
+    # The last look opens on the plan the Ready hover already read and cached.
     _open(page, ready["short"])
     wait_for(lambda: len(posts.made("/start-plan")) > before, "the Ready task's start plan to be read")
     assert posts.changed() == [], posts.routes()
@@ -429,6 +429,7 @@ def test_every_button_that_changes_something_says_what(board_at, seeded, subtest
     page = _board(board_at)
     if _in_page(page, "col-done-fold"):
         page("click", "#col-done-fold")
+    _js(page, HELPERS)  # avDescribed reads a button's description however it is spelled out
     states = [
         ("ready", 0),
         ("held", 0),
@@ -445,11 +446,8 @@ def test_every_button_that_changes_something_says_what(board_at, seeded, subtest
             page("eval", f"window.__board.dispatch({{ type: 'openDrawer', uid: {json.dumps(view['uid'])} }}); 1")
             drawer = f"drawer-{view['short']}"
             wait_for(lambda drawer=drawer: _in_page(page, f"{drawer}-head"), f"the {state} drawer")
-            buttons = _js(
-                page,
-                f"[...document.querySelectorAll('#{drawer} .action-button')].map((b) =>"
-                " [b.id, b.querySelector('.action-label').textContent, b.getAttribute('aria-description') ?? ''])",
-            )
+            buttons = _js(page, f"[...document.querySelectorAll('#{drawer} .action-button')].map((b) =>"
+                " [b.id, b.querySelector('.action-label').textContent, window.avDescribed(b)])")
             assert buttons, f"the {state} drawer offers no button"
             for element, label, tip in buttons:
                 assert tip and tip != label, (element, label, tip)

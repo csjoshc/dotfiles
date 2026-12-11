@@ -1,5 +1,6 @@
 """The Needs you count and the desktop alerts in a real Chrome driven by agent-browser: the header
-tool's count and the press that shows every task it counts, the count in the tab's title, the Alerts
+tool's count and the press that layers its filter on the filters already chosen (Restore puts
+them back), the count in the tab's title, the Alerts
 switch and the one notification a new permission request or a new Needs you entry raises — each
 check of the ticket's acceptance table on the seeded board. A starting state is reached through the
 address or an id of the frame, never through a control another ticket draws. `window.Notification`
@@ -400,7 +401,7 @@ def test_an_answered_request_closes_its_notice(board_at, page, tmp_path):
 
 
 
-def test_the_needs_you_tool_clears_the_other_filters(board_at_readonly, page, read_only_seeded):
+def test_the_needs_you_tool_layers_on_the_other_filters(board_at_readonly, page, read_only_seeded):
     built = read_only_seeded()  # build first, so the repo's key and the epic's title are known for the address
     from board_seed import EPIC
 
@@ -412,9 +413,22 @@ def test_the_needs_you_tool_clears_the_other_filters(board_at_readonly, page, re
     wait_for(lambda: _shown(page, [hidden]) == [], "the filters to hide the task")
     page("click", "#header-needs-you")
     wait_for(lambda: "state=needs_you" in _fragment(page), "the state filter to reach the address")
+    # Layered, not cleared: the chosen filters and text stay, Restore is offered, and the
+    # task they hide is still hidden under the layered state filter.
     fragment = _fragment(page)
-    assert not any(part.startswith(("repo=", "epic=", "agent=", "time=", "q=")) for part in fragment)
-    wait_for(lambda: _shown(page, [hidden]) == [f"card-{hidden['short']}"], "its card to show")
+    assert any(part.startswith("repo=") for part in fragment), fragment
+    assert any(part.startswith("epic=") for part in fragment), fragment
+    assert any(part.startswith("q=") for part in fragment), fragment
+    wait_for(lambda: _in_page(page, "filter-restore"), "Restore to be offered")
+    assert _shown(page, [hidden]) == []
+    page("click", "#filter-restore")
+    wait_for(lambda: "state=" not in "&".join(_fragment(page)), "Restore to put the filters back")
+    fragment = _fragment(page)
+    assert any(part.startswith("repo=") for part in fragment), fragment
+    assert any(part.startswith("epic=") for part in fragment), fragment
+    assert any(part.startswith("q=") for part in fragment), fragment
+    assert not _in_page(page, "filter-restore")
+    assert _shown(page, [hidden]) == []
 
 
 

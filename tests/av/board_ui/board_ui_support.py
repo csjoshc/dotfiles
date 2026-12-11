@@ -394,6 +394,10 @@ def canvas_contrasts(
 
 # --- Drawer & Confirm / Passkey helpers ---
 
+# The drawer's scrolling region: `.board-drawer` wraps it with overflow hidden and the
+# reply footer outside it, so only this inner element carries a scrollTop.
+DRAWER_SCROLL = ".drawer-scroll"
+
 
 def open_activity_drawer(board_at: Any, view: dict[str, Any], part: str = "") -> tuple[Any, str]:
     """Open `view`'s drawer through the address, at `part` when named; answers `(page, root_id)`."""

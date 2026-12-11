@@ -77,7 +77,8 @@
 @media (min-width: 64rem) {
   .drawer-head {
     position: sticky;
-    top: 0;
+    /* Sticky stops at the scroller's padding edge; offset by it so the head sits flush on top. */
+    top: calc(-1 * var(--space-4));
     z-index: 2;
     margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0;
     padding: var(--space-4) var(--space-4) var(--space-3);
