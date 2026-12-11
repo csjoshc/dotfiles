@@ -14,25 +14,5 @@
 # 87-140 on 8 CPUs): each was rerun file-by-file at normal load (load averages roughly 2-8 on 8 CPUs)
 # and failed twice. The other 14 passed and were removed, including the two non-load failures fixed
 # in the same change (the real-bd harness name in bd_contract_test.py and the unowned-lib/shell
-# expectation in real_repo_test.py).
-
-[[failure]]
-kind = "test"
-match = "tests/av/board_ui/board_ui_drawer_test.py::test_aged_handoff_offers_reclaim"
-why = "agent-browser cannot click #drawer-south-5-reclaim: covered by the drawer head section at its click point. Rechecked 2026-12-11 at normal load (8 CPUs, load roughly 2-8), file-by-file: still fails, twice. Retained; recheck again by review_by."
-follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
-review_by = 2027-01-10
-
-[[failure]]
-kind = "test"
-match = "tests/av/board_ui/board_ui_confirm_test.py::test_a_dialog_from_a_summary_returns_focus_to_the_card"
-why = "Esc returns focus to card-south-6-bulk, not card-south-6. Rechecked 2026-12-11 at normal load (8 CPUs, load roughly 2-8), file-by-file: still fails, twice. Retained; recheck again by review_by."
-follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
-review_by = 2027-01-10
-
-[[failure]]
-kind = "test"
-match = "tests/av/board_ui/board_ui_tips_test.py::test_a_tip_never_takes_another_buttons_press[[]1280]"
-why = "At 1280 the point over the reply button resolves to another element (elementFromPoint mismatch, cancel/reply). Rechecked 2026-12-11 at normal load (8 CPUs, load roughly 2-8), file-by-file: still fails, twice. Retained; recheck again by review_by."
-follow_up = "https://github.com/csjoshc/dotfiles/issues/1126"
-review_by = 2027-01-10
+# expectation in real_repo_test.py). The last three - the drawer-head cover and the dialog-focus
+# entries - were removed when their tests passed again, leaving this list empty.

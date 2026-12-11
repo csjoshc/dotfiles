@@ -60,6 +60,19 @@ export function Frame({ name, title, task, dispatch, safe, said, confirm, retry 
     const card = task && document.getElementById(cardId(task.short));
     return (inDrawer.current ? (drawer ?? card) : (card ?? drawer)) ?? true;
   };
+  // Where the focus goes when the dialog closes. Back to the button that opened it while it stands.
+  // When it is gone, what stands takes it - focused here, not returned to the library: the library
+  // focuses its return element only when it is tabbable and its first tabbable child otherwise,
+  // and a card the roving keys park at tabIndex -1 would hand the focus to its bulk box instead.
+  const returnFocus = () => {
+    if (opener.current?.isConnected) return opener.current;
+    const target = stands();
+    if (!target || target === true) return target;
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) target.focus();
+    });
+    return false;
+  };
   // The Confirm leaves once the server answered it, or gives way to another step's. React detaches
   // its ref while it still holds the focus: the choice that runs nothing takes it then.
   const watch = useCallback(
@@ -80,7 +93,7 @@ export function Frame({ name, title, task, dispatch, safe, said, confirm, retry 
           // reads as the dialog opens.
           aria-describedby={[task && confirmId(name, "task"), effects].filter(Boolean).join(" ") || undefined}
           // Back to the button that opened the dialog, so the focus is never dropped to the page.
-          finalFocus={() => (opener.current?.isConnected ? opener.current : stands())}
+          finalFocus={returnFocus}
         >
           <Dialog.Title className="confirm-title">{title}</Dialog.Title>
           {task && (
