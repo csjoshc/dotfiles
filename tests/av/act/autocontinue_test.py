@@ -12,8 +12,10 @@ from pathlib import Path
 import make_fixtures
 import pytest
 from act_support import HEAD, URL, Agents, Host, Tracker, meta, opened, publish_pull, shown, shown_view
-from avlib import acp, act, passkey, pulls, runs
+from avlib import acp, passkey, pulls, runs
 from avlib.acp import client
+from avlib.act import autocontinue, landing, messages, press
+from avlib.act.landing import step
 from avlib.board import paths
 from fake_acp import FakeAgent
 from fake_bd import answer_reads
@@ -25,7 +27,7 @@ pytestmark = pytest.mark.pure
 def continues(host: Host, monkeypatch: pytest.MonkeyPatch) -> int:
     """The continue on at the real cap of three: the shared host left it at 0 for every test that
     does not ask."""
-    monkeypatch.setattr(act.autocontinue, "AUTO_CONTINUES", 3)
+    monkeypatch.setattr(autocontinue, "AUTO_CONTINUES", 3)
     monkeypatch.setattr(runs, "CONTINUES_CAP", 3, raising=False)  # the board's chip reads the same cap
     return 3
 
@@ -49,15 +51,15 @@ def _prompts(agents: Agents, bead: str) -> list[str]:
 
 def test_a_turn_that_ends_with_nothing_asked_is_continued(tracker: Tracker, host: Host, agents: Agents,
                                                         continues: int, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(act.autocontinue, "AUTO_CONTINUES", 1)
+    monkeypatch.setattr(autocontinue, "AUTO_CONTINUES", 1)
     bead = tracker.bd.create("REPORT progress")
     agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={"REPORT": _said("Half of it is done.")})
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
 
     agents.until("the continue is prompted", lambda: len(_prompts(agents, bead)) == 2)
 
     # Prompted once, as a Reply is prompted, and the turn it runs ends as quietly: the cap stops it.
-    assert act.autocontinue.AUTO_CONTINUE_TEXT in _prompts(agents, bead)[1]
+    assert autocontinue.AUTO_CONTINUE_TEXT in _prompts(agents, bead)[1]
     agents.until("the continue's own turn ends", lambda: agents.status(bead) == {"status": "idle"})
     assert len(_prompts(agents, bead)) == 2
 
@@ -65,7 +67,7 @@ def test_a_turn_that_ends_with_nothing_asked_is_continued(tracker: Tracker, host
 def test_the_fourth_quiet_end_needs_you(tracker: Tracker, host: Host, agents: Agents, continues: int):
     bead = tracker.bd.create("REPORT progress")
     agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={"REPORT": _said("Half of it is done.")})
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     fake = agents.fakes[bead]
 
     agents.until("three continues are prompted", lambda: len(fake.prompts()) == 1 + continues)
@@ -79,14 +81,13 @@ def test_the_fourth_quiet_end_needs_you(tracker: Tracker, host: Host, agents: Ag
     while time.monotonic() < end and len(fake.prompts()) == 4:
         time.sleep(0.01)
     assert len(fake.prompts()) == 4
-    assert all(act.autocontinue.AUTO_CONTINUE_TEXT in prompt for prompt in fake.prompts()[1:])
-
+    assert all(autocontinue.AUTO_CONTINUE_TEXT in prompt for prompt in fake.prompts()[1:])
 
 
 def test_exhaustion_chip_carries_last_message(tracker: Tracker, host: Host, agents: Agents, continues: int):
     bead = tracker.bd.create("REPORT progress")
     agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={"REPORT": _said("Half of it is done.")})
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
 
     # The fourth quiet end sends nothing; the feed says why, carrying the last message and the count.
     agents.until("the cap is labelled", lambda: any(
@@ -105,11 +106,11 @@ def test_exhaustion_chip_carries_last_message(tracker: Tracker, host: Host, agen
         f"Needs you, continues exhausted ({continues}): Half of it is done.")
 
 
-def _merge(tracker: Tracker, bead: str) -> act.Answer:
+def _merge(tracker: Tracker, bead: str) -> press.Answer:
     """Merge pull request 7, which `opened` put on `bead`, confirmed by the owner's passkey."""
     ticket = passkey.challenge("merge", ("o/r", 7, HEAD))["challenge"]
     passkey.deliver(ticket, make_fixtures.assertion(ticket, origin=passkey.origin(), count=1))
-    return act.merge(tracker.project, bead, 7, ticket)
+    return landing.merge(tracker.project, bead, 7, ticket)
 
 
 def test_an_update_does_not_restart_the_continue_over_a_question(tracker: Tracker, host: Host, agents: Agents,
@@ -120,7 +121,7 @@ def test_an_update_does_not_restart_the_continue_over_a_question(tracker: Tracke
         "QUERY": _said("Which way should I take?"),
         "merged": _said("The update is in."),
     })
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     fake = agents.fakes[bead]
 
     agents.until("the first turn ends asking", lambda: agents.status(bead) == {"status": "idle", "asks": True})
@@ -139,20 +140,19 @@ def test_an_update_does_not_restart_the_continue_over_a_question(tracker: Tracke
         time.sleep(0.01)
     assert len(fake.prompts()) == 2
     assert "Main moved" in fake.prompts()[1]
-    assert all(act.autocontinue.AUTO_CONTINUE_TEXT not in prompt for prompt in fake.prompts())
-
+    assert all(autocontinue.AUTO_CONTINUE_TEXT not in prompt for prompt in fake.prompts())
 
 
 def test_a_question_is_not_continued_and_starts_the_count_again(tracker: Tracker, host: Host,
                                                                 agents: Agents, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(act.autocontinue, "AUTO_CONTINUES", 2)
+    monkeypatch.setattr(autocontinue, "AUTO_CONTINUES", 2)
     bead = tracker.bd.create("REPORT progress")
     agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={
         "REPORT": _said("Half of it is done."),
         "QUERY": _said("Which way should I take?"),
         "PLAIN": _said("More of it is done."),
     })
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     fake = agents.fakes[bead]
     session = meta(tracker, bead)["av_session"]
 
@@ -162,15 +162,14 @@ def test_a_question_is_not_continued_and_starts_the_count_again(tracker: Tracker
     # A turn that ends with a question sends nothing and starts the count again.
     assert acp.send(session, "QUERY now") is None
     agents.until("the question's turn ends", lambda: agents.status(bead) == {"status": "idle", "asks": True})
-    monkeypatch.setattr(act.autocontinue, "AUTO_CONTINUES", 3)
+    monkeypatch.setattr(autocontinue, "AUTO_CONTINUES", 3)
     assert acp.send(session, "PLAIN next") is None
 
     agents.until("three more continues ran", lambda: len(fake.prompts()) == 8)
     agents.until("the last continue's turn ends", lambda: agents.status(bead) == {"status": "idle"})
 
     assert fake.prompts()[3:5] == ["QUERY now", "PLAIN next"]
-    assert all(act.autocontinue.AUTO_CONTINUE_TEXT in prompt for prompt in (*fake.prompts()[1:3], *fake.prompts()[5:8]))
-
+    assert all(autocontinue.AUTO_CONTINUE_TEXT in prompt for prompt in (*fake.prompts()[1:3], *fake.prompts()[5:8]))
 
 
 def test_a_turn_that_opened_its_pull_request_is_not_continued(tracker: Tracker, host: Host,
@@ -190,7 +189,7 @@ def test_a_turn_that_opened_its_pull_request_is_not_continued(tracker: Tracker, 
     bead = tracker.bd.create("WORK it")
     agents.fakes[bead] = FakeAgent(session=f"sess-{bead}",
                                  turns={"WORK": _said("The pull request is up.", hold=True)})
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     fake = agents.fakes[bead]
     agents.until("the turn spoke, so the script is holding it",
                  lambda: any(e.get("kind") == "agent" for e in acp.activity(tracker.project, bead)))
@@ -211,7 +210,6 @@ def test_a_turn_that_opened_its_pull_request_is_not_continued(tracker: Tracker, 
     assert len(fake.prompts()) == 1
 
 
-
 def test_a_question_during_the_pull_check_sends_nothing(tracker: Tracker, host: Host, agents: Agents,
                                                         continues: int, monkeypatch: pytest.MonkeyPatch):
     # gh's answer takes a moment: the user replies meanwhile, and the reply's turn ends asking.
@@ -229,11 +227,11 @@ def test_a_question_during_the_pull_check_sends_nothing(tracker: Tracker, host: 
         "REPORT": _said("Half of it is done."),
         "QUERY": _said("Which way should I take?"),
     })
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     fake = agents.fakes[bead]
 
     agents.until("the quiet end's check is asking gh", asking.is_set)
-    replied = act.reply(tracker.project, bead, "QUERY which way?")
+    replied = messages.reply(tracker.project, bead, "QUERY which way?")
     assert replied["done"] and replied["agentConnected"]
     agents.until("the reply's turn ends asking", lambda: agents.status(bead) == {"status": "idle", "asks": True})
 
@@ -243,8 +241,7 @@ def test_a_question_during_the_pull_check_sends_nothing(tracker: Tracker, host: 
     while time.monotonic() < end and len(fake.prompts()) == 2:
         time.sleep(0.01)
     assert len(fake.prompts()) == 2
-    assert all(act.autocontinue.AUTO_CONTINUE_TEXT not in prompt for prompt in fake.prompts())
-
+    assert all(autocontinue.AUTO_CONTINUE_TEXT not in prompt for prompt in fake.prompts())
 
 
 def test_a_newer_quiet_end_during_the_pull_check_sends_nothing(tracker: Tracker, host: Host, agents: Agents,
@@ -269,13 +266,13 @@ def test_a_newer_quiet_end_during_the_pull_check_sends_nothing(tracker: Tracker,
     monkeypatch.setattr(pulls, "now", now)
     bead = tracker.bd.create("REPORT progress")
     agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={"REPORT": _said("Half of it is done.")})
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     fake = agents.fakes[bead]
 
     agents.until("the quiet end's check is asking gh", asking.is_set)
     host.pulls.append({"number": 7, "state": "OPEN", "isDraft": False, "url": URL, "title": "t",
                        "headRefName": f"task/{bead}"})
-    replied = act.reply(tracker.project, bead, "Keep going, it is not done.")
+    replied = messages.reply(tracker.project, bead, "Keep going, it is not done.")
     assert replied["done"] and replied["agentConnected"]
     agents.until("the reply is prompted", lambda: len(fake.prompts()) == 2)
     agents.until("the reply's turn ends quietly", lambda: agents.status(bead) == {"status": "idle"})
@@ -287,8 +284,7 @@ def test_a_newer_quiet_end_during_the_pull_check_sends_nothing(tracker: Tracker,
     while time.monotonic() < end and len(fake.prompts()) == 2:
         time.sleep(0.01)
     assert len(fake.prompts()) == 2
-    assert all(act.autocontinue.AUTO_CONTINUE_TEXT not in prompt for prompt in fake.prompts())
-
+    assert all(autocontinue.AUTO_CONTINUE_TEXT not in prompt for prompt in fake.prompts())
 
 
 def test_a_question_between_the_status_and_end_reads_sends_nothing(tracker: Tracker, host: Host,
@@ -316,11 +312,11 @@ def test_a_question_between_the_status_and_end_reads_sends_nothing(tracker: Trac
         "REPORT": _said("Half of it is done."),
         "QUERY": _said("Which way should I take?"),
     })
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     fake = agents.fakes[bead]
 
     agents.until("the quiet end's check is reading the last end", reading.is_set)
-    replied = act.reply(tracker.project, bead, "QUERY which way?")
+    replied = messages.reply(tracker.project, bead, "QUERY which way?")
     assert replied["done"] and replied["agentConnected"]
     agents.until("the reply is prompted", lambda: len(fake.prompts()) == 2)
     agents.until("the reply's turn ends asking", lambda: agents.status(bead) == {"status": "idle", "asks": True})
@@ -331,8 +327,7 @@ def test_a_question_between_the_status_and_end_reads_sends_nothing(tracker: Trac
     while time.monotonic() < end and len(fake.prompts()) == 2:
         time.sleep(0.01)
     assert len(fake.prompts()) == 2
-    assert all(act.autocontinue.AUTO_CONTINUE_TEXT not in prompt for prompt in fake.prompts())
-
+    assert all(autocontinue.AUTO_CONTINUE_TEXT not in prompt for prompt in fake.prompts())
 
 
 def test_a_task_closed_during_the_pull_check_gets_nothing(tracker: Tracker, host: Host, agents: Agents,
@@ -349,7 +344,7 @@ def test_a_task_closed_during_the_pull_check_gets_nothing(tracker: Tracker, host
     monkeypatch.setattr(pulls, "now", now)
     bead = tracker.bd.create("REPORT progress")
     agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={"REPORT": _said("Half of it is done.")})
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     fake = agents.fakes[bead]
 
     agents.until("the quiet end's check is asking gh", asking.is_set)
@@ -361,9 +356,7 @@ def test_a_task_closed_during_the_pull_check_gets_nothing(tracker: Tracker, host
     while time.monotonic() < end and len(fake.prompts()) == 1:
         time.sleep(0.01)
     assert len(fake.prompts()) == 1
-    assert act.autocontinue.AUTO_CONTINUE_TEXT not in "".join(fake.prompts())
-
-
+    assert autocontinue.AUTO_CONTINUE_TEXT not in "".join(fake.prompts())
 
 
 def test_a_tracker_that_cannot_be_read_during_the_pull_check_sends_nothing(tracker: Tracker, host: Host, agents: Agents,
@@ -381,7 +374,7 @@ def test_a_tracker_that_cannot_be_read_during_the_pull_check_sends_nothing(track
     monkeypatch.setattr(pulls, "now", now)
     bead = tracker.bd.create("REPORT progress")
     agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={"REPORT": _said("Half of it is done.")})
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     fake = agents.fakes[bead]
 
     agents.until("the quiet end's check is asking gh", asking.is_set)
@@ -397,31 +390,30 @@ def test_a_tracker_that_cannot_be_read_during_the_pull_check_sends_nothing(track
     assert [line for line in out.splitlines() if line.startswith(f"av: {bead}:")] == [
         f"av: {bead}: no continue was sent: the project's tracker could not be read."]
     assert len(fake.prompts()) == 1
-    assert act.autocontinue.AUTO_CONTINUE_TEXT not in "".join(fake.prompts())
+    assert autocontinue.AUTO_CONTINUE_TEXT not in "".join(fake.prompts())
 
 
 def test_a_reply_starts_the_count_again(tracker: Tracker, host: Host, agents: Agents,
                                         monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(act.autocontinue, "AUTO_CONTINUES", 2)
+    monkeypatch.setattr(autocontinue, "AUTO_CONTINUES", 2)
     bead = tracker.bd.create("REPORT progress")
     agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={"REPORT": _said("Half of it is done.")})
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     fake = agents.fakes[bead]
 
     agents.until("two continues ran", lambda: len(fake.prompts()) == 3)
     agents.until("the second continue's turn ends", lambda: agents.status(bead) == {"status": "idle"})
 
-    answer = act.reply(tracker.project, bead, "Keep going, it is not done.")
+    answer = messages.reply(tracker.project, bead, "Keep going, it is not done.")
     assert answer["done"] and answer["agentConnected"]
-    monkeypatch.setattr(act.autocontinue, "AUTO_CONTINUES", 3)
+    monkeypatch.setattr(autocontinue, "AUTO_CONTINUES", 3)
 
     agents.until("three more continues ran", lambda: len(fake.prompts()) == 3 + 1 + 3)
     agents.until("the last continue's turn ends", lambda: agents.status(bead) == {"status": "idle"})
 
     # The reply, then three continues: the count began again at what the user sent.
     assert "Keep going" in fake.prompts()[3]
-    assert all(act.autocontinue.AUTO_CONTINUE_TEXT in prompt for prompt in fake.prompts()[4:])
-
+    assert all(autocontinue.AUTO_CONTINUE_TEXT in prompt for prompt in fake.prompts()[4:])
 
 
 def test_only_a_turn_the_agent_ended_is_continued(tracker: Tracker, host: Host, agents: Agents,
@@ -435,7 +427,7 @@ def test_only_a_turn_the_agent_ended_is_continued(tracker: Tracker, host: Host, 
     for word, script in ends.items():
         bead = tracker.bd.create(f"{word} its turn")
         agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={word: script})
-        assert act.step(tracker.project, "start", bead).done
+        assert step(tracker.project, "start", bead).done
         agents.until(f"{bead}'s turn ends", lambda bead=bead: agents.status(bead).get("status") in ("idle", "failed"))
         assert len(_prompts(agents, bead)) == 1
 
@@ -443,7 +435,7 @@ def test_only_a_turn_the_agent_ended_is_continued(tracker: Tracker, host: Host, 
     # scripted turn the cancel lets through ends cut off and sends nothing either.
     bead = tracker.bd.create("HANG on the first line")
     agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={"HUSH": lambda f, p: "max_tokens"})
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     fake = agents.fakes[bead]
     agents.until("the turn is silent", lambda: "silent" in agents.status(bead))
 
@@ -453,8 +445,7 @@ def test_only_a_turn_the_agent_ended_is_continued(tracker: Tracker, host: Host, 
     assert fake.prompts()[-1:] == ["HUSH now"] and len(fake.prompts()) == 2
 
     for each in agents.fakes.values():
-        assert all(act.autocontinue.AUTO_CONTINUE_TEXT not in prompt for prompt in each.prompts())
-
+        assert all(autocontinue.AUTO_CONTINUE_TEXT not in prompt for prompt in each.prompts())
 
 
 def _reviewer(agents: Agents, bead: str, **kwargs) -> FakeAgent:
@@ -488,11 +479,11 @@ def test_a_reviewer_is_never_continued(tracker: Tracker, host: Host, agents: Age
     publish_pull(host, bead, monkeypatch)
     ticket = passkey.challenge("register")["publicKey"]["challenge"]
     assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     calls: list[list[str]] = []
-    monkeypatch.setattr(act.press, "call", _git(host, calls))
+    monkeypatch.setattr(press, "call", _git(host, calls))
     fake = _reviewer(agents, bead, turns={"Review": _said("Findings posted.")})
-    assert act.step(tracker.project, "review", bead).done
+    assert step(tracker.project, "review", bead).done
 
     agents.until("the review's follow-up reached the task's agent",
                  lambda: any("Run pr-fix" in prompt for prompt in _prompts(agents, bead)))
@@ -500,14 +491,13 @@ def test_a_reviewer_is_never_continued(tracker: Tracker, host: Host, agents: Age
     # The reviewer was ended: it was never sent the continue text.
     agents.until("the reviewer is ended", lambda: agents.status(f"{bead}:review") == {})
     assert len(fake.prompts()) == 1
-    assert act.autocontinue.AUTO_CONTINUE_TEXT not in fake.prompts()[0]
+    assert autocontinue.AUTO_CONTINUE_TEXT not in fake.prompts()[0]
 
     # The task's agent got the review's follow-up once, and no continue: its pull request was up
     # before any end of its turns was judged.
     prompts = _prompts(agents, bead)
     assert len([p for p in prompts if "Run pr-fix" in p]) == 1
-    assert len([p for p in prompts if act.autocontinue.AUTO_CONTINUE_TEXT in p]) == 0
-
+    assert len([p for p in prompts if autocontinue.AUTO_CONTINUE_TEXT in p]) == 0
 
 
 def test_no_answer_from_gh_continues_nothing(tracker: Tracker, host: Host, agents: Agents,
@@ -527,7 +517,7 @@ def test_no_answer_from_gh_continues_nothing(tracker: Tracker, host: Host, agent
     monkeypatch.setattr(pulls, "now", now)
     bead = tracker.bd.create("REPORT progress")
     agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={"REPORT": _said("Half of it is done.")})
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     fake = agents.fakes[bead]
 
     agents.until("the turn's end asked the pull requests", asked.is_set)
@@ -539,29 +529,27 @@ def test_no_answer_from_gh_continues_nothing(tracker: Tracker, host: Host, agent
     assert len(fake.prompts()) == 1
 
 
-
 def test_a_queued_reply_goes_before_any_continue(tracker: Tracker, host: Host, agents: Agents,
                                                  monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(act.autocontinue, "AUTO_CONTINUES", 1)
+    monkeypatch.setattr(autocontinue, "AUTO_CONTINUES", 1)
     bead = tracker.bd.create("HELD work")
     agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={"HELD": _said("On it.", hold=True)})
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     fake = agents.fakes[bead]
     agents.until("the turn spoke, so the script is holding it",
                  lambda: any(e.get("kind") == "agent" for e in acp.activity(tracker.project, bead)))
 
-    answer = act.reply(tracker.project, bead, "Go on without me.")
+    answer = messages.reply(tracker.project, bead, "Go on without me.")
     assert answer["done"] and answer["agentConnected"]
     fake.release()
 
     agents.until("the reply is the next prompt", lambda: len(fake.prompts()) >= 2)
     assert "Go on without me." in fake.prompts()[1]
-    assert act.autocontinue.AUTO_CONTINUE_TEXT not in fake.prompts()[1]
+    assert autocontinue.AUTO_CONTINUE_TEXT not in fake.prompts()[1]
 
     # The end the reply waited behind earned no continue at all; the reply's own end earns the one.
     agents.until("the continue follows the reply's end", lambda: len(fake.prompts()) == 3)
-    assert act.autocontinue.AUTO_CONTINUE_TEXT in fake.prompts()[2]
-
+    assert autocontinue.AUTO_CONTINUE_TEXT in fake.prompts()[2]
 
 
 @pytest.mark.slow
@@ -573,17 +561,17 @@ def test_a_slow_tracker_read_holds_up_no_other_task(tracker: Tracker, host: Host
     # the one status teller thread wait as long as the read, for every task.
     delay = 1.0
     reading = threading.Event()
-    real_held = act.press.beads
+    real_held = press.beads
 
     def held(project: Path) -> dict:
         reading.set()
         time.sleep(delay)
         return real_held(project)
 
-    monkeypatch.setattr(act.press, "beads", held)
+    monkeypatch.setattr(press, "beads", held)
     bead = tracker.bd.create("REPORT progress")
     agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={"REPORT": _said("Half of it is done.")})
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     fake = agents.fakes[bead]
 
     # An asks status for another task takes the same lock through `reset`: it answers at once, well
@@ -592,7 +580,7 @@ def test_a_slow_tracker_read_holds_up_no_other_task(tracker: Tracker, host: Host
     # The asks status is another task's, a bead the tracker holds: its one kept key is written.
     other = tracker.bd.create("another task")
     began = time.monotonic()
-    act.autocontinue.status(tracker.project, other, {"status": "idle", "asks": True})
+    autocontinue.status(tracker.project, other, {"status": "idle", "asks": True})
     told = time.monotonic() - began
 
     agents.until("the continue is prompted", lambda: len(fake.prompts()) == 2)

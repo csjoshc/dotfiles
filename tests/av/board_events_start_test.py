@@ -16,7 +16,8 @@ from pathlib import Path
 import pytest
 
 # link-ok: the modules under test — this file is their unit
-from avlib import acp, act, core, deliver, registry, server
+from avlib import acp, core, deliver, registry, server
+from avlib.act import hooks
 from avlib.board import inputs, live, paths
 
 # link-ok: the module under test — this file is its unit
@@ -185,11 +186,11 @@ def test_a_stopped_server_leaves_no_look_listener(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(server, "sweep_stale", lambda now: {})
     # serve() makes this process the agents' host (acp.host); a later test's process is not.
     monkeypatch.setattr(acp, "_HOST", acp._HOST)
-    before = list(act.hooks.LOOKED)
+    before = list(hooks.LOOKED)
 
     server.serve(serving=retired.set)  # started, and stopped the moment it serves
 
-    assert act.hooks.LOOKED == before
+    assert hooks.LOOKED == before
 
 
 

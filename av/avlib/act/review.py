@@ -1,6 +1,6 @@
 """A review of a task's pull request by an agent of its own, which acp holds as `<bead>:review`: the
 press (`request_review`), the worktree it reviews in (`make`), and the listeners that follow the reviewer's
-status (`status`) and the task's end (`ended`), put in their lists (hooks.py) by act/__init__.py.
+status (`status`) and the task's end (`ended`), put in their lists (hooks.py) by act/landing.py.
 
 The reviewer runs the default harness in `.worktrees/review-<bead>`, a worktree detached at the pull
 request's head: it is on no branch, so nothing it commits lands on the task's, and it is not the

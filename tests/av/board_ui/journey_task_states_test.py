@@ -9,7 +9,9 @@ packages or the file skips.
 import json
 
 import pytest
-from avlib import acp, act, views
+from avlib import acp, views
+from avlib.act import hooks
+from avlib.act.landing import step
 from avlib.board import joined, state
 from avlib.routes import board_stream
 from board_ui_support import in_page as _in_page
@@ -29,7 +31,7 @@ from journey_task_life_test import _buttons, _card, _chip, _filled, _offers, _wa
 def _served(monkeypatch):
     """What `server.serve` wires and the listeners these tests run under leave out: the look listener
     that publishes a press's refresh, and the one listener of every agent's activity entries."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
+    monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
     acp.listen(board_stream.activity)
     yield
     acp.listen(None)
@@ -116,7 +118,7 @@ def _started(seed, bead: str, status: str, repo: int = 0) -> None:
     """Start the task's agent, as a press of Start does, and wait until the board shows the status
     its agent then holds."""
     project, shows = seed.repos[repo].project, state._AGENT_STATES[status]
-    assert act.step(project, "start", bead).done
+    assert step(project, "start", bead).done
     seed.until(f"{bead} is {status}", lambda: acp.held(project).get(bead, {}).get("status") == status)
 
     def shown() -> bool:

@@ -9,8 +9,10 @@ from pathlib import Path
 
 import pytest
 from act_support import NOW, Host, Tracker, opened, shown_view
-from avlib import acp, act, codex, deliver, pulls, render, runs
+from avlib import acp, codex, deliver, pulls, render, runs
 from avlib import tracker as avlib_tracker
+from avlib.act import behind, hooks, press
+from avlib.act.landing import step
 from avlib.board import paths
 from behind_support import ODD, RESUMED, TEXT, filed, mark, merge, pull, shown, started, stopped
 from fake_bd import FakeBd, answer_reads, answer_writes
@@ -33,7 +35,7 @@ def test_a_merge_tells_each_running_task_once(tracker: Tracker, host: Host, tui:
                                               monkeypatch: pytest.MonkeyPatch):
     merged = opened(tracker, host, monkeypatch)
     one, other, handed = (started(tracker, title) for title in ("one", "other", "handed to a terminal"))
-    assert act.step(tracker.project, "terminal", handed).done
+    assert step(tracker.project, "terminal", handed).done
     briefs = {bead: list(host.agent(bead)["texts"]) for bead in (one, other)}
 
     answer = merge(tracker, merged)
@@ -92,8 +94,8 @@ def test_a_merge_that_did_not_merge_tells_no_one(tracker: Tracker, host: Host, m
     assert "it is not known whether pull request #7 merged" in merge(tracker, merged, count=3).said and untold()
     host.merge_timeout = False
     # A Cancel ends a task too, and moves no branch: its answer says nothing of the other tasks.
-    monkeypatch.setattr(act.press, "call", run)
-    cancelled = act.step(tracker.project, "cancel", started(tracker, "cancelled"))
+    monkeypatch.setattr(press, "call", run)
+    cancelled = step(tracker.project, "cancel", started(tracker, "cancelled"))
     assert cancelled.done and "told" not in cancelled.said and untold()
     # The same merge, once gh merges it: now they are told and marked.
     assert merge(tracker, merged, count=4).done
@@ -183,7 +185,7 @@ def test_a_task_in_review_with_no_agent_is_marked(tracker: Tracker, host: Host, 
     assert (filed(tracker.project, bead), mark(tracker, bead)) == ([], "7")
     # Only a Stopped chip says it; Resume, which In review offers with no agent, tells it.
     assert shown(tracker, bead)[:2] == ("in_review", "In review")
-    assert act.step(tracker.project, "resume", bead).done
+    assert step(tracker.project, "resume", bead).done
     assert host.agent(bead)["texts"] == [f"{RESUMED}\n\n{TEXT}"] and mark(tracker, bead) == ""
 
 
@@ -197,7 +199,7 @@ def test_a_merges_end_told_again_tells_no_task_twice(tracker: Tracker, host: Hos
     if again == "after a restart":
         host.end_all()  # the server's agents are gone, and with them all it kept in memory
 
-    said = act.hooks.task_ended(tracker.project, row, "merge", "")
+    said = hooks.task_ended(tracker.project, row, "merge", "")
 
     # Nothing more is filed, and a task that was told while it ran is not marked now that it has no agent.
     assert said == []
@@ -221,7 +223,7 @@ def test_two_tellings_of_one_end_at_once_file_one_request(tracker: Tracker, host
         return submit(subject, kind, text)
 
     monkeypatch.setattr(deliver, "submit_request", held)
-    tellings = [threading.Thread(target=act.behind.ended, args=(tracker.project, row, "merge", ""), daemon=True) for _ in range(2)]
+    tellings = [threading.Thread(target=behind.ended, args=(tracker.project, row, "merge", ""), daemon=True) for _ in range(2)]
     tellings[0].start()
     assert filing.wait(5)
     tellings[1].start()
@@ -249,7 +251,7 @@ def test_a_task_behind_two_merges_is_told_of_each_once(tracker: Tracker, host: H
     assert filed(tracker.project, working) == [TEXT, eighth]
     assert mark(tracker, idle) == "8" and filed(tracker.project, idle) == []
     assert answer.said.endswith(" Told 1 running task to update its branch; 1 stopped task shows Behind main.")
-    assert act.step(tracker.project, "resume", idle).done
+    assert step(tracker.project, "resume", idle).done
     assert host.agent(idle)["texts"] == [f"{RESUMED}\n\n{eighth}"] and mark(tracker, idle) == ""
 
 
@@ -259,7 +261,7 @@ def test_only_the_live_tasks_of_the_project_cut_from_that_base_are_told(tracker:
     working, done, cancelled, release = (started(tracker, title) for title in ("working", "done", "cancelled", "cut from release"))
     # Closed by hand while its agent still runs; cancelled from the board; cut from another branch than main.
     assert tracker.bd.run(f'bd close {done} --reason "done"') == 0
-    assert act.step(tracker.project, "cancel", cancelled).done
+    assert step(tracker.project, "cancel", cancelled).done
     assert tracker.bd.run(["bd", "update", release, "--set-metadata", "av_base=release"]) == 0
     # In review, its own agent stopped, while a reviewer of it runs under its own key.
     reviewed = stopped(tracker, "in review")
@@ -348,7 +350,7 @@ def test_a_merge_whose_tracker_cannot_be_read_says_no_task_was_told(tracker: Tra
     read = tracker.read
     answer_reads(monkeypatch, lambda project, *args: None if args == ("export",) else read(project, *args))
 
-    said = act.behind.ended(tracker.project, tracker.bd.beads[merged], "merge", "")
+    said = behind.ended(tracker.project, tracker.bd.beads[merged], "merge", "")
 
     assert said == ["No task was told to update its branch: the project's tracker could not be read."]
     assert filed(tracker.project, working) == []

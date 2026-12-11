@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 from act_support import Agents, Tracker, shown
-from avlib import acp, act, passkey, pulls
+from avlib import acp, passkey, pulls
 from avlib.board import live, paths
 from fake_acp import FakeAgent
 from fake_bd import answer_writes
@@ -23,6 +23,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fixtures" / "webau
 
 import make_fixtures  # noqa: E402
 from act_support import HEAD, Host, opened, owners_passkey
+from avlib.act import hooks, landing, lifecycle
+from avlib.act import sent as sent_mod
+from avlib.act.landing import step
+from avlib.act.press import Answer
 
 URL = "https://github.com/o/r/pull/7"
 
@@ -30,8 +34,8 @@ URL = "https://github.com/o/r/pull/7"
 def _restarted() -> None:
     """The server restarted: its agents and what act kept of them in memory are gone; the kept file stays."""
     acp.end_all(0.5)
-    act.lifecycle._TOUCHED.clear()
-    act.lifecycle.CANCELLED.clear()
+    lifecycle._TOUCHED.clear()
+    lifecycle.CANCELLED.clear()
 
 
 def _kept(project: Path, bead: str) -> dict:
@@ -45,21 +49,21 @@ def test_kept_merged_schema_coexists_with_old(tmp_path: Path):
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps({"text": "the brief", "failed": "the model is overloaded"}))
 
-    act.sent.note(tmp_path, "t-1", {"at": "2026-12-05T10:00:00Z", "kind": "turn", "text": "one"})
+    sent_mod.note(tmp_path, "t-1", {"at": "2026-12-05T10:00:00Z", "kind": "turn", "text": "one"})
     kept = _kept(tmp_path, "t-1")
     assert (kept["text"], kept["failed"]) == ("the brief", "the model is overloaded")
     assert [entry["text"] for entry in kept["activity"]] == ["one"]
 
-    act.sent.keep(tmp_path, "t-1", "the retried brief")
+    sent_mod.keep(tmp_path, "t-1", "the retried brief")
     kept = _kept(tmp_path, "t-1")
     assert (kept["text"], kept["failed"]) == ("the retried brief", "the model is overloaded")
-    assert [entry["text"] for entry in act.sent.tail(tmp_path, "t-1")] == ["one"]
+    assert [entry["text"] for entry in sent_mod.tail(tmp_path, "t-1")] == ["one"]
 
     # The tail is bounded: the last TAIL entries are what the file holds.
-    for n in range(act.sent.TAIL + 5):
-        act.sent.note(tmp_path, "t-1", {"at": f"2026-12-05T10:00:{n:02d}Z", "kind": "turn", "text": f"entry {n}"})
-    tail = act.sent.tail(tmp_path, "t-1")
-    assert len(tail) == act.sent.TAIL and tail[-1]["text"] == f"entry {act.sent.TAIL + 4}"
+    for n in range(sent_mod.TAIL + 5):
+        sent_mod.note(tmp_path, "t-1", {"at": f"2026-12-05T10:00:{n:02d}Z", "kind": "turn", "text": f"entry {n}"})
+    tail = sent_mod.tail(tmp_path, "t-1")
+    assert len(tail) == sent_mod.TAIL and tail[-1]["text"] == f"entry {sent_mod.TAIL + 4}"
 
 
 @contextlib.contextmanager
@@ -72,12 +76,12 @@ def _failure_told(agents: Agents):
         if (status or {}).get("status") == "failed":
             told.set()
 
-    act.hooks.STATUS.append(spy)
+    hooks.STATUS.append(spy)
     try:
         yield
         agents.until("the failure was told", told.is_set)
     finally:
-        act.hooks.STATUS.remove(spy)
+        hooks.STATUS.remove(spy)
 
 
 def _fails_once():
@@ -94,7 +98,7 @@ def _fails_once():
 
 def test_try_again_after_a_restart_sends_the_message_that_failed(tracker: Tracker, agents: Agents):
     bead = tracker.bd.create("FAIL the turn")
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     fake = agents.fakes[bead]
     agents.until("the turn failed", lambda: agents.status(bead).get("status") == "failed")
     [brief] = fake.prompts()
@@ -114,26 +118,26 @@ def test_try_again_after_a_restart_sends_the_message_that_failed(tracker: Tracke
     live.refresh(tracker.project)
     assert shown(tracker.project, bead) == "failed"
 
-    assert act.step(tracker.project, "try_again", bead).done
+    assert step(tracker.project, "try_again", bead).done
 
     agents.until("the retried turn ran", lambda: len(fake.prompts()) == 2)
     # The message that failed is sent once more, not the resume text.
-    assert fake.prompts() == [brief, brief] and act.RESUME_TEXT not in fake.prompts()
+    assert fake.prompts() == [brief, brief] and lifecycle.RESUME_TEXT not in fake.prompts()
 
 
 def test_try_again_after_a_restart_starts_with_the_kept_brief(tracker: Tracker, agents: Agents):
     bead = tracker.bd.create("one task")
     fake = agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", needs_login=True)
-    answer = act.step(tracker.project, "start", bead)
+    answer = step(tracker.project, "start", bead)
     assert not answer.done and "did not start" in answer.said
     agents.until("the failure is kept", lambda: "Sign in to codex" in _kept(tracker.project, bead).get("failed", ""))
 
     _restarted()
     fake.needs_login = False
     # What the file kept is what is sent: marked here, so a brief written again from the task would not pass.
-    act.sent.keep(tracker.project, bead, "the brief kept on disk")
+    sent_mod.keep(tracker.project, bead, "the brief kept on disk")
 
-    assert act.step(tracker.project, "try_again", bead).done
+    assert step(tracker.project, "try_again", bead).done
 
     agents.until("the new agent's turn ends", lambda: agents.status(bead).get("status") == "idle")
     assert fake.prompts() == ["the brief kept on disk"]
@@ -143,7 +147,7 @@ def test_try_again_after_a_restart_starts_with_the_kept_brief(tracker: Tracker, 
 def test_a_turn_that_ends_clears_the_kept_message(tracker: Tracker, agents: Agents):
     bead = tracker.bd.create("WAIT the turn")
     kept = paths.task_kept(tracker.project, bead)
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     fake = agents.fakes[bead]
 
     # While the brief's turn runs the file holds it; when the turn ends idle the file is removed.
@@ -161,7 +165,7 @@ def test_a_turn_that_ends_clears_the_kept_message(tracker: Tracker, agents: Agen
     agents.until("the board shows Needs you", lambda: shown(tracker.project, bead) == "needs_you")
 
     # Nothing left to retry: the task shows what it did before, never Failed, and no file comes back.
-    assert act.step(tracker.project, "stop", bead).done
+    assert step(tracker.project, "stop", bead).done
     agents.until("the task has no agent", lambda: agents.status(bead) == {})
     assert shown(tracker.project, bead) == "stopped" and not kept.exists()
 
@@ -169,7 +173,7 @@ def test_a_turn_that_ends_clears_the_kept_message(tracker: Tracker, agents: Agen
 
 def test_a_kept_failure_ends_with_its_task(tracker: Tracker, agents: Agents, host: Host, monkeypatch):
     bead = tracker.bd.create("FAIL the turn")
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     agents.until("the turn failed", lambda: agents.status(bead).get("status") == "failed")
     agents.until("the failure is kept", lambda: _kept(tracker.project, bead).get("failed") == "the model is overloaded")
     acp.end_all(0.5)  # its agent is gone, as a restart left the task
@@ -178,7 +182,7 @@ def test_a_kept_failure_ends_with_its_task(tracker: Tracker, agents: Agents, hos
     assert shown(tracker.project, bead) == "failed"  # the kept file is what shows it
 
     # A Cancel ends the kept failure with the task: the file is gone, and the board shows Cancelled.
-    assert act.step(tracker.project, "cancel", bead).done
+    assert step(tracker.project, "cancel", bead).done
     live.refresh(tracker.project)
     assert not kept.exists() and shown(tracker.project, bead) == "cancelled"
 
@@ -193,7 +197,7 @@ def test_a_kept_failure_ends_with_its_task(tracker: Tracker, agents: Agents, hos
     kept.write_text(json.dumps({"text": "the brief", "failed": "the model is overloaded"}))
     assert kept.exists()
 
-    assert act.merge(tracker.project, bead, 7, owners_passkey()).done
+    assert landing.merge(tracker.project, bead, 7, owners_passkey()).done
     live.refresh(tracker.project)
     assert not kept.exists() and shown(tracker.project, bead) == "done"
 
@@ -201,17 +205,17 @@ def test_a_kept_failure_ends_with_its_task(tracker: Tracker, agents: Agents, hos
 
 def test_a_handed_over_failure_still_offers_try_again(tracker: Tracker, agents: Agents):
     bead = tracker.bd.create("FAIL the turn")
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     fake = agents.fakes[bead]
     agents.until("the turn failed", lambda: agents.status(bead).get("status") == "failed")
     [brief] = fake.prompts()
     agents.until("the failure is kept", lambda: _kept(tracker.project, bead).get("failed") == "the model is overloaded")
 
     # The server hands over: the live agents it records end with it; the next process reattaches
-    # each one held, as server.reattach_agents does through act.reattach.
+    # each one held, as server.reattach_agents does through lifecycle.reattach.
     [held] = acp.live()
     acp.end_all(0.5)
-    got = act.reattach(acp.AgentSpec(Path(held["project"]), bead, Path(held["worktree"]), held["harness"]),
+    got = lifecycle.reattach(acp.AgentSpec(Path(held["project"]), bead, Path(held["worktree"]), held["harness"]),
                        held["session"], lambda project: None)
 
     # The task shows Failed with its cause and offers Try again, as it did before the handover.
@@ -220,18 +224,18 @@ def test_a_handed_over_failure_still_offers_try_again(tracker: Tracker, agents: 
     live.refresh(tracker.project)
     assert shown(tracker.project, bead) == "failed"
 
-    assert act.step(tracker.project, "try_again", bead).done
+    assert step(tracker.project, "try_again", bead).done
 
     agents.until("the retried turn ran", lambda: len(fake.prompts()) == 2)
     # The message that failed is sent once more, to the agent the handover continued.
-    assert fake.prompts() == [brief, brief] and act.RESUME_TEXT not in fake.prompts()
+    assert fake.prompts() == [brief, brief] and lifecycle.RESUME_TEXT not in fake.prompts()
 
 
 
 def test_an_unwritable_folder_does_not_stop_try_again(tracker: Tracker, agents: Agents):
     bead = tracker.bd.create("one task")
     fake = agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", needs_login=True)
-    answer = act.step(tracker.project, "start", bead)
+    answer = step(tracker.project, "start", bead)
     assert not answer.done and "did not start" in answer.said
     agents.until("the failure is kept", lambda: "Sign in to codex" in _kept(tracker.project, bead).get("failed", ""))
     [text] = [_kept(tracker.project, bead)["text"]]
@@ -239,7 +243,7 @@ def test_an_unwritable_folder_does_not_stop_try_again(tracker: Tracker, agents: 
     folder = paths.task_kept(tracker.project, bead).parent
     folder.chmod(0o555)  # read, never write: keeping the message is best effort
     try:
-        answer = act.step(tracker.project, "try_again", bead)
+        answer = step(tracker.project, "try_again", bead)
     finally:
         folder.chmod(0o755)
 
@@ -257,7 +261,7 @@ def test_an_unrecorded_start_keeps_no_failure(tracker: Tracker, host: Host, monk
     answer_writes(monkeypatch, refuses_the_session)
     bead = tracker.bd.create("one task")
 
-    answer = act.step(tracker.project, "start", bead)
+    answer = step(tracker.project, "start", bead)
 
     assert not answer.done and "bd would not record its session" in answer.said
     # The server's memory cleared, as by a restart: the kept file holds a text but no cause, so the
@@ -286,7 +290,7 @@ def test_a_renamed_runs_merge_ends_the_kept_failure(tracker: Tracker, agents: Ag
     kept.write_text(json.dumps({"text": "the brief", "failed": "the model is overloaded"}))
     assert kept.exists()
 
-    assert act.merge(tracker.project, bead, 7, owners_passkey()).done
+    assert landing.merge(tracker.project, bead, 7, owners_passkey()).done
     live.refresh(tracker.project)
     assert not kept.exists() and shown(tracker.project, bead) == "done"
 
@@ -298,13 +302,13 @@ def test_a_failure_told_after_the_tasks_end_keeps_nothing(tracker: Tracker, agen
     bead = tracker.bd.create("one task")
     hold_new = threading.Event()
     agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", needs_login=True, hold_new=hold_new)
-    monkeypatch.setattr(act.lifecycle, "START_WAIT", 0.3)
-    assert act.step(tracker.project, "start", bead).done
+    monkeypatch.setattr(lifecycle, "START_WAIT", 0.3)
+    assert step(tracker.project, "start", bead).done
     agents.until("the agent is starting", lambda: agents.status(bead).get("status") == "starting")
     kept = paths.task_kept(tracker.project, bead)
 
     # The task ends while its agent is still starting; the start then fails, as the fakes' does here.
-    assert act.step(tracker.project, "cancel", bead).done
+    assert step(tracker.project, "cancel", bead).done
 
     # A spy told after sent.status of every status change shows the failure was told.
     told = threading.Event()
@@ -313,12 +317,12 @@ def test_a_failure_told_after_the_tasks_end_keeps_nothing(tracker: Tracker, agen
         if (status or {}).get("status") == "failed":
             told.set()
 
-    act.hooks.STATUS.append(spy)
+    hooks.STATUS.append(spy)
     try:
         hold_new.set()
         agents.until("the failure was told", told.is_set)
     finally:
-        act.hooks.STATUS.remove(spy)
+        hooks.STATUS.remove(spy)
         hold_new.set()  # never left held when an earlier assert stopped the test
     live.refresh(tracker.project)
     assert not kept.exists() and shown(tracker.project, bead) == "cancelled"
@@ -333,15 +337,15 @@ def test_a_start_in_flight_at_a_merge_leaves_no_kept_file(earlier: str, tracker:
     bead = tracker.bd.create("one task")
     hold_new = threading.Event()
     agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", needs_login=True, hold_new=hold_new)
-    monkeypatch.setattr(act.lifecycle, "START_WAIT", 0.3)
+    monkeypatch.setattr(lifecycle, "START_WAIT", 0.3)
     kept, verb = paths.task_kept(tracker.project, bead), "start"
     if earlier == "a start after a Try again":
         hold_new.set()  # the first start fails at once, and its cause is kept
-        assert not act.step(tracker.project, "start", bead).done
+        assert not step(tracker.project, "start", bead).done
         agents.until("the failure is kept", lambda: "Sign in to codex" in _kept(tracker.project, bead).get("failed", ""))
         hold_new.clear()
         verb = "try_again"
-    assert act.step(tracker.project, verb, bead).done
+    assert step(tracker.project, verb, bead).done
     agents.until("the agent is starting", lambda: agents.status(bead).get("status") == "starting")
     # What the start in flight kept: its brief, and after a Try again the earlier cause still.
     held = _kept(tracker.project, bead)
@@ -354,7 +358,7 @@ def test_a_start_in_flight_at_a_merge_leaves_no_kept_file(earlier: str, tracker:
     ticket = passkey.challenge("register")["publicKey"]["challenge"]
     assert passkey.register(make_fixtures.registration(ticket, origin=passkey.origin()), passkey.origin()) == ""
 
-    assert act.merge(tracker.project, bead, 7, owners_passkey()).done
+    assert landing.merge(tracker.project, bead, 7, owners_passkey()).done
     assert not kept.exists()
 
     with _failure_told(agents):
@@ -369,13 +373,13 @@ def test_try_again_sends_the_message_once(tracker: Tracker, agents: Agents, monk
     """Two Try again presses at the same moment on a live failed agent send the message once: the
     second is refused with the words a second press after a restart already gets."""
     bead = tracker.bd.create("FAIL the turn")
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     fake = agents.fakes[bead]
     agents.until("the turn failed", lambda: agents.status(bead).get("status") == "failed")
     [brief] = fake.prompts()
     agents.until("the failure is kept", lambda: _kept(tracker.project, bead).get("failed") == "the model is overloaded")
     # What is kept is what is sent again — marked here, so a text sent twice could not pass for one.
-    act.sent.keep(tracker.project, bead, "HELD try again")
+    sent_mod.keep(tracker.project, bead, "HELD try again")
 
     # The send is held while both presses run: the second reaches its send only once it would
     # already have been taken — the moment the presses were measured at.
@@ -394,7 +398,7 @@ def test_try_again_sends_the_message_once(tracker: Tracker, agents: Agents, monk
 
     def press() -> None:
         try:
-            answers.append(act.step(tracker.project, "try_again", bead))
+            answers.append(step(tracker.project, "try_again", bead))
         except Exception as e:  # a Refused, or anything else the press raised
             answers.append(e)
 
@@ -407,8 +411,8 @@ def test_try_again_sends_the_message_once(tracker: Tracker, agents: Agents, monk
     for each in presses:
         each.join(10)
 
-    sent = [a for a in answers if isinstance(a, act.Answer) and a.done]
-    refused = [a for a in answers if isinstance(a, act.Answer) and not a.done]
+    sent = [a for a in answers if isinstance(a, Answer) and a.done]
+    refused = [a for a in answers if isinstance(a, Answer) and not a.done]
     assert len(answers) == 2 and len(sent) == 1 and len(refused) == 1, answers
     assert refused[0].said == f"Nothing sent: an agent already runs {bead}"
     assert sends == ["HELD try again"]
@@ -427,7 +431,7 @@ def test_a_press_that_read_failed_before_the_retried_turn_took_up_sends_nothing(
 
     bead = tracker.bd.create("FLAKY the turn")
     fake = agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={"FLAKY": _fails_once()})
-    assert act.step(tracker.project, "start", bead, changed=at_once).done
+    assert step(tracker.project, "start", bead, changed=at_once).done
     agents.until("the turn failed", lambda: agents.status(bead).get("status") == "failed")
     [brief] = fake.prompts()
     agents.until("the failure is kept", lambda: _kept(tracker.project, bead).get("failed") == "the model is overloaded")
@@ -435,7 +439,7 @@ def test_a_press_that_read_failed_before_the_retried_turn_took_up_sends_nothing(
     # The second press is held where it has read the task as Failed and the kept message, and has
     # not decided yet: at its read of the message, which every Try again makes after the task's state.
     read, go = threading.Event(), threading.Event()
-    real_last = act.sent.last
+    real_last = sent_mod.last
 
     def held_last(project: Path, key: str) -> str | None:
         text = real_last(project, key)
@@ -444,12 +448,12 @@ def test_a_press_that_read_failed_before_the_retried_turn_took_up_sends_nothing(
             assert go.wait(5)
         return text
 
-    monkeypatch.setattr(act.sent, "last", held_last)
+    monkeypatch.setattr(sent_mod, "last", held_last)
     answers: list = []
 
     def press() -> None:
         try:
-            answers.append(act.step(tracker.project, "try_again", bead, changed=at_once))
+            answers.append(step(tracker.project, "try_again", bead, changed=at_once))
         except Exception as e:  # a Refused, or anything else the press raised
             answers.append(e)
 
@@ -457,7 +461,7 @@ def test_a_press_that_read_failed_before_the_retried_turn_took_up_sends_nothing(
     second.start()
     agents.until("the second press read the task", read.is_set)
 
-    first = act.step(tracker.project, "try_again", bead, changed=at_once)
+    first = step(tracker.project, "try_again", bead, changed=at_once)
     # The retried turn took up and its prompt reached the agent: its `working` was told by then.
     agents.until("the retried turn runs", lambda: len(fake.prompts()) == 2 and agents.status(bead).get("status") == "working")
     go.set()
@@ -465,7 +469,7 @@ def test_a_press_that_read_failed_before_the_retried_turn_took_up_sends_nothing(
 
     assert first.done, first.said
     [refused] = answers
-    assert isinstance(refused, act.Answer) and not refused.done, refused
+    assert isinstance(refused, Answer) and not refused.done, refused
     assert refused.said == f"Nothing sent: an agent already runs {bead}"
     # A text sent a second time would wait behind the retried turn and prompt at its end: none does.
     fake.release()
@@ -488,7 +492,7 @@ def test_a_failure_told_late_frees_no_send_taken_since(tracker: Tracker, agents:
             telling.set()
             assert told.wait(5)
 
-    assert act.step(tracker.project, "start", bead, changed=told_late).done
+    assert step(tracker.project, "start", bead, changed=told_late).done
     agents.until("the failure is being told", telling.is_set)
     [brief] = fake.prompts()
     # The retried turn's take-up is held too, at the entry the agent's activity gets for the text.
@@ -501,12 +505,12 @@ def test_a_failure_told_late_frees_no_send_taken_since(tracker: Tracker, agents:
 
     acp.listen(held_take_up)
     try:
-        first = act.step(tracker.project, "try_again", bead)
+        first = step(tracker.project, "try_again", bead)
         told.set()
         agents.until("the retried text was taken", taken.is_set)
         assert agents.status(bead).get("status") == "failed"  # not working yet: the take-up is held
 
-        second = act.step(tracker.project, "try_again", bead)
+        second = step(tracker.project, "try_again", bead)
     finally:
         go.set()
         acp.listen(None)
@@ -525,7 +529,7 @@ def test_a_retry_that_fails_again_is_tried_again(tracker: Tracker, agents: Agent
     and a retry that failed again is sent again."""
     # red-first: exempt preservation; with no send taken at all every press sends: the taken send must be freed
     bead = tracker.bd.create("FAIL the turn")
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     fake = agents.fakes[bead]
 
     def failed_after(prompts: int) -> bool:
@@ -533,9 +537,9 @@ def test_a_retry_that_fails_again_is_tried_again(tracker: Tracker, agents: Agent
         return len(fake.prompts()) == prompts and agents.status(bead).get("status") == "failed"
 
     agents.until("the brief's turn failed", lambda: failed_after(1))
-    assert act.step(tracker.project, "try_again", bead).done
+    assert step(tracker.project, "try_again", bead).done
     agents.until("the retried turn failed", lambda: failed_after(2))
-    again = act.step(tracker.project, "try_again", bead)
+    again = step(tracker.project, "try_again", bead)
 
     assert again.done, again.said
     agents.until("the second retry ran", lambda: len(fake.prompts()) == 3)
@@ -553,7 +557,7 @@ def test_a_retry_armed_before_a_restart_is_freed_when_the_retried_turn_takes_up(
         return {"code": -32603, "message": "the model is overloaded"} if next(turns) < 2 else fake.held()
 
     fake = agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={"FLAKY": script})
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     agents.until("the turn failed", lambda: agents.status(bead).get("status") == "failed")
 
     # The retried turn's take-up is held at the entry its text gets in the activity.
@@ -566,11 +570,11 @@ def test_a_retry_armed_before_a_restart_is_freed_when_the_retried_turn_takes_up(
 
     acp.listen(held_take_up)
     try:
-        first = act.step(tracker.project, "try_again", bead)
+        first = step(tracker.project, "try_again", bead)
         agents.until("the retried text was taken", taken.is_set)
         assert first.done, first.said
         # The restart: what this process armed is gone, what the send kept on the bead stays.
-        act.lifecycle._RETRIED.clear()
+        lifecycle._RETRIED.clear()
         assert "av_retry" in tracker.bd.beads[bead]["metadata"]
     finally:
         go.set()
@@ -578,7 +582,7 @@ def test_a_retry_armed_before_a_restart_is_freed_when_the_retried_turn_takes_up(
 
     agents.until("the retried turn failed again",
                  lambda: len(fake.prompts()) == 2 and agents.status(bead).get("status") == "failed")
-    again = act.step(tracker.project, "try_again", bead)
+    again = step(tracker.project, "try_again", bead)
 
     assert again.done, again.said
     agents.until("the second retry ran", lambda: len(fake.prompts()) == 3)

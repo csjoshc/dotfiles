@@ -5,7 +5,7 @@ the text, the failure and a bounded activity tail (`note`, `tail`), written thro
 merge here, so old files with only `text` and `failed` keep both on the next write. The file is
 owner-only and lands at its path only once written whole.
 
-`status` is this module's status listener (hooks.STATUS), put in its list by act/__init__.py: the
+`status` is this module's status listener (hooks.STATUS), put in its list by act/landing.py: the
 task's agent turning `failed` writes the cause beside the text; the next turn taking up (`working`)
 spends it; a turn's end (`idle`, or the agent gone) removes the file, nothing left to retry — a
 resume's own `idle` while a failure is still kept is not a turn's end. `ended` is its listener of a

@@ -6,7 +6,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from avlib import acp, act, codex, deliver, pulls, registry, threads
+from avlib import acp, codex, deliver, pulls, registry, threads
+from avlib.act import messages
 from avlib.board import inputs, paths
 from fake_acp import FakeAgent
 from fake_bd import FakeBd, answer_reads, answer_writes
@@ -117,7 +118,7 @@ def test_a_reply_to_a_session_in_the_terminal_goes_through_the_harness_delivery(
     registry.note_session(registry.SessionIdentity("thread-1", "codex", cwd=str(worktree)))
     registry.bind(paths.task_subject(tmp_path, bead), "thread-1")
 
-    answer = act.reply(tmp_path, bead, "Use the second parser.")
+    answer = messages.reply(tmp_path, bead, "Use the second parser.")
 
     assert answer["done"] and answer["agentConnected"], answer
     [(argv, _)] = cli["runs"]

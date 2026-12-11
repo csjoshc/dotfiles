@@ -12,7 +12,8 @@ import urllib.parse
 import urllib.request
 
 import pytest
-from avlib import acp, act, core
+from avlib import acp, core
+from avlib.act import hooks
 from avlib.routes import board_stream
 from board_ui_support import in_page as _in_page
 from board_ui_support import (
@@ -34,7 +35,7 @@ from browser_support import wait_for
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks: the listeners this file runs under
     never call `serve`, so an agent's change would settle its refresh with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
+    monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
 
 
 def _needs_you() -> list[dict]:

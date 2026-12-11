@@ -8,7 +8,8 @@ import re
 
 import board_seed
 import pytest
-from avlib import act, views
+from avlib import views
+from avlib.act import hooks
 from avlib.board import live
 from avlib.routes import board_stream
 from board_ui_support import (
@@ -52,7 +53,7 @@ from browser_support import wait_for
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a press's refresh would settle to LOOKED with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
+    monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
 
 # The board's columns: each view's `column` value and the element id of the column that holds it.
 COLUMNS = views.rules()["columns"]

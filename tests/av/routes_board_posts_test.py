@@ -12,9 +12,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, act, core, deliver, kinds, passkey, threads, views
-from avlib.act import refresher
+from avlib import acp, core, deliver, kinds, passkey, threads, views
+from avlib.act import press, refresher
+from avlib.act.landing import step
 from avlib.board import inputs, joined, live, paths, repos, state
+from avlib.routes import board_posts
 from board_seed import build, close_all
 from fake_bd import answer_reads, answer_writes
 from opened import open_page
@@ -80,7 +82,7 @@ def test_a_review_press_hands_act_the_verb_the_bead_and_the_repo(servers, seeded
         asked.append((project, verb, pressed))
         return SimpleNamespace(done=True, said="asked a reviewer to start")
 
-    monkeypatch.setattr(act, "step", step)
+    monkeypatch.setattr(board_posts, "step", step)
     signed = _the_board()
 
     status, content_type, body = page(
@@ -94,7 +96,7 @@ def test_a_review_press_hands_act_the_verb_the_bead_and_the_repo(servers, seeded
 
 
 def test_repo_board_redirects_and_refuses_board_posts(servers, tmp_path, monkeypatch):
-    monkeypatch.setattr(act, "create_plan", lambda: {"harnesses": []})
+    monkeypatch.setattr(board_posts, "create_plan", lambda: {"harnesses": []})
     signed = open_page(board_page(tmp_path / "proj"))
     route = f"/p/{signed}"
     host = own_host(signed)
@@ -432,7 +434,7 @@ class TaskBoard:
 
     def started(self, title: str = "one task", harness: str = "codex") -> str:
         bead = self.bd.create(title)
-        assert act.step(self.project, "start", bead, harness=harness).done
+        assert step(self.project, "start", bead, harness=harness).done
         return bead
 
     def filed(self, bead: str) -> list:
@@ -574,7 +576,7 @@ def test_a_comment_on_a_tasks_diff_reaches_its_agent(task_board, monkeypatch):
         assert argv[0] == "git", argv
         return (0, "abc1234\n") if "merge-base" in argv else (0, DIFF)
 
-    monkeypatch.setattr(act.press, "call", git)
+    monkeypatch.setattr(press, "call", git)
     # Devin takes requests at its turn boundaries in a terminal; held by this server over ACP it takes a
     # comment as a prompt, as Codex does.
     for harness in ("codex", "devin"):

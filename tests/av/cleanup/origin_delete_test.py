@@ -1,4 +1,4 @@
-"""act.merge's delete of a merged branch on origin against real git: which of origin's refs the push deletes,
+"""landing.merge's delete of a merged branch on origin against real git: which of origin's refs the push deletes,
 and which one its lease guards.
 
 A name not given in full is whatever ref git fits it to: `heads/release` is the branch release, `v1` a tag
@@ -16,11 +16,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import act, runs
+from avlib import runs
 from avlib.act import landing
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from avlib.act import press
 from git_support import commit, git  # noqa: E402
 
 # Each test makes three repositories and pushes through real git: over a second.
@@ -80,7 +81,7 @@ def test_the_lease_guards_the_ref_that_is_deleted(world: SimpleNamespace, tip: s
     if tip == "a commit pushed after the merge":
         world.after_merge = pushed_again
 
-    answer = act.merge(world.project, world.task, 7, world.ticket)
+    answer = landing.merge(world.project, world.task, 7, world.ticket)
 
     assert answer.done, answer.said
     if tip == "the merged head":
@@ -103,7 +104,7 @@ def test_a_question_that_fails_is_not_read_as_gone(world: SimpleNamespace, monke
     git(world.github, "switch", "--quiet", "-c", "late", "FETCH_HEAD")
     commit(world.github, "late.txt", "after the merge\n")
     git(world.github, "push", "--quiet", "origin", f"late:refs/heads/{branch}")
-    run = act.press.call
+    run = press.call
 
     def broken(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
         if argv[:2] == ["git", "ls-remote"]:
@@ -112,9 +113,9 @@ def test_a_question_that_fails_is_not_read_as_gone(world: SimpleNamespace, monke
             return 1, "fatal: could not read from remote repository\n"
         return run(cwd, argv, timeout)
 
-    monkeypatch.setattr(act.press, "call", broken)
+    monkeypatch.setattr(press, "call", broken)
 
-    answer = act.merge(world.project, world.task, 7, world.ticket)
+    answer = landing.merge(world.project, world.task, 7, world.ticket)
 
     assert answer.done, answer.said
     assert f"The branch {branch} was not deleted on origin: " in answer.said and "could not be asked" in answer.said

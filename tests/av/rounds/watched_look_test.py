@@ -11,8 +11,9 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from avlib import act, registry, server
-from avlib.act import refresher
+from avlib import registry, server
+from avlib.act import refresher, takeback
+from avlib.act.landing import step
 from avlib.board import live, paths
 from rounds_support import World
 
@@ -42,8 +43,8 @@ def test_attended_derived_from_persisted_marks(world: World, host, fixes, servin
     """Attendance survives a restart: a fresh process keeps no look, and the bead's mark plus the
     snapshot a refresh wrote still name the board."""
     task = world.bd.create("one task")
-    assert act.step(world.root, "start", task).done
-    assert act.step(world.root, "terminal", task).done
+    assert step(world.root, "start", task).done
+    assert step(world.root, "terminal", task).done
     registry.save_page("b", str(paths.page_path(world.root)))
     # No look of this process is kept: the bead's mark and its run are what attendance is derived from.
     assert not hasattr(refresher, "_SEEN")
@@ -59,9 +60,9 @@ def test_attended_derived_from_persisted_marks(world: World, host, fixes, servin
 
 def test_a_watched_board_still_has_its_hand_offs_looked_at(world: World, host, fixes, serving, monkeypatch: pytest.MonkeyPatch):
     task = world.bd.create("one task")
-    assert act.step(world.root, "start", task).done
+    assert step(world.root, "start", task).done
     # Copy attach command hands the task to a terminal: the look that press made found the board attended.
-    assert act.step(world.root, "terminal", task).done
+    assert step(world.root, "terminal", task).done
     registry.save_page("b", str(paths.page_path(world.root)))
     assert refresher.attended() == [world.root]
     # `av board` is open: the board's own watcher writes its pages, and the server's refresh leaves it alone.
@@ -91,8 +92,8 @@ def test_a_watched_board_still_has_its_hand_offs_looked_at(world: World, host, f
 def test_the_round_takes_the_conversation_back_once_the_terminal_ends(world: World, host, fixes, serving,
                                                                       monkeypatch: pytest.MonkeyPatch, watched: bool):
     task = world.bd.create("one task")
-    assert act.step(world.root, "start", task).done
-    assert act.step(world.root, "terminal", task).done
+    assert step(world.root, "start", task).done
+    assert step(world.root, "terminal", task).done
     registry.save_page("b", str(paths.page_path(world.root)))
     # Its own watcher keeps the board's pages, or the server's refresh does: the round looks either way.
     monkeypatch.setattr(live, "watch_running", lambda project: watched)
@@ -110,9 +111,9 @@ def test_the_round_takes_the_conversation_back_once_the_terminal_ends(world: Wor
 
     # The server continued the task's own conversation by itself, with the words the code holds.
     agent = host.agent(task)
-    assert (agent["session"], agent["texts"]) == (session, [act.takeback.TERMINAL_ENDED_TEXT]) and agent["resumed"]
+    assert (agent["session"], agent["texts"]) == (session, [takeback.TERMINAL_ENDED_TEXT]) and agent["resumed"]
     assert "av_terminal" not in world.bd.beads[task]["metadata"]
     # The rounds after it leave the running task alone.
     with finished():
         server.live_round()
-    assert host.agent(task)["texts"] == [act.takeback.TERMINAL_ENDED_TEXT]
+    assert host.agent(task)["texts"] == [takeback.TERMINAL_ENDED_TEXT]

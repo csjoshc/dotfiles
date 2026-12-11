@@ -1,4 +1,4 @@
-"""act.create's parent: a New task made in an epic's lane of the board joins that epic, on the tracker in memory."""
+"""messages.create's parent: a New task made in an epic's lane of the board joins that epic, on the tracker in memory."""
 
 
 import copy
@@ -6,7 +6,7 @@ import re
 
 import pytest
 from act_support import Host, Tracker
-from avlib import act
+from avlib.act import messages, press
 
 pytestmark = pytest.mark.pure
 
@@ -21,7 +21,7 @@ def test_a_task_is_created_under_its_epic(tracker: Tracker, host: Host):
     epic = tracker.bd.create("the epic", "epic")
     before = set(tracker.bd.beads)
 
-    answer = act.create(tracker.project, "a child", "", None, epic)
+    answer = messages.create(tracker.project, "a child", "", None, epic)
 
     [(_, argv)] = tracker.calls
     # The parent is one element of the argv, after --parent: no shell reads it.
@@ -35,8 +35,8 @@ def test_a_task_is_created_under_its_epic(tracker: Tracker, host: Host):
 def test_a_parent_that_is_no_bead_id_is_refused(tracker: Tracker, host: Host, parent: object):
     before = copy.deepcopy(tracker.bd.beads)
 
-    with pytest.raises(act.Refused, match=re.escape("a task's parent is the id of a bead, such as dotfiles-1a4")):
-        act.create(tracker.project, "a child", "", None, parent)
+    with pytest.raises(press.Refused, match=re.escape("a task's parent is the id of a bead, such as dotfiles-1a4")):
+        messages.create(tracker.project, "a child", "", None, parent)
 
     assert tracker.calls == [] and tracker.bd.beads == before
 
@@ -45,7 +45,7 @@ def test_a_parent_that_is_no_bead_id_is_refused(tracker: Tracker, host: Host, pa
 def test_an_unknown_parent_creates_nothing(tracker: Tracker, host: Host):
     before = copy.deepcopy(tracker.bd.beads)
 
-    answer = act.create(tracker.project, "a child", "", None, "t-999")
+    answer = messages.create(tracker.project, "a child", "", None, "t-999")
 
     assert not answer["done"] and answer["bead"] == ""
     assert answer["said"] == "Nothing created: Error: parent issue t-999 not found"
@@ -55,7 +55,7 @@ def test_an_unknown_parent_creates_nothing(tracker: Tracker, host: Host):
 
 @pytest.mark.parametrize("parent", [None, ""])
 def test_a_create_without_a_parent_is_unchanged(tracker: Tracker, host: Host, parent: object):
-    act.create(tracker.project, "plain", "d", None, parent)
+    messages.create(tracker.project, "plain", "d", None, parent)
 
     [(_, argv)] = tracker.calls
     assert argv == ["bd", "create", "--title", "plain", "--description", "d", "--silent"]

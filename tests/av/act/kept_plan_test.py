@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 from act_support import NOW
-from avlib import act, passkey, pulls
+from avlib import passkey, pulls
 from avlib.board import inputs, live, paths
 from fake_bd import FakeBd, answer_reads, answer_writes
 from git_support import commit, git, kept_to
@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fixtures" / "webau
 import make_fixtures  # noqa: E402
 from act_support import owners_passkey
 from avlib import runs
+from avlib.act import landing, press
 
 URL = "https://github.com/o/r/pull/7"
 DAG = ".agent-local/plan/p-x/task-sequence.md"
@@ -44,7 +45,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     bd = FakeBd(NOW)
     made = SimpleNamespace(origin=origin, github=github, project=project, bd=bd, head="")
     listed = {"state": "OPEN"}
-    real_run = act.press.call
+    real_run = press.call
 
     def gh_list(_project: Path) -> str:
         return json.dumps([{"number": 7, "state": listed["state"], "isDraft": False, "url": URL, "title": "t", "headRefName": BRANCH}])
@@ -74,9 +75,9 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
     monkeypatch.setattr(pulls, "_gh", gh_list)
     monkeypatch.setattr(pulls, "_view", gh_view)
-    monkeypatch.setattr(act.press, "call", run_call)
+    monkeypatch.setattr(press, "call", run_call)
     # contract: lib/tools/managed_merge.py, merge(project, pr, base, head, repo) -> Result.
-    monkeypatch.setattr(act.landing.managed_merge, "merge", managed_merge)
+    monkeypatch.setattr(landing.managed_merge, "merge", managed_merge)
     answer_reads(monkeypatch, bd.answer)
     answer_writes(monkeypatch, lambda _project, argv: (bd.run(argv), ""))
     monkeypatch.setattr(inputs, "fix", lambda _project, argv: bd.run(argv) == 0)
@@ -109,7 +110,7 @@ def test_a_plan_epics_merge_ends_the_kept_failure(world: SimpleNamespace):
     kept.write_text(json.dumps({"text": "the plan's brief", "failed": "the model is overloaded"}))
     assert kept.exists()
 
-    answer = act.merge(project, epic, 7, owners_passkey(world.head))
+    answer = landing.merge(project, epic, 7, owners_passkey(world.head))
 
     assert answer.done, answer.said
     assert not kept.exists()

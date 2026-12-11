@@ -9,7 +9,9 @@ from pathlib import Path
 
 import pytest
 from act_support import Agents, Host, Tracker, opened, owners_passkey
-from avlib import act, procs
+from avlib import procs
+from avlib.act import autocontinue, behind, hooks, landing, owed, plans, review, sent, takeback
+from avlib.act.landing import step
 from avlib.board import live, paths
 from fake_bd import answer_writes
 
@@ -27,13 +29,13 @@ def test_a_status_change_tells_the_listeners_after_the_refresh_is_asked(tracker:
         if project == tracker.project:  # the hooks thread may still carry a change another test's agent told
             events.append(("told", key, status))
 
-    monkeypatch.setattr(act.hooks, "STATUS", [listener])
+    monkeypatch.setattr(hooks, "STATUS", [listener])
     bead = tracker.bd.create("WAIT for the tests")
 
-    assert act.step(tracker.project, "start", bead, changed=lambda project: events.append(("asked", project))).done
+    assert step(tracker.project, "start", bead, changed=lambda project: events.append(("asked", project))).done
     agents.until("the listener hears the held turn", lambda: ("told", bead, HELD) in events)
     assert agents.status(bead) == HELD
-    assert act.step(tracker.project, "stop", bead).done
+    assert step(tracker.project, "stop", bead).done
     agents.until("the listener hears the task has no agent", lambda: ("told", bead, None) in events)
 
     # Each change asked for the refresh of this project before its listeners were told.
@@ -61,13 +63,13 @@ def test_a_slow_status_listener_holds_no_agent_and_hears_changes_in_order(tracke
             let_go.wait(5)
             ended.set()
 
-    monkeypatch.setattr(act.hooks, "STATUS", [slow])
+    monkeypatch.setattr(hooks, "STATUS", [slow])
     bead = tracker.bd.create("WAIT for the tests")
     try:
-        assert act.step(tracker.project, "start", bead).done
+        assert step(tracker.project, "start", bead).done
         assert waits.wait(5), "the listener was not told of the held turn"
         # The next change is told while the listener still waits: the Stop answers, and its change is not heard yet.
-        stopped = act.step(tracker.project, "stop", bead)
+        stopped = step(tracker.project, "stop", bead)
         assert stopped.done and agents.status(bead) == {}
         assert not ended.is_set() and heard[-1] == HELD
     finally:
@@ -91,16 +93,16 @@ def test_a_status_list_replaced_while_the_teller_waits_hears_the_next_change(tmp
 
         return hear
 
-    monkeypatch.setattr(act.hooks, "STATUS", [listener(old, told_old)])
+    monkeypatch.setattr(hooks, "STATUS", [listener(old, told_old)])
     # Two changes, one of which the teller may tell to the list it already held: the second leaves it waiting
     # on an empty queue, the list for the next change read or not.
-    act.hooks.status_changed(tmp_path, "one", None)
-    act.hooks.status_changed(tmp_path, "two", None)
+    hooks.status_changed(tmp_path, "one", None)
+    hooks.status_changed(tmp_path, "two", None)
     assert told_old.wait(5), "the first listener was not told"
     time.sleep(0.2)  # the teller has told the last queued change and is waiting again
-    monkeypatch.setattr(act.hooks, "STATUS", [listener(new, told_new)])
+    monkeypatch.setattr(hooks, "STATUS", [listener(new, told_new)])
 
-    act.hooks.status_changed(tmp_path, "three", None)
+    hooks.status_changed(tmp_path, "three", None)
 
     assert told_new.wait(5), "the listener of the replaced list was not told"
     assert "three" not in old, old
@@ -118,12 +120,12 @@ def test_a_cancel_tells_the_ended_listeners_in_order(tracker: Tracker, host: Hos
         told.append(("second", project, issue["id"], issue["status"], how, kept))
         return ["The second heard the end."]
 
-    monkeypatch.setattr(act.hooks, "ENDED", [first, second])
+    monkeypatch.setattr(hooks, "ENDED", [first, second])
     bead = tracker.bd.create("one task")
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     worktree = tracker.project / ".worktrees" / bead
 
-    answer = act.step(tracker.project, "cancel", bead)
+    answer = step(tracker.project, "cancel", bead)
 
     # The row is the one the press read, before it closed the task.
     assert told == [(who, tracker.project, bead, "in_progress", "cancel", "") for who in ("first", "second")]
@@ -140,10 +142,10 @@ def test_a_merge_tells_the_ended_listeners_after_the_fast_forward(tracker: Track
         told.append((project, issue["id"], how, kept, dict(host.worktrees), host.ran[-1]))
         return ["The listener heard the merge."]
 
-    monkeypatch.setattr(act.hooks, "ENDED", [heard])
+    monkeypatch.setattr(hooks, "ENDED", [heard])
     bead = opened(tracker, host, monkeypatch)
 
-    answer = act.merge(tracker.project, bead, 7, owners_passkey())
+    answer = landing.merge(tracker.project, bead, 7, owners_passkey())
 
     # The clean-up removed the worktree, and the fast-forward asked its first question, which finds no checkout here.
     assert told == [(tracker.project, bead, "merge", "", {}, ["git", "worktree", "list", "--porcelain"])]
@@ -173,7 +175,7 @@ def test_kept_says_why_the_worktree_stayed(tracker: Tracker, host: Host, monkeyp
         told.append((how, kept))
         return []
 
-    monkeypatch.setattr(act.hooks, "ENDED", [heard])
+    monkeypatch.setattr(hooks, "ENDED", [heard])
     bead = opened(tracker, host, monkeypatch)
     worktree = str(tracker.project / ".worktrees" / bead)
     if stayed == "a process works in it":
@@ -185,7 +187,7 @@ def test_kept_says_why_the_worktree_stayed(tracker: Tracker, host: Host, monkeyp
     elif stayed == "its agent would not end":
         host.outliving.add(4242)  # the pid Host's release answers
 
-    answer = act.merge(tracker.project, bead, 7, owners_passkey()) if how == "merge" else act.step(tracker.project, "cancel", bead)
+    answer = landing.merge(tracker.project, bead, 7, owners_passkey()) if how == "merge" else step(tracker.project, "cancel", bead)
 
     assert answer.done, answer.said
     assert told == [(how, kept)]
@@ -201,22 +203,22 @@ def test_a_press_that_ended_nothing_tells_no_one(tracker: Tracker, host: Host, m
         told.append(how)
         return ["It was heard."]
 
-    monkeypatch.setattr(act.hooks, "ENDED", [heard])
+    monkeypatch.setattr(hooks, "ENDED", [heard])
     bead = opened(tracker, host, monkeypatch)
     # gh refuses the merge: nothing merged.
     host.merge_refused = "X Pull request #7 is not mergeable"
-    merged = act.merge(tracker.project, bead, 7, owners_passkey())
+    merged = landing.merge(tracker.project, bead, 7, owners_passkey())
     assert (merged.done, merged.said) == (False, "Not merged. X Pull request #7 is not mergeable")
     # bd refuses the close: the task is not cancelled, whatever the Cancel did before it.
     bd = tracker.run
     answer_writes(monkeypatch, lambda project, argv: (1, "the database is locked") if argv[1] == "close" else bd(project, argv))
-    cancelled = act.step(tracker.project, "cancel", bead)
+    cancelled = step(tracker.project, "cancel", bead)
     assert not cancelled.done and cancelled.said.endswith(" The task was not closed: the database is locked")
 
     assert told == [] and tracker.bd.beads[bead]["status"] == "in_progress"
     # The listener was there all along: a Cancel that closes its task is the first end it hears of.
     answer_writes(monkeypatch, bd)
-    assert act.step(tracker.project, "cancel", tracker.bd.create("other task")).done and told == ["cancel"]
+    assert step(tracker.project, "cancel", tracker.bd.create("other task")).done and told == ["cancel"]
 
 
 
@@ -227,16 +229,16 @@ def test_a_reopen_tells_the_reopened_listeners(tracker: Tracker, host: Host, mon
         told.append((project, issue["id"], issue["status"]))
         return ["The listener heard the reopen."]
 
-    monkeypatch.setattr(act.hooks, "REOPENED", [heard])
+    monkeypatch.setattr(hooks, "REOPENED", [heard])
     # One task whose worktree comes back, one whose branch is gone so it cannot, and one that never started.
     back, lost, never = (tracker.bd.create(title) for title in ("comes back", "branch gone", "never started"))
     for bead in (back, lost):
-        assert act.step(tracker.project, "start", bead).done
+        assert step(tracker.project, "start", bead).done
     for bead in (back, lost, never):
-        assert act.step(tracker.project, "cancel", bead).done
+        assert step(tracker.project, "cancel", bead).done
     host.branches.discard(f"task/{lost}")
 
-    said = {bead: act.step(tracker.project, "reopen", bead) for bead in (back, lost, never)}
+    said = {bead: step(tracker.project, "reopen", bead) for bead in (back, lost, never)}
 
     # The row is the one the press read, before it opened the task again.
     assert told == [(tracker.project, bead, "closed") for bead in (back, lost, never)]
@@ -251,9 +253,9 @@ def test_a_reopen_tells_the_reopened_listeners(tracker: Tracker, host: Host, mon
 
 def test_a_look_reaches_the_looked_listeners_through_seen(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
     looked: list[tuple] = []
-    monkeypatch.setattr(act.hooks, "LOOKED", [lambda project, data, changed: looked.append((project, data, changed))])
+    monkeypatch.setattr(hooks, "LOOKED", [lambda project, data, changed: looked.append((project, data, changed))])
     bead = tracker.bd.create("one task")
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     shaped: list[dict] = []
 
     def changed(project: Path) -> None:
@@ -261,7 +263,7 @@ def test_a_look_reaches_the_looked_listeners_through_seen(tracker: Tracker, host
 
     def seen(data: dict) -> None:
         shaped.append(data)
-        act.settle(tracker.project, data, changed)
+        hooks.settle(tracker.project, data, changed)
 
     # The real refresh under the tracker fixture's stand-in, which takes no `seen` of its own.
     real_refresh = getattr(live.refresh, "__wrapped__", live.refresh)
@@ -296,17 +298,17 @@ def test_a_listener_that_raises_changes_no_answer_and_is_logged(tracker: Tracker
         told.append(("LOOKED", [i["id"] for i in data["issues"]]))
 
     for name, after in (("STATUS", status), ("ENDED", ended), ("REOPENED", reopened), ("LOOKED", looked)):
-        monkeypatch.setattr(act.hooks, name, [broken, after])
+        monkeypatch.setattr(hooks, name, [broken, after])
     bead = tracker.bd.create("one task")
     worktree = tracker.project / ".worktrees" / bead
 
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     agents.until("the brief's turn ends", lambda: ("STATUS", bead, {"status": "idle"}) in told)
-    cancelled = act.step(tracker.project, "cancel", bead)
+    cancelled = step(tracker.project, "cancel", bead)
     agents.until("the listener hears the task has no agent", lambda: ("STATUS", bead, None) in told)
-    back = act.step(tracker.project, "reopen", bead)
+    back = step(tracker.project, "reopen", bead)
     real_refresh = getattr(live.refresh, "__wrapped__", live.refresh)
-    real_refresh(tracker.project, now=tracker.bd.now, seen=lambda data: act.settle(tracker.project, data, lambda project: None))
+    real_refresh(tracker.project, now=tracker.bd.now, seen=lambda data: hooks.settle(tracker.project, data, lambda project: None))
 
     # Each press answers as it does with the listener after the broken one alone.
     own = f"{bead} was cancelled. Its agent was stopped. The worktree at {worktree} was removed; its branch task/{bead} was kept."
@@ -321,29 +323,29 @@ def test_a_listener_that_raises_changes_no_answer_and_is_logged(tracker: Tracker
 
 
 def test_the_package_wires_the_listeners_in_one_order():
-    assert act.hooks.STATUS == [act.sent.status, act.review.status, act.autocontinue.status]
-    assert act.hooks.ENDED == [act.review.ended, act.behind.ended, act.plans.ended, act.owed.ended, act.sent.ended]
-    assert act.hooks.REOPENED == [act.plans.reopened, act.owed.reopened]
-    assert act.hooks.LOOKED == [act.takeback.looked, act.owed.looked]
+    assert hooks.STATUS == [sent.status, review.status, autocontinue.status]
+    assert hooks.ENDED == [review.ended, behind.ended, plans.ended, owed.ended, sent.ended]
+    assert hooks.REOPENED == [plans.reopened, owed.reopened]
+    assert hooks.LOOKED == [takeback.looked, owed.looked]
 
 
 
 
 def test_sent_keeps_the_last_text_of_each_task(tmp_path: Path):
-    act.sent.keep(tmp_path, "t-1", "the brief")
-    act.sent.keep(tmp_path, "t-1", "a reply")
-    act.sent.keep(tmp_path, "t-2", "another brief")
-    assert (act.sent.last(tmp_path, "t-1"), act.sent.last(tmp_path, "t-2")) == ("a reply", "another brief")
+    sent.keep(tmp_path, "t-1", "the brief")
+    sent.keep(tmp_path, "t-1", "a reply")
+    sent.keep(tmp_path, "t-2", "another brief")
+    assert (sent.last(tmp_path, "t-1"), sent.last(tmp_path, "t-2")) == ("a reply", "another brief")
     # Another task, and the same bead of another project, have none.
-    assert act.sent.last(tmp_path, "t-3") is None and act.sent.last(tmp_path / "other", "t-1") is None
+    assert sent.last(tmp_path, "t-3") is None and sent.last(tmp_path / "other", "t-1") is None
 
 
 
 def test_a_merge_drops_the_kept_text_and_failure_of_its_task(tracker: Tracker, host: Host):
     # The end's listener of sent.py is wired too: a failure kept for Try again goes with the merged task.
     bead = tracker.bd.create("one task")
-    act.sent.keep(tracker.project, bead, "do the thing")
-    act.sent.status(tracker.project, bead, {"status": "failed", "cause": "boom"})
-    act.hooks.task_ended(tracker.project, tracker.bd.beads[bead], "merge", "")
-    assert (act.sent.last(tracker.project, bead), act.sent.cause(tracker.project, bead)) == (None, "")
+    sent.keep(tracker.project, bead, "do the thing")
+    sent.status(tracker.project, bead, {"status": "failed", "cause": "boom"})
+    hooks.task_ended(tracker.project, tracker.bd.beads[bead], "merge", "")
+    assert (sent.last(tracker.project, bead), sent.cause(tracker.project, bead)) == (None, "")
 

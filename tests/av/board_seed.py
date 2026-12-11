@@ -23,7 +23,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, act, registry
+from avlib import acp, registry
 from avlib.act import landing
 from avlib.board import inputs, joined, live, paths
 from avlib.routes import board_stream
@@ -31,6 +31,7 @@ from avlib.routes import board_stream
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from act_support import _ACP, NOW, Agents, Host, Tracker
+from avlib.act.landing import step
 from fake_acp import FakeAgent
 from fake_bd import FakeBd, answer_reads, answer_writes
 
@@ -263,16 +264,16 @@ def _seed_more(repo: Repo, index: int, seed: Seed, host: Host, agents: Agents) -
     bd.block(dependent, done)
     seed._task(index, "done", done)
     cancelled = bd.create("Drop the old sketch")
-    assert act.step(project, "cancel", cancelled).done
+    assert step(project, "cancel", cancelled).done
     seed._task(index, "cancelled", cancelled)
     seed._task(index, "failed", _start(repo, agents, "FAIL on the lint step", "failed"))
     stopped = bd.create("Trim the release notes")
-    assert act.step(project, "start", stopped).done
-    assert act.step(project, "stop", stopped).done
+    assert step(project, "start", stopped).done
+    assert step(project, "stop", stopped).done
     seed._task(index, "stopped", stopped)
     number = 30 + index
     review = bd.create("Open the seeded board's page")
-    assert act.step(project, "start", review).done
+    assert step(project, "start", review).done
     agents.until(f"{review} is idle", lambda: acp.held(project).get(review, {}).get("status") == "idle")
     # The pull is what the review is of; a bead that already carried its ref would refuse Start.
     bd.beads[review]["external_ref"] = f"gh-{number}"
@@ -299,7 +300,7 @@ def _start(repo: Repo, agents: Agents, title: str, status: str) -> str:
     """Create the task and start its agent; answer its bead once the agent holds `status`. The
     marker word in `title` decides the fake agent's turn, as the act tests' titles do."""
     bead = repo.tracker.bd.create(title)
-    assert act.step(repo.project, "start", bead).done
+    assert step(repo.project, "start", bead).done
     agents.until(f"{bead} is {status}", lambda: acp.held(repo.project).get(bead, {}).get("status") == status)
     return bead
 
@@ -310,7 +311,7 @@ def _starting(repo: Repo, seed: Seed, agents: Agents, title: str) -> str:
     wait while the build goes on."""
     bead = repo.tracker.bd.create(title)
     agents.fakes[bead] = FakeAgent(answers={"session/new": lambda *_args: True})
-    thread = threading.Thread(target=act.step, args=(repo.project, "start", bead), daemon=True)
+    thread = threading.Thread(target=step, args=(repo.project, "start", bead), daemon=True)
     seed._threads.append(thread)
     thread.start()
     agents.until(f"{bead} is starting", lambda: acp.held(repo.project).get(bead, {}).get("status") == "starting")

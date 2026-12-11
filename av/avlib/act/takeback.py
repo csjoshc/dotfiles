@@ -1,5 +1,5 @@
 """Taking back a conversation that was handed to a terminal: the listener of a look at the board (`looked`),
-put in its list (hooks.py) by act/__init__.py.
+put in its list (hooks.py) by act/landing.py.
 
 A task handed off by Copy attach command (its marker `copied` or `cut`) is watched at each look, while the
 board offers Resume on it: the task is live, and no agent of this server holds it.

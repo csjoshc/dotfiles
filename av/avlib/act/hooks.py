@@ -1,5 +1,5 @@
 """Four moments of a task's life, each an ordered list of listeners and the function that tells it. A feature
-adds what it does at a moment as a listener in a module of its own, and act/__init__.py puts the listeners in
+adds what it does at a moment as a listener in a module of its own, and act/landing.py puts the listeners in
 their lists, in order, so the presses that reach a moment are not edited for each feature.
 
 - `STATUS`, told by `status_changed(project, key, status)`: an agent's status changed, and the board's refresh

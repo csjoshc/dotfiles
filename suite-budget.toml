@@ -34,5 +34,5 @@ max_stale_units = 50
 max_smeared_units = 0
 min_covered_fraction = 0.9
 [nccd_folders]
-av = 1.54
+av = 1.52
 harness = 1.62

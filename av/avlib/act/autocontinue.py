@@ -1,5 +1,5 @@
 """Continuing an agent whose turn ended with the task not done: the listener of an agent's status
-(`status`), put in its list (hooks.py) by act/__init__.py.
+(`status`), put in its list (hooks.py) by act/landing.py.
 
 A task's agent that ended its own turn (an idle status with no `reason`), asked nothing with it (no
 `asks`), has nothing queued to prompt and tracks no open or draft pull request is prompted
@@ -7,7 +7,7 @@ A task's agent that ended its own turn (an idle status with no `reason`), asked 
 `AUTO_CONTINUES` times in a row. The next such end sends nothing, the task shows Needs you, as every
 ended turn does, and the agent's feed gets one turn entry naming the count and its last message, so a
 wedged turn reads differently from one still working. The count is the server's memory only, so a restart starts it again, and it
-starts again when the user sends the task something (`reset`, called by a press in act/__init__.py
+starts again when the user sends the task something (`reset`, called by a press in act/landing.py
 and by a Reply in messages.py) or a turn ends with a question. A reviewer's key ends in `:review`
 and is left alone, and a task that is closed sends nothing. A turn that ended with a question is
 remembered (`_ASKED`): the end of a turn a merge's update began after it (`behind.is_update`) earns

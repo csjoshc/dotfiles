@@ -13,8 +13,9 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from avlib import act, passkey
+from avlib import passkey
 from avlib import tracker as tracker
+from avlib.act import hooks, messages
 from avlib.board import joined
 from avlib.routes import board_stream, shell
 from board_ui_support import (
@@ -34,7 +35,7 @@ from fake_acp import FakeAgent
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a create's refresh would settle to LOOKED with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
+    monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
 
 
 @pytest.fixture()
@@ -176,8 +177,8 @@ def test_the_title_is_capped(board_at):
     page, _seed = board_at()
     _open_dialog(page)
     _plan_landed(page)
-    page("fill", "#new-task-title", "x" * (act.TITLE_CAP + 20))
-    assert len(_field(page, "new-task-title")) == act.TITLE_CAP
+    page("fill", "#new-task-title", "x" * (messages.TITLE_CAP + 20))
+    assert len(_field(page, "new-task-title")) == messages.TITLE_CAP
 
 
 
@@ -288,14 +289,14 @@ def test_details_over_the_cap_say_so(board_at):
     page, _seed = board_at()
     _open_dialog(page)
     _plan_landed(page)
-    over = "d" * (act.DETAILS_CAP + 10)
+    over = "d" * (messages.DETAILS_CAP + 10)
     page("fill", "#new-task-details", over)
     assert _field(page, "new-task-details") == over, "no character dropped"
     wait_for(lambda: "cap" in _note(page, "new-task-details-note").lower(), "the over-cap note")
     assert _js(page, "document.getElementById('new-task-create').disabled")
-    page("fill", "#new-task-details", "d" * act.DETAILS_CAP)
+    page("fill", "#new-task-details", "d" * messages.DETAILS_CAP)
     wait_for(lambda: not _js(page, "document.getElementById('new-task-create').disabled"), "Create enabled")
-    assert _field(page, "new-task-details") == "d" * act.DETAILS_CAP
+    assert _field(page, "new-task-details") == "d" * messages.DETAILS_CAP
 
 
 
@@ -412,11 +413,11 @@ def test_a_cut_title_says_so(board_at):
     page, _seed = board_at()
     _open_dialog(page)
     _plan_landed(page)
-    page("fill", "#new-task-title", "x" * (act.TITLE_CAP + 20))
-    assert len(_field(page, "new-task-title")) == act.TITLE_CAP
-    assert _js(page, "document.getElementById('new-task-title').getAttribute('maxlength')") == str(act.TITLE_CAP)
+    page("fill", "#new-task-title", "x" * (messages.TITLE_CAP + 20))
+    assert len(_field(page, "new-task-title")) == messages.TITLE_CAP
+    assert _js(page, "document.getElementById('new-task-title').getAttribute('maxlength')") == str(messages.TITLE_CAP)
     note = wait_for(lambda: _note(page, "new-task-title-cap"), "the line under the title naming the limit")
-    assert str(act.TITLE_CAP) in note and "characters" in note
+    assert str(messages.TITLE_CAP) in note and "characters" in note
 
 
 

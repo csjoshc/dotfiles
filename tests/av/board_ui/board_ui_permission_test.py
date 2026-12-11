@@ -7,7 +7,9 @@ import threading
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, act
+from avlib import acp
+from avlib.act import hooks
+from avlib.act.landing import step
 from avlib.routes import board_stream, shell
 from board_ui_support import (
     asking as _asking,
@@ -50,7 +52,7 @@ from browser_support import wait_for
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a press's refresh would settle to LOOKED with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
+    monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
 
 
 @pytest.fixture()
@@ -218,7 +220,7 @@ def test_a_new_request_replaces_the_card(board_at, seeded, posts):
     seed.until(
         "the second request is open", lambda: second in acp._TASKS[(acp.project_key(repo.project), bead)].requests
     )
-    assert act.step(repo.project, "deny", bead, request=str(first)).done
+    assert step(repo.project, "deny", bead, request=str(first)).done
     wait_for(lambda: "git gc --prune=now" in _shown(page, drawer), "the second request to take the card")
     assert "rm -rf build" not in _shown(page, drawer)
 
@@ -265,7 +267,7 @@ def test_a_guard_tells_a_dropped_press(board_at, seeded, posts):
         early.replace("WHEN", f"document.getElementById('{drawer}-permission-shown')?.textContent.includes('git gc')"),
     )
     second = _second_request(seed, bead)
-    assert act.step(repo.project, "deny", bead, request=str(first)).done
+    assert step(repo.project, "deny", bead, request=str(first)).done
     seen = wait_for(lambda: _js(page, "window.avSeen"), "the press under the new request")
     assert seen["off"] == ["true", "true"] and seen["dashed"] == ["dashed", "dashed"], seen
     assert seen["focus"] == allow, "the new request took the focus off the button"

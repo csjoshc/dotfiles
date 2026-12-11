@@ -9,34 +9,21 @@ packages or the file skips.
 import json
 
 import pytest
-from avlib import act, core, passkey
+from avlib import core, passkey
+from avlib.act import cancelling, hooks
 from avlib.board import state as board_state
-from avlib.routes import board_stream
+from avlib.routes import board_posts, board_stream
 from board_ui_support import HEAD, WINDOWS, canvas_contrasts
-from board_ui_support import (
-    attr_of as _attr,
-)
-from board_ui_support import (
-    dirty_working as _dirty,
-)
+from board_ui_support import attr_of as _attr
+from board_ui_support import dirty_working as _dirty
 from board_ui_support import focused_late as _focused
-from board_ui_support import (
-    in_page as _in_page,
-)
-from board_ui_support import (
-    js as _js,
-)
-from board_ui_support import (
-    open_confirm_dialog as _dialog,
-)
+from board_ui_support import in_page as _in_page
+from board_ui_support import js as _js
+from board_ui_support import open_confirm_dialog as _dialog
 from board_ui_support import passkey_windows as _windows
 from board_ui_support import register_owner as _owner
-from board_ui_support import (
-    tasks as _tasks,
-)
-from board_ui_support import (
-    text_of as _text,
-)
+from board_ui_support import tasks as _tasks
+from board_ui_support import text_of as _text
 from board_ui_support import use_passkey as _use_passkey
 from board_waits import armed, outlast, settled
 from browser_support import wait_for
@@ -46,7 +33,7 @@ from browser_support import wait_for
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a press's refresh would settle to LOOKED with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
+    monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
 
 
 def _state(page, uid: str):
@@ -102,10 +89,10 @@ def test_cancel_of_a_plan_names_the_tickets_it_closes(board_at, seeded, posts, m
     seed = seeded()
     bead = seed.task("working")
     # The seed holds no plan, so its epic's read is the task's with the tickets a plan's would add
-    # (act.cancel_plan, tests/av/act/plan_start_test.py), markup in a title kept as text.
-    read = act.cancel_plan
+    # (cancelling.cancel_plan, tests/av/act/plan_start_test.py), markup in a title kept as text.
+    read = cancelling.cancel_plan
     tickets = [{"id": "p-1.1", "title": "First <b>ticket</b>"}, {"id": "p-1.2", "title": "Second"}]
-    monkeypatch.setattr(act, "cancel_plan", lambda project, b: read(project, b) | {"children": tickets})
+    monkeypatch.setattr(board_posts, "cancel_plan", lambda project, b: read(project, b) | {"children": tickets})
     page, _, _ = _dialog(board_at, bead, "cancel")
     wait_for(lambda: _in_page(page, "confirm-cancel-go"), "the effects to show")
     effects = _js(page, "[...document.querySelectorAll('#confirm-cancel-effects li')].map((li) => li.textContent)")

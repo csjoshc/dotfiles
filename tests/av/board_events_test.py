@@ -16,7 +16,9 @@ from pathlib import Path
 import pytest
 
 # link-ok: the module under test — this file is its unit
-from avlib import acp, act, core, deliver, registry, view_changes, views
+from avlib import acp, core, deliver, registry, view_changes, views
+from avlib.act import hooks, press
+from avlib.act.landing import step
 from avlib.board import inputs, live, paths
 
 # link-ok: the module under test — this file is its unit
@@ -126,7 +128,7 @@ def _events(q: queue.Queue) -> list[tuple]:
 def test_an_agent_change_publishes_one_agent_event(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     seed = build(tmp_path, monkeypatch)
     _looks(seed, monkeypatch)
-    monkeypatch.setattr(act.hooks, "LOOKED", [board_stream.looked])
+    monkeypatch.setattr(hooks, "LOOKED", [board_stream.looked])
     signed = _board_page()
     _settled(seed)
     q = deliver.subscribe(signed)
@@ -234,7 +236,7 @@ def test_a_reviewers_activity_reaches_its_tasks_card(tmp_path: Path, monkeypatch
     project, bead = seed.repos[1].project, seed.task("in_review")
     # The uid of the task's card, as the board's own snapshot names it.
     [card] = [view["uid"] for view in _opened()["tasks"] if view["id"] == bead]
-    ran = act.press.call
+    ran = press.call
 
     def git(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
         # A review's worktree is the folder its agent starts in: made and removed here, where the seed has no git.
@@ -246,7 +248,7 @@ def test_a_reviewers_activity_reaches_its_tasks_card(tmp_path: Path, monkeypatch
             return 0, ""
         return ran(cwd, argv, timeout)
 
-    monkeypatch.setattr(act.press, "call", git)
+    monkeypatch.setattr(press, "call", git)
     q = deliver.subscribe(signed)
     acp.listen(board_stream.activity)
     told: list[tuple] = []
@@ -256,7 +258,7 @@ def test_a_reviewers_activity_reaches_its_tasks_card(tmp_path: Path, monkeypatch
         return any("Run pr-fix" in payload["entry"]["text"] for _, payload in told)
 
     # Request review: acp holds the reviewer under `<bead>:review`, a name no card of the board has.
-    assert act.step(project, "review", bead).done
+    assert step(project, "review", bead).done
     seed.until("the reviewer's turn ended and the task's agent was told of the review", fixing)
 
     assert {event for event, _ in told} == {"activity"}

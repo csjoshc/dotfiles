@@ -18,7 +18,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from avlib import acp, act, passkey, procs, pulls, runs, views
+from avlib import acp, passkey, procs, pulls, runs, views
 from avlib.board import paths
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -28,6 +28,8 @@ from fake_bd import FakeBd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
 import make_fixtures
+from avlib.act import autocontinue, cancelling, landing, press, teardown
+from avlib.act.landing import step
 
 NOW = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
 
@@ -255,20 +257,20 @@ class Host:
         for name in ("start", "stop", "resume", "send", "release", "holds", "statuses", "offers"):
             monkeypatch.setattr(acp, name, getattr(self, name))
         monkeypatch.setattr(acp, "HARNESSES", self.rows)
-        monkeypatch.setattr(act.press, "call", self.run)
-        monkeypatch.setattr(act.teardown, "kept_files", lambda worktree: list(self.dirty.get(str(worktree), [])))
+        monkeypatch.setattr(press, "call", self.run)
+        monkeypatch.setattr(teardown, "kept_files", lambda worktree: list(self.dirty.get(str(worktree), [])))
         # contract: av/avlib/act/cancelling.py, on_origin(project, branch) -> bool: whether origin holds the branch.
-        monkeypatch.setattr(act.cancelling, "on_origin", lambda project, branch: branch in self.origin)
+        monkeypatch.setattr(cancelling, "on_origin", lambda project, branch: branch in self.origin)
         # contract: av/avlib/act/landing.py, _outlives(pid) -> bool: whether a process of the group the stopped agent led is there.
-        monkeypatch.setattr(act.landing, "_outlives", lambda pid: pid in self.outliving)
+        monkeypatch.setattr(landing, "_outlives", lambda pid: pid in self.outliving)
         # contract: lib/tools/managed_merge.py, merge(project, pr, base, head, repo) -> Result.
-        monkeypatch.setattr(act.landing.managed_merge, "merge", self.managed_merge)
+        monkeypatch.setattr(landing.managed_merge, "merge", self.managed_merge)
         # contract: av/avlib/procs.py, users(worktree) -> [(name, pid)] | str: the processes whose cwd is in the worktree.
         monkeypatch.setattr(procs, "users", lambda worktree: list(self.users.get(str(worktree), [])))
         monkeypatch.setattr(pulls, "_gh", lambda project: json.dumps(self.pulls))
         monkeypatch.setattr(pulls, "KEEP", 0.0)
         # The continue is off for every test but the ones that raise its cap back (autocontinue_test.py).
-        monkeypatch.setattr(act.autocontinue, "AUTO_CONTINUES", 0)
+        monkeypatch.setattr(autocontinue, "AUTO_CONTINUES", 0)
 
     # runs
 
@@ -422,7 +424,7 @@ def opened(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch) -> str
     """Start a task and have its agent push its branch and open pull 7 on it, open and mergeable at HEAD; the
     owner's passkey is registered. Answers the bead."""
     bead = tracker.bd.create("one task")
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     publish_pull(host, bead, monkeypatch)
     if not passkey.registered():
         ticket = passkey.challenge("register")["publicKey"]["challenge"]
