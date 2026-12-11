@@ -162,7 +162,7 @@ outside({on: reject})
     assert result.returncode == 0, result.stderr
 
 
-@pytest.mark.parametrize("script", ["lib/notify-wezterm.sh", "bin/notify-tmux.sh"])
+@pytest.mark.parametrize("script", ["lib/notify-wezterm.sh", "lib/notify-tmux.sh"])
 def test_herdr_attention_never_tints_or_notifies_an_inherited_outer_terminal(tmp_path, script):
     tools = tmp_path / "bin"
     tools.mkdir()

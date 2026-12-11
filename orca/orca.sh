@@ -7,7 +7,7 @@
 # loaded. Each is safe to repeat. Orca's settings live in its profile database: they stay by hand.
 # shellcheck disable=SC2034  # INCOMPLETE is read by bootstrap.sh
 orca_setup() {
-  local keys=$HOME/.orca/keybindings.json tool=$REPO/utils/tools/orca_plugin.py out rc=0
+  local keys=$HOME/.orca/keybindings.json tool=$REPO/orca/orca_plugin.py out rc=0
   # The cask links the app's command; an app installed by hand has none until Orca installs it.
   if command -v orca >/dev/null 2>&1; then echo "ok       Orca installed"
   elif [[ -d $APPS_DIR/Orca.app ]]; then echo "orca: Orca is installed without its orca command on PATH"

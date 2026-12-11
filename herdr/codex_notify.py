@@ -70,7 +70,7 @@ def publish(event, env):
         current = fields.ppid
     if not found or snapshot(pane, env) != owner:
         return
-    subprocess.run(['bash', str(ROOT.parent / 'bin' / 'notify-tmux.sh'), STATES[event['hook_event_name']]], env=env,  # link-ok: tmux backend moved beside its router in bin/
+    subprocess.run(['bash', str(ROOT.parent / 'lib' / 'notify-tmux.sh'), STATES[event['hook_event_name']]], env=env,
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL, check=True, timeout=3)
 

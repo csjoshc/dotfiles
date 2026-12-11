@@ -73,7 +73,7 @@ ROLES = {
                                        "blue", "sky", "mauve", "green", "red", "teal", "pink", "peach"},
     "lib/tmux/theme-dark.conf": TAB | {"base", "blue", "crust", "mantle", "overlay1", "surface1", "surface2", "text"},
     "lib/tmux/theme-light.conf": {f"latte.{n}" for n in ("base", "blue", "mantle", "red", "subtext0", "surface1", "surface2", "text")} | {"ink.green", "ink.yellow"},
-    "bin/notify-tmux.sh": TINT,
+    "lib/notify-tmux.sh": TINT,
     "wezterm/tmux/tmux.conf": TAB | {"crust"},
     "wezterm/tmux/theme-dark.conf": TINT | {"base", "blue", "crust", "mantle", "overlay0", "subtext0", "surface1",
                                             "surface2", "text"},

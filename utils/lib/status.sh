@@ -47,29 +47,6 @@ wezterm_shadow_status() {
   (( bad == 0 ))
 }
 
-# Reports Brewfile commands that resolve somewhere other than Homebrew's bin: a copy from another
-# installer earlier on PATH (uv's, a hand-built binary) silently wins and goes stale. Prints
-# nothing when all is well. Returns 1 if any command is shadowed.
-brew_shadow_status() {
-  local prefix formula bin name found bad=0
-  for prefix in /opt/homebrew /usr/local; do [[ -x $prefix/bin/brew ]] && break; done
-  [[ -x $prefix/bin/brew ]] || return 0
-  while read -r formula; do
-    # A tapped formula is `tap/name` in the Brewfile and plain `name` under opt.
-    [[ -d $prefix/opt/${formula##*/}/bin ]] || continue
-    for bin in "$prefix/opt/${formula##*/}/bin"/*; do
-      name=${bin##*/}
-      [[ -e $prefix/bin/$name ]] || continue
-      found=$(command -v "$name" || true)
-      [[ -z $found || $found == "$prefix/bin/$name" ]] && continue
-      [[ $name == gh && $found -ef "$REPO/git/gh-guard.sh" ]] && continue
-      echo "SHADOW   $name resolves to $found, not $prefix/bin/$name (brew \"$formula\")"
-      bad=$((bad + 1))
-    done
-  done < <(sed -n 's/^brew "\([^"]*\)".*/\1/p' "$REPO/packages/Brewfile")
-  (( bad == 0 ))
-}
-
 # Reports a shell where the linked gh guard is not the first gh on PATH: the real gh ahead of it
 # skips the merge confirmation and the signature check. Each harness's shell sets PATH itself, so
 # the answer belongs to the shell dt runs in, not to the machine.
@@ -80,18 +57,6 @@ gh_guard_status() {
   [[ -z $found || $found -ef $guard ]] && return 0
   echo "SHADOW   gh resolves to $found, ahead of the guard $guard; put ~/.local/bin first on PATH (BOM.md, Git guards)"
   return 1
-}
-
-# Fails only when a Brewfile package is missing. A newer upstream version is advice, printed as one
-# `outdated:` line that dt shows without failing: an upgrade can wait out the 7-day rule.
-brew_bundle_status() {
-  local missing listed outdated
-  missing=$(brew bundle check --no-upgrade --verbose --file="$REPO/packages/Brewfile" 2>&1) || { echo "$missing"; return 1; }
-  # Brewfile names keep their tap (`tap/name`) and brew outdated may not, so compare the last part.
-  listed=$(brew bundle list --formula --cask --file="$REPO/packages/Brewfile" 2>/dev/null | sed 's|.*/||' | sort -u)
-  outdated=$(brew outdated --quiet 2>/dev/null | sed 's|.*/||' | sort -u | comm -12 - <(printf '%s\n' "$listed") |
-    paste -sd' ' -)
-  [[ -z $outdated ]] || echo "outdated: ${outdated// /, }; brew upgrade $outdated"
 }
 
 # The tab bar inset and pill layout were checked on this nightly build; another build can shift

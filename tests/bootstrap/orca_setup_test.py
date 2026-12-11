@@ -1,4 +1,4 @@
-"""bootstrap.sh --orca (utils/lib/orca.sh): the shortcut preset merged into the user's file, Orca's agent
+"""bootstrap.sh --orca (orca/orca.sh): the shortcut preset merged into the user's file, Orca's agent
 hooks turned off and the forwarding plugin loaded, each through the CLI the app installs, here a stub."""
 
 import json
@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-LIBS = ("lib/shell/common.sh", "utils/lib/status.sh", "utils/lib/orca.sh")  # link-ok: base package owns the shared shell library
-FILES = ("orca/keybindings.json", "orca/defaults.json", "orca/plugin", "utils/tools/orca_plugin.py",
+LIBS = ("lib/shell/common.sh", "utils/lib/status.sh", "orca/orca.sh")  # link-ok: base package owns the shared shell library
+FILES = ("orca/keybindings.json", "orca/defaults.json", "orca/plugin", "orca/orca_plugin.py",
          "docs/terminal-bindings.json", "herdr/bindings.json")
 SETUP = 'INCOMPLETE=0; orca_setup; echo "incomplete=$INCOMPLETE"'
 # contract: what Orca 1.4.261 answered `orca plugin dev load <dir> --json` for this plugin, recorded

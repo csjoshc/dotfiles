@@ -43,7 +43,7 @@ mcp_scoped_configs() {
 . "$REPO/utils/lib/links.sh"
 . "$REPO/utils/lib/status.sh"
 
-names="base-links wezterm-shadow brew brew-shadow wezterm-build omp local-llm local-llm-installed rex rex-installed guard mwg gh-guard defaults packs vaults secrets skills app <bundle> login-home"
+names="base-links wezterm-shadow wezterm-build omp local-llm local-llm-installed rex rex-installed guard mwg gh-guard defaults packs vaults secrets skills app <bundle> login-home"
 usage() { echo "usage: utils/lib/check.sh <$names>" >&2; exit 2; }
 [[ $# -ge 1 ]] || usage
 
@@ -51,8 +51,6 @@ usage() { echo "usage: utils/lib/check.sh <$names>" >&2; exit 2; }
 case $1 in
   base-links) base_links_status ;;
   wezterm-shadow) wezterm_shadow_status ;;
-  brew) brew_bundle_status ;;
-  brew-shadow) brew_shadow_status ;;
   wezterm-build) wezterm_build_status ;;
   omp) omp_status ;;
   local-llm) local_llm_status ;;

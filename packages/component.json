@@ -1,0 +1,49 @@
+{
+ "components": [
+  {
+   "id": "brew",
+   "title": "Homebrew packages",
+   "platforms": [
+    "mac"
+   ],
+   "owns": [
+    "packages/Brewfile",
+    "packages/brew_status.sh"
+   ],
+   "check": [
+    "bash",
+    "packages/brew_status.sh",
+    "brew"
+   ],
+   "apply": [
+    "brew",
+    "bundle",
+    "--no-upgrade",
+    "--file=packages/Brewfile"
+   ],
+   "activate": {
+    "kind": "none",
+    "safe": true
+   },
+   "risk": "ask"
+  },
+  {
+   "id": "brew-shadow",
+   "title": "no command shadows Homebrew's",
+   "platforms": [
+    "mac"
+   ],
+   "owns": [],
+   "check": [
+    "bash",
+    "packages/brew_status.sh",
+    "brew-shadow"
+   ],
+   "activate": {
+    "kind": "none",
+    "safe": true,
+    "hint": "remove the earlier copy from PATH"
+   }
+  }
+ ]
+}

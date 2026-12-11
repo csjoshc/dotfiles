@@ -53,8 +53,7 @@
    ],
    "installed": "app Orca.app",
    "owns": [
-    "orca/**",
-    "utils/lib/orca.sh"
+    "orca/**"
    ],
    "check": null,
    "apply": null,

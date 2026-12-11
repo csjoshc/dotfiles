@@ -2,7 +2,7 @@
 """Folder coupling of a git checkout: which top-level folder reads which, and how far that is from a tree.
 
 A read is a tracked path the code anchors: a whole string or a bare word, or a path after a variable, a
-`/` or a `..` (`$REPO/bin/notify-tmux.sh`, `REPO .. "/lib/project_label.py"`, `../harness/managed.json`). A path inside
+`/` or a `..` (`$REPO/lib/notify-tmux.sh`, `REPO .. "/lib/project_label.py"`, `../harness/managed.json`). A path inside
 a sentence, a comment or a docstring is a mention and is left out. A Python import is a read too: of the
 module beside the source, as on sys.path, else of the one file in the checkout of that name, alone (`lease`)
 or with its package (`avlib.core`). A package is its `__init__.py`, named the same two ways (`board`,
