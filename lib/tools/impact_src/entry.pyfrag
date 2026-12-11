@@ -408,10 +408,24 @@ def resolve_revisions(root: Path, parser: argparse.ArgumentParser, args: argpars
                 parser.error(f"--{option}: cannot resolve {revision!r} to a Git tree")
 
 
-def archive_restore(args: argparse.Namespace, store: Store) -> int:
+def _retain_addressed(action: str, config: dict, store: Store, files: list[str]) -> set[Path] | None:
+    """Every current unit's record path in every scope for retain; None for the other actions.
+
+    Every scope, whatever --inside narrowed the picked units to: a record any current
+    unit addresses is live, even one running inside another unit.
+    """
+    if action != "retain":
+        return None
+    return {store.path(name, command) for scope in [None, *subscopes(config)]
+            for name, command in units(config, files, scope).items()}
+
+
+def archive_restore(args: argparse.Namespace, store: Store,
+                    addressed: set[Path] | None = None) -> int:
     """`archive`/`restore` with one optional directory, and `retain` beside them.
 
     A refusal prints its reason and exits 2; retain prints its lines (dry-run unless `--apply`).
+    `addressed` is every current unit's record path in every scope, for retain's orphan bound.
     """
     if len(args.names) > 1:
         print(f"test-impact: {args.action}: takes at most one directory", file=sys.stderr)
@@ -419,7 +433,7 @@ def archive_restore(args: argparse.Namespace, store: Store) -> int:
     place = Path(args.names[0]) if args.names else None
     try:
         if args.action == "retain":
-            print("\n".join(store.retain(applying=args.apply)))
+            print("\n".join(store.retain(applying=args.apply, addressed=addressed)))
         elif args.action == "archive":
             store.archive(place)
         else:
@@ -434,7 +448,7 @@ def report(args: argparse.Namespace, root: Path, config: dict, store: Store, now
            files: list[str], all_units: dict[str, str]) -> int | None:
     """The actions that print a report and finish before a unit runs; None means a unit is picked."""
     if args.action in ("archive", "restore", "retain"):
-        return archive_restore(args, store)
+        return archive_restore(args, store, _retain_addressed(args.action, config, store, files))
     if args.action == "readers":
         print("".join(f"{name}\n" for name in readers(config, store, files, args.names)), end="")
         return 0

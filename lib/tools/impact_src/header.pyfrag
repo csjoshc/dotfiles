@@ -97,11 +97,16 @@ test-impact restore [DIR]          restore such an archive into the kept store: 
                                    mismatch, or a held record lock, then swaps the staged copy in
 test-impact retain [--apply]     expire store litter within count and order bounds only (never
                                     by age): records past the per-unit kept count, name lists no
-                                    remaining record references, and slot clones a non-blocking
+                                    remaining record references, slot clones a non-blocking
                                     flock probe finds unheld whose holder pid is dead or
-                                    unrecorded. Without --apply it only reports what it would
-                                    drop and changes nothing; --apply archives the whole store
-                                    first (as `archive` does) and then drops
+                                    unrecorded, record files no current unit in any scope
+                                    addresses, empty slot cohorts with their build litter and
+                                    broken entries, and logs whose record is gone; each
+                                    category is reported with its bytes. Without --apply it
+                                    only reports what it would drop and changes nothing;
+                                    --apply archives the whole store first (as `archive`
+                                    does) and then drops, each item rechecked under its
+                                    flock probe
 test-impact copy DIR               a copy of the checkout for a test to work in (see above)
 test-impact reads DIR              tell which files of that copy were read
 Records live under the repo's git directory (test-impact/), shared by its worktrees; a change to [env] or
