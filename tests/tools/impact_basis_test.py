@@ -18,7 +18,6 @@ from impact_support import git, impact, pytest, repo  # noqa: E402
 pytestmark = pytest.mark.slow
 
 ROOT = Path(__file__).resolve().parents[2]
-PACKET = ROOT / "lib/tools/impact.py"  # link-ok: base package owns the repository tooling
 
 GREET = "checks/greet.check"
 SUM = "checks/sum.check"
@@ -222,16 +221,63 @@ def test_basis_has_no_dead_pin_fields_and_describe_stays_honest(repo):
     assert not hasattr(basis, "segments")
     assert not hasattr(basis, "store_dir")
     assert not hasattr(impact.Basis, "size_bytes")
+    # The capture types carry exactly the fields gate code consumes; a dead
+    # field added back fails here, on the objects, not on source text.
+    assert impact._UnitBasis._fields == ("path", "digest", "status", "records")
+    assert impact._TreeBasis._fields == ("tree", "config_digest", "traced", "store",
+                                         "units", "names_lists", "names_digests")
     described = basis.describe()
     assert basis.digest[:12] in described and COUNT in described and SUM in described
     assert "segments" not in described
 
 
-def test_the_impact_packet_holds_no_dead_basis_fields():
-    # Only the packet is read here: the bundle check proves it is the fragments verbatim.
-    text = PACKET.read_text()
-    for dead in ("segments", "size_bytes", "store_dir"):
-        assert dead not in text, f"{dead} remains in the impact packet"
+def test_a_publication_between_tree_captures_cannot_tear_identical_trees(repo, monkeypatch):
+    """Identical candidate/base trees judged from one capture cannot disagree over a mid-capture publication.
+
+    The narrower record is published after the candidate capture and before the base
+    capture starts - the interleaving that used to refuse an unchanged hub file.
+    """
+    branch_a(repo)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "a")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "b")
+    base = impact.git(repo, "rev-parse", "HEAD~1").strip()
+    candidate = impact.git(repo, "rev-parse", "HEAD").strip()
+    assert impact.git(repo, "rev-parse", f"{candidate}^{{tree}}").strip() == \
+        impact.git(repo, "rev-parse", f"{base}^{{tree}}").strip()
+
+    published: list[bool] = []
+    real_settings = impact.settings
+
+    def publishing_settings(root, tree=None):
+        if tree == base and not published:
+            published.append(True)
+            branch_b(repo)
+        return real_settings(root, tree)
+
+    monkeypatch.setattr(impact, "settings", publishing_settings)
+    basis = impact.capture_basis(repo, (candidate, base))
+    assert published, "the interleaving was not exercised"
+
+    for tree in (candidate, base):
+        counts = impact.reader_counts(repo, tree, basis)
+        assert counts is not None and counts[HUB] == [COUNT, GREET]
+
+    # Captured once: both trees hold the very same frozen unit capture.
+    cand_units = basis.captures[candidate].units
+    base_units = basis.captures[base].units
+    shared = set(cand_units) & set(base_units)
+    assert shared
+    for pair in shared:
+        assert cand_units[pair] is base_units[pair]
+
+    # A caller mutating what a pinned store served cannot reach the other tree's pin.
+    config = impact.tomllib.loads(impact.settings(repo))
+    all_units = impact.units(config, sorted(impact.blobs(repo)))
+    served = basis.store_for(candidate).records(GREET, all_units[GREET])
+    served[0]["inputs"].clear()
+    again = basis.store_for(base).records(GREET, all_units[GREET])
+    assert HUB in again[0]["inputs"]
 
 
 def test_caller_env_drops_the_test_impact_session_overrides():
