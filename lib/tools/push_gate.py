@@ -53,7 +53,7 @@ import impact
 ZERO = "0" * 40
 # The merge gate and branch protection own these.
 OPEN = ("refs/heads/main", "refs/heads/master")
-RUN_IMPACT = f"{impact.LONGRUN} start impact -- python3 -B lib/tools/impact.py run"
+RUN_IMPACT = f"{impact.LONGRUN} start impact --serial {impact.CATCHUP_SERIAL} -- python3 -B lib/tools/impact.py run"
 # The extra gate is the one surface only these smoke tests drive; a change to its source needs their log.
 # Its source and command are impact.extra_gate's: the base (origin/main) tree's [extra_gates] keys.
 EXTRA_GATE_RUN = f"{impact.LONGRUN} start board-ui -- "

@@ -10,9 +10,12 @@
 # today or later; the gate discloses every excusal on stderr. It never excuses a launcher's own changed
 # inputs, and it changes nothing for a direct `impact run`, whose preflight still exits the run.
 #
-# Entries below survived the 2026-12-11 recheck of the 2026-12-09 strict-run list (41 entries, load
-# 87-140 on 8 CPUs): each was rerun file-by-file at normal load (load averages roughly 2-8 on 8 CPUs)
-# and failed twice. The other 14 passed and were removed, including the two non-load failures fixed
-# in the same change (the real-bd harness name in bd_contract_test.py and the unowned-lib/shell
-# expectation in real_repo_test.py). The last three - the drawer-head cover and the dialog-focus
-# entries - were removed when their tests passed again, leaving this list empty.
+# The 2026-12-09 strict-run list held 41 entries (load 87-140 on 8 CPUs).
+# The 2026-12-11 recheck removed 14 that passed when rerun file-by-file at normal
+# load (load averages roughly 2-8 on 8 CPUs), including the two non-load failures
+# fixed in that change (the real-bd harness name in bd_contract_test.py and the
+# unowned-lib/shell expectation in real_repo_test.py); the rest failed twice and stayed.
+# Later tranches removed 2 theme entries, 12 board_ui entries, 10 doc-edit/riddle
+# entries, and the last 3 B/D entries (the drawer-head cover and the dialog-focus
+# entries) when their tests passed again.
+# 14 + 2 + 12 + 10 + 3 = 41, ending at zero entries.
