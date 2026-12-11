@@ -6,7 +6,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from avlib import acp, codex, deliver, pulls, registry, threads
+from avlib import codex, deliver, pulls, registry, threads
+from avlib.acp import client, supervisor
 from avlib.act import messages
 from avlib.board import inputs, paths
 from fake_acp import FakeAgent
@@ -77,11 +78,11 @@ def test_a_codex_home_is_not_searched_for_claude_inboxes():
 
 def test_a_session_held_over_acp_takes_a_post_through_the_client(cli, tmp_path, monkeypatch):
     fake = FakeAgent(session="thread-1")
-    monkeypatch.setattr(acp, "_spawn", fake.spawn)
-    monkeypatch.setattr(acp, "_HOST", True)
+    monkeypatch.setattr(supervisor, "_spawn", fake.spawn)
+    monkeypatch.setattr(supervisor, "_HOST", True)
     (tmp_path / "wt").mkdir()
     try:
-        assert acp.start(acp.AgentSpec(tmp_path, "p-1", tmp_path / "wt", "codex"), "the brief", trust=True) == "thread-1"
+        assert supervisor.start(client.AgentSpec(tmp_path, "p-1", tmp_path / "wt", "codex"), "the brief", trust=True) == "thread-1"
 
         assert file_request(tmp_path / "doc.md", "shorten this") == (True, "waiting")
         end = time.monotonic() + 5
@@ -90,7 +91,7 @@ def test_a_session_held_over_acp_takes_a_post_through_the_client(cli, tmp_path, 
         assert fake.prompts()[0] == "the brief" and "shorten this" in fake.prompts()[1]
         assert cli["runs"] == []
     finally:
-        acp.end_all(0.5)
+        supervisor.end_all(0.5)
 
     assert file_request(tmp_path / "other.md", "and this") == (True, "waiting")
     [(argv, _)] = cli["runs"]
@@ -110,10 +111,10 @@ def test_a_reply_to_a_session_in_the_terminal_goes_through_the_harness_delivery(
     monkeypatch.setattr(inputs, "fix", lambda project, argv: bd.run(argv) == 0)
     answer_writes(monkeypatch, lambda project, argv: (bd.run(argv), ""))
     monkeypatch.setattr(pulls, "_gh", lambda project: "[]")
-    monkeypatch.setattr(acp, "offers", lambda project: {})
-    monkeypatch.setattr(acp, "_HOST", True)
+    monkeypatch.setattr(supervisor, "offers", lambda project: {})
+    monkeypatch.setattr(supervisor, "_HOST", True)
     spawned = []
-    monkeypatch.setattr(acp, "_spawn", lambda row, cwd: spawned.append(cwd))
+    monkeypatch.setattr(supervisor, "_spawn", lambda row, cwd: spawned.append(cwd))
     # The start bound the task's subject to its session, as act.lifecycle._bound does.
     registry.note_session(registry.SessionIdentity("thread-1", "codex", cwd=str(worktree)))
     registry.bind(paths.task_subject(tmp_path, bead), "thread-1")
@@ -123,5 +124,5 @@ def test_a_reply_to_a_session_in_the_terminal_goes_through_the_harness_delivery(
     assert answer["done"] and answer["agentConnected"], answer
     [(argv, _)] = cli["runs"]
     assert argv[1:4] == ["queue", "--thread", "thread-1"] and "Use the second parser." in argv[5]
-    assert spawned == [] and not acp.holds("thread-1")
+    assert spawned == [] and not supervisor.holds("thread-1")
 

@@ -16,7 +16,8 @@ from pathlib import Path
 import pytest
 
 # link-ok: the modules under test — this file is their unit
-from avlib import acp, core, deliver, registry, server
+from avlib import core, deliver, registry, server
+from avlib.acp import supervisor
 from avlib.act import hooks
 from avlib.board import inputs, live, paths
 
@@ -31,7 +32,7 @@ def _end_agents(monkeypatch):
     _ = monkeypatch  # tear down before monkeypatch unwinds so background threads join under fakes
     yield
     close_all(0.5)
-    acp.listen(None)
+    supervisor.listen(None)
     board_stream._LAST.clear()
     board_stream._STALE.clear()
     server._SNAPSHOTS.clear()
@@ -184,8 +185,8 @@ def test_a_stopped_server_leaves_no_look_listener(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(server, "board_loop", lambda: None)
     monkeypatch.setattr(server, "sweep_interrupted", lambda: 0)
     monkeypatch.setattr(server, "sweep_stale", lambda now: {})
-    # serve() makes this process the agents' host (acp.host); a later test's process is not.
-    monkeypatch.setattr(acp, "_HOST", acp._HOST)
+    # serve() makes this process the agents' host (supervisor.host); a later test's process is not.
+    monkeypatch.setattr(supervisor, "_HOST", supervisor._HOST)
     before = list(hooks.LOOKED)
 
     server.serve(serving=retired.set)  # started, and stopped the moment it serves

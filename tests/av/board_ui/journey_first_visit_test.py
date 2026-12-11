@@ -11,7 +11,8 @@ import http.client
 import json
 
 import pytest
-from avlib import acp, core, passkey
+from avlib import core, passkey
+from avlib.acp import supervisor
 from avlib.act import hooks
 from avlib.routes import board_stream
 from board_ui_support import attr_of as _attr
@@ -47,9 +48,9 @@ def _activity_feed():
     """The live half of the feed: agent entries reach the board page through the one activity
     listener, which `server.serve` sets to `board_stream.activity` and the `listeners` fixture —
     `server.listen` alone — leaves unset. These tests wire it as serve does."""
-    acp.listen(board_stream.activity)
+    supervisor.listen(board_stream.activity)
     yield
-    acp.listen(None)
+    supervisor.listen(None)
 
 
 def _titled(title: str) -> dict | None:

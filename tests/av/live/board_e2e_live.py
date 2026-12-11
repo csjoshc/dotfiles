@@ -36,7 +36,8 @@ REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "av"))
 sys.path.insert(0, str(REPO / "tests" / "av"))
 
-from avlib import acp, core  # noqa: E402
+from avlib import core  # noqa: E402
+from avlib.acp import harnesses  # noqa: E402
 from port_support import neighbours  # noqa: E402
 
 # In single quotes on purpose: tests/live.sh gates this module on each tool a module names that way.
@@ -310,7 +311,7 @@ class BoardEndToEnd(unittest.TestCase):
         for tool in (HARNESS, "bd", "git"):
             if shutil.which(tool) is None:
                 self.skipTest(f"missing: {tool}")
-        missing = acp.HARNESSES[HARNESS].missing()
+        missing = harnesses.HARNESSES[HARNESS].missing()
         if missing:
             self.skipTest(missing)
         self.config = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"

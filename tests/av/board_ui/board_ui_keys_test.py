@@ -10,7 +10,7 @@ packages or the file skips.
 import json
 
 import pytest
-from avlib import acp
+from avlib.acp import supervisor
 from avlib.act import hooks
 from avlib.routes import board_stream
 from board_ui_support import attr_of as _attr
@@ -32,9 +32,9 @@ def _served(monkeypatch):
     """What `server.serve` wires and the listeners these tests run under leave out: the look listener
     that publishes a press's refresh, and the one listener of every agent's activity entries."""
     monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
-    acp.listen(board_stream.activity)
+    supervisor.listen(board_stream.activity)
     yield
-    acp.listen(None)
+    supervisor.listen(None)
 
 
 def _focused(page) -> str:

@@ -12,7 +12,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, core, deliver, kinds, passkey, threads, views
+from avlib import core, deliver, kinds, passkey, threads, views
+from avlib.acp import supervisor
 from avlib.act import press, refresher
 from avlib.act.landing import step
 from avlib.board import inputs, joined, live, paths, repos, state
@@ -191,7 +192,7 @@ def test_a_cancel_not_posted_by_the_pages_own_shell_cancels_nothing(servers, tmp
     task = json.dumps({"_type": "issue", "id": "p-1", "title": "One task", "status": "open", "dependencies": []}) + "\n"
     reads = {("export",): task, ("ready", "--json"): '[{"id": "p-1"}]'}
     answer_reads(monkeypatch, lambda project, *args: reads.get(args))
-    monkeypatch.setattr(acp, "offers", lambda project: {})
+    monkeypatch.setattr(supervisor, "offers", lambda project: {})
     project = tmp_path / "proj"
     signed = open_page(board_page(project))
     host = own_host(signed)

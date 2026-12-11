@@ -10,7 +10,8 @@ import json
 import socket
 
 import pytest
-from avlib import acp, deliver
+from avlib import deliver
+from avlib.acp import supervisor
 from avlib.act import hooks
 from avlib.board import live
 from avlib.routes import board_stream, shell
@@ -253,9 +254,9 @@ def test_a_request_made_during_the_outage_still_alerts(board_at, listeners, stre
     _down(listeners, streams)
     # Its fake asks a permission while the page hears nothing.
     bead = asking["id"]
-    assert acp.send(f"sess-{bead}", "ASK to clear the build folder") is None
+    assert supervisor.send(f"sess-{bead}", "ASK to clear the build folder") is None
     wait_for(
-        lambda: acp.held(seed.repos[1].project).get(bead, {}).get("status") == "waiting",
+        lambda: supervisor.held(seed.repos[1].project).get(bead, {}).get("status") == "waiting",
         f"{bead} waits on a permission",
         30,
     )
@@ -353,10 +354,10 @@ def test_two_tabs_stay_in_step(board_at, page, tmp_path, subtests):
         # The second repo's In review task's agent asks a permission; each tab raises one
         # notification with the task's uid as the tag, so Chrome would show one.
         review = _view(seed, "in_review", 1)
-        assert acp.send(f"sess-{review['id']}", "ASK to clear the build folder") is None
+        assert supervisor.send(f"sess-{review['id']}", "ASK to clear the build folder") is None
         seed.until(
             f"{review['id']} waits on a permission",
-            lambda: acp.held(seed.repos[1].project).get(review["id"], {}).get("status") == "waiting",
+            lambda: supervisor.held(seed.repos[1].project).get(review["id"], {}).get("status") == "waiting",
         )
         for tab in ("t1", "t2"):
             page("tab", tab)

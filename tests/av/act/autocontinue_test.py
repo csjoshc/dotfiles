@@ -12,8 +12,8 @@ from pathlib import Path
 import make_fixtures
 import pytest
 from act_support import HEAD, URL, Agents, Host, Tracker, meta, opened, publish_pull, shown, shown_view
-from avlib import acp, passkey, pulls, runs
-from avlib.acp import client
+from avlib import passkey, pulls, runs
+from avlib.acp import client, supervisor
 from avlib.act import autocontinue, landing, messages, press
 from avlib.act.landing import step
 from avlib.board import paths
@@ -92,8 +92,8 @@ def test_exhaustion_chip_carries_last_message(tracker: Tracker, host: Host, agen
     # The fourth quiet end sends nothing; the feed says why, carrying the last message and the count.
     agents.until("the cap is labelled", lambda: any(
         entry["kind"] == "turn" and "exhausted" in entry["text"]
-        for entry in acp.activity(tracker.project, bead)))
-    [chip] = [entry["text"] for entry in acp.activity(tracker.project, bead)
+        for entry in supervisor.activity(tracker.project, bead)))
+    [chip] = [entry["text"] for entry in supervisor.activity(tracker.project, bead)
               if entry["kind"] == "turn" and "exhausted" in entry["text"]]
 
     assert runs.continues(tracker.bd.beads[bead]) == continues
@@ -160,10 +160,10 @@ def test_a_question_is_not_continued_and_starts_the_count_again(tracker: Tracker
     agents.until("the second continue's turn ends", lambda: agents.status(bead) == {"status": "idle"})
 
     # A turn that ends with a question sends nothing and starts the count again.
-    assert acp.send(session, "QUERY now") is None
+    assert supervisor.send(session, "QUERY now") is None
     agents.until("the question's turn ends", lambda: agents.status(bead) == {"status": "idle", "asks": True})
     monkeypatch.setattr(autocontinue, "AUTO_CONTINUES", 3)
-    assert acp.send(session, "PLAIN next") is None
+    assert supervisor.send(session, "PLAIN next") is None
 
     agents.until("three more continues ran", lambda: len(fake.prompts()) == 8)
     agents.until("the last continue's turn ends", lambda: agents.status(bead) == {"status": "idle"})
@@ -192,7 +192,7 @@ def test_a_turn_that_opened_its_pull_request_is_not_continued(tracker: Tracker, 
     assert step(tracker.project, "start", bead).done
     fake = agents.fakes[bead]
     agents.until("the turn spoke, so the script is holding it",
-                 lambda: any(e.get("kind") == "agent" for e in acp.activity(tracker.project, bead)))
+                 lambda: any(e.get("kind") == "agent" for e in supervisor.activity(tracker.project, bead)))
 
     # The board's kept answer was read before the turn opened its pull request, and holds none.
     cache = paths.page_path(tracker.project).with_name(pulls.CACHE)
@@ -295,7 +295,7 @@ def test_a_question_between_the_status_and_end_reads_sends_nothing(tracker: Trac
     # one's. Only the status read again under the lock still says the task moved on.
     # red-first: exempt pins the status compare the code already had; without it this case fails
     reading, read = threading.Event(), threading.Event()
-    real_activity = acp.activity
+    real_activity = supervisor.activity
     first = True
 
     def activity(project: Path, bead: str) -> list[dict]:
@@ -306,7 +306,7 @@ def test_a_question_between_the_status_and_end_reads_sends_nothing(tracker: Trac
             assert read.wait(5), "the test let the read go on"
         return real_activity(project, bead)
 
-    monkeypatch.setattr(acp, "activity", activity)
+    monkeypatch.setattr(supervisor, "activity", activity)
     bead = tracker.bd.create("REPORT progress")
     agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", turns={
         "REPORT": _said("Half of it is done."),
@@ -439,7 +439,7 @@ def test_only_a_turn_the_agent_ended_is_continued(tracker: Tracker, host: Host, 
     fake = agents.fakes[bead]
     agents.until("the turn is silent", lambda: "silent" in agents.status(bead))
 
-    assert acp.send(meta(tracker, bead)["av_session"], "HUSH now") is None
+    assert supervisor.send(meta(tracker, bead)["av_session"], "HUSH now") is None
     agents.until("the scripted end passes",
                  lambda: agents.status(bead) == {"status": "idle", "reason": "max_tokens"})
     assert fake.prompts()[-1:] == ["HUSH now"] and len(fake.prompts()) == 2
@@ -537,7 +537,7 @@ def test_a_queued_reply_goes_before_any_continue(tracker: Tracker, host: Host, a
     assert step(tracker.project, "start", bead).done
     fake = agents.fakes[bead]
     agents.until("the turn spoke, so the script is holding it",
-                 lambda: any(e.get("kind") == "agent" for e in acp.activity(tracker.project, bead)))
+                 lambda: any(e.get("kind") == "agent" for e in supervisor.activity(tracker.project, bead)))
 
     answer = messages.reply(tracker.project, bead, "Go on without me.")
     assert answer["done"] and answer["agentConnected"]

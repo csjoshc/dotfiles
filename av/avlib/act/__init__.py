@@ -1,7 +1,7 @@
 """What the av server writes: the actions of a board's tasks, the one `bd` call each fix in Needs
 attention runs, and the merge of a pull request a task tracks.
 
-Every write the server makes goes through this module (and the `runs` and `acp` modules it calls), and
+Every write the server makes goes through this module (and the `runs` and `supervisor` modules it calls), and
 the routes package only routes and checks who asks. A press names a verb and a bead id the project's tracker
 holds, and nothing else a page wrote reaches a call: a Start may name a harness of acp's table, which is
 checked against it, a Trust and start the folder the panel showed, and an Allow or a Deny the permission
@@ -14,7 +14,7 @@ press the state does not offer is refused with the state named, so a stale page 
 
 - Start and Trust and start set the task in progress only while it is open (`--if-status open`: a
   second press finds it started and does nothing), make its worktree (runs), record the run, write the
-  brief to the task's subject and start its agent there in the background (acp). The session is
+  brief to the task's subject and start its agent there in the background (supervisor). The session is
   recorded and the task's subject bound to it, so av requests on the task reach the agent. A worktree
   that cannot be made sets the task back to open; a start that fails leaves the worktree and the run,
   and the task shows Failed. An agent whose session bd will not record is stopped at once, since no press

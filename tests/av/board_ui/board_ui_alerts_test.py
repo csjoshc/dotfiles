@@ -12,7 +12,8 @@ import urllib.parse
 import urllib.request
 
 import pytest
-from avlib import acp, core
+from avlib import core
+from avlib.acp import supervisor
 from avlib.act import hooks
 from avlib.routes import board_stream
 from board_ui_support import in_page as _in_page
@@ -146,8 +147,8 @@ def _ask(seed, state: str, repo: int = 0) -> dict:
     permission request is on the board."""
     bead = seed.task(state, repo)
     project = seed.repos[repo].project
-    assert acp.send(f"sess-{bead}", "ASK to clear the build folder") is None
-    seed.until(f"{bead} waits on a permission", lambda: acp.held(project).get(bead, {}).get("status") == "waiting")
+    assert supervisor.send(f"sess-{bead}", "ASK to clear the build folder") is None
+    seed.until(f"{bead} waits on a permission", lambda: supervisor.held(project).get(bead, {}).get("status") == "waiting")
     return wait_for(
         lambda: next((view for view in _tasks() if view["id"] == bead and view["request"]), None),
         "the request to reach the board",
@@ -176,11 +177,11 @@ def test_a_new_request_notifies_once(board_at, page, tmp_path):
     bead = working["id"]
     # The ask is queued while the task's turn runs; ending the turn moves the task into Needs you,
     # and then the request opens: two ways to alert, and still one notification.
-    assert acp.send(f"sess-{bead}", "ASK to clear the build folder") is None
+    assert supervisor.send(f"sess-{bead}", "ASK to clear the build folder") is None
     seed.agents[bead].release()
     seed.until(
         f"{bead} waits on a permission",
-        lambda: acp.held(seed.repos[0].project).get(bead, {}).get("status") == "waiting",
+        lambda: supervisor.held(seed.repos[0].project).get(bead, {}).get("status") == "waiting",
     )
     wait_for(lambda: _notified(page, working["uid"]), "the notification for the request")
     [note] = _notified(page)
@@ -331,7 +332,7 @@ def test_a_passing_needs_you_raises_no_alert(board_at, page, tmp_path):
         "the task to reach Needs you",
     )
     # and it is set working again well inside the alert's wait.
-    assert acp.send(f"sess-{working['id']}", "WAIT for the rest of the suite") is None
+    assert supervisor.send(f"sess-{working['id']}", "WAIT for the rest of the suite") is None
     wait_for(
         lambda: (_store_view(page, working["uid"]) or {}).get("column") == "working",
         "the task to leave Needs you",

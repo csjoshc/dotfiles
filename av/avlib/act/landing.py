@@ -23,13 +23,14 @@ A merge that merged tells its listeners last (hooks.ENDED), after the clean-up a
 why the worktree stayed; their sentences follow the fast-forward's.
 
 It also holds the one dispatch every board press goes through (`step` runs a verb on a bead, `create_plan`
-says what the panel's New task section shows) and wires the hooks lists at the end of this module: landing
-already sits on lifecycle and plans, and none of the submodules a press runs (`cancelling`, `handoff`,
-`messages`, `review`) imports landing, so the dispatch lives here rather than in a new module.
+says what the panel's New task section shows): landing already sits on lifecycle and plans, and none of
+the submodules a press runs (`cancelling`, `handoff`, `messages`, `review`) imports landing, so the
+dispatch lives here rather than in a new module. The hooks lists are wired by hooks.py itself, on first
+use, so an import that never reaches this module still tells every listener.
 
 `_outlives` is read here by that name, so a test replaces it on this module. Of the act modules it
-imports press, hooks, plans, lifecycle, teardown and refresher, and for the dispatch autocontinue, behind,
-cancelling, handoff, messages, owed, review, sent and takeback: refresher's refresh is wired into press here
+imports press, hooks, plans, lifecycle, teardown and refresher, and for the dispatch autocontinue, cancelling,
+handoff, messages and review: refresher's refresh is wired into press here
 (`press.set_refresh`) and called here after a merge (`_after_merge`), so press reads no act module;
 the tasks cancelled while starting (`lifecycle.LOCK`, `lifecycle.CANCELLED`) are lifecycle's, the removal of a
 worktree (`teardown.remove`) teardown's, and the branch a plan's clean-up may delete and the rule for a plain
@@ -46,21 +47,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, passkey, pulls, runs
-from avlib.act import (
-    autocontinue,
-    behind,
-    hooks,
-    lifecycle,
-    owed,
-    plans,
-    press,
-    refresher,
-    review,
-    sent,
-    takeback,
-    teardown,
-)
+from avlib import passkey, pulls, runs
+from avlib.acp import harnesses, supervisor
+from avlib.act import autocontinue, hooks, lifecycle, plans, press, refresher, review, teardown
 from avlib.act.cancelling import cancel, reopen
 from avlib.act.handoff import hand_off, reclaim
 from avlib.act.lifecycle import resume, start, stop, try_again
@@ -118,8 +107,7 @@ def merge_plan(project: Path, bead: Any) -> dict:
     step = {
         "ready": passkey.available(), "registered": held,
         "ticket": passkey.challenge("merge", _binding(pull))["challenge"],
-        "register": "" if held else passkey.challenge("register")["publicKey"]["challenge"],
-    }
+        "register": "" if held else passkey.challenge("register")["publicKey"]["challenge"], }
     return shown | {
         "mergeable": pull["mergeable"], "head": pull["head"],
         "checks": pull.get("checks") or [], "blocked": _preflight(pull), "passkey": step,
@@ -430,14 +418,14 @@ def _ended(project: Path, issue: dict, run: runs.Run) -> tuple[str, bool]:
     starting is stopped once it has started, as at a Cancel. A session handed to a terminal is not this
     server's to end: what still runs in the worktree keeps it (`teardown`)."""
     bead, worktree, kept = issue["id"], run.worktree, "so the worktree and its branch were kept"
-    if run.session and acp.holds(run.session):
-        pid = acp.release(run.session)
-        if isinstance(pid, acp.Refusal):
+    if run.session and supervisor.holds(run.session):
+        pid = supervisor.release(run.session)
+        if isinstance(pid, supervisor.Refusal):
             return f"Its agent still runs in {worktree}: it was not stopped ({pid.said}), {kept}.", False
         if _outlives(pid):
             return f"Its agent still runs in {worktree}: its process ({pid}) did not end when it was stopped, {kept}.", False
         return "Its agent was stopped.", True
-    if (acp.statuses(project).get(bead) or {}).get("status") == "starting":
+    if (supervisor.statuses(project).get(bead) or {}).get("status") == "starting":
         with lifecycle.LOCK:
             lifecycle.CANCELLED.add((str(project), bead))
         return f"Its agent still runs in {worktree}: it was starting, and is stopped once it has started, {kept}.", False
@@ -447,7 +435,7 @@ def _ended(project: Path, issue: dict, run: runs.Run) -> tuple[str, bool]:
 
 
 def _outlives(pid: int) -> bool:
-    """Whether a process of the group a stopped agent led (acp._Group) is still there. What tests replace."""
+    """Whether a process of the group a stopped agent led (supervisor._Group) is still there. What tests replace."""
     if pid <= 0:  # 0 would name this server's own group
         return False
     try:
@@ -588,13 +576,5 @@ _RUN: dict[str, Callable[[Path, dict, dict, Press], Answer]] = {
 def create_plan() -> dict:
     """What the panel's New task section shows: every harness of acp's table with why it cannot start here ("" when
     it can), the default one, and the caps of the title and the details. Reads, and runs nothing."""
-    harnesses = [{"name": name, "available": row.available()} for name, row in acp.HARNESSES.items()]
-    return {"harnesses": harnesses, "default": state.DEFAULT_HARNESS, "caps": {"title": TITLE_CAP, "details": DETAILS_CAP}}
-
-
-# The listeners of each moment hooks.py tells, in the order they are told. Each list is filled in place: hooks
-# tells whatever its list holds when the moment comes.
-hooks.STATUS[:] = [sent.status, review.status, autocontinue.status]
-hooks.ENDED[:] = [review.ended, behind.ended, plans.ended, owed.ended, sent.ended]
-hooks.REOPENED[:] = [plans.reopened, owed.reopened]
-hooks.LOOKED[:] = [takeback.looked, owed.looked]
+    rows = [{"name": name, "available": row.available()} for name, row in harnesses.HARNESSES.items()]
+    return {"harnesses": rows, "default": state.DEFAULT_HARNESS, "caps": {"title": TITLE_CAP, "details": DETAILS_CAP}}

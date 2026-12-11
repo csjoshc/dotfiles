@@ -16,7 +16,8 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, content, core, harness, kinds, proxy, registry, render, subjects, threads
+from avlib import content, core, harness, kinds, proxy, registry, render, subjects, threads
+from avlib.acp import supervisor
 from avlib.board import paths, repos
 
 SUBSCRIBERS: dict[str, list[queue.Queue]] = {}
@@ -129,7 +130,7 @@ def reach(subject: str, data: dict[str, Any] | None = None) -> tuple[str, dict[s
 def _pull_harness(session_id: str | None, name: str | None) -> bool:
     """Whether a harness takes requests at its turn boundaries (a pull harness's hook) rather than by a
     post. A session this server holds over ACP takes a post as a prompt, whatever its harness."""
-    return name in harness.PULL and not (session_id and acp.holds(session_id))
+    return name in harness.PULL and not (session_id and supervisor.holds(session_id))
 
 
 def _pulls(target: tuple[str, dict[str, Any]] | None) -> bool:

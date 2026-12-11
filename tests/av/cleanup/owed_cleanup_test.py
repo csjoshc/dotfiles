@@ -19,7 +19,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, procs, runs
+from avlib import procs, runs
+from avlib.acp import supervisor
 from avlib.board import inputs
 from fake_bd import answer_reads
 from git_support import commit
@@ -332,7 +333,7 @@ def test_an_agent_stopped_late_still_gets_its_clean_up(marks: SimpleNamespace, m
     on_main(world)
     # The task's agent is still starting when its pull merges, and its process is in the worktree: the
     # clean-up keeps it for the agent, stopped once it has started.
-    monkeypatch.setattr(acp, "statuses", lambda project: {world.task: {"status": "starting"}})
+    monkeypatch.setattr(supervisor, "statuses", lambda project: {world.task: {"status": "starting"}})
     monkeypatch.setattr(procs, "users", lambda worktree: [("agent", 5150)])
 
     answer = landing.merge(world.project, world.task, 7, world.ticket)
@@ -343,7 +344,7 @@ def test_an_agent_stopped_late_still_gets_its_clean_up(marks: SimpleNamespace, m
 
     # Its start answered and the stop the merge asked for is done: no process is left in the worktree.
     lifecycle.CANCELLED.discard((str(world.project), world.task))
-    monkeypatch.setattr(acp, "statuses", lambda project: {})
+    monkeypatch.setattr(supervisor, "statuses", lambda project: {})
     monkeypatch.setattr(procs, "users", lambda worktree: [])
     world.calls.clear()
     looked_at(world)

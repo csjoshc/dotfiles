@@ -15,7 +15,8 @@ from pathlib import Path
 from typing import Any
 
 import avlib.pickup
-from avlib import acp, core, deliver, harness, kinds, registry
+from avlib import core, deliver, harness, kinds, registry
+from avlib.acp import supervisor
 from avlib.routes import riddle
 from avlib.routes.common import VERSION, Handler, host_ok, read_body, serving_versions
 
@@ -89,7 +90,7 @@ class Api(Handler):
             # The versions serving now: `av threads` names the skew a handover leaves behind.
             return self._ok({"threads": deliver.thread_rows(), "serving": serving_versions()})
         if parsed.path == "/api/tasks":
-            return self._ok(acp.held(_query(qs, "project")))
+            return self._ok(supervisor.held(_query(qs, "project")))
         if parsed.path == "/api/tb":
             return self._ok(avlib.pickup.tasks(Path(_query(qs, "project"))))
         return self._reject(404, "not found")

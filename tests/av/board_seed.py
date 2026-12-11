@@ -23,7 +23,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, registry
+from avlib import registry
+from avlib.acp import supervisor
 from avlib.act import landing
 from avlib.board import inputs, joined, live, paths
 from avlib.routes import board_stream
@@ -95,7 +96,7 @@ class Seed:
         """End every agent and join every background start thread of this seed while the test's
         monkeypatches are still installed."""
         try:
-            acp.end_all(grace)
+            supervisor.end_all(grace)
             stuck: list[threading.Thread] = []
             for thread in self._threads:
                 thread.join(timeout=5)
@@ -112,7 +113,7 @@ class Seed:
 
 def close_all(grace: float = 0.5) -> None:
     """End every agent and join every background start thread of every seed built so far."""
-    acp.end_all(grace)
+    supervisor.end_all(grace)
     seeds = list(_ACTIVE)
     _ACTIVE.clear()
     first_error: BaseException | None = None
@@ -160,9 +161,9 @@ def build(
     _managed_merge(host, monkeypatch)
     agents = Agents(made[0].project)
     for name, real in _ACP.items():
-        monkeypatch.setattr(acp, name, real)
-    monkeypatch.setattr(acp, "_HOST", True)
-    monkeypatch.setattr(acp, "_spawn", agents.spawn)
+        monkeypatch.setattr(supervisor, name, real)
+    monkeypatch.setattr(supervisor, "_HOST", True)
+    monkeypatch.setattr(supervisor, "_spawn", agents.spawn)
     seed = Seed(made, host, agents)
     _ACTIVE.append(seed)
     if tasks is None:
@@ -274,7 +275,7 @@ def _seed_more(repo: Repo, index: int, seed: Seed, host: Host, agents: Agents) -
     number = 30 + index
     review = bd.create("Open the seeded board's page")
     assert step(project, "start", review).done
-    agents.until(f"{review} is idle", lambda: acp.held(project).get(review, {}).get("status") == "idle")
+    agents.until(f"{review} is idle", lambda: supervisor.held(project).get(review, {}).get("status") == "idle")
     # The pull is what the review is of; a bead that already carried its ref would refuse Start.
     bd.beads[review]["external_ref"] = f"gh-{number}"
     host.origin.add(f"task/{review}")
@@ -301,7 +302,7 @@ def _start(repo: Repo, agents: Agents, title: str, status: str) -> str:
     marker word in `title` decides the fake agent's turn, as the act tests' titles do."""
     bead = repo.tracker.bd.create(title)
     assert step(repo.project, "start", bead).done
-    agents.until(f"{bead} is {status}", lambda: acp.held(repo.project).get(bead, {}).get("status") == status)
+    agents.until(f"{bead} is {status}", lambda: supervisor.held(repo.project).get(bead, {}).get("status") == status)
     return bead
 
 
@@ -314,7 +315,7 @@ def _starting(repo: Repo, seed: Seed, agents: Agents, title: str) -> str:
     thread = threading.Thread(target=step, args=(repo.project, "start", bead), daemon=True)
     seed._threads.append(thread)
     thread.start()
-    agents.until(f"{bead} is starting", lambda: acp.held(repo.project).get(bead, {}).get("status") == "starting")
+    agents.until(f"{bead} is starting", lambda: supervisor.held(repo.project).get(bead, {}).get("status") == "starting")
     return bead
 
 

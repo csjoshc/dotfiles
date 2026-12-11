@@ -24,7 +24,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, atomic
+from avlib import atomic
+from avlib.acp import supervisor
 from avlib.board.paths import task_kept
 
 TAIL = 20  # activity entries the kept file holds: enough for a restart's activity feed, bounded
@@ -151,7 +152,7 @@ def status(project: Path, key: str, status: dict | None) -> None:
                 kept["failed"] = ""
                 _put(path, kept)
         elif status is None or (state == "idle" and not _read(path).get("failed")):
-            now = acp.statuses(project).get(key)
+            now = supervisor.statuses(project).get(key)
             if now and now.get("status") != "idle":
                 return
             path.unlink(missing_ok=True)

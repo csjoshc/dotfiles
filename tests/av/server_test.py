@@ -15,7 +15,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, core, deliver, passkey, registry, restart, server, threads
+from avlib import core, deliver, passkey, registry, restart, server, threads
+from avlib.acp import supervisor
 from avlib.board import paths
 from fake_bd import answer_writes
 from opened import open_page
@@ -392,8 +393,8 @@ def test_serving_is_told_before_any_listener_answers(monkeypatch: pytest.MonkeyP
         monkeypatch.setattr(server, quiet, lambda *args: None)
     monkeypatch.setattr(server, "sweep_interrupted", lambda: 0)
     monkeypatch.setattr(server, "sweep_stale", lambda now: {})
-    # serve() makes this process the agents' host (acp.host); a later test's process is not.
-    monkeypatch.setattr(acp, "_HOST", acp._HOST)
+    # serve() makes this process the agents' host (supervisor.host); a later test's process is not.
+    monkeypatch.setattr(supervisor, "_HOST", supervisor._HOST)
     monkeypatch.setattr(server.threading, "Thread", started_at_once)
 
     def serving() -> None:
@@ -536,7 +537,7 @@ def test_a_waiting_thought_whose_thread_ended_is_reconciled_on_boot(tmp_path, mo
     for quiet in ("watch_loop", "board_loop", "reattach_agents"):
         monkeypatch.setattr(server, quiet, lambda *args: None)
     monkeypatch.setattr(server, "sweep_stale", lambda now: {})
-    monkeypatch.setattr(acp, "_HOST", acp._HOST)
+    monkeypatch.setattr(supervisor, "_HOST", supervisor._HOST)
     server.serve()
 
     assert threads.Thread(str(note)).requests["r1"].status == "interrupted"
@@ -617,4 +618,3 @@ def test_a_supervised_restart_is_left_to_launchd(monkeypatch):
     server.restart_when_idle()
 
     assert retired.is_set()
-

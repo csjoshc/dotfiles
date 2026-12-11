@@ -34,6 +34,7 @@ max_stale_units = 50
 max_smeared_units = 0
 min_covered_fraction = 0.9
 [nccd_folders]
-# av reset to today's measure after the deliver -> views cut (base 1.56 -> 1.53).
+# av at today's measure on this stack: the acp narrowing (206/207) plus the
+# press/deliver cuts below it in the stack (229/231, av 1.53) net to 1.53 here.
 av = 1.53
 harness = 1.62

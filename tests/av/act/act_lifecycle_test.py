@@ -11,7 +11,8 @@ from typing import Any
 
 import pytest
 from act_support import URL, Host, Tracker, meta, opened, owners_passkey, shown, shown_view
-from avlib import acp, procs, runs
+from avlib import procs, runs
+from avlib.acp import client, supervisor
 from avlib.act import cancelling, landing, lifecycle, messages, press
 from avlib.act.landing import step
 from avlib.act.press import Answer
@@ -377,10 +378,10 @@ def test_a_cancel_of_a_start_that_then_fails_stops_no_later_agent(tracker: Track
     def slow_then_refused(spec, brief, trust=False):
         begun.set()
         over.wait(5)
-        return acp.Refusal("Sign in to codex in a terminal, then press Try again.")
+        return supervisor.Refusal("Sign in to codex in a terminal, then press Try again.")
 
-    monkeypatch.setattr(acp, "start", slow_then_refused)
-    monkeypatch.setattr(acp, "statuses", lambda project: statuses(project) | ({} if over.is_set() else {bead: {"status": "starting"}}))
+    monkeypatch.setattr(supervisor, "start", slow_then_refused)
+    monkeypatch.setattr(supervisor, "statuses", lambda project: statuses(project) | ({} if over.is_set() else {bead: {"status": "starting"}}))
     answers: list[Answer] = []
     # The Start press answers once its start is over, so when its thread ends the start has come to nothing.
     press = threading.Thread(target=lambda: answers.append(step(tracker.project, "start", bead)))
@@ -394,7 +395,7 @@ def test_a_cancel_of_a_start_that_then_fails_stops_no_later_agent(tracker: Track
     press.join(5)
     assert [a.done for a in answers] == [False] and "Sign in to codex" in answers[0].said and host.agents == {}
     # The cancellation ended with the start it was for: the agent a later Resume starts keeps running.
-    monkeypatch.setattr(acp, "start", start)
+    monkeypatch.setattr(supervisor, "start", start)
     assert step(tracker.project, "reopen", bead).done
     resumed = step(tracker.project, "resume", bead)
     assert resumed.done and "a fresh agent was briefed" in resumed.said
@@ -418,7 +419,7 @@ def test_a_reattached_agent_keeps_its_heartbeat(tracker: Tracker, host: Host, mo
     host.end_all()  # the server hands over: every agent it held ends
     changed: list[Path] = []
 
-    got = lifecycle.reattach(acp.AgentSpec(tracker.project, bead, Path(held["worktree"]), held["harness"]),
+    got = lifecycle.reattach(client.AgentSpec(tracker.project, bead, Path(held["worktree"]), held["harness"]),
                        held["session"], changed.append)
 
     assert got == "load"

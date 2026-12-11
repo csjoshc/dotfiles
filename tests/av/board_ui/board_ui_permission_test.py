@@ -7,7 +7,7 @@ import threading
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp
+from avlib.acp import client
 from avlib.act import hooks
 from avlib.act.landing import step
 from avlib.routes import board_stream, shell
@@ -218,7 +218,7 @@ def test_a_new_request_replaces_the_card(board_at, seeded, posts):
     }
     second = fake._request(fake.process)
     seed.until(
-        "the second request is open", lambda: second in acp._TASKS[(acp.project_key(repo.project), bead)].requests
+        "the second request is open", lambda: second in client._TASKS[(client.project_key(repo.project), bead)].requests
     )
     assert step(repo.project, "deny", bead, request=str(first)).done
     wait_for(lambda: "git gc --prune=now" in _shown(page, drawer), "the second request to take the card")

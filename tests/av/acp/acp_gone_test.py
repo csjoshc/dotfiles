@@ -5,7 +5,7 @@ harness that cannot continue are the three shapes. Pure: no process starts."""
 
 import pytest
 from acp_support import status
-from avlib import acp
+from avlib.acp import client, supervisor
 from fake_acp import FakeAgent
 
 pytestmark = pytest.mark.pure
@@ -16,13 +16,13 @@ def test_a_resume_that_times_out_is_not_gone(monkeypatch, task):
         return True  # the request was taken, and is never answered
 
     fake = FakeAgent(answers={"session/resume": silent})
-    monkeypatch.setattr(acp, "_spawn", fake.spawn)
-    monkeypatch.setattr(acp, "SETUP_WAIT", 0.5)
+    monkeypatch.setattr(supervisor, "_spawn", fake.spawn)
+    monkeypatch.setattr(supervisor, "SETUP_WAIT", 0.5)
 
-    said = acp.resume(acp.AgentSpec(task["project"], task["bead"], task["worktree"], "opencode"), "sess-1")
+    said = supervisor.resume(client.AgentSpec(task["project"], task["bead"], task["worktree"], "opencode"), "sess-1")
 
     # A transient refusal: the conversation may still be there, so nothing about it is gone.
-    assert isinstance(said, acp.Refusal) and said.gone is False and "had no answer" in said.said
+    assert isinstance(said, supervisor.Refusal) and said.gone is False and "had no answer" in said.said
     assert fake.process.ended.is_set()
 
 
@@ -32,22 +32,22 @@ def test_a_resume_of_an_unknown_session_is_gone(monkeypatch, task):
         return True
 
     fake = FakeAgent(answers={"session/resume": gone})
-    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+    monkeypatch.setattr(supervisor, "_spawn", fake.spawn)
 
-    said = acp.resume(acp.AgentSpec(task["project"], task["bead"], task["worktree"], "opencode"), "sess-1")
+    said = supervisor.resume(client.AgentSpec(task["project"], task["bead"], task["worktree"], "opencode"), "sess-1")
 
-    assert isinstance(said, acp.Refusal) and said.gone is True and "Session not found" in said.said
+    assert isinstance(said, supervisor.Refusal) and said.gone is True and "Session not found" in said.said
     assert fake.process.ended.is_set() and "session/prompt" not in fake.methods()
 
 
 
 def test_a_harness_that_cannot_continue_is_gone(monkeypatch, task):
     fake = FakeAgent(resume=False, load=False)
-    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+    monkeypatch.setattr(supervisor, "_spawn", fake.spawn)
 
-    said = acp.resume(acp.AgentSpec(task["project"], task["bead"], task["worktree"], "opencode"), "sess-1", "carry on")
+    said = supervisor.resume(client.AgentSpec(task["project"], task["bead"], task["worktree"], "opencode"), "sess-1", "carry on")
 
-    assert isinstance(said, acp.Refusal) and said.gone is True and "cannot continue a conversation" in said.said
+    assert isinstance(said, supervisor.Refusal) and said.gone is True and "cannot continue a conversation" in said.said
     assert fake.methods() == ["initialize"] and fake.process.ended.is_set() and status(task) is None
 
 
@@ -62,10 +62,10 @@ def test_an_adapter_s_own_answer_for_an_unknown_session(monkeypatch, task, harne
         return True
 
     fake = FakeAgent(answers={"session/resume": lost})
-    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+    monkeypatch.setattr(supervisor, "_spawn", fake.spawn)
 
-    said = acp.resume(acp.AgentSpec(task["project"], task["bead"], task["worktree"], harness), "sess-1")
+    said = supervisor.resume(client.AgentSpec(task["project"], task["bead"], task["worktree"], harness), "sess-1")
 
-    assert isinstance(said, acp.Refusal) and said.gone is gone
+    assert isinstance(said, supervisor.Refusal) and said.gone is gone
     assert fake.process.ended.is_set()
 

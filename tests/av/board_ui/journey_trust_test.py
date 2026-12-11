@@ -15,7 +15,8 @@ from collections import Counter
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, core, passkey, pulls, views
+from avlib import core, passkey, pulls, views
+from avlib.acp import supervisor
 from avlib.act import hooks
 from avlib.act.landing import step
 from avlib.board import joined, live
@@ -65,9 +66,9 @@ def _served(monkeypatch):
     """What `server.serve` wires and the listeners these tests run under leave out: the look listener
     that publishes a press's refresh, and the one listener of every agent's activity entries."""
     monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
-    acp.listen(board_stream.activity)
+    supervisor.listen(board_stream.activity)
     yield
-    acp.listen(None)
+    supervisor.listen(None)
 
 
 @pytest.fixture()
@@ -285,8 +286,7 @@ def test_looking_runs_nothing(board_at, seeded, posts, gh):
     page("press", "Escape")
     gone(page, "help-overlay", "the help to close")
     page("click", "#header-attention")
-    until(
-        page,
+    until(page,
         "document.getElementById('attention-panel')?.checkVisibility() === true",
         "the attention panel",
         seconds=30,

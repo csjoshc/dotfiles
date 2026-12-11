@@ -8,7 +8,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from avlib import acp, pulls
+from avlib import pulls
+from avlib.acp import permissions
 from avlib.board import inputs
 from avlib.board import state as board_state
 from avlib.routes import board_stream
@@ -54,7 +55,7 @@ def _url(number: int) -> str:
 def _asking(command: str = "rm -rf build", **tool) -> dict:
     """A live agent waiting on a permission request for an execute of `command`, as acp draws its card."""
     options = [{"optionId": "y", "kind": "allow_once"}, {"optionId": "n", "kind": "reject_once"}]
-    request = acp.card(7, {"title": "Run it", "kind": "execute", "rawInput": {"command": command}, **tool}, options)
+    request = permissions.card(7, {"title": "Run it", "kind": "execute", "rawInput": {"command": command}, **tool}, options)
     assert isinstance(request, dict)
     return {"status": "waiting", "request": request}
 

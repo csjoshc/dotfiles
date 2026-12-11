@@ -59,7 +59,7 @@ def test_a_new_import_grows_a_test_tree_and_fails(tree: Path):
     git(tree, "add", "-A")
     result = run(tree, "--base", "HEAD")
     assert result.returncode == 1, result.stdout + result.stderr
-    assert "FAIL tests/unit/: 2 -> 3, grew by 1: pkg/b.py" in result.stdout, result.stdout
+    assert "FAIL tests/unit/: 1 -> 2, grew by 1: pkg/b.py" in result.stdout, result.stdout
 
 
 def test_an_unchanged_or_smaller_closure_passes(tree: Path):
@@ -100,7 +100,37 @@ def test_a_shared_test_helper_counts_a_package_module_once(tree: Path):
     write(tree, "tests/unit/test_y.py", "from pkg.a import VALUE\n")
     commit(tree)
     result = run(tree, "--base", "HEAD")
-    assert reached(result) == 2, result.stdout
+    assert reached(result) == 1, result.stdout
+
+
+def test_a_docstring_only_package_init_counts_no_module(tree: Path):
+    # A package init with no module-scope imports pulls nothing in, so reaching it reaches no module.
+    write(tree, "pkg/__init__.py", '"""The pkg package."""\n')
+    commit(tree)
+    write(tree, "tests/unit/test_x.py", "import pkg\n")
+    git(tree, "add", "-A")
+    result = run(tree, "--base", "HEAD")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert reached(result) == 0, result.stdout
+
+
+def test_splitting_a_package_init_into_a_submodule_is_count_neutral(tree: Path):
+    # The fat init imports pkg.a; moving its code to a submodule that imports pkg.a and leaving a
+    # docstring-only init behind reaches the same modules. The importing init counts itself, so the
+    # pair before the split reaches the init and pkg.a.
+    write(tree, "pkg/__init__.py", '"""The pkg package."""\nimport pkg.a\nVALUE = pkg.a.VALUE\n')
+    write(tree, "tests/unit/test_x.py", "from pkg import VALUE\n")
+    commit(tree)
+    before = run(tree, "--base", "HEAD")
+    assert before.returncode == 0, before.stdout + before.stderr
+    assert reached(before) == 2, before.stdout
+    write(tree, "pkg/supervisor.py", "from pkg.a import VALUE\n")
+    write(tree, "pkg/__init__.py", '"""The pkg package."""\n')
+    write(tree, "tests/unit/test_x.py", "from pkg.supervisor import VALUE\n")
+    git(tree, "add", "-A")
+    result = run(tree, "--base", "HEAD")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert reached(result) == reached(before), result.stdout
 
 
 def test_a_package_init_import_counts_for_a_tree_that_reaches_it(tree: Path):
