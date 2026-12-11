@@ -1,23 +1,30 @@
 #!/usr/bin/env python3
-"""Replay past merges under the whole-file and line-level staleness rules, and write the evidence as markdown.
+"""Replay past merges under the whole-file, line-only and line+listing staleness rules, and write the evidence.
 
-  uv run python tests/tools/impact_replay.py [--out REPLAY.md] [--count 20] [--before 2026-12-07]
+  uv run python tests/tools/impact_replay.py [--out REPLAY.md] [--count 20] [--before YYYY-MM-DD]
 
-Selects the newest merged pull requests merged before the cutoff (`gh pr list --state merged`), and for each one
-counts the units its own diff would rerun under each rule. The counts are deterministic quantities - units selected,
-files read, unit runs avoided - never wall times, which vary by machine and load.
+Selects the newest merged pull requests (`gh pr list --state merged`; `--before` optionally bounds mergedAt),
+and for each one counts the units its own diff would rerun under each rule. The counts are deterministic
+quantities - units selected, files read, unit runs avoided - never wall times, which vary by machine and load.
 
-Methodology limits, stated in the output because they bound what this can prove. Exact replay is impossible for
-these trees: their own test-impact config predates coverage collection (no COVERAGE_FILE in [env]), so the records
-`impact.stale_units(tree=merge)` can see for a merge tree carry no executed lines and the line rule collapses to
-whole-file there. The replay therefore maps the newest records by unit name onto the merge tree's unit universe.
-Today's reads stand in for the reads at merge time, today's executed lines are read as if they were the merge
-tree's line numbers (files have moved and grown since), units added after the merge are out of scope, and inside
-units count only through their top-level unit. Spot checks below compare the cached line judge against
-`impact._line_unchanged`, and `impact.stale_units` at one merge tree against its era records.
+Three arms isolate the two selector additions. Whole-file selects on any changed read or a sensitive listing.
+Line-only (the listing ablation) selects only on line-judged changed reads, ignoring listings. Line+listing -
+the production shape - selects on either. Line+listing minus line-only is therefore the listing rule's own
+number, and whole-file minus line+listing is the line rule's saving with listings kept. Line pairs are split
+by file kind: Python (`.py`) and JS/TS (`.js`, `.jsx`, `.ts`, `.tsx`), the suffixes in `impact.LINE_SUFFIXES`.
+
+Methodology limits, stated in the output because they bound what this can prove. Exact replay is not attempted:
+the replay maps today's newest records by unit name onto each merge tree's unit universe, so one record basis
+covers every replayed PR. Today's reads stand in for the reads at merge time and today's executed lines are
+read as if they were the merge tree's line numbers (files have moved and grown since); units with no current
+record are skipped by `today_records` and units added after a merge are out of scope, both shown in the
+matched/unmatched coverage; inside units count only through their top-level unit. Spot checks below compare
+the cached line judge against `impact._line_unchanged`, and `impact.stale_units` at one merge tree against
+its era records.
 """
 
 import argparse
+import datetime
 import json
 import statistics
 import subprocess
@@ -80,7 +87,7 @@ def merged_prs(root: Path, count: int, before: str, fetch: int) -> list[dict]:
     out = subprocess.run(["gh", "pr", "list", "--state", "merged", "--limit", str(fetch),
                           "--json", "number,title,mergedAt,mergeCommit"],
                          cwd=root, check=True, capture_output=True, text=True, env=impact.cleaned_env()).stdout
-    prs = [pr for pr in json.loads(out) if (pr["mergedAt"] or "") < before]
+    prs = [pr for pr in json.loads(out) if not before or (pr["mergedAt"] or "") < before]
     prs.sort(key=lambda pr: pr["mergedAt"] or "", reverse=True)
     return prs[:count]
 
@@ -127,26 +134,34 @@ def _listing_stale(record: dict, reads: set[str], trees: Trees) -> bool:
 
 
 def _judge_hits(record: dict, hits: list[str], trees: Trees, judge: LineJudge,
-                samples: list[tuple[str, str, str, object]]) -> tuple[bool, int, int]:
-    """Whether any hit selects the unit at line level, with the (held, total) Python pairs it judged."""
-    affected = held = total = 0
+                samples: list[tuple[str, str, str, object]]) -> tuple[bool, int, int, int, int]:
+    """Whether any hit selects the unit at line level, with held/total pairs split Python against JS/TS."""
+    affected = py_held = py_total = js_held = js_total = 0
     for path in hits:
         executed = record["union"].get(path)
         if path in trees.parent and path in trees.merge and executed is not None \
                 and impact._file_suffix(path) in impact.LINE_SUFFIXES:
-            total += 1
             unchanged = judge.unchanged(path, trees.parent[path], trees.merge[path], executed)
-            held += unchanged
+            if impact._file_suffix(path) == ".py":
+                py_total += 1
+                py_held += unchanged
+            else:
+                js_total += 1
+                js_held += unchanged
             affected += not unchanged
             if len(samples) < 3:
                 samples.append((path, trees.parent[path], trees.merge[path], executed))
         else:
             affected += 1
-    return bool(affected), held, total
+    return bool(affected), py_held, py_total, js_held, js_total
 
 
 def replay_pr(root: Path, pr: dict, today: dict[str, dict], judge: LineJudge) -> dict:
-    """Units this merge's own diff (first parent to merge) reruns, whole-file against line-level, on today's records."""
+    """Units this merge's own diff (first parent to merge) reruns under each arm, on today's records.
+
+    Whole-file: any changed read or a sensitive listing. Line-only: line-judged changed reads alone, listings
+    ignored (the ablation arm). Line+listing: either. So line_only <= line_listing <= whole always holds.
+    """
     merge = pr["mergeCommit"]["oid"]
     parent = git(root, "rev-list", "--parents", "-n", "1", merge).split()[1]
     config = tomllib.loads(impact.settings(root, merge) or "")
@@ -156,9 +171,10 @@ def replay_pr(root: Path, pr: dict, today: dict[str, dict], judge: LineJudge) ->
     trees = Trees(found_parent, found_merge, impact.state(found_parent), impact.state(found_merge))
     changed = {path for path in set(found_parent) | set(found_merge) if found_parent.get(path) != found_merge.get(path)}
     whole: set[str] = set()
-    line: set[str] = set()
+    line_only: set[str] = set()
+    line_listing: set[str] = set()
     matched = unmatched = with_lines = 0
-    pairs_total = pairs_held = 0
+    py_held = py_total = js_held = js_total = 0
     saved_detail: tuple[str, list[str]] | None = None
     samples: list[tuple[str, str, str, object]] = []
     for name in sorted(units_merge):
@@ -177,19 +193,24 @@ def replay_pr(root: Path, pr: dict, today: dict[str, dict], judge: LineJudge) ->
         whole.add(name)
         if record["newest_has_lines"]:
             with_lines += 1
-        hits_stale, held, total = _judge_hits(record, hits, trees, judge, samples)
-        pairs_held += held
-        pairs_total += total
+        hits_stale, p_held, p_total, j_held, j_total = _judge_hits(record, hits, trees, judge, samples)
+        py_held += p_held
+        py_total += p_total
+        js_held += j_held
+        js_total += j_total
+        if hits_stale:
+            line_only.add(name)
         if listing_stale or hits_stale:
-            line.add(name)
+            line_listing.add(name)
         elif saved_detail is None:
             saved_detail = (name, hits)
     return {
         "number": pr["number"], "merged": (pr["mergedAt"] or "")[:10], "merge": merge[:9],
         "title": pr["title"], "files": len(changed), "units": len(units_merge),
         "matched": matched, "unmatched": unmatched, "with_lines": with_lines,
-        "whole": len(whole), "line": len(line), "saved": len(whole) - len(line),
-        "pairs_total": pairs_total, "pairs_held": pairs_held,
+        "whole": len(whole), "line_only": len(line_only), "line_listing": len(line_listing),
+        "saved": len(whole) - len(line_listing), "listing_added": len(line_listing) - len(line_only),
+        "py_held": py_held, "py_total": py_total, "js_held": js_held, "js_total": js_total,
         "saved_detail": saved_detail, "samples": samples,
     }
 
@@ -226,12 +247,57 @@ def difflib_appendix() -> list[str]:
     ]
 
 
+LISTING_CAVEATS = [
+    "a suffix class of one file confers nothing, so a globber that was its directory's only reader of a suffix "
+    "misses the first matching addition there (a one-entry directory still reruns: opening its only entry is "
+    "opening every entry)",
+    "`:names` misses most additions for a unit that asserted over the name list while opening only unrelated "
+    "files, because the snapshot cannot tell it from an incidental index reader",
+    "a subtree the unit never entered for a suffix is invisible to its parent listing for that suffix, so an "
+    "addition inside it does not rerun the unit through that listing (its own `dir/` input may)",
+]
+
+
+def decision_sentence(rows: list[dict]) -> str:
+    """Keep/narrow/delete from the arm totals: an arm is material at 1% or more of its arm's selections.
+
+    Below 1% an arm changes almost no selection in the window, so keeping it whole-file (line) or dropping
+    its listing trigger would cost almost nothing there; at or above 1% dropping it would change a run in
+    every hundred selections, and for listings those are exactly the units at risk of a missed selection.
+    """
+    whole = sum(row["whole"] for row in rows)
+    line_listing = sum(row["line_listing"] for row in rows)
+    line_only = sum(row["line_only"] for row in rows)
+    avoided = whole - line_listing
+    listing_added = line_listing - line_only
+    line_works = bool(whole) and avoided * 100 >= whole
+    listing_works = bool(line_listing) and listing_added * 100 >= line_listing
+    line_pct = f"{avoided * 100 / whole:.1f}%" if whole else "0.0%"
+    listing_pct = f"{listing_added * 100 / line_listing:.1f}%" if line_listing else "0.0%"
+    if line_works and listing_works:
+        return (f"Decision: keep both arms - the line rule avoids {avoided} of {whole} whole-file selections "
+                f"({line_pct}) and listing sensitivity adds {listing_added} selections beyond line-judged "
+                f"reads ({listing_pct} of the line+listing arm), each material in this window.")
+    if not line_works and not listing_works:
+        return (f"Decision: delete both additions and keep whole-file only - the line rule avoids {avoided} of "
+                f"{whole} whole-file selections ({line_pct}) and listing sensitivity adds {listing_added} "
+                f"beyond line-only ({listing_pct}), each under 1% in this window.")
+    if listing_works:
+        return (f"Decision: narrow - keep listing sensitivity (it adds {listing_added} selections beyond "
+                f"line-only, {listing_pct} of the line+listing arm) but narrow the line arm, which avoids only "
+                f"{avoided} of {whole} whole-file selections ({line_pct}) in this window.")
+    return (f"Decision: narrow - keep the line arm (it avoids {avoided} of {whole} whole-file selections, "
+            f"{line_pct}) but narrow listing sensitivity, which adds only {listing_added} selections beyond "
+            f"line-only ({listing_pct}) here.")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Replay merged PRs under whole-file and line-level staleness.")
+    parser = argparse.ArgumentParser(
+        description="Replay merged PRs under whole-file, line-only and line+listing staleness.")
     parser.add_argument("--root", default=".", help="checkout to read (default: this script's repository)")
     parser.add_argument("--out", default="REPLAY.md", help="markdown evidence file (default: REPLAY.md in the root)")
     parser.add_argument("--count", type=int, default=20)
-    parser.add_argument("--before", default="2026-12-07", help="only PRs merged before this date (YYYY-MM-DD)")
+    parser.add_argument("--before", default="", help="only PRs merged before this date (YYYY-MM-DD); empty is newest")
     parser.add_argument("--fetch", type=int, default=300, help="merged PRs to fetch from gh before filtering")
     parser.add_argument("--skip-difflib", action="store_true", help="omit the difflib appendix")
     args = parser.parse_args(argv)
@@ -264,70 +330,102 @@ def main(argv: Sequence[str] | None = None) -> int:
         era_with = sum(1 for name, command in era_units.items()
                        if (records := era_store.records(name, command)) and records[0].get("lines"))
         era_stale = impact.stale_units(root, merge_full)
+        era_coverage = "yes" if "COVERAGE_FILE" in era_config.get("env", {}) else "no"
         era_note = (f"`impact.stale_units` at the newest replayed merge ({newest['merge']}) reports "
                     f"{len(era_stale) if era_stale is not None else 'no stale units'} stale units, and "
-                    f"{era_with} of its {len(era_units)} era records carry executed lines: the era config has no "
-                    "COVERAGE_FILE, so its traced records predate coverage and the line rule collapses to "
-                    "whole-file there. That is why the replay maps today's records by name instead.")
+                    f"{era_with} of its {len(era_units)} era records carry executed lines (era [env] declares "
+                    f"COVERAGE_FILE: {era_coverage}). The replay maps today's records by name onto every merge "
+                    "tree instead, so one record basis covers all replayed PRs; era records are not used.")
 
     whole_median = statistics.median(row["whole"] for row in rows)
-    line_median = statistics.median(row["line"] for row in rows)
+    line_only_median = statistics.median(row["line_only"] for row in rows)
+    line_listing_median = statistics.median(row["line_listing"] for row in rows)
     saved_median = statistics.median(row["saved"] for row in rows)
+    listing_median = statistics.median(row["listing_added"] for row in rows)
     total_saved = sum(row["saved"] for row in rows)
-    total_pairs = sum(row["pairs_total"] for row in rows)
-    held_pairs = sum(row["pairs_held"] for row in rows)
+    total_listing = sum(row["listing_added"] for row in rows)
+    py_held = sum(row["py_held"] for row in rows)
+    py_total = sum(row["py_total"] for row in rows)
+    js_held = sum(row["js_held"] for row in rows)
+    js_total = sum(row["js_total"] for row in rows)
     total_reads = sum(len(record["reads"]) for record in today.values())
+    with_lines_today = sum(1 for record in today.values() if record["newest_has_lines"])
     best = max(rows, key=lambda row: row["saved"], default=None)
+    run_date = datetime.date.today().isoformat()
+    py_pairs = (f"{py_held} of {py_total} hold at line level" if py_total
+                else "none judged in this window (0 pairs)")
+    js_pairs = (f"{js_held} of {js_total} hold at line level" if js_total
+                else "none judged in this window (0 pairs)")
+    selection = (f"the newest {args.count} merged PRs with mergedAt before {args.before}"
+                 if args.before else f"the newest {args.count} merged PRs as of {run_date}, with no cutoff")
 
     lines = [
-        "# Replay: whole-file against line-level staleness over past merges",
+        "# Replay: whole-file, line-only and line+listing staleness over past merges",
         "",
-        "Generated by `uv run python tests/tools/impact_replay.py` from current records; rerunning it regenerates "
-        "this file. Counts are deterministic (units selected, files read, unit runs avoided); no wall times are "
+        "Generated by `uv run python tests/tools/impact_replay.py --out tests/tools/REPLAY.md` from current "
+        "records; rerunning it regenerates this file. Counts are deterministic (units selected, files read, "
+        "unit runs avoided); no wall times are "
         "reported, because they depend on the machine, not on the rule.",
+        "",
+        f"Run date: {run_date}. PRs replayed: {len(rows)}.",
         "",
         "## Method and limits",
         "",
-        f"- Selection: the newest {args.count} merged PRs with mergedAt before {args.before}, from "
+        f"- Selection: {selection}, from "
         f"`gh pr list --state merged --limit {args.fetch}`, newest first.",
-        "- Per PR, the diff is first parent to merge commit. A unit counts under the whole-file rule when its "
-        "newest record (mapped by unit name from today's records; a unit also reads its own file) reads a changed "
-        "file, or a listing the diff made sensitive. It counts under the line-level rule the same way, except a "
-        "changed Python file present on both sides with an executed-line union is judged by the parent-to-merge "
-        "diff: affected lines are computed by `impact.affected_lines`, so any insertion into a file with executed "
-        "lines counts, as does a removal or rewrite of an executed line. Added, deleted, non-Python, mode-changed, "
-        "unparseable and no-line-set files keep the whole-file rule, as do listings.",
-        "- Approximation: exact replay is impossible. The merge trees predate coverage collection, so their era "
-        "records carry no executed lines (see spot checks). Today's reads and executed lines are therefore mapped "
-        "onto the merge trees by unit name; lines may have shifted since, files have moved, and units added after "
-        "a merge are excluded (the unmatched column). Inside units are counted only as their top-level unit. "
-        f"At the mapping date, {len(today)} current units have a record, totalling "
-        f"{total_reads} newest-record file reads.",
-        "- Sample shape: the newest merges before the cutoff are dominated by a refactor batch (file moves, pure "
-        "insertions, hub files read by hundreds of units), where the line rule saves little by construction. "
-        "Read the medians with the per-file pair counts, not alone.",
+        "- Per PR, the diff is first parent to merge commit. Three arms count a unit from its newest record "
+        "(mapped by unit name from today's records; a unit also reads its own file). Whole-file: it reads a "
+        "changed file, or a listing the diff made sensitive. Line-only (the ablation arm): line-judged changed "
+        "reads alone, listings ignored. Line+listing (the production shape): line-judged reads or a sensitive "
+        "listing. A changed code file present on both sides with an executed-line union is judged by the "
+        "parent-to-merge diff: affected lines are computed by `impact.affected_lines`, so any insertion into a "
+        "file with executed lines counts, as does a removal or rewrite of an executed line. Code files are "
+        "Python (`.py`) and JS/TS (`.js`, `.jsx`, `.ts`, `.tsx`); pairs are reported split by that kind below. "
+        "Added, deleted, other-suffix, mode-changed, unparseable and no-line-set files keep the whole-file "
+        "judgement, as do listings in the arms that include them.",
+        "- Approximation: exact replay is not attempted (see spot checks for the era basis at the newest merge). "
+        "Today's reads and executed lines are mapped onto the merge trees by unit name; lines may have shifted "
+        "since, files have moved, and units added after a merge are excluded (the unmatched column). Inside "
+        "units are counted only as their top-level unit. "
+        f"Coverage at the mapping date: {len(today)} of {len(_units_today)} current units have a record "
+        f"({with_lines_today} with executed lines in their newest record), totalling "
+        f"{total_reads} newest-record file reads; units with no record are skipped, and the per-PR "
+        "matched/unmatched column shows that coverage at each merge tree.",
+        "- Sample shape: read the medians with the per-PR counts and per-kind pair counts, not alone. A window "
+        "dominated by merges that touch hub files or the selector itself (pure insertions, file moves) saves "
+        "little by construction, and totals over such a window do not generalise to ordinary change traffic.",
         "",
         "## Summary (medians of counts over the replayed PRs)",
         "",
         f"- Whole-file units selected per PR: median {whole_median:g}.",
-        f"- Line-level units selected per PR: median {line_median:g}.",
-        f"- Unit runs avoided per PR: median {saved_median:g}, total {total_saved} over {len(rows)} PRs "
+        f"- Line-only units selected per PR: median {line_only_median:g}.",
+        f"- Line+listing units selected per PR: median {line_listing_median:g}.",
+        f"- Unit runs avoided by the line rule per PR (whole-file minus line+listing): median {saved_median:g}, "
+        f"total {total_saved} over {len(rows)} PRs "
         "(each avoided unit is at least one avoided run; batched units share a process start, so process starts "
         "avoided are at most the unit runs avoided and roughly one per non-batched unit). Medians are per column: "
-        "most PRs avoid none, so the avoided median is 0 even where the whole-file and line-level medians differ.",
-        f"- Changed Python file reads judged with a line set: {held_pairs} of {total_pairs} hold at line level "
+        "most PRs avoid none, so the avoided median is 0 even where the whole-file and line+listing medians differ.",
+        f"- Ablation - units added by listing sensitivity per PR (line+listing minus line-only): median "
+        f"{listing_median:g}, total {total_listing} over {len(rows)} PRs. This is the listing rule's own number: "
+        "units the line judgement alone would not select, selected only because a changed listing is sensitive.",
+        f"- Changed Python (.py) file reads judged with a line set: {py_pairs} "
         "((unit, file) pairs the PR touched); a pair holding does not save the unit when another changed file "
         "in the same PR still selects it.",
+        f"- Changed JS/TS file reads judged with a line set: {js_pairs} "
+        "((unit, file) pairs the PR touched, `.js`/`.jsx`/`.ts`/`.tsx`); as with Python, a holding pair does "
+        "not save the unit when another changed file in the same PR still selects it.",
         "",
         "## Per PR",
         "",
-        "| PR | merged | merge | files | whole-file | line-level | avoided | python pairs held/total | matched/unmatched units |",
-        "|---:|---|---|---:|---:|---:|---:|---:|---:|",
+        "| PR | merged | merge | files | whole-file | line-only | line+listing | avoided by line | added by listing | "
+        "python pairs held/total | js pairs held/total | matched/unmatched units |",
+        "|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for row in rows:
         lines.append(
             f"| {row['number']} | {row['merged']} | {row['merge']} | {row['files']} | {row['whole']} | "
-            f"{row['line']} | {row['saved']} | {row['pairs_held']}/{row['pairs_total']} | "
+            f"{row['line_only']} | {row['line_listing']} | {row['saved']} | {row['listing_added']} | "
+            f"{row['py_held']}/{row['py_total']} | {row['js_held']}/{row['js_total']} | "
             f"{row['matched']}/{row['unmatched']} |")
     lines += ["", "## Spot checks", "", f"- Cached line judge against `impact._line_unchanged`: {agreed}/{checked} sampled pairs agree.",
               f"- {era_note}"]
@@ -335,18 +433,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         unit, hits = best["saved_detail"]
         lines.append(
             f"- Largest saving: PR {best['number']} avoids {best['saved']} unit runs; for example {unit} reads "
-            f"{', '.join(hits)} and every changed Python file it reads holds at line level, so the line rule "
-            "selects it for none of them while the whole-file rule selects it for each.")
+            f"{', '.join(hits)} and every changed code file it reads holds at line level, so the line+listing "
+            "rule selects it for none of them while the whole-file rule selects it for each.")
     lines += ["", "## Difflib oracle", ""]
     lines += difflib_appendix() if not args.skip_difflib else ["Skipped (--skip-difflib)."]
+    lines += ["", "## Decision", ""]
+    lines += [f"- Missed-selection caveat: {caveat}." for caveat in LISTING_CAVEATS]
+    lines.append(f"- {decision_sentence(rows)}")
     lines.append("")
     text = "\n".join(lines)
     out = Path(args.out)
     if not out.is_absolute():
         out = root / out
     out.write_text(text)
-    print(f"replay: {len(rows)} PRs, median whole {whole_median:g}, median line {line_median:g}, "
-          f"median avoided {saved_median:g}, total avoided {total_saved}; wrote {out}")
+    print(f"replay: {len(rows)} PRs, median whole {whole_median:g}, median line-only {line_only_median:g}, "
+          f"median line+listing {line_listing_median:g}, median avoided {saved_median:g}, total avoided {total_saved}, "
+          f"total added by listing {total_listing}; wrote {out}")
     return 0
 
 
