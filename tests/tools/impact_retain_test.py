@@ -5,10 +5,12 @@
 import fcntl
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 from impact_support import impact, pytest, repo, slot_dir
 
@@ -286,6 +288,77 @@ def test_retain_apply_refuses_while_an_orphan_record_lock_is_held(repo, tmp_path
         handle.close()
     assert orphan_path.is_file(), "a held record lock refuses the archive, so nothing is dropped"
     assert (store.kept / "records" / addressed_name(store)).is_file()
+
+
+def test_retain_apply_cohort_gaining_a_slot_at_delete_survives(repo, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    store = store_for(repo)
+    make_records(store, addressed_name(store), 1, "keep-")
+    dead = dead_pid()
+    cohort = store.dir / "slots" / "0123456789ab"
+    cohort.mkdir(parents=True)
+    (cohort / "7.lock").write_bytes(f"{dead}\n".encode())
+    real_rmtree = shutil.rmtree
+    gained: dict[str, Any] = {}
+
+    def worker_starting_at_delete(path, *args, **kwargs):
+        # A run starting in this cohort after retain's scan: run() mkdirs the
+        # cohort, then a worker acquires a slot and begins building its clone.
+        if "clone" not in gained and cohort.name in str(path):
+            cohort.mkdir(parents=True, exist_ok=True)
+            number, handle = impact.acquire_slot(cohort)
+            clone = cohort / str(number)
+            clone.mkdir(parents=True, exist_ok=True)
+            (clone / "clone.txt").write_text("started mid-retain\n")
+            gained.update(handle=handle, clone=clone)
+        return real_rmtree(path, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "rmtree", worker_starting_at_delete)
+    try:
+        assert impact.main(["retain", "--apply"]) == 0
+    finally:
+        if "handle" in gained:
+            gained["handle"].close()
+    assert "clone" in gained, "the simulated worker never started during the delete"
+    assert gained["clone"].is_dir(), "a cohort that gains a slot between scan and delete survives apply"
+    assert (gained["clone"] / "clone.txt").read_text() == "started mid-retain\n"
+
+
+def test_retain_apply_log_not_unlinked_while_cohort_gains_a_holder(repo, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    store = store_for(repo)
+    make_records(store, addressed_name(store), 1, "keep-")
+    orphan_path, _orphan_lock = make_orphan(store)
+    dead = dead_pid()
+    _clone, _lock, _handle = make_slot(repo, 3, dead)
+    cohort = slot_dir(repo)
+    log = make_log(store, cohort.name, orphan_path.stem, b"orphan log body\n")
+    gained: dict[str, Any] = {}
+    real_unlink = Path.unlink
+
+    def worker_starting_at_unlink(path, *args, **kwargs):
+        # A worker acquiring a slot in the log's cohort at the unlink moment.
+        if path == log and "handle" not in gained and "refused" not in gained:
+            cohort.mkdir(parents=True, exist_ok=True)
+            try:
+                _number, handle = impact.acquire_slot(cohort)
+            except RuntimeError:
+                gained["refused"] = True  # all slots claimed: a loud failure, no silent loss
+            else:
+                gained["handle"] = handle
+        return real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", worker_starting_at_unlink)
+    try:
+        assert impact.main(["retain", "--apply"]) == 0
+    finally:
+        if "handle" in gained:
+            gained["handle"].close()
+    assert "handle" in gained or gained.get("refused"), "the simulated worker never tried to start"
+    assert not ("handle" in gained and not log.exists()), \
+        "an orphan log was unlinked while its cohort gained a holder mid-apply"
+    if "handle" in gained:
+        assert log.is_file(), "a log whose cohort gained a holder mid-apply survives"
 
 
 def test_retain_unreadable_record_blocks_name_dropping(repo, tmp_path, monkeypatch):

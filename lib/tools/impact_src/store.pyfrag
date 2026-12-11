@@ -694,34 +694,73 @@ class Store:
             dropped.append((path, size))
         return dropped
 
-    def _probe_cohort_locks(self, cohort: Path) -> tuple[bool, list[Any]]:
-        """(any slot lock held, the probe handles taken) for a cohort's numeric lock files."""
+    def _claim_cohort_locks(self, cohort: Path) -> list[Any] | None:
+        """Every slot lock in `cohort` flocked, or None when the cohort is not claimable.
+
+        Not claimable means a slot lock is held, or one records a live holder pid.
+        Missing lock files are created: a worker starting after the claim finds every
+        slot number held and cannot begin a clone in the cohort until the claim is
+        released, so a caller can delete or unlink under it without racing a
+        half-built clone. The cohort directory itself must already exist.
+        """
         handles: list[Any] = []
-        held = False
-        for entry in sorted(cohort.iterdir()):
-            if not (entry.is_file() and entry.name.endswith(".lock") and entry.name[:-5].isdigit()):
-                continue
-            unheld, pid, handle = self._slot_probe(entry)
-            if handle is not None:
-                handles.append(handle)
-            if not unheld or (pid is not None and alive(pid)):
-                held = True
+        for number in range(SLOTS):
+            try:
+                handle = (cohort / f"{number}.lock").open("a+")
+            except OSError:
                 break
-        return held, handles
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                handle.close()
+                break
+            handles.append(handle)
+        else:
+            if not self._cohort_live_pid(cohort):
+                return handles
+        for handle in handles:
+            handle.close()
+        return None
+
+    def _cohort_live_pid(self, cohort: Path) -> bool:
+        """Whether any slot lock in `cohort` records a live holder pid."""
+        for entry in sorted(cohort.iterdir()):
+            if entry.is_file() and entry.name.endswith(".lock") and entry.name[:-5].isdigit():
+                pid = self._holder_pid(entry)
+                if pid is not None and alive(pid):
+                    return True
+        return False
+
+    def _drop_claimed_cohort(self, cohort: Path) -> bool:
+        """Delete a claimed cohort by renaming it aside, then removing the renamed tree.
+
+        The rename closes the race: a run starting afterwards recreates the cohort
+        path (run() mkdirs it) and builds there, disjoint from the renamed tree,
+        instead of having the tree it is building in removed from under it. The
+        caller holds every slot lock in the cohort throughout.
+        """
+        trash = cohort.parent / f".{cohort.name}.retain-{os.getpid()}"
+        try:
+            os.rename(cohort, trash)
+            shutil.rmtree(trash)
+        except OSError:
+            return False
+        return True
 
     def _drop_cohorts(self, planned: list[tuple[Path, int]]) -> list[tuple[Path, int]]:
-        """Remove planned empty cohorts whole, holding a probe on every lock they still hold."""
+        """Remove planned empty cohorts whole, under a claim on every slot lock."""
         dropped: list[tuple[Path, int]] = []
         for cohort, size in planned:
             if not cohort.is_dir():
                 continue
-            handles: list[Any] = []
+            handles = self._claim_cohort_locks(cohort)
+            if handles is None:
+                continue
             try:
-                held, handles = self._probe_cohort_locks(cohort)
-                if held or any(entry.name.isdigit() for entry in cohort.iterdir()):
+                if any(entry.name.isdigit() for entry in cohort.iterdir()):
                     continue
-                shutil.rmtree(cohort)
-                dropped.append((cohort, size))
+                if self._drop_claimed_cohort(cohort):
+                    dropped.append((cohort, size))
             except OSError:
                 continue
             finally:
@@ -729,24 +768,57 @@ class Store:
                     handle.close()
         return dropped
 
-    def _drop_logs(self, planned: list[tuple[Path, int]]) -> list[tuple[Path, int]]:
-        """Unlink planned orphan logs whose record is still gone and whose cohort holds no slot."""
+    def _unlink_claimed_logs(self, cohort: Path, items: list[tuple[Path, int, str]],
+                             created: bool) -> list[tuple[Path, int]]:
+        """One cohort's orphan logs unlinked under its slot-lock claim.
+
+        A cohort dir this call created (its logs outlived it) is removed again under
+        the same claim once its logs are gone, unless a clone has appeared in it.
+        """
+        handles = self._claim_cohort_locks(cohort)
+        if handles is None:
+            return []
         dropped: list[tuple[Path, int]] = []
-        records_dir = self.kept / "records"
-        stems = {path.stem for path in records_dir.glob("*.json")} if records_dir.is_dir() else set()
-        held: dict[str, bool] = {}
+        try:
+            records_dir = self.kept / "records"
+            stems = ({path.stem for path in records_dir.glob("*.json")}
+                     if records_dir.is_dir() else set())
+            for path, size, stem in items:
+                if stem not in stems and path.is_file():
+                    path.unlink(missing_ok=True)
+                    dropped.append((path, size))
+            if created and not any(entry.name.isdigit() for entry in cohort.iterdir()):
+                self._drop_claimed_cohort(cohort)
+        except OSError:
+            pass
+        finally:
+            for handle in handles:
+                handle.close()
+        return dropped
+
+    def _drop_logs(self, planned: list[tuple[Path, int]]) -> list[tuple[Path, int]]:
+        """Unlink planned orphan logs under a claim on their cohort's slot locks.
+
+        Logs are grouped by cohort and unlinked while every slot lock in the cohort
+        is held, so a holder gaining the cohort mid-apply either blocks the claim
+        (the logs stay) or cannot acquire a slot at all (a loud failure in its run,
+        never a log unlinked under a live holder).
+        """
+        dropped: list[tuple[Path, int]] = []
+        groups: dict[str, list[tuple[Path, int, str]]] = {}
         for path, size in planned:
-            if not path.is_file():
-                continue
             cohort_name, separator, stem = path.name[:-4].partition("-")
-            if not separator or stem in stems:
-                continue
-            if cohort_name not in held:
-                held[cohort_name] = self._cohort_held(self.dir / "slots" / cohort_name)
-            if held[cohort_name]:
-                continue
-            path.unlink(missing_ok=True)
-            dropped.append((path, size))
+            if separator:
+                groups.setdefault(cohort_name, []).append((path, size, stem))
+        for cohort_name, items in groups.items():
+            cohort = self.dir / "slots" / cohort_name
+            created = not cohort.is_dir()
+            if created:
+                try:
+                    cohort.mkdir(parents=True)
+                except OSError:
+                    continue
+            dropped.extend(self._unlink_claimed_logs(cohort, items, created))
         return dropped
 
     def retain(self, applying: bool = False, addressed: set[Path] | None = None) -> list[str]:
@@ -757,9 +829,11 @@ class Store:
         a non-blocking flock probe finds unheld with a dead or unrecorded holder pid, and
         the whole-store bounds: record files whose path no unit in `addressed` addresses
         (None keeps every record), empty slot cohorts with `.tmp-*` litter and broken
-        entries, and logs whose record is gone. Every deletion is rechecked under its
-        flock probe. Applying archives the whole store first through archive(), so a
-        refusal there drops nothing; a dry run archives nothing and changes no bytes.
+        entries, and logs whose record is gone. Every deletion is rechecked under a
+        held flock (cohorts and their logs under a claim on every slot lock in the
+        cohort, held through the delete). Applying archives the whole store first
+        through archive(), so a refusal there drops nothing; a dry run archives
+        nothing and changes no bytes.
         """
         if in_unit(self.root):
             raise ArchiveRefused("cannot retain inside a unit")
