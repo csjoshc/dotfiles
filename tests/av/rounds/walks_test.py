@@ -7,7 +7,9 @@ from collections import deque
 from collections.abc import Callable
 
 import pytest
-from avlib import acp, act, passkey, pulls
+from avlib import passkey, pulls
+from avlib.acp import supervisor
+from avlib.act.landing import step
 from avlib.board import inputs
 from fake_bd import answer_writes
 from lifecycle_support import thread
@@ -40,7 +42,7 @@ def test_every_command_the_board_hands_over_is_one_bd_takes_in_every_state_the_t
 ):
     # Each branch has its own pull state; trust and passkeys are fixed for this walk.
     monkeypatch.setattr(pulls, "read", lambda project, _cache: pulls.now(project) or {})
-    monkeypatch.setattr(acp, "offers", lambda _project: {})
+    monkeypatch.setattr(supervisor, "offers", lambda _project: {})
     monkeypatch.setattr(passkey, "available", lambda: "")
     drift = _drift(thread(world))
     seen, queue, refused = {world.key()}, deque([(world.bd, dict(world.gh), "the scaffold")]), []
@@ -52,14 +54,14 @@ def test_every_command_the_board_hands_over_is_one_bd_takes_in_every_state_the_t
             for o in world.offers()
             if o["command"]
         ]
-        for what, command, step in [*moves, *((name, None, False) for name in drift)]:
+        for what, command, offered_move in [*moves, *((name, None, False) for name in drift)]:
             world.bd, world.gh = copy.deepcopy(tracker), dict(listed)
             if command is None:
                 drift[what](world)
             elif world.bd.run(command) != 0:
                 refused.append(f"{path} -> {what}: bd refuses `{command}`")
                 continue
-            elif step:
+            elif offered_move:
                 # A step that changes nothing is no step: every one the board offers moves the bead.
                 assert world.bd.beads != tracker.beads, f"{path} -> {what}: `{command}` changed nothing"
             if path.count("->") < 6 and (key := world.key()) not in seen:
@@ -148,8 +150,8 @@ def test_a_press_on_each_fix_does_what_the_command_beside_it_does(world: World, 
             # Two copies of the tracker: the command beside the button on one, the press on the other.
             by_hand, world.bd = copy.deepcopy(tracker), copy.deepcopy(tracker)
             assert by_hand.run(offer["command"]) == 0
-            answer = act.step(world.root, offer["ask"], offer["bead"])
-            # A press closes with the board's own reason (act.REASON), the command with the finding's.
+            answer = step(world.root, offer["ask"], offer["bead"])
+            # A press closes with the board's own reason (step.REASON), the command with the finding's.
             assert answer.done and _unreasoned(world.bd.beads) == _unreasoned(by_hand.beads), f"{path} -> {offer}"
             pressed.add((offer["label"], offer["ask"]))
         moves = [(f"{o['label']} on {o['bead']}", o["command"]) for o in offers]

@@ -44,6 +44,9 @@ every input of all of them; `prove` reaches them the same way.
 test-impact.toml at the root of the repo, or alone in a direct subdirectory (this repo):
   jobs = 4                        # clones that run units at the same time, at most half the host's CPUs
   max_processes = 4               # total-process budget: caps those workers on any host, when positive
+                                  # TEST_IMPACT_JOBS / TEST_IMPACT_MAX_PROCESSES (positive integers) replace
+                                  # jobs / max_processes for that run and drop the half-CPU ceiling: the
+                                  # operator accepts that risk knowingly. Invalid values are ignored.
   timeout = 600                   # seconds a unit may run before it is stopped and fails; a named unit may set its own
   keep = [".venv"]                # what a unit may leave in its clone for the next one; anything else it leaves is
                                   # removed, since a cache (a .pyc) answers a read without the file being read
@@ -97,11 +100,16 @@ test-impact restore [DIR]          restore such an archive into the kept store: 
                                    mismatch, or a held record lock, then swaps the staged copy in
 test-impact retain [--apply]     expire store litter within count and order bounds only (never
                                     by age): records past the per-unit kept count, name lists no
-                                    remaining record references, and slot clones a non-blocking
+                                    remaining record references, slot clones a non-blocking
                                     flock probe finds unheld whose holder pid is dead or
-                                    unrecorded. Without --apply it only reports what it would
-                                    drop and changes nothing; --apply archives the whole store
-                                    first (as `archive` does) and then drops
+                                    unrecorded, record files no current unit in any scope
+                                    addresses, empty slot cohorts with their build litter and
+                                    broken entries, and logs whose record is gone; each
+                                    category is reported with its bytes. Without --apply it
+                                    only reports what it would drop and changes nothing;
+                                    --apply archives the whole store first (as `archive`
+                                    does) and then drops, each item rechecked under its
+                                    flock probe
 test-impact copy DIR               a copy of the checkout for a test to work in (see above)
 test-impact reads DIR              tell which files of that copy were read
 Records live under the repo's git directory (test-impact/), shared by its worktrees; a change to [env] or
@@ -1132,28 +1140,139 @@ class Store:
                     found.append((clone, lock, pid))
         return found
 
-    def _retain_plan(self) -> dict[str, Any]:
+    @staticmethod
+    def _tree_bytes(path: Path) -> int:
+        """Bytes held by a file or folder's files; a symlink counts as itself, a vanished entry 0."""
+        if path.is_symlink() or not path.is_dir():
+            try:
+                return path.lstat().st_size
+            except OSError:
+                return 0
+        total = 0
+        for folder, _subfolders, files in os.walk(path):  # scan-ok: bytes of the one planned path being dropped
+            for name in files:
+                try:
+                    total += (Path(folder) / name).lstat().st_size
+                except OSError:
+                    continue
+        return total
+
+    def _cohort_held(self, cohort: Path) -> bool:
+        """Whether any slot lock in `cohort` is held now: a failed probe, or a recorded live pid."""
+        if not cohort.is_dir():
+            return False
+        for entry in sorted(cohort.iterdir()):
+            if not (entry.is_file() and entry.name.endswith(".lock") and entry.name[:-5].isdigit()):
+                continue
+            unheld, pid, handle = self._slot_probe(entry)
+            if handle is not None:
+                handle.close()
+            if not unheld or (pid is not None and alive(pid)):
+                return True
+        return False
+
+    @staticmethod
+    def _tmp_pid(name: str) -> int | None:
+        """The builder pid a `.tmp-<slot>-<pid>-<ns>` litter name records, or None."""
+        fields = name.split("-")
+        return int(fields[2]) if len(fields) > 2 and fields[2].isdigit() else None
+
+    def _retain_cohort_litter(self) -> tuple[list[tuple[Path, int]], list[tuple[Path, int]], list[tuple[Path, int]]]:
+        """Empty cohorts, `.tmp-*` litter and broken slot entries, each with its byte count.
+
+        An empty cohort holds no numeric clone entry (only locks, litter or broken
+        entries); it drops whole only when no slot in it is held, as do the litter
+        and broken entries reported separately in a cohort that still holds clones.
+        A broken entry is neither a numeric clone or lock nor `.tmp-*` litter: run()
+        creates nothing else in a cohort, so anything else there is not a live slot.
+        """
+        cohorts: list[tuple[Path, int]] = []
+        litter: list[tuple[Path, int]] = []
+        broken: list[tuple[Path, int]] = []
+        slots = self.dir / "slots"
+        if not slots.is_dir():
+            return cohorts, litter, broken
+        for cohort in sorted(entry for entry in slots.iterdir() if entry.is_dir()):
+            entries = sorted(cohort.iterdir())
+            clones = [entry for entry in entries if entry.name.isdigit()]
+            if not clones:
+                if not self._cohort_held(cohort):
+                    cohorts.append((cohort, self._tree_bytes(cohort)))
+                continue
+            if self._cohort_held(cohort):
+                continue
+            for entry in entries:
+                if entry.name.isdigit() or (entry.name.endswith(".lock") and entry.name[:-5].isdigit()):
+                    continue
+                if entry.name.startswith(".tmp-"):
+                    pid = self._tmp_pid(entry.name)
+                    if pid is None or not alive(pid):
+                        litter.append((entry, self._tree_bytes(entry)))
+                else:
+                    broken.append((entry, self._tree_bytes(entry)))
+        return cohorts, litter, broken
+
+    def _retain_logs(self, stems: set[str]) -> list[tuple[Path, int]]:
+        """Store logs whose record stem is gone, in cohorts with no held slot, with byte counts.
+
+        A log is named `<cohort>-<record stem>.log` by run(); `stems` holds the
+        records that still exist after every deletion this plan already makes.
+        """
+        found: list[tuple[Path, int]] = []
+        logs = self.dir / "logs"
+        if not logs.is_dir():
+            return found
+        held: dict[str, bool] = {}
+        for path in sorted(entry for entry in logs.iterdir() if entry.is_file()):
+            if not path.name.endswith(".log"):
+                continue
+            cohort_name, separator, stem = path.name[:-4].partition("-")
+            if not separator or not stem or stem in stems:
+                continue
+            if cohort_name not in held:
+                held[cohort_name] = self._cohort_held(self.dir / "slots" / cohort_name)
+            if not held[cohort_name]:
+                found.append((path, self._tree_bytes(path)))
+        return found
+
+    def _retain_plan(self, addressed: set[Path] | None = None) -> dict[str, Any]:
         """What retaining would drop now: records past KEPT per file, name lists no remaining
-        record references, and expirable slots. One unreadable record file blocks name expiry,
-        since its references cannot be judged; its own records stay untouched either way.
+        record references, expirable slots, and the whole-store bounds: record files no
+        addressed path names (`addressed` None, a direct caller that passed none, keeps
+        every record), empty slot cohorts with their litter and broken entries, and logs
+        whose record is gone. One unreadable record file blocks name expiry, since its
+        references cannot be judged; its own records stay untouched either way.
         """
         records_dir = self.kept / "records"
         files = sorted(records_dir.glob("*.json")) if records_dir.is_dir() else []
-        trims: list[tuple[Path, int]] = []
-        referenced: set[str] = set()
-        unreadable = False
+        unreadable_paths: set[Path] = set()
+        readable: dict[Path, list] = {}
         for path in files:
             data = self._records_at(path)
             if data is None:
-                unreadable = True
+                unreadable_paths.add(path)
+            else:
+                readable[path] = data
+        orphans = ([] if addressed is None else
+                   [path for path in files if path not in addressed and path not in unreadable_paths])
+        orphan_paths = set(orphans)
+        trims: list[tuple[Path, int]] = []
+        referenced: set[str] = set()
+        for path, data in readable.items():
+            if path in orphan_paths:
                 continue
             if len(data) > KEPT:
                 trims.append((path, len(data) - KEPT))
             referenced.update(self._referenced_names(data[:KEPT]))
-        names = [] if unreadable else [path for path in self._retain_name_files()
-                                       if path.name not in referenced]
+        names = ([] if unreadable_paths else [path for path in self._retain_name_files()
+                                              if path.name not in referenced])
+        cohorts, litter, broken = self._retain_cohort_litter()
+        stems = {path.stem for path in files} - {path.stem for path in orphans}
         return {"records": trims, "names": names, "slots": self._retain_slots(),
-                "unreadable": unreadable}
+                "orphan_records": [(path, self._tree_bytes(path) + self._tree_bytes(path.with_suffix(".lock")))
+                                   for path in orphans],
+                "cohorts": cohorts, "litter": litter, "broken": broken,
+                "logs": self._retain_logs(stems), "unreadable": bool(unreadable_paths)}
 
     @staticmethod
     def _retain_lines(plan: dict[str, Any], verb: str) -> list[str]:
@@ -1165,6 +1284,16 @@ class Store:
         for clone, _lock, pid in plan["slots"]:
             holder = f"holder pid {pid} dead" if pid is not None else "no holder pid recorded"
             lines.append(f"  slot {clone}: {verb} (unheld, {holder})")
+        for path, size in plan["orphan_records"]:
+            lines.append(f"  orphan record {path.name}: {verb} (unaddressed, {size} bytes)")
+        for path, size in plan["cohorts"]:
+            lines.append(f"  empty cohort {path}: {verb} (no numeric clone, {size} bytes)")
+        for path, size in plan["litter"]:
+            lines.append(f"  slot litter {path}: {verb} ({size} bytes)")
+        for path, size in plan["broken"]:
+            lines.append(f"  broken slot dir {path}: {verb} (no numeric clone, {size} bytes)")
+        for path, size in plan["logs"]:
+            lines.append(f"  log {path}: {verb} (orphan, {size} bytes)")
         return lines
 
     def _trim_records(self, path: Path) -> int:
@@ -1217,30 +1346,227 @@ class Store:
                     handle.close()
         return dropped
 
-    def retain(self, applying: bool = False) -> list[str]:
+    def _drop_orphan_records(self, planned: list[tuple[Path, int]],
+                             addressed: set[Path] | None) -> list[tuple[Path, int]]:
+        """Unlink unaddressed record files and their locks, each rechecked under its lock probe."""
+        dropped: list[tuple[Path, int]] = []
+        keep = addressed or set()
+        for path, size in planned:
+            if path in keep or not path.is_file():
+                continue
+            lock = path.with_suffix(".lock")
+            with lock.open("a+") as handle:
+                try:
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    continue
+                if path in keep or not path.is_file():
+                    continue
+                path.unlink()
+                lock.unlink(missing_ok=True)
+                dropped.append((path, size))
+        return dropped
+
+    def _drop_litter(self, planned: list[tuple[Path, int]]) -> list[tuple[Path, int]]:
+        """Discard planned `.tmp-*` litter, rechecked under its slot lock and its cohort's probes."""
+        dropped: list[tuple[Path, int]] = []
+        for path, size in planned:
+            if not os.path.lexists(path) or self._cohort_held(path.parent):
+                continue
+            pid = self._tmp_pid(path.name)
+            if pid is not None and alive(pid):
+                continue
+            fields = path.name.split("-")
+            number = fields[1] if len(fields) > 1 else ""
+            if not number.isdigit():
+                _discard_slot(path)
+                dropped.append((path, size))
+                continue
+            unheld, holder, handle = self._slot_probe(path.parent / f"{number}.lock")
+            try:
+                if not unheld or (holder is not None and alive(holder)):
+                    continue
+                _discard_slot(path)
+                dropped.append((path, size))
+            finally:
+                if handle is not None:
+                    handle.close()
+        return dropped
+
+    def _drop_broken(self, planned: list[tuple[Path, int]]) -> list[tuple[Path, int]]:
+        """Discard planned broken slot entries, rechecked against no slot held in their cohort."""
+        dropped: list[tuple[Path, int]] = []
+        for path, size in planned:
+            if not os.path.lexists(path) or self._cohort_held(path.parent):
+                continue
+            _discard_slot(path)
+            dropped.append((path, size))
+        return dropped
+
+    def _claim_cohort_locks(self, cohort: Path) -> list[Any] | None:
+        """Every slot lock in `cohort` flocked, or None when the cohort is not claimable.
+
+        Not claimable means a slot lock is held, or one records a live holder pid.
+        Missing lock files are created: a worker starting after the claim finds every
+        slot number held and cannot begin a clone in the cohort until the claim is
+        released, so a caller can delete or unlink under it without racing a
+        half-built clone. The cohort directory itself must already exist.
+        """
+        handles: list[Any] = []
+        for number in range(SLOTS):
+            try:
+                handle = (cohort / f"{number}.lock").open("a+")
+            except OSError:
+                break
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                handle.close()
+                break
+            handles.append(handle)
+        else:
+            if not self._cohort_live_pid(cohort):
+                return handles
+        for handle in handles:
+            handle.close()
+        return None
+
+    def _cohort_live_pid(self, cohort: Path) -> bool:
+        """Whether any slot lock in `cohort` records a live holder pid."""
+        for entry in sorted(cohort.iterdir()):
+            if entry.is_file() and entry.name.endswith(".lock") and entry.name[:-5].isdigit():
+                pid = self._holder_pid(entry)
+                if pid is not None and alive(pid):
+                    return True
+        return False
+
+    def _drop_claimed_cohort(self, cohort: Path) -> bool:
+        """Delete a claimed cohort by renaming it aside, then removing the renamed tree.
+
+        The rename closes the race: a run starting afterwards recreates the cohort
+        path (run() mkdirs it) and builds there, disjoint from the renamed tree,
+        instead of having the tree it is building in removed from under it. The
+        caller holds every slot lock in the cohort throughout.
+        """
+        trash = cohort.parent / f".{cohort.name}.retain-{os.getpid()}"
+        try:
+            os.rename(cohort, trash)
+            shutil.rmtree(trash)
+        except OSError:
+            return False
+        return True
+
+    def _drop_cohorts(self, planned: list[tuple[Path, int]]) -> list[tuple[Path, int]]:
+        """Remove planned empty cohorts whole, under a claim on every slot lock."""
+        dropped: list[tuple[Path, int]] = []
+        for cohort, size in planned:
+            if not cohort.is_dir():
+                continue
+            handles = self._claim_cohort_locks(cohort)
+            if handles is None:
+                continue
+            try:
+                if any(entry.name.isdigit() for entry in cohort.iterdir()):
+                    continue
+                if self._drop_claimed_cohort(cohort):
+                    dropped.append((cohort, size))
+            except OSError:
+                continue
+            finally:
+                for handle in handles:
+                    handle.close()
+        return dropped
+
+    def _unlink_claimed_logs(self, cohort: Path, items: list[tuple[Path, int, str]],
+                             created: bool) -> list[tuple[Path, int]]:
+        """One cohort's orphan logs unlinked under its slot-lock claim.
+
+        A cohort dir this call created (its logs outlived it) is removed again under
+        the same claim once its logs are gone, unless a clone has appeared in it.
+        """
+        handles = self._claim_cohort_locks(cohort)
+        if handles is None:
+            return []
+        dropped: list[tuple[Path, int]] = []
+        try:
+            records_dir = self.kept / "records"
+            stems = ({path.stem for path in records_dir.glob("*.json")}
+                     if records_dir.is_dir() else set())
+            for path, size, stem in items:
+                if stem not in stems and path.is_file():
+                    path.unlink(missing_ok=True)
+                    dropped.append((path, size))
+            if created and not any(entry.name.isdigit() for entry in cohort.iterdir()):
+                self._drop_claimed_cohort(cohort)
+        except OSError:
+            pass
+        finally:
+            for handle in handles:
+                handle.close()
+        return dropped
+
+    def _drop_logs(self, planned: list[tuple[Path, int]]) -> list[tuple[Path, int]]:
+        """Unlink planned orphan logs under a claim on their cohort's slot locks.
+
+        Logs are grouped by cohort and unlinked while every slot lock in the cohort
+        is held, so a holder gaining the cohort mid-apply either blocks the claim
+        (the logs stay) or cannot acquire a slot at all (a loud failure in its run,
+        never a log unlinked under a live holder).
+        """
+        dropped: list[tuple[Path, int]] = []
+        groups: dict[str, list[tuple[Path, int, str]]] = {}
+        for path, size in planned:
+            cohort_name, separator, stem = path.name[:-4].partition("-")
+            if separator:
+                groups.setdefault(cohort_name, []).append((path, size, stem))
+        for cohort_name, items in groups.items():
+            cohort = self.dir / "slots" / cohort_name
+            created = not cohort.is_dir()
+            if created:
+                try:
+                    cohort.mkdir(parents=True)
+                except OSError:
+                    continue
+            dropped.extend(self._unlink_claimed_logs(cohort, items, created))
+        return dropped
+
+    def retain(self, applying: bool = False, addressed: set[Path] | None = None) -> list[str]:
         """Report (or, when `applying`, drop) what retention expires, as lines for the CLI.
 
         Count and order only, never age: records past the per-unit kept count (the newest
-        kept, as add() keeps them), name lists no remaining record references, and slot
-        clones a non-blocking flock probe finds unheld with a dead or unrecorded holder pid.
-        Applying archives the whole store first through archive(), so a refusal there drops
-        nothing; a dry run archives nothing and changes no bytes.
+        kept, as add() keeps them), name lists no remaining record references, slot clones
+        a non-blocking flock probe finds unheld with a dead or unrecorded holder pid, and
+        the whole-store bounds: record files whose path no unit in `addressed` addresses
+        (None keeps every record), empty slot cohorts with `.tmp-*` litter and broken
+        entries, and logs whose record is gone. Every deletion is rechecked under a
+        held flock (cohorts and their logs under a claim on every slot lock in the
+        cohort, held through the delete). Applying archives the whole store first
+        through archive(), so a refusal there drops nothing; a dry run archives
+        nothing and changes no bytes.
         """
         if in_unit(self.root):
             raise ArchiveRefused("cannot retain inside a unit")
-        plan = self._retain_plan()
+        plan = self._retain_plan(addressed)
         if not applying:
             lines = self._retain_lines(plan, "would drop")
             return [f"retain (dry-run): {len(lines)} to drop", *lines] if lines else ["retain (dry-run): nothing to drop"]
-        if not (plan["records"] or plan["names"] or plan["slots"]):
+        if not any(plan[key] for key in ("records", "names", "slots", "orphan_records",
+                                         "cohorts", "litter", "broken", "logs")):
             return ["retain: nothing to drop"]
         dest = self.archive()
+        # Orphans first: the name lists only they referenced are then unreferenced for real.
+        orphan_dropped = self._drop_orphan_records(plan["orphan_records"], addressed)
         trimmed: list[tuple[Path, int]] = []
         for path, _planned in plan["records"]:
             if dropped := self._trim_records(path):
                 trimmed.append((path, dropped))
         applied = {"records": trimmed, "names": self._drop_unreferenced_names(),
-                   "slots": self._drop_slots(plan["slots"]), "unreadable": False}
+                   "slots": self._drop_slots(plan["slots"]),
+                   "orphan_records": orphan_dropped,
+                   "litter": self._drop_litter(plan["litter"]),
+                   "broken": self._drop_broken(plan["broken"]),
+                   "cohorts": self._drop_cohorts(plan["cohorts"]),
+                   "logs": self._drop_logs(plan["logs"]), "unreadable": False}
         lines = [f"retain: archived {dest} first", *self._retain_lines(applied, "dropped")]
         return lines if len(lines) > 1 else [*lines, "  nothing dropped (planned items were held or already gone)"]
 
@@ -1272,6 +1598,248 @@ class Store:
                 self.root, path, was, now, ranges,
                 blob_cache=self.blob_text_cache, diff_cache=self.blob_diff_cache)
         return self.line_unchanged_cache[key]
+
+
+class _UnitBasis(NamedTuple):
+    """One unit's captured record file: its path, raw-file digest, capture status and records."""
+
+    path: Path
+    digest: str
+    status: str  # ok, missing or corrupt at capture time
+    records: list[dict]
+
+
+class _TreeBasis(NamedTuple):
+    """One tree's captured basis: the config captured under, its store, and each unit's capture."""
+
+    tree: str
+    config_digest: str
+    traced: str
+    store: Store | None
+    units: dict[tuple[str, str], _UnitBasis]
+    names_lists: dict[str, list[str] | None]
+    names_digests: dict[str, str]
+
+
+class _PinnedStore(Store):
+    """A Store serving one captured basis: records and name lists from memory, never disk.
+
+    The rest delegates through the copied store state: blob text and line verdicts are
+    content-addressed by git id, so they cannot tear across a concurrent publication.
+    """
+
+    _basis_units: dict[tuple[str, str], _UnitBasis]
+    _basis_names: dict[str, list[str] | None]
+    _basis_gone: dict[tuple[str, str], list[str]]
+
+    def records(self, name: str, command: str) -> list[dict]:
+        unit = self._basis_units.get((name, command))
+        if unit is None or unit.status != "ok":
+            return []
+        return json.loads(json.dumps(unit.records))  # a copy: a caller must not mutate the pin
+
+    def snapshot(self, record: dict) -> list[str] | None:
+        key = record.get("names", "")
+        if not key:
+            return None
+        names = self._basis_names.get(key)
+        return list(names) if names is not None else None
+
+    def removed(self, record: dict, now: dict[str, str]) -> list[str]:
+        key = (record.get("names", ""), now[NAMES])
+        if key not in self._basis_gone:
+            had = self.snapshot(record) or []
+            self._basis_gone[key] = sorted(path for path in had if path and path not in now)
+        return self._basis_gone[key]
+
+
+class Basis:
+    """One evaluation's captured test-impact evidence, held in memory for that evaluation only.
+
+    Captured per tree and config: each unit's record path and raw-file digest, its status
+    (ok, missing or corrupt at capture), a deep copy of its records, and the name lists
+    those records reference. A verdict judged over one basis cannot be torn by another
+    branch publishing records mid-evaluation, and names its basis digest so a fresh
+    evaluation is recognisably a different one.
+    """
+
+    def __init__(self, captures: dict[str, _TreeBasis]) -> None:
+        self.captures = captures
+        self.digest = self._digest()
+
+    def _digest(self) -> str:
+        material = []
+        for key in sorted(self.captures):
+            captured = self.captures[key]
+            units = []
+            for (name, _command), unit in sorted(captured.units.items()):
+                names: list[str] = sorted({captured.names_digests.get(record.get("names", ""), "")
+                                           for record in unit.records if isinstance(record, dict)})
+                units.append([name, unit.digest, unit.status, names])
+            material.append([key, captured.config_digest, captured.traced, units,
+                             sorted(captured.names_digests.items())])
+        return hashlib.blake2b(json.dumps(material, sort_keys=True).encode(), digest_size=16).hexdigest()
+
+    def _named(self, wanted: str, captured: _TreeBasis) -> list[str]:
+        return sorted(name for (name, _command), unit in captured.units.items()
+                      if unit.status == wanted or (wanted == "missing" and unit.status == "ok"
+                                                    and not unit.records))
+
+    def _named_everywhere(self, wanted: str) -> list[str]:
+        names: set[str] = set()
+        for captured in self.captures.values():
+            names.update(self._named(wanted, captured))
+        return sorted(names)
+
+    def cold_units(self) -> list[str]:
+        """Units with no usable record at capture in any captured tree: missing, or no records held."""
+        return self._named_everywhere("missing")
+
+    def corrupt_units(self, tree: str | None = None) -> list[str]:
+        """Corrupt units in `tree`'s capture (the checkout when None), distinct from merely cold."""
+        captured = self.captures.get(tree or "")
+        return self._named("corrupt", captured) if captured is not None else []
+
+    def refuse_corrupt(self, tree: str | None = None) -> None:
+        """Refuse a hub evaluation over `tree`'s capture when a record there was unreadable at capture.
+
+        A corrupt record reads as no record to the stale leg, which fails closed on its own;
+        the hub counts would silently drop that unit's reads, so they refuse by name instead.
+        Only `tree`'s own units fail closed: corruption captured only under another tree
+        (a unit that tree never addressed) must not refuse this tree's counts.
+        """
+        if corrupt := self.corrupt_units(tree):
+            raise ValueError("; ".join(
+                f"record for unit {name} is unreadable; rerun it" for name in corrupt))
+
+    def unit_status(self, name: str) -> str:
+        """The capture status of `name` in the first captured tree that addresses it."""
+        for captured in self.captures.values():
+            for (unit_name, _command), unit in captured.units.items():
+                if unit_name == name:
+                    return unit.status
+        return "missing"
+
+    def changed_vs(self, other: Basis) -> list[str]:
+        """Unit names whose captured record digest or status differs from `other`'s basis."""
+        changed = set()
+        for key in set(self.captures) | set(other.captures):
+            mine = self.captures.get(key)
+            theirs = other.captures.get(key)
+            names = ({name for name, _command in mine.units} if mine else set()) | \
+                ({name for name, _command in theirs.units} if theirs else set())
+            for name in names:
+                def fingerprint(captured: _TreeBasis | None, unit_name: str) -> tuple[str, str] | None:
+                    found = [(unit.digest, unit.status) for (n, _c), unit in
+                             (captured.units.items() if captured else []) if n == unit_name]
+                    return found[0] if found else None
+
+                if fingerprint(mine, name) != fingerprint(theirs, name):
+                    changed.add(name)
+        return sorted(changed)
+
+    def describe(self) -> str:
+        """The basis disclosure for gate output: digest and the cold and corrupt sets over every tree."""
+        units = {name for captured in self.captures.values() for name, _command in captured.units}
+        cold, corrupt = self.cold_units(), self._named_everywhere("corrupt")
+        text = (f"basis {self.digest}: {len(units)} unit(s) captured, {len(cold)} cold "
+                f"({', '.join(cold) or 'none'})")
+        if corrupt:
+            text += f", {len(corrupt)} corrupt ({', '.join(corrupt)})"
+        return text
+
+    def store_for(self, tree: str | None, config_text: str | None = None) -> Store | None:
+        """The pinned store view for `tree`, or None when this basis captured no such tree.
+
+        A config text whose digest differs from the captured one (a checkout edited since
+        capture) also serves no pin: judging new units over old records would tear the
+        other way. Callers fall back to a live store only in that case.
+        """
+        captured = self.captures.get(tree or "")
+        if captured is None or captured.store is None:
+            return None
+        if config_text is not None and hashlib.blake2b(
+                config_text.encode(), digest_size=16).hexdigest() != captured.config_digest:
+            return None
+        view = object.__new__(_PinnedStore)
+        view.__dict__.update(captured.store.__dict__)
+        view._basis_units = captured.units
+        view._basis_names = captured.names_lists
+        view._basis_gone = {}
+        return view
+
+
+def _capture_unit(store: Store, name: str, command: str,
+                  names_lists: dict[str, list[str] | None], names_digests: dict[str, str]) -> _UnitBasis:
+    """One unit's capture: raw bytes digested first, parsed second, so corrupt is corrupt, not cold.
+
+    A missing or corrupt file keeps its per-leg meaning through an empty record list
+    (stale and work: fail closed as no usable record; hub counts over a basis refuse by
+    name, see `Basis.refuse_corrupt`), and its status stays named in the basis instead of
+    dissolving into that emptiness.
+    """
+    path = store.path(name, command)
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return _UnitBasis(path, "", "missing", [])
+    digest = hashlib.blake2b(raw, digest_size=16).hexdigest()
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        return _UnitBasis(path, digest, "corrupt", [])
+    if not isinstance(parsed, list):
+        return _UnitBasis(path, digest, "corrupt", [])
+    records = json.loads(json.dumps(parsed))  # records are JSON by construction; this deep-copies
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        key = record.get("names", "")
+        if not key or key in names_lists:
+            continue
+        try:
+            raw_names = (store.kept / "names" / key).read_bytes()
+        except OSError:
+            names_lists[key] = None
+            names_digests[key] = ""
+            continue
+        names_digests[key] = hashlib.blake2b(raw_names, digest_size=16).hexdigest()
+        try:
+            names_lists[key] = [name_ for name_ in raw_names.decode().split("\0") if name_]
+        except UnicodeDecodeError:
+            names_lists[key] = None
+    return _UnitBasis(path, digest, "ok", records)
+
+
+def capture_basis(root: Path, trees: Iterable[str | None] = (None,)) -> Basis:
+    """Capture the record files of every unit in every scope at each of `trees`, in memory only.
+
+    No lock is taken and nothing is written beyond the store directories a Store already
+    creates: another branch publishing mid-capture changes only unread units' vintages,
+    exactly as a live read would, while every unit read here is frozen from this point on.
+    """
+    captures: dict[str, _TreeBasis] = {}
+    for tree in trees:
+        key = tree or ""
+        if key in captures:
+            continue
+        text = settings(root, tree)
+        if text is None:
+            captures[key] = _TreeBasis(key, "", "", None, {}, {}, {})
+            continue
+        config = tomllib.loads(text)
+        files = sorted(blobs(root, tree))
+        store = Store(root, config)
+        names_lists: dict[str, list[str] | None] = {}
+        names_digests: dict[str, str] = {}
+        addressed = {pair for scope in [None, *subscopes(config)]
+                     for pair in units(config, files, scope).items()}
+        captured_units = {pair: _capture_unit(store, pair[0], pair[1], names_lists, names_digests)
+                          for pair in sorted(addressed)}
+        captures[key] = _TreeBasis(
+            key, hashlib.blake2b(text.encode(), digest_size=16).hexdigest(), store.traced, store,
+            captured_units, names_lists, names_digests)
+    return Basis(captures)
 
 
 def cleaned_env(base: Mapping[str, str] | None = None,
@@ -2162,11 +2730,33 @@ def record(store: Store, wanted: dict[str, str], job: Job, read: Iterable[str], 
         print(f"pass {member} {seconds:.1f}s{suffix}", flush=True)
 
 
+def _env_positive_int(name: str) -> int | None:
+    """The positive integer in env `name`, or None when unset or not one: garbage is ignored, never fatal."""
+    raw = os.environ.get(name)
+    if raw is None:
+        return None
+    try:
+        value = int(raw)
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
 def worker_count(config: dict, planned: int) -> int:
-    """Workers for a run: `jobs`, the planned count and half the CPUs, capped by `max_processes` when set."""
-    cpus = max(os.cpu_count() or 1, 1)
-    workers = max(1, min(int(config.get("jobs", 4)), max(planned, 1), cpus // 2))
-    cap = config.get("max_processes")
+    """Workers for a run: `jobs` and the planned count, capped by `max_processes` when set.
+
+    On the config path half the CPUs cap workers too. TEST_IMPACT_JOBS and
+    TEST_IMPACT_MAX_PROCESSES (positive integers) replace the config values, and an explicit
+    override of either drops the half-CPU ceiling: the operator accepts that risk knowingly.
+    """
+    jobs_override = _env_positive_int("TEST_IMPACT_JOBS")
+    cap_override = _env_positive_int("TEST_IMPACT_MAX_PROCESSES")
+    jobs = jobs_override if jobs_override is not None else int(config.get("jobs", 4))
+    limits = [jobs, max(planned, 1)]
+    if jobs_override is None and cap_override is None:
+        limits.append(max(os.cpu_count() or 1, 1) // 2)
+    workers = max(1, min(limits))
+    cap = cap_override if cap_override is not None else config.get("max_processes")
     if isinstance(cap, int) and not isinstance(cap, bool) and cap > 0:
         workers = max(1, min(workers, cap))
     return workers
@@ -2602,72 +3192,15 @@ def launchers_at(root: Path, tree: str | None = None) -> set[str]:
     return {entry["inside"] for entry in config.get("unit", []) if entry.get("inside")}
 
 
-def _nx_slug(index: int, entry: dict) -> str:
-    """The Nx project slug for the config's unit `index` (1-based): the tracked
-    `nx/projects/<slug>/project.json` mirrors this derivation, so both sides must
-    keep it. A file unit's stem is its first glob's parent directory name."""
-    label = entry.get("name") or entry["files"][0]
-    stem = entry.get("name") or str(Path(entry["files"][0]).parent.name) or label
-    slug = re.sub(r"[^a-z0-9]+", "-", str(stem).lower()).strip("-")[:40] or "x"
-    return f"u{index:02d}-{slug}"
+def _basis_store(root: Path, tree: str | None, config: dict, text: str,
+                 basis: Basis | None) -> Store:
+    """The pinned store for `tree` when `basis` captured it, else a live one (today's behaviour)."""
+    if basis is not None and (pinned := basis.store_for(tree, text)) is not None:
+        return pinned
+    return Store(root, config)
 
 
-def _nx_enabled(config: dict) -> bool:
-    """True only when `[nx] enabled = true` in the selected config; absent or
-    false means the plain record path, byte-identical to having no Nx wiring."""
-    section = config.get("nx")
-    return isinstance(section, dict) and section.get("enabled") is True
-
-
-def _nx_transform(config: dict, root: Path) -> dict:
-    """The config `run` and the push gate both judge: with `[nx] enabled`, each
-    top-level unit Nx can express (not a container launcher, not an inside unit)
-    runs through its tracked project target instead of its raw command.
-
-    Records stay the only evidence: selection is still `pending` over recorded
-    reads, and execution still happens in the traced clone with the same
-    [env] ({scratch} substituted, coverage vars inherited by the Nx child).
-    `--skip-nx-cache` is load-bearing: a cache hit replays output without
-    reading, so it could never stand in as a traced pass. Batching is stripped
-    for transformed entries because one Nx invocation takes one `{args.file}`.
-    Toggling the flag changes command identity, so records go cold and rerun;
-    they never hold under the other spelling. {scratch} reaches project
-    commands as $TEST_IMPACT_SCRATCH, and the clone's node_modules is a symlink
-    to this checkout's install, without which Nx refuses to run there at all.
-    """
-    if not _nx_enabled(config):
-        return config
-    launchers = {entry["inside"] for entry in config.get("unit", []) if "inside" in entry}
-    nxbin = shlex.quote(str(root / "node_modules" / ".bin" / "nx"))
-    modules = shlex.quote(str(root / "node_modules"))
-    prefix = ("[ -L node_modules ] || ln -s " + modules + " node_modules; "
-              'NX_DAEMON=false NX_CACHE_DIRECTORY="{scratch}/nxcache" ' + nxbin + " run ")
-    changed = dict(config)
-    copied: list[dict] = []
-    for index, entry in enumerate(config.get("unit", []), 1):
-        entry = dict(entry)
-        expressible = entry.get("inside") is None and entry.get("name") not in launchers \
-            and str(entry.get("run", "")).count("{file}") <= 1
-        if expressible and "run" in entry:
-            slug = _nx_slug(index, entry)
-            if "{file}" in entry["run"]:
-                entry["run"] = prefix + f"{slug}:test --skip-nx-cache --output-style=stream --args=--file={{file}}"
-                entry.pop("batch", None)
-            else:
-                entry["run"] = prefix + f"{slug}:test --skip-nx-cache --output-style=stream"
-        copied.append(entry)
-    changed["unit"] = copied
-    env = {str(key): str(value) for key, value in config.get("env", {}).items()}
-    env["TEST_IMPACT_SCRATCH"] = "{scratch}"
-    changed["env"] = env
-    keep = list(config.get("keep", []))
-    if "node_modules" not in keep:
-        keep.append("node_modules")
-    changed["keep"] = keep
-    return changed
-
-
-def launcher_own_reasons(root: Path, tree: str | None = None) -> dict[str, list[str]]:
+def launcher_own_reasons(root: Path, tree: str | None = None, basis: Basis | None = None) -> dict[str, list[str]]:
     """Per launcher of the checkout or commit `tree`, why its own record is stale without any
     input an inside unit also read, so the push gate can tell a launcher's own change from
     staleness `pending` propagated from inside. Sharing is judged over each inside unit's
@@ -2677,9 +3210,9 @@ def launcher_own_reasons(root: Path, tree: str | None = None) -> dict[str, list[
     if text is None:
         return {}
     found = blobs(root, tree)
-    config = _nx_transform(tomllib.loads(text), root)
+    config = tomllib.loads(text)
     files = sorted(found)
-    store, now = Store(root, config), state(found)
+    store, now = _basis_store(root, tree, config, text, basis), state(found)
     top = units(config, files)
     by_launcher: dict[str, list[str]] = {}
     for launcher in sorted(launchers_at(root, tree)):
@@ -2702,21 +3235,27 @@ def launcher_own_reasons(root: Path, tree: str | None = None) -> dict[str, list[
     return by_launcher
 
 
-def _newest_reads(root: Path, tree: str | None = None) -> tuple[dict[str, str], dict[str, dict[str, str]]] | None:
+def _newest_reads(root: Path, tree: str | None = None,
+                  basis: Basis | None = None) -> tuple[dict[str, str], dict[str, dict[str, str]]] | None:
     """The tree's `state()` and each top-level unit's newest record inputs, or None exactly as
     `stale_units`: no config, or a config whose units name no file there is. A unit with no
     record at all is absent, its reads unknown until it runs. The newest record is the one
-    basis both counts below share (see `reader_counts`)."""
+    basis both counts below share (see `reader_counts`). Over a captured `basis`, a record
+    corrupt at capture in `tree` refuses by name (`Basis.refuse_corrupt`): the hub counts must
+    not silently drop that unit's reads, unlike the stale leg, which fails closed on its own.
+    Corruption only in another captured tree's unit set does not refuse this tree."""
     text = settings(root, tree)
     if text is None:
         return None
     found = blobs(root, tree)
-    config = _nx_transform(tomllib.loads(text), root)
+    config = tomllib.loads(text)
     files = sorted(found)
     all_units = units(config, files)
     if not all_units:
         return None
-    store = Store(root, config)
+    if basis is not None:
+        basis.refuse_corrupt(tree)
+    store = _basis_store(root, tree, config, text, basis)
     reads: dict[str, dict[str, str]] = {}
     for name, command in sorted(all_units.items()):
         records = store.records(name, command)
@@ -2725,7 +3264,8 @@ def _newest_reads(root: Path, tree: str | None = None) -> tuple[dict[str, str], 
     return state(found), reads
 
 
-def reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
+def reader_counts(root: Path, tree: str | None = None,
+                  basis: Basis | None = None) -> dict[str, list[str]] | None:
     """Each tracked file of the checkout or of commit `tree` mapped to the sorted top-level units
     whose newest record reads it; None without a config, exactly as stale_units. A unit counts as
     a reader of its own file, and a unit with no record at all is skipped rather than guessed at:
@@ -2745,9 +3285,11 @@ def reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str]] |
     caps: that would keep counting a reader until its wide record aged out of the kept
     window, and the cap would refuse on reads the newest evidence says are gone.
     Staleness is the different question `held()` answers - whether any kept record still
-    holds for this tree - and keeps its own basis.
+    holds for this tree - and keeps its own basis. Over a captured basis a corrupt-at-capture
+    record refuses by name instead of counting as absent (see `_newest_reads`); a live read
+    keeps the old skip.
     """
-    counted = _newest_reads(root, tree)
+    counted = _newest_reads(root, tree, basis)
     if counted is None:
         return None
     now, reads = counted
@@ -2762,14 +3304,15 @@ def reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str]] |
     return {path: sorted(units_) for path, units_ in counts.items()}
 
 
-def dir_reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
+def dir_reader_counts(root: Path, tree: str | None = None,
+                      basis: Basis | None = None) -> dict[str, list[str]] | None:
     """Each listing input of the checkout or of commit `tree` mapped to the sorted top-level
     units whose newest record records it: every `dir/` key of the tree's state (`./` for the
     root listing, `folder/` for a folder) and `:names` for the repo-wide name list; None
     without a config, exactly as `reader_counts`, whose newest-record basis this shares.
     A unit is listed under a folder only when its newest record holds that `dir/` input: a
     unit does not count for the folder its own file sits in, only for listings it took."""
-    counted = _newest_reads(root, tree)
+    counted = _newest_reads(root, tree, basis)
     if counted is None:
         return None
     now, reads = counted
@@ -2784,36 +3327,40 @@ def dir_reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str
 
 
 
-def stale_units(root: Path, tree: str | None = None) -> dict[str, list[str]] | None:
+def stale_units(root: Path, tree: str | None = None, basis: Basis | None = None) -> dict[str, list[str]] | None:
     """Each stale unit of the checkout, or of commit `tree`, with its changed inputs; None without a config,
-    or with one whose units name no file there is: no unit is stale then, and nothing was tested either."""
+    or with one whose units name no file there is: no unit is stale then, and nothing was tested either.
+    With `basis`, the records judged are the captured ones for `tree`."""
     text = settings(root, tree)
     if text is None:
         return None
     found = blobs(root, tree)
-    config = _nx_transform(tomllib.loads(text), root)
+    config = tomllib.loads(text)
     files = sorted(found)
     all_units = units(config, files)
-    return pending(config, all_units, Store(root, config), state(found), files) if all_units else None
+    store = _basis_store(root, tree, config, text, basis)
+    return pending(config, all_units, store, state(found), files) if all_units else None
 
 
-def work_report(root: Path, tree: str | None = None) -> dict | None:
+def work_report(root: Path, tree: str | None = None, basis: Basis | None = None) -> dict | None:
     """The judged tree's stale, covered, cold and smeared counts, or None exactly as `stale_units`.
 
     `smeared` covers stamp reasons only: listing-input precision is enforced inside
     `changed()` and has no separate count here. A cold unit (no record) is stale
-    but never covered, so a smeared 0 over cold units claims nothing.
+    but never covered, so a smeared 0 over cold units claims nothing. Without a
+    `basis` this report captures its own, so its covered count is read from the
+    same records `pending` judged, never re-read a second time.
     """
     text = settings(root, tree)
     if text is None:
         return None
     found = blobs(root, tree)
-    config = _nx_transform(tomllib.loads(text), root)
+    config = tomllib.loads(text)
     files = sorted(found)
     all_units = units(config, files)
     if not all_units:
         return None
-    store = Store(root, config)
+    store = _basis_store(root, tree, config, text, basis or capture_basis(root, (tree,)))
     return _work_counts(config, all_units, store, state(found), files)
 
 
@@ -2839,6 +3386,12 @@ def _work_counts(config: dict, all_units: dict[str, str], store: Store, now: dic
 # The runner that keeps a long job out of the terminal, and the line it writes for one. A catch-up is a job
 # of its own, so two pushes never run the same units twice.
 LONGRUN = Path(__file__).resolve().with_name("longrun.sh")
+
+# The serial class every catch-up launches through (`longrun.sh start impact --serial impact:2 -- ...`):
+# at most two catch-up runs host-wide at once, so concurrent checkouts cannot stack unbounded worker
+# pools on one host. The class is per user/host (longrun's lock_path), never per checkout; `running()`
+# below stays the per-checkout fast path ahead of this queue.
+CATCHUP_SERIAL = "impact:2"
 
 STARTED = re.compile(r"^longrun: impact in (.+?): .*impact\.py\b.* run\b")
 
@@ -2889,8 +3442,8 @@ def running(root: Path) -> tuple[Path, str] | None:
 
 
 def start(root: Path) -> Path | None:
-    """Start `impact run` through longrun and give its log; None when longrun would not start one."""
-    done = subprocess.run([str(LONGRUN), "start", "impact", "--", sys.executable, "-B",
+    """Start `impact run` through longrun's serial class and give its log; None when longrun would not start one."""
+    done = subprocess.run([str(LONGRUN), "start", "impact", "--serial", CATCHUP_SERIAL, "--", sys.executable, "-B",
                            str(Path(__file__).resolve()), "run"],
                           cwd=root, capture_output=True, text=True, check=False, env=cleaned_env())
     found = re.search(r"log=(\S+)", done.stdout)
@@ -2954,9 +3507,6 @@ def _print_stale(args: argparse.Namespace, why: dict[str, list[str]]) -> None:
 def readers(config: dict, store: Store, files: list[str], paths: list[str]) -> dict[str, list[str]]:
     """The units whose newest record lists one of `paths`, or that are one of them, each with what it read:
     every unit, the ones inside another too, and stale or not, since a stale unit still read what it read."""
-    root = getattr(store, "root", None)
-    if root is not None:
-        config = _nx_transform(config, root)
     insides = [None, *subscopes(config)]
     everywhere = {name: command for inside in insides for name, command in units(config, files, inside).items()}
     found = {}
@@ -3015,7 +3565,7 @@ def changed_units(revisions: tuple[tuple[Store, dict[str, str]], tuple[Store, di
 
 def revision_radius(root: Path, base: str, config: dict, store: Store, now: dict[str, str],
                     files: list[str], inside: str | None) -> str:
-    before_config = _nx_transform(tomllib.loads(settings(root, base) or ""), root)
+    before_config = tomllib.loads(settings(root, base) or "")
     before_store = Store(root, before_config)
     before_blobs = blobs(root, base)
     before_files = sorted(before_blobs)
@@ -3080,10 +3630,24 @@ def resolve_revisions(root: Path, parser: argparse.ArgumentParser, args: argpars
                 parser.error(f"--{option}: cannot resolve {revision!r} to a Git tree")
 
 
-def archive_restore(args: argparse.Namespace, store: Store) -> int:
+def _retain_addressed(action: str, config: dict, store: Store, files: list[str]) -> set[Path] | None:
+    """Every current unit's record path in every scope for retain; None for the other actions.
+
+    Every scope, whatever --inside narrowed the picked units to: a record any current
+    unit addresses is live, even one running inside another unit.
+    """
+    if action != "retain":
+        return None
+    return {store.path(name, command) for scope in [None, *subscopes(config)]
+            for name, command in units(config, files, scope).items()}
+
+
+def archive_restore(args: argparse.Namespace, store: Store,
+                    addressed: set[Path] | None = None) -> int:
     """`archive`/`restore` with one optional directory, and `retain` beside them.
 
     A refusal prints its reason and exits 2; retain prints its lines (dry-run unless `--apply`).
+    `addressed` is every current unit's record path in every scope, for retain's orphan bound.
     """
     if len(args.names) > 1:
         print(f"test-impact: {args.action}: takes at most one directory", file=sys.stderr)
@@ -3091,7 +3655,7 @@ def archive_restore(args: argparse.Namespace, store: Store) -> int:
     place = Path(args.names[0]) if args.names else None
     try:
         if args.action == "retain":
-            print("\n".join(store.retain(applying=args.apply)))
+            print("\n".join(store.retain(applying=args.apply, addressed=addressed)))
         elif args.action == "archive":
             store.archive(place)
         else:
@@ -3106,7 +3670,7 @@ def report(args: argparse.Namespace, root: Path, config: dict, store: Store, now
            files: list[str], all_units: dict[str, str]) -> int | None:
     """The actions that print a report and finish before a unit runs; None means a unit is picked."""
     if args.action in ("archive", "restore", "retain"):
-        return archive_restore(args, store)
+        return archive_restore(args, store, _retain_addressed(args.action, config, store, files))
     if args.action == "readers":
         print("".join(f"{name}\n" for name in readers(config, store, files, args.names)), end="")
         return 0
@@ -3161,7 +3725,7 @@ def main(argv: list[str]) -> int:
     if text is None:
         print(f"test-impact: no {config_label(root)} in this git checkout", file=sys.stderr)
         return 2
-    config = _nx_transform(tomllib.loads(text), root)
+    config = tomllib.loads(text)
     # Run by a unit, in its clone: every file is committed there, and asking git's index would count as that unit's read.
     nested = args.inside is not None and in_unit(root)
     found = blobs(root, "HEAD" if nested else args.tree)
@@ -3179,14 +3743,8 @@ def main(argv: list[str]) -> int:
 
 
 def _run_problems(root: Path, config: dict, picked: dict[str, str]) -> list[str]:
-    """Why an outer run must not start: the host preflight, plus, with `[nx]`
-    enabled, a missing Nx install (every transformed unit would fail in its
-    clone naming a missing binary instead of naming the remedy here)."""
-    problems = preflight(root, config, picked)
-    if _nx_enabled(config) and not (root / "node_modules" / ".bin" / "nx").is_file():
-        problems = [*problems, "[nx] is enabled but nx is not installed here; "
-                                "run `npm install` at the checkout root (package.json pins nx)"]
-    return problems
+    """Why an outer run must not start: the host preflight."""
+    return preflight(root, config, picked)
 
 
 def run_selected(args: argparse.Namespace, root: Path, config: dict, store: Store, picked: dict[str, str],

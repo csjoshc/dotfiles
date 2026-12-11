@@ -11,7 +11,9 @@ import http.client
 import json
 
 import pytest
-from avlib import acp, act, core, passkey
+from avlib import core, passkey
+from avlib.acp import supervisor
+from avlib.act import hooks
 from avlib.routes import board_stream
 from board_ui_support import attr_of as _attr
 from board_ui_support import (
@@ -20,6 +22,7 @@ from board_ui_support import (
 from board_ui_support import (
     js as _js,
 )
+from board_ui_support import register_owner as _owner
 from board_ui_support import (
     store_state as _state,
 )
@@ -38,7 +41,7 @@ from fake_acp import FakeAgent
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a press's refresh would settle to LOOKED with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
+    monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
 
 
 @pytest.fixture(autouse=True)
@@ -46,9 +49,9 @@ def _activity_feed():
     """The live half of the feed: agent entries reach the board page through the one activity
     listener, which `server.serve` sets to `board_stream.activity` and the `listeners` fixture —
     `server.listen` alone — leaves unset. These tests wire it as serve does."""
-    acp.listen(board_stream.activity)
+    supervisor.listen(board_stream.activity)
     yield
-    acp.listen(None)
+    supervisor.listen(None)
 
 
 def _titled(title: str) -> dict | None:
@@ -292,6 +295,9 @@ def test_a_first_task_summary_says_there_is_no_description(board_at):
 
 
 def test_no_agent_installed_says_why_start_is_off(board_at, seeded):
+    # Enrolled first: Start refuses on the missing passkey before it ever reaches whether
+    # an agent can start here, so the not-installed refusal is first only for an enrolled owner.
+    _owner()
     seed = seeded(repos=1, tasks=0)
     for row in seed.host.rows.values():
         row.why = f"{row.name} is not installed"

@@ -26,8 +26,8 @@ def tasks(listeners, web_dist, tmp_path, monkeypatch):
     board in `page` with a task's drawer open and answers that task's view)."""
     import board_seed
     from act_support import Host
-    from avlib import act, views
-    from avlib.act import landing
+    from avlib import views
+    from avlib.act import hooks, landing
     from avlib.board import joined
     from avlib.routes import board_stream
     from fake_bd import FakeBd
@@ -36,7 +36,7 @@ def tasks(listeners, web_dist, tmp_path, monkeypatch):
 
     monkeypatch.setenv("AV_WEB_DIST", str(web_dist))
     # The look listener `serve` appends: these listeners never call it, and a press's refresh would reach no page.
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
+    monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
 
     # The shared managed merge runs test-impact evidence these seeds have none of (board_seed._managed_merge);
     # its one gh call is what the test asserts around.

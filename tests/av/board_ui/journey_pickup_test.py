@@ -15,7 +15,10 @@ from collections import Counter
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, act, core, passkey, pulls
+from avlib import core, passkey, pulls
+from avlib.acp import supervisor
+from avlib.act import hooks
+from avlib.act.landing import step
 from avlib.routes import board_stream, shell
 from board_ui_support import in_page as _in_page
 from board_ui_support import js as _js
@@ -47,10 +50,10 @@ WINDOWS = (
 @pytest.fixture(autouse=True)
 def _served(monkeypatch):
     """The look listener `server.serve` adds and the one listener of every agent's activity entries."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
-    acp.listen(board_stream.activity)
+    monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
+    supervisor.listen(board_stream.activity)
     yield
-    acp.listen(None)
+    supervisor.listen(None)
 
 
 @pytest.fixture()
@@ -322,12 +325,18 @@ def test_a_drive_held_task_offers_nothing(board_at, seeded):
     assert (shown["label"], shown["verb"]) == (label, "")
     _open(page, view["uid"], short)
     assert _bar(page, short) == []
+    # No button, but the empty bar prints why in one line.
     box = _js(
         page,
         f"(() => {{ const el = document.getElementById('drawer-{short}-actions');"
         " return [el.children.length, el.getBoundingClientRect().height]; })()",
     )
-    assert box == [0, 0], box
+    assert box[0] == 1 and box[1] > 0, box
+    said = _js(
+        page,
+        f"document.querySelector('#drawer-{short}-actions .action-none')?.textContent ?? ''",
+    )
+    assert said == f"No action is available: {label}.", said
 
 
 
@@ -387,8 +396,8 @@ def test_the_merge_answer_is_shown_whole(board_at, seeded, monkeypatch):
     # to update and marks the third Behind main, and its answer says so after what it merged.
     for title in ("WAIT on the docs build", "WAIT on the lint run"):
         bead = south.tracker.bd.create(title)
-        assert act.step(south.project, "start", bead).done
-        seed.until(f"{bead} works", lambda bead=bead: acp.held(south.project).get(bead, {}).get("status") == "working")
+        assert step(south.project, "start", bead).done
+        seed.until(f"{bead} works", lambda bead=bead: supervisor.held(south.project).get(bead, {}).get("status") == "working")
 
     def gh_view(project, number):
         [pull] = [pull for pull in seed.host.pulls if pull["number"] == number]

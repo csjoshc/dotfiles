@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "utils/tools"))
+sys.path.insert(0, str(ROOT / "orca"))
 import orca_plugin  # noqa: E402
 
 NODE = shutil.which("node")
@@ -39,7 +39,7 @@ def forwards() -> dict[str, str]:
 @pytest.mark.pure
 def test_the_generated_files_match_the_tables_they_come_from():
     for path, text in orca_plugin.outputs().items():
-        assert path.read_text() == text, f"stale {path.relative_to(ROOT)}; run python utils/tools/orca_plugin.py"
+        assert path.read_text() == text, f"stale {path.relative_to(ROOT)}; run python orca/orca_plugin.py"
 
 
 @pytest.mark.pure

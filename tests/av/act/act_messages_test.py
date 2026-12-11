@@ -10,9 +10,11 @@ from typing import Any
 
 import pytest
 from act_support import URL, Agents, Host, Tracker, meta, shown
-from avlib import acp, act, core, deliver, registry, tasks, threads
+from avlib import core, deliver, registry, tasks, threads
 from avlib import tracker as avlib_tracker
-from avlib.acp import client
+from avlib.acp import client, harnesses, permissions, supervisor
+from avlib.act import lifecycle, messages, press
+from avlib.act.landing import step
 from avlib.board import paths
 from avlib.board import state as board_state
 from fake_acp import FakeAgent
@@ -22,17 +24,17 @@ from git_support import git, kept_to
 
 def test_allow_and_deny_answer_the_open_request(tracker: Tracker, agents: Agents):
     bead = tracker.bd.create("ASK before deleting the build")
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     request = agents.waiting(bead)
     agents.until("the board shows Needs you", lambda: shown(tracker.project, bead) == "needs_you")
 
-    answer = act.step(tracker.project, "allow", bead, request=str(request["id"]))
+    answer = step(tracker.project, "allow", bead, request=str(request["id"]))
 
     assert answer.done and agents.answers(bead) == [{"outcome": {"outcome": "selected", "optionId": "yes"}}]
     agents.until("the turn goes on to its end", lambda: agents.status(bead) == {"status": "idle"})
-    acp.send(meta(tracker, bead)["av_session"], "ASK again")
+    supervisor.send(meta(tracker, bead)["av_session"], "ASK again")
     request = agents.waiting(bead)
-    assert act.step(tracker.project, "deny", bead, request=str(request["id"])).done
+    assert step(tracker.project, "deny", bead, request=str(request["id"])).done
     assert agents.answers(bead)[1:] == [{"outcome": {"outcome": "selected", "optionId": "no"}}]
 
 
@@ -41,10 +43,10 @@ def test_still_working_clears_a_silent_turn(tracker: Tracker, agents: Agents, mo
     monkeypatch.setattr(client, "SILENT", 0.05)
     bead = tracker.bd.create("HANG on the first line")
     agents.fakes[bead] = FakeAgent(session=f"sess-{bead}")
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     agents.until("the turn is silent", lambda: "silent" in (agents.status(bead) or {}))
 
-    answer = act.step(tracker.project, "still", bead)
+    answer = step(tracker.project, "still", bead)
 
     assert answer.done
     agents.until("the flag clears", lambda: agents.status(bead) == {"status": "working"})
@@ -52,11 +54,11 @@ def test_still_working_clears_a_silent_turn(tracker: Tracker, agents: Agents, mo
 
 def test_a_permission_asked_once_the_pull_is_open_is_still_answered(tracker: Tracker, host: Host, agents: Agents):
     bead = tracker.bd.create("ASK before deleting the build")
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     request = agents.waiting(bead)
     host.pulls.append({"number": 7, "state": "OPEN", "isDraft": False, "url": URL, "title": "t", "headRefName": f"task/{bead}"})
 
-    answer = act.step(tracker.project, "allow", bead, request=str(request["id"]))
+    answer = step(tracker.project, "allow", bead, request=str(request["id"]))
 
     assert answer.done and agents.answers(bead) == [{"outcome": {"outcome": "selected", "optionId": "yes"}}]
     assert shown(tracker.project, bead) == "in_review"
@@ -65,30 +67,30 @@ def test_a_permission_asked_once_the_pull_is_open_is_still_answered(tracker: Tra
 
 def test_a_stale_or_foreign_request_id_answers_nothing(tracker: Tracker, agents: Agents):
     one, other = tracker.bd.create("ASK one"), tracker.bd.create("ASK other")
-    assert act.step(tracker.project, "start", one).done and act.step(tracker.project, "start", other).done
+    assert step(tracker.project, "start", one).done and step(tracker.project, "start", other).done
     first, theirs = agents.waiting(one), agents.waiting(other)
     assert str(first["id"]) != str(theirs["id"])
 
     # Another task's request, and a press that names none.
-    with pytest.raises(act.Refused, match=f"^{act.NOT_OPEN}"):
-        act.step(tracker.project, "allow", one, request=str(theirs["id"]))
+    with pytest.raises(press.Refused, match=f"^{press.NOT_OPEN}"):
+        step(tracker.project, "allow", one, request=str(theirs["id"]))
     for named in (None, "", 1001, ["1001"]):
-        with pytest.raises(act.Refused, match="names the permission request the card showed"):
-            act.step(tracker.project, "allow", one, request=named)
+        with pytest.raises(press.Refused, match="names the permission request the card showed"):
+            step(tracker.project, "allow", one, request=named)
     # Answered: the same press again finds it gone.
-    assert act.step(tracker.project, "allow", one, request=str(first["id"])).done
+    assert step(tracker.project, "allow", one, request=str(first["id"])).done
     agents.until("the turn ends", lambda: agents.status(one) == {"status": "idle"})
-    with pytest.raises(act.Refused, match=f"^{act.NOT_OPEN}; {one} is Needs you now$"):
-        act.step(tracker.project, "allow", one, request=str(first["id"]))
+    with pytest.raises(press.Refused, match=f"^{press.NOT_OPEN}; {one} is Needs you now$"):
+        step(tracker.project, "allow", one, request=str(first["id"]))
     # A newer request: the card that was read named the old one.
-    acp.send(meta(tracker, one)["av_session"], "ASK again")
+    supervisor.send(meta(tracker, one)["av_session"], "ASK again")
     newer = agents.waiting(one)
-    with pytest.raises(act.Refused, match=f"^{act.NOT_OPEN}"):
-        act.step(tracker.project, "deny", one, request=str(first["id"]))
+    with pytest.raises(press.Refused, match=f"^{press.NOT_OPEN}"):
+        step(tracker.project, "deny", one, request=str(first["id"]))
     # Withdrawn by a Stop: the card's id answers nothing more.
-    assert act.step(tracker.project, "stop", one).done
-    with pytest.raises(act.Refused, match=f"^{act.NOT_OPEN}; {one} is Stopped now$"):
-        act.step(tracker.project, "allow", one, request=str(newer["id"]))
+    assert step(tracker.project, "stop", one).done
+    with pytest.raises(press.Refused, match=f"^{press.NOT_OPEN}; {one} is Stopped now$"):
+        step(tracker.project, "allow", one, request=str(newer["id"]))
 
     assert agents.answers(one) == [{"outcome": {"outcome": "selected", "optionId": "yes"}}, {"outcome": {"outcome": "cancelled"}}]
     assert agents.answers(other) == [] and agents.status(other)["request"] == theirs
@@ -106,10 +108,10 @@ def filed(project: Path, bead: str) -> list:
 
 def test_a_reply_reaches_its_tasks_session_and_no_other(tracker: Tracker, host: Host):
     one, other = tracker.bd.create("one task"), tracker.bd.create("other task")
-    assert act.step(tracker.project, "start", one).done and act.step(tracker.project, "start", other).done
+    assert step(tracker.project, "start", one).done and step(tracker.project, "start", other).done
     briefs = {bead: list(host.agent(bead)["texts"]) for bead in (one, other)}
 
-    answer = act.reply(tracker.project, one, "Use the second parser, not the first.")
+    answer = messages.reply(tracker.project, one, "Use the second parser, not the first.")
 
     assert answer["done"] and answer["agentConnected"]
     [request] = filed(tracker.project, one)
@@ -127,17 +129,17 @@ def test_a_reply_outside_the_states_that_offer_it_files_nothing(tracker: Tracker
     ready, held, done, asks = (tracker.bd.create(title) for title in ("ready", "held", "done", "asks"))
     assert tracker.bd.run(f"bd update {held} --claim") == 0
     assert tracker.bd.run(f'bd close {done} --reason "done"') == 0
-    assert act.step(tracker.project, "start", asks).done
+    assert step(tracker.project, "start", asks).done
     # Its agent asks a permission: Allow and Deny answer it, and a Reply would talk past the open request.
     options = [{"optionId": "y", "kind": "allow_once"}, {"optionId": "n", "kind": "reject_once"}]
-    card = acp.card(7, {"title": "Run it", "kind": "execute", "rawInput": {"command": "rm -rf build"}}, options)
-    live = acp.statuses
-    monkeypatch.setattr(acp, "statuses", lambda project: live(project) | {asks: {"status": "waiting", "request": card}})
+    card = permissions.card(7, {"title": "Run it", "kind": "execute", "rawInput": {"command": "rm -rf build"}}, options)
+    live = supervisor.statuses
+    monkeypatch.setattr(supervisor, "statuses", lambda project: live(project) | {asks: {"status": "waiting", "request": card}})
     sent = list(host.agent(asks)["texts"])
 
     for bead, state in ((ready, "Ready"), (held, "Held"), (done, "Done"), (asks, "Needs you")):
-        with pytest.raises(act.Refused, match=f"^{bead} is {state} now; Reply is not one of its actions$"):
-            act.reply(tracker.project, bead, "Go on.")
+        with pytest.raises(press.Refused, match=f"^{bead} is {state} now; Reply is not one of its actions$"):
+            messages.reply(tracker.project, bead, "Go on.")
         assert filed(tracker.project, bead) == [], bead
     assert host.agent(asks)["texts"] == sent
 
@@ -145,13 +147,13 @@ def test_a_reply_outside_the_states_that_offer_it_files_nothing(tracker: Tracker
 
 def test_a_reply_to_a_stopped_task_resumes_its_session_with_the_reply(tracker: Tracker, agents: Agents):
     bead = tracker.bd.create("one task")
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     session = meta(tracker, bead)["av_session"]
     agents.until("the brief's turn ends", lambda: agents.status(bead).get("status") == "idle")
-    assert act.step(tracker.project, "stop", bead).done and shown(tracker.project, bead) == "stopped"
+    assert step(tracker.project, "stop", bead).done and shown(tracker.project, bead) == "stopped"
     fake = agents.fakes[bead]
 
-    answer = act.reply(tracker.project, bead, "Please WAIT for the parser tests before you push.")
+    answer = messages.reply(tracker.project, bead, "Please WAIT for the parser tests before you push.")
 
     assert answer["done"] and answer["agentConnected"], answer
     agents.until("the reply is prompted", lambda: len(fake.prompts()) == 2)
@@ -167,7 +169,7 @@ def test_a_reply_to_a_stopped_task_resumes_its_session_with_the_reply(tracker: T
 
 
 # act.press.call as it is, before a fixture replaces it: View changes reads a real repository's diff.
-_REAL_RUN = act.press.call
+_REAL_RUN = press.call
 
 
 def files_of(tree: Path) -> dict[str, bytes]:
@@ -177,7 +179,7 @@ def files_of(tree: Path) -> dict[str, bytes]:
 
 def test_view_changes_shows_the_live_diff_bound_to_the_tasks_agent(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
     bead = tracker.bd.create("one task")
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     worktree = Path(meta(tracker, bead)["av_worktree"])
     kept_to(worktree, monkeypatch)  # a fresh HOME leaves git no author to commit with
     # The task's worktree as runs makes one, on its branch cut from origin's main: one change committed, one not.
@@ -191,9 +193,9 @@ def test_view_changes_shows_the_live_diff_bound_to_the_tasks_agent(tracker: Trac
     git(worktree, "commit", "--quiet", "-am", "the agent's commit")
     (worktree / "cli.py").write_text("def main():\n    return 'uncommitted cli'\n")
     before, status = files_of(worktree), git(worktree, "status", "--porcelain", "--ignored")
-    monkeypatch.setattr(act.press, "call", _REAL_RUN)
+    monkeypatch.setattr(press, "call", _REAL_RUN)
 
-    answer = act.view_changes(tracker.project, bead)
+    answer = messages.view_changes(tracker.project, bead)
 
     assert answer["done"], answer
     page = Path(paths.task_subject(tracker.project, bead)).with_name(f"{bead}-diff.html")
@@ -222,7 +224,7 @@ def test_new_task_lands_in_ready_with_its_title_and_details(tracker: Tracker, ho
     tracker.bd.create("already there")
     before = set(tracker.bd.beads)
 
-    answer = act.create(tracker.project, "Parse the config", "Read it from\n~/.config/x.toml, then check it.")
+    answer = messages.create(tracker.project, "Parse the config", "Read it from\n~/.config/x.toml, then check it.")
 
     bead = made(tracker, before)
     assert (bead["title"], bead["description"], bead["status"], bead["issue_type"]) == (
@@ -234,16 +236,16 @@ def test_new_task_lands_in_ready_with_its_title_and_details(tracker: Tracker, ho
 
 
 def test_new_task_keeps_a_chosen_harness_for_its_start(tracker: Tracker, host: Host):
-    chosen = act.create(tracker.project, "with omp", "", "g-omp")["bead"]
-    plain = act.create(tracker.project, "with the default", "", "")["bead"]
-    codex = act.create(tracker.project, "codex by name", "", "codex")["bead"]
+    chosen = messages.create(tracker.project, "with omp", "", "g-omp")["bead"]
+    plain = messages.create(tracker.project, "with the default", "", "")["bead"]
+    codex = messages.create(tracker.project, "codex by name", "", "codex")["bead"]
 
     assert meta(tracker, chosen) == {"av_harness": "g-omp"}
     # The default, picked as Default or by its name, is no choice to keep.
     assert meta(tracker, plain) == {} and meta(tracker, codex) == {}
     # Start's picker preselects what New task kept.
-    assert act.start_plan(tracker.project, chosen)["chosen"] == "g-omp"
-    assert act.start_plan(tracker.project, plain)["chosen"] == "codex"
+    assert lifecycle.start_plan(tracker.project, chosen)["chosen"] == "g-omp"
+    assert lifecycle.start_plan(tracker.project, plain)["chosen"] == "codex"
 
 
 
@@ -252,7 +254,7 @@ def test_a_title_that_looks_like_a_flag_is_only_a_title(tracker: Tracker, host: 
     other = tracker.bd.create("already there")
     before, kept = set(tracker.bd.beads), copy.deepcopy(tracker.bd.beads[other])
 
-    answer = act.create(tracker.project, title, "plain details")
+    answer = messages.create(tracker.project, title, "plain details")
 
     bead = made(tracker, before)
     assert answer["done"] and (bead["title"], bead["description"], bead["status"]) == (title, "plain details", "open")
@@ -275,16 +277,16 @@ def test_a_title_or_details_outside_the_rules_create_nothing(tracker: Tracker, h
         ("ok", "d", ["codex"], "is no harness av starts"),
     ]
     for title, details, harness, rule in refused:
-        with pytest.raises(act.Refused, match=re.escape(rule)):
-            act.create(tracker.project, title, details, harness)
+        with pytest.raises(press.Refused, match=re.escape(rule)):
+            messages.create(tracker.project, title, details, harness)
     assert tracker.calls == [] and tracker.bd.beads == before
     # A title and details at their caps exactly are taken.
-    answer = act.create(tracker.project, "x" * 200, "y" * 10_000)
+    answer = messages.create(tracker.project, "x" * 200, "y" * 10_000)
     assert answer["done"] and tracker.bd.beads[answer["bead"]]["title"] == "x" * 200
 
 
 
-REAL_BD, REAL_RUN = avlib_tracker.run, act.press.call  # bd's own runner and the process it starts, before a fixture replaces them
+REAL_BD, REAL_RUN = avlib_tracker.run, press.call  # bd's own runner and the process it starts, before a fixture replaces them
 
 
 def test_new_task_reaches_bd_as_argv_never_through_a_shell(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
@@ -295,11 +297,11 @@ def test_new_task_reaches_bd_as_argv_never_through_a_shell(tracker: Tracker, hos
         return subprocess.CompletedProcess(argv, 0, b"t-9\n", b"")
 
     answer_writes(monkeypatch, REAL_BD)
-    monkeypatch.setattr(act.press, "call", REAL_RUN)
+    monkeypatch.setattr(press, "call", REAL_RUN)
     monkeypatch.setattr(subprocess, "run", run)
     title, details = "a; rm -rf ~ && $(echo hi) `id`", "two words\n'quoted' \"and\" $HOME | cat"
 
-    answer = act.create(tracker.project, title, details, "g-omp")
+    answer = messages.create(tracker.project, title, details, "g-omp")
 
     [(argv, options)] = started
     assert isinstance(argv, list) and not options.get("shell") and argv[:2] == ["bd", "create"]
@@ -319,7 +321,7 @@ def test_a_create_bd_cannot_answer_is_an_answer(tracker: Tracker, host: Host, mo
         raise FileNotFoundError(2, "No such file or directory", "bd")
 
     def slow(project: Path, argv: list[str]) -> tuple[int, str]:
-        raise subprocess.TimeoutExpired(argv, act.TIMEOUT)
+        raise subprocess.TimeoutExpired(argv, press.TIMEOUT)
 
     def silent(project: Path, argv: list[str]) -> tuple[int, str]:
         return 0, "Created issue\n"
@@ -327,12 +329,12 @@ def test_a_create_bd_cannot_answer_is_an_answer(tracker: Tracker, host: Host, mo
     said: dict[str, str] = {}
     for runner in (refuses, missing, slow, silent):
         answer_writes(monkeypatch, runner)
-        answer = act.create(tracker.project, "a task", "details")
+        answer = messages.create(tracker.project, "a task", "details")
         assert not answer["done"] and answer["bead"] == "", runner.__name__
         said[runner.__name__] = answer["said"]
     assert said["refuses"] == "Nothing created: Error: database is locked"
     assert said["missing"].startswith("Nothing created: bd could not be started")
-    assert said["slow"] == f"Nothing created: bd did not answer within {act.TIMEOUT} seconds"
+    assert said["slow"] == f"Nothing created: bd did not answer within {press.TIMEOUT} seconds"
     assert said["silent"].startswith("bd printed no bead id ('Created issue')")
     assert tracker.bd.beads == before
 
@@ -342,7 +344,7 @@ def test_removed_harness_bead_migrates_by_edit(tracker: Tracker, host: Host):
     """A bead still naming a harness av no longer starts moves to a live one by the harness edit the panel
     and `av task edit` share: one bd metadata write, never a Cancel and Reopen."""
     bead = tracker.bd.create("carried by a harness av no longer starts")
-    assert "omp" not in acp.HARNESSES  # an older av's name for the row g-omp now is
+    assert "omp" not in harnesses.HARNESSES  # an older av's name for the row g-omp now is
     tracker.bd.beads[bead]["metadata"] = {"av_harness": "omp"}
 
     edited = tasks.edit(tracker.project, bead, harness="g-omp")
@@ -350,7 +352,7 @@ def test_removed_harness_bead_migrates_by_edit(tracker: Tracker, host: Host):
     assert edited["ok"] and edited["verb"] == "edit" and edited["bead"] == bead
     assert meta(tracker, bead) == {"av_harness": "g-omp"}
     assert board_state.harness(tracker.bd.beads[bead]) == "g-omp"
-    assert act.start_plan(tracker.project, bead)["chosen"] == "g-omp"
+    assert lifecycle.start_plan(tracker.project, bead)["chosen"] == "g-omp"
     # The bead was open before the edit and after it: no close, no reopen.
     assert tracker.bd.beads[bead]["status"] == "open" and "close_reason" not in tracker.bd.beads[bead]
 

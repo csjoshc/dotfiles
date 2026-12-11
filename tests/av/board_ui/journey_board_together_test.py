@@ -17,7 +17,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, act, core, passkey, pulls, views
+from avlib import core, passkey, pulls, views
+from avlib.acp import supervisor
+from avlib.act import hooks, press
+from avlib.act.landing import step
 from avlib.board import joined, live
 from avlib.board import state as board_state
 from avlib.routes import board_stream, shell
@@ -42,10 +45,10 @@ CLIPBOARD = (
 def _served(monkeypatch):
     """What `server.serve` wires and the listeners these tests run under leave out: the look listener
     that publishes a press's refresh, and the one listener of every agent's activity entries."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
-    acp.listen(board_stream.activity)
+    monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
+    supervisor.listen(board_stream.activity)
     yield
-    acp.listen(None)
+    supervisor.listen(None)
 
 
 @pytest.fixture()
@@ -267,8 +270,8 @@ def _open(page, short: str) -> str:
 def _started(seed, bead: str, status: str, repo) -> None:
     project = repo.project
     shows = board_state._AGENT_STATES[status]
-    assert act.step(project, "start", bead).done
-    seed.until(f"{bead} is {status}", lambda: acp.held(project).get(bead, {}).get("status") == status)
+    assert step(project, "start", bead).done
+    seed.until(f"{bead} is {status}", lambda: supervisor.held(project).get(bead, {}).get("status") == status)
 
     def shown() -> bool:
         tasks = views.snapshot(joined.gather())["tasks"]
@@ -407,7 +410,7 @@ def test_two_tasks_cross_the_board_together(board_at, seeded, posts, page, monke
 
     with subtests.test("its pull request opens while the plan runs"):
         # The owner's next message is the SHIP turn: it works, then opens its pull request once let.
-        assert acp.send(f"sess-{bead_a}", "SHIP the branch and open its pull request") is None
+        assert supervisor.send(f"sess-{bead_a}", "SHIP the branch and open its pull request") is None
         _moves(page, view_a["short"], "working", "working")
         gates["opens a pull request"].set()
         _moves(page, view_a["short"], "in_review", "in_review")
@@ -420,7 +423,7 @@ def test_two_tasks_cross_the_board_together(board_at, seeded, posts, page, monke
         # Request review makes the reviewer a worktree and a fake of its own (`review-<bead>`). Its
         # turn holds until released, so the board's "reviewing" can be read while it runs.
         calls: list[list[str]] = []
-        monkeypatch.setattr(act.press, "call", _git(seed.host, calls))
+        monkeypatch.setattr(press, "call", _git(seed.host, calls))
         reviewer = FakeAgent(session=f"sess-review-{bead_a}", turns={"Review": lambda fake, process: fake.held()})
         seed.agents[f"review-{bead_a}"] = reviewer
         shown(page, drawer_a + "-action-review", "Request review to be offered")
@@ -428,7 +431,7 @@ def test_two_tasks_cross_the_board_together(board_at, seeded, posts, page, monke
         wait_for(lambda: posts_seen.verbs()[-1] == "review", "the review press to post")
         wait_for(lambda: calls, "the press to reach git for the review's worktree", 30)
         wait_for(
-            lambda: acp.held(repo.project).get(f"{bead_a}:review", {}).get("status") == "working",
+            lambda: supervisor.held(repo.project).get(f"{bead_a}:review", {}).get("status") == "working",
             "the reviewer to be on it",
             30,
         )
@@ -442,7 +445,7 @@ def test_two_tasks_cross_the_board_together(board_at, seeded, posts, page, monke
         # The turn ends: the reviewer is ended and the task's agent is told to fix its findings.
         reviewer.release()
         wait_for(
-            lambda: f"{bead_a}:review" not in acp.held(repo.project),
+            lambda: f"{bead_a}:review" not in supervisor.held(repo.project),
             "the finished reviewer to leave the board's agents",
             30,
         )

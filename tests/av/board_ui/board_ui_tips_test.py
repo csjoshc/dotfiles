@@ -8,7 +8,8 @@ import threading
 from types import SimpleNamespace
 
 import pytest
-from avlib import act
+from avlib.act import hooks
+from avlib.act.landing import step
 from avlib.routes import board_stream, shell
 from board_ui_support import (
     asking as _asking,
@@ -51,7 +52,7 @@ from browser_support import wait_for
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a press's refresh would settle to LOOKED with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
+    monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
 
 
 @pytest.fixture()
@@ -222,6 +223,14 @@ def test_a_tip_never_takes_another_buttons_press(board_at, seeded, posts, width)
         # A Reply scrolled the drawer to its box, and the pointer lies where it last pressed: the
         # bar is brought back, and the pointer comes to the button from outside it.
         _js(page, f"document.getElementById('{drawer}-actions').scrollIntoView()")
+        if width == 1280:
+            # The bar brought into view lands clear of the sticky head, not under it.
+            clear = _js(
+                page,
+                f"document.getElementById('{pressing}').getBoundingClientRect().top"
+                f" - document.getElementById('{drawer}-head').getBoundingClientRect().bottom",
+            )
+            assert clear >= 0, (width, rested, pressed, clear)
         page("mouse", "move", "1", "1")
         page("hover", f"#{resting}")
         box = _resting_box(page, f"{resting}-tip")
@@ -231,8 +240,8 @@ def test_a_tip_never_takes_another_buttons_press(board_at, seeded, posts, width)
 
         # The pointer goes to the next button in steps, as a hand moves it, and presses there.
         (x0, y0), (x1, y1) = (_js(page, centre.format(button)) for button in (resting, pressing))
-        for step in range(1, 5):
-            page("mouse", "move", str(x0 + (x1 - x0) * step // 4), str(y0 + (y1 - y0) * step // 4))
+        for n in range(1, 5):
+            page("mouse", "move", str(x0 + (x1 - x0) * n // 4), str(y0 + (y1 - y0) * n // 4))
         wait_for(
             lambda resting=resting: not _in_page(page, f"{resting}-tip"), f"the tip of {rested} to close", seconds=5
         )
@@ -295,7 +304,7 @@ def test_every_text_keeps_its_contrast(board_at, seeded):
     # A second request takes the card, which then says that the request changed.
     [first] = seed.agents[bead].asked
     _second_request(seed, bead)
-    assert act.step(seed.repos[0].project, "deny", bead, request=str(first)).done
+    assert step(seed.repos[0].project, "deny", bead, request=str(first)).done
     wait_for(lambda: _in_page(page, f"{drawer}-permission-changed"), "the card to say the request changed")
     view = _view(bead)
     # One drawer that holds every state at once: a filled Start with its select, a button that is

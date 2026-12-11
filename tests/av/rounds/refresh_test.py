@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import act, passkey, pulls, render
+from avlib import passkey, pulls, render
 from avlib.act import landing
 from avlib.board import inputs
 from fake_bd import answer_writes
@@ -17,6 +17,8 @@ from rounds_support import World
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fixtures" / "webauthn"))
 import make_fixtures  # noqa: E402
+from avlib.act import press
+from avlib.act.landing import step
 
 pytestmark = pytest.mark.pure
 
@@ -167,7 +169,7 @@ def test_the_release_beside_a_quiet_task_with_no_lease_is_the_call_its_button_ru
     assert by_hand.run(offer["command"]) == 0
     answer_writes(monkeypatch, lambda project, argv: (world.bd.run(argv), ""))
     monkeypatch.setattr(inputs, "fix", lambda project, argv: False)  # the press alone: its refresh applies no fix
-    assert act.step(world.root, offer["ask"], task).done
+    assert step(world.root, offer["ask"], task).done
     assert world.bd.beads == by_hand.beads and world.bd.beads[task]["status"] == "open"
 
 
@@ -223,7 +225,7 @@ def test_a_task_merged_from_the_board_is_closed_by_the_refresh_the_merge_makes(w
         return SimpleNamespace(merged=True, said="Merged pull request #7")
 
     monkeypatch.setattr(pulls, "_view", view)
-    monkeypatch.setattr(act.press, "call", run)
+    monkeypatch.setattr(press, "call", run)
     monkeypatch.setattr(landing.managed_merge, "merge", merge)
     # The owner's passkey, the fixtures' test key, answers the challenge the panel's read of the pull got.
     registering = passkey.challenge("register")["publicKey"]["challenge"]
@@ -233,7 +235,7 @@ def test_a_task_merged_from_the_board_is_closed_by_the_refresh_the_merge_makes(w
     # The board offers the merge of the open pull, by the bead alone.
     assert "merge" in [a["verb"] for a in task_in(refreshed(world), task)["actions"]] and fixes == []
     # Confirmed in the panel: the server's own merge, for the number the panel showed.
-    assert act.merge(world.root, task, 7, ticket).done
+    assert landing.merge(world.root, task, 7, ticket).done
     # No git call runs here beyond the fast-forward's question, which this runner answers with nothing:
     # the checkout is left alone, and the refresh in `show` has already closed the task.
     # The merge call leaves the tracker alone; the refresh the merge makes before it answers closes the

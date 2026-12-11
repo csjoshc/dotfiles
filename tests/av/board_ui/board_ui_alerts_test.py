@@ -1,5 +1,6 @@
 """The Needs you count and the desktop alerts in a real Chrome driven by agent-browser: the header
-tool's count and the press that shows every task it counts, the count in the tab's title, the Alerts
+tool's count and the press that layers its filter on the filters already chosen (Restore puts
+them back), the count in the tab's title, the Alerts
 switch and the one notification a new permission request or a new Needs you entry raises — each
 check of the ticket's acceptance table on the seeded board. A starting state is reached through the
 address or an id of the frame, never through a control another ticket draws. `window.Notification`
@@ -12,7 +13,9 @@ import urllib.parse
 import urllib.request
 
 import pytest
-from avlib import acp, act, core
+from avlib import core
+from avlib.acp import supervisor
+from avlib.act import hooks
 from avlib.routes import board_stream
 from board_ui_support import in_page as _in_page
 from board_ui_support import (
@@ -34,7 +37,7 @@ from browser_support import wait_for
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks: the listeners this file runs under
     never call `serve`, so an agent's change would settle its refresh with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
+    monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
 
 
 def _needs_you() -> list[dict]:
@@ -145,8 +148,8 @@ def _ask(seed, state: str, repo: int = 0) -> dict:
     permission request is on the board."""
     bead = seed.task(state, repo)
     project = seed.repos[repo].project
-    assert acp.send(f"sess-{bead}", "ASK to clear the build folder") is None
-    seed.until(f"{bead} waits on a permission", lambda: acp.held(project).get(bead, {}).get("status") == "waiting")
+    assert supervisor.send(f"sess-{bead}", "ASK to clear the build folder") is None
+    seed.until(f"{bead} waits on a permission", lambda: supervisor.held(project).get(bead, {}).get("status") == "waiting")
     return wait_for(
         lambda: next((view for view in _tasks() if view["id"] == bead and view["request"]), None),
         "the request to reach the board",
@@ -175,11 +178,11 @@ def test_a_new_request_notifies_once(board_at, page, tmp_path):
     bead = working["id"]
     # The ask is queued while the task's turn runs; ending the turn moves the task into Needs you,
     # and then the request opens: two ways to alert, and still one notification.
-    assert acp.send(f"sess-{bead}", "ASK to clear the build folder") is None
+    assert supervisor.send(f"sess-{bead}", "ASK to clear the build folder") is None
     seed.agents[bead].release()
     seed.until(
         f"{bead} waits on a permission",
-        lambda: acp.held(seed.repos[0].project).get(bead, {}).get("status") == "waiting",
+        lambda: supervisor.held(seed.repos[0].project).get(bead, {}).get("status") == "waiting",
     )
     wait_for(lambda: _notified(page, working["uid"]), "the notification for the request")
     [note] = _notified(page)
@@ -330,7 +333,7 @@ def test_a_passing_needs_you_raises_no_alert(board_at, page, tmp_path):
         "the task to reach Needs you",
     )
     # and it is set working again well inside the alert's wait.
-    assert acp.send(f"sess-{working['id']}", "WAIT for the rest of the suite") is None
+    assert supervisor.send(f"sess-{working['id']}", "WAIT for the rest of the suite") is None
     wait_for(
         lambda: (_store_view(page, working["uid"]) or {}).get("column") == "working",
         "the task to leave Needs you",
@@ -398,7 +401,7 @@ def test_an_answered_request_closes_its_notice(board_at, page, tmp_path):
 
 
 
-def test_the_needs_you_tool_clears_the_other_filters(board_at_readonly, page, read_only_seeded):
+def test_the_needs_you_tool_layers_on_the_other_filters(board_at_readonly, page, read_only_seeded):
     built = read_only_seeded()  # build first, so the repo's key and the epic's title are known for the address
     from board_seed import EPIC
 
@@ -410,9 +413,22 @@ def test_the_needs_you_tool_clears_the_other_filters(board_at_readonly, page, re
     wait_for(lambda: _shown(page, [hidden]) == [], "the filters to hide the task")
     page("click", "#header-needs-you")
     wait_for(lambda: "state=needs_you" in _fragment(page), "the state filter to reach the address")
+    # Layered, not cleared: the chosen filters and text stay, Restore is offered, and the
+    # task they hide is still hidden under the layered state filter.
     fragment = _fragment(page)
-    assert not any(part.startswith(("repo=", "epic=", "agent=", "time=", "q=")) for part in fragment)
-    wait_for(lambda: _shown(page, [hidden]) == [f"card-{hidden['short']}"], "its card to show")
+    assert any(part.startswith("repo=") for part in fragment), fragment
+    assert any(part.startswith("epic=") for part in fragment), fragment
+    assert any(part.startswith("q=") for part in fragment), fragment
+    wait_for(lambda: _in_page(page, "filter-restore"), "Restore to be offered")
+    assert _shown(page, [hidden]) == []
+    page("click", "#filter-restore")
+    wait_for(lambda: "state=" not in "&".join(_fragment(page)), "Restore to put the filters back")
+    fragment = _fragment(page)
+    assert any(part.startswith("repo=") for part in fragment), fragment
+    assert any(part.startswith("epic=") for part in fragment), fragment
+    assert any(part.startswith("q=") for part in fragment), fragment
+    assert not _in_page(page, "filter-restore")
+    assert _shown(page, [hidden]) == []
 
 
 

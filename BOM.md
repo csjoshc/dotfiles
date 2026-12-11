@@ -405,7 +405,7 @@ A plain `./bootstrap.sh` in WSL does none of it; `dt setup --rex` does the confi
 Orca is a window around the Herdr client: one terminal runs Herdr and a browser tab beside it shows `av` pages (`PARITY.md`, "Orca (opt-in host)").
 A plain bootstrap run touches none of it.
 
-`dt setup --orca` (`utils/lib/orca.sh`) does what a script can, and is safe to rerun:
+`dt setup --orca` (`orca/orca.sh`) does what a script can, and is safe to rerun:
 
 - installs the app with Homebrew when it is missing. It has to be Orca 1.4.254 or later: before that a plugin's chord does not reach a focused terminal.
 - merges `orca/keybindings.json` into `~/.orca/keybindings.json`. Orca's own defaults, and any override of yours, come off the forwarded chords; your other shortcuts stay, Cmd+N still makes a workspace, and the file it replaced is kept beside it as `keybindings.json.pre-bootstrap.<time>`.
@@ -430,7 +430,7 @@ By hand, in order:
    WezTerm can stay attached to the same session.
 4. An `av` page opens beside it with `orca tab create --url <url> --split right`; `av` itself still opens the default browser.
 
-After a change to WezTerm's chords or `herdr/bindings.json`, run `python3 utils/tools/orca_plugin.py`; `tests/terminal/orca_plugin_test.py` fails until its output is committed.
+After a change to WezTerm's chords or `herdr/bindings.json`, run `python3 orca/orca_plugin.py`; `tests/terminal/orca_plugin_test.py` fails until its output is committed.
 `orca/defaults.json` is Orca's Mac shortcuts at the release it names; take it again from upstream's `src/shared/keybindings/definitions-core-*.ts` when Orca changes them.
 
 Agents can also run straight in Orca's own terminals, with no Herdr client; the shortcut preset and the plugin do not go with that.

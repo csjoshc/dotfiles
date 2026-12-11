@@ -1,5 +1,6 @@
-"""utils/lib/check.sh owns status-class detection: each check is silent on a healthy home and names its class
-once one thing breaks. The checkout's check.sh runs against a throwaway HOME and stub commands.
+"""utils/lib/check.sh owns status-class detection (the brew checks live in packages/brew_status.sh):
+each check is silent on a healthy home and names its class once one thing breaks. The checkout's
+checks run against a throwaway HOME and stub commands.
 """
 
 import os
@@ -16,6 +17,7 @@ sys.path.insert(0, str(REPO / "linux/tests/fixtures"))  # link-ok: the shared do
 import mwg_stub  # noqa: E402
 
 CHECK = REPO / "utils/lib/check.sh"
+BREW_CHECK = REPO / "packages/brew_status.sh"  # link-ok: the brew checks dispatch from their owner
 SYSTEM_PATH = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 # Each BASE_LINKS pair, source made absolute, then the gh-gate rulebook guard_status compares.
 LINKED_HOME = ('DRY=0 STAMP=test; . lib/shell/common.sh; . utils/lib/links.sh; guard_rules_sync >/dev/null\n'
@@ -60,7 +62,9 @@ class World:
         stub(self.home / ".local/bin/modern-web-guidance", mwg_stub.body())
 
     def run(self, name: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-        return run_check(self.check, self.home, name, path=f"{self.bin}:{SYSTEM_PATH}", env=env)
+        # brew-shadow moved to packages/brew_status.sh with the brew component; dispatch it there.
+        script = BREW_CHECK if name == "brew-shadow" else self.check
+        return run_check(script, self.home, name, path=f"{self.bin}:{SYSTEM_PATH}", env=env)
 
 
 @pytest.fixture
@@ -299,7 +303,7 @@ def brew_world(tmp_path: Path, *, missing: bool, outdated: str) -> subprocess.Co
                                 f'  "bundle list") printf "codex\\nanomalyco/tap/opencode-v2\\nvisual-studio-code\\n" ;;\n'
                                 f'  "outdated --quiet") printf "{outdated}" ;;\n'
                                 f'esac')
-    return run_check(CHECK, tmp_path, "brew", path=f"{tmp_path / 'bin'}:{SYSTEM_PATH}")
+    return run_check(BREW_CHECK, tmp_path, "brew", path=f"{tmp_path / 'bin'}:{SYSTEM_PATH}")
 
 
 def test_brew_warns_about_outdated_brewfile_packages_without_failing(tmp_path: Path) -> None:

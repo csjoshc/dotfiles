@@ -15,23 +15,19 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, act, views
-from avlib.act import refresher
+from avlib import views
+from avlib.acp import supervisor
+from avlib.act import hooks, refresher
+from avlib.act.landing import step
 from avlib.board import joined, live
 from avlib.routes import board_stream, shell
 from board_ui_support import attr_of as _attr
 from board_ui_support import element_marked as _marked
 from board_ui_support import element_seen as _seen
-from board_ui_support import (
-    in_page as _in_page,
-)
-from board_ui_support import (
-    js as _js,
-)
+from board_ui_support import in_page as _in_page
+from board_ui_support import js as _js
 from board_ui_support import mark_element as _mark
-from board_ui_support import (
-    text_of as _text,
-)
+from board_ui_support import text_of as _text
 from board_waits import armed
 from browser_support import drag, wait_for
 from fake_acp import FakeAgent
@@ -46,10 +42,10 @@ class Gap(AssertionError):
 def _served(monkeypatch):
     """What `server.serve` wires and the listeners these tests run under leave out: the look listener
     that publishes a refresh, and the one listener of every agent's activity entries."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
-    acp.listen(board_stream.activity)
+    monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
+    supervisor.listen(board_stream.activity)
     yield
-    acp.listen(None)
+    supervisor.listen(None)
 
 
 @pytest.fixture()
@@ -80,8 +76,7 @@ def posts():
 def _field(page, selector: str) -> dict:
     """What a text field holds for the person typing in it: its text, its caret, whether it has the
     focus, and whether its element is still the one typed in."""
-    return _js(
-        page,
+    return _js(page,
         f"""((el) => el && {{ text: el.value, caret: [el.selectionStart, el.selectionEnd],
           focused: document.activeElement === el, same: el.avKept === "marked" }})(
           document.querySelector({json.dumps(selector)}))""",
@@ -175,8 +170,8 @@ def _working(seed, title: str, **fields: str) -> tuple[str, FakeAgent]:
     repo = seed.repos[0]
     bead = repo.tracker.bd.create(title, **fields)
     fake = seed.agents[bead] = FakeAgent(session=f"sess-{bead}", turns={"HOLD": _holds})
-    assert act.step(repo.project, "start", bead, changed=refresher.changed).done
-    seed.until(f"{bead} works", lambda: acp.held(repo.project).get(bead, {}).get("status") == "working")
+    assert step(repo.project, "start", bead, changed=refresher.changed).done
+    seed.until(f"{bead} works", lambda: supervisor.held(repo.project).get(bead, {}).get("status") == "working")
     wait_for(lambda: _view(bead)["state"] == "working", f"the board to show {bead} Working")
     return bead, fake
 
@@ -444,7 +439,7 @@ def test_an_open_summary_follows_its_card(board_at, seeded):
     repo = seed.repos[0]
     # The fake's WAIT turn runs a tool call it names, and holds: the label is that call's.
     bead = repo.tracker.bd.create("WAIT for the parser tests")
-    assert act.step(repo.project, "start", bead, changed=refresher.changed).done
+    assert step(repo.project, "start", bead, changed=refresher.changed).done
     wait_for(lambda: _view(bead)["label"] == "Working: Run the tests again", "the board to show the task Working")
     short, fake = _view(bead)["short"], seed.agents[bead]
     page = _board(board_at)
@@ -517,7 +512,7 @@ def test_focus_stays_in_the_drawer_when_its_button_goes(board_at, seeded, posts)
     assert _js(page, focused) == start
 
     # The task is started from elsewhere, and Start leaves the bar under the focus.
-    assert act.step(repo.project, "start", bead, changed=refresher.changed).done
+    assert step(repo.project, "start", bead, changed=refresher.changed).done
     wait_for(lambda: not _in_page(page, start), "Start to leave the bar")
     wait_for(lambda: _chip(page, drawer) == "Working", "the drawer to show Working")
     inside = "document.querySelector('.drawer').contains(document.activeElement)"

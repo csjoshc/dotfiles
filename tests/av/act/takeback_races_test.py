@@ -11,8 +11,11 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 from act_support import URL, Host, Tracker, meta, opened, owners_passkey, shown
-from avlib import acp, act, procs, runs
+from avlib import procs, runs
 from avlib import tracker as avlib_tracker
+from avlib.acp import supervisor
+from avlib.act import cancelling, handoff, hooks, landing, press
+from avlib.act.landing import step
 from avlib.board import inputs, live, state
 from fake_bd import is_read, is_record
 
@@ -51,8 +54,8 @@ def handed(tracker: Tracker, host: Host, marker: str = "copied") -> tuple[str, s
     (the bead, its worktree). `marker` is what its record says of the hand-off: `copied`, as the press wrote
     it, or the value a test asks for in its place."""
     bead = tracker.bd.create("one task")
-    assert act.step(tracker.project, "start", bead).done
-    assert act.step(tracker.project, "terminal", bead).done
+    assert step(tracker.project, "start", bead).done
+    assert step(tracker.project, "terminal", bead).done
     assert meta(tracker, bead)["av_terminal"] == "copied" and host.agents == {}
     tracker.bd.beads[bead]["metadata"]["av_terminal"] = marker
     return bead, str(tracker.project / ".worktrees" / bead)
@@ -61,13 +64,13 @@ def handed(tracker: Tracker, host: Host, marker: str = "copied") -> tuple[str, s
 def look(tracker: Tracker, data: dict | None = None) -> None:
     """The server looks at the board: what it read (`data`, else what the tracker holds now) is told to the
     look listeners, with the refresh a press asks for."""
-    act.settle(tracker.project, read(tracker) if data is None else data, act.press.show)
+    hooks.settle(tracker.project, read(tracker) if data is None else data, press.show)
 
 
 def _left(before: set[threading.Thread]) -> set[threading.Thread]:
     """The threads started since `before` that still run. The one thread that tells the status listeners
     (act/hooks.py) starts at the first change and lives on: it is none of a test's."""
-    return set(threading.enumerate()) - before - {act.hooks._TELLER}
+    return set(threading.enumerate()) - before - {hooks._TELLER}
 
 
 @contextmanager
@@ -123,8 +126,8 @@ def looks_between_calls(tracker: Tracker, monkeypatch: pytest.MonkeyPatch, armed
     # contract: av/avlib/runs.py, _run(cwd, argv, timeout) and teardown(project, run, delete_branch, own); av/avlib/act/press.py,
     # call(project, argv, timeout); av/avlib/tracker.py, run(project, argv); av/avlib/procs.py, users(worktree); av/avlib/act/cancelling.py,
     # on_origin(project, branch).
-    for module, name in ((runs, "_run"), (runs, "teardown"), (act.press, "call"), (avlib_tracker, "run"),
-                         (procs, "users"), (act.cancelling, "on_origin")):
+    for module, name in ((runs, "_run"), (runs, "teardown"), (press, "call"), (avlib_tracker, "run"),
+                         (procs, "users"), (cancelling, "on_origin")):
         followed(module, name)
     return looks
 
@@ -161,8 +164,8 @@ def resumes(host: Host, monkeypatch: pytest.MonkeyPatch) -> list[str]:
         asked.append(text)
         return host.resume(spec, held, text)
 
-    # contract: av/avlib/acp/__init__.py, resume(spec, session, text) -> (session, how) | Refusal.
-    monkeypatch.setattr(acp, "resume", counted)
+    # contract: av/avlib/acp/supervisor.py, resume(spec, session, text) -> (session, how) | Refusal.
+    monkeypatch.setattr(supervisor, "resume", counted)
     return asked
 
 
@@ -247,7 +250,7 @@ def test_a_task_the_board_runs_is_not_taken_for_one_a_terminal_has(tracker: Trac
     handed_off, its_worktree = handed(tracker, host)
     # A marker a Resume could not forget stays on a task the board runs again: its own agent works in the worktree.
     running = tracker.bd.create("another task")
-    assert act.step(tracker.project, "start", running).done
+    assert step(tracker.project, "start", running).done
     tracker.bd.beads[running]["metadata"]["av_terminal"] = "copied"
     host.users = {its_worktree: [TUI], str(tracker.project / ".worktrees" / running): [("codex", 5150)]}
     writes.clear()
@@ -275,13 +278,13 @@ def test_a_task_in_review_is_taken_back_the_same_way(tracker: Tracker, host: Hos
 def test_what_the_released_agent_left_is_not_the_terminal(tracker: Tracker, host: Host, writes: list[list[str]],
                                                           resumes: list[str], press_looks: None):
     bead = tracker.bd.create("one task")
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     worktree = str(tracker.project / ".worktrees" / bead)
     # A child the board's own agent started still works in the worktree when the agent is let go.
     host.users[worktree] = [left("node", 7001)]
 
     with finished():
-        assert act.step(tracker.project, "terminal", bead).done
+        assert step(tracker.project, "terminal", bead).done
 
     # The press's own look found it there, and nothing was pasted yet: it is no terminal.
     assert meta(tracker, bead)["av_terminal"] == "copied"
@@ -322,7 +325,7 @@ def test_a_hand_off_an_earlier_server_made_is_marked_by_no_process(tracker: Trac
     writes.clear()
     # The server restarts before any look: the next one holds the tracker's record of the hand-off, and not
     # which agent it released.
-    monkeypatch.setattr(act.handoff, "_RELEASED", {}, raising=False)
+    monkeypatch.setattr(handoff, "_RELEASED", {}, raising=False)
     host.users[worktree] = [TUI]
 
     for _ in range(2):
@@ -332,7 +335,7 @@ def test_a_hand_off_an_earlier_server_made_is_marked_by_no_process(tracker: Trac
     # What works there may be what that agent left: it cannot be told from a terminal, so nothing is marked.
     assert writes == [] and meta(tracker, bead)["av_terminal"] == "copied"
     # The command copied again releases no agent, and tells nothing of the one the first press released.
-    assert act.step(tracker.project, "terminal", bead).done
+    assert step(tracker.project, "terminal", bead).done
     with finished():
         look(tracker)
     assert writes == [] and meta(tracker, bead)["av_terminal"] == "copied"
@@ -341,21 +344,21 @@ def test_a_hand_off_an_earlier_server_made_is_marked_by_no_process(tracker: Trac
     with finished():
         look(tracker)
     assert resumes == [] and host.agents == {}
-    assert act.step(tracker.project, "resume", bead).done and "av_terminal" not in meta(tracker, bead)
+    assert step(tracker.project, "resume", bead).done and "av_terminal" not in meta(tracker, bead)
 
 
 def test_a_hand_off_the_record_refused_is_released_at_the_next_press_and_named(
         tracker: Tracker, host: Host, writes: list[list[str]], monkeypatch: pytest.MonkeyPatch):
     bead = tracker.bd.create("one task")
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     worktree = str(tracker.project / ".worktrees" / bead)
     run = avlib_tracker.run
     monkeypatch.setattr(avlib_tracker, "run", lambda project, argv: (1, "database is locked") if is_record(argv) else run(project, argv))
     # bd will not record the hand-off, so the agent is not let go and nothing is copied.
-    first = act.step(tracker.project, "terminal", bead)
+    first = step(tracker.project, "terminal", bead)
     assert not first.done and "still held" in first.said and host.agents != {}
     monkeypatch.setattr(avlib_tracker, "run", run)
-    assert act.step(tracker.project, "terminal", bead).done and meta(tracker, bead)["av_terminal"] == "copied"
+    assert step(tracker.project, "terminal", bead).done and meta(tracker, bead)["av_terminal"] == "copied"
     writes.clear()
     host.users[worktree] = [left("node", 7001)]
 
@@ -369,8 +372,8 @@ def test_a_hand_off_the_record_refused_is_released_at_the_next_press_and_named(
 def test_a_stopped_task_handed_off_is_marked_by_a_terminal(tracker: Tracker, host: Host, writes: list[list[str]]):
     # red-first: exempt preservation; a hand-off that released no agent was marked by any process before too.
     bead = tracker.bd.create("one task")
-    assert act.step(tracker.project, "start", bead).done and act.step(tracker.project, "stop", bead).done
-    assert act.step(tracker.project, "terminal", bead).done and meta(tracker, bead)["av_terminal"] == "copied"
+    assert step(tracker.project, "start", bead).done and step(tracker.project, "stop", bead).done
+    assert step(tracker.project, "terminal", bead).done and meta(tracker, bead)["av_terminal"] == "copied"
     writes.clear()
     host.users[str(tracker.project / ".worktrees" / bead)] = [TUI]
 
@@ -386,33 +389,33 @@ def test_a_task_that_is_ending_is_not_taken_back(tracker: Tracker, host: Host, r
     # A task in review whose terminal ended: its hand-off reads attached, and nothing works in its worktree.
     bead = opened(tracker, host, monkeypatch)
     worktree = str(tracker.project / ".worktrees" / bead)
-    assert act.step(tracker.project, "terminal", bead).done
+    assert step(tracker.project, "terminal", bead).done
     tracker.bd.beads[bead]["metadata"]["av_terminal"] = "attached"
 
     if ending == "cancel":
         looks = looks_between_calls(tracker, monkeypatch)
-        assert act.step(tracker.project, "cancel", bead).done
+        assert step(tracker.project, "cancel", bead).done
         steps = {"press.call", "procs.users", "runs.teardown", "cancelling.on_origin", "tracker.run"}
     else:
         # A merge's clean-up starts once gh merged: until then the task is not ending.
         looks = looks_between_calls(tracker, monkeypatch, armed=False)
-        run = act.press.call
+        run = press.call
 
         def merging(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
             got = run(cwd, argv, timeout)
             looks.armed = looks.armed or argv[:3] == ["gh", "pr", "merge"]
             return got
 
-        monkeypatch.setattr(act.press, "call", merging)
-        managed = act.landing.managed_merge.merge
+        monkeypatch.setattr(press, "call", merging)
+        managed = landing.managed_merge.merge
 
         def merging_managed(*args: object, **more: object) -> object:
             merged = managed(*args, **more)
             looks.armed = True
             return merged
 
-        monkeypatch.setattr(act.landing.managed_merge, "merge", merging_managed)
-        assert act.merge(tracker.project, bead, 7, owners_passkey()).done
+        monkeypatch.setattr(landing.managed_merge, "merge", merging_managed)
+        assert landing.merge(tracker.project, bead, 7, owners_passkey()).done
         steps = {"procs.users", "runs.teardown", "press.call"}
 
     # A look came after each step, the pull closed or merged, the worktree checked and removed, origin asked,
@@ -423,7 +426,7 @@ def test_a_task_that_is_ending_is_not_taken_back(tracker: Tracker, host: Host, r
     assert shown(tracker.project, bead) == ("cancelled" if ending == "cancel" else "done")
     if ending == "cancel":
         # Opened again it is a stopped task like any other, and no look continues it: Resume is the user's.
-        reopened = act.step(tracker.project, "reopen", bead)
+        reopened = step(tracker.project, "reopen", bead)
         assert reopened.done and "It shows Stopped" in reopened.said and label(tracker, bead) == "Stopped"
         for _ in range(2):
             with finished():
@@ -436,7 +439,7 @@ def test_an_ending_that_cannot_forget_the_hand_off_says_so(tracker: Tracker, hos
                                                            ending: str):
     bead = opened(tracker, host, monkeypatch)
     worktree = str(tracker.project / ".worktrees" / bead)
-    assert act.step(tracker.project, "terminal", bead).done
+    assert step(tracker.project, "terminal", bead).done
     tracker.bd.beads[bead]["metadata"]["av_terminal"] = "attached"
     run = avlib_tracker.run
     monkeypatch.setattr(avlib_tracker, "run", lambda project, argv: (1, "database is locked") if "--unset-metadata" in argv
@@ -444,12 +447,12 @@ def test_an_ending_that_cannot_forget_the_hand_off_says_so(tracker: Tracker, hos
     unforgotten = "its hand-off to a terminal could not be forgotten (bd update refused: database is locked)."
 
     if ending == "cancel":
-        answer = act.step(tracker.project, "cancel", bead)
+        answer = step(tracker.project, "cancel", bead)
         # A Cancel with the hand-off still on record would leave a live task a look takes back: it does nothing.
         assert not answer.done and answer.said == f"Nothing was cancelled: {unforgotten} Cancel tries again."
         assert worktree in host.worktrees and host.pulls[0]["state"] == "OPEN" and shown(tracker.project, bead) == "in_review"
     else:
-        answer = act.merge(tracker.project, bead, 7, owners_passkey())
+        answer = landing.merge(tracker.project, bead, 7, owners_passkey())
         # A merge is done whatever follows: its clean-up goes on, and its answer names what stayed on record.
         assert answer.done and f"Merged pull request #7. I{unforgotten[1:]} " in answer.said
         assert worktree not in host.worktrees and shown(tracker.project, bead) == "done"
@@ -463,10 +466,10 @@ def test_an_unreadable_process_list_takes_nothing_back(tracker: Tracker, host: H
     copied, _ = handed(tracker, host)
     # A cancelled task whose worktree stayed for a shell in it: the clean-up it is owed reads the same list.
     kept = tracker.bd.create("another task")
-    assert act.step(tracker.project, "start", kept).done
+    assert step(tracker.project, "start", kept).done
     its = str(tracker.project / ".worktrees" / kept)
     host.users[its] = [SHELL]
-    assert act.step(tracker.project, "cancel", kept).done and meta(tracker, kept)["av_cleanup"] == "cancel"
+    assert step(tracker.project, "cancel", kept).done and meta(tracker, kept)["av_cleanup"] == "cancel"
     writes.clear()
     # The Mac's own listing, and the system call behind it fails: it names no process at all, this one included.
     monkeypatch.setattr(procs, "users", LISTING)

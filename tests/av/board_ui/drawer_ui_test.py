@@ -8,6 +8,7 @@ The seeded board and the page come from this directory's conftest.
 
 import json
 
+from board_ui_support import DRAWER_SCROLL as _DRAWER_SCROLL
 from board_ui_support import box as _box
 from board_ui_support import contrast as _contrast
 from board_ui_support import css_contrast as _ratio
@@ -224,7 +225,7 @@ def test_the_head_stays_while_the_drawer_scrolls(board_at, seeded):
     seed = seeded()
     page, _, drawer = _open(board_at, seed.task("working"))
     wait_for(lambda: _in_page(page, f"{drawer}-history"), "the drawer's parts")
-    scroller = ".board-drawer"
+    scroller = _DRAWER_SCROLL
     top = _box(page, scroller)["top"]
     _js(page, f"document.querySelector('{scroller}').scrollTop = 1e6; 1")
     assert _js(page, f"document.querySelector('{scroller}').scrollTop") > 0, "the drawer does not scroll"

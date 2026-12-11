@@ -10,10 +10,11 @@ from datetime import timedelta
 from pathlib import Path
 
 import board_seed
-from avlib import act, views
 from avlib import tracker as tracker
+from avlib import views
+from avlib.act.landing import step
 from avlib.board import joined, live, paths
-from avlib.routes import board_stream
+from avlib.routes import board_posts, board_stream
 from board_ui_support import contrast as _contrast
 from board_ui_support import dispatch as _dispatch
 from board_ui_support import (
@@ -455,14 +456,14 @@ def test_a_pending_fix_is_busy_and_keeps_focus(board_at, monkeypatch):
     north, bead = _claimed(seed)
     view = _view_of(north, bead)
     gate = threading.Event()  # held, the post is out long enough to see it pending
-    real = act.step
+    real = step
 
     def slow(project, verb, *rest):
         if verb == "reclaim":
             gate.wait(10)
         return real(project, verb, *rest)
 
-    monkeypatch.setattr(act, "step", slow)
+    monkeypatch.setattr(board_posts, "step", slow)
     _open_panel(page)
     fix = f"attention-{view['short']}-stale-claim-fix"
     assert _js(page, f"document.getElementById('{fix}').classList.contains('av-button')")

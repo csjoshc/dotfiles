@@ -11,8 +11,11 @@ from types import SimpleNamespace
 
 import pytest
 from act_support import Agents, Host, Tracker, meta, shown
-from avlib import acp, act, procs, runs
+from avlib import procs, runs
 from avlib import tracker as avlib_tracker
+from avlib.acp import supervisor
+from avlib.act import hooks, press, takeback
+from avlib.act.landing import step
 from avlib.board import inputs, state
 from fake_acp import FakeAgent
 from fake_bd import is_record
@@ -50,13 +53,13 @@ def label(tracker: Tracker, bead: str) -> str:
 def look(tracker: Tracker, data: dict | None = None) -> None:
     """The server looks at the board: what it read (`data`, else what the tracker holds now) is told to the
     look listeners, with the refresh a press asks for."""
-    act.settle(tracker.project, read(tracker) if data is None else data, act.press.show)
+    hooks.settle(tracker.project, read(tracker) if data is None else data, press.show)
 
 
 def _left(before: set[threading.Thread]) -> set[threading.Thread]:
     """The threads started since `before` that still run. The one thread that tells the status listeners
     (act/hooks.py) starts at the first change and lives on: it is none of a test's."""
-    return set(threading.enumerate()) - before - {act.hooks._TELLER}
+    return set(threading.enumerate()) - before - {hooks._TELLER}
 
 
 @contextmanager
@@ -82,8 +85,8 @@ def handed(tracker: Tracker, host: Host, marker: str = "copied") -> tuple[str, s
     (the bead, its worktree). `marker` is what its record says of the hand-off: `copied`, as the press wrote
     it, or the value a test asks for in its place."""
     bead = tracker.bd.create("one task")
-    assert act.step(tracker.project, "start", bead).done
-    assert act.step(tracker.project, "terminal", bead).done
+    assert step(tracker.project, "start", bead).done
+    assert step(tracker.project, "terminal", bead).done
     assert meta(tracker, bead)["av_terminal"] == "copied" and host.agents == {}
     tracker.bd.beads[bead]["metadata"]["av_terminal"] = marker
     return bead, str(tracker.project / ".worktrees" / bead)
@@ -95,10 +98,10 @@ def handed_idle(tracker: Tracker, agents: Agents, fake: FakeAgent | None = None)
     bead = tracker.bd.create("one task")
     if fake is not None:
         agents.fakes[bead] = fake
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     agents.until("the brief's turn ends", lambda: agents.status(bead) == {"status": "idle"})
-    assert act.step(tracker.project, "terminal", bead).done
-    assert meta(tracker, bead)["av_terminal"] == "copied" and not acp.holds(meta(tracker, bead)["av_session"])
+    assert step(tracker.project, "terminal", bead).done
+    assert meta(tracker, bead)["av_terminal"] == "copied" and not supervisor.holds(meta(tracker, bead)["av_session"])
     return bead, str(tracker.project / ".worktrees" / bead), agents.fakes[bead]
 
 
@@ -164,10 +167,10 @@ def refused(host: Host, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     def transient(spec, held, text=""):
         asked.append(text)
         host.failed[spec.bead] = "session/resume had no answer in 120 s"
-        return acp.Refusal(host.failed[spec.bead])
+        return supervisor.Refusal(host.failed[spec.bead])
 
-    # contract: av/avlib/acp/__init__.py, resume(spec, session, text) -> (session, how) | Refusal.
-    monkeypatch.setattr(acp, "resume", transient)
+    # contract: av/avlib/acp/supervisor.py, resume(spec, session, text) -> (session, how) | Refusal.
+    monkeypatch.setattr(supervisor, "resume", transient)
     return asked
 
 
@@ -180,8 +183,8 @@ def resumes(host: Host, monkeypatch: pytest.MonkeyPatch) -> list[str]:
         asked.append(text)
         return host.resume(spec, held, text)
 
-    # contract: av/avlib/acp/__init__.py, resume(spec, session, text) -> (session, how) | Refusal.
-    monkeypatch.setattr(acp, "resume", counted)
+    # contract: av/avlib/acp/supervisor.py, resume(spec, session, text) -> (session, how) | Refusal.
+    monkeypatch.setattr(supervisor, "resume", counted)
     return asked
 
 
@@ -221,17 +224,17 @@ def test_the_board_takes_the_conversation_back_when_the_terminal_ends(tracker: T
 
     agents.until("the task's session is prompted again", lambda: len(fake.prompts()) == 2)
     # Its own conversation is continued with the words the code holds: no new session, and no brief again.
-    assert fake.prompts()[1] == act.takeback.TERMINAL_ENDED_TEXT == TEXT
+    assert fake.prompts()[1] == takeback.TERMINAL_ENDED_TEXT == TEXT
     continued = [params["sessionId"] for method, params in fake.seen if method in ("session/resume", "session/load")]
     assert continued == [session] and fake.methods().count("session/new") == 1
     assert "av_terminal" not in meta(tracker, bead) and meta(tracker, bead)["av_session"] == session
     # The task works on, and Stop ends it as it ends any running task.
     agents.until("the task is at work", lambda: label(tracker, bead).startswith("Working"))
-    assert act.step(tracker.project, "stop", bead).done and not acp.holds(session)
+    assert step(tracker.project, "stop", bead).done and not supervisor.holds(session)
     assert label(tracker, bead) == "Stopped"
     # The hand-off was taken back once: a look after the Stop starts nothing.
     look(tracker)
-    assert len(fake.spawned) == 2 and not acp.holds(session)
+    assert len(fake.spawned) == 2 and not supervisor.holds(session)
 
 
 def test_short_terminal_session_taken_back(tracker: Tracker, host: Host, resumes: list[str],
@@ -352,9 +355,9 @@ def test_nothing_is_taken_back_while_a_process_stays_in_the_worktree(tracker: Tr
         look(tracker)
 
     # A Resume is refused for that same process, and the hand-off stays as it was for both.
-    answer = act.step(tracker.project, "resume", bead)
+    answer = step(tracker.project, "resume", bead)
     assert not answer.done and "zsh (pid 4243) still runs in" in answer.said
-    assert meta(tracker, bead)["av_terminal"] == "attached" and len(fake.spawned) == 1 and not acp.holds(session)
+    assert meta(tracker, bead)["av_terminal"] == "attached" and len(fake.spawned) == 1 and not supervisor.holds(session)
     # The shell leaves: the next look takes the conversation back.
     host.users[worktree] = []
     look(tracker)
@@ -373,8 +376,8 @@ def test_a_look_never_waits_for_an_agent(tracker: Tracker, host: Host, monkeypat
         assert answer.wait(10)
         return host.resume(spec, held, text)
 
-    # contract: av/avlib/acp/__init__.py, resume(spec, session, text) -> (session, how) | Refusal.
-    monkeypatch.setattr(acp, "resume", slow)
+    # contract: av/avlib/acp/supervisor.py, resume(spec, session, text) -> (session, how) | Refusal.
+    monkeypatch.setattr(supervisor, "resume", slow)
 
     with finished():
         looking = threading.Thread(target=look, args=(tracker,), daemon=True)
@@ -453,7 +456,7 @@ def test_a_task_cancelled_since_the_look_is_not_resumed(tracker: Tracker, host: 
     live, _ = handed(tracker, host, "attached")
     # A round read both hand-offs with their terminals gone, and the user's Cancel of one came before it acted.
     stale = read(tracker)
-    assert act.step(tracker.project, "cancel", cancelled).done
+    assert step(tracker.project, "cancel", cancelled).done
     worktrees = dict(host.worktrees)
 
     with finished():

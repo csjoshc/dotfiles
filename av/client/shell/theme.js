@@ -25,7 +25,7 @@ export function mountTheme({ base, frame, frameOrigin, say, es }) {
     button.setAttribute("aria-label", `Switch to ${root.dataset.avShown === "dark" ? "light" : "dark"} theme`);
     if (!frame) return;
     frame.style.colorScheme = theme;
-    if (frame.contentWindow) frame.contentWindow.postMessage(themeMessage(frameOrigin, theme), frameOrigin);
+    if (frame.contentWindow) frame.contentWindow.postMessage(themeMessage(frameOrigin, theme).message, frameOrigin);
   };
   button.addEventListener("click", () => {
     const next = document.documentElement.dataset.avShown === "dark" ? "light" : "dark";

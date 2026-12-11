@@ -41,8 +41,9 @@ activation for them. A fragment lives in the folder its entries are about — bu
 entry names no path in another folder that folder does not already read: a fragment is a file of the
 folder, so a path it names is a real read edge in the coupling graph. An entry spanning folders
 (rex, wsl-base, skills) is checkout wiring and stays in the root `components.json`, or moves to
-`utils/` when utils already reads every folder it names (brew names packages/Brewfile; check.sh does
-too, so brew sits in utils/component.json).
+`utils/` when utils already reads every folder it names.
+The brew components sit in packages/component.json: packages/brew_status.sh owns the Brewfile
+checks and dt runs it directly, so no utils file names packages/.
 In `check` or `installed`, a string dispatches through `utils/lib/check.sh`: `"check": "base-links"`
 means `["utils/lib/check.sh", "base-links"]`.
 `vscode` and `obsidian` are notify-only: `dt` writes nothing there and shows `pending-activation` with a hint.

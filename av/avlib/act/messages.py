@@ -7,7 +7,7 @@ on the task's subject (deliver), the path a comment takes; a New task's title, d
 `bd create` as the values of its options, each one element of one argv and never read by a shell.
 
 - Allow and Deny answer the permission request the task's agent waits on, the one the card showed and
-  no newer one, with its once-only options (acp.card); a request no longer open answers nothing.
+  no newer one, with its once-only options (permissions.card); a request no longer open answers nothing.
 - Reply files its text on the task's subject, bound to the task's session, so it reaches the agent as a
   prompt (next, during a turn); a task with a run and no agent has its session resumed for it first, so the
   reply is the agent's next message. View changes writes the task's diff, uncommitted changes included, as
@@ -28,7 +28,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, deliver, diff, kinds, runs, tasks
+from avlib import deliver, diff, kinds, runs, tasks
+from avlib.acp import supervisor
 from avlib.act import autocontinue, press
 from avlib.act.lifecycle import continue_session
 from avlib.act.press import NOT_OPEN, Answer, Press, Refused, named, offered, show
@@ -45,7 +46,7 @@ def answer(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     run = runs.read(issue)
     if not isinstance(request, dict) or str(request["id"]) != press.request or not run or not run.session:
         raise Refused(f"{NOT_OPEN}: the agent waits on another one or none")
-    refused = acp.answer(run.session, request["id"], request[press.verb])
+    refused = supervisor.answer(run.session, request["id"], request[press.verb])
     if refused:
         return Answer(False, f"Nothing answered: {refused.said}.")
     if press.verb == "allow":
@@ -60,7 +61,7 @@ def still(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     if "still" not in state.actions(issue, data):
         return Answer(False, f"{press.bead}: its turn is no longer marked silent.")
     run = runs.read(issue)
-    agent = acp.holding(run.session) if run is not None and run.session else None
+    agent = supervisor.holding(run.session) if run is not None and run.session else None
     if agent is None or not agent.still_working():
         return Answer(False, f"{press.bead}: no silent turn is running to clear.")
     return Answer(True, "Still working: the silence count started again.")

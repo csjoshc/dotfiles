@@ -84,9 +84,9 @@ def test_the_server_sweeps_its_boards_on_a_timer_until_it_retires(monkeypatch: p
     monkeypatch.setattr(server, "listen", lambda inherited=(): [])
     monkeypatch.setattr(server, "sweep_interrupted", lambda: 0)
     monkeypatch.setattr(server, "sweep_stale", lambda now: {})
-    # serve() makes this process the agents' host (acp.host); a later test's process is not.
-    from avlib import acp
+    # serve() makes this process the agents' host (supervisor.host); a later test's process is not.
+    from avlib.acp import supervisor
 
-    monkeypatch.setattr(acp, "_HOST", acp._HOST)
+    monkeypatch.setattr(supervisor, "_HOST", supervisor._HOST)
     server.serve()
     assert started.wait(2)

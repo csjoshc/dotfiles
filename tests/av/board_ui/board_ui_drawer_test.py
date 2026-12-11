@@ -11,11 +11,10 @@ import pytest
 from avlib import core
 from avlib.board import live
 from avlib.routes import board_api, board_stream, shell
+from board_ui_support import DRAWER_SCROLL
 from board_ui_support import dispatch as _dispatch
 from board_ui_support import in_page as _there
-from board_ui_support import (
-    js as _js,
-)
+from board_ui_support import js as _js
 from board_ui_support import register_owner as _owner
 from board_ui_support import repo_of as _repo
 from board_ui_support import store_state as _state
@@ -133,7 +132,7 @@ def test_the_drawer_follows_a_live_change(board_at):
         f"document.getElementById({root + '-history'!r}).scrollIntoView();"
         f"document.getElementById({root + '-history'!r}).getBoundingClientRect().top",
     )
-    assert _js(page, "document.querySelector('.board-drawer').scrollTop") > 0
+    assert _js(page, f"document.querySelector({DRAWER_SCROLL!r}).scrollTop") > 0
     bead = seed.task("ready")
     title = "The ready task, retitled while its drawer was open"
     seed.repos[0].tracker.bd.beads[bead]["title"] = title
@@ -300,12 +299,12 @@ def test_the_next_task_starts_at_the_top(board_at):
     first, second = tasks[0], tasks[1]
     page("click", f"#card-{first['short']}")
     root = _drawer(page, first)
-    _js(page, "document.querySelector('.board-drawer').scrollTop = 99999")
-    assert _js(page, "document.querySelector('.board-drawer').scrollTop") > 0
+    _js(page, f"document.querySelector({DRAWER_SCROLL!r}).scrollTop = 99999")
+    assert _js(page, f"document.querySelector({DRAWER_SCROLL!r}).scrollTop") > 0
     page("press", "ArrowDown")
     root = _drawer(page, second)
     wait_for(lambda: second["title"] in _text(page, f"{root}-head"), "the next task to open")
-    assert _js(page, "document.querySelector('.board-drawer').scrollTop") == 0
+    assert _js(page, f"document.querySelector({DRAWER_SCROLL!r}).scrollTop") == 0
 
 
 def test_a_link_opens_a_new_tab(board_at):
@@ -443,8 +442,8 @@ def test_the_open_drawer_follows_a_live_change(board_at):
     repo.tracker.bd.beads[bead]["description"] = "A description the live change brings."
     # The status change is what the event stream carries; the refetch it causes brings the
     # description and the history the change left.
-    _js(page, "document.querySelector('.board-drawer').scrollTop = 99999")
-    down = _js(page, "document.querySelector('.board-drawer').scrollTop")
+    _js(page, f"document.querySelector({DRAWER_SCROLL!r}).scrollTop = 99999")
+    down = _js(page, f"document.querySelector({DRAWER_SCROLL!r}).scrollTop")
     assert down > 0, "the drawer scrolled before the live change"
     assert repo.tracker.bd.run(["bd", "update", bead, "--status", "in_progress"]) == 0
     _refresh(repo)
@@ -455,7 +454,7 @@ def test_the_open_drawer_follows_a_live_change(board_at):
     assert "in_progress" in _text(page, f"{root}-history")
     # The reading place was not lost to the new answer: the old detail stayed while it fetched, so
     # the scroll never snapped back to the top.
-    assert _js(page, "document.querySelector('.board-drawer').scrollTop") > 0
+    assert _js(page, f"document.querySelector({DRAWER_SCROLL!r}).scrollTop") > 0
 
 
 def test_drawer_edit_fields_roundtrip(board_at):

@@ -303,9 +303,6 @@ def same_bytes(one: Path, other: Path) -> bool:
     return one.is_file() and other.is_file() and one.read_bytes() == other.read_bytes()
 
 
-KIT_ROOT_FILES = ("nx.json", "package.json")
-
-
 def kit_pairs() -> list[tuple[str, Path]]:
     """(vendored path relative to the template, source packet it must match) for every synced file.
 
@@ -318,10 +315,6 @@ def kit_pairs() -> list[tuple[str, Path]]:
     does not record as source reads, so neither was chosen.
     """
     pairs = [(f"lib/tools/{name}", REPO.joinpath("lib", "tools", name)) for name in KIT_PACKETS]
-    pairs += [(f"lib/tools/{name}", REPO.joinpath(name)) for name in KIT_ROOT_FILES]
-    projects = REPO.joinpath("nx", "projects")
-    pairs += [(f"lib/tools/nx/projects/{entry.name}/project.json", entry.joinpath("project.json"))
-              for entry in sorted(projects.iterdir()) if entry.is_dir()]
     return pairs
 
 

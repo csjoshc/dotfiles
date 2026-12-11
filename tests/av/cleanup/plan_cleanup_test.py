@@ -1,4 +1,4 @@
-"""act.merge's clean-up of a /todo plan against real git: what a done merge leaves of the plan's feature
+"""landing.merge's clean-up of a /todo plan against real git: what a done merge leaves of the plan's feature
 worktree and of its branch, here and on origin; what a Cancel's teardown leaves of a worktree a link
 stands for; and what a Start and a clean-up leave of main when the plan's branch is main in another case.
 
@@ -15,11 +15,14 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, act, runs
+from avlib import runs
+from avlib.acp import harnesses, supervisor
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from act_support import Host  # noqa: E402
+from avlib.act import landing
+from avlib.act.landing import step
 from fake_bd import answer_writes
 from git_support import git  # noqa: E402
 
@@ -52,8 +55,8 @@ def host(world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> Host:
     recorded in `world`'s tracker, while every git call stays real."""
     made = Host(world.bd, world.project)
     for name in ("start", "stop", "resume", "send", "release", "holds", "statuses", "offers"):
-        monkeypatch.setattr(acp, name, getattr(made, name))
-    monkeypatch.setattr(acp, "HARNESSES", made.rows)
+        monkeypatch.setattr(supervisor, name, getattr(made, name))
+    monkeypatch.setattr(harnesses, "HARNESSES", made.rows)
     answer_writes(monkeypatch, lambda project, argv: (world.bd.run(argv), ""))
     return made
 
@@ -83,7 +86,7 @@ def test_a_merged_plan_leaves_nothing_behind(world: SimpleNamespace):
     made, project = plan(world), world.project
     before = primary(world)
 
-    answer = act.merge(project, made.epic, 7, world.ticket)
+    answer = landing.merge(project, made.epic, 7, world.ticket)
 
     assert answer.done, answer.said
     assert f"The worktree at {made.worktree} was removed and its branch {BRANCH} deleted." in answer.said
@@ -108,7 +111,7 @@ def test_a_plan_whose_run_names_main_keeps_main_here_and_on_origin(world: Simple
         (project / DAG).write_text(f"Feature-Worktree: {made.worktree}\nFeature-Branch: main\n")
     before = primary(world)
 
-    answer = act.merge(project, made.epic, 7, world.ticket)
+    answer = landing.merge(project, made.epic, 7, world.ticket)
 
     assert answer.done, answer.said
     assert "Nothing was deleted on origin: 'main' is not the task's branch" in answer.said
@@ -126,7 +129,7 @@ def test_a_plan_on_main_in_another_case_keeps_main(world: SimpleNamespace):
     world.bd.run(["bd", "update", made.epic, "--set-metadata", "av_branch=Main"])
     before = primary(world)
 
-    answer = act.merge(project, made.epic, 7, world.ticket)
+    answer = landing.merge(project, made.epic, 7, world.ticket)
 
     assert answer.done, answer.said
     # The DAG vouches for no branch, so none is deleted: main is here where it was, and origin still has it.
@@ -148,7 +151,7 @@ def test_a_plan_on_main_in_another_case_is_not_started(world: SimpleNamespace, h
     git(project, "pack-refs", "--all")
     before = (copy.deepcopy(world.bd.beads), refs(project), git(project, "worktree", "list", "--porcelain"))
 
-    answer = act.step(project, "start", epic)
+    answer = step(project, "start", epic)
 
     said = "Nothing started: the Feature-Branch its DAG names, Main, is origin's default branch, main, in another case."
     assert (answer.done, answer.said) == (False, said)
@@ -169,7 +172,7 @@ def test_a_cancel_follows_no_link_where_the_plans_worktree_was(world: SimpleName
     del world.bd.beads[made.epic]["external_ref"]  # no pull request is open on it: the Cancel has none to close
     listed = git(project, "worktree", "list", "--porcelain")
 
-    answer = act.step(project, "cancel", made.epic)
+    answer = step(project, "cancel", made.epic)
 
     # The plan is cancelled, and its teardown removed nothing by way of the link: the worktree it stands for is there.
     assert answer.done, answer.said

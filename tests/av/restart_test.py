@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 from avlib import core, restart
+from avlib.acp import client, supervisor
 
 # Every test but the first three starts servers and waits on them.
 pytestmark = pytest.mark.slow
@@ -144,11 +145,11 @@ def copy(tmp_path, held_ports):
 
 def test_a_running_turn_holds_a_restart_back(tmp_path, monkeypatch):
     # In this process: the code on disk is said to have changed, and the next process's start is recorded.
-    from avlib import acp, server
+    from avlib import server
     from fake_acp import FakeAgent
 
     fake = FakeAgent()
-    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+    monkeypatch.setattr(supervisor, "_spawn", fake.spawn)
     monkeypatch.setattr(restart, "_REFUSED", None)
     monkeypatch.setattr(server, "_SUPERVISED", False)
     monkeypatch.setattr(server.restart, "on_disk", lambda: "changed")
@@ -159,26 +160,26 @@ def test_a_running_turn_holds_a_restart_back(tmp_path, monkeypatch):
 
     monkeypatch.setattr(server.restart, "start", start)
     try:
-        acp.start(acp.AgentSpec(tmp_path, "p-1", tmp_path, "opencode"), "WAIT on the tests")
-        until("the turn runs", lambda: acp.in_flight() == 1)
+        supervisor.start(client.AgentSpec(tmp_path, "p-1", tmp_path, "opencode"), "WAIT on the tests")
+        until("the turn runs", lambda: supervisor.in_flight() == 1)
         server.restart_when_idle(0.1)
         assert started == []
 
         fake.release()
-        until("the turn ends", lambda: acp.in_flight() == 0)
+        until("the turn ends", lambda: supervisor.in_flight() == 0)
         server.restart_when_idle(0.1)
         assert started == [1]
     finally:
-        acp.end_all(0.5)
+        supervisor.end_all(0.5)
 
 
 def test_restart_pending_notice_during_turn(tmp_path, monkeypatch):
     # In this process: a turn is in flight, the code on disk changed, and nothing is started.
-    from avlib import acp, server
+    from avlib import server
     from fake_acp import FakeAgent
 
     fake = FakeAgent()
-    monkeypatch.setattr(acp, "_spawn", fake.spawn)
+    monkeypatch.setattr(supervisor, "_spawn", fake.spawn)
     monkeypatch.setattr(restart, "_REFUSED", None)
     monkeypatch.setattr(server, "_SUPERVISED", False)
     monkeypatch.setattr(server.restart, "on_disk", lambda: "changed")
@@ -186,13 +187,13 @@ def test_restart_pending_notice_during_turn(tmp_path, monkeypatch):
     monkeypatch.setattr(server.restart, "start", lambda listening: started.append(1))
     restart.settled()
     try:
-        acp.start(acp.AgentSpec(tmp_path, "p-1", tmp_path, "opencode"), "WAIT on the tests")
-        until("the turn runs", lambda: acp.in_flight() == 1)
+        supervisor.start(client.AgentSpec(tmp_path, "p-1", tmp_path, "opencode"), "WAIT on the tests")
+        until("the turn runs", lambda: supervisor.in_flight() == 1)
         server.restart_when_idle(0.1)
         assert started == []
         assert restart.notice() == {"state": "pending", "version": "changed", "reason": ""}
     finally:
-        acp.end_all(0.5)
+        supervisor.end_all(0.5)
         restart.settled()
 
 
@@ -316,7 +317,6 @@ def test_a_restart_does_not_need_the_default_port(copy):
         until("the new version answers", lambda: copy.version() == changed)
         assert copy.restarted(changed) != old
         assert copy.failures() == []
-
 
 
 def get(port: int, path: str, host: str, token: str = "") -> int:
@@ -498,40 +498,37 @@ class Tasks:
     started in. This process is the av server, on both sides of a handover."""
 
     def __init__(self, project: Path, monkeypatch) -> None:
-        from avlib import acp
 
         self.project = project
         self.fakes: dict = {}
         self.worktrees: dict[str, Path] = {}
         self._by_cwd: dict = {}
-        monkeypatch.setattr(acp, "_spawn", lambda row, cwd: self._by_cwd[str(cwd)].spawn(row, cwd))
+        monkeypatch.setattr(supervisor, "_spawn", lambda row, cwd: self._by_cwd[str(cwd)].spawn(row, cwd))
 
     def start(self, bead: str, fake) -> None:
         """Start the task's agent on a brief, and wait until it is idle: between turns, as at a handover."""
-        from avlib import acp
 
         worktree = self.project / ".worktrees" / bead
         worktree.mkdir(parents=True)
         self.fakes[bead], self.worktrees[bead], self._by_cwd[str(worktree)] = fake, worktree, fake
-        acp.start(acp.AgentSpec(self.project, bead, worktree, "opencode"), f"brief {bead}")
+        supervisor.start(client.AgentSpec(self.project, bead, worktree, "opencode"), f"brief {bead}")
         until(f"{bead} is idle", lambda: self.statuses().get(bead) == IDLE)
 
     def statuses(self) -> dict:
-        from avlib import acp
 
-        return acp.statuses(self.project)
+        return supervisor.statuses(self.project)
 
 
 @pytest.fixture()
 def tasks(tmp_path, monkeypatch):
-    from avlib import acp, server
+    from avlib import server
     from avlib.act import refresher
 
-    monkeypatch.setattr(acp, "_HOST", True)
+    monkeypatch.setattr(supervisor, "_HOST", True)
     monkeypatch.setattr(server, "_RETIRED", threading.Event())
     monkeypatch.setattr(refresher, "changed", lambda project: None)
     yield Tasks(tmp_path / "repo", monkeypatch)
-    acp.end_all(0.5)
+    supervisor.end_all(0.5)
 
 
 def record() -> Path:
@@ -587,20 +584,19 @@ def test_a_session_that_cannot_reattach_shows_stopped_with_the_reason(tasks, cap
 
 
 def test_starting_timeout_force_kill(tasks, monkeypatch):
-    from avlib import acp
     from avlib.board import state
     from fake_acp import FakeAgent
 
     # A start that stays Starting past its timeout is force-killed, not left for ever. The
     # session/new wait is longer, so it is the start's own timeout that acts.
-    monkeypatch.setattr(acp, "STARTING_WAIT", 0.2)
-    monkeypatch.setattr(acp, "SETUP_WAIT", 30.0)
+    monkeypatch.setattr(supervisor, "STARTING_WAIT", 0.2)
+    monkeypatch.setattr(supervisor, "SETUP_WAIT", 30.0)
     held = threading.Event()
     fake = FakeAgent(session="sess-1", hold_new=held)
     worktree = tasks.project / ".worktrees" / "p-1"
     worktree.mkdir(parents=True)
     tasks._by_cwd[str(worktree)] = fake
-    started = threading.Thread(target=acp.start, args=(acp.AgentSpec(tasks.project, "p-1", worktree, "opencode"), "brief p-1"))
+    started = threading.Thread(target=supervisor.start, args=(client.AgentSpec(tasks.project, "p-1", worktree, "opencode"), "brief p-1"))
     started.start()
     try:
         until("the agent is spawned", lambda: fake.spawned)
@@ -622,12 +618,12 @@ def test_starting_timeout_force_kill(tasks, monkeypatch):
 
 @pytest.mark.parametrize("written", ["old", "unparsed", "misshapen"])
 def test_an_old_or_broken_record_starts_no_agent(tasks, written):
-    from avlib import acp, server
+    from avlib import server
     from fake_acp import FakeAgent
 
     tasks.start("p-1", FakeAgent(session="sess-1"))
-    [held] = acp.live()
-    acp.end_all(0.5)
+    [held] = supervisor.live()
+    supervisor.end_all(0.5)
     record().write_text({
         "old": json.dumps({"at": time.time() - restart.PATIENCE - 1, "agents": [held]}),
         "unparsed": '{"at": ',

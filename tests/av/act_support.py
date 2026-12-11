@@ -18,7 +18,8 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from avlib import acp, act, passkey, procs, pulls, runs, views
+from avlib import passkey, procs, pulls, runs, views
+from avlib.acp import client, harnesses, supervisor
 from avlib.board import paths
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -28,6 +29,8 @@ from fake_bd import FakeBd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures" / "webauthn"))
 import make_fixtures
+from avlib.act import autocontinue, cancelling, landing, press, teardown
+from avlib.act.landing import step
 
 NOW = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
 
@@ -253,22 +256,22 @@ class Host:
         for name in ("make", "restore", "teardown"):
             monkeypatch.setattr(runs, name, getattr(self, name))
         for name in ("start", "stop", "resume", "send", "release", "holds", "statuses", "offers"):
-            monkeypatch.setattr(acp, name, getattr(self, name))
-        monkeypatch.setattr(acp, "HARNESSES", self.rows)
-        monkeypatch.setattr(act.press, "call", self.run)
-        monkeypatch.setattr(act.teardown, "kept_files", lambda worktree: list(self.dirty.get(str(worktree), [])))
+            monkeypatch.setattr(supervisor, name, getattr(self, name))
+        monkeypatch.setattr(harnesses, "HARNESSES", self.rows)
+        monkeypatch.setattr(press, "call", self.run)
+        monkeypatch.setattr(teardown, "kept_files", lambda worktree: list(self.dirty.get(str(worktree), [])))
         # contract: av/avlib/act/cancelling.py, on_origin(project, branch) -> bool: whether origin holds the branch.
-        monkeypatch.setattr(act.cancelling, "on_origin", lambda project, branch: branch in self.origin)
+        monkeypatch.setattr(cancelling, "on_origin", lambda project, branch: branch in self.origin)
         # contract: av/avlib/act/landing.py, _outlives(pid) -> bool: whether a process of the group the stopped agent led is there.
-        monkeypatch.setattr(act.landing, "_outlives", lambda pid: pid in self.outliving)
+        monkeypatch.setattr(landing, "_outlives", lambda pid: pid in self.outliving)
         # contract: lib/tools/managed_merge.py, merge(project, pr, base, head, repo) -> Result.
-        monkeypatch.setattr(act.landing.managed_merge, "merge", self.managed_merge)
+        monkeypatch.setattr(landing.managed_merge, "merge", self.managed_merge)
         # contract: av/avlib/procs.py, users(worktree) -> [(name, pid)] | str: the processes whose cwd is in the worktree.
         monkeypatch.setattr(procs, "users", lambda worktree: list(self.users.get(str(worktree), [])))
         monkeypatch.setattr(pulls, "_gh", lambda project: json.dumps(self.pulls))
         monkeypatch.setattr(pulls, "KEEP", 0.0)
         # The continue is off for every test but the ones that raise its cap back (autocontinue_test.py).
-        monkeypatch.setattr(act.autocontinue, "AUTO_CONTINUES", 0)
+        monkeypatch.setattr(autocontinue, "AUTO_CONTINUES", 0)
 
     # runs
 
@@ -305,43 +308,43 @@ class Host:
 
     # acp
 
-    def start(self, spec: acp.AgentSpec, brief: str, trust: bool = False) -> str | acp.Refusal:
+    def start(self, spec: client.AgentSpec, brief: str, trust: bool = False) -> str | supervisor.Refusal:
         bead, harness, worktree = spec.bead, spec.harness, spec.worktree
         if self.rows[harness].offer and not trust:
-            return acp.Refusal(f"{harness} does not trust it yet")
+            return supervisor.Refusal(f"{harness} does not trust it yet")
         if self.fails:
             self.failed[bead], self.fails = self.fails, ""
-            return acp.Refusal(self.failed[bead])
+            return supervisor.Refusal(self.failed[bead])
         self.failed.pop(bead, None)
         session = f"s-{next(self._sessions)}"
         self.agents[session] = {"bead": bead, "harness": harness, "worktree": str(worktree), "texts": [brief], "trust": trust,
                                 "alive": spec.callbacks.on_alive}
         return session
 
-    def resume(self, spec: acp.AgentSpec, session: str, text: str = "") -> tuple[str, str] | acp.Refusal:
+    def resume(self, spec: client.AgentSpec, session: str, text: str = "") -> tuple[str, str] | supervisor.Refusal:
         bead, harness, worktree = spec.bead, spec.harness, spec.worktree
         if not self.resumable:
-            return acp.Refusal(f"{harness} cannot continue a conversation: Resume starts a fresh agent", gone=True)
+            return supervisor.Refusal(f"{harness} cannot continue a conversation: Resume starts a fresh agent", gone=True)
         if session in self.lost:
             self.failed[bead] = "Session not found"
-            return acp.Refusal("Session not found", gone=True)
+            return supervisor.Refusal("Session not found", gone=True)
         self.agents[session] = {"bead": bead, "harness": harness, "worktree": str(worktree), "texts": [text], "resumed": True,
                                 "alive": spec.callbacks.on_alive}
         return session, "load"
 
-    def stop(self, session: str) -> acp.Refusal | None:
+    def stop(self, session: str) -> supervisor.Refusal | None:
         if session not in self.agents:
-            return acp.Refusal(f"no agent of this server holds {session}")
+            return supervisor.Refusal(f"no agent of this server holds {session}")
         del self.agents[session]
         return None
 
-    def send(self, session: str, text: str) -> acp.Refusal | None:
+    def send(self, session: str, text: str) -> supervisor.Refusal | None:
         self.agents[session]["texts"].append(text)
         return None
 
-    def release(self, session: str) -> int | acp.Refusal:
+    def release(self, session: str) -> int | supervisor.Refusal:
         if session not in self.agents:
-            return acp.Refusal(f"no agent of this server holds {session}")
+            return supervisor.Refusal(f"no agent of this server holds {session}")
         del self.agents[session]
         return 4242
 
@@ -422,7 +425,7 @@ def opened(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch) -> str
     """Start a task and have its agent push its branch and open pull 7 on it, open and mergeable at HEAD; the
     owner's passkey is registered. Answers the bead."""
     bead = tracker.bd.create("one task")
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     publish_pull(host, bead, monkeypatch)
     if not passkey.registered():
         ticket = passkey.challenge("register")["publicKey"]["challenge"]
@@ -454,7 +457,10 @@ def owners_passkey(head: str = HEAD, answer: object = "owner") -> str:
 
 
 # Allow and Deny: acp itself runs each task's agent, a fake one per bead (fake_acp.py), over Host's runs and gh.
-_ACP = {name: getattr(acp, name) for name in ("start", "stop", "resume", "send", "holds", "statuses", "release")}
+_ACP = {name: getattr(supervisor, name) for name in ("start", "stop", "resume", "send", "holds", "statuses", "release")}
+# The installed harness table, captured here: Host.install rebinds harnesses.HARNESSES to its fake
+# rows, so a test that seeds a fake row from the real one reads this dict, never the rebound name.
+_REAL_HARNESSES = harnesses.HARNESSES
 
 
 # How long a condition a test waits on is given. Under a parallel run the board can take seconds
@@ -469,14 +475,14 @@ class Agents:
         self.project = project
         self.fakes: dict[str, FakeAgent] = {}
 
-    def spawn(self, row: acp.Harness, cwd: Path) -> Any:
+    def spawn(self, row: harnesses.Harness, cwd: Path) -> Any:
         bead = Path(cwd).name
         if bead not in self.fakes:
             self.fakes[bead] = FakeAgent(session=f"sess-{bead}", first_request=1001 + 100 * len(self.fakes))
         return self.fakes[bead].spawn(row, cwd)
 
     def status(self, bead: str) -> dict:
-        return acp.statuses(self.project).get(bead) or {}
+        return supervisor.statuses(self.project).get(bead) or {}
 
     def until(self, what: str, held: Callable[[], bool]) -> None:
         end = time.monotonic() + SOON

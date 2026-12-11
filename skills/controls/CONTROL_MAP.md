@@ -52,27 +52,27 @@ Read it through `SKILL.md`, which decides which rows apply to a change.
 
 ## Blast radius and suite gates
 
-The teaching stays in `tdd/TEST_CRAFT.md` (Suite gates), `cleanup/TREE.md` and the review
+Teaching stays in `tdd/TEST_CRAFT.md` (Suite gates), `cleanup/TREE.md` and the review
 standards; this table owns each rule's class.
 
 | Control | Home | Script or gate | Enforced |
 |---|---|---|---|
 | State CCD and NCCD before and after with the folder count, measured, never estimated | `tdd/TEST_CRAFT.md`; `cleanup/TREE.md` | `coupling.py --against origin/main --budget suite-budget.toml` | measure |
-| Classify every file over about fifty readers and narrow it or record the disposition; a lazy import counts only when re-measured readers fall | `tdd/TEST_CRAFT.md`; `cleanup/TREE.md` step 4; `cleanup/SKILL.md` | `test-impact readers` before and after | measure |
+| Classify every file over fifty readers and narrow it or record the disposition; a lazy import counts only when re-measured readers fall | `tdd/TEST_CRAFT.md`; `cleanup/TREE.md` step 4; `cleanup/SKILL.md` | `test-impact readers` before and after | measure |
 | Narrowing splits a support module, de-batches shared-process units, or narrows a runner to the named file | `tdd/TEST_CRAFT.md`; `cleanup/TREE.md` | none | judgment |
 | No metric-only moves: the knowledge must move, not the path string | `cleanup/TREE.md` step 4; `review-standards.md` HY-003 | none | judgment |
 | Preserve whole-tree scope where the check asserts a whole-tree invariant | `tdd/TEST_CRAFT.md`; `cleanup/TREE.md` | none | judgment |
 | Prove the failing direction, and test the entry point the gate runs on | `tdd/TEST_CRAFT.md` Suite gates | the gate under change on a tree that must be refused | judgment |
 | Honest non-claims: a claimed fall carries its before and after numbers | `review-standards.md` HY-004; `tdd/TEST_CRAFT.md` | none | judgment |
 | A unit reads the module and artifacts it asserts, not a listing or shared conftest | `tdd/TEST_CRAFT.md`; `tests/test-impact.toml` | `test-impact inputs` | hook |
-| Count what the runner collects and take a registry's coverage from the runner's listing, with a floor | `tdd/TEST_CRAFT.md` Suite gates | the runner's collection and `--list`; `tdd --budget suite-budget.toml budget` | hook |
+| Count what the runner collects; take a registry's coverage from its listing, with a floor | `tdd/TEST_CRAFT.md` Suite gates | the runner's collection and `--list`; `tdd --budget suite-budget.toml budget` | hook |
 | Separate a measurement correction from a policy rise | `tdd/TEST_CRAFT.md`; `review-standards.md` | base comparison in `coupling.py --against` and the tdd budget | judgment |
 | Keep a gate's own tests in the cheap tier | `tdd/TEST_CRAFT.md`; `tdd/SKILL.md` | none | judgment |
 | Changed-line ratchets: signatures at five arguments, and no repo-rooted enumeration without `scan-ok: <reason>` | `pyproject.toml`; `lib/tools/edit_check.py` | `edit_check.py --staged` | hook |
 | Coverage-based `dir/` and `:names` sensitivity: a listing reruns its unit only when the record depended on it | `tdd/TEST_CRAFT.md` Suite gates | `push_gate.py` over `impact.py` `changed()` | hook |
 | Hub and directory-reader ceilings at push over each unit's newest record, classified before any cap | `hub-budget.toml` | `push_gate.py` over `impact.reader_counts` and `dir_reader_counts` | hook |
-| Git-steering env scrub for impact's git calls and the units it traces | `lib/caller_env.txt` | `impact.py` `cleaned_env()`; `lib/host_env.sh`; root `conftest.py` | hook |
-| No renewal of known failures in the change that fixes them; an expired entry excuses nothing, an unused one only warns | `lib/tools/known-failures.toml` | `push_gate.py` | hook |
+| Git-steering env scrub for impact's git calls and traced units | `lib/caller_env.txt` | `impact.py` `cleaned_env()`; `lib/host_env.sh`; root `conftest.py` | hook |
+| No renewal of known failures in the change that fixes them; an expired entry excuses nothing, an unused one warns | `lib/tools/known-failures.toml` | `push_gate.py` | hook |
 
 ## Measures
 
@@ -97,7 +97,7 @@ Skills are procedures, never hooks.
 | `mypy` (hook `mypy`) | types, unannotated bodies | python | hook |
 | `shellcheck` (hook `shellcheck`) | shell lint, warning tier | shell | hook |
 | `selene` (hook `selene`) | Lua lint | lua | hook |
-| `lib/tools/coupling.py` (hooks `coupling`, `coupling-against`, `coupling-bundle`) | NCCD, loops, fan-out, first cross-folder read; `--advisory` cites file and line; packet freshness | path reads in py/sh/lua/ps/js/ts/toml/yaml/json | hook + measure |
+| `lib/tools/coupling.py` (hooks `coupling`, `coupling-against`, `coupling-bundle`) | NCCD, loops, fan-out, first cross-folder read; `--advisory` cites file and line; packet freshness | path reads in py/sh/lua/ps/js/ts/toml/yaml/json; vendored single-file use: `ADOPTION.md`, `tests/tools/adoption_proof_test.py` | hook + measure |
 | `lib/tools/edit_check.py` (hooks `edit-check`, `edit-check-shell`, `edit-check-moved`, `edit-check-bundle`) | changed-line lint, new loops, stale references; bundled by `coupling_bundle.py` | coupling's readers | hook (report) |
 | `lib/tools/import_closure.py` (hook `import-closure`) | no test tree wider than its base | python imports | hook |
 | `lib/tools/complexity_ratchet.py` + `lib/tools/js_complexity.py` (hook `complexity-ratchet`) | no function over complexity 10, no module past its line ceiling | python C901; JS by hand lexer | hook |

@@ -124,7 +124,7 @@ console.log('OpenCode real tmux event regression passed');
 '''
         env = dict(self.env, TEST_MODULE=module, TEST_TMUX=self.env['TMUX'],
                    TEST_PANE=self.pane, TEST_OTHER=other, TEST_SOCKET=self.socket,
-                   BOOTSTRAP_NOTIFY_BIN=str(support.ROOT / 'bin' / 'notify-tmux.sh'))
+                   BOOTSTRAP_NOTIFY_BIN=str(support.ROOT / 'lib' / 'notify-tmux.sh'))
         result = subprocess.run([node, '--input-type=module', '-e', script], env=env,
                                 capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

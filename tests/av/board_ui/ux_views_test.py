@@ -15,7 +15,7 @@ from board_ui_support import in_page as _in_page
 from board_ui_support import (
     js as _js,
 )
-from board_ui_support import ready_order as _ready_order
+from board_ui_support import list_ready_shorts as _ready_shorts
 from board_ui_support import (
     store_state as _state,
 )
@@ -85,10 +85,12 @@ def test_the_list_runs_in_bd_ready_order(board_at):
     page, _seed = _list(board_at)
     tasks = _tasks()
     rows = _js(page, "[...document.querySelectorAll('.list-row')].map((row) => row.id.slice(4))")
-    step = {task["short"]: _ready_order(task) for task in tasks}
-    drawn = [step[short] for short in rows]
-    assert drawn == sorted(drawn), list(zip(rows, drawn, strict=True))
-    assert drawn[0][0] == 0 and any(blocked for blocked, *rest in drawn)
+    # The table virtualises, so the drawn rows are a prefix of the full ready order,
+    # computed in-page from the store (selectors rule, no Python tuple copy).
+    expected = _ready_shorts(page)
+    assert rows == expected[: len(rows)], rows
+    by_short = {task["short"]: task for task in tasks}
+    assert not by_short[rows[0]].get("blocked") and any(task.get("blocked") for task in tasks)
 
 
 def test_a_header_press_sorts_the_list_by_workflow(board_at):

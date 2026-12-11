@@ -9,7 +9,8 @@ import json
 from contextlib import contextmanager
 
 import pytest
-from avlib import acp, act
+from avlib.acp import supervisor
+from avlib.act import hooks, messages
 from avlib.routes import board_stream
 from board_ui_support import (
     HELPERS,
@@ -38,10 +39,10 @@ STATES = ("ready", "starting", "working", "needs_you", "failed", "stopped", "in_
 @pytest.fixture(autouse=True)
 def _served(monkeypatch):
     """The look listener `server.serve` adds and the one listener of every agent's activity entries."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
-    acp.listen(board_stream.activity)
+    monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
+    supervisor.listen(board_stream.activity)
     yield
-    acp.listen(None)
+    supervisor.listen(None)
 
 
 class _Checks:
@@ -284,7 +285,7 @@ def test_form_fields_have_labels(board_at, seeded, subtests):
             page, "window.avDescribed(document.getElementById('new-task-title'))"
         )
     with subtests.test("a text over its cap is tied to its field"):
-        page("fill", "#new-task-details", "x" * (act.DETAILS_CAP + 10))
+        page("fill", "#new-task-details", "x" * (messages.DETAILS_CAP + 10))
         wait_for(lambda: _in_page(page, "new-task-details-note"), "the details' note")
         assert _js(page, "document.getElementById('new-task-details-note').textContent") in _js(
             page, "window.avDescribed(document.getElementById('new-task-details'))"

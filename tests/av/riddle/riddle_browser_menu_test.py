@@ -16,8 +16,9 @@ THIRD = "The new search is faster because p50 latency dropped from 180 ms to 120
 BUTTONS = '[...document.querySelectorAll("#rd-menu [role=toolbar] button")].map((button) => button.textContent)'
 MENU_OPEN = '!!document.querySelector("#rd-menu [role=toolbar]")'
 STORE = "riddlePage.store.get()"
-# The note's blocks, as blocks.js reads them.
-BLOCKS = '[...document.querySelectorAll(".av-doc [data-sourcepos]")].filter((el) => !el.querySelector("[data-sourcepos]"))'
+# The note's blocks, as blocks.js reads them: leaf blocks, and none inside a closed details, where
+# the shell folds the front matter, so that folded pre is no block of the keys' either.
+BLOCKS = '[...document.querySelectorAll(".av-doc [data-sourcepos]")].filter((el) => !el.closest("details:not([open])") && !el.querySelector("[data-sourcepos]"))'
 FOCUSED = "document.activeElement.textContent"
 REGION_LABEL = "The note. Arrow keys move between passages; Enter opens the calls for one."
 
@@ -145,7 +146,7 @@ def test_a_selection_in_the_last_line_above_the_bar_opens_the_menu_above_it(ridd
 def test_a_selection_made_with_no_mouse_opens_the_menu_once_it_is_still_and_closes_it_when_dropped(riddle):
     riddle.open()
     # As a touch selects: the words are selected and no mouse is released.
-    riddle.js(f"getSelection().selectAllChildren({BLOCKS}[3])")
+    riddle.js(f"getSelection().selectAllChildren({BLOCKS}[2])")
     riddle.wait(MENU_OPEN, "the menu to open")
     assert riddle.js(BUTTONS) == ["Riddle this", "Ask", "Draw"]
     riddle.js("getSelection().removeAllRanges()")
@@ -236,8 +237,7 @@ def test_the_keys_alone_open_the_menu_for_a_block_and_press_ask(riddle):
     add_field(riddle)
     focus_note(riddle)
     riddle.page("press", "ArrowDown")
-    riddle.page("press", "ArrowDown")
-    riddle.wait(f"{PLACE} === 2", "the place to be the third block")
+    riddle.wait(f"{PLACE} === 1", "the place to be the second block")
     # A screen reader is told the first 80 characters of the block the place moved to, in a region that is out of sight.
     said = 'document.querySelector("#rd-menu [aria-live=polite]")'
     riddle.wait(f"({said}).textContent === {json.dumps(THIRD[:80] + '…')}", "the place's block to be said")
@@ -246,9 +246,9 @@ def test_the_keys_alone_open_the_menu_for_a_block_and_press_ask(riddle):
     riddle.page("press", "Enter")
     riddle.wait(MENU_OPEN, "the menu to open")
     riddle.wait(f'{FOCUSED} === "Riddle this"', "focus on the first button")
-    assert riddle.js(PLACE) == 2
-    assert riddle.js(f"{BLOCKS}[2].textContent") == THIRD
-    menu, block = box(riddle, 'document.querySelector("#rd-menu [role=toolbar]")'), box(riddle, f"{BLOCKS}[2]")
+    assert riddle.js(PLACE) == 1
+    assert riddle.js(f"{BLOCKS}[1].textContent") == THIRD
+    menu, block = box(riddle, 'document.querySelector("#rd-menu [role=toolbar]")'), box(riddle, f"{BLOCKS}[1]")
     assert block[3] <= menu[1] <= block[3] + 16  # just under the block
     watch_keys(riddle)
     riddle.page("press", "ArrowRight")
@@ -296,7 +296,7 @@ def test_after_the_mouse_the_keys_go_on_from_where_it_was(riddle):
     assert riddle.js('document.activeElement === document.querySelector(".av-doc")')
     # The place is the block the mouse was pressed in, so a key does not take the page back to its top.
     riddle.page("press", "ArrowDown")
-    riddle.wait(f"{PLACE} === 3", "the place to be the block after the one pressed")
+    riddle.wait(f"{PLACE} === 2", "the place to be the block after the one pressed")
 
 
 
@@ -323,7 +323,7 @@ def test_after_a_click_in_the_note_space_pages_down_and_enter_opens_the_calls_fo
     riddle.page("press", "Enter")
     riddle.wait(f'{FOCUSED} === "Riddle this"', "focus on the first button")
     assert riddle.js('document.querySelector("#rd-menu [role=toolbar]").getAttribute("aria-label")').startswith("On: “The new search is faster")
-    assert riddle.js(PLACE) == 2
+    assert riddle.js(PLACE) == 1
 
 
 
@@ -361,7 +361,7 @@ def test_at_375_wide_the_menu_stays_inside_the_window(riddle):
     riddle.open(375, 800)
     # The word of the first paragraph that ends furthest right: a menu that began under its end would leave the window.
     script = f"""(() => {{
-      const text = {BLOCKS}[2].firstChild
+      const text = {BLOCKS}[1].firstChild
       let best = null
       for (const found of text.data.matchAll(/\\S+/g)) {{
         const range = document.createRange()

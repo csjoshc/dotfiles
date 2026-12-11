@@ -5,7 +5,9 @@ step. In memory (Host, FakeBd). Pure: no process starts."""
 
 import pytest
 from act_support import Host, Tracker, meta, shown, shown_view
-from avlib import acp, act
+from avlib.acp import supervisor
+from avlib.act import messages
+from avlib.act.landing import step
 
 pytestmark = pytest.mark.pure
 
@@ -13,8 +15,8 @@ pytestmark = pytest.mark.pure
 def stopped(tracker: Tracker, host: Host, **task) -> str:
     """A started task whose agent was stopped: it has a run and a session, and no agent."""
     bead = tracker.bd.create("one task", **task)
-    assert act.step(tracker.project, "start", bead).done
-    assert act.step(tracker.project, "stop", bead).done
+    assert step(tracker.project, "start", bead).done
+    assert step(tracker.project, "stop", bead).done
     return bead
 
 
@@ -22,15 +24,15 @@ def test_a_transient_resume_refusal_keeps_the_conversation(tracker: Tracker, hos
     bead = stopped(tracker, host)
     session = meta(tracker, bead)["av_session"]
 
-    # What acp.resume answers when the process started but the resume failed, as a session/resume
+    # What supervisor.resume answers when the process started but the resume failed, as a session/resume
     # that timed out leaves it: the task failed with the cause, and the conversation is kept.
     def transient(spec, held, text=""):
         host.failed[spec.bead] = "session/resume had no answer in 120 s"
-        return acp.Refusal(host.failed[spec.bead])
+        return supervisor.Refusal(host.failed[spec.bead])
 
-    monkeypatch.setattr(acp, "resume", transient)
+    monkeypatch.setattr(supervisor, "resume", transient)
 
-    answer = act.step(tracker.project, "resume", bead)
+    answer = step(tracker.project, "resume", bead)
 
     assert (answer.done, answer.said) == (
         False,
@@ -40,8 +42,8 @@ def test_a_transient_resume_refusal_keeps_the_conversation(tracker: Tracker, hos
     assert shown(tracker.project, bead) == "failed"
     assert shown_view(tracker.project, bead)["label"] == f"Failed: {host.failed[bead]}"
     # Try again is what resumes it now: the same session, in a new agent.
-    monkeypatch.setattr(acp, "resume", host.resume)
-    assert act.step(tracker.project, "try_again", bead).done
+    monkeypatch.setattr(supervisor, "resume", host.resume)
+    assert step(tracker.project, "try_again", bead).done
     assert host.agent(bead)["session"] == session and host.agent(bead)["resumed"]
 
 
@@ -50,11 +52,11 @@ def test_a_resume_refused_before_any_process_names_resume(tracker: Tracker, host
     bead = stopped(tracker, host)
     session = meta(tracker, bead)["av_session"]
 
-    # What acp.resume answers when no process ever started, as a spawn that failed or an agent the
+    # What supervisor.resume answers when no process ever started, as a spawn that failed or an agent the
     # task already has leaves it: no failed agent, so the task shows Stopped as it did.
-    monkeypatch.setattr(acp, "resume", lambda *args, **kwargs: acp.Refusal("an agent already runs it"))
+    monkeypatch.setattr(supervisor, "resume", lambda *args, **kwargs: supervisor.Refusal("an agent already runs it"))
 
-    answer = act.step(tracker.project, "resume", bead)
+    answer = step(tracker.project, "resume", bead)
 
     assert (answer.done, answer.said) == (
         False,
@@ -70,7 +72,7 @@ def test_a_gone_conversation_starts_a_fresh_agent(tracker: Tracker, host: Host):
     first = meta(tracker, bead)["av_session"]
     host.lost = {first}  # the agent no longer has the session: the conversation is gone
 
-    answer = act.step(tracker.project, "resume", bead)
+    answer = step(tracker.project, "resume", bead)
 
     assert answer.done and "a fresh agent was briefed" in answer.said
     fresh = host.agent(bead)
@@ -86,22 +88,22 @@ def test_resume_refuses_while_another_process_works_in_the_worktree(tracker: Tra
     # A codex TUI the task was handed to, or one a take runs, still writes the session there.
     host.users[worktree] = [("codex", 4242)]
 
-    answer = act.step(tracker.project, "resume", bead)
+    answer = step(tracker.project, "resume", bead)
     assert not answer.done and "codex (pid 4242) still runs in" in answer.said and f"in {worktree}" in answer.said
     assert "quit it there, then Resume" in answer.said
 
     # A Reply, which would resume the session first, is refused the same way.
-    said = act.reply(tracker.project, bead, "go on")
+    said = messages.reply(tracker.project, bead, "go on")
     assert said["done"] is False and "codex (pid 4242)" in said["said"]
 
     # Try again on the failed task reaches the same refusal.
     host.failed[bead] = "the model is overloaded"
-    again = act.step(tracker.project, "try_again", bead)
+    again = step(tracker.project, "try_again", bead)
     assert not again.done and "codex (pid 4242)" in again.said
 
     assert host.agents == {} and meta(tracker, bead)["av_session"] == session
     # With the process gone, Resume takes the session up again.
     host.users[worktree] = []
     del host.failed[bead]
-    assert act.step(tracker.project, "resume", bead).done
+    assert step(tracker.project, "resume", bead).done
     assert host.agent(bead)["session"] == session and host.agent(bead)["resumed"]

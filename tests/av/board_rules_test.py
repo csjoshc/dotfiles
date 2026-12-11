@@ -8,7 +8,10 @@ import json
 from pathlib import Path
 
 import pytest
-from avlib import acp, act, pulls
+from avlib import pulls
+from avlib.acp import supervisor
+from avlib.act import press
+from avlib.act.landing import step
 from avlib.board import live, paths, plans, reviews, state
 from board_support import _every_state, _issue, _shape, _started
 from fake_bd import answer_reads
@@ -89,7 +92,7 @@ def test_a_press_on_an_action_a_rule_removed_is_refused(tmp_path: Path, monkeypa
     issues = [_issue("p-1", status="in_progress", **_started("task/work"))]
     answers = {"export": "\n".join(json.dumps(i) for i in issues), "ready": "[]"}
     answer_reads(monkeypatch, lambda project, *args: answers.get(args[0]))
-    monkeypatch.setattr(acp, "statuses", lambda project: {"p-1": {"status": "working"}})
+    monkeypatch.setattr(supervisor, "statuses", lambda project: {"p-1": {"status": "working"}})
     monkeypatch.setattr(pulls, "_gh", lambda project: "[]")
     ran: list[list[str]] = []
 
@@ -97,10 +100,10 @@ def test_a_press_on_an_action_a_rule_removed_is_refused(tmp_path: Path, monkeypa
         ran.append(argv)
         return 0, ""
 
-    monkeypatch.setattr(act.press, "call", no_run)
+    monkeypatch.setattr(press, "call", no_run)
     monkeypatch.setattr(state, "OFFERS", (lambda i, data, name, so_far: tuple(a for a in so_far if a != "stop"),))
-    with pytest.raises(act.Refused, match="^p-1 is Working now; Stop is not one of its actions$"):
-        act.step(tmp_path, "stop", "p-1")
+    with pytest.raises(press.Refused, match="^p-1 is Working now; Stop is not one of its actions$"):
+        step(tmp_path, "stop", "p-1")
     assert ran == []
 
 

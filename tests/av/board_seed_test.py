@@ -11,7 +11,9 @@ from typing import Any, cast
 
 import board_seed
 import pytest
-from avlib import acp, act, tracker
+from avlib import tracker
+from avlib.acp import supervisor
+from avlib.act.landing import step
 from avlib.board import inputs, joined, repos
 from avlib.board import state as board_state
 from avlib.routes import board_stream
@@ -73,7 +75,7 @@ def test_the_default_seed_holds_what_the_board_tests_need(tmp_path: Path, monkey
     assert any(i.get("spec_id") in north["specs"] for i in north["issues"])
 
     # One task's agent waits on a permission request it has not been answered.
-    asking = acp.held(seed.repos[0].project)[seed.task("needs_you")]
+    asking = supervisor.held(seed.repos[0].project)[seed.task("needs_you")]
     assert asking["status"] == "waiting" and isinstance(asking["request"], dict)
 
     # One repo has a stale-claim finding.
@@ -104,7 +106,7 @@ def test_a_step_reaches_the_tracker_of_its_repo(tmp_path: Path, monkeypatch):
 
     before = north.tracker.bd.export()
     bead = south.tracker.bd.create("Scratch the routing check")
-    assert act.step(south.project, "cancel", bead).done
+    assert step(south.project, "cancel", bead).done
     assert south.tracker.bd.beads[bead]["status"] == "closed"
     assert north.tracker.bd.export() == before
 
@@ -119,7 +121,7 @@ def test_an_empty_repo_on_request(tmp_path: Path, monkeypatch):
 
 
 def _starting_threads() -> set[threading.Thread]:
-    """Every live thread running `_starting`'s `act.step` call."""
+    """Every live thread running `_starting`'s `landing.step` call."""
     return {t for t in threading.enumerate() if t.name.endswith("(step)") and t.is_alive()}
 
 
@@ -156,7 +158,7 @@ def test_seeded_teardown_joins_every_starting_thread(listeners, tmp_path: Path, 
 
 def test_end_agents_depends_on_monkeypatch_and_joins_before_undo(tmp_path: Path):
     """Every `_end_agents` fixture calling `close_all` declares `monkeypatch` so pytest always
-    tears it down before `monkeypatch` restores `avlib.tracker.run` / `board.refresh` / `acp._spawn`,
+    tears it down before `monkeypatch` restores `avlib.tracker.run` / `board.refresh` / `supervisor._spawn`,
     joining every `_starting` thread while the fakes are still installed."""
     av_tests = Path(__file__).resolve().parent
     checked: set[str] = set()
@@ -258,7 +260,7 @@ def test_close_all_joins_remaining_seeds_and_threads_when_one_sticks(monkeypatch
     seed2._threads = cast(list[threading.Thread], [other])
 
     monkeypatch.setattr(board_seed, "_ACTIVE", [seed1, seed2])
-    monkeypatch.setattr(acp, "end_all", lambda grace=0.5: None)
+    monkeypatch.setattr(supervisor, "end_all", lambda grace=0.5: None)
 
     with pytest.raises(AssertionError, match="stuck-1"):
         close_all(0.0)

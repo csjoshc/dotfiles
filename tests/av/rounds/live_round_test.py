@@ -11,8 +11,10 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from avlib import acp, act, pulls, registry, server
-from avlib.act import refresher
+from avlib import pulls, registry, server
+from avlib.acp import supervisor
+from avlib.act import refresher, takeback
+from avlib.act.landing import step
 from avlib.board import inputs, live, paths, state
 from fake_bd import answer_reads
 from rounds_support import World
@@ -104,7 +106,7 @@ def test_the_live_round_refreshes_only_attended_boards(
     task = world.bd.create("one task")
     world.start(task)
     # The server holds an agent on this board's task and none on the other's.
-    monkeypatch.setattr(acp, "statuses", lambda project: {task: {"status": "working"}} if project == world.root else {})
+    monkeypatch.setattr(supervisor, "statuses", lambda project: {task: {"status": "working"}} if project == world.root else {})
     _registered(world.root, other)
     # The first full round looks at every board and keeps what each look read.
     assert server.sweep_boards() == [world.root, other]
@@ -122,7 +124,7 @@ def test_the_round_stops_looking_at_a_board_no_longer_registered(
     gone = tmp_path / "gone"
     task = world.bd.create("one task")
     world.start(task)
-    monkeypatch.setattr(acp, "statuses", lambda project: {task: {"status": "working"}})
+    monkeypatch.setattr(supervisor, "statuses", lambda project: {task: {"status": "working"}})
     _registered(world.root, gone)
     assert server.sweep_boards() == [world.root, gone]
     assert refresher.attended() == [world.root, gone]
@@ -143,7 +145,7 @@ def test_a_pull_opened_during_a_turn_shows_at_the_next_live_round(
         world: World, fixes, kept, monkeypatch: pytest.MonkeyPatch):
     task = world.bd.create("one task")
     world.start(task)
-    monkeypatch.setattr(acp, "statuses", lambda project: {task: {"status": "working"}})
+    monkeypatch.setattr(supervisor, "statuses", lambda project: {task: {"status": "working"}})
     _registered(world.root)
     assert server.sweep_boards() == [world.root]
 
@@ -207,7 +209,7 @@ def test_the_live_round_leaves_a_watched_board_to_its_watcher(
     other = tmp_path / "other"
     task = world.bd.create("one task")
     world.start(task)
-    monkeypatch.setattr(acp, "statuses", lambda project: {task: {"status": "working"}})
+    monkeypatch.setattr(supervisor, "statuses", lambda project: {task: {"status": "working"}})
     _registered(world.root, other)
     assert server.sweep_boards() == [world.root, other]
     # The other's own watcher holds it now: the live round leaves it to the watcher.
@@ -226,7 +228,7 @@ def test_a_live_round_goes_on_past_a_board_it_cannot_refresh(
     broken = tmp_path / "broken"
     task = world.bd.create("one task")
     world.start(task)
-    monkeypatch.setattr(acp, "statuses", lambda project: {task: {"status": "working"}})
+    monkeypatch.setattr(supervisor, "statuses", lambda project: {task: {"status": "working"}})
     _registered(world.root, broken)
     assert server.sweep_boards() == [world.root, broken]
     # One board cannot be refreshed; the other is still looked at, and this one is tried again.
@@ -305,8 +307,8 @@ def test_attended_reads_the_kept_collect_and_says_when_the_tracker_gives_no_answ
 def test_a_watched_board_is_looked_at_after_a_restart(world: World, host, fixes, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(server, "_RETIRED", threading.Event())
     task = world.bd.create("one task")
-    assert act.step(world.root, "start", task).done
-    assert act.step(world.root, "terminal", task).done
+    assert step(world.root, "start", task).done
+    assert step(world.root, "terminal", task).done
     registry.save_page("b", str(paths.page_path(world.root)))
     worktree = str(world.root / ".worktrees" / task)
 
@@ -328,11 +330,11 @@ def test_a_watched_board_is_looked_at_after_a_restart(world: World, host, fixes,
 
     # The look reads the worktree, finds no TUI, and takes the conversation back.
     _until("the take-back continues the task's session", lambda: len(host.agents) == 1)
-    assert host.agent(task)["texts"] == [act.takeback.TERMINAL_ENDED_TEXT]
+    assert host.agent(task)["texts"] == [takeback.TERMINAL_ENDED_TEXT]
     # The take-back forgets the hand-off after it continues the session, on its own thread.
     _until("the take-back forgets the bead's hand-off", lambda: marker() is None)
     # What it read is kept as any look's is: the minute round still comes to the board.
     assert refresher.attended() == [world.root]
-    _until("the threads of the take-back end", lambda: not act.takeback._TAKING)
+    _until("the threads of the take-back end", lambda: not takeback._TAKING)
     _done_refreshing()
 

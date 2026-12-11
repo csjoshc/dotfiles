@@ -9,7 +9,10 @@ packages or the file skips.
 import json
 
 import pytest
-from avlib import acp, act, views
+from avlib import views
+from avlib.acp import supervisor
+from avlib.act import hooks
+from avlib.act.landing import step
 from avlib.board import joined, state
 from avlib.routes import board_stream
 from board_ui_support import in_page as _in_page
@@ -29,10 +32,10 @@ from journey_task_life_test import _buttons, _card, _chip, _filled, _offers, _wa
 def _served(monkeypatch):
     """What `server.serve` wires and the listeners these tests run under leave out: the look listener
     that publishes a press's refresh, and the one listener of every agent's activity entries."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
-    acp.listen(board_stream.activity)
+    monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
+    supervisor.listen(board_stream.activity)
     yield
-    acp.listen(None)
+    supervisor.listen(None)
 
 
 # Reading the page. An agent-browser call is a process of its own, so a check reads what it needs in
@@ -116,8 +119,8 @@ def _started(seed, bead: str, status: str, repo: int = 0) -> None:
     """Start the task's agent, as a press of Start does, and wait until the board shows the status
     its agent then holds."""
     project, shows = seed.repos[repo].project, state._AGENT_STATES[status]
-    assert act.step(project, "start", bead).done
-    seed.until(f"{bead} is {status}", lambda: acp.held(project).get(bead, {}).get("status") == status)
+    assert step(project, "start", bead).done
+    seed.until(f"{bead} is {status}", lambda: supervisor.held(project).get(bead, {}).get("status") == status)
 
     def shown() -> bool:
         tasks = views.snapshot(joined.gather())["tasks"]
@@ -320,7 +323,7 @@ def test_a_handed_off_task_stays_in_working(board_at, seeded, posts):
     # The hand-off cuts a turn still running; the fake codex row's resume takes no prompt word.
     assert _js(page, "window.avCopied") == f"(cd '{run['av_worktree']}' && codex resume {run['av_session']})"
     assert [body["verb"] for body in posts.made("/act")] == ["terminal"] and run["av_terminal"] == "cut"
-    assert not acp.holds(run["av_session"])
+    assert not supervisor.holds(run["av_session"])
 
     said = _tip(page, f"{drawer}-action-resume")
     if "quit it in the terminal first" not in said:

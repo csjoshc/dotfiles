@@ -1,6 +1,9 @@
 """Four moments of a task's life, each an ordered list of listeners and the function that tells it. A feature
-adds what it does at a moment as a listener in a module of its own, and act/__init__.py puts the listeners in
-their lists, in order, so the presses that reach a moment are not edited for each feature.
+adds what it does at a moment as a listener in a module of its own, and this module puts the listeners in
+their lists, in order, the first time a list is read or a moment is told, so the presses that reach a moment
+are not edited for each feature. Wiring waits for first use because listener modules import this one (some
+through press and lifecycle): importing them at load time would close a cycle through a half-loaded module,
+and an import that reached only refresher or lifecycle would leave the lists empty.
 
 - `STATUS`, told by `status_changed(project, key, status)`: an agent's status changed, and the board's refresh
   was asked. `key` is the name acp holds the agent under: the bead, or `<bead>:review` for a reviewer. `status`
@@ -28,7 +31,8 @@ the same moment can both carry the later one: a listener acts on the status it i
 before it writes.
 
 Each function reads its list by name when it tells, so a test adds a listener by replacing the list on this
-module. It imports no act module.
+module. Reading a list that is not wired yet wires it first (the module `__getattr__` below), so importing
+this module alone, or through refresher or lifecycle alone, still registers every listener.
 """
 
 from __future__ import annotations
@@ -39,15 +43,69 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-STATUS: list[Callable[[Path, str, dict | None], None]] = []
-ENDED: list[Callable[[Path, dict, str, str], list[str]]] = []
-REOPENED: list[Callable[[Path, dict], list[str]]] = []
-LOOKED: list[Callable[[Path, dict, Callable[[Path], None]], None]] = []
+# Bare annotations, no values yet: `_wire` fills these lists at first use and `__getattr__`
+# below answers a read of one that is not wired. A value here would defeat that read.
+STATUS: list[Callable[[Path, str, dict | None], None]]
+ENDED: list[Callable[[Path, dict, str, str], list[str]]]
+REOPENED: list[Callable[[Path, dict], list[str]]]
+LOOKED: list[Callable[[Path, dict, Callable[[Path], None]], None]]
+
+_NAMES = ("STATUS", "ENDED", "REOPENED", "LOOKED")
+_WIRE_LOCK = threading.RLock()
+_WIRED = False
+_WIRING = False
 
 # The status changes not told yet, oldest first, and the one thread that tells them, started at the first.
 _CHANGES: queue.SimpleQueue[tuple[Path, str, dict | None]] = queue.SimpleQueue()
 _TELLER: threading.Thread | None = None
 _START = threading.Lock()
+
+
+def _wire() -> None:
+    """Put each feature's listeners in their lists, once, in the order they are told.
+
+    Runs at the first access or telling of a list, not at import: by then the module whose
+    import reached this one has finished loading, so the imports below complete instead of
+    closing a cycle through a half-loaded press or lifecycle. A list a caller already
+    replaced (a test's listener) is left as it is; an empty one is filled in place.
+    """
+    global _WIRED, _WIRING
+    with _WIRE_LOCK:
+        if _WIRED or _WIRING:
+            return
+        _WIRING = True
+        try:
+            for name in _NAMES:
+                globals().setdefault(name, [])
+            # link-ok: reading a list must register its listeners; first use only, to avoid the press/lifecycle cycle.
+            from avlib.act import autocontinue, behind, owed, plans, review, sent, takeback
+
+            filled: dict[str, list[Any]] = {
+                "STATUS": [sent.status, review.status, autocontinue.status],
+                "ENDED": [review.ended, behind.ended, plans.ended, owed.ended, sent.ended],
+                "REOPENED": [plans.reopened, owed.reopened],
+                "LOOKED": [takeback.looked, owed.looked],
+            }
+            for name in _NAMES:
+                if not globals()[name]:
+                    globals()[name][:] = filled[name]
+            _WIRED = True
+        finally:
+            _WIRING = False
+
+
+def __getattr__(name: str) -> Any:
+    """A list not wired yet: wire it, then answer it. A list a caller set is in globals and never reaches here."""
+    if name in _NAMES:
+        _wire()
+        return globals()[name]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def _listeners(name: str) -> Sequence[Callable[..., Any]]:
+    """The list `name` as it stands now, wired first: each telling reads it by name, so a replacement is the list told."""
+    _wire()
+    return globals()[name]
 
 
 def _tell(name: str, listeners: Sequence[Callable[..., Any]], *args: Any) -> list[str]:
@@ -75,19 +133,19 @@ def status_changed(project: Path, key: str, status: dict | None) -> None:
 def _tell_changes() -> None:
     while True:
         change = _CHANGES.get()
-        _tell("STATUS", STATUS, *change)
+        _tell("STATUS", _listeners("STATUS"), *change)
 
 
 def task_ended(project: Path, issue: dict, how: str, kept: str) -> list[str]:
     """Tell the `ENDED` listeners, and answer their sentences for the press's answer."""
-    return _tell("ENDED", ENDED, project, issue, how, kept)
+    return _tell("ENDED", _listeners("ENDED"), project, issue, how, kept)
 
 
 def task_reopened(project: Path, issue: dict) -> list[str]:
     """Tell the `REOPENED` listeners, and answer their sentences for the press's answer."""
-    return _tell("REOPENED", REOPENED, project, issue)
+    return _tell("REOPENED", _listeners("REOPENED"), project, issue)
 
 
 def settle(project: Path, data: dict, changed: Callable[[Path], None]) -> None:
     """Tell the `LOOKED` listeners of a look at the board of `project`."""
-    _tell("LOOKED", LOOKED, project, data, changed)
+    _tell("LOOKED", _listeners("LOOKED"), project, data, changed)

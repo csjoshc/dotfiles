@@ -1,5 +1,5 @@
 """act/owed.py against real git: the clean-up a merge or a Cancel owes a worktree it kept for a process
-still running in it, retried once nothing runs there each time the server looks at the board (`act.settle`
+still running in it, retried once nothing runs there each time the server looks at the board (`hooks.settle`
 with what the look read).
 
 The repositories, the tracker and gh are `world`'s (conftest.py): only gh is replaced, and every git call,
@@ -19,13 +19,17 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, act, procs, runs
+from avlib import procs, runs
+from avlib.acp import supervisor
 from avlib.board import inputs
 from fake_bd import answer_reads
 from git_support import commit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from avlib.act import hooks, landing, lifecycle
+from avlib.act import press as press_mod
+from avlib.act.landing import step
 from fake_bd import answer_writes
 from git_support import git  # noqa: E402
 
@@ -42,7 +46,7 @@ def marks(world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> SimpleName
     """`world`, with bd calls the run records and marks make answered by its tracker; every git call
     stays real. `calls` keeps each call act started since it was cleared, through runs._run, tracker.run or
     act.press.call, and the tracker refuses the next `busy` writes that forget a mark."""
-    real, pressed = runs._run, act.press.call
+    real, pressed = runs._run, press_mod.call
     world.calls, world.busy = [], 0
 
     def run(cwd: Path, argv: list[str], timeout: float) -> tuple[int, str]:
@@ -64,7 +68,7 @@ def marks(world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> SimpleName
     monkeypatch.setattr(runs, "_run", run)
     answer_writes(monkeypatch, bd)
     # contract: av/avlib/act/press.py, call(project, argv, timeout) -> (exit status, printed): act's git and gh calls.
-    monkeypatch.setattr(act.press, "call", press)
+    monkeypatch.setattr(press_mod, "call", press)
     return world
 
 
@@ -90,7 +94,7 @@ def read(world: SimpleNamespace) -> dict:
 
 def looked_at(world: SimpleNamespace) -> None:
     """The server looks at the board: what the look read is told to the look listeners (hooks.LOOKED)."""
-    act.settle(world.project, read(world), lambda project: None)
+    hooks.settle(world.project, read(world), lambda project: None)
 
 
 def said_of(capsys: pytest.CaptureFixture[str], bead: str) -> list[str]:
@@ -181,7 +185,7 @@ def test_a_worktree_kept_for_a_process_is_owed_a_clean_up(marks: SimpleNamespace
     # A process still works in the task's worktree at the merge: the clean-up keeps it, and owes it one.
     monkeypatch.setattr(procs, "users", lambda worktree: [("sleep", 5150)])
 
-    answer = act.merge(world.project, world.task, 7, world.ticket)
+    answer = landing.merge(world.project, world.task, 7, world.ticket)
 
     assert answer.done, answer.said
     assert "were kept" in answer.said and world.worktree.is_dir()
@@ -195,7 +199,7 @@ def test_an_owed_clean_up_finishes_once_nothing_runs_there(marks: SimpleNamespac
     world = marks
     on_main(world)
     monkeypatch.setattr(procs, "users", lambda worktree: [("sleep", 5150)])
-    answer = act.merge(world.project, world.task, 7, world.ticket)
+    answer = landing.merge(world.project, world.task, 7, world.ticket)
     assert answer.done and meta(world, world.task)[runs.CLEANUP] == "merge" and world.worktree.is_dir()
     assert "was fast-forwarded" in answer.said
 
@@ -219,7 +223,7 @@ def test_an_owed_clean_up_finishes_once_nothing_runs_there(marks: SimpleNamespac
 def test_an_owed_clean_up_waits_while_a_process_runs_there(marks: SimpleNamespace, monkeypatch: pytest.MonkeyPatch):
     world = marks
     monkeypatch.setattr(procs, "users", lambda worktree: [("sleep", 5150)])
-    answer = act.merge(world.project, world.task, 7, world.ticket)
+    answer = landing.merge(world.project, world.task, 7, world.ticket)
     assert answer.done and meta(world, world.task)[runs.CLEANUP] == "merge"
 
     # A process still works in the worktree at each look: nothing changes, and the mark stays.
@@ -241,7 +245,7 @@ def test_an_owed_cancel_keeps_the_branch(marks: SimpleNamespace, monkeypatch: py
     worktree = Path(run.worktree)
     monkeypatch.setattr(procs, "users", lambda worktree: [("sleep", 5150)])
 
-    answer = act.step(world.project, "cancel", bead)
+    answer = step(world.project, "cancel", bead)
 
     assert answer.done, answer.said
     assert "were kept" in answer.said and worktree.is_dir() and meta(world, bead)[runs.CLEANUP] == "cancel"
@@ -259,7 +263,7 @@ def test_an_owed_clean_up_never_removes_uncommitted_files(marks: SimpleNamespace
                                                         capsys: pytest.CaptureFixture[str]):
     world = marks
     monkeypatch.setattr(procs, "users", lambda worktree: [("sleep", 5150)])
-    answer = act.merge(world.project, world.task, 7, world.ticket)
+    answer = landing.merge(world.project, world.task, 7, world.ticket)
     assert answer.done and meta(world, world.task)[runs.CLEANUP] == "merge"
     # The process has left, but the worktree holds a file that is not committed.
     monkeypatch.setattr(procs, "users", lambda worktree: [])
@@ -288,7 +292,7 @@ def test_files_alone_owe_no_clean_up(marks: SimpleNamespace):
     # red-first: exempt preservation; a worktree files alone kept was owed nothing before the retry either.
     (world.worktree / "wip.txt").write_text("half\n")
 
-    answer = act.merge(world.project, world.task, 7, world.ticket)
+    answer = landing.merge(world.project, world.task, 7, world.ticket)
 
     assert answer.done, answer.said
     assert "files that are not committed" in answer.said and world.worktree.is_dir()
@@ -305,7 +309,7 @@ def test_an_owed_plan_clean_up_removes_the_feature_worktree(marks: SimpleNamespa
     made, project = plan(world), world.project
     monkeypatch.setattr(procs, "users", lambda worktree: [("sleep", 5150)])
 
-    answer = act.merge(project, made.epic, 7, world.ticket)
+    answer = landing.merge(project, made.epic, 7, world.ticket)
 
     assert answer.done, answer.said
     assert "were kept" in answer.said and made.worktree.is_dir() and meta(world, made.epic)[runs.CLEANUP] == "merge"
@@ -329,18 +333,18 @@ def test_an_agent_stopped_late_still_gets_its_clean_up(marks: SimpleNamespace, m
     on_main(world)
     # The task's agent is still starting when its pull merges, and its process is in the worktree: the
     # clean-up keeps it for the agent, stopped once it has started.
-    monkeypatch.setattr(acp, "statuses", lambda project: {world.task: {"status": "starting"}})
+    monkeypatch.setattr(supervisor, "statuses", lambda project: {world.task: {"status": "starting"}})
     monkeypatch.setattr(procs, "users", lambda worktree: [("agent", 5150)])
 
-    answer = act.merge(world.project, world.task, 7, world.ticket)
+    answer = landing.merge(world.project, world.task, 7, world.ticket)
 
     assert answer.done, answer.said
     assert "were kept" in answer.said and world.worktree.is_dir() and meta(world, world.task)[runs.CLEANUP] == "merge"
-    assert (str(world.project), world.task) in act.lifecycle.CANCELLED
+    assert (str(world.project), world.task) in lifecycle.CANCELLED
 
     # Its start answered and the stop the merge asked for is done: no process is left in the worktree.
-    act.lifecycle.CANCELLED.discard((str(world.project), world.task))
-    monkeypatch.setattr(acp, "statuses", lambda project: {})
+    lifecycle.CANCELLED.discard((str(world.project), world.task))
+    monkeypatch.setattr(supervisor, "statuses", lambda project: {})
     monkeypatch.setattr(procs, "users", lambda worktree: [])
     world.calls.clear()
     looked_at(world)
@@ -360,7 +364,7 @@ def test_an_owed_merge_deletes_no_branch_the_press_would_keep(marks: SimpleNames
     if shape == "it never tracked a branch":
         git(world.project, "branch", "--unset-upstream", world.branch)
     monkeypatch.setattr(procs, "users", lambda worktree: [("sleep", 5150)])
-    answer = act.merge(world.project, world.task, 7, world.ticket)
+    answer = landing.merge(world.project, world.task, 7, world.ticket)
     assert answer.done and meta(world, world.task)[runs.CLEANUP] == "merge" and "was left alone" in answer.said
     if shape == "its bead names another base":
         # Work committed after the merge, held on origin by a branch that never merged, which the bead now
@@ -430,7 +434,7 @@ def test_a_mark_on_a_folder_that_is_no_task_worktree_starts_no_git(marks: Simple
     world.calls.clear()
     capsys.readouterr()
 
-    act.settle(world.project, data, lambda project: None)
+    hooks.settle(world.project, data, lambda project: None)
 
     out = capsys.readouterr().out.splitlines()
     assert (world.project / "draft.txt").is_file() and outside.is_dir() and Path(run.worktree).is_dir() and link.is_symlink()
@@ -451,17 +455,17 @@ def test_a_look_that_read_the_board_before_a_reopen_removes_nothing(marks: Simpl
     bead, run = started(world)
     worktree = Path(run.worktree)
     monkeypatch.setattr(procs, "users", lambda worktree: [("sleep", 5150)])
-    assert act.step(world.project, "cancel", bead).done and meta(world, bead)[runs.CLEANUP] == "cancel"
+    assert step(world.project, "cancel", bead).done and meta(world, bead)[runs.CLEANUP] == "cancel"
     # A look reads the board while the task is cancelled; the user reopens it, and the process leaves, before
     # the look acts on what it read.
     stale = read(world)
     world.busy = busy
-    assert act.step(world.project, "reopen", bead).done and world.bd.beads[bead]["status"] == "open"
+    assert step(world.project, "reopen", bead).done and world.bd.beads[bead]["status"] == "open"
     assert (runs.CLEANUP in meta(world, bead)) == bool(busy)
     monkeypatch.setattr(procs, "users", lambda worktree: [])
     capsys.readouterr()
 
-    act.settle(world.project, stale, lambda project: None)
+    hooks.settle(world.project, stale, lambda project: None)
 
     said = said_of(capsys, bead)
     # The task is read again before anything is removed: open again, it keeps its worktree, and a mark still
@@ -477,7 +481,7 @@ def test_an_owed_clean_up_waits_for_what_it_cannot_read(marks: SimpleNamespace, 
     bead, run = started(world)
     worktree = Path(run.worktree)
     monkeypatch.setattr(procs, "users", lambda worktree: [("sleep", 5150)])
-    assert act.step(world.project, "cancel", bead).done and meta(world, bead)[runs.CLEANUP] == "cancel"
+    assert step(world.project, "cancel", bead).done and meta(world, bead)[runs.CLEANUP] == "cancel"
 
     # The system cannot say which processes work in the worktree: one may, so nothing changes.
     monkeypatch.setattr(procs, "users", lambda worktree: "av could not list the processes that work in it")
@@ -489,7 +493,7 @@ def test_an_owed_clean_up_waits_for_what_it_cannot_read(marks: SimpleNamespace, 
     monkeypatch.setattr(procs, "users", lambda worktree: [])
     data = read(world)
     answer_reads(monkeypatch, lambda project, *args: None)
-    act.settle(world.project, data, lambda project: None)
+    hooks.settle(world.project, data, lambda project: None)
     assert worktree.is_dir() and meta(world, bead)[runs.CLEANUP] == "cancel"
 
     # Once it answers, the next look finishes the clean-up.
@@ -505,7 +509,7 @@ def test_a_failed_count_removes_nothing(marks: SimpleNamespace, monkeypatch: pyt
     bead, run = started(world)
     worktree = Path(run.worktree)
     monkeypatch.setattr(procs, "users", lambda worktree: [("sleep", 5150)])
-    assert act.step(world.project, "cancel", bead).done and meta(world, bead)[runs.CLEANUP] == "cancel"
+    assert step(world.project, "cancel", bead).done and meta(world, bead)[runs.CLEANUP] == "cancel"
 
     # The Mac's own listing: the system's count call fails while its listing call works. A count of zero or
     # less is no short list but none at all, so the worktree a process may work in stays, its mark with it.

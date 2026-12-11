@@ -21,9 +21,12 @@ max_disabled_cases = 0
 # Folder coupling (lib/tools/coupling.py --against, pre-push): the standard is 1.0, a tree;
 # these ceilings are today's measures and may only fall toward it, never rise above the base
 # they are judged against. Per-folder ceilings list only the folders over the standard.
-# 1.65 from 1.64 (2026-12-10 owner ruling): after the link cuts CCD is 204 vs origin/main 202
-# and NCCD 1.65 vs its 1.71, so still below the base measure; a further rise needs a ruling.
-max_nccd = 1.65
+# 1.64: the nx retirement plus the two drop-5 link cuts landing with it
+# (herdr -> bin, utils -> orca) put CCD at 194 combined (204 -> 194); at 29
+# folders the balanced-tree baseline is 118, and 194/118 = 1.64. The nx
+# retirement alone measures CCD 202 / NCCD 1.71, so this ceiling is set by
+# the combined arithmetic and may only fall from here.
+max_nccd = 1.64
 # Work-based budgets beside the seconds, from the S-1 spike baselines (2026-12-10): 0 stale at
 # bb254209, 21 stale at main after a hub change; covered 618/618 and 616/616; smeared 0 at both.
 # Checked from the `test-impact work` report passed with `--work-cmd`, never from record storage.
@@ -31,5 +34,7 @@ max_stale_units = 50
 max_smeared_units = 0
 min_covered_fraction = 0.9
 [nccd_folders]
-av = 1.54
+# av at today's measure on this stack: the acp narrowing (206/207) plus the
+# press/deliver cuts below it in the stack (229/231, av 1.53) net to 1.53 here.
+av = 1.53
 harness = 1.62

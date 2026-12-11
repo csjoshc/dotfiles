@@ -5,7 +5,7 @@ It is of views.py's family — the same field names where the two overlap — bu
 imports it. What it answers comes of the collect the board is of (the issue, its run record, the
 ticket file its `spec_id` names), plus what a snapshot never holds: the description and notes rendered
 (`render.render_text`, raw HTML escaped as a doc's is), the bead's history as the changes the fields
-the drawer names went through (`_history`), and the agent's recent activity (`acp.activity`, whose
+the drawer names went through (`_history`), and the agent's recent activity (`supervisor.activity`, whose
 entries keep their `id`).
 """
 
@@ -15,7 +15,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, render, tracker
+from avlib import render, tracker
+from avlib.acp import supervisor
 from avlib.board import state
 
 # The fields a change in which the drawer's history names: the bead's state and who holds it.
@@ -57,7 +58,7 @@ def detail(project: Path, issue: dict, data: dict) -> dict[str, Any] | None:
             "session": run.get("av_session"),
         },
         "history": _history(project, bead),
-        "activity": acp.activity(project, bead),
+        "activity": supervisor.activity(project, bead),
     }
 
 

@@ -1,7 +1,8 @@
 """Two repos under the one board's filter, in a real Chrome driven by agent-browser: the address a
 per-repo `av board` prints, an epic that spans both repos as one lane, the facets' counts, every
 view under the repo filter, a search across repos, an unreadable tracker, where a new task lands,
-two beads with one short id, a link to a new tab and the Needs you tool reaching the other repo.
+two beads with one short id, a link to a new tab and the Needs you tool counting both repos
+while layered on the repo filter.
 The seeded board and the page come from this directory's conftest; agent-browser and the runtime's
 packages or the file skips."""
 
@@ -10,7 +11,8 @@ import re
 
 import board_seed
 import pytest
-from avlib import acp, act
+from avlib.acp import supervisor
+from avlib.act import hooks
 from avlib.routes import board_stream
 from board_ui_support import in_page as _there
 from board_ui_support import (
@@ -32,7 +34,7 @@ EPIC = board_seed.EPIC
 def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a press's refresh would settle to LOOKED with no one publishing it."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
+    monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
 
 
 def _fragment(page) -> list[str]:
@@ -395,17 +397,18 @@ def test_a_link_carries_the_filter(board_at):
 
 
 
-def test_needs_you_reaches_every_repo(board_at, seeded):
-    """The header counts the waiting task of the repo the filter hides, and the tool's press
-    brings it into view."""
+def test_needs_you_counts_every_repo_but_layers_on_the_filter(board_at, seeded):
+    """The header counts the waiting task of the repo the filter hides, whichever repo is
+    chosen; the tool's press layers its state filter on the chosen repo filter (Restore in
+    the filter bar puts that filter back), so the other repo's task stays out of view."""
     seed = seeded()
     north, south = seed.repos[0], seed.repos[1]
     # The second repo's In review task's agent asks a permission: it waits on the owner.
     bead = seed.task("in_review", 1)
-    assert acp.send(f"sess-{bead}", "ASK to clear the build folder") is None
+    assert supervisor.send(f"sess-{bead}", "ASK to clear the build folder") is None
     seed.until(
         f"{bead} waits on a permission",
-        lambda: acp.held(south.project).get(bead, {}).get("status") == "waiting",
+        lambda: supervisor.held(south.project).get(bead, {}).get("status") == "waiting",
     )
     asking = wait_for(
         lambda: next((view for view in _tasks() if view["id"] == bead and view["request"]), None),
@@ -419,9 +422,18 @@ def test_needs_you_reaches_every_repo(board_at, seeded):
     total = len([view for view in tasks if view["column"] == "needs_you" or view["request"]])
     wait_for(lambda: _badge(page) == str(total), "the count to cover both repos")
 
+    north_cards = _shown(page, "card", tasks)
     page("click", "#header-needs-you")
-    wait_for(lambda: _there(page, f"card-{asking['short']}"), "the other repo's task in view")
-    assert "state=needs_you" in _fragment(page)
+    wait_for(lambda: "state=needs_you" in _fragment(page), "the layered state filter in the address")
+    # Layered on repo=north, not cleared over it: the other repo's waiting task is counted
+    # by the badge above but stays out of view, and Restore is offered.
+    assert "repo=north" in _fragment(page), _fragment(page)
+    wait_for(lambda: _there(page, "filter-restore"), "Restore to be offered")
+    assert not _there(page, f"card-{asking['short']}"), "the other repo's task in view"
+    page("click", "#filter-restore")
+    wait_for(lambda: "state=" not in "&".join(_fragment(page)), "Restore to put the repo filter back")
+    assert "repo=north" in _fragment(page), _fragment(page)
+    wait_for(lambda: _shown(page, "card", tasks) == north_cards, "the first repo's cards again")
 
 
 

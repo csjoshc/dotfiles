@@ -60,7 +60,7 @@ autoload -Uz add-zsh-hook
 # prompt redraws never launch the metadata helpers.
 # Resolve through the live zshrc symlink once, rather than spawning readlink
 # for every prompt. The metadata helper already bounds Git/tmux operations.
-_bootstrap_pane_context_script="${${(%):-%x}:A:h}/../bin/pane-context.py"  # link-ok: pane-context moved beside notify-tmux in bin/
+_bootstrap_pane_context_script="${${(%):-%x}:A:h}/../lib/pane-context.py"  # link-ok: pane-context moved beside notify-tmux in lib/
 # Read only Git's small HEAD file at prompts; metadata subprocesses run only
 # when its path/content changes. Linked worktrees and submodules use a gitdir file.
 _bootstrap_git_context_key() {

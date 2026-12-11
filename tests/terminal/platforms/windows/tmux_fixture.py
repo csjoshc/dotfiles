@@ -174,7 +174,7 @@ def worker(directory, fixture):
             action = request.read_text(encoding='utf-8-sig').strip() if request.exists() else ''
             if action and action != handled:
                 if action in {'waiting', 'done', 'processing', 'idle', 'error', 'clear'}:
-                    subprocess.run(['bash', str(ROOT / 'bin' / 'notify-tmux.sh'), action], check=True,
+                    subprocess.run(['bash', str(ROOT / 'lib' / 'notify-tmux.sh'), action], check=True,
                                    env=dict(os.environ, BOOTSTRAP_AGENT_NAME='UI-agent'), timeout=15)
                 elif action == 'transcript':
                     os.write(1, f'\r\nTRACE_{fixture["nonce"]} literal $value;[x]\r\n'.encode())

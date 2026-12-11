@@ -7,7 +7,10 @@ from pathlib import Path
 
 import pytest
 from act_support import Agents, Host, Tracker, opened
-from avlib import acp, act, codex, pulls
+from avlib import codex, pulls
+from avlib.acp import supervisor
+from avlib.act import messages
+from avlib.act.landing import step
 from behind_support import RESUMED, TEXT, behind, filed, mark, merge, pull, shown, started, stopped
 
 pytestmark = pytest.mark.pure
@@ -27,22 +30,22 @@ def tui(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
 def test_resume_of_a_behind_task_sends_the_update_once(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
     bead = behind(tracker, host, monkeypatch)
 
-    answer = act.step(tracker.project, "resume", bead)
+    answer = step(tracker.project, "resume", bead)
 
     assert answer.done, answer.said
     # The update follows the resume text in the session's first prompt, and the mark is gone with it.
     assert host.agent(bead)["texts"] == [f"{RESUMED}\n\n{TEXT}"]
     assert mark(tracker, bead) == "" and shown(tracker, bead)[:2] == ("working", "Working")
     # Stopped and resumed again, it is told nothing more of that merge, and nothing was filed on its subject.
-    assert act.step(tracker.project, "stop", bead).done and shown(tracker, bead)[1] == "Stopped"
-    assert act.step(tracker.project, "resume", bead).done
+    assert step(tracker.project, "stop", bead).done and shown(tracker, bead)[1] == "Stopped"
+    assert step(tracker.project, "resume", bead).done
     assert host.agent(bead)["texts"] == [RESUMED] and filed(tracker.project, bead) == []
 
 
 def test_an_agent_whose_turn_runs_reads_the_update_next(tracker: Tracker, host: Host, agents: Agents, monkeypatch: pytest.MonkeyPatch):
     merged = opened(tracker, host, monkeypatch)
     bead = tracker.bd.create("WAIT on the parser tests")
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     agents.until("the brief's turn runs", lambda: agents.status(bead).get("status") == "working")
     fake = agents.fakes[bead]
 
@@ -61,13 +64,13 @@ def test_a_resumed_session_reads_the_update_in_its_first_prompt(tracker: Tracker
                                                                 monkeypatch: pytest.MonkeyPatch):
     merged = opened(tracker, host, monkeypatch)
     bead = tracker.bd.create("another task")
-    assert act.step(tracker.project, "start", bead).done
+    assert step(tracker.project, "start", bead).done
     agents.until("the brief's turn ends", lambda: agents.status(bead).get("status") == "idle")
-    assert act.step(tracker.project, "stop", bead).done
+    assert step(tracker.project, "stop", bead).done
     assert merge(tracker, merged).done and mark(tracker, bead) == "7"
     fake = agents.fakes[bead]
 
-    assert act.step(tracker.project, "resume", bead).done
+    assert step(tracker.project, "resume", bead).done
 
     agents.until("the resumed session is prompted", lambda: len(fake.prompts()) == 2)
     assert fake.prompts()[1] == f"{RESUMED}\n\n{TEXT}"
@@ -77,7 +80,7 @@ def test_a_resumed_session_reads_the_update_in_its_first_prompt(tracker: Tracker
 def test_a_reply_to_a_behind_task_is_read_after_the_update(tracker: Tracker, host: Host, monkeypatch: pytest.MonkeyPatch):
     bead = behind(tracker, host, monkeypatch)
 
-    answer = act.reply(tracker.project, bead, "Use the second parser, not the first.")
+    answer = messages.reply(tracker.project, bead, "Use the second parser, not the first.")
 
     assert answer["done"], answer
     # The session is taken up with the update alone, and the reply is its next message.
@@ -90,7 +93,7 @@ def test_a_fresh_agent_on_a_behind_task_is_briefed_with_the_update(tracker: Trac
     bead = behind(tracker, host, monkeypatch)
     host.lost.add(tracker.bd.beads[bead]["metadata"]["av_session"])
 
-    answer = act.step(tracker.project, "resume", bead)
+    answer = step(tracker.project, "resume", bead)
 
     assert answer.done and "a fresh agent was briefed" in answer.said
     [brief] = host.agent(bead)["texts"]
@@ -103,12 +106,12 @@ def test_a_resume_that_resumes_nothing_keeps_the_mark(tracker: Tracker, host: Ho
     worktree = str(tracker.project / ".worktrees" / bead)
     host.users[worktree] = [("zsh", 5150)]
 
-    assert not act.step(tracker.project, "resume", bead).done
+    assert not step(tracker.project, "resume", bead).done
 
     # Nothing was sent, so the task is still owed the update: the Resume that continues it sends it.
     assert mark(tracker, bead) == "7" and shown(tracker, bead)[1] == "Stopped, behind main"
     del host.users[worktree]
-    assert act.step(tracker.project, "resume", bead).done
+    assert step(tracker.project, "resume", bead).done
     assert host.agent(bead)["texts"] == [f"{RESUMED}\n\n{TEXT}"] and mark(tracker, bead) == ""
 
 
@@ -119,13 +122,13 @@ def test_a_try_again_after_a_refused_resume_sends_the_update_once(tracker: Track
     # the task shows Failed, its conversation and the text it was to be sent are kept.
     def transient(spec, held, text=""):
         host.failed[spec.bead] = "session/resume had no answer in 120 s"
-        return acp.Refusal(host.failed[spec.bead])
+        return supervisor.Refusal(host.failed[spec.bead])
 
-    monkeypatch.setattr(acp, "resume", transient)
-    assert not act.step(tracker.project, "resume", bead).done and mark(tracker, bead) == "7"
-    monkeypatch.setattr(acp, "resume", host.resume)
+    monkeypatch.setattr(supervisor, "resume", transient)
+    assert not step(tracker.project, "resume", bead).done and mark(tracker, bead) == "7"
+    monkeypatch.setattr(supervisor, "resume", host.resume)
 
-    assert act.step(tracker.project, "try_again", bead).done
+    assert step(tracker.project, "try_again", bead).done
 
     # The kept text carries the update already: it is not added a second time.
     assert host.agent(bead)["texts"] == [f"{RESUMED}\n\n{TEXT}"] and mark(tracker, bead) == ""
@@ -158,7 +161,7 @@ def test_a_mark_gh_does_not_confirm_is_never_sent(tracker: Tracker, host: Host, 
     monkeypatch.setattr(pulls, "_view", read)
     assert tracker.bd.run(["bd", "update", bead, "--set-metadata", f"av_behind={written}", "--set-metadata", f"av_base={base}"]) == 0
 
-    assert act.step(tracker.project, "resume", bead).done
+    assert step(tracker.project, "resume", bead).done
 
     # The session is resumed with the resume text alone, and the mark stays as it was written. gh was asked
     # about a pull request's number and nothing else the mark held.
@@ -192,11 +195,11 @@ def test_a_base_name_is_bounded(tracker: Tracker, host: Host, monkeypatch: pytes
         # Marked all the same (a bead's metadata is any process's to write), its Resume sends no update
         # either, and the mark stays.
         assert tracker.bd.run(["bd", "update", idle, "--set-metadata", "av_behind=7"]) == 0
-        assert act.step(tracker.project, "resume", idle).done
+        assert step(tracker.project, "resume", idle).done
         assert host.agent(idle)["texts"] == [RESUMED] and mark(tracker, idle) == "7"
     else:
         assert filed(tracker.project, working) == [expected] and mark(tracker, idle) == "7"
-        assert act.step(tracker.project, "resume", idle).done
+        assert step(tracker.project, "resume", idle).done
         assert host.agent(idle)["texts"] == [f"{RESUMED}\n\n{expected}"] and mark(tracker, idle) == ""
 
 
@@ -206,7 +209,7 @@ def test_a_resume_that_could_not_tell_says_so(tracker: Tracker, host: Host, monk
     capsys.readouterr()
     monkeypatch.setattr(pulls, "_view", lambda project, number: None)  # gh does not answer now
 
-    answer = act.step(tracker.project, "resume", bead)
+    answer = step(tracker.project, "resume", bead)
 
     assert answer.done, answer.said
     # The answer says the update could not be read and will be told at the next Resume; the session is

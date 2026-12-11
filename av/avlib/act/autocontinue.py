@@ -1,5 +1,5 @@
 """Continuing an agent whose turn ended with the task not done: the listener of an agent's status
-(`status`), put in its list (hooks.py) by act/__init__.py.
+(`status`), put in its list (hooks.py) by act/landing.py.
 
 A task's agent that ended its own turn (an idle status with no `reason`), asked nothing with it (no
 `asks`), has nothing queued to prompt and tracks no open or draft pull request is prompted
@@ -7,7 +7,7 @@ A task's agent that ended its own turn (an idle status with no `reason`), asked 
 `AUTO_CONTINUES` times in a row. The next such end sends nothing, the task shows Needs you, as every
 ended turn does, and the agent's feed gets one turn entry naming the count and its last message, so a
 wedged turn reads differently from one still working. The count is the server's memory only, so a restart starts it again, and it
-starts again when the user sends the task something (`reset`, called by a press in act/__init__.py
+starts again when the user sends the task something (`reset`, called by a press in act/landing.py
 and by a Reply in messages.py) or a turn ends with a question. A reviewer's key ends in `:review`
 and is left alone, and a task that is closed sends nothing. A turn that ended with a question is
 remembered (`_ASKED`): the end of a turn a merge's update began after it (`behind.is_update`) earns
@@ -33,7 +33,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, deliver, pulls, runs, sweep
+from avlib import deliver, pulls, runs, sweep
+from avlib.acp import supervisor
 from avlib.act import behind, press
 from avlib.board import paths
 
@@ -166,7 +167,7 @@ def _sends(project: Path, bead: str, key: tuple[str, str], ended: str, now: dict
     flag there), and the kept flag is spent with it - by the caller, after the lock, so the lock holds
     memory alone."""
     last = next((e["id"] for e in reversed(log) if e.get("kind") == "turn"), None)
-    if not (last == ended and acp.statuses(project).get(bead) == now and agent is not None
+    if not (last == ended and supervisor.statuses(project).get(bead) == now and agent is not None
             and not agent.turn and agent.texts.empty() and _ENDED.get(key) != ended):
         return False, False, False
     if count >= AUTO_CONTINUES:
@@ -177,7 +178,7 @@ def _sends(project: Path, bead: str, key: tuple[str, str], ended: str, now: dict
 def _continue(project: Path, bead: str) -> None:
     """Prompt the continue when the end still earns one, all of it read again now: the status the
     listener was told is the change's, and the task may have moved on before this worker ran."""
-    now = acp.statuses(project).get(bead)
+    now = supervisor.statuses(project).get(bead)
     if not _quiet(now):
         return
     try:
@@ -186,7 +187,7 @@ def _continue(project: Path, bead: str) -> None:
         return
     if issue.get("status") not in sweep.LIVE:
         return
-    ended = next((e["id"] for e in reversed(acp.activity(project, bead)) if e.get("kind") == "turn"), None)
+    ended = next((e["id"] for e in reversed(supervisor.activity(project, bead)) if e.get("kind") == "turn"), None)
     if ended is None:
         return
     run = runs.read(issue)
@@ -208,7 +209,7 @@ def _continue(project: Path, bead: str) -> None:
     key = (str(project), bead)
     asked, sent_before = _kept_state(project, bead, still)
     # The agent itself is last: a turn that took up, or a text still queued for it, is the user's.
-    agent = acp.holding(run.session) if run is not None and run.session else None
+    agent = supervisor.holding(run.session) if run is not None and run.session else None
     if agent is None or agent.turn or not agent.texts.empty():
         return
     sends, spent, count = _judged(project, bead, key, ended, now, run, asked, sent_before)
@@ -230,8 +231,8 @@ def _judged(project: Path, bead: str, key: tuple[str, str], ended: str, now: dic
     is the update's. An end the cap alone stopped is labelled once in the agent's feed, outside
     the lock, with the count and the agent's last message."""
     with _LOCK:
-        log = acp.activity(project, bead)
-        agent = acp.holding(run.session) if run is not None and run.session else None
+        log = supervisor.activity(project, bead)
+        agent = supervisor.holding(run.session) if run is not None and run.session else None
         count = max(_COUNT.get(key, 0), sent_before)
         sends, spent, capped = _sends(project, bead, key, ended, now, log, agent, asked, count)
         if sends:

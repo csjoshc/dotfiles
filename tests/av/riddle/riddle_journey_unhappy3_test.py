@@ -62,7 +62,8 @@ QUOTES = [f"see {one} here" for one in HOSTILE]
 GOAL = "goal: Decide by Friday whether to ship the new search"
 HOSTILE_NOTE = NOTE.replace(GOAL, f"goal: {IMAGE} {SCRIPT}") + "\n```\n" + "\n".join(QUOTES) + "\n```\n"
 # What only markup makes: none of it may stand in the margin, where a drawing's own image is the one image.
-MADE = "#rd-margin :is(script, textarea, a, iframe, input, img:not(.rd-drawing), [onerror], [href])"
+# The margin's own filter field is riddle's one input there, so it alone is not counted as made.
+MADE = '#rd-margin :is(script, textarea, a, iframe, img:not(.rd-drawing), [onerror], [href]), #rd-margin input:not([aria-label="Filter thoughts"])'
 
 
 def test_markup_in_every_part_of_a_thought_is_shown_as_its_characters_and_makes_nothing(riddle):

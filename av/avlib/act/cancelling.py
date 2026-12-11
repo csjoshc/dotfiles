@@ -11,7 +11,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, runs
+from avlib import runs
+from avlib.acp import supervisor
 from avlib.act import hooks, plans, sent, teardown
 from avlib.act.lifecycle import CANCELLED, LOCK
 from avlib.act.press import FETCH_TIMEOUT, Answer, Press, ask, bring_back, named, offered
@@ -35,8 +36,8 @@ def cancel(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     if state.handed(issue) and (refused := runs.forget(project, bead, [runs.TERMINAL])):
         return Answer(False, f"Nothing was cancelled: its hand-off to a terminal could not be forgotten ({refused.said}). Cancel tries again.")
     agent = data["agents"].get(bead)
-    if run and run.session and acp.holds(run.session):
-        refused = acp.stop(run.session)
+    if run and run.session and supervisor.holds(run.session):
+        refused = supervisor.stop(run.session)
         said.append(f"Its agent was not stopped: {refused.said}." if refused else "Its agent was stopped.")
     elif agent and agent.get("status") == "starting":
         with LOCK:

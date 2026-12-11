@@ -15,19 +15,18 @@ from collections import Counter
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, act, core, passkey, pulls, views
+from avlib import core, passkey, pulls, views
+from avlib.acp import supervisor
+from avlib.act import hooks, lifecycle
+from avlib.act.landing import step
 from avlib.board import joined, live
 from avlib.board import state as board_state
 from avlib.routes import board_stream, shell
 from board_ui_support import attr_of as _attr
 from board_ui_support import in_page as _in_page
-from board_ui_support import (
-    js as _js,
-)
+from board_ui_support import js as _js
 from board_ui_support import read
-from board_ui_support import (
-    text_of as _text,
-)
+from board_ui_support import text_of as _text
 from board_waits import armed, until
 from browser_support import make_fixtures, wait_for
 from fake_acp import ASK_TOOL, FakeAgent
@@ -75,10 +74,10 @@ NOTIFICATIONS = """(() => {
 def _served(monkeypatch):
     """What `server.serve` wires and the listeners these tests run under leave out: the look listener
     that publishes a press's refresh, and the one listener of every agent's activity entries."""
-    monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
-    acp.listen(board_stream.activity)
+    monkeypatch.setattr(hooks, "LOOKED", [*hooks.LOOKED, board_stream.looked])
+    supervisor.listen(board_stream.activity)
     yield
-    acp.listen(None)
+    supervisor.listen(None)
 
 
 @pytest.fixture()
@@ -313,8 +312,8 @@ def _started(seed, bead: str, status: str, repo: int = 0) -> None:
     """Start the task's agent, as a press of Start does, and wait until the board shows the status
     its agent then holds."""
     project, shows = seed.repos[repo].project, board_state._AGENT_STATES[status]
-    assert act.step(project, "start", bead).done
-    seed.until(f"{bead} is {status}", lambda: acp.held(project).get(bead, {}).get("status") == status)
+    assert step(project, "start", bead).done
+    seed.until(f"{bead} is {status}", lambda: supervisor.held(project).get(bead, {}).get("status") == status)
 
     def shown() -> bool:
         tasks = views.snapshot(joined.gather())["tasks"]
@@ -373,8 +372,7 @@ def _unfold_done(page) -> None:
     the open drawer can sit over it, so the press goes through the page."""
     fold = until(page, "document.querySelector('.col-fold')?.id", "a card hidden in Done", seconds=30)
     _js(page, f"document.getElementById({json.dumps(fold)}).click()")
-    until(
-        page,
+    until(page,
         f"document.getElementById({json.dumps(fold)})?.getAttribute('aria-expanded') === 'true'",
         "Done to unfold",
         seconds=30,
@@ -740,7 +738,7 @@ def test_a_task_goes_from_start_to_merged(board_at, seeded, posts, page, monkeyp
         uid=view["uid"],
         short=view["short"],
         drawer=drawer,
-        status=lambda: acp.held(repo.project).get(bead, {}).get("status"),
+        status=lambda: supervisor.held(repo.project).get(bead, {}).get("status"),
     )
     steps = {
         "starts": _starts,
@@ -753,9 +751,9 @@ def test_a_task_goes_from_start_to_merged(board_at, seeded, posts, page, monkeyp
         "is merged": _is_merged,
         "never reloaded": _never_reloaded,
     }
-    for name, step in steps.items():
+    for name, run_one in steps.items():
         with subtests.test(name):
-            step(life)
+            run_one(life)
 
 
 # The other moves a user makes.
@@ -766,7 +764,7 @@ RESUMED = "Continue"
 
 def test_stop_then_resume(board_at, seeded, posts):
     seed = seeded()
-    assert RESUMED in act.lifecycle.RESUME_TEXT.split()
+    assert RESUMED in lifecycle.RESUME_TEXT.split()
     bead, fake = _scripted(seed, "HOLD the release notes open", turns={"HOLD": _holds, RESUMED: _holds})
     _started(seed, bead, "working")
     short = _view(bead)["short"]
@@ -783,7 +781,7 @@ def test_stop_then_resume(board_at, seeded, posts):
     assert _offers(page, drawer)[0] == "Resume" and _filled(page, drawer) == ["Resume"]
     shown = _hover(page, short)
     assert (shown["label"], shown["verb"], shown["words"]) == ("Stopped", "resume", "Resume")
-    assert posts.verbs() == ["stop"] and not acp.holds(f"sess-{bead}")
+    assert posts.verbs() == ["stop"] and not supervisor.holds(f"sess-{bead}")
 
     page("click", f"#card-{short}-action-resume")
     _moves(page, short, "working", "working")
@@ -792,7 +790,7 @@ def test_stop_then_resume(board_at, seeded, posts):
     assert _counts(page)["needs_you"] == waiting
     assert "Stop" in _offers(page, drawer) and "Resume" not in _offers(page, drawer)
     assert posts.verbs() == ["stop", "resume"] and posts.routes() == {"/act": 2}
-    assert len(fake.spawned) == 2 and fake.prompts()[-1] == act.lifecycle.RESUME_TEXT
+    assert len(fake.spawned) == 2 and fake.prompts()[-1] == lifecycle.RESUME_TEXT
     assert _js(page, "[window.avStayed, window.avToasts]") == ["yes", []]
 
 
@@ -835,8 +833,8 @@ def test_cancel_then_reopen(board_at, seeded, posts):
     seed = seeded(repos=1, tasks=0)
     repo = seed.repos[0]
     bead = repo.tracker.bd.create("Trim the release notes")
-    assert act.step(repo.project, "start", bead).done
-    assert act.step(repo.project, "stop", bead).done
+    assert step(repo.project, "start", bead).done
+    assert step(repo.project, "stop", bead).done
     wait_for(lambda: _view(bead)["state"] == "stopped", "the board to show the task Stopped")
     short = _view(bead)["short"]
     page = _board(board_at, unfold=False)

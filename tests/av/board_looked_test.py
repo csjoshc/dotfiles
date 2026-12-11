@@ -1,6 +1,6 @@
 """The server's looks at a board tell the look listeners: each of the three places a look runs
 (`act/press.py`'s `show` after a press, `act/refresher.py`'s `refresh` after an agent's
-change, `server.py`'s `sweep_boards` on the round) hands `board.refresh` a `seen`, so `act.settle`
+change, `server.py`'s `sweep_boards` on the round) hands `board.refresh` a `seen`, so `hooks.settle`
 tells the `LOOKED` listeners the project, the look's shaped data and a callable that asks for the
 board's refresh. Pure."""
 
@@ -12,8 +12,9 @@ from pathlib import Path
 
 import pytest
 from act_support import Tracker
-from avlib import act, registry, server
-from avlib.act import refresher
+from avlib import registry, server
+from avlib.act import hooks, press, refresher
+from avlib.act.landing import step
 from avlib.board import inputs, live, paths
 from fake_bd import answer_reads, answer_writes
 
@@ -47,7 +48,7 @@ def trackers(monkeypatch: pytest.MonkeyPatch) -> Callable[[Path], Tracker]:
 def _listens(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
     """A `LOOKED` listener recording each (project, data, changed) it is told."""
     told: list[tuple] = []
-    monkeypatch.setattr(act.hooks, "LOOKED", [lambda project, data, changed: told.append((project, data, changed))])
+    monkeypatch.setattr(hooks, "LOOKED", [lambda project, data, changed: told.append((project, data, changed))])
     return told
 
 
@@ -63,7 +64,7 @@ def test_a_press_tells_the_look_listeners(tmp_path: Path, trackers, monkeypatch:
     tracker = trackers(tmp_path)
     bead = tracker.bd.create("one task")
 
-    assert act.step(tmp_path, "close", bead).done
+    assert step(tmp_path, "close", bead).done
 
     [(project, data, changed)] = told
     assert project == tmp_path
@@ -86,7 +87,7 @@ def test_a_press_on_a_watched_board_looks_and_leaves_the_pages_to_the_watcher(
     told = _listens(monkeypatch)
     monkeypatch.setattr(live, "watch_running", lambda project: True)
 
-    assert act.step(tmp_path, "close", bead).done
+    assert step(tmp_path, "close", bead).done
 
     # The look tells the listeners what the press left; the watcher, not the press, rewrites the page.
     [(project, data, changed)] = told
@@ -146,7 +147,7 @@ def test_a_look_that_read_nothing_tells_no_one_and_a_raising_listener_stops_noth
     # bd gives no answer now: a look that read nothing tells no one, at any of the three places.
     answer_reads(monkeypatch, lambda project, *args: None)
 
-    act.press.show(tmp_path)
+    press.show(tmp_path)
     refresher.changed(tmp_path)
     _done_refreshing(tmp_path)
     assert server.sweep_boards() == []
@@ -158,9 +159,9 @@ def test_a_look_that_read_nothing_tells_no_one_and_a_raising_listener_stops_noth
         raise RuntimeError("the listener broke")
 
     answer_reads(monkeypatch, tracker.read)
-    monkeypatch.setattr(act.hooks, "LOOKED", [broken, lambda project, data, changed: told.append((project, data))])
+    monkeypatch.setattr(hooks, "LOOKED", [broken, lambda project, data, changed: told.append((project, data))])
 
-    assert act.step(tmp_path, "close", bead).done
+    assert step(tmp_path, "close", bead).done
 
     [(project, data)] = told
     assert project == tmp_path and [i["id"] for i in data["issues"]] == [bead]

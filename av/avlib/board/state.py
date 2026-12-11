@@ -11,11 +11,12 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 
-from avlib import acp, runs, sweep
+from avlib import runs, sweep
+from avlib.acp import harnesses
 from avlib.board import plans, reviews
 
 _LIVE = sweep.LIVE
-DEFAULT_HARNESS = acp.DEFAULT_HARNESS  # the harness a task runs when its record names none
+DEFAULT_HARNESS = harnesses.DEFAULT_HARNESS  # the harness a task runs when its record names none
 # The close reason the board's Cancel writes. It alone tells Cancelled from Done: every other close,
 # a landing, a merge, one made by hand, is Done.
 CANCEL_REASON = "Cancelled from the board"
@@ -422,12 +423,12 @@ def no_terminal(i: dict, data: dict) -> str:
     harness has no command that continues a conversation in one. The board shows the button disabled with it,
     and the server refuses a press with it."""
     name = (data["runs"].get(i["id"]) or {}).get(runs.HARNESS) or harness(i)
-    row = acp.HARNESSES.get(name)
+    row = harnesses.HARNESSES.get(name)
     return "" if row and row.resume else f"{name} has no command that continues this conversation in a terminal"
 
 
 def request_of(agent: dict | None) -> dict | None:
-    """The permission request a live agent waits on (acp.card), or None."""
+    """The permission request a live agent waits on (permissions.card), or None."""
     request = agent.get("request") if agent else None
     return request if isinstance(request, dict) else None
 
