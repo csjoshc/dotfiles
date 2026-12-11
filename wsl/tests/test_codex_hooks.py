@@ -80,7 +80,7 @@ class CodexHookOwnerTests(unittest.TestCase):
                 patch.object(self.module.subprocess, 'run') as run:
             self.module.publish(self.event, self.env)
             run.assert_called_once()
-            self.assertEqual(run.call_args.args[0], ['bash', str(ROOT / 'bin' / 'notify-tmux.sh'), 'processing'])
+            self.assertEqual(run.call_args.args[0], ['bash', str(ROOT / 'lib' / 'notify-tmux.sh'), 'processing'])
             self.assertEqual(run.call_args.kwargs['env'], self.env)
         with patch.object(self.module, 'snapshot', return_value=owner), \
                 patch.object(self.module.os, 'getpid', return_value=100), \

@@ -34,7 +34,7 @@ class OpenCodeLoader(unittest.TestCase):
             target = tmux('new-window', '-d', '-P', '-F', '#{pane_id}', 'sleep 120')
             tmux_env = tmux('display-message', '-p', '#{socket_path},#{pid},0')
             env.update(TMUX=tmux_env, TMUX_PANE=stale,
-                       BOOTSTRAP_NOTIFY_BIN=str(ROOT / 'bin' / 'notify-tmux.sh'))
+                       BOOTSTRAP_NOTIFY_BIN=str(ROOT / 'lib' / 'notify-tmux.sh'))
             env.pop('OPENCODE_PASSWORD', None)
             with socket.socket() as port_probe:
                 port_probe.bind(('127.0.0.1', 0))

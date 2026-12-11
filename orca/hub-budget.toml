@@ -10,6 +10,7 @@
 hub = [
 { path = "orca/defaults.json", kind = "cap", readers = 87, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
 { path = "orca/keybindings.json", kind = "cap", readers = 87, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
+{ path = "orca/orca_plugin.py", kind = "classified", plan = "split the package import so units read only the module they test when the package init stops pulling every sibling; until then classified", reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
 { path = "orca/plugin/forward.mjs", kind = "cap", readers = 87, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
 { path = "orca/plugin/main.mjs", kind = "cap", readers = 87, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
 { path = "orca/plugin/orca-plugin.json", kind = "cap", readers = 87, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps

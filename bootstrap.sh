@@ -51,7 +51,8 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 . "$REPO/utils/lib/vscode.sh"
 . "$REPO/utils/lib/links.sh"
 . "$REPO/utils/lib/rex.sh"
-. "$REPO/utils/lib/orca.sh"
+. "$REPO/orca/orca.sh"
+. "$REPO/packages/brew_status.sh"
 . "$REPO/utils/lib/status.sh"
 # The base libraries name no folder's files; the root caller names the ones they install.
 CC_RULES_SRC=$REPO/config/cc-safety-net/rules  # link-ok: the root installer names the rules the base library copies

@@ -50,7 +50,7 @@ export default function(pi) {
                    XDG_CONFIG_HOME=str(home / '.config'), XDG_DATA_HOME=str(home / '.local/share'),
                    XDG_STATE_HOME=str(home / '.local/state'), XDG_CACHE_HOME=str(home / '.cache'),
                    TMUX=self.env['TMUX'], TMUX_PANE=self.pane,
-                   BOOTSTRAP_NOTIFY_BIN=str(support.ROOT / 'bin' / 'notify-tmux.sh'))
+                   BOOTSTRAP_NOTIFY_BIN=str(support.ROOT / 'lib' / 'notify-tmux.sh'))
         with (self.root / 'omp-stderr.log').open('w+') as stderr:
             proc = subprocess.Popen([cast(str, binary), '--mode', 'rpc', '--no-session', '--no-skills', '--no-rules',
                                      '--no-lsp', '--no-title', '--no-extensions', '--extension', str(wrapper),

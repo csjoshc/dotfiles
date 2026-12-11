@@ -1,68 +1,3 @@
-def _nx_slug(index: int, entry: dict) -> str:
-    """The Nx project slug for the config's unit `index` (1-based): the tracked
-    `nx/projects/<slug>/project.json` mirrors this derivation, so both sides must
-    keep it. A file unit's stem is its first glob's parent directory name."""
-    label = entry.get("name") or entry["files"][0]
-    stem = entry.get("name") or str(Path(entry["files"][0]).parent.name) or label
-    slug = re.sub(r"[^a-z0-9]+", "-", str(stem).lower()).strip("-")[:40] or "x"
-    return f"u{index:02d}-{slug}"
-
-
-def _nx_enabled(config: dict) -> bool:
-    """True only when `[nx] enabled = true` in the selected config; absent or
-    false means the plain record path, byte-identical to having no Nx wiring."""
-    section = config.get("nx")
-    return isinstance(section, dict) and section.get("enabled") is True
-
-
-def _nx_transform(config: dict, root: Path) -> dict:
-    """The config `run` and the push gate both judge: with `[nx] enabled`, each
-    top-level unit Nx can express (not a container launcher, not an inside unit)
-    runs through its tracked project target instead of its raw command.
-
-    Records stay the only evidence: selection is still `pending` over recorded
-    reads, and execution still happens in the traced clone with the same
-    [env] ({scratch} substituted, coverage vars inherited by the Nx child).
-    `--skip-nx-cache` is load-bearing: a cache hit replays output without
-    reading, so it could never stand in as a traced pass. Batching is stripped
-    for transformed entries because one Nx invocation takes one `{args.file}`.
-    Toggling the flag changes command identity, so records go cold and rerun;
-    they never hold under the other spelling. {scratch} reaches project
-    commands as $TEST_IMPACT_SCRATCH, and the clone's node_modules is a symlink
-    to this checkout's install, without which Nx refuses to run there at all.
-    """
-    if not _nx_enabled(config):
-        return config
-    launchers = {entry["inside"] for entry in config.get("unit", []) if "inside" in entry}
-    nxbin = shlex.quote(str(root / "node_modules" / ".bin" / "nx"))
-    modules = shlex.quote(str(root / "node_modules"))
-    prefix = ("[ -L node_modules ] || ln -s " + modules + " node_modules; "
-              'NX_DAEMON=false NX_CACHE_DIRECTORY="{scratch}/nxcache" ' + nxbin + " run ")
-    changed = dict(config)
-    copied: list[dict] = []
-    for index, entry in enumerate(config.get("unit", []), 1):
-        entry = dict(entry)
-        expressible = entry.get("inside") is None and entry.get("name") not in launchers \
-            and str(entry.get("run", "")).count("{file}") <= 1
-        if expressible and "run" in entry:
-            slug = _nx_slug(index, entry)
-            if "{file}" in entry["run"]:
-                entry["run"] = prefix + f"{slug}:test --skip-nx-cache --output-style=stream --args=--file={{file}}"
-                entry.pop("batch", None)
-            else:
-                entry["run"] = prefix + f"{slug}:test --skip-nx-cache --output-style=stream"
-        copied.append(entry)
-    changed["unit"] = copied
-    env = {str(key): str(value) for key, value in config.get("env", {}).items()}
-    env["TEST_IMPACT_SCRATCH"] = "{scratch}"
-    changed["env"] = env
-    keep = list(config.get("keep", []))
-    if "node_modules" not in keep:
-        keep.append("node_modules")
-    changed["keep"] = keep
-    return changed
-
-
 def launcher_own_reasons(root: Path, tree: str | None = None) -> dict[str, list[str]]:
     """Per launcher of the checkout or commit `tree`, why its own record is stale without any
     input an inside unit also read, so the push gate can tell a launcher's own change from
@@ -73,7 +8,7 @@ def launcher_own_reasons(root: Path, tree: str | None = None) -> dict[str, list[
     if text is None:
         return {}
     found = blobs(root, tree)
-    config = _nx_transform(tomllib.loads(text), root)
+    config = tomllib.loads(text)
     files = sorted(found)
     store, now = Store(root, config), state(found)
     top = units(config, files)
@@ -107,7 +42,7 @@ def _newest_reads(root: Path, tree: str | None = None) -> tuple[dict[str, str], 
     if text is None:
         return None
     found = blobs(root, tree)
-    config = _nx_transform(tomllib.loads(text), root)
+    config = tomllib.loads(text)
     files = sorted(found)
     all_units = units(config, files)
     if not all_units:
@@ -187,7 +122,7 @@ def stale_units(root: Path, tree: str | None = None) -> dict[str, list[str]] | N
     if text is None:
         return None
     found = blobs(root, tree)
-    config = _nx_transform(tomllib.loads(text), root)
+    config = tomllib.loads(text)
     files = sorted(found)
     all_units = units(config, files)
     return pending(config, all_units, Store(root, config), state(found), files) if all_units else None
@@ -204,7 +139,7 @@ def work_report(root: Path, tree: str | None = None) -> dict | None:
     if text is None:
         return None
     found = blobs(root, tree)
-    config = _nx_transform(tomllib.loads(text), root)
+    config = tomllib.loads(text)
     files = sorted(found)
     all_units = units(config, files)
     if not all_units:
@@ -350,9 +285,6 @@ def _print_stale(args: argparse.Namespace, why: dict[str, list[str]]) -> None:
 def readers(config: dict, store: Store, files: list[str], paths: list[str]) -> dict[str, list[str]]:
     """The units whose newest record lists one of `paths`, or that are one of them, each with what it read:
     every unit, the ones inside another too, and stale or not, since a stale unit still read what it read."""
-    root = getattr(store, "root", None)
-    if root is not None:
-        config = _nx_transform(config, root)
     insides = [None, *subscopes(config)]
     everywhere = {name: command for inside in insides for name, command in units(config, files, inside).items()}
     found = {}
@@ -411,7 +343,7 @@ def changed_units(revisions: tuple[tuple[Store, dict[str, str]], tuple[Store, di
 
 def revision_radius(root: Path, base: str, config: dict, store: Store, now: dict[str, str],
                     files: list[str], inside: str | None) -> str:
-    before_config = _nx_transform(tomllib.loads(settings(root, base) or ""), root)
+    before_config = tomllib.loads(settings(root, base) or "")
     before_store = Store(root, before_config)
     before_blobs = blobs(root, base)
     before_files = sorted(before_blobs)
@@ -557,7 +489,7 @@ def main(argv: list[str]) -> int:
     if text is None:
         print(f"test-impact: no {config_label(root)} in this git checkout", file=sys.stderr)
         return 2
-    config = _nx_transform(tomllib.loads(text), root)
+    config = tomllib.loads(text)
     # Run by a unit, in its clone: every file is committed there, and asking git's index would count as that unit's read.
     nested = args.inside is not None and in_unit(root)
     found = blobs(root, "HEAD" if nested else args.tree)
@@ -575,14 +507,8 @@ def main(argv: list[str]) -> int:
 
 
 def _run_problems(root: Path, config: dict, picked: dict[str, str]) -> list[str]:
-    """Why an outer run must not start: the host preflight, plus, with `[nx]`
-    enabled, a missing Nx install (every transformed unit would fail in its
-    clone naming a missing binary instead of naming the remedy here)."""
-    problems = preflight(root, config, picked)
-    if _nx_enabled(config) and not (root / "node_modules" / ".bin" / "nx").is_file():
-        problems = [*problems, "[nx] is enabled but nx is not installed here; "
-                                "run `npm install` at the checkout root (package.json pins nx)"]
-    return problems
+    """Why an outer run must not start: the host preflight."""
+    return preflight(root, config, picked)
 
 
 def run_selected(args: argparse.Namespace, root: Path, config: dict, store: Store, picked: dict[str, str],

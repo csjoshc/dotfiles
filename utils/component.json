@@ -166,20 +166,6 @@
    }
   },
   {
-   "id": "brew-shadow",
-   "title": "no command shadows Homebrew's",
-   "platforms": [
-    "mac"
-   ],
-   "owns": [],
-   "check": "brew-shadow",
-   "activate": {
-    "kind": "none",
-    "safe": true,
-    "hint": "remove the earlier copy from PATH"
-   }
-  },
-  {
    "id": "wezterm-shadow",
    "title": "nothing overrides the linked WezTerm config",
    "platforms": [
@@ -242,36 +228,9 @@
     "kind": "none",
     "safe": true
    }
-  },
-  {
-   "id": "brew",
-   "title": "Homebrew packages",
-   "platforms": [
-    "mac"
-   ],
-   "owns": [
-    "packages/Brewfile"
-   ],
-   "check": [
-    "bash",
-    "utils/lib/check.sh",
-    "brew"
-   ],
-   "apply": [
-    "brew",
-    "bundle",
-    "--no-upgrade",
-    "--file=packages/Brewfile"
-   ],
-   "activate": {
-    "kind": "none",
-    "safe": true
-   },
-   "risk": "ask"
   }
  ],
  "unowned": [
-  "utils/hub-budget.*",
   "utils/lib/check.sh",
   "utils/lib/status.sh",
   "utils/tools/**"
