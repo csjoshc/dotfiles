@@ -121,6 +121,33 @@ def test_public_coverage_combine_and_json_report_supply_executed_lines(tmp_path,
 
 
 @pytest.mark.pure
+def test_public_coverage_without_clone_venv_uses_this_process(tmp_path, monkeypatch):
+    # A kit repo runs plain `python3` and carries no `.venv` into its clone; the process running
+    # the gate has coverage, so the public route still supplies the executed lines.
+    slot = tmp_path / "slot"
+    slot.mkdir()
+    source = slot / "mod.py"
+    source.write_text("a\nb\nc\n")
+    declared = tmp_path / "coverage"
+    declared.touch()
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append(argv)
+        if argv[3] == "json":
+            (declared.parent / "impact-coverage.json").write_text(json.dumps({
+                "files": {str(source): {"executed_lines": [2], "summary": {"covered_lines": 1}}}
+            }))
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(impact.subprocess, "run", run)
+    lines, found = impact._coverage_lines(slot, declared, {"mod.py"})
+
+    assert found and lines == {"mod.py": [2]}
+    assert calls and calls[0][0] == impact.sys.executable
+
+
+@pytest.mark.pure
 def test_unavailable_public_coverage_route_keeps_whole_file_rule(tmp_path, monkeypatch):
     slot = tmp_path / "slot"
     slot.mkdir()
