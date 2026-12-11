@@ -32,7 +32,7 @@ Bare `/todo` and `/todo auto` use this loop. `/todo auto <N>` caps tickets;
 | `awaiting-review` | Review it (Build waves step 5); re-dispatch it only when a failed review halts and the user approves, or when step 6 ejects it |
 | `verified` | Run `land.sh` (Build waves step 6) |
 | `landing-pending` | Rerun `land.sh`: it recovers the owned candidate and tests it only if evidence is missing |
-| `landing-failed` | Run `todo.py land <dag> <id>` to finish retaining evidence and disposing of the failed scratch; rebase and re-dispatch per Build waves step 6 |
+| `landing-failed` | Retained scratch: run `todo.py land <dag> <id>` to finish it. Scratch gone: **HALT** for the after-wave external rebase, then `dispatch --gone` |
 | `landing` | Run `todo.py land <dag> <id>` to finish report archival and guarded cleanup after the fast-forward; never pick or test it again |
 | `all-complete` | Every ticket and gate is complete or cancelled; apply the aggregate PR size/scope checkpoint in Build waves step 7 unless the last gate already did, then take the requested endpoint: print the delivery handoff, then stop (`build`) or continue into `pr-create` (`through PR`, `through merge-ready`) |
 | `complete` / `cancelled` | No ticket action; when every ticket and gate is complete or cancelled, use the all-complete endpoint |
@@ -40,6 +40,7 @@ Bare `/todo` and `/todo auto` use this loop. `/todo auto <N>` caps tickets;
 ## Build waves
 
 `todo.py` does every ticket-field write and worker Git operation; its `Next:` lines and refusals say what to do.
+Follow `Next:` over this table's action (`landing-failed`).
 
 1. Confirm the source worktree is clean before the first source change, ignoring
    `.agent-local/plan/`, `.agent-local/tickets/` and other local planning artifacts; stop and ask on unrelated changes.
@@ -122,9 +123,8 @@ Bare `/todo` and `/todo auto` use this loop. `/todo auto <N>` caps tickets;
 
 ## Runner selection
 
-Some harnesses expose a tool that runs a model-written script of phased,
-parallel subagents (Claude Code `Workflow`, OMP `workflowz`). Use it when
-present; otherwise use the fallback. The skill owns the
+Some harnesses expose a phased-parallel subagent runner (Claude Code `Workflow`,
+OMP `workflowz`); use it when present, else the fallback. The skill owns the
 pipeline, the harness owns execution.
 
 Neither path uses harness worktree isolation for builders; why is in

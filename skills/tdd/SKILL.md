@@ -36,7 +36,7 @@ Four properties, each checkable in any language:
 - **Fast, budgeted in the processes a test starts.** Wall time is process starts, not CPU, so reviews count them.
   Figures: [TEST_CRAFT.md](TEST_CRAFT.md#fast-suites); levers by test type: [FAST.md](FAST.md).
 
-Judgment and hybrid rules are dispositioned in the [Gate map](TEST_CRAFT.md#gate-map).
+Judgment and hybrid rules are classed in the [control map](../controls/CONTROL_MAP.md#blast-radius-and-suite-gates).
 
 ## A slow or sprawling suite
 
@@ -94,16 +94,6 @@ One coherent behavior per cycle, including its declared implementation and suppo
 Pause for unexpected scope or contract expansion, not merely a second file; see the discovery halt in [WORKFLOW.md](WORKFLOW.md).
 
 **Bug fixes:** write a test that reproduces the bug through the public interface. It MUST fail first; a passing reproduction is not a reproduction. Then fix, re-run, run the relevant suite. Steps: [WORKFLOW.md](WORKFLOW.md) (Prove-It pattern).
-
-<!-- pattern: common-rationalizations -->
-## Common Rationalizations
-
-| Rationalization | Reality |
-|---|---|
-| "I'll add the test after the code works" | You won't. And tests written after the fact test implementation, not behavior. |
-| "This change is too small to test" | Small changes accumulate. The test documents the expected behavior. |
-| "Manual testing covered it" | Manual coverage doesn't persist. Tomorrow's change might break it silently. |
-| "Mocking the DB is enough" | Mocked tests pass while real migrations fail. Integration > confidence. |
 
 ## Companion files
 

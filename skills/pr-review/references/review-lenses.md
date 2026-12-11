@@ -22,16 +22,8 @@ Each lens has one domain, an explicit checklist threshold, and evidence requirem
 
 ## Lens Design Rules
 
-Specialist review, not one generalist pass.
-
-- One domain per lens
-- Concise, real reviewer roles
-- Deterministic checks first when available
-- No finding without file/line/code-path evidence
-- Generation and review are separate roles
-
-Challenge the [shared authoring contract](../../shared/CHANGE_QUALITY_PASS.md) independently; add no second preparation rubric.
-Tie a preparation finding to its unmet obligation and the concrete reviewer burden, distinct from defects or disclosed design questions.
+Specialist review, not one generalist pass: one domain per lens, deterministic checks first, and no finding without file/line/code-path evidence.
+Challenge the [shared authoring contract](../../shared/CHANGE_QUALITY_PASS.md) independently; tie a preparation finding to its unmet obligation and reviewer burden, distinct from defects or disclosed design questions.
 
 ---
 
@@ -41,36 +33,18 @@ Tie a preparation finding to its unmet obligation and the concrete reviewer burd
 
 **Focus:** Runtime bugs and security defects in changed code only
 
-**Look for:**
+**Look for:** null/undefined dereferences, off-by-one errors, race conditions, resource
+leaks, wrong-result logic, and SQL/XSS/command injection or path traversal. For desync
+and staleness see [`standards/STATE.md`](../../standards/STATE.md): a second copy of
+owned state, a restore after a wait, a wait that tests the transport.
+- Hardcoded secrets and missing auth checks
+- Untrusted input reaching SQL, shell, paths, logs or templates without escaping, or a
+  field's "type" trusted without runtime validation (mark the boundary in the finding)
 
-- Null/undefined dereferences
-- Off-by-one errors
-- Race conditions
-- Desync and staleness per [`standards/STATE.md`](../../standards/STATE.md): a second copy of owned state, a restore after a wait, a wait that tests the transport
-- Resource leaks
-- Wrong-result logic errors
-- Missing returns or incorrect operators
-- Type coercion bugs
-- SQL injection, XSS, command injection, path traversal
-- Hardcoded secrets
-- Missing auth checks
+**Do not flag:** style preferences, purely hypothetical issues, missing tests, or
+architectural opinions outside the diff.
 
-**Do not flag:**
-
-- Style preferences
-- Purely hypothetical issues
-- Missing tests
-- Architectural opinions outside the diff
-
-**Checklist — report only if 4 of 5 are YES:**
-
-| #   | Criterion                                              |
-| --- | ------------------------------------------------------ |
-| 1   | Can trace the exact code path to the failure           |
-| 2   | Failure occurs regardless of incidental external state |
-| 3   | No defensive code in the diff prevents the scenario    |
-| 4   | The issue is in changed code, not pre-existing         |
-| 5   | A concrete failing input or test case can be described |
+**Checklist — report only if 4 of 5 are YES:** can trace the exact code path to the failure; failure occurs regardless of incidental external state; no defensive code in the diff prevents the scenario; the issue is in changed code, not pre-existing; a concrete failing input or test case can be described.
 
 ---
 
@@ -102,14 +76,7 @@ Code smells without a documented rule are not review findings: an agent author f
 - Linter-catchable issues
 - Undocumented rules
 
-**Checklist — report only if 4 of 4 are YES:**
-
-| #   | Criterion                                      |
-| --- | ---------------------------------------------- |
-| 1   | The exact rule code and text can be quoted     |
-| 2   | The rule applies to this file type and context |
-| 3   | The violation is in changed code               |
-| 4   | No documented exception applies                |
+**Checklist — report only if 4 of 4 are YES:** the exact rule code and text can be quoted; the rule applies to this file type and context; the violation is in changed code; no documented exception applies.
 
 ---
 
@@ -132,20 +99,9 @@ Code smells without a documented rule are not review findings: an agent author f
 - Intentional documented fallbacks
 - Test-only error paths
 
-**Checklist — report only if 3 of 4 are YES:**
+**Checklist — report only if 3 of 4 are YES:** the handler exists in changed code; a concrete silent-failure scenario exists; no upstream handler logs or surfaces the error; a production debugger would struggle to diagnose it.
 
-| #   | Criterion                                           |
-| --- | --------------------------------------------------- |
-| 1   | The handler exists in changed code                  |
-| 2   | A concrete silent-failure scenario exists           |
-| 3   | No upstream handler logs or surfaces the error      |
-| 4   | A production debugger would struggle to diagnose it |
-
-**Severity labels:**
-
-- CRITICAL: 4/4 YES
-- HIGH: 3/4 YES
-- MEDIUM: below threshold, do not report
+**Severity:** CRITICAL at 4/4, HIGH at 3/4; below threshold is not reported.
 
 ---
 
@@ -170,14 +126,7 @@ Code smells without a documented rule are not review findings: an agent author f
 - Academic completeness concerns
 - Behavior already covered by integration or e2e tests
 
-**Checklist — report only if 3 of 4 are YES:**
-
-| #   | Criterion                                                     |
-| --- | ------------------------------------------------------------- |
-| 1   | Evidence is absent or does not meaningfully exercise the changed behavior |
-| 2   | A specific bug or regression this gap would miss can be named |
-| 3   | No other credible test or execution evidence covers that regression |
-| 4   | The gap is in changed code                                    |
+**Checklist — report only if 3 of 4 are YES:** evidence is absent or does not meaningfully exercise the changed behavior; a specific bug or regression this gap would miss can be named; no other credible test or execution evidence covers that regression; the gap is in changed code.
 
 ---
 
@@ -195,15 +144,10 @@ Code smells without a documented rule are not review findings: an agent author f
 - `CLAIM_UNVERIFIED.md` if present
 - `layer-boundary-critic` output if present
 
-**Checks:**
-
-- Hunks with no acceptance criterion
-- Acceptance criteria with no hunk
-- Scope creep outside ticket intent
-- Missing claim verification
-- The shared contract's Intent, Structure, and Delivery obligations, against the actual diff
-- Any layer BLOCK finding
-- Requirements that look implemented but are implemented wrong; quote the spec line
+**Checks:** hunks with no acceptance criterion and criteria with no hunk; scope creep
+outside ticket intent; missing claim verification; the shared contract's Intent,
+Structure and Delivery obligations against the diff; any layer BLOCK finding; and
+requirements that look implemented but are wrong (quote the spec line).
 
 **Do not flag:**
 
@@ -211,14 +155,7 @@ Code smells without a documented rule are not review findings: an agent author f
 - Tiny typo fixes under 3 lines
 - Mechanical refactors explicitly authorized by the ticket
 
-**Checklist — report only if 3 of 4 are YES:**
-
-| #   | Criterion                                      |
-| --- | ---------------------------------------------- |
-| 1   | The hunk/AC mismatch is clear and unambiguous  |
-| 2   | No other lens already caught it                |
-| 3   | The gap traces to the request, approved plan, or shared contract |
-| 4   | Leaving it hurts reviewability or completeness |
+**Checklist — report only if 3 of 4 are YES:** the hunk/ac mismatch is clear and unambiguous; no other lens already caught it; the gap traces to the request, approved plan, or shared contract; leaving it hurts reviewability or completeness.
 
 ---
 
@@ -226,16 +163,13 @@ Code smells without a documented rule are not review findings: an agent author f
 
 **Role:** Staff engineer enforcing the project's declared architecture
 
-**Focus:** Diff-level issues that *should* have been decided at PRD/plan stage.
-A finding means the diff contradicts, or exposes a gap in, the linked plan's `ARCHITECTURE-DECISIONS` block.
+**Focus:** Diff-level issues that *should* have been decided at PRD/plan stage: the
+diff contradicts, or exposes a gap in, the linked plan's `ARCHITECTURE-DECISIONS` block.
 
-**Inputs:**
-
-- PR diff
-- Linked plan/PRD if `plan_present: true` (from the pre-flight)
-- `~/dotfiles/skills/reviews/arch-violations/README.md` (`../../reviews/arch-violations/README.md`) and the catalog file for the detected smell (e.g., 01-dependency-direction (`../../reviews/arch-violations/01-dependency-direction.md`))
-- `~/dotfiles/skills/standards/MODULARITY.md` (`../../standards/MODULARITY.md`): shared module/interface/seam/depth/leverage/locality vocabulary.
-  Use these terms exactly for `category: Modularity` findings so review and `cleanup` agree.
+**Inputs:** the diff, the linked plan when `plan_present: true`, the matching
+[arch-violations](../../reviews/arch-violations/README.md) catalog file, and the
+shared [MODULARITY](../../standards/MODULARITY.md) vocabulary for `category: Modularity`
+findings.
 
 **Check for:**
 
@@ -255,17 +189,16 @@ A finding means the diff contradicts, or exposes a gap in, the linked plan's `AR
 
 **Checklist — report only if 4 of 5 are YES:**
 
-| #   | Criterion                                                                                                                                 |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | The linked plan contains a decision the diff contradicts or skirts                                                                        |
-| 2   | The evidence is an import edge, API signature, or topology fact                                                                           |
-| 3   | A reviewer could verify by reading both the plan and the diff                                                                             |
-| 4   | Fixing at code-only is incomplete — the plan or policy must update                                                                        |
-| 5   | `suggested_fix` eliminates the quoted evidence pattern — it does not rename it, relocate it, inject it, or wrap it behind a new parameter |
+1. The linked plan holds a decision the diff contradicts or skirts.
+2. The evidence is an import edge, API signature or topology fact.
+3. A reviewer could verify it from the plan and the diff.
+4. A code-only fix is incomplete; the plan or policy must update.
+5. `suggested_fix` eliminates the quoted pattern, not rename, relocate, inject or wrap it.
 
-Criterion #5 closes the *fix-preserves-the-bug* pathology: the reviewer names the violation but proposes a rewrite with the same shape.
-Canonical cases: `cart.total_cents -= discount` "fixed" by changing the discount parameter type; `order.user.address.get_zip()` "fixed" by injecting the validator while keeping the attribute chain.
-If the reader must trace identifiers to confirm the violation is gone, the criterion is NO.
+Criterion #5 closes the *fix-preserves-the-bug* pathology: `cart.total_cents -=
+discount` "fixed" by changing the discount's type, or `order.user.address.get_zip()`
+"fixed" by injecting the validator while keeping the chain. If the reader must trace
+identifiers to confirm the violation is gone, the criterion is NO.
 
 **Finding shape:** always `category: Architectural Drift` with `decidable_at` set (typically `design` or `both`).
 `proof:` cites the plan artifact (`.agent-local/tickets/PRD.md §ARCHITECTURE-DECISIONS`, PR body link, or similar) or contains `no-plan-available` verbatim.
@@ -274,24 +207,18 @@ If the reader must trace identifiers to confirm the violation is gone, the crite
 
 ## Lens 7 — Dead-weight & Workaround Apology
 
-**Focus:** Changed configuration or runtime behavior misrepresents a supported operator flow, or keeps an obsolete path with no real consumer.
-
-Trace the affected flow; name the concrete mismatch or unused component.
-Check supported optional, standby, migration and CI paths before calling anything dead.
-Report only when the mismatch causes a practical risk; cite the changed artifact and evidence.
-Use `category: Operational Hygiene`; severity from demonstrated impact.
+**Focus:** Changed configuration or runtime behavior misrepresents a supported
+operator flow, or keeps an obsolete path with no real consumer.
+Trace the flow and name the concrete mismatch or unused component; check optional,
+standby, migration and CI paths before calling anything dead. Report only a practical
+risk, citing the changed artifact and evidence, as `category: Operational Hygiene`.
 
 ---
 
 ## Validation Pass
 
-Every issue that passed a lens check gets a second pass.
-
-1. Re-check the evidence independently.
-2. Re-check any lens threshold that applies.
-3. Keep only findings the evidence supports.
-
-In doubt, validate rather than dismiss.
+Every issue that passed a lens check gets a second pass: re-check the evidence and
+threshold independently, and keep only what the evidence supports; in doubt, validate.
 
 ---
 
@@ -310,17 +237,17 @@ In doubt, validate rather than dismiss.
    - Test Gap
    - Scope
 
-   Lens 7 (Operational Hygiene) and Lens 6 (Architectural Drift) on the same artifact: prefer Drift if a plan link is present and the plan made a topology decision; prefer Operational Hygiene if the divergence is between the base config and an override file with no plan involved.
 4. Findings with contradictory fixes: [`standards/FACETS.md#conflicting-advice`](../../standards/FACETS.md#conflicting-advice).
 
 ---
 
 ## Issue Output Format
 
-Serialize every validated finding as an object in a `REVIEW-FINDINGS` JSON array.
-Required fields, proof conditions and a worked example: [SCHEMAS.md](../../reviews/SCHEMAS.md#review-findings).
-
-Report a defect class once: `evidence` names the class, `instances` lists every `file:line` in the change where it occurs (search the diff for the pattern before reporting), so one round fixes all of them.
+Serialize every validated finding as a `REVIEW-FINDINGS` JSON array object; required
+fields, proof conditions and a worked example are in
+[SCHEMAS.md](../../reviews/SCHEMAS.md#review-findings).
+Report a defect class once: `evidence` names the class and `instances` lists every
+`file:line` in the change where it occurs, so one round fixes all of them.
 
 Multiple blocks allowed (one per category, say).
 Inline PR comments are rendered from these blocks at posting.
@@ -331,14 +258,7 @@ Posted PR comments carry no agent or model signature.
 
 ## False-Positive Filters
 
-Do not flag:
-
-- Pre-existing issues not introduced by this PR
-- Code that looks odd but is correct
-- Pedantic nitpicks
-- Linter-only issues
-- General quality concerns without a documented rule
-- Explicitly silenced issues such as `lint-ignore` or `noqa`
-- PR-author intent as a substitute for code evidence
-- A finding raised in an earlier round, in any status (SKILL.md → Converge)
-- In rounds 2 and 3, code unchanged since the previous round, unless CRITICAL
+Do not flag: pre-existing issues, correct-but-odd code, pedantic nitpicks, linter-only
+issues, undocumented quality concerns, `lint-ignore` / `noqa` sites, author intent as
+evidence, a finding already raised in any status (SKILL.md → Converge), or (rounds 2 and
+3) unchanged code unless CRITICAL.

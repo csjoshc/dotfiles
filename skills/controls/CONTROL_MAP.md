@@ -13,6 +13,7 @@ Read it through `SKILL.md`, which decides which rows apply to a change.
 
 - [Architecture and design](#architecture-and-design)
 - [Tests and gates](#tests-and-gates)
+- [Blast radius and suite gates](#blast-radius-and-suite-gates)
 - [Measures](#measures)
 - [Tools, scripts and skills by property](#tools-scripts-and-skills-by-property)
 
@@ -49,67 +50,82 @@ Read it through `SKILL.md`, which decides which rows apply to a change.
 | Docker-down excusal, probe-bound, dated | `lib/tools/known-failures.toml` | `lib/tools/push_gate.py` | hook |
 | A rule that must always hold is a hook | `shared/HOOK_PRINCIPLES.md` | none | judgment |
 
+## Blast radius and suite gates
+
+The teaching stays in `tdd/TEST_CRAFT.md` (Suite gates), `cleanup/TREE.md` and the review
+standards; this table owns each rule's class.
+
+| Control | Home | Script or gate | Enforced |
+|---|---|---|---|
+| State CCD and NCCD before and after with the folder count, measured, never estimated | `tdd/TEST_CRAFT.md`; `cleanup/TREE.md` | `coupling.py --against origin/main --budget suite-budget.toml` | measure |
+| Classify every file over about fifty readers and narrow it or record the disposition; a lazy import counts only when re-measured readers fall | `tdd/TEST_CRAFT.md`; `cleanup/TREE.md` step 4; `cleanup/SKILL.md` | `test-impact readers` before and after | measure |
+| Narrowing splits a support module, de-batches shared-process units, or narrows a runner to the named file | `tdd/TEST_CRAFT.md`; `cleanup/TREE.md` | none | judgment |
+| No metric-only moves: the knowledge must move, not the path string | `cleanup/TREE.md` step 4; `review-standards.md` HY-003 | none | judgment |
+| Preserve whole-tree scope where the check asserts a whole-tree invariant | `tdd/TEST_CRAFT.md`; `cleanup/TREE.md` | none | judgment |
+| Prove the failing direction, and test the entry point the gate runs on | `tdd/TEST_CRAFT.md` Suite gates | the gate under change on a tree that must be refused | judgment |
+| Honest non-claims: a claimed fall carries its before and after numbers | `review-standards.md` HY-004; `tdd/TEST_CRAFT.md` | none | judgment |
+| A unit reads the module and artifacts it asserts, not a listing or shared conftest | `tdd/TEST_CRAFT.md`; `tests/test-impact.toml` | `test-impact inputs` | hook |
+| Count what the runner collects and take a registry's coverage from the runner's listing, with a floor | `tdd/TEST_CRAFT.md` Suite gates | the runner's collection and `--list`; `tdd --budget suite-budget.toml budget` | hook |
+| Separate a measurement correction from a policy rise | `tdd/TEST_CRAFT.md`; `review-standards.md` | base comparison in `coupling.py --against` and the tdd budget | judgment |
+| Keep a gate's own tests in the cheap tier | `tdd/TEST_CRAFT.md`; `tdd/SKILL.md` | none | judgment |
+| Changed-line ratchets: signatures at five arguments, and no repo-rooted enumeration without `scan-ok: <reason>` | `pyproject.toml`; `lib/tools/edit_check.py` | `edit_check.py --staged` | hook |
+| Coverage-based `dir/` and `:names` sensitivity: a listing reruns its unit only when the record depended on it | `tdd/TEST_CRAFT.md` Suite gates | `push_gate.py` over `impact.py` `changed()` | hook |
+| Hub and directory-reader ceilings at push over each unit's newest record, classified before any cap | `hub-budget.toml` | `push_gate.py` over `impact.reader_counts` and `dir_reader_counts` | hook |
+| Git-steering env scrub for impact's git calls and the units it traces | `lib/caller_env.txt` | `impact.py` `cleaned_env()`; `lib/host_env.sh`; root `conftest.py` | hook |
+| No renewal of known failures in the change that fixes them; an expired entry excuses nothing, an unused one only warns | `lib/tools/known-failures.toml` | `push_gate.py` | hook |
+
 ## Measures
 
-| Number | Script | What it answers |
-|---|---|---|
-| CCD, NCCD | `python3 -B lib/tools/coupling.py` | how far the folder graph is from a tree |
-| Loops, fan-out, first cross-folder read | `lib/tools/edit_check.py`, `coupling.py --staged` | what a diff adds to the graph |
-| Readers per path | `python3 -B tests/scope.py --paths` | how many test files and functions a change reaches |
-| Stale units | `test-impact stale` | which units this checkout's change reruns, grouped by input with counts; `--full` names each |
-| Work report | `test-impact work` | units/covered/cold/stale/smeared JSON for a tree |
-| Suite seconds and cases | `tdd --budget suite-budget.toml --runner tests/run.sh fast`, `tdd --budget suite-budget.toml budget` | what the loop costs |
-| Hubs, leaves, depth hotspots | `cleanup` (`tree`, `arch`) | where to place work so its body is small |
+`coupling.py` gives CCD/NCCD, loops and fan-out; `tests/scope.py --paths` gives readers;
+`test-impact stale` (and `work`) gives the units a change reruns;
+`tdd --budget suite-budget.toml --runner tests/run.sh fast` and
+`tdd --budget suite-budget.toml budget` give suite cost; `cleanup tree` and `arch` place
+work by hubs and hotspots.
 
 ## Tools, scripts and skills by property
 
-The same enforcement by tool: what it automates, its languages, and whether it blocks or only
-advises. `Scope` is the honest column: a tool is language-specific unless stated, and gaps it
-exposes (no agnostic complexity) are the buy-versus-build list.
-
-`tests/repo/control_map_test.py` fails until every pre-commit hook id in `.pre-commit-config.yaml`
-and every script in `lib/tools/` has a row here, so this table cannot quietly rot. Skills are
-listed where they carry a clean-code procedure; they are procedures an agent follows, never
-hooks - the test does not cover them.
+The same enforcement by tool; scope is language-specific unless stated.
+`tests/repo/control_map_test.py` fails until every hook id and `lib/tools/` script has a row here.
+Skills are procedures, never hooks.
 
 | Tool | Automates / enforces | Scope | Force |
 |---|---|---|---|
-| `git` (plumbing: `merge-base`, `merge-file`, `merge-tree`, `cat-file --batch`) | diff, merge and history primitives every gate below builds on | any repo | hook (through scripts) |
-| `pre-commit` | runs the hook table below at commit, push and merge stages | any | hook |
-| `gitleaks` (hook `gitleaks`) | secrets never enter a commit | any | hook |
-| `ruff` (hook `ruff`) | python lint; its C901 scores feed the complexity ratchet | python | hook |
-| `mypy` (hook `mypy`) | types, unannotated bodies included | python | hook |
-| `shellcheck` (hook `shellcheck`) | shell lint at the warning tier | shell (not zsh) | hook |
-| `selene` (hook `selene`) | Lua lint against `selene.toml` | lua | hook |
-| `lib/tools/coupling.py` (hooks `coupling`, `coupling-against`) | NCCD against its ceiling, new loops, fan-out, first cross-folder read; `--advisory` explains cycles with file/line evidence and states partial reader coverage; packet freshness is checked by `coupling-bundle` before coupling runs | path reads in py/sh/lua/ps/js/ts/toml/yaml/json - agnostic by design | hook + measure; advisory |
-| `lib/tools/edit_check.py` (hooks `edit-check`, `edit-check-shell`, `edit-check-moved`, `edit-check-bundle`) | per-edit report: loops a diff adds, stricter lint on changed lines, stale moved-path references; the packet is bundled from the authored modules in `lib/tools/edit_check_pkg/` by `lib/tools/coupling_bundle.py` (hook `edit-check-bundle` runs `coupling_bundle.py --src lib/tools/edit_check_pkg --packet lib/tools/edit_check.py --check` with the other bundle checks, so a module edit without regeneration fails before coupling judges anything) | coupling's readers | hook (report) |
-| `lib/tools/import_closure.py` (hook `import-closure`) | no test tree reaches more of the package than at its base | python imports | hook |
-| `lib/tools/complexity_ratchet.py` + `lib/tools/js_complexity.py` (hook `complexity-ratchet`) | no function above complexity 10, no module growth past its line ceiling | python via Ruff C901; JS by hand lexer (known gap: no parser-backed scorer) | hook |
-| `lib/tools/contention.py` (hook `contention`) | a new shared interface or loosened cap needs a split plan; caps only fall | hub-budget TOML | hook |
-| `lib/tools/push_gate.py` (hook `push-gate`) | no push with a stale test-impact unit or an over-ceiling hub; probe-bound Docker-down excusal | any (record-driven) | hook |
-| `lib/tools/unified.py` | the one hunk header/body definition read by impact, edit_check and the av diff renderer | git diff text | hook (inside tools) |
-| `lib/tools/impact.py` (hook `test-impact-catch-up`) | blast radius: atime read tracing, staleness precision (no listing/stamp smearing; container launchers judge by file inputs + inside units), prove/scramble, reader counts, executed-line records, archive/restore, work report, preflight; the packet is bundled from `lib/tools/impact_src/` chapters by `lib/tools/coupling_bundle.py` (hook `impact-bundle` runs `coupling_bundle.py --src lib/tools/impact_src --packet lib/tools/impact.py --check` first, so a chapter edit without regeneration fails before impact judges anything) | reads: any language; executed lines: Python via coverage combine+json in the clone venv; JS/TS via Vitest coverage-final JSON; missing data keeps whole-file invalidation | hook + measure |
-| `lib/tools/hub_budget.py` | derived hub counts; drops stored classified counts so branches stop colliding | hub-budget TOML | measure |
-| `lib/tools/managed_merge.py` | rechecks a merge candidate's evidence and submits the checked head; board-UI smoke gate | any | hook (at merge) |
-| `lib/tools/merge_queue.py` | validates a PR batch on one integration tree and resolves derived-budget conflicts by their own semantics; never merges | git + `gh` | procedure (plan only) |
-| `lib/tools/merge_base.py` | the main-side parent a merge-of-main ratchet is judged against | git | hook (inside the ratchets, lazy-imported) |
-| `lib/tools/ancestor_audit.py` | merged-ancestor audit: merged PRs whose commit is off the default branch | any | measure |
-| `lib/tools/gate_lock.py` | host-wide run slots for longruns and container suites, so gates do not oversubscribe the host | any | measure (inside `longrun.sh`) |
-| `lib/tools/longrun_retention.py` | reports log bundles past retention instead of growing the store unbounded | any | measure |
-| `lib/tools/apply_prepush_guard.py` | keeps a hand-written pre-push hook ahead of the generated one at install time | git hooks | hook (install time) |
-| `utils/tools/terminal_bindings.py` (hook `terminal-bindings`) | every shortcut behaviour has a record or a named gap in every terminal target | terminal configs | hook |
-| `utils/tools/syntax_check.py` (hook `syntax-check`) | shipped configs parse (lua/ps/zsh/bash/js/json/toml/plist/yaml), so Windows/WSL breakage shows on the Mac | per-language parsers, optional ones skip | hook |
-| `skills/skillsmith/scripts/skill_audit.py` (hook `skill-audit`) | the skills tree's own lint: frontmatter, refs, line budget | skills markdown | hook |
-| `skills/tdd/scripts/tdd.py` (hook `suite-budget`) | commented-out test count and suite time ceilings may only fall | any | hook + measure |
-| `tests/scope.py` | blast radius before the run: files and test functions a path reaches | any (record-driven) | measure |
-| `coverage` + `pytest`/`xdist` (dev deps) | test execution and executed-line collection feeding impact records | python | measure |
-| `vitest` + `@vitest/coverage-v8` (dev deps) | JS component tests and their coverage data | js/jsx | measure |
-| `playwright` (dev dep) | browser end-to-end journeys against a real Chrome | any browser | measure |
-| `gh` CLI | PR listing and merge mechanics the queue and managed merge drive | GitHub | procedure |
-| `dt` (hook `dt`) | post-merge/post-rewrite drift notice, fail-open | this repo's setup | hook (notice only) |
-| skill `controls` | routes each change to the controls above and collects their evidence | any | judgment |
-| skill `cleanup` | dependency graph, hubs and hotspots; where new code belongs so its body is small | any | judgment + measure |
-| skill `tdd` | test tiers, budgets and the red-green loop | any | judgment |
-| skill `verify` | completion claims checked against machine evidence | any | judgment |
-| skill `pr-review` | adversarial review against the coded standards catalog | any | judgment |
-| skill `spec` | seams and acceptance agreed before code, so testability is designed in | any | judgment |
+| `git` (`merge-base`, `merge-file`, `merge-tree`, `cat-file --batch`) | diff, merge and history primitives | any repo | hook (via scripts) |
+| `pre-commit` | the hook table at commit, push and merge | any | hook |
+| `gitleaks` (hook `gitleaks`) | no secret enters a commit | any | hook |
+| `ruff` (hook `ruff`) | python lint; C901 feeds complexity | python | hook |
+| `mypy` (hook `mypy`) | types, unannotated bodies | python | hook |
+| `shellcheck` (hook `shellcheck`) | shell lint, warning tier | shell | hook |
+| `selene` (hook `selene`) | Lua lint | lua | hook |
+| `lib/tools/coupling.py` (hooks `coupling`, `coupling-against`, `coupling-bundle`) | NCCD, loops, fan-out, first cross-folder read; `--advisory` cites file and line; packet freshness | path reads in py/sh/lua/ps/js/ts/toml/yaml/json | hook + measure |
+| `lib/tools/edit_check.py` (hooks `edit-check`, `edit-check-shell`, `edit-check-moved`, `edit-check-bundle`) | changed-line lint, new loops, stale references; bundled by `coupling_bundle.py` | coupling's readers | hook (report) |
+| `lib/tools/import_closure.py` (hook `import-closure`) | no test tree wider than its base | python imports | hook |
+| `lib/tools/complexity_ratchet.py` + `lib/tools/js_complexity.py` (hook `complexity-ratchet`) | no function over complexity 10, no module past its line ceiling | python C901; JS by hand lexer | hook |
+| `lib/tools/contention.py` (hook `contention`) | a new shared interface or loosened cap needs a split plan | hub-budget TOML | hook |
+| `lib/tools/push_gate.py` (hook `push-gate`) | no stale unit or over-ceiling hub; Docker-down excusal | any (records) | hook |
+| `lib/tools/unified.py` | one hunk header/body definition | git diff text | inside tools |
+| `lib/tools/impact.py` (hooks `test-impact-catch-up`, `impact-bundle`) | blast radius, reads, staleness, prove, reader counts, executed lines, preflight; bundled by `coupling_bundle.py` | reads any language; executed lines py/js | hook + measure |
+| `lib/tools/hub_budget.py` | derived hub counts, no stored classified counts | hub-budget TOML | measure |
+| `lib/tools/managed_merge.py` | rechecks a merge candidate and submits the checked head | any | hook (merge) |
+| `lib/tools/merge_queue.py` | validates a PR batch on one tree; never merges | git + gh | procedure |
+| `lib/tools/merge_base.py` | main-side parent for merge-of-main ratchets | git | inside ratchets |
+| `lib/tools/ancestor_audit.py` | merged PRs whose commit is off the default branch | any | measure |
+| `lib/tools/gate_lock.py` | host-wide run slots | any | measure |
+| `lib/tools/longrun_retention.py` | reports log bundles past retention | any | measure |
+| `lib/tools/apply_prepush_guard.py` | keeps a hand-written pre-push hook ahead | git hooks | hook (install) |
+| `utils/tools/terminal_bindings.py` (hook `terminal-bindings`) | each shortcut behaviour has a record or gap per target | terminal configs | hook |
+| `utils/tools/syntax_check.py` (hook `syntax-check`) | shipped configs parse | per-language parsers | hook |
+| `skills/skillsmith/scripts/skill_audit.py` (hook `skill-audit`) | skills lint: frontmatter, refs, line and context budgets | skills markdown | hook |
+| `skills/tdd/scripts/tdd.py` (hook `suite-budget`) | commented-out count and time ceilings only fall | any | hook + measure |
+| `tests/scope.py` | blast radius before the run | any (records) | measure |
+| `coverage` + `pytest`/`xdist` | test execution and executed-line data | python | measure |
+| `vitest` + `@vitest/coverage-v8` | JS component tests and coverage | js/jsx | measure |
+| `playwright` | browser journeys in real Chrome | any browser | measure |
+| `gh` CLI | PR listing and merge mechanics | GitHub | procedure |
+| `dt` (hook `dt`) | post-merge drift notice, fail-open | this repo | hook (notice) |
+| skill `controls` | routes a change to its controls and evidence | any | judgment |
+| skill `cleanup` | graph, hubs, hotspots, placement | any | judgment + measure |
+| skill `tdd` | tiers, budgets, red-green | any | judgment |
+| skill `verify` | claims checked against machine evidence | any | judgment |
+| skill `pr-review` | adversarial review against the standard catalog | any | judgment |
+| skill `spec` | seams and acceptance before code | any | judgment |

@@ -74,6 +74,13 @@ export function gatedMcpNames(): string[] {
   return JSON.parse(spawnSync("python3", ["-c", read, GATE], { encoding: "utf8" }).stdout)
 }
 
+/** A hook stub that saves its stdin to `record`, then prints a PostToolUse context of "X". */
+export function recordingHook(record: string): string {
+  return "import json, sys\n"
+    + `open(${JSON.stringify(record)}, 'w').write(sys.stdin.read())\n`
+    + "print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PostToolUse', 'additionalContext': 'X'}}))\n"
+}
+
 /** A primary checkout on main with a linked worktree on feat, the gate's strictest context. */
 export function primaryCheckout(root: string): string {
   const repo = join(root, "repo")

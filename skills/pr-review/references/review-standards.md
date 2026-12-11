@@ -2,9 +2,9 @@
 
 Coding standards for `pr-review`; each rule has a code to cite in review comments.
 
-This is the review-time surface of the standards whose home is [`../../STANDARDS.md`](../../STANDARDS.md) (see its Authority map).
-The topic files there are the source of truth: docstring rules (DC) track [`standards/DOCSTRINGS.md`](../../standards/DOCSTRINGS.md); testing and code organization (TS) track [`standards/ARCHITECTURE.md`](../../standards/ARCHITECTURE.md); module shape tracks [`standards/MODULARITY.md`](../../standards/MODULARITY.md).
-Change the home topic file first, then the matching code here.
+The review-time surface of [`../../STANDARDS.md`](../../STANDARDS.md): DC tracks
+`standards/DOCSTRINGS.md`, TS `standards/ARCHITECTURE.md`, module shape
+`standards/MODULARITY.md`. Change the home topic file first, then this code.
 
 ## Contents
 
@@ -25,10 +25,11 @@ Change the home topic file first, then the matching code here.
 ## 1. Function Declarations (FN)
 
 **FN-001 — Functions must match interface definitions**
-Every new function in an implementation file has a matching signature in the corresponding type/interface/header definition file.
+Every new function has a matching signature in its type/interface/header definition file.
 
 **FN-002 — No orphan top-level functions**
-Functions are methods of a class, type or module, not standalone functions at file scope, except in type definition files or scripts.
+Functions are methods of a class, type or module, not file-scope functions, except in
+type definition files or scripts.
 
 **FN-003 — Destructure complex parameters early**
 A function receiving an options/config/spec object destructures it on the first line after the signature.
@@ -38,77 +39,49 @@ Flag functions that query the same source more than once in one body.
 
 **FN-005 — Spec/options parameter conventions**
 
-- The options/spec parameter is last and named `spec` or `options`
-- Spec types end in `Spec`; result types end in `Result`
-- Untyped options carry docstrings describing fields, types and defaults
+The options/spec parameter is last, named `spec` or `options`; spec types end in
+`Spec`, result types in `Result`; untyped options document their fields, types and defaults.
 
 ---
 
 ## 2. Data Access (DA)
 
 **DA-001 — No unbounded queries**
-Database or API fetch calls never use unlimited result sets.
+Database or API fetches never use unlimited result sets.
 
 **DA-002 — UI-driven limits**
-Functions supplying UI grids/tables take the requested count from the UI, never a hard-coded limit.
+Functions supplying UI grids/tables take the count from the UI, never a hard-coded limit.
 
 **DA-003 — Externalize lookup tables when branches grow**
 Mapping logic with more than three case branches over stable data (runtime × role × alias → ref, model_id → endpoint, error_code → message) lives in a structured data file (`.json` / `.yaml` / `.toml`), not in inline `case` statements, `match` blocks or dict literals in shell / Python / TS source.
 
-The data file is the operator-visible surface: edits land there without touching dispatch logic, the schema lints independently, and diffs read cleanly in review.
-Loaders fail loudly on a missing key, with the available-keys hint.
+Loaders fail loudly on a missing key.
 
-Bad:
-
-```bash
-catalog_source() {
-  case "$1,$2,$3" in
-    runtime-a,chat,model-x)         echo "registry-a/model-x:Q3_K_M" ;;
-    runtime-b,chat,model-x)         echo "model-x:small" ;;
-    # … 6 more cases
-  esac
-}
-```
-
-Good: `config/llm-catalog.json` holds the rows; the script reads it via `python3 -c 'json.load(...)'` and fails with "available aliases for <runtime>/<role>: …" on a miss.
+Bad: a `case "$1,$2,$3"` block over runtime x role x model. Good: `config/llm-catalog.json`
+holds the rows, the script reads it, and a miss fails with the available aliases.
 
 ---
 
 ## 3. Runtime & Language (RT)
 
 **RT-001 — Target runtime compatibility**
-Code matches the project's target runtime compatibility.
+Code matches the project's target runtime.
 
 **RT-002 — Arrow functions for callbacks**
 Arrow functions for callbacks unless the framework requires `this`.
 
 **RT-003 — Avoid regular expressions**
-If the project prohibits regex for security reasons, no regex at all.
+Where the project prohibits regex for security, none at all.
 
 **RT-004 — No hardcoded env-specific or cycle-coupled paths in production code**
 String literals used as filesystem paths, artifact directories or proof roots in production code (not tests) come from environment variables or constructor arguments with a stable default, never from inline cycle slugs, gate IDs or ticket-named directories.
 
-The failure mode is path rot: a `proof/gate-7-cycle/` constant works for one cycle and goes wrong, or merely confusing, once the gate is renamed or the ticket closes.
-Test fixtures inside `tests/` are exempt: there the path *is* the test scope.
+The failure mode is path rot once the gate is renamed. A path inside `tests/` is
+exempt: there the path *is* the test scope.
 
-Bad:
-
-```ts
-const PROOF_DIR = "../proof/gate-7-cycle";
-mkdirSync(PROOF_DIR, { recursive: true });
-```
-
-Good:
-
-```ts
-const PROOF_DIR = process.env.PROOF_DIR ?? "../proof/stack-smoke";
-mkdirSync(PROOF_DIR, { recursive: true });
-```
-
-The default names the test scope, not the gate that birthed it, and the env var lets CI or orchestration override per cycle without editing source.
-
-Also flag runtime-specific tokens baked into config filenames that should be runtime-agnostic, such as `agent.local-<vendor>.yaml` for a config whose only vendor-specific content is the current default `base_url`.
-Rename to `agent.local.yaml` and let `LLM_RUNTIME` / `LLM_BASE_URL` carry the runtime distinction.
+Bad: `const PROOF_DIR = "../proof/gate-7-cycle"`. Good:
+`process.env.PROOF_DIR ?? "../proof/stack-smoke"`: the default names the test scope,
+not the gate that birthed it, and CI can override per cycle without editing source.
 
 ---
 
@@ -147,18 +120,13 @@ Real project types, not invented mock/stub types.
 
 **TS-008 — Test structure conventions (JavaScript / Jasmine)**
 
-- One `describe`, one `beforeAll`, one `afterAll` per file
-- Setup in `beforeAll`
-- Store context on `this.ctx`
-- Register/unregister spies correctly
-- Wait for async queues after mutations
+- One `describe`, `beforeAll` and `afterAll` per file; context on `this.ctx`; spies
+  registered and unregistered; async queues awaited
 
 **TS-009 — Test structure conventions (Python / pytest)**
 
-- Plain `def test_*` functions
-- Module-level bootstrap fixture
-- `try / finally` cleanup
-- Descriptive plain `assert` messages
+- Plain `def test_*` functions, a module-level fixture, `try / finally` cleanup,
+  descriptive `assert` messages
 
 ---
 
@@ -177,31 +145,12 @@ Untyped parameters document expected fields, types and defaults.
 A docstring that references an internal artifact (ADR ID, design doc, spec, ticket) also explains the *rationale*: what the code does differently and why.
 The label alone is unreadable to anyone without the artifact open.
 
-ADR labels: `ADR-XXX` is a doc *filename* identifier, not a source-comment identifier.
-Either drop the label and explain the rationale, or pair it with a stable pointer (`docs/ADR-XXX.md`) plus a one-sentence summary, so a cold reader need not chase the link.
+`ADR-XXX` is a doc filename, not a source-comment identifier: explain the rationale,
+or pair it with a stable `docs/` pointer and a one-sentence summary.
 
-Bad, label-drop:
-
-```python
-"""ADR-CHAT-1: ``POST /v1/chat`` returns ``text/event-stream``."""
-```
-
-The signature already shows the endpoint shape; the docstring adds a token the reader does not know.
-
-Good, rationale-first:
-
-```python
-"""Single SSE chat endpoint.
-
-``POST /v1/chat`` emits the locked event-name set
-``{text, tool_start, tool_end, done}``. The prior trio (`/v1/chat` JSON,
-`/v1/chat/full` JSON, `/v1/chat/stream` SSE) was collapsed into this one
-route so the SPA has a single stable target and the SSE framing is
-exhaustive.
-"""
-```
-
-The reader now understands *why* without the ADR open.
+Bad: `"""ADR-CHAT-1: ``POST /v1/chat`` returns ``text/event-stream``."""` adds a
+token the reader cannot resolve. Good: name the endpoint and explain the collapse of
+the prior routes into it, so the reader understands *why* without the ADR open.
 
 Coverage: public surfaces (any exported function/class/module).
 Internal helpers may be terser, but no bare label drops either.
@@ -237,23 +186,9 @@ Comments include line comments, block comments, docstrings and JSDoc.
 - Filenames or path-string literals containing `ADR-` or `RFC-` (`docs/ADR-divergence-slice-3.md` is a stable pointer, not an artifact)
 - Test data fixtures and golden files
 
-**Example violations:**
-
-```python
-# BAD: ticket reference in comment
-"""Audit logger tests (ticket 250 / ADR-AUDIT-1)."""
-
-# GOOD: stable ADR pointer only
-"""Audit logger tests (see ``docs/ADR-AUDIT-1.md``)."""
-```
-
-```typescript
-// BAD: AC code in comment
-// Each row above has a vitest case asserting the error class (AC-2).
-
-// GOOD: rationale only, no AC tag
-// Each row is exercised by a forced-failure case in tests/flight-client.test.ts.
-```
+Bad: `"""Audit logger tests (ticket 250 / ADR-AUDIT-1)."""`; bad:
+`// Each row has a vitest case asserting the error class (AC-2).` Good: a stable
+`docs/` pointer plus the rationale, or the test file that exercises the behavior.
 
 **HY-002 — Bundle cohesion**
 Flag an options or spec bag that groups fields no single call site uses together.

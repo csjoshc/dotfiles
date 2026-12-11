@@ -112,7 +112,7 @@ The full tool table (unused imports and exports, file size, complexity, duplicat
 When the scope's files link into a graph, run the `tree` pass too ([TREE.md](TREE.md)) and fold its rows in: a loop or an uncovered hub is HIGH, hotspots and the rest are data.
 Two rules to remember: every tracked-but-ignored path (`git ls-files -ci --exclude-standard`, plus `git ls-files .agent-local/plan .agent-local/tickets .agent-local/handoff`) is HIGH, and scope-leak and cycle-coupled hits follow `~/dotfiles/skills/shared/SKILL_NOISE_TERMS.md`.
 This mechanical pass dispositions no judgment row on its own.
-Hub classification, metric-only moves and honest non-claims follow their [Gate map](../tdd/TEST_CRAFT.md#gate-map) rows.
+Hub classification, metric-only moves and honest non-claims follow their [control map](../controls/CONTROL_MAP.md#blast-radius-and-suite-gates) rows.
 Deterministic rows in that map stay with the hooks that enforce them.
 Hybrid rows are measured by the script the map names and dispositioned here or in [TREE.md](TREE.md) step 4.
 

@@ -1,18 +1,19 @@
 # Review output schemas
 
-Fenced-block contracts shared by `pr-review` and `cleanup`. A review transcript
-that omits any required block, or emits malformed content inside one, fails
-`reviews/validate.py`.
+Fenced-block contracts shared by `pr-review` and `cleanup`. A transcript that omits
+a required block, or emits malformed content inside one, fails `reviews/validate.py`.
 
-`REVIEW-FINDINGS`, `REVIEW-FIXED`, and `REVIEW-LEDGER` bodies are JSON only.
-Use arrays for findings and fixes, and an object containing `ledger` for the ledger.
-Quote string keys and values, escape embedded quotes and backslashes, and encode newlines inside strings as `\n`.
-Comments and trailing commas are invalid; YAML bodies are not accepted.
-`REVIEW-PHASE-0` stays a Markdown table and `REVIEW-GATE` stays a single line.
+`REVIEW-FINDINGS`, `REVIEW-FIXED` and `REVIEW-LEDGER` bodies are JSON only: arrays for
+findings and fixes, an object containing `ledger` for the ledger. Quote keys and values,
+escape quotes and backslashes, encode newlines as `\n`. Comments, trailing commas and
+YAML bodies are invalid. `REVIEW-PHASE-0` stays a Markdown table; `REVIEW-GATE` stays
+one line.
 
-`--skill evidence-review` checks a `/todo` evidence reviewer's message (the output contract in `shared/EVIDENCE_REVIEWER.md`) instead:
-one `# VERDICT <id>:` line and `# Evidence Review - <id>` section per ticket,
-a per-AC table with no empty Evidence cell, `PASS` rows that quote a `state=` or exit line, and no `VERIFIED` over a `FAIL` or `NO-EVIDENCE` row.
+`--skill evidence-review` checks a `/todo` evidence reviewer's message against
+`shared/EVIDENCE_REVIEWER.md` instead: one `# VERDICT <id>:` line and
+`# Evidence Review - <id>` section per ticket, a per-AC table with no empty Evidence
+cell, `PASS` rows quoting a `state=` or exit line, and no `VERIFIED` over a `FAIL` or
+`NO-EVIDENCE` row.
 
 ## Contents
 
@@ -29,8 +30,7 @@ a per-AC table with no empty Evidence cell, `PASS` rows that quote a `state=` or
 
 ## REVIEW-PHASE-0
 
-Used by `cleanup` only. Emitted before any subjective critique. Every row comes
-from a deterministic tool, not LLM judgment.
+Used by `cleanup` only, before subjective critique; every row comes from a deterministic tool.
 
 ````markdown
 ```REVIEW-PHASE-0
@@ -41,22 +41,17 @@ from a deterministic tool, not LLM judgment.
 ```
 ````
 
-Columns:
-
-- `tool` — exact command or linter name (e.g., `ruff`, `eslint`, `ts-prune`).
-- `rule` — rule code or short identifier the tool emits.
-- `file`, `line` — location.
-- `severity` — LOW | MEDIUM | HIGH | CRITICAL.
-- `status` — OPEN | RESOLVED | OVERRIDDEN (with justification in the text below the block).
-  Only HIGH/CRITICAL rows must leave OPEN before the phase-0 gate.
-- LOW/MEDIUM hits may be aggregated: one row per `tool` + `rule`, `file` as a count (e.g. `37 files`), `line` as `-`.
+Columns: `tool` (exact command or linter), `rule` (code), `file`, `line`, `severity`
+(LOW | MEDIUM | HIGH | CRITICAL) and `status` (OPEN | RESOLVED | OVERRIDDEN, with an
+override justified below the block). Only HIGH/CRITICAL rows must leave OPEN before the
+phase-0 gate. LOW/MEDIUM hits may aggregate one row per `tool` + `rule`, `file` as a
+count and `line` as `-`.
 
 ---
 
 ## REVIEW-FINDINGS
 
-Used by both skills for rubric- or lens-derived findings. One row per finding;
-the block may be split into multiple blocks by category.
+One row per rubric- or lens-derived finding; the block may split by category.
 
 ````markdown
 ```REVIEW-FINDINGS
@@ -81,69 +76,54 @@ the block may be split into multiple blocks by category.
 ```
 ````
 
-Use `[]` when there are no findings.
-Required fields:
+Use `[]` with no findings. Required fields:
 
-- `id` — stable per run (`F-001`, `F-002`, ...).
-- `category` — Bug | Error Handling | Standards | Test Gap | Scope | Layer | Redundancy | Modularity | Operational Hygiene | **Architectural Drift**.
-- `lens` or `rubric_code` — the specialist or rubric dimension that produced the finding.
-- `file`, `line` - concrete location in changed code (pr-review) or codebase (cleanup); `line` is a JSON integer.
-- `rule_code` — for Standards lens, the quoted rule code; `N/A` otherwise.
+- `id` — stable per run (`F-001`, ...).
+- `category` — Bug | Error Handling | Standards | Test Gap | Scope | Layer | Redundancy | Modularity | Operational Hygiene | Architectural Drift.
+- `lens` or `rubric_code` — the specialist or rubric dimension that produced it.
+- `file`, `line` — concrete location in changed code (pr-review) or codebase
+  (cleanup); `line` is a JSON integer.
+- `rule_code` — the Standards lens's quoted code; `N/A` otherwise.
 - `severity` — LOW | MEDIUM | HIGH | CRITICAL.
-- `source` — tool-flagged | lens-derived | rubric-derived | user-confirmed. See *Source tags*.
-- `checklist_score` — `N/M` matching the lens threshold (pr-review); `N/A` for cleanup rubric findings.
-- `status` — VALIDATED | DISMISSED | DEFERRED. In `pr-review`, DEFERRED is pre-existing debt outside the change; name a follow-up in `suggested_fix` when warranted. A fixed finding remains VALIDATED as historical evidence and is identified in `REVIEW-FIXED`; it is not an open finding. In `cleanup`, DEFERRED denotes a finding moved to a follow-up ticket named in `suggested_fix`.
+- `source` — tool-flagged | lens-derived | rubric-derived | user-confirmed.
+- `checklist_score` — `N/M` matching the lens threshold; `N/A` for cleanup.
+- `status` — VALIDATED | DISMISSED | DEFERRED. In pr-review, DEFERRED is pre-existing
+  debt outside the change, with a follow-up in `suggested_fix` when warranted; a fixed
+  finding stays VALIDATED as historical evidence and is listed in `REVIEW-FIXED`. In
+  cleanup, DEFERRED means a finding moved to a follow-up ticket.
 - `evidence` — literal code or behavior quote.
-- `proof` — required when `severity: CRITICAL`, `category: Architectural Drift`, **or** (`category: Layer` **and** `severity: HIGH` or `CRITICAL`). See *proof requirement* below.
-- `suggested_fix` — concrete remediation. For `category: Architectural Drift` and `category: Layer`, `suggested_fix` must eliminate the quoted evidence pattern — not rename it, relocate it, or wrap it behind a new parameter. A fix that preserves the violation's shape is the five-example failure mode the validator's `structural_findings_have_proof` check does not catch; reviewers must self-enforce.
-- `blocking` (pr-review, required on every `VALIDATED` finding) — `yes` | `no`. `yes` only for a
-  defect the PR must not merge with: a bug, data loss, a security hole or a broken contract. Style,
-  naming, redundancy and refactors are `no`. Only blocking findings start another round.
+- `proof` — see the proof requirement below.
+- `suggested_fix` — concrete remediation. For Architectural Drift and Layer it must
+  eliminate the quoted evidence pattern, not rename, relocate or wrap it.
+- `blocking` (pr-review, every VALIDATED finding) — `yes` only for a defect the PR must
+  not merge with: a bug, data loss, a security hole or a broken contract. Style, naming,
+  redundancy and refactors are `no`. Only blocking findings start another round.
 
-Optional fields:
-
-- `instances` - non-empty array of `"path:line"` or `"path:start-end"` strings: every place in the
-  change where the finding's defect class occurs, so one fix covers them all (pr-review).
-- `disposition` - `FIX` | `ESCALATE` | `DEFER` (pr-review, SKILL.md → Fix-first disposition).
-- `recheck` - `skipped` (pr-review) when the independent re-check could not run for this finding;
-  any skipped re-check caps the ledger's `confidence` at MEDIUM.
-- `decidable_at` — `design` | `diff` | `both`. Signals whether the
-  violation should have been caught at /challenge Phase 2 (`design`), is
-  only visible post-code (`diff`), or both (policy at `design`,
-  enforcement at `diff`). Required when `category: Architectural Drift`.
+Optional: `instances` (every `path:line` where the class occurs), `disposition`
+(FIX | ESCALATE | DEFER), `recheck: skipped` when the independent re-check could not
+run (caps confidence at MEDIUM), and `decidable_at` (design | diff | both, required for
+Architectural Drift).
 
 ### Proof requirement (structural findings)
 
-A finding must carry a `proof:` field when any of:
+`proof:` is required for CRITICAL, Architectural Drift, and Layer at HIGH/CRITICAL. Proof is one of:
 
-- `severity: CRITICAL` (any category)
-- `category: Architectural Drift` (any severity)
-- `category: Layer` with `severity: HIGH` or `CRITICAL`
-
-Proof is one of:
-
-- a path inside the reviewed repo, verifiable on disk: when the validator is
-  run with `--repo <root>`, every path-shaped token in `proof:` must exist
-  under the root and a `path::NAME` token must name something present in that
-  file; proofs citing no on-disk artifact (CI URLs, log excerpts) cannot be
-  verified offline and earn a note, never an error,
+- a path inside the reviewed repo, verifiable on disk: with `--repo <root>` every
+  path-shaped token must exist under the root, and `path::NAME` must name something in
+  that file. Proofs with no on-disk artifact (CI URLs, log excerpts) earn a note, never
+  an error,
 - a failing test name with file path,
-- a log/transcript snippet with a timestamp and file/line,
-- a linked CI job URL,
-- for `category: Layer`: a concrete import edge, cycle, or layer-map excerpt that makes the violation reproducible — e.g. `madge --circular src/` output showing the forbidden edge.
+- a log snippet with a timestamp and file/line, or a linked CI job URL,
+- for Layer: a concrete import edge, cycle or layer-map excerpt, as in `madge --circular`
+  output showing the forbidden edge.
 
-For a fixed finding, independently verify and retain the original proof before
-the fix. If its paths or symbols no longer exist, retain that historical proof
-in `evidence` and use a timestamped verification log excerpt for `proof`, with
-no deleted path tokens. Record the fix and its verification in `REVIEW-FIXED`.
-The final `--repo` check then validates any paths that still appear in `proof`;
-it does not independently verify log excerpts or historical evidence.
+For a fixed finding, retain the original proof before the fix. If its paths no longer
+exist, keep it in `evidence` and use a timestamped verification excerpt for `proof`,
+with no deleted path tokens. The final `--repo` check validates paths that still appear.
 
-Narrative prose alone is not proof. The validator blocks posting
-without it. The Layer-HIGH extension covers ARCH-DEP-UP,
-ARCH-DEP-CYCLE, ARCH-DEP-LEAK, ARCH-DEP-IO-IN-PURE, and
-ARCH-BND-EAGER-INIT — the architectural claims that benefit most
-from reproducible evidence.
+Narrative prose alone is not proof, and the validator blocks posting without it. The
+Layer-HIGH extension covers ARCH-DEP-UP, ARCH-DEP-CYCLE, ARCH-DEP-LEAK,
+ARCH-DEP-IO-IN-PURE and ARCH-BND-EAGER-INIT.
 
 ---
 
@@ -167,8 +147,8 @@ Used by `pr-review` only, when a disposition fixed findings. One row per fixed f
 - `verification` says what was run on the fixed code and what it showed.
 - `commit` is optional: a fix can stay uncommitted under a no-commit instruction.
 
-`fixed_findings_resolve` in `validate.py` rejects a row that breaks any of these.
-A transcript with no fixes has no `REVIEW-FIXED` block.
+`fixed_findings_resolve` rejects a row that breaks these rules. A transcript with no
+fixes has no `REVIEW-FIXED` block.
 
 ---
 
@@ -195,25 +175,18 @@ JSON object, emitted once at the end of every review response.
 ```
 ````
 
-Rules:
-
-- `phase` is `phase-0`, `phase-1`, or `report`; `confidence` is LOW, MEDIUM, or HIGH.
-- `round` and `reviewed_sha` are required for `pr-review`, not `cleanup`. `round` is a JSON
-  integer from 1 to 3 (`pr-review` SKILL.md, Converge); `reviewed_sha` is the 7-40 character hex
-  `HEAD` when the round started, before its own fixes. The next round diffs from it, and
-  `validate.py --prior <previous transcript>` checks that `round` is one more and the sha moved.
-- Counts are JSON integers; `plan_present` is a JSON boolean (`true` or `false`).
-- `findings_total` counts rows across all findings arrays; `validated`, `dismissed`, and `deferred` count their respective statuses.
+Rules: `phase` is phase-0, phase-1 or report; `confidence` is LOW, MEDIUM or HIGH.
+- `round` (1–3) and `reviewed_sha` (7–40 hex) are required for pr-review, not cleanup.
+  `reviewed_sha` is `HEAD` when the round started, before its own fixes; the next round
+  diffs from it, and `--prior` checks `round` rose by one and the sha moved.
+- Counts are JSON integers; `plan_present` is a JSON boolean.
 - `findings_total == validated + dismissed + deferred`.
-- `confidence: HIGH` only if `phase == report`, validator exits 0, **and**
-  `plan_present: true`. Without a linked plan, confidence ceiling is MEDIUM
-  because architectural-drift findings cannot be fully assessed.
-- Use MEDIUM when the validator passes with warnings; LOW when it fails.
-- `critical` counts CRITICAL-severity validated findings; all must carry
-  `proof:`.
-- `plan_present: true` means the PR body, linked tickets, or branch
-  contained a plan/PRD artifact that the lenses could compare against.
-  `plan_present: false` is legitimate but blocks HIGH confidence.
+- `confidence: HIGH` only if `phase == report`, the validator exits 0 and
+  `plan_present: true`; without a linked plan the ceiling is MEDIUM. Use MEDIUM when the
+  validator passes with warnings, LOW when it fails.
+- `critical` counts CRITICAL validated findings; all carry `proof:`.
+- `plan_present: true` means the PR body, linked tickets or branch held a plan/PRD
+  artifact the lenses could compare against; `false` is legitimate but blocks HIGH.
 
 ---
 
@@ -225,27 +198,22 @@ Single-line audit trail at every phase transition.
 REVIEW-GATE: <from> → <to>. Criteria: [<c1>: met|not met — why]; [<c2>: ...]. Proceeding: yes|no.
 ```
 
-Required transitions:
-
-- `phase-0 → phase-1` (cleanup only; pr-review's pre-flight is a direct gate to lens phase).
-- `phase-1 → report` (both skills).
-- `report → post` (pr-review PR mode only; Criteria must include `validator exit 0`).
-
-`Proceeding: yes` with any unresolved Phase 0 row = malformed, blocks the
-validator.
+Required: `phase-0 → phase-1` (cleanup only), `phase-1 → report` (both), and
+`report → post` (pr-review PR mode only, criteria including `validator exit 0`).
+`Proceeding: yes` with an unresolved phase-0 row is malformed and blocks the validator.
 
 ---
 
 ## Source tags
 
-Every finding carries exactly one source tag:
+Every finding carries exactly one:
 
 | Source | Origin | Dismissal rule |
 | --- | --- | --- |
-| `tool-flagged` | Deterministic tool (ruff, eslint, madge, etc.) | Dismiss only with `status: DISMISSED` + written override |
-| `lens-derived` | pr-review specialist lens | Dismiss only if checklist_score below threshold |
-| `rubric-derived` | cleanup rubric dimension (M1–M12, Tier A–I) | Dismiss only with evidence the rubric does not apply |
-| `user-confirmed` | User flagged/confirmed in session | Not dismissible without user retraction |
+| `tool-flagged` | Deterministic tool (ruff, eslint, madge, etc.) | `status: DISMISSED` + written override |
+| `lens-derived` | pr-review specialist lens | only if `checklist_score` is below threshold |
+| `rubric-derived` | cleanup rubric dimension (M1–M12, Tier A–I) | only with evidence the rubric does not apply |
+| `user-confirmed` | user flagged/confirmed in session | not dismissible without user retraction |
 
 ---
 
@@ -255,14 +223,12 @@ Every finding carries exactly one source tag:
 | --- | --- | --- |
 | LOW | Nit, style, minor | — |
 | MEDIUM | Real issue, non-urgent | — |
-| HIGH | Likely-broken or standards violation with impact | `proof:` field required for `category: Layer` or `category: Architectural Drift` |
-| CRITICAL | Security, data loss, production outage risk | `proof:` field required (any category) |
+| HIGH | Likely-broken or standards violation with impact | `proof:` for Layer and Architectural Drift |
+| CRITICAL | Security, data loss, production outage risk | `proof:` for any category |
 
 ---
 
 ## Required block order
-
-Every review transcript ends with, in order:
 
 1. `REVIEW-PHASE-0` (cleanup only).
 2. `REVIEW-GATE: phase-0 → phase-1` (cleanup only).

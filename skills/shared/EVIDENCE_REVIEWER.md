@@ -28,22 +28,6 @@ Checks completion evidence per [AP-18](ANTI_PATTERNS.md#ap-18-completion-contrad
 
 ---
 
-## Why this skill exists
-
-Builders report intent, not disk.
-Unreviewed, these compound across tickets:
-
-- Env-dependent ACs (DB, local model server, network) marked PASS-via-skip, skip path never checked
-- Files patched outside `Files:`, noted in the report, never flagged for a human
-- Artifacts cited at expected paths that are missing or 0 bytes
-- "All N tests pass" from `pytest --collect-only` (collection, no execution)
-- Wrapper, Makefile or operator entry points verified by a sidestep (explicit-service docker compose form), not the literal target the operator types
-
-Each one contaminates the next ticket's baseline.
-This review is the gate.
-
----
-
 ## Invocation contract
 
 The parent (orchestrator or operator) spawns the reviewer as a subagent (`Agent` tool, `subagent_type: general-purpose`) after a wave's builders return and each `Builder-Result` is recorded.
@@ -254,21 +238,6 @@ A PASS row's Evidence quotes its log's `state=` line or an exit status (`.exit` 
 Mid-session, group findings by **file** under Errors / Omissions / Discrepancies.
 Never propose undoing GREEN work merely to re-prove RED.
 Never assume the ticket text is correct: a conflict with project instructions or on-disk contracts is EO&D; report it and halt for operator direction.
-
-## Anti-patterns this skill prevents
-
-| Anti-pattern | Caught by |
-|---|---|
-| Subagent skips an AC silently | Steps 2 and 4: skips loud and justified |
-| Out-of-scope file modifications | Step 1: git diff vs declared Files: |
-| Wrapper-target sidestep | Step 5: re-run the literal wrapper |
-| Phantom artifacts (claimed but missing) | Step 3: ls + size check |
-| "Tests pass" via `--collect-only` | Step 2: the log must show a numeric exit summary |
-| Ticket set COMPLETE before its review | Step 6: only `VERIFIED` lets the orchestrator set COMPLETE |
-| Cumulative drift across tickets | Every ticket reviewed before it lands |
-| Checkbox-as-proof / narrative trust | EO&D re-read from disk ignores status badges |
-
----
 
 ## Related skills
 
