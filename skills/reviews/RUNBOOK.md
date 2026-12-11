@@ -1,8 +1,7 @@
 # Review runbook
 
-Fixed phase sequence that both `pr-review` and `cleanup` follow. Modeled on
-challenge's phase-gate pattern — the sequence is not negotiable; only the
-*content* inside each phase is LLM-generated.
+Fixed phase sequence that both `pr-review` and `cleanup` follow; only the content
+inside each phase is model-generated.
 
 ## Contents
 
@@ -16,77 +15,60 @@ challenge's phase-gate pattern — the sequence is not negotiable; only the
 ## Phase sequence
 
 ```
-┌──────────┐     ┌──────────┐     ┌─────────┐     ┌──────┐
-│ phase-0  │ ──► │ phase-1  │ ──► │ report  │ ──► │ post │
-│ mechanic │     │ lens /   │     │ ledger  │     │ gh   │
-│ tools    │     │ rubric   │     │ + gate  │     │ api  │
-└──────────┘     └──────────┘     └─────────┘     └──────┘
-     │                │                │              │
- REVIEW-        REVIEW-           REVIEW-        validator
- PHASE-0       FINDINGS          LEDGER           exit 0
-     │                │                │              │
- REVIEW-GATE   REVIEW-GATE      REVIEW-GATE       (pr-review
- phase-0→1    phase-1→report   report→post        only)
+phase-0 ──► phase-1 ──► report ──► post
+mechanical  lens or     ledger     gh api
+tools       rubric      + gate     (pr-review only)
+   │           │           │           │
+REVIEW-     REVIEW-     REVIEW-     validator
+PHASE-0     FINDINGS    LEDGER      exit 0
+   │           │           │           │
+REVIEW-GATE REVIEW-GATE REVIEW-GATE  (pr-review only)
+phase-0→1   phase-1→report report→post
 ```
 
 ### Phase 0 — mechanical pass
 
-- **cleanup**: run the deterministic tool matrix (ruff, eslint, vulture,
-  ts-prune, madge, jscpd, etc.). Emit `REVIEW-PHASE-0` block. Every row is a
-  `tool-flagged` source.
-- **pr-review**: run pre-flight gh + deterministic checks (build/typecheck,
-  project lint, layer-boundary-critic if imports changed). These findings
-  are carried forward as `tool-flagged` entries when they surface in lens
-  review.
+- **cleanup**: run the deterministic tool matrix (ruff, eslint, vulture, ts-prune,
+  madge, jscpd, etc.) and emit `REVIEW-PHASE-0`; every row is `tool-flagged`.
+- **pr-review**: run pre-flight `gh` and deterministic checks (build/typecheck,
+  project lint, layer-boundary-critic if imports changed); findings are carried
+  into lens review as `tool-flagged`.
 
-Exit gate: `REVIEW-GATE: phase-0 → phase-1`. `Proceeding: no` if any
-HIGH or CRITICAL row is still `status: OPEN`. LOW/MEDIUM rows may stay OPEN;
-they are reported, not gated.
+Exit gate: `REVIEW-GATE: phase-0 → phase-1`, `Proceeding: no` while any HIGH or
+CRITICAL row is OPEN; LOW/MEDIUM rows are reported, not gated.
 
 ### Phase 1 — lens or rubric application
 
-- **cleanup**: apply rubric dimensions (M1–M12, Tier A–I) to files in scope.
-  Source tag `rubric-derived`.
-- **pr-review**: launch the 7 specialist lenses in
-  `pr-review/references/review-lenses.md` with N-of-M checklist thresholds.
-  Source tag `lens-derived`.
+- **cleanup**: apply rubric dimensions (M1–M12, Tier A–I); source tag `rubric-derived`.
+- **pr-review**: launch the 7 specialist lenses with N-of-M checklist thresholds;
+  source tag `lens-derived`.
 
-Both skills run a validation pass on each candidate finding (re-verify every
-YES criterion independently) before admitting it to `REVIEW-FINDINGS`.
-pr-review additionally runs the independent re-check (Local Mode section of
-`pr-review/references/review-operations.md`): a harness subagent with a different chat
-model, or at minimum fresh context with no view of this session's
-conclusions, re-derives each verdict and verifies proof targets. Any
-`OVERRULE` downgrade is recorded; a skipped re-check caps ledger confidence
-at MEDIUM. This attack on the same-author-same-model correlation problem is
-complementary to validate.py: the script gates shape deterministically, the
-subagent is the unanchored second opinion on substance.
+Both skills validate each candidate finding (re-verify every YES criterion
+independently) before admitting it. pr-review also runs the independent re-check in
+`review-operations.md` → Local mode: a subagent on a different model, or fresh
+context with no view of this session, re-derives each verdict and verifies proof
+targets. An `OVERRULE` is recorded; a skipped re-check caps confidence at MEDIUM.
 
-Exit gate: `REVIEW-GATE: phase-1 → report`. Criteria must include
-`validation_pass: met`.
+Exit gate: `REVIEW-GATE: phase-1 → report`, with `validation_pass: met`.
 
 ### Disposition (pr-review only)
 
-Apply FIX, DEFER or ESCALATE according to `pr-review` before final reporting.
-Record fixed findings in `REVIEW-FIXED`; retain their VALIDATED status as
-historical evidence. Mark deferred debt DEFERRED. Only unresolved findings are
-open; a fixed VALIDATED row is not a blocking finding for the final artifact.
-`cleanup` reports findings without applying dispositions.
-`pr-review` re-reviews fixes in at most three rounds, each after the first on the
-delta only; the ledger records `round` and `reviewed_sha` (`pr-review` SKILL.md,
-Converge).
+Apply FIX, DEFER or ESCALATE per `pr-review` before reporting; record fixes in
+`REVIEW-FIXED`, where a fixed VALIDATED row is historical evidence, not open. `cleanup`
+reports without dispositions. pr-review re-reviews fixes in at most three rounds, each
+on the delta only; the ledger records `round` and `reviewed_sha`.
 
 ### Report — ledger emission
 
-Emit `REVIEW-LEDGER` JSON using [SCHEMAS.md](SCHEMAS.md#review-ledger).
-Compute counts mechanically from the `REVIEW-FINDINGS` arrays and apply the schema's confidence rules.
+Emit `REVIEW-LEDGER` JSON per [SCHEMAS.md](SCHEMAS.md#review-ledger). Compute counts
+mechanically from the `REVIEW-FINDINGS` arrays and apply the schema's confidence rules.
 
 ### Post (pr-review only)
 
-Only unresolved findings reach this phase; fixed and deferred findings do not.
-Before any `gh api` call, run `reviews/validate.py --transcript <transcript>`
-on the assembled output. Only post if exit code is 0. Emit final
-`REVIEW-GATE: report → post. Criteria: [validator exit 0: met]. Proceeding: yes.`
+Only unresolved findings reach this phase. Before any `gh api` call, validate the
+assembled transcript with the recipe in
+`pr-review/references/review-operations.md` → Pre-post validation; post only on exit
+0, then emit the final `REVIEW-GATE: report → post`.
 
 ---
 
@@ -102,25 +84,16 @@ on the assembled output. Only post if exit code is 0. Emit final
 
 ## Skill-specific deviations
 
-- `pr-review` skips the standalone `REVIEW-PHASE-0` block — pre-flight tool
-  output is folded directly into the lens findings with `source: tool-flagged`.
-- `cleanup` skips `report → post` — cleanup does not post to GitHub. Its final
-  gate is `phase-1 → report`.
-- `pr-review` local mode skips `report → post` the same way; validate with
-  `--local`.
+- `pr-review` skips the standalone `REVIEW-PHASE-0` block; pre-flight tool output is
+  folded into lens findings with `source: tool-flagged`.
+- `cleanup` skips `report → post` and ends at `phase-1 → report`; its default audit
+  still emits the `REVIEW-LEDGER`, and `cleanup coherence` keeps its teach-back offer.
+- `pr-review` local mode skips `report → post` the same way; validate with `--local`.
 
 ---
 
 ## Validator invocation
 
-```bash
-python3 ~/dotfiles/skills/reviews/validate.py --transcript <path>
-```
-
-Exit codes:
-
-- `0` — transcript is well-formed; safe to post/report.
-- `1` — one or more checks failed; fix and re-run before posting.
-
-Every failure is printed with a short diagnostic. The validator never edits
-the transcript — it only accepts or rejects.
+Use the one recipe in `pr-review/references/review-operations.md` → Pre-post validation
+(`--skill pr-review --repo <root>`, plus `--local` or `--prior` from round two). Exit 0
+accepts; 1 prints a diagnostic per failed check. It never edits the transcript.

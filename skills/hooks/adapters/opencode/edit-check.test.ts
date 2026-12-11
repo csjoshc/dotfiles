@@ -5,14 +5,13 @@ import { spawnSync } from "node:child_process"
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { HANG, loadAdapter } from "../test-support"
+import { HANG, loadAdapter, recordingHook } from "../test-support"
 
 const ADAPTER = join(import.meta.dir, "edit-check.ts")
 const HOOK = join(import.meta.dir, "..", "..", "..", "..", "lib", "tools", "edit_check.py")  // link-ok: base package owns the repository tooling
 const roots: string[] = []
 
 afterEach(() => {
-  delete process.env.EDIT_CHECK_RECORD
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
@@ -36,18 +35,10 @@ async function load(script: string, adapter = ADAPTER) {
   return { hook, root }
 }
 
-/** Points the stub at a fresh payload file; it stays absent unless the stub runs. */
+/** A fresh payload file path; it stays absent unless the stub runs. */
 function recorder() {
-  const path = join(tempDir("edit-check-payload-"), "payload.json")
-  process.env.EDIT_CHECK_RECORD = path
-  return path
+  return join(tempDir("edit-check-payload-"), "payload.json")
 }
-
-const context = (text: string) =>
-  JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: text } })
-// Records its payload, then answers like edit_check.py does when it has findings.
-const STUB = "import os, sys\nopen(os.environ['EDIT_CHECK_RECORD'], 'w').write(sys.stdin.read())\n"
-  + `print(${JSON.stringify(context("X"))})\n`
 
 const OUTPUT = { title: "a.py", diagnostics: {} } // these tools return an object, not a string
 
@@ -61,7 +52,7 @@ function completed(tool: string, input: object, content?: object[]) {
 describe("edit check", () => {
   test("appends the hook's context to a file edit", async () => {
     const record = recorder()
-    const { hook, root } = await load(STUB)
+    const { hook, root } = await load(recordingHook(record))
     const input = { path: "/repo/a.py", content: "print(x)\n" }
     const event = completed("write", input, [{ type: "text", text: "Wrote file successfully." }])
     await hook(event)
@@ -76,8 +67,7 @@ describe("edit check", () => {
   })
 
   test("covers edit and patch", async () => {
-    recorder()
-    const { hook } = await load(STUB)
+    const { hook } = await load(recordingHook(recorder()))
     const edit = completed("edit", { path: "/repo/a.py", oldString: "a", newString: "b" }, [])
     await hook(edit)
     expect(edit.result.content).toEqual([{ type: "text", text: "X" }])
@@ -93,7 +83,7 @@ describe("edit check", () => {
     { ...completed("edit", { path: "/repo/a.py", oldString: "a", newString: "b" }, []), status: "error" },
   ])("ignores other tools and failed edits: %j", async (event) => {
     const record = recorder()
-    const { hook } = await load(STUB)
+    const { hook } = await load(recordingHook(record))
     const before = structuredClone(event)
     await hook(event)
     expect(existsSync(record)).toBe(false)
@@ -127,7 +117,7 @@ describe("fails open", () => {
   }, 5_000)
 
   test("leaves the event unchanged when the interpreter cannot start", async () => {
-    const { hook } = await load(STUB)
+    const { hook } = await load(recordingHook(recorder()))
     const path = process.env.PATH
     process.env.PATH = "/nonexistent"
     try {

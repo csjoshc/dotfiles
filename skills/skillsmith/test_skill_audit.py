@@ -368,6 +368,28 @@ def test_context_budget_roles_cover_every_file_the_briefs_require():
         assert all((SKILLS_ROOT / rel).is_file() for rel in files), role
 
 
+def test_pr_review_budget_charges_its_entry_and_every_required_companion_once():
+    """The PR role charges its entry and each companion SKILL.md marks 'Every invocation'
+    exactly once: a missing required file hides reading, and an optional companion inflates it."""
+    audit(SKILLS_ROOT / "skillsmith")  # loads the module
+    module = _MODULE
+    assert module is not None
+    skill = (SKILLS_ROOT / "pr-review/SKILL.md").read_text(encoding="utf-8")
+    links = re.findall(r"^\|\s*\[[^\]]+\]\(([^)]+)\)[^|]*\|[^|]*\|\s*Every invocation\s*\|", skill, re.M)
+    required = {"pr-review/SKILL.md"}
+    required |= {os.path.normpath(os.path.join("pr-review", link)).replace(os.sep, "/") for link in links}
+    assert len(required) == len(links) + 1, "a required companion is linked twice"
+
+    def charges(candidate):
+        return set(candidate) == required and len(candidate) == len(set(candidate))
+
+    listed = list(module.CONTEXT_BUDGETS["pr-reviewer"][1])
+    assert charges(listed)
+    # Both failure directions the accounting must catch.
+    assert not charges([rel for rel in listed if rel != "reviews/RUNBOOK.md"])
+    assert not charges([*listed, "pr-review/references/diff-pane.md"])
+
+
 def test_change_quality_pass_is_its_own_file():
     """Every builder, reviewer and orchestrator reads the pass; only cleanup and the review lenses
     reach the rest of the rubric, so the pass lives alone and the pipeline roles never load the rubric."""

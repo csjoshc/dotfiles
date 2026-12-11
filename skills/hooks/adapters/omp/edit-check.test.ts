@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { HANG, loadAdapter } from "../test-support"
+import { HANG, loadAdapter, recordingHook } from "../test-support"
 
 const ADAPTER = join(import.meta.dir, "edit-check.ts")
 const HOOK = join(import.meta.dir, "..", "..", "..", "..", "lib", "tools", "edit_check.py")  // link-ok: base package owns the repository tooling
@@ -35,13 +35,6 @@ async function load(hook: string, timeoutMs?: number) {
   const result = (toolName: string, input: unknown, isError = false, cwd = root) =>
     handler({ type: "tool_result", toolName, toolCallId: "1", input, content: [], details: {}, isError }, { cwd })
   return { result, root }
-}
-
-/** A hook stub that saves its stdin to `record`, then prints a PostToolUse context of "X". */
-function recordingHook(record: string): string {
-  return "import json, sys\n"
-    + `open(${JSON.stringify(record)}, 'w').write(sys.stdin.read())\n`
-    + "print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PostToolUse', 'additionalContext': 'X'}}))\n"
 }
 
 const write = { path: "/repo/a.py", content: "x = 1\n" }

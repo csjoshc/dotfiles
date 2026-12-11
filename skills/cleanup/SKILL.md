@@ -1,6 +1,6 @@
 ---
 name: cleanup
-description: "Audits an existing repo, package or directory against a code-health rubric (mechanical checks, anti-patterns, layering, depth). Use when asked for a code-health or architecture audit of existing code rather than a branch diff, `cleanup tree` to print a scope's dependency graph with its hubs, leaves, loops, complexity hotspots and test blast radius, or `cleanup arch` to find deepening refactors."
+description: "Audits existing code. Use when asked about repo health or architecture, `cleanup tree` for dependencies and test blast radius, `cleanup arch` for deeper modules, or `cleanup coherence` for competing models, cognitive load and intellectual debt. Branch diffs go to pr-review."
 ---
 
 # cleanup
@@ -13,9 +13,8 @@ Separate current-change defects from pre-existing debt; findings alone do not au
 
 ## Verbs
 
-A verb names one stage of the audit and runs it alone, so a walk can go step by
-step instead of running everything at once; no verb runs the whole gated
-workflow below.
+Each verb runs alone. For `coherence`, follow only its companion and stop before
+the audit pre-reads, gates and output contracts below.
 
 | Verb | Runs |
 | ---- | ---- |
@@ -23,6 +22,7 @@ workflow below.
 | `cleanup tree <scope>` | the dependency graph of the scope: nodes, links, loops, hubs, leaves, complexity hotspots and the tests each hub reaches — [TREE.md](TREE.md) |
 | `cleanup lens <domain>` | one Phase-1 lens in isolation — `layer`, `redundancy`, `errors` or `security`, the matching row of the lens table in [PHASE1_LENSES.md](PHASE1_LENSES.md); emits its own `REVIEW-FINDINGS` block, no gate, no ledger |
 | `cleanup arch` | the architecture depth lens only; ends in a browser report of deepening candidates — [ARCHITECTURE_DEPTH.md#arch-mode](ARCHITECTURE_DEPTH.md#arch-mode-cleanup-arch) |
+| `cleanup coherence [scope] [--since <duration>] [--teach-back]` | Can a maintainer still explain and safely change the system? [COHERENCE.md](COHERENCE.md) |
 
 A verb run answers its stage's question and stops: no findings are fixed, no
 files are edited, and nothing is posted.
@@ -51,10 +51,10 @@ Do not offer to post them yourself.
 
 Check the [standards index](../STANDARDS.md) and apply the guidance relevant to the audit.
 
-Load on every invocation:
+Load on each audit except `coherence`:
 
 1. **`AGENTS.md`** in the repo root — exclusions, layer map, agent rules.
-2. **`~/dotfiles/skills/shared/QUALITY_RUBRIC.md`** — full criteria.
+2. **[`~/dotfiles/skills/shared/QUALITY_RUBRIC.md`](../shared/QUALITY_RUBRIC.md)** — full criteria.
 3. **[`~/dotfiles/skills/reviews/SCHEMAS.md`](../reviews/SCHEMAS.md)** — required output
    block contracts (`REVIEW-PHASE-0`, `REVIEW-FINDINGS`, `REVIEW-LEDGER`,
    `REVIEW-GATE`).
@@ -112,7 +112,7 @@ The full tool table (unused imports and exports, file size, complexity, duplicat
 When the scope's files link into a graph, run the `tree` pass too ([TREE.md](TREE.md)) and fold its rows in: a loop or an uncovered hub is HIGH, hotspots and the rest are data.
 Two rules to remember: every tracked-but-ignored path (`git ls-files -ci --exclude-standard`, plus `git ls-files .agent-local/plan .agent-local/tickets .agent-local/handoff`) is HIGH, and scope-leak and cycle-coupled hits follow `~/dotfiles/skills/shared/SKILL_NOISE_TERMS.md`.
 This mechanical pass dispositions no judgment row on its own.
-Hub classification, metric-only moves and honest non-claims follow their [Gate map](../tdd/TEST_CRAFT.md#gate-map) rows.
+Hub classification, metric-only moves and honest non-claims follow their [control map](../controls/CONTROL_MAP.md#blast-radius-and-suite-gates) rows.
 Deterministic rows in that map stay with the hooks that enforce them.
 Hybrid rows are measured by the script the map names and dispositioned here or in [TREE.md](TREE.md) step 4.
 
@@ -160,7 +160,7 @@ Lens table, rubric ownership, thresholds and execution details: [PHASE1_LENSES.m
 
 ## Output Contracts
 
-Every cleanup run emits, in order:
+The full gated audit emits, in order:
 
 1. `REVIEW-PHASE-0` fenced block (tool table).
 2. `REVIEW-GATE: phase-0 → phase-1`.
@@ -192,9 +192,6 @@ cross-cutting concern (logging, config, errors, file I/O).
 
 | File                                                   | Role                                                     | Load when                     |
 | ------------------------------------------------------ | -------------------------------------------------------- | ----------------------------- |
-| [`~/dotfiles/skills/shared/QUALITY_RUBRIC.md`](../shared/QUALITY_RUBRIC.md) | Full rubric: M1–M12, Tiers A–I, anti-patterns, layers    | Every invocation              |
-| [`../reviews/SCHEMAS.md`](../reviews/SCHEMAS.md)       | Fenced-block schemas and source-tag rules                | Every invocation              |
-| [`../reviews/RUNBOOK.md`](../reviews/RUNBOOK.md)       | Fixed phase sequence shared with pr-review               | Every invocation              |
 | [`../reviews/validate.py`](../reviews/validate.py)     | Pre-report validator (stdlib-only)                       | Final step, before reporting  |
 | [`../reviews/arch-violations/`](../reviews/arch-violations/) | Architectural-violation catalog (11 files; index in README.md) | When Phase 1 lenses run        |
 | [`PHASE0_CHECKS.md`](PHASE0_CHECKS.md) | Phase 0 tool table (all mechanical checks and commands) | Every Phase 0 |
@@ -219,12 +216,7 @@ cross-cutting concern (logging, config, errors, file I/O).
 
 ## Decision Tree
 
-**Which verb?**
-
-- `cleanup arch`, or "where should this codebase be deeper/simpler to change" → arch
-- `cleanup tree`, or "what depends on what / what does a change reach" → tree
-- `cleanup lens <domain>`, or a pass over one concern only → that lens
-- Anything else → the gated audit
+**Which verb?** Choose from [Verbs](#verbs), defaulting to the full audit.
 
 **What is the scope?**
 
