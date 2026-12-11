@@ -10,7 +10,8 @@ import json
 import socket
 
 import pytest
-from avlib import acp, act, board, deliver
+from avlib import acp, act, deliver
+from avlib.board import live
 from avlib.routes import board_stream, shell
 from board_ui_support import (
     in_page as _in_page,
@@ -153,7 +154,7 @@ def test_a_restart_is_ridden_out(board_at, listeners, streams, subtests):
     north = seed.repos[0]
     title = "Renamed while the server was away"
     north.tracker.bd.beads[working["id"]]["title"] = title
-    board.refresh(north.project)
+    live.refresh(north.project)
     _up(listeners)
 
     with subtests.test("catches up"):
@@ -210,7 +211,7 @@ def test_a_task_removed_during_the_outage_is_gone_after(board_at, listeners, str
 
     _down(listeners, streams)
     north.tracker.bd.beads.pop(gone["id"], None)
-    board.refresh(north.project)
+    live.refresh(north.project)
     _up(listeners)
     wait_for(lambda: _card(page, gone["short"]) is None, "the card to go", 40)
     # The drawer has closed, or it says the task is not on the board.
@@ -276,7 +277,7 @@ def test_offline_then_online(board_at):
     north = seed.repos[0]
     title = "Renamed while the browser was offline"
     north.tracker.bd.beads[ready["id"]]["title"] = title
-    board.refresh(north.project)
+    live.refresh(north.project)
     board_stream.watched(north.project)
 
     page("set", "offline", "off")

@@ -14,10 +14,9 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
-# Through the package: tests replace `board.refresh`, `board.collect` and `board.watch_running` there.
-from avlib import board
+# Through the owning submodules: tests replace `live.refresh`, `inputs.collect` and `live.watch_running` there.
 from avlib.act import hooks
-from avlib.board import joined
+from avlib.board import inputs, joined, live, repos
 
 # Projects whose board an agent's change is refreshing, and those changed again meanwhile.
 _REFRESHING: set[Path] = set()
@@ -54,11 +53,11 @@ def refresh(project: Path, *, seen: bool = False) -> bool:
     written. What a look read is told to the LOOKED listeners, with `changed`. Whether the pages were
     written; one that cannot be read is said in the log."""
     try:
-        if board.watch_running(project):
+        if live.watch_running(project):
             if seen:
                 _look(project)
             return False
-        if board.refresh(project, seen=lambda data: hooks.settle(project, data, changed)) is None:
+        if live.refresh(project, seen=lambda data: hooks.settle(project, data, changed)) is None:
             raise OSError("bd gave no answer")
         return True
     except Exception as e:  # whatever it is, the next change or round refreshes it again
@@ -70,7 +69,7 @@ def _look(project: Path) -> None:
     """Look at a board whose own watcher writes its pages: read what a refresh reads, write no page,
     and tell the look listeners. One that cannot be read is said in the log, and tells no one."""
     try:
-        got = board.collect(project)
+        got = inputs.collect(project)
         if got is None:
             raise OSError("bd gave no answer")
         hooks.settle(project, got[1], changed)
@@ -85,7 +84,7 @@ def attended() -> list[Path]:
     named before. A board whose tracker cannot be read is not attended this round and is said in the
     log, as `_look` says one it could not read."""
     found = []
-    for project in board.registered():
+    for project in repos.registered():
         try:
             got = joined.collected(project)
             if got is None:
@@ -93,6 +92,6 @@ def attended() -> list[Path]:
         except Exception as e:  # whatever it is, the next round looks again
             print(f"av: the board of {project} was not looked at: {e!r}", flush=True)
             continue
-        if board.attended(got[1]):
+        if live.attended(got[1]):
             found.append(project)
     return found

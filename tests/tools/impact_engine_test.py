@@ -20,12 +20,11 @@ pytestmark = pytest.mark.slow
 
 
 @pytest.mark.pure
-def test_board_gate_keys_come_from_the_managed_merge_toml(tmp_path):
+def test_extra_gate_keys_come_from_the_extra_gates_toml(tmp_path):
     (tmp_path / impact.CONFIG).write_text(
-        '[managed_merge]\nboard_source = "web/"\nboard_smoke = ["smoke", "-q"]\n')
+        '[extra_gates]\nsource = "web/"\nsmoke = ["smoke", "-q"]\n')
 
-    assert impact.board_source(tmp_path) == "web/"
-    assert impact.board_smoke(tmp_path) == ["smoke", "-q"]
+    assert impact.extra_gate(tmp_path) == ("web/", ["smoke", "-q"])
 
 @pytest.mark.slow  # starts git to select between two committed trees
 def test_config_location_follows_the_selected_tree(tmp_path):
@@ -70,30 +69,55 @@ def test_config_location_finds_a_non_ascii_subdirectory(tmp_path):
     assert 'name = "new"' in (impact.settings(tmp_path, tree) or "")
 
 @pytest.mark.pure
-def test_board_gate_keys_refuse_when_the_toml_names_none(tmp_path):
+def test_extra_gate_keys_refuse_when_the_toml_names_none(tmp_path):
     (tmp_path / impact.CONFIG).write_text("jobs = 2\n")
 
-    with pytest.raises(ValueError, match=r"\[managed_merge\] board_smoke is missing"):
-        impact.board_smoke(tmp_path)
-    with pytest.raises(ValueError, match=r"\[managed_merge\] board_source is missing"):
-        impact.board_source(tmp_path)
+    with pytest.raises(ValueError, match=r"\[extra_gates\] is missing"):
+        impact.extra_gate(tmp_path)
 
 @pytest.mark.pure
-def test_board_gate_refusals_name_the_selected_config(tmp_path):
+def test_extra_gate_refusals_name_the_selected_config(tmp_path):
     (tmp_path / "tests").mkdir()
     selected = tmp_path / "tests" / impact.CONFIG
     label = r"tests/test-impact\.toml: "
     selected.write_text("jobs = 2\n")
-    with pytest.raises(ValueError, match=label + r"\[managed_merge\] board_smoke is missing"):
-        impact.board_smoke(tmp_path)
-    with pytest.raises(ValueError, match=label + r"\[managed_merge\] board_source is missing"):
-        impact.board_source(tmp_path)
+    with pytest.raises(ValueError, match=label + r"\[extra_gates\] is missing"):
+        impact.extra_gate(tmp_path)
 
-    selected.write_text('[managed_merge]\nboard_smoke = "smoke"\nboard_source = 1\n')
-    with pytest.raises(ValueError, match=label + r"\[managed_merge\] board_smoke is not a command list"):
-        impact.board_smoke(tmp_path)
-    with pytest.raises(ValueError, match=label + r"\[managed_merge\] board_source is not a path"):
-        impact.board_source(tmp_path)
+    selected.write_text('[extra_gates]\nsource = "web/"\nsmoke = "smoke"\n')
+    with pytest.raises(ValueError, match=label + r"\[extra_gates\] smoke is not a command list"):
+        impact.extra_gate(tmp_path)
+    selected.write_text('[extra_gates]\nsource = 1\nsmoke = ["smoke"]\n')
+    with pytest.raises(ValueError, match=label + r"\[extra_gates\] source is not a path"):
+        impact.extra_gate(tmp_path)
+    selected.write_text('[extra_gates]\nenabled = "yes"\nsource = "web/"\nsmoke = ["smoke"]\n')
+    with pytest.raises(ValueError, match=label + r"\[extra_gates\] enabled is not a boolean"):
+        impact.extra_gate(tmp_path)
+
+@pytest.mark.pure
+def test_extra_gate_explicitly_disabled_is_none(tmp_path):
+    (tmp_path / impact.CONFIG).write_text('[extra_gates]\nenabled = false\n')
+
+    assert impact.extra_gate(tmp_path) is None
+    # The same section without the explicit disable runs, and yields its keys.
+    (tmp_path / impact.CONFIG).write_text('[extra_gates]\nsource = "web/"\nsmoke = ["smoke"]\n')
+    assert impact.extra_gate(tmp_path) == ("web/", ["smoke"])
+
+@pytest.mark.slow  # starts git to read a committed tree
+def test_extra_gate_absent_from_a_tree_is_none(tmp_path):
+    subprocess.run(["git", "init", "-q", "--template=", str(tmp_path)], check=True)
+    (tmp_path / impact.CONFIG).write_text("jobs = 2\n")
+    subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "old"], check=True)
+    tree = subprocess.run(["git", "-C", str(tmp_path), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+
+    assert impact.extra_gate(tmp_path, tree) is None
+    # A tree that names the gate yields its keys.
+    (tmp_path / impact.CONFIG).write_text('[extra_gates]\nsource = "web/"\nsmoke = ["smoke"]\n')
+    subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "gate"], check=True)
+    gated = subprocess.run(["git", "-C", str(tmp_path), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    assert impact.extra_gate(tmp_path, gated) == ("web/", ["smoke"])
 
 def test_running_finds_a_live_catch_up_and_stops_at_a_finished_one(repo):
     log = write_impact_log(repo, "abc", alive=True)

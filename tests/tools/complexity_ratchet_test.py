@@ -397,6 +397,34 @@ def test_js_function_moved_unchanged_keeps_its_score(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+@pytest.mark.slow
+def test_js_scoring_runs_alone_in_scratch(tmp_path):
+    # red-first: exempt preservation; two-file copy-alone scoring already holds on base,
+    # this pins it offline so a parser swap cannot break the copied packet.
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    for name in ("js_complexity.py", "complexity_ratchet.py"):
+        (scratch / name).write_bytes(HOOK.with_name(name).read_bytes())
+    driver = tmp_path / "score.py"
+    driver.write_text(
+        "import json, sys\n"
+        "sys.path.insert(0, sys.argv[1])\n"
+        "import complexity_ratchet\n"
+        "for label, source in ((\"over\", sys.argv[2]), (\"under\", sys.argv[3])):\n"
+        "    found = complexity_ratchet.scores(\"app.js\", source)\n"
+        "    print(label, json.dumps([[list(k), v] for k, v in sorted(found.items())]))\n"
+    )
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "PYTHONDONTWRITEBYTECODE": "1"}
+    result = subprocess.run(
+        [sys.executable, str(driver), str(scratch), js_function(10), js_function(9)],
+        cwd=scratch, env=env, capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.splitlines() == ['over [[["run", 1], 11]]', "under []"]
+    assert complexity_ratchet.scores("app.js", js_function(10)) == {("run", 1): 11}
+    assert sorted(p.name for p in scratch.iterdir()) == ["complexity_ratchet.py", "js_complexity.py"]
+
+
 @pytest.mark.pure
 def test_js_complexity_parses_under_python_3_11():
     for name in ("complexity_ratchet.py", "js_complexity.py"):

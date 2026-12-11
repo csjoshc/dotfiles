@@ -9,7 +9,8 @@ import os
 import urllib.parse
 
 import pytest
-from avlib import board, core, deliver, registry, subjects, threads
+from avlib import core, deliver, registry, subjects, threads
+from avlib.board import paths
 from fake_bd import answer_reads
 from server_doubles_support import board_page
 from server_support import APP, address, call, comment, element, open_app, own_host, page, show
@@ -184,10 +185,10 @@ def test_a_board_opened_again_keeps_its_address(servers, tmp_path):
 def test_the_hub_opened_again_keeps_its_address(servers):
     """Like a board, the hub is one page: its address is the same at every opening, so the links
     the boards carry to it keep their one target."""
-    board.hub_path().parent.mkdir(parents=True)
-    board.hub_path().write_text("<html><body><p>The boards.</p></body></html>")
-    first = show(servers, board.hub_path())
-    assert address(show(servers, board.hub_path())) == address(first)
+    paths.hub_path().parent.mkdir(parents=True)
+    paths.hub_path().write_text("<html><body><p>The boards.</p></body></html>")
+    first = show(servers, paths.hub_path())
+    assert address(show(servers, paths.hub_path())) == address(first)
 
 
 def test_a_board_keeps_its_address_across_a_server_restart(servers, listeners, tmp_path, monkeypatch):

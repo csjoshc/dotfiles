@@ -30,7 +30,7 @@ review_by = 2030-01-10
 TODAY = date(2030, 1, 1)
 FAST = "tests/run.sh --fast"
 BOARD_UI = "uv run pytest -q -n 4 tests/av/board_ui -m board_smoke"
-BOARD_UI_RUN = "~/dotfiles/lib/tools/longrun.sh start board-ui -- " + BOARD_UI
+BOARD_UI_RUN = str(push_gate.impact.LONGRUN) + " start board-ui -- " + BOARD_UI
 
 
 def write_log(root: Path, name: str, tree: str = TREE, command: str = "tests/run.sh --strict",
@@ -50,7 +50,7 @@ def write_log(root: Path, name: str, tree: str = TREE, command: str = "tests/run
 
 def board_gate(root: Path, allowlist: str = LISTED) -> str:
     return push_gate.check(BRANCH, root, {SHA: TREE}.__getitem__, lambda sha: allowlist, lambda sha: {},
-                           today=lambda: TODAY, touches_board=lambda sha: True,
+                           today=lambda: TODAY, touches_gate=lambda sha: True,
                            smoke_of=lambda sha: BOARD_UI.split(), source_of=lambda sha: "av/web/src/")
 
 
@@ -67,7 +67,7 @@ def test_board_smoke_checks_selection_and_results(tmp_path):
     assert "no finished" in board_gate(root)
     # A run in which every test skipped (no agent-browser, no Chrome, no board packages) exits 0 and proves nothing.
     write_log(root, "board-ui", command=BOARD_UI, body="sssss\n5 skipped in 1.83s\n")
-    assert "suite board_ui skipped (missing: a prerequisite; no test passed)" in board_gate(root)
+    assert "suite extra_gate skipped (missing: a prerequisite; no test passed)" in board_gate(root)
     # Pytest subtest summaries include multi-word labels (`160 subtests passed`); they still count as passed.
     write_log(
         root,
@@ -86,7 +86,7 @@ def test_board_smoke_checks_selection_and_results(tmp_path):
     assert board_gate(root, allowlist=listed) == ""
     # A failing exit that names no test is a failure no entry excuses.
     write_log(root, "board-ui", command=BOARD_UI, code=1, body="INTERNALERROR> boom\n")
-    assert "suite board_ui failed with no test id it names" in board_gate(root, allowlist=listed)
+    assert "suite extra_gate failed with no test id it names" in board_gate(root, allowlist=listed)
 
 
 @pytest.mark.pure
@@ -94,7 +94,17 @@ def test_board_smoke_requires_journeys_that_skip_to_run(tmp_path):
     # red-first: exempt moved unchanged from push_gate_test.py at its 600-line ceiling
     root = tmp_path / "checkout"
     write_log(root, "board-ui", command=BOARD_UI, body="4 passed, 1 skipped in 10.1s\n")
-    assert "suite board_ui skipped (missing: 1 skipped)" in board_gate(root)
+    assert "suite extra_gate skipped (missing: 1 skipped)" in board_gate(root)
+
+
+@pytest.mark.pure
+def test_extra_gate_absent_section_refuses(tmp_path):
+    # Checkout mode: the reader in a checkout naming no [extra_gates] section refuses
+    # instead of passing silently as if the gate were disabled.
+    (tmp_path / "test-impact.toml").write_text("jobs = 2\n")
+
+    with pytest.raises(ValueError, match=r"\[extra_gates\] is missing"):
+        push_gate.impact.extra_gate(tmp_path)
 
 
 @pytest.mark.pure

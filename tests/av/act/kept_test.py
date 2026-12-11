@@ -14,7 +14,8 @@ from pathlib import Path
 
 import pytest
 from act_support import Agents, Tracker, shown
-from avlib import acp, act, board, passkey, pulls
+from avlib import acp, act, passkey, pulls
+from avlib.board import live, paths
 from fake_acp import FakeAgent
 from fake_bd import answer_writes
 
@@ -34,13 +35,13 @@ def _restarted() -> None:
 
 
 def _kept(project: Path, bead: str) -> dict:
-    return json.loads(board.task_kept(project, bead).read_text())
+    return json.loads(paths.task_kept(project, bead).read_text())
 
 
 def test_kept_merged_schema_coexists_with_old(tmp_path: Path):
     """An old file holds only `text` and `failed`: the merged writer keeps both while it adds the
     bounded activity tail, and a later `keep` leaves them as they were."""
-    path = board.task_kept(tmp_path, "t-1")
+    path = paths.task_kept(tmp_path, "t-1")
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps({"text": "the brief", "failed": "the model is overloaded"}))
 
@@ -110,7 +111,7 @@ def test_try_again_after_a_restart_sends_the_message_that_failed(tracker: Tracke
         "failed": "the model is overloaded",
         "activity": [],
     }
-    board.refresh(tracker.project)
+    live.refresh(tracker.project)
     assert shown(tracker.project, bead) == "failed"
 
     assert act.step(tracker.project, "try_again", bead).done
@@ -141,7 +142,7 @@ def test_try_again_after_a_restart_starts_with_the_kept_brief(tracker: Tracker, 
 
 def test_a_turn_that_ends_clears_the_kept_message(tracker: Tracker, agents: Agents):
     bead = tracker.bd.create("WAIT the turn")
-    kept = board.task_kept(tracker.project, bead)
+    kept = paths.task_kept(tracker.project, bead)
     assert act.step(tracker.project, "start", bead).done
     fake = agents.fakes[bead]
 
@@ -172,13 +173,13 @@ def test_a_kept_failure_ends_with_its_task(tracker: Tracker, agents: Agents, hos
     agents.until("the turn failed", lambda: agents.status(bead).get("status") == "failed")
     agents.until("the failure is kept", lambda: _kept(tracker.project, bead).get("failed") == "the model is overloaded")
     acp.end_all(0.5)  # its agent is gone, as a restart left the task
-    kept = board.task_kept(tracker.project, bead)
-    board.refresh(tracker.project)
+    kept = paths.task_kept(tracker.project, bead)
+    live.refresh(tracker.project)
     assert shown(tracker.project, bead) == "failed"  # the kept file is what shows it
 
     # A Cancel ends the kept failure with the task: the file is gone, and the board shows Cancelled.
     assert act.step(tracker.project, "cancel", bead).done
-    board.refresh(tracker.project)
+    live.refresh(tracker.project)
     assert not kept.exists() and shown(tracker.project, bead) == "cancelled"
 
     # The same after a merge's clean-up: a task that tracks pull 7, its turn over and its agent gone,
@@ -186,14 +187,14 @@ def test_a_kept_failure_ends_with_its_task(tracker: Tracker, agents: Agents, hos
     # the merge, and no status told after it, removes the file.
     bead = opened(tracker, host, monkeypatch)
     agents.until("the turn ended", lambda: agents.status(bead).get("status") == "idle")
-    kept = board.task_kept(tracker.project, bead)
+    kept = paths.task_kept(tracker.project, bead)
     agents.until("the turn's keep is gone", lambda: not kept.exists())
     acp.end_all(0.5)  # the agent is gone, as a restart left the task; an end that way tells nothing
     kept.write_text(json.dumps({"text": "the brief", "failed": "the model is overloaded"}))
     assert kept.exists()
 
     assert act.merge(tracker.project, bead, 7, owners_passkey()).done
-    board.refresh(tracker.project)
+    live.refresh(tracker.project)
     assert not kept.exists() and shown(tracker.project, bead) == "done"
 
 
@@ -216,7 +217,7 @@ def test_a_handed_over_failure_still_offers_try_again(tracker: Tracker, agents: 
     # The task shows Failed with its cause and offers Try again, as it did before the handover.
     assert got == "resume"
     agents.until("the task shows Failed", lambda: agents.status(bead).get("status") == "failed")
-    board.refresh(tracker.project)
+    live.refresh(tracker.project)
     assert shown(tracker.project, bead) == "failed"
 
     assert act.step(tracker.project, "try_again", bead).done
@@ -235,7 +236,7 @@ def test_an_unwritable_folder_does_not_stop_try_again(tracker: Tracker, agents: 
     agents.until("the failure is kept", lambda: "Sign in to codex" in _kept(tracker.project, bead).get("failed", ""))
     [text] = [_kept(tracker.project, bead)["text"]]
     fake.needs_login = False
-    folder = board.task_kept(tracker.project, bead).parent
+    folder = paths.task_kept(tracker.project, bead).parent
     folder.chmod(0o555)  # read, never write: keeping the message is best effort
     try:
         answer = act.step(tracker.project, "try_again", bead)
@@ -262,9 +263,9 @@ def test_an_unrecorded_start_keeps_no_failure(tracker: Tracker, host: Host, monk
     # The server's memory cleared, as by a restart: the kept file holds a text but no cause, so the
     # task shows Stopped as before, not Failed.
     host.end_all()
-    board.refresh(tracker.project)
+    live.refresh(tracker.project)
     assert shown(tracker.project, bead) == "stopped"
-    kept = board.task_kept(tracker.project, bead)
+    kept = paths.task_kept(tracker.project, bead)
     assert kept.exists() and not _kept(tracker.project, bead)["failed"]
 
 
@@ -274,7 +275,7 @@ def test_a_renamed_runs_merge_ends_the_kept_failure(tracker: Tracker, agents: Ag
     folder>, as a branch pushed under another name leaves the record, is no different."""
     bead = opened(tracker, host, monkeypatch)
     agents.until("the turn ended", lambda: agents.status(bead).get("status") == "idle")
-    kept = board.task_kept(tracker.project, bead)
+    kept = paths.task_kept(tracker.project, bead)
     agents.until("the turn's keep is gone", lambda: not kept.exists())
     acp.end_all(0.5)
     # The branch the run records is not the one runs.make names: renamed, and pushed under that name.
@@ -286,7 +287,7 @@ def test_a_renamed_runs_merge_ends_the_kept_failure(tracker: Tracker, agents: Ag
     assert kept.exists()
 
     assert act.merge(tracker.project, bead, 7, owners_passkey()).done
-    board.refresh(tracker.project)
+    live.refresh(tracker.project)
     assert not kept.exists() and shown(tracker.project, bead) == "done"
 
 
@@ -300,7 +301,7 @@ def test_a_failure_told_after_the_tasks_end_keeps_nothing(tracker: Tracker, agen
     monkeypatch.setattr(act.lifecycle, "START_WAIT", 0.3)
     assert act.step(tracker.project, "start", bead).done
     agents.until("the agent is starting", lambda: agents.status(bead).get("status") == "starting")
-    kept = board.task_kept(tracker.project, bead)
+    kept = paths.task_kept(tracker.project, bead)
 
     # The task ends while its agent is still starting; the start then fails, as the fakes' does here.
     assert act.step(tracker.project, "cancel", bead).done
@@ -319,7 +320,7 @@ def test_a_failure_told_after_the_tasks_end_keeps_nothing(tracker: Tracker, agen
     finally:
         act.hooks.STATUS.remove(spy)
         hold_new.set()  # never left held when an earlier assert stopped the test
-    board.refresh(tracker.project)
+    live.refresh(tracker.project)
     assert not kept.exists() and shown(tracker.project, bead) == "cancelled"
 
 
@@ -333,7 +334,7 @@ def test_a_start_in_flight_at_a_merge_leaves_no_kept_file(earlier: str, tracker:
     hold_new = threading.Event()
     agents.fakes[bead] = FakeAgent(session=f"sess-{bead}", needs_login=True, hold_new=hold_new)
     monkeypatch.setattr(act.lifecycle, "START_WAIT", 0.3)
-    kept, verb = board.task_kept(tracker.project, bead), "start"
+    kept, verb = paths.task_kept(tracker.project, bead), "start"
     if earlier == "a start after a Try again":
         hold_new.set()  # the first start fails at once, and its cause is kept
         assert not act.step(tracker.project, "start", bead).done
@@ -359,7 +360,7 @@ def test_a_start_in_flight_at_a_merge_leaves_no_kept_file(earlier: str, tracker:
     with _failure_told(agents):
         hold_new.set()
     _restarted()
-    board.refresh(tracker.project)
+    live.refresh(tracker.project)
     assert not kept.exists() and shown(tracker.project, bead) == "done"
 
 

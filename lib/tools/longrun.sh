@@ -16,6 +16,10 @@
 # runs); --fast and edit-loop runs stay unqueued.
 # A strict start needs the owner's token DT_FULL_SUITE_OK=1 in the environment, else the queue
 # refuses it (cost_guard), so the queue cannot bypass the same guard in tests/run.sh.
+# A strict start also passes the load gate (strict_load_gate): it refuses when the 1-minute
+# load exceeds 2x the CPU count, or a catch-up (a running impact job) holds this checkout,
+# unless LONG_RUNNING_STRICT_LOAD_OK=1. Tests rig the load source with LONG_RUNNING_LOADAVG;
+# production leaves it unset. Other starts are not gated.
 # Log dir: --dir, else $LONGRUN_DIR, else <git toplevel>/.agent-local/logs.
 # <dir>/<name>-<yyyymmdd-hhmmss>.log starts with state=; <log>.pid holds "<pid> <start epoch>
 # <name> <ps lstart>"; <log>.exit holds the exit code once the job ends.
@@ -85,6 +89,58 @@ cost_guard() { # cost_guard <log dir> <name> <argv...>
   echo "longrun: refused: a strict suite run needs the owner's token DT_FULL_SUITE_OK=1 in the environment." >&2
   echo "longrun: the rule is in AGENTS.md, Tests (a PR runs only its blast-radius units); tests/run.sh refuses it too." >&2
   exit 2
+}
+
+load1() { # the 1-minute load average, or empty when the host will not say
+  if [ -n "${LONG_RUNNING_LOADAVG:-}" ]; then printf '%s\n' "$LONG_RUNNING_LOADAVG"
+  elif [ -r /proc/loadavg ]; then cut -d' ' -f1 /proc/loadavg
+  else sysctl -n vm.loadavg 2>/dev/null | awk '{ print $2 }'; fi
+}
+
+catchup_log() { # catchup_log <dir>: the newest still-running impact job's log in <dir>, else empty
+  local p log found='' pid='' t0='' name='' lstart=''
+  for p in "$1"/impact-*.log.pid; do
+    [ -e "$p" ] || continue
+    log=${p%.pid}
+    name=''
+    # read_job fills pid/t0/name/lstart from the sidecar; the locals keep the caller's state.
+    if read_job "$log" && [ "$name" = impact ] && running "$log"; then found=$log; fi
+  done
+  [ -n "$found" ] && printf '%s\n' "$found"
+  return 0
+}
+
+strict_load_gate() { # strict_load_gate <start log dir>: refuse a gated strict start, else return
+  [ "${LONG_RUNNING_STRICT_LOAD_OK:-}" = 1 ] && return 0
+  local load cpus over catch_up='' top checkout_dir
+  # A catch-up is read the way status reads jobs (its sidecar, still running), never by scanning
+  # processes: the start's own log dir, and this checkout's when --dir sent the log elsewhere.
+  catch_up=$(catchup_log "$1")
+  if [ -z "$catch_up" ]; then
+    top=$(git rev-parse --show-toplevel 2>/dev/null) || top=''
+    checkout_dir=${LONGRUN_DIR:-${top:+$top/.agent-local/logs}}
+    [ -n "$checkout_dir" ] && [ "$checkout_dir" != "$1" ] && catch_up=$(catchup_log "$checkout_dir")
+  fi
+  if [ -n "$catch_up" ]; then
+    echo "longrun: refused: a strict suite run waits while a catch-up runs in this checkout ($catch_up)." >&2
+    echo "longrun: wait for it, or set LONG_RUNNING_STRICT_LOAD_OK=1 to start anyway." >&2
+    exit 2
+  fi
+  load=$(load1)
+  cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null)
+  case $cpus in '' | *[!0-9]*) cpus=0 ;; esac
+  over=$(awk -v load="$load" -v limit="$((2 * cpus))" \
+    'BEGIN { if (load !~ /^[0-9]+\.?[0-9]*$/) print "unreadable"; else print (load + 0 > limit + 0) }')
+  if [ "$over" = unreadable ] || [ -z "$over" ]; then
+    echo "longrun: refused: a strict suite run needs the 1-minute load, which this host did not report." >&2
+    echo "longrun: read longrun.sh status, or set LONG_RUNNING_STRICT_LOAD_OK=1 to start anyway." >&2
+    exit 2
+  fi
+  if [ "$over" = 1 ]; then
+    echo "longrun: refused: a strict suite run waits while the 1-minute load is $load on $cpus cpus (over 2x the cpu count)." >&2
+    echo "longrun: wait for load to fall, or set LONG_RUNNING_STRICT_LOAD_OK=1 to start anyway." >&2
+    exit 2
+  fi
 }
 
 dur() { # 75 -> 1m15s
@@ -206,7 +262,11 @@ cmd_start() {
   dir=$(log_dir "$dir") || exit 2
   # The strict queue is the guarded run; an unrelated job that happens to be named strict on another
   # queue (the longrun tests use that name) is not the suite, and tests/run.sh refuses the suite itself.
-  if [ "$serial" = strict ] || { [ "$name" = strict ] && [ -z "$serial" ]; }; then cost_guard "$dir" "$name" "$@"; fi
+  # The load gate rides with the token guard: only a strict start is ever refused for load.
+  if [ "$serial" = strict ] || { [ "$name" = strict ] && [ -z "$serial" ]; }; then
+    cost_guard "$dir" "$name" "$@"
+    strict_load_gate "$dir"
+  fi
   t0=$(date +%s)
   stamp=$(date +%Y%m%d-%H%M%S)
   log=$dir/$name-$stamp.log
@@ -303,8 +363,7 @@ cmd_status() {
     esac
   done
   dir=$(log_dir "$dir") || exit 2
-  if [ -r /proc/loadavg ]; then load=$(cut -d' ' -f1 /proc/loadavg)
-  else load=$(sysctl -n vm.loadavg | awk '{ print $2 }'); fi
+  load=$(load1)
   echo "load $load on $(getconf _NPROCESSORS_ONLN) cpus"
   queue_lines
   for p in "$dir"/*.log.pid; do

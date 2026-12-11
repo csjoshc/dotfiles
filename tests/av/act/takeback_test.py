@@ -11,8 +11,9 @@ from types import SimpleNamespace
 
 import pytest
 from act_support import Agents, Host, Tracker, meta, shown
-from avlib import acp, act, board, procs, runs
+from avlib import acp, act, procs, runs
 from avlib import tracker as avlib_tracker
+from avlib.board import inputs, state
 from fake_acp import FakeAgent
 from fake_bd import is_record
 
@@ -34,7 +35,7 @@ def until(what: str, held: Callable[[], bool]) -> None:
 
 def read(tracker: Tracker) -> dict:
     """What a look at the board reads now."""
-    got = board.collect(tracker.project, now=tracker.bd.now)
+    got = inputs.collect(tracker.project, now=tracker.bd.now)
     assert got is not None
     return got[1]
 
@@ -43,7 +44,7 @@ def label(tracker: Tracker, bead: str) -> str:
     """What the task's chip says of the tracker and the agents as they are now, whatever page is written."""
     data = read(tracker)
     issue = next(i for i in data["issues"] if i["id"] == bead)
-    return board.label(issue, data, board.task_state(issue, data))
+    return state.label(issue, data, state.task_state(issue, data))
 
 
 def look(tracker: Tracker, data: dict | None = None) -> None:

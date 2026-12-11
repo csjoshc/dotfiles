@@ -6,7 +6,8 @@ import http.client
 import json
 
 import pytest
-from avlib import board, core
+from avlib import core
+from avlib.board import paths, repos
 from fake_bd import answer_reads
 from opened import open_page
 from server_doubles_support import board_page
@@ -25,7 +26,7 @@ def test_a_per_repo_board_redirects_to_the_one_board(servers, tmp_path, monkeypa
     conn.request("GET", f"/p/{signed}/", headers={"Host": own_host(signed)})
     answer = conn.getresponse()
     assert answer.status == 302
-    hub_page = board.hub_page()
+    hub_page = repos.hub_page()
     assert hub_page is not None  # the GET made the one board's page, which the Location names
     hub_signed = core.sign(hub_page)
     assert answer.getheader("Location") == (
@@ -47,7 +48,7 @@ def test_repo_keys_survive_a_restart(servers, listeners, tmp_path, monkeypatch):
     answer_reads(monkeypatch, lambda project, *args: None)
     for name in ("one", "other"):
         open_page(board_page(tmp_path / name))
-    hub = board.hub_path()
+    hub = paths.hub_path()
     hub.parent.mkdir(parents=True, exist_ok=True)
     hub.write_text("<html><body><p>The one board.</p></body></html>")
     signed = open_page(hub)

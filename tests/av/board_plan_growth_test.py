@@ -6,7 +6,8 @@ again; a spike the plan answered is Done with its answer; any other close stays 
 from pathlib import Path
 
 import pytest
-from avlib import board, views
+from avlib import views
+from avlib.board import plans, state
 from board_support import _issue, _shape
 
 pytestmark = pytest.mark.pure
@@ -19,8 +20,8 @@ def _closed(reason: str, **kw) -> dict:
 
 
 def _said(task: dict, data: dict) -> tuple[str, str]:
-    name = board.task_state(task, data)
-    return name, board.label(task, data, name)
+    name = state.task_state(task, data)
+    return name, state.label(task, data, name)
 
 
 def test_a_ticket_its_plan_cancelled_is_cancelled_with_the_reason():
@@ -47,10 +48,10 @@ def test_a_landed_ticket_is_still_done():
 
 
 def test_a_task_cancelled_from_the_board_keeps_its_reopen():
-    data = _shape([_closed(board.CANCEL_REASON)])
+    data = _shape([_closed(state.CANCEL_REASON)])
     [task] = data["issues"]
     assert _said(task, data) == ("cancelled", "Cancelled")
-    assert board.actions(task, data) == ("reopen",)
+    assert state.actions(task, data) == ("reopen",)
 
 
 
@@ -59,13 +60,13 @@ def test_a_ticket_its_plan_cancelled_offers_no_reopen():
     # Under no plan.
     data = _shape([_closed(reason)])
     [task] = data["issues"]
-    assert board.actions(task, data) == ()
+    assert state.actions(task, data) == ()
     # Under a plan's epic.
     epic = _issue("p-1", issue_type="epic", spec_id=_DAG)
     data = _shape([epic, _closed(reason, deps=[("p-1", "parent-child")])])
     data["specs"] = {_DAG: Path("/held")}
     task = next(i for i in data["issues"] if i["id"] == "p-2")
-    assert board.actions(task, data) == ()
+    assert state.actions(task, data) == ()
 
 
 
@@ -74,5 +75,5 @@ def test_the_reasons_are_the_ones_todo_writes():
     # link-ok: this test holds the board's re-export to that one copy.
     import plan_reasons
 
-    assert (board.plans.PLAN_CANCEL, board.plans.SPIKE_ANSWERED) == (plan_reasons.PLAN_CANCEL, plan_reasons.SPIKE_ANSWERED)
+    assert (plans.PLAN_CANCEL, plans.SPIKE_ANSWERED) == (plan_reasons.PLAN_CANCEL, plan_reasons.SPIKE_ANSWERED)
 

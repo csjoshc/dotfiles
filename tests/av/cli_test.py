@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 from avlib import core, registry
+from avlib.board import live, paths, repos
 from cli_support import PAGE_URL, record_browser
 from fake_bd import answer_reads
 
@@ -196,7 +197,7 @@ def test_board_sweep_prints_findings_and_opens_nothing(surfaces, monkeypatch, ca
     monkeypatch.setattr(av.shutil, "which", lambda name: f"/bin/{name}")
     monkeypatch.setattr(av, "git_top", lambda: str(tmp))
     answer_reads(monkeypatch, lambda project, *args: answers[args[0]])
-    monkeypatch.setattr(av.board, "ensure_watcher", lambda top: record["started"].append("watcher"))
+    monkeypatch.setattr(live, "ensure_watcher", lambda top: record["started"].append("watcher"))
     cli("board", "sweep")
     assert capsys.readouterr().out == "p-1\tstale-claim\tbd reclaim --id p-1\n"
     cli("board", "sweep", "--json")
@@ -205,7 +206,7 @@ def test_board_sweep_prints_findings_and_opens_nothing(surfaces, monkeypatch, ca
     assert found["what"]
     # Both ran to the end (exit 0) with no server, watcher, page or browser.
     assert record == {"started": [], "bound": [], "browser": []}
-    assert not av.board.page_path(tmp).exists()
+    assert not paths.page_path(tmp).exists()
     # Nothing wrong: nothing printed, and an empty list for a reader of JSON.
     answers["export"] = json.dumps({**held, "status": "open"})
     cli("board", "sweep")
@@ -219,14 +220,14 @@ def test_board_opens_the_one_board_at_this_repos_filter(surfaces, monkeypatch, c
     monkeypatch.setattr(av, "git_top", lambda: str(tmp))
     answers = {"export": json.dumps({"id": "p-1", "title": "held", "status": "open"}), "ready": "[]"}
     answer_reads(monkeypatch, lambda project, *args: answers[args[0]])
-    monkeypatch.setattr(av.board, "ensure_watcher", lambda top: record["started"].append("watcher"))
+    monkeypatch.setattr(live, "ensure_watcher", lambda top: record["started"].append("watcher"))
     cli("board")
-    hub = av.board.hub_path()
+    hub = paths.hub_path()
     # The repo's board page is bound for its key (the page id's first part, "abc"), then the hub opens
     # filtered to it: the hub's file is written once, as the one-line record.
-    assert record == {"started": ["watcher", "server"], "bound": [str(av.board.page_path(tmp)), str(hub)],
+    assert record == {"started": ["watcher", "server"], "bound": [str(paths.page_path(tmp)), str(hub)],
                       "browser": [PAGE_URL + "#repo=abc"]}
-    assert hub.read_text() == av.board.repos.RECORD
+    assert hub.read_text() == repos.RECORD
     shown = capsys.readouterr()
     assert shown.out == PAGE_URL + "#repo=abc\n" and str(hub) in shown.err
 
@@ -245,7 +246,7 @@ def test_board_all_with_no_board_registered_opens_nothing(surfaces, monkeypatch,
     [reason] = shown.err.splitlines()
     assert reason.startswith("av: ") and "no board" in reason
     assert record == {"started": [], "bound": [], "browser": []}
-    assert not av.board.hub_path().exists()
+    assert not paths.hub_path().exists()
 
 
 def test_board_all_writes_the_hub_and_opens_it(surfaces, monkeypatch, capsys):
@@ -259,19 +260,19 @@ def test_board_all_writes_the_hub_and_opens_it(surfaces, monkeypatch, capsys):
         return None if project.name == "broken" else answers[args[0]]
 
     answer_reads(monkeypatch, bd)
-    monkeypatch.setattr(av.board, "ensure_watcher", lambda top: record["started"].append("watcher"))
+    monkeypatch.setattr(live, "ensure_watcher", lambda top: record["started"].append("watcher"))
     projects = [tmp.resolve() / name for name in ("alpha", "broken")]
     for project in projects:
-        av.board.page_path(project).parent.mkdir(parents=True)
-        av.board.page_path(project).write_text("<p>board</p>")
-        registry.save_page(f"id-{project.name}", str(av.board.page_path(project)))
+        paths.page_path(project).parent.mkdir(parents=True)
+        paths.page_path(project).write_text("<p>board</p>")
+        registry.save_page(f"id-{project.name}", str(paths.page_path(project)))
     cli("board", "--all")
-    hub = av.board.hub_path()
+    hub = paths.hub_path()
     assert record == {"started": ["server"], "bound": [str(hub)], "browser": [PAGE_URL]}
     shown = capsys.readouterr()
     assert shown.out == PAGE_URL + "\n" and str(hub) in shown.err
     # The hub's file is the one board's subject alone: no repo is read to write it, as the client reads them.
-    assert read == [] and hub.read_text() == av.board.repos.RECORD
+    assert read == [] and hub.read_text() == repos.RECORD
 
 
 @pytest.mark.parametrize("choice", ["0", "-1", "-2", "3", "abc"])

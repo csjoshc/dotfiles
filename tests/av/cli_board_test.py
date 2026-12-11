@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from avlib import registry
+from avlib.board import live, paths, repos
 from cli_support import PAGE_URL
 from fake_bd import answer_reads
 
@@ -96,7 +97,7 @@ def test_av_task_records_carry_the_board_repo_key(surfaces, monkeypatch, capsys)
     task = json.loads(capsys.readouterr().out)["tasks"][0]
     assert task["repo"] == tmp.name and task["uid"] == f"{tmp.name}/t-1"
 
-    monkeypatch.setattr(av.board, "key_of", lambda project: "board-key")
+    monkeypatch.setattr(repos, "key_of", lambda project: "board-key")
     cli("task", "list", "--json")
     task = json.loads(capsys.readouterr().out)["tasks"][0]
     assert task["repo"] == "board-key" and task["uid"] == "board-key/t-1"
@@ -181,7 +182,7 @@ def test_av_board_opens_the_one_board_filtered_to_the_repo(surfaces, monkeypatch
     monkeypatch.setattr(av, "git_top", lambda: str(tmp))
     answers = {"export": json.dumps({"id": "p-1", "title": "One task", "status": "open"}), "ready": "[]"}
     answer_reads(monkeypatch, lambda project, *args: answers[args[0]])
-    monkeypatch.setattr(av.board, "ensure_watcher", lambda top: record["started"].append("watcher"))
+    monkeypatch.setattr(live, "ensure_watcher", lambda top: record["started"].append("watcher"))
 
     def show(path, agent):
         """The surfaces show stub, with the page row `deliver.show` would write for `path`."""
@@ -196,15 +197,15 @@ def test_av_board_opens_the_one_board_filtered_to_the_repo(surfaces, monkeypatch
         # The watcher and the server start as today; the board page then the one board's subject
         # (the hub's file) are bound; the browser is opened at the one board, filtered to the repo.
         "started": ["watcher", "server"],
-        "bound": [str(av.board.page_path(tmp)), str(av.board.hub_path())],
+        "bound": [str(paths.page_path(tmp)), str(paths.hub_path())],
         "browser": [PAGE_URL + "#repo=id-1"],
     }
     shown = capsys.readouterr()
     assert shown.out == PAGE_URL + "#repo=id-1\n"
-    assert f"av: board page {av.board.page_path(tmp)}\n" in shown.err
-    assert f"av: hub page {av.board.hub_path()}\n" in shown.err
+    assert f"av: board page {paths.page_path(tmp)}\n" in shown.err
+    assert f"av: hub page {paths.hub_path()}\n" in shown.err
     # The row the API wrote is the record that av knows the repo: what board.json lists it by.
-    assert av.board.registered() == {tmp.resolve(): "id-1"}
+    assert repos.registered() == {tmp.resolve(): "id-1"}
 
 
 @pytest.mark.slow
@@ -218,17 +219,17 @@ def test_av_board_all_opens_the_one_board(surfaces, monkeypatch, capsys):
     exported = json.dumps({"id": "p-1", "title": "One task", "status": "open"}) + "\n"
     answer_reads(monkeypatch, lambda project, *args: exported if args == ("export",) else None)
     for name in ("alpha", "beta"):
-        board_file = av.board.page_path(tmp / name)
+        board_file = paths.page_path(tmp / name)
         board_file.parent.mkdir(parents=True)
         board_file.write_text("<p>board</p>")
         registry.save_page(f"{name}-id", str(board_file))
     cli("board", "--all")
     assert record["started"] == ["server"]
-    assert record["bound"] == [str(av.board.hub_path())]
+    assert record["bound"] == [str(paths.hub_path())]
     assert record["browser"] == [PAGE_URL]
     shown = capsys.readouterr()
     assert shown.out == PAGE_URL + "\n"
-    assert f"av: hub page {av.board.hub_path()}\n" in shown.err
+    assert f"av: hub page {paths.hub_path()}\n" in shown.err
 
 
 @pytest.mark.slow

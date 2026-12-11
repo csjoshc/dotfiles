@@ -13,7 +13,8 @@ import urllib.parse
 from pathlib import Path
 
 import pytest
-from avlib import board, deliver, threads
+from avlib import deliver, threads
+from avlib.board import paths
 from browser_support import AGENT_BROWSER, comment_mode, comment_on_row, html_page, line, wait_for
 from controls_support import (
     BUTTON,
@@ -338,7 +339,7 @@ def board_page(servers, page, tmp_path, monkeypatch):
     sheets = [root / name for name in listed.split("\0") if name]
     (dist / "main.css").write_text("\n".join(sheet.read_text() for sheet in sheets))
     monkeypatch.setenv("AV_WEB_DIST", str(dist))
-    hub = board.hub_path()
+    hub = paths.hub_path()
     hub.parent.mkdir(parents=True, exist_ok=True)
     hub.write_text("<html><body><p>The one board.</p></body></html>")
     signed = open_page(hub)

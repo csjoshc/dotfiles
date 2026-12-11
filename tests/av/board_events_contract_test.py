@@ -7,7 +7,8 @@ import re
 from pathlib import Path
 
 import pytest
-from avlib import board, deliver, views
+from avlib import deliver, views
+from avlib.board import repos
 from avlib.routes import board_stream
 from board_support import _issue, _shape
 
@@ -22,7 +23,7 @@ def test_new_epic_labelled_without_reload(tmp_path, monkeypatch):
     it without a reload."""
     north = tmp_path / "north"
     north.mkdir()
-    monkeypatch.setattr(board, "registered", lambda: {north: "north"})
+    monkeypatch.setattr(repos, "registered", lambda: {north: "north"})
     monkeypatch.setattr(board_stream, "_LAST", {})
     monkeypatch.setattr(board_stream, "_EPICS", [])
     monkeypatch.setattr(board_stream, "_signed", lambda: "signed")

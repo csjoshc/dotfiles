@@ -7,7 +7,8 @@ packages or the file skips."""
 import json
 
 import pytest
-from avlib import board, deliver, threads
+from avlib import deliver, threads
+from avlib.board import paths
 from board_waits import settled
 from browser_support import box_is_open, fold_button, wait_for
 
@@ -78,7 +79,7 @@ def test_a_comment_names_the_board_element(board_at):
     wait_for(lambda: box_is_open(page), "the comment box to open")
     page("fill", "#av-comment textarea", "the board itself")
     page("click", "#av-comment .av-now")
-    subject = deliver.canonical(str(board.hub_path()))
+    subject = deliver.canonical(str(paths.hub_path()))
     [request] = wait_for(lambda: list(threads.Thread(subject).requests.values()) or None, "the comment to be filed")
     assert request.kind == "element" and request.text == "the board itself"
     assert "board-root" in request.args["path"]

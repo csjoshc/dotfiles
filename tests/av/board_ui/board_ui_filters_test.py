@@ -8,7 +8,8 @@ import json
 import re
 
 import pytest
-from avlib import board, core, deliver
+from avlib import core, deliver
+from avlib.board import paths, repos
 from avlib.routes.common import theme_path
 from board_ui_support import colour_of as _colour
 from board_ui_support import contrast as _contrast
@@ -107,7 +108,6 @@ def _options(page, field: str) -> list[dict]:
 
 def _pressed(page, element_id: str) -> str:
     return _js(page, f"document.getElementById({json.dumps(element_id)})?.getAttribute('aria-pressed')")
-
 
 
 def _reopen(page, fragment: str) -> None:
@@ -318,7 +318,7 @@ def test_the_toolbar_fits_a_phone(board_at_readonly):
 def test_new_task_is_off_without_a_repo(board_at, seeded):
     seed = seeded()
     for repo in seed.repos:
-        board.page_path(repo.project).unlink()
+        paths.page_path(repo.project).unlink()
     page, _ = board_at()
     wait_for(lambda: _there(page, "app-header"), "the header")
     wait_for(lambda: _there(page, "board-empty"), "the board to say it holds no repo")
@@ -389,7 +389,7 @@ def test_a_chosen_value_stays_when_its_tasks_leave(board_at_readonly):
     _choose(page, "repo", south.key)
     wait_for(lambda: _text(page, "filter-repo") != "All repos", "the repo to be chosen")
 
-    hub = board.hub_page()
+    hub = repos.hub_page()
     assert hub is not None
     for view in theirs:  # the live events a board refresh sends
         deliver.publish(core.sign(hub), "removed", {"uid": view["uid"]})

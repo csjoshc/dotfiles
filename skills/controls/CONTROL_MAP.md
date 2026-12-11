@@ -1,6 +1,6 @@
 # Control map
 
-One row per control this repo states, with where the statement lives and what enforces it.
+One row per control: where it lives and what enforces it.
 Read it through `SKILL.md`, which decides which rows apply to a change.
 
 `Enforced` is one of:
@@ -63,10 +63,9 @@ Read it through `SKILL.md`, which decides which rows apply to a change.
 
 ## Tools, scripts and skills by property
 
-The same enforcement, read by tool instead of by control: which tool automates a clean-code
-property, in which languages, and whether it blocks a change or only advises. `Scope` is the
-honest column: a tool is language-specific unless it says otherwise, and the gaps it exposes
-(no JS line coverage, no agnostic complexity) are the buy-versus-build list.
+The same enforcement by tool: what it automates, its languages, and whether it blocks or only
+advises. `Scope` is the honest column: a tool is language-specific unless stated, and gaps it
+exposes (no JS line coverage, no agnostic complexity) are the buy-versus-build list.
 
 `tests/repo/control_map_test.py` fails until every pre-commit hook id in `.pre-commit-config.yaml`
 and every script in `lib/tools/` has a row here, so this table cannot quietly rot. Skills are
@@ -83,7 +82,7 @@ hooks - the test does not cover them.
 | `shellcheck` (hook `shellcheck`) | shell lint at the warning tier | shell (not zsh) | hook |
 | `selene` (hook `selene`) | Lua lint against `selene.toml` | lua | hook |
 | `lib/tools/coupling.py` (hooks `coupling`, `coupling-against`) | NCCD against its ceiling, new loops, fan-out, first cross-folder read; the packet is bundled from `lib/tools/coupling_src/` chapters by `lib/tools/coupling_bundle.py` (hook `coupling-bundle` runs `coupling_bundle.py --check` first, so a chapter edit without regeneration fails before coupling judges anything) | path reads in py/sh/lua/ps/js/ts/toml/yaml - agnostic by design | hook + measure |
-| `lib/tools/edit_check.py` (hooks `edit-check`, `edit-check-shell`, `edit-check-moved`) | per-edit report: loops a diff adds, stricter lint on changed lines, stale moved-path references | coupling's readers | hook (report) |
+| `lib/tools/edit_check.py` (hooks `edit-check`, `edit-check-shell`, `edit-check-moved`, `edit-check-bundle`) | per-edit report: loops a diff adds, stricter lint on changed lines, stale moved-path references; the packet is bundled from the authored modules in `lib/tools/edit_check_pkg/` by `lib/tools/coupling_bundle.py` (hook `edit-check-bundle` runs `coupling_bundle.py --src lib/tools/edit_check_pkg --packet lib/tools/edit_check.py --check` with the other bundle checks, so a module edit without regeneration fails before coupling judges anything) | coupling's readers | hook (report) |
 | `lib/tools/import_closure.py` (hook `import-closure`) | no test tree reaches more of the package than at its base | python imports | hook |
 | `lib/tools/complexity_ratchet.py` + `lib/tools/js_complexity.py` (hook `complexity-ratchet`) | no function above complexity 10, no module growth past its line ceiling | python via Ruff C901; JS by hand lexer (known gap: no parser-backed scorer) | hook |
 | `lib/tools/contention.py` (hook `contention`) | a new shared interface or loosened cap needs a split plan; caps only fall | hub-budget TOML | hook |
@@ -94,6 +93,7 @@ hooks - the test does not cover them.
 | `lib/tools/managed_merge.py` | rechecks a merge candidate's evidence and submits the checked head; board-UI smoke gate | any | hook (at merge) |
 | `lib/tools/merge_queue.py` | validates a PR batch on one integration tree and resolves derived-budget conflicts by their own semantics; never merges | git + `gh` | procedure (plan only) |
 | `lib/tools/merge_base.py` | the main-side parent a merge-of-main ratchet is judged against | git | hook (inside the ratchets, lazy-imported) |
+| `lib/tools/ancestor_audit.py` | merged-ancestor audit: merged PRs whose commit is off the default branch | any | measure |
 | `lib/tools/gate_lock.py` | host-wide run slots for longruns and container suites, so gates do not oversubscribe the host | any | measure (inside `longrun.sh`) |
 | `lib/tools/longrun_retention.py` | reports log bundles past retention instead of growing the store unbounded | any | measure |
 | `lib/tools/apply_prepush_guard.py` | keeps a hand-written pre-push hook ahead of the generated one at install time | git hooks | hook (install time) |

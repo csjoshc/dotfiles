@@ -6,7 +6,8 @@ memory. Pure: no process starts.
 
 import pytest
 from act_support import Host, Tracker, meta
-from avlib import act, board, runs
+from avlib import act, runs
+from avlib.board import inputs
 from fake_bd import answer_reads
 
 pytestmark = pytest.mark.pure
@@ -14,7 +15,7 @@ pytestmark = pytest.mark.pure
 
 def read(tracker: Tracker) -> dict:
     """What a look at the board reads now."""
-    got = board.collect(tracker.project, now=tracker.bd.now)
+    got = inputs.collect(tracker.project, now=tracker.bd.now)
     assert got is not None
     return got[1]
 

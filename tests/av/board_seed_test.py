@@ -11,8 +11,9 @@ from typing import Any, cast
 
 import board_seed
 import pytest
-from avlib import acp, act, board, tracker
-from avlib.board import joined
+from avlib import acp, act, tracker
+from avlib.board import inputs, joined, repos
+from avlib.board import state as board_state
 from avlib.routes import board_stream
 from board_seed import Seed, build, close_all
 
@@ -25,20 +26,20 @@ def _end_agents(monkeypatch):
 
 
 def _collect(repo) -> dict:
-    got = board.collect(repo.project, now=repo.tracker.bd.now)
+    got = inputs.collect(repo.project, now=repo.tracker.bd.now)
     assert got is not None
     return got[1]
 
 
 def _states(repo) -> dict[str, str]:
     data = _collect(repo)
-    return {i["id"]: board.task_state(i, data) for i in data["issues"]}
+    return {i["id"]: board_state.task_state(i, data) for i in data["issues"]}
 
 
 def test_two_repos_each_read_their_own_tracker(tmp_path: Path, monkeypatch):
     seed = build(tmp_path, monkeypatch)
 
-    assert board.registered() == {repo.project: repo.key for repo in seed.repos}
+    assert repos.registered() == {repo.project: repo.key for repo in seed.repos}
     north, south = (_collect(repo)["issues"] for repo in seed.repos)
     assert {i["id"] for i in north} == set(seed.repos[0].tracker.bd.beads)
     assert {i["id"] for i in south} == set(seed.repos[1].tracker.bd.beads)
@@ -49,7 +50,7 @@ def test_every_state_has_a_task(tmp_path: Path, monkeypatch):
     seed = build(tmp_path, monkeypatch)
 
     shown = {bead: state for repo in seed.repos for bead, state in _states(repo).items()}
-    for state in board.state._STATES:
+    for state in board_state._STATES:
         bead = seed.task(state)
         assert shown.get(bead) == state, f"{state}: {bead} shows {shown.get(bead)}"
 
@@ -84,7 +85,7 @@ def test_the_default_seed_holds_what_the_board_tests_need(tmp_path: Path, monkey
     dependents = [
         i
         for i in south["issues"]
-        if i["status"] in board.state._LIVE and any(d["depends_on_id"] == done for d in i.get("dependencies") or [])
+        if i["status"] in board_state._LIVE and any(d["depends_on_id"] == done for d in i.get("dependencies") or [])
     ]
     assert dependents
 
@@ -112,7 +113,7 @@ def test_a_step_reaches_the_tracker_of_its_repo(tmp_path: Path, monkeypatch):
 def test_an_empty_repo_on_request(tmp_path: Path, monkeypatch):
     seed = build(tmp_path, monkeypatch, repos=1, tasks=0)
 
-    assert list(board.registered()) == [seed.repos[0].project]
+    assert list(repos.registered()) == [seed.repos[0].project]
     assert _collect(seed.repos[0])["issues"] == []
 
 

@@ -19,7 +19,8 @@ from pathlib import Path
 
 import pytest
 from act_support import HEAD, URL, Host, Tracker, meta, shown
-from avlib import act, board, passkey, pulls, runs
+from avlib import act, passkey, pulls, runs
+from avlib.board import live, paths, state
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fixtures" / "webauthn"))
 
@@ -155,7 +156,7 @@ def test_plan_start_runs_the_drive_in_the_feature_worktree(tracker: Tracker, hos
     assert statuses(tracker, epic, one, two) == ["in_progress", "open", "open"] and shown(tracker.project, epic) == "working"
     # Nothing was written in the feature worktree, which todo.py wants clean: the brief is kept in the project.
     assert list(feature.worktree.iterdir()) == []
-    assert Path(board.task_subject(tracker.project, epic)).read_text() == brief
+    assert Path(paths.task_subject(tracker.project, epic)).read_text() == brief
 
     # A second Start while the drive runs is refused, and starts nothing.
     with pytest.raises(act.Refused, match=f"^{epic} is Working now; Start is not one of its actions$"):
@@ -410,7 +411,7 @@ def test_a_merged_plan_loses_its_branch_here_and_on_origin(tracker: Tracker, hos
     epic = feature.epic()
     assert act.step(tracker.project, "start", epic).done
     in_review(feature, monkeypatch, epic)
-    board.refresh(tracker.project)
+    live.refresh(tracker.project)
     assert shown(tracker.project, epic) == "in_review"
 
     answer = act.merge(tracker.project, epic, 7, owners_passkey())
@@ -495,7 +496,7 @@ def test_cancel_and_reopen_of_a_plan_carry_its_children(tracker: Tracker, host: 
     assert BRANCH in host.branches and BRANCH in host.origin
     # And both live tickets are closed with the epic, by the cancel reason; the one that landed keeps its own.
     assert statuses(tracker, epic, held, waits, landed) == ["closed"] * 4
-    assert reasons(tracker, epic, held, waits) == [board.CANCEL_REASON] * 3 and reasons(tracker, landed) == ["landed 0a1b2c3 on csjoshc/p-x"]
+    assert reasons(tracker, epic, held, waits) == [state.CANCEL_REASON] * 3 and reasons(tracker, landed) == ["landed 0a1b2c3 on csjoshc/p-x"]
     assert "Live tickets of the plan that were cancelled: 2." in answer.said and shown(tracker.project, epic) == "cancelled"
 
     back = act.step(tracker.project, "reopen", epic)
@@ -533,7 +534,7 @@ def test_a_ticket_bd_will_not_close_is_named_and_the_rest_are_closed(tracker: Tr
     assert not answer.done and f"{stuck} was not cancelled: cannot close blocked issue." in answer.said
     assert "Live tickets of the plan that were cancelled: 1." in answer.said and answer.said.endswith("The task was not closed: cannot close blocked issue")
     assert statuses(tracker, epic, free, stuck, outside) == ["open", "closed", "open", "open"]
-    assert reasons(tracker, free) == [board.CANCEL_REASON]
+    assert reasons(tracker, free) == [state.CANCEL_REASON]
 
 
 
@@ -546,5 +547,5 @@ def test_a_cancel_of_a_plain_epic_closes_no_child(tracker: Tracker, host: Host, 
 
     # bd keeps a parent open over its live child, as before: the one close asked for was the epic's.
     assert not answer.done and statuses(tracker, epic, child) == ["open", "open"]
-    assert [argv for _, argv in tracker.calls] == [["bd", "close", epic, "--reason", board.CANCEL_REASON]]
+    assert [argv for _, argv in tracker.calls] == [["bd", "close", epic, "--reason", state.CANCEL_REASON]]
 

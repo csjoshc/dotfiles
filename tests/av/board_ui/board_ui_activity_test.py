@@ -8,7 +8,8 @@ import json
 import threading
 
 import pytest
-from avlib import acp, board
+from avlib import acp
+from avlib.board import live
 from avlib.routes import board_stream
 from board_ui_support import colour_of as _colour
 from board_ui_support import contrast as _contrast
@@ -41,11 +42,8 @@ def _activity_feed():
 
 
 def _refresh(repo) -> None:
-    board.refresh(repo.project)
+    live.refresh(repo.project)
     board_stream.watched(repo.project)
-
-
-
 
 
 def _fake(seed, view: dict):

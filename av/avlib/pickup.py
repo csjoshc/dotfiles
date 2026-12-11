@@ -41,7 +41,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from avlib import board, core, procs, registry, runs, tracker
+from avlib import core, procs, registry, runs, tracker
+from avlib.board import inputs, paths
+from avlib.board import state as board_state
 
 TIMEOUT = 15  # seconds the note's bd call and the ps table are given, as runs gives its calls
 SESSION_SHOWN = 8  # characters of a session id a refusal names, as the board's labels do
@@ -54,10 +56,10 @@ def tasks(project: Path) -> dict[str, Any]:
     data = _collect(project)
     if data is None:
         return _failed(f"the tracker of {project} could not be read")
-    live = {i["id"] for i in data["issues"] if board.task_state(i, data) not in ("done", "cancelled")}
+    live = {i["id"] for i in data["issues"] if board_state.task_state(i, data) not in ("done", "cancelled")}
     rows = []
-    for i, _indent in board.ordered(data, live):
-        state = board.task_state(i, data)
+    for i, _indent in board_state.ordered(data, live):
+        state = board_state.task_state(i, data)
         agent, why = _holding(i, data)
         if why and _ready_to_claim(i, data, 0):
             why = ""  # a Ready task never started is what a take claims
@@ -67,7 +69,7 @@ def tasks(project: Path) -> dict[str, Any]:
                 "id": i["id"],
                 "title": i.get("title") or "",
                 "state": state,
-                "label": board.label(i, data, state),
+                "label": board_state.label(i, data, state),
                 "updated": i.get("updated_at") or "",
                 "worktree": run.worktree if run else None,
                 "branch": run.branch if run else None,
@@ -100,7 +102,7 @@ def take(project: Path, bead: str, harness: str, session: str, pid: int = 0) -> 
         return _failed(refused.said)
     if refused := runs.mark(project, bead, runs.TERMINAL, runs.TAKEN):
         return _failed(refused.said)
-    registry.bind(board.task_subject(project, bead), session)
+    registry.bind(paths.task_subject(project, bead), session)
     stamp = datetime.now(UTC).isoformat(timespec="seconds")
     status, said = tracker.run(project, ["bd", "note", bead, f"Taken over through av tb by {harness} session {session} at {stamp}"])
     if status:
@@ -128,7 +130,7 @@ def _bring_back_and_recheck(project: Path, bead: str, run: runs.Run, pid: int) -
 
 def _collect(project: Path) -> dict | None:
     """The board's shaped data for `project`, or None when its tracker could not be read."""
-    got = board.collect(project)
+    got = inputs.collect(project)
     return got[1] if got else None
 
 
@@ -150,17 +152,17 @@ def _holding(i: dict, data: dict, pid: int = 0) -> tuple[dict | None, str]:
     process so it and its ancestors do not count as another agent."""
     agent, busy = _busy(i, data, pid)
     run = runs.read(i)
-    bead, state = i["id"], board.task_state(i, data)
+    bead, state = i["id"], board_state.task_state(i, data)
     why = ""
     if state in ("done", "cancelled"):
-        why = f"{bead} is {board.state_word(state)}"
+        why = f"{bead} is {board_state.state_word(state)}"
     elif busy:
         why = busy
     elif run is None or state in ("ready", "waiting", "held"):
         # A record the board does not count — a /todo drive let the bead go and its status went back —
         # is no run: the state it shows decides, and it was never started from the board.
-        why = f"{bead} is {board.label(i, data, state)}" if state == "held" else (
-            f"{bead} is {board.state_word(state)}: not started; press Start on the board")
+        why = f"{bead} is {board_state.label(i, data, state)}" if state == "held" else (
+            f"{bead} is {board_state.state_word(state)}: not started; press Start on the board")
     return agent, why
 
 
@@ -170,7 +172,7 @@ def _busy(i: dict, data: dict, pid: int = 0) -> tuple[dict | None, str]:
     marks = data["runs"].get(i["id"]) or {}
     run = runs.read(i)
     named = {
-        "harness": (run.harness if run else "") or board.harness(i),
+        "harness": (run.harness if run else "") or board_state.harness(i),
         "session": (run.session if run else "") or None,
     }
     drive = bool(marks.get(runs.DRIVER)) and i.get("status") == "in_progress"
@@ -184,27 +186,27 @@ def _busy(i: dict, data: dict, pid: int = 0) -> tuple[dict | None, str]:
         agent = {**named, "where": "drive"}
     elif agent_row:
         agent = {**named, "where": "board"}
-    elif users and board.handed(i):
+    elif users and board_state.handed(i):
         agent = {**named, "where": "terminal"}
-    bead, state = i["id"], board.task_state(i, data)
+    bead, state = i["id"], board_state.task_state(i, data)
     if drive or live:
         who = "its /todo drive" if drive else "its agent"
-        return agent, f"{bead} is {board.state_word(state)}: {who} ({_short(named)}) runs it"
+        return agent, f"{bead} is {board_state.state_word(state)}: {who} ({_short(named)}) runs it"
     if isinstance(users, str):
-        return agent, f"{bead} is {board.state_word(state)}: what works in its worktree cannot be listed: {users}"
+        return agent, f"{bead} is {board_state.state_word(state)}: what works in its worktree cannot be listed: {users}"
     workers = users or []
     ours = _ours(pid, {p for _, p in workers}) if workers else set()
     others = [(name, p) for name, p in workers if p not in ours]
     if others:
         name, upid = others[0]
-        return agent, f"{bead} is {board.state_word(state)}: {name} (pid {upid}) works in its worktree"
+        return agent, f"{bead} is {board_state.state_word(state)}: {name} (pid {upid}) works in its worktree"
     return agent, ""
 
 
 def _ready_to_claim(i: dict, data: dict, pid: int) -> bool:
     """Whether a take may claim this task: it is Ready, was never started (no run record), and no
     agent or other process holds it now."""
-    if board.task_state(i, data) != "ready" or runs.read(i) is not None:
+    if board_state.task_state(i, data) != "ready" or runs.read(i) is not None:
         return False
     return not _busy(i, data, pid)[1]
 
@@ -238,7 +240,7 @@ def _take_ready(project: Path, bead: str, harness: str, session: str, pid: int) 
     status, said = tracker.run(project, ["bd", "note", bead, f"Taken over through av tb by {harness} session {session} at {stamp}"])
     if status:
         return _failed(f"the takeover note was not written: {said.strip() or 'bd refused'}. {_roll_back(project, bead, run)}")
-    registry.bind(board.task_subject(project, bead), session)
+    registry.bind(paths.task_subject(project, bead), session)
     return {"ok": True, "bead": bead, "worktree": run.worktree, "branch": run.branch}
 
 

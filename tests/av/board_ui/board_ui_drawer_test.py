@@ -8,12 +8,11 @@ import re
 from datetime import UTC, datetime
 
 import pytest
-from avlib import board, core
+from avlib import core
+from avlib.board import live
 from avlib.routes import board_api, board_stream, shell
 from board_ui_support import dispatch as _dispatch
-from board_ui_support import (
-    in_page as _there,
-)
+from board_ui_support import in_page as _there
 from board_ui_support import (
     js as _js,
 )
@@ -47,7 +46,7 @@ def _drawer(page, view):
 
 
 def _refresh(repo):
-    board.refresh(repo.project)
+    live.refresh(repo.project)
     board_stream.watched(repo.project)
 
 

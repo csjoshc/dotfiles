@@ -37,8 +37,9 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from avlib import board, deliver, pulls, runs, sweep, threads
+from avlib import deliver, pulls, runs, sweep, threads
 from avlib.act import press
+from avlib.board import inputs, paths, plans, state
 
 # The update's first words, before its number is filled in: a turn begun by them was begun by a merge's
 # telling, which is how autocontinue knows it.
@@ -88,17 +89,17 @@ def _left(data: dict, merged: str, base: str) -> list[_Left]:
         if runs.marks(task).get(runs.DRIVER) == runs.TODO_DRIVE:
             continue  # a task a /todo drive holds is the drive's to move, whether or not a plan is above it
         epic = by_id.get(data["parents"].get(bead, ""))
-        if epic and board.plan_of(epic, data):
+        if epic and plans.plan_of(epic, data):
             continue  # a plan's ticket: its drive's epic is told
         agent = data["agents"].get(bead)
-        left.append(_Left(bead, task, board.handed(task) or bool(agent and agent.get("status") != "failed")))
+        left.append(_Left(bead, task, state.handed(task) or bool(agent and agent.get("status") != "failed")))
     return left
 
 
 def _tell(project: Path, left: _Left, report: _Report) -> str:
     """Send a running task `report`'s text on its subject, or mark one with no agent its number: "told" or
     "marked", and "" when its thread holds the text already or it carries that mark. Raises when it could do neither."""
-    subject = board.task_subject(project, left.bead)
+    subject = paths.task_subject(project, left.bead)
     with _LOCK:
         if any(request.text == report.text for request in threads.Thread(subject).requests.values()):
             return ""  # told of this pull request already, by an earlier telling of this end
@@ -127,7 +128,7 @@ def ended(project: Path, issue: dict, how: str, kept: str) -> list[str]:
         return [f"{untold}: the project's tracker could not be read."]
     if not any(row["id"] != merged and row.get("status") in sweep.LIVE and runs.read(row) for row in rows):
         return []
-    got = board.collect(project)
+    got = inputs.collect(project)
     if got is None:
         return [f"{untold}: the project's tracker could not be read."]
     found = got[1]["pulls"].get(merged)

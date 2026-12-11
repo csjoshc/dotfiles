@@ -1,0 +1,13 @@
+{
+ "name": "u13-bootstrap",
+ "root": "nx/projects/u13-bootstrap",
+ "targets": {
+  "test": {
+   "executor": "nx:run-commands",
+   "options": {
+    "command": "uv run -q -- python -B -m pytest -q -p no:cacheprovider {args.file}"
+   },
+   "inputs": []
+  }
+ }
+}

@@ -12,9 +12,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, act, board, core, deliver, kinds, passkey, server, threads, views
+from avlib import acp, act, core, deliver, kinds, passkey, threads, views
 from avlib.act import refresher
-from avlib.board import joined
+from avlib.board import inputs, joined, live, paths, repos, state
 from board_seed import build, close_all
 from fake_bd import answer_reads, answer_writes
 from opened import open_page
@@ -33,8 +33,8 @@ def test_an_agents_change_refreshes_its_board_once_more_however_often_it_changes
         refreshing.set()
         done.wait(5)
 
-    monkeypatch.setattr(server.board, "refresh", refresh)
-    monkeypatch.setattr(server.board, "watch_running", lambda project: False)
+    monkeypatch.setattr(live, "refresh", refresh)
+    monkeypatch.setattr(live, "watch_running", lambda project: False)
     refresher.changed(tmp_path)
     assert refreshing.wait(5)
     for _ in range(3):
@@ -56,7 +56,7 @@ def seeded(monkeypatch, tmp_path):
 
 def _the_board() -> str:
     """The signed id of the one board's page, opened over the hub file."""
-    path = board.hub_path()
+    path = paths.hub_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("<html><body><p>The one board.</p></body></html>")
     return open_page(path)
@@ -103,7 +103,7 @@ def test_repo_board_redirects_and_refuses_board_posts(servers, tmp_path, monkeyp
     body = {"repo": signed.partition(".")[0]}
     assert refused(page("POST", f"{route}/create-plan", body, host))["said"] == "only a board page creates a task"
 
-    hub = board.hub_page()
+    hub = repos.hub_page()
     assert hub is not None
     hub_signed = core.sign(hub)
     assert page("POST", f"/p/{hub_signed}/create-plan", body, own_host(hub_signed))[0] == 200
@@ -141,7 +141,7 @@ def test_a_step_is_refused_on_a_page_that_is_not_a_board(servers, tmp_path, monk
     report = tmp_path / "report.html"
     report.write_text("<html><body><p>Sales rose.</p></body></html>")
     named_alike = tmp_path / "site" / "board" / "index.html"
-    beside = board.page_path(tmp_path / "proj").with_name("spec-x.html")
+    beside = paths.page_path(tmp_path / "proj").with_name("spec-x.html")
     for other in (named_alike, beside):
         other.parent.mkdir(parents=True)
         other.write_text("<html><body><p>Not a board.</p></body></html>")
@@ -215,7 +215,7 @@ def test_a_cancel_not_posted_by_the_pages_own_shell_cancels_nothing(servers, tmp
     assert (status, json.loads(plan)) == (200, {"agent": False, "pull": None, "worktree": "", "kept": [], "branch": ""})
     assert bd.calls == []
     assert page("POST", f"/p/{hub}/act", {**cancel, "repo": key}, own_host(hub))[0] == 200
-    assert bd.calls == [(project, ["bd", "close", "p-1", "--reason", board.CANCEL_REASON])]
+    assert bd.calls == [(project, ["bd", "close", "p-1", "--reason", state.CANCEL_REASON])]
 
 
 
@@ -361,7 +361,7 @@ def test_a_merge_is_refused_on_a_page_that_is_not_a_board(servers, tmp_path, mon
     report = tmp_path / "report.html"
     report.write_text("<html><body><p>Sales rose.</p></body></html>")
     named_alike = tmp_path / "site" / "board" / "index.html"
-    beside = board.page_path(tmp_path / "proj").with_name("spec-x.html")
+    beside = paths.page_path(tmp_path / "proj").with_name("spec-x.html")
     for other in (named_alike, beside):
         other.parent.mkdir(parents=True)
         other.write_text("<html><body><p>Not a board.</p></body></html>")
@@ -422,9 +422,9 @@ class TaskBoard:
         self.host.install(monkeypatch)
         answer_reads(monkeypatch, self.bd.answer)
         answer_writes(monkeypatch, lambda where, argv: (self.bd.run(argv), self.bd.printed))
-        monkeypatch.setattr(board.inputs, "fix", lambda where, argv: False)
+        monkeypatch.setattr(inputs, "fix", lambda where, argv: False)
         self.repo = open_page(board_page(self.project)).partition(".")[0]
-        hub = board.hub_path()
+        hub = paths.hub_path()
         hub.parent.mkdir(parents=True, exist_ok=True)
         hub.write_text("<html><body><p>The one board.</p></body></html>")
         self.signed = open_page(hub)
@@ -436,7 +436,7 @@ class TaskBoard:
         return bead
 
     def filed(self, bead: str) -> list:
-        return list(threads.Thread(board.task_subject(self.project, bead)).requests.values())
+        return list(threads.Thread(paths.task_subject(self.project, bead)).requests.values())
 
     def post(self, route: str, body: dict, headers=None, host=None):
         return page("POST", f"/p/{self.signed}/{route}", {"repo": self.repo, **body}, host or self.at, headers)
@@ -471,7 +471,7 @@ def test_a_stale_cancel_confirmation_does_not_repeat_board_side_effects(task_boa
     assert status == 400 and "is Cancelled now" in json.loads(body)["said"]
     assert host.ran == [["gh", "pr", "close", "7"]]
     assert host.agents == {} and not worktree.exists()
-    assert task_board.bd.beads[bead]["close_reason"] == board.CANCEL_REASON
+    assert task_board.bd.beads[bead]["close_reason"] == state.CANCEL_REASON
 
 
 
@@ -589,7 +589,7 @@ def test_a_comment_on_a_tasks_diff_reaches_its_agent(task_board, monkeypatch):
 
         assert status == 200 and json.loads(body)["agentConnected"] is True, harness
         assert "comment: Name it parse_tree" in task_board.host.agent(bead)["texts"][-1], harness
-        diff_page = board.task_subject(task_board.project, bead).removesuffix(".md") + "-diff.html"
+        diff_page = paths.task_subject(task_board.project, bead).removesuffix(".md") + "-diff.html"
         [request] = threads.Thread(diff_page).requests.values()
         assert request.delivered, harness
         # The task's own thread and the board's are not where it went.

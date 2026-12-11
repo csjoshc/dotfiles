@@ -8,7 +8,8 @@ import json
 from html.parser import HTMLParser
 
 import pytest
-from avlib import board, diff
+from avlib import diff
+from avlib.board import paths, repos
 from opened import open_page
 from server_support import open_app, own_host, page, tags
 
@@ -87,8 +88,8 @@ def test_only_a_doc_page_loads_the_edit_client(servers, tmp_path, monkeypatch):
     manifest.parent.mkdir(parents=True)
     manifest.write_text(json.dumps({"src/main.jsx": {"file": "assets/index.js"}}))
     monkeypatch.setenv("AV_WEB_DIST", str(dist))
-    board.write_hub()
-    hub = open_page(board.hub_path())
+    repos.write_hub()
+    hub = open_page(paths.hub_path())
     shell = served(hub, own_host(hub))
     assert 'id="board-root"' in shell and "/client/edit/" not in shell and "data-rev" not in shell
 

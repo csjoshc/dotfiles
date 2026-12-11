@@ -4,7 +4,8 @@ with its agents and worktrees in memory (act_support.Host)."""
 from pathlib import Path
 
 import pytest
-from avlib import act, board, runs
+from avlib import act, runs
+from avlib.board import inputs, paths, state
 from lifecycle_support import refreshed
 from rounds_support import World
 
@@ -13,10 +14,10 @@ pytestmark = pytest.mark.pure
 
 def _now_shows(world: World, bead: str) -> tuple[str, tuple[str, ...]]:
     """The state and the actions of a task as the board reads them now, its agents included."""
-    got = board.collect(world.root, world.root / "board" / "index.html", world.bd.now)
+    got = inputs.collect(world.root, world.root / "board" / "index.html", world.bd.now)
     assert got is not None
     issue = next(i for i in got[1]["issues"] if i["id"] == bead)
-    return board.task_state(issue, got[1]), board.actions(issue, got[1])
+    return state.task_state(issue, got[1]), state.actions(issue, got[1])
 
 
 def test_start_puts_an_agent_to_work_in_its_own_worktree(world: World, host):
@@ -38,7 +39,7 @@ def test_start_puts_an_agent_to_work_in_its_own_worktree(world: World, host):
     # The brief is the task's subject, bound to the session: av requests on the task reach the agent.
     from avlib import registry
 
-    subject = board.task_subject(world.root, task)
+    subject = paths.task_subject(world.root, task)
     assert Path(subject).read_text() == brief and registry.bound(subject) == agent["session"]
     assert _now_shows(world, task)[0] == "working"
 

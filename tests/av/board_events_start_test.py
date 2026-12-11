@@ -16,7 +16,8 @@ from pathlib import Path
 import pytest
 
 # link-ok: the modules under test — this file is their unit
-from avlib import acp, act, board, core, deliver, registry, server
+from avlib import acp, act, core, deliver, registry, server
+from avlib.board import inputs, live, paths
 
 # link-ok: the module under test — this file is its unit
 from avlib.routes import board_stream
@@ -39,7 +40,7 @@ def _end_agents(monkeypatch):
 def _board_page() -> str:
     """The board page among av's pages: the hub's file written once and registered, as `av board`
     leaves it. Answers the page's signed id."""
-    path = board.hub_path()
+    path = paths.hub_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("<html><body>The board.</body></html>")
     registry.save_page("the-board", str(path))
@@ -48,9 +49,9 @@ def _board_page() -> str:
 
 def _looks(seed, monkeypatch: pytest.MonkeyPatch) -> None:
     """Have the board's reads measure from each repo's own time, as the seed's wraps do, with
-    `board.refresh` also passing a look's `seen` through, which the seed's wrap of it drops."""
-    real_refresh = board.live.refresh
-    real_collect = board.collect
+    `live.refresh` also passing a look's `seen` through, which the seed's wrap of it drops."""
+    real_refresh = getattr(live.refresh, "__wrapped__", live.refresh)
+    real_collect = inputs.collect
 
     def repo_of(project):
         real_project = Path(os.path.realpath(project))
@@ -62,8 +63,8 @@ def _looks(seed, monkeypatch: pytest.MonkeyPatch) -> None:
     def collect(project, page=None, now=None):
         return real_collect(project, page, now or repo_of(project).tracker.bd.now)
 
-    monkeypatch.setattr(board, "refresh", refresh)
-    monkeypatch.setattr(board, "collect", collect)
+    monkeypatch.setattr(live, "refresh", refresh)
+    monkeypatch.setattr(inputs, "collect", collect)
 
 
 def _unchanged(project: Path) -> None:
@@ -76,7 +77,7 @@ def _settled(seed) -> None:
     released) are part of the state a look shapes."""
     for repo in seed.repos:
         told: list[dict] = []
-        board.live.refresh(repo.project, now=repo.tracker.bd.now, seen=told.append)
+        live.refresh(repo.project, now=repo.tracker.bd.now, seen=told.append)
         assert len(told) == 1
         board_stream.looked(repo.project, told[0], _unchanged)
 
@@ -98,16 +99,16 @@ def test_a_new_connection_sees_what_moved_while_nobody_listened(tmp_path: Path, 
     _settled(seed)
     north = seed.repos[0]
     calls: list[Path] = []
-    real = board.collect
+    real = inputs.collect
 
     def collect(project, *args, **kwargs):
         calls.append(project)
         return real(project, *args, **kwargs)
 
-    monkeypatch.setattr(board, "collect", collect)
+    monkeypatch.setattr(inputs, "collect", collect)
 
     bead = north.tracker.bd.create("Filed while nobody listened")
-    board.refresh(north.project)  # as a watcher process leaves it: the page and snapshot rewritten
+    live.refresh(north.project)  # as a watcher process leaves it: the page and snapshot rewritten
     board_stream.watched(north.project)  # the watch saw snapshot.txt move; nobody subscribed
     assert calls == []  # a move with nobody listening still costs no collect at the time it moves
 
@@ -126,7 +127,9 @@ def test_a_first_look_after_a_snapshot_sends_no_burst(tmp_path: Path, monkeypatc
 
     repo = seed.repos[0]
     told: list[dict] = []
-    board.live.refresh(repo.project, now=repo.tracker.bd.now, seen=told.append)
+    # The real refresh: the seed's wrap of it takes no `now` or `seen`.
+    real_refresh = getattr(live.refresh, "__wrapped__", live.refresh)
+    real_refresh(repo.project, now=repo.tracker.bd.now, seen=told.append)
     [data] = told
     board_stream.looked(repo.project, data, _unchanged)  # the repo's first look: nothing changed
 
@@ -144,7 +147,7 @@ def test_no_answer_from_the_tracker_removes_nothing(tmp_path: Path, monkeypatch:
     north = seed.repos[0]
     kept = dict(board_stream._LAST[north.key]["tasks"])
 
-    monkeypatch.setattr(board, "collect", lambda *args, **kwargs: None)  # bd does not answer
+    monkeypatch.setattr(inputs, "collect", lambda *args, **kwargs: None)  # bd does not answer
     board_stream.watched(north.project)
 
     assert _events(q) == []
@@ -197,11 +200,11 @@ def test_reconnect_retries_an_unanswered_change(tmp_path: Path, monkeypatch: pyt
     _settled(seed)
     north = seed.repos[0]
     bead = north.tracker.bd.create("Filed while offline")
-    board.refresh(north.project)
+    live.refresh(north.project)
     board_stream.watched(north.project)
 
     with monkeypatch.context() as away:
-        away.setattr(board, "collect", lambda *args, **kwargs: None)
+        away.setattr(inputs, "collect", lambda *args, **kwargs: None)
         _opened()
 
     assert f"{north.key}/{bead}" in {view["uid"] for view in _opened()["tasks"]}

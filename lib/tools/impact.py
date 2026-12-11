@@ -95,6 +95,13 @@ test-impact archive [DIR]          copy the records and name lists to DIR (defau
 test-impact restore [DIR]          restore such an archive into the kept store: refuses on any
                                    host, interpreter, image or stamp fingerprint mismatch, a digest
                                    mismatch, or a held record lock, then swaps the staged copy in
+test-impact retain [--apply]     expire store litter within count and order bounds only (never
+                                    by age): records past the per-unit kept count, name lists no
+                                    remaining record references, and slot clones a non-blocking
+                                    flock probe finds unheld whose holder pid is dead or
+                                    unrecorded. Without --apply it only reports what it would
+                                    drop and changes nothing; --apply archives the whole store
+                                    first (as `archive` does) and then drops
 test-impact copy DIR               a copy of the checkout for a test to work in (see above)
 test-impact reads DIR              tell which files of that copy were read
 Records live under the repo's git directory (test-impact/), shared by its worktrees; a change to [env] or
@@ -1051,6 +1058,192 @@ class Store:
             staged.write_bytes(data)
             if hashlib.sha256(staged.read_bytes()).hexdigest() != digest:
                 raise ArchiveRefused(f"digest mismatch for {relative}")
+
+    def _records_at(self, path: Path) -> list | None:
+        """One record file's records as a list, or None when it is not a readable record list."""
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, list) else None
+
+    @staticmethod
+    def _referenced_names(records: list) -> set[str]:
+        return {record["names"] for record in records
+                if isinstance(record, dict) and isinstance(record.get("names"), str) and record["names"]}
+
+    def _retain_name_files(self) -> list[Path]:
+        """The name lists on disk; a `.tmp` list is one an add() is installing, never litter."""
+        names_dir = self.kept / "names"
+        if not names_dir.is_dir():
+            return []
+        return sorted(path for path in names_dir.iterdir()
+                      if path.is_file() and not path.name.endswith(".tmp"))
+
+    @staticmethod
+    def _holder_pid(lock: Path) -> int | None:
+        """The holder pid a slot lock records (its first token), or None when it records none."""
+        try:
+            fields = lock.read_text(errors="replace").split()
+        except OSError:
+            return None
+        if not fields or not fields[0].isdigit():
+            return None
+        return int(fields[0]) or None
+
+    def _slot_probe(self, lock: Path) -> tuple[bool, int | None, Any]:
+        """Probe a slot lock without blocking: (unheld, holder pid, handle holding the probe).
+
+        The handle is held only when the probe took the lock; a caller that will not delete
+        closes it at once. Opening never creates the lock, so a dry run writes nothing here.
+        A failed probe means a live holder has the clone, whatever pid the lock records.
+        """
+        pid = self._holder_pid(lock)
+        if not lock.exists():
+            return True, pid, None
+        try:
+            handle = lock.open("r+")
+        except OSError:
+            return False, pid, None
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            handle.close()
+            return False, pid, None
+        return True, pid, handle
+
+    def _retain_slots(self) -> list[tuple[Path, Path, int | None]]:
+        """Slot clones that may expire: probe unheld and holder pid dead or unrecorded.
+
+        Flock is released when a holder dies, so an unheld slot recording no pid has no
+        live holder either; a recorded live pid (reused, or a holder between runs) keeps it.
+        """
+        found: list[tuple[Path, Path, int | None]] = []
+        slots = self.dir / "slots"
+        if not slots.is_dir():
+            return found
+        for cohort in sorted(entry for entry in slots.iterdir() if entry.is_dir()):
+            for clone in sorted(entry for entry in cohort.iterdir()
+                                if entry.is_dir() and entry.name.isdigit()):
+                lock = cohort / f"{clone.name}.lock"
+                unheld, pid, handle = self._slot_probe(lock)
+                if handle is not None:
+                    handle.close()
+                if unheld and (pid is None or not alive(pid)):
+                    found.append((clone, lock, pid))
+        return found
+
+    def _retain_plan(self) -> dict[str, Any]:
+        """What retaining would drop now: records past KEPT per file, name lists no remaining
+        record references, and expirable slots. One unreadable record file blocks name expiry,
+        since its references cannot be judged; its own records stay untouched either way.
+        """
+        records_dir = self.kept / "records"
+        files = sorted(records_dir.glob("*.json")) if records_dir.is_dir() else []
+        trims: list[tuple[Path, int]] = []
+        referenced: set[str] = set()
+        unreadable = False
+        for path in files:
+            data = self._records_at(path)
+            if data is None:
+                unreadable = True
+                continue
+            if len(data) > KEPT:
+                trims.append((path, len(data) - KEPT))
+            referenced.update(self._referenced_names(data[:KEPT]))
+        names = [] if unreadable else [path for path in self._retain_name_files()
+                                       if path.name not in referenced]
+        return {"records": trims, "names": names, "slots": self._retain_slots(),
+                "unreadable": unreadable}
+
+    @staticmethod
+    def _retain_lines(plan: dict[str, Any], verb: str) -> list[str]:
+        lines = []
+        for path, dropped in plan["records"]:
+            lines.append(f"  record {path.name}: {verb} {dropped} beyond kept count {KEPT}")
+        for path in plan["names"]:
+            lines.append(f"  names {path.name}: {verb} (unreferenced)")
+        for clone, _lock, pid in plan["slots"]:
+            holder = f"holder pid {pid} dead" if pid is not None else "no holder pid recorded"
+            lines.append(f"  slot {clone}: {verb} (unheld, {holder})")
+        return lines
+
+    def _trim_records(self, path: Path) -> int:
+        """Drop records past KEPT from one file under its lock; 0 when held or within count."""
+        with path.with_suffix(".lock").open("a+") as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return 0
+            data = self._records_at(path)
+            if data is None or len(data) <= KEPT:
+                return 0
+            scratch = path.with_suffix(f".{os.getpid()}.tmp")
+            scratch.write_text(json.dumps(data[:KEPT]))
+            scratch.replace(path)
+            return len(data) - KEPT
+
+    def _drop_unreferenced_names(self) -> list[Path]:
+        """Unlink name lists no record on disk references now; none when a file is unreadable."""
+        records_dir = self.kept / "records"
+        files = sorted(records_dir.glob("*.json")) if records_dir.is_dir() else []
+        referenced: set[str] = set()
+        for path in files:
+            data = self._records_at(path)
+            if data is None:
+                return []
+            referenced.update(self._referenced_names(data))
+        dropped = []
+        for path in self._retain_name_files():
+            if path.name not in referenced:
+                path.unlink()
+                dropped.append(path)
+        return dropped
+
+    def _drop_slots(self, planned: list[tuple[Path, Path, int | None]]) -> list[tuple[Path, Path, int | None]]:
+        """Expire planned slots, re-probing each under the probe lock so no acquirer races the delete."""
+        dropped: list[tuple[Path, Path, int | None]] = []
+        for clone, lock, _pid in planned:
+            unheld, holder, handle = self._slot_probe(lock)
+            try:
+                if not unheld or (holder is not None and alive(holder)):
+                    continue
+                _discard_slot(clone)
+                if handle is not None:
+                    handle.seek(0)
+                    handle.truncate(0)
+                dropped.append((clone, lock, holder))
+            finally:
+                if handle is not None:
+                    handle.close()
+        return dropped
+
+    def retain(self, applying: bool = False) -> list[str]:
+        """Report (or, when `applying`, drop) what retention expires, as lines for the CLI.
+
+        Count and order only, never age: records past the per-unit kept count (the newest
+        kept, as add() keeps them), name lists no remaining record references, and slot
+        clones a non-blocking flock probe finds unheld with a dead or unrecorded holder pid.
+        Applying archives the whole store first through archive(), so a refusal there drops
+        nothing; a dry run archives nothing and changes no bytes.
+        """
+        if in_unit(self.root):
+            raise ArchiveRefused("cannot retain inside a unit")
+        plan = self._retain_plan()
+        if not applying:
+            lines = self._retain_lines(plan, "would drop")
+            return [f"retain (dry-run): {len(lines)} to drop", *lines] if lines else ["retain (dry-run): nothing to drop"]
+        if not (plan["records"] or plan["names"] or plan["slots"]):
+            return ["retain: nothing to drop"]
+        dest = self.archive()
+        trimmed: list[tuple[Path, int]] = []
+        for path, _planned in plan["records"]:
+            if dropped := self._trim_records(path):
+                trimmed.append((path, dropped))
+        applied = {"records": trimmed, "names": self._drop_unreferenced_names(),
+                   "slots": self._drop_slots(plan["slots"]), "unreadable": False}
+        lines = [f"retain: archived {dest} first", *self._retain_lines(applied, "dropped")]
+        return lines if len(lines) > 1 else [*lines, "  nothing dropped (planned items were held or already gone)"]
 
     def removed(self, record: dict, now: dict[str, str]) -> list[str]:
         """The files there were when this record passed that are gone now."""
@@ -2079,6 +2272,19 @@ def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dic
     return len(failed)
 
 
+def _tree_names(root: Path, tree: str) -> list[str]:
+    # -z: git quotes names with non-ASCII or special bytes, which would hide a nested config.
+    shown = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "-z", "--name-only", tree],
+                           capture_output=True, check=False, env=cleaned_env())
+    return [name for name in shown.stdout.decode(errors="replace").split("\0") if name] \
+        if shown.returncode == 0 else []
+
+
+def _config_from_names(names: list[str]) -> str:
+    nested = [name for name in names if name.count("/") == 1 and name.endswith("/" + CONFIG)]
+    return CONFIG if CONFIG in names or len(nested) != 1 else nested[0]
+
+
 def config_path(root: Path, tree: str | None = None) -> str:
     """The config's own location: at the root, else alone in a direct subdirectory.
 
@@ -2086,60 +2292,226 @@ def config_path(root: Path, tree: str | None = None) -> str:
     the folder that owns the config. A tree with a root config keeps the root contract.
     """
     if tree:
-        # -z: git quotes names with non-ASCII or special bytes, which would hide a nested config.
-        shown = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "-z", "--name-only", tree],
-                               capture_output=True, check=False, env=cleaned_env())
-        names = [name for name in shown.stdout.decode(errors="replace").split("\0") if name] if shown.returncode == 0 else []
-        nested = [name for name in names if name.count("/") == 1 and name.endswith("/" + CONFIG)]
-        return CONFIG if CONFIG in names or len(nested) != 1 else nested[0]
+        return _config_from_names(_tree_names(root, tree))
     if (root / CONFIG).is_file():
         return CONFIG
     nested = sorted(path.relative_to(root).as_posix() for path in root.glob(f"*/{CONFIG}"))
     return nested[0] if len(nested) == 1 else CONFIG
 
 
-def settings(root: Path, tree: str | None = None) -> str | None:
-    """The selected config text in the checkout, or in commit `tree`; None when there is none."""
+def _fragment_home(folder: str) -> str:
+    """The folder a config in `folder` keeps its fragments in: `test-impact.d/` beside it."""
+    frag = CONFIG.removesuffix(".toml") + ".d"
+    return f"{folder}/{frag}" if folder else frag
+
+
+def _classify_fragments(names: Iterable[str], folder: str) -> tuple[list[str], list[str], list[str]]:
+    """(direct, deep, outside) fragment paths among `names`, each relative to the checkout root.
+
+    A fragment is a `.toml` file directly in the config folder's fragment folder. A `.toml` below
+    that folder is deep; a fragment folder anywhere else holds fragments outside their folder.
+    """
+    frag = CONFIG.removesuffix(".toml") + ".d"
+    direct: list[str] = []
+    deep: list[str] = []
+    outside: list[str] = []
+    for name in sorted(set(names)):
+        parts = name.split("/")
+        if frag not in parts or not parts[-1].endswith(".toml"):
+            continue
+        at = parts.index(frag)
+        if "/".join(parts[:at]) == folder:
+            (direct if len(parts) - at == 2 else deep).append(name)
+        else:
+            outside.append(name)
+    return direct, deep, outside
+
+
+def _checkout_fragment_names(root: Path, folder: str) -> list[str]:
+    """Fragment-looking paths on disk in the checkout.
+
+    The config folder's fragment folder whole, plus the root's and each direct subdirectory's:
+    config selection itself looks no deeper, so a stray fragment folder further down is not this
+    config's to refuse.
+    """
+    frag = CONFIG.removesuffix(".toml") + ".d"
+    found = set()
+    for home in {_fragment_home(folder), frag, f"*/{frag}"}:
+        for pattern in (f"{home}/*.toml", f"{home}/**/*.toml"):
+            for path in root.glob(pattern):
+                if path.is_file():
+                    found.add(path.relative_to(root).as_posix())
+    return sorted(found)
+
+
+def _conflict_name(key: str, root_value: object, frag_value: object) -> str:
+    """The first differing leaf under a restated scalar, sorted so the refusal is stable."""
+    if isinstance(root_value, dict) and isinstance(frag_value, dict):
+        for sub in sorted(set(root_value) | set(frag_value)):
+            if root_value.get(sub) != frag_value.get(sub):
+                return f"{key}.{sub}"
+    return key
+
+
+def _check_units(entries: object, origin: str, named: dict, file_units: dict) -> None:
+    """Refuse duplicate units among `entries`, recording each in `named` or `file_units`.
+
+    A name repeats nowhere in its scope, and no file unit repeats its files, command and
+    excludes: either would let one spelling silently drop the other, record key and all.
+    """
+    if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
+        raise ValueError(f"{origin}: unit is not a list of [[unit]] entries")
+    for entry in entries:
+        if "name" in entry:
+            key = (entry.get("inside"), str(entry["name"]))
+            if key in named:
+                raise ValueError(f"duplicate unit {entry['name']!r} in {origin} (already in {named[key]})")
+            named[key] = origin
+        elif "files" in entry:
+            if not isinstance(entry["files"], list):
+                raise ValueError(f"{origin}: a unit's files is not a list")
+            file_key = (entry.get("inside"), tuple(entry["files"]), entry.get("run"),
+                        tuple(entry.get("exclude", ())))
+            if file_key in file_units:
+                raise ValueError(f"duplicate unit files={entry['files']!r} run={entry.get('run')!r} "
+                                 f"in {origin} (already in {file_units[file_key]})")
+            file_units[file_key] = origin
+        else:
+            raise ValueError(f"{origin}: a unit names neither name nor files")
+
+
+def _fragment_config_text(path: str, root_text: str, fragments: list[tuple[str, str]]) -> str:
+    """The root text with validated fragments' `[[unit]]` entries appended after it.
+
+    A fragment carries `[[unit]]` only: any other key is a scalar, refused named, as a conflict
+    when it restates the root's value differently.
+    """
+    root = tomllib.loads(root_text)
+    named: dict[tuple[object, str], str] = {}
+    file_units: dict[tuple[object, ...], str] = {}
+    _check_units(root.get("unit", []), path, named, file_units)
+    texts = [root_text]
+    for name, text in fragments:
+        frag = tomllib.loads(text)
+        for key, value in frag.items():
+            if key == "unit":
+                continue
+            if key in root and root[key] != value:
+                leaf = _conflict_name(key, root[key], value)
+                raise ValueError(f"{name}: conflicting scalar {leaf!r} differs from {path}; "
+                                 "scalars stay in the root file")
+            raise ValueError(f"{name}: {key!r} is not [[unit]]; fragments carry [[unit]] only "
+                             f"and scalars stay in {path}")
+        _check_units(frag.get("unit", []), name, named, file_units)
+        texts.append(text)
+    return "\n".join(text.rstrip("\n") for text in texts) + "\n"
+
+
+def _settings_source(root: Path, tree: str | None) -> tuple[str, str | None, list[str], list[str], list[str], Any]:
+    """(config path, root text, direct/deep/outside fragments, reader) for one mode.
+
+    Tree mode reads through git (`ls-tree` names, `show` texts); checkout mode reads the disk,
+    where a fragment symlinked out of its folder counts as outside it.
+    """
     if tree:
-        path = config_path(root, tree)
-        shown = subprocess.run(["git", "-C", str(root), "show", f"{tree}:{path}"], capture_output=True, text=True,
-                               check=False, env=cleaned_env())
-        return shown.stdout if shown.returncode == 0 else None
+        names = _tree_names(root, tree)
+        path = _config_from_names(names)
+        folder = path.rsplit("/", 1)[0] if "/" in path else ""
+
+        def read(name: str) -> str:
+            shown = subprocess.run(["git", "-C", str(root), "show", f"{tree}:{name}"], capture_output=True,
+                                   text=True, check=False, env=cleaned_env())
+            if shown.returncode != 0:
+                raise ValueError(f"{name}: cannot read it from {tree}")
+            return shown.stdout
+
+        try:
+            root_text: str | None = read(path)
+        except ValueError:
+            root_text = None
+        direct, deep, outside = _classify_fragments(names, folder)
+        return path, root_text, direct, deep, outside, read
     path = config_path(root)
-    return (root / path).read_text() if (root / path).is_file() else None
+    folder = path.rsplit("/", 1)[0] if "/" in path else ""
+    root_text = (root / path).read_text() if (root / path).is_file() else None
+    direct, deep, outside = _classify_fragments(_checkout_fragment_names(root, folder), folder)
+    home_dir = (root / _fragment_home(folder)).resolve()
+    for name in list(direct):
+        candidate = root / name
+        if candidate.is_symlink() and not candidate.resolve().is_relative_to(home_dir):
+            direct.remove(name)
+            outside.append(name)
+    return path, root_text, direct, deep, outside, lambda name: (root / name).read_text()
+
+
+def settings(root: Path, tree: str | None = None) -> str | None:
+    """The selected config text in the checkout, or in commit `tree`; None when there is none.
+
+    The one loader behind every config read: fragments directly in the config folder's
+    `test-impact.d/` folder merge their `[[unit]]` entries into this text, in either mode,
+    while every scalar stays in the root file. Deep or out-of-folder fragments, conflicting
+    scalars and duplicate units refuse (see `_fragment_config_text`), and so does a tree
+    holding fragments but no root file: the old single-file read returned None there, dropping
+    every unit the fragments named. With no fragments the root text is returned as it stands.
+    """
+    path, root_text, direct, deep, outside, read = _settings_source(root, tree)
+    folder = path.rsplit("/", 1)[0] if "/" in path else ""
+    home = _fragment_home(folder)
+    if deep:
+        raise ValueError(f"{deep[0]}: fragment deeper than one level below {home}; "
+                         f"fragments sit directly in {home}")
+    if root_text is None:
+        if direct or outside:
+            present = ", ".join(sorted([*direct, *outside]))
+            raise ValueError(f"{path}: fragments {present} but no root config file; a fragment-only "
+                             f"tree refuses rather than dropping its units, since scalars stay in {path}")
+        return None
+    if outside:
+        raise ValueError(f"{outside[0]}: fragment outside its folder ({folder or '.'}); "
+                         f"fragments sit in {home}")
+    if not direct:
+        _check_units(tomllib.loads(root_text).get("unit", []), path, {}, {})
+        return root_text
+    return _fragment_config_text(path, root_text, [(name, read(name)) for name in direct])
 
 
 def config_label(root: Path, tree: str | None = None) -> str:
     return config_path(root, tree)
 
 
-def _managed_merge_value(root: Path, tree: str | None, key: str) -> object:
-    """[managed_merge] `key` in the selected config, in the checkout or in commit `tree`. A missing key
-    is a refusal naming it: the board gate has no rule to check against, so it must not pass."""
+def extra_gate(root: Path, tree: str | None = None) -> tuple[str, list[str]] | None:
+    """The extra gate in the selected config of commit `tree`, or of the checkout when no tree is given:
+    (source prefix, smoke argv), or None when the gate does not run. Callers pass the base tree, so a
+    candidate cannot author its own evidence rule by rewriting its config.
+
+    A tree naming no [extra_gates] section has no gate (None). In checkout mode a missing section refuses:
+    the caller asked in a checkout, so a gate is expected there, and passing silently would read as disabled.
+    A present section runs unless `enabled = false` is explicit, the one silent skip. An enabled section
+    missing a required key refuses naming it; the smoke command must be a non-empty argv list."""
     text = settings(root, tree)
-    section = tomllib.loads(text).get("managed_merge") if text else None
-    value = section.get(key) if isinstance(section, dict) else None
-    if not value:
-        raise ValueError(f"{config_label(root, tree)}: [managed_merge] {key} is missing, so the board gate cannot be checked")
-    return value
-
-
-def board_smoke(root: Path, tree: str | None = None) -> list[str]:
-    """The command whose log proves the board: [managed_merge] board_smoke in the tree's own
-    selected test-impact.toml. The push gate and the managed merge both demand it, so a change to the rule lands here once."""
-    configured = _managed_merge_value(root, tree, "board_smoke")
-    if not isinstance(configured, list):
-        raise ValueError(f"{config_label(root, tree)}: [managed_merge] board_smoke is not a command list")
-    return [str(word) for word in configured]
-
-
-def board_source(root: Path, tree: str | None = None) -> str:
-    """The board's source path: [managed_merge] board_source in the tree's own test-impact config,
-    the one spelling both gates diff and name."""
-    configured = _managed_merge_value(root, tree, "board_source")
-    if not isinstance(configured, str):
-        raise ValueError(f"{config_label(root, tree)}: [managed_merge] board_source is not a path")
-    return configured
+    section = tomllib.loads(text).get("extra_gates") if text else None
+    if section is None:
+        if tree:
+            return None
+        raise ValueError(f"{config_label(root, tree)}: [extra_gates] is missing, so the extra gate cannot be checked")
+    if not isinstance(section, dict):
+        raise ValueError(f"{config_label(root, tree)}: [extra_gates] is not a table")
+    enabled = section.get("enabled", True)
+    if type(enabled) is not bool:
+        raise ValueError(f"{config_label(root, tree)}: [extra_gates] enabled is not a boolean")
+    if not enabled:
+        return None
+    source = section.get("source")
+    if not source:
+        raise ValueError(f"{config_label(root, tree)}: [extra_gates] source is missing, so the extra gate cannot be checked")
+    if not isinstance(source, str):
+        raise ValueError(f"{config_label(root, tree)}: [extra_gates] source is not a path")
+    smoke = section.get("smoke")
+    if not smoke:
+        raise ValueError(f"{config_label(root, tree)}: [extra_gates] smoke is missing, so the extra gate cannot be checked")
+    if not isinstance(smoke, list) or not all(isinstance(word, str) and word for word in smoke):
+        raise ValueError(f"{config_label(root, tree)}: [extra_gates] smoke is not a command list")
+    return source, list(smoke)
 
 
 def _host_key() -> str:
@@ -2246,6 +2618,71 @@ def launchers_at(root: Path, tree: str | None = None) -> set[str]:
     return {entry["inside"] for entry in config.get("unit", []) if entry.get("inside")}
 
 
+def _nx_slug(index: int, entry: dict) -> str:
+    """The Nx project slug for the config's unit `index` (1-based): the tracked
+    `nx/projects/<slug>/project.json` mirrors this derivation, so both sides must
+    keep it. A file unit's stem is its first glob's parent directory name."""
+    label = entry.get("name") or entry["files"][0]
+    stem = entry.get("name") or str(Path(entry["files"][0]).parent.name) or label
+    slug = re.sub(r"[^a-z0-9]+", "-", str(stem).lower()).strip("-")[:40] or "x"
+    return f"u{index:02d}-{slug}"
+
+
+def _nx_enabled(config: dict) -> bool:
+    """True only when `[nx] enabled = true` in the selected config; absent or
+    false means the plain record path, byte-identical to having no Nx wiring."""
+    section = config.get("nx")
+    return isinstance(section, dict) and section.get("enabled") is True
+
+
+def _nx_transform(config: dict, root: Path) -> dict:
+    """The config `run` and the push gate both judge: with `[nx] enabled`, each
+    top-level unit Nx can express (not a container launcher, not an inside unit)
+    runs through its tracked project target instead of its raw command.
+
+    Records stay the only evidence: selection is still `pending` over recorded
+    reads, and execution still happens in the traced clone with the same
+    [env] ({scratch} substituted, coverage vars inherited by the Nx child).
+    `--skip-nx-cache` is load-bearing: a cache hit replays output without
+    reading, so it could never stand in as a traced pass. Batching is stripped
+    for transformed entries because one Nx invocation takes one `{args.file}`.
+    Toggling the flag changes command identity, so records go cold and rerun;
+    they never hold under the other spelling. {scratch} reaches project
+    commands as $TEST_IMPACT_SCRATCH, and the clone's node_modules is a symlink
+    to this checkout's install, without which Nx refuses to run there at all.
+    """
+    if not _nx_enabled(config):
+        return config
+    launchers = {entry["inside"] for entry in config.get("unit", []) if "inside" in entry}
+    nxbin = shlex.quote(str(root / "node_modules" / ".bin" / "nx"))
+    modules = shlex.quote(str(root / "node_modules"))
+    prefix = ("[ -L node_modules ] || ln -s " + modules + " node_modules; "
+              'NX_DAEMON=false NX_CACHE_DIRECTORY="{scratch}/nxcache" ' + nxbin + " run ")
+    changed = dict(config)
+    copied: list[dict] = []
+    for index, entry in enumerate(config.get("unit", []), 1):
+        entry = dict(entry)
+        expressible = entry.get("inside") is None and entry.get("name") not in launchers \
+            and str(entry.get("run", "")).count("{file}") <= 1
+        if expressible and "run" in entry:
+            slug = _nx_slug(index, entry)
+            if "{file}" in entry["run"]:
+                entry["run"] = prefix + f"{slug}:test --skip-nx-cache --output-style=stream --args=--file={{file}}"
+                entry.pop("batch", None)
+            else:
+                entry["run"] = prefix + f"{slug}:test --skip-nx-cache --output-style=stream"
+        copied.append(entry)
+    changed["unit"] = copied
+    env = {str(key): str(value) for key, value in config.get("env", {}).items()}
+    env["TEST_IMPACT_SCRATCH"] = "{scratch}"
+    changed["env"] = env
+    keep = list(config.get("keep", []))
+    if "node_modules" not in keep:
+        keep.append("node_modules")
+    changed["keep"] = keep
+    return changed
+
+
 def launcher_own_reasons(root: Path, tree: str | None = None) -> dict[str, list[str]]:
     """Per launcher of the checkout or commit `tree`, why its own record is stale without any
     input an inside unit also read, so the push gate can tell a launcher's own change from
@@ -2256,7 +2693,7 @@ def launcher_own_reasons(root: Path, tree: str | None = None) -> dict[str, list[
     if text is None:
         return {}
     found = blobs(root, tree)
-    config = tomllib.loads(text)
+    config = _nx_transform(tomllib.loads(text), root)
     files = sorted(found)
     store, now = Store(root, config), state(found)
     top = units(config, files)
@@ -2290,7 +2727,7 @@ def _newest_reads(root: Path, tree: str | None = None) -> tuple[dict[str, str], 
     if text is None:
         return None
     found = blobs(root, tree)
-    config = tomllib.loads(text)
+    config = _nx_transform(tomllib.loads(text), root)
     files = sorted(found)
     all_units = units(config, files)
     if not all_units:
@@ -2317,6 +2754,14 @@ def reader_counts(root: Path, tree: str | None = None) -> dict[str, list[str]] |
     removed. The newest record is still a choice, but it is the most recent evidence of what
     the unit reads: refreshing a unit changes its count because its reads changed, and a unit
     that narrows its reads shows it immediately, at the next count.
+
+    Display and cap share this one basis: the counts report prints from it and the push
+    gate's cap refusal judges the same counts, so a cap can neither miss a newest reader
+    nor resurrect one a newer record narrowed away. There is no union-over-kept basis for
+    caps: that would keep counting a reader until its wide record aged out of the kept
+    window, and the cap would refuse on reads the newest evidence says are gone.
+    Staleness is the different question `held()` answers - whether any kept record still
+    holds for this tree - and keeps its own basis.
     """
     counted = _newest_reads(root, tree)
     if counted is None:
@@ -2362,7 +2807,7 @@ def stale_units(root: Path, tree: str | None = None) -> dict[str, list[str]] | N
     if text is None:
         return None
     found = blobs(root, tree)
-    config = tomllib.loads(text)
+    config = _nx_transform(tomllib.loads(text), root)
     files = sorted(found)
     all_units = units(config, files)
     return pending(config, all_units, Store(root, config), state(found), files) if all_units else None
@@ -2379,7 +2824,7 @@ def work_report(root: Path, tree: str | None = None) -> dict | None:
     if text is None:
         return None
     found = blobs(root, tree)
-    config = tomllib.loads(text)
+    config = _nx_transform(tomllib.loads(text), root)
     files = sorted(found)
     all_units = units(config, files)
     if not all_units:
@@ -2525,6 +2970,9 @@ def _print_stale(args: argparse.Namespace, why: dict[str, list[str]]) -> None:
 def readers(config: dict, store: Store, files: list[str], paths: list[str]) -> dict[str, list[str]]:
     """The units whose newest record lists one of `paths`, or that are one of them, each with what it read:
     every unit, the ones inside another too, and stale or not, since a stale unit still read what it read."""
+    root = getattr(store, "root", None)
+    if root is not None:
+        config = _nx_transform(config, root)
     insides = [None, *subscopes(config)]
     everywhere = {name: command for inside in insides for name, command in units(config, files, inside).items()}
     found = {}
@@ -2583,7 +3031,7 @@ def changed_units(revisions: tuple[tuple[Store, dict[str, str]], tuple[Store, di
 
 def revision_radius(root: Path, base: str, config: dict, store: Store, now: dict[str, str],
                     files: list[str], inside: str | None) -> str:
-    before_config = tomllib.loads(settings(root, base) or "")
+    before_config = _nx_transform(tomllib.loads(settings(root, base) or ""), root)
     before_store = Store(root, before_config)
     before_blobs = blobs(root, base)
     before_files = sorted(before_blobs)
@@ -2615,13 +3063,15 @@ def revision_radius(root: Path, base: str, config: dict, store: Store, now: dict
 def arguments(argv: list[str]) -> tuple[argparse.ArgumentParser, argparse.Namespace]:
     parser = argparse.ArgumentParser(prog="test-impact", description=(__doc__ or "").split("\n", 1)[0])
     parser.add_argument("action", choices=("run", "stale", "why", "inputs", "radius", "readers", "prove", "copy",
-                                           "reads", "catch-up", "archive", "restore", "work"))
+                                           "reads", "catch-up", "archive", "restore", "work", "retain"))
     parser.add_argument("names", nargs="*", metavar="UNIT")
     parser.add_argument("--all", action="store_true", help="run: every unit, stale or not")
     parser.add_argument("--full", action="store_true", help="stale: the per-unit list, not the grouping by input")
     parser.add_argument("--tree", metavar="REV", help="stale: judge this commit, not the checkout")
     parser.add_argument("--base", metavar="REV", help="radius: compare against passing records for this revision")
     parser.add_argument("--inside", metavar="UNIT", help="the units that run inside this one, for its command to run")
+    parser.add_argument("--apply", action="store_true",
+                        help="retain: drop what the dry run reports (archives the whole store first)")
     # An option may sit between the action and its units (`run --all one.check`).
     args = parser.parse_intermixed_args(argv)
     if args.tree and args.action not in {"stale", "why", "inputs", "radius", "readers", "work"}:
@@ -2630,6 +3080,10 @@ def arguments(argv: list[str]) -> tuple[argparse.ArgumentParser, argparse.Namesp
         parser.error("--base requires radius without unit names")
     if args.full and args.action != "stale":
         parser.error("--full is only supported by stale")
+    if args.apply and args.action != "retain":
+        parser.error("--apply is only supported by retain")
+    if args.action == "retain" and args.names:
+        parser.error("retain takes no unit names")
     return parser, args
 
 
@@ -2643,13 +3097,21 @@ def resolve_revisions(root: Path, parser: argparse.ArgumentParser, args: argpars
 
 
 def archive_restore(args: argparse.Namespace, store: Store) -> int:
-    """`archive`/`restore` with one optional directory; a refusal prints its reason and exits 2."""
+    """`archive`/`restore` with one optional directory, and `retain` beside them.
+
+    A refusal prints its reason and exits 2; retain prints its lines (dry-run unless `--apply`).
+    """
     if len(args.names) > 1:
         print(f"test-impact: {args.action}: takes at most one directory", file=sys.stderr)
         return 2
     place = Path(args.names[0]) if args.names else None
     try:
-        store.archive(place) if args.action == "archive" else store.restore(place)
+        if args.action == "retain":
+            print("\n".join(store.retain(applying=args.apply)))
+        elif args.action == "archive":
+            store.archive(place)
+        else:
+            store.restore(place)
     except ArchiveRefused as error:
         print(f"test-impact: {args.action}: {error}", file=sys.stderr)
         return 2
@@ -2659,7 +3121,7 @@ def archive_restore(args: argparse.Namespace, store: Store) -> int:
 def report(args: argparse.Namespace, root: Path, config: dict, store: Store, now: dict[str, str],
            files: list[str], all_units: dict[str, str]) -> int | None:
     """The actions that print a report and finish before a unit runs; None means a unit is picked."""
-    if args.action in ("archive", "restore"):
+    if args.action in ("archive", "restore", "retain"):
         return archive_restore(args, store)
     if args.action == "readers":
         print("".join(f"{name}\n" for name in readers(config, store, files, args.names)), end="")
@@ -2715,7 +3177,7 @@ def main(argv: list[str]) -> int:
     if text is None:
         print(f"test-impact: no {config_label(root)} in this git checkout", file=sys.stderr)
         return 2
-    config = tomllib.loads(text)
+    config = _nx_transform(tomllib.loads(text), root)
     # Run by a unit, in its clone: every file is committed there, and asking git's index would count as that unit's read.
     nested = args.inside is not None and in_unit(root)
     found = blobs(root, "HEAD" if nested else args.tree)
@@ -2732,12 +3194,23 @@ def main(argv: list[str]) -> int:
     return run_selected(args, root, config, store, picked, now, files, why, nested)
 
 
+def _run_problems(root: Path, config: dict, picked: dict[str, str]) -> list[str]:
+    """Why an outer run must not start: the host preflight, plus, with `[nx]`
+    enabled, a missing Nx install (every transformed unit would fail in its
+    clone naming a missing binary instead of naming the remedy here)."""
+    problems = preflight(root, config, picked)
+    if _nx_enabled(config) and not (root / "node_modules" / ".bin" / "nx").is_file():
+        problems = [*problems, "[nx] is enabled but nx is not installed here; "
+                                "run `npm install` at the checkout root (package.json pins nx)"]
+    return problems
+
+
 def run_selected(args: argparse.Namespace, root: Path, config: dict, store: Store, picked: dict[str, str],
                  now: dict[str, str], files: list[str], why: dict[str, list[str]], nested: bool) -> int:
     # Outer runs only, before any unit or record write: an inside run is already inside the
     # environment this probe checks the host for, so it never probes.
     if args.inside is None and not nested:
-        if problems := preflight(root, config, picked):
+        if problems := _run_problems(root, config, picked):
             for problem in problems:
                 print(f"test-impact: preflight: {problem}", file=sys.stderr)
             return 2

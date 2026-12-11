@@ -8,7 +8,8 @@ import json
 from pathlib import Path
 
 import pytest
-from avlib import board, core
+from avlib import core
+from avlib.board import paths
 from opened import open_page
 from server_support import own_host, tags
 
@@ -38,7 +39,7 @@ def _dist(tmp_path: Path, manifest: dict | None = None) -> Path:
 
 def _board_page(servers: int) -> str:
     """The signed id of the one board's page: the file the hub writes, among av's pages."""
-    hub = board.hub_path()
+    hub = paths.hub_path()
     hub.parent.mkdir(parents=True, exist_ok=True)
     hub.write_text("<html><body><p>The one board.</p></body></html>")
     return open_page(hub)

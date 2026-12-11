@@ -26,8 +26,9 @@ import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
-from avlib import board, runs, sweep, tracker
+from avlib import runs, sweep, tracker
 from avlib.act import press
+from avlib.board import inputs, plans, state
 
 # The header lines of a DAG that say where its drive works, as todo.py writes them: each once, at the start of
 # a line of its own.
@@ -58,7 +59,7 @@ def _dag(project: Path, issue: dict) -> Path | runs.Refusal | None:
     path its epic names: a path with `..` in it or a symbolic link on it comes to some other file, and one no
     file is at to none. An epic that names a plan is started as one or not at all, so each of those is refused
     and none is read as a task."""
-    parts = board.plans.plan_path(issue)
+    parts = plans.plan_path(issue)
     if not parts:
         return None
     if ".." in parts:
@@ -67,7 +68,7 @@ def _dag(project: Path, issue: dict) -> Path | runs.Refusal | None:
     dag = root.joinpath(*parts)
     if any(root.joinpath(*parts[:n]).is_symlink() for n in range(1, len(parts) + 1)):
         return runs.Refusal(f"the plan it names, {dag}, is, or is reached through, a symbolic link.")
-    if issue["spec_id"] not in board.spec_files(project, [issue]):
+    if issue["spec_id"] not in inputs.spec_files(project, [issue]):
         return runs.Refusal(f"the plan it names, {dag}, is {'no markdown file' if dag.exists() else 'not there'}.")
     return dag
 
@@ -196,7 +197,7 @@ def cancelling(project: Path, issue: dict, data: dict) -> list[str]:
         return []
     refused = []
     for child in under:
-        status, out = press.ask(project, ["bd", "close", child["id"], "--reason", board.CANCEL_REASON])
+        status, out = press.ask(project, ["bd", "close", child["id"], "--reason", state.CANCEL_REASON])
         if status:
             refused.append(f"{child['id']} was not cancelled: {out.rstrip('.')}.")
     closed = len(under) - len(refused)
@@ -215,10 +216,10 @@ def reopened(project: Path, issue: dict) -> list[str]:
     sentence, and the rest go on."""
     if not isinstance(_dag(project, issue), Path):
         return []
-    data = board.shape(tracker.export(project) or "", "[]")
+    data = state.shape(tracker.export(project) or "", "[]")
     under = [
         i["id"] for i in data["issues"]
-        if data["parents"].get(i["id"]) == issue["id"] and i.get("status") not in sweep.LIVE and i.get("close_reason") == board.CANCEL_REASON
+        if data["parents"].get(i["id"]) == issue["id"] and i.get("status") not in sweep.LIVE and i.get("close_reason") == state.CANCEL_REASON
     ]
     refused = []
     for child in sorted(under):

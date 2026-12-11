@@ -105,13 +105,14 @@ def test_available_says_why_a_harness_cannot_start(monkeypatch, tmp_path):
 def test_a_run_stored_as_g_opencode_reads_as_the_opencode_row(monkeypatch):
     # A run started under the deleted launcher row keeps its ACP session in metadata: both stored
     # reads resolve the old name to the plain row, so Resume and Copy attach treat it as opencode.
-    from avlib import board, runs
+    from avlib import runs
     from avlib.act import lifecycle
+    from avlib.board import state as board_state
 
     issue = {"id": "wb-1", "metadata": {"av_worktree": "/tmp/wb-1", "av_branch": "task/wb-1",
                                         "av_base": "main", "av_harness": "g-opencode",
                                         "av_session": "ses-1"}}
-    assert board.harness(issue) == "opencode"
+    assert board_state.harness(issue) == "opencode"
     run = runs.read(issue)
     assert run is not None and run.harness == "opencode"
 
@@ -119,15 +120,16 @@ def test_a_run_stored_as_g_opencode_reads_as_the_opencode_row(monkeypatch):
     row, why = lifecycle.harness_row(run.harness)
     assert why == "" and row is acp.HARNESSES["opencode"]
 
-    record = board.run_record(issue)
+    record = board_state.run_record(issue)
     assert record is not None and record["av_harness"] == "opencode"
-    assert board.no_terminal(issue, {"runs": {"wb-1": record}}) == ""
-    assert board.no_terminal(issue, {"runs": {}}) == ""
+    assert board_state.no_terminal(issue, {"runs": {"wb-1": record}}) == ""
+    assert board_state.no_terminal(issue, {"runs": {}}) == ""
 
 
 def test_every_row_is_a_harness_av_knows():
-    from avlib import board, harness
+    from avlib import harness
+    from avlib.board import state as board_state
 
     # The board's default harness is a row too: a task that names none still has one to start.
-    assert {row.binary for row in acp.HARNESSES.values()} <= set(harness.NAMES) and board.DEFAULT_HARNESS in acp.HARNESSES
+    assert {row.binary for row in acp.HARNESSES.values()} <= set(harness.NAMES) and board_state.DEFAULT_HARNESS in acp.HARNESSES
 

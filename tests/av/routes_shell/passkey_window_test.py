@@ -11,7 +11,8 @@ import pytest
 # the path here), importing make_fixtures first would fail before server_support gets its turn.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fixtures" / "webauthn"))
 import make_fixtures
-from avlib import board, core, passkey
+from avlib import core, passkey
+from avlib.board import paths
 from opened import open_page
 from server_doubles_support import Gh, board_page
 from server_support import own_host, page, send, window
@@ -21,7 +22,7 @@ pytestmark = pytest.mark.pure
 
 def _hub_and_repo(tmp_path) -> tuple[str, str]:
     """The one board's signed id and the key a post on it names its repo by."""
-    path = board.hub_path()
+    path = paths.hub_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("<html><body><p>The one board.</p></body></html>")
     return open_page(path), open_page(board_page(tmp_path / "proj")).partition(".")[0]

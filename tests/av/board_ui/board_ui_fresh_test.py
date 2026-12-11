@@ -8,7 +8,7 @@ import json
 
 import board_seed
 import pytest
-from avlib import board
+from avlib.board import live
 from avlib.routes import board_stream
 from board_ui_support import in_page as _in_page
 from board_ui_support import js as _js
@@ -17,7 +17,7 @@ from browser_support import AGENT_BROWSER, wait_for
 
 # The refresh before any seed wraps it: a seed wraps the one it finds, and a second seed in a test would
 # wrap the first one's wrapper (board_seed._route).
-REFRESH = board.refresh
+REFRESH = live.refresh
 
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="missing: agent-browser")]
 
@@ -84,7 +84,7 @@ def _next_board(page, tmp_path, monkeypatch, **seed) -> list[str]:
     # by hand: this pins that dropping the kept boards is enough, not that the fixture still drops them.
     board_seed.close_all()
     board_seed.drop_kept_boards()
-    monkeypatch.setattr(board, "refresh", REFRESH)
+    monkeypatch.setattr(live, "refresh", REFRESH)
     board_seed.build(tmp_path / "next", monkeypatch, **seed)
     page("reload")
     wait_for(lambda: snapshots, "the stream to take its snapshot")

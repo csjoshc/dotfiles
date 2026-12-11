@@ -13,9 +13,9 @@ bounded REPAIR_WAIT, and passes the push when the records land; past that it nam
 against. A checkout holding content other than the pushed commit cannot be repaired that way, and keeps the
 old refusal with the command.
 
-The common ancestor with origin/main determines which paths the feature changed. A change under av/web/src
-also needs a log of the board UI smoke tests, whose command impact.board_smoke selects from the pushed tree.
-Those are e2e browser journeys, which no unit runs and the scoped fast run therefore never covers. Its logs
+The common ancestor with origin/main determines which paths the feature changed. A change under the extra
+gate's source also needs a log of its smoke tests, whose source and command impact.extra_gate selects from
+the origin/main tree. Those are e2e browser journeys, which no unit runs and the scoped fast run therefore never covers. Its logs
 are longrun.sh logs in this checkout's .agent-local/logs; one that fails still counts when every failure it
 shows is listed in the pushed tree's lib/tools/known-failures.toml by an entry whose review_by is not past, and it
 shows as many as pytest counted. When the fetch fails, the local origin/main stands in with a warning. The
@@ -47,10 +47,10 @@ import impact
 ZERO = "0" * 40
 # The merge gate and branch protection own these.
 OPEN = ("refs/heads/main", "refs/heads/master")
-RUN_IMPACT = "~/dotfiles/lib/tools/longrun.sh start impact -- python3 -B lib/tools/impact.py run"
-# The board UI is the one surface only these browser tests drive; a change to its source needs their log.
-# Its source and command are impact.board_source's and impact.board_smoke's: the pushed tree's [managed_merge] keys.
-BOARD_RUN = "~/dotfiles/lib/tools/longrun.sh start board-ui -- "
+RUN_IMPACT = f"{impact.LONGRUN} start impact -- python3 -B lib/tools/impact.py run"
+# The extra gate is the one surface only these smoke tests drive; a change to its source needs their log.
+# Its source and command are impact.extra_gate's: the base (origin/main) tree's [extra_gates] keys.
+EXTRA_GATE_RUN = f"{impact.LONGRUN} start board-ui -- "
 # An offline fetch can stall on DNS; past this the local origin/main stands in.
 FETCH_TIMEOUT = 30
 # How long a push waits for the queued run it started, before it asks for a retry instead. The median merge
@@ -788,7 +788,7 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
           allowlist_of: Callable[[str], str],
           stale_of: Callable[[str], dict[str, list[str]] | None] | None = None,
           today: Callable[[], date] = date.today,
-          touches_board: Callable[[str], bool] | None = None,
+          touches_gate: Callable[[str], bool] | None = None,
           smoke_of: Callable[[str], list[str]] | None = None,
           source_of: Callable[[str], str] | None = None,
           hubs_of: CountsOf | None = None,
@@ -804,9 +804,9 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
           own_reasons_of: Callable[[str], dict[str, list[str]]] | None = None) -> str:
     """Empty when every ref may be pushed, else why not and what to run.
     `stale_of` gives the test-impact units with no passing run on a sha's content, None without a config.
-    `touches_board` says whether a sha changes its board source compared with its branch baseline; such a sha needs a
-    log of the board smoke command, which `smoke_of` gives for a sha and `source_of` its source. Both are
-    required for a board sha: without them there is no rule to check against, so check refuses by raising.
+    `touches_gate` says whether a sha changes the extra gate's source compared with its branch baseline; such a sha needs a
+    log of the extra gate's smoke command, which `smoke_of` gives for a sha and `source_of` its source. Both are
+    required for such a sha: without them there is no rule to check against, so check refuses by raising.
     `repair` tries to clear a sha's stale units before they are refused: (True, note) says re-read them, and
     a note is printed under the refusal either way.
     An allowlist entry whose review_by is before `today` excuses nothing: a failure it alone matches is
@@ -820,14 +820,14 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
     `docker_down`, `launchers_of` and `own_reasons_of` feed the one probe-bound exception to the
     stale refusal: while the live probe says Docker is unreachable, staleness of a pushed-tree
     launcher with no launcher-alone reasons and a live exact `missing_prereq` entry is excused
-    (disclosed on stderr); hub and board verdicts are still judged. Direct `impact run` semantics
+    (disclosed on stderr); hub and extra-gate verdicts are still judged. Direct `impact run` semantics
     are unchanged - preflight exits the run, and only this gate branch may pass a push."""
     problems: list[str] = []
     for ref, sha in dict.fromkeys(refs):
         before = len(problems)
         stale = stale_of(sha) if stale_of else None
-        board = bool(touches_board and touches_board(sha))
-        if stale == {} and not board:
+        gate = bool(touches_gate and touches_gate(sha))
+        if stale == {} and not gate:
             problems.extend(hub_refusals(ref, sha, hubs_of, hub_budget_of, hub_base_of, dirs_of, dir_base_of,
                                          base_listed_of))
             _surface_preflight(problems, before, ref, sha, preflight_of)
@@ -851,16 +851,16 @@ def check(refs: list[tuple[str, str]], root: Path, tree_of: Callable[[str], str]
                     problems.append(stale_problem(ref, stale, "\n".join(part for part in [note, *remedy] if part)))
         problems.extend(hub_refusals(ref, sha, hubs_of, hub_budget_of, hub_base_of, dirs_of, dir_base_of,
                                      base_listed_of))
-        if board:
+        if gate:
             if smoke_of is None or source_of is None:
-                raise ValueError("push-gate: a board change needs its smoke command and source, but check() "
+                raise ValueError("push-gate: an extra-gate change needs its smoke command and source, but check() "
                                  "was given no smoke_of/source_of")
             smoke, source = smoke_of(sha), source_of(sha)
             problems.extend(stale_web_problems(ref, {} if excused else stale or {}, source))
-            passed, unexplained, unfinished = judge(root, tree, exactly(smoke), allowed, expired, suite="board_ui")
+            passed, unexplained, unfinished = judge(root, tree, exactly(smoke), allowed, expired, suite="extra_gate")
             if not passed:
-                problems.append(f"push-gate: {ref}: it changes {source}, so it needs the board UI smoke tests.\n"
-                                + refusal(ref, root, tree, shlex.join(smoke), BOARD_RUN + shlex.join(smoke),
+                problems.append(f"push-gate: {ref}: it changes {source}, so it needs the extra gate smoke tests.\n"
+                                + refusal(ref, root, tree, shlex.join(smoke), EXTRA_GATE_RUN + shlex.join(smoke),
                                           unexplained, unfinished))
                 cited += unexplained[2] if unexplained else []
         warn_expired(expired, cited)
@@ -876,6 +876,35 @@ def fetch_main(root: Path) -> bool:
                               timeout=FETCH_TIMEOUT, env=impact.cleaned_env()).returncode == 0
     except subprocess.TimeoutExpired:
         return False
+
+
+def base_extra_gate(root: Path, main_tip: str) -> tuple[str, list[str]] | None:
+    """The extra gate in the base (origin/main) tree's selected config: (source, smoke), or None."""
+    return impact.extra_gate(root, main_tip)
+
+
+def require_base_extra_gate(root: Path, main_tip: str) -> tuple[str, list[str]]:
+    """The base tree's extra gate, refused when the base names none but a change already touched its source."""
+    gate = base_extra_gate(root, main_tip)
+    if gate is None:
+        raise ValueError("push-gate: the extra gate changed a source the base tree names no smoke command for")
+    return gate
+
+
+def touches_extra_gate(root: Path, main_tip: str, sha: str) -> bool:
+    """Whether `sha` changes the base tree's extra-gate source since its merge base with origin/main."""
+    bases = subprocess.run(["git", "-C", str(root), "merge-base", "--all", main_tip, sha],
+                           check=False, capture_output=True, text=True, env=impact.cleaned_env())
+    if bases.returncode or len(bases.stdout.splitlines()) != 1:
+        raise ValueError(f"cannot establish a unique merge base for {sha} and origin/main")
+    gate = base_extra_gate(root, main_tip)
+    if gate is None:
+        return False
+    code = subprocess.run(["git", "-C", str(root), "diff", "--quiet", bases.stdout.strip(), sha, "--",
+                           gate[0]], capture_output=True, env=impact.cleaned_env()).returncode
+    if code > 1:
+        raise ValueError(f"cannot diff {sha} against its merge base with origin/main")
+    return code == 1
 
 
 def allowlist_at(root: Path, sha: str) -> str:
@@ -971,27 +1000,18 @@ def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], boo
         if not refs:
             return 0
         if not fetch(root):
-            print("push-gate: warning: could not fetch origin main; using the local origin/main for the board diff",
+            print("push-gate: warning: could not fetch origin main; using the local origin/main for the extra-gate diff",
                   file=sys.stderr)
         main_tip = git(root, "rev-parse", "--verify", "refs/remotes/origin/main^{commit}")
 
-        def touches_board(sha: str) -> bool:
-            bases = subprocess.run(["git", "-C", str(root), "merge-base", "--all", main_tip, sha],
-                                   check=False, capture_output=True, text=True, env=impact.cleaned_env())
-            if bases.returncode or len(bases.stdout.splitlines()) != 1:
-                raise ValueError(f"cannot establish a unique merge base for {sha} and origin/main")
-            source = impact.board_source(root, sha)
-            code = subprocess.run(["git", "-C", str(root), "diff", "--quiet", bases.stdout.strip(), sha, "--",
-                                   source], capture_output=True, env=impact.cleaned_env()).returncode
-            if code > 1:
-                raise ValueError(f"cannot diff {sha} against its merge base with origin/main")
-            return code == 1
-
+        # The base tree governs: a pushed commit rewriting its own [extra_gates] keys cannot
+        # weaken or trivialise the smoke evidence origin/main demands for its source.
         message = check(refs, root, lambda sha: git(root, "rev-parse", f"{sha}^{{tree}}"),
                         lambda sha: allowlist_at(root, sha),
-                        lambda sha: impact.stale_units(root, sha), touches_board=touches_board,
-                        smoke_of=lambda sha: impact.board_smoke(root, sha),
-                        source_of=lambda sha: impact.board_source(root, sha),
+                        lambda sha: impact.stale_units(root, sha),
+                        touches_gate=lambda sha: touches_extra_gate(root, main_tip, sha),
+                        smoke_of=lambda sha: require_base_extra_gate(root, main_tip)[1],
+                        source_of=lambda sha: require_base_extra_gate(root, main_tip)[0],
                         hubs_of=lambda sha: impact.reader_counts(root, sha),
                         hub_budget_of=lambda sha: hub_budget_at(root, sha),
                         hub_base_of=lambda sha: impact.reader_counts(root, main_tip),

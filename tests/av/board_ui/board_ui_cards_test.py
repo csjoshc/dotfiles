@@ -8,7 +8,8 @@ import re
 
 import board_seed
 import pytest
-from avlib import act, board, views
+from avlib import act, views
+from avlib.board import live
 from avlib.routes import board_stream
 from board_ui_support import (
     card_column as _card_column,
@@ -241,7 +242,7 @@ def test_a_long_id_is_cut_and_shown_in_full(board_at, seeded):
     held = bd.beads.pop(bead)
     held["id"] = "north-a-bead-id-too-long-for-its-card-to-show-in-full"
     bd.beads[held["id"]] = held
-    board.refresh(seed.repos[0].project)
+    live.refresh(seed.repos[0].project)
     page, _ = board_at()
     view = next(v for v in _tasks() if v["id"] == held["id"])
     card = f"card-{view['short']}"

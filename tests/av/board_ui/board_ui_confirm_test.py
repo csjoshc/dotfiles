@@ -9,7 +9,8 @@ packages or the file skips.
 import json
 
 import pytest
-from avlib import act, board, core, passkey
+from avlib import act, core, passkey
+from avlib.board import state as board_state
 from avlib.routes import board_stream
 from board_ui_support import HEAD, WINDOWS, canvas_contrasts
 from board_ui_support import (
@@ -46,7 +47,6 @@ def _looked(monkeypatch):
     """The look listener `serve` appends to act's LOOKED hooks. The listeners this file runs under
     never call `serve`, so a press's refresh would settle to LOOKED with no one publishing it."""
     monkeypatch.setattr(act.hooks, "LOOKED", [*act.hooks.LOOKED, board_stream.looked])
-
 
 
 def _state(page, uid: str):
@@ -124,7 +124,7 @@ def test_confirm_cancel_cancels_once(board_at, seeded, posts):
     wait_for(lambda: not _in_page(page, "confirm-cancel-go"), "the Confirm to go")
     assert posts.made("/act") == [{"repo": view["repo"], "bead": bead, "verb": "cancel"}]
     assert (
-        _view(bead)["column"] == "done" and seed.repos[0].tracker.bd.beads[bead]["close_reason"] == board.CANCEL_REASON
+        _view(bead)["column"] == "done" and seed.repos[0].tracker.bd.beads[bead]["close_reason"] == board_state.CANCEL_REASON
     )
     # The server's answer, in place, with one button left: the dialog stays until it is closed.
     said = _text(page, "confirm-cancel-said")

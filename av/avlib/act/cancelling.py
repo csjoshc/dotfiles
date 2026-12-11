@@ -11,10 +11,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, board, runs
+from avlib import acp, runs
 from avlib.act import hooks, plans, sent, teardown
 from avlib.act.lifecycle import CANCELLED, LOCK
 from avlib.act.press import FETCH_TIMEOUT, Answer, Press, ask, bring_back, named, offered
+from avlib.board import state
 
 
 def on_origin(project: Path, branch: str) -> bool:
@@ -31,7 +32,7 @@ def cancel(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     to a terminal is forgotten first, or nothing is cancelled: the task is closed last, and a look that came
     meanwhile would take the conversation of a live task back (takeback.py)."""
     bead, run, said = press.bead, runs.read(issue), []
-    if board.handed(issue) and (refused := runs.forget(project, bead, [runs.TERMINAL])):
+    if state.handed(issue) and (refused := runs.forget(project, bead, [runs.TERMINAL])):
         return Answer(False, f"Nothing was cancelled: its hand-off to a terminal could not be forgotten ({refused.said}). Cancel tries again.")
     agent = data["agents"].get(bead)
     if run and run.session and acp.holds(run.session):
@@ -53,7 +54,7 @@ def cancel(project: Path, issue: dict, data: dict, press: Press) -> Answer:
             said.append(f"Nothing was deleted on origin: {run.branch} stays there too.")
     # A plan's live tickets are closed before its epic: bd closes no parent over a live child.
     said += plans.cancelling(project, issue, data)
-    status, out = ask(project, ["bd", "close", bead, "--reason", board.CANCEL_REASON])
+    status, out = ask(project, ["bd", "close", bead, "--reason", state.CANCEL_REASON])
     if status:
         return Answer(False, " ".join([*said, f"The task was not closed: {out}"]))
     sent.drop(project, bead)  # the task ended: nothing is left to retry

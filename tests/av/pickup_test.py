@@ -9,8 +9,9 @@ from pathlib import Path
 
 import pytest
 from act_support import Host, Tracker, meta
-from avlib import act, board, core, pickup, registry, runs  # link-ok: the test drives the module it covers
+from avlib import act, core, pickup, registry, runs  # link-ok: the test drives the module it covers
 from avlib import tracker as tracker_module
+from avlib.board import inputs, live, paths, state
 from fake_bd import answer_reads, answer_writes
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -24,9 +25,9 @@ def tracker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Tracker:
     answer_reads(monkeypatch, made.read)
     answer_writes(monkeypatch, made.run)
     # The refresh a press makes: its fixes run on the tracker, and it measures from the tracker's time.
-    monkeypatch.setattr(board.inputs, "fix", lambda project, argv: made.bd.run(argv) == 0)
-    refresh = board.refresh
-    monkeypatch.setattr(board, "refresh", lambda project, seen=None: refresh(project, now=made.bd.now))
+    monkeypatch.setattr(inputs, "fix", lambda project, argv: made.bd.run(argv) == 0)
+    refresh = live.refresh
+    monkeypatch.setattr(live, "refresh", lambda project, seen=None: refresh(project, now=made.bd.now))
     return made
 
 
@@ -93,14 +94,14 @@ def test_take_binds_a_stopped_task_to_the_session(tracker, host):
     record = meta(tracker, bead)
     assert record["av_harness"] == "devin" and record["av_session"] == "s-99"
     assert record["av_terminal"] == "taken"
-    assert registry.bound(board.task_subject(project, bead)) == "s-99"
+    assert registry.bound(paths.task_subject(project, bead)) == "s-99"
     assert "Taken over through av tb by devin session s-99" in tracker.bd.beads[bead].get("notes", "")
     # The board shows it handed to a terminal, not Stopped.
-    got = board.collect(project)
+    got = inputs.collect(project)
     assert got is not None
     _, data = got
     [issue] = [i for i in data["issues"] if i["id"] == bead]
-    assert board.label(issue, data, "stopped") == "Handed to a terminal"
+    assert state.label(issue, data, "stopped") == "Handed to a terminal"
 
 
 
@@ -123,7 +124,7 @@ def test_take_refuses_a_task_the_server_runs(tracker, host):
     assert answer["ok"] is False and answer["agent"]["where"] == "board"
     assert "codex" in answer["error"] and session[:8] in answer["error"]
     assert meta(tracker, bead) == before and tracker.bd.beads[bead].get("notes") is None
-    assert registry.bound(board.task_subject(project, bead)) == session  # the binding the start made, not the caller's
+    assert registry.bound(paths.task_subject(project, bead)) == session  # the binding the start made, not the caller's
 
 
 
@@ -251,7 +252,7 @@ def test_tb_take_ready_task(tracker, host):
     record = meta(tracker, bead)
     assert record["av_harness"] == "devin" and record["av_session"] == "s-99"
     assert record["av_terminal"] == "taken"
-    assert registry.bound(board.task_subject(project, bead)) == "s-99"
+    assert registry.bound(paths.task_subject(project, bead)) == "s-99"
     assert "Taken over through av tb by devin session s-99" in tracker.bd.beads[bead].get("notes", "")
 
 

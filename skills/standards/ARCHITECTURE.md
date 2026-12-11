@@ -53,8 +53,16 @@ An empty scan is absence of evidence, not evidence of absence, until that test p
 Stubs dispatch on the same inputs as the real dependency (argv, platform, env).
 Every branch a PR claims needs a planted case on both sides (present/absent, refuse/pass).
 A test that cannot fail when its branch is deleted does not pin it; mutation-check it before committing when cheap.
+Every target a staged hook or gate command names - script, chapter directory, packet, config - must exist in the tree it runs against.
+A missing target refuses; it never silently skips, and the pre-commit bundle entries name targets a test asserts exist.
+Gate evidence counts only under the gate environment: longrun logs whose first `state=` line names the tree tested, gate config read from the base tree, and caller-env scrubbing in force.
+Ambient-environment output, however plausible, is not evidence for a gate verdict.
 
 ## Code Organization
+
+Repo-specific paths, budgets and gate commands live in the selected config file, never in packet code other repos copy alone.
+A packet may name a path only as config data or a documented generic convention (a test tree, a decisions directory), never a home-absolute or this-repo-only literal.
+The bundled `edit_check` and `coupling_bundle` packets carry a test asserting no `/Users/`, `~/dotfiles` or `av/` literal; other packets follow harness-first, folder by folder, with ceilings that only fall.
 
 **Example backend structure:** Adapt to the project; no layout or pure layer is required by default.
 ```

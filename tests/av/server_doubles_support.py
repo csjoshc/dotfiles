@@ -19,9 +19,9 @@ from fake_bd import answer_reads, answer_writes
 
 def board_page(project: Path) -> Path:
     """The file a project's board is written to, holding a page: `av board` writes it there."""
-    from avlib import board
+    from avlib.board import paths
 
-    path = board.page_path(project)
+    path = paths.page_path(project)
     path.parent.mkdir(parents=True)
     path.write_text("<html><body><p>The board.</p></body></html>")
     return path

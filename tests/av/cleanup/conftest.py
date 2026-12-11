@@ -8,8 +8,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from avlib import act, board, passkey, pulls, runs
+from avlib import act, passkey, pulls, runs
 from avlib.act import landing
+from avlib.board import inputs, live
 from fake_bd import FakeBd, answer_reads, answer_writes
 from git_support import commit, git, kept_to
 
@@ -91,9 +92,9 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(act.press, "call", run_call)
     answer_reads(monkeypatch, bd.answer)
     answer_writes(monkeypatch, lambda _project, argv: (bd.run(argv), ""))
-    monkeypatch.setattr(board.inputs, "fix", lambda _project, argv: bd.run(argv) == 0)
-    refresh = board.refresh
-    monkeypatch.setattr(board, "refresh", lambda top, **more: refresh(top, now=bd.now, **more))
+    monkeypatch.setattr(inputs, "fix", lambda _project, argv: bd.run(argv) == 0)
+    refresh = live.refresh
+    monkeypatch.setattr(live, "refresh", lambda top, **more: refresh(top, now=bd.now, **more))
     registering = passkey.challenge("register")["publicKey"]["challenge"]
     assert passkey.register(make_fixtures.registration(registering, origin=passkey.origin()), passkey.origin()) == ""
     made.ticket = passkey.challenge("merge", ("o/r", 7, head))["challenge"]

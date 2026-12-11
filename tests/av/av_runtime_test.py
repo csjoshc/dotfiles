@@ -12,12 +12,15 @@ from types import SimpleNamespace
 
 import pytest
 import runtime
+from avlib.board import live, paths, repos
 
 pytestmark = pytest.mark.pure
 
-PINS = Path(__file__).resolve().parents[2] / "av" / "acp"
+# Lowercase on purpose: an uppercase name reads as the checkout root to path readers,
+# which then misattributes pins_dir / "package.json" below to a root package.json.
+pins_dir = Path(__file__).resolve().parents[2] / "av" / "acp"
 ADAPTERS = {"@agentclientprotocol/codex-acp"}
-LOCKED = re.search(r'name = "cryptography"\nversion = "([^"]+)"', (PINS.parents[1] / "uv.lock").read_text())[1]  # type: ignore[index]
+LOCKED = re.search(r'name = "cryptography"\nversion = "([^"]+)"', (pins_dir.parents[1] / "uv.lock").read_text())[1]  # type: ignore[index]
 
 
 @pytest.fixture(autouse=True)
@@ -96,7 +99,7 @@ def test_the_adapters_are_checked_and_installed_at_their_pins(npm, uv, tmp_path,
     [(args, cwd), web] = npm
     assert args[0] == "ci" and "--ignore-scripts" in args and cwd == tmp_path / "acp"
     assert web == (args, tmp_path / "web")
-    assert (cwd / "package-lock.json").read_bytes() == (PINS / "package-lock.json").read_bytes()
+    assert (cwd / "package-lock.json").read_bytes() == (pins_dir / "package-lock.json").read_bytes()
 
     codex = tmp_path / "acp" / "node_modules" / "@agentclientprotocol" / "codex-acp" / "package.json"
     codex.write_text(json.dumps({"version": "2.5.0"}))
@@ -136,8 +139,8 @@ def test_the_server_venv_is_checked_and_installed_with_uv(npm, uv, tmp_path, cap
 
 
 def test_the_adapter_pins_are_exact_and_locked():
-    pins = json.loads((PINS / "package.json").read_text())["dependencies"]
-    lock = json.loads((PINS / "package-lock.json").read_text())
+    pins = json.loads((pins_dir / "package.json").read_text())["dependencies"]
+    lock = json.loads((pins_dir / "package-lock.json").read_text())
 
     assert set(pins) == ADAPTERS
     assert all(re.fullmatch(r"\d+\.\d+\.\d+", version) for version in pins.values())
@@ -179,10 +182,10 @@ def test_missing_venv_warns_on_board_and_status(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(av, "running_version", lambda: None)
     monkeypatch.setattr(av, "git_top", lambda: str(tmp_path))
     monkeypatch.setattr(av, "shutil", SimpleNamespace(which=lambda name: "/usr/bin/bd"))
-    monkeypatch.setattr(av.board, "refresh", lambda root: tmp_path / "board.json")
-    monkeypatch.setattr(av.board, "ensure_watcher", lambda root: None)
-    monkeypatch.setattr(av.board, "hub_path", lambda: tmp_path / "hub.json")
-    monkeypatch.setattr(av.board, "write_hub", lambda: tmp_path / "hub.json")
+    monkeypatch.setattr(live, "refresh", lambda root: tmp_path / "board.json")
+    monkeypatch.setattr(live, "ensure_watcher", lambda root: None)
+    monkeypatch.setattr(paths, "hub_path", lambda: tmp_path / "hub.json")
+    monkeypatch.setattr(repos, "write_hub", lambda: tmp_path / "hub.json")
     monkeypatch.setattr(av, "show", lambda path, agent: {"id": "proj.board"})
     monkeypatch.setattr(av, "ensure", lambda: None)
     monkeypatch.setattr(av, "open_shell", lambda *args: None)

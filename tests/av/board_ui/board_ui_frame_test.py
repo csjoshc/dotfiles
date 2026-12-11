@@ -8,7 +8,8 @@ packages or the file skips."""
 
 import json
 
-from avlib import board, registry
+from avlib import registry
+from avlib.board import paths
 from board_ui_support import (
     dispatch as _dispatch,
 )
@@ -248,7 +249,7 @@ def test_the_frame_gives_the_selectors_the_repos(board_at, seeded):
     north, south = seed.repos
     # The second repo's board is opened again, under a page id that says nothing of its name: only
     # the snapshot's list of repos joins that key to the name typed.
-    registry.save_page("second-opening", str(board.page_path(south.project)))
+    registry.save_page("second-opening", str(paths.page_path(south.project)))
     page, _ = board_at()
     tasks = _tasks()
     theirs = {f"card-{view['short']}" for view in tasks if view["repo"] == "second-opening"}

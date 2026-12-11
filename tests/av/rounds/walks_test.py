@@ -7,7 +7,8 @@ from collections import deque
 from collections.abc import Callable
 
 import pytest
-from avlib import acp, act, board, passkey, pulls
+from avlib import acp, act, passkey, pulls
+from avlib.board import inputs
 from fake_bd import answer_writes
 from lifecycle_support import thread
 from rounds_support import World
@@ -135,7 +136,7 @@ def test_a_press_on_each_fix_does_what_the_command_beside_it_does(world: World, 
     answer_writes(monkeypatch, lambda project, argv: (world.bd.run(argv), ""))
     # red-first: exempt preservation; a press did what its command does before it also refreshed the board.
     # The press alone is compared with the command: the refresh that follows it applies no fix here.
-    monkeypatch.setattr(board.inputs, "fix", lambda project, argv: False)
+    monkeypatch.setattr(inputs, "fix", lambda project, argv: False)
     seen, queue, pressed = {world.key()}, [(world.bd, dict(world.gh), "the scaffold")], set()
     while queue:
         tracker, listed, path = queue.pop(0)

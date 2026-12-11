@@ -8,8 +8,8 @@ candidate's own content. Evidence is content-based, so an unrelated advance of t
 feature's records; a changed or unrecorded input refuses and names the stale units and a command that
 runs them in an isolated checkout.
 
-A candidate that changes `av/web/src/` also needs a passing board smoke log for the candidate tree:
-a longrun log of the command impact.board_smoke selects from the candidate's selected test-impact config, with
+A candidate that changes the extra gate's source also needs a passing smoke log for the candidate tree:
+a longrun log of the command impact.extra_gate selects from the base tree's selected test-impact config, with
 its exit 0, at least one test passed and none skipped.
 
 The candidate is also judged against its tree's hub budget over newest-record reader counts for
@@ -77,12 +77,12 @@ class Refused(Exception):
 
 @dataclass
 class Check:
-    """What one candidate looks like: its identities, stale units, board proof and refusals."""
+    """What one candidate looks like: its identities, stale units, extra-gate proof and refusals."""
     base: str
     head: str
     tree: str
     stale: dict[str, list[str]] = field(default_factory=dict)
-    board: bool = False
+    gate: bool = False
     smoke: Path | None = None
     problems: list[str] = field(default_factory=list)
 
@@ -200,30 +200,36 @@ def candidate_tree(project: Path, base: str, head: str) -> str:
     return proc.stdout.splitlines()[0].strip()
 
 
-def board_changed(project: Path, base: str, tree: str) -> bool:
-    """Whether the candidate changes the board's source, compared with the base tip. The source is
-    the candidate tree's own [managed_merge] board_source; a tree naming none is refused, not skipped."""
+def extra_gate_changed(project: Path, base: str, tree: str) -> bool:
+    """Whether the candidate changes the extra gate's source, compared with the base tip. The source is
+    the base tree's own [extra_gates] source; a base tree naming no gate changes nothing to prove."""
     try:
-        source = impact.board_source(project, tree)
+        gate = impact.extra_gate(project, base)
     except ValueError as error:
         raise Refused(str(error)) from error
-    code = subprocess.run(["git", "-C", str(project), "diff", "--quiet", base, tree, "--", source],
+    if gate is None:
+        return False
+    code = subprocess.run(["git", "-C", str(project), "diff", "--quiet", base, tree, "--", gate[0]],
                           capture_output=True, env=impact.cleaned_env()).returncode
     if code > 1:
         raise Refused("git could not compare the candidate with its base")
     return code == 1
 
 
-def smoke_log(project: Path, tree: str) -> Path | None:
-    """The newest finished log of the board smoke command that ran on `tree`, passed and skipped nothing.
-    The command is the candidate's own: impact.board_smoke reads the shared rule from its test-impact.toml."""
+def smoke_log(project: Path, base: str, tree: str) -> Path | None:
+    """The newest finished log of the extra gate's smoke command that ran on `tree`, passed and skipped nothing.
+    The command is the base tree's: impact.extra_gate reads the shared rule from the base's test-impact.toml,
+    so a candidate rewriting its own smoke command cannot trivialise the evidence demanded."""
     logs = project / ".agent-local/logs"
     if not logs.is_dir():
         return None
     try:
-        wanted = impact.board_smoke(project, tree)
+        gate = impact.extra_gate(project, base)
     except ValueError as error:
         raise Refused(str(error)) from error
+    if gate is None:
+        return None
+    wanted = gate[1]
     for log in sorted(logs.glob("*.log"), key=lambda path: path.stat().st_mtime, reverse=True):
         with log.open(errors="replace") as stream:
             state, command = stream.readline().strip(), stream.readline().rstrip("\n")
@@ -266,11 +272,11 @@ def check(project: Path, pr: str, base_sha: str, head_sha: str) -> Check:
     except ValueError as error:
         raise Refused(str(error)) from error
     found.problems.extend(hub_messages)
-    found.board = board_changed(project, base_sha, found.tree)
-    if found.board:
-        found.smoke = smoke_log(project, found.tree)
+    found.gate = extra_gate_changed(project, base_sha, found.tree)
+    if found.gate:
+        found.smoke = smoke_log(project, base_sha, found.tree)
         if found.smoke is None:
-            found.problems.append(smoke_message(project, found.tree))
+            found.problems.append(smoke_message(project, base_sha, found.tree))
     return found
 
 
@@ -281,15 +287,18 @@ def stale_message(stale: dict[str, list[str]]) -> str:
             f"on its content:\n  {named}")
 
 
-def smoke_message(project: Path, tree: str) -> str:
+def smoke_message(project: Path, base: str, tree: str) -> str:
     try:
-        command = " ".join(shlex.quote(word) for word in impact.board_smoke(project, tree))
-        source = impact.board_source(project, tree)
+        gate = impact.extra_gate(project, base)
     except ValueError as error:
         raise Refused(str(error)) from error
-    return (f"the candidate changes {source}, so it needs a passing board smoke log for tree "
+    if gate is None:
+        raise Refused("the extra gate changed a source the base tree names no smoke command for")
+    source, smoke = gate
+    command = " ".join(shlex.quote(word) for word in smoke)
+    return (f"the candidate changes {source}, so it needs a passing extra-gate smoke log for tree "
             f"{tree}: none in {project / '.agent-local/logs'} (zero skipped).\nRun:\n"
-            f"  ~/dotfiles/lib/tools/longrun.sh start board-ui -- {command}")
+            f"  {impact.LONGRUN} start board-ui -- {command}")
 
 
 def isolated(project: Path, check_: Check, directory: Path) -> str:

@@ -55,6 +55,7 @@ GIT_SHAPES: tuple[tuple[GitToken, ...], ...] = (
     ("branch", "--list", any_ref),
     ("merge", "--ff-only", full_sha),
     ("cherry-pick", full_sha),
+    ("cherry-pick", "--allow-empty", full_sha),
     ("cherry-pick", "--abort"),
     ("ls-files",),
 )

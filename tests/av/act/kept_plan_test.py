@@ -9,7 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 from act_support import NOW
-from avlib import act, board, passkey, pulls
+from avlib import act, passkey, pulls
+from avlib.board import inputs, live, paths
 from fake_bd import FakeBd, answer_reads, answer_writes
 from git_support import commit, git, kept_to
 
@@ -78,9 +79,9 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(act.landing.managed_merge, "merge", managed_merge)
     answer_reads(monkeypatch, bd.answer)
     answer_writes(monkeypatch, lambda _project, argv: (bd.run(argv), ""))
-    monkeypatch.setattr(board.inputs, "fix", lambda _project, argv: bd.run(argv) == 0)
-    refresh = board.refresh
-    monkeypatch.setattr(board, "refresh", lambda top, **more: refresh(top, now=bd.now, **more))
+    monkeypatch.setattr(inputs, "fix", lambda _project, argv: bd.run(argv) == 0)
+    refresh = live.refresh
+    monkeypatch.setattr(live, "refresh", lambda top, **more: refresh(top, now=bd.now, **more))
     registering = passkey.challenge("register")["publicKey"]["challenge"]
     assert passkey.register(make_fixtures.registration(registering, origin=passkey.origin()), passkey.origin()) == ""
     return made
@@ -103,7 +104,7 @@ def test_a_plan_epics_merge_ends_the_kept_failure(world: SimpleNamespace):
     world.bd.run(["bd", "update", epic, "--status", "in_progress"])
     world.bd.run(["bd", "update", epic, *[w for k, v in vars(run).items() if v for w in ("--set-metadata", f"av_{k}={v}")]])
 
-    kept = board.task_kept(project, epic)
+    kept = paths.task_kept(project, epic)
     kept.parent.mkdir(parents=True, exist_ok=True)
     kept.write_text(json.dumps({"text": "the plan's brief", "failed": "the model is overloaded"}))
     assert kept.exists()

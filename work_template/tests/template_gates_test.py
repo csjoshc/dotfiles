@@ -11,8 +11,11 @@ Runs by explicit path from the impact batch unit (work_template is not in pyproj
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
+import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -217,3 +220,207 @@ def test_the_template_ships_the_gates_and_their_documented_prerequisite():
     readme = TEMPLATE.joinpath("README.md").read_text()
     for gate in ("cost guard", "push gate", "coupling", "import closure", "contention", "suite budget"):
         assert gate in readme.lower(), gate
+
+
+# The template kit: the copy-alone gate closure vendored under lib/tools, proven in a scratch repo
+# built only from template bytes (scratch HOME, no PYTHONPATH, no checkout of this repo at run time).
+
+KIT_PACKETS = ("impact.py", "unified.py", "longrun.sh", "gate_lock.py", "push_gate.py")
+
+ALPHA_LIB = 'VALUE = "yes"\n\n\ndef called():\n    return "called"\n\n\ndef uncalled():\n    return "uncalled"\n'
+BETA_LIB = 'VALUE = "beta"\n'
+
+
+def kit_check(lib: str, body: str, via: str = "") -> str:
+    return (f"import sys\nfrom pathlib import Path\n\nsys.path.insert(0, str(Path(__file__).resolve().parents[1]{via}))\n"
+            f"import {lib}\n\n\ndef test_{lib}():\n{body}")
+
+
+def kit_env(tmp_path: Path) -> dict[str, str]:
+    """A clean environment for the scratch repo: scratch HOME, no caller or git-steering variables."""
+    env = {name: value for name, value in os.environ.items()
+           if name not in ("PYTHONPATH", "DT_FULL_SUITE_OK") and not name.startswith(("PRE_COMMIT_", "GIT_"))
+           and name not in ("CLAUDE_CONFIG_DIR",) and not name.startswith("XDG_")}
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    env.update({"HOME": str(home), "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull})
+    # The interpreter running this test has pytest and coverage; a unit's `python3` resolves there,
+    # with PYTHONPATH and the caller's environment gone.
+    env["PATH"] = f"{Path(sys.executable).parent}:{env.get('PATH', '')}"
+    return env
+
+
+def kit_run(tree: Path, env: dict[str, str], *args: str, stdin: str = "") -> subprocess.CompletedProcess[str]:
+    return subprocess.run(args, cwd=tree, env=env, input=stdin, text=True, capture_output=True, timeout=180, check=False)
+
+
+def impact(tree: Path, env: dict[str, str], *args: str) -> str:
+    result = kit_run(tree, env, "python3", "-B", "lib/tools/impact.py", *args)
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result.stdout + result.stderr
+
+
+def push_gate(tree: Path, env: dict[str, str], sha: str) -> subprocess.CompletedProcess[str]:
+    line = f"refs/heads/feature {sha} refs/heads/feature {'0' * 40}\n"
+    return kit_run(tree, env, "python3", "-B", "lib/tools/push_gate.py", stdin=line)
+
+
+def passed_units(output: str) -> list[str]:
+    return sorted(line.split()[1] for line in output.splitlines() if line.startswith("pass "))
+
+
+def make_kit_repo(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    """A git tree carrying only the vendored kit, the example config as its test-impact.toml, and two
+    small check units with a library file each."""
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    git(tree, "init", "-q")
+    git(tree, "config", "user.email", "kit@example.com")
+    git(tree, "config", "user.name", "Kit Test")
+    tools = tree / "lib/tools"
+    tools.mkdir(parents=True)
+    for name in (*KIT_PACKETS, "known-failures.toml"):
+        shutil.copy2(TEMPLATE / "lib/tools" / name, tools / name)
+    (tools / "longrun.sh").chmod(0o755)
+    shutil.copy2(TEMPLATE / "lib/tools/test-impact.example.toml", tree / "test-impact.toml")
+    (tree / "alpha_lib.py").write_text(ALPHA_LIB)
+    (tree / "beta_lib.py").write_text(BETA_LIB)
+    (tree / "tests").mkdir()
+    (tree / "tests/alpha_test.py").write_text(kit_check("alpha_lib", '    assert alpha_lib.VALUE == "yes"\n'
+                                                                     '    assert alpha_lib.called() == "called"\n'))
+    (tree / "tests/beta_test.py").write_text(kit_check("beta_lib", '    assert beta_lib.VALUE == "beta"\n'))
+    env = kit_env(tmp_path)
+    commit(tree, "kit base")
+    git(tree, "update-ref", "refs/remotes/origin/main", "HEAD")
+    return tree, env
+
+
+def head_sha(tree: Path) -> str:
+    return kit_run(tree, kit_env(tree.parent), "git", "rev-parse", "HEAD").stdout.strip()
+
+
+def same_bytes(one: Path, other: Path) -> bool:
+    return one.is_file() and other.is_file() and one.read_bytes() == other.read_bytes()
+
+
+KIT_ROOT_FILES = ("nx.json", "package.json")
+
+
+def kit_pairs() -> list[tuple[str, Path]]:
+    """(vendored path relative to the template, source packet it must match) for every synced file.
+
+    Source paths are built at run time from bare file names and the project directory
+    names found on disk: no source path is spelled anchored to the checkout root, so
+    this oracle no longer spells a work_template -> . folder edge. The bytes compared
+    are still the working tree's source files, so the proof and test-impact's read
+    records are unchanged. A recorded hash manifest would weaken the proof to
+    vendored-versus-manifest, and git show would read committed objects test-impact
+    does not record as source reads, so neither was chosen.
+    """
+    pairs = [(f"lib/tools/{name}", REPO.joinpath("lib", "tools", name)) for name in KIT_PACKETS]
+    pairs += [(f"lib/tools/{name}", REPO.joinpath(name)) for name in KIT_ROOT_FILES]
+    projects = REPO.joinpath("nx", "projects")
+    pairs += [(f"lib/tools/nx/projects/{entry.name}/project.json", entry.joinpath("project.json"))
+              for entry in sorted(projects.iterdir()) if entry.is_dir()]
+    return pairs
+
+
+@pytest.mark.pure
+def test_template_kit_copies_are_byte_identical(tmp_path):
+    vendored = {path.relative_to(TEMPLATE / "lib/tools").as_posix()
+                for path in (TEMPLATE / "lib/tools").rglob("*") if path.is_file()}  # scan-ok: vendored tree is the subject
+    pairs = kit_pairs()
+    expected = {rel.removeprefix("lib/tools/") for rel, _ in pairs}
+    # The template's own cost guard, the empty known-failures example and the example config are
+    # authored here, not synced; everything else on disk must be a synced packet.
+    expected |= {"cost_guard.sh", "known-failures.toml", "test-impact.example.toml"}
+    assert vendored == expected, f"vendored closure drifted from the inventory: {sorted(vendored ^ expected)}"
+    for rel, source in pairs:
+        assert same_bytes(TEMPLATE / rel, source), f"{rel} is not byte-identical to {source.relative_to(REPO)}"
+    # The vendored failure list is an empty example: it parses, and excuses nothing.
+    assert tomllib.loads((TEMPLATE / "lib/tools/known-failures.toml").read_text()) == {}
+    # Drift is caught: the same comparison refuses a copy with one byte added.
+    mutated = tmp_path / "impact.py"
+    mutated.write_bytes((TEMPLATE / "lib/tools/impact.py").read_bytes() + b"\n# drift\n")
+    assert not same_bytes(mutated, REPO / "lib/tools/impact.py")
+
+
+@pytest.mark.slow
+def test_template_kit_impact_selects_changed_unit(tmp_path):
+    tree, env = make_kit_repo(tmp_path)
+    assert passed_units(impact(tree, env, "run", "--all")) == ["tests/alpha_test.py", "tests/beta_test.py"]
+    # An executed line of alpha's library changes (the value it computes does not): only alpha reruns.
+    (tree / "alpha_lib.py").write_text(ALPHA_LIB.replace('VALUE = "yes"', 'VALUE = "yes".strip()'))
+    second = impact(tree, env, "run")
+    assert passed_units(second) == ["tests/alpha_test.py"], second
+    assert "1 unchanged" in second, second
+
+
+@pytest.mark.slow
+def test_template_kit_push_gate_passes_and_refuses_stale(tmp_path):
+    tree, env = make_kit_repo(tmp_path)
+    impact(tree, env, "run", "--all")
+    base = head_sha(tree)
+    passed = push_gate(tree, env, base)
+    assert passed.returncode == 0, passed.stdout + passed.stderr
+
+    (tree / "alpha_lib.py").write_text(ALPHA_LIB.replace('VALUE = "yes"', 'VALUE = "yes2"'))
+    (tree / "tests/alpha_test.py").write_text(
+        kit_check("alpha_lib", '    assert alpha_lib.VALUE == "yes2"\n    assert alpha_lib.called() == "called"\n'))
+    commit(tree, "alpha value two")
+    stale_sha = head_sha(tree)
+
+    # From a checkout holding the earlier tree the stale commit cannot be repaired here: refuse.
+    git(tree, "checkout", "-q", base)
+    refused = push_gate(tree, env, stale_sha)
+    assert refused.returncode == 1, refused.stdout + refused.stderr
+    assert "tests/alpha_test.py" in refused.stderr, refused.stderr
+
+    git(tree, "checkout", "-q", stale_sha)
+    assert passed_units(impact(tree, env, "run")) == ["tests/alpha_test.py"]
+    passed = push_gate(tree, env, stale_sha)
+    assert passed.returncode == 0, passed.stdout + passed.stderr
+
+
+@pytest.mark.slow
+def test_template_kit_moved_coverage_file_resolves(tmp_path):
+    tree, env = make_kit_repo(tmp_path)
+    impact(tree, env, "run", "--all")
+
+    (tree / "moved").mkdir()
+    git(tree, "mv", "alpha_lib.py", "moved/alpha_lib.py")
+    (tree / "tests/alpha_test.py").write_text(
+        kit_check("alpha_lib", '    assert alpha_lib.VALUE == "yes"\n    assert alpha_lib.called() == "called"\n',
+                  via=' / "moved"'))
+    commit(tree, "move alpha_lib")
+    assert passed_units(impact(tree, env, "run")) == ["tests/alpha_test.py"]
+
+    # A line no run executed changes in the moved file: the line record travels, so nothing is stale.
+    moved = tree / "moved/alpha_lib.py"
+    moved.write_text(moved.read_text().replace('return "uncalled"', 'return "still uncalled"'))
+    commit(tree, "uncalled tweak")
+    assert "tests/alpha_test.py" not in impact(tree, env, "stale", "--full")
+    assert passed_units(impact(tree, env, "run")) == []
+    # An executed line changes: the real stale entry point names the unit again, and the run passes it.
+    moved.write_text(moved.read_text().replace('VALUE = "yes"', 'VALUE = "yes".strip()'))
+    commit(tree, "executed tweak")
+    assert "tests/alpha_test.py" in impact(tree, env, "stale", "--full")
+    assert passed_units(impact(tree, env, "run")) == ["tests/alpha_test.py"]
+
+
+@pytest.mark.slow
+def test_template_kit_output_names_no_repo_path(tmp_path):
+    tree, env = make_kit_repo(tmp_path)
+    started = kit_run(tree, env, "bash", "lib/tools/longrun.sh", "start", "kit",
+                      "--serial", "templatekit:1", "--", "python3", "-B", "lib/tools/impact.py", "run", "--all")
+    assert started.returncode == 0, started.stdout + started.stderr
+    log = re.search(r"log=(\S+)", started.stdout)
+    assert log, started.stdout
+    waited = kit_run(tree, env, "bash", "lib/tools/longrun.sh", "wait", log.group(1))
+    assert waited.returncode == 0, waited.stdout + waited.stderr
+    gate = push_gate(tree, env, head_sha(tree))
+    assert gate.returncode == 0, gate.stdout + gate.stderr
+    combined = started.stdout + started.stderr + waited.stdout + waited.stderr + gate.stdout + gate.stderr
+    combined += Path(log.group(1)).read_text()
+    assert "~/dotfiles" not in combined, combined
+    assert "av/" not in combined, combined

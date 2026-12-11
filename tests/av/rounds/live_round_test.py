@@ -11,8 +11,9 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from avlib import acp, act, board, pulls, registry, server
+from avlib import acp, act, pulls, registry, server
 from avlib.act import refresher
+from avlib.board import inputs, live, paths, state
 from fake_bd import answer_reads
 from rounds_support import World
 
@@ -26,8 +27,8 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     made = World(tmp_path)
     answer_reads(monkeypatch, lambda project, *args: made.bd.answer(project, *args))
     monkeypatch.setattr(pulls, "_gh", lambda project: made.listed(project))
-    refresh = board.refresh
-    monkeypatch.setattr(board, "refresh",
+    refresh = live.refresh
+    monkeypatch.setattr(live, "refresh",
                         lambda project, path=None, now=None, **more: refresh(project, path, now or made.bd.now, **more))
     return made
 
@@ -55,30 +56,30 @@ def _until(what: str, held: Callable[[], bool]) -> None:
 
 def _shown(project: Path, bead: str) -> str:
     """The state the board gives a task, read with the pull cache the last refresh left."""
-    got = board.collect(project)
+    got = inputs.collect(project)
     assert got is not None
     [issue] = [i for i in got[1]["issues"] if i["id"] == bead]
-    return board.task_state(issue, got[1])
+    return state.task_state(issue, got[1])
 
 
 def _registered(*projects: Path) -> None:
     """Give each project a written board page among av's pages, as `av board` leaves it."""
     for project in projects:
-        assert board.refresh(project) == board.page_path(project)
-        registry.save_page(f"b-{project.name}", str(board.page_path(project)))
+        assert live.refresh(project) == paths.page_path(project)
+        registry.save_page(f"b-{project.name}", str(paths.page_path(project)))
 
 
 def _counted_refresh(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
     """Replace the board's refresh with one that records each project it is asked for, then runs."""
     calls: list[Path] = []
-    refresh = board.refresh
+    refresh = live.refresh
 
     def counted(project: Path, path: Path | None = None, now: datetime | None = None,
                 seen: Callable[[dict], None] | None = None) -> Path | None:
         calls.append(project)
         return refresh(project, path, now, seen=seen)
 
-    monkeypatch.setattr(board, "refresh", counted)
+    monkeypatch.setattr(live, "refresh", counted)
     return calls
 
 
@@ -90,11 +91,11 @@ def test_a_board_is_attended_while_a_task_has_an_agent_or_a_terminal():
     # A task with a run is attended while its conversation is handed to a terminal, with no agent
     # at all, or while this server holds its agent; a run with neither attends nothing.
     data = {"issues": [handed_off], "runs": {"t-1": run}, "agents": {}}
-    assert board.attended(data) is True
+    assert live.attended(data) is True
     data = {"issues": [held], "runs": {"t-2": run}, "agents": {"t-2": {"status": "working"}}}
-    assert board.attended(data) is True
+    assert live.attended(data) is True
     data = {"issues": [quiet], "runs": {"t-3": run}, "agents": {}}
-    assert board.attended(data) is False
+    assert live.attended(data) is False
 
 
 def test_the_live_round_refreshes_only_attended_boards(
@@ -151,7 +152,7 @@ def test_a_pull_opened_during_a_turn_shows_at_the_next_live_round(
     # cache it wrote LIVE_EVERY ago.
     world.heads[7] = f"task/{task}"
     world.gh[7] = "open"
-    cache = board.page_path(world.root).with_name(pulls.CACHE)
+    cache = paths.page_path(world.root).with_name(pulls.CACHE)
     aged = cache.stat().st_mtime - (server.LIVE_EVERY - 2)
     os.utime(cache, (aged, aged))
     asked: list[Path] = []
@@ -210,7 +211,7 @@ def test_the_live_round_leaves_a_watched_board_to_its_watcher(
     _registered(world.root, other)
     assert server.sweep_boards() == [world.root, other]
     # The other's own watcher holds it now: the live round leaves it to the watcher.
-    monkeypatch.setattr(board, "watch_running", lambda project: project == other)
+    monkeypatch.setattr(live, "watch_running", lambda project: project == other)
     calls = _counted_refresh(monkeypatch)
 
     server.live_round()
@@ -283,18 +284,18 @@ def test_attended_reads_the_kept_collect_and_says_when_the_tracker_gives_no_answ
     assert refresher.attended() == [world.root]
 
     collects: list[Path] = []
-    real_collect = board.collect
+    real_collect = inputs.collect
 
     def counted(project: Path, *args, **more):
         collects.append(project)
         return real_collect(project, *args, **more)
 
-    monkeypatch.setattr(board, "collect", counted)
+    monkeypatch.setattr(inputs, "collect", counted)
     assert refresher.attended() == [world.root]
     assert collects == []
 
-    monkeypatch.setattr(board, "collect", lambda project, *args, **more: None)
-    board.snapshot_path(board.page_path(world.root)).write_text("moved\n")
+    monkeypatch.setattr(inputs, "collect", lambda project, *args, **more: None)
+    paths.snapshot_path(paths.page_path(world.root)).write_text("moved\n")
     capsys.readouterr()
     assert refresher.attended() == []
     assert "was not looked at" in capsys.readouterr().out
@@ -306,7 +307,7 @@ def test_a_watched_board_is_looked_at_after_a_restart(world: World, host, fixes,
     task = world.bd.create("one task")
     assert act.step(world.root, "start", task).done
     assert act.step(world.root, "terminal", task).done
-    registry.save_page("b", str(board.page_path(world.root)))
+    registry.save_page("b", str(paths.page_path(world.root)))
     worktree = str(world.root / ".worktrees" / task)
 
     def marker() -> str | None:
@@ -314,7 +315,7 @@ def test_a_watched_board_is_looked_at_after_a_restart(world: World, host, fixes,
 
     # `av board` is open, so the board's own watcher writes its pages. The command is pasted, and a round
     # sees the TUI at work in the worktree.
-    monkeypatch.setattr(board, "watch_running", lambda project: True)
+    monkeypatch.setattr(live, "watch_running", lambda project: True)
     host.users[worktree] = [("codex", 4242)]
     server.live_round()
     assert marker() == "attached"

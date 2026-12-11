@@ -15,30 +15,32 @@ DT_FULL_SUITE_OK=1 "$lr" start strict --serial strict:2 -- tests/run.sh --strict
 ```
 
 - Claude Code: run `longrun.sh wait <log> --max 0` with `run_in_background`; its completion notice wakes you.
-- Other harnesses: loop `longrun.sh wait <log> --max 300`, one status line between calls; keep the tool timeout above `--max` (Claude Code's foreground default is 120 s).
+- Other harnesses: loop `longrun.sh wait <log> --max 300`, one status line between calls; keep the tool timeout above `--max`.
 - Never end the turn while the command is still running; an interim report is not a result.
 - Reuse the same name for the same command: it keys the ETA, the median of that name's last 5 runs.
 - `wait` watches only its job's `.pid` and `.exit`, and `stop <log>` kills only its job's process group.
 - Never find, wait on, or kill a process by name (`pgrep -f`, `pkill -f`, `ps | grep`): another session may be running the same command.
 - Never write to a fixed `/tmp` path; two sessions would share it.
 - Before blaming load or starting `strict`, read `longrun.sh status`: load several times the CPU count flakes unrelated units.
-- `--serial strict:2` queues a full suite in one of two host-wide slots (`gate_lock.py`); the log names the holder. Use the command `lib/tools/push_gate.py` prints. Nothing types into an agent's pane.
+- Load gate (`strict_load_gate` in `longrun.sh`): a `strict` start refuses over 2x CPU 1-minute load or during a catch-up.
+Override with `LONG_RUNNING_STRICT_LOAD_OK=1` (tests rig load via `LONG_RUNNING_LOADAVG`).
+- `--serial strict:2` queues a full suite in one of two slots; the log names the holder.
 
 ## Logs
 
-- Pass `--dir` the session scratchpad directory when the harness provides one; the default is `.agent-local/logs/` (globally gitignored).
-- `longrun.sh` names the log `<suite>-<yyyymmdd-hhmmss>.log` and writes the exit code to `<log>.exit` when the command finishes.
-- Keep logs out of tracked files, and out of `/tmp` other than the harness scratchpad unless the user asked.
+- Pass `--dir` the scratchpad dir if the harness provides one; default `.agent-local/logs/` (gitignored).
+- `longrun.sh` names the log `<suite>-<yyyymmdd-hhmmss>.log` and writes `<log>.exit` when it finishes.
+- Keep logs out of tracked files and out of `/tmp` unless asked.
 - The log's first line is `state=<hash>`: the git tree id of the working tree, untracked files included, defined only in `longrun.sh` (`tree_state`).
   Committing the tested content keeps it fresh, and a clean tree matches `git rev-parse HEAD^{tree}`.
-  `state=unknown-…` means the hash failed; it never matches, so the log proves nothing.
+  `state=unknown-…` never matches, so the log proves nothing.
 - A live process or a growing log is not completion; `<log>.exit` is.
 - Logs can hold environment output: never print secrets or attach a log unredacted.
 - Logs are scratch: not committed, not a progress store, not state.
 
 ## Reporting and evidence
 
-- Report the command, the exit code, the absolute log path, and the last 20 lines or the first failing lines; `wait` prints all but the command.
+- Report command, exit code, absolute log path, and last 20 lines or first failing lines; `wait` prints all but the command.
 - Never paste the whole log.
 - Name a failure from the log (suite and test name), not from a summary count.
 - Re-running a suite just to find the failing line is a smell; read the log.

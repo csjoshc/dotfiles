@@ -1,7 +1,8 @@
 """What the lifecycle tests share: the board as its client gets it (`snapshot`), a refresh of it at the
 tracker's time (`refreshed`), and the findings and state a snapshot shows. No test lives here."""
 
-from avlib import board, views
+from avlib import views
+from avlib.board import live
 from rounds_support import World
 
 
@@ -13,7 +14,7 @@ def snapshot(data: dict) -> dict:
 def refreshed(world: World) -> dict:
     """The board a refresh at the tracker's time leaves: of the tracker as its fixes left it."""
     seen: list[dict] = []
-    path = board.refresh(world.root, world.root / "board" / "index.html", world.bd.now, seen=seen.append)
+    path = live.refresh(world.root, world.root / "board" / "index.html", world.bd.now, seen=seen.append)
     assert path is not None
     return snapshot(seen[0])
 

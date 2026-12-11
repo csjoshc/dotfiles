@@ -10,8 +10,8 @@ import json
 from pathlib import Path
 
 import pytest
-from avlib import board, registry
-from avlib.board import joined
+from avlib import registry
+from avlib.board import inputs, joined, paths
 from avlib.routes import board_api, board_web, shell
 from fake_bd import answer_reads
 from opened import open_page
@@ -23,7 +23,7 @@ pytestmark = pytest.mark.pure
 
 def _the_board() -> str:
     """The signed id of the one board's page opened through the API: its file is the one the hub writes."""
-    path = board.hub_path()
+    path = paths.hub_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("<html><body><p>The one board.</p></body></html>")
     return open_page(path)
@@ -140,14 +140,14 @@ def test_a_tracker_whose_collect_raises_gathers_as_none(tmp_path, monkeypatch):
     _tracker(monkeypatch, {whole: "w-1", broken: "b-1"})
     _registered(whole, "whole-page")
     _registered(broken, "broken-page")
-    collect = board.collect
+    collect = inputs.collect
 
     def raising(project: Path, *args, **kwargs):
         if project == broken:
             raise ValueError("not json")
         return collect(project, *args, **kwargs)
 
-    monkeypatch.setattr(board, "collect", raising)
+    monkeypatch.setattr(inputs, "collect", raising)
     datas = {key: data for key, _, data in joined.gather()}
     assert datas["broken-page"] is None
     data = datas["whole-page"]

@@ -15,8 +15,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from avlib import board, core, passkey, pulls, runs, tracker
+from avlib import core, passkey, pulls, runs, tracker
 from avlib.act import refresher
+from avlib.board import inputs, paths
+from avlib.board import state as board_state
 
 TIMEOUT = tracker.TIMEOUT  # seconds bd is given, and git to compare two commits it holds
 FETCH_TIMEOUT = 30  # seconds a fetch is given: push_gate.py's, for the same network call
@@ -108,7 +110,7 @@ def show(project: Path, merged: bool = False) -> None:
     said in the log, and like a board directory that cannot be written, leaves the page as it was."""
     if merged:
         try:
-            board.page_path(project).with_name(pulls.CACHE).unlink(missing_ok=True)
+            paths.page_path(project).with_name(pulls.CACHE).unlink(missing_ok=True)
         except OSError:  # where the kept pulls cannot be dropped, no page can be written either
             return
     refresher.refresh(project, seen=True)
@@ -149,10 +151,10 @@ def named(bead: object) -> str:
 def task(project: Path, bead: str) -> tuple[dict, dict]:
     """(the bead's row, the board's data) as a refresh reads them now. Raises Refused when the tracker
     cannot be read or no longer holds the bead."""
-    got = board.collect(project)
+    got = inputs.collect(project)
     if got is None:
         raise Refused("the project's tracker could not be read")
-    issue = board.issue_of(got[1], bead)
+    issue = board_state.issue_of(got[1], bead)
     if issue is None:
         raise Refused("the project's tracker holds no such bead")
     return issue, got[1]
@@ -176,11 +178,11 @@ def offered(project: Path, bead: str, verb: str) -> tuple[dict, dict]:
     which of them runs is the chosen harness's trust to say. Raises Refused naming the state."""
     issue, data = task(project, bead)
     asked = {"start", "trust_start"} if verb in ("start", "trust_start") else {verb}
-    if not asked & set(board.actions(issue, data)):
-        state = board.state_word(board.task_state(issue, data))
+    if not asked & set(board_state.actions(issue, data)):
+        state = board_state.state_word(board_state.task_state(issue, data))
         if verb in ("allow", "deny"):
             raise Refused(f"{NOT_OPEN}; {bead} is {state} now")
-        raise Refused(f"{bead} is {state} now; {board.ACTIONS[verb][0]} is not one of its actions")
+        raise Refused(f"{bead} is {state} now; {board_state.ACTIONS[verb][0]} is not one of its actions")
     return issue, data
 
 

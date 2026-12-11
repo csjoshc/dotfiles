@@ -9,7 +9,8 @@ import json
 from typing import Any
 
 import pytest
-from avlib import board, core, deliver, pages, threads
+from avlib import core, deliver, pages, threads
+from avlib.board import paths
 from avlib.routes import board_api, shell
 from fake_bd import answer_reads
 from opened import open_page
@@ -123,7 +124,7 @@ def test_a_boards_post_is_refused_on_a_page_that_is_not_a_board(servers, tmp_pat
     bd = Bd(monkeypatch)
     report = tmp_path / "report.html"
     report.write_text("<html><body><p>Sales rose.</p></body></html>")
-    beside = board.page_path(tmp_path / "proj").with_name("spec-x.html")
+    beside = paths.page_path(tmp_path / "proj").with_name("spec-x.html")
     beside.parent.mkdir(parents=True)
     beside.write_text("<html><body><p>Not a board.</p></body></html>")
     doc = tmp_path / "plan.md"

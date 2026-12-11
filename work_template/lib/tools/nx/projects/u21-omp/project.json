@@ -1,0 +1,13 @@
+{
+ "name": "u21-omp",
+ "root": "nx/projects/u21-omp",
+ "targets": {
+  "test": {
+   "executor": "nx:run-commands",
+   "options": {
+    "command": "skills/hooks/adapters/test.sh {args.file}"
+   },
+   "inputs": []
+  }
+ }
+}

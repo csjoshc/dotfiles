@@ -7,8 +7,8 @@ from __future__ import annotations
 from collections import Counter
 from pathlib import Path
 
-# Through the package, as the routes read it before: tests replace `board.collect` there.
-from avlib import board
+# Through the owning submodule: tests replace `inputs.collect` there.
+from avlib.board import inputs, paths, repos
 
 
 def gather() -> list[tuple[str, str, dict | None]]:
@@ -19,7 +19,7 @@ def gather() -> list[tuple[str, str, dict | None]]:
     and, while the snapshot file the refresh keeps says the same text, the data of the collect that
     text is of: a gather whose repos have not moved costs no bd call. A repo whose board left the
     page registry keeps nothing: its entry is dropped here."""
-    found = board.registered()
+    found = repos.registered()
     named = names(found)
     for gone in _KEPT.keys() - found.keys():
         _KEPT.pop(gone, None)  # a second gather can see the same repo gone
@@ -32,7 +32,7 @@ def gather() -> list[tuple[str, str, dict | None]]:
 def data_of(key: str) -> dict | None:
     """The data of the one repo the page id `key` names, or None when the key names no repo of the
     board or its tracker cannot be read. Costs one repo's collect, not a gather of them all."""
-    found = board.registered()
+    found = repos.registered()
     project = next((p for p, k in found.items() if k == key), None)
     if project is None:
         return None
@@ -49,14 +49,14 @@ def collected(project: Path) -> tuple[str, dict] | None:
     """`board.collect` for `project`, or the collect the snapshot file already names. A read that fails
     keeps nothing, so a tracker that comes back is read again."""
     try:
-        text = board.snapshot_path(board.page_path(project)).read_text()
+        text = paths.snapshot_path(paths.page_path(project)).read_text()
     except OSError:
         text = None
     kept = _KEPT.get(project)
     if text is not None and kept is not None and kept[0] == text:
         return kept
     try:
-        got = board.collect(project)
+        got = inputs.collect(project)
     # A bd answer that does not parse is this repo's alone, as in `board.watch`: the others still
     # show, and the failure is said in the log as the watch's is.
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:

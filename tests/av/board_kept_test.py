@@ -14,7 +14,8 @@ import json
 from pathlib import Path
 
 import pytest
-from avlib import board, registry, render
+from avlib import registry, render
+from avlib.board import paths, state
 from board_seed import build, close_all
 from board_support import _issue, _pull, _started, _tracked
 from opened import open_page
@@ -30,7 +31,7 @@ def _end_agents(monkeypatch):
 
 def _the_board() -> str:
     """The signed id of the one board's page opened through the API: its file is the one the hub writes."""
-    path = board.hub_path()
+    path = paths.hub_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("<html><body><p>The one board.</p></body></html>")
     return open_page(path)
@@ -56,7 +57,7 @@ def test_an_unregistered_repo_leaves_nothing_kept(servers, tmp_path, monkeypatch
     assert [repo["key"] for repo in json.loads(body)["repos"]] == [north.key]
 
     # Registered again while its snapshot file is unmoved, it is read again: nothing of it was kept.
-    registry.save_page(south.key, str(board.page_path(south.project)))
+    registry.save_page(south.key, str(paths.page_path(south.project)))
     status, _, body = page("GET", f"/p/{signed}/board.json", host=host)
     assert status == 200
     assert len(south.tracker.reads) > reads
@@ -123,7 +124,7 @@ def test_a_post_on_the_seed_moves_the_snapshot(servers, tmp_path, monkeypatch):
 
 
 def _kept(project: Path, bead: str, text: str = "the brief", failed: str = "the model is overloaded") -> Path:
-    path = board.task_kept(project, bead)
+    path = paths.task_kept(project, bead)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"text": text, "failed": failed}))
     return path
@@ -139,15 +140,15 @@ def test_a_kept_failure_shows_failed_after_a_restart(tmp_path: Path, monkeypatch
     # The kept cause stands in for the agent's status a restarted server no longer holds.
     assert data["agents"]["p-1"] == {"status": "failed", "cause": "the model is overloaded", "kept": True}
     [issue] = data["issues"]
-    assert board.task_state(issue, data) == "failed"
-    assert board.actions(issue, data)[0] == "try_again"
-    assert board.label(issue, data, "failed") == "Failed: the model is overloaded"
+    assert state.task_state(issue, data) == "failed"
+    assert state.actions(issue, data)[0] == "try_again"
+    assert state.label(issue, data, "failed") == "Failed: the model is overloaded"
 
     # A kept file with no failure to retry leaves the task Stopped, as before the restart.
     _kept(tmp_path, "p-1", failed="")
     _, data, _ = _tracked(tmp_path, monkeypatch, issues, [])
     [issue] = data["issues"]
-    assert "p-1" not in data["agents"] and board.task_state(issue, data) == "stopped"
+    assert "p-1" not in data["agents"] and state.task_state(issue, data) == "stopped"
 
 
 
@@ -159,7 +160,7 @@ def test_a_kept_failure_in_review_offers_try_again_after_a_restart(tmp_path: Pat
     _, data, _ = _tracked(tmp_path, monkeypatch, issues, [_pull(7, head="task/p-1")])
 
     [issue] = data["issues"]
-    assert board.task_state(issue, data) == "in_review"
-    assert board.actions(issue, data) == ("merge", "diff", "review", "try_again", "cancel")
-    assert board.label(issue, data, "in_review") == "In review, its agent failed: the model is overloaded"
+    assert state.task_state(issue, data) == "in_review"
+    assert state.actions(issue, data) == ("merge", "diff", "review", "try_again", "cancel")
+    assert state.label(issue, data, "in_review") == "In review, its agent failed: the model is overloaded"
 

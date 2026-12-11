@@ -1,0 +1,13 @@
+{
+ "name": "u04-av",
+ "root": "nx/projects/u04-av",
+ "targets": {
+  "test": {
+   "executor": "nx:run-commands",
+   "options": {
+    "command": "uv run -q -- python -B -m coverage run --parallel-mode -m pytest -q -p no:xdist -p no:cacheprovider --basetemp \"$TEST_IMPACT_SCRATCH\"/pytest -m \"not e2e and not timing\" {args.file} || [ $? -eq 5 ]"
+   },
+   "inputs": []
+  }
+ }
+}

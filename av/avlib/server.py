@@ -41,22 +41,9 @@ from pathlib import Path
 from typing import Any
 
 import runtime
-from avlib import (
-    acp,
-    act,
-    atomic,
-    board,
-    core,
-    deliver,
-    edit,
-    harness,
-    registry,
-    render,
-    restart,
-    subjects,
-    threads,
-)
+from avlib import acp, act, atomic, core, deliver, edit, harness, registry, render, restart, subjects, threads
 from avlib.act import refresher
+from avlib.board import paths, repos
 from avlib.riddle import acts
 from avlib.routes import api, board_stream, common, doc_edit, frame, shell
 from avlib.routes.common import VERSION
@@ -95,7 +82,7 @@ def _watch_page(page_id: str, row: str) -> None:
         if render.kind_of(path) == "doc":
             _watch_doc(page_id, path, kept)
             return
-        if render.due(kept, render.showing(path)) and not board.is_hub(path):
+        if render.due(kept, render.showing(path)) and not paths.is_hub(path):
             deliver.publish(core.sign(page_id), "reload", {})
     except OSError:
         pass
@@ -144,11 +131,11 @@ def _watch_snapshots() -> None:
     """One watch round over every registered repo's snapshot.txt: a moved mtime means a watcher
     process or a press rewrote it, the board page's cue to collect that repo (board_stream.watched).
     What the watch kept of a repo that is no longer registered goes with it."""
-    found = board.registered()
+    found = repos.registered()
     for gone in _SNAPSHOTS.keys() - found.keys():
         _SNAPSHOTS.pop(gone)
     for project in found:
-        path = board.snapshot_path(board.page_path(project))
+        path = paths.snapshot_path(paths.page_path(project))
         try:
             mtime = path.stat().st_mtime
         except OSError:
@@ -175,7 +162,7 @@ def sweep_boards() -> list[Path]:
     handed to a terminal there would be watched by no one. One that cannot be refreshed is said in the
     log, and the others still are."""
     done = []
-    for project in board.registered():
+    for project in repos.registered():
         if _RETIRED.is_set():
             break
         if refresher.refresh(project, seen=True):

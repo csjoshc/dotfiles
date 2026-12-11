@@ -15,8 +15,8 @@ from collections import Counter
 from types import SimpleNamespace
 
 import pytest
-from avlib import acp, act, board, core, passkey, pulls, views
-from avlib.board import joined
+from avlib import acp, act, core, passkey, pulls, views
+from avlib.board import joined, live
 from avlib.routes import board_api, board_stream, shell
 from board_ui_support import attr_of as _attr
 from board_ui_support import in_page as _in_page
@@ -673,7 +673,7 @@ def test_links_out_cannot_reach_back(board_at, seeded):
     south = seed.repos[1]
     review = seed.task("in_review", 1)
     south.tracker.bd.beads[review]["description"] = "See [the design note](https://example.com/design) first."
-    board.refresh(south.project)
+    live.refresh(south.project)
     view = _view(review)
     page = _board(board_at, f"task={view['uid']}")
     drawer = f"drawer-{view['short']}"

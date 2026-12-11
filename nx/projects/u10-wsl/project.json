@@ -1,0 +1,13 @@
+{
+ "name": "u10-wsl",
+ "root": "nx/projects/u10-wsl",
+ "targets": {
+  "test": {
+   "executor": "nx:run-commands",
+   "options": {
+    "command": "tests/run.sh --strict --wsl"
+   },
+   "inputs": []
+  }
+ }
+}

@@ -21,7 +21,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, board, procs, pulls, registry, runs
+from avlib import acp, procs, pulls, registry, runs
 from avlib.act import hooks, plans, press, sent, teardown
 from avlib.act.press import (
     MISMATCH,
@@ -34,6 +34,7 @@ from avlib.act.press import (
     offered,
     run_of,
 )
+from avlib.board import paths, state
 
 START_WAIT = 30.0  # seconds `background` waits by default for an agent's session; a press passes its own ANSWER_WAIT
 HEARTBEAT = timedelta(hours=1)  # how often a running agent moves its task's update time, at most
@@ -56,7 +57,7 @@ def start(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     from, start nothing and set nothing. A plan's epic starts its drive: in the worktree and on the
     branch its DAG names (`_made`), and nothing at all when `_place` refuses."""
     bead = press.bead
-    name = press.harness or board.harness(issue)
+    name = press.harness or state.harness(issue)
     row, why = harness_row(name)
     if row is None:
         return Answer(False, f"Nothing started: {why}.")
@@ -82,7 +83,7 @@ def start(project: Path, issue: dict, data: dict, press: Press) -> Answer:
         gone = _unmade(project, run, plan)
         return Answer(False, f"The run could not be recorded ({refused.said}), so nothing was started, and {bead} {_set_back(project, bead)}. {gone}")
     brief = _brief(project, issue, run)
-    subject = Path(board.task_subject(project, bead))
+    subject = Path(paths.task_subject(project, bead))
     try:
         subject.parent.mkdir(parents=True, exist_ok=True)
         subject.write_text(brief)
@@ -272,7 +273,7 @@ def _bound(project: Path, run: runs.Run, bead: str, session: str | None) -> acp.
         print(f"av: {bead}: its agent was stopped, since its session {session} could not be recorded: {refused.said}", flush=True)
         return _Unrecorded(refused.said)
     registry.note_session(registry.SessionIdentity(session, acp.HARNESSES[run.harness].binary, cwd=run.worktree))
-    registry.bind(board.task_subject(project, bead), session)
+    registry.bind(paths.task_subject(project, bead), session)
     return None
 
 
@@ -382,7 +383,7 @@ def continue_session(project: Path, issue: dict, run: runs.Run, text: str, chang
     once its session is back the mark goes (`_caught_up`), so it is told once. When the update could
     not be read, `owed`'s second part is the sentence this answer joins."""
     bead = issue["id"]
-    row, why = harness_row(run.harness or board.harness(issue))
+    row, why = harness_row(run.harness or state.harness(issue))
     if row is None:
         return Answer(False, f"Nothing resumed: {why}.")
     run = replace(run, harness=row.name)
@@ -466,7 +467,7 @@ def resume(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     if isinstance(run, Answer):
         return run
     back = continue_session(project, issue, run, RESUME_TEXT, press.changed)
-    if back.done and board.handed(issue) and (refused := runs.forget(project, press.bead, [runs.TERMINAL])):
+    if back.done and state.handed(issue) and (refused := runs.forget(project, press.bead, [runs.TERMINAL])):
         kept = f"Its hand-off to a terminal could not be forgotten ({refused.said}), so it reads Handed to a terminal again once it stops; a Resume then forgets it."
         return Answer(True, f"{back.said} {kept}")
     return back
@@ -480,7 +481,7 @@ def try_again(project: Path, issue: dict, data: dict, press: Press) -> Answer:
         return run
     text = sent.last(project, press.bead)
     if not run.session:
-        row, why = harness_row(run.harness or board.harness(issue))
+        row, why = harness_row(run.harness or state.harness(issue))
         if row is None:
             return Answer(False, f"Nothing started: {why}.")
         restored = bring_back(project, run)
@@ -520,6 +521,6 @@ def start_plan(project: Path, bead: Any) -> dict:
     issue, _ = offered(project, bead, "start")
     rows = {name: row.available() for name, row in acp.HARNESSES.items()}
     trust = {name: offer["folder"] for name, row in acp.HARNESSES.items() if not rows[name] and (offer := row.trust_offer(project))}
-    verbs = {verb: {"label": label, "tip": tip} for verb, (label, tip) in board.ACTIONS.items() if verb in ("start", "trust_start")}
-    return {"harnesses": [{"name": name, "available": why} for name, why in rows.items()], "chosen": board.harness(issue), "trust": trust,
+    verbs = {verb: {"label": label, "tip": tip} for verb, (label, tip) in state.ACTIONS.items() if verb in ("start", "trust_start")}
+    return {"harnesses": [{"name": name, "available": why} for name, why in rows.items()], "chosen": state.harness(issue), "trust": trust,
             "verbs": verbs, "passkey": {"registered": press.passkey_registered()}}

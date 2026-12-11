@@ -1,0 +1,13 @@
+{
+ "name": "u15-dt",
+ "root": "nx/projects/u15-dt",
+ "targets": {
+  "test": {
+   "executor": "nx:run-commands",
+   "options": {
+    "command": "uv run -q -- python -B {args.file} -v"
+   },
+   "inputs": []
+  }
+ }
+}

@@ -1,0 +1,13 @@
+{
+ "name": "u09-omp",
+ "root": "nx/projects/u09-omp",
+ "targets": {
+  "test": {
+   "executor": "nx:run-commands",
+   "options": {
+    "command": "WEZTERM_TEST_STRICT=1 wezterm/tests/run.sh {args.file}"
+   },
+   "inputs": []
+  }
+ }
+}

@@ -10,7 +10,8 @@ ticket goes through cmark. A test that uses the seed ends its agents itself befo
 import json
 
 import pytest
-from avlib import board, kinds, registry
+from avlib import kinds, registry
+from avlib.board import live, paths, state
 from board_seed import build, close_all
 from opened import open_page
 from server_support import own_host, page, refused
@@ -25,7 +26,7 @@ def _end_agents(monkeypatch):
 
 def _the_board() -> str:
     """The signed id of the one board's page opened through the API: its file is the one the hub writes."""
-    path = board.hub_path()
+    path = paths.hub_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("<html><body><p>The one board.</p></body></html>")
     return open_page(path)
@@ -83,7 +84,7 @@ def test_a_second_board_json_costs_no_tracker_read(servers, tmp_path, monkeypatc
 
     # Once a repo's snapshot moved, its tracker is read again; the other repo is not.
     seed.repos[0].tracker.bd.create("A new task")
-    board.refresh(seed.repos[0].project)
+    live.refresh(seed.repos[0].project)
     status, _, body = page("GET", f"/p/{signed}/board.json", host=host)
     assert status == 200
     assert len(seed.repos[0].tracker.reads) > reads[0]
@@ -150,7 +151,7 @@ def test_a_post_runs_in_the_repo_its_key_names(servers, tmp_path, monkeypatch):
 
     assert status == 200 and json.loads(body)["done"] is True
     assert south.tracker.calls[calls[1]:] == [
-        (south.project, ["bd", "close", bead, "--reason", board.CANCEL_REASON])
+        (south.project, ["bd", "close", bead, "--reason", state.CANCEL_REASON])
     ]
     assert len(north.tracker.calls) == calls[0]
 

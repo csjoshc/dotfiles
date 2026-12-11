@@ -43,6 +43,20 @@ At 29 folders that shape scores 83 and 0.70, or 111 and 0.94 once `.` reads all 
 The base is a package with an interface, not a bucket for whatever two folders happen to share: a helper library that many folders read and that reads back into them is what this measure is for.
 Tests may read anything; shipped code reads no test tree, because a fixture a shipped script needs belongs in the folder that ships it.
 
+## Chapter bundles
+
+A tool packet over roughly 1,000 lines is authored as facet chapters under `<packet>_src/` and bundled by `lib/tools/coupling_bundle.py` into the single file its consumers copy alone.
+The header chapter owns the shebang, docstring, imports and shared constants.
+Later chapters own one facet each, the entry chapter comes last, and chapters are concatenation fragments in one namespace, never imported standalone.
+The bundler refuses a top-level name two chapters define, and a pre-commit bundle-check entry for the packet's preset runs with the other bundle checks, so a chapter edit without regeneration fails the commit.
+Bundling is deferred where no second consumer of the chapters exists yet; `push_gate.py` stays single-file until one appears.
+
+A packet may instead be authored as real modules under `<packet>_pkg/` importing each other explicitly, as `edit_check` is in `lib/tools/edit_check_pkg/`.
+The modules are the source of truth and the packet a build artifact regenerated in the same change, so edits in two different modules land as separate commits with no packet conflict: the second rebases by regenerating, not by hand-merging the packet.
+The bundler strips the imports the packet's shared namespace makes redundant, refuses an intra-package import no earlier module defines, and records the approach and its limits at the code in `lib/tools/coupling_bundle.py`.
+A module imports standalone with the tools directory on `sys.path`; running a module file directly fails its relative imports, so copy-alone use stays the packet.
+Sibling harness-first standards live with their owners: config-only repo paths and gate evidence in `ARCHITECTURE.md`, staged hook targets in `HOOK_PRINCIPLES.md`.
+
 ## Why it matters for agents
 
 Deep modules produce fewer structure-sensitive tests: when behaviour hides

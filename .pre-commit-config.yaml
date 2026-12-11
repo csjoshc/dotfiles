@@ -61,6 +61,9 @@ repos:
         language: python
         types_or: [python, javascript, jsx]
         require_serial: true
+        # Vendored copies are byte-identical to their lib/tools originals (the template sync
+        # gate proves it) and are judged there; counting them again punishes vendoring itself.
+        exclude: ^work_template/lib/tools/.*
       - id: coupling-bundle
         name: coupling bundle (packet matches its chapters)
         # Freshness first: a chapter edit without regeneration fails here, before coupling judges the packet.
@@ -71,6 +74,13 @@ repos:
         name: impact bundle (packet matches its chapters)
         # Freshness first: a chapter edit without regeneration fails here, before impact judges anything.
         entry: python -B lib/tools/coupling_bundle.py --src lib/tools/impact_src --packet lib/tools/impact.py --check  # link-ok: base package owns the repository tooling
+        language: python
+        pass_filenames: false
+      - id: edit-check-bundle
+        name: edit-check bundle (packet matches its modules)
+        # Freshness with the other bundle checks, following the coupling and impact entries: a module
+        # edit without regeneration fails here, before coupling judges the tree.
+        entry: python -B lib/tools/coupling_bundle.py --src lib/tools/edit_check_pkg --packet lib/tools/edit_check.py --check  # link-ok: base package owns the repository tooling
         language: python
         pass_filenames: false
       - id: coupling

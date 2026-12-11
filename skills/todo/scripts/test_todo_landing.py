@@ -16,6 +16,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 todo = importlib.import_module("todo")
+drive_ops = importlib.import_module("drive_ops")
 hand_built = importlib.import_module("hand_built")
 
 pytestmark = pytest.mark.pure
@@ -193,6 +194,45 @@ def test_a_scratch_at_the_feature_tip_is_picked_only_when_the_patch_is_not_there
     # The feature was fast-forwarded to the candidate and the Landed write was lost.
     assert step(tmp_path, "promoted") == "record Landed"
     assert refusal(tmp_path, "promoted-unevidenced") == "promoted patch lacks archived passing evidence"
+
+
+def test_an_empty_reviewed_commit_lands_through_every_step(tmp_path):
+    # A zero-diff reviewed commit: both diffs read as "" (read, not unread). Its pick onto the feature tip
+    # carries that empty patch, and the landing goes to COMPLETE with no tree change to carry. A promoted
+    # empty candidate whose log is gone is still refused, not picked again.
+    empty = {"reviewed_diff": "", "candidate_diff": ""}
+    for moment in ("picked", "log-supplied", "evidence-archived", "promoted", "landed", "report-archived",
+                   "scratch-removed", "worker-removed", "branch-deleted", "completed"):
+        assert step(tmp_path, moment, seen=empty) == PASSING[moment], moment
+    assert refusal(tmp_path, "promoted-unevidenced", seen=empty) == (
+        "promoted patch lacks archived passing evidence")
+
+
+def test_the_pick_allows_an_empty_commit_and_no_other_shape_is_admitted(tmp_path, monkeypatch):
+    # The pick is the one widened shape: cherry-pick --allow-empty <sha>. A plain pick and the abort stay,
+    # and nothing else cherry-pick-shaped is admitted.
+    cwd = tmp_path.resolve()
+    assert drive_ops.git_allowed(["cherry-pick", "--allow-empty", SHA], cwd)
+    assert drive_ops.git_allowed(["cherry-pick", SHA], cwd)
+    assert not drive_ops.git_allowed(["cherry-pick", "--allow-empty", "--abort"], cwd)
+    assert not drive_ops.git_allowed(["cherry-pick", "--allow-empty", SHA, EXTRA], cwd)
+    assert not drive_ops.git_allowed(["cherry-pick", "--allow-empty", "not-a-sha"], cwd)
+    picks = [shape for shape in drive_ops.GIT_SHAPES if shape[0] == "cherry-pick"]
+    assert picks == [("cherry-pick", drive_ops.full_sha),
+                     ("cherry-pick", "--allow-empty", drive_ops.full_sha),
+                     ("cherry-pick", "--abort")]
+    # And the pick act uses that shape (a no-op for a pick that has changes, so non-empty landings keep
+    # their outcome through the same candidate, promotion and cleanup steps).
+    state = landing(tmp_path, "scratch-added")
+    calls = []
+
+    def fake_run(cwd, *args, **kwargs):
+        calls.append((cwd, args))
+        return f"{CANDIDATE}\n"
+
+    monkeypatch.setattr(drive_ops, "run", fake_run)
+    todo.act_landing(state.facts, state.ticket, state.worker, state.seen, state.log, todo.Step.PICK)
+    assert calls[0][1][0] == "cherry-pick" and "--allow-empty" in calls[0][1] and SHA in calls[0][1]
 
 
 def test_a_scratch_back_at_the_feature_tip_after_the_pick_refuses(tmp_path):

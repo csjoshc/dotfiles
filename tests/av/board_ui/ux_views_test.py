@@ -7,7 +7,7 @@ fitted only when asked, and one that nearly fits fitted."""
 
 import json
 
-from avlib import board
+from avlib.board import live
 from board_ui_support import (
     dispatch as _dispatch,
 )
@@ -120,7 +120,7 @@ def test_a_row_shows_its_priority_chip_and_labels(board_at, seeded):
     seed = seeded()
     repo = seed.repos[0]
     bead = repo.tracker.bd.create("A labelled task", priority=0, labels=["ticket", "stage"])
-    board.refresh(repo.project)
+    live.refresh(repo.project)
     page, _seed = _list(board_at)
     task = next(view for view in _tasks() if view["id"] == bead)
     wait_for(lambda: _in_page(page, f"row-{task['short']}"), "the row")
@@ -151,7 +151,7 @@ def test_the_list_groups_by_priority_and_folds_with_a_count(board_at, seeded):
     seed = seeded()
     repo = seed.repos[0]
     bead = repo.tracker.bd.create("A P0 task", priority=0)
-    board.refresh(repo.project)
+    live.refresh(repo.project)
     page, _seed = board_at("view=list")
     page("select", "#list-group", "priority")
     task = next(view for view in _tasks() if view["id"] == bead)

@@ -10,9 +10,11 @@ from typing import Any
 
 import pytest
 from act_support import URL, Agents, Host, Tracker, meta, shown
-from avlib import acp, act, board, core, deliver, registry, tasks, threads
+from avlib import acp, act, core, deliver, registry, tasks, threads
 from avlib import tracker as avlib_tracker
 from avlib.acp import client
+from avlib.board import paths
+from avlib.board import state as board_state
 from fake_acp import FakeAgent
 from fake_bd import answer_writes
 from git_support import git, kept_to
@@ -99,7 +101,7 @@ def test_a_stale_or_foreign_request_id_answers_nothing(tracker: Tracker, agents:
 
 def filed(project: Path, bead: str) -> list:
     """The requests filed on a task's thread, oldest first."""
-    return list(threads.Thread(board.task_subject(project, bead)).requests.values())
+    return list(threads.Thread(paths.task_subject(project, bead)).requests.values())
 
 
 def test_a_reply_reaches_its_tasks_session_and_no_other(tracker: Tracker, host: Host):
@@ -113,7 +115,7 @@ def test_a_reply_reaches_its_tasks_session_and_no_other(tracker: Tracker, host: 
     [request] = filed(tracker.project, one)
     assert (request.kind, request.text, request.delivered) == ("chat", "Use the second parser, not the first.", True)
     assert filed(tracker.project, other) == []
-    assert threads.Thread(deliver.canonical(str(board.page_path(tracker.project)))).requests == {}
+    assert threads.Thread(deliver.canonical(str(paths.page_path(tracker.project)))).requests == {}
     # The task's agent took it as its next prompt; the other agent was told nothing.
     sent = host.agent(one)["texts"]
     assert sent[:-1] == briefs[one] and "comment: Use the second parser, not the first." in sent[-1]
@@ -194,14 +196,14 @@ def test_view_changes_shows_the_live_diff_bound_to_the_tasks_agent(tracker: Trac
     answer = act.view_changes(tracker.project, bead)
 
     assert answer["done"], answer
-    page = Path(board.task_subject(tracker.project, bead)).with_name(f"{bead}-diff.html")
+    page = Path(paths.task_subject(tracker.project, bead)).with_name(f"{bead}-diff.html")
     html = page.read_text()
     assert "committed parser" in html and "uncommitted cli" in html and "old parser" in html
     # The page answered is that file's, and its thread is bound to the session the task's subject is.
     [page_id] = [pid for pid, row in registry.load_pages().items() if row == deliver.canonical(str(page))]
     assert f"/p/{core.sign(page_id)}/" in answer["url"]
     assert registry.bound(deliver.canonical(str(page))) == meta(tracker, bead)["av_session"]
-    assert registry.bound(deliver.canonical(str(page))) == registry.bound(board.task_subject(tracker.project, bead))
+    assert registry.bound(deliver.canonical(str(page))) == registry.bound(paths.task_subject(tracker.project, bead))
     # Nothing was written in the worktree: a file there under .agent-local/ would keep it at a teardown.
     assert files_of(worktree) == before and git(worktree, "status", "--porcelain", "--ignored") == status
 
@@ -347,7 +349,7 @@ def test_removed_harness_bead_migrates_by_edit(tracker: Tracker, host: Host):
 
     assert edited["ok"] and edited["verb"] == "edit" and edited["bead"] == bead
     assert meta(tracker, bead) == {"av_harness": "g-omp"}
-    assert board.harness(tracker.bd.beads[bead]) == "g-omp"
+    assert board_state.harness(tracker.bd.beads[bead]) == "g-omp"
     assert act.start_plan(tracker.project, bead)["chosen"] == "g-omp"
     # The bead was open before the edit and after it: no close, no reopen.
     assert tracker.bd.beads[bead]["status"] == "open" and "close_reason" not in tracker.bd.beads[bead]
@@ -355,7 +357,7 @@ def test_removed_harness_bead_migrates_by_edit(tracker: Tracker, host: Host):
     # A fresh service over the same tracker reads absent av_* keys as the defaults the bead now has, and
     # the claim path reads them the same way.
     assert tasks.edit(tracker.project, bead, harness="")["ok"]
-    assert meta(tracker, bead) == {} and board.harness(tracker.bd.beads[bead]) == board.DEFAULT_HARNESS
+    assert meta(tracker, bead) == {} and board_state.harness(tracker.bd.beads[bead]) == board_state.DEFAULT_HARNESS
     assert tasks.claim(tracker.project, bead)["ok"] and tracker.bd.beads[bead]["status"] == "in_progress"
 
 

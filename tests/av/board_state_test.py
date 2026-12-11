@@ -2,7 +2,8 @@
 and the actions it offers, and orders the tasks. Pure."""
 
 import pytest
-from avlib import board, views
+from avlib import views
+from avlib.board import state
 from board_support import _asking, _every_state, _issue, _shape, _started, _states
 
 pytestmark = pytest.mark.pure
@@ -54,7 +55,7 @@ def test_shape_reads_blocks_and_parent_deps():
 
 def _order(data, ids=None):
     ids = ids or {i["id"] for i in data["issues"]}
-    return [(i["id"], indent) for i, indent in board.ordered(data, ids)]
+    return [(i["id"], indent) for i, indent in state.ordered(data, ids)]
 
 
 def test_task_state_follows_the_state_table():
@@ -90,15 +91,15 @@ def test_a_started_task_keeps_its_run_state_when_it_gains_a_blocker():
     issues = [_issue("p-1", status="in_progress", **_started("task/p-1")), _issue("p-2", status="closed")]
     data = _shape(issues)
     data["agents"] = {"p-1": {"status": "working"}}
-    assert board.task_state(data["issues"][0], data) == "working"
+    assert state.task_state(data["issues"][0], data) == "working"
     # The task it depends on is reopened: p-1 now waits on a live blocker.
     issues = [_issue("p-1", status="in_progress", deps=[("p-2", "blocks")], **_started("task/p-1")), _issue("p-2")]
     data = _shape(issues)
     data["agents"] = {"p-1": {"status": "working"}}
     assert data["blocked"] == {"p-1": ["p-2"]}
     [task, _] = data["issues"]
-    assert board.task_state(task, data) == "working"
-    assert {"stop", "reply"} <= set(board.actions(task, data))
+    assert state.task_state(task, data) == "working"
+    assert {"stop", "reply"} <= set(state.actions(task, data))
     assert "Waiting" not in views.task_view(task, data, "r")["label"]
 
 
@@ -107,22 +108,22 @@ def test_needs_you_offers_allow_and_deny_only_for_a_permission():
     data = _shape([_issue("p-1", status="in_progress", **_started("task/p-1"))])
     [task] = data["issues"]
     data["agents"] = {"p-1": _asking("git push origin task/p-1")}
-    asked = board.actions(task, data)
+    asked = state.actions(task, data)
     assert asked[:2] == ("allow", "deny") and "reply" not in asked
     data["agents"] = {"p-1": {"status": "waiting"}}
-    assert board.actions(task, data)[0] == "reply"
+    assert state.actions(task, data)[0] == "reply"
     assert views.task_view(task, data, "r")["primary"] == "reply"
 
 
 
 def test_layers_count_the_longest_chain_before_an_issue():
     edges = [("a", "b", "blocks"), ("b", "c", "blocks"), ("a", "c", "blocks"), ("e", "e.1", "parent-child")]
-    assert board.layers({"a", "b", "c", "e", "e.1", "z"}, edges) == {"a": 0, "b": 1, "c": 2, "e": 0, "e.1": 1, "z": 0}
+    assert state.layers({"a", "b", "c", "e", "e.1", "z"}, edges) == {"a": 0, "b": 1, "c": 2, "e": 0, "e.1": 1, "z": 0}
 
 
 
 def test_layers_end_on_a_cycle():
-    assert set(board.layers({"a", "b"}, [("a", "b", "blocks"), ("b", "a", "blocks")]).values()) == {0, 1}
+    assert set(state.layers({"a", "b"}, [("a", "b", "blocks"), ("b", "a", "blocks")]).values()) == {0, 1}
 
 
 
@@ -157,14 +158,14 @@ def test_an_exhausted_continue_chip_carries_its_count_and_last_message():
     data = _shape([issue])
     data["agents"] = {"p-1": {"status": "idle", "message": "Half of it is done."}}
 
-    assert board.label(issue, data, "needs_you") == "Needs you, continues exhausted (3): Half of it is done."
+    assert state.label(issue, data, "needs_you") == "Needs you, continues exhausted (3): Half of it is done."
 
     # One continue left, or a question open, or the agent not idle: no exhaustion chip.
     data["agents"]["p-1"]["status"] = "working"
-    assert board.label(issue, data, "needs_you") == "Needs you"
+    assert state.label(issue, data, "needs_you") == "Needs you"
     data["agents"]["p-1"]["status"] = "idle"
     issue["metadata"]["av_asked"] = "true"
-    assert board.label(issue, data, "needs_you") == "Needs you"
+    assert state.label(issue, data, "needs_you") == "Needs you"
 
 
 def test_a_silent_turn_offers_still_working():
@@ -172,8 +173,8 @@ def test_a_silent_turn_offers_still_working():
     data = _shape([issue])
     data["agents"] = {"p-1": {"status": "waiting", "silent": 20, "detail": "No word from the agent for 20 minutes"}}
 
-    assert "still" in board.actions(issue, data)
+    assert "still" in state.actions(issue, data)
 
     # Idle, or asking a permission: the offer is not there, only the reply or the card's answers.
     data["agents"] = {"p-1": {"status": "idle"}}
-    assert "still" not in board.actions(issue, data)
+    assert "still" not in state.actions(issue, data)

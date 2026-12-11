@@ -10,7 +10,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from avlib import board, pulls, sweep  # pulls: the one test that reads it builds its own
+from avlib import pulls, sweep  # pulls: the one test that reads it builds its own
+from avlib.board import inputs
+from avlib.board import state as board_state
 
 pytestmark = pytest.mark.pure
 
@@ -31,7 +33,7 @@ def _issue(i, status="open", deps=(), **kw):
 
 def _data(issues, **more):
     """The board's shaped data over these issues, with what `collect` adds to it (pulls, specs)."""
-    return {**board.shape("\n".join(json.dumps(i) for i in issues), "[]"), **more}
+    return {**board_state.shape("\n".join(json.dumps(i) for i in issues), "[]"), **more}
 
 
 def _pull(number, state):
@@ -227,7 +229,7 @@ def test_a_ticket_file_the_project_has_is_no_finding(tmp_path: Path):
         _issue("p-3", spec_id="gh-9"),
     ]
     data = _data(issues)
-    data["specs"] = board.spec_files(tmp_path, data["issues"])
+    data["specs"] = inputs.spec_files(tmp_path, data["issues"])
     [found] = sweep.findings(data, NOW)
     assert (found["bead"], found["rule"], found["command"]) == ("p-1", "missing-ticket", "")
     assert "tickets/gone.md" in found["what"]
@@ -245,7 +247,7 @@ def test_a_run_branch_names_the_pull(tmp_path: Path, monkeypatch):
     ]
     monkeypatch.setattr(pulls, "_gh", lambda project: json.dumps(listed))
     data = _data(issues)
-    data["pulls"] = board.tracked_pulls(tmp_path, data["issues"], data["runs"], tmp_path / ".pulls.json")
+    data["pulls"] = inputs.tracked_pulls(tmp_path, data["issues"], data["runs"], tmp_path / ".pulls.json")
     [found] = sweep.findings(data, NOW)
     assert (found["bead"], found["rule"], found["command"]) == ("p-1", "merged", 'bd close p-1 --reason "PR #30 merged"')
 

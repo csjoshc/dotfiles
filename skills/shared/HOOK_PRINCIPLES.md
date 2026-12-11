@@ -92,6 +92,8 @@ The agent or user decides from the evidence; blocking hooks must earn their bloc
 ## Hook catalogue
 
 Add a hook only when a real failure mode points to it.
+Every target a staged hook entry names must exist in the tree the hook runs against: a renamed or deleted script, chapter directory or config refuses at the entry that names it, never as a silent skip downstream.
+The bundle-check entries are the worked example: each names its chapter directory and packet, and a test asserts both exist.
 
 | Hook | Event | Mode | Timeout |
 |---|---|---|---|

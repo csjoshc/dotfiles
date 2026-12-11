@@ -60,6 +60,19 @@ The git `pre-push` stub runs the cost guard around the suite, then the push gate
 A missing gate warns and the push continues; a missing cost guard means the suite is not run at all rather than run unguarded.
 A repo that does not want the suite on push drops that block from the stub, or leaves `GATE_SUITE` unset.
 
+## The gate kit
+
+`lib/tools` also vendors the copy-alone gate kit: `impact.py` with `unified.py`, `longrun.sh` with `gate_lock.py`, and `push_gate.py`.
+Copy those five files into the consuming repo's `lib/tools` and the kit runs there with no checkout of this repo at run time: each packet loads only its siblings or the standard library.
+Copy `lib/tools/test-impact.example.toml` to `test-impact.toml` at the repo root (or alone in a direct subdirectory) and adjust its unit glob and commands.
+A passing unit's reads are recorded under the repo's git directory, so a later run selects only the units a change reaches, and the push gate passes a commit exactly when no unit is stale for it (see the Gates table for the push gate row).
+`lib/tools/known-failures.toml` is the empty example of the push gate's failure list: it excuses nothing until an entry is added.
+An entry is a `[[failure]]` table with exactly `kind` (`test`, or `missing_prereq` for one unit's exact name), `match`, `why`, `follow_up` and a `review_by` date at most 30 days ahead.
+The Nx wiring is staged beside the kit: copy `lib/tools/nx.json` to the repo root as `nx.json`, `lib/tools/package.json` to the root as `package.json` (set its `name` to the repo's own; the `nx` pin is the load-bearing line), and `lib/tools/nx/projects/` to `nx/projects/` at the root.
+Nx execution stays off until the adopted config sets `[nx] enabled = true`; records remain the only evidence either way.
+`tests/template_gates_test.py` proves the kit alone in a scratch repo (impact selection, push-gate pass and stale-refuse, a moved coverage-mapped file) and checks every vendored copy byte against its source packet, the Nx wiring included.
+When the source packets change, re-copy them over the vendored files and run that test: a drifted copy fails it by name.
+
 ## What each file does
 
 `NN` is the pack's order number and `<pack>` its folder name.
@@ -74,6 +87,10 @@ A repo that does not want the suite on push drops that block from the stub, or l
 | `git/gitconfig.local.example` | copied to `~/.gitconfig.local` if missing | name, email, per-account includes |
 | `git/hooks/pre-push` | copied to `.git/hooks/pre-push` | the cost guard around the full suite, then the push gate; see Gates |
 | `lib/tools/cost_guard.sh` | the consuming repo's `lib/tools` | the owner-token brake the git pre-push stub calls |
+| `lib/tools/impact.py`, `unified.py`, `longrun.sh`, `gate_lock.py`, `push_gate.py` | the consuming repo's `lib/tools` | the vendored gate kit; see The gate kit |
+| `lib/tools/test-impact.example.toml` | copied to `test-impact.toml` | the example test-impact config the kit reads |
+| `lib/tools/known-failures.toml` | the consuming repo's `lib/tools` | the empty example of the push gate's failure list; see The gate kit |
+| `lib/tools/nx.json`, `lib/tools/package.json`, `lib/tools/nx/projects/*` | `nx.json` and `package.json` at the repo root, `nx/projects/*` under it | the Nx hybrid wiring, off until `[nx] enabled = true`; see The gate kit |
 | `pre-commit.yaml` | copied to `.pre-commit-config.yaml` | the local gate hooks; see Gates |
 | `wezterm/local.lua` | `~/.config/wezterm/local.lua` if nothing is there | terminal overrides |
 | `obsidian/<path>` | `<vault>/.obsidian/<path>` when a vault is seeded (BOM.md), over the base file | Obsidian overrides; the example makes obsidian-git commit without pushing |

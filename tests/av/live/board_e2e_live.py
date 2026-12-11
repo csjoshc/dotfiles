@@ -54,9 +54,10 @@ CHIP = re.compile(r'class="orch-mark orch-badge" data-state="([^"]+)"')
 PAGE = """import json, sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
-from avlib import board, core
-page = board.refresh(Path(sys.argv[2]))
-print(json.dumps({"page": str(page), "hub": str(board.write_hub()), "token": core.token()}))
+from avlib import core
+from avlib.board import live, repos
+page = live.refresh(Path(sys.argv[2]))
+print(json.dumps({"page": str(page), "hub": str(repos.write_hub()), "token": core.token()}))
 """
 
 

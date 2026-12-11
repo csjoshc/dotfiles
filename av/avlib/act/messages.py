@@ -28,10 +28,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from avlib import acp, board, deliver, diff, kinds, runs, tasks
+from avlib import acp, deliver, diff, kinds, runs, tasks
 from avlib.act import autocontinue, press
 from avlib.act.lifecycle import continue_session
 from avlib.act.press import NOT_OPEN, Answer, Press, Refused, named, offered, show
+from avlib.board import paths, state
 
 TITLE_CAP = tasks.TITLE_CAP  # characters of a new task's title
 DETAILS_CAP = tasks.DETAILS_CAP  # characters of a new task's details: as many as any text a page files
@@ -56,7 +57,7 @@ def still(project: Path, issue: dict, data: dict, press: Press) -> Answer:
     """Still working: the silent turn is told it is still going, so its silence count starts again and
     Needs you clears. Nothing is sent to the agent; a turn no longer silent, or no agent of the server
     holding it, answers nothing."""
-    if "still" not in board.actions(issue, data):
+    if "still" not in state.actions(issue, data):
         return Answer(False, f"{press.bead}: its turn is no longer marked silent.")
     run = runs.read(issue)
     agent = acp.holding(run.session) if run is not None and run.session else None
@@ -79,12 +80,12 @@ def reply(project: Path, bead: Any, text: Any, changed: Callable[[Path], None] |
     run, resumed = runs.read(issue), ""
     try:
         # A session handed to a terminal is the TUI's there: the reply reaches it through the harness's delivery.
-        if run and not data["agents"].get(bead) and not board.handed(issue):
+        if run and not data["agents"].get(bead) and not state.handed(issue):
             back = continue_session(project, issue, run, "", changed or show)
             if not back.done:
                 return {"done": False, "said": f"Nothing sent: {back.said}", "agentConnected": False}
             resumed = f"{back.said} "
-        sent = deliver.submit_request(board.task_subject(project, bead), "chat", text)
+        sent = deliver.submit_request(paths.task_subject(project, bead), "chat", text)
     finally:
         show(project)
     autocontinue.reset(project, bead)  # what the user sent starts the count again
@@ -105,9 +106,9 @@ def tell(project: Path, issue: dict, data: dict, text: str) -> None:
     run = runs.read(issue)
     try:
         # A session handed to a terminal is the TUI's there: the message reaches it through the delivery.
-        if run and not data["agents"].get(bead) and not board.handed(issue):
+        if run and not data["agents"].get(bead) and not state.handed(issue):
             continue_session(project, issue, run, "", show)
-        deliver.submit_request(board.task_subject(project, bead), "chat", text)
+        deliver.submit_request(paths.task_subject(project, bead), "chat", text)
     finally:
         show(project)
 
@@ -164,7 +165,7 @@ def view_changes(project: Path, bead: Any) -> dict:
         return _nothing(f"{bead} was not started from the board, so it has no worktree")
     if not Path(run.worktree).is_dir():
         return _nothing(f"the worktree of {bead} is gone; Resume brings it back from {run.branch}")
-    subject = board.task_subject(project, bead)
+    subject = paths.task_subject(project, bead)
     page = Path(subject).with_name(f"{bead}-diff.html")
     title = f"Changes of {bead}: {issue.get('title') or '(untitled)'}"
     built = _changed(run, page, title)

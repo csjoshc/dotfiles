@@ -16,7 +16,8 @@ from pathlib import Path
 import pytest
 
 # link-ok: the module under test — this file is its unit
-from avlib import acp, act, board, core, deliver, registry, view_changes, views
+from avlib import acp, act, core, deliver, registry, view_changes, views
+from avlib.board import inputs, live, paths
 
 # link-ok: the module under test — this file is its unit
 from avlib.routes import board_stream
@@ -70,7 +71,7 @@ def test_changes_name_each_kind_of_event():
 def _board_page() -> str:
     """The board page among av's pages: the hub's file written once and registered, as `av board`
     leaves it. Answers the page's signed id."""
-    path = board.hub_path()
+    path = paths.hub_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("<html><body>The board.</body></html>")
     registry.save_page("the-board", str(path))
@@ -79,9 +80,9 @@ def _board_page() -> str:
 
 def _looks(seed, monkeypatch: pytest.MonkeyPatch) -> None:
     """Have the board's reads measure from each repo's own time, as the seed's wraps do, with
-    `board.refresh` also passing a look's `seen` through, which the seed's wrap of it drops."""
-    real_refresh = board.live.refresh
-    real_collect = board.collect
+    `live.refresh` also passing a look's `seen` through, which the seed's wrap of it drops."""
+    real_refresh = getattr(live.refresh, "__wrapped__", live.refresh)
+    real_collect = inputs.collect
 
     def repo_of(project):
         real_project = Path(os.path.realpath(project))
@@ -93,8 +94,8 @@ def _looks(seed, monkeypatch: pytest.MonkeyPatch) -> None:
     def collect(project, page=None, now=None):
         return real_collect(project, page, now or repo_of(project).tracker.bd.now)
 
-    monkeypatch.setattr(board, "refresh", refresh)
-    monkeypatch.setattr(board, "collect", collect)
+    monkeypatch.setattr(live, "refresh", refresh)
+    monkeypatch.setattr(inputs, "collect", collect)
 
 
 def _unchanged(project: Path) -> None:
@@ -107,7 +108,7 @@ def _settled(seed) -> None:
     released) are part of the state a look shapes."""
     for repo in seed.repos:
         told: list[dict] = []
-        board.live.refresh(repo.project, now=repo.tracker.bd.now, seen=told.append)
+        live.refresh(repo.project, now=repo.tracker.bd.now, seen=told.append)
         assert len(told) == 1
         board_stream.looked(repo.project, told[0], _unchanged)
 
@@ -152,7 +153,7 @@ def test_a_watcher_refresh_reaches_the_board(tmp_path: Path, monkeypatch: pytest
 
     north = seed.repos[0]
     bead = north.tracker.bd.create("Filed by another process")
-    board.refresh(north.project)  # as a watcher process leaves it: the page and snapshot rewritten
+    live.refresh(north.project)  # as a watcher process leaves it: the page and snapshot rewritten
     board_stream.watched(north.project)  # the server's watch saw snapshot.txt move
 
     [(event, payload)] = _events(q)
@@ -165,13 +166,13 @@ def test_nobody_watching_costs_no_collect(tmp_path: Path, monkeypatch: pytest.Mo
     seed = build(tmp_path, monkeypatch)
     _board_page()  # the board page is registered; nobody is subscribed to it
     calls = []
-    real = board.collect
+    real = inputs.collect
 
     def collect(*args, **kwargs):
         calls.append(args)
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(board, "collect", collect)
+    monkeypatch.setattr(inputs, "collect", collect)
 
     board_stream.watched(seed.repos[0].project)
 
@@ -281,14 +282,14 @@ def test_one_failing_repo_does_not_stop_the_others(
     _settled(seed)
     q = deliver.subscribe(signed)
     north, south = seed.repos
-    real = board.collect
+    real = inputs.collect
 
     def collect(project, *args, **kwargs):
         if Path(project) == north.project:
             raise OSError("the tracker hung up")
         return real(project, *args, **kwargs)
 
-    monkeypatch.setattr(board, "collect", collect)
+    monkeypatch.setattr(inputs, "collect", collect)
     bead = south.tracker.bd.create("Filed while the other tracker was down")
 
     board_stream.watched(north.project)
@@ -308,7 +309,7 @@ def test_a_findings_change_publishes_one_repo_event(tmp_path: Path, monkeypatch:
     _settled(seed)
     q = deliver.subscribe(signed)
     north = seed.repos[0]
-    real = board.collect
+    real = inputs.collect
 
     def collect(project, *args, **kwargs):
         got = real(project, *args, **kwargs)
@@ -318,7 +319,7 @@ def test_a_findings_change_publishes_one_repo_event(tmp_path: Path, monkeypatch:
             )
         return got
 
-    monkeypatch.setattr(board, "collect", collect)
+    monkeypatch.setattr(inputs, "collect", collect)
     board_stream.watched(north.project)
 
     [(event, payload)] = _events(q)

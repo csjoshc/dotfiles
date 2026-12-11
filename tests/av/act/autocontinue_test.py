@@ -12,8 +12,9 @@ from pathlib import Path
 import make_fixtures
 import pytest
 from act_support import HEAD, URL, Agents, Host, Tracker, meta, opened, publish_pull, shown, shown_view
-from avlib import acp, act, board, passkey, pulls, runs
+from avlib import acp, act, passkey, pulls, runs
 from avlib.acp import client
+from avlib.board import paths
 from fake_acp import FakeAgent
 from fake_bd import answer_reads
 
@@ -195,7 +196,7 @@ def test_a_turn_that_opened_its_pull_request_is_not_continued(tracker: Tracker, 
                  lambda: any(e.get("kind") == "agent" for e in acp.activity(tracker.project, bead)))
 
     # The board's kept answer was read before the turn opened its pull request, and holds none.
-    cache = board.page_path(tracker.project).with_name(pulls.CACHE)
+    cache = paths.page_path(tracker.project).with_name(pulls.CACHE)
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text("[]")
     host.pulls.append({"number": 7, "state": "OPEN", "isDraft": False, "url": URL, "title": "t",

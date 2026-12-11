@@ -4,7 +4,8 @@
 import json
 
 import pytest
-from avlib import board, views
+from avlib import views
+from avlib.board import state
 from board_support import _asking, _every_state, _issue, _shape, _started, _url
 
 pytestmark = pytest.mark.pure
@@ -17,7 +18,7 @@ def test_a_working_task_shows_its_agent_and_column():
     [task] = data["issues"]
     data["agents"] = {"p-1": {"status": "working", "detail": "running the tests"}}
     view = views.task_view(task, data, "dot")
-    assert view["state"] == board.task_state(task, data) == "working"
+    assert view["state"] == state.task_state(task, data) == "working"
     assert view["column"] == "working"
     assert view["agent"] == {"harness": "codex", "session": "0be3f9aa", "label": "codex · 0be3"}
 
@@ -40,7 +41,7 @@ def test_a_claim_outside_the_board_offers_release():
 
 def test_the_event_names_and_columns_are_fixed():
     assert views.EVENTS == ("snapshot", "task", "agent", "permission", "removed", "repo", "activity", "epics", "restart")
-    assert set(views.COLUMNS) == set(board.state._STATES)
+    assert set(views.COLUMNS) == set(state._STATES)
     assert set(views.COLUMNS.values()) == {"todo", "working", "needs_you", "in_review", "done"}
 
 
@@ -230,7 +231,7 @@ def test_every_state_has_one_column(monkeypatch):
     assert (
         views.task_view(next(i for i in data["issues"] if i["id"] == "p-terminal"), data, "dot")["column"] == "working"
     )
-    monkeypatch.setattr(board, "task_state", lambda i, data: "unheard-of")
+    monkeypatch.setattr(state, "task_state", lambda i, data: "unheard-of")
     with pytest.raises(KeyError):
         views.task_view(data["issues"][0], data, "dot")
 
