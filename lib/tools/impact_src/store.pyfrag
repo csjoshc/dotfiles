@@ -32,6 +32,7 @@ class Store:
 
     def __init__(self, root: Path, config: dict) -> None:
         self.root = root
+        self.config = config
         common = (root / git(root, "rev-parse", "--git-common-dir").strip()).resolve()
         self.dir = common / "test-impact"
         # Windows-mounted Git directories often use noatime; trace clones on the user's state filesystem.
@@ -94,22 +95,42 @@ class Store:
         """
         (self.kept / "names").mkdir(exist_ok=True)
         names = self.kept / "names" / now[NAMES]
-        if not names.exists():
-            # Whole or not there: a list cut short would hide the files a later change removes.
-            scratch = names.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")  # units end side by side
-            scratch.write_text("\0".join(path for path in now if not path.endswith("/") and path != NAMES))
-            scratch.replace(names)
-        target = self.path(name, command)
-        # Linked worktrees share records but hold separate locks while running tests.
-        with target.with_suffix(".lock").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            record = {"inputs": inputs, "seconds": round(seconds, 2), "names": now[NAMES]}
-            if executed := normalize_lines(lines or {}):
-                record["lines"] = executed
-            kept = [record, *self.records(name, command)][:KEPT]
-            scratch = target.with_suffix(f".{os.getpid()}.tmp")
-            scratch.write_text(json.dumps(kept))
-            scratch.replace(target)
+        # The names lock spans the record write too: a retain names drop scanning between
+        # the list write and the record write would unlink a list this record is about to
+        # reference. Publishers serialize here for the length of one small write.
+        names_handle = self._names_lock()
+        try:
+            if not names.exists():
+                # Whole or not there: a list cut short would hide the files a later change removes.
+                scratch = names.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")  # units end side by side
+                scratch.write_text("\0".join(path for path in now if not path.endswith("/") and path != NAMES))
+                scratch.replace(names)
+            target = self.path(name, command)
+            # Linked worktrees share records but hold separate locks while running tests.
+            with target.with_suffix(".lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                record = {"inputs": inputs, "seconds": round(seconds, 2), "names": now[NAMES]}
+                if executed := normalize_lines(lines or {}):
+                    record["lines"] = executed
+                kept = [record, *self.records(name, command)][:KEPT]
+                scratch = target.with_suffix(f".{os.getpid()}.tmp")
+                scratch.write_text(json.dumps(kept))
+                scratch.replace(target)
+        finally:
+            names_handle.close()
+
+    def _names_lock(self) -> Any:
+        """The names lock, flocked EX and held by the returned handle until it closes.
+
+        add() holds it across a whole publication and retain's names drop across its
+        scan and unlinks, so the two never interleave: a record and the name list it
+        references appear together as far as the drop can see.
+        """
+        names_dir = self.kept / "names"
+        names_dir.mkdir(parents=True, exist_ok=True)
+        handle = (names_dir / ".lock").open("a+")
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        return handle
 
     def snapshot(self, record: dict) -> list[str] | None:
         """The file names there were when this record passed, or None when that list is gone."""
@@ -201,9 +222,11 @@ class Store:
                 raise ArchiveRefused(f"archive destination holds entries outside records/ and names/: {stray}")
         records_dir, names_dir = self.kept / "records", self.kept / "names"
         records = sorted(records_dir.glob("*.json")) if records_dir.is_dir() else []
-        # Names scratch files (.tmp from a concurrent add()) are installs in flight, never archived.
+        # Names scratch files (.tmp from a concurrent add()) are installs in flight, never archived;
+        # the names lock file is synchronization, not a name list.
         names = sorted(path for path in names_dir.iterdir()
-                       if path.is_file() and not path.name.endswith(".tmp")) if names_dir.is_dir() else []
+                       if path.is_file() and not path.name.endswith(".tmp") and path.name != ".lock") \
+            if names_dir.is_dir() else []
         files: dict[str, str] = {}
         try:
             for folder, sources in (("records", records), ("names", names)):
@@ -371,12 +394,15 @@ class Store:
                 if isinstance(record, dict) and isinstance(record.get("names"), str) and record["names"]}
 
     def _retain_name_files(self) -> list[Path]:
-        """The name lists on disk; a `.tmp` list is one an add() is installing, never litter."""
+        """The name lists on disk; a `.tmp` list is one an add() is installing, never litter.
+
+        The names lock file is synchronization, not a list, so it is never planned for a drop.
+        """
         names_dir = self.kept / "names"
         if not names_dir.is_dir():
             return []
         return sorted(path for path in names_dir.iterdir()
-                      if path.is_file() and not path.name.endswith(".tmp"))
+                      if path.is_file() and not path.name.endswith(".tmp") and path.name != ".lock")
 
     @staticmethod
     def _holder_pid(lock: Path) -> int | None:
@@ -559,11 +585,15 @@ class Store:
                                               if path.name not in referenced])
         cohorts, litter, broken = self._retain_cohort_litter()
         stems = {path.stem for path in files} - {path.stem for path in orphans}
+        generations, limit = self._store_bounds()
         return {"records": trims, "names": names, "slots": self._retain_slots(),
-                "orphan_records": [(path, self._tree_bytes(path) + self._tree_bytes(path.with_suffix(".lock")))
+                "orphan_records": [(path, self._tree_bytes(path), self._file_digest(path))
                                    for path in orphans],
                 "cohorts": cohorts, "litter": litter, "broken": broken,
-                "logs": self._retain_logs(stems), "unreadable": bool(unreadable_paths)}
+                "logs": self._retain_logs(stems), "unreadable": bool(unreadable_paths),
+                "archives": self._retain_archives(generations), "archive_generations": generations,
+                "store_bytes": self._tracked_bytes(), "slot_cohorts": self._slot_cohort_count(),
+                "store_limit": limit}
 
     @staticmethod
     def _retain_lines(plan: dict[str, Any], verb: str) -> list[str]:
@@ -575,7 +605,7 @@ class Store:
         for clone, _lock, pid in plan["slots"]:
             holder = f"holder pid {pid} dead" if pid is not None else "no holder pid recorded"
             lines.append(f"  slot {clone}: {verb} (unheld, {holder})")
-        for path, size in plan["orphan_records"]:
+        for path, size, _digest in plan["orphan_records"]:
             lines.append(f"  orphan record {path.name}: {verb} (unaddressed, {size} bytes)")
         for path, size in plan["cohorts"]:
             lines.append(f"  empty cohort {path}: {verb} (no numeric clone, {size} bytes)")
@@ -585,6 +615,100 @@ class Store:
             lines.append(f"  broken slot dir {path}: {verb} (no numeric clone, {size} bytes)")
         for path, size in plan["logs"]:
             lines.append(f"  log {path}: {verb} (orphan, {size} bytes)")
+        for path, size in plan["archives"]:
+            lines.append(f"  archive {path}: {verb} (beyond {plan['archive_generations']} kept generations, {size} bytes)")
+        return lines
+
+    def _store_bounds(self) -> tuple[int, int | None]:
+        """(archive generations kept besides the current archive, tracked byte limit or None) from `[store]`."""
+        section = getattr(self, "config", {}).get("store") or {}
+        if not isinstance(section, dict):
+            section = {}
+        generations = section.get("archive_generations", 3)
+        if not isinstance(generations, int) or isinstance(generations, bool):
+            generations = 3
+        limit = section.get("max_bytes")
+        if not isinstance(limit, int) or isinstance(limit, bool) or limit < 0:
+            limit = None
+        return max(0, generations), limit
+
+    def _archives_root(self) -> Path:
+        state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+        return state / "test-impact" / "archives"
+
+    def _current_archive(self) -> Path:
+        """The fingerprint directory restore() would pick for this store right now."""
+        return self._default_archive(_host_key(), _interpreter_key(), self._archive_image(),
+                                     self._archive_stamp_inputs())
+
+    def _retain_archives(self, generations: int) -> list[tuple[Path, int]]:
+        """Archive fingerprint dirs beyond the newest `generations` non-current ones, oldest first.
+
+        The current fingerprint's archive is exempt: it is the one restore() picks, and
+        retain's own archive-first step may have just written it. One dir per fingerprint
+        means config changes accumulate these, never generations within one fingerprint.
+        """
+        root = self._archives_root()
+        if not root.is_dir():
+            return []
+        current = self._current_archive().resolve()
+        folders = [entry for entry in root.iterdir() if entry.is_dir() and entry.resolve() != current]
+
+        def mtime(entry: Path) -> float:
+            try:
+                return entry.stat().st_mtime
+            except OSError:
+                return 0.0
+
+        folders.sort(key=mtime)
+        return [(folder, self._tree_bytes(folder)) for folder in folders[:max(0, len(folders) - generations)]]
+
+    def _drop_archives(self, planned: list[tuple[Path, int]]) -> list[tuple[Path, int]]:
+        """Drop planned archive dirs still beyond the generation bound at drop time.
+
+        A concurrent archive() writing one of these fingerprints fails loudly in its own
+        cleanup; the live store is never touched here, and a dir rewritten newer than the
+        plan is no longer excess and stays.
+        """
+        generations, _limit = self._store_bounds()
+        still = {folder for folder, _size in self._retain_archives(generations)}
+        dropped: list[tuple[Path, int]] = []
+        for folder, size in planned:
+            if folder not in still:
+                continue
+            shutil.rmtree(folder, ignore_errors=True)
+            if not folder.exists():
+                dropped.append((folder, size))
+        return dropped
+
+    def _tracked_bytes(self) -> dict[str, int]:
+        """Bytes by category over the cheap-to-walk evidence categories; slot clones are not summed.
+
+        Cohorts hold full clones (measured on the real store: 355 cohorts, 4.5M files,
+        ~140s to walk): their bound is slot and cohort expiry, reported by cohort count,
+        while records, names, logs and archives are summed exactly.
+        """
+        return {"records": self._tree_bytes(self.kept / "records"),
+                "names": self._tree_bytes(self.kept / "names"),
+                "logs": self._tree_bytes(self.dir / "logs"),
+                "archives": self._tree_bytes(self._archives_root())}
+
+    def _slot_cohort_count(self) -> int:
+        slots = self.dir / "slots"
+        return sum(1 for entry in slots.iterdir() if entry.is_dir()) if slots.is_dir() else 0
+
+    @staticmethod
+    def _store_summary(store_bytes: dict[str, int], cohorts: int, limit: int | None) -> list[str]:
+        """The tracked-total lines: category bytes, the total, and any over-limit excess."""
+        total = sum(store_bytes.values())
+        lines = [f"store: records {store_bytes['records']} bytes, names {store_bytes['names']} bytes, "
+                 f"logs {store_bytes['logs']} bytes, archives {store_bytes['archives']} bytes; "
+                 f"tracked total {total} bytes across {cohorts} slot cohort(s) (slots not summed)"]
+        if limit is not None:
+            lines.append(f"store limit {limit} bytes: tracked total {total} bytes")
+            if total > limit:
+                lines.append(f"  over limit by {total - limit} bytes "
+                             "(addressed records are never evicted by byte pressure)")
         return lines
 
     def _trim_records(self, path: Path) -> int:
@@ -603,21 +727,31 @@ class Store:
             return len(data) - KEPT
 
     def _drop_unreferenced_names(self) -> list[Path]:
-        """Unlink name lists no record on disk references now; none when a file is unreadable."""
+        """Unlink name lists no record on disk references now; none when a file is unreadable.
+
+        The scan and the unlinks run under the names lock, so a publisher cannot
+        reference a list between the scan that judged it unreferenced and its unlink.
+        """
         records_dir = self.kept / "records"
         files = sorted(records_dir.glob("*.json")) if records_dir.is_dir() else []
-        referenced: set[str] = set()
-        for path in files:
-            data = self._records_at(path)
-            if data is None:
-                return []
-            referenced.update(self._referenced_names(data))
-        dropped = []
-        for path in self._retain_name_files():
-            if path.name not in referenced:
-                path.unlink()
-                dropped.append(path)
-        return dropped
+        if not (self.kept / "names").is_dir():
+            return []
+        handle = self._names_lock()
+        try:
+            referenced: set[str] = set()
+            for path in files:
+                data = self._records_at(path)
+                if data is None:
+                    return []
+                referenced.update(self._referenced_names(data))
+            dropped = []
+            for path in self._retain_name_files():
+                if path.name not in referenced:
+                    path.unlink()
+                    dropped.append(path)
+            return dropped
+        finally:
+            handle.close()
 
     def _drop_slots(self, planned: list[tuple[Path, Path, int | None]]) -> list[tuple[Path, Path, int | None]]:
         """Expire planned slots, re-probing each under the probe lock so no acquirer races the delete."""
@@ -637,12 +771,27 @@ class Store:
                     handle.close()
         return dropped
 
-    def _drop_orphan_records(self, planned: list[tuple[Path, int]],
-                             addressed: set[Path] | None) -> list[tuple[Path, int]]:
-        """Unlink unaddressed record files and their locks, each rechecked under its lock probe."""
-        dropped: list[tuple[Path, int]] = []
+    @staticmethod
+    def _file_digest(path: Path) -> str:
+        """Blake2b digest of one file's bytes, or "" when it cannot be read."""
+        try:
+            raw = path.read_bytes()
+        except OSError:
+            return ""
+        return hashlib.blake2b(raw, digest_size=16).hexdigest()
+
+    def _drop_orphan_records(self, planned: list[tuple[Path, int, str]],
+                             addressed: set[Path] | None) -> list[tuple[Path, int, str]]:
+        """Unlink planned orphans whose content is unchanged since the plan, each under its lock probe.
+
+        The plan digest is the content the archive copy was taken from: a record
+        republished after that copy differs under the lock and is skipped, never
+        deleted sight-unseen. The lock file stays behind - unlinking a held lock
+        file would let a concurrent opener mint a second lock inode for the record.
+        """
+        dropped: list[tuple[Path, int, str]] = []
         keep = addressed or set()
-        for path, size in planned:
+        for path, size, digest in planned:
             if path in keep or not path.is_file():
                 continue
             lock = path.with_suffix(".lock")
@@ -651,12 +800,23 @@ class Store:
                     fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:
                     continue
-                if path in keep or not path.is_file():
+                if path in keep or not path.is_file() or self._file_digest(path) != digest:
                     continue
                 path.unlink()
-                lock.unlink(missing_ok=True)
-                dropped.append((path, size))
+                dropped.append((path, size, digest))
         return dropped
+
+    def _addressed_now(self) -> set[Path] | None:
+        """Every current unit's record path in every scope, or None when it cannot be recomputed."""
+        config = getattr(self, "config", None)
+        if config is None:
+            return None
+        try:
+            files = sorted(blobs(self.root))
+        except Exception:  # noqa: BLE001 - best-effort insurance; the caller's addressed set still applies
+            return None
+        return {self.path(name, command) for scope in [None, *subscopes(config)]
+                for name, command in units(config, files, scope).items()}
 
     def _drop_litter(self, planned: list[tuple[Path, int]]) -> list[tuple[Path, int]]:
         """Discard planned `.tmp-*` litter, rechecked under its slot lock and its cohort's probes."""
@@ -831,20 +991,30 @@ class Store:
         (None keeps every record), empty slot cohorts with `.tmp-*` litter and broken
         entries, and logs whose record is gone. Every deletion is rechecked under a
         held flock (cohorts and their logs under a claim on every slot lock in the
-        cohort, held through the delete). Applying archives the whole store first
-        through archive(), so a refusal there drops nothing; a dry run archives
-        nothing and changes no bytes.
+        cohort, held through the delete); a planned orphan additionally revalidates
+        its plan-time content digest under its lock, and `addressed` is recomputed
+        from this checkout at apply time and unioned with the caller's set - units
+        of a foreign checkout cannot be recomputed from here, so their protection
+        is the digest recheck (a record they publish to a planned path changes its
+        content and is kept). Applying archives the whole store first through
+        archive(), so a refusal there drops nothing; a dry run archives nothing
+        and changes no bytes.
         """
         if in_unit(self.root):
             raise ArchiveRefused("cannot retain inside a unit")
         plan = self._retain_plan(addressed)
+        summary = self._store_summary(plan["store_bytes"], plan["slot_cohorts"], plan["store_limit"])
         if not applying:
             lines = self._retain_lines(plan, "would drop")
-            return [f"retain (dry-run): {len(lines)} to drop", *lines] if lines else ["retain (dry-run): nothing to drop"]
+            header = (f"retain (dry-run): {len(lines)} to drop" if lines
+                      else "retain (dry-run): nothing to drop")
+            return [header, *lines, *summary]
         if not any(plan[key] for key in ("records", "names", "slots", "orphan_records",
-                                         "cohorts", "litter", "broken", "logs")):
-            return ["retain: nothing to drop"]
+                                         "cohorts", "litter", "broken", "logs", "archives")):
+            return ["retain: nothing to drop", *summary]
         dest = self.archive()
+        if addressed is not None and (now_addressed := self._addressed_now()) is not None:
+            addressed = addressed | now_addressed
         # Orphans first: the name lists only they referenced are then unreferenced for real.
         orphan_dropped = self._drop_orphan_records(plan["orphan_records"], addressed)
         trimmed: list[tuple[Path, int]] = []
@@ -857,9 +1027,13 @@ class Store:
                    "litter": self._drop_litter(plan["litter"]),
                    "broken": self._drop_broken(plan["broken"]),
                    "cohorts": self._drop_cohorts(plan["cohorts"]),
-                   "logs": self._drop_logs(plan["logs"]), "unreadable": False}
-        lines = [f"retain: archived {dest} first", *self._retain_lines(applied, "dropped")]
-        return lines if len(lines) > 1 else [*lines, "  nothing dropped (planned items were held or already gone)"]
+                   "logs": self._drop_logs(plan["logs"]),
+                   "archives": self._drop_archives(plan["archives"]),
+                   "archive_generations": plan["archive_generations"], "unreadable": False}
+        item_lines = self._retain_lines(applied, "dropped")
+        lines = [f"retain: archived {dest} first", *item_lines,
+                 *self._store_summary(self._tracked_bytes(), self._slot_cohort_count(), plan["store_limit"])]
+        return lines if item_lines else [*lines, "  nothing dropped (planned items were held or already gone)"]
 
     def removed(self, record: dict, now: dict[str, str]) -> list[str]:
         """The files there were when this record passed that are gone now."""
