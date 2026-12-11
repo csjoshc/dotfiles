@@ -6,7 +6,7 @@
 #   av/web/test-components.sh --coverage [file]...           and how much of each view the tests ran
 # A coverage run writes coverage.txt (a line a file) and coverage-summary.json into the folder AV_WEB_COVERAGE
 # names, or into a temporary one, and says which. Nothing is written into the checkout. When
-# VITEST_COVERAGE_FILE names a file, the coverage-final.json report is moved there (test-impact reads it).
+# VITEST_COVERAGE_FILE names a file, the coverage-final.json report is moved there for the caller.
 set -euo pipefail
 unset CDPATH # an exported CDPATH makes cd print the directory, into the paths resolved below
 

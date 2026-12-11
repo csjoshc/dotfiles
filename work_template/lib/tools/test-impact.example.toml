@@ -21,12 +21,6 @@ keep = [".venv"]
 
 [env]
 PYTHONPYCACHEPREFIX = "{scratch}/pyc"
-# Coverage line precision: a passing run records the lines it executed in each
-# Python file it read, so a change to a line no unit executed does not rerun
-# it. The run command below wraps pytest in coverage to match; drop both
-# COVERAGE lines and the coverage wrapper together to run whole-file instead.
-COVERAGE_FILE = "{scratch}/coverage"
-COVERAGE_PROCESS_START = "{scratch}/process.ini"
 
 # The extra gate: a pushed change under `source` also needs a passing log of
 # the `smoke` command, read from the base tree's config by the push gate.
@@ -38,4 +32,4 @@ enabled = false
 
 [[unit]]
 files = ["tests/*_test.py"]
-run = "python3 -B -m coverage run --parallel-mode -m pytest -q -p no:cacheprovider {file}"
+run = "python3 -B -m pytest -q -p no:cacheprovider {file}"

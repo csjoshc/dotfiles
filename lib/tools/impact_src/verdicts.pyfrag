@@ -1,23 +1,13 @@
-def _line_holds(store: Store, path: str, was: str, now: str,
-                executed: Iterable[Sequence[int]] | None) -> bool:
-    """A Store's remembered verdict; a store-shaped stand-in without one fetches for itself."""
-    check = getattr(store, "line_unchanged", None)
-    return check(path, was, now, executed) if check is not None else _line_unchanged(store.root, path, was, now, executed)
-
-
-def changed(record: dict, now: dict[str, str], store: Store,
-            lines: Mapping[str, list[list[int]] | None] | None = None, name: str | None = None) -> list[str]:
+def changed(record: dict, now: dict[str, str], store: Store, name: str | None = None) -> list[str]:
     """The inputs that changed since this record passed, and — as the clearer reason — the files that went
     away from a directory it read, which is why that `dir/` input changed. A removed file reruns no unit
     that read neither it nor a directory that held it.
 
     A listing input (`dir/` or `:names`) that moved counts only when `listing_sensitive` says the
     unit's hold on that listing was real; without the record's kept names snapshot it always counts,
-    so a record from before snapshots existed can never be read as independent of a listing.
-
-    `lines` is the per-file executed-line union a moved code file is judged against; None keeps every
-    moved input whole-file. Every staleness caller passes the union (`stale`, `held`, and the
-    `radius --base` baseline in `changed_units`), so they all judge a moved file the same way.
+    so a record from before snapshots existed can never be read as independent of a listing. Extra
+    keys older records carry (executed lines, from before line precision was retired) are ignored:
+    every moved input counts whole-file.
 
     A container launcher (`name` in `store.launchers`) ignores listing inputs entirely: `pending`
     propagates inside-unit staleness to it, and its own file inputs still count. That is the
@@ -37,10 +27,6 @@ def changed(record: dict, now: dict[str, str], store: Store,
         data = _listing_data(store, record, before, now)
         moved = {path for path in moved
                  if path not in listings or _listing_sensitive_sets(path, data)}
-    if lines is not None:
-        moved = {path for path in moved
-                 if path not in now or path.endswith("/") or path == NAMES
-                 or not _line_holds(store, path, record["inputs"][path], now[path], lines.get(path))}
     why = [f"{path} (removed)" if path not in now else path for path in moved]
     if any(path.endswith("/") for path in moved):
         why += [f"{path} (removed)" for path in store.removed(record, now)
@@ -52,9 +38,8 @@ def stale(records: list[dict], now: dict[str, str], store: Store, name: str | No
     """None when a record still holds; else what changed for the newest record ([] for no record)."""
     if not records:
         return []
-    lines = _line_union(records)
-    newest = changed(records[0], now, store, lines, name)
-    if not newest or any(not changed(record, now, store, lines, name) for record in records[1:]):
+    newest = changed(records[0], now, store, name)
+    if not newest or any(not changed(record, now, store, name) for record in records[1:]):
         return None
     return newest
 
@@ -62,8 +47,7 @@ def stale(records: list[dict], now: dict[str, str], store: Store, name: str | No
 
 def held(records: list[dict], now: dict[str, str], store: Store, name: str | None = None) -> dict | None:
     """The record that still holds for the checkout, if one does."""
-    lines = _line_union(records)
-    return next((record for record in records if not changed(record, now, store, lines, name)), None)
+    return next((record for record in records if not changed(record, now, store, name)), None)
 
 
 

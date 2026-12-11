@@ -13,7 +13,6 @@ from impact_support import (
     git,
     impact,
     inside,
-    lines_of,
     pytest,
     ran,
     records_of,
@@ -433,119 +432,6 @@ def test_a_missing_nested_record_makes_its_parent_stale(repo, capsys):
     assert impact.stale_units(repo) == {}
 
 
-LIBMOD = ('IMPORTED = "yes"\n\ndef called():\n    return "called"\n\ndef uncalled():\n    return "uncalled"\n')
-
-CHILDMOD = ('def child_called():\n    return "child"\n\ndef child_uncalled():\n    return "nope"\n')
-
-
-def coverage_unit(repo, test_text, extra=None, extra_run="", batch=False):
-    """One pytest unit in the fixture repo, run under coverage with its data in the run's scratch."""
-    (repo / "checks").mkdir(exist_ok=True)
-    (repo / "checks/libmod.py").write_text(LIBMOD)
-    (repo / "data.txt").write_text("payload\n")
-    (repo / "checks/test_one.py").write_text(test_text)
-    (repo / ".gitignore").write_text(".venv\n")
-    for name, text in (extra or {}).items():
-        path = repo / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text)
-    (repo / "test-impact.toml").write_text(
-        'keep = [".venv"]\n[env]\nCOVERAGE_FILE = "{scratch}/coverage"\nCOVERAGE_PROCESS_START = "{scratch}/process.ini"\n'
-        + ('[batch]\nleast = 2\nmost = 20\n' if batch else "")
-        + '[[unit]]\nfiles = ["checks/test_*.py"]\n' + ("batch = true\n" if batch else "")
-        + f'run = "test -e .venv || ln -s {sys.prefix} .venv; {sys.executable} -B -m coverage run --parallel-mode -m pytest -q -p no:cacheprovider {extra_run} {{file}}"\n')
-    git(repo, "add", "-A")
-    git(repo, "commit", "-qm", "coverage fixture")
-
-
-def test_a_pytest_unit_records_its_import_lines(repo, capsys):
-    coverage_unit(repo, 'import libmod\n\ndef test_imported():\n    assert libmod.IMPORTED == "yes"\n')
-    assert ran(capsys)[0] == 0
-    record = lines_of(repo, "checks/test_one.py")
-    # Import-time lines only: the assignment and the two `def` lines, never a function body.
-    assert record["lines"]["checks/libmod.py"] == [[1, 1], [3, 3], [6, 6]]
-
-
-def test_a_called_functions_lines_are_recorded(repo, capsys):
-    coverage_unit(repo, 'import libmod\n\ndef test_called():\n    assert libmod.called() == "called"\n')
-    assert ran(capsys)[0] == 0
-    record = lines_of(repo, "checks/test_one.py")
-    assert record["lines"]["checks/libmod.py"] == [[1, 1], [3, 4], [6, 6]]
-
-
-def test_a_data_file_gets_no_line_set(repo, capsys):
-    coverage_unit(repo, 'from pathlib import Path\n\nimport libmod\n\n'
-                        'def test_data():\n    root = Path(__file__).parents[1]\n'
-                        '    assert (root / "data.txt").read_text() == "payload\\n"\n'
-                        '    assert libmod.IMPORTED == "yes"\n')
-    assert ran(capsys)[0] == 0
-    record = lines_of(repo, "checks/test_one.py")
-    assert "data.txt" in record["inputs"]
-    assert "data.txt" not in record.get("lines", {})
-    # Positive control: collection ran, so the absence above is the data file's, not a silent no-op.
-    assert record["lines"]["checks/libmod.py"] == [[1, 1], [3, 3], [6, 6]]
-
-
-def test_a_file_absent_from_coverage_gets_no_empty_line_set(repo, capsys):
-    coverage_unit(repo, 'from pathlib import Path\n\nimport other\n\ndef test_reads_source():\n'
-                        '    text = Path(__file__).with_name("libmod.py").read_text()\n'
-                        '    assert "IMPORTED" in text and other.VALUE == "other"\n',
-                  extra={"checks/other.py": 'VALUE = "other"\n'})
-    assert ran(capsys)[0] == 0
-    record = lines_of(repo, "checks/test_one.py")
-    assert "checks/libmod.py" in record["inputs"], "the unit read the file, as data"
-    assert "checks/libmod.py" not in record.get("lines", {}), "never imported, so no line set - not an empty one"
-    assert record["lines"]["checks/other.py"] == [[1, 1]], "positive control: collection ran for the imported file"
-
-
-def test_a_failing_run_records_nothing(repo, capsys):
-    coverage_unit(repo, 'import libmod\n\ndef test_passes():\n    assert libmod.called() == "called"\n')
-    assert ran(capsys)[0] == 0
-    passing = records_of(repo, "checks/test_one.py")
-    assert passing and passing[0].get("lines"), "positive control: the passing run recorded executed lines"
-    (repo / "checks/test_one.py").write_text('import libmod\n\ndef test_fails():\n    assert libmod.called() == "nope"\n')
-    assert ran(capsys, "run", "--all")[0] == 1
-    assert records_of(repo, "checks/test_one.py") == passing
-
-
-def test_a_batch_member_records_no_siblings_lines(repo, capsys):
-    coverage_unit(repo, 'import libmod\n\ndef test_one():\n    assert libmod.called() == "called"\n',
-                  extra={"checks/test_two.py": 'import libmod\n\ndef test_two():\n' '    assert libmod.uncalled() == "uncalled"\n'},
-                  batch=True)
-    assert ran(capsys)[0] == 0
-    one = lines_of(repo, "checks/test_one.py")
-    two = lines_of(repo, "checks/test_two.py")
-    assert "checks/test_two.py" not in one.get("lines", {})
-    assert "checks/test_one.py" not in two.get("lines", {})
-    assert "checks/test_one.py" in one.get("lines", {}), "its own test file keeps its lines"
-
-
-def test_xdist_data_files_are_merged(repo, capsys):
-    coverage_unit(repo, 'import libmod\n\ndef test_called():\n    assert libmod.called() == "called"\n',
-                  extra_run="-n 2")
-    assert ran(capsys)[0] == 0
-    record = lines_of(repo, "checks/test_one.py")
-    # The worker that ran the test executed line 4; the main process never did. Merged, it is there.
-    assert 4 in {line for start, end in record["lines"]["checks/libmod.py"] for line in range(start, end + 1)}
-
-
-def test_a_child_processes_lines_are_recorded(repo, capsys):
-    coverage_unit(repo, 'import subprocess\nimport sys\nfrom pathlib import Path\n\n'
-                        'def test_child():\n    here = Path(__file__).parent\n'
-                        '    subprocess.run([sys.executable, str(here / "child.py")], check=True)\n',
-                  extra={"checks/childmod.py": CHILDMOD, "checks/child.py": 'import childmod\n\nprint(childmod.child_called())\n'})
-    assert ran(capsys)[0] == 0
-    record = lines_of(repo, "checks/test_one.py")
-    assert record["lines"]["checks/childmod.py"] == [[1, 2], [4, 4]]
-
-
-def test_the_result_line_reports_the_coverage_seconds(repo, capsys):
-    coverage_unit(repo, 'import libmod\n\ndef test_called():\n    assert libmod.called() == "called"\n')
-    assert impact.main(["run"]) == 0
-    line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("pass checks/test_one.py"))
-    assert "(+" in line and line.rstrip().endswith("s coverage)"), line
-
-
 def test_launchers_at_names_the_subscope_launchers_of_a_tree(repo):
     (repo / "test-impact.toml").write_text(
         '[[unit]]\nname = "suite"\nrun = "true"\n' '[[unit]]\nname = "other"\nrun = "true"\n'
@@ -598,3 +484,97 @@ def test_start_launch_carries_the_host_wide_serial_class(tmp_path, monkeypatch):
     [(argv, kwargs)] = seen
     assert argv == [str(impact.LONGRUN), "start", "impact", "--serial", "impact:2", "--", sys.executable, "-B", str(Path(impact.__file__).resolve()), "run"]
     assert kwargs["cwd"] == tmp_path
+
+
+# Whole-file staleness after line precision retired: these lived in impact_lines_test.py
+# beside the judge tests; the behaviors below (launchers, listings, deletions, unparseable
+# edits, old records carrying lines) survive it. The judge and coverage tests were deleted
+# with the arm (REPLAY.md decision, 2026-12-11).
+
+SOURCE = "\n".join(f"{word} = {number}" for number, word in enumerate(
+    ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"], 1)) + "\n"
+
+
+def commit_all(root, message: str) -> None:
+    subprocess.run(["git", "-C", str(root), "add", "-A"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t",
+                    "commit", "-q", "-m", message], check=True, capture_output=True)
+
+
+def committed(root, name: str, text: str) -> str:
+    """Write and commit a file, returning its blob id: both versions stay in the object store."""
+    path = root / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    # A same-size edit backdated by Repo.write_text can match the index stat, so `git add` stages
+    # nothing and the commit exits 1 (reproduced 6/10 without this, 0/10 with it): touch breaks the tie.
+    path.touch()
+    commit_all(root, name)
+    return impact.blobs(root)[name]
+
+
+def recorded(inputs: dict[str, str]) -> dict:
+    return {"inputs": inputs, "seconds": 0.1}
+
+
+def test_store_collects_container_launchers_from_inside_units(repo):
+    store = impact.Store(repo, {"unit": [
+        {"name": "wsl", "run": "x"},
+        {"inside": "wsl", "name": "check", "run": "y"},
+        {"name": "plain", "run": "z"},
+    ]})
+    assert store.launchers == {"wsl"}
+
+
+def test_an_old_record_carrying_lines_is_judged_whole_file(repo):
+    # A pre-retirement record's executed-line map is inert: a change to a line it never
+    # executed still stales, whole-file, exactly as a record with no map does.
+    old = committed(repo, "mod.py", SOURCE)
+    store = impact.Store(repo, {})
+    with_lines = {**recorded({"mod.py": old}), "lines": {"mod.py": [[5, 5]]}}
+    committed(repo, "mod.py", SOURCE.replace("nine = 9", "nine = 90"))
+    now = impact.state(impact.blobs(repo))
+    assert impact.stale([with_lines], now, store) == ["mod.py"]
+    assert impact.stale([recorded({"mod.py": old})], now, store) == ["mod.py"]
+
+
+def test_a_change_to_a_data_file_stales(repo):
+    old = committed(repo, "rows.txt", "a\nb\n")
+    store = impact.Store(repo, {})
+    record = recorded({"rows.txt": old})
+    committed(repo, "rows.txt", "a\nB\n")
+    assert impact.stale([record], impact.state(impact.blobs(repo)), store) == ["rows.txt"]
+
+
+def test_a_listing_input_is_still_judged_whole_file(repo):
+    committed(repo, "pkg/a.py", "a = 1\n")
+    store = impact.Store(repo, {})
+    was = impact.state(impact.blobs(repo))
+    record = recorded({"pkg/": was["pkg/"], ":names": was[":names"]})
+    committed(repo, "pkg/b.py", "b = 1\n")
+    assert impact.changed(record, impact.state(impact.blobs(repo)), store) == [":names", "pkg/"]
+
+
+def test_a_new_file_stales_through_the_name_list(repo):
+    store = impact.Store(repo, {})
+    was = impact.state(impact.blobs(repo))
+    record = recorded({":names": was[":names"]})
+    committed(repo, "new.py", "x = 1\n")
+    assert impact.stale([record], impact.state(impact.blobs(repo)), store) == [":names"]
+
+
+def test_a_deleted_file_stales(repo):
+    old = committed(repo, "mod.py", SOURCE)
+    store = impact.Store(repo, {})
+    record = recorded({"mod.py": old})
+    (repo / "mod.py").unlink()
+    commit_all(repo, "remove mod.py")
+    assert impact.stale([record], impact.state(impact.blobs(repo)), store) == ["mod.py (removed)"]
+
+
+def test_a_file_that_no_longer_parses_stales_on_any_change(repo):
+    old = committed(repo, "mod.py", SOURCE)
+    store = impact.Store(repo, {})
+    record = recorded({"mod.py": old})
+    committed(repo, "mod.py", SOURCE.replace("nine = 9", "nine = ("))
+    assert impact.stale([record], impact.state(impact.blobs(repo)), store) == ["mod.py"]

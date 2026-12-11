@@ -128,37 +128,11 @@ def units(config: dict, files: list[str], inside: str | None = None) -> dict[str
     return found
 
 
-
 def _blob_text(root: Path, sha: str) -> str | None:
     """The text of a recorded blob id, or None when git no longer holds it (gc) or cannot read it."""
     shown = subprocess.run(["git", "-C", str(root), "cat-file", "blob", sha], capture_output=True,
                            check=False, env=cleaned_env())
     return shown.stdout.decode("utf-8", "replace") if shown.returncode == 0 else None
-
-
-def _blob_text_cached(root: Path, sha: str, cache: dict[str, str | None] | None) -> str | None:
-    """`_blob_text` remembered by blob id: one hub blob is fetched once per Store, not once per reader."""
-    if cache is None:
-        return _blob_text(root, sha)
-    if sha not in cache:
-        cache[sha] = _blob_text(root, sha)
-    return cache[sha]
-
-
-def _blob_diff(root: Path, old_sha: str, new_sha: str,
-               cache: dict[tuple[str, str], str | None] | None) -> str | None:
-    """The zero-context diff of two blobs, or None when git cannot diff them; remembered by blob pair."""
-    key = (old_sha, new_sha)
-    if cache is not None and key in cache:
-        return cache[key]
-    diff = subprocess.run(["git", "-C", str(root), "diff", "--unified=0", "--no-color", "--no-ext-diff",
-                           "--no-textconv", old_sha, new_sha], capture_output=True, text=True,
-                          check=False, env=cleaned_env())
-    text = diff.stdout if diff.returncode == 0 else None
-    if cache is not None:
-        cache[key] = text
-    return text
-
 
 
 def times_move(folder: Path) -> bool:
@@ -565,225 +539,25 @@ def removed(scratch: tempfile.TemporaryDirectory[str]) -> None:
             time.sleep(0.05)
 
 
-def _clone_relative(path: str, slot: Path) -> str | None:
-    """A recorded absolute path as a clone-relative one, or None when it is not in the clone.
-
-    Coverage records the paths Python saw, which are under the slot as the command was given it; a
-    symlinked scratch or checkout root can make that spelling differ from the slot's, so the resolved
-    spelling is tried too. Anything still outside the clone (the interpreter's own libraries) is not
-    a tracked file and proves nothing here.
-    """
-    for root in (slot, slot.resolve()):
-        rel = os.path.relpath(path, root)
-        if rel != ".." and not rel.startswith(".." + os.sep):
-            return Path(rel).as_posix()
-    return None
-
-
-def _coverage_json_lines(report: object, slot: Path, tracked: set[str]) -> dict[str, list[int]]:
-    """Executed lines from a coverage json report, filtered to tracked clone-relative Python files."""
-    found: dict[str, list[int]] = {}
-    files = report.get("files") if isinstance(report, Mapping) else None
-    for path, info in (files or {}).items():
-        rel = _clone_relative(str(path), slot)
-        if rel is None or rel not in tracked or _file_suffix(rel) not in LINE_SUFFIXES:
-            continue
-        numbers = info.get("executed_lines") if isinstance(info, Mapping) else None
-        lines = {int(number) for number in numbers or [] if isinstance(number, int)}
-        lines.discard(0)
-        source = slot / rel
-        if source.is_file():
-            total = len(source.read_bytes().splitlines())
-            lines = {line for line in lines if line <= total}
-        if lines:
-            found[rel] = sorted(lines)
-    return found
-
-
-def _coverage_via_api(slot: Path, declared: Path, tracked: set[str]) -> tuple[dict[str, list[int]], bool] | None:
-    """Executed lines via coverage's public combine+json route, or None when it cannot run here.
-
-    The clone keeps its `.venv` ([env]/keep), whose interpreter ran the unit under coverage, so it
-    has the package this process may not; a clone with no `.venv` (a kit repo running plain
-    `python3`) falls back to this process's interpreter, whose combine fails cleanly when it has
-    no coverage either. `coverage combine` merges the parallel data files with coverage's own
-    logic and `coverage json` reports the plain executed set, including branch runs. None (a
-    failed run, or an unreadable report) leaves the caller with no line data and whole-file
-    invalidation."""
-    python = slot / ".venv" / "bin" / "python"
-    if not python.is_file():
-        python = slot / ".venv" / "Scripts" / "python.exe"
-    if not python.is_file():
-        python = Path(sys.executable)
-    candidates = [declared] if declared.is_file() else []
-    if declared.parent.is_dir():
-        candidates += sorted(p for p in declared.parent.glob(declared.name + ".*") if p.is_file())
-    if not candidates:
-        return {}, False
-    env = cleaned_env(overrides={"COVERAGE_FILE": str(declared)})
-    out = declared.parent / "impact-coverage.json"
-    for argv in ([str(python), "-m", "coverage", "combine"], [str(python), "-m", "coverage", "json", "-o", str(out)]):
-        try:
-            done = subprocess.run(argv, cwd=declared.parent, capture_output=True, text=True, timeout=120,
-                                  check=False, env=env)
-        except (OSError, subprocess.TimeoutExpired):
-            return None
-        if done.returncode != 0:
-            return None
-    try:
-        report = json.loads(out.read_text())
-    except (OSError, ValueError):
-        return None
-    return _coverage_json_lines(report, slot, tracked), True
-
-
-def _coverage_lines(slot: Path, declared: Path, tracked: set[str]) -> tuple[dict[str, list[int]], bool]:
-    """Executed lines from coverage's public route, or no lines when it cannot run.
-
-    Missing, unreadable, or unsupported coverage leaves no line data, so callers retain the
-    conservative whole-file rule. Coverage's private storage format is intentionally not read.
-    """
-    return _coverage_via_api(slot, declared, tracked) or ({}, False)
-
-
-def _mapping(value: object) -> Mapping:
-    """`value` when it is a mapping, else an empty one: a report is another tool's output."""
-    return value if isinstance(value, Mapping) else {}
-
-
-def _span_lines(start: object, end: object, total: int) -> range:
-    """Lines `start`..`end` inclusive within a file of `total` lines, clamped to its end.
-
-    Empty when `start` is no line; an `end` that is no line, or before `start`, counts as `start`.
-    """
-    if not isinstance(start, int) or start < 1:
-        return range(0)
-    if not isinstance(end, int) or end < start:
-        end = start
-    return range(start, min(end, total) + 1) if total else range(start, start + 1)
-
-
-def _loc_lines(loc: Mapping, total: int) -> range:
-    """The lines one istanbul location spans, from its start and end line numbers."""
-    return _span_lines(_mapping(loc.get("start")).get("line"), _mapping(loc.get("end")).get("line"), total)
-
-
-def _branch_lines(branch: Mapping, counts: object, total: int) -> set[int]:
-    """Lines a taken branch outcome ran in a file of `total` lines.
-
-    An outcome contributes its location's lines, or the branch's own line when its location
-    carries none, as v8's empty locations do.
-    """
-    found: set[int] = set()
-    raw_locations = branch.get("locations")
-    locations: list[Any] = raw_locations if isinstance(raw_locations, list) else []
-    for index, hits in enumerate(counts if isinstance(counts, list) else []):
-        if not isinstance(hits, int) or hits <= 0:
-            continue
-        taken = _loc_lines(_mapping(locations[index] if index < len(locations) else {}), total)
-        found.update(taken or _span_lines(branch.get("line"), branch.get("line"), total))
-    return found
-
-
-def _vitest_coverage_lines(report: object, slot: Path, tracked: set[str]) -> dict[str, list[int]]:
-    """Executed lines from a vitest coverage-final report, filtered to tracked clone-relative JS files.
-
-    The report maps each source path to istanbul data converted from v8 coverage: `statementMap`/
-    `s` (each statement's line range and hit count), `branchMap`/`b` (each branch outcome's
-    location and hits) and `fnMap`/`f` (each function's declaration line and hits). A line is
-    executed when any of these saw a hit on it: a statement contributes every line it spans (a
-    multi-line call or JSX element runs as one statement, so the run reached its later lines
-    too), a taken branch contributes its outcome's lines - or the branch's own line when the
-    outcome's location carries none, as v8's empty locations do - and a called function
-    contributes its declaration line, which no statement range covers (a function declaration
-    has no statement of its own). Lines past the file's end contribute nothing.
-    """
-    found: dict[str, list[int]] = {}
-    for path, info in _mapping(report).items():
-        entry = _mapping(info)
-        rel = _clone_relative(str(entry.get("path") or path), slot)
-        if rel is None or rel not in tracked or _file_suffix(rel) not in JS_SUFFIXES:
-            continue
-        source = slot / rel
-        total = len(source.read_bytes().splitlines()) if source.is_file() else 0
-        lines: set[int] = set()
-        statements, branches = _mapping(entry.get("statementMap")), _mapping(entry.get("branchMap"))
-        for statement_id, hits in _mapping(entry.get("s")).items():
-            if isinstance(hits, int) and hits > 0:
-                lines.update(_loc_lines(_mapping(statements.get(statement_id)), total))
-        for branch_id, counts in _mapping(entry.get("b")).items():
-            lines.update(_branch_lines(_mapping(branches.get(branch_id)), counts, total))
-        functions = _mapping(entry.get("fnMap"))
-        for function_id, hits in _mapping(entry.get("f")).items():
-            if isinstance(hits, int) and hits > 0:
-                function = _mapping(functions.get(function_id))
-                declared = function.get("line") or _mapping(function.get("decl")).get("line") \
-                    or _mapping(_mapping(function.get("decl")).get("start")).get("line")
-                lines.update(_span_lines(declared, declared, total))
-        if lines:
-            found[rel] = sorted(lines)
-    return found
-
-
-def _js_coverage_lines(slot: Path, declared: Path, tracked: set[str]) -> tuple[dict[str, list[int]], bool]:
-    """Executed JS lines per tracked file from the vitest report at `declared`.
-
-    `declared` is the VITEST_COVERAGE_FILE a unit's [env] named (its {scratch} already
-    substituted): the one coverage-final report the run left there. No file there is no data;
-    a file that does not read as JSON contributes nothing, so the whole-file rule stands.
-    """
-    if not declared.is_file():
-        return {}, False
-    try:
-        report = json.loads(declared.read_text())
-    except (OSError, ValueError):
-        return {}, True
-    return _vitest_coverage_lines(report, slot, tracked), True
-
-
-def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log: Path, seconds: float = float("inf")) -> tuple[int, list[str], float, list[str], dict[str, list[int]], float | None]:  # noqa: PLR0913
+def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log: Path, seconds: float = float("inf")) -> tuple[int, list[str], float, list[str]]:  # noqa: PLR0913
     """Run one unit in its clone, which holds `names`, for at most `seconds`: its exit status, the paths it
-    read, the seconds it took, the files and directories (`dir/`) of the clone it wrote to or removed, the
-    executed lines coverage left when [env] declared COVERAGE_FILE or VITEST_COVERAGE_FILE ({} otherwise),
-    and the seconds that reading them took (None when no coverage data was there to read)."""
+    read, the seconds it took, and the files and directories (`dir/`) of the clone it wrote to or removed."""
     folders = sorted({str(parent) + "/" for name in names for parent in Path(name).parents})
     index = slot / ".git/index"  # no git call here: git maps its index into memory, and that moves the time again later
     paths = [slot / name for name in [*names, *folders]]
     set_back([index, *paths])
     written = [os.lstat(path).st_mtime_ns if os.path.lexists(path) else 0 for path in paths]
     scratch = tempfile.TemporaryDirectory(prefix="test-impact-")
-    lines: dict[str, list[int]] = {}
-    coverage_seconds: float | None = None
     try:
         with log.open("w") as out:
             reported = Path(scratch.name) / "reads"
             reported.touch()
             given = {key: value.replace("{scratch}", scratch.name) for key, value in env.items()}
-            # Coverage in a child the unit starts (a helper, an xdist worker) starts itself from
-            # COVERAGE_PROCESS_START; the config it needs is parallel-mode data beside the main
-            # run's, so it is written here when the declared path is in this run's scratch - a path
-            # naming a committed config is the caller's to own and is left alone.
-            if given.get("COVERAGE_FILE"):
-                start_file = Path(given.get("COVERAGE_PROCESS_START") or Path(scratch.name) / "process.ini")
-                given["COVERAGE_PROCESS_START"] = str(start_file)
-                if start_file.is_relative_to(scratch.name) and not start_file.exists():
-                    start_file.write_text("[run]\nparallel = true\n")
             start = time.monotonic()
             code = ended(command.replace("{scratch}", scratch.name), seconds, cwd=slot, stdout=out, stderr=subprocess.STDOUT,
                          env=cleaned_env(overrides={**given, "TEST_IMPACT_READS": str(reported),
                                                     "TEST_IMPACT_ROOT": str(slot)}))
             seconds = time.monotonic() - start
-            if code == 0 and given.get("COVERAGE_FILE"):
-                tick = time.monotonic()
-                lines, found = _coverage_lines(slot, Path(given["COVERAGE_FILE"]), set(names))
-                coverage_seconds = time.monotonic() - tick if found else None
-            if code == 0 and given.get("VITEST_COVERAGE_FILE"):
-                tick = time.monotonic()
-                js_lines, js_found = _js_coverage_lines(slot, Path(given["VITEST_COVERAGE_FILE"]), set(names))
-                for path, nums in js_lines.items():
-                    lines[path] = sorted(set(lines.get(path, [])) | set(nums))
-                if js_found:
-                    coverage_seconds = (coverage_seconds or 0.0) + time.monotonic() - tick
             said = {line.strip() for line in reported.read_text().split("\n")} - {""}
     finally:
         removed(scratch)
@@ -792,8 +566,7 @@ def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log:
         read.add(NAMES)
     wrote = [name for name, path, was in zip([*names, *folders], paths, written, strict=True)
              if was != (os.lstat(path).st_mtime_ns if os.path.lexists(path) else 0)]
-    return code, sorted(read | {name if name == "./" else name.removeprefix("./") for name in said}), seconds, wrote, lines, coverage_seconds
-
+    return code, sorted(read | {name if name == "./" else name.removeprefix("./") for name in said}), seconds, wrote
 
 
 def unit_inputs(store: Store, name: str, read: Iterable[str]) -> set[str]:
@@ -806,7 +579,6 @@ def unit_inputs(store: Store, name: str, read: Iterable[str]) -> set[str]:
     if name != store.stamp_unit and name not in store.stamp_kept:
         inputs -= store.stamp_files
     return inputs
-
 
 
 def batch_templates(config: dict, files: list[str], inside: str | None = None) -> dict[str, tuple[str, str]]:
@@ -865,25 +637,17 @@ def plan(config: dict, wanted: dict[str, str], store: Store, files: list[str], p
 
 
 def record(store: Store, wanted: dict[str, str], job: Job, read: Iterable[str], seconds: float,  # noqa: PLR0913
-           now: dict[str, str], lines: Mapping[str, Iterable[int]] | None = None,
-           coverage_seconds: float | None = None) -> None:
+           now: dict[str, str]) -> None:
     """One record per member of a passing job, its siblings' own files left out of its reads.
 
     A batch imports its siblings, so their files are not this unit's reads: keeping them would make every
     sibling edit rerun the batch. `prove` catches one that is both a sibling and a file the unit opens.
-    The executed lines are filtered the same way, to this member's own inputs: a batch shares one
-    coverage dataset, so a sibling test file's lines would otherwise be credited to every member.
     """
     siblings = set(job.names)
     for member in job.names:
         inputs = unit_inputs(store, member, set(read) - (siblings - {member}))
-        # Coverage gives line numbers; a record stores ranges, so each line is its own range here
-        # and Store.add merges the neighbours.
-        own = {path: [[line, line] for line in nums] for path, nums in (lines or {}).items() if path in inputs}
-        store.add(member, wanted[member], {path: now.get(path) for path in sorted(inputs)}, seconds, now,
-                  lines=own or None)
-        suffix = f" (+{coverage_seconds:.1f}s coverage)" if coverage_seconds is not None else ""
-        print(f"pass {member} {seconds:.1f}s{suffix}", flush=True)
+        store.add(member, wanted[member], {path: now.get(path) for path in sorted(inputs)}, seconds, now)
+        print(f"pass {member} {seconds:.1f}s", flush=True)
 
 
 def _env_positive_int(name: str) -> int | None:
@@ -962,7 +726,7 @@ def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dic
                 time.sleep(max(0.0, quiet - time.monotonic()))
                 # Name the job before it runs, so a slow unit is not read as a hung run.
                 print(f"run {name}{sharing(job)}", flush=True)
-                code, read, seconds, wrote, lines, coverage_seconds = traced(
+                code, read, seconds, wrote = traced(
                     slot, files, job.command, env, log, max(limit(config, n) for n in job.names))
                 if any(not path.endswith("/") for path in wrote):
                     quiet = None  # the next unit gets the files back as they were
@@ -983,7 +747,7 @@ def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dic
                     tail = "\n".join(log.read_text(errors="replace").splitlines()[-30:]) if code else ""
                     print(f"unproved {name} (exit {code}, {why}){'; the end of ' + str(log) + ':' if code else ''}\n{tail}".rstrip(), flush=True)
                 elif code == 0:
-                    record(store, wanted, job, read, seconds, now, lines, coverage_seconds)
+                    record(store, wanted, job, read, seconds, now)
                 else:
                     failed.extend(job.names)
                     tail = "\n".join(log.read_text(errors="replace").splitlines()[-30:])
