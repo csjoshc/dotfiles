@@ -33,18 +33,21 @@ BACKLOG = 64
 
 # The events a page is sent. Its client (client/shell.js) listens for each by name, and
 # tests/av/contract_test.py holds the two lists equal. The board page's client listens for
-# views.EVENTS instead: routes/board_stream registers those names here at its import
-# (register_board_events), and publish takes them too, and no other name.
+# views.EVENTS instead: routes/board_stream registers those names here at its publishing
+# entries (register_board_events, called by board_stream before it publishes), and publish
+# takes them too, and no other name.
 EVENTS = ("thread", "doc", "reload", "thoughts", "theme")
 
-# The board page's event names, registered by routes/board_stream when it is imported: empty
-# until then, so a deliver with no board loaded takes the shell's names only.
+# The board page's event names, registered by routes/board_stream at its publishing
+# entries: empty until then, so a deliver with no board publishing takes the shell's
+# names only, and board_stream's own publishes always register first.
 _BOARD_EVENTS: tuple[str, ...] = ()
 
 
 def register_board_events(events: Iterable[str]) -> None:
-    """routes/board_stream registers views.EVENTS here at its import, so publish takes the board
-    page's names without deliver reading views."""
+    """routes/board_stream registers views.EVENTS here at its publishing entries, so publish
+    takes the board page's names without deliver reading views. Importing board_stream
+    alone registers nothing."""
     global _BOARD_EVENTS
     _BOARD_EVENTS = tuple(events)
 

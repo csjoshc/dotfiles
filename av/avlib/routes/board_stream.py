@@ -25,9 +25,16 @@ from avlib import core, deliver, view_changes, views
 from avlib.board import joined, repos
 from avlib.board.reviews import REVIEW
 
-# The board page's event names are deliver's to take (publish) but views' to name: registered
-# here, the one module that reads both, so deliver reads no views.
-deliver.register_board_events(views.EVENTS)
+
+def _register_board_events() -> None:
+    """Register views' event names with deliver, called at each publishing entry below.
+
+    The board page's event names are deliver's to take (publish) but views' to name, and this
+    module reads both. Registration happens here, at the entries that publish (visibility,
+    activity, _settled), not at import: importing this module alone changes no deliver state,
+    and no publish through this module can precede its registration.
+    """
+    deliver.register_board_events(views.EVENTS)
 
 # What the board page was last told of each repo: {key: {"repo": <a snapshot repo entry>, "tasks":
 # {uid: the view published}}}. The diff of a look runs against it, and the new views take its place.
@@ -56,6 +63,7 @@ def visibility(notice: dict[str, str], serving: list[str]) -> None:
     """The restart notice and the versions serving now, from the server's watch: kept for the next
     opening snapshot, and published to the board page as one `restart` event when it changed."""
     global _VISIBLE
+    _register_board_events()
     now = {"restart": notice, "serving": serving}
     if now == _VISIBLE:
         return
@@ -108,6 +116,7 @@ def activity(project: str, bead: str, entry: dict[str, Any]) -> None:
     is the name acp holds the agent under, which for a task's reviewer is `<bead>:review`, a uid no
     card has: its entry goes under the task's too, marked `who: "reviewer"`, and the task's own
     agent's carries no mark. An entry of a repo the board does not hold goes nowhere."""
+    _register_board_events()
     key = repos.key_of(Path(project))
     if key is None:
         return
@@ -280,6 +289,7 @@ def _settled(key: str, name: str, data: dict) -> None:
     """Diff the repo `key`'s shaped `data` against the views the board page was last published of
     it, publish each change, and keep the new views as the last published. A `repo` event goes out
     when the repo's error or findings differ."""
+    _register_board_events()
     with _LOCK:
         events = _keep(key, name, data)
         signed = _signed()

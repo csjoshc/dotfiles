@@ -33,6 +33,8 @@ before it writes.
 Each function reads its list by name when it tells, so a test adds a listener by replacing the list on this
 module. Reading a list that is not wired yet wires it first (the module `__getattr__` below), so importing
 this module alone, or through refresher or lifecycle alone, still registers every listener.
+There is no wire-up step for a composition root to forget, and no entrypoint may be made to
+call one: the entrypoints that tell hooks directly reach a composition root only sometimes.
 """
 
 from __future__ import annotations
