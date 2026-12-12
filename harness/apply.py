@@ -22,28 +22,45 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+from types import ModuleType
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-import claude
-import codex  # noqa: E402
-import devin  # noqa: E402
 import host_platform  # link-ok: lib/ owns the profile default's runtime classifier
-import omp  # noqa: E402
-import opencode  # noqa: E402
 from harnesslib import GATE, PROBLEMS, Conflict, Context, Result, ensure_roots, installed, pack_profiles  # noqa: E402
 
-HARNESSES = {"claude": claude, "codex": codex, "devin": devin, "opencode": opencode, "omp": omp}
 # A config root is not an install: skillshare links Devin's skills into ~/.config/devin, which makes
 # that root on a machine with no Devin (config/skillshare.yaml).
 CLI_ONLY = frozenset({"devin"})
 
 
-def selected(names: list[str]) -> dict[str, set[str]]:
+def adapters(names: list[str]) -> dict[str, ModuleType]:
+    """Keep the default order and explicit imports without loading unrelated adapters."""
+    requested = {name.partition(".")[0] for name in names}
+    modules: dict[str, ModuleType] = {}
+    if not requested or "claude" in requested:
+        import claude
+        modules["claude"] = claude
+    if not requested or "codex" in requested:
+        import codex
+        modules["codex"] = codex
+    if not requested or "devin" in requested:
+        import devin
+        modules["devin"] = devin
+    if not requested or "opencode" in requested:
+        import opencode
+        modules["opencode"] = opencode
+    if not requested or "omp" in requested:
+        import omp
+        modules["omp"] = omp
+    return modules
+
+
+def selected(names: list[str], modules: dict[str, ModuleType]) -> dict[str, set[str]]:
     chosen: dict[str, set[str]] = {}
-    for name in names or list(HARNESSES):
+    for name in names or modules:
         harness, _, part = name.partition(".")
-        module = HARNESSES.get(harness)
+        module = modules.get(harness)
         if module is None or (part and part not in module.PARTS):
             raise SystemExit(f"unknown part: {name}")
         chosen.setdefault(harness, set()).update({part} if part else module.PARTS)
@@ -72,7 +89,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    chosen = selected(args.parts)
+    modules = adapters(args.parts)
+    chosen = selected(args.parts, modules)
     if any("gate" in parts for parts in chosen.values()) and not GATE.is_file():
         print(f"error: {GATE} is missing", file=sys.stderr)
         return 2
@@ -87,7 +105,7 @@ def main(argv: list[str] | None = None) -> int:
             if not problems and not any(root.is_dir() for root in roots):
                 results.append(Result(name, "skip", f"{name} is not installed"))
                 continue
-        module = HARNESSES[name]
+        module = modules[name]
         packs = bool(parts & set(getattr(module, "PACK_PARTS", ())))
         try:
             results += ensure_roots(ctx, name, packs) + module.run(ctx, parts)
