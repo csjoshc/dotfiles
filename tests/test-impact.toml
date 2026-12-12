@@ -11,6 +11,15 @@ max_processes = 4
 # uv's environment is rebuilt from uv.lock, which every `uv run` reads; anything else a unit leaves in its clone goes.
 keep = [".venv"]
 
+# Whole-store bounds for `test-impact retain` (see docs/test-impact-operations.md):
+# keep the newest 3 archive fingerprint generations besides the current archive, and
+# report (never evict addressed records over) a tracked-total limit. Tracked bytes are
+# records+names+logs+archives summed exactly; slot clones are not summed (140s to walk),
+# their bound is slot/cohort expiry. Measured 2026-12-11: tracked ~0.42GB, slots 281GB.
+[store]
+archive_generations = 3
+max_bytes = 10737418240
+
 # pyproject.toml and uv.lock are read by every `uv run` just to start, so a change to either would rerun every
 # unit. Instead it reruns the stamp unit, which rebuilds the environment from the lock (`--frozen` fails when the
 # lock and pyproject disagree). The units that read those files as data keep them; `radius` shows at most five.

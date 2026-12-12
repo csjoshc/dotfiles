@@ -6,6 +6,14 @@
 
 jobs = 2
 
+# Whole-store bounds for `test-impact retain`: archive fingerprint generations kept
+# besides the current archive (default 3), and an optional tracked-total byte limit
+# (records+names+logs+archives; over-limit is reported, addressed records are never
+# evicted by byte pressure). Uncomment and set max_bytes to your store's scale.
+# [store]
+# archive_generations = 3
+# max_bytes = 10737418240
+
 # A project venv a unit may leave in its clone for the next one; anything else
 # a unit leaves is removed, since a cache can answer a read without the file
 # being read. Drop this line if the repo has no such folder.

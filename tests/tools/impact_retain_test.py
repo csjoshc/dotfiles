@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -189,7 +190,7 @@ def test_retain_dry_run_reports_whole_store_orphans(repo, capsys):
     store = store_for(repo)
     make_records(store, addressed_name(store), 1, "keep-")
     orphan_path, orphan_lock = make_orphan(store)
-    orphan_bytes = len(orphan_path.read_bytes()) + len(orphan_lock.read_bytes())
+    orphan_bytes = len(orphan_path.read_bytes())
     dead = dead_pid()
     clone, _lock, _handle = make_slot(repo, 3, dead)
     cohort = slot_dir(repo)
@@ -258,7 +259,7 @@ def test_retain_apply_drops_whole_store_orphans_but_keeps_held_cohort(repo, tmp_
     finally:
         held_handle.close()
     assert not orphan_path.exists(), "the orphan record file is dropped"
-    assert not orphan_lock.exists(), "the orphan record's lock file is dropped with it"
+    assert orphan_lock.exists(), "the orphan record's lock file stays: unlinking a held lock file breaks exclusion"
     assert not (store.kept / "names" / "gone-0").exists(), "a name only the orphan referenced is dropped"
     assert (store.kept / "records" / addressed_name(store)).is_file(), "an addressed record is preserved"
     assert (store.kept / "names" / "keep-0").is_file()
@@ -359,6 +360,130 @@ def test_retain_apply_log_not_unlinked_while_cohort_gains_a_holder(repo, tmp_pat
         "an orphan log was unlinked while its cohort gained a holder mid-apply"
     if "handle" in gained:
         assert log.is_file(), "a log whose cohort gained a holder mid-apply survives"
+
+
+def test_retain_apply_keeps_record_republished_after_the_archive(repo, tmp_path, monkeypatch):
+    """A fresh record published to a planned orphan path after retain's archive survives the drop.
+
+    The archive copy holds the older bytes; the drop must revalidate content under the
+    lock instead of deleting whatever now sits at the planned path.
+    """
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    store = store_for(repo)
+    make_records(store, addressed_name(store), 1, "keep-")
+    orphan_path, _orphan_lock = make_orphan(store)
+    real_archive = impact.Store.archive
+
+    def publishing_archive(self, dest=None):
+        dest = real_archive(self, dest)
+        make_records(self, orphan_path.name, 1, "fresh-")
+        return dest
+
+    monkeypatch.setattr(impact.Store, "archive", publishing_archive)
+    assert impact.main(["retain", "--apply"]) == 0
+    assert orphan_path.is_file(), "the record republished after the archive was deleted by the drop"
+    assert "fresh-0" in orphan_path.read_text(), "the surviving record is the fresh one, not the archived copy"
+
+
+def test_retain_apply_names_survive_a_publish_racing_the_names_drop(repo, tmp_path, monkeypatch):
+    """A publisher referencing a names key while retain drops unreferenced names keeps its list.
+
+    The publisher starts at the unlink moment: either it is serialized by the names lock
+    (add() recreates the list it finds missing) or the list it referenced is deleted from
+    under its record.
+    """
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    store = store_for(repo)
+    make_records(store, addressed_name(store), 1, "keep-")
+    candidate = store.kept / "names" / "racy-list"
+    candidate.write_text("racy-list\n")
+    failures: list[BaseException] = []
+    published = threading.Event()
+
+    def publish():
+        try:
+            store.add("names", "git ls-files >/dev/null", {}, 0.1,
+                      {impact.NAMES: "racy-list", "src/greet.sh": "hash"})
+        except BaseException as error:  # noqa: BLE001 - re-raised as an assertion below
+            failures.append(error)
+        finally:
+            published.set()
+
+    real_unlink = Path.unlink
+    raced: list[bool] = []
+    workers: list[threading.Thread] = []
+
+    def racing_unlink(path, *args, **kwargs):
+        if path == candidate and not raced:
+            raced.append(True)
+            worker = threading.Thread(target=publish)
+            workers.append(worker)
+            worker.start()
+            # Bounded wait on the condition itself: the publisher either finishes here
+            # (no lock) or is still blocked when the drop proceeds (names lock held).
+            published.wait(timeout=2)
+        return real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", racing_unlink)
+    assert impact.main(["retain", "--apply"]) == 0
+    assert raced, "the publisher never raced the names drop"
+    workers[0].join(timeout=10)
+    assert not workers[0].is_alive(), "the racing publish never finished after the drop"
+    assert not failures, f"the racing publish failed: {failures!r}"
+    assert candidate.is_file(), "the names list the racing record references was dropped"
+    records = json.loads((store.kept / "records" / addressed_name(store)).read_text())
+    assert any(record.get("names") == "racy-list" for record in records)
+
+
+def make_archive(root, name, body, mtime):
+    folder = root / name
+    (folder / "records").mkdir(parents=True)
+    (folder / "records" / "x.json").write_bytes(body)
+    os.utime(folder, (mtime, mtime))
+    return folder
+
+
+def test_retain_bounds_archive_generations_to_the_newest(repo, tmp_path, monkeypatch, capsys):
+    """Archive fingerprint dirs beyond the newest kept generations are planned and dropped; current is exempt."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    store = store_for(repo)
+    make_records(store, addressed_name(store), 1, "keep-")
+    archives = tmp_path / "state" / "test-impact" / "archives"
+    base_time = time.time() - 100000
+    current = make_archive(archives, "currentfp", b"c" * 10, base_time)
+    fakes = [make_archive(archives, f"fake{i}", b"x" * 10, base_time + 100 + i * 100) for i in range(5)]
+    # The current fingerprint's archive is exempt whatever its age: point the exemption at our oldest dir,
+    # and retain's own archive-first step writes there too.
+    monkeypatch.setattr(impact.Store, "_current_archive", lambda self: current)
+    monkeypatch.setattr(impact.Store, "_default_archive", lambda self, *args: current)
+    assert impact.main(["retain"]) == 0
+    out = capsys.readouterr().out
+    assert f"archive {fakes[0]}: would drop" in out, out
+    assert f"archive {fakes[1]}: would drop" in out, out
+    assert f"archive {fakes[2]}" not in out, "the third-newest non-current generation is kept"
+    assert f"archive {current}" not in out, "the current fingerprint archive is exempt"
+    assert impact.main(["retain", "--apply"]) == 0
+    assert not fakes[0].exists() and not fakes[1].exists(), "generations beyond the bound are dropped"
+    assert fakes[2].is_dir() and fakes[3].is_dir() and fakes[4].is_dir()
+    assert current.is_dir(), "the current fingerprint archive survives however old it is"
+
+
+def test_retain_reports_tracked_bytes_and_overage_without_evicting_addressed(repo, tmp_path, monkeypatch, capsys):
+    """The dry run and the apply report category bytes and any over-limit excess; addressed records stay."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    toml = repo / "test-impact.toml"
+    toml.write_text(toml.read_text() + "[store]\nmax_bytes = 10\n")
+    store = store_for(repo)
+    make_records(store, addressed_name(store), 1, "keep-")
+    assert impact.main(["retain"]) == 0
+    out = capsys.readouterr().out
+    assert "store: records " in out and "tracked total" in out, out
+    assert "over limit by" in out, out
+    assert impact.main(["retain", "--apply"]) == 0
+    out = capsys.readouterr().out
+    assert "over limit by" in out, out
+    assert (store.kept / "records" / addressed_name(store)).is_file(), \
+        "byte pressure never evicts an addressed record"
 
 
 def test_retain_unreadable_record_blocks_name_dropping(repo, tmp_path, monkeypatch):
