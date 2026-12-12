@@ -5,11 +5,10 @@ import shlex
 import subprocess
 from typing import Any
 
-import harnesslib
 from harness_case import HarnessCase
+from harnesslib import MANAGED, REPLY_GATE
 
-MATCHER = harnesslib.MANAGED["claude"]["notification_matcher"]
-REPLY_GATE = harnesslib.REPLY_GATE
+MATCHER = MANAGED["claude"]["notification_matcher"]
 
 class ClaudeNotifyTests(HarnessCase):
     def notify(self, state):
@@ -207,7 +206,7 @@ class ClaudeProfileTests(HarnessCase):
 
 
 class ReplyGateTests(HarnessCase):
-    CAP = harnesslib.MANAGED["claude"]["reply"]["max_words"]
+    CAP = MANAGED["claude"]["reply"]["max_words"]
 
     def verdict(self, command, words):
         payload = json.dumps({"hook_event_name": "Stop", "last_assistant_message": " ".join(["word"] * words)})
@@ -220,7 +219,7 @@ class ReplyGateTests(HarnessCase):
         self.settings()
         self.assertEqual(self.apply("claude.reply").returncode, 0)
         hook = json.loads(self.settings().read_text())["hooks"]["Stop"][0]["hooks"][0]
-        self.assertEqual(hook["timeout"], harnesslib.MANAGED["claude"]["reply"]["timeout"])
+        self.assertEqual(hook["timeout"], MANAGED["claude"]["reply"]["timeout"])
         self.assertEqual(self.verdict(hook["command"], self.CAP + 1), "block")
         self.assertIsNone(self.verdict(hook["command"], self.CAP))
 
@@ -244,13 +243,13 @@ class ReplyGateTests(HarnessCase):
         self.apply("claude.reply")
         groups = json.loads(path.read_text())["hooks"]["Stop"]
         self.assertEqual(len(groups), 1)
-        self.assertIn(str(harnesslib.REPLY_GATE), groups[0]["hooks"][0]["command"])
+        self.assertIn(str(REPLY_GATE), groups[0]["hooks"][0]["command"])
 
     def test_a_moved_checkout_exits_zero_not_pythons_two(self):
         # Stop exit 2 means "keep going", so a missing script must never reach python.
         self.settings()
         self.apply("claude.reply")
-        command = self.commands("Stop")[0].replace(str(harnesslib.REPLY_GATE), "/nonexistent/hooks/reply-gate.py")
+        command = self.commands("Stop")[0].replace(str(REPLY_GATE), "/nonexistent/hooks/reply-gate.py")
         result = subprocess.run(["/bin/sh", "-c", command], input="{}", capture_output=True, text=True,
                                 check=False, cwd="/")
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
@@ -265,7 +264,7 @@ class ReplyGateTests(HarnessCase):
         groups = json.loads(path.read_text())["hooks"]["Stop"]
         self.assertEqual(groups[0], lookalike)
         self.assertEqual(groups[1]["hooks"][0]["command"], "/bin/other-tool")
-        self.assertIn(str(harnesslib.REPLY_GATE), groups[1]["hooks"][1]["command"])
+        self.assertIn(str(REPLY_GATE), groups[1]["hooks"][1]["command"])
         self.assertEqual(len(groups), 2)
 
     def test_notify_and_reply_share_the_stop_event(self):
