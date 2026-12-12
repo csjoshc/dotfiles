@@ -133,6 +133,9 @@ def test_the_client_hears_every_board_event_and_no_other(tmp_path):
         assert result["actionTypes"] == [name], (name, result)
         assert result["changed"], f"the reducer does not handle {name}"
 
+    # Registered explicitly: import alone registers nothing, and this test must not lean on an
+    # earlier test's publish.
+    deliver.register_board_events(views.EVENTS)
     for name in views.EVENTS:
         deliver.publish("a page nobody has open", name, {})
     with pytest.raises(ValueError, match="no page listens for renamed"):
