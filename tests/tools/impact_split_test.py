@@ -91,19 +91,17 @@ def test_a_tampered_impact_packet_fails_the_bundle_check(tmp_path):
 
 @pytest.mark.pure
 def test_pure_chapters_name_their_io_exceptions():
-    # Verdicts reach IO only through the Store adapter calls its code names (snapshot/removed/
-    # line_unchanged on the passed-in store); every other IO shape is forbidden outright.
+    # Verdicts reach IO only through the Store adapter calls its code names (snapshot/removed
+    # on the passed-in store); every other IO shape is forbidden outright. The lines chapter
+    # (listing sensitivity since the line judge retired) is pure over data its callers pass.
     verdicts = (SRC / "verdicts.pyfrag").read_text()
     for token in ("subprocess", "_blob_text", "_blob_diff", "blobs(", "settings(", "Store("):
         assert token not in verdicts, token
     lines_text = (SRC / "lines.pyfrag").read_text()
     tree = ast.parse(lines_text)
-    compiles = next(node for node in tree.body
-                    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "_compiles")
-    hits = [node.lineno for node in ast.walk(tree)
-            if isinstance(node, ast.Name) and node.id == "subprocess"]
-    assert hits and all(compiles.lineno <= line <= (compiles.end_lineno or line) for line in hits)
-    assert "_compiles" in lines_text
+    names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+    assert "subprocess" not in names and "_blob_text" not in names, names & {"subprocess", "_blob_text"}
+    assert "_compiles" not in names and "_line_unchanged" not in names
 
 
 @pytest.mark.slow
@@ -148,8 +146,7 @@ def test_record_schema_is_identical_before_and_after_the_split(tmp_path):
         now = module.state(module.blobs(repo))
         command = module.units(config, module.listed(repo))["checks/greet.check"]
         inputs = {path: now[path] for path in ("checks/greet.check", "src/greet.sh")}
-        store.add("checks/greet.check", command, inputs, 1.23, now,
-                  lines={"src/greet.sh": [[1, 1], [1, 1]]})
+        store.add("checks/greet.check", command, inputs, 1.23, now)
         records_dir = store.kept / "records"
         filenames = sorted(path.name for path in records_dir.glob("*.json"))  # scan-ok: record filenames are the comparison
         [record_path] = [records_dir / name for name in filenames]
@@ -160,7 +157,7 @@ def test_record_schema_is_identical_before_and_after_the_split(tmp_path):
         outcomes.append((filenames, record, stored, names))
     (base_names, base_record, base_stored, base_names_files), (split_names, split_record, split_stored, split_names_files) = outcomes
     assert base_names == split_names
-    assert set(base_record) == set(split_record) == {"inputs", "seconds", "names", "lines"}
+    assert set(base_record) == set(split_record) == {"inputs", "seconds", "names"}
     assert base_record == split_record == base_stored == split_stored
     assert base_names_files == split_names_files and base_names_files
 

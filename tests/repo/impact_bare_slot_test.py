@@ -73,7 +73,7 @@ def test_traced_git_init_ignores_the_leaked_git_dir(tmp_path: Path, monkeypatch:
     # The proof config is copied into the slot: traced() deletes its scratch when the unit ends.
     proof = slot / "proof-config"
     command = f"git init -q {{scratch}}/repo && cp {{scratch}}/repo/.git/config {shlex.quote(str(proof))}"
-    code, _read, _seconds, _wrote, _lines, _coverage = impact.traced(slot, [], command, {}, tmp_path / "unit.log")
+    code, _read, _seconds, _wrote = impact.traced(slot, [], command, {}, tmp_path / "unit.log")
     assert code == 0
     assert proof.is_file()
     assert list(leaked.iterdir()) == []

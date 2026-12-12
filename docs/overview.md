@@ -34,6 +34,7 @@ Each page covers one topic and links to the sections it depends on.
 ## Project
 
 - [Decisions](./decisions.md) and [footguns](./footguns.md).
+- [Test-impact operations](./test-impact-operations.md): retain bounds, store limits, capacity classes, pinned evidence basis.
 
 ## Where facts live
 

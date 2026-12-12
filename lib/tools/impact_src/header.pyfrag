@@ -113,12 +113,9 @@ test-impact retain [--apply]     expire store litter within count and order boun
 test-impact copy DIR               a copy of the checkout for a test to work in (see above)
 test-impact reads DIR              tell which files of that copy were read
 Records live under the repo's git directory (test-impact/), shared by its worktrees; a change to [env] or
-`keep` starts them over, since it changes what a trace can see. When [env] declares COVERAGE_FILE, a
-passing run also records the lines coverage saw execute in each Python file it read, merged over every
-parallel data file the run (and any Python child it started) left in the run's scratch; a file coverage
-never saw keeps the whole-file rule, and a change to lines a unit never executed does not rerun it.
-When [env] declares VITEST_COVERAGE_FILE, a passing run also records the lines a vitest
-coverage-final report saw execute in each JS/TS file it read, under the same rule.
+`keep` starts them over, since it changes what a trace can see. Staleness is whole-file: any
+changed input a unit read reruns it (listings only when the read was real, above). Records
+written by older runs may carry executed-line maps; they are ignored, never trusted.
 
 Porting to another repo: commit test-impact.toml and ignore nothing for the tool itself — everything it
 makes lives under .git/test-impact/. The workflow's own dirs do want .gitignore entries: .agent-local/
@@ -148,7 +145,7 @@ import tempfile
 import threading
 import time
 import tomllib
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from functools import cache
 from pathlib import Path

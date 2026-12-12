@@ -244,7 +244,7 @@ def kit_env(tmp_path: Path) -> dict[str, str]:
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
     env.update({"HOME": str(home), "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull})
-    # The interpreter running this test has pytest and coverage; a unit's `python3` resolves there,
+    # The interpreter running this test has pytest; a unit's `python3` resolves there,
     # with PYTHONPATH and the caller's environment gone.
     env["PATH"] = f"{Path(sys.executable).parent}:{env.get('PATH', '')}"
     return env
@@ -376,7 +376,7 @@ def test_template_kit_push_gate_passes_and_refuses_stale(tmp_path):
 
 
 @pytest.mark.slow
-def test_template_kit_moved_coverage_file_resolves(tmp_path):
+def test_template_kit_moved_lib_still_stales_its_reader(tmp_path):
     tree, env = make_kit_repo(tmp_path)
     impact(tree, env, "run", "--all")
 
@@ -388,15 +388,10 @@ def test_template_kit_moved_coverage_file_resolves(tmp_path):
     commit(tree, "move alpha_lib")
     assert passed_units(impact(tree, env, "run")) == ["tests/alpha_test.py"]
 
-    # A line no run executed changes in the moved file: the line record travels, so nothing is stale.
+    # Whole-file after the move too: any edit to the moved file stales its reader.
     moved = tree / "moved/alpha_lib.py"
     moved.write_text(moved.read_text().replace('return "uncalled"', 'return "still uncalled"'))
     commit(tree, "uncalled tweak")
-    assert "tests/alpha_test.py" not in impact(tree, env, "stale", "--full")
-    assert passed_units(impact(tree, env, "run")) == []
-    # An executed line changes: the real stale entry point names the unit again, and the run passes it.
-    moved.write_text(moved.read_text().replace('VALUE = "yes"', 'VALUE = "yes".strip()'))
-    commit(tree, "executed tweak")
     assert "tests/alpha_test.py" in impact(tree, env, "stale", "--full")
     assert passed_units(impact(tree, env, "run")) == ["tests/alpha_test.py"]
 

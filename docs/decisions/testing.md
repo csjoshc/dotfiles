@@ -628,6 +628,11 @@ Wall-clock survives only where it belongs: a ceiling the fast tier must fit on i
 
 Rejected: a module-level staleness rule (import-time lines are executed by every importer, so coverage already covers them); storing counts in the budget file (every branch rewrites the same lines and loses merges to them); a single grandfather signal (either one alone breaks on a record restart); the sqlite reader as the primary route (it refuses the branch data the public route reports correctly); and reporting replay savings in seconds (not reproducible on the next machine).
 
+**Superseded in part (2026-12-11):** the line-level decision above is retired.
+Replay over the newest 20 merges including #1126's slices (#1183-#1189) measured the line arm avoiding 5 of 5753 whole-file selections (0.1%, median 0 per PR, largest single-PR saving 3 unit runs), with no demonstrated hotspot to narrow it to.
+The judge, the executed-line records and the coverage capture behind them were deleted; staleness is whole-file plus listing sensitivity, and old records' line maps are ignored.
+The hub-budget and counts-over-wall-clock decisions in this section stand.
+
 ## Records travel, work is budgeted, and preflight refuses early (2026-12-10)
 
 The record store is per-machine state: a fresh checkout or a second host starts cold and pays full runs to repopulate it, staleness smearing made container launchers rerun everything for an unrelated listing change, and a down Docker or cold dependency cache surfaced mid-run as unit failures indistinguishable from real ones.
