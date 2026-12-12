@@ -11,7 +11,7 @@ max_processes = 4
 # uv's environment is rebuilt from uv.lock, which every `uv run` reads; anything else a unit leaves in its clone goes.
 keep = [".venv"]
 
-# Whole-store bounds for `test-impact retain` (see docs/test-impact-operations.md):
+# Whole-store bounds for `test-impact retain` (see `test-impact retain --help`):
 # keep the newest 3 archive fingerprint generations besides the current archive, and
 # report (never evict addressed records over) a tracked-total limit. Tracked bytes are
 # records+names+logs+archives summed exactly; slot clones are not summed (140s to walk),
