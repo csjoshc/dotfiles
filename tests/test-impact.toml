@@ -72,7 +72,7 @@ smoke = ["uv", "run", "pytest", "-q", "-n", "2", "tests/av/board_ui", "-m", "boa
 # riddle test file a change reaches.
 
 [[unit]]
-files = ["tests/**/*_test.py", "tests/**/test_*.py", "harness/tests/test_*.py", "skills/**/test_*.py", "work_template/tests/*_test.py"]
+files = ["tests/**/*_test.py", "tests/**/test_*.py", "skills/**/test_*.py", "work_template/tests/*_test.py"]
 exclude = ["tests/av/riddle/riddle_components_test.py"]
 exclude_units = true
 batch = true
@@ -86,9 +86,13 @@ files = ["tests/tools/impact_engine_test.py"]
 run = 'uv run -q -- python -B -m coverage run --parallel-mode -m pytest -q -n 4 -p no:cacheprovider --basetemp {scratch}/pytest -m "not e2e and not timing" {file} || [ $? -eq 5 ]'
 
 # Whole-tree checks keep their reads out of the other pytest units' records.
+# Batching harness tests credits each probe with the other agents' imports.
 [[unit]]
 files = [
+  "harness/tests/test_*.py",
   "tests/av/controls_test.py",
+  # The doc edit route pulls board files into otherwise client-only test records.
+  "tests/av/doc_edit_client/client_seam_test.py",
   "tests/av/styles_test.py",
   "tests/repo/caller_env_test.py",
   "tests/repo/clone_lease_boundary_test.py",

@@ -16,6 +16,17 @@ class ProfileDefault(unittest.TestCase):
 
 
 class CliSkipTests(HarnessCase):
+    def test_a_named_part_runs_without_an_unrelated_adapter(self):
+        (self.home / "sitecustomize.py").write_text(
+            "import pathlib, sys\npathlib.Path(__file__).with_name('poisoned').write_text('1')\nsys.modules['claude'] = None\n")
+        self.env["PYTHONPATH"] = str(self.home)
+        self.install("devin")
+        result = self.script("devin.lint")
+        # The red half needs the poisoned module to load: without this the test would pass on the old code.
+        self.assertTrue((self.home / "poisoned").exists(), "the probe never loaded")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("changed  devin.lint", result.stdout)
+
     def test_a_devin_root_without_the_cli_is_not_an_install(self):
         # skillshare links Devin's skills, which makes ~/.config/devin on a machine with no Devin;
         # its parts would all report MISSING there and dt would chase a tool nobody installed.

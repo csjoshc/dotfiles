@@ -1,4 +1,4 @@
-"""The av files whose tests start a server are the ones test-impact.toml runs solo, not batched.
+"""Test-impact runs harness tests and av server tests one file per process.
 
 Batched, impact.py credits a chunk's reads to every file in it, so a server file's stack would
 rerun its batch mates; recomputing the set from fixture params keeps the solo list honest.
@@ -228,6 +228,26 @@ def test_the_solo_av_unit_is_exactly_the_server_starting_files():
             counts[name] += 1
     wrong = {name: count for name, count in counts.items() if count != (0 if name == WRAPPER else 1)}
     assert not wrong, f"av files not in exactly one top unit (the wrapper exempt): {wrong}"
+
+
+def test_harness_files_run_solo_even_at_the_batch_threshold():
+    config = tomllib.loads((ROOT / "tests/test-impact.toml").read_text())
+    names = [f"harness/tests/test_agent_{i}.py" for i in range(config["batch"]["least"])]
+    units = impact.units(config, names)
+    wanted = {name: units[name] for name in names}
+    jobs = impact.scheduled(wanted, impact.batch_templates(config, names), config)
+    assert sorted(job.names for job in jobs) == sorted((name,) for name in names)
+
+
+def test_only_the_doc_edit_seam_runs_apart_from_light_client_tests():
+    config = tomllib.loads((ROOT / "tests/test-impact.toml").read_text())
+    folder = "tests/av/doc_edit_client"
+    seam = f"{folder}/client_seam_test.py"
+    light = tuple(f"{folder}/client_{part}_test.py" for part in ("persist", "pick", "place", "store"))
+    names = [*light, seam]
+    units = impact.units(config, names)
+    jobs = impact.scheduled({name: units[name] for name in names}, impact.batch_templates(config, names), config)
+    assert {job.names for job in jobs} == {(seam,), light}
 
 
 def test_the_batch_cap_splits_a_directory_across_processes():
