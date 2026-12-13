@@ -14,7 +14,13 @@ against. A checkout holding content other than the pushed commit cannot be repai
 old refusal with the command. One writer per (repository, branch) at a time: the judgment runs under a
 host-wide flock in the user state dir, and a concurrent push of the same branch is refused at once naming
 its holder. Different branches and repositories never contend, and the kernel releases the lock when a
-holder dies, so there is no stale lock to clear.
+holder dies, so there is no stale lock to clear. The lock covers judgment only, never the mutation
+itself: a flock cannot outlive this hook process, and git performs the ref update after the hook
+exits, so no hook-side primitive can hold ownership through the push (a lease file would bind only
+pushers who check it). The mutation is guarded by the remote's non-fast-forward rejection, and on
+the merge path by managed_merge's lock, which is held through submission because that process lives
+to submit. A second push of the same branch whose judgment starts after the first's but whose
+transport lands first is therefore not excluded here; the server's ref check rejects the loser.
 
 The common ancestor with origin/main determines which paths the feature changed. A change under the extra
 gate's source also needs a log of its smoke tests, whose source and command impact.extra_gate selects from
@@ -178,7 +184,9 @@ def repo_identity(root: Path) -> str:
 class BranchWriterLock:
     """One (repository, branch) writer, host-wide, held only while the push gate judges.
 
-    Reuses gate_lock's private open, non-blocking try and holder-label read. gate_lock's
+    Judgment only, not the transport mutation: see the module docstring for the proven
+    limit and the guards that remain. Reuses gate_lock's private open, non-blocking try
+    and holder-label read. gate_lock's
     exec-and-wait loop and managed_merge's Lock both queue their waiter, which a hook must
     never do - a second writer here is refused at once instead. managed_merge's lock is the
     merge-submit serialization per repository and base, a different job, and stays untouched.
