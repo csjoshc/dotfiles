@@ -50,7 +50,7 @@ FILES: dict[str, str] = {
     "app/main.py": BROAD_MAIN,
     "shared/__init__.py": "",
     "shared/billing.py": (
-        "import config\n"
+        "from app import config\n"
         "import state\n"
         "\n"
         "\n"
@@ -71,12 +71,17 @@ FILES: dict[str, str] = {
         "import subprocess\n"
         "import sys\n"
         "\n"
-        'TARGET = "app/main.py"\n'
+        "from app import main\n"
         "\n"
         "\n"
         "def test_main_runs():\n"
-        "    result = subprocess.run([sys.executable, TARGET], capture_output=True, text=True, timeout=30, check=False)\n"
-        "    assert result.returncode == 0\n"
+        '    result = subprocess.run([sys.executable, "-B", "-m", main.__name__], capture_output=True,\n'
+        "                            text=True, timeout=30, check=False)\n"
+        "    assert result.returncode == 0, result.stderr\n"
+        "    assert result.stdout.strip() == '6'\n"
+        "\n"
+        'if __name__ == "__main__":\n'
+        "    test_main_runs()\n"
     ),
     "native/engine.rs": 'fn main() { let _ = "app/main.py"; }\n',
 }
@@ -145,8 +150,18 @@ def test_foreign_repo_advice_sculpt_and_doc_commands(tmp_path: Path) -> None:
     assert not (tree / ".agent-local").exists()
     clean = run(["git", "status", "--porcelain=v1", "--untracked-files=all"], record=False).stdout
     assert clean == "", clean
+    original_hooks = snapshot(hooks)
     before = snapshot(tree)
+    smoke = ["python3", "-B", "-m", "tests.test_smoke"]
+    run(smoke, record=False)
 
+    outside = subprocess.run(
+        ["python3", "-B", str(tree / "tools/coupling.py"), "--advisory", "--json"],
+        cwd=home, env={**env, "GIT_CEILING_DIRECTORIES": str(tmp_path)}, text=True,
+        capture_output=True, timeout=60, check=False,
+    )
+    assert outside.returncode == 2 and not outside.stdout
+    assert "not inside a git checkout" in outside.stderr
     text_run = run(["python3", "-B", "tools/coupling.py", "--advisory"])
     data_run = run(["python3", "-B", "tools/coupling.py", "--advisory", "--json"])
     report = json.loads(data_run.stdout)
@@ -168,6 +183,7 @@ def test_foreign_repo_advice_sculpt_and_doc_commands(tmp_path: Path) -> None:
     assert "lower-level" in finding["next_step"]
     # Advice is read-only and cold: tree byte-identical, still clean, no cache or records written.
     assert snapshot(tree) == before
+    assert snapshot(hooks) == original_hooks
     assert run(["git", "status", "--porcelain=v1", "--untracked-files=all"], record=False).stdout == ""
     assert not (tree / ".git" / "coupling-cache").exists()
     assert not (tree / ".agent-local").exists()
@@ -210,7 +226,12 @@ def test_foreign_repo_advice_sculpt_and_doc_commands(tmp_path: Path) -> None:
     # Bounded: the cycle itself persists, because billing still reads app.config.
     after = json.loads(run(["python3", "-B", "tools/coupling.py", "--advisory", "--json"]).stdout)
     assert [item["folders"] for item in after["findings"]] == [["app", "shared"]]
-    assert snapshot(tree) != before
+    run(smoke, record=False)
+    assert snapshot(tree) == {**before, "app/main.py": hashlib.sha256(NARROW_MAIN.encode()).hexdigest()}
+    run(["git", "revert", "--no-edit", "HEAD"], record=False)
+    run(smoke, record=False)
+    assert snapshot(tree) == before
+    assert snapshot(hooks) == original_hooks
 
     # Doc wiring: every fenced command in ADOPTION.md is one executed above, and all five are present.
     doc = ADOPTION.read_text()

@@ -59,20 +59,32 @@ No findings therefore means no cycle was found in the reads this tool resolved, 
 
 ## Diagnostics versus findings
 
+If the command exits nonzero, stop and read stderr.
+Outside a checkout the proof observed exit 2 and no JSON.
+Run it again from the repository root before reasoning about findings.
+
 A finding is only a cycle group: folders that reach one another, each edge with a source file and line, a consequence, and a next step.
 The advisory exits 0 even when it reports a cycle, because it is advice rather than a gate.
 Diagnostics are everything around the finding: the coverage line and unsupported list, the plain measure with its cuts, and the two-folder listings.
 Diagnostics can show a risk that is not a finding.
 In the proof, the ownerless root `state.py` was read by both `app` and `shared`, visible in the listings, but no advisory finding named it because it closes no cycle.
-Treating diagnostics as findings, or a quiet advisory as a clean bill, are the two misreadings this split exists to prevent.
+Leave `state.py` in place.
+The reads show two callers but cannot establish which one owns writes or the cache lifetime.
+Trace updates and resets before proposing a move.
 
 ## The sculpt the proof measured
 
 The fixture's broad import was `from shared import billing, legacy, store, tax` in `app/main.py`, although `main` used only `billing` and `store`.
 Before the sculpt, the `app` to `shared` listing named all four file edges and the plain report weighed that folder link at 4 reads.
 Narrowing the import to the two used names removed the `legacy` and `shared/tax.py` edges and dropped the link weight to 2, under the same two commands.
-The advisory cycle honestly persisted after the sculpt, because `shared/billing.py` still reads `app/config.py`.
-That persistence is the point of a bounded sculpt: it cut the measured edges it claimed to cut and left the remaining cycle visible instead of declaring victory over it.
+The subprocess smoke test ran the app as a module and checked that it printed `6` before and after the change.
+The advisory cycle persisted because `shared/billing.py` still reads `app/config.py`.
+Reverting the commit restored every file byte for byte and the same smoke test passed again.
+
+In Dotfiles, commit `c7e7930f` narrowed adapter imports in `harness/apply.py`.
+In a disposable checkout of its parent, a Devin-only check loaded all five adapters.
+Applying only the import change reduced that to Devin alone.
+The same 142 harness tests and 32 subtests passed on each side, and reversing the patch restored the original Git tree.
 
 ## Packaging and update ownership
 
