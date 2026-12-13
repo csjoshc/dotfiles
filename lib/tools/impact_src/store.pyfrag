@@ -1060,14 +1060,48 @@ class Basis:
         return view
 
 
+def _capture_names(store: Store, records: list[dict],
+                   names_lists: dict[str, list[str] | None], names_digests: dict[str, str],
+                   shared_names: dict[Path, tuple[list[str] | None, str]]) -> None:
+    """The name lists `records` reference, filled into this tree's dicts, each list read once per evaluation.
+
+    `shared_names` is keyed by the resolved names-file path, so a key another tree already
+    captured is served from memory: a publication between the trees' captures cannot tear
+    the two apart over a list they share.
+    """
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        key = record.get("names", "")
+        if not key or key in names_lists:
+            continue
+        path = store.kept / "names" / key
+        cached = shared_names.get(path)
+        if cached is None:
+            try:
+                raw_names = path.read_bytes()
+            except OSError:
+                cached = (None, "")
+            else:
+                digest = hashlib.blake2b(raw_names, digest_size=16).hexdigest()
+                try:
+                    cached = ([name_ for name_ in raw_names.decode().split("\0") if name_], digest)
+                except UnicodeDecodeError:
+                    cached = (None, digest)
+            shared_names[path] = cached
+        names_lists[key], names_digests[key] = cached
+
+
 def _capture_unit(store: Store, name: str, command: str,
-                  names_lists: dict[str, list[str] | None], names_digests: dict[str, str]) -> _UnitBasis:
+                  names_lists: dict[str, list[str] | None], names_digests: dict[str, str],
+                  shared_names: dict[Path, tuple[list[str] | None, str]]) -> _UnitBasis:
     """One unit's capture: raw bytes digested first, parsed second, so corrupt is corrupt, not cold.
 
     A missing or corrupt file keeps its per-leg meaning through an empty record list
     (stale and work: fail closed as no usable record; hub counts over a basis refuse by
     name, see `Basis.refuse_corrupt`), and its status stays named in the basis instead of
-    dissolving into that emptiness.
+    dissolving into that emptiness. `parsed` needs no copy: it was created here and
+    nothing else aliases it.
     """
     path = store.path(name, command)
     try:
@@ -1081,35 +1115,23 @@ def _capture_unit(store: Store, name: str, command: str,
         return _UnitBasis(path, digest, "corrupt", [])
     if not isinstance(parsed, list):
         return _UnitBasis(path, digest, "corrupt", [])
-    records = json.loads(json.dumps(parsed))  # records are JSON by construction; this deep-copies
-    for record in records:
-        if not isinstance(record, dict):
-            continue
-        key = record.get("names", "")
-        if not key or key in names_lists:
-            continue
-        try:
-            raw_names = (store.kept / "names" / key).read_bytes()
-        except OSError:
-            names_lists[key] = None
-            names_digests[key] = ""
-            continue
-        names_digests[key] = hashlib.blake2b(raw_names, digest_size=16).hexdigest()
-        try:
-            names_lists[key] = [name_ for name_ in raw_names.decode().split("\0") if name_]
-        except UnicodeDecodeError:
-            names_lists[key] = None
-    return _UnitBasis(path, digest, "ok", records)
+    _capture_names(store, parsed, names_lists, names_digests, shared_names)
+    return _UnitBasis(path, digest, "ok", parsed)
 
 
 def capture_basis(root: Path, trees: Iterable[str | None] = (None,)) -> Basis:
     """Capture the record files of every unit in every scope at each of `trees`, in memory only.
 
     No lock is taken and nothing is written beyond the store directories a Store already
-    creates: another branch publishing mid-capture changes only unread units' vintages,
-    exactly as a live read would, while every unit read here is frozen from this point on.
+    creates. One record identity is captured once for the whole evaluation and shared by
+    every tree that addresses it: two trees read the same underlying file, so capturing it
+    per tree would let a publication between the captures tear one evaluation into two
+    vintages (and double the capture's memory). A record first read by a later tree is
+    still frozen from that read on.
     """
     captures: dict[str, _TreeBasis] = {}
+    shared_units: dict[Path, _UnitBasis] = {}
+    shared_names: dict[Path, tuple[list[str] | None, str]] = {}
     for tree in trees:
         key = tree or ""
         if key in captures:
@@ -1125,8 +1147,16 @@ def capture_basis(root: Path, trees: Iterable[str | None] = (None,)) -> Basis:
         names_digests: dict[str, str] = {}
         addressed = {pair for scope in [None, *subscopes(config)]
                      for pair in units(config, files, scope).items()}
-        captured_units = {pair: _capture_unit(store, pair[0], pair[1], names_lists, names_digests)
-                          for pair in sorted(addressed)}
+        captured_units: dict[tuple[str, str], _UnitBasis] = {}
+        for pair in sorted(addressed):
+            path = store.path(pair[0], pair[1])
+            unit = shared_units.get(path)
+            if unit is None:
+                unit = _capture_unit(store, pair[0], pair[1], names_lists, names_digests, shared_names)
+                shared_units[path] = unit
+            else:
+                _capture_names(store, unit.records, names_lists, names_digests, shared_names)
+            captured_units[pair] = unit
         captures[key] = _TreeBasis(
             key, hashlib.blake2b(text.encode(), digest_size=16).hexdigest(), store.traced, store,
             captured_units, names_lists, names_digests)
