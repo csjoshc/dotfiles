@@ -26,7 +26,7 @@ def _manifest_files(manifest: dict) -> dict[str, str]:
 
 
 # Store facets: path is core (pure keying); records, add, snapshot, removed,
-# line_unchanged, archive and restore are adapter (disk and lock IO).
+# archive and restore are adapter (disk and lock IO).
 class Store:
     """The passing records of each unit: what it read, with the hash each input had."""
 
@@ -50,11 +50,6 @@ class Store:
         self.gone: dict[tuple[str, str], list[str]] = {}
         self.snapshots: dict[str, list[str]] = {}
         self.listing_indexes: dict[str, dict[str, tuple[set[str], list[str], dict[str, list[str]]]]] = {}
-        # Line verdicts and the fetches beneath them, for this Store's lifetime (one stale_units call):
-        # a hub file with a hundred readers is fetched and diffed once, however many units judge it.
-        self.line_unchanged_cache: dict[tuple[Any, ...], bool] = {}
-        self.blob_text_cache: dict[str, str | None] = {}
-        self.blob_diff_cache: dict[tuple[str, str], str | None] = {}
         self.inputs: dict[str, list[str]] = config.get("inputs", {})
         # Files every unit reads just to start: a change is a rebuild, and the stamp unit is the one that reruns.
         stamp = config.get("stamp", {})
@@ -86,13 +81,8 @@ class Store:
             return []
 
     # A record is exactly these fields, so the writer takes them apart rather than a bag.
-    def add(self, name: str, command: str, inputs: dict[str, str | None], seconds: float, now: dict[str, str],  # noqa: PLR0913
-            lines: Mapping[str, Iterable[Sequence[int]]] | None = None) -> None:
-        """Record a pass: the inputs with their hashes, and the file names there were, kept once per list.
-
-        `lines` is the optional sibling map of executed line ranges per file: `inputs` keeps its exact
-        meaning and hash, so a reader that ignores it reads the record as before.
-        """
+    def add(self, name: str, command: str, inputs: dict[str, str | None], seconds: float, now: dict[str, str]) -> None:
+        """Record a pass: the inputs with their hashes, and the file names there were, kept once per list."""
         (self.kept / "names").mkdir(exist_ok=True)
         names = self.kept / "names" / now[NAMES]
         # The names lock spans the record write too: a retain names drop scanning between
@@ -110,8 +100,6 @@ class Store:
             with target.with_suffix(".lock").open("a") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)
                 record = {"inputs": inputs, "seconds": round(seconds, 2), "names": now[NAMES]}
-                if executed := normalize_lines(lines or {}):
-                    record["lines"] = executed
                 kept = [record, *self.records(name, command)][:KEPT]
                 scratch = target.with_suffix(f".{os.getpid()}.tmp")
                 scratch.write_text(json.dumps(kept))
@@ -1041,25 +1029,6 @@ class Store:
             had = self.snapshot(record) or []
             self.gone[key] = sorted(path for path in had if path and path not in now)
         return self.gone[key]
-
-    def line_unchanged(self, path: str, was: str, now: str,
-                       executed: Iterable[Sequence[int]] | None) -> bool:
-        """`_line_unchanged` remembered on this Store, keyed by path, both ids and the executed ranges.
-
-        Different executed ranges against the same blobs are a different question: the verdict is
-        answered afresh from the cached blob texts and diff, never served from another unit's verdict.
-        """
-        if not hasattr(self, "line_unchanged_cache"):  # a Store built without __init__, as some tests do
-            self.line_unchanged_cache = {}
-            self.blob_text_cache = {}
-            self.blob_diff_cache = {}
-        ranges = None if executed is None else [list(span) for span in executed]
-        key: tuple[Any, ...] = (path, was, now, None if ranges is None else tuple(tuple(span) for span in ranges))
-        if key not in self.line_unchanged_cache:
-            self.line_unchanged_cache[key] = _line_unchanged(
-                self.root, path, was, now, ranges,
-                blob_cache=self.blob_text_cache, diff_cache=self.blob_diff_cache)
-        return self.line_unchanged_cache[key]
 
 
 class _UnitBasis(NamedTuple):

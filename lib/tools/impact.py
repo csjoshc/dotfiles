@@ -113,12 +113,9 @@ test-impact retain [--apply]     expire store litter within count and order boun
 test-impact copy DIR               a copy of the checkout for a test to work in (see above)
 test-impact reads DIR              tell which files of that copy were read
 Records live under the repo's git directory (test-impact/), shared by its worktrees; a change to [env] or
-`keep` starts them over, since it changes what a trace can see. When [env] declares COVERAGE_FILE, a
-passing run also records the lines coverage saw execute in each Python file it read, merged over every
-parallel data file the run (and any Python child it started) left in the run's scratch; a file coverage
-never saw keeps the whole-file rule, and a change to lines a unit never executed does not rerun it.
-When [env] declares VITEST_COVERAGE_FILE, a passing run also records the lines a vitest
-coverage-final report saw execute in each JS/TS file it read, under the same rule.
+`keep` starts them over, since it changes what a trace can see. Staleness is whole-file: any
+changed input a unit read reruns it (listings only when the read was real, above). Records
+written by older runs may carry executed-line maps; they are ignored, never trusted.
 
 Porting to another repo: commit test-impact.toml and ignore nothing for the tool itself — everything it
 makes lives under .git/test-impact/. The workflow's own dirs do want .gitignore entries: .agent-local/
@@ -148,7 +145,7 @@ import tempfile
 import threading
 import time
 import tomllib
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from functools import cache
 from pathlib import Path
@@ -218,196 +215,6 @@ class Job(NamedTuple):
 
     names: tuple[str, ...]
     command: str
-
-
-def merge_ranges(ranges: Iterable[Sequence[int]]) -> list[list[int]]:
-    """The ranges as sorted, non-overlapping `[start, end]` pairs, 1-based and inclusive.
-
-    Adjacent, overlapping and duplicate ranges merge: a wider range only ever selects more, and a
-    skipped line is the one mistake this format cannot make, so merging errs toward over-selection.
-    Inverted or empty ranges are dropped.
-    """
-    spans = sorted((start, end) for start, end in ranges if start <= end)
-    merged: list[list[int]] = []
-    for start, end in spans:
-        if merged and start <= merged[-1][1] + 1:
-            merged[-1][1] = max(merged[-1][1], end)
-        else:
-            merged.append([start, end])
-    return merged
-
-
-def normalize_lines(lines: Mapping[str, Iterable[Sequence[int]]]) -> dict[str, list[list[int]]]:
-    """Each file's ranges merged; a file with no range left is omitted, never kept as an empty set."""
-    normalized: dict[str, list[list[int]]] = {}
-    for path, ranges in lines.items():
-        merged = merge_ranges(ranges)
-        if merged:
-            normalized[path] = merged
-    return normalized
-
-
-def _line_union(records: Iterable[dict]) -> dict[str, list[list[int]] | None]:
-    """Per file, the union of the kept records' line maps; None when one read it without a map.
-
-    One run executes a lower bound of a file's lines, so a line only another run reached must still
-    be judged: the union can only add lines, and a missing map stays whole-file, never an empty set.
-    """
-    found: dict[str, list[list[int]] | None] = {}
-    for record in records:
-        line_map = record.get("lines") or {}
-        for path in record["inputs"]:
-            if path.endswith("/") or path == NAMES:
-                continue
-            ranges = line_map.get(path)
-            if ranges is None:
-                found[path] = None
-            elif found.get(path, []) is not None:
-                found[path] = merge_ranges([*(found.get(path) or []), *ranges])
-    return found
-
-
-def _within(ranges: Iterable[Sequence[int]], line: int) -> bool:
-    return any(start <= line <= end for start, end in ranges)
-
-
-def _hunk_groups(old_start: int, new_start: int, body: list[str]) -> Iterator[tuple[list[int], list[int], int]]:
-    """Each maximal run of changed lines in a hunk: the old lines it removed, the new lines it added,
-    and the new line that follows it (what a deletion maps to)."""
-    old_line, new_line = old_start, new_start
-    at = 0
-    while at < len(body):
-        if body[at] == " ":
-            old_line, new_line, at = old_line + 1, new_line + 1, at + 1
-            continue
-        removed: list[int] = []
-        added: list[int] = []
-        while at < len(body) and body[at] != " ":
-            if body[at] == "-":
-                removed.append(old_line)
-                old_line += 1
-            else:
-                added.append(new_line)
-                new_line += 1
-            at += 1
-        yield removed, added, new_line
-
-
-def affected_lines(diff: str, executed: Iterable[Sequence[int]] | None,
-                   parses: bool = True) -> list[list[int]] | None:
-    """The new-file line ranges a unified diff touches that can reach a line the unit executed.
-
-    `executed` is the file's executed line ranges in the old file (a record's line map), or None for
-    whole-file fallback; `parses` is the caller's verdict on the new file, since only it has the text.
-    The result is merged, 1-based and inclusive, in the NEW file's numbering, and None when every
-    line may be affected: no line set, a new file that does not parse, a diff that does not parse,
-    or a deletion with no line left to map to. [] means the change touches nothing executed.
-
-    The rule errs toward over-selection, because a skipped line is the one mistake it cannot make:
-    - a hunk group that removes or rewrites an executed old line is affected, and maps to its new lines;
-    - a pure deletion of an executed line maps to the lines on either side of where it was;
-    - a pure insertion is affected whenever the file has any executed line: it may sit between
-      executed lines, before the first or after the last, and each of those can change what the
-      executed code does (a new import, a redefined name). A file with no executed line has none to
-      reach, so an insertion there is not affected.
-    """
-    import unified  # here: a top-level import would grow the import closure test trees reach
-    ranges = None if executed is None else merge_ranges(executed)
-    if ranges is None or not parses:
-        return None
-    hunks = unified.hunks(diff)
-    if hunks is None:
-        return None
-    if not hunks:
-        # A diff with no hunk changed no line (it may be a mode or rename change): over-select rather
-        # than skip, since a binary change is shown the same way.
-        return [] if not diff.strip() else None
-    affected: list[list[int]] = []
-    for old_start, old_count, new_start, new_count, body in hunks:
-        first_old = old_start + (0 if old_count else 1)
-        first_new = new_start + (0 if new_count else 1)
-        for removed, added, following in _hunk_groups(first_old, first_new, body):
-            touched = any(_within(ranges, line) for line in removed) if removed else bool(ranges)
-            if not touched:
-                continue
-            if added:
-                affected.append([added[0], added[-1]])
-            else:
-                affected.append([max(following - 1, 1), following])
-    return merge_ranges(affected)
-
-
-# Line coverage is collected for Python (coverage) and for JS/TS (a vitest coverage-final
-# report); every other suffix keeps the whole-file rule.
-LINE_SUFFIXES = (".py", ".js", ".jsx", ".ts", ".tsx")
-
-JS_SUFFIXES = LINE_SUFFIXES[1:]
-
-
-
-@cache
-def _compiles(path: str, text: str) -> bool:
-    """Whether the new file still parses, by a verdict its own toolchain gives.
-
-    Python compiles in-process. A JS/TS file is checked with `node --check` on a scratch copy
-    carrying its suffix, when a node is on PATH. No node, or a failed check - a syntax error,
-    or the JSX/TSX/TS syntax current node --check does not accept - is no verdict in the file's
-    favour: False keeps the whole-file rule rather than guessing that it parses. Cached, since
-    one scan judges the same moved file once per record that read it.
-    """
-    if _file_suffix(path) == ".py":
-        try:
-            compile(text, path, "exec")
-        except (SyntaxError, ValueError):
-            return False
-        return True
-    if _file_suffix(path) not in JS_SUFFIXES:
-        return False
-    node = shutil.which("node")
-    if node is None:
-        return False
-    scratch: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile("w", suffix=_file_suffix(path), delete=False,
-                                         encoding="utf-8") as tmp:
-            tmp.write(text)
-            scratch = Path(tmp.name)
-        done = subprocess.run([node, "--check", str(scratch)], capture_output=True, check=False, timeout=30)
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    finally:
-        if scratch is not None:
-            scratch.unlink(missing_ok=True)
-    return done.returncode == 0
-
-
-def _line_unchanged(root: Path, path: str, was: str, now: str,
-                    executed: Iterable[Sequence[int]] | None, *,
-                    blob_cache: dict[str, str | None] | None = None,
-                    diff_cache: dict[tuple[str, str], str | None] | None = None) -> bool:
-    """Whether a moved file's change reaches no executed line, so the unit cannot see it.
-
-    Coverage is a lower bound and an insertion may reach any executed line, so only an empty
-    `affected_lines` proves the change safe. A missing line set, a blob git no longer holds, a mode
-    change, a diff that does not parse and a new file that does not compile all keep the whole-file
-    rule: skipping a unit a change could break is the one mistake that cannot be taken back.
-    `blob_cache` and `diff_cache` (a Store's, when it calls) fetch each blob and diff once.
-    """
-    if executed is None or _file_suffix(path) not in LINE_SUFFIXES:
-        return False
-    old_mode, _, old_sha = was.partition(":")
-    new_mode, _, new_sha = now.partition(":")
-    if old_mode != new_mode:
-        return False  # a chmod reruns readers as a rewrite does
-    old, new = _blob_text_cached(root, old_sha, blob_cache), _blob_text_cached(root, new_sha, blob_cache)
-    if old is None or new is None:
-        return False
-    diff = _blob_diff(root, old_sha, new_sha, diff_cache)
-    if diff is None:
-        return False
-    parses = _compiles(path, new)
-    return affected_lines(diff, executed, parses) == []
-
 
 
 def holders(path: str) -> Iterator[str]:
@@ -614,26 +421,16 @@ def _listing_data(store: Store, record: dict, before: list[str], now: dict[str, 
                         _cached_index(store, now[NAMES], current_files))
 
 
-def _line_holds(store: Store, path: str, was: str, now: str,
-                executed: Iterable[Sequence[int]] | None) -> bool:
-    """A Store's remembered verdict; a store-shaped stand-in without one fetches for itself."""
-    check = getattr(store, "line_unchanged", None)
-    return check(path, was, now, executed) if check is not None else _line_unchanged(store.root, path, was, now, executed)
-
-
-def changed(record: dict, now: dict[str, str], store: Store,
-            lines: Mapping[str, list[list[int]] | None] | None = None, name: str | None = None) -> list[str]:
+def changed(record: dict, now: dict[str, str], store: Store, name: str | None = None) -> list[str]:
     """The inputs that changed since this record passed, and — as the clearer reason — the files that went
     away from a directory it read, which is why that `dir/` input changed. A removed file reruns no unit
     that read neither it nor a directory that held it.
 
     A listing input (`dir/` or `:names`) that moved counts only when `listing_sensitive` says the
     unit's hold on that listing was real; without the record's kept names snapshot it always counts,
-    so a record from before snapshots existed can never be read as independent of a listing.
-
-    `lines` is the per-file executed-line union a moved code file is judged against; None keeps every
-    moved input whole-file. Every staleness caller passes the union (`stale`, `held`, and the
-    `radius --base` baseline in `changed_units`), so they all judge a moved file the same way.
+    so a record from before snapshots existed can never be read as independent of a listing. Extra
+    keys older records carry (executed lines, from before line precision was retired) are ignored:
+    every moved input counts whole-file.
 
     A container launcher (`name` in `store.launchers`) ignores listing inputs entirely: `pending`
     propagates inside-unit staleness to it, and its own file inputs still count. That is the
@@ -653,10 +450,6 @@ def changed(record: dict, now: dict[str, str], store: Store,
         data = _listing_data(store, record, before, now)
         moved = {path for path in moved
                  if path not in listings or _listing_sensitive_sets(path, data)}
-    if lines is not None:
-        moved = {path for path in moved
-                 if path not in now or path.endswith("/") or path == NAMES
-                 or not _line_holds(store, path, record["inputs"][path], now[path], lines.get(path))}
     why = [f"{path} (removed)" if path not in now else path for path in moved]
     if any(path.endswith("/") for path in moved):
         why += [f"{path} (removed)" for path in store.removed(record, now)
@@ -668,9 +461,8 @@ def stale(records: list[dict], now: dict[str, str], store: Store, name: str | No
     """None when a record still holds; else what changed for the newest record ([] for no record)."""
     if not records:
         return []
-    lines = _line_union(records)
-    newest = changed(records[0], now, store, lines, name)
-    if not newest or any(not changed(record, now, store, lines, name) for record in records[1:]):
+    newest = changed(records[0], now, store, name)
+    if not newest or any(not changed(record, now, store, name) for record in records[1:]):
         return None
     return newest
 
@@ -678,8 +470,7 @@ def stale(records: list[dict], now: dict[str, str], store: Store, name: str | No
 
 def held(records: list[dict], now: dict[str, str], store: Store, name: str | None = None) -> dict | None:
     """The record that still holds for the checkout, if one does."""
-    lines = _line_union(records)
-    return next((record for record in records if not changed(record, now, store, lines, name)), None)
+    return next((record for record in records if not changed(record, now, store, name)), None)
 
 
 
@@ -735,7 +526,7 @@ def _manifest_files(manifest: dict) -> dict[str, str]:
 
 
 # Store facets: path is core (pure keying); records, add, snapshot, removed,
-# line_unchanged, archive and restore are adapter (disk and lock IO).
+# archive and restore are adapter (disk and lock IO).
 class Store:
     """The passing records of each unit: what it read, with the hash each input had."""
 
@@ -759,11 +550,6 @@ class Store:
         self.gone: dict[tuple[str, str], list[str]] = {}
         self.snapshots: dict[str, list[str]] = {}
         self.listing_indexes: dict[str, dict[str, tuple[set[str], list[str], dict[str, list[str]]]]] = {}
-        # Line verdicts and the fetches beneath them, for this Store's lifetime (one stale_units call):
-        # a hub file with a hundred readers is fetched and diffed once, however many units judge it.
-        self.line_unchanged_cache: dict[tuple[Any, ...], bool] = {}
-        self.blob_text_cache: dict[str, str | None] = {}
-        self.blob_diff_cache: dict[tuple[str, str], str | None] = {}
         self.inputs: dict[str, list[str]] = config.get("inputs", {})
         # Files every unit reads just to start: a change is a rebuild, and the stamp unit is the one that reruns.
         stamp = config.get("stamp", {})
@@ -795,13 +581,8 @@ class Store:
             return []
 
     # A record is exactly these fields, so the writer takes them apart rather than a bag.
-    def add(self, name: str, command: str, inputs: dict[str, str | None], seconds: float, now: dict[str, str],  # noqa: PLR0913
-            lines: Mapping[str, Iterable[Sequence[int]]] | None = None) -> None:
-        """Record a pass: the inputs with their hashes, and the file names there were, kept once per list.
-
-        `lines` is the optional sibling map of executed line ranges per file: `inputs` keeps its exact
-        meaning and hash, so a reader that ignores it reads the record as before.
-        """
+    def add(self, name: str, command: str, inputs: dict[str, str | None], seconds: float, now: dict[str, str]) -> None:
+        """Record a pass: the inputs with their hashes, and the file names there were, kept once per list."""
         (self.kept / "names").mkdir(exist_ok=True)
         names = self.kept / "names" / now[NAMES]
         # The names lock spans the record write too: a retain names drop scanning between
@@ -819,8 +600,6 @@ class Store:
             with target.with_suffix(".lock").open("a") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)
                 record = {"inputs": inputs, "seconds": round(seconds, 2), "names": now[NAMES]}
-                if executed := normalize_lines(lines or {}):
-                    record["lines"] = executed
                 kept = [record, *self.records(name, command)][:KEPT]
                 scratch = target.with_suffix(f".{os.getpid()}.tmp")
                 scratch.write_text(json.dumps(kept))
@@ -1751,25 +1530,6 @@ class Store:
             self.gone[key] = sorted(path for path in had if path and path not in now)
         return self.gone[key]
 
-    def line_unchanged(self, path: str, was: str, now: str,
-                       executed: Iterable[Sequence[int]] | None) -> bool:
-        """`_line_unchanged` remembered on this Store, keyed by path, both ids and the executed ranges.
-
-        Different executed ranges against the same blobs are a different question: the verdict is
-        answered afresh from the cached blob texts and diff, never served from another unit's verdict.
-        """
-        if not hasattr(self, "line_unchanged_cache"):  # a Store built without __init__, as some tests do
-            self.line_unchanged_cache = {}
-            self.blob_text_cache = {}
-            self.blob_diff_cache = {}
-        ranges = None if executed is None else [list(span) for span in executed]
-        key: tuple[Any, ...] = (path, was, now, None if ranges is None else tuple(tuple(span) for span in ranges))
-        if key not in self.line_unchanged_cache:
-            self.line_unchanged_cache[key] = _line_unchanged(
-                self.root, path, was, now, ranges,
-                blob_cache=self.blob_text_cache, diff_cache=self.blob_diff_cache)
-        return self.line_unchanged_cache[key]
-
 
 class _UnitBasis(NamedTuple):
     """One unit's captured record file: its path, raw-file digest, capture status and records."""
@@ -2173,37 +1933,11 @@ def units(config: dict, files: list[str], inside: str | None = None) -> dict[str
     return found
 
 
-
 def _blob_text(root: Path, sha: str) -> str | None:
     """The text of a recorded blob id, or None when git no longer holds it (gc) or cannot read it."""
     shown = subprocess.run(["git", "-C", str(root), "cat-file", "blob", sha], capture_output=True,
                            check=False, env=cleaned_env())
     return shown.stdout.decode("utf-8", "replace") if shown.returncode == 0 else None
-
-
-def _blob_text_cached(root: Path, sha: str, cache: dict[str, str | None] | None) -> str | None:
-    """`_blob_text` remembered by blob id: one hub blob is fetched once per Store, not once per reader."""
-    if cache is None:
-        return _blob_text(root, sha)
-    if sha not in cache:
-        cache[sha] = _blob_text(root, sha)
-    return cache[sha]
-
-
-def _blob_diff(root: Path, old_sha: str, new_sha: str,
-               cache: dict[tuple[str, str], str | None] | None) -> str | None:
-    """The zero-context diff of two blobs, or None when git cannot diff them; remembered by blob pair."""
-    key = (old_sha, new_sha)
-    if cache is not None and key in cache:
-        return cache[key]
-    diff = subprocess.run(["git", "-C", str(root), "diff", "--unified=0", "--no-color", "--no-ext-diff",
-                           "--no-textconv", old_sha, new_sha], capture_output=True, text=True,
-                          check=False, env=cleaned_env())
-    text = diff.stdout if diff.returncode == 0 else None
-    if cache is not None:
-        cache[key] = text
-    return text
-
 
 
 def times_move(folder: Path) -> bool:
@@ -2610,225 +2344,25 @@ def removed(scratch: tempfile.TemporaryDirectory[str]) -> None:
             time.sleep(0.05)
 
 
-def _clone_relative(path: str, slot: Path) -> str | None:
-    """A recorded absolute path as a clone-relative one, or None when it is not in the clone.
-
-    Coverage records the paths Python saw, which are under the slot as the command was given it; a
-    symlinked scratch or checkout root can make that spelling differ from the slot's, so the resolved
-    spelling is tried too. Anything still outside the clone (the interpreter's own libraries) is not
-    a tracked file and proves nothing here.
-    """
-    for root in (slot, slot.resolve()):
-        rel = os.path.relpath(path, root)
-        if rel != ".." and not rel.startswith(".." + os.sep):
-            return Path(rel).as_posix()
-    return None
-
-
-def _coverage_json_lines(report: object, slot: Path, tracked: set[str]) -> dict[str, list[int]]:
-    """Executed lines from a coverage json report, filtered to tracked clone-relative Python files."""
-    found: dict[str, list[int]] = {}
-    files = report.get("files") if isinstance(report, Mapping) else None
-    for path, info in (files or {}).items():
-        rel = _clone_relative(str(path), slot)
-        if rel is None or rel not in tracked or _file_suffix(rel) not in LINE_SUFFIXES:
-            continue
-        numbers = info.get("executed_lines") if isinstance(info, Mapping) else None
-        lines = {int(number) for number in numbers or [] if isinstance(number, int)}
-        lines.discard(0)
-        source = slot / rel
-        if source.is_file():
-            total = len(source.read_bytes().splitlines())
-            lines = {line for line in lines if line <= total}
-        if lines:
-            found[rel] = sorted(lines)
-    return found
-
-
-def _coverage_via_api(slot: Path, declared: Path, tracked: set[str]) -> tuple[dict[str, list[int]], bool] | None:
-    """Executed lines via coverage's public combine+json route, or None when it cannot run here.
-
-    The clone keeps its `.venv` ([env]/keep), whose interpreter ran the unit under coverage, so it
-    has the package this process may not; a clone with no `.venv` (a kit repo running plain
-    `python3`) falls back to this process's interpreter, whose combine fails cleanly when it has
-    no coverage either. `coverage combine` merges the parallel data files with coverage's own
-    logic and `coverage json` reports the plain executed set, including branch runs. None (a
-    failed run, or an unreadable report) leaves the caller with no line data and whole-file
-    invalidation."""
-    python = slot / ".venv" / "bin" / "python"
-    if not python.is_file():
-        python = slot / ".venv" / "Scripts" / "python.exe"
-    if not python.is_file():
-        python = Path(sys.executable)
-    candidates = [declared] if declared.is_file() else []
-    if declared.parent.is_dir():
-        candidates += sorted(p for p in declared.parent.glob(declared.name + ".*") if p.is_file())
-    if not candidates:
-        return {}, False
-    env = cleaned_env(overrides={"COVERAGE_FILE": str(declared)})
-    out = declared.parent / "impact-coverage.json"
-    for argv in ([str(python), "-m", "coverage", "combine"], [str(python), "-m", "coverage", "json", "-o", str(out)]):
-        try:
-            done = subprocess.run(argv, cwd=declared.parent, capture_output=True, text=True, timeout=120,
-                                  check=False, env=env)
-        except (OSError, subprocess.TimeoutExpired):
-            return None
-        if done.returncode != 0:
-            return None
-    try:
-        report = json.loads(out.read_text())
-    except (OSError, ValueError):
-        return None
-    return _coverage_json_lines(report, slot, tracked), True
-
-
-def _coverage_lines(slot: Path, declared: Path, tracked: set[str]) -> tuple[dict[str, list[int]], bool]:
-    """Executed lines from coverage's public route, or no lines when it cannot run.
-
-    Missing, unreadable, or unsupported coverage leaves no line data, so callers retain the
-    conservative whole-file rule. Coverage's private storage format is intentionally not read.
-    """
-    return _coverage_via_api(slot, declared, tracked) or ({}, False)
-
-
-def _mapping(value: object) -> Mapping:
-    """`value` when it is a mapping, else an empty one: a report is another tool's output."""
-    return value if isinstance(value, Mapping) else {}
-
-
-def _span_lines(start: object, end: object, total: int) -> range:
-    """Lines `start`..`end` inclusive within a file of `total` lines, clamped to its end.
-
-    Empty when `start` is no line; an `end` that is no line, or before `start`, counts as `start`.
-    """
-    if not isinstance(start, int) or start < 1:
-        return range(0)
-    if not isinstance(end, int) or end < start:
-        end = start
-    return range(start, min(end, total) + 1) if total else range(start, start + 1)
-
-
-def _loc_lines(loc: Mapping, total: int) -> range:
-    """The lines one istanbul location spans, from its start and end line numbers."""
-    return _span_lines(_mapping(loc.get("start")).get("line"), _mapping(loc.get("end")).get("line"), total)
-
-
-def _branch_lines(branch: Mapping, counts: object, total: int) -> set[int]:
-    """Lines a taken branch outcome ran in a file of `total` lines.
-
-    An outcome contributes its location's lines, or the branch's own line when its location
-    carries none, as v8's empty locations do.
-    """
-    found: set[int] = set()
-    raw_locations = branch.get("locations")
-    locations: list[Any] = raw_locations if isinstance(raw_locations, list) else []
-    for index, hits in enumerate(counts if isinstance(counts, list) else []):
-        if not isinstance(hits, int) or hits <= 0:
-            continue
-        taken = _loc_lines(_mapping(locations[index] if index < len(locations) else {}), total)
-        found.update(taken or _span_lines(branch.get("line"), branch.get("line"), total))
-    return found
-
-
-def _vitest_coverage_lines(report: object, slot: Path, tracked: set[str]) -> dict[str, list[int]]:
-    """Executed lines from a vitest coverage-final report, filtered to tracked clone-relative JS files.
-
-    The report maps each source path to istanbul data converted from v8 coverage: `statementMap`/
-    `s` (each statement's line range and hit count), `branchMap`/`b` (each branch outcome's
-    location and hits) and `fnMap`/`f` (each function's declaration line and hits). A line is
-    executed when any of these saw a hit on it: a statement contributes every line it spans (a
-    multi-line call or JSX element runs as one statement, so the run reached its later lines
-    too), a taken branch contributes its outcome's lines - or the branch's own line when the
-    outcome's location carries none, as v8's empty locations do - and a called function
-    contributes its declaration line, which no statement range covers (a function declaration
-    has no statement of its own). Lines past the file's end contribute nothing.
-    """
-    found: dict[str, list[int]] = {}
-    for path, info in _mapping(report).items():
-        entry = _mapping(info)
-        rel = _clone_relative(str(entry.get("path") or path), slot)
-        if rel is None or rel not in tracked or _file_suffix(rel) not in JS_SUFFIXES:
-            continue
-        source = slot / rel
-        total = len(source.read_bytes().splitlines()) if source.is_file() else 0
-        lines: set[int] = set()
-        statements, branches = _mapping(entry.get("statementMap")), _mapping(entry.get("branchMap"))
-        for statement_id, hits in _mapping(entry.get("s")).items():
-            if isinstance(hits, int) and hits > 0:
-                lines.update(_loc_lines(_mapping(statements.get(statement_id)), total))
-        for branch_id, counts in _mapping(entry.get("b")).items():
-            lines.update(_branch_lines(_mapping(branches.get(branch_id)), counts, total))
-        functions = _mapping(entry.get("fnMap"))
-        for function_id, hits in _mapping(entry.get("f")).items():
-            if isinstance(hits, int) and hits > 0:
-                function = _mapping(functions.get(function_id))
-                declared = function.get("line") or _mapping(function.get("decl")).get("line") \
-                    or _mapping(_mapping(function.get("decl")).get("start")).get("line")
-                lines.update(_span_lines(declared, declared, total))
-        if lines:
-            found[rel] = sorted(lines)
-    return found
-
-
-def _js_coverage_lines(slot: Path, declared: Path, tracked: set[str]) -> tuple[dict[str, list[int]], bool]:
-    """Executed JS lines per tracked file from the vitest report at `declared`.
-
-    `declared` is the VITEST_COVERAGE_FILE a unit's [env] named (its {scratch} already
-    substituted): the one coverage-final report the run left there. No file there is no data;
-    a file that does not read as JSON contributes nothing, so the whole-file rule stands.
-    """
-    if not declared.is_file():
-        return {}, False
-    try:
-        report = json.loads(declared.read_text())
-    except (OSError, ValueError):
-        return {}, True
-    return _vitest_coverage_lines(report, slot, tracked), True
-
-
-def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log: Path, seconds: float = float("inf")) -> tuple[int, list[str], float, list[str], dict[str, list[int]], float | None]:  # noqa: PLR0913
+def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log: Path, seconds: float = float("inf")) -> tuple[int, list[str], float, list[str]]:  # noqa: PLR0913
     """Run one unit in its clone, which holds `names`, for at most `seconds`: its exit status, the paths it
-    read, the seconds it took, the files and directories (`dir/`) of the clone it wrote to or removed, the
-    executed lines coverage left when [env] declared COVERAGE_FILE or VITEST_COVERAGE_FILE ({} otherwise),
-    and the seconds that reading them took (None when no coverage data was there to read)."""
+    read, the seconds it took, and the files and directories (`dir/`) of the clone it wrote to or removed."""
     folders = sorted({str(parent) + "/" for name in names for parent in Path(name).parents})
     index = slot / ".git/index"  # no git call here: git maps its index into memory, and that moves the time again later
     paths = [slot / name for name in [*names, *folders]]
     set_back([index, *paths])
     written = [os.lstat(path).st_mtime_ns if os.path.lexists(path) else 0 for path in paths]
     scratch = tempfile.TemporaryDirectory(prefix="test-impact-")
-    lines: dict[str, list[int]] = {}
-    coverage_seconds: float | None = None
     try:
         with log.open("w") as out:
             reported = Path(scratch.name) / "reads"
             reported.touch()
             given = {key: value.replace("{scratch}", scratch.name) for key, value in env.items()}
-            # Coverage in a child the unit starts (a helper, an xdist worker) starts itself from
-            # COVERAGE_PROCESS_START; the config it needs is parallel-mode data beside the main
-            # run's, so it is written here when the declared path is in this run's scratch - a path
-            # naming a committed config is the caller's to own and is left alone.
-            if given.get("COVERAGE_FILE"):
-                start_file = Path(given.get("COVERAGE_PROCESS_START") or Path(scratch.name) / "process.ini")
-                given["COVERAGE_PROCESS_START"] = str(start_file)
-                if start_file.is_relative_to(scratch.name) and not start_file.exists():
-                    start_file.write_text("[run]\nparallel = true\n")
             start = time.monotonic()
             code = ended(command.replace("{scratch}", scratch.name), seconds, cwd=slot, stdout=out, stderr=subprocess.STDOUT,
                          env=cleaned_env(overrides={**given, "TEST_IMPACT_READS": str(reported),
                                                     "TEST_IMPACT_ROOT": str(slot)}))
             seconds = time.monotonic() - start
-            if code == 0 and given.get("COVERAGE_FILE"):
-                tick = time.monotonic()
-                lines, found = _coverage_lines(slot, Path(given["COVERAGE_FILE"]), set(names))
-                coverage_seconds = time.monotonic() - tick if found else None
-            if code == 0 and given.get("VITEST_COVERAGE_FILE"):
-                tick = time.monotonic()
-                js_lines, js_found = _js_coverage_lines(slot, Path(given["VITEST_COVERAGE_FILE"]), set(names))
-                for path, nums in js_lines.items():
-                    lines[path] = sorted(set(lines.get(path, [])) | set(nums))
-                if js_found:
-                    coverage_seconds = (coverage_seconds or 0.0) + time.monotonic() - tick
             said = {line.strip() for line in reported.read_text().split("\n")} - {""}
     finally:
         removed(scratch)
@@ -2837,8 +2371,7 @@ def traced(slot: Path, names: list[str], command: str, env: dict[str, str], log:
         read.add(NAMES)
     wrote = [name for name, path, was in zip([*names, *folders], paths, written, strict=True)
              if was != (os.lstat(path).st_mtime_ns if os.path.lexists(path) else 0)]
-    return code, sorted(read | {name if name == "./" else name.removeprefix("./") for name in said}), seconds, wrote, lines, coverage_seconds
-
+    return code, sorted(read | {name if name == "./" else name.removeprefix("./") for name in said}), seconds, wrote
 
 
 def unit_inputs(store: Store, name: str, read: Iterable[str]) -> set[str]:
@@ -2851,7 +2384,6 @@ def unit_inputs(store: Store, name: str, read: Iterable[str]) -> set[str]:
     if name != store.stamp_unit and name not in store.stamp_kept:
         inputs -= store.stamp_files
     return inputs
-
 
 
 def batch_templates(config: dict, files: list[str], inside: str | None = None) -> dict[str, tuple[str, str]]:
@@ -2910,25 +2442,17 @@ def plan(config: dict, wanted: dict[str, str], store: Store, files: list[str], p
 
 
 def record(store: Store, wanted: dict[str, str], job: Job, read: Iterable[str], seconds: float,  # noqa: PLR0913
-           now: dict[str, str], lines: Mapping[str, Iterable[int]] | None = None,
-           coverage_seconds: float | None = None) -> None:
+           now: dict[str, str]) -> None:
     """One record per member of a passing job, its siblings' own files left out of its reads.
 
     A batch imports its siblings, so their files are not this unit's reads: keeping them would make every
     sibling edit rerun the batch. `prove` catches one that is both a sibling and a file the unit opens.
-    The executed lines are filtered the same way, to this member's own inputs: a batch shares one
-    coverage dataset, so a sibling test file's lines would otherwise be credited to every member.
     """
     siblings = set(job.names)
     for member in job.names:
         inputs = unit_inputs(store, member, set(read) - (siblings - {member}))
-        # Coverage gives line numbers; a record stores ranges, so each line is its own range here
-        # and Store.add merges the neighbours.
-        own = {path: [[line, line] for line in nums] for path, nums in (lines or {}).items() if path in inputs}
-        store.add(member, wanted[member], {path: now.get(path) for path in sorted(inputs)}, seconds, now,
-                  lines=own or None)
-        suffix = f" (+{coverage_seconds:.1f}s coverage)" if coverage_seconds is not None else ""
-        print(f"pass {member} {seconds:.1f}s{suffix}", flush=True)
+        store.add(member, wanted[member], {path: now.get(path) for path in sorted(inputs)}, seconds, now)
+        print(f"pass {member} {seconds:.1f}s", flush=True)
 
 
 def _env_positive_int(name: str) -> int | None:
@@ -3007,7 +2531,7 @@ def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dic
                 time.sleep(max(0.0, quiet - time.monotonic()))
                 # Name the job before it runs, so a slow unit is not read as a hung run.
                 print(f"run {name}{sharing(job)}", flush=True)
-                code, read, seconds, wrote, lines, coverage_seconds = traced(
+                code, read, seconds, wrote = traced(
                     slot, files, job.command, env, log, max(limit(config, n) for n in job.names))
                 if any(not path.endswith("/") for path in wrote):
                     quiet = None  # the next unit gets the files back as they were
@@ -3028,7 +2552,7 @@ def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dic
                     tail = "\n".join(log.read_text(errors="replace").splitlines()[-30:]) if code else ""
                     print(f"unproved {name} (exit {code}, {why}){'; the end of ' + str(log) + ':' if code else ''}\n{tail}".rstrip(), flush=True)
                 elif code == 0:
-                    record(store, wanted, job, read, seconds, now, lines, coverage_seconds)
+                    record(store, wanted, job, read, seconds, now)
                 else:
                     failed.extend(job.names)
                     tail = "\n".join(log.read_text(errors="replace").splitlines()[-30:])
@@ -3751,11 +3275,10 @@ def changed_units(revisions: tuple[tuple[Store, dict[str, str]], tuple[Store, di
         if name not in previous or before_store.path(name, previous[name]) != store.path(name, command):
             affected[name] = "new or changed unit configuration"
             continue
-        # The baseline holds at `before` exactly as held() judges it there, line union included:
-        # a record holding only by that rule must not read as missing baseline evidence.
+        # The baseline holds at `before` exactly as held() judges it there: a record
+        # holding there must not read as missing baseline evidence.
         records = store.records(name, command)
-        lines = _line_union(records)
-        baseline = [record for record in records if not changed(record, before, store, lines, name)]
+        baseline = [record for record in records if not changed(record, before, store, name)]
         why = stale(baseline, now, store, name)
         if why:
             affected[name] = ", ".join(why)
