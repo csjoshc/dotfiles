@@ -104,7 +104,8 @@ describe("fails open", () => {
 
   test.each([
     ["prints nothing", "import sys\nsys.stdin.read()\n"],
-    ["exits 1", `import sys\nsys.stdin.read()\nprint(${JSON.stringify(context("X"))})\nsys.exit(1)\n`],
+    ["exits 1", "import sys\nsys.stdin.read()\n"
+      + `print('{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"X"}}')\nsys.exit(1)\n`],
     ["prints garbage", "import sys\nsys.stdin.read()\nprint('not json {')\n"],
     ["prints JSON without context", "import sys\nsys.stdin.read()\nprint('[1, 2]')\n"],
     ["hangs past the timeout", HANG],
