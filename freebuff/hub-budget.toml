@@ -10,6 +10,5 @@
 hub = [
 { path = "freebuff/patches/herdr-agent-state.patch", kind = "cap", readers = 90, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
 { path = "freebuff/patches/no-progress-stop.patch", kind = "cap", readers = 110, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
-{ path = "freebuff/patches/token-in-file.patch", kind = "cap", readers = 90, reason = "widely read file; hold the reader count at landing and narrow any new read" }, # link-ok: entry names the hub file it caps
 ]
 

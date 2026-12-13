@@ -1,0 +1,38 @@
+diff --git a/cli/scripts/build-binary.ts b/cli/scripts/build-binary.ts
+index cfd2388cd..34ff23449 100644
+--- a/cli/scripts/build-binary.ts
++++ b/cli/scripts/build-binary.ts
+@@ -145,7 +145,10 @@ async function main() {
+ 
+   // Ensure SDK assets exist before compiling the CLI
+   log('Building SDK dependencies...')
+-  runCommand('bun', ['run', '--cwd', '../sdk', 'build'], {
++  // dotfiles: this release's lock pins typescript 5.5.4, too old for the SDK's
++  // declarations, and nests a 7.0.2 preview that exports no `sys`; the binary
++  // reads none of them.
++  runCommand('bun', ['run', '--cwd', '../sdk', 'build', '--no-types'], {
+     cwd: cliRoot,
+     env: process.env,
+   })
+diff --git a/sdk/scripts/build.ts b/sdk/scripts/build.ts
+index d97e978c4..a0902169e 100644
+--- a/sdk/scripts/build.ts
++++ b/sdk/scripts/build.ts
+@@ -5,8 +5,6 @@ import { mkdir, cp, readFile, writeFile, rm } from 'fs/promises'
+ import Module from 'module'
+ import { delimiter, dirname, join, relative, resolve } from 'path'
+ 
+-import { generateDtsBundle } from 'dts-bundle-generator'
+-
+ import { findWithheldSources, parseExportManifest } from './bundle-source-guard'
+ 
+ const workspaceNodeModules = join(import.meta.dir, '..', 'node_modules')
+@@ -147,6 +145,8 @@ async function build() {
+ 
+   if (withTypes) {
+     console.log('📝 Generating and bundling TypeScript declarations...')
++    // dotfiles: loaded only for this step, so a --no-types build never resolves it.
++    const { generateDtsBundle } = await import('dts-bundle-generator')
+     try {
+       const [bundle] = generateDtsBundle(
+         [
