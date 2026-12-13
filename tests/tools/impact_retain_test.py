@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from impact_support import impact, pytest, repo, slot_dir
+from impact_support import impact, populated, pytest, repo, slot_dir
 
 pytestmark = pytest.mark.slow
 
@@ -435,37 +435,39 @@ def test_retain_apply_names_survive_a_publish_racing_the_names_drop(repo, tmp_pa
     assert any(record.get("names") == "racy-list" for record in records)
 
 
-def make_archive(root, name, body, mtime):
-    folder = root / name
-    (folder / "records").mkdir(parents=True)
-    (folder / "records" / "x.json").write_bytes(body)
-    os.utime(folder, (mtime, mtime))
-    return folder
-
-
-def test_retain_bounds_archive_generations_to_the_newest(repo, tmp_path, monkeypatch, capsys):
-    """Archive fingerprint dirs beyond the newest kept generations are planned and dropped; current is exempt."""
+def test_retain_bounds_only_owned_archive_generations(repo, tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     store = store_for(repo)
     make_records(store, addressed_name(store), 1, "keep-")
-    archives = tmp_path / "state" / "test-impact" / "archives"
+    current = store.archive()
+    foreign = store_for(populated(tmp_path / "other"))
+    make_records(foreign, addressed_name(foreign), 1, "foreign-")
+    other = foreign.archive()
+    unknown = current.parent / "unidentified"
+    unknown.mkdir()
+    legacy = store.archive(current.parent / "manual")
     base_time = time.time() - 100000
-    current = make_archive(archives, "currentfp", b"c" * 10, base_time)
-    fakes = [make_archive(archives, f"fake{i}", b"x" * 10, base_time + 100 + i * 100) for i in range(5)]
-    # The current fingerprint's archive is exempt whatever its age: point the exemption at our oldest dir,
-    # and retain's own archive-first step writes there too.
-    monkeypatch.setattr(impact.Store, "_current_archive", lambda self: current)
-    monkeypatch.setattr(impact.Store, "_default_archive", lambda self, *args: current)
+    for folder in (current, other, unknown, legacy):
+        os.utime(folder, (base_time, base_time))
+
+    generations = []
+    for i in range(5):
+        previous = impact.Store(repo, {**store.config, "keep": [f"cache-{i}"]})
+        folder = previous.archive()
+        os.utime(folder, (base_time + i + 1, base_time + i + 1))
+        generations.append(folder)
+
     assert impact.main(["retain"]) == 0
     out = capsys.readouterr().out
-    assert f"archive {fakes[0]}: would drop" in out, out
-    assert f"archive {fakes[1]}: would drop" in out, out
-    assert f"archive {fakes[2]}" not in out, "the third-newest non-current generation is kept"
-    assert f"archive {current}" not in out, "the current fingerprint archive is exempt"
+    assert {line.split(": would drop")[0].strip() for line in out.splitlines()
+            if line.startswith("  archive ")} == {f"archive {p}" for p in generations[:2]}
     assert impact.main(["retain", "--apply"]) == 0
-    assert not fakes[0].exists() and not fakes[1].exists(), "generations beyond the bound are dropped"
-    assert fakes[2].is_dir() and fakes[3].is_dir() and fakes[4].is_dir()
-    assert current.is_dir(), "the current fingerprint archive survives however old it is"
+    for path in generations[:2]:
+        assert not path.exists() and not path.with_suffix(".manifest.json").exists()
+    for path in (current, other, legacy, unknown, *generations[2:]):
+        assert path.is_dir()
+    foreign.restore()
+    assert foreign.records("names", "git ls-files >/dev/null")[0]["names"] == "foreign-0"
 
 
 def test_retain_reports_tracked_bytes_and_overage_without_evicting_addressed(repo, tmp_path, monkeypatch, capsys):

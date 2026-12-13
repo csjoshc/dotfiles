@@ -160,15 +160,16 @@ class Store:
             shown = shown[0] if shown else {}
         return shown.get("Id") if isinstance(shown, dict) and isinstance(shown.get("Id"), str) else None
 
-    def _default_archive(self, host: str, interpreter: str, image: str | None, stamp_inputs: str) -> Path:
-        state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-        # The kept store identity is in the material: two stores with equal config must never
-        # share a default archive (one re-archive would rmtree the other's only copy).
-        material = {"version": 1, "host": host, "interpreter": interpreter, "image": image,
-                    "store": str(self.kept.resolve()), "stamp_inputs": stamp_inputs,
-                    "trace": getattr(self, "traced", "")}
+    def _archive_identity(self) -> dict[str, Any]:
+        return {"version": 1, "host": _host_key(), "interpreter": _interpreter_key(),
+                "image": self._archive_image(), "stamp_inputs": self._archive_stamp_inputs(),
+                "trace": getattr(self, "traced", "")}
+
+    def _default_archive(self, identity: dict[str, Any]) -> Path:
+        # Retention reconstructs the same key with historical settings and this store's path.
+        material = {**identity, "store": str(self.kept.resolve())}
         fingerprint = hashlib.blake2b(json.dumps(material, sort_keys=True).encode(), digest_size=16).hexdigest()[:16]
-        return state / "test-impact" / "archives" / fingerprint
+        return self._archives_root() / fingerprint
 
     def _held_record_locks(self, records: list[Path], create: bool) -> list[Any]:
         """Each record's lock taken without blocking, or a refusal naming the held lock.
@@ -201,9 +202,8 @@ class Store:
         """
         if in_unit(self.root):
             raise ArchiveRefused("cannot archive inside a unit")
-        host, interpreter = _host_key(), _interpreter_key()
-        image, stamp_inputs = self._archive_image(), self._archive_stamp_inputs()
-        target = Path(dest) if dest is not None else self._default_archive(host, interpreter, image, stamp_inputs)
+        identity = self._archive_identity()
+        target = Path(dest) if dest is not None else self._default_archive(identity)
         if target.resolve() == self.kept.resolve():
             raise ArchiveRefused("archive destination is the kept store itself")
         if target.is_dir():
@@ -231,8 +231,7 @@ class Store:
         except BaseException:
             shutil.rmtree(target, ignore_errors=True)
             raise
-        manifest = {"version": 1, "host": host, "interpreter": interpreter, "image": image,
-                    "stamp_inputs": stamp_inputs, "trace": getattr(self, "traced", ""), "files": files}
+        manifest = {**identity, "files": files}
         _manifest_path(target).write_text(json.dumps(manifest, sort_keys=True))
         return target
 
@@ -303,11 +302,14 @@ class Store:
         """
         if in_unit(self.root):
             raise ArchiveRefused("cannot restore inside a unit")
-        host, interpreter = _host_key(), _interpreter_key()
-        image, stamp_inputs = self._archive_image(), self._archive_stamp_inputs()
-        source = Path(src) if src is not None else self._default_archive(host, interpreter, image, stamp_inputs)
-        files = self._restore_manifest(source, (("host", host), ("interpreter", interpreter),
-                                                ("image", image), ("stamp_inputs", stamp_inputs)))
+        identity = self._archive_identity()
+        source = Path(src) if src is not None else self._default_archive(identity)
+        manifest = self._read_manifest(source)
+        for field in ("host", "interpreter", "image", "stamp_inputs"):
+            if manifest.get(field) != identity[field]:
+                raise ArchiveRefused(f"{field} mismatch: archive has {manifest.get(field)!r}, "
+                                     f"this store has {identity[field]!r}")
+        files = _manifest_files(manifest)
         records_dir = self.kept / "records"
         names_dir = self.kept / "names"
 
@@ -334,8 +336,8 @@ class Store:
             for handle in handles:
                 handle.close()
 
-    def _restore_manifest(self, source: Path, expected: tuple[tuple[str, Any], ...]) -> dict[str, str]:
-        """The archived files of a manifest that matches this store on every keyed field, or a refusal."""
+    @staticmethod
+    def _read_manifest(source: Path) -> dict[str, Any]:
         manifest_file = _manifest_path(source)
         try:
             manifest = json.loads(manifest_file.read_text())
@@ -347,11 +349,7 @@ class Store:
             raise ArchiveRefused(f"unparseable archive manifest: {manifest_file}")
         if manifest.get("version") != 1:
             raise ArchiveRefused(f"unsupported archive version: {manifest.get('version')!r}")
-        for field, current in expected:
-            if manifest.get(field) != current:
-                raise ArchiveRefused(f"{field} mismatch: archive has {manifest.get(field)!r}, "
-                                     f"this store has {current!r}")
-        return _manifest_files(manifest)
+        return manifest
 
     def _stage_archive(self, source: Path, staging: Path, files: Mapping[str, str]) -> None:
         """Copy the archive into staging, verifying every manifest digest there before the swap."""
@@ -621,10 +619,27 @@ class Store:
         state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
         return state / "test-impact" / "archives"
 
-    def _current_archive(self) -> Path:
-        """The fingerprint directory restore() would pick for this store right now."""
-        return self._default_archive(_host_key(), _interpreter_key(), self._archive_image(),
-                                     self._archive_stamp_inputs())
+    def _owned_archives(self) -> list[Path]:
+        """The archives root is shared across repos. Leave unidentifiable copies alone."""
+        root = self._archives_root()
+        if not root.is_dir():
+            return []
+        owned = []
+        for folder in root.iterdir():
+            if not folder.is_dir() or folder.is_symlink() or _manifest_path(folder).is_symlink():
+                continue
+            try:
+                manifest = self._read_manifest(folder)
+                _manifest_files(manifest)
+            except ArchiveRefused:
+                continue
+            del manifest["files"]
+            if self._default_archive(manifest) == folder:
+                owned.append(folder)
+        return owned
+
+    def _archive_bytes(self, folder: Path) -> int:
+        return self._tree_bytes(folder) + self._tree_bytes(_manifest_path(folder))
 
     def _retain_archives(self, generations: int) -> list[tuple[Path, int]]:
         """Archive fingerprint dirs beyond the newest `generations` non-current ones, oldest first.
@@ -633,11 +648,11 @@ class Store:
         retain's own archive-first step may have just written it. One dir per fingerprint
         means config changes accumulate these, never generations within one fingerprint.
         """
-        root = self._archives_root()
-        if not root.is_dir():
+        owned = self._owned_archives()
+        if len(owned) <= generations:
             return []
-        current = self._current_archive().resolve()
-        folders = [entry for entry in root.iterdir() if entry.is_dir() and entry.resolve() != current]
+        current = self._default_archive(self._archive_identity())
+        folders = [folder for folder in owned if folder != current]
 
         def mtime(entry: Path) -> float:
             try:
@@ -646,7 +661,7 @@ class Store:
                 return 0.0
 
         folders.sort(key=mtime)
-        return [(folder, self._tree_bytes(folder)) for folder in folders[:max(0, len(folders) - generations)]]
+        return [(folder, self._archive_bytes(folder)) for folder in folders[:max(0, len(folders) - generations)]]
 
     def _drop_archives(self, planned: list[tuple[Path, int]]) -> list[tuple[Path, int]]:
         """Drop planned archive dirs still beyond the generation bound at drop time.
@@ -663,6 +678,7 @@ class Store:
                 continue
             shutil.rmtree(folder, ignore_errors=True)
             if not folder.exists():
+                _manifest_path(folder).unlink(missing_ok=True)
                 dropped.append((folder, size))
         return dropped
 
@@ -676,7 +692,7 @@ class Store:
         return {"records": self._tree_bytes(self.kept / "records"),
                 "names": self._tree_bytes(self.kept / "names"),
                 "logs": self._tree_bytes(self.dir / "logs"),
-                "archives": self._tree_bytes(self._archives_root())}
+                "archives": sum(self._archive_bytes(folder) for folder in self._owned_archives())}
 
     def _slot_cohort_count(self) -> int:
         slots = self.dir / "slots"
