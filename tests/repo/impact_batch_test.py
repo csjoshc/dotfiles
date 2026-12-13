@@ -239,6 +239,17 @@ def test_harness_files_run_solo_even_at_the_batch_threshold():
     assert sorted(job.names for job in jobs) == sorted((name,) for name in names)
 
 
+def test_only_the_doc_edit_seam_runs_apart_from_light_client_tests():
+    config = tomllib.loads((ROOT / "tests/test-impact.toml").read_text())
+    folder = "tests/av/doc_edit_client"
+    seam = f"{folder}/client_seam_test.py"
+    light = tuple(f"{folder}/client_{part}_test.py" for part in ("persist", "pick", "place", "store"))
+    names = [*light, seam]
+    units = impact.units(config, names)
+    jobs = impact.scheduled({name: units[name] for name in names}, impact.batch_templates(config, names), config)
+    assert {job.names for job in jobs} == {(seam,), light}
+
+
 def test_the_batch_cap_splits_a_directory_across_processes():
     config = tomllib.loads((ROOT / "tests/test-impact.toml").read_text())
     assert config["batch"]["most"] == 8

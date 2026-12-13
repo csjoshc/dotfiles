@@ -91,6 +91,8 @@ run = 'uv run -q -- python -B -m coverage run --parallel-mode -m pytest -q -n 4 
 files = [
   "harness/tests/test_*.py",
   "tests/av/controls_test.py",
+  # The doc edit route pulls board files into otherwise client-only test records.
+  "tests/av/doc_edit_client/client_seam_test.py",
   "tests/av/styles_test.py",
   "tests/repo/caller_env_test.py",
   "tests/repo/clone_lease_boundary_test.py",
