@@ -383,8 +383,6 @@ def test_server_stop_keeps_pidfile_when_ps_times_out(monkeypatch, capsys):
 
 
 def test_ensure_closes_server_log_fd_in_parent(monkeypatch):
-    for var in ("CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED"):
-        monkeypatch.delenv(var, raising=False)
     handles: list[io.IOBase] = []
     up = iter([False, True])
     monkeypatch.setattr(av, "healthy", lambda: next(up))

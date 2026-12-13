@@ -64,9 +64,9 @@ def test_every_location_the_code_reads_is_dropped():
 @pytest.mark.pure
 def test_the_list_matches_names_and_prefixes():
     names = ["CLAUDE_CONFIG_DIR", "HERDR_SOCKET_PATH", "XDG_STATE_HOME", "GIT_DIR", "GIT_WORK_TREE",
-             "PATH", "HOME", "BOOTSTRAP_TEST_DISTRO"]
+             "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED", "PATH", "HOME", "BOOTSTRAP_TEST_DISTRO"]
     assert caller_env(names) == ["CLAUDE_CONFIG_DIR", "HERDR_SOCKET_PATH", "XDG_STATE_HOME",
-                                 "GIT_DIR", "GIT_WORK_TREE"]
+                                 "GIT_DIR", "GIT_WORK_TREE", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED"]
 
 
 @pytest.mark.pure

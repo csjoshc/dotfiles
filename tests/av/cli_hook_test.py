@@ -204,8 +204,6 @@ def test_ensure_starts_the_server_on_avs_runtime(monkeypatch, tmp_path):
     """The server needs cryptography, which av's runtime venv holds: ensure starts it there when it exists."""
     import runtime
 
-    for var in ("CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED"):
-        monkeypatch.delenv(var, raising=False)
     started: list[list[str]] = []
     up = iter([False, True, False, True])
     monkeypatch.setattr(av, "healthy", lambda: next(up))
