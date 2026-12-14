@@ -41,6 +41,16 @@ describe("api transport timeouts and caller signals", () => {
     await expect(pending).rejects.toThrow("cancelled");
   });
 
+  it("returns the server's refusal body when a post is refused", async () => {
+    globalThis.fetch = vi.fn(async () => ({
+      ok: false,
+      status: 403,
+      text: async () => JSON.stringify({ done: false, said: "not allowed here" }),
+    }));
+
+    await expect(post("/act", { verb: "start" })).resolves.toEqual({ done: false, said: "not allowed here" });
+  });
+
   it("returns the refusal shape when a post is aborted or times out", async () => {
     const controller = new AbortController();
     globalThis.fetch = vi.fn(
