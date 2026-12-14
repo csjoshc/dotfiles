@@ -13,6 +13,8 @@ def longrun(tmp_path: Path, *args: str, token: str | None = None) -> subprocess.
     if token is not None:
         env["DT_FULL_SUITE_OK"] = token
     env["XDG_STATE_HOME"] = str(tmp_path / "state")
+    # Rig the load source low: the guard reads the host load, and a parallel suite run trips it.
+    env.setdefault("LONG_RUNNING_LOADAVG", "0.01")
     return subprocess.run(["/bin/bash", str(ROOT / "lib/tools/longrun.sh"), *args], env=env, cwd=tmp_path,
                           capture_output=True, text=True, timeout=30, check=False)
 
