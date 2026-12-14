@@ -12,7 +12,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import runtime
-
 from avlib import web_manifest
 from avlib.routes import common
 
