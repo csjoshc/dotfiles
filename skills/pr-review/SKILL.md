@@ -96,7 +96,7 @@ Give each validated finding a disposition before assembling the final ledger:
   or unavailable verification, or a failure unresolvable with available evidence.
   Escalate when intent or a boundary remains unclear. An
   unfixed change defect stays open and blocking when its impact warrants it; COMMENT
-  delivers an open finding, it is not a reason to stop fixing.
+  delivers an open finding, it is not a reason to stop fixing when asked.
 - **DEFER:** report pre-existing debt the change neither worsens nor needs to address,
   as `status: DEFERRED`, with a local follow-up when warranted. Never defer a defect the
   change introduced, and never post debt as a PR comment.
@@ -109,8 +109,7 @@ Mode rules:
 
 ### Converge in at most three rounds
 
-A round is one review pass plus the fixes it triggers; review stops at readiness or
-after round 3.
+A round is a review pass plus its fixes; review stops at readiness or round 3.
 
 - **Round 1** reviews the whole change; rounds 2 and 3 review only the delta since
   the previous round's `reviewed_sha`, plus direct consumers of symbols it changed.
@@ -124,7 +123,7 @@ after round 3.
 - **Flag the class.** A finding names its defect class and lists every instance in
   the change in `instances`, so one fix covers them all.
 - **Only blocking findings start a round.** Every validated finding sets `blocking`;
-  fix cheap non-blocking findings in the same pass and never review again for them.
+  when asked, fix cheap non-blocking findings in the same pass and never review again for them.
 - **Cap.** The ledger records `round` and `reviewed_sha`; the validator rejects round
   4 and, with `--prior`, a round that does not follow the previous one. Blocking
   findings remaining after round 3 are ESCALATEd with a request to rethink the approach.

@@ -156,8 +156,9 @@ _FIXED_WORD_RE = re.compile(r"\b(fixed|fixes applied|committed|pushed)\b", re.IG
 
 
 def _claim_negated(text: str, start: int, end: int) -> bool:
-    # A claim counts as affirmative only when its own sentence carries no negation before it.
-    window_start = max(text.rfind(".", 0, start), text.rfind("\n", 0, start), text.rfind(";", 0, start)) + 1
+    # A claim counts as affirmative only when its own clause carries no negation before it.
+    window_start = max(text.rfind(".", 0, start), text.rfind("\n", 0, start), text.rfind(";", 0, start),
+                       text.rfind(",", 0, start)) + 1
     segment = text[max(window_start, start - 80):start]
     following = text[end:end + 20]
     return bool(_NEGATION_RE.search(segment)) or bool(re.search(r"^\s+(?:was\s+)?nothing\b", following, re.IGNORECASE))
