@@ -26,6 +26,7 @@ What a drop requires, beyond the plan:
 - Records past the per-file kept count are trimmed under their lock; nothing expires by age, ever.
 
 Run the dry run first and read it; `--apply` is safe to run concurrently with other branches publishing, because every deletion revalidates under its lock, but the archive it takes is whole-store and its cost is the operator's to choose.
+`retain --auto` applies only when the store is over `max_bytes`, and prints one line otherwise. The post-merge and push catch-up moments queue it automatically (`impact catch-up`), in the same serial class as the run, so the store bounds itself with no manual step; it archives first exactly as `--apply` does, and a held lock still skips its item.
 The dry run ends with a `would reclaim:` line (bytes per category), an `after drops:` line projecting the total against the limit, and an `apply peak:` line: apply archives the kept records and name lists before dropping anything, so peak is the current total plus that copy.
 Planned slots count the bytes their locks recorded; clones with no record are named rather than counted as zero, so the projected total is a lower bound like the current one.
 

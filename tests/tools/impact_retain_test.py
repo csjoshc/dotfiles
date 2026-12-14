@@ -597,3 +597,4 @@ def test_retain_collects_an_interrupted_cohort_drop(repo, capsys):
     out = capsys.readouterr().out
     assert f"slot {half_clone / '0'}: would drop" in out, out
     assert f"empty cohort {husk}" in out and "cohorts 1 bytes" in out, out
+

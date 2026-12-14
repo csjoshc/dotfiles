@@ -284,9 +284,36 @@ def primary(root: Path) -> bool:
     return out.returncode != 0 or len(dirs) != 2 or os.path.realpath(dirs[0]) == os.path.realpath(dirs[1])
 
 
+def start_retain(root: Path) -> Path | None:
+    """Start `retain --auto` in the catch-up's serial class and give its log; None when longrun would not start one.
+
+    Its own job name, so `running()` (which reads impact-*.log) never mistakes a retain for a catch-up.
+    """
+    done = subprocess.run([str(LONGRUN), "start", "retain", "--serial", CATCHUP_SERIAL, "--", sys.executable, "-B",
+                           str(Path(__file__).resolve()), "retain", "--auto"],
+                          cwd=root, capture_output=True, text=True, check=False, env=cleaned_env())
+    found = re.search(r"log=(\S+)", done.stdout)
+    return Path(found[1]) if found else None
+
+
+def auto_retain(root: Path) -> int:
+    """Queue retention behind the catch-up, so the store bounds itself with no manual run.
+
+    Doing it by hand let dead clones grow the store to hundreds of GB. The queued job plans the
+    store itself and applies only what retain's rules would drop, archives first; under the
+    configured limit it prints one line and drops nothing. Runs from any checkout: the store is
+    shared through the common git dir, and every deletion revalidates under its lock.
+    """
+    log = start_retain(root)
+    if log is None:
+        print("test-impact: longrun could not start retention", file=sys.stderr)
+    return 0
+
+
 def catch_up(root: Path) -> int:
     """Start the queued run when this checkout has stale units, so a later push meets records and not a wall
     of units another merge invalidated. Silent when there is nothing to do, and one job at a time."""
+    auto_retain(root)
     if not primary(root):
         return 0
     stale = stale_units(root)
@@ -430,6 +457,8 @@ def arguments(argv: list[str]) -> tuple[argparse.ArgumentParser, argparse.Namesp
     parser.add_argument("--inside", metavar="UNIT", help="the units that run inside this one, for its command to run")
     parser.add_argument("--apply", action="store_true",
                         help="retain: drop what the dry run reports (archives the whole store first)")
+    parser.add_argument("--auto", action="store_true",
+                        help="retain: apply only when the store is over its configured byte limit")
     # An option may sit between the action and its units (`run --all one.check`).
     args = parser.parse_intermixed_args(argv)
     if args.tree and args.action not in {"stale", "why", "inputs", "radius", "readers", "work"}:
@@ -440,6 +469,8 @@ def arguments(argv: list[str]) -> tuple[argparse.ArgumentParser, argparse.Namesp
         parser.error("--full is only supported by stale")
     if args.apply and args.action != "retain":
         parser.error("--apply is only supported by retain")
+    if args.auto and args.action != "retain":
+        parser.error("--auto is only supported by retain")
     if args.action == "retain" and args.names:
         parser.error("retain takes no unit names")
     return parser, args
@@ -479,7 +510,7 @@ def archive_restore(args: argparse.Namespace, store: Store,
     place = Path(args.names[0]) if args.names else None
     try:
         if args.action == "retain":
-            print("\n".join(store.retain(applying=args.apply, addressed=addressed)))
+            print("\n".join(store.retain(applying=args.apply, addressed=addressed, auto=args.auto)))
         elif args.action == "archive":
             store.archive(place)
         else:
