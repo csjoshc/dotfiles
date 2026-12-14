@@ -65,8 +65,8 @@ def test_tab_reaches_every_control_once_in_the_order_of_the_page(walked, width):
     margin = [stop for stop in read["forth"] if stop["where"] == "margin"]
     cards = {stop["card"]: stop["cardTop"] for stop in margin if stop["card"]}
     assert len(cards) == 4 and list(cards.values()) == sorted(cards.values())
-    assert [stop["card"] for stop in margin] == sorted((stop["card"] for stop in margin if stop["card"]), key=list(cards).index) + [None, None]
-    assert [stop["name"] for stop in margin[-2:]] == ["1 dismissed", "Filter thoughts"]
+    assert [stop["card"] for stop in margin] == sorted((stop["card"] for stop in margin if stop["card"]), key=list(cards).index) + [None, None, None]
+    assert [stop["name"] for stop in margin[-3:]] == ["1 dismissed", "Filter thoughts", "Keyboard shortcuts"]
 
 
 @pytest.mark.parametrize("width", WIDTHS)
@@ -106,22 +106,27 @@ def test_a_control_that_takes_the_keys_behind_a_fixed_part_is_scrolled_clear_of_
     riddle.open(width, WINDOWS[width])
     riddle.wait('document.querySelectorAll("#rd-margin .rd-card").length === 10 && !!document.querySelector("#rd-setup button")', "the ten cards")
     audit(riddle)
-    margin = [found for found in riddle.js("rq.all()") if found["where"] == "margin"]
-    furthest = riddle.js("document.documentElement.scrollHeight - innerHeight")
-
-    def scrolled_to(after):
-        """How far the page is scrolled when a control is just inside the window, behind the part."""
-        return after["pageTop"] - 4 if part == "the setup header" else after["pageTop"] + after["height"] + 4 - WINDOWS[width]
-
-    # The last control of one card and the first of the next, at the first place the page scrolls that far.
-    held, after = next(
-        (held, after) for held, after in zip(margin, margin[1:], strict=False)
-        if held["card"] != after["card"] and 0 <= scrolled_to(after) <= furthest
-    )
+    # The last control of one card and the first of the next, found and scrolled to in one look at the
+    # page: the cards are placed as the note is read, so a box measured earlier may have moved since.
+    # A card's article is focusable by script (tabindex -1), not by Tab: only stops are walked.
+    found = riddle.js(r"""(() => {
+      const all = rq.all().filter((one) => one.where === "margin" && one.stop);
+      const furthest = document.documentElement.scrollHeight - innerHeight;
+      for (let at = 0; at + 1 < all.length; at += 1) {
+        const held = all[at], after = all[at + 1];
+        if (held.card === after.card) continue;
+        const to = %s;
+        if (to < 0 || to > furthest) continue;
+        rq.hand(held.id);
+        scrollTo(0, to);
+        return { held, after };
+      }
+      return null;
+    })()""" % ("after.pageTop - 4" if part == "the setup header" else "after.pageTop + after.height + 4 - innerHeight"))
+    assert found, f"no pair of cards to walk between, behind {part}"
+    after = found["after"]
     # The owner reads on with the wheel, then goes on with the keys from the control that had them.
-    assert riddle.js(f"rq.hand({held['id']})") is True
-    riddle.js(f"(scrollTo(0, {scrolled_to(after)}), true)")
-    riddle.wait(f"Math.abs(scrollY - {scrolled_to(after)}) < 1", "the page to be scrolled there")
+    riddle.wait(f"Math.abs(scrollY - ({after['pageTop']} - 4)) < 1" if part == "the setup header" else f"Math.abs(scrollY - ({after['pageTop']} + {after['height']} + 4 - {WINDOWS[width]})) < 1", "the page to be scrolled there")
     assert riddle.js(f"rq.all().find((found) => found.id === {after['id']}).under") == part
 
     riddle.page("press", "Tab")

@@ -26,7 +26,7 @@ def test_a_first_message_on_a_new_note_waits_as_a_card_and_is_answered_there(rid
     first, answer = "Is this ready to send to the team?", "Not yet: the second paragraph is wrong."
     owner.start(riddle)
     # A new note: the margin's one line says so, the setup's values stand on top, and no thoughts file is there.
-    assert riddle.js(f"{MARGIN_TEXT}.trim()") == NO_THOUGHTS
+    assert riddle.js('document.querySelector("#rd-margin .rd-head").innerText.trim()') == NO_THOUGHTS
     values = '[...document.querySelectorAll("#rd-setup .rd-setup-value")].map((value) => [...value.children].map((part) => part.textContent))'
     assert riddle.js(values) == [["Goal", "Decide by Friday whether to ship the new search"], ["Persona", "engineer"], ["Speaks up", "when it matters"]]
     assert owner.answers(riddle) == "Answers: no agent has this note open"
@@ -44,7 +44,8 @@ def test_a_first_message_on_a_new_note_waits_as_a_card_and_is_answered_there(rid
 
     answered = riddle.say({"text": answer}, owner.request_of(riddle, first))
     shown = owner.card_says(riddle, answered["thought"], f"riddle: {answer}")
-    assert (shown["lines"], shown["states"]) == ([f"You: {first}", f"riddle: {answer}"], [])
+    # A cell shows its last message: the whole conversation is in the pane it opens.
+    assert (shown["lines"], shown["states"]) == ([f"riddle: {answer}"], [])
     assert riddle.js("window.neverReloaded") is True
     assert owner.said(riddle) == [(None, "you", first, "chat", False), (None, "riddle", answer, None, False)]
     assert owner.thread(riddle) == [(first, "chat", "done")]
@@ -69,7 +70,7 @@ def test_riddle_this_on_a_passage_goes_with_no_word_typed_and_is_answered_in_wor
 
     riddle.say({"text": answer}, owner.request_of(riddle, "Riddle this"))
     shown = owner.card_says(riddle, waiting["id"], f"riddle: {answer}")
-    assert (shown["lines"], shown["states"]) == (["You: Riddle this", f"riddle: {answer}"], [])
+    assert (shown["lines"], shown["states"]) == ([f"riddle: {answer}"], [])
     assert owner.marked(riddle, waiting["id"], P50)
     assert owner.said(riddle) == [(P50, "you", "Riddle this", "challenge", False), (P50, "riddle", answer, None, False)]
     assert owner.thread(riddle) == [("Riddle this", "challenge", "done")]
@@ -91,10 +92,11 @@ def test_a_question_asked_on_a_passage_is_answered_with_words_and_a_chart(riddle
 
     riddle.say({"text": answer, "sketch": CHART}, owner.request_of(riddle, question))
     shown = owner.card_says(riddle, waiting["id"], f"riddle: {answer}")
-    assert (shown["lines"], shown["states"]) == ([f"You: {question}", f"riddle: {answer}"], [])
+    assert (shown["lines"], shown["states"]) == ([f"riddle: {answer}"], [])
+    owner.open_thread(riddle, waiting["id"])
     # The chart is a picture named by its title, and every label and amount of it is on the page as text.
     chart = riddle.js(
-        '(() => { const sketch = document.querySelector("#rd-margin .rd-card .rd-sketch"); return ['
+        '(() => { const sketch = document.querySelector("#rd-thread-pane .rd-sketch"); return ['
         'sketch.querySelector("figcaption").textContent, sketch.querySelector("svg[role=img]").getAttribute("aria-label"), '
         '[...sketch.querySelectorAll("table tr")].map((row) => [...row.cells].map((cell) => cell.textContent))] })()'
     )
@@ -119,10 +121,11 @@ def test_a_drawing_asked_for_in_words_is_walked_with_next_and_back_to_both_ends(
     sketch = {"kind": "drawing", "svg": owner.drawing(*STEPS)}
     one = riddle.say({"text": "In three steps.", "sketch": sketch}, owner.request_of(riddle, wish))["thought"]
     owner.card_says(riddle, one, "riddle: In three steps.")
+    owner.open_thread(riddle, one)
     walked = (
-        '(() => { const card = document.querySelector("#rd-margin .rd-card"); return [card.querySelector(".rd-step").textContent, '
-        'card.querySelector("figcaption").textContent, card.querySelector("img").alt, '
-        '...[...card.querySelectorAll(".rd-steps button")].map((button) => button.disabled)] })()'
+        '(() => { const pane = document.querySelector("#rd-thread-pane"); return [pane.querySelector(".rd-step").textContent, '
+        'pane.querySelector("figcaption").textContent, pane.querySelector("img").alt, '
+        '...[...pane.querySelectorAll(".rd-steps button")].map((button) => button.disabled)] })()'
     )
     seen = []
     for label, step in [(None, 1), ("Next", 2), ("Next", 3), ("Back", 2), ("Back", 1)]:
@@ -133,7 +136,7 @@ def test_a_drawing_asked_for_in_words_is_walked_with_next_and_back_to_both_ends(
     ends = {1: [True, False], 2: [False, False], 3: [False, True]}  # Back and Next, each disabled at its end
     assert seen == [[f"Step {step} of 3", STEPS[step - 1], STEPS[step - 1], *ends[step]] for step in (1, 2, 3, 2, 1)]
     # The drawing reached the page as images: nothing of riddle's SVG is in the card, and the file keeps it.
-    assert riddle.js('document.querySelectorAll("#rd-margin .rd-card svg, #rd-margin .rd-card script").length') == 0
+    assert riddle.js('document.querySelectorAll("#rd-thread-pane svg, #rd-thread-pane script").length') == 0
     kept = riddle.stored()["thoughts"][0]["messages"][1]["sketch"]
     assert kept["kind"] == "drawing" and all(f'data-caption="{caption}"' in kept["svg"] for caption in STEPS)
     assert owner.thread(riddle) == [(wish, "draw", "done")]
@@ -148,37 +151,34 @@ def test_a_conversation_in_one_thought_keeps_its_order_and_a_new_reply_opens_it_
     one = riddle.say({"text": told}, owner.request_of(riddle, asked))["thought"]
     owner.card_says(riddle, one, f"riddle: {told}")
 
-    # Reply from the card: the bar points at the thought, and what is sent joins it.
+    # Reply composes in the thread pane on that thought, and what is sent joins it.
     owner.press(riddle, "Reply")
-    riddle.wait('document.activeElement.id === "rd-field"', "the keyboard in the bar's field")
-    assert owner.about(riddle) == f"Reply to thought {one}: “{BINARY}”"
-    riddle.page("keyboard", "type", again)
-    owner.send(riddle, 1)
+    riddle.wait('document.activeElement.id === "rd-pane-field"', "the keyboard in the pane's field")
+    assert riddle.js('document.querySelector("#rd-thread-pane").dataset.thought') == str(one)
+    owner.reply_in_pane(riddle, again)
     shown = owner.card_says(riddle, one, f"You: {again}")
-    assert (shown["lines"], shown["states"]) == ([f"You: {asked}", f"riddle: {told}", f"You: {again}"], [WAITING])
+    assert (shown["lines"], shown["states"]) == ([f"You: {again}"], [WAITING])
     riddle.reply(one, {"text": more}, owner.request_of(riddle, again))
     shown = owner.card_says(riddle, one, f"riddle: {more}")
-    assert shown["lines"] == [f"You: {asked}", f"riddle: {told}", f"You: {again}", f"riddle: {more}"]
+    assert shown["lines"] == [f"riddle: {more}"]
     assert shown["states"] == [] and len(owner.cards(riddle)) == 1, "one conversation is one card"
     spoken = [(BINARY, "you", asked, "ask", False), (BINARY, "riddle", told, None, False), (BINARY, "you", again, "reply", False), (BINARY, "riddle", more, None, False)]
     assert owner.said(riddle) == spoken
     assert owner.thread(riddle) == [(asked, "ask", "done"), (again, "reply", "done")]
 
-    # Resolve folds the card and takes the mark off its passage.
-    owner.press(riddle, "Resolve")
-    riddle.wait('!document.querySelector("#rd-margin .rd-card .rd-line")', "the card to fold")
+    # Resolve keeps the cell, says so, and takes the mark off its passage. The pane is open, so its
+    # own Resolve is pressed (the cell stands behind it).
+    owner.press(riddle, "Resolve", within="#rd-thread-pane")
+    wait_for(lambda: "Resolved" in owner.card(riddle, one)["states"], "the card to say it is resolved")
     folded = owner.card(riddle, one)
-    assert (folded["states"], folded["buttons"]) == (["Resolved"], ["Reopen", "Show"])
+    assert (folded["states"], folded["buttons"]) == (["Resolved"], ["show", "Reply", "Reopen", "Dismiss"])
     assert owner.state(riddle, one) == "resolved" and not owner.marked(riddle, one, BINARY)
 
-    # A new reply opens it again: Show unfolds the card, Reply and Send add to it.
-    owner.press(riddle, "Show")
-    owner.press(riddle, "Reply")
-    riddle.wait('document.activeElement.id === "rd-field"', "the keyboard in the bar's field")
-    riddle.page("keyboard", "type", last)
-    owner.send(riddle, 1)
+    # A new reply reopens it: the pane's composer is still there, and Send adds to it.
+    riddle.page("click", "#rd-pane-field")
+    owner.reply_in_pane(riddle, last)
     shown = owner.card_says(riddle, one, f"You: {last}")
-    assert (shown["states"], shown["buttons"], len(shown["lines"])) == ([WAITING], ON_A_PASSAGE, 5)
+    assert (shown["states"], shown["buttons"], len(shown["lines"])) == ([WAITING], ON_A_PASSAGE, 1)
     assert owner.state(riddle, one) == "open" and owner.marked(riddle, one, BINARY)
     assert owner.said(riddle) == [*spoken, (BINARY, "you", last, "reply", True)]
     assert riddle.js("window.neverReloaded") is True
@@ -216,7 +216,7 @@ def test_three_drafts_go_as_one_turn_and_wait_in_the_order_of_their_passages_unt
     riddle.say({"text": answer}, owner.request_of(riddle, "Riddle this"))
     assert riddle.act("none", request=owner.request_of(riddle, "Draw"))["ok"] is True
     shown = owner.card_says(riddle, on_p50, f"riddle: {answer}")
-    assert (shown["lines"], shown["states"]) == (["You: Riddle this", f"riddle: {answer}"], [])
+    assert (shown["lines"], shown["states"]) == ([f"riddle: {answer}"], [])
     riddle.wait(f'document.querySelectorAll("#rd-margin .rd-states").length === 1 && {MARGIN_TEXT}.includes("{WAITING}")', "one card left waiting")
     left = owner.card(riddle, on_note)
     assert (left["states"], left["lines"]) == ([WAITING], [f"You: {chat}"])
@@ -242,7 +242,7 @@ def test_a_call_riddle_declines_says_so_on_its_card_until_the_next_load(riddle):
     riddle.wait(f'!{MARGIN_TEXT}.includes("{WAITING}")', "the page to hear that the call was declined")
     declined = owner.cards(riddle)
     assert [one["states"] for one in declined] == [[]], "the card is still there, and waits no more"
-    assert [line.split(":")[0] for line in declined[0]["lines"]] == ["You", "riddle"] and "Nothing to add" in declined[0]["lines"][1]
+    assert declined[0]["lines"] == ["riddle: Nothing to add."]
     riddle.page("reload")
     owner.settle(riddle)
     assert owner.cards(riddle) == []
@@ -265,7 +265,7 @@ def test_a_thought_riddle_says_unasked_shows_with_no_reload_and_show_passage_scr
     riddle.page("scrollintoview", "#rd-margin .rd-card")
     riddle.wait('document.querySelector("#rd-margin .rd-card").getBoundingClientRect().top < innerHeight', "the card in the window")
     assert not owner.in_view(riddle, INDEX)
-    owner.press(riddle, "Show passage")
+    owner.press(riddle, "show")
     wait_for(lambda: owner.in_view(riddle, INDEX), "the page to scroll to the passage")
     riddle.wait(f'document.querySelectorAll(".rd-mark.rd-lit[data-thought=\\"{one}\\"]").length > 0', "the passage's marks to light")
     assert owner.marked(riddle, one, INDEX)
@@ -308,7 +308,7 @@ def test_a_bound_session_is_sent_both_calls_of_a_turn_as_data_and_answers_each_w
     for thought, (request, answer) in enumerate(zip(requests, answers, strict=True), 1):
         assert owner.answer_by_command(riddle, request, {"text": answer}) == f"stored in thought {thought}"
         shown = owner.card_says(riddle, thought, f"riddle: {answer}")
-        assert shown["states"] == [] and len(shown["lines"]) == 2
+        assert shown["states"] == [] and len(shown["lines"]) == 1
     assert owner.said(riddle) == [
         (P50, "you", "Riddle this", "challenge", False), (P50, "riddle", answers[0], None, False),
         (INDEX, "you", question, "ask", False), (INDEX, "riddle", answers[1], None, False),
@@ -342,17 +342,16 @@ def test_a_note_edited_on_disk_moves_a_conversations_card_then_says_its_words_ar
     riddle.wait(f'{MARGIN_TEXT}.includes("{WORDS_GONE}")', "the card to say its words are gone")
     gone = owner.card(riddle, one)
     assert (gone["about"], gone["states"], gone["buttons"]) == (f"About “{BINARY}”", [WORDS_GONE], ["Reply", "Resolve", "Dismiss"])
-    assert gone["lines"] == [f"You: {asked}", f"riddle: {told}"] and riddle.js('document.querySelectorAll(".rd-mark").length') == 0
+    assert gone["lines"] == [f"riddle: {told}"] and riddle.js('document.querySelectorAll(".rd-mark").length') == 0
 
     # The conversation goes on all the same.
     owner.press(riddle, "Reply")
-    riddle.wait('document.activeElement.id === "rd-field"', "the keyboard in the bar's field")
-    riddle.page("keyboard", "type", again)
-    owner.send(riddle, 1)
+    riddle.wait('document.activeElement.id === "rd-pane-field"', "the keyboard in the pane's field")
+    owner.reply_in_pane(riddle, again)
     assert owner.card_says(riddle, one, f"You: {again}")["states"] == [WAITING, WORDS_GONE]
     riddle.reply(one, {"text": more}, owner.request_of(riddle, again))
     shown = owner.card_says(riddle, one, f"riddle: {more}")
-    assert (len(shown["lines"]), shown["states"]) == (4, [WORDS_GONE])
+    assert (len(shown["lines"]), shown["states"]) == (1, [WORDS_GONE])
     assert owner.said(riddle) == [(BINARY, "you", asked, "ask", False), (BINARY, "riddle", told, None, False), (BINARY, "you", again, "reply", False), (BINARY, "riddle", more, None, False)]
 
     # The words come back: the card stands by them again, marked, with its passage to show.

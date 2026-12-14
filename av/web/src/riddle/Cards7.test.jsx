@@ -157,13 +157,16 @@ describe("labels, tones and the key hint (owner feedback on the first mock)", ()
     ]);
   });
 
-  it("puts the keyboard hint on the filter row's info button only, drawn nowhere else", () => {
-    const { container, getByRole, queryByText } = draw([SECOND]);
+  it("keeps the keyboard hint on the filter row's info button, as its tooltip, and nowhere else", () => {
+    const { container, getByRole } = draw([SECOND]);
 
-    const info = getByRole("button", { name: "j/k move · Enter open · r reply · Esc close" });
-    expect(info).toHaveAttribute("title", "j/k move · Enter open · r reply · Esc close");
-    expect(container.querySelector(".rd-keyhint")).toBeNull();
-    expect(queryByText("j/k move · Enter open · r reply · Esc close", { selector: "p" })).toBeNull();
+    const info = getByRole("button", { name: "Keyboard shortcuts" });
+    const hint = container.querySelector("#rd-key-hint");
+    expect(info).toHaveAttribute("aria-describedby", "rd-key-hint");
+    expect(hint).toHaveAttribute("role", "tooltip");
+    expect(hint.textContent).toBe("j/k move · Enter open · r reply · Esc close");
+    // The stylesheet draws the tooltip on hover or focus only: no other part says the same words.
+    expect([...container.querySelectorAll("*")].filter((el) => el !== hint && el.textContent === hint.textContent)).toEqual([]);
   });
 });
 

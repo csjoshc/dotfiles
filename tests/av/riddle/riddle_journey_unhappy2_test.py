@@ -54,15 +54,14 @@ pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not AGENT_BROWSER, reason="mis
 SORTED = "riddle: Only on a sorted list."
 ABOUT = 'document.querySelector("#rd-bar-about").textContent'
 NOT_AVS = "search.md.riddle.json is not a file av wrote ({}): move it aside"
-BUTTONS = ["Show passage", "Reply", "Resolve", "Dismiss"]
+BUTTONS = ["open", "show", "Reply", "Resolve", "Dismiss"]
 PLAIN = NOTE.split("---\n", 2)[2]  # the note with no front matter, so with no riddle: key
 
 
 def test_a_reply_to_a_thought_dismissed_in_another_window_waits_and_goes_once_it_is_back(riddle):
     made = thought_shown(riddle)
-    press(riddle, "Reply")
-    # A press is a mouse click: its handler can run after this call returns, so the bar is read
-    # once it says what the press asked for rather than right away.
+    # The bar points at the thought, as pressing Reply on its cell used to make it.
+    riddle.js(f'(riddlePage.store.send({{type: "target", target: {{kind: "thought", id: {made}}}}}), true)')
     pointed = f"Reply to thought {made}: “{BINARY}”"
     riddle.wait(f"{ABOUT} === {json.dumps(pointed)}", "the bar to point at the thought")
     assert riddle.js(ABOUT) == pointed
@@ -80,10 +79,10 @@ def test_a_reply_to_a_thought_dismissed_in_another_window_waits_and_goes_once_it
     assert elsewhere(riddle, made, "restore")["ok"] is True
     riddle.wait(f'{SHOWN} === 1 && !document.querySelector("#rd-bar li[data-gone]")', "the card and its reply to be back")
     assert each(riddle, SEND, "part.textContent") == ["Send 1"]
-    press(riddle, "Reply")
+    riddle.js(f'(riddlePage.store.send({{type: "target", target: {{kind: "thought", id: {made}}}}}), true)')
     riddle.page("click", SEND)
     sent(riddle, 2)
-    assert cards(riddle) == [[SORTED, "You: It is sorted upstream.", "You: And deduplicated."]]
+    assert cards(riddle) == [["You: And deduplicated."]]
     assert [(by, text, state) for by, text, _, state in filed(riddle)] == [
         ("riddle", "Only on a sorted list.", "open"), ("you", "It is sorted upstream.", "open"), ("you", "And deduplicated.", "open"),
     ]
@@ -188,7 +187,7 @@ def test_a_press_on_a_thoughts_file_av_did_not_write_is_refused_in_the_servers_w
 
     riddle.kept.write_bytes(good)
     press(riddle, "Resolve")
-    riddle.wait(f'!document.querySelector("{CARD} .rd-line")', "the card to fold")
+    riddle.wait(f'document.querySelector("{CARD} .rd-states")?.textContent.includes("Resolved")', "the card to say it is resolved")
     assert riddle.stored()["thoughts"][0]["state"] == "resolved"
 
 
@@ -201,7 +200,7 @@ def test_the_alert_of_a_refused_press_goes_once_the_same_press_works(riddle):
     riddle.wait(f'{STORE}.alert !== ""', "the refusal to be said")
     riddle.kept.write_bytes(good)
     press(riddle, "Resolve")
-    riddle.wait(f'!document.querySelector("{CARD} .rd-line")', "the card to fold")
+    riddle.wait(f'document.querySelector("{CARD} .rd-states")?.textContent.includes("Resolved")', "the card to say it is resolved")
     assert line(riddle, "alert") == ""
 
 
@@ -273,7 +272,7 @@ def test_a_draft_on_words_cut_from_the_note_before_send_is_filed_and_its_card_sa
     assert each(riddle, f"{CARD} :is(.rd-about, .rd-states span, .rd-line)", "part.textContent") == [
         "About “sorted or not”", "Waiting — no agent connected", "These words are no longer in the note", "You: Riddle this",
     ]
-    assert labels(riddle) == ["Reply", "Resolve", "Dismiss"] and riddle.js('document.querySelectorAll(".rd-mark").length') == 0
+    assert labels(riddle) == ["open", "Reply", "Resolve", "Dismiss"] and riddle.js('document.querySelectorAll(".rd-mark").length') == 0
     assert [(one["quote"], one["messages"][0]["call"]) for one in riddle.stored()["thoughts"]] == [("sorted or not", "challenge")]
     assert len(asked(riddle)) == 1
 

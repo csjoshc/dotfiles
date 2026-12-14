@@ -29,7 +29,7 @@ LINES = """Object.fromEntries(["setup", "margin", "bar"].flatMap((part) => ["sta
   [`${part} ${role}`, [...document.querySelectorAll(`#rd-${part} [role=${role}]`)].map((line) => line.textContent.trim())])))"""
 # Each place the window is scrolled through from now on.
 WATCH_SCROLL = '(() => { window.tops = []; addEventListener("scroll", () => window.tops.push(Math.round(scrollY))); return true; })()'
-SHOW_PASSAGE = '([...document.querySelectorAll("#rd-margin button")].find((button) => button.textContent === "Show passage").click(), true)'
+SHOW_PASSAGE = '([...document.querySelectorAll("#rd-margin button")].find((button) => button.getAttribute("aria-label") === "Show passage").click(), true)'
 MOVING = """[...document.querySelectorAll("#av-bar *, #rd-margin *, #rd-bar *, #rd-menu *, dialog[open], dialog[open] *")]
   .filter((part) => { const style = getComputedStyle(part); return style.animationName !== "none" || style.transitionDuration.split(",").some((time) => parseFloat(time) > 0); })
   .map((part) => rq.what(part))"""
@@ -40,7 +40,7 @@ OVERLAPS = """(() => {
   const cards = [...document.querySelectorAll("#rd-margin .rd-card")].map((card) => ({ what: `card ${card.dataset.thought}`, ...card.getBoundingClientRect().toJSON() }));
   const box = (selector) => document.querySelector(selector).getBoundingClientRect();
   return {
-    cards: pairs(cards), controls: pairs(rq.all().filter((found) => found.where !== "note")),
+    cards: pairs(cards), controls: pairs(rq.all().filter((found) => found.where !== "note" && found.stop)),
     fixed: box("#rd-setup").bottom <= box("#rd-bar").top, left: (box("#rd-bar").top - box("#rd-setup").bottom) / innerHeight,
   };
 })()"""

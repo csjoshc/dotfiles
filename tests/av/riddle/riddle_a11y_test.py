@@ -77,6 +77,11 @@ def read_page(riddle, width):
     riddle.page("click", "#rd-bar .rd-bar-add")
     riddle.wait('document.querySelectorAll("#rd-bar li").length === 1', "the draft's row")
     riddle.js("(document.activeElement.blur(), scrollTo(0, 0), true)")
+    # A cell shows only its last line: the sketches of a thread are read in the pane it opens, so the
+    # page is read with the first thought's pane open.
+    riddle.js('(() => { const one = riddlePage.store.get().thoughts.find((thought) => thought.messages.some((m) => m.sketch));'
+              ' document.querySelector(`#rd-margin .rd-card[data-thought="${one.id}"] .rd-cell-open`).click(); return true })()')
+    riddle.wait('!!document.querySelector("#rd-thread-pane .rd-sketch")', "the sketched thread's sketches")
     read: dict[str, dict] = {"controls": {}, "tree": {}, "contrast": {}, "headings": {}, "outline": {}}
 
     def note(state, within):
@@ -208,7 +213,7 @@ def test_each_card_is_an_article_named_for_its_passage(page_at, width):
 @pytest.mark.parametrize("width", WIDTHS)
 def test_the_headings_go_down_one_level_at_a_time(page_at, width):
     headings = page_at(width)["headings"]
-    assert headings["page"] == [1, 2, 2, 2, 2]  # the note's title, then a card each
+    assert headings["page"] == [1, 2, 2, 2, 2, 2]  # the note's title, a card each, and the open thread
     assert headings["dialog"] == [2, 3, 3, 3, 3, 3, 3, 3]  # the help's title, then its sections
     for state, levels in headings.items():
         assert all(below - above <= 1 for above, below in zip(levels, levels[1:], strict=False)), (state, levels)
@@ -218,8 +223,10 @@ def test_the_headings_go_down_one_level_at_a_time(page_at, width):
 @pytest.mark.parametrize("width", WIDTHS)
 def test_who_spoke_a_line_is_a_word_of_the_line(page_at, width):
     lines = page_at(width)["structure"]["lines"]
-    # The owner's last line is on the whole note, whose card is first beside the note and last under it.
-    assert [line["who"] for line in lines] == (["You"] + ["riddle"] * 8 + ["You"] if width >= 1000 else ["riddle"] * 8 + ["You", "You"])
+    # One line a cell, its last message: the whole note's card is first beside the note and last under
+    # it, and the sketched thread's every message is read in its open pane at the end.
+    cells = ["You", "riddle", "riddle", "You"] if width >= 1000 else ["riddle", "riddle", "You", "You"]
+    assert [line["who"] for line in lines] == cells + ["riddle"] * 8
     for line in lines:
         # The word is the line's own first text, and no stylesheet writes anything before or after it.
         assert line["first"] and line["line"].startswith(f"{line['who']}: "), line
@@ -257,8 +264,10 @@ def test_a_drawing_with_no_steps_says_in_words_that_it_is_there(riddle):
     drawing = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 80"><title>Two lists crossed</title><rect x="10" y="10" width="60" height="20" fill="var(--wash)"/></svg>'
     riddle.say({"text": "As a picture.", "quote": INDEX, "sketch": {"kind": "drawing", "svg": drawing}})
     riddle.open(1280, 900)
-    riddle.wait('document.querySelector("#rd-margin .rd-card img")?.naturalWidth > 0', "the drawing's image")
-    alt, words = riddle.js('[document.querySelector("#rd-margin img").getAttribute("alt"), document.querySelector("#rd-margin .rd-sketch").innerText.trim()]')
+    # The sketch is read in the thread pane the cell opens, not in the collapsed cell.
+    riddle.js('document.querySelector("#rd-margin .rd-card .rd-cell-open").click()')
+    riddle.wait('document.querySelector("#rd-thread-pane img")?.naturalWidth > 0', "the drawing's image")
+    alt, words = riddle.js('[document.querySelector("#rd-thread-pane img").getAttribute("alt"), document.querySelector("#rd-thread-pane .rd-sketch").innerText.trim()]')
     assert (alt or "").strip() or words, "the image has no alt and no words beside it"
     # An image has no number in the snapshot's list of what can be acted on, so the tree's own text is read.
     assert f'image "{alt}"' in riddle.page("snapshot")["snapshot"]
@@ -269,8 +278,9 @@ def test_two_amounts_of_a_chart_that_differ_are_written_differently(riddle):
     close = {"kind": "chart", "type": "bar", "title": "Share of slow queries", "points": [{"label": "before", "value": 0.11}, {"label": "after", "value": 0.14}]}
     riddle.say({"text": "It got worse.", "quote": P50, "sketch": close})
     riddle.open(1280, 900)
-    riddle.wait('!!document.querySelector("#rd-margin .rd-card table")', "the chart's table")
-    amounts = riddle.js('[...document.querySelectorAll("#rd-margin .rd-card table td")].map((cell) => cell.textContent)')
+    riddle.js('document.querySelector("#rd-margin .rd-card .rd-cell-open").click()')
+    riddle.wait('!!document.querySelector("#rd-thread-pane table")', "the chart's table")
+    amounts = riddle.js('[...document.querySelectorAll("#rd-thread-pane table td")].map((cell) => cell.textContent)')
     assert len(amounts) == 2 and amounts[0] != amounts[1], amounts
     assert amounts == ["0.11", "0.14"]
 

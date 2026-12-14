@@ -91,7 +91,7 @@ def test_a_cards_buttons_keep_to_one_row(riddle):
     riddle.say({"text": "Is it the median?", "quote": P50})
     opened(riddle, cards=1)
     tops = riddle.js(f'[...document.querySelectorAll("{CARD} .rd-acts button")].map((b) => [b.textContent, b.getBoundingClientRect().top])')
-    assert [name for name, _ in tops] == ["Show passage", "Reply", "Resolve", "Dismiss"]
+    assert [name for name, _ in tops] == ["show", "Reply", "Resolve", "Dismiss"]
     assert len({top for _, top in tops}) == 1, tops
 
 
@@ -150,8 +150,11 @@ def test_no_card_or_button_tabbed_to_is_left_under_the_bar(riddle):
 def test_a_charts_words_are_twelve_pixels_at_least(riddle):
     riddle.say({"text": "The median moved.", "sketch": CHART})
     opened(riddle, cards=1)
+    # The sketch is read in the thread pane the cell opens, not in the collapsed cell.
+    riddle.js('(document.querySelector(".rd-card .rd-cell-open").click(), true)')
+    riddle.wait('!!document.querySelector("#rd-thread-pane .rd-chart text")', "the chart in the pane")
     sizes = riddle.js(
-        """[...document.querySelectorAll(".rd-chart text")].map((text) =>
+        """[...document.querySelectorAll("#rd-thread-pane .rd-chart text")].map((text) =>
              parseFloat(getComputedStyle(text).fontSize) * text.getScreenCTM().a)"""
     )
     assert sizes and min(sizes) >= 12, sizes
