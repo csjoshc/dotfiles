@@ -13,9 +13,8 @@ import { place } from "../../../client/riddle/lib/margin.js";
 import * as words from "../../../client/riddle/words.js";
 import { note, starts } from "./blocks.js";
 import { showPassage, thoughtInk, usePage, useRiddle } from "./page.jsx";
-import { carded, cardOf, goneBy, kept, ThreadArea, useCellKeys, useOpenThreadEvents, useOpenThreadState, useThreadGuard } from "./CardsNav.jsx";
-import { framed, topOf } from "./passages.js";
-import { countOf, PANE, placeOf, refocus, usePress } from "./ThreadPane.jsx";
+import { carded, cardOf, countOf, goneBy, kept, PANE, placeOf, refocus, ThreadArea, useCellKeys, useOpenThreadEvents, useOpenThreadState, usePress, useThreadGuard } from "./CardsNav.jsx";
+import { framed, topOf } from "./blocks.js";
 import { Whole } from "./Whole.jsx";
 
 // av's words in the margin that words.js does not hold.

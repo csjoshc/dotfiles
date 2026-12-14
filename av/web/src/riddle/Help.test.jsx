@@ -3,7 +3,7 @@
 import { act } from "@testing-library/react";
 
 import * as words from "../../../client/riddle/words.js";
-import { Help } from "./Help.jsx";
+import { Help } from "./Setup.jsx";
 import { renderView } from "./testing.jsx";
 
 const TITLE = "How to use this page";

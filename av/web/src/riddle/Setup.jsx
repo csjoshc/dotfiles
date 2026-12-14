@@ -1,15 +1,15 @@
 // The setup bar of a riddle note's page, the page zone of the shell's one header (pages.py): what the
 // note's riddle block sets, who answers, and Export. The theme, the help and the text size are the
-// header's own, the same on every page; the help's dialog is drawn here (Help.jsx). The values are
+// header's own, the same on every page; the help's dialog is drawn here too. The values are
 // shown as text, and `e` opens fields for the five keys, each saved through the page's setup route.
 // A key the note leaves out shows the default in effect as its field's placeholder.
 import "./Setup.css";
 
 import { Menu } from "@base-ui/react/menu";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 
 import * as words from "../../../client/riddle/words.js";
-import { Help } from "./Help.jsx";
+import { HelpModal, KeyTable, usePageHelp } from "../components/HelpOverlay.jsx";
 import { usePage, useRiddle } from "./page.jsx";
 
 // The setup's keys in the order they are shown, each with the word the page calls it by.
@@ -240,5 +240,52 @@ export function Setup() {
         <Help />
       </div>
     </div>
+  );
+}
+
+
+// The help of a riddle note's page, in the one help modal of every page (components/HelpOverlay.jsx):
+// the root says the page has help of its own, and the header's help button, heard as `av:help`, opens
+// it. Each section of the help is a short list, one sentence an item, and the keys are a table.
+
+const TITLE = "How to use this page";
+// The section the key table stands in for: its sentences name the same keys.
+const KEYS_SECTION = "Keys";
+const KEYS = [
+  { press: "Tab", label: "Go to the note, then on to the cards and the bar" },
+  { press: "↑ ↓", label: "Move between the note's passages" },
+  { press: "Enter", label: "Open the calls on a passage" },
+  { press: "/", label: "Go to the field in the bar" },
+  { press: "Esc", label: "Close the menu, or go back to where you were" },
+  { press: "Cmd/Ctrl+Enter", label: "Send" },
+];
+
+// A section's text, one sentence an item: it ends at a full stop that a space and a capital, or an
+// opening quote, follow.
+const sentences = (text) => text.split(/(?<=\.)\s+(?=[A-Z“"])/);
+
+export function Help() {
+  const [open, setOpen] = useState(false);
+  const closed = useCallback(() => setOpen(false), []);
+  usePageHelp(() => setOpen(true));
+
+  // The open dialog has the keyboard: a key pressed in it, Esc too, is no shortcut of the page's.
+  return (
+    <HelpModal open={open} title={TITLE} onClose={closed} keepKeys>
+      {words.helpSections().map((section) => (
+        <section key={section.title} className="av-help-section">
+          <h3>{section.title}</h3>
+          {section.title === KEYS_SECTION ? (
+            <KeyTable rows={KEYS} />
+          ) : (
+            <ul>
+              {sentences(section.text).map((sentence) => (
+                <li key={sentence}>{sentence}</li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ))}
+    </HelpModal>
   );
 }

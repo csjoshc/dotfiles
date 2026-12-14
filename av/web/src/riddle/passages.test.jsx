@@ -1,8 +1,8 @@
 // Where a thought's passage stands in the note: the note's blocks and their lines (blocks.js), and
-// the range, the boxes and the top of a thought's words in them, and the scroll to them (passages.js).
+// the range, the boxes and the top of a thought's words in them, and the scroll to them (blocks.js).
 // No view is drawn: the note is put on the page as the shell draws it, and a spy gives the boxes.
 import { blocks, blocksOn, linesOf, note, starts } from "./blocks.js";
-import { boxesOf, rangeOf, showIn, topOf } from "./passages.js";
+import { boxesOf, rangeOf, showIn, topOf } from "./blocks.js";
 import { thought } from "./testing.jsx";
 
 // What cmark-gfm writes for a note with a list in a list, a quote, a table, a code block and four

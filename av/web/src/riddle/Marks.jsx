@@ -10,7 +10,7 @@ import { flushSync } from "react-dom";
 
 import { note, starts } from "./blocks.js";
 import { SHOW, thoughtInk, usePage, useRiddle } from "./page.jsx";
-import { boxesOf, framed, rangeOf, showIn } from "./passages.js";
+import { boxesOf, framed, rangeOf, showIn } from "./blocks.js";
 
 // What the bar says when a passage is asked for and its words are not on the page.
 const GONE = "These words are no longer in the note.";
