@@ -61,6 +61,7 @@ Checklist:
         under test stays fixed; fix or acknowledge findings once both
         finish. If `/todo` started this review with the plan's last gate,
         reuse it.
+        This read-only self-review grants none of `pr-review`'s fix, push or post opt-ins.
 - [ ] 0.4 Inspect the evidence planned under the shared contract.
         Reuse results that still apply; for missing or weak consequential
         evidence, use a targeted failure scenario or `tdd/MUTATION.md`.

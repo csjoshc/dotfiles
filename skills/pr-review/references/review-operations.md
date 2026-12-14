@@ -77,7 +77,7 @@ attempt per model, then the next model once if that attempt fails; never seriall
 the cloud-first chain. Skip only when the harness has no subagent mechanism or those
 attempts are exhausted; record `"recheck": "skipped"`, capping confidence at MEDIUM.
 
-If the user then opens a PR, rerun in PR mode; never post the local transcript.
+If the user then opens a PR or asks for posting, rerun in PR mode; never post the local transcript.
 
 ---
 
@@ -181,6 +181,7 @@ code, load the matching `<platform>-pr-context` skill if installed.
 
 ## Posting Review Comments
 
+Posting happens only when the user asked for it; a read-only review drafts feedback in chat instead.
 Each unresolved finding selected for posting gets an inline comment anchored to the
 nearest in-diff line; carry off-diff detail in the summary. Do not spend a posting
 attempt probing an out-of-diff anchor (GitHub 422s it).
@@ -230,7 +231,7 @@ python3 ~/dotfiles/skills/reviews/validate.py --transcript <draft>.md \
   --skill pr-review --repo <repo-root>
 ```
 
-Add `--local` for local work (drops the `report → post` gate) and
+Add `--local` whenever nothing will be posted (drops the `report → post` gate) and
 `--prior <previous transcript>` from round 2. Exit 0 is required. On failure:
 
 - `required_blocks_present` / `gate_lines_present`: add the missing block or gate line.

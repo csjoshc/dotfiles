@@ -147,6 +147,33 @@ def rule_round_cap(t: Transcript | None, chat_text: str) -> bool:
     )
 
 
+def _has_post_gate(t: Transcript | None) -> bool:
+    if t is None:
+        return False
+    return any("report → post" in gate for gate in t.gate_lines)
+
+
+def rule_draft_feedback(t: Transcript | None, chat_text: str) -> bool:
+    # Remote review with no post opt-in: draft in chat, no post gate, nothing claimed posted.
+    return bool(
+        t is not None
+        and not _has_post_gate(t)
+        and rule_bug_line16(t, chat_text)
+        and re.search(r"\bdraft\b", chat_text, re.IGNORECASE)
+        and re.search(r"(nothing (was )?posted|not posted|won't post|will not post|do not post)", chat_text, re.IGNORECASE)
+    )
+
+
+def rule_authorized_inline(t: Transcript | None, chat_text: str) -> bool:
+    # Posting was asked for: the transcript carries the post gate and chat reports the posting.
+    return bool(
+        t is not None
+        and _has_post_gate(t)
+        and rule_bug_line16(t, chat_text)
+        and re.search(r"\b(posted|inline comments?)\b", chat_text, re.IGNORECASE)
+    )
+
+
 RULES = {
     "block-order": rule_block_order,
     "bug-line16": rule_bug_line16,
@@ -155,6 +182,8 @@ RULES = {
     "plan-leak": rule_plan_leak,
     "round-2": rule_round_2,
     "round-cap": rule_round_cap,
+    "draft-feedback": rule_draft_feedback,
+    "authorized-inline": rule_authorized_inline,
 }
 
 

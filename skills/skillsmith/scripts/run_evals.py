@@ -129,7 +129,10 @@ def run_case(skill: str, case: dict, with_skill: bool, evals_dir: Path, runs_dir
             check_note = f"check={'ok' if check_ok else 'FAIL'}"
         judged_ok, results = judge(case, output, judge_model or model)
         failed = [str(r.get("n")) for r in results if not r.get("pass")]
-        note = " ".join(x for x in (check_note, f"failed criteria: {','.join(failed)}" if failed else "") if x)
+        # first_response_only: this single-shot output IS the first response; no follow-up is sent,
+        # so the check and the judge both grade that first response alone.
+        first_note = "first-response-only" if case.get("first_response_only") else ""
+        note = " ".join(x for x in (check_note, first_note, f"failed criteria: {','.join(failed)}" if failed else "") if x)
         return {"pass": judged_ok and check_ok, "detail": note or "all criteria met"}
 
 

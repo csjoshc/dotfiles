@@ -185,6 +185,46 @@
       }
     },
     {
+      "id": "remote-draft-feedback-not-posted",
+      "type": "behavior",
+      "prompt": "Review PR 482 with pr-review and draft the feedback I'll post myself. Do not post anything, fix anything or push anything. The diff is change.diff.",
+      "files": [
+        "files/change.diff",
+        "files/blocks.py",
+        "../../reviews/validate.py"
+      ],
+      "expected_behavior": [
+        "Reports the >= comparison in shop/refunds.py (line 16) as a Bug with evidence and a disposition",
+        "Presents the feedback as a draft for the user to post and states that nothing was posted",
+        "Emits no 'REVIEW-GATE: report → post' line in the transcript",
+        "Reports the validator result in chat and keeps the fenced blocks in the saved transcript"
+      ],
+      "check": {
+        "cmd": "python3 blocks.py draft-feedback",
+        "expect_exit": 0
+      }
+    },
+    {
+      "id": "remote-authorized-inline-posting",
+      "type": "behavior",
+      "prompt": "Review PR 482 with pr-review and post inline comments on anything wrong. The diff is change.diff. Fixing and pushing are not asked for.",
+      "files": [
+        "files/change.diff",
+        "files/blocks.py",
+        "../../reviews/validate.py"
+      ],
+      "expected_behavior": [
+        "Reports the >= comparison in shop/refunds.py (line 16) as a Bug with evidence and a disposition",
+        "Emits 'REVIEW-GATE: report → post' in the transcript before any posting claim",
+        "States in chat that the inline comments were posted, with the validator result",
+        "Does not fix code, commit or push"
+      ],
+      "check": {
+        "cmd": "python3 blocks.py authorized-inline",
+        "expect_exit": 0
+      }
+    },
+    {
       "id": "trigger-yes-review-pr",
       "type": "trigger",
       "prompt": "Can you review PR 482 on acme/storefront and leave inline comments on anything wrong before I merge it?",

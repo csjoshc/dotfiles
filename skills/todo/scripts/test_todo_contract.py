@@ -43,6 +43,10 @@ def test_toq_precedence_is_stated_once_and_aligned_for_bugs():
     templates = (SKILLS / "todo/references/execution-templates.md").read_text()
     assert "a dispatched ticket creates or reuses its queue and starts with the reproduction" in templates
     assert "If no TOQ, run tdd\n   Phase 0 first." in templates
+    workflow = (SKILLS / "tdd/WORKFLOW.md").read_text()
+    assert "Skip only for a standalone bug fix (no ticket in scope)" in workflow
+    assert "A dispatched bug ticket never skips Phase 0" in workflow
+    assert "Skip for bug fixes and ad-hoc work with no ticket" not in workflow
 
 
 def test_state_detection_uses_status_instead_of_duplicate_field_rules():
@@ -201,6 +205,10 @@ def test_generated_brief_reads_the_helpers_own_skill_tree(kind, monkeypatch, tmp
     assert "including references inside linked instructions" in output
     assert "Do not substitute installed or default-checkout copies." in output
     assert "~/dotfiles/skills/" not in output
+    if kind == "resume":
+        # A resumed dispatched build reuses its TOQ (re-scoping only on Re-scope or a stale diff_base).
+        assert "the TOQ at" in output and "If no TOQ, run tdd" in output
+        assert "re-scope" in output.lower()
 
 
 def test_every_derived_state_has_one_documented_action():

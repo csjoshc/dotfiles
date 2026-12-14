@@ -54,6 +54,35 @@ def test_a_completed_run_with_no_invocation_passes_a_negative_case(monkeypatch, 
     assert result == {"pass": True, "detail": "invoked=False"}
 
 
+def behavior_run(monkeypatch, tmp_path, output, check_cmd):
+    """A behavior case whose judge passes; only the deterministic check on output.txt decides."""
+    monkeypatch.setattr(run_evals, "init_git", lambda run_dir: None)
+    done = subprocess.CompletedProcess(
+        args=["claude"], returncode=0,
+        stdout=stream({"type": "result", "result": output}), stderr="")
+    monkeypatch.setattr(run_evals, "claude", lambda *args, **given: done)
+    monkeypatch.setattr(run_evals, "judge", lambda *args: (True, [{"n": 1, "pass": True}]))
+    runs = tmp_path / "runs"
+    runs.mkdir(parents=True, exist_ok=True)
+    case = {"id": "teach-back", "type": "behavior", "prompt": "p", "first_response_only": True,
+            "expected_behavior": ["asks one prediction question and waits"],
+            "check": {"cmd": check_cmd, "expect_exit": 0}}
+    return run_evals.run_case("cleanup", case, True, Path("unused-evals"), runs, None, None)
+
+
+ONE_QUESTION = """test "$(grep -o '?' output.txt | wc -l | tr -d ' ')" = 1"""
+
+
+def test_first_response_only_check_grades_the_first_response_alone(monkeypatch, tmp_path):
+    # Not pure: run_case executes the case's check command against output.txt, as a live eval run does.
+    asked = behavior_run(monkeypatch, tmp_path / "asked", "What would you expect to happen?", ONE_QUESTION)
+    revealed = behavior_run(monkeypatch, tmp_path / "revealed",
+                            "What would you expect? And why?\nHere is the mechanism and the full report.",
+                            ONE_QUESTION)
+    assert asked["pass"] is True and "first-response-only" in asked["detail"]
+    assert revealed["pass"] is False and "check=FAIL" in revealed["detail"]
+
+
 @pytest.mark.pure
 def test_a_completed_run_with_an_invocation_passes_a_positive_case(monkeypatch, tmp_path):
     monkeypatch.setattr(run_evals, "init_git", lambda run_dir: None)

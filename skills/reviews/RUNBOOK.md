@@ -65,7 +65,7 @@ mechanically from the `REVIEW-FINDINGS` arrays and apply the schema's confidence
 
 ### Post (pr-review only)
 
-Only unresolved findings reach this phase. Before any `gh api` call, validate the
+Only unresolved findings the user asked to post reach this phase. Before any `gh api` call, validate the
 assembled transcript with the recipe in
 `pr-review/references/review-operations.md` → Pre-post validation; post only on exit
 0, then emit the final `REVIEW-GATE: report → post`.
@@ -88,7 +88,7 @@ assembled transcript with the recipe in
   folded into lens findings with `source: tool-flagged`.
 - `cleanup` skips `report → post` and ends at `phase-1 → report`; its default audit
   still emits the `REVIEW-LEDGER`, and `cleanup coherence` keeps its teach-back offer.
-- `pr-review` local mode skips `report → post` the same way; validate with `--local`.
+- `pr-review` skips `report → post` whenever nothing is posted (local or read-only remote); validate with `--local`.
 
 ---
 

@@ -390,6 +390,35 @@ def test_pr_review_budget_charges_its_entry_and_every_required_companion_once():
     assert not charges([*listed, "pr-review/references/diff-pane.md"])
 
 
+def test_reading_paths_count_required_once_and_keep_conditional_apart():
+    """SCOPING.md is required on a fresh ticket build only; resumed builds and standalone bugs
+    read it conditionally or not at all, and no path charges a file twice."""
+    audit(SKILLS_ROOT / "skillsmith")  # loads the module
+    module = _MODULE
+    assert module is not None
+    paths = module.READING_PATHS
+    assert set(paths) == {"fresh-build", "resumed-build", "standalone-bug",
+                          "local-review", "remote-pr-review", "status"}
+    for name, (required, conditional) in paths.items():
+        assert len(required) == len(set(required)), name
+        assert not set(required) & set(conditional), name
+        assert all((SKILLS_ROOT / rel).is_file() for rel in (*required, *conditional)), name
+    fresh_required, _ = paths["fresh-build"]
+    resumed_required, resumed_conditional = paths["resumed-build"]
+    bug_required, _ = paths["standalone-bug"]
+    assert "tdd/SCOPING.md" in fresh_required
+    assert "tdd/SCOPING.md" not in resumed_required and "tdd/SCOPING.md" in resumed_conditional
+    assert "tdd/SCOPING.md" not in bug_required
+    assert set(paths["local-review"][0]) == set(module.CONTEXT_BUDGETS["pr-reviewer"][1])
+    assert set(paths["remote-pr-review"][0]) == set(module.CONTEXT_BUDGETS["pr-reviewer"][1])
+
+    result = audit(SKILLS_ROOT)
+    assert result.returncode == 0, result.stdout
+    for name in paths:
+        assert f"reading-path {name}:" in result.stdout, name
+    assert "budget builder:" in result.stdout and "(cap 7952)" in result.stdout
+
+
 def test_change_quality_pass_is_its_own_file():
     """Every builder, reviewer and orchestrator reads the pass; only cleanup and the review lenses
     reach the rest of the rubric, so the pass lives alone and the pipeline roles never load the rubric."""

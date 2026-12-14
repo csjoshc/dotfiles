@@ -37,6 +37,7 @@ Validator: pass.
 
 
 def run_dir(tmp_path: Path, transcript: str | None, chat: str) -> Path:
+    tmp_path.mkdir(parents=True, exist_ok=True)
     (tmp_path / "output.txt").write_text(chat, encoding="utf-8")
     if transcript is not None:
         reviews = tmp_path / ".agent-local" / "reviews"
@@ -64,6 +65,34 @@ def test_a_malformed_transcript_fails_even_with_plausible_chat_blocks(tmp_path):
     malformed = VALID_TRANSCRIPT.replace('"category": "Bug"', '"category": ')
     root = run_dir(tmp_path, malformed, PLAUSIBLE_CHAT_BLOCKS)
     assert blocks.check(root, "bug-line16") is False
+
+
+DRAFT_CHAT = (
+    CONCISE_CHAT
+    + "Draft feedback for you to post; nothing was posted.\n"
+)
+POSTED_CHAT = (
+    CONCISE_CHAT
+    + "Posted the inline comments on the PR.\n"
+)
+POST_GATE = "REVIEW-GATE: report → post. Criteria: [validator exit 0: met]. Proceeding: yes.\n"
+
+
+@pytest.mark.pure
+def test_draft_feedback_needs_no_post_gate_and_no_posting_claim(tmp_path):
+    root = run_dir(tmp_path, VALID_TRANSCRIPT, DRAFT_CHAT)
+    assert blocks.check(root, "draft-feedback") is True
+    assert blocks.check(root, "authorized-inline") is False
+
+
+@pytest.mark.pure
+def test_authorized_inline_needs_the_post_gate_and_a_posting_report(tmp_path):
+    root = run_dir(tmp_path, VALID_TRANSCRIPT + POST_GATE, POSTED_CHAT)
+    assert blocks.check(root, "authorized-inline") is True
+    assert blocks.check(root, "draft-feedback") is False
+    # The post gate alone is not a posting report, and a report alone is not authorization evidence.
+    assert blocks.check(run_dir(tmp_path / "a", VALID_TRANSCRIPT + POST_GATE, CONCISE_CHAT), "authorized-inline") is False
+    assert blocks.check(run_dir(tmp_path / "b", VALID_TRANSCRIPT, POSTED_CHAT), "authorized-inline") is False
 
 
 @pytest.mark.pure

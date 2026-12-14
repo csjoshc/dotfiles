@@ -199,7 +199,7 @@ REVIEW-GATE: <from> → <to>. Criteria: [<c1>: met|not met — why]; [<c2>: ...]
 ```
 
 Required: `phase-0 → phase-1` (cleanup only), `phase-1 → report` (both), and
-`report → post` (pr-review PR mode only, criteria including `validator exit 0`).
+`report → post` (pr-review only when posting was asked for, criteria including `validator exit 0`).
 `Proceeding: yes` with an unresolved phase-0 row is malformed and blocks the validator.
 
 ---
@@ -236,6 +236,6 @@ Every finding carries exactly one:
 4. `REVIEW-GATE: phase-1 → report`.
 5. `REVIEW-FIXED` (pr-review, only when findings were fixed).
 6. `REVIEW-LEDGER`.
-7. `REVIEW-GATE: report → post` (pr-review PR mode only, immediately before `gh api`).
+7. `REVIEW-GATE: report → post` (pr-review, only when posting was asked for, immediately before `gh api`).
 
 Any deviation trips `reviews/validate.py`.
