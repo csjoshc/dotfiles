@@ -10,7 +10,7 @@ import { message, renderView, thought } from "./testing.jsx";
 // The note as the shell draws it: a block a paragraph, each naming its line.
 const NOTE = '<p data-sourcepos="3:1-3:60">The inverted index answers a two-word query.</p><p data-sourcepos="9:1-9:60">After the rewrite p50 latency dropped by a third.</p>';
 const SETUP = { values: {}, editable: true, why: "" };
-const OPEN = ["Show passage", "Reply", "Resolve", "Dismiss"];
+const OPEN = ["open", "show", "Reply", "Resolve", "Dismiss"];
 
 // The margin of a page whose first read has come, holding `thoughts`.
 const draw = (thoughts, state = {}) => renderView(Cards, { note: NOTE, state: { setup: SETUP, thoughts, ...state } });
@@ -42,7 +42,7 @@ describe("the card of a call riddle declined", () => {
     const [card] = cards(container);
     expect(card).toBe(waited);
     // No word of a state: the card reads as the answered call it is, though the note has it dismissed.
-    expect([lines(card), states(card), buttons(card)]).toEqual([["You: Draw", "riddle: Nothing to add."], [], ["Reply", "Hide"]]);
+    expect([lines(card), states(card), buttons(card)]).toEqual([["riddle: Nothing to add."], [], ["open", "Reply", "Hide"]]);
     expect(container.querySelector(".rd-told")).toHaveTextContent("riddle answered: About “p50 latency dropped”");
     expect(store.get().thoughts[0].state).toBe("dismissed");
   });
@@ -98,14 +98,15 @@ describe("the card of a call riddle declined", () => {
     arrive(store, [DECLINED]);
 
     await user.click(getByRole("button", { name: "Reply" }));
-    expect(store.get().target).toEqual({ kind: "thought", id: 1 });
+    expect(container.querySelector("#rd-pane-field")).toHaveFocus();
 
     // The reply reached the note, which opened the thought again: it waits for riddle once more.
     const again = message({ by: "you", text: "Draw it anyway", request: "r2", call: "reply", waiting: true });
     arrive(store, [thought({ messages: [call({ none: true }), again] })], "r3");
 
     const [card] = cards(container);
-    expect([lines(card), states(card), buttons(card)]).toEqual([["You: Draw", "riddle: Nothing to add.", "You: Draw it anyway"], ["Waiting for riddle"], OPEN]);
+    expect([lines(card), states(card), buttons(card)]).toEqual([["You: Draw it anyway"], ["Waiting for riddle"], ["close", "show", "Reply", "Resolve", "Dismiss"]]);
+    expect([...container.querySelectorAll(".rd-pane .rd-line")].map((line) => line.textContent)).toEqual(["You: Draw", "riddle: Nothing to add.", "You: Draw it anyway"]);
     expect(store.get().shown).toEqual([]);
   });
 });

@@ -13,7 +13,7 @@ import { cutPassage, linesOf, shownText } from "../../../client/capture.js";
 import * as turn from "../../../client/riddle/turn.js";
 import * as words from "../../../client/riddle/words.js";
 import { blocks, note } from "./blocks.js";
-import { FIELD, focusField, usePage, useRiddle } from "./page.jsx";
+import { FIELD, focusField, openThread, openThoughtFor, usePage, useRiddle } from "./page.jsx";
 
 const CALLS = ["challenge", "ask", "draw"];
 // What the note's region is called while this view gives it a tab stop.
@@ -217,6 +217,57 @@ function firstWords(text) {
 // The last line of text a range covers, in the window's coordinates.
 function endOf(range) {
   return [...range.getClientRects()].filter((rect) => rect.width && rect.height).at(-1) ?? range.getBoundingClientRect();
+}
+
+// Files one draft of `text` on `target` under `name`'s call, and empties the field of what it
+// took: answers whether the draft was filed (a refusal is said in the status and is no filing).
+function fileDraft({ store, limits, name, text, target, mine, clearOver }) {
+  const field = document.getElementById(FIELD);
+  const draft = turn.draftOf(turn.newId(crypto.getRandomValues(new Uint8Array(12))), name, text, target);
+  const refused = turn.fits(draft, limits);
+  if (refused) {
+    store.send({ type: "say", status: refused });
+    return false;
+  }
+  // The sentence was about the text before this one.
+  if (clearOver && mine && store.get().status === words.textOver(limits.text)) store.send({ type: "say", status: "" });
+  store.send({ type: "draft", draft, limit: limits.requests });
+  // A turn that is full takes no draft and says so: what was typed (or the call's own words) stays.
+  if (text && store.get().drafts.some((one) => one.id === draft.id)) {
+    field.value = "";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  return true;
+}
+
+// SPIKE (Thread A): Riddle this on a passage with an open thought joins that thread as a reply
+// draft, instead of filing a second card. Answers whether the call was handled here.
+function joinChallenge({ store, limits, passage, joined, close }) {
+  const field = document.getElementById(FIELD);
+  // What is typed is this call's while the bar is on the whole note or on these same words.
+  const mine = isAbout(store.get().target, passage);
+  const typed = mine ? (field?.value ?? "") : "";
+  const filed = fileDraft({ store, limits, name: "reply", text: typed || "Riddle this", target: { kind: "thought", id: joined.id }, mine, clearOver: false });
+  if (!filed) return true;
+  close();
+  getSelection()?.removeAllRanges();
+  openThread(joined.id, false);
+  return true;
+}
+
+// SPIKE (Thread A): Ask / Riddle this on a passage with an open thought joins that thread
+// instead of filing a second card. Draw still asks for a sketch of the passage, so it never joins.
+function joinOpenThought({ name, passage, store, limits, close }) {
+  const joined = name === "draw" ? null : openThoughtFor(store.get().thoughts, passage.quote);
+  if (!joined) return false;
+  if (name === "ask") {
+    store.send({ type: "target", target: { kind: "thought", id: joined.id } });
+    close();
+    getSelection()?.removeAllRanges();
+    openThread(joined.id, true);
+    return true;
+  }
+  return name === "challenge" ? joinChallenge({ store, limits, passage, joined, close }) : false;
 }
 
 export function Menu() {
@@ -488,6 +539,7 @@ export function Menu() {
 
   const call = (name) => {
     const { passage } = open;
+    if (joinOpenThought({ name, passage, store, limits, close })) return;
     if (name === "ask") {
       store.send({ type: "target", target: passage });
     } else {
@@ -497,20 +549,7 @@ export function Menu() {
       // call goes with its own words.
       const mine = isAbout(store.get().target, passage);
       const typed = mine ? (field?.value ?? "") : "";
-      const draft = turn.draftOf(turn.newId(crypto.getRandomValues(new Uint8Array(12))), name, typed, passage);
-      const refused = turn.fits(draft, limits);
-      if (refused) {
-        store.send({ type: "say", status: refused });
-        return;
-      }
-      // The sentence was about the text before this one.
-      if (mine && store.get().status === words.textOver(limits.text)) store.send({ type: "say", status: "" });
-      store.send({ type: "draft", draft, limit: limits.requests });
-      // A turn that is full takes no draft and says so: what was typed stays in the field.
-      if (typed && store.get().drafts.some((one) => one.id === draft.id)) {
-        field.value = "";
-        field.dispatchEvent(new Event("input", { bubbles: true }));
-      }
+      if (!fileDraft({ store, limits, name, text: typed, target: passage, mine, clearOver: true })) return;
     }
     close();
     getSelection()?.removeAllRanges();

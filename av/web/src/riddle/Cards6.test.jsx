@@ -67,7 +67,7 @@ describe("the second click of a double click, on a button the first click moved 
   });
 
   it.each([
-    ["Show, which unfolds a card", [RESOLVED, WHOLE], "Show"],
+    ["Open thread, which opens a card's pane", [RESOLVED, WHOLE], "Open thread"],
     ["Hide, which puts the card of a declined call away", [thought({ state: "dismissed", messages: [message({ by: "you", text: "Draw", none: true })] }), WHOLE], "Hide"],
   ])("presses nothing when the first click was on %s", async (_, thoughts, name) => {
     const drawn = draw({ thoughts, shown: [1] }, answers(WHOLE));

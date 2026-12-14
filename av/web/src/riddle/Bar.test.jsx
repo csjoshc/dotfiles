@@ -187,7 +187,7 @@ describe("Add", () => {
     ["a passage", PASSAGE, "Ask", { call: "ask", quote: "p50 latency dropped", lines: "9", prefix: "The ", suffix: " by 40%" }],
     ["a thought", { kind: "thought", id: 1 }, "Reply", { call: "reply", thought: 1 }],
   ])("makes a draft on %s of the text without the space around it, and asks nothing of the server", async (_on, target, label, made) => {
-    const { store, api, user, field, add, said } = bar({ state: { thoughts: [thought()], target } });
+    const { store, api, user, field, add, said } = bar({ state: { thoughts: [thought({ quote: "another passage" })], target } });
     await user.type(field, "  Which p50? مرحبا 🚀 ");
     await user.click(add);
 

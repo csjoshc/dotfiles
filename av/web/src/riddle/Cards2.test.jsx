@@ -103,15 +103,15 @@ describe("a press under way", () => {
     const [first, second] = cards(drawn.container);
 
     await drawn.user.click(within(first).getByRole("button", { name: "Resolve" }));
-    expect(disabled(first)).toEqual([true, true, true, true]);
+    expect(disabled(first)).toEqual([true, true, true, true, true]);
     await drawn.user.click(within(first).getByRole("button", { name: "Resolve" }));
     await drawn.user.click(within(first).getByRole("button", { name: "Dismiss" }));
     expect(asked.mock.calls).toEqual([[1, "resolve"]]);
     // A press is its card's own: the next card's buttons still work.
-    expect(disabled(second)).toEqual([false, false, false]);
+    expect(disabled(second)).toEqual([false, false, false, false]);
 
     await answer(REFUSAL);
-    expect(disabled(first)).toEqual([false, false, false, false]);
+    expect(disabled(first)).toEqual([false, false, false, false, false]);
   });
 
   it("disables Undo and every Restore while one of them is under way, and no card's button", async () => {
@@ -121,7 +121,7 @@ describe("a press under way", () => {
     await drawn.user.click(drawn.getByText("2 dismissed"));
 
     await drawn.user.click(drawn.getByRole("button", { name: "Undo" }));
-    expect([disabled(drawn.getByRole("status")), disabled(list), disabled(cards(drawn.container)[0])]).toEqual([[true], [true, true], [false, false, false]]);
+    expect([disabled(drawn.getByRole("status")), disabled(list), disabled(cards(drawn.container)[0])]).toEqual([[true], [true, true], [false, false, false, false]]);
     await drawn.user.click(within(list).getAllByRole("button", { name: "Restore" })[0]);
     expect(asked.mock.calls).toEqual([[3, "restore"]]);
 
@@ -173,7 +173,7 @@ describe("the focus after a press", () => {
 
     await drawn.user.click(within(first).getByRole("button", { name: "Dismiss" }));
 
-    expect([ids(drawn.container), within(second).getAllByRole("button")[0].textContent]).toEqual([[3], "Back"]);
+    expect([ids(drawn.container), within(second).getAllByRole("button")[0].textContent]).toEqual([[3], "open"]);
     expect(within(second).getByRole("button", { name: "Show passage" })).toHaveFocus();
   });
 
@@ -261,41 +261,43 @@ describe("the focus after a press", () => {
 
   it("is moved by the keyboard, whose Enter and Space press the button it is on", async () => {
     const drawn = draw({ thoughts: [thought({ state: "resolved" })] }, { press: RESOLVED });
+    const card = drawn.getByRole("article");
 
-    await drawn.user.tab();
-    await drawn.user.tab();
-    await drawn.user.keyboard(" ");
-    expect(drawn.getByRole("button", { name: "Hide" })).toHaveFocus();
+    // SPIKE: Enter/Space on Open thread opens and closes the pane; no press reaches the server.
+    within(card).getByRole("button", { name: "Open thread" }).focus();
     await drawn.user.keyboard("{Enter}");
-    expect(drawn.getByRole("button", { name: "Show" })).toHaveFocus();
+    expect(drawn.container.querySelector(".rd-pane")).not.toBeNull();
     expect(drawn.api.press).not.toHaveBeenCalled();
-    await drawn.user.tab({ shift: true });
-    await drawn.user.keyboard("{Enter}");
+    await drawn.user.keyboard("{Escape}");
+    expect(drawn.container.querySelector(".rd-pane")).toBeNull();
+    expect(within(card).getByRole("button", { name: "Open thread" })).toHaveFocus();
 
+    within(card).getByRole("button", { name: "Reopen" }).focus();
+    await drawn.user.keyboard("{Enter}");
     expect(drawn.api.press.mock.calls).toEqual([[1, "reopen"]]);
     expect(drawn.getByRole("button", { name: "Reopen" })).toHaveFocus();
   });
 });
 
 describe("a card's pointing", () => {
-  it("points the bar at its thought on Reply, and goes to the bar's field", async () => {
-    const { user, store, getByRole } = draw({ thoughts: [thought({ id: 7 })] });
+  it("opens the thread pane on Reply and goes to its composer, not the bar's field", async () => {
+    const { container, user, getByRole } = draw({ thoughts: [thought({ id: 7 })] });
     const field = document.body.appendChild(document.createElement("textarea"));
     field.id = "rd-field";
 
     await user.click(getByRole("button", { name: "Reply" }));
 
-    expect(store.get().target).toEqual({ kind: "thought", id: 7 });
-    expect(field).toHaveFocus();
+    expect(container.querySelector(".rd-pane")).not.toBeNull();
+    expect(container.querySelector("#rd-pane-field")).toHaveFocus();
+    expect(field).not.toHaveFocus();
   });
 
-  it("points the bar at its thought on Reply where the page has no field to go to", async () => {
-    const { user, store, api, getByRole } = draw({ thoughts: [thought({ id: 7, state: "resolved" })] });
+  it("opens the thread pane on Reply on a resolved card, asking nothing of the server", async () => {
+    const { container, user, api, getByRole } = draw({ thoughts: [thought({ id: 7, state: "resolved" })] });
 
-    await user.click(getByRole("button", { name: "Show" }));
     await user.click(getByRole("button", { name: "Reply" }));
 
-    expect(store.get().target).toEqual({ kind: "thought", id: 7 });
+    expect(container.querySelector("#rd-pane-field")).toHaveFocus();
     expect(api.press).not.toHaveBeenCalled();
   });
 
@@ -329,7 +331,8 @@ describe("a card's pointing", () => {
     const sent = vi.spyOn(store, "send");
 
     await user.tab();
-    expect([store.get().lit, document.activeElement.textContent]).toEqual([1, "Show passage"]);
+    expect([store.get().lit, document.activeElement.textContent]).toEqual([1, "open"]);
+    await user.tab();
     await user.tab();
     await user.tab();
     await user.tab();

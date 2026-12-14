@@ -2,13 +2,16 @@
    (riddle.css): it lies over the note and takes no clicks, so the words under a mark are still
    selected and followed. The colours are the root's tokens; the tint lets the words show through. */
 
+/* SPIKE (Thread A): each thought's mark wears its own tone (--rd-ink, set by thoughtInk), the
+   same tone as its cell's edge, so a passage and its card associate at a glance. The accent is
+   the fallback for a mark with no thought. */
 .rd-mark {
   position: absolute;
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  border-bottom: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--rd-ink, var(--accent)) 16%, transparent);
+  border-bottom: 2px solid var(--rd-ink, var(--accent));
 }
 
 /* The passage that was asked for, or whose card is pointed at. */
 .rd-mark.rd-lit {
-  background: color-mix(in srgb, var(--accent) 34%, transparent);
+  background: color-mix(in srgb, var(--rd-ink, var(--accent)) 34%, transparent);
 }

@@ -11,7 +11,7 @@ const NOTE = '<p data-sourcepos="3:1-3:60">The inverted index answers a two-word
 const SETUP = { values: {}, editable: true, why: "" };
 const NO_CARD = "This thought could not be drawn.";
 const NO_SKETCH = "This part of the thought could not be drawn.";
-const OPEN = ["Show passage", "Reply", "Resolve", "Dismiss"];
+const OPEN = ["open", "show", "Reply", "Resolve", "Dismiss"];
 const UNDRAWN = "could not be drawn";
 
 const FIRST = thought({ id: 3, lines: "3", quote: "inverted index", messages: [message({ text: "Inverted how?" })] });
@@ -52,7 +52,7 @@ describe("a card that cannot be drawn", () => {
     expect(ids(container)).toEqual([2, 3, 1]);
     expect([lines(first), undrawn.textContent, lines(whole)]).toEqual([["riddle: Inverted how?"], NO_CARD, ["riddle: What is the goal?"]]);
     expect(within(undrawn).getByRole("alert")).toHaveTextContent(NO_CARD);
-    expect([buttons(first), buttons(undrawn), buttons(whole)]).toEqual([OPEN, [], ["Reply", "Resolve", "Dismiss"]]);
+    expect([buttons(first), buttons(undrawn), buttons(whole)]).toEqual([OPEN, [], ["open", "Reply", "Resolve", "Dismiss"]]);
     await user.click(within(whole).getByRole("button", { name: "Resolve" }));
     expect(api.press).toHaveBeenCalledWith(2, "resolve");
   });
@@ -104,26 +104,31 @@ describe("a card that cannot be drawn", () => {
 });
 
 describe("a sketch that cannot be drawn", () => {
-  it("says so in its place in its card, whose lines and buttons show, as the other cards do", () => {
-    const { container, getByRole } = draw([FIRST, sketched({ kind: "flow" }), { ...WHOLE, messages: [message({ text: "Its path.", sketch: FLOW })] }]);
+  it("says so in its place in its thread pane, whose cell and buttons show, as the other cards do", async () => {
+    const { container, user } = draw([FIRST, sketched({ kind: "flow" }), { ...WHOLE, messages: [message({ text: "Its path.", sketch: FLOW })] }]);
 
     const [whole, first, card] = cards(container);
     expect(ids(container)).toEqual([2, 3, 1]);
-    expect([lines(first), lines(card), buttons(card)]).toEqual([["riddle: Inverted how?"], ["riddle: Its path.", NO_SKETCH], OPEN]);
-    expect(getByRole("alert")).toHaveTextContent(NO_SKETCH);
+    // SPIKE: the sketch is in the pane; the cell previews the line alone.
+    expect([lines(first), lines(card), buttons(card)]).toEqual([["riddle: Inverted how?"], ["riddle: Its path."], OPEN]);
+    await user.click(within(card).getByRole("button", { name: "Open thread" }));
+    const pane = container.querySelector(".rd-pane");
+    expect(within(pane).getByRole("alert")).toHaveTextContent(NO_SKETCH);
     expect(container.textContent).not.toContain(NO_CARD);
-    // The sketch of another card is drawn.
-    expect([...whole.querySelectorAll(".rd-flow li")].map((step) => step.textContent)).toEqual(FLOW.steps);
+    // The sketch of another card is drawn, in its own pane.
+    await user.click(within(whole).getByRole("button", { name: "Open thread" }));
+    expect([...container.querySelectorAll(".rd-pane .rd-flow li")].map((step) => step.textContent)).toEqual(FLOW.steps);
   });
 
-  it("is drawn once its thought arrives with a sketch that can be", () => {
-    const { store, container, queryByText } = draw([sketched({ kind: "flow" })]);
+  it("is drawn once its thought arrives with a sketch that can be", async () => {
+    const { store, container, user, queryByText } = draw([sketched({ kind: "flow" })]);
     const card = cards(container)[0];
+    await user.click(within(card).getByRole("button", { name: "Open thread" }));
     expect(queryByText(NO_SKETCH)).not.toBeNull();
 
     arrive(store, [sketched(FLOW)], "r2");
 
     expect(cards(container)[0]).toBe(card);
-    expect([queryByText(NO_SKETCH), [...card.querySelectorAll(".rd-flow li")].map((step) => step.textContent)]).toEqual([null, FLOW.steps]);
+    expect([queryByText(NO_SKETCH), [...container.querySelectorAll(".rd-pane .rd-flow li")].map((step) => step.textContent)]).toEqual([null, FLOW.steps]);
   });
 });

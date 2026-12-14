@@ -12,7 +12,7 @@ import { keep, kept, watch } from "../../../client/riddle/drafts.js";
 import * as turn from "../../../client/riddle/turn.js";
 import * as words from "../../../client/riddle/words.js";
 import { typing } from "../components/focus.js";
-import { FIELD, showPassage, usePage, useRiddle } from "./page.jsx";
+import { FIELD, openThread, openThoughtFor, showPassage, usePage, useRiddle } from "./page.jsx";
 
 // av's words for the bar's own controls, which words.js does not hold.
 const MESSAGE = "Message";
@@ -268,7 +268,15 @@ export function Bar() {
   const add = () => {
     const typed = field.current.value;
     if (!typed.trim()) return "";
-    const { target } = store.get();
+    const { target: wanted, thoughts } = store.get();
+    // SPIKE (Thread A): a message on a passage that already has an open thought joins that
+    // thread as a reply, instead of filing a second card on the same words.
+    const joined = wanted.kind === "passage" ? openThoughtFor(thoughts, wanted.quote) : null;
+    const target = joined ? { kind: "thought", id: joined.id } : wanted;
+    if (joined) {
+      store.send({ type: "target", target });
+      openThread(joined.id, false);
+    }
     const id = turn.newId(crypto.getRandomValues(new Uint8Array(12)));
     const draft = turn.draftOf(id, turn.callFor(target), typed, target);
     if (!draft) return "";

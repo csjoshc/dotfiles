@@ -7,6 +7,41 @@ body.av-riddle {
   /* Dim words that still read: the shell's dim on its light ground is under 4.5:1, so it is drawn
      nearer the text's own colour. */
   --rd-dim: color-mix(in srgb, var(--dim) 55%, var(--fg));
+  /* SPIKE (Thread A): each thought's colour, cycled by id (thoughtInk in page.jsx): the eight
+     palette hues pure first (adjacent thoughts differ), then mixed toward the next hue, toward
+     the ink, and toward the raised ground. Tokens only -- every colour is a palette variable. */
+  --rd-c0: var(--blue);
+  --rd-c1: var(--magenta);
+  --rd-c2: var(--cyan);
+  --rd-c3: var(--green);
+  --rd-c4: var(--yellow);
+  --rd-c5: var(--orange);
+  --rd-c6: var(--red);
+  --rd-c7: var(--teal);
+  --rd-c8: color-mix(in srgb, var(--blue) 62%, var(--magenta));
+  --rd-c9: color-mix(in srgb, var(--magenta) 62%, var(--cyan));
+  --rd-c10: color-mix(in srgb, var(--cyan) 62%, var(--green));
+  --rd-c11: color-mix(in srgb, var(--green) 62%, var(--yellow));
+  --rd-c12: color-mix(in srgb, var(--yellow) 62%, var(--orange));
+  --rd-c13: color-mix(in srgb, var(--orange) 62%, var(--red));
+  --rd-c14: color-mix(in srgb, var(--red) 62%, var(--teal));
+  --rd-c15: color-mix(in srgb, var(--teal) 62%, var(--blue));
+  --rd-c16: color-mix(in srgb, var(--blue) 68%, var(--fg));
+  --rd-c17: color-mix(in srgb, var(--magenta) 68%, var(--fg));
+  --rd-c18: color-mix(in srgb, var(--cyan) 68%, var(--fg));
+  --rd-c19: color-mix(in srgb, var(--green) 68%, var(--fg));
+  --rd-c20: color-mix(in srgb, var(--yellow) 68%, var(--fg));
+  --rd-c21: color-mix(in srgb, var(--orange) 68%, var(--fg));
+  --rd-c22: color-mix(in srgb, var(--red) 68%, var(--fg));
+  --rd-c23: color-mix(in srgb, var(--teal) 68%, var(--fg));
+  --rd-c24: color-mix(in srgb, var(--blue) 58%, var(--bg-hi));
+  --rd-c25: color-mix(in srgb, var(--magenta) 58%, var(--bg-hi));
+  --rd-c26: color-mix(in srgb, var(--cyan) 58%, var(--bg-hi));
+  --rd-c27: color-mix(in srgb, var(--green) 58%, var(--bg-hi));
+  --rd-c28: color-mix(in srgb, var(--yellow) 58%, var(--bg-hi));
+  --rd-c29: color-mix(in srgb, var(--orange) 58%, var(--bg-hi));
+  --rd-c30: color-mix(in srgb, var(--red) 58%, var(--bg-hi));
+  --rd-c31: color-mix(in srgb, var(--teal) 58%, var(--bg-hi));
 }
 
 /* The note's column. The bar is fixed at the bottom, so the page ends with room for it. */
@@ -89,6 +124,25 @@ body.av-riddle {
   #rd-bar .rd-bar {
     margin-left: var(--rd-note-left);
     margin-right: 0;
+  }
+}
+
+/* SPIKE (Thread A): on a very wide window with no thread open, the note takes the blank space
+   (680px to 880px) and the cell rail follows it. Opening a thread puts the pane over that
+   space instead, so the note returns to 680px; its text reflows, but nothing scrolls. Cards
+   sets data-riddle-open="" while no thread is open. */
+@media (min-width: 1600px) {
+  body.av-riddle[data-riddle-open=""] {
+    --rd-note-left: max(24px, calc(50% - 640px));
+  }
+
+  body.av-riddle[data-riddle-open=""] .av-doc {
+    max-width: 880px;
+  }
+
+  body.av-riddle[data-riddle-open=""] #rd-margin {
+    left: calc(var(--rd-note-left) + 912px);
+    width: min(340px, calc(100vw - var(--rd-note-left) - 944px));
   }
 }
 
