@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install: cp git/hooks/pre-push .git/hooks/pre-push   (or: git config core.hooksPath git/hooks)
+# See the template README for installation without replacing an existing hook.
 #
 # The gate scripts are located by the same environment variables as pre-commit.yaml:
 #   GATE_TOOLS=$PWD/lib/tools  GATE_SUITE=$PWD/tests/run.sh

@@ -30,15 +30,63 @@ One prerequisite: the gate scripts, found through environment variables (the boo
 `GATE_BUDGET` is its `suite-budget.toml` and `GATE_SUITE` its `tests/run.sh`.
 A hook whose tool is absent prints `SKIP <id>: <path> is not in this repo` and exits 0, so a fresh repo installs this file before its tools land and is never blocked by a gate it does not carry.
 
+### Try only the scoped push gate
+
+Run from the consuming repository root after copying the gate kit below.
+Review `work_template/git/hooks/pre-push` and inspect `git rev-parse --git-path hooks/pre-push` first.
+Use this recipe only in a plain checkout with the default local hooks directory.
+It leaves other hooks and Git configuration alone.
+An existing hook, a linked worktree or a custom hooks path needs manual integration.
+
+Export `GATE_TOOLS=$PWD/lib/tools` in the shell used for pushes and leave `GATE_SUITE` unset.
+This enables only the push gate.
+A missing push gate warns and skips.
+With the kit present, a commit without current evidence needs a successful run of its affected tests or the push fails.
+The other checks in the table below stay inactive until you configure them separately.
+
+Install the reviewed copy in one step after preparing its contents and mode.
+The final link refuses to replace an existing file.
+
 ```sh
-cp work_template/pre-commit.yaml .pre-commit-config.yaml
-cp work_template/git/hooks/pre-push .git/hooks/pre-push
-chmod +x .git/hooks/pre-push
-export GATE_TOOLS=$PWD/lib/tools
-export GATE_BUDGET=$PWD/suite-budget.toml
-export GATE_SUITE=$PWD/tests/run.sh
-pre-commit install --hook-type pre-commit --hook-type pre-push
+(
+  set -eu
+  hook=$(git rev-parse --git-path hooks/pre-push)
+  if [ "$hook" != .git/hooks/pre-push ] || [ -L .git/hooks ] || [ -e "$hook" ] || [ -L "$hook" ]; then
+    echo "Refusing to install at $hook" >&2
+    exit 1
+  fi
+  mkdir -p .git/hooks
+  tmp=$(mktemp .git/hooks/template.XXXXXX)
+  trap 'rm -f "$tmp"' EXIT
+  cp work_template/git/hooks/pre-push "$tmp"
+  chmod 755 "$tmp"
+  ln "$tmp" "$hook"
+)
 ```
+
+To undo a successful install, first check that the copy still matches.
+If the hook has changed, inspect the differences before removing anything.
+
+```sh
+(
+  set -eu
+  hook=$(git rev-parse --git-path hooks/pre-push)
+  test "$hook" = .git/hooks/pre-push
+  test ! -L .git/hooks
+  test ! -L "$hook"
+  if [ -e "$hook" ]; then
+    cmp work_template/git/hooks/pre-push "$hook"
+    rm "$hook"
+  fi
+)
+```
+
+### Additional checks
+
+To add the pre-commit checks, merge `work_template/pre-commit.yaml` into your pre-commit configuration and run `pre-commit install --hook-type pre-commit --hook-type pre-push`.
+This delegates hook management to pre-commit.
+Use its uninstall command before undoing a standalone hook installation.
+Set `GATE_BUDGET` for the suite budget and opt in to the full suite separately.
 
 | Gate | Hook | Activates when |
 |---|---|---|
@@ -68,7 +116,7 @@ Copy `lib/tools/test-impact.example.toml` to `test-impact.toml` at the repo root
 A passing unit's reads are recorded under the repo's git directory, so a later run selects only the units a change reaches, and the push gate passes a commit exactly when no unit is stale for it (see the Gates table for the push gate row).
 `lib/tools/known-failures.toml` is the empty example of the push gate's failure list: it excuses nothing until an entry is added.
 An entry is a `[[failure]]` table with exactly `kind` (`test`, or `missing_prereq` for one unit's exact name), `match`, `why`, `follow_up` and a `review_by` date at most 30 days ahead.
-`tests/template_gates_test.py` proves the kit alone in a scratch repo (impact selection, push-gate pass and stale-refuse, a moved coverage-mapped file) and checks every vendored copy byte against its source packet.
+`tests/template_gates_test.py` proves the kit alone in a scratch repo (impact selection, push-gate pass and stale-refuse, a moved library file) and checks every vendored copy byte against its source packet.
 When the source packets change, re-copy them over the vendored files and run that test: a drifted copy fails it by name.
 
 ## What each file does
