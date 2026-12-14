@@ -64,6 +64,9 @@ HOSTILE_NOTE = NOTE.replace(GOAL, f"goal: {IMAGE} {SCRIPT}") + "\n```\n" + "\n".
 # What only markup makes: none of it may stand in the margin, where a drawing's own image is the one image.
 # The margin's own filter field is riddle's one input there, so it alone is not counted as made.
 MADE = '#rd-margin :is(script, textarea, a, iframe, img:not(.rd-drawing), [onerror], [href]), #rd-margin input:not([aria-label="Filter thoughts"])'
+# Opening a cell's thread by its thought id, and closing it: the sketches are read in the pane.
+OPEN = 'document.querySelector(\'#rd-margin .rd-card[data-thought="{}"] .rd-cell-open\').click()'
+CLOSE = 'document.querySelector(\'#rd-thread-pane button[aria-label="Close thread"]\').click()'
 
 
 def test_markup_in_every_part_of_a_thought_is_shown_as_its_characters_and_makes_nothing(riddle):
@@ -81,22 +84,38 @@ def test_markup_in_every_part_of_a_thought_is_shown_as_its_characters_and_makes_
     for quote, sketch in zip(QUOTES, sketches, strict=True):
         assert riddle.say({"text": text, "quote": quote, "sketch": sketch})["ok"] is True, quote
     riddle.wait(f"{SHOWN} === 5", "the five thoughts to reach the page")
+    ids = [one["id"] for one in riddle.stored()["thoughts"]]
+
+    def in_pane(thought, selector, read):
+        """What a selector finds in an open thought's pane: the sketches are read there, not in the cell."""
+        riddle.js(f"({OPEN.format(thought)}, true)")
+        riddle.wait(f'document.querySelector("#rd-thread-pane")?.dataset.thought === "{thought}"', f"the pane of thought {thought}")
+        found = each(riddle, f"#rd-thread-pane {selector}", read)
+        riddle.js(f"({CLOSE}, true)")
+        return found
 
     def checked():
         assert each(riddle, f"{CARD} .rd-about", "part.textContent") == [f"About “{quote}”" for quote in QUOTES]
         # One line a card, all of it riddle's: the line that starts "You:" is part of riddle's text.
         assert each(riddle, f"{CARD} .rd-line", "part.textContent") == [f"riddle: {text}"] * 5
         assert each(riddle, f"{CARD} .rd-who", "part.textContent") == ["riddle"] * 5
-        assert each(riddle, f"{CARD} .rd-points th", "part.textContent") == HOSTILE
-        assert each(riddle, f"{CARD} .rd-flow li", "part.textContent") == HOSTILE
-        assert each(riddle, f"{CARD} .rd-compare :is(th, td)", "part.textContent") == [SCRIPT, LINK] + [one for one in HOSTILE for _ in range(2)]
-        assert each(riddle, f"{CARD} figcaption", "part.textContent") == [SCRIPT, IMAGE, CLOSER, LINK, SCRIPT]
-        assert each(riddle, f"{CARD} img", "part.alt") == [SCRIPT]
+        assert in_pane(ids[0], ".rd-points th", "part.textContent") == HOSTILE
+        assert in_pane(ids[1], ".rd-flow li", "part.textContent") == HOSTILE
+        assert in_pane(ids[2], ".rd-compare :is(th, td)", "part.textContent") == [SCRIPT, LINK] + [one for one in HOSTILE for _ in range(2)]
+        for thought, caption in zip(ids, [SCRIPT, IMAGE, CLOSER, LINK, SCRIPT], strict=True):
+            assert in_pane(thought, "figcaption", "part.textContent") == [caption]
+        assert in_pane(ids[4], "img", "part.alt") == [SCRIPT]
         # A stack and a drawing show a step at a time: stepped to the last, each call and the last caption.
+        riddle.js(f"({OPEN.format(ids[3])}, true)")
+        riddle.wait(f'document.querySelector("#rd-thread-pane")?.dataset.thought === "{ids[3]}"', "the stack's pane")
         stepped(riddle, ".rd-stack", 4)
-        assert each(riddle, f"{CARD} .rd-stack li", "part.textContent") == HOSTILE[::-1]
+        assert each(riddle, "#rd-thread-pane .rd-stack li", "part.textContent") == HOSTILE[::-1]
+        riddle.js(f"({CLOSE}, true)")
+        riddle.js(f"({OPEN.format(ids[4])}, true)")
+        riddle.wait(f'document.querySelector("#rd-thread-pane")?.dataset.thought === "{ids[4]}"', "the drawing's pane")
         stepped(riddle, ".rd-figure", 4)
-        assert each(riddle, f"{CARD} :is(.rd-figure figcaption, img)", "part.alt ?? part.textContent") == [CLAIM, CLAIM]
+        assert each(riddle, "#rd-thread-pane :is(.rd-figure figcaption, img)", "part.alt ?? part.textContent") == [CLAIM, CLAIM]
+        riddle.js(f"({CLOSE}, true)")
         assert riddle.js(f"document.querySelectorAll({json.dumps(MADE)}).length") == 0
         assert riddle.js('document.querySelectorAll(".rd-mark").length') >= 5 and thrown(riddle) == []
 
@@ -109,8 +128,9 @@ def test_markup_in_every_part_of_a_thought_is_shown_as_its_characters_and_makes_
     reload(riddle)
     riddle.wait(f"{SHOWN} === 5", "the five cards to be drawn again")
     checked()
-    press(riddle, "Reply", f'{CARD}[data-thought="1"]')
-    assert riddle.js('document.querySelector("#rd-bar-about").textContent') == f"Reply to thought 1: “{QUOTES[0]}”"
+    press(riddle, "Reply", f'{CARD}[data-thought="{ids[0]}"]')
+    assert riddle.js('document.querySelector("#rd-thread-pane").dataset.thought') == str(ids[0])
+    assert riddle.js('document.activeElement.id') == "rd-pane-field"
     assert riddle.js('document.querySelectorAll("#rd-bar :is(script, a, img)").length') == 0
 
 
@@ -164,11 +184,16 @@ def test_the_longest_content_av_takes_stays_inside_the_window_and_the_page_still
     opened(riddle, width, 900)
     riddle.wait(f"{SHOWN} === 6", "the six cards")
     assert riddle.js(INSIDE) == {"page": True, "out": []}
-    # The long message wraps inside its card: every character of it is on the page, and none is cut off.
-    first_line = json.dumps(f'{CARD}[data-thought="1"] .rd-line')
-    wrapped = riddle.js(f"((said) => [said.textContent.length, said.scrollWidth <= said.clientWidth + 1, said.getBoundingClientRect().height > 200])(document.querySelector({first_line}))")
+    # The long message wraps inside the pane: every character of it is there, and none is cut off.
+    riddle.js(f"({OPEN.format(1)}, true)")
+    riddle.wait('document.querySelector("#rd-thread-pane")?.dataset.thought === "1"', "the pane of the long message")
+    wrapped = riddle.js('((said) => [said.textContent.length, said.scrollWidth <= said.clientWidth + 1, said.getBoundingClientRect().height > 200])(document.querySelector("#rd-thread-pane .rd-line"))')
     assert wrapped == [len("riddle: ") + 10_000, True, True]
-    assert "Step 1 of 12" in riddle.js(f'document.querySelector(\'{CARD}[data-thought="3"] .rd-steps\').innerText')
+    riddle.js(f"({CLOSE}, true)")
+    riddle.js(f"({OPEN.format(3)}, true)")
+    riddle.wait('document.querySelector("#rd-thread-pane")?.dataset.thought === "3"', "the drawing's pane")
+    assert "Step 1 of 12" in riddle.js('document.querySelector("#rd-thread-pane .rd-steps").innerText')
+    riddle.js(f"({CLOSE}, true)")
 
     began = time.monotonic()
     press(riddle, "Dismiss", f'{CARD}[data-thought="1"]')

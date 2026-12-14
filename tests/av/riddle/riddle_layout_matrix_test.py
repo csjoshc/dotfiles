@@ -7,7 +7,7 @@ of the measurements. A length is in CSS pixels, down the page unless it says the
 import json
 
 import pytest
-from quality_support import CHART, COMPARE, FLOW, SKETCHES, STACK, audit, long_note, passage
+from quality_support import CHART, COMPARE, FLOW, STACK, audit, long_note, passage
 from riddle_browser_support import AGENT_BROWSER, wait_for
 
 pytest_plugins = ("riddle_browser_support",)  # the fixtures: the built client, the server, the note in a browser
@@ -271,13 +271,13 @@ def test_the_menu_of_a_selection_by_an_edge_of_the_window_stays_inside_it(measur
 
 @pytest.mark.parametrize("width", [768, 1280])
 def test_beside_a_short_note_a_long_column_of_cards_keeps_the_setup_header_in_view(riddle, width):
-    # The fixture's note is four paragraphs; one card with seven sketches is longer than two windows.
-    made = riddle.say({"text": "The middle moved.", "quote": "p50 latency dropped", "sketch": SKETCHES[0]})["thought"]
-    for sketch in SKETCHES[1:-1]:  # every kind but the drawing, whose image would load late and move the end
-        riddle.reply(made, {"text": "And so.", "sketch": sketch})
+    # The fixture's note is four paragraphs; eighteen cells stacked beside it are longer than two windows.
+    quotes = ["p50 latency dropped", "Binary search works", "the inverted index answers", "cache results per query"]
+    for number in range(18):
+        riddle.say({"text": f"Thought {number} of a long column.", "quote": quotes[number % 4]})
     riddle.page("set", "media", "light")
     riddle.open(width, HEIGHT)
-    riddle.wait('document.querySelectorAll("#rd-margin .rd-sketch").length === 7 && !!document.querySelector("#rd-setup button")', "the card's seven sketches")
+    riddle.wait('document.querySelectorAll("#rd-margin .rd-card").length === 18 && !!document.querySelector("#rd-setup button")', "the eighteen cells")
     assert riddle.js("document.documentElement.scrollHeight > 2 * innerHeight") is True
     assert riddle.js('document.querySelector("#rd-setup").getBoundingClientRect().top') == 0
     end = riddle.js(AT_THE_END)
@@ -313,8 +313,9 @@ def test_narrow_cards_overlay_drawer(riddle):
     riddle.wait('getComputedStyle(document.querySelector("#rd-margin .rd-cards")).position === "fixed"', "the drawer to open")
     drawn = riddle.js(DRAWER)
 
-    # It covers the window's width from its top, and what is longer than it scrolls inside it.
-    assert drawn["left"] <= 0 and drawn["right"] >= drawn["window"] - 1 and drawn["top"] <= 1, drawn
+    # It covers the window's width from under the header, and what is longer than it scrolls inside it.
+    header = riddle.js('document.querySelector("#av-bar").getBoundingClientRect().bottom')
+    assert drawn["left"] <= 0 and drawn["right"] >= drawn["window"] - 1 and abs(drawn["top"] - header) <= 1, drawn
     assert drawn["scrolls"] is True, drawn
     # A finger's target is 40 px each way; a mouse keeps av's look, and this is only asked of a touch.
     if drawn["touch"]:

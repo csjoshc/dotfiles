@@ -1,9 +1,9 @@
 // Where a thought's passage stands in the note, for a view that places many thoughts at once: the
-// note's blocks read once (blocks.js) and handed to what finds a passage in them (passages.js), and
+// note's blocks read once (blocks.js) and handed to what finds a passage in them (blocks.js), and
 // what is put off to the page's next frame. What each function answers with nothing handed to it is
 // in passages.test.jsx.
 import { blocks, blocksOn, note, starts } from "./blocks.js";
-import { boxesOf, framed, rangeOf, topOf } from "./passages.js";
+import { boxesOf, framed, rangeOf, topOf } from "./blocks.js";
 import { thought } from "./testing.jsx";
 
 const NOTE = `<h1 data-sourcepos="1:1-1:16">Search rewrite</h1>

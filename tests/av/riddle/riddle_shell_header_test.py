@@ -82,3 +82,23 @@ def test_the_help_scrolls_to_its_last_line_in_the_window(riddle):
     assert riddle.js(f"{head} === {box}.top + 1") is True
     shot("end")
 
+
+def test_every_part_of_the_header_stays_in_the_window_at_every_width(riddle):
+    opened(riddle)
+    for width in (1024, 1100, 1360, 1600, 2560):
+        riddle.page("set", "viewport", str(width), "800")
+        left = 'document.querySelector("#av-kind").getBoundingClientRect().left'
+        right = 'document.querySelector("#av-cluster").getBoundingClientRect().right'
+        assert riddle.js(left) >= 0, f"the page's name is cut at the window's left edge at {width}px"
+        assert riddle.js(right) <= width, f"the header's controls leave the window at {width}px"
+
+
+def test_the_pages_name_stays_at_the_left_edge_when_the_page_scrolls_sideways(riddle):
+    opened(riddle)
+    # A page wider than the window scrolls (a note's own wide part can do it): the header's name is
+    # pinned to the window's edge, not carried off with the page.
+    riddle.js('(() => { const wide = document.createElement("div"); wide.style.width = "4000px"; '
+              'wide.style.height = "4px"; document.querySelector(".av-doc").append(wide); window.scrollTo(600, 0); return 1; })()')
+    assert riddle.js("window.scrollX") == 600
+    assert riddle.js('document.querySelector("#av-kind").getBoundingClientRect().left') == 12
+

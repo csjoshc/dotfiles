@@ -157,13 +157,16 @@ describe("labels, tones and the key hint (owner feedback on the first mock)", ()
     ]);
   });
 
-  it("puts the keyboard hint on the filter row's info button only, drawn nowhere else", () => {
-    const { container, getByRole, queryByText } = draw([SECOND]);
+  it("keeps the keyboard hint on the filter row's info button, as its tooltip, and nowhere else", () => {
+    const { container, getByRole } = draw([SECOND]);
 
-    const info = getByRole("button", { name: "j/k move · Enter open · r reply · Esc close" });
-    expect(info).toHaveAttribute("title", "j/k move · Enter open · r reply · Esc close");
-    expect(container.querySelector(".rd-keyhint")).toBeNull();
-    expect(queryByText("j/k move · Enter open · r reply · Esc close", { selector: "p" })).toBeNull();
+    const info = getByRole("button", { name: "Keyboard shortcuts" });
+    const hint = container.querySelector("#rd-key-hint");
+    expect(info).toHaveAttribute("aria-describedby", "rd-key-hint");
+    expect(hint).toHaveAttribute("role", "tooltip");
+    expect(hint.textContent).toBe("j/k move · Enter open · r reply · Esc close");
+    // The stylesheet draws the tooltip on hover or focus only: no other part says the same words.
+    expect([...container.querySelectorAll("*")].filter((el) => el !== hint && el.textContent === hint.textContent)).toEqual([]);
   });
 });
 
@@ -192,6 +195,25 @@ describe("keyboard-first navigation", () => {
     expect(container.querySelector(".rd-pane")?.dataset.thought).toBe("1");
     expect(container.querySelector("#rd-pane-field")).toHaveFocus();
     expect(getByRole("article", { name: "About “inverted index”" })).toBe(first);
+  });
+
+  it("puts the keyboard in the pane when a cell opens, and j/k moves the open thread, not the cells under it", async () => {
+    const { container, user } = draw([FIRST, SECOND]);
+    const [first, second] = cardsOf(container);
+    act(() => within(first).getByRole("button", { name: "Open thread" }).focus());
+
+    await user.keyboard("{Enter}");
+    expect(container.querySelector(".rd-pane").dataset.thought).toBe("1");
+    expect(within(container.querySelector(".rd-pane")).getByRole("button", { name: "Close thread" })).toHaveFocus();
+
+    await user.keyboard("j");
+    expect(container.querySelector(".rd-pane").dataset.thought).toBe("2");
+    // The cell it moved to stands behind the pane: the keyboard never goes there.
+    expect(second).not.toHaveFocus();
+    expect(within(container.querySelector(".rd-pane")).getByRole("button", { name: "Close thread" })).toHaveFocus();
+
+    await user.keyboard("k");
+    expect(container.querySelector(".rd-pane").dataset.thought).toBe("1");
   });
 
   it("types j into the filter instead of moving, while a field has the keyboard", async () => {

@@ -237,14 +237,14 @@ def test_a_press_while_the_server_is_down_leaves_the_card_as_it_was_and_works_on
     riddle.wait(f'{STORE}.alert !== ""', "the page to say no answer came")
     assert line(riddle, "alert").startswith("No answer came.")
     assert cards(riddle) == [["riddle: Only on a sorted list."]]
-    assert each(riddle, f"{CARD} button", "[part.textContent, part.disabled]") == [[name, False] for name in ("Show passage", "Reply", "Resolve", "Dismiss")]
+    assert each(riddle, f"{CARD} button", "[part.textContent, part.disabled]") == [[name, False] for name in ("open", "show", "Reply", "Resolve", "Dismiss")]
     assert riddle.kept.read_bytes() == stored
 
     riddle.server.restart()
     reloaded(riddle, "the page to load again once the server is back")
     riddle.wait(f"{SHOWN} === 1", "the card to be drawn again")
     press(riddle, "Resolve")
-    riddle.wait(f'!document.querySelector("{CARD} .rd-line")', "the card to fold")
+    riddle.wait(f'document.querySelector("{CARD} .rd-states")?.textContent.includes("Resolved")', "the card to say it is resolved")
     assert riddle.stored()["thoughts"][0]["state"] == "resolved" and line(riddle, "alert") == ""
 
 
@@ -263,7 +263,11 @@ def test_a_stream_that_drops_and_returns_loads_the_page_again_with_the_same_thou
     riddle.wait(f'{SHOWN} === 4 && !!document.querySelector("#rd-margin details")', "the page to hear both presses")
     seen = 'JSON.stringify([...document.querySelectorAll("#rd-margin .rd-card, #rd-margin details")].map((part) => part.innerText))'
     before, stored = riddle.js(seen), riddle.kept.read_bytes()
-    assert "Resolved" in before and "1 dismissed" in before and "Measure" in before and "You: This Friday." in before
+    assert "Resolved" in before and "1 dismissed" in before and "You: This Friday." in before
+    # The flow sketch is read in the thread pane, not in the collapsed cell.
+    riddle.js('(document.querySelector(\'#rd-margin .rd-card[data-thought="1"] .rd-cell-open\').click(), true)')
+    riddle.wait('document.querySelector("#rd-thread-pane")?.innerText.includes("Measure")', "the sketch in the pane")
+    riddle.js('(document.querySelector(\'#rd-thread-pane button[aria-label="Close thread"]\').click(), true)')
     mark_document(riddle)
 
     riddle.server.restart()
@@ -304,22 +308,24 @@ def test_a_drawing_whose_image_cannot_be_fetched_shows_its_caption_and_the_card_
     riddle.say({"text": "Two steps.", "quote": INDEX, "sketch": {"kind": "drawing", "svg": DRAWING}})
     riddle.page("network", "route", "**/drawing/**", "--abort")
     opened(riddle)
-    image = f'document.querySelector("{CARD} img")'
+    # The drawing is read in the thread pane the cell opens.
+    riddle.js('(document.querySelector(".rd-card .rd-cell-open").click(), true)')
+    image = 'document.querySelector("#rd-thread-pane img")'
     riddle.wait(f"!!{image} && {image}.complete", "the image's request to fail")
     assert riddle.js(f"{image}.naturalWidth") == 0
     caption = "Each word has a list of notes."
-    assert riddle.js(f'[{image}.alt, document.querySelector("{CARD} figcaption").textContent]') == [caption, caption]
+    assert riddle.js(f'[{image}.alt, document.querySelector("#rd-thread-pane figcaption").textContent]') == [caption, caption]
     assert riddle.js("document.documentElement.scrollWidth <= innerWidth") is True and thrown(riddle) == []
     press(riddle, "Next")
-    riddle.wait(f'document.querySelector("{CARD} figcaption").textContent === "Two lists are crossed for two words."', "the second step's words")
-    assert "Step 2 of 2" in riddle.js(f'document.querySelector("{CARD}").innerText')
+    riddle.wait('document.querySelector("#rd-thread-pane figcaption").textContent === "Two lists are crossed for two words."', "the second step's words")
+    assert "Step 2 of 2" in riddle.js('document.querySelector("#rd-thread-pane").innerText')
 
     # The address answers again: a step asked for from here on shows its image.
     riddle.page("network", "unroute")
     press(riddle, "Back")
     riddle.wait(f"{image}.complete && {image}.naturalWidth > 0", "the first step's image")
-    press(riddle, "Resolve")
-    riddle.wait(f'!document.querySelector("{CARD} .rd-line")', "the card to fold")
+    press(riddle, "Resolve", within="#rd-thread-pane")
+    riddle.wait('document.querySelector("#rd-margin .rd-card .rd-states")?.textContent.includes("Resolved")', "the card to say it is resolved")
     assert riddle.stored()["thoughts"][0]["state"] == "resolved"
 
 

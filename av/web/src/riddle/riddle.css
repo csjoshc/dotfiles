@@ -100,13 +100,18 @@ body.av-riddle {
 
 /* Wide: the note keeps to the left of the middle and the thoughts stand beside it. The bar's row
    starts where the note does. The margin gives way first when the window is only just wide; at
-   1280 px it is wide enough that a card's four buttons keep to one row. */
+   1280 px it is wide enough that a card's four buttons keep to one row. The note's width and the
+   gutter are named once, so the cell rail and the thread pane stand at the note's right edge and
+   opening a thread moves neither the note nor its words. */
 @media (min-width: 1000px) {
   body.av-riddle {
     --rd-note-left: max(24px, calc(50% - 520px));
+    --rd-note-width: 680px;
+    --rd-gutter: 32px;
   }
 
   .av-riddle .av-doc {
+    max-width: var(--rd-note-width);
     margin-left: var(--rd-note-left);
     margin-right: 0;
   }
@@ -114,8 +119,8 @@ body.av-riddle {
   #rd-margin {
     position: absolute;
     top: 0;
-    left: calc(var(--rd-note-left) + 712px);
-    width: min(340px, calc(100vw - var(--rd-note-left) - 730px));
+    left: calc(var(--rd-note-left) + var(--rd-note-width) + var(--rd-gutter));
+    width: min(340px, calc(100vw - var(--rd-note-left) - var(--rd-note-width) - var(--rd-gutter) - 24px));
     max-width: none;
     margin: 0;
     padding: 0;
@@ -127,22 +132,13 @@ body.av-riddle {
   }
 }
 
-/* SPIKE (Thread A): on a very wide window with no thread open, the note takes the blank space
-   (680px to 880px) and the cell rail follows it. Opening a thread puts the pane over that
-   space instead, so the note returns to 680px; its text reflows, but nothing scrolls. Cards
-   sets data-riddle-open="" while no thread is open. */
+/* On a very wide window the note takes the blank space it was leaving (680px to 880px), and the
+   rail or the thread pane follows it at the same left. The note keeps its width with a thread
+   open: the pane takes the rail's place, so opening one moves no words. */
 @media (min-width: 1600px) {
-  body.av-riddle[data-riddle-open=""] {
+  body.av-riddle {
     --rd-note-left: max(24px, calc(50% - 640px));
-  }
-
-  body.av-riddle[data-riddle-open=""] .av-doc {
-    max-width: 880px;
-  }
-
-  body.av-riddle[data-riddle-open=""] #rd-margin {
-    left: calc(var(--rd-note-left) + 912px);
-    width: min(340px, calc(100vw - var(--rd-note-left) - 944px));
+    --rd-note-width: 880px;
   }
 }
 

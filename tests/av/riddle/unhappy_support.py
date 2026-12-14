@@ -346,4 +346,4 @@ def drawing(captions: Sequence[str]) -> dict[str, str]:
 def stepped(riddle: Riddle, holds: str, times: int) -> None:
     """Presses Next of the sketch that holds what a selector names, that many times, each press a turn of the page's own."""
     for _ in range(times):
-        riddle.js(f'[...document.querySelectorAll("{CARD} .rd-sketch:has({holds}) button")].find((button) => button.textContent === "Next").click() ?? true')
+        riddle.js(f'[...document.querySelectorAll("#rd-margin .rd-sketch:has({holds}) button")].find((button) => button.textContent === "Next").click() ?? true')

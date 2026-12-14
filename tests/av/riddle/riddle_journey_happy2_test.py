@@ -93,7 +93,7 @@ def test_an_export_after_a_conversation_holds_the_note_the_quote_and_each_line_b
     owner.ask(riddle, P50, asked)
     owner.send(riddle, 1)
     one = riddle.say({"text": told}, owner.request_of(riddle, asked))["thought"]
-    assert owner.card_says(riddle, one, f"riddle: {told}")["lines"] == [f"You: {asked}", f"riddle: {told}"]
+    assert owner.card_says(riddle, one, f"riddle: {told}")["lines"] == [f"riddle: {told}"]
 
     riddle.page("find", "role", "button", "click", "--name", "Export", "--exact")
     riddle.wait('document.querySelectorAll("[role=menu] [role=menuitem]").length === 4', "the export menu")
@@ -151,12 +151,12 @@ def test_the_keyboard_alone_asks_on_a_passage_sends_and_resolves_the_new_card(ri
 
     # Back from the field by Shift+Tab: the margin's filter field (no words of its own) comes
     # first, then the card's buttons, which stand just before the bar.
-    assert keys_until(riddle, "Shift+Tab", "Resolve") == ["", "Dismiss", "Resolve"]
+    assert keys_until(riddle, "Shift+Tab", "Resolve") == ["i", "", "Dismiss", "Resolve"]
     assert riddle.js(f"document.querySelector({owner.card_at(waiting['id'])!r}).contains(document.activeElement)") is True
     riddle.page("press", "Enter")
-    riddle.wait('!document.querySelector("#rd-margin .rd-card .rd-line")', "the card to fold")
+    wait_for(lambda: "Resolved" in owner.card(riddle, waiting["id"])["states"], "the card to say it is resolved")
     folded = owner.card(riddle, waiting["id"])
-    assert (folded["states"], folded["buttons"]) == (["Resolved"], ["Reopen", "Show"])
+    assert (folded["states"], folded["buttons"]) == (["Resolved"], ["show", "Reply", "Reopen", "Dismiss"])
     assert owner.state(riddle, waiting["id"]) == "resolved"
     riddle.wait(f'{FOCUSED} === "Reopen"', "the keyboard still on the button it pressed")
 
@@ -179,12 +179,12 @@ def test_two_browsers_on_one_note_each_show_what_the_other_sends_hears_and_press
         riddle.say({"text": answer}, owner.request_of(riddle, "Riddle this"))
         for each in (riddle, other):
             shown = owner.card_says(each, one, f"riddle: {answer}")
-            assert (shown["lines"], shown["states"]) == (["You: Riddle this", f"riddle: {answer}"], [])
+            assert (shown["lines"], shown["states"]) == ([f"riddle: {answer}"], [])
             assert owner.marked(each, one, P50) and each.js("window.neverReloaded") is True
         # A press in the second shows in the first, and a press in the first in the second.
         owner.press(other, "Resolve")
         for each in (other, riddle):
-            each.wait('!document.querySelector("#rd-margin .rd-card .rd-line")', "the card to fold")
+            each.wait(f'document.querySelector(\'#rd-margin .rd-card[data-thought="{one}"] .rd-states\')?.textContent.includes("Resolved")', "the card to say it is resolved")
             assert owner.card(each, one)["states"] == ["Resolved"] and not owner.marked(each, one, P50)
         assert owner.state(riddle, one) == "resolved"
         owner.press(riddle, "Reopen")
@@ -266,6 +266,7 @@ def test_a_switch_of_theme_swaps_a_drawings_image_for_the_other_themes_and_it_st
     one = riddle.say({"text": "Two steps.", "quote": INDEX, "sketch": {"kind": "drawing", "svg": owner.drawing(*steps)}})["thought"]
     before = riddle.kept.read_bytes()
     owner.start(riddle)
+    owner.open_thread(riddle, one)
     owner.image_shown(riddle, one, "1.light.svg")
     owner.press(riddle, "Next")
     light = owner.image_shown(riddle, one, "2.light.svg")
@@ -273,7 +274,7 @@ def test_a_switch_of_theme_swaps_a_drawings_image_for_the_other_themes_and_it_st
     riddle.page("click", "#av-theme")
     dark = owner.image_shown(riddle, one, "2.dark.svg")
     assert riddle.js('document.documentElement.getAttribute("data-av-theme")') == "dark"
-    assert riddle.js(f"document.querySelector({owner.card_at(one)!r}).innerText").count(steps[1]) == 1, "the step shown is kept"
+    assert riddle.js('document.querySelector("#rd-thread-pane").innerText').count(steps[1]) == 1, "the step shown is kept"
     # Each address answers an image of its own theme's inks, the same drawing in other colours.
     images = riddle.js(f"Promise.all([{light!r}, {dark!r}].map((address) => fetch(address).then(async (answer) => [answer.status, answer.headers.get('content-type'), await answer.text()])))")
     assert [image[:2] for image in images] == [[200, "image/svg+xml"]] * 2
@@ -303,7 +304,7 @@ def test_in_a_narrow_window_a_question_goes_from_a_selection_to_its_answer_under
 
     riddle.say({"text": answer}, owner.request_of(riddle, question))
     shown = owner.card_says(riddle, waiting["id"], f"riddle: {answer}")
-    assert (shown["lines"], shown["states"]) == ([f"You: {question}", f"riddle: {answer}"], [])
+    assert (shown["lines"], shown["states"]) == ([f"riddle: {answer}"], [])
     # The card follows the note, as wide as the window lets it, and each line of the passage has its mark.
     under = riddle.js('(() => { const card = document.querySelector("#rd-margin .rd-card").getBoundingClientRect(); return [card.top >= [...document.querySelectorAll(".av-doc [data-sourcepos]")].at(-1).getBoundingClientRect().bottom, card.left >= 0 && card.right <= innerWidth] })()')
     assert under == [True, True] and riddle.js(fits) is True
@@ -332,7 +333,7 @@ def test_a_turn_sent_with_no_agent_is_held_and_goes_to_the_session_that_opens_th
 
     assert owner.answer_by_command(riddle, asked["request"], {"text": answer}) == "stored in thought 1"
     shown = owner.card_says(riddle, 1, f"riddle: {answer}")
-    assert (shown["lines"], shown["states"]) == ([f"You: {first}", f"riddle: {answer}"], [])
+    assert (shown["lines"], shown["states"]) == ([f"riddle: {answer}"], [])
     assert owner.pending(riddle) == [] and owner.thread(riddle) == [(first, "chat", "done")]
     assert received() == [] and riddle.js("window.neverReloaded") is True
 
@@ -368,7 +369,7 @@ def test_a_sixth_thought_of_riddles_folds_the_oldest_one_nobody_answered(riddle)
     ids.append(riddle.say({"text": "Thought 6.", "quote": quotes[5]})["thought"])
     riddle.wait(f"{CARDS} === 6 && document.querySelectorAll('#rd-margin .rd-states').length === 1", "the sixth card, and one folded")
     folded = owner.card(riddle, ids[0])
-    assert (folded["states"], folded["lines"], folded["buttons"]) == (["Resolved"], [], ["Reopen", "Show"])
+    assert (folded["states"], folded["lines"], folded["buttons"]) == (["Resolved"], ["riddle: Thought 1."], ["show", "Reply", "Reopen", "Dismiss"])
     assert [owner.state(riddle, each) for each in ids] == ["resolved", "open", "open", "open", "open", "open"]
     assert not owner.marked(riddle, ids[0], P50) and owner.marked(riddle, ids[5], quotes[5]) and riddle.js("window.neverReloaded") is True
 
@@ -391,7 +392,7 @@ def test_a_note_in_other_scripts_takes_calls_on_its_words_and_a_conversation_wit
 
     one = riddle.say({"text": told}, owner.request_of(riddle, asked))["thought"]
     shown = owner.card_says(riddle, one, f"riddle: {told}")
-    assert (shown["lines"], shown["states"]) == ([f"You: {asked}", f"riddle: {told}"], [])
+    assert (shown["lines"], shown["states"]) == ([f"riddle: {told}"], [])
     assert riddle.js(f"document.querySelectorAll({owner.card_at(one) + ' b'!r}).length") == 0, "riddle's words are text, never markup"
     other = next(each["id"] for each in owner.cards(riddle) if each["id"] != one)
     assert owner.marked(riddle, one, japanese) and owner.marked(riddle, other, arabic)

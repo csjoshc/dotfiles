@@ -41,8 +41,8 @@ export function showPassage(id) {
  * A thought's colour, as a CSS variable from riddle.css's thirty-two tones, cycled by id so a
  * cell, its passage mark and its pane always agree without sharing state. Redundant with the
  * quote text and the state words: the colour only associates, it never carries meaning alone.
+ * Spelled out, not built from the id: a style scanner can only check a name it can read.
  */
-// Spelled out, not built from the id: a style scanner can only check a name it can read.
 const INKS = [
   "var(--rd-c0)",
   "var(--rd-c1)",

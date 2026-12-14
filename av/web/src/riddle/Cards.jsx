@@ -13,9 +13,8 @@ import { place } from "../../../client/riddle/lib/margin.js";
 import * as words from "../../../client/riddle/words.js";
 import { note, starts } from "./blocks.js";
 import { showPassage, thoughtInk, usePage, useRiddle } from "./page.jsx";
-import { carded, cardOf, goneBy, kept, ThreadArea, useCellKeys, useOpenThreadEvents, useOpenThreadState, useThreadGuard } from "./CardsNav.jsx";
-import { framed, topOf } from "./passages.js";
-import { countOf, PANE, placeOf, refocus, usePress } from "./ThreadPane.jsx";
+import { carded, cardOf, countOf, goneBy, kept, PANE, placeOf, refocus, ThreadArea, useCellKeys, useOpenThreadEvents, useOpenThreadState, usePress, useThreadGuard } from "./CardsNav.jsx";
+import { framed, topOf } from "./blocks.js";
 import { Whole } from "./Whole.jsx";
 
 // av's words in the margin that words.js does not hold.
@@ -258,9 +257,12 @@ function Handle({ drawer, setDrawer, query, setQuery, count }) {
         value={query}
         onChange={(event) => setQuery(event.target.value)}
       />
-      {/* SPIKE (Thread A): the keyboard hint, on hover/focus only -- never a permanent line
-          over the cells. */}
-      <button type="button" className="av-button rd-keyinfo" title={KEY_HINT} aria-label={KEY_HINT}>i</button>
+      {/* The keyboard hint, on hover/focus only: a tooltip of the info button, never a
+          permanent line over the cells. */}
+      <div className="rd-key">
+        <button type="button" className="av-button rd-keyinfo" aria-label="Keyboard shortcuts" aria-describedby="rd-key-hint">i</button>
+        <span id="rd-key-hint" role="tooltip" className="rd-keyhint">{KEY_HINT}</span>
+      </div>
     </div>
   );
 }

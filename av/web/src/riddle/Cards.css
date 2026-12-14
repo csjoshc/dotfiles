@@ -164,16 +164,43 @@
   min-width: 0;
 }
 
-/* SPIKE (Thread A): the keyboard hint lives on this info button's tooltip only, in the filter
-   row: hover or focus shows it, and nothing permanent clips over the cells while scrolling. */
-.rd-keyinfo {
+/* The keyboard hint lives on the filter row's info button: a tooltip shown while it is hovered
+   or focused, and nowhere else, so nothing permanent clips over the cells while scrolling. */
+.rd-key {
+  position: relative;
   flex: none;
+}
+
+.rd-keyinfo {
   width: 1.5rem;
   height: 1.5rem;
   padding: 0;
   border-radius: 50%;
   font-size: 0.75rem;
   line-height: 1;
+}
+
+.rd-keyhint {
+  display: none;
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  z-index: 3;
+  width: max-content;
+  max-width: min(20rem, calc(100vw - 2rem));
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--s1);
+  border-radius: 0.375rem;
+  background: var(--bg2);
+  color: var(--fg);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  box-shadow: 0 0.25rem 0.75rem color-mix(in srgb, var(--fg) 20%, transparent);
+}
+
+.rd-keyinfo:hover + .rd-keyhint,
+.rd-keyinfo:focus-visible + .rd-keyhint {
+  display: block;
 }
 
 /* Wide, the cards stand beside the note and there is no drawer to open. The filter stays under
@@ -185,7 +212,8 @@
 
   .rd-filter {
     position: sticky;
-    top: 3rem;
+    /* The header's measured height: it grows when the setup wraps, and the filter stays under it. */
+    top: var(--rd-setup, 3rem);
     z-index: 2;
     padding: 0.25rem 0;
     background: var(--bg);
@@ -207,7 +235,8 @@
 
   .rd-filter-open {
     position: fixed;
-    top: 0;
+    /* Under the header, whose height changes as its values wrap: the filter never covers it. */
+    top: var(--rd-setup, 0px);
     left: 0;
     right: 0;
     z-index: 5;
@@ -218,7 +247,10 @@
 
   .rd-cards[data-open="true"] {
     position: fixed;
-    inset: 0 0 var(--rd-bar, 0px);
+    top: var(--rd-setup, 0px);
+    right: 0;
+    bottom: var(--rd-bar, 0px);
+    left: 0;
     z-index: 4;
     margin: 0;
     padding: 3.5rem 1rem 1rem;
@@ -265,6 +297,16 @@
   margin: 0.25rem 0 0;
   color: var(--rd-dim);
   font-size: 0.75rem;
+}
+
+/* A cell is a fixed few lines: its quote is clamped like its last message, so a long passage
+   does not make one card taller than the next and push the rail out of step. The pane shows all. */
+.rd-card .rd-about {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
 }
 
 .rd-cell-open {
@@ -341,21 +383,27 @@
 @media (min-width: 1000px) {
   .rd-pane {
     position: fixed;
-    top: 6.5rem;
+    /* Under the header and its sticky filter, whatever the header's height (measured into --rd-setup). */
+    top: calc(var(--rd-setup, 6.5rem) + 2.5rem);
     bottom: calc(var(--rd-bar, 0px) + 1rem);
-    left: calc(var(--rd-note-left) + 712px);
-    width: min(480px, calc(100vw - var(--rd-note-left) - 736px));
+    /* At the note's right edge, where the cell rail stands: the pane takes the rail's place. */
+    left: calc(var(--rd-note-left) + var(--rd-note-width, 680px) + var(--rd-gutter, 32px));
+    width: min(480px, calc(100vw - var(--rd-note-left) - var(--rd-note-width, 680px) - var(--rd-gutter, 32px) - 24px));
     z-index: 6;
     box-shadow: 0 0.5rem 2rem color-mix(in srgb, var(--fg) 12%, transparent);
   }
 
 }
 
-/* Narrow: the pane is a sheet over the drawer, composer reachable above the bar. */
+/* Narrow: the pane is a sheet over the drawer, composer reachable above the bar, starting under the
+   page's header so its pinned passage header is not hidden behind it. */
 @media (max-width: 999.98px) {
   .rd-pane {
     position: fixed;
-    inset: 0 0 var(--rd-bar, 0px);
+    top: var(--rd-setup, 0px);
+    right: 0;
+    bottom: var(--rd-bar, 0px);
+    left: 0;
     z-index: 6;
     border-radius: 0;
     border-left: 0;

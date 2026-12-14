@@ -92,21 +92,24 @@ def test_a_bound_agent_is_sent_the_call_and_answers_it_with_av_thought(built, av
     said = av("thought", "say", str(note), str(answer), "--svg", str(drawing), "--request", request)
     assert (said.returncode, said.stdout.strip()) == (0, "stored in thought 1"), said.stdout + said.stderr
 
-    # The page shows the answer and the drawing with no reload, and nothing waits.
+    # The page shows the answer and the drawing with no reload, and nothing waits. The drawing is
+    # read in the thread pane the cell opens, not in the collapsed cell.
     until(
         page,
-        'document.querySelector(".rd-card").innerText.includes("keeps the notes on both lists")',
+        'document.querySelector(".rd-card .rd-last").textContent.includes("keeps the notes on both lists")',
         "the answer on the page",
         seconds=30,
     )
-    card = js('document.querySelector(".rd-card").innerText')
-    assert "Waiting for riddle" not in card and "Each word has a list of notes." in card
+    card = js('document.querySelector(".rd-card").textContent')
+    assert "Waiting for riddle" not in card
+    js('document.querySelector(".rd-card .rd-cell-open").click()')
     until(
         page,
-        '[...document.querySelectorAll(".rd-card img")].some((img) => img.naturalWidth > 0)',
+        '[...document.querySelectorAll("#rd-thread-pane img")].some((img) => img.naturalWidth > 0)',
         "the drawing",
         seconds=30,
     )
+    assert "Each word has a list of notes." in js('document.querySelector("#rd-thread-pane").innerText')
     stored = json.loads(note.with_name("search.md.riddle.json").read_text())["thoughts"][0]["messages"]
     assert [(m["by"], m.get("agent"), bool(m.get("waiting"))) for m in stored] == [("you", None, False), ("riddle", "claude", False)]
 

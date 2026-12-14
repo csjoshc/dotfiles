@@ -33,6 +33,8 @@ RUNS = """(() => {
   const parts = [...document.querySelectorAll("#rd-setup, #rd-margin, #rd-marks, #rd-menu, #rd-bar, dialog[open]")].flatMap((part) => [part, ...part.querySelectorAll("*")]);
   const found = [];
   for (const part of parts) {
+    // The pane's composer is the page's own form, not something a thought holds.
+    if (part.closest(".rd-pane-composer")) continue;
     if (part.matches("script, iframe, object, embed, link, base, meta, form")) found.push(`<${part.localName}>`);
     for (const { name, value } of part.attributes) {
       if (name.startsWith("on") || name === "srcdoc") found.push(`${part.localName} ${name}`);
@@ -120,7 +122,9 @@ def test_a_drawing_opened_as_a_document_runs_nothing_and_loads_nothing(riddle, l
     # The same drawing as a file beside the note, which av serves with less of a policy: what the drawing's is measured against.
     riddle.note.with_name("beside.svg").write_text(reaching_out(beside.port, "#888888"))
     note = riddle.open()
-    riddle.wait('document.querySelector("#rd-margin img")?.naturalWidth > 0', "the drawing shown on the page")
+    # The drawing is read in the thread pane the cell opens, not in the collapsed cell.
+    riddle.js('(document.querySelector("#rd-margin .rd-card .rd-cell-open").click(), true)')
+    riddle.wait('document.querySelector("#rd-thread-pane img")?.naturalWidth > 0', "the drawing shown on the page")
     addresses = riddle.js('riddlePage.store.get().thoughts[0].messages[0].sketch.steps.flatMap((step) => Object.values(step.src))')
     assert sorted(addresses) == ["drawing/1/0/1.dark.svg", "drawing/1/0/1.light.svg"]
     policies = riddle.js(f"Promise.all({json.dumps(addresses)}.map((address) => fetch(address).then((answer) => [answer.headers.get('content-type'), answer.headers.get('content-security-policy')])))")
@@ -158,6 +162,8 @@ def test_whatever_the_thoughts_hold_the_page_makes_no_handler_and_no_script_addr
     for sketch in sketches:
         assert riddle.reply(made, {"text": first, "sketch": sketch})["ok"] is True
     riddle.open()
+    # The sketches are read in the thread pane the thought's cell opens.
+    riddle.js(f'(document.querySelector(\'#rd-margin .rd-card[data-thought="{made}"] .rd-cell-open\').click(), true)')
     # The owner's own words are treated the same: a call that waits, and a draft in the bar.
     calls = [{"id": CALL, "call": "chat", "text": " ".join(HOSTILE[:3])}]
     assert riddle.js(f"riddlePage.api.turn({json.dumps(calls)}).then((answer) => answer.ok)") is True
@@ -172,12 +178,13 @@ def test_whatever_the_thoughts_hold_the_page_makes_no_handler_and_no_script_addr
     # Each of them is on the page as the characters it is.
     shown = riddle.js('document.querySelector("#rd-margin").innerText + document.querySelector("#rd-bar").innerText + document.querySelector("#rd-margin img").alt')
     assert [text for text in HOSTILE if text not in shown] == []
-    # In the dark theme and with the cards folded and unfolded, the same.
+    # In the dark theme and with the thread resolved and opened again, the same.
     riddle.page("set", "media", "dark")
     riddle.resolve(made)
-    riddle.wait('!!document.querySelector("#rd-margin [aria-expanded]")', "the card to fold")
-    riddle.page("find", "role", "button", "click", "--name", "Show", "--exact")
-    riddle.wait('document.querySelectorAll("#rd-margin .rd-sketch").length === 5', "the folded card's messages")
+    riddle.wait(f'document.querySelector(\'#rd-margin .rd-card[data-thought="{made}"] .rd-states\').textContent.includes("Resolved")', "the cell resolved")
+    riddle.js('(document.querySelector(\'#rd-thread-pane button[aria-label="Close thread"]\').click(), true)')
+    riddle.js(f'(document.querySelector(\'#rd-margin .rd-card[data-thought="{made}"] .rd-cell-open\').click(), true)')
+    riddle.wait('document.querySelectorAll("#rd-margin .rd-sketch").length === 5', "the thread's sketches again")
     assert riddle.js(RUNS) == held
 
 

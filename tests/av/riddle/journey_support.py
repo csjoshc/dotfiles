@@ -34,7 +34,7 @@ P50 = "p50 latency dropped from 180 ms to 120 ms"
 BINARY = "Binary search works on any list"
 INDEX = "the inverted index answers a two-word query"
 CACHE = "cache results per query or per user"
-ON_A_PASSAGE = ["Show passage", "Reply", "Resolve", "Dismiss"]
+ON_A_PASSAGE = ["show", "Reply", "Resolve", "Dismiss"]
 # That note with twenty-five paragraphs before its third and as many after: its third is far from both ends.
 _FILLER = ["\n\n".join(f"Paragraph {n} of the {part} is here to make the note long." for n in range(1, 26)) for part in ("first", "second")]
 LONG_NOTE = NOTE.replace("I can't picture", f"{_FILLER[0]}\n\nI can't picture").replace("We could cache", f"{_FILLER[1]}\n\nWe could cache")
@@ -238,6 +238,23 @@ def press(riddle: Page, label: str, within: str = "#rd-margin") -> None:
         riddle.js(f"document.querySelector({json.dumps(marked)})?.removeAttribute('data-press')")
 
 
+def open_thread(riddle: Page, thought: int) -> None:
+    """Opens the thread pane of a thought's cell: the whole conversation is read there."""
+    press(riddle, "open", within=card_at(thought))
+    riddle.wait(f'document.querySelector("#rd-thread-pane")?.dataset.thought === "{thought}"', f"the pane of thought {thought}")
+
+
+def pane_lines(riddle: Page) -> list[str]:
+    """What the open thread pane says, in order."""
+    return riddle.js('[...document.querySelectorAll("#rd-thread-pane .rd-line")].map((line) => line.textContent)')
+
+
+def reply_in_pane(riddle: Page, text: str) -> None:
+    """Types a reply in the pane's composer, which has the keys, and sends it."""
+    riddle.page("keyboard", "type", text)
+    press(riddle, "Send reply")
+
+
 def marked(riddle: Page, thought: int, words: str) -> bool:
     """Whether the thought's marks lie over `words`, one mark a line of them. Measured in one look at the
     page: a page that is scrolling moves between two."""
@@ -294,9 +311,10 @@ def drawing(*captions: str) -> str:
 
 
 def image_shown(riddle: Page, thought: int, name: str) -> str:
-    """Waits until the drawing in a thought's card is the image whose address ends in `name`, loaded, and
-    answers that address."""
-    img = f"document.querySelector({json.dumps(card_at(thought) + ' img')})"
+    """Waits until the drawing of a thought, in its open pane (else its card), is the image whose address
+    ends in `name`, loaded, and answers that address."""
+    img = (f"(document.querySelector({json.dumps('#rd-thread-pane img')}) "
+           f"?? document.querySelector({json.dumps(card_at(thought) + ' img')}))")
     riddle.wait(f'!!{img} && {img}.complete && {img}.naturalWidth > 0 && {img}.getAttribute("src").endsWith("/{name}")', f"the image {name}")
     return riddle.js(f"{img}.src")
 
