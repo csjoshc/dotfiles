@@ -26,6 +26,8 @@ What a drop requires, beyond the plan:
 - Records past the per-file kept count are trimmed under their lock; nothing expires by age, ever.
 
 Run the dry run first and read it; `--apply` is safe to run concurrently with other branches publishing, because every deletion revalidates under its lock, but the archive it takes is whole-store and its cost is the operator's to choose.
+The dry run ends with a `would reclaim:` line (bytes per category), an `after drops:` line projecting the total against the limit, and an `apply peak:` line: apply archives the kept records and name lists before dropping anything, so peak is the current total plus that copy.
+Planned slots count the bytes their locks recorded; clones with no record are named rather than counted as zero, so the projected total is a lower bound like the current one.
 
 ## Store bounds
 
@@ -36,6 +38,7 @@ Run the dry run first and read it; `--apply` is safe to run concurrently with ot
 - Older owned fingerprint directories beyond the bound are planned and dropped by retain; one directory exists per fingerprint, so config changes accumulate these, never generations within one.
 - `max_bytes` (no default): a whole-store total limit for reporting.
 - Records, names, logs and this store's archives are summed exactly by walking them; another repository's archives under the shared root are not counted.
+- Slot bytes are the recorded clone sizes plus everything in a cohort that is not a numeric clone (lock files, `.tmp-*` litter, broken entries), walked exactly; the latter is small but no longer invisible to the total.
 - Slot clones contribute the bytes their lock records at release: a holder writes its pid and its clone's measured bytes into the lock as it releases the slot, so retain reads sizes instead of walking every clone (measured 2026-12-11 on this store: 355 cohorts, 4.5M files, ~140s to walk).
 - A slot lock records one pid and one byte count, both from the last release.
 - A clone whose lock records no size (made before release recording existed, or by a holder that died before releasing) is counted and reported unmeasured; the total is then a lower bound and the summary says so.
@@ -43,6 +46,7 @@ Run the dry run first and read it; `--apply` is safe to run concurrently with ot
 - Over-limit is reported as an explicit excess line; addressed records are never evicted by byte pressure, and slot expiry stays bound to the flock-and-pid rule, not to byte pressure.
 
 Measured inventory at the bound's introduction (2026-12-11): records 0.40GB, names 0.01GB, logs 0.01GB, archives none yet, slots 281GB.
+Measured again on 2026-12-14 (`du -sh`): 297G total, slots 297G, records 367M, logs 98M, names 12M; the retain dry run's recorded-slot lower bound was 1.62GB because most clones predate size recording.
 This repo sets `archive_generations = 3` and `max_bytes = 2147483648` (2GiB whole store) in `tests/test-impact.toml`.
 
 ## Capacity

@@ -6,61 +6,25 @@ import fcntl
 import json
 import os
 import shutil
-import subprocess
-import sys
 import threading
 import time
 from pathlib import Path
 from typing import Any
 
-from impact_support import impact, populated, pytest, repo, slot_dir
+from impact_support import (
+    addressed_name,
+    dead_pid,
+    impact,
+    make_records,
+    make_slot,
+    populated,
+    pytest,
+    repo,
+    slot_dir,
+    store_for,
+)
 
 pytestmark = pytest.mark.slow
-
-
-def store_for(root):
-    config = impact.tomllib.loads((root / "test-impact.toml").read_text())
-    return impact.Store(root, config)
-
-
-def make_records(store, filename, count, prefix):
-    """One record file with `count` records, newest first, each referencing its own name list."""
-    names_dir = store.kept / "names"
-    names_dir.mkdir(parents=True, exist_ok=True)
-    records = []
-    for index in range(count):
-        (names_dir / f"{prefix}{index}").write_text(f"{prefix}{index}\n")
-        records.append({"inputs": {}, "seconds": 0.1, "names": f"{prefix}{index}"})
-    records_dir = store.kept / "records"
-    records_dir.mkdir(parents=True, exist_ok=True)
-    (records_dir / filename).write_text(json.dumps(records))
-    return records
-
-
-def addressed_name(store) -> str:
-    """The record filename the fixture repo's `names` unit addresses."""
-    return store.path("names", "git ls-files >/dev/null").name
-
-
-def dead_pid() -> int:
-    done = subprocess.Popen([sys.executable, "-c", "pass"])
-    done.wait()
-    return done.pid
-
-
-def make_slot(root, number, pid, hold=False, size=None):
-    slots = slot_dir(root)
-    slots.mkdir(parents=True, exist_ok=True)
-    clone = slots / str(number)
-    clone.mkdir(parents=True, exist_ok=True)
-    (clone / "clone.txt").write_text(f"slot {number}\n")
-    lock = slots / f"{number}.lock"
-    lock.write_text(f"{pid} {size}\n" if size is not None else f"{pid}\n")
-    handle = None
-    if hold:
-        handle = lock.open("a+")
-        fcntl.flock(handle, fcntl.LOCK_EX)
-    return clone, lock, handle
 
 
 def store_bytes(store):
@@ -571,3 +535,65 @@ def test_retain_unreadable_record_blocks_name_dropping(repo, tmp_path, monkeypat
     assert (store.kept / "names" / "orphan").is_file(), "an unreadable record blocks name-list dropping"
     assert broken_path.read_text() == "not json\n", "the unreadable record itself stays untouched"
     assert len(json.loads(greet_path.read_text())) == impact.KEPT, "the readable record still trims"
+
+
+def test_retain_dry_run_reports_reclaim_projected_total_and_peak(repo, tmp_path, monkeypatch, capsys):
+    """The dry run totals what it would reclaim, projects it against the limit, and names apply's peak."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    toml = repo / "test-impact.toml"
+    toml.write_text(toml.read_text() + "[store]\nmax_bytes = 100000\n")
+    store = store_for(repo)
+    make_records(store, addressed_name(store), 1, "keep-")
+    (store.kept / "names" / "loose").write_text("loose\n")
+    orphan = store.kept / "records" / "orphan.json"
+    orphan.write_text(json.dumps([{"inputs": {}, "seconds": 0.0, "names": ""}]))
+    make_slot(repo, 3, dead_pid(), size=5000)
+    before = store_bytes(store)
+    assert impact.main(["retain"]) == 0
+    out = capsys.readouterr().out
+    assert "would reclaim:" in out and "slots 5000 bytes" in out, out
+    assert f"orphan records {orphan.stat().st_size} bytes" in out, out
+    assert "names 6 bytes" in out, out
+    assert "after drops:" in out and "against the 100000 byte limit" in out, out
+    assert "apply peak:" in out, out
+    assert store_bytes(store) == before, "a dry run changes no bytes"
+
+
+def test_retain_reclaim_names_a_planned_slot_without_a_recorded_size(repo, capsys):
+    """A planned clone whose lock records no size is named, never counted as zero bytes reclaimed."""
+    store = store_for(repo)
+    make_records(store, addressed_name(store), 1, "keep-")
+    make_slot(repo, 3, dead_pid())
+    assert impact.main(["retain"]) == 0
+    out = capsys.readouterr().out
+    assert "1 planned slot clone(s) with no recorded size" in out, out
+    assert "after drops:" in out, out
+
+
+def test_retain_total_counts_non_clone_slot_bytes(repo, capsys):
+    """A broken entry beside a clone is part of the store total, not invisible to the limit."""
+    store = store_for(repo)
+    make_records(store, addressed_name(store), 1, "keep-")
+    make_slot(repo, 3, dead_pid(), size=100)
+    (slot_dir(repo) / "lock").write_bytes(b"x" * 7)
+    assert impact.main(["retain"]) == 0
+    out = capsys.readouterr().out
+    assert "slots 107 bytes" in out, out
+    assert "broken slot dir" in out and "broken 7 bytes" in out, out
+
+
+def test_retain_collects_an_interrupted_cohort_drop(repo, capsys):
+    """A cleanup killed after renaming a cohort aside leaves residue the next dry run still plans."""
+    store = store_for(repo)
+    make_records(store, addressed_name(store), 1, "keep-")
+    slots = store.dir / "slots"
+    half_clone = slots / ".deadcohort.retain-999999"
+    (half_clone / "0").mkdir(parents=True)
+    (half_clone / "0" / "clone.txt").write_text("x")
+    husk = slots / ".deadcohort.retain-999998"
+    husk.mkdir(parents=True)
+    (husk / "junk").write_text("x")
+    assert impact.main(["retain"]) == 0
+    out = capsys.readouterr().out
+    assert f"slot {half_clone / '0'}: would drop" in out, out
+    assert f"empty cohort {husk}" in out and "cohorts 1 bytes" in out, out

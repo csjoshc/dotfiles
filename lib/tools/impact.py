@@ -1057,12 +1057,14 @@ class Store:
                    [path for path in files if path not in addressed and path not in unreadable_paths])
         orphan_paths = set(orphans)
         trims: list[tuple[Path, int]] = []
+        trim_bytes = 0
         referenced: set[str] = set()
         for path, data in readable.items():
             if path in orphan_paths:
                 continue
             if len(data) > KEPT:
                 trims.append((path, len(data) - KEPT))
+                trim_bytes += max(0, self._tree_bytes(path) - len(json.dumps(data[:KEPT]).encode()))
             referenced.update(self._referenced_names(data[:KEPT]))
         names = ([] if unreadable_paths else [path for path in self._retain_name_files()
                                               if path.name not in referenced])
@@ -1070,14 +1072,30 @@ class Store:
         stems = {path.stem for path in files} - {path.stem for path in orphans}
         generations, limit = self._store_bounds()
         store_bytes, unmeasured_slots = self._store_bytes()
-        return {"records": trims, "names": names, "slots": self._retain_slots(),
-                "orphan_records": [(path, self._tree_bytes(path), self._file_digest(path))
-                                   for path in orphans],
+        slots = self._retain_slots()
+        orphans_planned = [(path, self._tree_bytes(path), self._file_digest(path)) for path in orphans]
+        logs = self._retain_logs(stems)
+        archives = self._retain_archives(generations)
+        return {"records": trims, "names": names, "slots": slots,
+                "orphan_records": orphans_planned,
                 "cohorts": cohorts, "litter": litter, "broken": broken,
-                "logs": self._retain_logs(stems), "unreadable": bool(unreadable_paths),
-                "archives": self._retain_archives(generations), "archive_generations": generations,
+                "logs": logs, "unreadable": bool(unreadable_paths),
+                "archives": archives, "archive_generations": generations,
                 "store_bytes": store_bytes, "slot_cohorts": self._slot_cohort_count(),
-                "slot_unmeasured": unmeasured_slots, "store_limit": limit}
+                "slot_unmeasured": unmeasured_slots, "store_limit": limit,
+                "reclaim": {
+                    "records": trim_bytes,
+                    "names": sum(self._tree_bytes(path) for path in names),
+                    "slots": sum(self._slot_recorded_bytes(lock) or 0 for _clone, lock, _pid in slots),
+                    "slots_unmeasured": sum(1 for _clone, lock, _pid in slots
+                                            if self._slot_recorded_bytes(lock) is None),
+                    "orphan_records": sum(size for _path, size, _digest in orphans_planned),
+                    "cohorts": sum(size for _path, size in cohorts),
+                    "litter": sum(size for _path, size in litter),
+                    "broken": sum(size for _path, size in broken),
+                    "logs": sum(size for _path, size in logs),
+                    "archives": sum(size for _path, size in archives),
+                }}
 
     @staticmethod
     def _retain_lines(plan: dict[str, Any], verb: str) -> list[str]:
@@ -1194,41 +1212,44 @@ class Store:
             return None
         return int(fields[1])
 
-    def _slot_bytes(self) -> tuple[int, int]:
-        """(measured slot bytes, unmeasured clone count) from the sizes locks record at release.
+    def _slot_bytes(self) -> tuple[int, int, int]:
+        """(measured slot bytes, unmeasured clone count, other slot bytes) from lock records.
 
         Cohorts hold full clones (measured on the real store: 355 cohorts, 4.5M files,
         ~140s to walk), so retain never walks them: a holder records its clone's bytes
         in its lock as it releases the slot (release_slot), and this reads those records.
         A clone whose lock records no size - made before that recording existed, or by a
         holder that died before releasing - is counted unmeasured, never read as zero.
+        Everything in a cohort that is not a numeric clone (lock files, `.tmp-*` litter,
+        broken entries) is walked exactly; it is small next to the clones.
         """
         slots = self.dir / "slots"
         if not slots.is_dir():
-            return 0, 0
-        measured = unmeasured = 0
+            return 0, 0, 0
+        measured = unmeasured = other = 0
         for cohort in slots.iterdir():
             if not cohort.is_dir():
                 continue
-            for clone in cohort.iterdir():
-                if not (clone.is_dir() and clone.name.isdigit()):
-                    continue
-                recorded = self._slot_recorded_bytes(cohort / f"{clone.name}.lock")
-                if recorded is None:
-                    unmeasured += 1
-                else:
-                    measured += recorded
-        return measured, unmeasured
+            for entry in cohort.iterdir():
+                if entry.is_dir() and entry.name.isdigit():
+                    recorded = self._slot_recorded_bytes(cohort / f"{entry.name}.lock")
+                    if recorded is None:
+                        unmeasured += 1
+                    else:
+                        measured += recorded
+                elif not (entry.name.endswith(".lock") and entry.name[:-5].isdigit()):
+                    other += self._tree_bytes(entry)
+        return measured, unmeasured, other
 
     def _store_bytes(self) -> tuple[dict[str, int], int]:
         """Bytes by category, plus the unmeasured slot clone count: records, names, logs and
         archives summed exactly by walking them; slots from their recorded sizes (see _slot_bytes)."""
-        slots, unmeasured = self._slot_bytes()
+        slots, unmeasured, other = self._slot_bytes()
         return ({"records": self._tree_bytes(self.kept / "records"),
                  "names": self._tree_bytes(self.kept / "names"),
                  "logs": self._tree_bytes(self.dir / "logs"),
                  "archives": sum(self._archive_bytes(folder) for folder in self._owned_archives()),
-                 "slots": slots}, unmeasured)
+                 "slots": slots + other}, unmeasured)
 
     def _slot_cohort_count(self) -> int:
         slots = self.dir / "slots"
@@ -1257,6 +1278,43 @@ class Store:
                              "(addressed records are never evicted by byte pressure)")
             elif unmeasured_slots:
                 lines.append("  under the limit as measured, but unmeasured slot clones may exceed it")
+        return lines
+
+    @staticmethod
+    def _reclaim_summary(plan: dict[str, Any]) -> list[str]:
+        """The dry run's would-reclaim bytes by category, the projected total and apply's peak.
+
+        Every category but slots is exact from the plan's own sizes; planned slots count the
+        bytes their locks recorded at release, and clones with none are named, not read as
+        zero, so the projected total is a lower bound too. Apply archives the kept records and
+        name lists before it drops anything, so its peak is the current total plus that copy.
+        """
+        reclaim = plan["reclaim"]
+        total = sum(reclaim[key] for key in ("records", "names", "slots", "orphan_records",
+                                            "cohorts", "litter", "broken", "logs", "archives"))
+        current = sum(plan["store_bytes"].values())
+        projected = max(0, current - total)
+        lines = [f"would reclaim: records {reclaim['records']} bytes, names {reclaim['names']} bytes, "
+                 f"slots {reclaim['slots']} bytes, orphan records {reclaim['orphan_records']} bytes, "
+                 f"cohorts {reclaim['cohorts']} bytes, litter {reclaim['litter']} bytes, "
+                 f"broken {reclaim['broken']} bytes, logs {reclaim['logs']} bytes, "
+                 f"archives {reclaim['archives']} bytes; total {total} bytes"]
+        if reclaim["slots_unmeasured"]:
+            lines.append(f"  plus {reclaim['slots_unmeasured']} planned slot clone(s) with no recorded "
+                         "size (not counted)")
+        kept_unmeasured = plan["slot_unmeasured"] - reclaim["slots_unmeasured"]
+        after = (f"after drops: at least {projected} bytes (lower bound; {kept_unmeasured} kept "
+                 "slot clone(s) unmeasured)" if kept_unmeasured else f"after drops: {projected} bytes")
+        limit = plan["store_limit"]
+        if limit is not None:
+            after += (f"; against the {limit} byte limit, over by {projected - limit} bytes"
+                      if projected > limit else
+                      f"; against the {limit} byte limit, under by {limit - projected} bytes")
+        lines.append(after)
+        store = plan["store_bytes"]
+        lines.append(f"apply peak: {current + store['records'] + store['names']} bytes (current total plus "
+                     f"the whole-store archive of records {store['records']} and names "
+                     f"{store['names']} bytes taken before any drop)")
         return lines
 
     def _trim_records(self, path: Path) -> int:
@@ -1556,7 +1614,7 @@ class Store:
             lines = self._retain_lines(plan, "would drop")
             header = (f"retain (dry-run): {len(lines)} to drop" if lines
                       else "retain (dry-run): nothing to drop")
-            return [header, *lines, *summary]
+            return [header, *lines, *summary, *self._reclaim_summary(plan)]
         if not any(plan[key] for key in ("records", "names", "slots", "orphan_records",
                                          "cohorts", "litter", "broken", "logs", "archives")):
             return ["retain: nothing to drop", *summary]

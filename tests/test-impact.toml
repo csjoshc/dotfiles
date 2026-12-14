@@ -18,6 +18,7 @@ keep = [".venv"]
 # at the bytes their locks record at release (walking every clone took ~140s); clones
 # with no recorded size are reported unmeasured, so the total is then a lower bound.
 # Measured 2026-12-11: records+names+logs ~0.42GB, slots 281GB before any recorded sizes.
+# Measured 2026-12-14: 297G total, slots 297G; the dry run's recorded-slot lower bound is ~1.6GB.
 [store]
 archive_generations = 3
 max_bytes = 2147483648
