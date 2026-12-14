@@ -379,7 +379,7 @@ def rank_readers(readers: list[dict]) -> list[dict]:
     """The most specific unit first, then the fastest: a focused test beats a whole-tree
     scan that happened to read the file. (Test-impact records no longer carry executed
     lines, so there is no coverage tier to rank by.)"""
-    return sorted(readers, key=lambda r: (r["n_inputs"], r["seconds"] or float("inf")))
+    return sorted(readers, key=lambda r: (r["n_inputs"], r["seconds"] if r["seconds"] is not None else float("inf")))
 
 
 def argv_for(command: str, scratch: str, unit: str) -> list[str]:
@@ -449,7 +449,10 @@ def _clone_slot(slot: Path, root: Path, keep: list[str]) -> None:
     if slot.exists():
         shutil.rmtree(slot)
     subprocess.run(["git", "clone", "-q", "--shared", str(root), str(slot)], check=True)
-    subprocess.run(["git", "-C", str(slot), "checkout", "-q", "HEAD"], check=True)
+    # Pin the reviewed commit: a detached source HEAD makes clone check out the default branch.
+    head = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True,
+                          check=True, env=impact.cleaned_env()).stdout.strip()
+    subprocess.run(["git", "-C", str(slot), "checkout", "-q", "--detach", head], check=True)
     for entry in keep:
         source = root / entry
         if source.exists() and not (slot / entry).exists():
