@@ -12,6 +12,9 @@ files a unit's last passing run read, ranked so a focused test beats a whole-tre
 scan. A source file no recorded unit read is listed as such, and none of its
 mutants run.
 
+A mutant's identity hashes its file's blob id and its reader command, so a
+resumed run never reuses a verdict from other content or another command.
+
 Mutants are applied in throwaway git clones (slots), one per worker, so the
 checkout is never modified. Every test command must pass unmutated first: a
 command that fails on clean code marks its mutants inconclusive, not killed.
@@ -48,8 +51,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import impact
 
-SHELL_TOKENS = {"||", "&&", ";", "|", ">", ">>", "<"}
-ENV_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 CMP_SWAP = {ast.Eq: ast.NotEq, ast.NotEq: ast.Eq, ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE,
             ast.GtE: ast.Gt, ast.In: ast.NotIn, ast.NotIn: ast.In, ast.Is: ast.IsNot, ast.IsNot: ast.Is}
 BIN_SWAP = {ast.Add: ast.Sub, ast.Sub: ast.Add, ast.Mult: ast.Add, ast.Div: ast.Mult, ast.FloorDiv: ast.Div,
@@ -74,12 +75,12 @@ PS_OPS = [
 ]
 JS_OPS = [
     ("eq3", re.compile(r"===(?!=)"), "!=="), ("ne3", re.compile(r"!==(?!==)"), "==="),
-    ("eq2", re.compile(r"==(?!=)"), "!="), ("ne2", re.compile(r"!=(?!=)"), "=="),
+    ("eq2", re.compile(r"(?<![=!<>])==(?!=)"), "!="), ("ne2", re.compile(r"!=(?!=)"), "=="),
     ("and_or", re.compile(r"&&"), "||"), ("or_and", re.compile(r"(?<!\|)\|(?!\|)"), "&&"),
     ("ge_le", re.compile(r">="), "<="), ("le_ge", re.compile(r"<="), ">="),
     ("gt_lt", re.compile(r">(?![>=])"), "<"), ("lt_gt", re.compile(r"<(?![<=])"), ">"),
     ("true_false", re.compile(r"\btrue\b"), "false"), ("false_true", re.compile(r"\bfalse\b"), "true"),
-    ("plus_minus", re.compile(r"\+"), "-"), ("minus_plus", re.compile(r"-(?![->])"), "+"),
+    ("plus_minus", re.compile(r"(?<![+=>])\+(?![+=>])"), "-"), ("minus_plus", re.compile(r"(?<![-+])-(?![->])"), "+"),
 ]
 LUA_OPS = [
     ("eq_ne", re.compile(r"==(?!=)"), "~="), ("ne_eq", re.compile(r"~=(?!=)"), "=="),
@@ -203,7 +204,7 @@ def token_mutants(text: str, language: str) -> list[dict]:
             continue
         for opname, rx, repl in ops:
             for m in rx.finditer(line):
-                if language == "js" and in_string(line, m.start()):
+                if in_string(line, m.start()):  # every token language: an operator inside a literal is not an operator
                     continue
                 if opname == "not_remove":
                     new = m.group(1)
@@ -268,7 +269,14 @@ def readers_by_file(root: Path) -> dict[str, list[dict]]:
                 found[read].append({"unit": name, "command": command, "seconds": seconds,
                                     "n_inputs": len(record.get("inputs") or {}),
                                     "has_lines": bool(record.get("lines"))})
-    return {path: rank_readers(readers) for path, readers in found.items()}
+    # The same unit can arrive from several subscopes; one (unit, command) per file is one reader.
+    unique: dict[str, list[dict]] = {}
+    for path, readers in found.items():
+        by_pair: dict[tuple[str, str], dict] = {}
+        for reader in readers:
+            by_pair.setdefault((reader["unit"], reader["command"]), reader)
+        unique[path] = rank_readers(list(by_pair.values()))
+    return unique
 
 
 def rank_readers(readers: list[dict]) -> list[dict]:
@@ -278,16 +286,15 @@ def rank_readers(readers: list[dict]) -> list[dict]:
 
 
 def argv_for(command: str, scratch: str, unit: str) -> list[str]:
-    """The unit command as argv: {file} and {scratch} filled; shell syntax runs under bash -c."""
-    filled = command.replace("{file}", shlex.quote(unit)).replace("{scratch}", scratch)
-    tokens = shlex.split(filled)
-    shellish = (any(t in SHELL_TOKENS for t in tokens) or any("$(" in t for t in tokens)
-                or bool(tokens and ENV_ASSIGN.match(tokens[0])))
-    return ["bash", "-c", filled] if shellish else tokens
+    """The unit command as argv, run through a shell exactly as test-impact runs it (shell=True there):
+    guessing argv from the command text silently diverges on globs, suffixes and env prefixes."""
+    filled = command.replace("{file}", shlex.quote(unit)).replace("{scratch}", shlex.quote(scratch))
+    return ["bash", "-c", filled]
 
 
 def plan_area(root: Path, area: dict, readers: dict[str, list[dict]], general: dict, limit: int | None) -> tuple[list[dict], dict]:
-    files = sorted(impact.blobs(root, "HEAD"))
+    blobs = impact.blobs(root, "HEAD")
+    files = sorted(blobs)
     picked_files = [f for f in files
                     if any(impact.match(f, glob) for glob in area["paths"])
                     and not any(impact.match(f, glob) for glob in area.get("exclude", ()))]
@@ -300,9 +307,10 @@ def plan_area(root: Path, area: dict, readers: dict[str, list[dict]], general: d
                            capture_output=True, text=True, env=impact.cleaned_env())
     if dirty.stdout.strip():
         raise SystemExit(f"mutation: {dirty.stdout.splitlines()[0].strip()} differs from HEAD; commit or stash first")
-    specs, no_reader = [], []
+    specs, no_reader, unparseable = [], [], []
     for f in picked_files:
-        usable = [r for r in readers.get(f, []) if (r["seconds"] or 0) <= max_seconds or r["seconds"] is None]
+        # An unmeasured reader is not evidence of speed: the config excludes slow readers, so it excludes unrecorded ones too.
+        usable = [r for r in readers.get(f, []) if r["seconds"] is not None and r["seconds"] <= max_seconds]
         if not usable:
             no_reader.append(f)
             continue
@@ -311,11 +319,12 @@ def plan_area(root: Path, area: dict, readers: dict[str, list[dict]], general: d
         try:
             mutants = stratified(mutants_for(path, area["language"]), cap, int(general.get("seed", 7)))
         except SyntaxError:
+            unparseable.append(f)  # listed, not silently absent from every denominator
             continue
         for m in mutants:
             for reader in chosen:
                 specs.append({"sid": hashlib.sha1(
-                    f"{area['name']}:{f}:{m['op']}:{m['line']}:{m['payload']}:{reader['unit']}".encode()).hexdigest()[:12],
+                    f"{area['name']}:{f}@{blobs[f]}:{m['op']}:{m['line']}:{m['payload']}:{reader['command']}".encode()).hexdigest()[:12],
                     "area": area["name"], "language": area["language"], "file": f, "op": m["op"],
                     "line": m["line"], "desc": m["desc"], "payload": m["payload"],
                     "via": reader["unit"], "command": reader["command"],
@@ -324,8 +333,9 @@ def plan_area(root: Path, area: dict, readers: dict[str, list[dict]], general: d
             break
     if limit:
         specs = specs[:limit]
-    stats = {"files": len(picked_files), "files_no_reader": len(no_reader), "mutants": len(specs),
-             "no_reader": no_reader}
+    distinct = {(s["file"], s["op"], s["line"], s["desc"], json.dumps(s["payload"], sort_keys=True)) for s in specs}
+    stats = {"files": len(picked_files), "files_no_reader": len(no_reader), "mutants": len(distinct),
+             "specs": len(specs), "no_reader": no_reader, "unparseable": unparseable}
     return specs, stats
 
 
@@ -405,6 +415,12 @@ def validate(path: Path, language: str, spec: dict, slot: Path, env: dict[str, s
     if language == "shell":
         interp = "zsh" if path.suffix == ".zsh" else "bash"
         return shutil.which(interp) is not None and run_argv([interp, "-n", str(path)], slot, 60, env)[0] == 0
+    if language == "lua":
+        if shutil.which("luac"):
+            return run_argv(["luac", "-p", str(path)], slot, 60, env)[0] == 0
+        if shutil.which("lua"):
+            return run_argv(["lua", "-e", f'assert(loadfile("{path}"))'], slot, 60, env)[0] == 0
+        return True  # no lua interpreter here: the test run classifies it, as for jsx
     if language == "js" and path.suffix in (".js", ".mjs") and shutil.which("node"):
         return run_argv(["node", "--check", str(path)], slot, 60, env)[0] == 0
     if language == "ps1" and shutil.which("pwsh"):
@@ -487,10 +503,12 @@ def run(config: dict, config_path: Path, area_name: str, limit: int | None) -> i
     area = areas[area_name]
     readers = readers_by_file(root)
     specs, stats = plan_area(root, area, readers, general, limit)
-    print(f"{area_name}: {stats['files']} files, {stats['mutants']} mutants, "
+    print(f"{area_name}: {stats['files']} files, {stats['mutants']} mutants ({stats['specs']} runs), "
           f"{stats['files_no_reader']} files with no recorded reader")
     for f in stats["no_reader"][:20]:
         print(f"  no reader: {f}")
+    for f in stats["unparseable"][:20]:
+        print(f"  unparseable: {f}")
     results_dir = root / general.get("results", ".agent-local/mutation")
     results_dir.mkdir(parents=True, exist_ok=True)
     specs_path = results_dir / f"{area_name}.specs.jsonl"
@@ -518,7 +536,7 @@ def run(config: dict, config_path: Path, area_name: str, limit: int | None) -> i
         with out_path.open("a") as out:
             for s in specs:
                 if not base[baseline_key(s)]["ok"]:
-                    row = {k: s[k] for k in ("sid", "area", "file", "op", "line", "desc", "via")}
+                    row = {k: s[k] for k in ("sid", "area", "file", "op", "line", "desc", "payload", "via")}
                     row.update(verdict="inconclusive", secs=0, detail=base[baseline_key(s)]["detail"])
                     out.write(json.dumps(row) + "\n")
             for result in pool.map(execute, todo, [base[baseline_key(s)]["secs"] for s in todo], chunksize=1):
@@ -545,12 +563,16 @@ def mutant_verdicts(rows: list[dict]) -> list[str]:
             verdicts.append("killed")
         elif "timeout" in runs:
             verdicts.append("timeout")
-        elif "survived" in runs:
-            verdicts.append("survived")
-        elif all(v.startswith("error") or v == "invalid" for v in runs):
-            verdicts.append(runs[0])
-        else:
+        elif all(v == "survived" for v in runs):
+            verdicts.append("survived")  # every reader ran clean and passed: the strong claim
+        elif any(v.startswith("error") for v in runs):
+            verdicts.append(next(v for v in runs if v.startswith("error")))  # a driver bug outranks a bad baseline
+        elif "inconclusive" in runs:
             verdicts.append("inconclusive")
+        elif all(v == "invalid" for v in runs):
+            verdicts.append("invalid")
+        else:
+            verdicts.append("inconclusive")  # mixed invalid and survived: no reader proved anything clean
     return verdicts
 
 
@@ -623,10 +645,12 @@ def main(argv: list[str]) -> int:
                 continue
             specs, stats = plan_area(root, area, readers, general, args.limit)
             ops = Counter(s["op"] for s in specs)
-            print(f"{area['name']}: {stats['files']} files, {stats['mutants']} mutants, "
+            print(f"{area['name']}: {stats['files']} files, {stats['mutants']} mutants ({stats['specs']} runs), "
                   f"{stats['files_no_reader']} files with no recorded reader, ops {dict(sorted(ops.items()))}")
             for f in stats["no_reader"][:20]:
                 print(f"  no reader: {f}")
+            for f in stats["unparseable"][:20]:
+                print(f"  unparseable: {f}")
         return 0
     return run(config, Path(args.config), args.area, args.limit)
 

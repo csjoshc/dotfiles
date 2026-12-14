@@ -1,4 +1,5 @@
 """The mutation harness (lib/tools/mutation.py): mutators, planning and execution."""
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -88,6 +89,25 @@ def test_js_mutants_skip_string_literals():
     assert ops.count("eq3") == 1  # the one in the string is skipped
 
 
+def test_js_mutants_do_not_overlap_triple_equals_arrows_or_increment():
+    mod = mutation_module()
+    text = "if (a === b) { f = () => a + b; c++; }\n"
+    by_op: dict[str, list[str]] = {}
+    for m in mod.token_mutants(text, "js"):
+        by_op.setdefault(m["op"], []).append(mod.token_apply(text, m["payload"]))
+    assert by_op["eq3"] == ["if (a !== b) { f = () => a + b; c++; }\n"]
+    assert "eq2" not in by_op  # the middle pair of === is not a second mutant site
+    assert by_op["plus_minus"] == ["if (a === b) { f = () => a - b; c++; }\n"]
+
+
+def test_token_mutants_skip_operators_inside_shell_and_lua_strings():
+    mod = mutation_module()
+    assert mod.token_mutants('echo "exit 0"\n', "shell") == []
+    assert mod.token_mutants('local s = "a == b"\n', "lua") == []
+    assert mod.token_mutants("exit 0\n", "shell")  # outside a string the operator still mutates
+    assert mod.token_mutants("if a == b then end\n", "lua")
+
+
 def test_stratified_is_capped_deterministic_and_mixed():
     mod = mutation_module()
     muts = [{"op": op, "line": i} for i, op in enumerate(["a", "a", "a", "b", "b", "c"])]
@@ -99,13 +119,14 @@ def test_stratified_is_capped_deterministic_and_mixed():
 
 # ---------- planning ----------
 
-def test_argv_for_wraps_shell_syntax_and_env_prefix():
+def test_argv_for_runs_every_command_through_a_shell_like_test_impact():
     mod = mutation_module()
-    assert mod.argv_for('pytest -q -m "not e2e and not timing" {file}', "/s", "t.py")[:3] == ["pytest", "-q", "-m"]
+    assert mod.argv_for("pytest -q {file}", "/s", "t.py") == ["bash", "-c", "pytest -q t.py"]
     wrapped = mod.argv_for("VAR=1 runner.sh {file} || [ $? -eq 5 ]", "/s", "t.py")
     assert wrapped[:2] == ["bash", "-c"]
     assert "VAR=1 runner.sh t.py" in wrapped[2]
-    assert mod.argv_for("uv run -- python -B {file}", "/s", "t.py")[:3] == ["uv", "run", "--"]
+    globbed = mod.argv_for("pytest tests/*.py {file}", "/s", "t.py")
+    assert "*.py" in globbed[2]  # the shell, not argv splitting, expands the glob
 
 
 def test_readers_rank_coverage_then_specificity_then_speed():
@@ -133,6 +154,87 @@ def test_plan_area_caps_globs_and_lists_files_without_readers(tmp_path, monkeypa
     assert stats["no_reader"] == ["src/orphan.py"]
     assert specs and all(s["via"] == "t.py" for s in specs)
     assert len(specs) == 2
+
+
+def test_plan_area_lists_unparseable_and_unmeasured_readers(tmp_path, monkeypatch):
+    mod = mutation_module()
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src/good.py").write_text("def f(a):\n    return a + 1\n")
+    (tmp_path / "src/broken.py").write_text("def broken(:\n")
+    (tmp_path / "src/unmeasured.py").write_text("def g(a):\n    return a - 1\n")
+    monkeypatch.setattr(mod.impact, "blobs",
+                        lambda root, tree: {"src/good.py": "100644:a", "src/broken.py": "100644:b",
+                                            "src/unmeasured.py": "100644:c"})
+
+    def reader(seconds):
+        return {"unit": "t.py", "command": "pytest {file}", "seconds": seconds, "n_inputs": 2, "has_lines": True}
+
+    area = {"name": "t", "language": "python", "paths": ["src/*.py"], "cap": 2}
+    readers = {"src/good.py": [reader(1.0)], "src/broken.py": [reader(1.0)], "src/unmeasured.py": [reader(None)]}
+    specs, stats = mod.plan_area(tmp_path, area, readers, {"seed": 1}, None)
+    assert stats["unparseable"] == ["src/broken.py"]  # named, not absent from every denominator
+    assert stats["no_reader"] == ["src/unmeasured.py"]  # an unmeasured reader is not a fast one
+    assert stats["specs"] == len(specs)
+    distinct = {(s["file"], s["op"], s["line"], s["desc"], str(s["payload"])) for s in specs}
+    assert stats["mutants"] == len(distinct)  # distinct mutants, never per-reader run rows
+
+
+def test_plan_area_refuses_a_planned_file_that_differs_from_head(tmp_path):
+    mod = mutation_module()
+    root = tmp_path / "repo"
+    (root / "src").mkdir(parents=True)
+    (root / "src/good.py").write_text("def f(a):\n    return a + 1\n")
+    git(root, "init", "-q", "--template=", "-b", "main")
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "base")
+    (root / "src/good.py").write_text("def f(a):\n    return a + 2  # edited after the commit\n")
+    area = {"name": "t", "language": "python", "paths": ["src/*.py"], "cap": 2}
+    readers = {"src/good.py": [{"unit": "t.py", "command": "pytest {file}", "seconds": 1.0,
+                                "n_inputs": 2, "has_lines": True}]}
+    with pytest.raises(SystemExit, match="differs from HEAD"):
+        mod.plan_area(root, area, readers, {"seed": 1}, None)
+
+
+# ---------- aggregation and report ----------
+
+def _agg(verdicts):
+    rows = [{"file": "a.py", "op": "cmp", "line": 1, "desc": "x", "payload": {"idx": 1}, "verdict": v}
+            for v in verdicts]
+    return mutation_module().mutant_verdicts(rows)
+
+
+def test_mutant_verdicts_one_verdict_per_mutant_with_survived_requiring_every_reader():
+    assert _agg(["killed", "survived"]) == ["killed"]
+    assert _agg(["survived", "survived"]) == ["survived"]
+    assert _agg(["error:FileNotFoundError", "survived"]) == ["error:FileNotFoundError"]  # never a silent survived
+    assert _agg(["error:E", "inconclusive"]) == ["error:E"]  # a driver bug outranks a bad baseline
+    assert _agg(["inconclusive", "killed"]) == ["killed"]
+    assert _agg(["inconclusive", "survived"]) == ["inconclusive"]
+    assert _agg(["invalid", "survived"]) == ["inconclusive"]
+    assert _agg(["invalid", "invalid"]) == ["invalid"]
+    assert _agg(["timeout", "survived"]) == ["timeout"]
+    assert _agg(["error:E", "error:F"]) == ["error:E"]
+
+
+def test_report_aggregates_rows_and_prints_denominators(tmp_path, capsys):
+    import json
+    mod = mutation_module()
+
+    def row(sid, idx, verdict):
+        return {"sid": sid, "area": "t", "file": "a.py", "op": "cmp", "line": 1, "desc": f"d{idx}",
+                "payload": {"idx": idx}, "via": "u.py", "verdict": verdict}
+
+    path = tmp_path / "r.jsonl"
+    path.write_text("".join(json.dumps(r) + "\n" for r in [
+        row("s1", 1, "killed"), row("s1b", 1, "survived"),  # one mutant, two readers: killed wins
+        row("s2", 2, "inconclusive"),
+        row("s3", 3, "survived"),
+    ]))
+    assert mod.report([str(path)]) == 0
+    out = capsys.readouterr().out
+    assert "3 mutants (4 runs)" in out
+    assert "kill 50.0% of 2 valid" in out
+    assert "inconclusive 1" in out
 
 
 # ---------- execution ----------
@@ -166,6 +268,7 @@ def test_execute_kills_a_mutant_the_test_catches_and_keeps_a_survivor(tmp_path):
     assert (root / "mod.py").read_text() == source  # the slot is restored after every mutant
 
 
+@pytest.mark.slow  # a real git clone, like the killed/survivor execution test
 def test_execute_marks_an_unparsable_mutant_invalid(tmp_path):
     mod = mutation_module()
     root = tmp_path / "repo"
@@ -179,6 +282,34 @@ def test_execute_marks_an_unparsable_mutant_invalid(tmp_path):
            "desc": "broken", "payload": {"start": 7, "end": 10, "new": '"'}, "via": "x_test.py",
            "command": "true"}
     assert mod.execute(bad, 1.0)["verdict"] == "invalid"
+
+
+@pytest.mark.slow  # a real git clone and two subprocess baseline runs
+def test_baseline_marks_a_command_that_fails_unmutated(tmp_path):
+    mod = mutation_module()
+    root = tmp_path / "repo"
+    root.mkdir()
+    git(root, "init", "-q", "--template=", "-b", "main")
+    (root / "mod.py").write_text("VALUE = 5\n")
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "base")
+    mod.slot_init(str(root), str(tmp_path / "scratch"), [], {})
+    spec = {"sid": "s", "command": "false", "via": "test_mod.py"}
+    assert mod.baseline(spec)["ok"] is False  # its mutants would be inconclusive, never killed
+    assert mod.baseline({**spec, "command": "true"})["ok"] is True
+
+
+def test_validate_lua_rejects_syntax_errors_when_an_interpreter_exists(tmp_path):
+    mod = mutation_module()
+    if not (mod.shutil.which("luac") or mod.shutil.which("lua")):
+        pytest.skip("no lua interpreter on this host")
+    good = tmp_path / "good.lua"
+    good.write_text("local x = 1\n")
+    bad = tmp_path / "bad.lua"
+    bad.write_text("local x = (\n")
+    env = {"PATH": os.environ["PATH"]}
+    assert mod.validate(good, "lua", {}, tmp_path, env) is True
+    assert mod.validate(bad, "lua", {}, tmp_path, env) is False
 
 
 def test_timeout_for_scales_with_the_baseline():

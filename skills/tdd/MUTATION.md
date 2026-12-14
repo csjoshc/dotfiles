@@ -63,6 +63,9 @@ Record whether the intended assertion detected the incorrect behavior, not merel
 
 ## Workflow
 
+In this repo, area sweeps use the committed harness below; the manual workflow in this section remains for other projects and for single-obligation TOQ checks against changed code, where one targeted mutant per function is the point.
+The catalogue above is the manual catalogue: the harness operators differ (an integer becomes +1, a return becomes None), so do not read one as the other's list.
+
 ### Phase 1: Target selection
 
 From the diff, extract functions that have tests claiming to cover them:
@@ -107,6 +110,8 @@ python3 -B lib/tools/mutation.py report .agent-local/mutation/harness.results.js
 
 What the numbers mean: a mutant runs the recorded tests that read its file (up to `readers_per_file`, ranked
 coverage-lines first, then the most specific record, then the fastest). One mutant killed by any reader is killed.
+Survived means every reader ran clean and passed; a reader that errored or failed its baseline makes the mutant inconclusive, not survived.
+A mutant's identity hashes its file's blob id and its reader command, so a resumed run never reuses a verdict from other content or another command.
 Verdicts are `killed`, `survived`, `timeout`, `invalid` (the mutant no longer parses) and `inconclusive` (its command
 fails unmutated, so it proves nothing). A kill rate is always quoted with its denominators - never a bare percentage.
 
@@ -114,6 +119,8 @@ Reading the output:
 
 - A file listed `no reader` was never read by a recorded passing unit: run `test-impact run` first, or its mutants
   would run nothing. Do not read that as "untested".
+- `plan` and `run` headers count distinct mutants and runs (mutant x reader) separately. Quote both numbers, never runs as mutants.
+- A file listed `unparseable` produced no mutants at all. It is in no denominator; find out why before quoting the area's rate.
 - A low kill rate on one reader is a hypothesis, not a finding. The same mutant often dies under a slower,
   more focused test: retest it against the most specific reader before writing an assertion.
 - Survivors come in four kinds: an equivalent mutant (dead or defensive code), a branch the host cannot run
