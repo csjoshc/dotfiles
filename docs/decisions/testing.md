@@ -709,7 +709,7 @@ A future keep-versus-simplify decision is the repo owner's, and it is not revisi
 The numbers in the bullets below are from the PR #1224 session at revision `706c4f15` on 2026-12-14.
 - A cold gate run was slower than a plain run of the same files, by 2.6x on the pytest workload and 5.2x on the Vitest workload in the #1224 session at `706c4f15`.
 - A warm gate run was cheap (1.0 to 3.5 s across the two workloads on the loaded shared host, container units excluded), so the gate only pays off across pushes that skip work.
-- In both workloads on the loaded shared host with container units excluded, the affected set was not smaller than the owning package suite, because shared wide readers dominated the selections.
+- In both workloads on the loaded shared host the affected set was wide (22 runnable units against 25 files for pytest), because shared wide readers dominated the selections.
 - The cache identity controls passed: a changed file missed, a failing unit reran, and a revert restored the hit.
 On that evidence a replacement by affected package suites has no demonstrated win to adopt, and the shipped gate has demonstrated cache identity.
 
