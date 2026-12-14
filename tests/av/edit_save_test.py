@@ -339,12 +339,13 @@ def test_a_save_after_a_restore_keeps_a_fresh_point(folder, tmp_path):
     assert edit.put_block(path, "1", "one", "ONE", edit.read(path)["rev"])["ok"]
     [point] = edit.history(path)
     assert edit.restore(path, point["name"], edit.read(path)["rev"])["ok"]
-    # The point is as old as the first save left it: a save that does not refresh it leaves the time.
+    # Two saves can share a filesystem clock tick. Compare against the aged point.
     os.utime(copy_of(tmp_path, path), (OLD, OLD))
+    [aged] = edit.history(path)
     assert edit.put_block(path, "1", "one", "ONE", edit.read(path)["rev"])["ok"]
     [again] = edit.history(path)
     assert again["name"] == point["name"]
-    assert again["at"] != point["at"]
+    assert again["at"] != aged["at"]
     assert copy_of(tmp_path, path).stat().st_mtime != OLD
 
 
