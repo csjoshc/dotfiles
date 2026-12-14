@@ -1,8 +1,8 @@
 """Four moments of a task's life, each an ordered list of listeners and the function that tells it. A feature
 adds what it does at a moment as a listener in a module of its own, and this module puts the listeners in
 their lists, in order, the first time a list is read or a moment is told, so the presses that reach a moment
-are not edited for each feature. Wiring waits for first use because listener modules import this one (some
-through press): importing them at load time would close a cycle through a half-loaded module, and an import
+are not edited for each feature. Wiring waits for first use because listener modules import this one:
+importing them at load time would close a cycle through a half-loaded module, and an import
 that reached only refresher would leave the lists empty.
 
 - `STATUS`, told by `status_changed(project, key, status)`: an agent's status changed, and the board's refresh

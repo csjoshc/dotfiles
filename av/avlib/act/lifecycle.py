@@ -205,7 +205,7 @@ def alive(project: Path, bead: str) -> None:
 
 def _callbacks(project: Path, changed: Callable[[Path], None]) -> client.Callbacks:
     """What a task's agent tells the server: its status changed, and it is alive (`alive`). A change asks for
-    the board's refresh, then has the status listeners told (hooks.STATUS) the status acp holds for the agent
+    the board's refresh, then has the status listeners told (the list hooks.STATUS wires) the status acp holds for the agent
     now, None when the task has none: acp names the agent and does not pass its status. A status that is
     not `failed` frees the task's Try again (`_RETRIED`): the retried turn took up, or the agent is gone."""
 
