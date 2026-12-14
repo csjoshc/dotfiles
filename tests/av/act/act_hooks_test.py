@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from act_support import Agents, Host, Tracker, opened, owners_passkey
 from avlib import procs
-from avlib.act import autocontinue, behind, hooks, landing, owed, plans, review, sent, takeback
+from avlib.act import autocontinue, behind, hooks, landing, owed, plans, press, review, sent, takeback
 from avlib.act.landing import step
 from avlib.board import live, paths
 from fake_bd import answer_writes
@@ -96,13 +96,13 @@ def test_a_status_list_replaced_while_the_teller_waits_hears_the_next_change(tmp
     monkeypatch.setattr(hooks, "STATUS", [listener(old, told_old)])
     # Two changes, one of which the teller may tell to the list it already held: the second leaves it waiting
     # on an empty queue, the list for the next change read or not.
-    hooks.status_changed(tmp_path, "one", None)
-    hooks.status_changed(tmp_path, "two", None)
+    press.status_changed(tmp_path, "one", None)
+    press.status_changed(tmp_path, "two", None)
     assert told_old.wait(5), "the first listener was not told"
     time.sleep(0.2)  # the teller has told the last queued change and is waiting again
     monkeypatch.setattr(hooks, "STATUS", [listener(new, told_new)])
 
-    hooks.status_changed(tmp_path, "three", None)
+    press.status_changed(tmp_path, "three", None)
 
     assert told_new.wait(5), "the listener of the replaced list was not told"
     assert "three" not in old, old

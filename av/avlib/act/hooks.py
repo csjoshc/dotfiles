@@ -26,7 +26,8 @@ press answers as without it.
 `STATUS` listeners run on one thread kept by press.py, one change after another in the order they were
 told, so the callback acp called returns at once and no agent's messages wait on a listener (press.py says
 why one thread). lifecycle tells a change there, without reading this module, and this module registers the
-listeners it tells.
+getter press reads for the listeners it tells (`press.set_status_listeners`). A change told through press
+before this module was imported reaches no listener and is logged once by press instead.
 
 Each function reads its list by name when it tells, so a test adds a listener by replacing the list on this
 module. Reading a list that is not wired yet wires it first (the module `__getattr__` below), so importing
@@ -56,9 +57,10 @@ _WIRE_LOCK = threading.RLock()
 _WIRED = False
 _WIRING = False
 
-# press.py tells the STATUS list, reading it through this module each time, so a test that replaces
-# hooks.STATUS is the list told.
-press.status_listeners = lambda: _listeners("STATUS")
+# press.py tells the STATUS list through the getter it reads each time, so a test that replaces
+# hooks.STATUS is the list told. Press calls this getter at runtime: an edge back to hooks,
+# inverted through press.set_status_listeners, not a static press import of this module.
+press.set_status_listeners(lambda: _listeners("STATUS"))
 
 
 def _wire() -> None:
@@ -108,26 +110,23 @@ def _listeners(name: str) -> Sequence[Callable[..., Any]]:
     return globals()[name]
 
 
-def _tell(name: str, listeners: Sequence[Callable[..., Any]], *args: Any) -> list[str]:
-    """Tell each of `listeners`, the list `name`, in order, and answer the sentences they answered."""
-    return press.tell(name, listeners, *args)
-
-
-# lifecycle tells a status change in press.py; these names stay for review.py and the tests.
+# press.py owns these; lifecycle already calls press.status_changed. The aliases stay for
+# review.py, its one remaining caller: migrating it also drops its only use of its hooks
+# import, which settles the deferred hooks/review cycle and is not this change's to make.
 status_changed = press.status_changed
 teller = press.teller
 
 
 def task_ended(project: Path, issue: dict, how: str, kept: str) -> list[str]:
     """Tell the `ENDED` listeners, and answer their sentences for the press's answer."""
-    return _tell("ENDED", _listeners("ENDED"), project, issue, how, kept)
+    return press.tell("ENDED", _listeners("ENDED"), project, issue, how, kept)
 
 
 def task_reopened(project: Path, issue: dict) -> list[str]:
     """Tell the `REOPENED` listeners, and answer their sentences for the press's answer."""
-    return _tell("REOPENED", _listeners("REOPENED"), project, issue)
+    return press.tell("REOPENED", _listeners("REOPENED"), project, issue)
 
 
 def settle(project: Path, data: dict, changed: Callable[[Path], None]) -> None:
     """Tell the `LOOKED` listeners of a look at the board of `project`."""
-    _tell("LOOKED", _listeners("LOOKED"), project, data, changed)
+    press.tell("LOOKED", _listeners("LOOKED"), project, data, changed)

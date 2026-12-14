@@ -2,11 +2,14 @@
 avlib.tracker), what a call said, cut for the page (`ask`), the task and the run a press acts on
 (`beads`, `task`, `offered`, `run_of`, `bring_back`), the refresh that follows a call (`show`), what a
 press is and answers (`Press`, `Answer`, `Refused`), and the one thread that tells a task's status
-changes (`status_changed`). The other act modules start a process only through here, as
+changes (`status_changed`, `tell`). The other act modules start a process only through here, as
 `press.call(...)` or through `ask`, so a test that replaces `call` on this module and `tracker.run`
 replaces every process a press starts. Of the act modules it imports none: the refresh a press asks for
 (`show`) is wired in by landing, the dispatch that runs presses, and the status listeners are wired in
-by hooks, so press reads no sibling and recompiles with none of them.
+by hooks through `set_status_listeners`. Press owns `status_changed`, the thread that tells changes and
+`tell` itself; hooks only registers the getter press calls to read the STATUS list. That registration
+is a runtime edge from press back to hooks - inverted through the setter, not removed - but statically
+press imports no sibling and recompiles with none of them.
 """
 
 from __future__ import annotations
@@ -231,8 +234,18 @@ def run_of(issue: dict) -> runs.Run | Answer:
 # not pass the status, so two changes told at nearly the same moment can both carry the later one: a
 # listener acts on the status it is given, and reads again before it writes.
 
-# The STATUS listeners as hooks reads them now; None until hooks loads.
-status_listeners: Callable[[], Sequence[Callable[[Path, str, dict | None], None]]] | None = None
+# The STATUS listeners as hooks reads them now, through the getter hooks registers with
+# `set_status_listeners` at its import; None until hooks loads, when a told change is logged once
+# instead of vanishing (the `show` idiom above).
+_status_listeners: Callable[[], Sequence[Callable[[Path, str, dict | None], None]]] | None = None
+_warned_no_status_listeners = False
+
+
+def set_status_listeners(listeners: Callable[[], Sequence[Callable[[Path, str, dict | None], None]]]) -> None:
+    """Hooks wires the getter press reads for the STATUS list when it loads (`hooks._listeners("STATUS")`
+    there, re-read by name at each tell so a replaced hooks.STATUS is the list told)."""
+    global _status_listeners
+    _status_listeners = listeners
 
 # The status changes not told yet, oldest first, and the one thread that tells them, started at the first.
 _CHANGES: queue.SimpleQueue[tuple[Path, str, dict | None]] = queue.SimpleQueue()
@@ -268,6 +281,13 @@ def status_changed(project: Path, key: str, status: dict | None) -> None:
 
 
 def _tell_changes() -> None:
+    global _warned_no_status_listeners
     while True:
         change = _CHANGES.get()
-        tell("STATUS", status_listeners() if status_listeners else (), *change)
+        if _status_listeners is None:
+            if not _warned_no_status_listeners:
+                _warned_no_status_listeners = True
+                print("av: a status change was told with no STATUS listeners wired (hooks not imported); "
+                      "no listener was told", flush=True)
+            continue
+        tell("STATUS", _status_listeners(), *change)
