@@ -87,6 +87,8 @@ def test_a_finished_review_reaches_the_tasks_agent_once(tracker: Tracker, host: 
                  lambda: any("Run pr-fix" in prompt for prompt in agents.fakes[bead].prompts()))
     [told] = [prompt for prompt in agents.fakes[bead].prompts() if "Run pr-fix" in prompt]
     assert "comment: A review of pull request #7 was posted. Run pr-fix on its comments, push the fixes, then end your turn." in told
+    agents.until("the reviewer is ended", lambda: agents.status(f"{bead}:review") == {})
+    agents.until("the review worktree is removed", lambda: not worktree.exists())
     assert agents.status(f"{bead}:review") == {} and not worktree.exists()
     [request] = [r for r in filed(tracker.project, bead) if "Run pr-fix" in r.text]
     assert request.delivered
