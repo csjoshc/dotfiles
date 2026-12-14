@@ -327,6 +327,26 @@ def acquire_slot(slots: Path) -> tuple[int, Any]:
                        "wait for a run holding one to finish")
 
 
+def release_slot(handle: Any, slot: Path) -> None:
+    """Record this holder's pid and its clone's bytes in the slot lock, then release the flock.
+
+    Retain sums slot bytes from these records instead of walking every clone (~140s on
+    the real store); the walk here is one clone, once per tenure. A holder that dies
+    before releasing leaves the previous holder's record, whose pid is dead, so the
+    clone still expires and its size is the last release's, never a fresh claim.
+    """
+    try:
+        size = Store._tree_bytes(slot)
+        handle.seek(0)
+        handle.truncate(0)
+        handle.write(f"{os.getpid()} {size}\n")
+        handle.flush()
+    except OSError:
+        pass  # the flock release below is the contract; a missing record reads as unmeasured
+    finally:
+        handle.close()
+
+
 def set_back(paths: list[Path], still: float = 0.15) -> None:
     """Give each path an access time that a read will move."""
     # A time that SETTLE did not wait out moves again shortly after, so set the times back until they stay
@@ -753,7 +773,7 @@ def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dic
                     tail = "\n".join(log.read_text(errors="replace").splitlines()[-30:])
                     print(f"fail {name} {seconds:.1f}s{sharing(job)} (exit {code}); the end of {log}:\n{tail}", flush=True)
         finally:
-            held_handle.close()  # releases the slot flock; the OS does the same if this process dies
+            release_slot(held_handle, slot)  # records pid+bytes, then releases the slot flock
 
     # Each clone runs its own unit's subprocesses: half the host's CPUs keeps a 4-core Pi 400 at
     # two, where four made a pwsh start and a popup's 5 s poll miss under the load (issue #961).

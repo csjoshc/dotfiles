@@ -34,13 +34,16 @@ Run the dry run first and read it; `--apply` is safe to run concurrently with ot
 - `archive_generations` (default 3): archive fingerprint directories kept besides the current fingerprint's archive, which is exempt because it is the one `restore` picks.
 - Only archives this store owns are pruned: the archives root is shared by every repository on the host, so each folder's manifest is checked against this store's path, and foreign or unidentifiable copies are kept.
 - Older owned fingerprint directories beyond the bound are planned and dropped by retain; one directory exists per fingerprint, so config changes accumulate these, never generations within one.
-- `max_bytes` (no default): a tracked-total limit for reporting.
-- Tracked bytes are records, names, logs and this store's archives, summed exactly; another repository's archives under the shared root are not counted.
-- Slot clones are not summed: cohorts hold full clones (measured 2026-12-11 on this store: 355 cohorts, 4.5M files, ~140s to walk), so their bound is slot and cohort expiry above, reported by cohort count.
-- Over-limit is reported as an explicit excess line; addressed records are never evicted by byte pressure.
+- `max_bytes` (no default): a whole-store total limit for reporting.
+- Records, names, logs and this store's archives are summed exactly by walking them; another repository's archives under the shared root are not counted.
+- Slot clones contribute the bytes their lock records at release: a holder writes its pid and its clone's measured bytes into the lock as it releases the slot, so retain reads sizes instead of walking every clone (measured 2026-12-11 on this store: 355 cohorts, 4.5M files, ~140s to walk).
+- A slot lock records one pid and one byte count, both from the last release.
+- A clone whose lock records no size (made before release recording existed, or by a holder that died before releasing) is counted and reported unmeasured; the total is then a lower bound and the summary says so.
+- A crashed holder leaves the previous holder's record: its pid is dead, so the clone still expires under the slot rule above, at the previous release's size.
+- Over-limit is reported as an explicit excess line; addressed records are never evicted by byte pressure, and slot expiry stays bound to the flock-and-pid rule, not to byte pressure.
 
 Measured inventory at the bound's introduction (2026-12-11): records 0.40GB, names 0.01GB, logs 0.01GB, archives none yet, slots 281GB.
-This repo sets `archive_generations = 3` and `max_bytes = 10737418240` (10GiB tracked) in `tests/test-impact.toml`.
+This repo sets `archive_generations = 3` and `max_bytes = 2147483648` (2GiB whole store) in `tests/test-impact.toml`.
 
 ## Capacity
 

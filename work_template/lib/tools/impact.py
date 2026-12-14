@@ -1069,14 +1069,15 @@ class Store:
         cohorts, litter, broken = self._retain_cohort_litter()
         stems = {path.stem for path in files} - {path.stem for path in orphans}
         generations, limit = self._store_bounds()
+        store_bytes, unmeasured_slots = self._store_bytes()
         return {"records": trims, "names": names, "slots": self._retain_slots(),
                 "orphan_records": [(path, self._tree_bytes(path), self._file_digest(path))
                                    for path in orphans],
                 "cohorts": cohorts, "litter": litter, "broken": broken,
                 "logs": self._retain_logs(stems), "unreadable": bool(unreadable_paths),
                 "archives": self._retain_archives(generations), "archive_generations": generations,
-                "store_bytes": self._tracked_bytes(), "slot_cohorts": self._slot_cohort_count(),
-                "store_limit": limit}
+                "store_bytes": store_bytes, "slot_cohorts": self._slot_cohort_count(),
+                "slot_unmeasured": unmeasured_slots, "store_limit": limit}
 
     @staticmethod
     def _retain_lines(plan: dict[str, Any], verb: str) -> list[str]:
@@ -1103,7 +1104,7 @@ class Store:
         return lines
 
     def _store_bounds(self) -> tuple[int, int | None]:
-        """(archive generations kept besides the current archive, tracked byte limit or None) from `[store]`."""
+        """(archive generations kept besides the current archive, whole-store byte limit or None) from `[store]`."""
         section = getattr(self, "config", {}).get("store") or {}
         if not isinstance(section, dict):
             section = {}
@@ -1182,34 +1183,80 @@ class Store:
                 dropped.append((folder, size))
         return dropped
 
-    def _tracked_bytes(self) -> dict[str, int]:
-        """Bytes by category over the cheap-to-walk evidence categories; slot clones are not summed.
+    @staticmethod
+    def _slot_recorded_bytes(lock: Path) -> int | None:
+        """The clone bytes a slot lock records as its second token, or None when it records none."""
+        try:
+            fields = lock.read_text(errors="replace").split()
+        except OSError:
+            return None
+        if len(fields) < 2 or not fields[1].isdigit():
+            return None
+        return int(fields[1])
+
+    def _slot_bytes(self) -> tuple[int, int]:
+        """(measured slot bytes, unmeasured clone count) from the sizes locks record at release.
 
         Cohorts hold full clones (measured on the real store: 355 cohorts, 4.5M files,
-        ~140s to walk): their bound is slot and cohort expiry, reported by cohort count,
-        while records, names, logs and archives are summed exactly.
+        ~140s to walk), so retain never walks them: a holder records its clone's bytes
+        in its lock as it releases the slot (release_slot), and this reads those records.
+        A clone whose lock records no size - made before that recording existed, or by a
+        holder that died before releasing - is counted unmeasured, never read as zero.
         """
-        return {"records": self._tree_bytes(self.kept / "records"),
-                "names": self._tree_bytes(self.kept / "names"),
-                "logs": self._tree_bytes(self.dir / "logs"),
-                "archives": sum(self._archive_bytes(folder) for folder in self._owned_archives())}
+        slots = self.dir / "slots"
+        if not slots.is_dir():
+            return 0, 0
+        measured = unmeasured = 0
+        for cohort in slots.iterdir():
+            if not cohort.is_dir():
+                continue
+            for clone in cohort.iterdir():
+                if not (clone.is_dir() and clone.name.isdigit()):
+                    continue
+                recorded = self._slot_recorded_bytes(cohort / f"{clone.name}.lock")
+                if recorded is None:
+                    unmeasured += 1
+                else:
+                    measured += recorded
+        return measured, unmeasured
+
+    def _store_bytes(self) -> tuple[dict[str, int], int]:
+        """Bytes by category, plus the unmeasured slot clone count: records, names, logs and
+        archives summed exactly by walking them; slots from their recorded sizes (see _slot_bytes)."""
+        slots, unmeasured = self._slot_bytes()
+        return ({"records": self._tree_bytes(self.kept / "records"),
+                 "names": self._tree_bytes(self.kept / "names"),
+                 "logs": self._tree_bytes(self.dir / "logs"),
+                 "archives": sum(self._archive_bytes(folder) for folder in self._owned_archives()),
+                 "slots": slots}, unmeasured)
 
     def _slot_cohort_count(self) -> int:
         slots = self.dir / "slots"
         return sum(1 for entry in slots.iterdir() if entry.is_dir()) if slots.is_dir() else 0
 
     @staticmethod
-    def _store_summary(store_bytes: dict[str, int], cohorts: int, limit: int | None) -> list[str]:
-        """The tracked-total lines: category bytes, the total, and any over-limit excess."""
+    def _store_summary(store_bytes: dict[str, int], cohorts: int, limit: int | None,
+                       unmeasured_slots: int = 0) -> list[str]:
+        """The whole-store lines: category bytes, the total, and any over-limit excess.
+
+        The total sums every category exactly except slots, whose bytes are the sizes
+        locks recorded at release; clones with no recorded size make the total a lower
+        bound, and the line says so rather than reading them as zero.
+        """
         total = sum(store_bytes.values())
         lines = [f"store: records {store_bytes['records']} bytes, names {store_bytes['names']} bytes, "
-                 f"logs {store_bytes['logs']} bytes, archives {store_bytes['archives']} bytes; "
-                 f"tracked total {total} bytes across {cohorts} slot cohort(s) (slots not summed)"]
+                 f"logs {store_bytes['logs']} bytes, archives {store_bytes['archives']} bytes, "
+                 f"slots {store_bytes['slots']} bytes; total {total} bytes across {cohorts} slot cohort(s)"]
+        if unmeasured_slots:
+            lines.append(f"  plus {unmeasured_slots} slot clone(s) unmeasured (no recorded size); "
+                         "the total above is a lower bound")
         if limit is not None:
-            lines.append(f"store limit {limit} bytes: tracked total {total} bytes")
+            lines.append(f"store limit {limit} bytes: total {total} bytes")
             if total > limit:
                 lines.append(f"  over limit by {total - limit} bytes "
                              "(addressed records are never evicted by byte pressure)")
+            elif unmeasured_slots:
+                lines.append("  under the limit as measured, but unmeasured slot clones may exceed it")
         return lines
 
     def _trim_records(self, path: Path) -> int:
@@ -1503,7 +1550,8 @@ class Store:
         if in_unit(self.root):
             raise ArchiveRefused("cannot retain inside a unit")
         plan = self._retain_plan(addressed)
-        summary = self._store_summary(plan["store_bytes"], plan["slot_cohorts"], plan["store_limit"])
+        summary = self._store_summary(plan["store_bytes"], plan["slot_cohorts"], plan["store_limit"],
+                                      plan["slot_unmeasured"])
         if not applying:
             lines = self._retain_lines(plan, "would drop")
             header = (f"retain (dry-run): {len(lines)} to drop" if lines
@@ -1531,8 +1579,10 @@ class Store:
                    "archives": self._drop_archives(plan["archives"]),
                    "archive_generations": plan["archive_generations"], "unreadable": False}
         item_lines = self._retain_lines(applied, "dropped")
+        after_bytes, after_unmeasured = self._store_bytes()
         lines = [f"retain: archived {dest} first", *item_lines,
-                 *self._store_summary(self._tracked_bytes(), self._slot_cohort_count(), plan["store_limit"])]
+                 *self._store_summary(after_bytes, self._slot_cohort_count(), plan["store_limit"],
+                                      after_unmeasured)]
         return lines if item_lines else [*lines, "  nothing dropped (planned items were held or already gone)"]
 
     def removed(self, record: dict, now: dict[str, str]) -> list[str]:
@@ -2147,6 +2197,26 @@ def acquire_slot(slots: Path) -> tuple[int, Any]:
                        "wait for a run holding one to finish")
 
 
+def release_slot(handle: Any, slot: Path) -> None:
+    """Record this holder's pid and its clone's bytes in the slot lock, then release the flock.
+
+    Retain sums slot bytes from these records instead of walking every clone (~140s on
+    the real store); the walk here is one clone, once per tenure. A holder that dies
+    before releasing leaves the previous holder's record, whose pid is dead, so the
+    clone still expires and its size is the last release's, never a fresh claim.
+    """
+    try:
+        size = Store._tree_bytes(slot)
+        handle.seek(0)
+        handle.truncate(0)
+        handle.write(f"{os.getpid()} {size}\n")
+        handle.flush()
+    except OSError:
+        pass  # the flock release below is the contract; a missing record reads as unmeasured
+    finally:
+        handle.close()
+
+
 def set_back(paths: list[Path], still: float = 0.15) -> None:
     """Give each path an access time that a read will move."""
     # A time that SETTLE did not wait out moves again shortly after, so set the times back until they stay
@@ -2573,7 +2643,7 @@ def run(root: Path, config: dict, store: Store, wanted: dict[str, str], now: dic
                     tail = "\n".join(log.read_text(errors="replace").splitlines()[-30:])
                     print(f"fail {name} {seconds:.1f}s{sharing(job)} (exit {code}); the end of {log}:\n{tail}", flush=True)
         finally:
-            held_handle.close()  # releases the slot flock; the OS does the same if this process dies
+            release_slot(held_handle, slot)  # records pid+bytes, then releases the slot flock
 
     # Each clone runs its own unit's subprocesses: half the host's CPUs keeps a 4-core Pi 400 at
     # two, where four made a pwsh start and a popup's 5 s poll miss under the load (issue #961).
