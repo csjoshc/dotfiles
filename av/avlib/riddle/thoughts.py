@@ -490,13 +490,19 @@ def _places(calls: Any, found: list[anchor.Found | None] | None) -> list[anchor.
     return found
 
 
-def _surfaced(data: dict[str, Any], kind: str, words: str | None, prefix: str) -> dict[str, Any] | None:
-    """The open thought a challenge on the same passage would only duplicate, if one is there."""
-    if kind != "challenge":
+def _surfaced(
+    data: dict[str, Any], kind: str, words: str | None, prefix: str, before: set[int]
+) -> dict[str, Any] | None:
+    """The open thought a challenge or an ask on the same passage would only duplicate, if one is
+    there: a thought already open before this turn takes the second comment, as the page's own
+    join does, whoever opened it. A duplicate challenge still joins one opened earlier in the
+    turn; other calls of one turn file separately, as queued drafts do."""
+    if kind not in ("challenge", "ask"):
         return None
     for held in data["thoughts"]:
         same = held["state"] == "open" and held["quote"] == words and held.get("prefix", "") == prefix
-        if same and any(m["by"] == "you" and m.get("call") == "challenge" for m in held["messages"]):
+        duplicate = kind == "challenge" and any(m["by"] == "you" and m.get("call") == "challenge" for m in held["messages"])
+        if same and (held["id"] in before or duplicate):
             return held
     return None
 
@@ -505,10 +511,11 @@ def filed(data: Any, calls: Any, found: list[anchor.Found | None] | None = None,
     """A turn of the owner's: each call is their message, which waits, in the thought it replies to or in a new one.
 
     A reply joins its thought, which is open again. A chat opens a thought on the whole note, and a
-    challenge, an ask and a draw one under their quote; a duplicate challenge joins its open thought.
-    A call whose request a message already carries is left out once it is checked, so a turn filed
-    twice is filed once. Two calls of one turn that carry one request are refused, as av's own check
-    of a turn refuses them: a retry sends a turn again, never one call of it twice. One call refused
+    challenge, an ask and a draw one under their quote; a challenge or an ask joins the thought
+    already open on its passage. A call whose request a message already carries is left out once
+    it is checked, so a turn filed twice is filed once. Two calls of one turn that carry one request
+    are refused, as av's own check of a turn refuses them: a retry sends a turn again, never one
+    call of it twice. One call refused
     is the turn refused.
 
     `found` holds for each call what `anchor.find` answered for its quote, or None. A thought under
@@ -521,6 +528,7 @@ def filed(data: Any, calls: Any, found: list[anchor.Found | None] | None = None,
     places = _places(calls, found)
     stamp = _new_stamp(Stamp(at=at))
     carried = {message.get("request") for thought in data["thoughts"] for message in thought["messages"]}
+    before = {thought["id"] for thought in data["thoughts"]}
     sent: set[str] = set()
     for call, place in zip(calls, places, strict=True):
         message, quote, lines, thought_id, prefix = _asked(call, stamp)
@@ -541,7 +549,7 @@ def filed(data: Any, calls: Any, found: list[anchor.Found | None] | None = None,
             _opened(data, None, "", message)
         else:
             words, on = (place.words, place.lines) if place else (quote, lines)
-            same = _surfaced(data, kind, words, prefix)
+            same = _surfaced(data, kind, words, prefix, before)
             if same is not None:
                 _joined(same, message)
             else:

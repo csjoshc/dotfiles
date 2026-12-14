@@ -128,6 +128,39 @@ describe("a reply landing in a resolved cell", () => {
     expect(cellStates(card)).toEqual(["Resolved"]);
     expect(paneLines(container)).toEqual(["riddle: Which p50, search or checkout?", "riddle: And at p99?"]);
   });
+
+  it("surfaces Waiting with New reply when the owner's own reply reopens the cell elsewhere", async () => {
+    const { store, getByRole } = draw([thought({ state: "resolved" })]);
+    const card = getByRole("article");
+    expect(cellStates(card)).toEqual(["Resolved"]);
+
+    arrive(store, [thought({ messages: [message(), mine({ text: "Checkout.", waiting: true })] })]);
+
+    expect(cellStates(card)).toEqual(["Waiting for riddle", "New reply"]);
+    expect([...card.querySelectorAll(".rd-line")].map((line) => line.textContent)).toEqual(["You: Checkout."]);
+  });
+
+  it("unfolds a resolved cell into its pane when its Reply is pressed", async () => {
+    const { container, user, getByRole } = draw([thought({ state: "resolved" })]);
+    const card = getByRole("article");
+
+    await user.click(within(card).getByRole("button", { name: "Reply" }));
+
+    expect(container.querySelector(".rd-pane")?.dataset.thought).toBe("1");
+    expect(container.querySelector("#rd-pane-field")).toHaveFocus();
+  });
+
+  it("shows a reply that lands in a closed cell in its preview, with no reload", async () => {
+    const { container, store, getByRole } = draw([thought()]);
+    const card = getByRole("article");
+
+    arrive(store, [thought({ messages: [message(), message({ text: "And at p99?" })] })]);
+
+    expect(cardsOf(container)).toEqual([card]);
+    expect([...card.querySelectorAll(".rd-line")].map((line) => line.textContent)).toEqual(["riddle: And at p99?"]);
+    expect(card.querySelector(".rd-meta").textContent).toBe("2 messages");
+    expect(container.querySelector(".rd-pane")).toBeNull();
+  });
 });
 
 describe("labels, tones and the key hint (owner feedback on the first mock)", () => {
@@ -143,6 +176,8 @@ describe("labels, tones and the key hint (owner feedback on the first mock)", ()
     await user.click(open);
     expect(within(container.querySelector(".rd-pane")).getByRole("button", { name: "Close thread" }).textContent).toBe("close");
     expect(within(container.querySelector(".rd-pane")).getByRole("button", { name: "Show passage" }).textContent).toBe("show");
+    // The pane wears the cell's tone for the same thought, as its passage mark does.
+    expect(container.querySelector(".rd-pane").style.getPropertyValue("--rd-ink")).toBe("var(--rd-c1)");
   });
 
   it("cycles each thought's tone by id, and the cell wears it", () => {

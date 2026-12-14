@@ -200,14 +200,17 @@ def test_an_answer_lands_on_its_thought_after_its_words_left_the_note(world):
     assert agent.speaks(P50.quote) == refusal(NOT_THERE)
     assert world.unchanged(before)
     # A call the page drafted on them before it saw the change is filed all the same, with the quote and
-    # lines it came with: the turn is not lost over it.
+    # lines it came with: the turn is not lost over it. The passage's thought is still open, so the
+    # comment joins it instead of opening a second card on the same words.
     stale = owner.call("ask", "Faster how?", P50)
-    assert owner.turn(stale)["thoughts"][1] == {
-        **called(2, P50, "open", mine("Faster how?", stale["id"], "ask", waiting=True)), "here": False, "waiting": True,
-    }  # fmt: skip
-    # With the words back, both thoughts stand on them again.
+    assert owner.turn(stale)["thoughts"] == [{
+        **called(1, P50, "open", mine("Riddle this", asked["id"], "challenge"),
+                 said("riddle 1: challenge", asked["id"]),
+                 mine("Faster how?", stale["id"], "ask", waiting=True)), "here": False, "waiting": True,
+    }]  # fmt: skip
+    # With the words back, the thought stands on them again.
     world.edits(NOTE)
-    assert [one["here"] for one in world.sent()[-1][1]["thoughts"]] == [True, True]
+    assert [one["here"] for one in world.sent()[-1][1]["thoughts"]] == [True]
 
 
 

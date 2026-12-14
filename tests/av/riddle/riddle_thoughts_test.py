@@ -539,3 +539,37 @@ def test_a_duplicate_challenge_surfaces_the_existing_thought():
     asked = thoughts.filed(done, [call("challenge", "r2", "Riddle this", quote=P50.words, lines="9")])
     assert len(asked["thoughts"]) == 2
 
+
+def test_a_second_comment_on_a_passage_joins_its_open_thought():
+    # An ask after an ask, an ask after a challenge and a challenge after an ask are one thread,
+    # not a second card on the same words - filing is the backstop when the page's list is stale.
+    # Calls of one turn still file separately (queued drafts are distinct messages), except a
+    # duplicate challenge, which joins the thought it duplicated in that same turn.
+    asked = thoughts.filed(None, [call("ask", "r1", "Why?", quote=P50.words, lines="9")])
+    again = thoughts.filed(asked, [call("ask", "r2", "And p99?", quote=P50.words, lines="9")])
+    assert len(again["thoughts"]) == 1
+    assert [message["request"] for message in again["thoughts"][0]["messages"]] == ["r1", "r2"]
+    crossed = thoughts.filed(again, [call("challenge", "r3", "Riddle this", quote=P50.words, lines="9")])
+    assert len(crossed["thoughts"]) == 1
+    both = thoughts.filed(None, [
+        call("ask", "r1", "Why?", quote=P50.words, lines="9"),
+        call("ask", "r2", "And p99?", quote=P50.words, lines="9"),
+    ])
+    assert len(both["thoughts"]) == 2
+    duplicated = thoughts.filed(None, [
+        call("challenge", "r1", "Riddle this", quote=P50.words, lines="9"),
+        call("challenge", "r2", "Riddle this", quote=P50.words, lines="9"),
+    ])
+    assert len(duplicated["thoughts"]) == 1
+    # Riddle's own open thought on the passage takes the owner's comment the same way.
+    said, _ = thoughts.say(None, {"text": "What did p99 do?", "quote": P50.words}, P50)
+    joined = thoughts.filed(said, [call("ask", "r2", "And p99?", quote=P50.words, lines="9")])
+    assert len(joined["thoughts"]) == 1
+    assert [message["text"] for message in joined["thoughts"][0]["messages"]] == ["What did p99 do?", "And p99?"]
+    # A draw still opens its own thought, and an ask on a resolved passage stays a new thought.
+    drawn = thoughts.filed(asked, [call("draw", "r2", "Draw it", quote=P50.words, lines="9")])
+    assert len(drawn["thoughts"]) == 2
+    done = file(thought(1, P50.words, "9", "resolved", riddles("Earlier.")))
+    fresh = thoughts.filed(done, [call("ask", "r2", "And p99?", quote=P50.words, lines="9")])
+    assert len(fresh["thoughts"]) == 2
+
