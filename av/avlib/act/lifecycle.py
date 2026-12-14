@@ -4,10 +4,11 @@ Cancel (cancelling.py) share about a running agent, kept under `LOCK`: the tasks
 (`CANCELLED`), the heartbeat times (`_TOUCHED`) and the Try again sends already taken (`_RETRIED`); the text
 last sent is sent.py's. `_now` is read here by that name, so a test replaces it on this module. A
 step's `press` argument hides the module of that name inside the step: `_fresh_brief`, which takes
-none, is the one that reads `press.call`. A status change tells its listeners (hooks.py). A /todo plan's
+none, is the one that reads `press.call`. A status change is told to its listeners (press.py tells the
+list hooks.py wires). A /todo plan's
 epic is handed to plans.py where it differs from a task: the worktree its Start works in and its brief. A
 task a merge left behind main is told so with what its agent is continued with
-(`continue_session`, `owed`). Of the act modules it imports hooks, plans, press, sent and teardown.
+(`continue_session`, `owed`). Of the act modules it imports plans, press, sent and teardown.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from typing import Any
 
 from avlib import procs, pulls, registry, runs
 from avlib.acp import client, harnesses, supervisor
-from avlib.act import hooks, plans, press, sent, teardown
+from avlib.act import plans, press, sent, teardown
 from avlib.act.press import (
     MISMATCH,
     TIMEOUT,
@@ -219,7 +220,7 @@ def _callbacks(project: Path, changed: Callable[[Path], None]) -> client.Callbac
             # The retried turn took up, or its agent is gone: the send kept on the bead is spent,
             # whoever armed it - this process, or one a restart took before the change was told.
             runs.clear_ops(project, key, [runs.RETRY])
-        hooks.status_changed(project, key, status)
+        press.status_changed(project, key, status)
 
     return client.Callbacks(on_change, lambda bead: alive(project, bead))
 
