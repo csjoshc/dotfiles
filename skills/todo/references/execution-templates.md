@@ -1,9 +1,8 @@
 # Execution Templates
 
-Subagent briefs. Pointers, not pasted ticket bodies.
-`todo.py dispatch` and `todo.py brief` fill these templates from the DAG and ticket fields.
-Each generated brief binds skill paths, linked ones included, to the helper's skill tree.
-Send the generated text unchanged through either harness runner; do not write a second brief.
+Subagent briefs; pointers, not pasted ticket bodies.
+`todo.py dispatch`/`brief` fill them from the DAG and ticket fields, binding skill paths to the helper's tree.
+Send the generated text unchanged through either runner; never rewrite it.
 
 ## Contents
 
@@ -22,10 +21,10 @@ the source of truth, and it is read only to you.
 **PRD (if present):** <absolute path>
 **DAG (if present):** <absolute path to .agent-local/plan/task-sequence.md>
 **Exploration notes (if present):** <absolute path outside the repo>
-**Worktree:** <absolute path; every edit, shell command and git command runs here>
+**Worktree:** <absolute path; all edits and git commands run here>
 **Branch:** <your ticket branch, checked out in Worktree>
 **Base:** <full sha of the feature-branch tip your work starts from>
-**Baseline log:** <absolute path to the feature branch's covering-suite baseline log; its failures are not yours>
+**Baseline log:** <absolute path to the feature branch's baseline log; its failures are not yours>
 **Report:** <absolute path of .agent-local/reviews/<id>-report.md inside Worktree>
 
 If a skill tool is unavailable, read `~/dotfiles/skills/tdd/SKILL.md` and
@@ -35,16 +34,18 @@ If a skill tool is unavailable, read `~/dotfiles/skills/tdd/SKILL.md` and
    any pointers, and the change-quality pass,
    `~/dotfiles/skills/shared/CHANGE_QUALITY_PASS.md`.
    Carry its authoring contract from the ticket into implementation and the report.
-2. Create and edit files only inside Worktree: nothing else in the primary
-   checkout and nothing in a sibling worktree. Never edit a ticket or plan
-   file; the orchestrator is their only writer.
-   Run git only in Worktree and commit only to Branch: never `git -C` another
-   path, and never checkout, switch, reset, rebase, stash, merge, cherry-pick,
-   push, delete a branch, or add or remove a worktree.
+2. Create and edit files only inside Worktree, never the primary checkout or
+   a sibling worktree. Never edit a ticket or plan file; the orchestrator is
+   their only writer.
+   Run git only in Worktree, commit only to Branch: never `git -C` elsewhere,
+   never checkout/switch/reset/rebase/stash/merge/cherry-pick/push, delete a
+   branch, or add/remove a worktree.
    If the change must write a `VERIFY` path or a file outside the ticket's Files, stop and report it:
    parallel builds rely on disjoint written paths.
 3. Invoke tdd. Phase 0 writes `<Worktree>/.agent-local/tickets/tdd/toq-<id>.yaml`
-   with Base as its diff_base; do not skip it. No user confirms the TOQ
+   with Base as its diff_base; do not skip it, even for a bug ticket:
+   a dispatched ticket creates or reuses its queue and starts with the reproduction;
+   standalone bugs write none. No user confirms the TOQ
    (tdd's Planning step), so proceed with it. Then red-green against the
    ticket ACs; for a text-only AC, red is its check failing before the edit.
    Keep the first red output.
@@ -57,28 +58,26 @@ If a skill tool is unavailable, read `~/dotfiles/skills/tdd/SKILL.md` and
    since Base (in ~/dotfiles: `test-impact run`).
    Run pre-commit and each suite through
    `~/dotfiles/lib/tools/longrun.sh` with
-   `--dir <Worktree>/.agent-local/logs`, so each log starts with the `state=`
-   of the tree it tested; wait on each per
-   `~/dotfiles/skills/shared/LONG_RUNNING_CHECKS.md` and never end your turn
+   `--dir <Worktree>/.agent-local/logs`, so each log starts with its tree's `state=`;
+   wait per `~/dotfiles/skills/shared/LONG_RUNNING_CHECKS.md`; never end your turn
    while one runs. Never run the project's full suite; if Verify does, run the
    covering suites instead and say so in your report.
-   Compare failing test ids with Baseline log: an id it lists is pre-existing,
-   so report it separately; every other failure is yours.
+   Compare failures with Baseline log: ids it lists are pre-existing (report
+   separately); others are yours.
    Re-verify base-relative gates on the landing tree after rebase past Base.
    In Cursor, read logs through the shell; its Read tool refuses `*.log` when
    `.cursorignore` lists it.
 5. Review the final diff (`git diff <Base>` plus untracked files) against the
    contract, then invoke verify. Do not claim done until it passes.
-6. Commit the change on Branch as one commit with a conventional-commit
-   subject built from the ticket title (`feat: <ticket title>`, or `fix:`,
-   `docs:`, `test:`, `chore:`). No ticket or planning id (`todo.py` refuses);
-   no agent trailers. Fix what the commit hooks flag in your own files.
-7. Write the report to Report: the concise account of the change (not the
-   ticket repeated or a file inventory), per-AC evidence (command + result),
-   the red output, each log's path with its first line (`state=...`),
-   surprises, and remaining risks or questions.
-8. End your final message, at most 8 lines of summary, with exactly one of
-   these as its last line:
+6. Commit on Branch as one commit, conventional subject from the ticket title
+   (`feat: <ticket title>`, `fix:`, `docs:`, `test:`, `chore:`): no ticket or
+   planning id (`todo.py` refuses), no agent trailers. Fix hook flags in your
+   own files.
+7. Write the report to Report: concise change account (not the ticket repeated,
+   no file inventory), per-AC evidence (command + result), red output, each
+   log's path and first line (`state=...`), surprises, remaining risks.
+8. End your final message (at most 8 summary lines) with exactly one of these
+   as its last line:
    RESULT: <id> COMPLETE <full commit sha>
    RESULT: <id> BUILD <one-line reason>
    RESULT: <id> FAILED <one-line reason>

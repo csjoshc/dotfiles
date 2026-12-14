@@ -78,7 +78,8 @@ Phase detail, discovery halt and bug-fix procedure: [WORKFLOW.md](WORKFLOW.md). 
 
 Pick the path first:
 
-- **Bug fix** - skip to the Prove-It steps below. No TOQ.
+- **Bug fix, no ticket in scope** - Prove-It below. No TOQ.
+- **Bug fix dispatched as a ticket** - ticket path wins: Phase 0 writes/reuses the TOQ, first entry the reproduction; a dispatched ticket never skips the TOQ because it fixes a bug.
 - **No ticket** (ad-hoc feature or change) - skip Phase 0. List up to 5 behaviors to test, in order, in chat; start once the user confirms (or right away if they already said go). Nothing is written to `.agent-local/tickets/`.
 - **Ticket build** (a `.agent-local/tickets/*.md` is in scope) - run every phase below.
 
