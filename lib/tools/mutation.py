@@ -97,7 +97,9 @@ BLOCK_START = {"js": "/*", "lua": "--[[", "ps1": "<#"}
 BLOCK_END = {"js": "*/", "lua": "]]", "ps1": "#>"}
 LINE_COMMENT = {"shell": "#", "ps1": "#", "js": "//", "lua": "--"}
 QUOTES = {"shell": "'\"`", "ps1": "'\"", "js": "'\"`", "lua": "'\""}
-HEREDOC = re.compile(r"<<-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?")
+HEREDOC = re.compile(r"(?<![A-Za-z0-9_<])<<(?![<])-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?")
+# The lookbehind/lookahead keep here-strings (<<<word) and unspaced arithmetic shift (x<<y) from
+# opening heredoc state; a spaced $((x << y)) can still false-trigger, which costs mutants, never invents them.
 
 
 # ---------- python mutants ----------

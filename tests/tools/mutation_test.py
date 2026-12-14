@@ -142,6 +142,9 @@ def test_token_mutants_skip_comments_blocks_templates_and_heredocs():
     assert {m["line"] for m in mod.token_mutants(lua, "lua")} == {3}
     shell = "cat <<EOF\nif a == b; then exit 0; fi\nEOF\nexit 0\n"
     assert {m["line"] for m in mod.token_mutants(shell, "shell")} == {4}
+    # A here-string or arithmetic shift is not a heredoc opening: the next line still mutates.
+    assert {m["line"] for m in mod.token_mutants("read x <<<word\nexit 0\n", "shell")} == {2}
+    assert {m["line"] for m in mod.token_mutants("y=$((x<<y))\nexit 0\n", "shell")} == {2}
 
 
 def test_stratified_is_capped_deterministic_and_mixed():
