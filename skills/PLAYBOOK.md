@@ -66,5 +66,5 @@ Read `shared/HOOK_PRINCIPLES.md` before adding a hook.
 ## Use skills sparingly
 
 - Invoke a skill when its trigger actually fits; a precise trigger keeps people trusting them.
-- Run one substantive review per self-check (built-in or `pr-review --local`), reusing applicable evidence; `pr-create` Phase 0 owns that choice.
+- Run one substantive review per self-check; `pr-create` Phase 0 owns that choice.
 - Run `tdd/MUTATION.md` at the end of a cycle.

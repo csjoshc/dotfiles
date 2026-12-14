@@ -64,22 +64,29 @@ def behavior_run(monkeypatch, tmp_path, output, check_cmd):
     monkeypatch.setattr(run_evals, "judge", lambda *args: (True, [{"n": 1, "pass": True}]))
     runs = tmp_path / "runs"
     runs.mkdir(parents=True, exist_ok=True)
-    case = {"id": "teach-back", "type": "behavior", "prompt": "p", "first_response_only": True,
+    case = {"id": "teach-back", "type": "behavior", "prompt": "p",
             "expected_behavior": ["asks one prediction question and waits"],
             "check": {"cmd": check_cmd, "expect_exit": 0}}
     return run_evals.run_case("cleanup", case, True, Path("unused-evals"), runs, None, None)
 
 
-ONE_QUESTION = """test "$(grep -o '?' output.txt | wc -l | tr -d ' ')" = 1"""
+def shipped_teach_back_cmd():
+    """The cleanup case's own check command, so the test grades what a live eval run grades."""
+    spec = json.loads((Path(__file__).resolve().parent.parent / "cleanup" / "evals" / "evals.json").read_text())
+    (case,) = [c for c in spec["cases"] if c["id"] == "coherence-teach-back-first-response"]
+    assert "first_response_only" not in case
+    return case["check"]["cmd"]
 
 
-def test_first_response_only_check_grades_the_first_response_alone(monkeypatch, tmp_path):
+def test_the_shipped_teach_back_check_fails_a_revealing_first_response(monkeypatch, tmp_path):
     # Not pure: run_case executes the case's check command against output.txt, as a live eval run does.
-    asked = behavior_run(monkeypatch, tmp_path / "asked", "What would you expect to happen?", ONE_QUESTION)
+    # The revealing sample keeps exactly one "?" so only the reveal wording can fail it.
+    cmd = shipped_teach_back_cmd()
+    asked = behavior_run(monkeypatch, tmp_path / "asked", "What would you predict happens next?", cmd)
     revealed = behavior_run(monkeypatch, tmp_path / "revealed",
-                            "What would you expect? And why?\nHere is the mechanism and the full report.",
-                            ONE_QUESTION)
-    assert asked["pass"] is True and "first-response-only" in asked["detail"]
+                            "What would you predict happens?\nHere is the mechanism: the full report follows.",
+                            cmd)
+    assert asked["pass"] is True, asked
     assert revealed["pass"] is False and "check=FAIL" in revealed["detail"]
 
 

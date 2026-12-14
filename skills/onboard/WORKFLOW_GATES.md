@@ -34,7 +34,7 @@ Read linked companions as documents, not as skills.
   A second declared implementation/support file is not itself a blocker.
 - Skills do not grant permission to merge, approve, or touch a protected branch.
   Preserve the user's authorization boundaries.
-- A PR self-check (`pr-create` Phase 0, the owner of this decision) selects one substantive reviewer - built-in review or `pr-review --local`, not both - reuses applicable `verify` evidence, and stays read-only until fixes are called for separately.
+- A PR self-check follows [pr-create Phase 0](../pr-create/SKILL.md#phase-0-pre-flight-gates), which owns that decision.
   `pr-review` fixes, pushes and posts are each separate opt-ins; reviewing a remote diff grants none of them.
 
 Installed hook behavior is documented in [Hook principles](../shared/HOOK_PRINCIPLES.md).

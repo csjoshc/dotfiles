@@ -130,7 +130,7 @@ After all tests pass, consider only refactors required by this task or problems 
 <!-- merged from addyosmani/agent-skills test-driven-development -->
 
 Do not start by trying to fix the bug. Start by proving it.
-On a dispatched ticket this is TOQ entry one (Phase 0 first, SKILL.md precedence); standalone, it is the whole queue.
+On a dispatched ticket this is TOQ entry one (Phase 0 first, ticket path wins (SKILL.md)); standalone, it is the whole queue.
 
 1. Read the bug report; restate the expected vs observed behavior in one line.
 2. Write a test that exercises the failing scenario through the public interface.

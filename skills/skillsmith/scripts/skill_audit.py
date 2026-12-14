@@ -98,6 +98,9 @@ _REVIEW_CONDITIONAL = (
     "pr-review/references/diff-pane.md", "reviews/arch-violations/README.md",
     "shared/QUALITY_RUBRIC.md", "shared/TEST_ANTI_PATTERNS.md",
 )
+# Local and remote review read the identical set, so both names share one tuple; the audit
+# loop still prints a line per name, and drift between them is impossible by construction.
+_REVIEW_PATH = (_PR_REVIEWER, _REVIEW_CONDITIONAL)
 READING_PATHS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "fresh-build": (
         tuple(sorted({*_BUILDER, "tdd/SCOPING.md"})),
@@ -111,8 +114,8 @@ READING_PATHS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("shared/CHANGE_QUALITY_PASS.md", "tdd/SKILL.md", "tdd/WORKFLOW.md"),
         _TDD_COMPANIONS,
     ),
-    "local-review": (_PR_REVIEWER, _REVIEW_CONDITIONAL),
-    "remote-pr-review": (_PR_REVIEWER, _REVIEW_CONDITIONAL),
+    "local-review": _REVIEW_PATH,
+    "remote-pr-review": _REVIEW_PATH,
     "status": (
         ("todo/SKILL.md", "todo/references/state-detection.md"),
         ("todo/references/auto-driver.md",),
@@ -644,7 +647,7 @@ def audit_reading_paths(root: Path) -> tuple[list[Issue], list[str]]:
         words = {path: len(path.read_text(encoding="utf-8", errors="ignore").split()) for path in paths}
         total = sum(words[root / rel] for rel in required)
         cond_total = sum(words[root / rel] for rel in conditional)
-        loads.append(f"reading-path {name}: {total} words required "
+        loads.append(f"reading-path {name} (informational; budgets above are the gate): {total} words required "
                      f"(conditional {cond_total} words in {len(conditional)} files)")
     return issues, loads
 

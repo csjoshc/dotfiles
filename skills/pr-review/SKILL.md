@@ -53,8 +53,8 @@ Every session emits, in order: one or more `REVIEW-FINDINGS` blocks, then
 `REVIEW-GATE: report → post` follows only when posting was asked for.
 
 The blocks belong in the validated transcript (`.agent-local/reviews/<slug>-r<round>.md`,
-one per round), not in chat. Local chat stays lean: findings with evidence,
-disposition, and the validator boolean.
+one per round), not in chat. Local chat stays lean: findings, evidence,
+disposition, validator boolean.
 
 Validate with the single recipe in
 [references/review-operations.md](references/review-operations.md#pre-post-validation):
@@ -83,7 +83,7 @@ posting or reporting.
 
 ---
 
-## Fix-first disposition
+## Disposition
 
 Fix only when fixing was asked for; otherwise report findings with evidence.
 
@@ -93,7 +93,8 @@ Give each validated finding a disposition before assembling the final ledger:
   behavior correction, tests and consumer updates its contract requires. Use `pr-fix`
   safety rules; record it in `REVIEW-FIXED`. Make ordinary implementation choices without asking.
 - **ESCALATE:** report an unresolved consequential intent or boundary decision, unsafe
-  or unavailable verification, or a failure unresolvable with available evidence. An
+  or unavailable verification, or a failure unresolvable with available evidence.
+  Escalate when intent or a boundary remains unclear. An
   unfixed change defect stays open and blocking when its impact warrants it; COMMENT
   delivers an open finding, it is not a reason to stop fixing.
 - **DEFER:** report pre-existing debt the change neither worsens nor needs to address,
@@ -136,8 +137,8 @@ earlier findings still count as raised. Rerunning checks after a fix is not a ro
 
 Resolve merge conflicts in the feature worktree using both sides' intent; the next
 round reviews the resolution.
-Stop early at an unresolved decision, unsafe verification, stalled progress or budget
-exhaustion; a harness budget is a ceiling, not a target.
+Stop early at an unresolved decision or external prerequisite, unsafe verification,
+stalled progress or budget exhaustion; a harness budget is a ceiling, not a target.
 Report evidence, remaining work and the next action, reusing valid checks; do not run `cleanup` after a fix.
 
 Local readiness: no unresolved blocking findings or conflicts, required checks green on the final revision, final diff (incl. migrations) inspected.
@@ -164,5 +165,5 @@ Review red or pending CI and report its state; required CI gates still apply to 
 
 ## Close the loop
 
-After the ledger, if a finding was mechanical or repeats a hand-enforced standard, add one line: `Suggest /retro to turn these into a check or standard so they are not reviewed by hand again.`
+After the ledger, if a finding was mechanical or repeats a hand-enforced standard, add: `Suggest /retro to turn these into a check or standard so they are not reviewed by hand again.`
 Never run `/retro` yourself.

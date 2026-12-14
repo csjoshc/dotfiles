@@ -31,11 +31,11 @@ def test_ticket_field_contract_matches_the_helpers_owned_fields():
     assert fields == todo.OWNED_KEYS
 
 
-def test_toq_precedence_is_stated_once_and_aligned_for_bugs():
+def test_toq_precedence_is_stated_in_three_homes_and_aligned_for_bugs():
     """A standalone bug writes no queue; a dispatched bug ticket still creates or reuses its TOQ.
 
-    Both homes state the rule, and the resume brief keeps it: reuse the ticket's TOQ,
-    re-scope only when its diff_base is not Base.
+    Three homes state the rule (tdd SKILL, execution templates, tdd WORKFLOW), and the
+    resume brief keeps it: reuse the ticket's TOQ, re-scope only when its diff_base is not Base.
     """
     tdd = (SKILLS / "tdd/SKILL.md").read_text()
     assert "Bug fix, no ticket in scope" in tdd
@@ -46,6 +46,8 @@ def test_toq_precedence_is_stated_once_and_aligned_for_bugs():
     workflow = (SKILLS / "tdd/WORKFLOW.md").read_text()
     assert "Skip only for a standalone bug fix (no ticket in scope)" in workflow
     assert "A dispatched bug ticket never skips Phase 0" in workflow
+    assert "ticket path wins (SKILL.md)" in workflow
+    assert "SKILL.md precedence" not in workflow
     assert "Skip for bug fixes and ad-hoc work with no ticket" not in workflow
 
 
