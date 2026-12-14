@@ -239,7 +239,8 @@ def kit_check(lib: str, body: str, via: str = "") -> str:
 def kit_env(tmp_path: Path) -> dict[str, str]:
     """A clean environment for the scratch repo: scratch HOME, no caller or git-steering variables."""
     env = {name: value for name, value in os.environ.items()
-           if name not in ("PYTHONPATH", "DT_FULL_SUITE_OK") and not name.startswith(("PRE_COMMIT_", "GIT_"))
+           if name not in ("PYTHONPATH", "DT_FULL_SUITE_OK", "GATE_TOOLS", "GATE_SUITE")
+           and not name.startswith(("PRE_COMMIT_", "GIT_"))
            and name not in ("CLAUDE_CONFIG_DIR",) and not name.startswith("XDG_")}
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
@@ -260,9 +261,10 @@ def impact(tree: Path, env: dict[str, str], *args: str) -> str:
     return result.stdout + result.stderr
 
 
-def push_gate(tree: Path, env: dict[str, str], sha: str) -> subprocess.CompletedProcess[str]:
+def push_gate(tree: Path, env: dict[str, str], sha: str, *, hook: Path | None = None) -> subprocess.CompletedProcess[str]:
     line = f"refs/heads/feature {sha} refs/heads/feature {'0' * 40}\n"
-    return kit_run(tree, env, "python3", "-B", "lib/tools/push_gate.py", stdin=line)
+    command = [str(hook)] if hook else ["python3", "-B", "lib/tools/push_gate.py"]
+    return kit_run(tree, env, *command, stdin=line)
 
 
 def passed_units(output: str) -> list[str]:
@@ -350,11 +352,34 @@ def test_template_kit_impact_selects_changed_unit(tmp_path):
 
 
 @pytest.mark.slow
-def test_template_kit_push_gate_passes_and_refuses_stale(tmp_path):
+def test_template_kit_push_hook_refuses_stale_and_uninstalls(tmp_path):
     tree, env = make_kit_repo(tmp_path)
+    source = tree / "work_template/git/hooks/pre-push"
+    source.parent.mkdir(parents=True)
+    shutil.copy2(TEMPLATE / "git/hooks/pre-push", source)
+    env["GATE_TOOLS"] = str(tree / "lib/tools")
+    readme = TEMPLATE.joinpath("README.md").read_text()
+    install, remove = re.findall(r"```sh\n(.*?)```", readme.split("## Gates")[1].split("\n## ")[0], re.S)
+    config = (tree / ".git/config").read_bytes()
+    hook = tree / ".git/hooks/pre-push"
+    hook.parent.mkdir(exist_ok=True)
+    existing = hook.with_name("pre-commit")
+    existing.write_text("#!/bin/sh\nexit 0\n")
+    existing.chmod(0o700)
+    hook.symlink_to(existing)
+    assert kit_run(tree, env, "sh", "-c", install).returncode != 0
+    assert hook.is_symlink() and existing.read_text() == "#!/bin/sh\nexit 0\n"
+    hook.unlink()
+    source.unlink()
+    assert kit_run(tree, env, "sh", "-c", install).returncode != 0
+    assert not hook.exists() and not list(hook.parent.glob("template.*"))
+    shutil.copy2(TEMPLATE / "git/hooks/pre-push", source)
+    installed = kit_run(tree, env, "sh", "-c", install)
+    assert installed.returncode == 0, installed.stderr
+
     impact(tree, env, "run", "--all")
     base = head_sha(tree)
-    passed = push_gate(tree, env, base)
+    passed = push_gate(tree, env, base, hook=hook)
     assert passed.returncode == 0, passed.stdout + passed.stderr
 
     (tree / "alpha_lib.py").write_text(ALPHA_LIB.replace('VALUE = "yes"', 'VALUE = "yes2"'))
@@ -365,14 +390,26 @@ def test_template_kit_push_gate_passes_and_refuses_stale(tmp_path):
 
     # From a checkout holding the earlier tree the stale commit cannot be repaired here: refuse.
     git(tree, "checkout", "-q", base)
-    refused = push_gate(tree, env, stale_sha)
+    refused = push_gate(tree, env, stale_sha, hook=hook)
     assert refused.returncode == 1, refused.stdout + refused.stderr
     assert "tests/alpha_test.py" in refused.stderr, refused.stderr
 
     git(tree, "checkout", "-q", stale_sha)
     assert passed_units(impact(tree, env, "run")) == ["tests/alpha_test.py"]
-    passed = push_gate(tree, env, stale_sha)
+    passed = push_gate(tree, env, stale_sha, hook=hook)
     assert passed.returncode == 0, passed.stdout + passed.stderr
+
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    assert kit_run(tree, env, "sh", "-c", remove).returncode != 0
+    assert hook.read_text() == "#!/bin/sh\nexit 1\n"
+    hook.write_bytes(source.read_bytes())
+    for _ in range(2):
+        removed = kit_run(tree, env, "sh", "-c", remove)
+        assert removed.returncode == 0, removed.stderr
+        assert not hook.exists()
+    assert (tree / ".git/config").read_bytes() == config
+    assert existing.read_text() == "#!/bin/sh\nexit 0\n"
+    assert existing.stat().st_mode & 0o777 == 0o700
 
 
 @pytest.mark.slow
