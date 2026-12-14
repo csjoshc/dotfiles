@@ -166,16 +166,19 @@ Unfinished tracks, dispositioned so they are not rediscovered:
   python3 -B lib/tools/mutation.py run --config tests/mutation.toml --area av-web --limit 50
   ```
 
-- Rex lua has an area now (`rex-lua`, `rex/*.lua`).
-  `tests/terminal/rex_test.py` already runs `rex/init.lua` and `rex/watch.lua` under system lua against fake-`rex` fixtures, and mutants validate with `luac -p` (or `lua`) when an interpreter is on PATH.
+- Rex lua has an area now (`rex-lua`, `rex/*.lua` minus `client-keys.lua`).
+  `tests/terminal/rex_test.py` runs only `rex/init.lua` and `rex/watch.lua` under system lua against fake-`rex` fixtures, and mutants validate with `luac -p` (or `lua`) when an interpreter is on PATH.
+  `client-keys.lua` is excluded: no lua test runs it and it yields no token mutants, so counting it covered would be false.
+  The recorded top readers selected for `init.lua`/`watch.lua` are generic terminal tests (herdr/notify suites), not `rex_test.py`, because selection follows recorded reads ranked by specificity and speed, never by name; `rex_test.py` still runs both files unmutated as part of its suite, just not as a chosen mutant reader today.
   The remaining Rex-server check needs the macOS Rex server binary, so it stays an e2e test, not a mutation reader.
 
 - Native-Windows PowerShell contracts are blocked on a Windows host.
   Nothing on the Mac tests the `wsl.exe` boundary, and no `ps1` area is configured for that reason.
   On Windows the contract run is `pwsh -File wezterm/tests/run.ps1`.
 
-- JS `av/client/**` is blocked on a non-browser runner.
-  Those modules are imported by `av/web/src` tests, but there is no runner that executes them outside a browser-like environment, so no area is configured for them yet.
+- JS `av/client/**` splits in two.
+  The subset `av/web/test-components.sh` executes under happy-dom (no server, no browser) has an area now: `av-client` covers `riddle/**` (in that runner's coverage include), `capture.js`, `zoom_steps.js`, and `edit/**`, planning 27 files and 158 mutants with no file lacking a recorded reader.
+  The residual is `shell/**` and `bridge.js`: their recorded readers are python tests that read or serve the files rather than executing them under happy-dom, so they stay without an area until a non-browser runner executes them.
 
 ### Phase 3: Interpretation
 

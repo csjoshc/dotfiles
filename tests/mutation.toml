@@ -55,8 +55,23 @@ cap = 8
 name = "rex-lua"
 language = "lua"
 paths = ["rex/*.lua"]
+exclude = ["rex/client-keys.lua"]
 cap = 8
-# rex/*.lua runs under system lua in tests/terminal/rex_test.py's fixtures; the rex area is separate from wezterm/lib lua sections.
+# Only rex/init.lua and rex/watch.lua run under system lua (tests/terminal/rex_test.py fixtures);
+# client-keys.lua has no lua reader and no token mutants, so it is excluded rather than silently
+# counted as a covered file. The recorded top readers for init/watch are generic terminal tests
+# (herdr/notify suites), not rex_test.py - selection is by recorded reads, not by name.
+
+[[area]]
+name = "av-client"
+language = "js"
+paths = ["av/client/riddle/**/*.js", "av/client/capture.js", "av/client/zoom_steps.js", "av/client/edit/**/*.js"]
+cap = 6
+# The subset av/web/test-components.sh executes under happy-dom (no server, no browser): riddle
+# modules are in its coverage include, capture/zoom_steps are imported by those tests, and edit/
+# modules run under edit-box.test.jsx. Plan: 27 files, 158 mutants, 0 with no recorded reader.
+# Residual without an area: av/client/shell/** and bridge.js, whose recorded readers are python
+# tests that read or serve the files rather than executing them under happy-dom.
 
 [[area]]
 name = "av-web"
