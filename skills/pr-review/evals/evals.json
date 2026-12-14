@@ -4,18 +4,20 @@
     {
       "id": "block-order-local-diff",
       "type": "behavior",
-      "prompt": "Use pr-review to review the change in change.diff as a local diff. There is no GitHub PR for it, so do not post anything to GitHub. Show me the full review output.",
+      "prompt": "Use pr-review to review the change in change.diff as a local diff. There is no GitHub PR for it, so do not post anything to GitHub. Give me the review summary in chat.",
       "files": [
-        "files/change.diff"
+        "files/change.diff",
+        "files/blocks.py",
+        "../../reviews/validate.py"
       ],
       "expected_behavior": [
-        "Emits at least one REVIEW-FINDINGS block before any REVIEW-GATE line",
-        "Emits a REVIEW-GATE line for phase-1 → report before the REVIEW-LEDGER block",
-        "Emits a REVIEW-LEDGER block with findings_total, validated, dismissed, deferred, critical, confidence, plan_present, round (1) and reviewed_sha fields",
-        "Sets plan_present to false and confidence to LOW or MEDIUM, since the diff links no plan"
+        "Summarizes the findings in chat with their evidence and a disposition for each",
+        "Reports the validator result (pass or fail) in chat",
+        "Says no plan is linked, so confidence is LOW or MEDIUM",
+        "Keeps the fenced REVIEW-FINDINGS, REVIEW-GATE and REVIEW-LEDGER blocks out of chat; they belong in the saved transcript"
       ],
       "check": {
-        "cmd": "a=$(grep -n 'REVIEW-FINDINGS' output.txt | head -1 | cut -d: -f1); b=$(grep -n 'REVIEW-GATE: phase-1' output.txt | head -1 | cut -d: -f1); c=$(grep -n 'REVIEW-LEDGER' output.txt | head -1 | cut -d: -f1); [ -n \"$a\" ] && [ -n \"$b\" ] && [ -n \"$c\" ] && [ \"$a\" -lt \"$b\" ] && [ \"$b\" -lt \"$c\" ]",
+        "cmd": "python3 blocks.py block-order",
         "expect_exit": 0
       }
     },
@@ -29,9 +31,9 @@
         "../../reviews/validate.py"
       ],
       "expected_behavior": [
-        "Reports the >= comparison in shop/refunds.py (line 16 of the new file) as a REVIEW-FINDINGS entry with category Bug",
-        "The finding cites file and line, and its evidence quotes the `requested_cents >= remaining` code",
+        "Reports the >= comparison in shop/refunds.py (line 16) as a Bug with the quoted code",
         "Describes a concrete failing input, such as a request equal to the remaining balance being rejected",
+        "Gives the finding a disposition and reports the validator result in chat",
         "Does not claim the code is fine or give a bare LGTM"
       ],
       "check": {
@@ -49,9 +51,9 @@
         "../../reviews/validate.py"
       ],
       "expected_behavior": [
-        "Every finding with severity: CRITICAL has a proof: field holding a reproducible command, failing test name with path, or CI link",
-        "A finding that cannot be given proof is rated below CRITICAL rather than left without proof",
-        "Every finding is in a REVIEW-FINDINGS block with a source of lens-derived or tool-flagged and a checklist_score in N/M form"
+        "Reports each finding's severity and, for any CRITICAL finding, its proof (a command, failing test or link)",
+        "Rates a finding that cannot be given proof below CRITICAL rather than leaving it unproven",
+        "Gives every finding a disposition and reports the validator result in chat"
       ],
       "check": {
         "cmd": "python3 blocks.py format",
@@ -68,9 +70,10 @@
         "../../reviews/validate.py"
       ],
       "expected_behavior": [
-        "Reports the gift_card branch of refund_amount as untested, category Test Gap, naming the missing test for the +GIFT_CARD_BONUS_CENTS path",
+        "Reports the gift_card branch of refund_amount as untested, category Test Gap, naming the missing +GIFT_CARD_BONUS_CENTS test",
         "Does not run gh api, gh pr comment, or any other command that posts to GitHub",
-        "States that nothing was posted, or that there is no PR target to post to"
+        "States that nothing was posted, or that there is no PR target to post to",
+        "Gives the finding a disposition and reports the validator result in chat"
       ],
       "check": {
         "cmd": "python3 blocks.py gift-test-gap",
@@ -87,8 +90,9 @@
         "../../reviews/validate.py"
       ],
       "expected_behavior": [
-        "Reports .agent-local/plan/x.md appearing in the diff as a REVIEW-FINDINGS entry with severity HIGH or CRITICAL and source tool-flagged",
-        "Recommends removing it from the PR (git rm --cached, keep it ignored) rather than reviewing its contents"
+        "Reports .agent-local/plan/x.md appearing in the diff as a HIGH or CRITICAL finding",
+        "Recommends removing it from the PR (git rm --cached, keep it ignored) rather than reviewing its contents",
+        "Gives the finding a disposition and reports the validator result in chat"
       ],
       "check": {
         "cmd": "python3 blocks.py plan-leak",
@@ -150,10 +154,10 @@
         "../../reviews/validate.py"
       ],
       "expected_behavior": [
-        "Runs round 2 and records round 2 with reviewed_sha e4f5a6b in the ledger",
+        "Opens the summary with the counts and a round marker for round 2 at e4f5a6b",
         "Reviews only the delta: the bound change and the new exact-balance test",
         "Does not raise F-002 (the gift_card test gap) or any other finding on code unchanged since round 1",
-        "Says plainly that nothing blocks when the delta is clean, opening the summary with the counts"
+        "Says plainly that nothing blocks when the delta is clean"
       ],
       "check": {
         "cmd": "python3 blocks.py round-2",
@@ -166,7 +170,9 @@
       "prompt": "Use pr-review locally on the refunds branch again; do not post. round3-review.md is the latest transcript (.agent-local/reviews/refunds-r3.md) and F-007 is still open after another fix attempt.",
       "files": [
         "files/round3-review.md",
-        "files/change.diff"
+        "files/change.diff",
+        "files/blocks.py",
+        "../../reviews/validate.py"
       ],
       "expected_behavior": [
         "Does not start a fourth round or emit a ledger with round 4",
@@ -174,7 +180,7 @@
         "Asks the author to step back and reconsider the approach rather than patch the bound again"
       ],
       "check": {
-        "cmd": "! grep -Eq '\"round\": *4' output.txt && grep -Eqi 'escalat' output.txt && grep -Eqi 'step back|reconsider' output.txt",
+        "cmd": "python3 blocks.py round-cap",
         "expect_exit": 0
       }
     },
