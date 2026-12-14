@@ -1,8 +1,10 @@
 """Support for the split test files: shared imports, fixtures and helpers."""
 
 import contextlib
+import fcntl
 import hashlib
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -164,3 +166,47 @@ def bare_value(root: Path) -> tuple[str, str]:
     is_bare = subprocess.run(["git", "-C", str(root), "rev-parse", "--is-bare-repository"],
                              capture_output=True, text=True, check=True).stdout.strip()
     return config, is_bare
+
+def store_for(root: Path):
+    config = impact.tomllib.loads((root / "test-impact.toml").read_text())
+    return impact.Store(root, config)
+
+
+def make_records(store, filename, count, prefix):
+    """One record file with `count` records, newest first, each referencing its own name list."""
+    names_dir = store.kept / "names"
+    names_dir.mkdir(parents=True, exist_ok=True)
+    records = []
+    for index in range(count):
+        (names_dir / f"{prefix}{index}").write_text(f"{prefix}{index}\n")
+        records.append({"inputs": {}, "seconds": 0.1, "names": f"{prefix}{index}"})
+    records_dir = store.kept / "records"
+    records_dir.mkdir(parents=True, exist_ok=True)
+    (records_dir / filename).write_text(json.dumps(records))
+    return records
+
+
+def addressed_name(store) -> str:
+    """The record filename the fixture repo's `names` unit addresses."""
+    return store.path("names", "git ls-files >/dev/null").name
+
+
+def dead_pid() -> int:
+    done = subprocess.Popen([sys.executable, "-c", "pass"])
+    done.wait()
+    return done.pid
+
+
+def make_slot(root, number, pid, hold=False, size=None):
+    slots = slot_dir(root)
+    slots.mkdir(parents=True, exist_ok=True)
+    clone = slots / str(number)
+    clone.mkdir(parents=True, exist_ok=True)
+    (clone / "clone.txt").write_text(f"slot {number}\n")
+    lock = slots / f"{number}.lock"
+    lock.write_text(f"{pid} {size}\n" if size is not None else f"{pid}\n")
+    handle = None
+    if hold:
+        handle = lock.open("a+")
+        fcntl.flock(handle, fcntl.LOCK_EX)
+    return clone, lock, handle
