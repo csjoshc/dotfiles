@@ -294,6 +294,12 @@ def plan_area(root: Path, area: dict, readers: dict[str, list[dict]], general: d
     cap = int(area.get("cap", 12))
     per_file = int(general.get("readers_per_file", 3))
     max_seconds = float(general.get("max_reader_seconds", 60))
+    # Mutants are cut from the file on disk but run in a slot cloned at HEAD: an uncommitted edit
+    # would shift every offset and mutate the wrong span, so a dirty file is refused, not guessed.
+    dirty = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--", *picked_files],  # scan-ok: the pathspec is exactly the planned files
+                           capture_output=True, text=True, env=impact.cleaned_env())
+    if dirty.stdout.strip():
+        raise SystemExit(f"mutation: {dirty.stdout.splitlines()[0].strip()} differs from HEAD; commit or stash first")
     specs, no_reader = [], []
     for f in picked_files:
         usable = [r for r in readers.get(f, []) if (r["seconds"] or 0) <= max_seconds or r["seconds"] is None]
