@@ -646,3 +646,50 @@ Batch jobs cap at eight files per process and the worker pool at `max_processes`
 `impact.py` and `coupling.py` are bundled packets generated from chapter fragments under `lib/tools/impact_src/` and `lib/tools/coupling_src/`, with record keys and schema frozen across the split (proven by differential runs), so the tools other repos copy stay single files while the chapters stay reviewable.
 
 Rejected: trusting an archived store on fingerprint match alone (the per-file digests are verified at staging, and a store changed mid-restore refuses); a seconds-only budget (the work counts are the deterministic half of the same judgement); probing Docker for every launcher by derivation (a nested-suite launcher with no container image needs no engine, and probing refused its runs wherever the Docker context was hidden); and excusing a down Docker by skipping the launchers silently (the excusal is probe-bound, entry-bound, dated and disclosed).
+
+## Benchmark: the gate against affected package suites (2026-12-14)
+
+One benchmark session on macOS, 8 cores and 16 GB, sharing the host with other agent sessions, so the 1-minute load moved between 9.6 and 67 across samples and is recorded with each one.
+The revision is `706c4f15`, the same tree for every sample.
+This is measurement only: no gate, tool or test code changed.
+
+**Method.**
+Two workloads, each a change to one file.
+A workload's affected units are the units whose last passing run read that file, minus the container launcher and the units inside it (no Docker engine was started).
+Gate cold is `test-impact run --all` over those units: every unit executes, which is the shipped cache-disabled control (there is no environment switch for it).
+Gate warm is `test-impact run` over the same units, where a hit executes nothing.
+Plain is the same test files in one process, `pytest -n 4` or one Vitest start, matching the gate's four jobs.
+Package is the whole owning test directory in one plain run.
+Every sample records load before and after; the table gives the median and, at n=2 or 3, the range.
+
+| Workload | Units | Gate cold | Gate warm | Plain, same files | Plain, whole package |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Change `lib/tools/longrun_retention.py` (pytest) | 22 runnable of 25 | 236.9 s (n=2, 233.3-240.6) | 2.5 s (n=3, 1.6-3.5) | 89.8 s (n=3, 82.8-92.3) | 127.0 s (n=2, 117.4-136.5) |
+| Change `av/web/src/riddle/Menu.jsx` (Vitest subset) | 6 of 30 runnable | 9.9 s (n=2, 8.7-11.2) | 1.0 s (n=3, 0.97-1.08) | 1.9 s (n=3, 1.7-2.0) | 8.3 s (n=2, 7.3-9.2) |
+
+A full `test-impact stale` scan over all 629 units took 1.72 s (n=3, 1.71-1.72).
+
+- A cold gate run is slower than running the same files directly: 2.6x on the pytest workload and 5.2x on the Vitest one.
+  This is the per-unit process start plus the clone and trace overhead, and it matches the earlier runner measurements.
+- A warm gate run is cheap: 1.0 to 3.5 s, close to the 1.7 s scan (the run also probes `uv`).
+  The gate only pays off across pushes that skip work; one push that runs everything costs more than a plain run.
+- In both workloads the affected set is not smaller than the owning package suite:
+  the pytest change selected 22 units (8 in `tests/tools`, 13 in `tests/repo`, 1 in `tests/av`, 3 container units excluded) against 25 files in `tests/tools`;
+  the Vitest change selected 30 runnable units (6 Vitest, 11 `tests/av`, 12 `tests/repo`, 1 `linux/tests`) against 24 riddle component files.
+  Shared wide readers (`tests/repo` whole-tree checks, `conftest.py`) dominate these selections, so package granularity would have been competitive here.
+- For the component runtime, one Vitest start over all 24 riddle files (7.3 to 9.2 s) was cheaper than the gate running 6 of them cold (8.7 to 11.2 s).
+- Residual disk: one checkout's slot cohort held 828 MB at `jobs = 4` (four clones, each with its own `.venv`).
+  The shared store held 366 MB of records (2150 files), 12 MB of name lists and 99 MB of logs.
+
+**Cache identity.**
+After a warm run, appending a line to `tests/tools/longrun_retention_test.py` made exactly that unit stale and the next run executed it.
+A deliberately failing test left the unit stale and the following run executed it again instead of trusting the older passing record.
+Reverting the file restored the hit (`test-impact stale` printed nothing).
+
+**Non-claims.**
+Absolute seconds are not reproducible on a loaded shared host; only the same-session ratios are meaningful.
+Peak RSS is not reported: xdist workers and unit children are separate processes that the timed parent does not account for.
+Container launcher units were excluded, so the wsl and windows suites are unmeasured.
+The Vitest workload measured its 6 component units, not the full 30-unit affected set.
+One revision and two workloads: no end-to-end push was timed, and no missed-regression analysis was done.
+An earlier plain sample used a pytest basetemp inside the checkout, which made `tests/tools/longrun_test.py::test_state_outside_a_repo_never_matches_another` fail because its temporary directory was a git directory; that sample is excluded and the three reruns with a basetemp outside the checkout passed.
