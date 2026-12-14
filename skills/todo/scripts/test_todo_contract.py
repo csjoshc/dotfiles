@@ -31,6 +31,20 @@ def test_ticket_field_contract_matches_the_helpers_owned_fields():
     assert fields == todo.OWNED_KEYS
 
 
+def test_toq_precedence_is_stated_once_and_aligned_for_bugs():
+    """A standalone bug writes no queue; a dispatched bug ticket still creates or reuses its TOQ.
+
+    Both homes state the rule, and the resume brief keeps it: reuse the ticket's TOQ,
+    re-scope only when its diff_base is not Base.
+    """
+    tdd = (SKILLS / "tdd/SKILL.md").read_text()
+    assert "Bug fix, no ticket in scope" in tdd
+    assert "a dispatched ticket never skips the TOQ because it fixes a bug" in tdd
+    templates = (SKILLS / "todo/references/execution-templates.md").read_text()
+    assert "a dispatched ticket creates or reuses its queue and starts with the reproduction" in templates
+    assert "If no TOQ, run tdd\n   Phase 0 first." in templates
+
+
 def test_state_detection_uses_status_instead_of_duplicate_field_rules():
     text = (SKILLS / "todo/references/state-detection.md").read_text()
     assert "todo.py status <dag>" in text
