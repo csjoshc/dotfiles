@@ -46,8 +46,9 @@ def css(quiet_ink: str) -> str:
   display: flex; align-items: stretch; gap: var(--space-3); min-height: 2.75rem; padding: 0 var(--space-3);
   background: var(--bg2); border-bottom: 1px solid var(--s0); font-size: var(--type-body); line-height: var(--line-tight); }}
 #av-where {{ display: flex; align-items: baseline; align-self: center; gap: var(--space-2); flex: 0 1 auto; min-width: 0;
-  white-space: nowrap; }}
-#av-kind {{ font-weight: var(--strong-weight); }}
+  white-space: nowrap; /* A page wider than the window scrolls; the page's name stays at the window's left edge. */
+  position: sticky; left: var(--space-3); z-index: 1; background: var(--bg2); }}
+#av-kind {{ font-weight: var(--strong-weight); flex: none; }}
 #av-title {{ min-width: 0; overflow: hidden; text-overflow: ellipsis; color: {quiet_ink}; }}
 #av-tools {{ display: flex; align-items: center; flex: 1 1 auto; min-width: 0; }}
 #av-cluster {{ display: flex; align-items: center; gap: var(--space-1); flex: none; margin-left: auto; }}

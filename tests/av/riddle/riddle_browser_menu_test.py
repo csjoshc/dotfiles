@@ -199,18 +199,20 @@ def test_a_reply_being_typed_stays_in_the_field_when_a_call_is_made_on_other_wor
     made = riddle.say({"text": "By how much at p99?", "quote": WORDS})["thought"]
     riddle.open()
     riddle.wait('!!document.querySelector("#rd-margin .rd-card")', "the thought's card")
+    # Reply composes in the thread pane: what is typed is the reply's, and stays there.
     riddle.js('[...document.querySelectorAll("#rd-margin button")].find((button) => button.textContent === "Reply").click()')
-    riddle.wait(f'{STORE}.target.kind === "thought"', "the bar to be on the thought")
-    add_field(riddle, "No: the cache is warm by then.")
+    riddle.wait(f'document.querySelector("#rd-thread-pane")?.dataset.thought === "{made}"', "the pane on the thought")
+    typed = "No: the cache is warm by then."
+    riddle.page("type", "#rd-pane-field", typed)
     select(riddle, "inverted index")
     press(riddle, "Riddle this")
     riddle.wait(f"{STORE}.drafts.length === 1", "the draft")
     draft = riddle.js(f"{STORE}.drafts[0]")
     # The call goes with its own words: what is typed is the reply's.
     assert {key: draft[key] for key in ("call", "text", "quote")} == {"call": "challenge", "text": "Riddle this", "quote": "inverted index"}
-    assert riddle.js('document.querySelector("#rd-field").value') == "No: the cache is warm by then."
-    assert riddle.js("window.inputs") == 0
-    assert riddle.js(f"{STORE}.target") == {"kind": "thought", "id": made}
+    assert riddle.js('document.querySelector("#rd-pane-field").value') == typed
+    assert riddle.js('document.querySelector("#rd-field").value') == ""
+    assert riddle.js('document.querySelector("#rd-thread-pane").dataset.thought') == str(made)
 
 
 

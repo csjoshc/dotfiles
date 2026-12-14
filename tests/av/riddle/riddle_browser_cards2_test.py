@@ -66,27 +66,25 @@ def test_the_keyboard_stays_on_its_button_when_a_thought_arrives_on_a_passage_ab
 
 def test_a_card_that_grows_moves_the_cards_under_it_and_the_window_raises_no_error(riddle):
     # Four cards beside the note's last paragraph: their column is longer than the note, so the page is
-    # kept as long as the column. The first is resolved, which folds it until Show.
-    folded = riddle.say({"text": "Per query: the same words are asked by many. " * 6, "quote": CACHE})["thought"]
-    riddle.resolve(folded)
+    # kept as long as the column. The first card grows while the page watches it.
+    grown = riddle.say({"text": "Per query: the same words are asked by many. " * 6, "quote": CACHE})["thought"]
     under = [riddle.say({"text": text, "quote": CACHE})["thought"] for text in ("Per user costs memory.", "Neither, at first.", "Measure the hit rate.")]
     riddle.open(1280, 900)
     shown(riddle, 4)
     riddle.js('(window.errors = [], addEventListener("error", (event) => { window.errors.push(event.message); }), true)')
     before = tops(riddle)
     high = riddle.js("document.body.getBoundingClientRect().height")
-    press(riddle, "Show")
-    riddle.wait(f'!!document.querySelector(\'{CARD}[data-thought="{folded}"] .rd-line\')', "the folded card's messages")
+    riddle.js(f'(document.querySelector(\'{CARD}[data-thought="{grown}"]\').insertAdjacentHTML("beforeend", "<p style=\'margin:0;height:60px\'>grown</p>"), true)')
     next_top = f'document.querySelector(\'{CARD}[data-thought="{under[0]}"]\').getBoundingClientRect().top + scrollY'
     riddle.wait(f"{next_top} > {before[str(under[0])] + 40}", "the card under the one that grew to move down")
     # Some frames more: a loop of the size watcher would be told to the window in one of them.
     riddle.js(FRAMES)
     riddle.wait("window.frames >= 5", "five frames of the page")
     after = tops(riddle)
-    assert after[str(folded)] == before[str(folded)]
-    grown = after[str(under[0])] - before[str(under[0])]
-    assert [after[str(one)] - before[str(one)] for one in under] == [grown] * 3, "each card under the one that grew moved down as far"
-    assert abs(riddle.js("document.body.getBoundingClientRect().height") - high - grown) < 1, "the page is as much longer as its column"
+    assert after[str(grown)] == before[str(grown)]
+    grew = after[str(under[0])] - before[str(under[0])]
+    assert [after[str(one)] - before[str(one)] for one in under] == [grew] * 3, "each card under the one that grew moved down as far"
+    assert abs(riddle.js("document.body.getBoundingClientRect().height") - high - grew) < 1, "the page is as much longer as its column"
     # A loop of the size watcher is told to the window as an error, not thrown.
     assert riddle.js("window.errors") == []
 
@@ -132,14 +130,14 @@ def test_resolve_and_then_reopen_of_one_card_at_once_are_two_presses(riddle):
     state = lambda: riddle.stored()["thoughts"][0]["state"]
     riddle.js('(window.clicks = [], document.addEventListener("click", (click) => window.clicks.push([click.detail, click.target.textContent]), true), true)')
     press(riddle, "Resolve")
-    riddle.wait(f'document.querySelector("{CARD} button").textContent === "Reopen"', "the card to fold, its button named Reopen")
+    riddle.wait(f'document.querySelectorAll("{CARD} button")[3].textContent === "Reopen"', "the card resolved, its button named Reopen")
     assert state() == "resolved"
     # The driver's `dblclick` is one click that the browser counts 2, as it does the second click of a
     # double click: here on the same button, which the first click gave its other name.
-    riddle.page("dblclick", f"{CARD} button:nth-of-type(1)")
+    riddle.page("dblclick", f"{CARD} .rd-acts button:nth-of-type(3)")
     wait_for(lambda: state() == "open", "the second click to reopen the thought")
     # The count the browser gives a click is a timing detail (it resets once the two clicks are apart
     # in time); what matters here is that both presses landed, each naming the button it found.
     assert [text for _, text in riddle.js("window.clicks")] == ["Resolve", "Reopen"]
-    riddle.wait(f'[...document.querySelectorAll("{CARD} button")].map((button) => button.textContent).join() === "Show passage,Reply,Resolve,Dismiss"', "the card open again")
+    riddle.wait(f'[...document.querySelectorAll("{CARD} button")].map((button) => button.textContent).join() === "open,show,Reply,Resolve,Dismiss"', "the card open again")
 

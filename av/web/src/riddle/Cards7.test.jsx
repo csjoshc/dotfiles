@@ -194,6 +194,25 @@ describe("keyboard-first navigation", () => {
     expect(getByRole("article", { name: "About “inverted index”" })).toBe(first);
   });
 
+  it("puts the keyboard in the pane when a cell opens, and j/k moves the open thread, not the cells under it", async () => {
+    const { container, user } = draw([FIRST, SECOND]);
+    const [first, second] = cardsOf(container);
+    act(() => within(first).getByRole("button", { name: "Open thread" }).focus());
+
+    await user.keyboard("{Enter}");
+    expect(container.querySelector(".rd-pane").dataset.thought).toBe("1");
+    expect(within(container.querySelector(".rd-pane")).getByRole("button", { name: "Close thread" })).toHaveFocus();
+
+    await user.keyboard("j");
+    expect(container.querySelector(".rd-pane").dataset.thought).toBe("2");
+    // The cell it moved to stands behind the pane: the keyboard never goes there.
+    expect(second).not.toHaveFocus();
+    expect(within(container.querySelector(".rd-pane")).getByRole("button", { name: "Close thread" })).toHaveFocus();
+
+    await user.keyboard("k");
+    expect(container.querySelector(".rd-pane").dataset.thought).toBe("1");
+  });
+
   it("types j into the filter instead of moving, while a field has the keyboard", async () => {
     const { container, user, getByLabelText } = draw([FIRST, SECOND]);
     const filter = getByLabelText("Filter thoughts");

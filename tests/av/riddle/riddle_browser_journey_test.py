@@ -65,18 +65,21 @@ def test_a_question_on_a_passage_is_asked_sent_and_answered_beside_it(riddle):
     riddle.js("window.sameDocument = true")
     said = riddle.say({"text": "It crosses the two words' lists.", "sketch": {"kind": "drawing", "svg": DRAWING}}, waiting[0]["request"])
     assert said["ok"] is True
-    riddle.wait('document.querySelector(".rd-card").innerText.includes("It crosses the two words")', "riddle's answer in the card")
-    card = riddle.js('document.querySelector(".rd-card").innerText')
+    riddle.wait('document.querySelector(".rd-card .rd-last").textContent.includes("It crosses the two words")', "riddle's answer in the card")
+    card = riddle.js('document.querySelector(".rd-card").textContent')
     assert "riddle" in card and "Waiting" not in card
-    riddle.wait('[...document.querySelectorAll(".rd-card img")].some((img) => img.naturalWidth > 0)', "the drawing's first step")
-    assert "Each word has a list of notes." in riddle.js('document.querySelector(".rd-card").innerText')
+    # The drawing is read in the thread pane the cell opens, not in the collapsed cell.
+    riddle.js('document.querySelector(".rd-card .rd-cell-open").click()')
+    riddle.wait('[...document.querySelectorAll("#rd-thread-pane img")].some((img) => img.naturalWidth > 0)', "the drawing's first step")
+    assert "Each word has a list of notes." in riddle.js('document.querySelector("#rd-thread-pane").innerText')
     assert riddle.js("window.sameDocument") is True
-    assert riddle.js('document.querySelectorAll(".rd-card svg, .rd-card script").length') == 0
+    assert riddle.js('document.querySelectorAll("#rd-thread-pane svg, #rd-thread-pane script").length') == 0
     shot(riddle, "wide-light")
     riddle.page("set", "media", "dark")
     shot(riddle, "wide-dark")
 
     # Narrow: the card follows the note, and nothing is wider than the window.
+    riddle.page("press", "Escape")
     riddle.page("set", "viewport", "375", "800")
     riddle.wait("document.documentElement.scrollWidth <= innerWidth", "nothing wider than a narrow window")
     note_bottom = riddle.js('document.querySelector(".av-doc").getBoundingClientRect().bottom')

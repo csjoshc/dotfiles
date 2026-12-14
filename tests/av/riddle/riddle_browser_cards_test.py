@@ -115,17 +115,18 @@ def test_a_drawing_shows_a_step_at_a_time_in_the_pages_theme(riddle):
     riddle.say({"text": "Two steps.", "quote": "the inverted index answers a two-word query", "sketch": {"kind": "drawing", "svg": DRAWING}})
     riddle.page("set", "media", "dark")
     riddle.open()
-    image = f'document.querySelector("{CARD} img")'
+    press(riddle, "open")
+    image = 'document.querySelector("#rd-thread-pane img")'
     loaded = f'!!{image} && {image}.complete && {image}.naturalWidth > 0 && {image}.getAttribute("src").endsWith("%s")'
     riddle.wait(loaded % "/1.dark.svg", "the first step's image")
-    assert riddle.js(f'[{image}.alt, document.querySelector("{CARD} figcaption").textContent]') == ["Each word has a list of notes."] * 2
-    assert riddle.js(f'document.querySelector("{CARD} .rd-steps").innerText.replace(/\\s+/g, " ")') == "Back Next Step 1 of 2"
-    assert riddle.js(f'[...document.querySelectorAll("{CARD} .rd-steps button")].map((button) => button.disabled)') == [True, False]
+    assert riddle.js(f'[{image}.alt, document.querySelector("#rd-thread-pane figcaption").textContent]') == ["Each word has a list of notes."] * 2
+    assert riddle.js('document.querySelector("#rd-thread-pane .rd-steps").innerText.replace(/\\s+/g, " ")') == "Back Next Step 1 of 2"
+    assert riddle.js('[...document.querySelectorAll("#rd-thread-pane .rd-steps button")].map((button) => button.disabled)') == [True, False]
     press(riddle, "Next")
     riddle.wait(loaded % "/2.dark.svg", "the second step's image")
-    assert riddle.js(f'document.querySelector("{CARD} figcaption").textContent') == "Two lists are crossed for two words."
-    assert "Step 2 of 2" in riddle.js(f'document.querySelector("{CARD}").innerText')
-    assert riddle.js(f'[...document.querySelectorAll("{CARD} .rd-steps button")].map((button) => button.disabled)') == [False, True]
+    assert riddle.js('document.querySelector("#rd-thread-pane figcaption").textContent') == "Two lists are crossed for two words."
+    assert "Step 2 of 2" in riddle.js('document.querySelector("#rd-thread-pane").innerText')
+    assert riddle.js('[...document.querySelectorAll("#rd-thread-pane .rd-steps button")].map((button) => button.disabled)') == [False, True]
     assert riddle.js("document.activeElement.textContent") == "Back", "Next gave its focus to the button that still steps"
     riddle.page("set", "media", "light")
     riddle.wait(loaded % "/2.light.svg", "the image in the system's other theme")
@@ -144,9 +145,10 @@ def test_a_sketch_shows_its_title_and_every_label_and_amount_as_text(riddle):
     for sketch in (FLOW, COMPARE, STACK, *charts.values()):
         riddle.reply(made, {"text": "And so.", "sketch": sketch})
     riddle.open()
-    riddle.wait(f'document.querySelectorAll("{CARD} .rd-sketch").length === 7', "the card's seven sketches")
+    press(riddle, "open")
+    riddle.wait('document.querySelectorAll("#rd-thread-pane .rd-sketch").length === 7', "the thread's seven sketches")
     sketches = riddle.js(
-        f'[...document.querySelectorAll("{CARD} .rd-sketch")].map((sketch) => ({{'
+        '[...document.querySelectorAll("#rd-thread-pane .rd-sketch")].map((sketch) => ({'
         'text: sketch.innerText.split("\\n").map((line) => line.trim()).filter(Boolean).join("|"), '
         'picture: sketch.querySelector("svg")?.getAttribute("aria-label") ?? null, '
         'table: sketch.querySelector("table")?.innerText.replace(/\\s+/g, " ").trim() ?? null}))'
@@ -160,12 +162,12 @@ def test_a_sketch_shows_its_title_and_every_label_and_amount_as_text(riddle):
     assert (line["picture"], line["table"]) == ("Line chart", "Mon 180 Tue 150")
     assert (pie["picture"], pie["table"]) == ("Pie chart", "hits 75% misses 25%")
     assert (dot["picture"], dot["table"]) == ("Dot chart", "small $5 large $12K")
-    assert riddle.js(f'document.querySelectorAll("{CARD} svg[role=img]").length') == 4
+    assert riddle.js('document.querySelectorAll("#rd-thread-pane svg[role=img]").length') == 4
     # A stack is read a stage at a time: every call, and what it returns, is said by the last one.
     said = [stack["text"]]
     for _ in range(3):
         press(riddle, "Next")
-        said.append(riddle.js(f'document.querySelector("{CARD} .rd-stack").closest(".rd-sketch").innerText.split("\\n").map((line) => line.trim()).filter(Boolean).join("|")'))
+        said.append(riddle.js('document.querySelector("#rd-thread-pane .rd-stack").closest(".rd-sketch").innerText.split("\\n").map((line) => line.trim()).filter(Boolean).join("|")'))
     assert said == [
         "Calls of a query|search(a b)|search(a b) is called.|Back|Next|Step 1 of 4",
         "Calls of a query|lookup(a)|search(a b)|lookup(a) is called, and search(a b) waits.|Back|Next|Step 2 of 4",
@@ -175,26 +177,22 @@ def test_a_sketch_shows_its_title_and_every_label_and_amount_as_text(riddle):
 
 
 
-def test_resolve_folds_a_card_and_a_dismiss_can_be_undone(riddle):
+def test_resolve_keeps_the_cell_and_a_dismiss_can_be_undone(riddle):
     riddle.say({"text": "Only on a sorted list.", "quote": BINARY})
     riddle.open()
     shown(riddle, 1)
-    assert labels(riddle) == ["Show passage", "Reply", "Resolve", "Dismiss"]
+    assert labels(riddle) == ["open", "show", "Reply", "Resolve", "Dismiss"]
     # By the keyboard: the button is disabled while its press is under way, and has the focus again after.
     riddle.js(f'[...document.querySelectorAll("{CARD} button")].find((button) => button.textContent === "Resolve").focus() ?? true')
     riddle.page("press", "Enter")
-    riddle.wait(f'!document.querySelector("{CARD} .rd-line")', "the card to fold")
-    assert labels(riddle) == ["Reopen", "Show"]
+    riddle.wait(f'document.querySelectorAll("{CARD} button")[3].textContent === "Reopen"', "the card resolved, its button named Reopen")
+    assert labels(riddle) == ["open", "show", "Reply", "Reopen", "Dismiss"]
     assert "Resolved" in riddle.js(f'document.querySelector("{CARD}").innerText')
     assert state(riddle) == "resolved"
     riddle.wait('document.activeElement.textContent === "Reopen"', "the focus back on the pressed button")
-    press(riddle, "Show")
-    riddle.wait(f'!!document.querySelector("{CARD} .rd-line")', "the folded card's messages")
-    assert labels(riddle) == ["Show passage", "Reply", "Reopen", "Dismiss", "Hide"]
-    assert riddle.js(f'document.querySelector("{CARD} [aria-expanded]").getAttribute("aria-expanded")') == "true"
     press(riddle, "Reopen")
-    riddle.wait(f'!document.querySelector("{CARD} [aria-expanded]")', "the card open again")
-    assert labels(riddle) == ["Show passage", "Reply", "Resolve", "Dismiss"]
+    riddle.wait(f'document.querySelectorAll("{CARD} button")[3].textContent === "Resolve"', "the card open again")
+    assert labels(riddle) == ["open", "show", "Reply", "Resolve", "Dismiss"]
     assert state(riddle) == "open"
     press(riddle, "Dismiss")
     shown(riddle, 0)
@@ -217,8 +215,8 @@ def test_what_riddle_wrote_is_shown_as_the_characters_it_is(riddle):
     shown(riddle, 1)
     assert riddle.js(f'[...document.querySelectorAll("{CARD} .rd-line")].map((line) => line.textContent)') == [f"riddle: {text}"]
     assert riddle.js(f'getComputedStyle(document.querySelector("{CARD} .rd-line")).whiteSpace') == "pre-wrap"
-    # Nothing was made of it: the card's own four buttons, no image, and one speaker, riddle.
-    assert labels(riddle) == ["Show passage", "Reply", "Resolve", "Dismiss"]
+    # Nothing was made of it: the card's own buttons, no image, and one speaker, riddle.
+    assert labels(riddle) == ["open", "show", "Reply", "Resolve", "Dismiss"]
     assert riddle.js(f'document.querySelectorAll("{CARD} img").length') == 0
     assert riddle.js(f'[...document.querySelectorAll("{CARD} .rd-who")].map((who) => who.textContent)') == ["riddle"]
 
@@ -241,7 +239,7 @@ def test_the_focus_in_a_card_survives_the_note_changing_above_its_passage(riddle
     riddle.say({"text": "Only on a sorted list.", "quote": BINARY})
     riddle.open(1280, 900)
     shown(riddle, 1)
-    riddle.js(f'(window.held = [...document.querySelectorAll("{CARD} button")].find((button) => button.textContent === "Reply")).focus() ?? true')
+    riddle.js(f'(window.held = [...document.querySelectorAll("{CARD} button")].find((button) => button.textContent === "show")).focus() ?? true')
     top = boxes(riddle)[0]["top"]
     riddle.note.write_text(NOTE.replace("The new search", "A paragraph that was not here before.\n\nThe new search"))
 
@@ -267,12 +265,12 @@ def test_a_card_lights_its_passage_and_points_the_bar_at_its_thought(riddle):
     riddle.page("mouse", "move", "5", "5")
     riddle.wait("riddlePage.store.get().lit === null", "the light put out")
     riddle.js('document.addEventListener("rd:show", (event) => { window.asked = event.detail.id; }) ?? true')
-    press(riddle, "Show passage")
+    press(riddle, "show")
     assert riddle.js("window.asked") == made
     press(riddle, "Reply")
-    assert riddle.js("riddlePage.store.get().target") == {"kind": "thought", "id": made}
-    # The field's words name the thought the way the chip does.
-    assert riddle.js('document.querySelector("#rd-field").placeholder') == f"Reply to thought {made}"
+    # Reply composes in the pane on that thought, not in the bar at the window's foot.
+    assert riddle.js('document.querySelector("#rd-thread-pane").dataset.thought') == str(made)
+    assert riddle.js("document.activeElement.id") == "rd-pane-field"
 
 
 
@@ -291,7 +289,7 @@ def test_the_keyboard_stays_in_the_margin_when_the_button_it_pressed_is_gone(rid
         riddle.wait(f'document.activeElement.textContent === "{text}" && (document.activeElement.closest("[data-thought]")?.dataset.thought ?? "") === "{thought}"', what)
 
     keyed("Dismiss", f'{CARD}[data-thought="{first}"]')
-    focused(second, "Show passage", "the focus on the first button of the card that followed")
+    focused(second, "show", "the focus on the first act of the card that followed")
     keyed("Dismiss")
     focused("", "2 dismissed", "the focus on the count of the dismissed, after the last card")
     # The list is opened and its first Restore pressed, by the keys alone.
@@ -302,11 +300,11 @@ def test_the_keyboard_stays_in_the_margin_when_the_button_it_pressed_is_gone(rid
     shown(riddle, 1)
     riddle.page("press", "Tab")
     riddle.page("press", "Enter")
-    focused(second, "Show passage", "the focus on the card the last Restore brought back")
+    focused(second, "show", "the focus on the card the last Restore brought back")
     shown(riddle, 2)
     keyed("Dismiss", f'{CARD}[data-thought="{second}"]')
     focused("", "1 dismissed", "the focus on the count of the dismissed")
     keyed("Undo")
-    focused(second, "Show passage", "the focus on the card Undo brought back")
+    focused(second, "show", "the focus on the card Undo brought back")
     assert [one["state"] for one in riddle.stored()["thoughts"]] == ["open", "open"]
 

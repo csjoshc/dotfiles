@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import * as words from "../../../client/riddle/words.js";
 import { OPEN_THREAD } from "./page.jsx";
-import { ThreadPane } from "./ThreadPane.jsx";
+import { PANE, ThreadPane } from "./ThreadPane.jsx";
 import { Whole } from "./Whole.jsx";
 
 const NO_CARD = "This thought could not be drawn.";
@@ -57,7 +57,9 @@ export function useOpenThreadState(thoughts) {
         pendingFocus.current = { kind: "cell", id };
         return null;
       }
-      pendingFocus.current = focusComposer ? { kind: "composer", id } : null;
+      // Opening puts the keyboard in the pane, never on the cell it covers: the composer when a
+      // reply was asked for, the close button otherwise (the pane's first control, always there).
+      pendingFocus.current = focusComposer ? { kind: "composer", id } : { kind: "pane", id };
       return id;
     });
     clearSurfaced(id);
@@ -72,9 +74,9 @@ export function useOpenThreadState(thoughts) {
   return { openId, setOpenId, cursorId, setCursorId, pendingFocus, openThread, closeThread, surfaced };
 }
 
-// Another view (a menu call on a passage that already has a thought) asks for its pane; the
-// layout reads the body's flag (no thread open: the note widens); an open or close puts the
-// keyboard where it was asked to go, once the pane has drawn.
+// Another view (a menu call on a passage that already has a thought) asks for its pane; the body
+// carries the open thought's id as its flag; an open or close puts the keyboard where it was asked
+// to go, once the pane has drawn.
 export function useOpenThreadEvents({ openId, pendingFocus, list, openThread }) {
   useEffect(() => {
     const hear = (event) => {
@@ -95,6 +97,7 @@ export function useOpenThreadEvents({ openId, pendingFocus, list, openThread }) 
     if (!pending) return;
     pendingFocus.current = null;
     if (pending.kind === "composer") document.getElementById("rd-pane-field")?.focus();
+    else if (pending.kind === "pane") document.querySelector(`#${PANE} button[aria-label="Close thread"]`)?.focus();
     else if (list.current) cardOf(list.current, pending.id)?.querySelector(".rd-cell-open")?.focus();
   }, [openId, pendingFocus, list]);
 }
@@ -152,7 +155,11 @@ export function useCellKeys({ list, order, thoughts, shown, sought, cursorId, op
       if (!action) return;
       event.preventDefault();
       if (action.type === "close") closeThread(true);
-      else if (action.type === "move") gotoCell(list, action.id, setCursorId);
+      // With a thread open the keyboard is in the pane: j/k moves the open thought, never the
+      // cells it covers (the cell is behind the pane, and focusing it would hide the focus).
+      else if (action.type === "move" && openId !== null) {
+        if (action.id !== openId) openThread(action.id);
+      } else if (action.type === "move") gotoCell(list, action.id, setCursorId);
       else openThread(action.here, action.type === "reply");
     };
     document.addEventListener("keydown", keyed);
