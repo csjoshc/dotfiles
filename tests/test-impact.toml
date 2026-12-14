@@ -13,12 +13,14 @@ keep = [".venv"]
 
 # Whole-store bounds for `test-impact retain` (see docs/test-impact-operations.md):
 # keep the newest 3 archive fingerprint generations besides the current archive, and
-# report (never evict addressed records over) a tracked-total limit. Tracked bytes are
-# records+names+logs+archives summed exactly; slot clones are not summed (140s to walk),
-# their bound is slot/cohort expiry. Measured 2026-12-11: tracked ~0.42GB, slots 281GB.
+# report (never evict addressed records over) a whole-store total limit of 2 GiB.
+# The total sums records+names+logs+archives exactly by walking them, plus slot clones
+# at the bytes their locks record at release (walking every clone took ~140s); clones
+# with no recorded size are reported unmeasured, so the total is then a lower bound.
+# Measured 2026-12-11: records+names+logs ~0.42GB, slots 281GB before any recorded sizes.
 [store]
 archive_generations = 3
-max_bytes = 10737418240
+max_bytes = 2147483648
 
 # pyproject.toml and uv.lock are read by every `uv run` just to start, so a change to either would rerun every
 # unit. Instead it reruns the stamp unit, which rebuilds the environment from the lock (`--frozen` fails when the

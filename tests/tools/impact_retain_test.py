@@ -48,14 +48,14 @@ def dead_pid() -> int:
     return done.pid
 
 
-def make_slot(root, number, pid, hold=False):
+def make_slot(root, number, pid, hold=False, size=None):
     slots = slot_dir(root)
     slots.mkdir(parents=True, exist_ok=True)
     clone = slots / str(number)
     clone.mkdir(parents=True, exist_ok=True)
     (clone / "clone.txt").write_text(f"slot {number}\n")
     lock = slots / f"{number}.lock"
-    lock.write_text(f"{pid}\n")
+    lock.write_text(f"{pid} {size}\n" if size is not None else f"{pid}\n")
     handle = None
     if hold:
         handle = lock.open("a+")
@@ -497,13 +497,64 @@ def test_retain_reports_tracked_bytes_and_overage_without_evicting_addressed(rep
     make_records(store, addressed_name(store), 1, "keep-")
     assert impact.main(["retain"]) == 0
     out = capsys.readouterr().out
-    assert "store: records " in out and "tracked total" in out, out
+    assert "store: records " in out and "slots " in out and "total " in out, out
     assert "over limit by" in out, out
     assert impact.main(["retain", "--apply"]) == 0
     out = capsys.readouterr().out
     assert "over limit by" in out, out
     assert (store.kept / "records" / addressed_name(store)).is_file(), \
         "byte pressure never evicts an addressed record"
+
+
+def test_retain_counts_recorded_slot_bytes_in_the_total(repo, tmp_path, monkeypatch, capsys):
+    """Slot bytes recorded at release count against max_bytes without walking the clone.
+
+    The clone on disk holds a few bytes; the lock records 5000, and 5000 is what the
+    summary reports, so the total is proven from the record, not from a tree walk.
+    """
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    toml = repo / "test-impact.toml"
+    toml.write_text(toml.read_text() + "[store]\nmax_bytes = 1000\n")
+    store = store_for(repo)
+    make_records(store, addressed_name(store), 1, "keep-")
+    make_slot(repo, 3, dead_pid(), size=5000)
+    assert impact.main(["retain"]) == 0
+    out = capsys.readouterr().out
+    assert "slots 5000 bytes" in out, out
+    assert "over limit by" in out, out
+    assert "unmeasured" not in out, out
+
+
+def test_retain_reports_slots_without_a_recorded_size_as_unmeasured(repo, capsys):
+    """A clone whose lock records no size is counted and named unmeasured, never silently zero."""
+    store = store_for(repo)
+    make_records(store, addressed_name(store), 1, "keep-")
+    make_slot(repo, 3, dead_pid())
+    assert impact.main(["retain"]) == 0
+    out = capsys.readouterr().out
+    assert "slots 0 bytes" in out, out
+    assert "1 slot clone(s) unmeasured" in out, out
+
+
+def test_release_slot_records_holder_pid_and_clone_bytes(tmp_path, monkeypatch):
+    """Releasing a slot writes pid and measured clone bytes into its lock, then frees the flock."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    cohort = tmp_path / "cohort"
+    cohort.mkdir()
+    number, handle = impact.acquire_slot(cohort)
+    clone = cohort / str(number)
+    clone.mkdir()
+    (clone / "clone.txt").write_bytes(b"1234567")
+    impact.release_slot(handle, clone)
+    lock = cohort / f"{number}.lock"
+    fields = lock.read_text().split()
+    assert fields[0] == str(os.getpid()), lock.read_text()
+    assert fields[1] == "7", lock.read_text()
+    probe = lock.open("r+")
+    try:
+        fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)  # released: the probe takes it at once
+    finally:
+        probe.close()
 
 
 def test_retain_unreadable_record_blocks_name_dropping(repo, tmp_path, monkeypatch):
