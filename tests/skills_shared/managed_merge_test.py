@@ -1,5 +1,6 @@
 """The shared managed merge: one candidate, checked under a host lock, submitted only while it holds."""
 
+import json
 import os
 import shlex
 import subprocess
@@ -201,6 +202,34 @@ def test_unconfirmed_merge_blocks_next_submission(repo, monkeypatch):
     assert submitted == [("7", "main", repo["head"])] and not marker.exists()
 
 
+def test_open_pull_at_the_recorded_head_clears_the_marker(repo, monkeypatch):
+    """An interrupted attempt that never submitted leaves an open pull at the same head: clear and go on."""
+    pass_record(repo["root"], "src/app.py")
+    submitted: list = []
+    wired(repo, monkeypatch, [repo["base"], repo["head"]], submitted)
+    marker = managed.marker_path("owner/name", "main")
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(json.dumps({"pr": "7", "base": "main", "head": repo["head"]}))
+    monkeypatch.setattr(managed, "pull_head", lambda project, pr: repo["head"])
+    outcome = managed.merge(repo["root"], "7")
+    assert outcome.merged, outcome.said
+    assert submitted == [("7", "main", repo["head"])] and not marker.exists()
+
+
+def test_moved_head_keeps_the_marker_refusal(repo, monkeypatch):
+    """The pull may have moved because GitHub accepted a merge and lost the answer: keep refusing."""
+    pass_record(repo["root"], "src/app.py")
+    submitted: list = []
+    wired(repo, monkeypatch, [repo["base"], repo["head"]], submitted)
+    marker = managed.marker_path("owner/name", "main")
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(json.dumps({"pr": "7", "base": "main", "head": repo["head"]}))
+    monkeypatch.setattr(managed, "pull_head", lambda project, pr: "f" * 40)
+    outcome = managed.merge(repo["root"], "7")
+    assert not outcome.merged and "no confirmed outcome" in outcome.said
+    assert submitted == [] and marker.exists()
+
+
 def test_concurrent_merges_check_successive_base_tips(repo, monkeypatch):
     pass_record(repo["root"], "src/app.py")
     moved = advance_base(repo)
@@ -356,6 +385,30 @@ def test_validate_prints_an_isolated_checkout_and_writes_nothing(repo, monkeypat
     before = git_in(repo["root"], "status", "--porcelain")
     assert managed.validate(repo["root"], "7", directory=repo["root"].parent / "candidate") == 1
     assert "worktree add --detach" in capsys.readouterr().out
+    assert git_in(repo["root"], "status", "--porcelain") == before
+
+
+def test_repair_runs_stale_units_in_a_disposable_worktree(repo, monkeypatch):
+    """repair runs the units itself and removes its worktree even when they fail; the checkout is untouched."""
+    pass_record(repo["root"], "tests/app_test.py")
+    moved = advance_base(repo, "tests/app_test.py")  # the candidate changes what the unit read
+    monkeypatch.setattr(managed, "base_of", lambda project, pr, base=None: "main")
+    monkeypatch.setattr(managed, "fetch", lambda project, base, pr: (moved, repo["head"]))
+    seen: list = []
+
+    def fake_run(where: Path, units: list[str]) -> int:
+        seen.append((where, units))
+        assert (where / "tests" / "app_test.py").is_file()  # a real checkout of the candidate
+        assert git_in(where, "rev-parse", "--show-toplevel")
+        return 1  # a failing run still cleans up
+
+    monkeypatch.setattr(managed, "run_units", fake_run)
+    before = git_in(repo["root"], "status", "--porcelain")
+    assert managed.repair(repo["root"], "7") == 1
+    assert len(seen) == 1 and seen[0][1] == ["tests/app_test.py"]
+    where = seen[0][0]
+    assert not where.exists()
+    assert git_in(repo["root"], "worktree", "list", "--porcelain").count("worktree ") == 1
     assert git_in(repo["root"], "status", "--porcelain") == before
 
 

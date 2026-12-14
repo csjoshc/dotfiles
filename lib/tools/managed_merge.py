@@ -28,14 +28,19 @@ and the answer is read back from the pull; captured, the guard would refuse the 
 
 A durable marker per repository and base records a submission until its outcome is known. A marker left
 by a lost answer or an interrupted request blocks every later managed merge for that base until gh says
-the pull merged or closed; an open pull is not proof that the request failed. To recover a permanently
-unknown operation, check the pull in GitHub and remove the marker the refusal names.
+the pull merged or closed; an open pull is not proof that the request failed. One case is provable: a pull
+gh still reports OPEN at the marker's recorded head has neither submitted nor moved, so the marker is
+cleared and the merge continues. A moved head, or a gh that cannot answer, keeps the refusal. To recover
+a permanently unknown operation, check the pull in GitHub and remove the marker the refusal names.
 
 Usage:
   managed_merge.py check <pr> [--repo owner/name] [--base main]
   managed_merge.py merge <pr> [--repo owner/name] [--base main] [--head SHA]
   managed_merge.py validate <pr> [--repo owner/name] [--base main] [--dir DIR]
+  managed_merge.py repair <pr> [--repo owner/name] [--base main]
   managed_merge.py resolve <pr> [--repo owner/name]
+
+`repair` runs the stale units a check names in a disposable worktree of the candidate, then removes it.
 
 `merge --head SHA` is what AV passes after its passkey authorized that head; without it the head read
 under the lock is the one merged. Any `gh pr merge` option that would change which commit lands
@@ -51,6 +56,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -315,12 +321,16 @@ def smoke_message(project: Path, base: str, tree: str) -> str:
             f"  {impact.LONGRUN} start board-ui -- {command}")
 
 
+def candidate_commit(project: Path, check_: Check) -> str:
+    """The candidate as a commit of its own, named by this tool: a machine with no git identity still gets it."""
+    return git(project, "-c", "user.name=managed-merge", "-c", "user.email=managed-merge@localhost",
+               "commit-tree", check_.tree, "-p", check_.base, "-p", check_.head,
+               "-m", f"managed-merge candidate for {check_.head[:12]}")
+
+
 def isolated(project: Path, check_: Check, directory: Path) -> str:
     """The command that runs the candidate's stale units in a checkout of its own, warming its records."""
-    # A machine with no git identity still gets the candidate commit: it is a name this command owns.
-    commit = git(project, "-c", "user.name=managed-merge", "-c", "user.email=managed-merge@localhost",
-                 "commit-tree", check_.tree, "-p", check_.base, "-p", check_.head,
-                 "-m", f"managed-merge candidate for {check_.head[:12]}")
+    commit = candidate_commit(project, check_)
     units = " ".join(shlex.quote(name) for name in sorted(check_.stale))
     impact_script = Path(__file__).resolve().parent / "impact.py"
     return (f"git -C {shlex.quote(str(project))} worktree add --detach {shlex.quote(str(directory))} {commit}\n"
@@ -382,19 +392,34 @@ def pull_state(project: Path, pr: str) -> str:
     return proc.stdout.strip() if proc.returncode == 0 else ""
 
 
+def pull_head(project: Path, pr: str) -> str:
+    """gh's current head tip for the pull, or "" when it cannot be read."""
+    proc = gh(project, "pr", "view", pr, "--json", "headRefOid", "--jq", ".headRefOid")
+    return proc.stdout.strip() if proc.returncode == 0 else ""
+
+
 def blocked_by_marker(project: Path, pr: str, marker: Path) -> str | None:
     """Why an earlier submission still blocks this one, or None after gh confirmed its outcome.
 
     A marker whose pull is still open is not proof that the earlier request failed: GitHub may have
-    accepted it and lost the answer, or the answer may have arrived after the process died."""
+    accepted it and lost the answer, or the answer may have arrived after the process died. The one
+    provable case is an open pull still at the marker's recorded head: nothing was submitted and
+    nothing moved, so the marker is stale and is cleared."""
     try:
         recorded = json.loads(marker.read_text())
     except (OSError, ValueError):
         return (f"an earlier managed merge left {marker} and its record cannot be read: check the pull in "
                 "GitHub, then remove that file")
-    state = pull_state(project, str(recorded.get("pr", pr)))
+    number = str(recorded.get("pr", pr))
+    state = pull_state(project, number)
     if state in {"MERGED", "CLOSED"}:
         marker.unlink(missing_ok=True)
+        return None
+    head = recorded.get("head")
+    if state == "OPEN" and head and pull_head(project, number) == head:
+        marker.unlink(missing_ok=True)
+        print(f"managed-merge: cleared {marker}: #{number} is still open at {head[:12]}, so the earlier "
+              f"request never submitted", file=sys.stderr)
         return None
     return (f"an earlier managed merge of #{recorded.get('pr', pr)} into {recorded.get('base', '')} has no "
             f"confirmed outcome (gh says {state or 'nothing'}), so nothing is submitted. Check the pull in "
@@ -456,7 +481,7 @@ def resolve(project: Path, pr: str, base: str | None = None, repo: str | None = 
 
 def validate(project: Path, pr: str, base: str | None = None, repo: str | None = None,
              directory: Path | None = None) -> int:
-    """Run the candidate's stale units in a disposable worktree; the user's checkout is not written."""
+    """Print the isolated command for the candidate's stale units, without writing to the user's checkout."""
     branch = base_of(project, pr, base)
     base_sha, head_sha = fetch(project, branch, pr)
     found = check(project, pr, base_sha, head_sha)
@@ -468,9 +493,38 @@ def validate(project: Path, pr: str, base: str | None = None, repo: str | None =
     return 1
 
 
+def run_units(where: Path, units: list[str]) -> int:
+    """Run the stale units in the candidate worktree with this interpreter; impact handles containers."""
+    impact_script = Path(__file__).resolve().parent / "impact.py"
+    return subprocess.run([sys.executable, "-B", str(impact_script), "run", *units],
+                          cwd=str(where), env=impact.cleaned_env()).returncode
+
+
+def repair(project: Path, pr: str, base: str | None = None, repo: str | None = None) -> int:
+    """Run the candidate's stale units in a disposable worktree and remove it, even on failure."""
+    branch = base_of(project, pr, base)
+    base_sha, head_sha = fetch(project, branch, pr)
+    found = check(project, pr, base_sha, head_sha)
+    if not found.stale:
+        print("managed-merge: every unit the candidate reaches already passed on its content")
+        return 0
+    holder = Path(tempfile.mkdtemp(prefix="managed-merge-repair-"))
+    where = holder / "candidate"
+    try:
+        git(project, "worktree", "add", "--detach", str(where), candidate_commit(project, found))
+        units = sorted(found.stale)
+        code = run_units(where, units)
+    finally:
+        subprocess.run(["git", "-C", str(project), "worktree", "remove", "--force", str(where)],
+                       capture_output=True, text=True, env=impact.cleaned_env())
+        shutil.rmtree(holder, ignore_errors=True)
+    print(f"managed-merge: {len(units)} stale unit(s) {'passed' if code == 0 else 'failed'} in the candidate worktree")
+    return 0 if code == 0 else 1
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="managed_merge.py", description=(__doc__ or "").split("\n", 1)[0])
-    parser.add_argument("action", choices=("check", "merge", "validate", "resolve"))
+    parser.add_argument("action", choices=("check", "merge", "validate", "repair", "resolve"))
     parser.add_argument("pr")
     parser.add_argument("--repo")
     parser.add_argument("--base")
@@ -493,6 +547,8 @@ def main(argv: list[str]) -> int:
             return 0 if outcome.merged else 1
         case "validate":
             return validate(project, args.pr, args.base, args.repo, args.dir)
+        case "repair":
+            return repair(project, args.pr, args.base, args.repo)
         case "resolve":
             try:
                 print(resolve(project, args.pr, args.base, args.repo))
