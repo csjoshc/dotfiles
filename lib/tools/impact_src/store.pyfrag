@@ -734,13 +734,12 @@ class Store:
         reference a list between the scan that judged it unreferenced and its unlink.
         """
         records_dir = self.kept / "records"
-        files = sorted(records_dir.glob("*.json")) if records_dir.is_dir() else []
         if not (self.kept / "names").is_dir():
             return []
         handle = self._names_lock()
         try:
             referenced: set[str] = set()
-            for path in files:
+            for path in records_dir.glob("*.json"):
                 data = self._records_at(path)
                 if data is None:
                     return []

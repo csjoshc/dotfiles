@@ -385,6 +385,24 @@ def test_retain_apply_keeps_record_republished_after_the_archive(repo, tmp_path,
     assert "fresh-0" in orphan_path.read_text(), "the surviving record is the fresh one, not the archived copy"
 
 
+def test_retain_keeps_names_for_a_new_unit_published_before_lock_acquisition(repo, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    store = store_for(repo)
+    make_records(store, addressed_name(store), 1, "keep-")
+    (store.kept / "names" / "unused").write_text("old")
+    lock = impact.Store._names_lock
+
+    def publish_then_lock(self):
+        monkeypatch.setattr(impact.Store, "_names_lock", lock)
+        store.add("new", "true", {}, 0.1, {impact.NAMES: "new-list", "src/greet.sh": "hash"})
+        return lock(self)
+
+    monkeypatch.setattr(impact.Store, "_names_lock", publish_then_lock)
+    assert impact.main(["retain", "--apply"]) == 0
+    assert store.records("new", "true")[0]["names"] == "new-list"
+    assert (store.kept / "names" / "new-list").is_file()
+
+
 def test_retain_apply_names_survive_a_publish_racing_the_names_drop(repo, tmp_path, monkeypatch):
     """A publisher referencing a names key while retain drops unreferenced names keeps its list.
 
