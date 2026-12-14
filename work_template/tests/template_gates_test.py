@@ -63,6 +63,7 @@ def install_coupling(tree: Path) -> None:
     tools = tree / "gate-bin"
     tools.mkdir(parents=True, exist_ok=True)
     shutil.copy2(REPO / "lib/tools/coupling.py", tools / "coupling.py")
+    shutil.copy2(REPO / "lib/tools/wip_guard.py", tools / "wip_guard.py")
 
 
 def install_cost_guard(tree: Path) -> None:
@@ -225,7 +226,7 @@ def test_the_template_ships_the_gates_and_their_documented_prerequisite():
 # The template kit: the copy-alone gate closure vendored under lib/tools, proven in a scratch repo
 # built only from template bytes (scratch HOME, no PYTHONPATH, no checkout of this repo at run time).
 
-KIT_PACKETS = ("impact.py", "unified.py", "longrun.sh", "gate_lock.py", "push_gate.py")
+KIT_PACKETS = ("impact.py", "unified.py", "longrun.sh", "gate_lock.py", "push_gate.py", "wip_guard.py")
 
 ALPHA_LIB = 'VALUE = "yes"\n\n\ndef called():\n    return "called"\n\n\ndef uncalled():\n    return "uncalled"\n'
 BETA_LIB = 'VALUE = "beta"\n'
@@ -261,8 +262,9 @@ def impact(tree: Path, env: dict[str, str], *args: str) -> str:
     return result.stdout + result.stderr
 
 
-def push_gate(tree: Path, env: dict[str, str], sha: str, *, hook: Path | None = None) -> subprocess.CompletedProcess[str]:
-    line = f"refs/heads/feature {sha} refs/heads/feature {'0' * 40}\n"
+def push_gate(tree: Path, env: dict[str, str], sha: str, ref: str = "refs/heads/feature", *,
+              hook: Path | None = None) -> subprocess.CompletedProcess[str]:
+    line = f"{ref} {sha} {ref} {'0' * 40}\n"
     command = [str(hook)] if hook else ["python3", "-B", "lib/tools/push_gate.py"]
     return kit_run(tree, env, *command, stdin=line)
 
@@ -393,6 +395,19 @@ def test_template_kit_push_hook_refuses_stale_and_uninstalls(tmp_path):
     refused = push_gate(tree, env, stale_sha, hook=hook)
     assert refused.returncode == 1, refused.stdout + refused.stderr
     assert "tests/alpha_test.py" in refused.stderr, refused.stderr
+
+    # The same stale commit publishes as a wip handoff ref, through the gate and the standalone
+    # hook: another machine can fetch and resume it, and merging still requires the records.
+    wip = push_gate(tree, env, stale_sha, ref="refs/heads/wip/handoff")
+    assert wip.returncode == 0 and "wip handoff" in wip.stderr, wip.stdout + wip.stderr
+    hooked_env = {**env, "GATE_TOOLS": str(tree / "lib/tools")}
+    hooked_env.pop("GATE_SUITE", None)
+    standalone = TEMPLATE / "git/hooks/pre-push"
+    feature_line = f"refs/heads/feature {stale_sha} refs/heads/feature {'0' * 40}\n"
+    assert kit_run(tree, hooked_env, "sh", str(standalone), stdin=feature_line).returncode == 1
+    wip_line = f"refs/heads/wip/handoff {stale_sha} refs/heads/wip/handoff {'0' * 40}\n"
+    wip_hooked = kit_run(tree, hooked_env, "sh", str(standalone), stdin=wip_line)
+    assert wip_hooked.returncode == 0 and "wip handoff" in wip_hooked.stderr, wip_hooked.stdout + wip_hooked.stderr
 
     git(tree, "checkout", "-q", stale_sha)
     assert passed_units(impact(tree, env, "run")) == ["tests/alpha_test.py"]

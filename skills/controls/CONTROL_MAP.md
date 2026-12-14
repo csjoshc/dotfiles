@@ -102,6 +102,7 @@ Skills are procedures, never hooks.
 | `lib/tools/complexity_ratchet.py` + `lib/tools/js_complexity.py` (hook `complexity-ratchet`) | no function over complexity 10, no module past its line ceiling | python C901; JS by hand lexer | hook |
 | `lib/tools/contention.py` (hook `contention`) | a new shared interface or loosened cap needs a split plan | hub-budget TOML | hook |
 | `lib/tools/push_gate.py` (hook `push-gate`) | no stale unit or over-ceiling hub; Docker-down excusal | any (records) | hook |
+| `lib/tools/wip_guard.py` | skips the wrapped pre-push hook for a `wip/` handoff ref; merging is still judged in full | pre-push hooks `coupling-against`, `suite-budget` | hook (wrapper) |
 | `lib/tools/unified.py` | one hunk header/body definition | git diff text | inside tools |
 | `lib/tools/impact.py` (hooks `test-impact-catch-up`, `impact-bundle`) | blast radius, whole-file reads and directory listings, prove, reader counts, preflight, bundled by `coupling_bundle.py` | any language | hook + measure |
 | `lib/tools/hub_budget.py` | derived hub counts, no stored classified counts | hub-budget TOML | measure |

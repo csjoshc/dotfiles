@@ -59,6 +59,9 @@ import impact
 ZERO = "0" * 40
 # The merge gate and branch protection own these.
 OPEN = ("refs/heads/main", "refs/heads/master")
+# A wip/ ref is a handoff publication another machine or session resumes from, so main() skips
+# push checks for it. check() is unchanged: merging that content is still judged in full.
+WIP = "refs/heads/wip/"
 RUN_IMPACT = f"{impact.LONGRUN} start impact --serial {impact.CATCHUP_SERIAL} -- python3 -B lib/tools/impact.py run"
 # The extra gate is the one surface only these smoke tests drive; a change to its source needs their log.
 # Its source and command are impact.extra_gate's: the base (origin/main) tree's [extra_gates] keys.
@@ -148,6 +151,18 @@ def pushed(env: dict[str, str], stdin: str, cwd: Path = Path()) -> list[tuple[st
         refs = [(parts[2], parts[1]) for line in stdin.splitlines() if len(parts := line.split()) == 4]
     return [(ref, sha) for ref, sha in refs
             if sha != ZERO and ref not in OPEN and not ref.startswith("refs/tags/")]
+
+
+def _without_wip(refs: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """The refs push checks judge: wip handoff refs are warned about and dropped (see WIP)."""
+    gated = []
+    for ref, sha in refs:
+        if ref.startswith(WIP):
+            print(f"push-gate: warning: {ref} is a wip handoff ref; skipping push checks "
+                  "(full evidence is still required to merge this content)", file=sys.stderr)
+        else:
+            gated.append((ref, sha))
+    return gated
 
 
 def writer_state_dir() -> Path:
@@ -1251,7 +1266,7 @@ def main(env: dict[str, str], stdin: str, cwd: Path, fetch: Callable[[Path], boo
 
     held: list[BranchWriterLock] = []
     try:
-        refs = pushed(env, stdin, root)
+        refs = _without_wip(pushed(env, stdin, root))
         if not refs:
             return 0
         # One writer per branch: held across fetch and check (refresh wait and hub checks

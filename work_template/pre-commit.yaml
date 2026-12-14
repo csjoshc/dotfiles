@@ -35,12 +35,14 @@ repos:
         name: coupling (the folder graph against origin/main)
         # Prints CCD and NCCD at the merge-base and now. Fails a new loop and a NCCD rise that comes
         # with a new link carrying no `link-ok:` reason. Uses GATE_BUDGET when it is set.
+        # Wrapped by wip_guard.py: a wip/ handoff ref skips it, as push_gate.py exempts wip refs itself.
         entry: >-
-          sh -c 't=$GATE_TOOLS/coupling.py;
+          sh -c 't=$GATE_TOOLS/coupling.py; g=$GATE_TOOLS/wip_guard.py;
           [ -f "$t" ] || { echo "SKIP coupling-against: $t is not in this repo" >&2; exit 0; };
           git rev-parse --verify -q origin/main >/dev/null || { echo "SKIP coupling-against: origin/main is not fetched" >&2; exit 0; };
-          if [ -n "${GATE_BUDGET:-}" ] && [ -f "$GATE_BUDGET" ]; then exec python3 -B "$t" --against origin/main --budget "$GATE_BUDGET"; fi;
-          exec python3 -B "$t" --against origin/main'
+          [ -f "$g" ] || { echo "SKIP coupling-against: $g is not in this repo" >&2; exit 0; };
+          if [ -n "${GATE_BUDGET:-}" ] && [ -f "$GATE_BUDGET" ]; then exec python3 -B "$g" -- python3 -B "$t" --against origin/main --budget "$GATE_BUDGET"; fi;
+          exec python3 -B "$g" -- python3 -B "$t" --against origin/main'
         language: system
         verbose: true
         stages: [pre-push]
@@ -87,11 +89,13 @@ repos:
 
       - id: suite-budget
         name: suite budget (no commented-out tests to fit the ceiling)
+        # Wrapped by wip_guard.py: a wip/ handoff ref skips it; merging is still judged in full.
         entry: >-
-          sh -c 't=$GATE_TOOLS/tdd.py; b=${GATE_BUDGET:-};
+          sh -c 't=$GATE_TOOLS/tdd.py; g=$GATE_TOOLS/wip_guard.py; b=${GATE_BUDGET:-};
           [ -f "$t" ] || { echo "SKIP suite-budget: $t is not in this repo" >&2; exit 0; };
           [ -n "$b" ] && [ -f "$b" ] || { echo "SKIP suite-budget: GATE_BUDGET is not a file" >&2; exit 0; };
-          exec python3 -B "$t" --budget "$b" budget'
+          [ -f "$g" ] || { echo "SKIP suite-budget: $g is not in this repo" >&2; exit 0; };
+          exec python3 -B "$g" -- python3 -B "$t" --budget "$b" budget'
         language: system
         verbose: true
         stages: [pre-push]

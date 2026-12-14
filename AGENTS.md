@@ -133,6 +133,8 @@ When units are stale and the checkout matches the pushed tree, the gate starts o
 It checks again when the run finishes. On timeout it names the running log. A different checkout state requires an explicit run on the pushed content.
 The post-merge hook starts the same preparation in the primary checkout when units are stale.
 Neither a fast nor a strict log substitutes for a unit.
+A `wip/<slug>` ref is exempt from the push checks (the coupling and suite-budget hooks are wrapped by `lib/tools/wip_guard.py` to match): publish work there with `git push origin HEAD:refs/heads/wip/<slug>` whenever a session or machine stops, so the next one resumes from the remote instead of a local worktree.
+The exemption is push-only and prints a warning per skipped hook: `check()` is unchanged, so the managed merge still requires the full evidence for the content whatever the branch is called.
 A second pre-push hook prints CCD and NCCD against `origin/main` (`coupling --against origin/main --budget suite-budget.toml`) and fails a new loop, or a rise in NCCD that comes with a new link carrying no `link-ok:` reason.
 A pushed commit that changes the extra gate's `source` prefix since the unique merge base with `origin/main` also needs, whatever the units say, such a log of the extra gate's `smoke` command for its tree (`longrun.sh start board-ui -- uv run pytest -q -n 4 tests/av/board_ui -m board_smoke` in this repo); a log in which no test passed does not count.
 The gate's keys are read from the origin/main tree's selected config (`[extra_gates]` in `tests/test-impact.toml`), never the pushed commit's own, so a candidate cannot weaken its own evidence rule.
