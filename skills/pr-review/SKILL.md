@@ -5,17 +5,14 @@ description: "Reviews PRs or local changes with adversarial, independently re-ch
 
 # pr-review
 
-Reviews pull requests, or local changes before they are pushed, with specialist
-review lenses and criteria-based checklists. Every reported issue must pass an
-explicit binary checklist.
+Apply the specialist checklists to every finding.
+An independent subagent rechecks each verdict and can overturn it.
+Use another model when available.
+Skipping that check caps confidence at MEDIUM.
 
-Findings are adversarial by construction: an independent subagent, on a
-different model where the harness has one, re-derives each verdict and can
-overrule it. A skipped re-check caps ledger confidence at MEDIUM.
-
-PR mode posts GitHub review comments. Local mode reviews the branch diff plus
-uncommitted work and reports in chat; nothing leaves the machine. For a codebase
-audit not tied to a change, use `cleanup`; for ticket or spec markdown, use `ticket-review`.
+PR mode posts GitHub review comments.
+Local mode reviews the branch and uncommitted changes in chat.
+Use `cleanup` for codebase audits and `ticket-review` for tickets or specs.
 
 ---
 
@@ -27,8 +24,7 @@ audit not tied to a change, use `cleanup`; for ticket or spec markdown, use `tic
 ```
 
 On the PR branch, detect repo and PR with `gh pr view`.
-Local mode has no PR and no posting; its base defaults to the merge-base with the
-remote default branch.
+Local mode never posts and defaults to the merge base with the remote default branch.
 Review in the current session; open a diff pane only when the user asks for one
 ([references/diff-pane.md](references/diff-pane.md)).
 

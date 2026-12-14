@@ -1,8 +1,9 @@
 # Ticket contract
 
-The one definition of a `.agent-local/tickets/NNN-slug.md` file.
-spec (or a fresh drive's orchestrator) writes it, the orchestrator updates it, and `/tdd` and `/todo` read it.
-No other file restates this schema; link here instead.
+Define `.agent-local/tickets/NNN-slug.md` here.
+Spec or the orchestrator creates tickets.
+Only the orchestrator updates them.
+Link here from consumers, including `/tdd` and `/todo`.
 
 ## Contents
 
@@ -40,7 +41,10 @@ Required: `id`, `title`, `Stage`, `Depends-On` (may be `[]`), `Files` (at least 
 After `NEW`, the orchestrator sets every `Stage` ([below](#fields-the-orchestrator-writes)).
 `Files[].action` is `CREATE | MODIFY | VERIFY | DELETE`; add a `description` only when the path doesn't say enough.
 `VERIFY` is a file the ticket reads and must keep green, never writes.
-`dispatch` refuses a ticket whose `Files` omits a test the feature records select.
+Run `todo.py dispatch <dag> <id> --check` before assigning work.
+It refuses missing covering tests from the feature’s records without dispatching.
+Add untouched tests as `VERIFY` and edited tests as `MODIFY`.
+Include known dynamic consumers even when records miss them.
 
 Optional: `Risk` (`low | medium | high`, required for helper dispatch), `Blocks`, `Type` (`integration-gate` for gates, `spike`), `Time-Box` (`<n>m|h|d`, on a spike), `Gate` (the gate that validates this ticket), `Validates` (on a gate: the tickets it proves), `Read-First`, `Assumptions-Validated` (PRD assumption ids), `Regression-Baseline` (commands that must stay green).
 Every ticket lands on the plan's one feature branch; work that must ship on its own is its own plan.
@@ -51,9 +55,8 @@ A `MODIFY`, `VERIFY` or `Read-First` path must exist now or be created by a tick
 
 ## Fields the orchestrator writes
 
-The orchestrator runs a `/todo` drive, dispatching one builder per ticket, or `/todo manual`, doing the same bookkeeping while the user runs each stage.
-It alone writes these fields, always through `todo.py` and never by hand; builders and reviewers never edit tickets.
-Its checks live in `todo/scripts/todo.py`, and a refusal names the boundary to resolve.
+Use `todo.py` for these fields in both automatic and manual drives.
+Never edit them by hand.
 
 At dispatch (`todo.py dispatch <dag> <id>...`):
 
@@ -64,10 +67,12 @@ At dispatch (`todo.py dispatch <dag> <id>...`):
 - `Dispatched-At: <ISO time>`
 - `Dispatches: <n>`: incremented on every dispatch.
 - `Ticket-Hash: <sha256>`: of `Files`, `Depends-On`, Scope, Acceptance Criteria → Tests and Verify.
-  A changed hash makes the next dispatch a re-scope.
+  After amending scope, wait for the builder to return before redispatching.
+  Redispatch recomputes the hash and flags changed scope.
+  Use `--gone` only after confirming the builder stopped.
 - `Bead: <id>`: the ticket's bead on the board.
 
-A re-dispatch removes `Builder-Result`, `Report` and `Review`, so the ticket reads as in flight again.
+Redispatch clears `Builder-Result`, `Report` and `Review`.
 Tickets from before the helper may lack `Dispatches`, `Ticket-Hash` and `Bead`.
 
 When a builder or reviewer returns (`todo.py record <dag>`; `--file` or stdin):
@@ -86,21 +91,21 @@ While landing (`todo.py land <dag> <id>`, then again with `--log <log>`):
 
 Completion is written last, so rerunning the command finishes an interrupted landing.
 
-When the orchestrator decides a ticket failed or is blocked (`todo.py record <dag>` with the drive loop's `STAGE` forms):
+For failed or blocked tickets, use the drive loop’s `STAGE` forms with `todo.py record <dag>`.
 
 - `Blocked-By: <reason>`: what prevents progress.
 - `Unblock-Check: <command>`: exits 0 once unblocked.
 
 `todo.py append <dag> <ticket-file> --reason <text>` writes:
 
-- `Added-At: <ISO time>`: when it joined.
-- `Added-Reason: <text>`: why it joined.
+- `Added-At: <ISO time>`
+- `Added-Reason: <text>`
 
 `todo.py cancel <dag> <id> --reason <text>` writes:
 
 - `Stage: CANCELLED`
-- `Cancelled-At: <ISO time>`: when it retired.
-- `Cancelled-Reason: <text>`: why it retired.
+- `Cancelled-At: <ISO time>`
+- `Cancelled-Reason: <text>`
 
 ## Body
 
