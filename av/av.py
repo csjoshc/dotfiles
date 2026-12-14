@@ -890,6 +890,7 @@ def server_status() -> dict:
 
 def cmd_server(args: argparse.Namespace) -> None:
     if args.action == "run":
+        # Only server run needs the server stack; other commands skip listeners/routes.
         from avlib import server
 
         # --listening and --ready are what a server that restarts itself gives the next one
