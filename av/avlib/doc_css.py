@@ -128,7 +128,7 @@ def marks_style() -> str:
     reads no stylesheet of the shell. The overlay is a shadow tree, so the colours are set on its host."""
     return colour_variables(":host") + MARKS
 
-DOC_CSS = """/* Doc rules: sizes and spacing as in GitHub's rendered markdown, colours from the doc_css. */
+DOC_CSS = """/* Doc rules: sizes and spacing as in GitHub's rendered markdown, colours from colour_variables. */
 .av-doc { box-sizing: border-box; max-width: 980px; margin: 0 auto; padding: 45px 45px 6rem; flex: 1; min-width: 0;
   line-height: 1.5; overflow-wrap: break-word; }
 .av-doc > :first-child { margin-top: 0; }

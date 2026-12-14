@@ -35,6 +35,6 @@ max_smeared_units = 0
 min_covered_fraction = 0.9
 [nccd_folders]
 # av after the palette module: content, diff and the riddle routes read the palette's CSS and inks
-# instead of the page assembly they were pulling in. 1.54 before the cut, 1.50 after.
+# instead of the page assembly they were pulling in. 1.53 before the cut, 1.50 after.
 av = 1.50
 harness = 1.62

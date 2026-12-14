@@ -79,7 +79,7 @@ const INKS = [
 ];
 
 export function thoughtInk(id) {
-  return INKS[(id - 1) % 32];
+  return INKS[(id - 1) % INKS.length];
 }
 
 export function openThread(id, focus = false) {
