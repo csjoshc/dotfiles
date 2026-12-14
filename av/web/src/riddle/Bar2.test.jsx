@@ -69,7 +69,7 @@ describe("Send", () => {
     ["every draft, each with the keys its call takes", NOTE, WAITING, "", WAITING],
     ["the drafts and then the typed text", NOTE, [draft(1)], "and this", [draft(1), typed("and this")]],
   ])("sends %s, as one turn; then the list, the field and what was kept are empty, and the bar is on the whole note with focus in its field", async (_what, target, drafts, text, calls) => {
-    const { api, store, user, field, send, said, getByRole } = bar({ state: { thoughts: [thought()], target, drafts }, keptText: text, api: { turn: OK } });
+    const { api, store, user, field, send, said, getByRole } = bar({ state: { thoughts: [thought({ quote: "another passage" })], target, drafts }, keptText: text, api: { turn: OK } });
     await user.click(send());
 
     expect(api.turn.mock.calls).toEqual([[calls]]);

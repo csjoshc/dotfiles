@@ -12,21 +12,25 @@ import { flushSync } from "react-dom";
 import { place } from "../../../client/riddle/lib/margin.js";
 import * as words from "../../../client/riddle/words.js";
 import { note, starts } from "./blocks.js";
-import { focusField, showPassage, usePage, useRiddle } from "./page.jsx";
+import { showPassage, thoughtInk, usePage, useRiddle } from "./page.jsx";
+import { carded, cardOf, goneBy, kept, ThreadArea, useCellKeys, useOpenThreadEvents, useOpenThreadState, useThreadGuard } from "./CardsNav.jsx";
 import { framed, topOf } from "./passages.js";
-import { Sketch } from "./Sketch.jsx";
+import { countOf, PANE, placeOf, refocus, usePress } from "./ThreadPane.jsx";
 import { Whole } from "./Whole.jsx";
 
 // av's words in the margin that words.js does not hold.
+// SPIKE (Thread A): terse visible labels (open, show, close), full names for a reader who
+// hears them: the passage and open buttons carry their long name as their aria-label.
 const LABELS = {
-  passage: "Show passage", reply: "Reply", resolve: "Resolve", reopen: "Reopen", dismiss: "Dismiss",
+  passage: "show", passageFull: "Show passage", reply: "Reply", resolve: "Resolve", reopen: "Reopen", dismiss: "Dismiss",
   show: "Show", hide: "Hide", undo: "Undo", restore: "Restore",
+  openThread: "open", closeThread: "close", openFull: "Open thread", closeFull: "Close thread", newReply: "New reply",
 };
+const KEY_HINT = "j/k move · Enter open · r reply · Esc close";
 const NOTHING = "Nothing to add."; // riddle's line under a call it declined
 const NO_THOUGHTS = "No thoughts yet. Select a passage, or write below.";
 // What stands in place of a card, or of a sketch in one, that cannot be drawn from what was sent.
 const NO_CARD = "This thought could not be drawn.";
-const NO_SKETCH = "This part of the thought could not be drawn.";
 const ANSWERED = "riddle answered: ";
 const dismissedCount = (count) => `${count} dismissed`;
 
@@ -36,7 +40,6 @@ const WIDE = "(min-width: 1000px)";
 const SETUP = "rd-setup";
 const BAR = "rd-bar";
 
-const cardOf = (list, id) => list.querySelector(`:scope > .rd-card[data-thought="${id}"]`);
 
 // Keeps an element at least so long, written only when it changes: the page's body is watched for
 // its size, and a length written again as it was is not to tell its watchers anything.
@@ -45,147 +48,27 @@ function long(el, length) {
 }
 
 // The part of the window no bar covers, as its top and bottom edge: a card is read under the setup
-// bar and over the message bar.
+// bar and the sticky filter (which would else clip over a scrolled card), and over the message bar.
 function uncovered() {
-  const top = document.getElementById(SETUP)?.getBoundingClientRect().bottom ?? 0;
+  const setup = document.getElementById(SETUP)?.getBoundingClientRect().bottom ?? 0;
+  const filter = document.querySelector(".rd-filter")?.getBoundingClientRect().bottom ?? 0;
+  const top = Math.max(setup, filter);
   const bottom = document.getElementById(BAR)?.getBoundingClientRect().top ?? innerHeight;
   return { top: Math.max(0, top), bottom: Math.min(innerHeight, bottom) };
 }
 
-// Where the keyboard goes when a press is over and the focus was left on the page's body: a button
-// gives up the focus while it is disabled, and for good when it is taken away. `from` is what the
-// page showed as the button was pressed. The focus goes back to the button while it is on the
-// page. After a dismiss it goes to the card that followed, else to the list of the dismissed;
-// after a Restore it stays on that list while there is one; and after the last Restore, or Undo,
-// it goes to the card that is back. Of a card it is the first button of its own, and of the list
-// its count: both stay where they are.
-function standsFor(from, id) {
-  if (from.button.isConnected) return from.button;
-  const list = from.margin.querySelector(":scope > .rd-gone");
-  const back = from.margin.querySelector(`:scope > .rd-card[data-thought="${id}"]`);
-  const part = [from.followed, from.listed && list, back, list].find((one) => one?.isConnected);
-  return part?.querySelector(".rd-acts button, summary");
+// The last message a collapsed cell previews, and how many the thread holds. A declined call's
+// last real line is the owner's; riddle's "Nothing to add." is the cell's preview instead.
+function lastOf(thought, declined) {
+  const last = thought.messages.at(-1);
+  if (declined || last?.none) return { by: "riddle", text: NOTHING, at: null };
+  return last ?? { by: "riddle", text: "", at: null };
 }
 
-// What the page shows around a button as it is pressed, when the button has the focus: a key
-// pressed it, or a pointer in a browser that focuses what it presses.
-function placeOf(button) {
-  return document.activeElement === button && {
-    button, margin: button.closest(".rd-cards"), followed: button.closest(".rd-card")?.nextElementSibling, listed: Boolean(button.closest(".rd-gone")),
-  };
-}
 
-// The focus a press left on the page's body goes to what stands for its button. `still`: the page
-// is not scrolled for it.
-function refocus(from, id, still) {
-  if (from && document.activeElement === document.body) standsFor(from, id)?.focus({ preventScroll: still });
-}
-
-// Resolve and Reopen are one button, which has the name of what it does next.
-const SAME_BUTTON = { resolve: "reopen", reopen: "resolve" };
-
-/**
- * A press on a thought (resolve, reopen, dismiss or restore), and whether one is under way.
- * `clicks` holds the page's two newest clicks, the one being handled (`last`) and the one `before`
- * it: each is {id, act} when it pressed a thought's button, and {} when it did anything else.
- */
-function usePress(clicks) {
-  const { store, api } = usePage();
-  const [busy, setBusy] = useState(false);
-  // A double click is one press, unless both its clicks are on one button. The browser counts a
-  // click 2 or more (`detail`) when it follows another at once and at the same place, whatever
-  // stands there by then: the first click may have taken its own button away (a dismiss, a
-  // restore, a card folded or hidden), and the button of another thought, or another button of
-  // the same one (Undo for Dismiss), moved under the pointer. Such a click is aimed at nothing it
-  // lands on, and is no press. It is a press when the click before it, anywhere on the page,
-  // pressed this same button, which the owner then aimed at twice: the same thought, and the same
-  // act (a refused press made again) or the button's other name (Resolve, then Reopen). The
-  // thought and the act say which button it is, not the element: the Undo and the Restore of one
-  // thought are two elements, and Resolve and Reopen are one. A click that counts 1 (a moment
-  // later, or elsewhere) or 0 (a key) is always a press.
-  async function press(event, id, act) {
-    const { before, last } = clicks.current;
-    const again = before?.id === id && (before.act === act || SAME_BUTTON[before.act] === act);
-    if (event.detail > 1 && !again) return;
-    // This click pressed: said for the click that may follow it at once.
-    if (last) Object.assign(last, { id, act });
-    // Where the focus is seen to after the press. Read now: a live event may bring what the press
-    // did before its answer comes.
-    const from = placeOf(event.currentTarget);
-    // A pointer rests where it pressed, so the page is not scrolled away from under it.
-    const still = event.detail > 0;
-    // Read before the request: thoughts a live event brings meanwhile are newer than its answer.
-    const gen = store.get().gen;
-    setBusy(true);
-    const answer = await api.press(id, act);
-    // Drawn at once, so that where the focus goes is read from the page as the answer left it.
-    flushSync(() => {
-      setBusy(false);
-      // The gen its request went out at, when the page's requests say it (`inTurn`).
-      if (answer.ok) store.send({ type: "pressed", gen: answer.gen ?? gen, thoughts: answer.thoughts, rev: answer.rev, undo: act === "dismiss" ? { id } : null });
-      else store.send({ type: "press-refused", said: answer.kind === "unanswered" ? words.pressUnanswered() : answer.said });
-    });
-    refocus(from, id, still);
-  }
-  return [busy, press];
-}
-
-// One message: who spoke, then its text as it was written, and its sketch under it. A sketch that
-// cannot be drawn says so there, and the card around it shows: it is tried when it arrives anew.
-function Said({ message }) {
-  return (
-    <>
-      <p className="rd-line" title={message.at}>
-        <span className="rd-who">{words.speaker(message)}</span>: {message.text}
-      </p>
-      {message.sketch && (
-        <Whole of={message.sketch} instead={<p role="alert" className="rd-line av-status">{NO_SKETCH}</p>}>
-          <Sketch sketch={message.sketch} />
-        </Whole>
-      )}
-      {/* The mark is on the owner's call: riddle declined it, which reads as a line of riddle's. */}
-      {message.none && (
-        <p className="rd-line">
-          <span className="rd-who">{words.speaker({ by: "riddle" })}</span>: {NOTHING}
-        </p>
-      )}
-    </>
-  );
-}
-
-// What a waiting call says under its card: how long it has waited, the harness answering, and what
-// unblocks it. Nothing of it is drawn for a thought that waits on nothing.
-function Wait({ thought, harness, connected }) {
-  const waited = thought.messages.find((message) => message.waiting);
-  if (!waited) return null;
-  return <p className="rd-wait av-status">{words.waiting(waited.at, harness, connected)}</p>;
-}
-
-// Not drawn again while another card is hovered: `lit` changes with every card the pointer crosses.
-// `declined`: riddle had nothing to add to the call, which dismissed the thought in the note. Its
-// card stays until the next load, so the owner reads that answer: it says nothing of a state, and
-// has Reply, which opens the thought again, and Hide, which puts the card away. `unheard`: no agent
-// has the note open, so a card that waits says so.
-const Card = memo(function Card({ thought, lit, watch, declined, clicks, unheard, harness, connected }) {
-  const { store } = usePage();
-  const [busy, press] = usePress(clicks);
-  const { id } = thought;
-  const resolved = thought.state === "resolved";
-  // A resolved card is folded until Show, and one that is resolved again is folded again.
-  const [unfolded, setUnfolded] = useState(false);
-  const [was, setWas] = useState(thought.state);
-  if (was !== thought.state) {
-    setWas(thought.state);
-    setUnfolded(false);
-  }
-  const whole = !resolved || unfolded;
-  const states = words.states(declined ? { ...thought, state: "open" } : thought, unheard);
-
-  // The card's passage is lit while the pointer or the focus is in the card: the one leaving does
-  // not put the light out while the other is still there. So a passage stays lit after Show
-  // passage, though the page scrolls the card out from under the pointer. Leaving puts out only
-  // this card's own light: another card may hold the focus meanwhile. A card that is taken away
-  // (a dismiss) is left too, though no pointer or focus says so.
+// The cell's pointer, focus and tap wiring, kept out of Card so its branches stay counted here:
+// see the lighting comment where Card uses this.
+function useCell(store, id, onOpen, onCursor) {
   const over = useRef(false);
   const light = (on) => {
     if (on) store.send({ type: "lit", id });
@@ -194,10 +77,52 @@ const Card = memo(function Card({ thought, lit, watch, declined, clicks, unheard
   useEffect(() => () => {
     if (store.get().lit === id) store.send({ type: "lit", id: null });
   }, [store, id]);
-  const reply = () => {
-    store.send({ type: "target", target: { kind: "thought", id } });
-    focusField();
+  return {
+    onMouseEnter: () => {
+      over.current = true;
+      light(true);
+    },
+    onMouseLeave: (event) => {
+      over.current = false;
+      if (!event.currentTarget.contains(document.activeElement)) light(false);
+    },
+    onFocus: () => {
+      light(true);
+      onCursor(id);
+    },
+    onBlur: (event) => {
+      if (!event.currentTarget.contains(event.relatedTarget) && !over.current) light(false);
+    },
+    // A tap (or click) on the cell itself opens its thread: touch has no hover and no lit.
+    onClick: (event) => {
+      if (!event.target.closest("button, a, input, textarea, summary")) onOpen(id, false);
+    },
   };
+}
+
+
+// Not drawn again while another card is hovered: `lit` changes with every card the pointer crosses.
+// `declined`: riddle had nothing to add to the call, which dismissed the thought in the note. Its
+// card stays until the next load, so the owner reads that answer: it says nothing of a state, and
+// has Reply, which opens the thought again, and Hide, which puts the card away. `unheard`: no agent
+// has the note open, so a card that waits says so.
+const Card = memo(function Card({ thought, lit, watch, declined, clicks, unheard, open, cursor, surfaced, onOpen, onCursor }) {
+  const { store } = usePage();
+  const [busy, press] = usePress(clicks);
+  const { id } = thought;
+  const resolved = thought.state === "resolved";
+  const states = [...words.states(declined ? { ...thought, state: "open" } : thought, unheard), ...(surfaced && !open ? [LABELS.newReply] : [])];
+  const last = lastOf(thought, declined);
+
+  // The card's passage is lit while the pointer or the focus is in the card: the one leaving does
+  // not put the light out while the other is still there. So a passage stays lit after Show
+  // passage, though the page scrolls the card out from under the pointer. Leaving puts out only
+  // this card's own light: another card may hold the focus meanwhile. A card that is taken away
+  // (a dismiss) is left too, though no pointer or focus says so.
+  const cell = useCell(store, id, onOpen, onCursor);
+  // Reply composes in the thread pane, on this thought: it opens the pane and puts the
+  // keyboard in its composer, never in the global bar at the bottom of the window.
+  const reply = () => onOpen(id, true);
   // The card is gone at once, and the keyboard goes where it does after a dismiss.
   const hide = (event) => {
     const from = placeOf(event.currentTarget);
@@ -208,21 +133,12 @@ const Card = memo(function Card({ thought, lit, watch, declined, clicks, unheard
     <button type="button" className="av-button" disabled={busy} onClick={act} {...more}>{label}</button>
   );
 
+  const classes = ["rd-card", lit && "rd-lit", cursor && "rd-cursor", open && "rd-open"].filter(Boolean).join(" ");
   return (
     <article
-      className={lit ? "rd-card rd-lit" : "rd-card"} data-thought={id} aria-label={words.about(thought)} ref={watch}
-      onMouseEnter={() => {
-        over.current = true;
-        light(true);
-      }}
-      onMouseLeave={(event) => {
-        over.current = false;
-        if (!event.currentTarget.contains(document.activeElement)) light(false);
-      }}
-      onFocus={() => light(true)}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget) && !over.current) light(false);
-      }}
+      className={classes} data-thought={id} aria-label={words.about(thought)} ref={watch} tabIndex={-1}
+      style={{ "--rd-ink": thoughtInk(id) }}
+      {...cell}
     >
       <h2 className="rd-about">{words.about(thought)}</h2>
       {states.length > 0 && (
@@ -230,15 +146,25 @@ const Card = memo(function Card({ thought, lit, watch, declined, clicks, unheard
           {states.map((state) => <span key={state} title={state === words.UNHEARD ? words.unheardHow() : undefined}>{state}</span>)}
         </p>
       )}
-      <Wait thought={thought} harness={harness} connected={connected} />
-      {whole && thought.messages.map((message, at) => <Said key={at} message={message} />)}
-      {/* Resolve and Reopen are one button at one place, so the focus stays on it as the card folds. */}
+      {/* Collapsed by default: the last message previewed, the thread's count, nothing more.
+          The whole thread, with its sketches, is in the pane this cell opens. */}
+      <p className="rd-line rd-last" title={last.at ?? undefined}>
+        <span className="rd-who">{words.speaker(last)}</span>: {last.text}
+      </p>
+      <p className="rd-meta">{countOf(thought)}{last.sketch ? " · sketch" : ""}</p>
+      <button
+        type="button" className="av-button rd-cell-open" aria-expanded={open} aria-controls={PANE} disabled={busy}
+        aria-label={open ? LABELS.closeFull : LABELS.openFull}
+        onClick={() => onOpen(id, false)}
+      >
+        {open ? LABELS.closeThread : LABELS.openThread}
+      </button>
+      {/* Resolve and Reopen are one button at one place, so the focus stays on it as the state changes. */}
       <div className="rd-acts">
-        {whole && !declined && thought.here && thought.quote !== null && button(LABELS.passage, () => showPassage(id))}
-        {whole && button(LABELS.reply, reply)}
+        {!declined && thought.here && thought.quote !== null && button(LABELS.passage, () => showPassage(id), { "aria-label": LABELS.passageFull })}
+        {button(LABELS.reply, reply)}
         {!declined && button(resolved ? LABELS.reopen : LABELS.resolve, (event) => press(event, id, resolved ? "reopen" : "resolve"))}
-        {whole && !declined && button(LABELS.dismiss, (event) => press(event, id, "dismiss"))}
-        {resolved && button(unfolded ? LABELS.hide : LABELS.show, () => setUnfolded(!unfolded), { "aria-expanded": unfolded })}
+        {!declined && button(LABELS.dismiss, (event) => press(event, id, "dismiss"))}
         {declined && button(LABELS.hide, hide)}
       </div>
     </article>
@@ -309,19 +235,6 @@ function arranged(list, thoughts) {
 
 const byRiddle = (thought) => thought.messages.filter((message) => message.by === "riddle").length;
 
-// A dismissed thought the page still shows (`shown`) is a card, and is not among the dismissed.
-const carded = (thought, shown) => thought.state !== "dismissed" || shown.includes(thought.id);
-
-// Whether the thought's words hold the text sought, all of them when none is.
-const matches = (thought, sought) => !sought || [words.about(thought), thought.state, ...thought.messages.map((message) => message.text)]
-  .join(" ").toLowerCase().includes(sought);
-
-// The thought is drawn and the filter keeps it.
-const kept = (thought, shown, sought) => carded(thought, shown) && matches(thought, sought);
-
-// The thought is dismissed (not drawn as a card) and the filter keeps it.
-const goneBy = (thought, shown, sought) => !carded(thought, shown) && matches(thought, sought);
-
 // The filter over the thoughts, and the handle that opens them as a drawer on a narrow window.
 function Handle({ drawer, setDrawer, query, setQuery, count }) {
   return (
@@ -345,6 +258,9 @@ function Handle({ drawer, setDrawer, query, setQuery, count }) {
         value={query}
         onChange={(event) => setQuery(event.target.value)}
       />
+      {/* SPIKE (Thread A): the keyboard hint, on hover/focus only -- never a permanent line
+          over the cells. */}
+      <button type="button" className="av-button rd-keyinfo" title={KEY_HINT} aria-label={KEY_HINT}>i</button>
     </div>
   );
 }
@@ -372,6 +288,12 @@ export function Cards() {
   const list = useRef(null);
   // The cards' ids in the order of their passages: measured on the page, so held from one drawing to the next.
   const [order, setOrder] = useState([]);
+  // SPIKE (Thread A): the open thread's state, its events and the cell keys -- in CardsNav.jsx,
+  // so this view gains no branches of its own. See useOpenThreadState there.
+  const { openId, setOpenId, cursorId, setCursorId, pendingFocus, openThread, closeThread, surfaced } = useOpenThreadState(thoughts);
+  useOpenThreadEvents({ openId, pendingFocus, list, openThread });
+  useThreadGuard({ openId, thoughts, shown, sought, setOpenId });
+  useCellKeys({ list, order, thoughts, shown, sought, cursorId, openId, openThread, closeThread, setCursorId });
   const [told, setTold] = useState({ count: 0, said: "" });
   // Whether the page was given the note's thoughts: by its first read (a riddle note's setup is null
   // until that read has come) or, when that read failed, by what arrived after the page said so.
@@ -501,7 +423,12 @@ export function Cards() {
         {/* A card that cannot be drawn says so in its place, and is tried when its thought arrives anew. */}
         {cards.map((thought) => (
           <Whole key={thought.id} of={thought} instead={<Undrawn id={thought.id} watch={watch} />}>
-            <Card thought={thought} lit={state.lit === thought.id} watch={watch} declined={thought.state === "dismissed"} clicks={clicks} unheard={state.agentConnected === false} harness={state.harness} connected={state.agentConnected} />
+            <Card
+              thought={thought} lit={state.lit === thought.id} watch={watch} declined={thought.state === "dismissed"} clicks={clicks}
+              unheard={state.agentConnected === false} harness={state.harness} connected={state.agentConnected}
+              open={openId === thought.id} cursor={cursorId === thought.id} surfaced={surfaced.includes(thought.id)}
+              onOpen={openThread} onCursor={setCursorId}
+            />
           </Whole>
         ))}
         {gone.length > 0 && (
@@ -518,6 +445,12 @@ export function Cards() {
           </details>
         )}
       </div>
+      {/* SPIKE: the key hint and the open thread's pane, over the margin's blank space. */}
+      <ThreadArea
+        thoughts={thoughts} openId={openId} shown={shown} sought={sought} clicks={clicks}
+        unheard={state.agentConnected === false} harness={state.harness} connected={state.agentConnected}
+        onClose={closeThread}
+      />
       {/* Narrow, the thoughts are a drawer over the note: this opens it, and the filter narrows what it holds. */}
       <Handle drawer={drawer} setDrawer={setDrawer} query={query} setQuery={setQuery} count={thoughts.length} />
     </>

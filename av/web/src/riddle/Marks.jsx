@@ -9,7 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { note, starts } from "./blocks.js";
-import { SHOW, usePage, useRiddle } from "./page.jsx";
+import { SHOW, thoughtInk, usePage, useRiddle } from "./page.jsx";
 import { boxesOf, framed, rangeOf, showIn } from "./passages.js";
 
 // What the bar says when a passage is asked for and its words are not on the page.
@@ -130,7 +130,7 @@ export function Marks() {
       key={at}
       className={box.id === lit ? "rd-mark rd-lit" : "rd-mark"}
       data-thought={box.id}
-      style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
+      style={{ left: box.left, top: box.top, width: box.width, height: box.height, "--rd-ink": thoughtInk(box.id) }}
     />
   ));
 }
