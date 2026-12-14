@@ -1,5 +1,5 @@
 /* The board's layout and the lines App draws for the page's own states. Colours come from the
-   palette the shell sets on the root (pages.colour_variables), and spacing, radii, type sizes and
+   palette the shell sets on the root (doc_css.colour_variables), and spacing, radii, type sizes and
    line heights from the scale it sets beside it (pages.SCALE): no rule of the board names a colour,
    a spacing or a size of its own, or gives one of those variables a value. The scale is in rem, so
    the board's text size scales the whole board. */

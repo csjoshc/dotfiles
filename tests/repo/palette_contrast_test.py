@@ -24,7 +24,7 @@ GROUPS = {
 GROUNDS = ("bg", "bg_sunk", "bg_raised", "bg_hi", "error_tint", "info_tint")
 # What a field's or a control's edge lies on: WCAG's 3:1 for the edge of a control.
 EDGE_GROUNDS = ("bg", "bg_sunk", "bg_raised")
-# The roles a page shows as text (pages.colour_variables): body, soft and muted text, a link's accent
+# The roles a page shows as text (doc_css.colour_variables): body, soft and muted text, a link's accent
 # (blue), ok (green), error (red), warning (yellow) and each task state's colour, which the board
 # writes the state's word in. Each with the hue of Tokyo Night's own value, in HSL degrees.
 # A new role goes here or into FILLS.

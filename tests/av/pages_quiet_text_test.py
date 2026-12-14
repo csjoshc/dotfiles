@@ -8,7 +8,7 @@ draws as it did."""
 import re
 
 import pytest
-from avlib import diff, pages
+from avlib import diff, doc_css, pages
 
 pytestmark = pytest.mark.pure
 
@@ -36,7 +36,7 @@ def stylesheets() -> list[str]:
     the passkey window's, and the diff page's."""
     pages_written = (pages.doc_page("t", "", "s.ig", pages.ShellOpts()), pages.passkey_page("merge", None, {}), diff.page([], "t", "s"))
     return [css for html in pages_written for css in re.findall(r"<style>(.*?)</style>", html, re.DOTALL)] + [
-        pages.marks_style()
+        doc_css.marks_style()
     ]
 
 
@@ -66,7 +66,7 @@ def unmarked(css: str) -> list[str]:
 
 
 def test_day_tells_quiet_text_by_size_and_weight():
-    _, system_light, chosen_light = themes(pages.colour_variables())
+    _, system_light, chosen_light = themes(doc_css.colour_variables())
     for theme in (system_light, chosen_light):
         assert 0 < float(theme["--quiet-scale"]) < 1
         assert int(theme["--quiet-weight"]) < int(theme["--text-weight"])
@@ -74,7 +74,7 @@ def test_day_tells_quiet_text_by_size_and_weight():
 
 @pytest.mark.slow
 def test_night_tells_quiet_text_as_before():
-    dark, _, _ = themes(pages.colour_variables())
+    dark, _, _ = themes(doc_css.colour_variables())
     assert float(dark["--quiet-scale"]) == 1
     assert dark["--quiet-weight"] == dark["--text-weight"]
 
@@ -102,7 +102,7 @@ def test_a_quiet_rule_without_them_is_named():
 @pytest.mark.slow
 def test_a_shadow_host_gets_the_type_variables():
     names = ("--text-weight", "--quiet-weight", "--quiet-scale")
-    host, root = (themes(pages.colour_variables(scope)) for scope in (":host", ":root"))
+    host, root = (themes(doc_css.colour_variables(scope)) for scope in (":host", ":root"))
     for theme in host:
         assert set(names) <= set(theme)
     assert [{name: theme[name] for name in names} for theme in host] == [

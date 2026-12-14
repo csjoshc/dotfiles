@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from avlib import pages
+from avlib import doc_css
 from avlib.riddle import drawing, setup
 from avlib.routes import common
 
@@ -31,7 +31,7 @@ def _addressed(message: dict[str, Any], thought: int, at: int) -> dict[str, Any]
     if sketch is None or sketch["kind"] != "drawing":
         return message
     # A caption is the same in any inks, and a drawing's frames are made once (`drawing.frames`).
-    frames = steps(drawing.frames(sketch["svg"], pages.inks("dark")))
+    frames = steps(drawing.frames(sketch["svg"], doc_css.inks("dark")))
     images = f"drawing/{thought}/{at}"
     shown = [
         {"caption": frame.caption, "src": {theme: f"{images}/{step}.{theme}.svg" for theme in common.THEMES}}

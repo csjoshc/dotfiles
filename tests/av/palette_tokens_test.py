@@ -1,11 +1,11 @@
-"""The colour tokens every page reads (pages.colour_variables), in both themes, and the contrast each
+"""The colour tokens every page reads (doc_css.colour_variables), in both themes, and the contrast each
 one is for: a field's edge 3:1 on the grounds a field lies on, a link and an error AA as text, text AA
 on an alert's tint, and a solid button's label AA on its fill."""
 
 import re
 
 import pytest
-from avlib import pages
+from avlib import doc_css
 from pages_support import shell_rules, themes
 
 pytestmark = pytest.mark.pure
@@ -32,9 +32,9 @@ def contrast(one: str, other: str) -> float:
 
 
 def quiet_ink(theme: dict[str, str]) -> str:
-    """pages._QUIET_INK in `theme`: `color-mix(in srgb, A p%, B)` mixes the encoded channels."""
-    parts = re.fullmatch(r"color-mix\(in srgb, var\((--[\w-]+)\) (\d+)%, var\((--[\w-]+)\)\)", pages._QUIET_INK)
-    assert parts, pages._QUIET_INK
+    """doc_css.QUIET_INK in `theme`: `color-mix(in srgb, A p%, B)` mixes the encoded channels."""
+    parts = re.fullmatch(r"color-mix\(in srgb, var\((--[\w-]+)\) (\d+)%, var\((--[\w-]+)\)\)", doc_css.QUIET_INK)
+    assert parts, doc_css.QUIET_INK
     one, share, other = parts.groups()
     mixed = [a * int(share) / 100 + b * (1 - int(share) / 100) for a, b in zip(channels(theme[one]), channels(theme[other]), strict=True)]
     return "#" + "".join(f"{round(c * 255):02x}" for c in mixed)
@@ -42,7 +42,7 @@ def quiet_ink(theme: dict[str, str]) -> str:
 
 @pytest.fixture(params=["dark"])
 def theme(request):
-    dark, system_light, chosen_light = themes(pages.colour_variables())
+    dark, system_light, chosen_light = themes(doc_css.colour_variables())
     assert system_light == chosen_light
     return {"dark": dark, "light": chosen_light}[request.param]
 
@@ -96,8 +96,8 @@ def test_a_docs_front_matter_folds_under_a_small_quiet_disclosure():
     summary = rules[".av-front > summary"]
     assert {name: summary.get(name) for name in ("font-size", "color", "cursor", "margin-bottom")} == {
         "font-size": "var(--type-small)", "color": "var(--quiet-ink)", "cursor": "pointer", "margin-bottom": "16px"}
-    dark, _, light = themes(pages.colour_variables())
-    assert dark["--quiet-ink"] == light["--quiet-ink"] == pages._QUIET_INK
+    dark, _, light = themes(doc_css.colour_variables())
+    assert dark["--quiet-ink"] == light["--quiet-ink"] == doc_css.QUIET_INK
     ring = {name: rules[".av-front > summary:focus-visible"].get(name) for name in ("outline", "outline-offset")}
     assert ring == {name: rules[".av-button:focus-visible, .av-field:focus-visible"][name] for name in ring}
 

@@ -1,6 +1,6 @@
 """The styles of av's pages take their colours and their scale from the shell, and write none of their own.
 
-The palette (pages.colour_variables, from theme/palette.json) is the one place a colour is written, and
+The palette (doc_css.colour_variables, from theme/palette.json) is the one place a colour is written, and
 the shell's stylesheet the one place the spacing, radius and type scale is (pages.SCALE). Every other
 style names them as variables. Four things are refused in the files SOURCES finds: a literal colour,
 a variable nothing declares, a second declaration of a variable of the scale, and a read of the scale
@@ -25,7 +25,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from avlib import pages
+from avlib import doc_css, pages
 
 # Only the scan's own samples are pure: the tests that read av's files start git to list them.
 
@@ -361,7 +361,7 @@ def test_a_comment_or_a_docstring_is_no_style(tmp_path):
 def test_no_style_of_an_av_page_writes_a_colour():
     # red-first: exempt preservation: the styles on this branch already name every colour but ALLOWED's as a variable.
     texts = sources()
-    assert colours_written(texts) == [], "name the colour as a variable of the palette (pages.colour_variables)"
+    assert colours_written(texts) == [], "name the colour as a variable of the palette (doc_css.colour_variables)"
     assert sorted(set(ALLOWED) - literal_colours(texts) - read_undeclared(texts)) == [], "drop the entries no file uses any more"
 
 
@@ -393,7 +393,7 @@ def test_the_scale_is_read_only_where_the_shell_carries_it():
     # pages.py writes the shell's stylesheet, where the scale is, and two for elsewhere, which the rule
     # cannot tell from it by their file.
     elsewhere = {
-        "the marks a framed page draws": pages.marks_style(),
+        "the marks a framed page draws": doc_css.marks_style(),
         "the passkey window": stylesheet(pages.passkey_page("register", None, {})),
     }
     assert {where: sorted(scale() & read(css)) for where, css in elsewhere.items()} == dict.fromkeys(elsewhere, [])

@@ -9,7 +9,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
-from avlib import pages
+from avlib import doc_css
 from avlib.riddle import acts, checks, setup, store
 from avlib.routes import common, riddle_refusal, riddle_sent, riddle_subject
 
@@ -54,7 +54,7 @@ def _image(note: Path, named: re.Match[str]) -> Answer | None:
     The frame is served as it was made from a checked drawing. It is not checked itself: the frame
     of a drawing near the size cap can be larger than the cap."""
     thought, message, step = (int(part) for part in named.group(1, 2, 3))
-    inks = pages.inks(named[4])
+    inks = doc_css.inks(named[4])
     try:
         frames = acts.frames(note, thought, message, inks)
     except checks.Refused:
