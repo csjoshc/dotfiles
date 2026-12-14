@@ -400,10 +400,11 @@ def plan_area(root: Path, area: dict, readers: dict[str, list[dict]], general: d
     max_seconds = float(general.get("max_reader_seconds", 60))
     # Mutants are cut from the file on disk but run in a slot cloned at HEAD: an uncommitted edit
     # would shift every offset and mutate the wrong span, so a dirty file is refused, not guessed.
-    dirty = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--", *picked_files],  # scan-ok: the pathspec is exactly the planned files
-                           capture_output=True, text=True, env=impact.cleaned_env())
-    if dirty.stdout.strip():
-        raise SystemExit(f"mutation: {dirty.stdout.splitlines()[0].strip()} differs from HEAD; commit or stash first")
+    dirty = (subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--", *picked_files],  # scan-ok: the pathspec is exactly the planned files
+                            capture_output=True, text=True, env=impact.cleaned_env()).stdout.strip()
+             if picked_files else "")
+    if dirty:
+        raise SystemExit(f"mutation: {dirty.splitlines()[0].strip()} differs from HEAD; commit or stash first")
     specs, no_reader, unparseable = [], [], []
     for f in picked_files:
         # An unmeasured reader is not evidence of speed: the config excludes slow readers, so it excludes unrecorded ones too.
@@ -606,6 +607,19 @@ def execute(spec: dict, base_seconds: float) -> dict:
     return result
 
 
+def _done(out_path: Path) -> set[str]:
+    """The sids an earlier run recorded; a line killed mid-write is skipped."""
+    done: set[str] = set()
+    if not out_path.exists():
+        return done
+    for line in out_path.read_text().splitlines():
+        try:
+            done.add(json.loads(line)["sid"])
+        except (ValueError, KeyError, TypeError):
+            continue
+    return done
+
+
 def run(config: dict, config_path: Path, area_name: str, limit: int | None) -> int:
     root = Path(subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True,
                                check=True, env=impact.cleaned_env()).stdout.strip())
@@ -627,9 +641,7 @@ def run(config: dict, config_path: Path, area_name: str, limit: int | None) -> i
     specs_path = results_dir / f"{area_name}.specs.jsonl"
     out_path = results_dir / f"{area_name}.results.jsonl"
     specs_path.write_text("".join(json.dumps(s) + "\n" for s in specs))
-    done = set()
-    if out_path.exists():
-        done = {json.loads(line)["sid"] for line in out_path.read_text().splitlines() if line.strip()}
+    done = _done(out_path)
     specs = [s for s in specs if s["sid"] not in done]
     jobs = int(general.get("jobs", 4))
     keep = list(general.get("keep", []))
@@ -691,10 +703,21 @@ def mutant_verdicts(rows: list[dict]) -> list[str]:
     return verdicts
 
 
+def _rows(path: str) -> list[dict]:
+    """A results file's rows; a partial last line from an interrupted run is skipped."""
+    rows = []
+    for text in Path(path).read_text().splitlines():
+        try:
+            rows.append(json.loads(text))
+        except ValueError:
+            continue
+    return rows
+
+
 def report(paths: list[str]) -> int:
     rows = []
     for path in paths:
-        rows += [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
+        rows += _rows(path)
     if not rows:
         print("mutation: no results")
         return 0
