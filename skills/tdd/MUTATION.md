@@ -95,6 +95,42 @@ npx stryker run
 Fallback when no runner exists: apply a targeted rewrite in the temporary copy,
 then re-run the relevant tests there.
 
+### This repo's harness
+
+`lib/tools/mutation.py` with `tests/mutation.toml` is the committed runner for this repo's own suites:
+
+```bash
+python3 -B lib/tools/mutation.py plan   --config tests/mutation.toml --area harness
+python3 -B lib/tools/mutation.py run    --config tests/mutation.toml --area harness --limit 50
+python3 -B lib/tools/mutation.py report .agent-local/mutation/harness.results.jsonl
+```
+
+What the numbers mean: a mutant runs the recorded tests that read its file (up to `readers_per_file`, ranked
+coverage-lines first, then the most specific record, then the fastest). One mutant killed by any reader is killed.
+Verdicts are `killed`, `survived`, `timeout`, `invalid` (the mutant no longer parses) and `inconclusive` (its command
+fails unmutated, so it proves nothing). A kill rate is always quoted with its denominators - never a bare percentage.
+
+Reading the output:
+
+- A file listed `no reader` was never read by a recorded passing unit: run `test-impact run` first, or its mutants
+  would run nothing. Do not read that as "untested".
+- A low kill rate on one reader is a hypothesis, not a finding. The same mutant often dies under a slower,
+  more focused test: retest it against the most specific reader before writing an assertion.
+- Survivors come in four kinds: an equivalent mutant (dead or defensive code), a branch the host cannot run
+  (macOS/Windows code on Linux), a mutator artifact (a constant nothing pins), or a real assertion gap. Only the
+  last one gets a new assertion, grounded in the documented contract.
+
+Traps learned the hard way:
+
+- Most Python here executes in subprocesses, so in-process attribution (mutmut, coverage-based selection) sees
+  only a minority of mutants: one sweep put 70% of harness mutants in "no tests" while the attributed share was
+  killed 77% of the time. Never compare two kill rates whose reader selection differs.
+- `mutmut` (3.10) needs `dependency_tracking_depth` of 1 or 2; `0` silently disables trampoline hit recording.
+  Bare-import packages (`import apply`, not `harness.apply`) also break its key matching: the mutant key and the
+  recorded hit must be normalized to the same module name.
+- JS regex mutators hit `=>`, JSX tags and the middle of `===`; validate or prefer an AST mutator (Stryker). Stryker
+  needs the source layout the imports expect (`av/web` plus `av/client`), not a flattened copy.
+
 ### Phase 3: Interpretation
 
 For each mutant:
