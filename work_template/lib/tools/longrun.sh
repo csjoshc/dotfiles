@@ -129,8 +129,8 @@ strict_load_gate() { # strict_load_gate <start log dir>: refuse a gated strict s
   load=$(load1)
   cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null)
   case $cpus in '' | *[!0-9]*) cpus=0 ;; esac
-  over=$(awk -v load="$load" -v limit="$((2 * cpus))" \
-    'BEGIN { if (load !~ /^[0-9]+\.?[0-9]*$/) print "unreadable"; else print (load + 0 > limit + 0) }')
+  over=$(awk -v load_avg="$load" -v limit="$((2 * cpus))" \
+    'BEGIN { if (load_avg !~ /^[0-9]+\.?[0-9]*$/) print "unreadable"; else print (load_avg + 0 > limit + 0) }')
   if [ "$over" = unreadable ] || [ -z "$over" ]; then
     echo "longrun: refused: a strict suite run needs the 1-minute load, which this host did not report." >&2
     echo "longrun: read longrun.sh status, or set LONG_RUNNING_STRICT_LOAD_OK=1 to start anyway." >&2
