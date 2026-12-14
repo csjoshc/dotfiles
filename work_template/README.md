@@ -107,11 +107,15 @@ Every attempt appends one line to `.agent-local/logs/cost-guard.log`.
 The git `pre-push` stub runs the cost guard around the suite, then the push gate.
 A missing gate warns and the push continues; a missing cost guard means the suite is not run at all rather than run unguarded.
 A repo that does not want the suite on push drops that block from the stub, or leaves `GATE_SUITE` unset.
+A `wip/<slug>` ref publishes work in progress for another machine or session to resume, and the push checks skip it with a warning naming the ref: the push gate exempts wip refs itself, and `wip_guard.py` wraps the coupling-against and suite-budget pre-push entries to match.
+Publish one when stopping with `git push origin HEAD:refs/heads/wip/<slug>`, so the only copy of unfinished work is never stranded on one machine.
+The exemption is push-only: merging that content still requires its full evidence, whatever the branch is called.
+Records do not travel between machines, so the receiving machine fetches the wip ref, cuts a worktree from it, and warms its own records with a scoped run before editing.
 
 ## The gate kit
 
-`lib/tools` also vendors the copy-alone gate kit: `impact.py` with `unified.py`, `longrun.sh` with `gate_lock.py`, and `push_gate.py`.
-Copy those five files into the consuming repo's `lib/tools` and the kit runs there with no checkout of this repo at run time: each packet loads only its siblings or the standard library.
+`lib/tools` also vendors the copy-alone gate kit: `impact.py` with `unified.py`, `longrun.sh` with `gate_lock.py`, `push_gate.py`, and `wip_guard.py`.
+Copy those files into the consuming repo's `lib/tools` and the kit runs there with no checkout of this repo at run time: each packet loads only its siblings or the standard library.
 Copy `lib/tools/test-impact.example.toml` to `test-impact.toml` at the repo root (or alone in a direct subdirectory) and adjust its unit glob and commands.
 A passing unit's reads are recorded under the repo's git directory, so a later run selects only the units a change reaches, and the push gate passes a commit exactly when no unit is stale for it (see the Gates table for the push gate row).
 `lib/tools/known-failures.toml` is the empty example of the push gate's failure list: it excuses nothing until an entry is added.
@@ -133,7 +137,7 @@ When the source packets change, re-copy them over the vendored files and run tha
 | `git/gitconfig.local.example` | copied to `~/.gitconfig.local` if missing | name, email, per-account includes |
 | `git/hooks/pre-push` | copied to `.git/hooks/pre-push` | the cost guard around the full suite, then the push gate; see Gates |
 | `lib/tools/cost_guard.sh` | the consuming repo's `lib/tools` | the owner-token brake the git pre-push stub calls |
-| `lib/tools/impact.py`, `unified.py`, `longrun.sh`, `gate_lock.py`, `push_gate.py` | the consuming repo's `lib/tools` | the vendored gate kit; see The gate kit |
+| `lib/tools/impact.py`, `unified.py`, `longrun.sh`, `gate_lock.py`, `push_gate.py`, `wip_guard.py` | the consuming repo's `lib/tools` | the vendored gate kit (`wip_guard.py` skips wrapped hooks for `wip/` refs); see The gate kit and Gates |
 | `lib/tools/test-impact.example.toml` | copied to `test-impact.toml` | the example test-impact config the kit reads |
 | `lib/tools/known-failures.toml` | the consuming repo's `lib/tools` | the empty example of the push gate's failure list; see The gate kit |
 | `pre-commit.yaml` | copied to `.pre-commit-config.yaml` | the local gate hooks; see Gates |

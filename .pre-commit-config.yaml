@@ -154,8 +154,9 @@ repos:
         name: coupling (the folder graph against origin/main)
         # Prints CCD and NCCD at the merge-base and now. Fails a new loop, between top-level folders or between
         # files inside one, and a rise in NCCD that comes with a new link carrying no `link-ok:` reason
-        # (lib/tools/coupling.py).
-        entry: python -B lib/tools/coupling.py --against origin/main --budget suite-budget.toml
+        # (lib/tools/coupling.py). Wrapped by wip_guard.py: a wip/ handoff ref skips it, as push_gate.py
+        # exempts wip refs itself; merging is still judged in full.
+        entry: python -B lib/tools/wip_guard.py -- python -B lib/tools/coupling.py --against origin/main --budget suite-budget.toml
         language: python
         stages: [pre-push]
         always_run: true
@@ -177,7 +178,7 @@ repos:
         # Greps the tracked tests and compares with suite-budget.toml, so a suite cannot fit
         # by commenting a test out. `tdd --budget suite-budget.toml --runner tests/run.sh fast`
         # runs the same gate and the time ceiling locally.
-        entry: python -B skills/tdd/scripts/tdd.py --budget suite-budget.toml --work-cmd "python -B lib/tools/impact.py work" budget
+        entry: python -B lib/tools/wip_guard.py -- python -B skills/tdd/scripts/tdd.py --budget suite-budget.toml --work-cmd "python -B lib/tools/impact.py work" budget
         language: python
         stages: [pre-push]
         always_run: true

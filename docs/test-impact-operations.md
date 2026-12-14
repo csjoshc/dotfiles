@@ -73,6 +73,16 @@ This repo sets `archive_generations = 3` and `max_bytes = 10737418240` (10GiB tr
 - Records written by older runs may carry executed-line maps; they are ignored, never trusted.
 - Adopters should drop `COVERAGE_FILE`, `COVERAGE_PROCESS_START` and `VITEST_COVERAGE_FILE` and any coverage wrapper from their `test-impact.toml`; keeping them is harmless but wastes the instrumentation.
 
+## Publishing work in progress across machines
+
+- Records live in the machine-local store and do not travel: `archive`/`restore` refuse a different host or interpreter by fingerprint, so a receiving machine recomputes them with a scoped run; a cold store on arrival is expected, not a failure.
+- Work therefore publishes before it is green: push a handoff ref with `git push origin HEAD:refs/heads/wip/<slug>` whenever a session or machine stops.
+- A `wip/` ref is exempt from the push checks (push gate, coupling-against and suite-budget; the syntax check still runs), and every hook prints a warning naming the ref it skipped.
+- The exemption is push-only: `check()` is unchanged, so the managed merge still requires full passing records for the content whatever the branch is called, and a wip branch merged through the web UI bypasses the local gates exactly as any branch does.
+- Push one branch at a time, as the gate already requires: under pre-commit only the first pushed ref is handed to the hooks, so a mixed push is judged on its first ref.
+- On the receiving machine: fetch the wip ref, cut a worktree from it, warm the records with the scoped run for that tree, then continue; rename or push the real branch only once its evidence passes.
+- The handoff itself must travel too: `.agent-local/` never leaves the checkout, so the stopping session records the wip branch, tip SHA, last check results and next command on the GitHub issue or PR (and in the notes store when linked), never only in a local file.
+
 ## Commands
 
 ```sh

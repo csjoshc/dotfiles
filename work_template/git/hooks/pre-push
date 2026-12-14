@@ -9,6 +9,24 @@
 # rather than run unguarded.
 warn() { echo "WARNING [pre-push]: $*; skipping." >&2; }
 
+# Read the pushed refs once, so a wip/ handoff push can skip every block below. Git hands the
+# refs on stdin in plain-hook mode; pre-commit hands the first ref as PRE_COMMIT_REMOTE_BRANCH
+# instead. A terminal stdin means the hook was run by hand: no refs, and push_gate.py passes.
+push_refs=""
+[ -t 0 ] || push_refs=$(cat)
+wip_only=""
+case "${PRE_COMMIT_REMOTE_BRANCH:-}" in
+  refs/heads/wip/*) wip_only=1 ;;
+  "")
+    if [ -n "$push_refs" ] && printf '%s\n' "$push_refs" | awk 'NF==4 {seen++; if ($3 !~ /^refs\/heads\/wip\//) bad=1} END {exit !(seen && !bad)}'; then
+      wip_only=1
+    fi ;;
+esac
+if [ -n "$wip_only" ]; then
+  echo "WARNING [pre-push]: wip handoff ref; skipping push checks (full evidence is still required to merge this content)." >&2
+  exit 0
+fi
+
 # The full suite is the owner's call. The guard refuses it without DT_FULL_SUITE_OK=1 and runs it
 # with it; a repo that does not want a suite on push can drop this block.
 if [ -n "${GATE_SUITE:-}" ] && [ -x "$GATE_SUITE" ]; then
@@ -20,8 +38,9 @@ if [ -n "${GATE_SUITE:-}" ] && [ -x "$GATE_SUITE" ]; then
 fi
 
 # The push gate needs the scoped test-impact records for the pushed tree; no log stands in for one.
+# It exempts wip/ refs itself too, for pushes a mixed ref list or pre-commit mode delivers to it.
 if [ -f "${GATE_TOOLS:-}/push_gate.py" ]; then
-  python3 -B "$GATE_TOOLS/push_gate.py" || exit $?
+  printf '%s' "$push_refs" | python3 -B "$GATE_TOOLS/push_gate.py" || exit $?
 else
   warn "push gate is missing at GATE_TOOLS/push_gate.py"
 fi

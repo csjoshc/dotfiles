@@ -19,6 +19,7 @@ Read linked companions as documents, not as skills.
 | "I'm done / complete / fixed X" | `verify` | Evidence and final source scope checked, unresolved gaps reported |
 | "Open / create PR" | `pr-create` | Aggregate scope/size preflight, then one substantive review |
 | "Fix review comments" | `pr-fix` | Staleness check green |
+| Stop for another session or machine; resume a remote handoff | `handoff` | Stopping publishes a committed `wip/<slug>` ref with its tip SHA recorded on the issue or PR; resuming fetches that ref, cuts a worktree, and warms records before editing |
 | Audit repo/package health | `cleanup` | Mechanical checks then evidence-backed findings; no automatic remediation |
 | Implement an agreed refactor | Shared change-quality pass; `tdd` for behavior protection | Necessary refactor stays within agreed scope |
 
