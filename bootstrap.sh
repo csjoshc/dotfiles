@@ -43,7 +43,7 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 . "$REPO/lib/shell/common.sh"  # link-ok: base package owns the shared shell library
 . "$REPO/lib/shell/git_setup.sh"  # link-ok: base package owns the shared shell library
 . "$REPO/utils/lib/packs.sh"
-. "$REPO/utils/lib/vscode.sh"
+. "$REPO/vscode/vscode.sh"  # link-ok: the setup library lives with the settings it copies
 . "$REPO/utils/lib/links.sh"
 . "$REPO/utils/lib/rex.sh"
 . "$REPO/packages/brew_status.sh"
