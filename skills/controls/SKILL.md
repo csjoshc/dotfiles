@@ -83,8 +83,8 @@ Record the command's output, never a summary of it.
 | Command | Pass condition |
 |---|---|
 | `python3 -B lib/tools/coupling.py --against origin/main --budget suite-budget.toml` | exit 0: no new loop, no NCCD above the ceiling, and each new link carries a `link-ok:` reason |
-| `test-impact stale` | empty, or the listed units (`--full` for names; grouped by input by default) are the ones this change expects; then `test-impact run` |
-| `tdd --budget suite-budget.toml budget` | the commented-out count did not grow |
+| `python3 -B lib/tools/impact.py stale` | empty, or the listed units (`--full` for names; grouped by input by default) are the ones this change expects; then `python3 -B lib/tools/impact.py run` |
+| `pre-commit run suite-budget --hook-stage pre-push --all-files --verbose` | the disabled-test count and work measurements meet the configured limits |
 | `pre-commit run --files <paths>` | every hook passes |
 | `python3 -B tests/scope.py --paths <paths>` | the reader set matches the one named in plan |
 
@@ -104,8 +104,8 @@ The distinction is the reason this skill exists.
 |---|---|---|
 | New loop, NCCD rise, fan-out, first cross-folder interface read | `lib/tools/coupling.py`, pre-commit and pre-push | edit and push |
 | Read-only cycle advisory with file and line evidence | `python3 -B lib/tools/coupling.py --advisory` (JSON: `--advisory --json`) | investigation; partial reader coverage is always stated |
-| Commented-out test growth | `tdd --budget suite-budget.toml budget`, `suite-budget.toml` | push |
-| Fast-tier time | `tdd --budget suite-budget.toml --runner tests/run.sh fast` (manual run, not a push hook) | local check |
+| Disabled tests and work limits | `suite-budget` hook, `suite-budget.toml` | push |
+| Fast-tier time | `python3 -B skills/tdd/scripts/tdd.py --budget suite-budget.toml --runner tests/run.sh fast` (manual run, not a push hook) | local check |
 | Lint, types, shellcheck, edit ratchet | pre-commit hooks | commit |
 | Stale test units, missing `origin/main` | `lib/tools/push_gate.py` | push |
 | Board UI smoke for `av/web/src/` | `lib/tools/managed_merge.py` | merge |
@@ -150,11 +150,12 @@ An empty delta, or one attributable only to files the slice added, is the pass c
 A changed verdict is a named bugfix with its own test, never a rider on the reshape and never a re-blessed golden.
 
 Staleness must be precise, never smeared.
-A unit goes stale only from inputs it actually read: files it opened, listings it genuinely enumerated, or changed lines it executed.
+A changed file invalidates units that read it, even when the edit falls outside previously executed lines.
+A directory change matters when the unit depended on its listing.
 A bare directory it exec'd through, a stamp file every unit starts on, or a container launcher whose inside units are fresh must not stale it.
 Container launchers are judged by their own file inputs plus their inside units' verdicts, never by listing inputs.
 When a change's stale set contains units whose only intersecting inputs are listings or stamps they never read as data, that is a defect in the recorder or the verdict, fixed with a fixture case - not accepted as noise.
-Uncertainty still reruns: no record, an unparseable diff, or missing coverage all stale fail-safe; precision removes only proven non-reads.
+Missing or unusable evidence requires a rerun.
 
 What a reshape slice owes, and where it lands:
 
