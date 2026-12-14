@@ -256,6 +256,26 @@ def start(root: Path) -> Path | None:
     return Path(found[1]) if found else None
 
 
+def start_or_join(root: Path) -> tuple[Path | None, str | None]:
+    """Return the log and, only for a run already in flight, its state line."""
+    # Two callers can both see no log until longrun publishes its pid. Never lock the wait.
+    logs = log_dir(root)
+    fd = None
+    try:
+        logs.mkdir(parents=True, exist_ok=True)
+        fd = os.open(logs, os.O_RDONLY | os.O_DIRECTORY)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        if job := running(root):
+            return job
+        return start(root), None
+    except OSError as error:
+        print(f"test-impact: cannot prepare catch-up: {error}", file=sys.stderr)
+        return None, None
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
 def primary(root: Path) -> bool:
     """False in a linked worktree, whose branch content is its own business; dt's hook uses the same rule."""
     out = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-dir",
@@ -272,11 +292,10 @@ def catch_up(root: Path) -> int:
     stale = stale_units(root)
     if not stale:
         return 0
-    job = running(root)
-    if job:
-        print(f"test-impact: {len(stale)} unit(s) stale; the catch-up started earlier is still running ({job[0]})")
+    log, existing = start_or_join(root)
+    if existing is not None:
+        print(f"test-impact: {len(stale)} unit(s) stale; the catch-up started earlier is still running ({log})")
         return 0
-    log = start(root)
     print(f"test-impact: {len(stale)} unit(s) stale; started the catch-up ({log})" if log else
           f"test-impact: {len(stale)} unit(s) stale; longrun could not start the catch-up")
     return 0

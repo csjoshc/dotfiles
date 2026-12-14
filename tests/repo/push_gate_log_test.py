@@ -1,10 +1,13 @@
-"""Board smoke logs and failure parsing for the push gate (lib/tools/push_gate.py).  # link-ok: base package owns the repository tooling
+"""Catch-up, board smoke logs and failure parsing for the push gate (lib/tools/push_gate.py).  # link-ok: base package owns the repository tooling
 
 Split from push_gate_test.py, which sits at the 600-line ratchet ceiling; the log-writing
 helpers mirror that file."""
 
+import fcntl
 import subprocess
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 
@@ -209,3 +212,53 @@ def test_unfinished_board_log_reports_whether_the_job_can_finish(
     log = write_log(tmp_path, "board", command=BOARD_UI, code=None, pid=pid)
     message = board_gate(tmp_path)
     assert status in message and log.name in message
+
+
+def test_push_and_post_merge_share_a_catch_up_during_launch(tmp_path, monkeypatch):
+    impact = push_gate.impact
+    monkeypatch.setattr(impact, "primary", lambda root: True)
+    monkeypatch.setattr(impact, "stale_units", lambda root: {"demo": []})
+    runner = tmp_path / "longrun.sh"
+    runner.write_text(f'#!/bin/sh\ncase "$1" in state) echo state={TREE} ;; wait) exit 0 ;; esac\n')
+    runner.chmod(0o755)
+    monkeypatch.setattr(impact, "LONGRUN", runner)
+    launching, competing = threading.Event(), threading.Event()
+    starts = []
+    published = []
+    flock = fcntl.flock
+
+    def lock(fd, mode):
+        if launching.is_set():
+            competing.set()
+        return flock(fd, mode)
+
+    def launch(root):
+        log = root / "impact.log"
+        starts.append(root)
+        if launching.is_set():
+            competing.set()  # Without serialization a second launch beats publication.
+        launching.set()
+        assert competing.wait(5)
+        published.append((log, f"state={TREE}"))
+        return log
+
+    monkeypatch.setattr(fcntl, "flock", lock)
+    monkeypatch.setattr(impact, "start", launch)
+    monkeypatch.setattr(impact, "running", lambda root: next(iter(published), None))
+    with ThreadPoolExecutor(1) as other:
+        post_merge = other.submit(impact.catch_up, tmp_path)
+        assert launching.wait(5)
+        assert push_gate.refresh(tmp_path, TREE) == (True, "")
+        assert post_merge.result() == 0
+    assert starts == [tmp_path]
+
+
+def test_post_merge_reports_unusable_log_directory_without_launch(tmp_path, monkeypatch, capsys):
+    impact = push_gate.impact
+    monkeypatch.setattr(impact, "primary", lambda root: True)
+    monkeypatch.setattr(impact, "stale_units", lambda root: {"demo": []})
+    blocked = tmp_path / "occupied"
+    blocked.touch()
+    monkeypatch.setenv("LONGRUN_DIR", str(blocked))
+    assert impact.catch_up(tmp_path) == 0
+    assert "could not start" in capsys.readouterr().out
