@@ -744,7 +744,9 @@ class TmuxTests(unittest.TestCase):
         env = dict(self.env, PATH=str(bindir) + ":" + os.environ["PATH"], LEASE=str(worktree))
         record = self.root / "argv.json"
         agent = self.root / "record.py"
-        agent.write_text('import json,os,sys; open(sys.argv[1],"w").write(json.dumps([os.getcwd(),sys.argv[2:]]))\n')
+        # The record lands by atomic replace, so the exists() poll below never reads a half-written file.
+        agent.write_text('import json,os,sys; tmp=sys.argv[1]+".tmp"; f=open(tmp,"w"); '
+                         'f.write(json.dumps([os.getcwd(),sys.argv[2:]])); f.close(); os.replace(tmp,sys.argv[1])\n')
         argv = ["python3", str(agent), str(record), "space value", "$(touch should-not-exist)", "a'b; c"]
         for lease, code in [(str(worktree), "2"), (str(repo), "0"), (str(self.root), "0")]:
             badenv = dict(env, LEASE=lease, LEASE_EXIT=code)
