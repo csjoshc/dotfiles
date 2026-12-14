@@ -48,8 +48,10 @@ def init_git(run_dir: Path) -> None:
     subprocess.run(["git", *env_args, "commit", "-q", "--allow-empty", "-m", "fixtures"], cwd=run_dir, check=True)
 
 
-def parse_stream(stdout: str) -> tuple[str, list[str]]:
-    text, skills = "", []
+def parse_stream(stdout: str) -> tuple[str, list[str], bool]:
+    """(final text, invoked skills, saw a result event); the flag separates a completed run
+    that skipped a skill from a crashed or malformed run that never answered."""
+    text, skills, saw_result = "", [], False
     for line in stdout.splitlines():
         try:
             ev = json.loads(line)
@@ -57,11 +59,12 @@ def parse_stream(stdout: str) -> tuple[str, list[str]]:
             continue
         if ev.get("type") == "result":
             text = ev.get("result") or text
+            saw_result = True
         elif ev.get("type") == "assistant":
             for block in ev.get("message", {}).get("content", []):
                 if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") == "Skill":
                     skills.append(str(block.get("input", {}).get("skill", "")))
-    return text, skills
+    return text, skills, saw_result
 
 
 def judge(case: dict, output: str, model: str | None) -> tuple[bool, list[dict]]:
@@ -104,10 +107,16 @@ def run_case(skill: str, case: dict, with_skill: bool, evals_dir: Path, runs_dir
         if "setup" in case:
             subprocess.run(case["setup"], shell=True, cwd=run_dir, check=True)
         proc = claude(case["prompt"], run_dir / case.get("cwd", ""), model, stream=True, tools=TOOLS)
-        output, invoked = parse_stream(proc.stdout)
+        output, invoked, saw_result = parse_stream(proc.stdout)
         (run_dir / "output.txt").write_text(output)
         (runs_dir / f"{case['id']}-{variant}.jsonl").write_text(proc.stdout)
         (runs_dir / f"{case['id']}-{variant}.txt").write_text(output)
+        # A failed or unanswered run is a failed case, never a pass by absence of evidence.
+        if proc.returncode != 0:
+            detail = (proc.stderr or "").strip()[-200:]
+            return {"pass": False, "detail": f"model run failed exit={proc.returncode}: {detail}"}
+        if not saw_result:
+            return {"pass": False, "detail": "model run returned no result event"}
 
         if case["type"] == "trigger":
             fired = skill in invoked
