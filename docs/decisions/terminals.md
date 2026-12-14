@@ -26,18 +26,8 @@ Same-day parity trial covered all gaps; the native setup stays as opt-out and Wi
 | Wave (Mac shortcuts) | 2026-11-02 | Two of seven targets; ~2,200 lines; clone/fan-out refused upstream |
 | Warp (terminal) | 2026-11-06 | Opt-in with kill date; parity gaps on clone, fan-out, tint, inline images |
 | Orca (preference preset) | 2026-11-06 | Opt-in; retired early by user |
+| Orca (opt-in host for the Herdr client) | 2026-12-14 | Inactivated unused; the host, its plugin and the `--orca` setup flag were removed |
 | Windows Terminal | 2026-11-07 | Needed own profile, bindings, toast stack; could not take tab color or inline images |
-
-## Orca hosts the Herdr client; it is not a frontend of its own (2026-11-17)
-
-The first Orca attempt ported each behavior to Orca: a plugin, process adapters and a patch to Orca's source pinned to one release.
-Clone and fan-out failed in real use, the patch had to be rebased onto a project that ships daily, and it was removed after a day.
-Under Herdr a frontend does one thing for a shortcut: it sends Herdr's prefix and one input.
-So Orca runs the Herdr client in one terminal, and a stock plugin sends those bytes for the chords WezTerm binds; the browser tab beside it is what Orca is there for.
-The chords and inputs stay where WezTerm reads them, and the plugin is generated from them.
-
-Rejected: Orca's own splits and tabs for panes (a split stays bound to its source worktree, so no grid across worktrees).
-Rejected: an `av` panel inside Orca (a plugin frame has no network access, loopback included).
 
 ## Wrapped agent commands are rejoined at paste, by a guess (2026-11-14)
 

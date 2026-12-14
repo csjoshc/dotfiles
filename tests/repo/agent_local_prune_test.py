@@ -43,7 +43,7 @@ def build(tmp_path: Path) -> Path:
     target.mkdir()
     for name in ("a.log", "a.log.exit", "a.log.pid", "pr12.md", "x-squash-body.md"):
         make(target, name, OLD)
-    for name in ("orca-probe-1", "c3-omp-2", "herdr-audit", "pr-bodies"):
+    for name in ("herdr-probe-1", "c3-omp-2", "herdr-audit", "pr-bodies"):
         make(target, name, OLD, directory=True)
     make(target, "tmp/old-entry", OLD)
     make(target, "snapshots/old-snap", OLD, directory=True)
@@ -54,7 +54,7 @@ def build(tmp_path: Path) -> Path:
         make(target, name, OLD, directory=True)
     make(target, "memory.md", OLD)
     make(target, "stray.txt", OLD)
-    make(target, "orca-notes.txt", OLD)  # an experiment name on a file is not a folder
+    make(target, "herdr-notes.txt", OLD)  # an experiment name on a file is not a folder
     return target
 
 
@@ -65,12 +65,12 @@ def test_dry_run_lists_old_logs_and_scratch_only(tmp_path, capsys):
     assert sorted(p.name for p in target.rglob("*")) == before
     assert listed(target) == {
         "a.log", "a.log.exit", "a.log.pid", "pr12.md", "x-squash-body.md",
-        "orca-probe-1", "c3-omp-2", "herdr-audit", "pr-bodies",
+        "herdr-probe-1", "c3-omp-2", "herdr-audit", "pr-bodies",
         "tmp/old-entry", "snapshots/old-snap", "recovery/old-rec",
     }
     out = capsys.readouterr().out
     assert "summary: log=3 scratch=9 recent=2 unclassified=2" in out
-    assert "unclassified stray.txt" in out and "unclassified orca-notes.txt" in out
+    assert "unclassified stray.txt" in out and "unclassified herdr-notes.txt" in out
 
 
 @pytest.mark.slow
@@ -108,16 +108,16 @@ def test_symlink_is_refused_and_outside_stays_intact(tmp_path, capsys):
     outside.mkdir()
     (outside / "keep.txt").write_text("keep")
     os.utime(outside, (OLD, OLD))
-    (target / "orca-link").symlink_to(outside, target_is_directory=True)
-    os.utime(target / "orca-link", (OLD, OLD), follow_symlinks=False)
+    (target / "herdr-link").symlink_to(outside, target_is_directory=True)
+    os.utime(target / "herdr-link", (OLD, OLD), follow_symlinks=False)
     (target / "tmp" / "link").symlink_to(outside, target_is_directory=True)
     os.utime(target / "tmp" / "link", (OLD, OLD), follow_symlinks=False)
-    assert {"orca-link", "tmp/link"} <= listed(target)
+    assert {"herdr-link", "tmp/link"} <= listed(target)
     assert prune.main([str(target), "--apply"]) == 1
     out = capsys.readouterr().out
-    assert "refused orca-link: symlink" in out and "refused tmp/link: symlink" in out
+    assert "refused herdr-link: symlink" in out and "refused tmp/link: symlink" in out
     assert (outside / "keep.txt").read_text() == "keep"
-    assert (target / "orca-link").is_symlink()
+    assert (target / "herdr-link").is_symlink()
     assert not (target / "a.log").exists()  # the safe entries still went
 
 
@@ -159,7 +159,7 @@ def test_act_skips_an_entry_touched_after_the_dry_run(tmp_path, capsys):
 @pytest.mark.slow
 def test_an_unreadable_scratch_dir_is_refused_and_the_run_continues(tmp_path, capsys):
     target = build(tmp_path)
-    locked = target / "orca-locked"
+    locked = target / "herdr-locked"
     (locked / "inner").mkdir(parents=True)
     (locked / "inner" / "f").write_text("x")
     for path in (locked / "inner" / "f", locked / "inner", locked):
@@ -168,7 +168,7 @@ def test_an_unreadable_scratch_dir_is_refused_and_the_run_continues(tmp_path, ca
     (locked / "inner").chmod(0o000)
     try:
         assert prune.main([str(target), "--apply"]) == 1
-        assert "refused orca-locked" in capsys.readouterr().out
+        assert "refused herdr-locked" in capsys.readouterr().out
         assert not (target / "a.log").exists()  # entries after the locked one still ran
     finally:
         (locked / "inner").chmod(0o700)

@@ -31,7 +31,7 @@ class SetupTests(DtCase):
         return self.log.read_text().splitlines() if self.log.exists() else []
 
     def test_mac_runs_bootstrap_sh_with_its_options_and_returns_its_exit_code(self):
-        options = ["--dry-run", "--wezterm", "--rex", "--orca", "--local-llm", "--no-sync"]
+        options = ["--dry-run", "--wezterm", "--rex", "--local-llm", "--no-sync"]
         result = self.setup("darwin", *options, FAKE_EXIT="3")
         self.assertEqual(result.returncode, 3, result.stderr)
         self.assertEqual(self.calls(), [f"bootstrap.sh|{' '.join(options)}|{self.repo}|unset"])
@@ -48,7 +48,7 @@ class SetupTests(DtCase):
 
     def test_an_option_this_platform_does_not_take_exits_2_and_runs_nothing(self):
         for platform, args in (("darwin", ["--no-packages"]), ("darwin", ["--agent-hooks"]),
-                               ("linux", ["--wezterm"]), ("linux", ["--orca"]),
+                               ("linux", ["--wezterm"]),
                                ("darwin", ["--git-hooks"]), ("darwin", ["--add-pack", "x"]), ("darwin", ["extra"])):
             with self.subTest(platform=platform, args=args):
                 result = self.setup(platform, *args)

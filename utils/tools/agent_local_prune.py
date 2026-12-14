@@ -29,7 +29,6 @@ SCRATCH_ENTRIES = (
     ("*-squash-body.md", False),
     ("c3-omp-*", True),
     ("herdr-*", True),
-    ("orca-*", True),
     ("pr*.md", False),
     ("pr-bodies", True),
 )
