@@ -493,10 +493,11 @@ def _places(calls: Any, found: list[anchor.Found | None] | None) -> list[anchor.
 def _surfaced(
     data: dict[str, Any], kind: str, words: str | None, prefix: str, before: set[int]
 ) -> dict[str, Any] | None:
-    """The open thought a challenge or an ask on the same passage would only duplicate, if one is
-    there: a thought already open before this turn takes the second comment, as the page's own
-    join does, whoever opened it. A duplicate challenge still joins one opened earlier in the
-    turn; other calls of one turn file separately, as queued drafts do."""
+    """The open thought a challenge or an ask on the same passage would only duplicate, if one is there.
+    The passage is its exact quote and prefix together: a different prefix, or none where one stood, differs.
+    A thought already open before this turn takes the second comment, as the page's own join does, whoever opened
+    it (the page's `openThoughtFor` matches the quote alone; matching its prefix is deferred). A duplicate
+    challenge still joins one opened earlier in the turn; other calls of one turn file separately, as queued drafts do."""
     if kind not in ("challenge", "ask"):
         return None
     for held in data["thoughts"]:
@@ -512,7 +513,10 @@ def filed(data: Any, calls: Any, found: list[anchor.Found | None] | None = None,
 
     A reply joins its thought, which is open again. A chat opens a thought on the whole note, and a
     challenge, an ask and a draw one under their quote; a challenge or an ask joins the thought
-    already open on its passage. A call whose request a message already carries is left out once
+    already open on its passage when the turn arrived. Calls filed in the same turn file
+    separately, except a duplicate challenge, which joins the thought it duplicated in that same
+    turn. This join is for the owner's filings: a `say` with no request opens its own thought.
+    A call whose request a message already carries is left out once
     it is checked, so a turn filed twice is filed once. Two calls of one turn that carry one request
     are refused, as av's own check of a turn refuses them: a retry sends a turn again, never one
     call of it twice. One call refused

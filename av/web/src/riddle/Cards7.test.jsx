@@ -176,20 +176,22 @@ describe("labels, tones and the key hint (owner feedback on the first mock)", ()
     await user.click(open);
     expect(within(container.querySelector(".rd-pane")).getByRole("button", { name: "Close thread" }).textContent).toBe("close");
     expect(within(container.querySelector(".rd-pane")).getByRole("button", { name: "Show passage" }).textContent).toBe("show");
-    // The pane wears the cell's tone for the same thought, as its passage mark does.
-    expect(container.querySelector(".rd-pane").style.getPropertyValue("--rd-ink")).toBe("var(--rd-c1)");
   });
 
-  it("cycles each thought's tone by id, and the cell wears it", () => {
+  it("cycles each thought's tone by id, and the cell wears it", async () => {
     expect([thoughtInk(1), thoughtInk(2), thoughtInk(9), thoughtInk(33)]).toEqual([
       "var(--rd-c0)", "var(--rd-c1)", "var(--rd-c8)", "var(--rd-c0)",
     ]);
 
-    const { container } = draw([FIRST, SECOND]);
+    const { container, user } = draw([FIRST, SECOND]);
     const [first, second] = cardsOf(container);
     expect([first.style.getPropertyValue("--rd-ink"), second.style.getPropertyValue("--rd-ink")]).toEqual([
       "var(--rd-c0)", "var(--rd-c1)",
     ]);
+
+    await user.click(within(second).getByRole("button", { name: "Open thread" }));
+    // The pane wears the cell's tone for the same thought, as its passage mark does.
+    expect(container.querySelector(".rd-pane").style.getPropertyValue("--rd-ink")).toBe("var(--rd-c1)");
   });
 
   it("keeps the keyboard hint on the filter row's info button, as its tooltip, and nowhere else", () => {
