@@ -177,8 +177,8 @@ Unfinished tracks, dispositioned so they are not rediscovered:
   On Windows the contract run is `pwsh -File wezterm/tests/run.ps1`.
 
 - JS `av/client/**` splits in two.
-  The subset `av/web/test-components.sh` executes under happy-dom (no server, no browser) has an area now: `av-client` covers `riddle/**` (in that runner's coverage include), `capture.js`, `zoom_steps.js`, and `edit/**`, planning 27 files and 158 mutants with no file lacking a recorded reader.
-  The residual is `shell/**` and `bridge.js`: their recorded readers are python tests that read or serve the files rather than executing them under happy-dom, so they stay without an area until a non-browser runner executes them.
+  The subset `av/web/test-components.sh` executes under happy-dom (no server, no browser) has an area now: `av-client` covers `riddle/**` (in that runner's coverage include), `capture.js`, `zoom_steps.js`, and the twelve `edit/` files reachable from `edit-box.test.jsx`'s import graph, planning 22 files and 128 mutants with no file lacking a recorded reader.
+  The residual is the other five `edit/` files (`effects/persist.js`, `main.js`, `views/read.js`, `views/riddle_this.js`, `views/toggle.js`) plus `shell/**` and `bridge.js`: their recorded readers are python or real-Chrome tests that read, serve or browser-run the files rather than executing them under happy-dom, so they stay without an area until a non-browser runner executes them.
 
 ### Phase 3: Interpretation
 
