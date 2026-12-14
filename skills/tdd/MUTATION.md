@@ -139,10 +139,10 @@ No mutant was run for this table, so it carries no kill rate.
 | harness | 13 | 208 | 624 | 0 of 13 (0%) - none |
 | lib | 30 | 345 | 1,035 | 0 of 30 (0%) - none |
 | shell | 22 | 210 | 630 | 0 of 22 (0%) - none |
-| lua | 18 | committed plan crashes (see below) | - | 0 of 18 (0%) in the shimmed probe - none |
+| lua | 18 | 135 | 405 | 0 of 18 (0%) - none |
 | av-web | 135 | 756 | 2,268 | 0 of 135 (0%) - none |
 
-Unparseable files are none in harness, lib, shell and av-web, and none in the shimmed lua probe.
+Unparseable files are none in harness, lib, shell, lua and av-web.
 No file in any area landed in `no reader` because its only readers were unmeasured or slower than `max_reader_seconds`; the remaining no-reader list is empty everywhere, so there are no names to enumerate.
 
 Against the mutmut baseline the harness delta is the attribution method, not test quality.
@@ -150,13 +150,12 @@ That baseline came from mutmut 3.10's in-process trampoline hits: 5,025 of 7,184
 Under the method above, all 13 harness files have a usable recorded reader, including subprocess reads, so the file-level no-reader share is 0 of 13 (0%) and all 2,935 uncapped mutants those files generate sit in attributed files (208 planned after the cap).
 The denominators and mutator sets differ (7,184 exhaustive mutmut mutants against 2,935 AST mutants here), so quote the delta as "in-process attribution missed 70%; whole-unit recorded reads miss none of these files", never as a kill-rate comparison.
 
-Inside-container readers were chosen for host runs before this measurement was recorded: in the top-3 readers they covered 253 of 630 shell runs (15 of 22 files, 15 as first reader, 2 files with all three readers inside), 180 of 1,035 lib runs (11 of 30 files, 6 as first reader) and 16 of 624 harness runs (1 of 13 files), and none in av-web or the shimmed lua probe.
+Inside-container readers were chosen for host runs before host-only selection landed: in the top-3 readers they covered 253 of 630 shell runs (15 of 22 files, 15 as first reader, 2 files with all three readers inside), 180 of 1,035 lib runs (11 of 30 files, 6 as first reader) and 16 of 624 harness runs (1 of 13 files), and none in av-web.
 An inside (wsl/windows) command runs in a container and cannot baseline a host slot - `wsl/tests/run.sh` exits 2 on a non-Linux host before running anything - so those runs would have been inconclusive, not evidence.
 `readers_by_file` now collects host units only, and the planned mutants and runs above are unchanged in total because every planned file still fills its three reader slots from host units.
 
-The lua row is not committed-harness output yet.
-`plan` crashes there with `IndexError: no such group`: the lua `not_remove` pattern has no capture group, but `token_mutants` reads group 1 for that operator name, and 15 of the 18 `wezterm/lib/*.lua` files contain a `not` that triggers it.
-A probe that shimmed only that operator (removing `not`, as the lua pattern intends) measured 18 files, 135 planned mutants, 405 runs and no file without a usable recorded reader - treat that row as provisional until the driver bug is fixed, and never quote it as the committed harness's output.
+The lua row was first measured with a probe that shimmed the lua `not_remove` operator, because `plan --area lua` then crashed with `IndexError: no such group` (the lua pattern has no capture group but the driver read group 1).
+That driver bug is fixed on the parent slice, and the row above is committed-harness output reproduced after the rebase onto that fix: 18 files, 135 planned mutants, 405 runs, no file without a usable recorded reader.
 
 Traps learned the hard way:
 
