@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from avlib import diff, pages
+from avlib import diff, doc_css
 
 PALETTE = Path(__file__).resolve().parents[2] / "theme/palette.json"
 
@@ -168,9 +168,9 @@ def block_after(css: str, head: str) -> str:
 
 @pytest.mark.pure
 def test_a_palette_that_cannot_be_read_is_an_error_not_a_second_set_of_colours(tmp_path, monkeypatch):
-    monkeypatch.setattr(pages, "_REPO", tmp_path)
+    monkeypatch.setattr(doc_css, "_REPO", tmp_path)
     with pytest.raises(OSError):
-        pages.colour_variables()
+        doc_css.colour_variables()
 
 
 @pytest.mark.pure

@@ -34,7 +34,7 @@ max_stale_units = 50
 max_smeared_units = 0
 min_covered_fraction = 0.9
 [nccd_folders]
-# av at today's measure on this stack: the acp narrowing (206/207) plus the
-# press/deliver cuts below it in the stack (229/231, av 1.53) net to 1.53 here.
-av = 1.53
+# av after the palette module: content, diff and the riddle routes read the palette's CSS and inks
+# instead of the page assembly they were pulling in. 1.54 before the cut, 1.50 after.
+av = 1.50
 harness = 1.62

@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from avlib import core, deliver, pages
+from avlib import core, deliver, doc_css
 from avlib.riddle import acts, drawing
 from riddle_acts_support import ASKS, NOTE, SHOWN, stored
 from riddle_routes_test import CHAT, PRESS, asked, look, rewrite
@@ -84,12 +84,12 @@ def light_of(colour: str) -> int:
 
 @pytest.mark.pure
 def test_the_inks_come_from_the_palette():
-    dark, light = pages.inks("dark"), pages.inks("light")
+    dark, light = doc_css.inks("dark"), doc_css.inks("light")
 
-    for inks, palette in ((dark, PALETTE["tokyo_night"]), (light, PALETTE["tokyo_night_day"])):
+    for inks, theme in ((dark, PALETTE["tokyo_night"]), (light, PALETTE["tokyo_night_day"])):
         assert sorted(inks) == ["faint", "graphite", "ink", "rule", "wash"]
         assert all(re.fullmatch(r"#[0-9a-f]{6}", colour) for colour in inks.values()), inks
-        assert set(inks.values()) <= set(palette.values())
+        assert set(inks.values()) <= set(theme.values())
         assert len(set(inks.values())) == 5  # no two inks of a theme are one colour
     assert all(dark[name] != light[name] for name in dark)
     # The ink is what stands out from the wash: light on dark, and dark on light.

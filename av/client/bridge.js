@@ -88,7 +88,7 @@ window.addEventListener("message", (event) => {
     setMode(event.data.value);
   } else if (type === "theme") {
     // Said on the page's root and on the marks' host. A page av wrote takes its colours from it
-    // (pages.colour_variables); any other page may read it, and is left as it is when it does not.
+    // (doc_css.colour_variables); any other page may read it, and is left as it is when it does not.
     for (const el of [document.documentElement, overlay]) {
       if (THEMES.includes(event.data.value)) el.dataset.avTheme = event.data.value;
       else delete el.dataset.avTheme;

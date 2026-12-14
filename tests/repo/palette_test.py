@@ -6,7 +6,7 @@ Every tracked file is scanned except EXEMPT, so a new file with colours cannot s
 until ROLES says which palette roles it uses. A colour shared by two roles (red is also tab.error)
 passes when either is declared.
 The Rex themes are pinned slot by slot: the app imports the files, so nothing else reads them.
-av's pages are in Tokyo Night, which pages.colour_variables alone reads from the palette: no av file
+av's pages are in Tokyo Night, which doc_css.colour_variables alone reads from the palette: no av file
 holds a colour.
 """
 import json

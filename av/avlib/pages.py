@@ -15,123 +15,10 @@ import json
 import urllib.parse
 from dataclasses import dataclass
 from html import escape
-from pathlib import Path
 
 from avlib import doc_css, kinds, page_header
+from avlib.doc_css import MARKS, QUIET_INK, colour_variables
 from avlib.page_passkey_script import PASSKEY_JS
-
-_REPO = Path(__file__).resolve().parents[2]
-
-
-def _palette() -> tuple[dict[str, str], dict[str, str]]:
-    """Tokyo Night's Night and Day, from the one file that holds them. No colours are kept here for a
-    file that cannot be read: a second palette is one that drifts."""
-    data = json.loads((_REPO / "theme" / "palette.json").read_text())
-    return data["tokyo_night"], data["tokyo_night_day"]
-
-
-# The names pages read before Tokyo Night, each with the palette role it shows now.
-_NAMED_BEFORE = {"bg2": "bg_sunk", "s0": "line", "s1": "line_strong", "dim": "fg_soft", "accent": "blue",
-                 "hi": "magenta", "ok": "green", "err": "red", "warn": "yellow"}
-# A task's state (board.task_state) and the variable that colours it, read as `--st-<state>`. The
-# states nobody acts on share the faintest: waiting, held outside the board, cancelled.
-_STATE_COLOURS = {"ready": "blue", "starting": "cyan", "waiting": "faint", "held": "faint", "working": "teal",
-                  "needs_you": "orange", "failed": "red", "stopped": "yellow", "in_review": "magenta",
-                  "done": "green", "cancelled": "faint"}
-# The tokens a page's controls name, each the palette role it shows: blue is what can be clicked, red an
-# error. The tints and a field's edge are roles of their own (theme/palette.json).
-_TOKENS = {"link": "blue", "error": "red", "btn-primary": "blue", "btn-danger": "red"}
-
-
-# The palette's colour for each ink a note's drawing may name (riddle/drawing.py), by the role
-# closest to the ink's name: the roles behind the shell's own variables (`colour_variables`).
-_INKS = {
-    "ink": "fg",  # the text colour, the pages' --fg
-    "graphite": "fg_soft",  # a dimmer text, the pages' --dim
-    "faint": "faint",  # fainter than either text, the pages' --faint
-    "rule": "line_strong",  # the line of a doc's tables and rules, the pages' --s1
-    "wash": "line",  # the surface under a doc's code, the pages' --s0
-}
-
-
-def inks(theme: str) -> dict[str, str]:
-    """The five inks of a drawing as #rrggbb, in the palette's colours for `theme`: Night for
-    "dark" and Day for "light", as the pages are. A drawing is served as an image, which reads no variable of the
-    page, so its colours are written into it. No other theme has inks: a KeyError."""
-    dark, light = _palette()
-    palette = {"dark": dark, "light": light}[theme]
-    return {ink: palette[role] for ink, role in _INKS.items()}
-
-
-def colour_variables(scope: str = ":root") -> str:
-    """The palette as CSS variables, dark and light: the one place a page av writes gets its colours.
-    The shell's stylesheet starts with it, and so does a page av writes for a frame (diff.py), where
-    no stylesheet of the shell reaches. `scope` is the selector they are set on: a page's root, or
-    the host of a shadow tree, whose variables stay out of the page around it.
-    Each role of the palette is a variable under its own name (`bg_sunk` is `--bg-sunk`)."""
-    night, day = _palette()
-    # `data-av-theme` on the scope is the theme the user chose with the panel's toggle, the same for
-    # every page (the server holds it); without it the system's setting decides. A shadow host takes
-    # a condition as an argument.
-    on = (lambda cond: f":host({cond})") if scope == ":host" else (lambda cond: f"{scope}{cond}")
-
-    def colours(theme: dict[str, str]) -> str:
-        own = {role.replace("_", "-"): colour for role, colour in theme.items() if not role.startswith("_")}
-        before = {name: theme[role] for name, role in (_NAMED_BEFORE | _TOKENS).items()}
-        return " ".join(f"--{name}: {colour};" for name, colour in (own | before).items())
-
-    # A state names a variable, not a colour, so the one rule holds in both themes.
-    states = " ".join(f"--st-{state}: var(--{colour});" for state, colour in _STATE_COLOURS.items())
-    # How secondary text is told from body text: in Night by its paler colour, and in Day by a
-    # lighter weight and a smaller size as well, since Day's quiet colours sit at AA (theme/palette.json)
-    # and can be no paler. Night's scale is 1 and its quiet weight the body's,
-    # so every page in dark draws as it did.
-    light = f"""{colours(day)}
-    --text-weight: 400; --quiet-weight: 300; --quiet-scale: 0.9; --strong-weight: 600;
-    color-scheme: light;"""
-    return f"""
-{scope} {{
-  {colours(night)}
-  {states}
-  --text-weight: 400; --quiet-weight: var(--text-weight); --quiet-scale: 1; --strong-weight: 600;
-  /* A solid button's label is the page's ground on the accent: 6.8:1 in Night, 5.1:1 in Day. */
-  --btn: var(--btn-primary); --on-btn: var(--bg); color-scheme: dark;
-  /* The quiet ink by name, for a rule outside this module (doc_css). */
-  --quiet-ink: {_QUIET_INK};
-}}
-@media (prefers-color-scheme: light) {{
-  {on(':not([data-av-theme="dark"])')} {{
-    {light}
-  }}
-}}
-{on('[data-av-theme="light"]')} {{
-    {light}
-}}
-"""
-
-
-# How what the user points at is marked: an outline around the element a click would point at, and a
-# tinted box over the target of each draft. The marks lie in the browser's top layer and take no
-# clicks, so dialogs cannot cover them and nothing of the page under them is changed.
-_MARKS = """
-:host { box-sizing: border-box; display: block; position: fixed; inset: 0; width: 100vw; height: 100vh;
-  max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: visible;
-  background: transparent; pointer-events: none; }
-:host::backdrop { background: transparent; pointer-events: none; }
-/* Fixed: in the shell the layer has no popover host, and a scroll must move the page, not the marks. */
-.av-marks { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
-.av-mark { position: absolute; box-sizing: border-box; border-radius: 3px; }
-.av-hover { outline: 2px solid var(--accent); }
-.av-draft { background: color-mix(in srgb, var(--hi) 35%, transparent); outline: 2px solid var(--hi); }
-"""
-
-
-def marks_style() -> str:
-    """The stylesheet of the overlay the bridge draws in a framed page: the palette and the rules of
-    the marks. The content port sends it with the bridge tag, since a frame is on another origin and
-    reads no stylesheet of the shell. The overlay is a shadow tree, so the colours are set on its host."""
-    return colour_variables(":host") + _MARKS
-
 
 # The spacing, radius, type and line-height scale of every page the shell draws, in rem so the root's text size
 # scales it. Set on the root, where a popup reads it too; no other style declares one (tests/av/styles_test.py).
@@ -141,11 +28,6 @@ SCALE = {
     "type-small": "0.75rem", "type-body": "0.875rem", "type-title": "1rem",
     "line-tight": "1.3", "line-body": "1.45",
 }
-
-# The ink of labels, times and a line of status: the palette's dim mixed with the text, at least 4.5:1 on
-# every ground and alert tint in both themes (tests/av/palette_tokens_test.py).
-_QUIET_INK = "color-mix(in srgb, var(--dim) 55%, var(--fg))"
-
 
 def _css() -> str:
     scale = " ".join(f"--{name}: {value};" for name, value in SCALE.items())
@@ -171,16 +53,16 @@ def _css() -> str:
 /* A line of status: role="status" for progress and what went right, role="alert" for a refusal, which is
    data-state="error" and says in words what to do next: the red border is never its only sign. */
 .av-status {{ margin: 0; padding: var(--space-2); border: 1px solid var(--s0); border-radius: var(--radius-2);
-  color: {_QUIET_INK}; font-size: var(--type-small); line-height: var(--line-body); overflow-wrap: anywhere; }}
+  color: {QUIET_INK}; font-size: var(--type-small); line-height: var(--line-body); overflow-wrap: anywhere; }}
 .av-status[data-state="error"] {{ border-color: var(--err); color: var(--fg); }}
 /* A capability a page's URL grants, beside its kind: a doc page's URL writes its file. */
 .av-capability {{ display: inline-flex; align-items: center; align-self: center; padding: 0 var(--space-2);
-  border: 1px solid var(--s0); border-radius: var(--radius-pill); color: {_QUIET_INK};
+  border: 1px solid var(--s0); border-radius: var(--radius-pill); color: {QUIET_INK};
   font-size: var(--type-small); font-weight: var(--quiet-weight); line-height: 1.5; }}
 @media (pointer: coarse) {{
   .av-button {{ min-height: 2.75rem; }}
 }}
-{_MARKS}
+{MARKS}
 /* The page is the one header across the top and, under it, what the page shows beside the panel. The text is
    1rem, so the text size the header sets (the root's font size) reaches a doc's text too. */
 .av-body {{ background: var(--bg); color: var(--fg); font: 1rem/1.6 -apple-system, sans-serif;
@@ -194,7 +76,7 @@ def _css() -> str:
 .av-body > :is(.av-doc, .av-frame) {{ width: 100%; }}
 /* What is under the header is the window less the header: the client measures it into --av-bar-h. */
 .av-body > :not(#av-bar) {{ --av-below: calc(100vh - var(--av-bar-h, 2.75rem)); }}
-{page_header.css(_QUIET_INK)}
+{page_header.css(QUIET_INK)}
 /* The frame an HTML page runs in fills what the panel leaves. A page that sets no background shows the
    frame's own, so that is the browser's page colour, as it was when the page was the top window. */
 .av-frame {{ flex: 1; min-width: 0; height: var(--av-below); border: 0; background: Canvas; }}
@@ -203,7 +85,7 @@ def _css() -> str:
 {doc_css.DOC_CSS}
 /* The panel keeps its text in px, as the board's text size leaves it alone (web/src/zoom.js); quiet text
    is never under 12px, whatever the light theme's quiet scale. */
-#av-panel, #av-comment {{ --ink2: {_QUIET_INK};
+#av-panel, #av-comment {{ --ink2: {QUIET_INK};
   --ghost: color-mix(in srgb, var(--s0) 55%, transparent); }}
 /* The width is the user's, set by dragging the panel's edge; with none kept it follows the window,
    30vw between 320 and 640px. The limits that leave panel and page each usable are here alone:

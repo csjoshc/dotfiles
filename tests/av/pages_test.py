@@ -7,7 +7,7 @@ from html import unescape
 from html.parser import HTMLParser
 
 import pytest
-from avlib import kinds, pages, render
+from avlib import doc_css, kinds, pages, render
 from avlib.board import state as board_state
 from pages_support import shell_rules, themes
 
@@ -162,7 +162,7 @@ def test_a_shell_carries_the_chosen_theme():
         return [pages.doc_page("t", "<p>hi</p>", "s.ig", opts), *framed]
 
     # The palette's variables are set on the root, and read the choice there (colour_variables).
-    assert ':root[data-av-theme="light"]' in pages.colour_variables() and ':root:not([data-av-theme="dark"])' in pages.colour_variables()
+    assert ':root[data-av-theme="light"]' in doc_css.colour_variables() and ':root:not([data-av-theme="dark"])' in doc_css.colour_variables()
     for theme in ("light", "dark"):
         for html in shells(pages.ShellOpts(theme=theme)):
             assert roots(html) == [{"data-av-theme": theme}]
@@ -186,7 +186,7 @@ TOKYO = {
 
 
 def test_pages_use_tokyo_night():
-    dark, system_light, chosen_light = themes(pages.colour_variables())
+    dark, system_light, chosen_light = themes(doc_css.colour_variables())
     assert dark["--bg"] == "#1a1b26" and system_light["--bg"] == chosen_light["--bg"] == "#e1e2e7"
     # Light is one set of colours, whichever of the two rules brings it.
     assert system_light == chosen_light
@@ -211,25 +211,25 @@ def test_each_task_state_has_a_colour():
     # A state the board gains fails here until it is given a colour. The states table lives in
     # board.state and no public name gives the set, so the test reads the table where it is kept.
     assert set(colour) == set(board_state._STATES)
-    dark, system_light, chosen_light = themes(pages.colour_variables())
+    dark, system_light, chosen_light = themes(doc_css.colour_variables())
     for at, theme in ((0, dark), (1, system_light), (1, chosen_light)):
         assert {state: theme.get(f"--st-{state}") for state in colour} == {state: TOKYO[name][at] for state, name in colour.items()}
 
 
 
 def test_the_marks_overlay_uses_the_same_palette():
-    style = pages.colour_variables(":host")
+    style = doc_css.colour_variables(":host")
     # The overlay is a shadow tree in a page that is not av's. Its variables are set on its host and the
     # theme is a condition of that host, so no rule reaches the page around it.
     assert [selector.strip() for selector in re.findall(r"([^{}]+)\{[^{}]*\}", style)] == [
         ":host", ':host(:not([data-av-theme="dark"]))', ':host([data-av-theme="light"])']
     assert ":root" not in style
-    assert themes(style) == themes(pages.colour_variables())
+    assert themes(style) == themes(doc_css.colour_variables())
     # The two colours a mark is drawn in.
     dark, _, light = themes(style)
     assert (dark["--accent"], dark["--hi"]) == ("#7aa2f7", "#bb9af7")
     assert (light["--accent"], light["--hi"]) == ("#145abb", "#781eed")
-    assert pages.marks_style().startswith(style)
+    assert doc_css.marks_style().startswith(style)
 
 
 

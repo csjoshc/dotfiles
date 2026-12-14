@@ -27,7 +27,7 @@ from html import escape
 from pathlib import Path
 from urllib.parse import quote
 
-from avlib import atomic, pages
+from avlib import atomic, doc_css
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib" / "tools"))  # link-ok: av and the gates share one hunk header definition
 
@@ -475,7 +475,7 @@ def build(request: Request, run: Runner = _run) -> Built:
 
 
 # Colours only through the palette's variables (theme/palette.json). The page defines them itself, ahead
-# of these rules (pages.colour_variables): it runs in a frame, where no stylesheet of the shell reaches.
+# of these rules (doc_css.colour_variables): it runs in a frame, where no stylesheet of the shell reaches.
 _CSS = """
 body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 -apple-system, sans-serif;
   font-weight: var(--text-weight); }
@@ -586,7 +586,7 @@ def page(files: list[File], title: str, subtitle: str, note: str = "", generatio
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(title)}</title>
-<style>{pages.colour_variables()}{_CSS}</style>
+<style>{doc_css.colour_variables()}{_CSS}</style>
 <body>
 <main>
 <h1>{escape(title)}</h1>

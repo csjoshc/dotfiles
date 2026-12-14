@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from avlib import deliver, pages, render, threads
+from avlib import deliver, doc_css, render, threads
 from avlib.riddle import acts
 from avlib.routes import riddle, riddle_read
 from riddle_acts_support import ASKS, SHOWN
@@ -35,7 +35,7 @@ SAYS = {"text": ASKS, "quote": SHOWN}
 @pytest.mark.parametrize("route", ["press"])
 def test_a_missing_drawing_palette_is_not_a_refused_file_write(note, tmp_path, monkeypatch, route):
     acts.say(note, DRAWN)
-    monkeypatch.setattr(pages, "_REPO", tmp_path)
+    monkeypatch.setattr(doc_css, "_REPO", tmp_path)
 
     with pytest.raises(FileNotFoundError):
         if route == "press":
