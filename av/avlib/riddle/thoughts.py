@@ -495,9 +495,9 @@ def _surfaced(
 ) -> dict[str, Any] | None:
     """The open thought a challenge or an ask on the same passage would only duplicate, if one is there.
     The passage is its exact quote and prefix together: a different prefix, or none where one stood, differs.
-    A thought already open before this turn takes the second comment, as the page's own join does, whoever opened
-    it (the page's `openThoughtFor` matches the quote alone; matching its prefix is deferred). A duplicate
-    challenge still joins one opened earlier in the turn; other calls of one turn file separately, as queued drafts do."""
+    A thought open at filing time whose id stood before this turn takes the second comment, as the page's own
+    join does, whoever opened it (the page's `openThoughtFor` matches the quote alone; its prefix is deferred).
+    A reply earlier in this turn may have reopened it. A duplicate challenge also joins a same-turn opening."""
     if kind not in ("challenge", "ask"):
         return None
     for held in data["thoughts"]:
@@ -512,15 +512,14 @@ def filed(data: Any, calls: Any, found: list[anchor.Found | None] | None = None,
     """A turn of the owner's: each call is their message, which waits, in the thought it replies to or in a new one.
 
     A reply joins its thought, which is open again. A chat opens a thought on the whole note, and a
-    challenge, an ask and a draw one under their quote; a challenge or an ask joins the thought
-    already open on its passage when the turn arrived. Calls filed in the same turn file
-    separately, except a duplicate challenge, which joins the thought it duplicated in that same
-    turn. This join is for the owner's filings: a `say` with no request opens its own thought.
-    A call whose request a message already carries is left out once
-    it is checked, so a turn filed twice is filed once. Two calls of one turn that carry one request
-    are refused, as av's own check of a turn refuses them: a retry sends a turn again, never one
-    call of it twice. One call refused
-    is the turn refused.
+    challenge, an ask and a draw one under their quote; a challenge or an ask joins the thought open
+    on its passage at filing time if its id stood before this turn, a resolved one a reply earlier
+    in the turn reopened included. A duplicate challenge joins the same-turn thought it duplicated;
+    no other same-turn opening is joined. This join is for the owner's filings: a `say` with no
+    request opens its own thought. A call whose request a message already carries is left out once
+    checked, so a turn filed twice files once. Two calls of one turn carrying one request are
+    refused, as av's check refuses them: a retry resends the turn, never one call twice. One call
+    refused is the turn refused.
 
     `found` holds for each call what `anchor.find` answered for its quote, or None. A thought under
     a quote is filed with the words and lines found, and with the call's own when none were. The
