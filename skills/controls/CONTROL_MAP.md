@@ -40,12 +40,12 @@ Read it through `SKILL.md`, which decides which rows apply to a change.
 | A test is tiered by its cost, not its subject | `tdd/TEST_CRAFT.md` | none | judgment |
 | Blast radius is measured before the run | `tests/scope.py`, `lib/tools/impact.py` | `tests/scope.py --paths` | measure |
 | A unit reruns when its inputs change, and only then | `tests/test-impact.toml` | `lib/tools/push_gate.py` | hook |
-| Fast tier stays under its seconds ceiling | `suite-budget.toml` | `tdd --budget suite-budget.toml --runner tests/run.sh fast` (manual run) | measure |
-| The commented-out count may only fall | `suite-budget.toml` | `tdd --budget suite-budget.toml budget` | hook |
-| A folder PR adds at most 2 s to its slowest suite | `suite-budget.toml`, `AGENTS.md` | `tdd --budget suite-budget.toml --runner tests/run.sh strict` before merge | measure |
+| Fast tier stays under its seconds ceiling | `suite-budget.toml` | `python3 -B skills/tdd/scripts/tdd.py --budget suite-budget.toml --runner tests/run.sh fast` (manual run) | measure |
+| The commented-out count may only fall | `suite-budget.toml` | `suite-budget` hook | hook |
+| A folder PR adds at most 2 s to its slowest suite | `suite-budget.toml`, `AGENTS.md` | owner-requested strict run under the time ceiling | measure |
 | Board UI smoke for a change under `av/web/src/` | `tests/test-impact.toml` | `lib/tools/managed_merge.py` | hook |
 | A known failure carries a reason and a `review_by` date | `lib/tools/known-failures.toml` | `lib/tools/push_gate.py` | hook |
-| Work budgets beside seconds | `suite-budget.toml` | `tdd --budget suite-budget.toml budget` hook | hook |
+| Work budgets beside seconds | `suite-budget.toml` | `suite-budget` hook | hook |
 | Preflight refuses before units | `[preflight]` in `tests/test-impact.toml` | `lib/tools/impact.py` | hook |
 | Docker-down excusal, probe-bound, dated | `lib/tools/known-failures.toml` | `lib/tools/push_gate.py` | hook |
 | A rule that must always hold is a hook | `shared/HOOK_PRINCIPLES.md` | none | judgment |
@@ -65,22 +65,21 @@ standards; this table owns each rule's class.
 | Prove the failing direction, and test the entry point the gate runs on | `tdd/TEST_CRAFT.md` Suite gates | the gate under change on a tree that must be refused | judgment |
 | Honest non-claims: a claimed fall carries its before and after numbers | `review-standards.md` HY-004; `tdd/TEST_CRAFT.md` | none | judgment |
 | A unit reads the module and artifacts it asserts, not a listing or shared conftest | `tdd/TEST_CRAFT.md`; `tests/test-impact.toml` | `test-impact inputs` | hook |
-| Count what the runner collects; take a registry's coverage from its listing, with a floor | `tdd/TEST_CRAFT.md` Suite gates | the runner's collection and `--list`; `tdd --budget suite-budget.toml budget` | hook |
+| Count what the runner collects; take a registry's coverage from its listing, with a floor | `tdd/TEST_CRAFT.md` Suite gates | the runner's collection and `--list`; `suite-budget` hook | hook |
 | Separate a measurement correction from a policy rise | `tdd/TEST_CRAFT.md`; `review-standards.md` | base comparison in `coupling.py --against` and the tdd budget | judgment |
 | Keep a gate's own tests in the cheap tier | `tdd/TEST_CRAFT.md`; `tdd/SKILL.md` | none | judgment |
 | Changed-line ratchets: signatures at five arguments, and no repo-rooted enumeration without `scan-ok: <reason>` | `pyproject.toml`; `lib/tools/edit_check.py` | `edit_check.py --staged` | hook |
-| Coverage-based `dir/` and `:names` sensitivity: a listing reruns its unit only when the record depended on it | `tdd/TEST_CRAFT.md` Suite gates | `push_gate.py` over `impact.py` `changed()` | hook |
+| `dir/` and `:names` sensitivity: a listing reruns its unit only when the record depended on it | `tdd/TEST_CRAFT.md` Suite gates | `push_gate.py` over `impact.py` `changed()` | hook |
 | Hub and directory-reader ceilings at push over each unit's newest record, classified before any cap | `hub-budget.toml` | `push_gate.py` over `impact.reader_counts` and `dir_reader_counts` | hook |
 | Git-steering env scrub for impact's git calls and traced units | `lib/caller_env.txt` | `impact.py` `cleaned_env()`; `lib/host_env.sh`; root `conftest.py` | hook |
 | No renewal of known failures in the change that fixes them; an expired entry excuses nothing, an unused one warns | `lib/tools/known-failures.toml` | `push_gate.py` | hook |
 
 ## Measures
 
-`coupling.py` gives CCD/NCCD, loops and fan-out; `tests/scope.py --paths` gives readers;
-`test-impact stale` (and `work`) gives the units a change reruns;
-`tdd --budget suite-budget.toml --runner tests/run.sh fast` and
-`tdd --budget suite-budget.toml budget` give suite cost; `cleanup tree` and `arch` place
-work by hubs and hotspots.
+Use the [check commands](SKILL.md#check) for coupling, readers, stale units and the suite budget.
+The push hook supplies the work report the budget requires.
+Only a timed run measures suite duration.
+Use `cleanup tree` and `arch` to investigate hubs and hotspots.
 
 ## Tools, scripts and skills by property
 
@@ -118,8 +117,8 @@ Skills are procedures, never hooks.
 | `skills/skillsmith/scripts/skill_audit.py` (hook `skill-audit`) | skills lint: frontmatter, refs, line and context budgets | skills markdown | hook |
 | `skills/tdd/scripts/tdd.py` (hook `suite-budget`) | commented-out count and time ceilings only fall | any | hook + measure |
 | `tests/scope.py` | blast radius before the run | any (records) | measure |
-| `coverage` + `pytest`/`xdist` | test execution and executed-line data | python | measure |
-| `vitest` + `@vitest/coverage-v8` | JS component tests and coverage | js/jsx | measure |
+| `coverage` + `pytest`/`xdist` | test execution and optional coverage reports | python | measure |
+| `vitest` + `@vitest/coverage-v8` | JS component tests and optional coverage reports | js/jsx | measure |
 | `playwright` | browser journeys in real Chrome | any browser | measure |
 | `gh` CLI | PR listing and merge mechanics | GitHub | procedure |
 | `dt` (hook `dt`) | post-merge drift notice, fail-open | this repo | hook (notice) |
