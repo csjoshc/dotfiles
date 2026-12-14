@@ -688,11 +688,10 @@ def refresh(root: Path, tree: str) -> tuple[bool, str]:
     if state != f"state={tree}":
         return False, ("push-gate: the checkout holds content other than this commit, so a run here would record "
                        "that instead; commit or stash it, then run the command above.")
-    job = impact.running(root)
-    if job and job[1] != state:
+    log, existing = impact.start_or_join(root)
+    if existing is not None and existing != state:
         return False, ("push-gate: another test-impact run is still going in this checkout; retry the push "
                        "when it finishes.")
-    log = job[0] if job else impact.start(root)
     if log is None:
         return False, ""
     code = subprocess.run([str(impact.LONGRUN), "wait", str(log), "--max", str(REPAIR_WAIT)],
