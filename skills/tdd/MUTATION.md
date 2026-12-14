@@ -140,7 +140,7 @@ No mutant was run for this table, so it carries no kill rate.
 | lib | 30 | 345 | 1,035 | 0 of 30 (0%) - none |
 | shell | 22 | 210 | 630 | 0 of 22 (0%) - none |
 | lua | 18 | 135 | 405 | 0 of 18 (0%) - none |
-| av-web | 135 | 756 | 2,268 | 0 of 135 (0%) - none |
+| av-web | 135 | 754 | 2,262 | 0 of 135 (0%) - none |
 
 Unparseable files are none in harness, lib, shell, lua and av-web.
 No file in any area landed in `no reader` because its only readers were unmeasured or slower than `max_reader_seconds`; the remaining no-reader list is empty everywhere, so there are no names to enumerate.
