@@ -109,7 +109,8 @@ python3 -B lib/tools/mutation.py report .agent-local/mutation/harness.results.js
 ```
 
 What the numbers mean: a mutant runs the recorded tests that read its file (up to `readers_per_file`, ranked
-coverage-lines first, then the most specific record, then the fastest). One mutant killed by any reader is killed.
+by the most specific record first, then the fastest; test-impact records no longer carry executed lines, so there is no coverage tier).
+One mutant killed by any reader is killed.
 Survived means every reader ran clean and passed; a reader that errored or failed its baseline makes the mutant inconclusive, not survived.
 A mutant's identity hashes its file's blob id and its reader command, so a resumed run never reuses a verdict from other content or another command.
 Verdicts are `killed`, `survived`, `timeout`, `invalid` (the mutant no longer parses) and `inconclusive` (its command

@@ -108,6 +108,42 @@ def test_token_mutants_skip_operators_inside_shell_and_lua_strings():
     assert mod.token_mutants("if a == b then end\n", "lua")
 
 
+def test_token_mutants_every_language_generates_its_operators():
+    # A generation crash in any language takes down every area plan for it (the lua not_remove crash).
+    mod = mutation_module()
+    samples = {
+        "shell": ("if ! foo && a == b; then exit 0; fi\nif a == b; then x; fi\nreturn 1\n",
+                  {"cmp_eq", "and_or", "exit01", "not_remove", "not_add", "ret10"}),
+        "ps1": ("if ($a -eq 1 -and $b -lt 2) { exit 0 }\n$x = $true\n",
+                {"cmp_eq", "cmp_lt", "and_or", "exit01", "true_false"}),
+        "js": ("if (a === b && c !== d || e >= f) { g = true; h = a + b - c; }\n",
+               {"eq3", "ne3", "and_or", "ge_le", "true_false", "plus_minus", "minus_plus"}),
+        "lua": ("if not a and b == c or d ~= e then return true end\nlocal x = a + b - c\n",
+                {"eq_ne", "ne_eq", "and_or", "or_and", "true_false", "not_remove", "plus_minus", "minus_plus"}),
+    }
+    for language, (text, expected) in samples.items():
+        ops = {m["op"] for m in mod.token_mutants(text, language)}
+        assert expected <= ops, f"{language}: missing {expected - ops}"
+
+
+def test_shell_not_remove_keeps_the_if_prefix():
+    mod = mutation_module()
+    text = "if ! foo; then end\n"
+    m = next(x for x in mod.token_mutants(text, "shell") if x["op"] == "not_remove")
+    assert mod.token_apply(text, m["payload"]) == "if foo; then end\n"  # dropping the prefix breaks bash -n
+
+
+def test_token_mutants_skip_comments_blocks_templates_and_heredocs():
+    mod = mutation_module()
+    js = "/* a === b */\nif (a===b) {}\nconst s = `x\na===b\ny`;\nif (c===d) {}\n"
+    assert {m["line"] for m in mod.token_mutants(js, "js")} == {2, 6}
+    assert [m["op"] for m in mod.token_mutants("exit 0 # exit 0\n", "shell")] == ["exit01"]
+    lua = "--[[ a == b\nstill == comment ]]\nif a == b then end -- trailing == here\n"
+    assert {m["line"] for m in mod.token_mutants(lua, "lua")} == {3}
+    shell = "cat <<EOF\nif a == b; then exit 0; fi\nEOF\nexit 0\n"
+    assert {m["line"] for m in mod.token_mutants(shell, "shell")} == {4}
+
+
 def test_stratified_is_capped_deterministic_and_mixed():
     mod = mutation_module()
     muts = [{"op": op, "line": i} for i, op in enumerate(["a", "a", "a", "b", "b", "c"])]
@@ -115,6 +151,17 @@ def test_stratified_is_capped_deterministic_and_mixed():
     assert len(picked) == 4
     assert picked == mod.stratified(muts, 4, seed=3)
     assert {m["op"] for m in picked} == {"a", "b", "c"}
+
+
+def test_stratified_rotates_operators_when_the_cap_is_tight():
+    # lua ships cap 8 over 13 ops: the excluded five must rotate by seed, not always be the same ones.
+    mod = mutation_module()
+    ops = ["eq_ne", "ne_eq", "and_or", "or_and", "le_ge", "ge_le", "lt_gt", "gt_lt",
+           "true_false", "false_true", "not_remove", "plus_minus", "minus_plus"]
+    muts = [{"op": op, "line": i + 1} for i, op in enumerate(ops)]
+    picked = mod.stratified(list(muts), 8, seed=7)
+    assert picked == mod.stratified(list(muts), 8, seed=7) and len(picked) == 8
+    assert {m["op"] for m in picked} != set(sorted(ops)[:8])  # not the alphabetically-first eight, every file, forever
 
 
 # ---------- planning ----------
@@ -129,15 +176,15 @@ def test_argv_for_runs_every_command_through_a_shell_like_test_impact():
     assert "*.py" in globbed[2]  # the shell, not argv splitting, expands the glob
 
 
-def test_readers_rank_coverage_then_specificity_then_speed():
+def test_readers_rank_specificity_then_speed():
     mod = mutation_module()
     readers = [
-        {"unit": "scan", "has_lines": False, "n_inputs": 5, "seconds": 1.0},
-        {"unit": "exec", "has_lines": True, "n_inputs": 50, "seconds": 9.0},
-        {"unit": "focused", "has_lines": True, "n_inputs": 3, "seconds": 8.0},
+        {"unit": "scan", "n_inputs": 5, "seconds": 1.0},
+        {"unit": "exec", "n_inputs": 50, "seconds": 9.0},
+        {"unit": "focused", "n_inputs": 3, "seconds": 8.0},
     ]
     ranked = mod.rank_readers(readers)
-    assert [r["unit"] for r in ranked] == ["focused", "exec", "scan"]
+    assert [r["unit"] for r in ranked] == ["focused", "scan", "exec"]
 
 
 def test_plan_area_caps_globs_and_lists_files_without_readers(tmp_path, monkeypatch):
@@ -214,6 +261,16 @@ def test_mutant_verdicts_one_verdict_per_mutant_with_survived_requiring_every_re
     assert _agg(["invalid", "invalid"]) == ["invalid"]
     assert _agg(["timeout", "survived"]) == ["timeout"]
     assert _agg(["error:E", "error:F"]) == ["error:E"]
+
+
+def test_mutant_verdicts_split_rows_from_different_file_contents():
+    # A results file accumulates eras across source edits: an old kill must not resurrect over a new survivor.
+    mod = mutation_module()
+    rows = [
+        {"file": "a.py", "blob": "100644:old", "op": "cmp", "line": 1, "desc": "x", "payload": {"idx": 1}, "verdict": "killed"},
+        {"file": "a.py", "blob": "100644:new", "op": "cmp", "line": 1, "desc": "x", "payload": {"idx": 1}, "verdict": "survived"},
+    ]
+    assert sorted(mod.mutant_verdicts(rows)) == ["killed", "survived"]
 
 
 def test_report_aggregates_rows_and_prints_denominators(tmp_path, capsys):
@@ -308,8 +365,30 @@ def test_validate_lua_rejects_syntax_errors_when_an_interpreter_exists(tmp_path)
     bad = tmp_path / "bad.lua"
     bad.write_text("local x = (\n")
     env = {"PATH": os.environ["PATH"]}
-    assert mod.validate(good, "lua", {}, tmp_path, env) is True
-    assert mod.validate(bad, "lua", {}, tmp_path, env) is False
+    assert mod.validate(good, "lua", {}, tmp_path, env) == (True, "")
+    parses, why = mod.validate(bad, "lua", {}, tmp_path, env)
+    assert parses is False and why  # an invalid row carries the validator's reason, not blank detail
+
+
+def test_run_argv_tolerates_bad_bytes_and_keeps_timeout_output(tmp_path):
+    mod = mutation_module()
+    loud = [sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'\\xffhi\\n'); sys.stdout.buffer.flush()"]
+    rc, detail = mod.run_argv(loud, tmp_path, 30, dict(os.environ))
+    assert rc == 0 and "hi" in detail  # non-UTF-8 output is replaced, never a decode crash
+    slow = [sys.executable, "-c",
+            "import sys,time; sys.stdout.buffer.write(b'\\xffbefore\\n'); sys.stdout.buffer.flush(); time.sleep(30)"]
+    rc, detail = mod.run_argv(slow, tmp_path, 1.0, dict(os.environ))
+    assert rc == "timeout" and "before" in detail  # partial output survives the kill
+
+
+def test_validate_custom_missing_binary_says_why(tmp_path):
+    mod = mutation_module()
+    target = tmp_path / "x.py"
+    target.write_text("x = 1\n")
+    parses, why = mod.validate(target, "python",
+                                {"validate": ["/nonexistent/mutation-check", "{file}"]},
+                                tmp_path, dict(os.environ))
+    assert parses is False and "validate rc=error:FileNotFoundError" in why
 
 
 def test_timeout_for_scales_with_the_baseline():

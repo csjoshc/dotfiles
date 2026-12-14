@@ -93,7 +93,11 @@ LUA_OPS = [
 ]
 LANGUAGES: dict[str, list[tuple[str, re.Pattern[str], str]]] = {
     "shell": SHELL_OPS, "ps1": PS_OPS, "js": JS_OPS, "lua": LUA_OPS}
-COMMENT_LINE = {"shell": ("#",), "ps1": ("#", "//"), "js": ("//", "*"), "lua": ("--",)}
+BLOCK_START = {"js": "/*", "lua": "--[[", "ps1": "<#"}
+BLOCK_END = {"js": "*/", "lua": "]]", "ps1": "#>"}
+LINE_COMMENT = {"shell": "#", "ps1": "#", "js": "//", "lua": "--"}
+QUOTES = {"shell": "'\"`", "ps1": "'\"", "js": "'\"`", "lua": "'\""}
+HEREDOC = re.compile(r"<<-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?")
 
 
 # ---------- python mutants ----------
@@ -191,23 +195,114 @@ def in_string(line: str, pos: int) -> bool:
     return False
 
 
+def _blank(chars: list[str], start: int, end: int) -> None:
+    for j in range(start, min(end, len(chars))):
+        chars[j] = " "
+
+
+def _block_start_at(line: str, i: int, language: str) -> str:
+    """The block-end marker if a block comment starts at `i`, else empty."""
+    start = BLOCK_START.get(language, "")
+    return BLOCK_END[language] if start and line.startswith(start, i) else ""
+
+
+def _at_line_comment(line: str, i: int, language: str) -> bool:
+    """A line comment at `i`; in shell-like languages only after whitespace or a separator,
+    so `${#var}` and `$#` are not mistaken for one."""
+    mark = LINE_COMMENT.get(language, "")
+    if not mark or not line.startswith(mark, i):
+        return False
+    return language not in ("shell", "ps1") or i == 0 or line[i - 1].isspace() or line[i - 1] in ";|&("
+
+
+def _span_step(line: str, i: int, state: dict) -> int:
+    """Advance one character inside a block comment or a js template literal."""
+    if state["block"]:
+        end = state["block"]
+        if line.startswith(end, i):
+            state["block"] = ""
+            return i + len(end)
+        return i + 1
+    if line[i] == "`" and (i == 0 or line[i - 1] != "\\"):
+        state["template"] = False
+    return i + 1
+
+
+def _note_heredoc(masked: str, state: dict) -> None:
+    found = HEREDOC.search(masked)
+    if found:
+        state["heredoc"] = found.group(1)
+
+
+def _closes_quote(line: str, i: int, quote: str) -> bool:
+    return line[i] == quote and (quote == "'" or i == 0 or line[i - 1] != "\\")
+
+
+def _code_step(line: str, i: int, language: str, state: dict, chars: list[str]) -> tuple[int, str]:
+    """One ordinary-code character: enter a block comment, end the line at a comment, or open a quote."""
+    end = _block_start_at(line, i, language)
+    if end:
+        state["block"] = end
+        _blank(chars, i, i + len(BLOCK_START[language]))
+        return i + len(BLOCK_START[language]), ""
+    if _at_line_comment(line, i, language):
+        _blank(chars, i, len(line))
+        return len(line), ""
+    if line[i] in QUOTES.get(language, "'\""):
+        if line[i] == "`" and language == "js":
+            state["template"] = True
+            _blank(chars, i, i + 1)
+            return i + 1, ""
+        return i + 1, line[i]
+    return i + 1, ""
+
+
+def _masked(line: str, language: str, state: dict) -> str:
+    """`line` with comment, block-comment and template spans blanked to spaces; offsets are kept.
+
+    Rough like in_string: quotes are tracked per line only, and a heredoc marker inside a
+    string can still open heredoc state. State carries across lines."""
+    if state["heredoc"] is not None:
+        if line.strip().strip("'\"") == state["heredoc"]:
+            state["heredoc"] = None
+        return " " * len(line)
+    chars = list(line)
+    quote = ""
+    i = 0
+    while i < len(line):
+        if state["block"] or state["template"]:
+            after = _span_step(line, i, state)
+            _blank(chars, i, after)
+            i = after
+            continue
+        if quote:
+            if _closes_quote(line, i, quote):
+                quote = ""
+            i += 1
+            continue
+        i, quote = _code_step(line, i, language, state, chars)
+    masked = "".join(chars)
+    if language == "shell":
+        _note_heredoc(masked, state)
+    return masked
+
+
 def token_mutants(text: str, language: str) -> list[dict]:
-    """Each single-span mutant of `text`: {op, line, desc, payload: {start, end, new}}."""
+    """Each single-span mutant of `text`: {op, line, desc, payload: {start, end, new}}.
+
+    Comment, block-comment, template-literal and heredoc spans are blanked before scanning."""
     ops = LANGUAGES[language]
-    comment = COMMENT_LINE.get(language, ())
     out: list[dict] = []
     offset = 0
+    state: dict = {"block": "", "template": False, "heredoc": None}
     for lineno, line in enumerate(text.splitlines(keepends=True), 1):
-        stripped = line.lstrip()
-        if any(stripped.startswith(mark) for mark in comment):
-            offset += len(line)
-            continue
+        masked = _masked(line, language, state)
         for opname, rx, repl in ops:
-            for m in rx.finditer(line):
-                if in_string(line, m.start()):  # every token language: an operator inside a literal is not an operator
+            for m in rx.finditer(masked):
+                if in_string(masked, m.start()):  # an operator inside a literal is not an operator
                     continue
                 if opname == "not_remove":
-                    new = m.group(1)
+                    new = m.group(1) if m.lastindex else ""  # shell keeps its prefix group; lua drops the whole match
                 elif opname == "not_add":
                     new = m.group(1) + "! " + m.group(2)
                 else:
@@ -240,6 +335,7 @@ def stratified(mutants: list[dict], cap: int, seed: int) -> list[dict]:
         rng.shuffle(group)
     out: list[dict] = []
     ops = sorted(by_op)
+    rng.shuffle(ops)  # under a tight cap the excluded operators rotate per file, not always the same ones
     while len(out) < cap and any(by_op[o] for o in ops):
         for op in ops:
             if by_op[op] and len(out) < cap:
@@ -249,8 +345,7 @@ def stratified(mutants: list[dict], cap: int, seed: int) -> list[dict]:
 
 def readers_by_file(root: Path) -> dict[str, list[dict]]:
     """Every source file's reader units from test-impact's newest passing records, ranked:
-    a unit with coverage lines first, then the most specific (fewest recorded inputs),
-    then the fastest."""
+    the most specific unit (fewest recorded inputs) first, then the fastest."""
     text = impact.settings(root, None)
     if text is None:
         raise SystemExit("mutation: no test-impact.toml in this checkout; selection needs its records")
@@ -267,8 +362,7 @@ def readers_by_file(root: Path) -> dict[str, list[dict]]:
             seconds = record.get("seconds")
             for read in record.get("inputs") or ():
                 found[read].append({"unit": name, "command": command, "seconds": seconds,
-                                    "n_inputs": len(record.get("inputs") or {}),
-                                    "has_lines": bool(record.get("lines"))})
+                                    "n_inputs": len(record.get("inputs") or {})})
     # The same unit can arrive from several subscopes; one (unit, command) per file is one reader.
     unique: dict[str, list[dict]] = {}
     for path, readers in found.items():
@@ -280,9 +374,10 @@ def readers_by_file(root: Path) -> dict[str, list[dict]]:
 
 
 def rank_readers(readers: list[dict]) -> list[dict]:
-    """A unit with coverage lines first, then the most specific, then the fastest: a focused
-    test beats a whole-tree scan that happened to read the file."""
-    return sorted(readers, key=lambda r: (not r["has_lines"], r["n_inputs"], r["seconds"] or float("inf")))
+    """The most specific unit first, then the fastest: a focused test beats a whole-tree
+    scan that happened to read the file. (Test-impact records no longer carry executed
+    lines, so there is no coverage tier to rank by.)"""
+    return sorted(readers, key=lambda r: (r["n_inputs"], r["seconds"] or float("inf")))
 
 
 def argv_for(command: str, scratch: str, unit: str) -> list[str]:
@@ -325,7 +420,7 @@ def plan_area(root: Path, area: dict, readers: dict[str, list[dict]], general: d
             for reader in chosen:
                 specs.append({"sid": hashlib.sha1(
                     f"{area['name']}:{f}@{blobs[f]}:{m['op']}:{m['line']}:{m['payload']}:{reader['command']}".encode()).hexdigest()[:12],
-                    "area": area["name"], "language": area["language"], "file": f, "op": m["op"],
+                    "area": area["name"], "language": area["language"], "file": f, "blob": blobs[f], "op": m["op"],
                     "line": m["line"], "desc": m["desc"], "payload": m["payload"],
                     "via": reader["unit"], "command": reader["command"],
                     "validate": area.get("validate")})
@@ -377,7 +472,7 @@ def slot_init(root: str, scratch: str, keep: list[str], general: dict) -> None:
 def run_argv(argv: list[str], cwd: Path, timeout: float, env: dict[str, str]) -> tuple[int | str, str]:
     try:
         proc = subprocess.Popen(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                text=True, start_new_session=True)
+                                text=True, errors="replace", start_new_session=True)
     except OSError as error:
         return f"error:{type(error).__name__}", str(error)[:300]
     try:
@@ -388,8 +483,8 @@ def run_argv(argv: list[str], cwd: Path, timeout: float, env: dict[str, str]) ->
             os.killpg(proc.pid, signal.SIGKILL)  # the whole session: a test's children die too
         except OSError:
             pass
-        proc.communicate()
-        return "timeout", ""
+        out, err = proc.communicate()
+        return "timeout", (out + err)[-1500:]  # the child's partial output is the diagnosable part
 
 
 def test_env(slot: Path, keep: list[str]) -> dict[str, str]:
@@ -400,34 +495,46 @@ def test_env(slot: Path, keep: list[str]) -> dict[str, str]:
     return env
 
 
-def validate(path: Path, language: str, spec: dict, slot: Path, env: dict[str, str]) -> bool:
-    """Whether a mutant still parses; an unparsable one is invalid, never a kill."""
+def _checked(argv: list[str], slot: Path, env: dict[str, str]) -> tuple[bool, str]:
+    """(ok, why) for a validator command; the why is what an invalid row carries."""
+    rc, detail = run_argv(argv, slot, 60, env)
+    return (rc == 0, "" if rc == 0 else f"validate rc={rc}: {detail[-200:]}")
+
+
+def _validate_lua(path: Path, slot: Path, env: dict[str, str]) -> tuple[bool, str]:
+    if shutil.which("luac"):
+        return _checked(["luac", "-p", str(path)], slot, env)
+    if shutil.which("lua"):
+        return _checked(["lua", "-e", f'assert(loadfile("{path}"))'], slot, env)
+    return True, ""  # no lua interpreter here: the test run classifies it, as for jsx
+
+
+def validate(path: Path, language: str, spec: dict, slot: Path, env: dict[str, str]) -> tuple[bool, str]:
+    """Whether a mutant still parses, and why not; an unparsable one is invalid, never a kill."""
     custom = spec.get("validate")
     if custom:
         argv = [part.replace("{file}", str(path)) for part in custom]
-        return run_argv(argv, slot, 60, env)[0] == 0
+        return _checked(argv, slot, env)
     if language == "python":
         try:
             compile(path.read_text(), str(path), "exec")
-            return True
-        except SyntaxError:
-            return False
+            return True, ""
+        except SyntaxError as error:
+            return False, str(error)[:200]
     if language == "shell":
         interp = "zsh" if path.suffix == ".zsh" else "bash"
-        return shutil.which(interp) is not None and run_argv([interp, "-n", str(path)], slot, 60, env)[0] == 0
+        if not shutil.which(interp):
+            return False, f"validate: {interp} not on PATH"
+        return _checked([interp, "-n", str(path)], slot, env)
     if language == "lua":
-        if shutil.which("luac"):
-            return run_argv(["luac", "-p", str(path)], slot, 60, env)[0] == 0
-        if shutil.which("lua"):
-            return run_argv(["lua", "-e", f'assert(loadfile("{path}"))'], slot, 60, env)[0] == 0
-        return True  # no lua interpreter here: the test run classifies it, as for jsx
+        return _validate_lua(path, slot, env)
     if language == "js" and path.suffix in (".js", ".mjs") and shutil.which("node"):
-        return run_argv(["node", "--check", str(path)], slot, 60, env)[0] == 0
+        return _checked(["node", "--check", str(path)], slot, env)
     if language == "ps1" and shutil.which("pwsh"):
         script = ("$e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile("
                   f"'{path}', [ref]$null, [ref]$e); if ($e.Count) {{ exit 1 }}")
-        return run_argv(["pwsh", "-NoProfile", "-Command", script], slot, 60, env)[0] == 0
-    return True  # no validator for this language: the test run classifies it
+        return _checked(["pwsh", "-NoProfile", "-Command", script], slot, env)
+    return True, ""  # no validator for this language: the test run classifies it
 
 
 def verdict(rc: int | str) -> str:
@@ -447,7 +554,10 @@ def baseline(spec: dict) -> dict:
     argv = argv_for(spec["command"], scratch, spec["via"])
     env = test_env(SLOT, KEEP)
     started = time.time()
-    rc, detail = run_argv(argv, SLOT, timeout, env)
+    try:
+        rc, detail = run_argv(argv, SLOT, timeout, env)
+    except Exception as error:  # one bad command must not abort every baseline in the pool
+        rc, detail = f"error:{type(error).__name__}", str(error)[:300]
     return {"key": baseline_key(spec), "ok": rc == 0, "rc": str(rc), "secs": round(time.time() - started, 1),
             "detail": detail[-400:]}
 
@@ -468,7 +578,7 @@ def execute(spec: dict, base_seconds: float) -> dict:
     assert SLOT is not None and SLOT_SCRATCH is not None
     target = SLOT / spec["file"]
     pristine = target.read_bytes()
-    result = {"sid": spec["sid"], "area": spec["area"], "file": spec["file"], "op": spec["op"],
+    result = {"sid": spec["sid"], "area": spec["area"], "file": spec["file"], "blob": spec.get("blob"), "op": spec["op"],
               "line": spec["line"], "desc": spec["desc"], "payload": spec["payload"], "via": spec["via"]}
     try:
         text = pristine.decode(errors="ignore")
@@ -479,8 +589,9 @@ def execute(spec: dict, base_seconds: float) -> dict:
         env = test_env(SLOT, KEEP)
         scratch = str(SLOT_SCRATCH / spec["sid"])
         Path(scratch).mkdir(parents=True, exist_ok=True)
-        if not validate(target, spec["language"], spec, SLOT, env):
-            verdict_name, detail = "invalid", ""
+        parses, why = validate(target, spec["language"], spec, SLOT, env)
+        if not parses:
+            verdict_name, detail = "invalid", why
         else:
             argv = argv_for(spec["command"], scratch, spec["via"])
             rc, detail = run_argv(argv, SLOT, timeout_for(base_seconds, GENERAL), env)
@@ -536,7 +647,7 @@ def run(config: dict, config_path: Path, area_name: str, limit: int | None) -> i
         with out_path.open("a") as out:
             for s in specs:
                 if not base[baseline_key(s)]["ok"]:
-                    row = {k: s[k] for k in ("sid", "area", "file", "op", "line", "desc", "payload", "via")}
+                    row = {k: s[k] for k in ("sid", "area", "file", "blob", "op", "line", "desc", "payload", "via")}
                     row.update(verdict="inconclusive", secs=0, detail=base[baseline_key(s)]["detail"])
                     out.write(json.dumps(row) + "\n")
             for result in pool.map(execute, todo, [base[baseline_key(s)]["secs"] for s in todo], chunksize=1):
@@ -551,12 +662,14 @@ def run(config: dict, config_path: Path, area_name: str, limit: int | None) -> i
 # ---------- report ----------
 
 def mutant_verdicts(rows: list[dict]) -> list[str]:
-    """One verdict per mutant: a mutant killed by any reader is killed, so several readers never
-    split one mutant's result into a kill and a few survivors."""
+    """One verdict per mutant per file content: a mutant killed by any reader is killed, so several
+    readers never split one mutant's result into a kill and a few survivors. Rows carry the blob id
+    they were cut from, so a rerun after a source edit never merges with the previous era's verdicts
+    (rows written before blob ids existed group under None, as before)."""
     by_mutant: dict[tuple, list[str]] = defaultdict(list)
     for row in rows:
-        by_mutant[(row["file"], row["op"], row["line"], row["desc"], json.dumps(row.get("payload"), sort_keys=True))].append(
-            row["verdict"])
+        by_mutant[(row["file"], row.get("blob"), row["op"], row["line"], row["desc"],
+                   json.dumps(row.get("payload"), sort_keys=True))].append(row["verdict"])
     verdicts = []
     for runs in by_mutant.values():
         if "killed" in runs:
