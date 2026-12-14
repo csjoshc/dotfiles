@@ -611,15 +611,18 @@ def execute(spec: dict, base_seconds: float) -> dict:
 
 
 def _done(out_path: Path) -> set[str]:
-    """The sids an earlier run recorded; a line killed mid-write is skipped."""
+    """The sids an earlier run settled; an inconclusive or errored row is retried, a line killed mid-write is skipped."""
     done: set[str] = set()
     if not out_path.exists():
         return done
     for line in out_path.read_text().splitlines():
         try:
-            done.add(json.loads(line)["sid"])
+            row = json.loads(line)
+            sid = row["sid"]
         except (ValueError, KeyError, TypeError):
-            continue
+            continue  # a run killed mid-write leaves a partial line
+        if not str(row.get("verdict", "")).startswith(("inconclusive", "error")):
+            done.add(sid)
     return done
 
 
