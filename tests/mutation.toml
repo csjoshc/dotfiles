@@ -30,6 +30,14 @@ exclude = ["lib/tools/mutation.py"]   # self-mutation: run it explicitly, with i
 cap = 12
 
 [[area]]
+name = "skills-scripts"
+language = "python"
+paths = ["skills/**/scripts/*.py"]
+exclude = ["skills/**/scripts/test_*.py"]   # the tests live beside the code they test; mutating them proves nothing
+cap = 12
+# skills/**/scripts is the skills' runtime code; no earlier area covered it.
+
+[[area]]
 name = "shell"
 language = "shell"
 paths = ["bin/**/*.sh", "bootstrap*.sh", "utils/lib/*.sh"]
@@ -42,6 +50,13 @@ paths = ["wezterm/lib/*.lua"]
 cap = 8
 # lua mutants validate with `luac -p` when luac is on PATH (see validate() in mutation.py);
 # without an interpreter a syntax-broken mutant is classified by its test run, like jsx below.
+
+[[area]]
+name = "rex-lua"
+language = "lua"
+paths = ["rex/*.lua"]
+cap = 8
+# rex/*.lua runs under system lua in tests/terminal/rex_test.py's fixtures; the rex area is separate from wezterm/lib lua sections.
 
 [[area]]
 name = "av-web"
