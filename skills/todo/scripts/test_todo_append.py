@@ -670,3 +670,45 @@ def test_append_through_main_on_a_real_repository(tmp_path, monkeypatch, capsys)
     row = next(line for line in out.splitlines() if line.startswith("N\t"))
     assert "state=ready" in row
     assert "Next: N: python3 " in out and f"dispatch {dag} N" in out
+
+
+@pytest.mark.slow
+def test_readonly_status_leaves_tickets_board_and_leases_unchanged(tmp_path, monkeypatch, capsys):
+    """`status --readonly` only reports: no tracker call, no ticket write, no lease renewal.
+
+    Plain status keeps its recovery role: it still settles the board after reporting.
+    """
+    fake_beads = importlib.import_module("fake_beads")
+    root = tmp_path.resolve()
+    build_repository(root)
+    hand_built.drive_files(root)
+    hand_built.prepare_dispatch(root)
+    for key in list(os.environ):
+        if key.startswith("GIT_"):
+            monkeypatch.delenv(key)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    tracker = fake_beads.FakeBeads(datetime.fromisoformat(hand_built.NOW))
+    asked = []
+
+    def watched(args):
+        asked.append(args)
+        return tracker(args)
+
+    monkeypatch.setattr(sync, "tracker", lambda project: watched)
+    monkeypatch.setattr(sync, "linked_head", lambda *_: "")
+    monkeypatch.chdir(root)
+    dag = root / hand_built.DAG
+    assert todo.main(["dispatch", str(dag), "A"]) == 0
+    capsys.readouterr()
+    ticket_bytes = ticket(root).read_bytes()
+    board_before = tracker.export()
+    asked.clear()
+    assert todo.main(["status", "--readonly", str(dag)]) == 0
+    out = capsys.readouterr().out
+    assert "A\tStage=" in out, out
+    assert asked == [], f"readonly status still called the tracker: {asked}"
+    assert ticket(root).read_bytes() == ticket_bytes
+    assert tracker.export() == board_before, "readonly status changed a board record or lease"
+    assert todo.main(["status", str(dag)]) == 0
+    capsys.readouterr()
+    assert asked, "plain status no longer settles the board"

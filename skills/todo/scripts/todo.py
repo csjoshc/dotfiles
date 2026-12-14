@@ -2129,7 +2129,10 @@ def build_parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
     subparser's arguments, so main parses it apart."""
     parser = argparse.ArgumentParser(description="/todo bookkeeping and execution briefs")
     commands = parser.add_subparsers(dest="verb", required=True)
-    commands.add_parser("status").add_argument("dag", type=Path)
+    status_parser = commands.add_parser("status")
+    status_parser.add_argument("dag", type=Path)
+    status_parser.add_argument("--readonly", action="store_true",
+                               help="only report: do not settle beads, renew leases or write anything")
     brief_parser = commands.add_parser("brief")
     brief_parser.add_argument("dag", type=Path)
     brief_parser.add_argument("kind", choices=("review", "gate"))
@@ -2172,6 +2175,15 @@ def build_parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
     return parser, record_parser
 
 
+def _report_status(args: Any, facts: Facts) -> str:
+    """The status report, plus its recovery settle unless `--readonly` asks for inspection only."""
+    facts.now = datetime.now(UTC).isoformat(timespec="microseconds")
+    output = status(facts, observe_baseline(facts))
+    if not args.readonly:
+        sync.settle_beads(facts)
+    return output
+
+
 def main(argv: list[str] | None = None) -> int:
     parser, record_parser = build_parser()
     items = sys.argv[1:] if argv is None else argv
@@ -2192,9 +2204,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         facts = drive_ops.gather(args.dag)
         if args.verb == "status":
-            facts.now = datetime.now(UTC).isoformat(timespec="microseconds")
-            output = status(facts, observe_baseline(facts))
-            sync.settle_beads(facts)
+            output = _report_status(args, facts)
         elif args.verb == "reap":
             output = reap(facts, args.id)
         elif args.verb == "land":
