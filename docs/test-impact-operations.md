@@ -32,9 +32,10 @@ Run the dry run first and read it; `--apply` is safe to run concurrently with ot
 `[store]` in `test-impact.toml` carries two keys; both have code defaults for repos that set neither.
 
 - `archive_generations` (default 3): archive fingerprint directories kept besides the current fingerprint's archive, which is exempt because it is the one `restore` picks.
-- Older fingerprint directories beyond the bound are planned and dropped by retain; one directory exists per fingerprint, so config changes accumulate these, never generations within one.
+- Only archives this store owns are pruned: the archives root is shared by every repository on the host, so each folder's manifest is checked against this store's path, and foreign or unidentifiable copies are kept.
+- Older owned fingerprint directories beyond the bound are planned and dropped by retain; one directory exists per fingerprint, so config changes accumulate these, never generations within one.
 - `max_bytes` (no default): a tracked-total limit for reporting.
-- Tracked bytes are records, names, logs and archives, summed exactly.
+- Tracked bytes are records, names, logs and this store's archives, summed exactly; another repository's archives under the shared root are not counted.
 - Slot clones are not summed: cohorts hold full clones (measured 2026-12-11 on this store: 355 cohorts, 4.5M files, ~140s to walk), so their bound is slot and cohort expiry above, reported by cohort count.
 - Over-limit is reported as an explicit excess line; addressed records are never evicted by byte pressure.
 
