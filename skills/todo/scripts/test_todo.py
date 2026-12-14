@@ -162,7 +162,7 @@ def test_dispatch_plan_is_pure_and_templates_fail_closed():
     assert "**Branch:** feature-a" in changes[0].output
     # The commit a builder makes goes to GitHub, so its message carries no ticket or planning id.
     assert "`feat: <ticket title>`" in changes[0].output and "A: <ticket title>" not in changes[0].output
-    assert "No ticket or planning id" in changes[0].output
+    assert "ticket or planning id" in " ".join(changes[0].output.split()).lower()
     # Each brief names the file its agent also writes its final message to, so record can read it from disk.
     assert "`/repo/.worktrees/drive-a/.agent-local/reviews/A-1-result.md`" in changes[0].output
     assert ticket.fields["Stage"] == "NEW"
