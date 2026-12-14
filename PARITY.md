@@ -41,14 +41,12 @@ A change to one column is not done until the other columns are updated or a gap 
 ## Opt-in frontends: keep or remove
 
 Every frontend adds a column here, a target in the binding reference and a test suite, so an opt-in one carries a review date.
-iTerm2 and WezTerm are the supported pair and have none; Wave was removed on 2026-11-02, Warp and Orca on 2026-11-06 (`docs/decisions.md`).
-Orca came back on 2026-11-17 as a window around the Herdr client, not as a frontend with behaviors of its own ("Orca (opt-in host)" below).
+iTerm2 and WezTerm are the supported pair and have none; Wave was removed on 2026-11-02, Warp on 2026-11-06 and Orca on 2026-12-14, unused (`docs/decisions.md`).
 
 | Frontend | Review by | Keep only if, at that date | Otherwise |
 |---|---|---|---|
 | Herdr (WezTerm default; Mac normal launch verified) | 2026-12-06 | finish the remaining Windows and visual gates with the accepted differences below | review the Herdr default; retain explicit tmux/native backups rather than silently substituting one |
 | Rex (beta; the Mac app, and the Windows client over a WSL server; replaces WezTerm and Herdr together; "Rex (opt-in)" below maps every behavior) | 2026-12-11 | it is in daily use, the key presses and app settings its section marks unverified have been checked by hand, and it is a target in the binding reference | remove `rex/`, `rex/rex_commands.py`, the Rex routes in `bin/agent-notify.sh` and `skills/shared/scripts/side-pane.sh`, and the `~/.config/rex/init.lua` link |
-| Orca (Mac only; hosts the Herdr client in one terminal, beside its browser) | 2026-12-17 | it is in daily use on a stock Orca 1.4.254 or later, and the forwarded chords were pressed by hand | remove `orca/` and the `--orca` flag, `tests/terminal/orca_plugin_test.py`, `tests/bootstrap/orca_setup_test.py` with its fixture, and the `orca/settings.json` line in `tests/repo/palette_test.py` |
 
 A kept frontend gets the next review date six months later.
 A new frontend starts with a row in this table, not in the parity table above.
@@ -490,29 +488,6 @@ The client ships no Catppuccin: the palette's Import Theme File (or `rex do` wit
 Rex defaults these bindings replace: Go to Directory and Find Previous (Cmd+Shift+G), toolbar layout (Cmd+Shift+S), next prompt (Cmd+Down), previous prompt (Cmd+Up), toggle sidebar (Cmd+/), split up and down (Cmd+Shift+Up/Down), split left and right (Cmd+Shift+Left/Right), line start and end (Cmd+Left/Right), close window (Cmd+Shift+W), best-fit split (Cmd+Enter) and its own close (Cmd+W). All stay in the command palette.
 
 Against the native-candidate list under "Opt-in frontends": agent state through OSC 7501, an exact-argv launch and a focused-pane process query are met and exercised here; pane and tab styling exist as app settings; a stable release and Windows support reaching `wsl/` are not met.
-
-## Orca (opt-in host)
-
-Orca draws one terminal that runs the Herdr client (`wezterm/herdr/attach.sh`) and a browser tab beside it, where `av` pages open.
-Every behavior is Herdr's, as under WezTerm: Orca adds none and has no column in the table above.
-`orca/plugin` types, for each Mac chord WezTerm's Herdr mode binds, the bytes WezTerm sends for it: Herdr's prefix and the input in `herdr/bindings.json`.
-`orca/orca_plugin.py` writes the plugin and `orca/keybindings.json` from `docs/terminal-bindings.json`, so a chord changed for WezTerm changes here.
-Evidence, 2026-11-17: `orca terminal send` drove a scratch Herdr session in Orca 1.4.250 with these bytes, and on Orca 1.4.261 the approved plugin's worker starts and answers; the Herdr client names its terminal `<space> - Herdr`, the title the worker looks for. No chord was pressed.
-
-| Gap | Why |
-|---|---|
-| Orca before 1.4.254 | a plugin chord ran in app focus only, so none reached a focused terminal; the manifest asks for 1.4.254 |
-| A chord pressed while focus is outside the Herdr terminal | the plugin cannot see focus: a chord Orca runs still goes to Herdr, so Cmd+W would close a Herdr pane, and the preset leaves no chord that closes a browser tab; whether Orca runs a plugin chord from a page is not checked |
-| WezTerm's own default chords, which its Herdr mode re-points at Herdr: copy mode (Ctrl+Shift+X), quick select (Ctrl+Shift+Space), page scroll (Shift+PageUp, Shift+PageDown), Ctrl+Tab and the Ctrl+Shift ones | not forwarded: the plugin takes the chords of the binding reference, and these are not in it; type Herdr's prefix, then `[`, `Q`, `u` or `d` |
-| Chords WezTerm handles itself: word-wise editing, Shift+Enter, shortcut help, fullscreen | not forwarded, since they never reach Herdr; Orca's own keys apply, unchecked |
-| Light and dark | the plugin has no file access, so Orca's own colours do not follow `~/.local/state/dotfiles/appearance`; Herdr's do |
-| Inline images | `wsl/inline-image.py` asks for Kitty transport only under WezTerm, and Orca's terminal is xterm.js |
-| Right-click and wheel scrolling in the Herdr terminal | open upstream reports for a full-screen TUI in Orca's terminal; not checked here |
-| A workspace with no Herdr terminal | the preset takes Orca's own shortcuts off the forwarded chords in every workspace, so there Cmd+T, Cmd+W, Cmd+D and the rest do nothing, and Orca says the plugin command failed |
-| Plain Orca terminals, with the plugin off and no Herdr client | nothing is forwarded: every chord is Orca's own. Its sidebar lists worktrees, not agents, so the nearest thing to the agent chords (Cmd+Up, Cmd+Down) is its previous and next worktree, which Orca keeps on Cmd+Shift+Up and Cmd+Shift+Down while plain Cmd+Up and Cmd+Down scroll its terminal to the top and bottom. `BOM.md` (Orca) names two lines, set by hand, that put the two actions on both pairs; with them Cmd+Up and Cmd+Down also switch worktree inside Orca's text fields, and `dt setup --orca` takes them off again, since all four chords are forwarded ones. Evidence, 2026-11-17: Orca 1.4.261's own matcher takes Cmd+Up for previous worktree from a file with those lines and not from one without; the scroll, the text fields and Reload from disk are read in its code. No key was pressed |
-| A Herdr terminal whose pane was given a title by hand in Orca | the worker finds the terminal by the title Herdr gives it, and Orca hands a plugin the pane title in its place (read in Orca's source, not tried) |
-| Two Herdr terminals in one workspace | the plugin types into the one terminal titled `<space> - Herdr`, and into none when there are several |
-| Windows | Mac chords only: Orca's `Mod` is Ctrl elsewhere, where these chords belong to the shell |
 
 ## Checking parity
 

@@ -24,7 +24,7 @@ Everything below is safe to delete once it is old.
 - `*.log` files, with their `.exit` and `.pid` files, are run output.
 - `tmp/`, `snapshots/` and `recovery/` hold throwaway files; the folders stay and their entries go.
 - `pr*.md`, `*-squash-body.md` and `pr-bodies/` are pull request text drafts.
-- `orca-*`, `c3-omp-*` and `herdr-*` folders are experiment output.
+- `c3-omp-*` and `herdr-*` folders are experiment output.
 
 ## Everything else
 

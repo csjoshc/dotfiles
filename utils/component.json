@@ -64,7 +64,6 @@
     "mac"
    ],
    "owns": [
-    "utils/lib/vscode.sh",
     "vscode/**"
    ],
    "check": null,
