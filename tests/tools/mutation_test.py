@@ -199,6 +199,30 @@ def test_readers_rank_specificity_then_speed():
     assert [r["unit"] for r in ranked] == ["focused", "scan", "exec"]
 
 
+def test_readers_by_file_ignores_inside_container_units(tmp_path, monkeypatch):
+    mod = mutation_module()
+    monkeypatch.setattr(mod.impact, "settings", lambda root, tree: "")
+    monkeypatch.setattr(mod.impact, "blobs", lambda root, tree: {"src/a.py": "100644:x"})
+    monkeypatch.setattr(mod.impact, "subscopes", lambda config: ["wsl"])
+
+    def units(config, files, inside=None):
+        return {"host_test.py": "run-host {file}"} if inside is None else {"inside_test.py": "run-inside {file}"}
+
+    monkeypatch.setattr(mod.impact, "units", units)
+
+    class FakeStore:
+        def __init__(self, root, config):
+            pass
+
+        def records(self, name, command):
+            seconds = 0.01 if name == "inside_test.py" else 1.0  # faster, but it runs in a container
+            return [{"seconds": seconds, "inputs": ("src/a.py",), "lines": {}}]
+
+    monkeypatch.setattr(mod.impact, "Store", FakeStore)
+    readers = mod.readers_by_file(tmp_path)
+    assert [r["unit"] for r in readers["src/a.py"]] == ["host_test.py"]
+
+
 def test_plan_area_caps_globs_and_lists_files_without_readers(tmp_path, monkeypatch):
     mod = mutation_module()
     (tmp_path / "src").mkdir()
@@ -207,7 +231,7 @@ def test_plan_area_caps_globs_and_lists_files_without_readers(tmp_path, monkeypa
     monkeypatch.setattr(mod.impact, "blobs", lambda root, tree: {"src/good.py": "", "src/orphan.py": ""})
     area = {"name": "t", "language": "python", "paths": ["src/*.py"], "cap": 2}
     specs, stats = mod.plan_area(tmp_path, area, {"src/good.py": [{"unit": "t.py", "command": "pytest {file}",
-                                                                   "seconds": 1.0, "n_inputs": 2, "has_lines": True}]},
+                                                                   "seconds": 1.0, "n_inputs": 2}]},
                                  {"seed": 1}, None)
     assert stats["files"] == 2
     assert stats["no_reader"] == ["src/orphan.py"]
@@ -226,7 +250,7 @@ def test_plan_area_lists_unparseable_and_unmeasured_readers(tmp_path, monkeypatc
                                             "src/unmeasured.py": "100644:c"})
 
     def reader(seconds):
-        return {"unit": "t.py", "command": "pytest {file}", "seconds": seconds, "n_inputs": 2, "has_lines": True}
+        return {"unit": "t.py", "command": "pytest {file}", "seconds": seconds, "n_inputs": 2}
 
     area = {"name": "t", "language": "python", "paths": ["src/*.py"], "cap": 2}
     readers = {"src/good.py": [reader(1.0)], "src/broken.py": [reader(1.0)], "src/unmeasured.py": [reader(None)]}
@@ -249,7 +273,7 @@ def test_plan_area_refuses_a_planned_file_that_differs_from_head(tmp_path):
     (root / "src/good.py").write_text("def f(a):\n    return a + 2  # edited after the commit\n")
     area = {"name": "t", "language": "python", "paths": ["src/*.py"], "cap": 2}
     readers = {"src/good.py": [{"unit": "t.py", "command": "pytest {file}", "seconds": 1.0,
-                                "n_inputs": 2, "has_lines": True}]}
+                                "n_inputs": 2}]}
     with pytest.raises(SystemExit, match="differs from HEAD"):
         mod.plan_area(root, area, readers, {"seed": 1}, None)
 

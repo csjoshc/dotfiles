@@ -349,18 +349,19 @@ def readers_by_file(root: Path) -> dict[str, list[dict]]:
     picked = set(files)  # only real files can host mutants; directory/listing reads are noise here
     store = impact.Store(root, config)
     found: dict[str, list[dict]] = defaultdict(list)
-    for inside in [None, *impact.subscopes(config)]:
-        for name, command in impact.units(config, files, inside).items():
-            records = store.records(name, command)
-            if not records:
-                continue
-            record = records[0]
-            seconds = record.get("seconds")
-            for read in record.get("inputs") or ():
-                if read in picked:
-                    found[read].append({"unit": name, "command": command, "seconds": seconds,
-                                        "n_inputs": len(record.get("inputs") or {})})
-    # The same unit can arrive from several subscopes; one (unit, command) per file is one reader.
+    # Host units only: inside (wsl/windows) commands run in a container, not a host slot,
+    # so selecting one would only waste its mutants as inconclusive at baseline.
+    for name, command in impact.units(config, files, None).items():
+        records = store.records(name, command)
+        if not records:
+            continue
+        record = records[0]
+        seconds = record.get("seconds")
+        for read in record.get("inputs") or ():
+            if read in picked:
+                found[read].append({"unit": name, "command": command, "seconds": seconds,
+                                    "n_inputs": len(record.get("inputs") or {})})
+    # One (unit, command) per file is one reader.
     unique: dict[str, list[dict]] = {}
     for path, readers in found.items():
         by_pair: dict[tuple[str, str], dict] = {}
