@@ -42,8 +42,44 @@ export function showPassage(id) {
  * cell, its passage mark and its pane always agree without sharing state. Redundant with the
  * quote text and the state words: the colour only associates, it never carries meaning alone.
  */
+// Spelled out, not built from the id: a style scanner can only check a name it can read.
+const INKS = [
+  "var(--rd-c0)",
+  "var(--rd-c1)",
+  "var(--rd-c2)",
+  "var(--rd-c3)",
+  "var(--rd-c4)",
+  "var(--rd-c5)",
+  "var(--rd-c6)",
+  "var(--rd-c7)",
+  "var(--rd-c8)",
+  "var(--rd-c9)",
+  "var(--rd-c10)",
+  "var(--rd-c11)",
+  "var(--rd-c12)",
+  "var(--rd-c13)",
+  "var(--rd-c14)",
+  "var(--rd-c15)",
+  "var(--rd-c16)",
+  "var(--rd-c17)",
+  "var(--rd-c18)",
+  "var(--rd-c19)",
+  "var(--rd-c20)",
+  "var(--rd-c21)",
+  "var(--rd-c22)",
+  "var(--rd-c23)",
+  "var(--rd-c24)",
+  "var(--rd-c25)",
+  "var(--rd-c26)",
+  "var(--rd-c27)",
+  "var(--rd-c28)",
+  "var(--rd-c29)",
+  "var(--rd-c30)",
+  "var(--rd-c31)",
+];
+
 export function thoughtInk(id) {
-  return `var(--rd-c${(id - 1) % 32})`;
+  return INKS[(id - 1) % 32];
 }
 
 export function openThread(id, focus = false) {
