@@ -27,6 +27,7 @@
  "deps": [
   "bin",
   "git",
+  "harness",
   "herdr",
   "lib",
   "linux",

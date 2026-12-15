@@ -162,7 +162,6 @@
  "deps": [
   "bin",
   "git",
-  "harness",
   "lib",
   "utils",
   "zsh"

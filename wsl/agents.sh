@@ -1,5 +1,8 @@
 # shellcheck shell=bash
-# Keep WSL entry points while native Linux shares skill sync and MCP seeding.
+# WSL agent hooks: this file owns WSL agent-hook state (the notify merges and the
+# Claude interruption-status mod), so it lives in wsl/ beside its owner.
+# Purity rule: pure delegates stay in linux/; logic owning WSL data/state lives in wsl/.
+# Native Linux shares skill sync and MCP seeding via lib/platform/agents.sh.
 . "$REPO/lib/platform/agents.sh"  # link-ok: base package owns the platform library
 wsl_layer_failure() { linux_layer_failure "$@"; }
 wsl_mcp_seed() { linux_mcp_seed "$@"; }
@@ -15,7 +18,7 @@ wsl_agent_hooks() {
   if ((DRY)); then
     echo '[dry-run] install local Claude interruption-status mod when supported'
   else
-    python3 "$REPO/linux/wsl/claude-status/install.py" || {
+    python3 "$REPO/wsl/claude-status/install.py" || {
       wsl_layer_failure 'Claude interruption-status mod install failed'; return 1;
     }
   fi

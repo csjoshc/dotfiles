@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 # WSL owns the base link list (SHARED_LINKS plus WSL_LINKS from the sibling table), the
 # ~/dotfiles alias and the configure/status loops over them, with the wsl_* delegates to
-# lib/platform below. Pure delegates to the base stay in linux/wsl/ (packages, packs and
-# agents); logic owning WSL data or WSL-only state lives here in wsl/.
+# lib/platform below. Pure delegates to the base stay in linux/wsl/ (packages and packs);
+# logic owning WSL data or WSL-only state lives here in wsl/.
 # Must not import from linux/: the caller sequences this layer, linux/ never reaches back.
 # Caller provides REPO, DRY, INCOMPLETE, GITCONFIG_SRC and BOOTSTRAP_WSL_WINDOWS_HOST,
 # plus run/link_to helpers from lib/shell/common.sh.

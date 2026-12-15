@@ -9,7 +9,6 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "linux/tests/fixtures"))
@@ -74,7 +73,7 @@ class LayersTests(unittest.TestCase):
         self.env['PATH'] = str(tools) + ':' + self.env.get('PATH', '/usr/bin:/bin')
 
     def run_layer(self, action, dry=0):
-        pre = 'set -euo pipefail; REPO=$1; DRY=$2; STAMP=test; INCOMPLETE=0; HOOKS=0; SYNC=1; source "$REPO/lib/shell/common.sh"; source "$REPO/linux/wsl/packs.sh"; source "$REPO/linux/wsl/agents.sh"; '  # link-ok: base package owns the shared shell library
+        pre = 'set -euo pipefail; REPO=$1; DRY=$2; STAMP=test; INCOMPLETE=0; HOOKS=0; SYNC=1; source "$REPO/lib/shell/common.sh"; source "$REPO/linux/wsl/packs.sh"; source "$REPO/lib/platform/agents.sh"; '  # link-ok: base package owns the platform library
         return subprocess.run(["bash", "-c", pre + action, "test", str(self.repo), str(dry)], env=self.env, capture_output=True, text=True)
 
     def pack(self, name="private", order="50"):
@@ -140,7 +139,7 @@ class LayersTests(unittest.TestCase):
         self.assertTrue(self.pinned, "skills/.metadata.json pins nothing")
         for name in self.pinned:  # a fresh checkout has no install
             shutil.rmtree(self.repo / "skills" / name, ignore_errors=True)
-        r = self.run_layer("wsl_agent_sync")
+        r = self.run_layer("linux_agent_sync")
         self.assertEqual(r.returncode, 0, r.stderr)
         master = self.home / ".secrets/mcp.json"
         data = json.loads(master.read_text())
@@ -150,56 +149,17 @@ class LayersTests(unittest.TestCase):
         # A fresh checkout: the pinned skill is installed, then the roots are synced.
         self.assertEqual((self.home / "sync-order").read_text().splitlines(), ["install -g", "sync -g"])
         self.assertFalse((self.home / ".skills").exists())
-        self.assertEqual(self.run_layer("wsl_agent_sync", dry=1).returncode, 0)
+        self.assertEqual(self.run_layer("linux_agent_sync", dry=1).returncode, 0)
         self.assertEqual((self.home / "sync-order").read_text().splitlines()[-1], "sync -g --dry-run")
         master.write_text('{"mcpServers":{"mine":{"command":"keep"}}}')
         before = master.read_bytes()
-        self.assertEqual(self.run_layer("wsl_agent_sync").returncode, 0)
+        self.assertEqual(self.run_layer("linux_agent_sync").returncode, 0)
         self.assertEqual(master.read_bytes(), before)
 
     def test_sync_failure_propagates_without_legacy_mcp_writer(self):
         self.env["SYNC_FAIL"] = "8"
-        self.assertNotEqual(self.run_layer("wsl_agent_sync").returncode, 0)
+        self.assertNotEqual(self.run_layer("linux_agent_sync").returncode, 0)
         self.assertFalse((self.home / ".skills").exists())
-
-    def test_hooks_opt_in_safe_merge_backup_idempotence_and_invalid_json(self):
-        settings = self.home / ".claude/settings.json"
-        settings.parent.mkdir()
-        waiting = shlex.quote(str(self.home / '.local/bin/bootstrap-notify')) + ' waiting'
-        original: dict[str, Any] = {"theme": "keep", "hooks": {
-            "Stop": [{"hooks": [{"type": "command", "command": "my-hook"}]}],
-            "Notification": [
-                {'hooks': [{'type': 'command', 'command': waiting}]},
-                {'matcher': 'auth_success', 'hooks': [{'type': 'command', 'command': 'my-notification'}]},
-            ]}}
-        settings.write_text(json.dumps(original))
-        before = settings.read_bytes()
-        self.assertEqual(self.run_layer("wsl_agent_hooks").returncode, 0)
-        self.assertEqual(settings.read_bytes(), before)
-        r = self.run_layer("HOOKS=1; wsl_agent_hooks")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        data = json.loads(settings.read_text())
-        self.assertEqual(data["theme"], "keep")
-        self.assertEqual(data["hooks"]["Stop"][0], original["hooks"]["Stop"][0])
-        self.assertIn({
-            'matcher': '^(permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input)$',
-            'hooks': [{'type': 'command', 'command': waiting}]}, data['hooks']['Notification'])
-        self.assertIn(original['hooks']['Notification'][1], data['hooks']['Notification'])
-        self.assertEqual(data['hooks'].get('UserPromptSubmit'), [{'hooks': [{
-            'type': 'command', 'command': shlex.quote(str(self.home / '.local/bin/bootstrap-notify')) + ' processing'}]}])
-        self.assertEqual(data['hooks'].get('PermissionRequest'), [{'hooks': [{
-            'type': 'command', 'command': shlex.quote(str(self.home / '.local/bin/bootstrap-notify')) + ' waiting'}]}])
-        self.assertEqual(data['hooks'].get('StopFailure'), [{'hooks': [{
-            'type': 'command', 'command': shlex.quote(str(self.home / '.local/bin/bootstrap-notify')) + ' error'}]}])
-        self.assertEqual(data['hooks'].get('PostToolBatch'), [{'hooks': [{
-            'type': 'command', 'command': shlex.quote(str(self.home / '.local/bin/bootstrap-notify')) + ' processing'}]}])
-        self.assertEqual((settings.parent / "settings.json.pre-bootstrap.test").read_bytes(), before)
-        after = settings.read_bytes()
-        self.assertEqual(self.run_layer("HOOKS=1; wsl_agent_hooks").returncode, 0)
-        self.assertEqual(settings.read_bytes(), after)
-        settings.write_text("invalid")
-        self.assertNotEqual(self.run_layer("HOOKS=1; wsl_agent_hooks").returncode, 0)
-        self.assertEqual(settings.read_text(), "invalid")
 
     def hook_tools(self, gitleaks="echo 8.30.1"):
         """A pre-commit that logs its arguments to the returned file, and a gitleaks, alone on PATH."""

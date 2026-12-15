@@ -15,8 +15,8 @@ class ClaudeLinkedMod(support.ClaudeApprovalInterrupt):
     def launch_options(self, config):
         options = call.ClaudeMcpCallFixture.launch_options(self, config)
         private_repo = self.root / 'private source'
-        source = private_repo / 'linux/wsl/claude-status'
-        shutil.copytree(terminal.ROOT / 'linux/wsl/claude-status', source,
+        source = private_repo / 'wsl/claude-status'
+        shutil.copytree(terminal.ROOT / 'wsl/claude-status', source,
                         ignore=shutil.ignore_patterns('types', 'tsconfig.json', '__pycache__'))
         # Hook reconciliation reads both mergers from $REPO, including this private source.
         shutil.copytree(terminal.ROOT / 'harness', private_repo / 'harness',
@@ -44,7 +44,7 @@ class ClaudeLinkedMod(support.ClaudeApprovalInterrupt):
         notifier.parent.mkdir(parents=True)
         notifier.symlink_to(terminal.ROOT / 'lib' / 'notify-tmux.sh')
         script = ('set -euo pipefail; REPO=$1; DRY=0; STAMP=linked; HOOKS=1; '
-                  'source "$2/linux/wsl/agents.sh"; wsl_agent_hooks')
+                  'source "$2/wsl/agents.sh"; wsl_agent_hooks')
         result = subprocess.run(['bash', '-c', script, 'test', str(private_repo), str(terminal.ROOT)],
                                 env=self.env, capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)

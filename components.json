@@ -103,6 +103,7 @@
     "wezterm/tmux/**",
     "wsl/*.py",
     "wsl/*.sh",
+    "wsl/claude-status/**",
     "wsl/omp/**",
     "wsl/opencode/**",
     "zsh/starship.toml"

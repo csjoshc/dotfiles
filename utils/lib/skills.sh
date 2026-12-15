@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The one caller of skillshare: bootstrap.sh (phase 4), linux/wsl/agents.sh and dt through utils/lib/check.sh skills.
+# The one caller of skillshare: bootstrap.sh (phase 4), wsl/agents.sh and dt through utils/lib/check.sh skills.
 # Usage: utils/lib/skills.sh status | apply [--dry-run]; sourced, it defines skills_status and skills_apply.
 #   status  silent and 0 when every target is in sync and every pin matches; 1 with one line per
 #           problem: a target `skillshare diff` reports unsynced, or an entry of
