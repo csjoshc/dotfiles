@@ -26,7 +26,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import plistlib
 import re
 import shutil
 import subprocess
@@ -138,6 +137,7 @@ def _launchctl(*args: str) -> tuple[int, str]:
 def plist_text() -> str:
     """The launchd job: run the server now, keep it running, restart it no faster than THROTTLE, with
     its output in the server's log and the PATH it was installed from (launchd's own is bare)."""
+    import plistlib  # deferred: only the install plist below needs it
     job = {
         "Label": LABEL,
         # The server's launchd entry (avlib.server's main): the job runs it from av/, so avlib is importable.

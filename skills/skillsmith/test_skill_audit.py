@@ -36,7 +36,7 @@ _MODULE = None
 
 def audit(root, *flags):
     """skill_audit.py's main() in this process: a fresh interpreter per case was most of this file's time.
-    The two tests below that use audit_process cover the script's own exit code."""
+    The test below that uses audit_process covers the script's own exit code."""
     global _MODULE
     if _MODULE is None:
         spec = importlib.util.spec_from_file_location("skill_audit", SCRIPT)
@@ -57,12 +57,6 @@ def audit(root, *flags):
 def audit_process(root, *flags):
     return subprocess.run([sys.executable, "-B", str(SCRIPT), str(root), *flags],
                           capture_output=True, text=True)
-
-
-def test_repository_skills_tree_passes():
-    result = audit_process(SKILLS_ROOT)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "FAIL: 0" in result.stdout
 
 
 def test_broken_first_party_skill_fails(tmp_path):

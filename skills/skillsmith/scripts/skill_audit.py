@@ -659,6 +659,9 @@ def git_ignored(root: Path) -> frozenset[str]:
     Tracked files are never listed, so a committed file under an ignore pattern is still audited.
     A root its repo ignores (an installed copy) is audited as if outside git, or nothing would be read.
     """
+    # No .git at or above root: git would only fail there, so do not spawn it.
+    if not any((ancestor / ".git").exists() for ancestor in (root, *root.parents)):
+        return frozenset()
     try:
         if subprocess.run(["git", "-C", str(root), "check-ignore", "-q", "."], capture_output=True).returncode == 0:
             return frozenset()

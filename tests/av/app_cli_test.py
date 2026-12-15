@@ -15,7 +15,7 @@ from pathlib import Path
 
 import fixture_upstream
 import pytest
-from avlib import core, proxy, registry, subjects, threads
+from avlib import core, proxy, registry, subjects, threads, transport
 from fixture_upstream import Answer
 
 import av
@@ -225,8 +225,9 @@ def test_a_loopback_url_that_redirects_to_another_origin_opens_without_comments(
 
 
 
-@pytest.mark.slow  # the silent app is waited on for the probe's two seconds
-def test_a_loopback_url_that_does_not_answer_in_time_opens_without_comments(cli):
+@pytest.mark.slow  # the silent app is waited on for the shortened probe
+def test_a_loopback_url_that_does_not_answer_in_time_opens_without_comments(cli, monkeypatch):
+    monkeypatch.setattr(transport, "PROBE", 0.2)
     unused = socket.socket()
     unused.bind((core.HOST, 0))
     nothing_listens = unused.getsockname()[1]
@@ -244,7 +245,7 @@ def test_a_loopback_url_that_does_not_answer_in_time_opens_without_comments(cli)
 
     threading.Thread(target=accept_and_say_nothing, daemon=True).start()
     try:
-        not_answering = ((nothing_listens, "not answering"), (silent.getsockname()[1], "within 2 seconds"))
+        not_answering = ((nothing_listens, "not answering"), (silent.getsockname()[1], "within 0.2 seconds"))
         for port, why in not_answering:
             began = time.monotonic()
             without_comments(cli, f"http://127.0.0.1:{port}/", why)
