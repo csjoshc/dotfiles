@@ -87,6 +87,8 @@ def test_js_mutants_skip_string_literals():
     ops = [m["op"] for m in mod.token_mutants('const s = "a === b";\nif (a === b) {}\n', "js")]
     assert "eq3" in ops
     assert ops.count("eq3") == 1  # the one in the string is skipped
+    mixed = 'const s = "it\'s === x";\nif (a===b) {}\n'
+    assert [m["line"] for m in mod.token_mutants(mixed, "js") if m["op"] == "eq3"] == [2]  # an apostrophe inside a string does not hide later code
 
 
 def test_js_mutants_do_not_overlap_triple_equals_arrows_or_increment():
@@ -311,17 +313,26 @@ def git(root: Path, *args: str) -> None:
                    check=True, capture_output=True)
 
 
-@pytest.mark.slow  # a real git clone and two subprocess test runs
-def test_execute_kills_a_mutant_the_test_catches_and_keeps_a_survivor(tmp_path):
-    mod = mutation_module()
+def slot_repo(tmp_path, files):
+    """A throwaway git repo with `files` committed; the execution tests slot a clone of it."""
     root = tmp_path / "repo"
     root.mkdir()
     git(root, "init", "-q", "--template=", "-b", "main")
-    source = "def f():\n    return 1 + 2\n\nVALUE = 5\n"
-    (root / "mod.py").write_text(source)
-    (root / "test_mod.py").write_text("from mod import f\n\ndef test_f():\n    assert f() == 3\n")
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
     git(root, "add", "-A")
     git(root, "commit", "-qm", "base")
+    return root
+
+
+@pytest.mark.slow  # a real git clone and two subprocess test runs
+def test_execute_kills_a_mutant_the_test_catches_and_keeps_a_survivor(tmp_path):
+    mod = mutation_module()
+    source = "def f():\n    return 1 + 2\n\nVALUE = 5\n"
+    root = slot_repo(tmp_path, {"mod.py": source,
+                                "test_mod.py": "from mod import f\n\ndef test_f():\n    assert f() == 3\n"})
     mod.slot_init(str(root), str(tmp_path / "scratch"), [], {"timeout_multiplier": 2, "timeout_constant": 5})
     constants = [m for m in mod.py_mutants(source) if m["op"] == "int_const"]
     two = next(m for m in constants if m["desc"] == "2->3")
@@ -338,13 +349,8 @@ def test_execute_kills_a_mutant_the_test_catches_and_keeps_a_survivor(tmp_path):
 @pytest.mark.slow  # a real git clone and a subprocess baseline plus mutant run
 def test_execute_runs_an_env_prefixed_command_through_a_shell(tmp_path):
     mod = mutation_module()
-    root = tmp_path / "repo"
-    root.mkdir()
-    git(root, "init", "-q", "--template=", "-b", "main")
     source = "def f():\n    return 1 + 2\n"
-    (root / "mod.py").write_text(source)
-    git(root, "add", "-A")
-    git(root, "commit", "-qm", "base")
+    root = slot_repo(tmp_path, {"mod.py": source})
     mod.slot_init(str(root), str(tmp_path / "scratch"), [], {"timeout_multiplier": 2, "timeout_constant": 5})
     mutant = next(m for m in mod.py_mutants(source) if m["desc"] == "2->3")
     base = {"sid": "e", "area": "t", "language": "python", "file": "mod.py", "line": 2, "via": "test_mod.py",
@@ -359,13 +365,8 @@ def test_execute_runs_an_env_prefixed_command_through_a_shell(tmp_path):
 @pytest.mark.slow  # a real git clone and a subprocess baseline plus mutant run
 def test_execute_runs_a_shell_suffix_command_through_a_shell(tmp_path):
     mod = mutation_module()
-    root = tmp_path / "repo"
-    root.mkdir()
-    git(root, "init", "-q", "--template=", "-b", "main")
     source = "def f():\n    return 5\n"
-    (root / "mod.py").write_text(source)
-    git(root, "add", "-A")
-    git(root, "commit", "-qm", "base")
+    root = slot_repo(tmp_path, {"mod.py": source})
     mod.slot_init(str(root), str(tmp_path / "scratch"), [], {"timeout_multiplier": 2, "timeout_constant": 5})
     mutant = next(m for m in mod.py_mutants(source) if m["op"] == "int_const" and m["desc"] == "5->6")
     base = {"sid": "s", "area": "t", "language": "python", "file": "mod.py", "line": 2, "via": "test_mod.py",
@@ -379,12 +380,7 @@ def test_execute_runs_a_shell_suffix_command_through_a_shell(tmp_path):
 @pytest.mark.slow  # a real git clone, like the killed/survivor execution test
 def test_execute_marks_an_unparsable_mutant_invalid(tmp_path):
     mod = mutation_module()
-    root = tmp_path / "repo"
-    root.mkdir()
-    git(root, "init", "-q", "--template=", "-b", "main")
-    (root / "x.sh").write_text("if [ 1 -eq 1 ]; then exit 0; fi\n")
-    git(root, "add", "-A")
-    git(root, "commit", "-qm", "base")
+    root = slot_repo(tmp_path, {"x.sh": "if [ 1 -eq 1 ]; then exit 0; fi\n"})
     mod.slot_init(str(root), str(tmp_path / "scratch"), [], {})
     bad = {"sid": "b", "area": "t", "language": "shell", "file": "x.sh", "line": 1, "op": "test_eq",
            "desc": "broken", "payload": {"start": 7, "end": 10, "new": '"'}, "via": "x_test.py",
@@ -395,12 +391,7 @@ def test_execute_marks_an_unparsable_mutant_invalid(tmp_path):
 @pytest.mark.slow  # a real git clone and two subprocess baseline runs
 def test_baseline_marks_a_command_that_fails_unmutated(tmp_path):
     mod = mutation_module()
-    root = tmp_path / "repo"
-    root.mkdir()
-    git(root, "init", "-q", "--template=", "-b", "main")
-    (root / "mod.py").write_text("VALUE = 5\n")
-    git(root, "add", "-A")
-    git(root, "commit", "-qm", "base")
+    root = slot_repo(tmp_path, {"mod.py": "VALUE = 5\n"})
     mod.slot_init(str(root), str(tmp_path / "scratch"), [], {})
     spec = {"sid": "s", "command": "false", "via": "test_mod.py"}
     assert mod.baseline(spec)["ok"] is False  # its mutants would be inconclusive, never killed
