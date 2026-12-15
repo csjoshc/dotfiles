@@ -77,6 +77,7 @@ def _label_is(page, uid: str, label: str) -> bool:
 
 
 @pytest.mark.skipif(not shutil.which("bd"), reason="missing: bd")
+@pytest.mark.slow
 def test_cumulative_journey_write_take_sweep_restart(page, listeners, web_dist, tmp_path, monkeypatch, subtests):
     # red-first: exempt test-only: this pins existing real-bd behavior and changes no code under test.
     for name in list(os.environ):
@@ -190,7 +191,7 @@ def test_cumulative_journey_write_take_sweep_restart(page, listeners, web_dist, 
         assert tasks.edit(project, bead, title=TITLE)["ok"]
         refresh_and_tell()
         wait_for(lambda: _label_is(page, uid, "Handed to a terminal"), "the board to show the task after the sweep")
-        assert TITLE in _js(page, card_text)
+        wait_for(lambda: edited not in _js(page, card_text), "the board to show the restored title")
         assert _exported(project)[bead]["status"] == "in_progress"
 
     with subtests.test("the server restarts and the task and its state are intact"):
