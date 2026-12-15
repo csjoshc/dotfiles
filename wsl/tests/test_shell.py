@@ -71,7 +71,7 @@ class BaseTests(unittest.TestCase):
                   'GH_GUARD_SRC=$REPO/git/gh-guard.sh; VAULT_IGNORE_SRC=$REPO/obsidian/vault.gitignore; '
                   'PACKS_LIB=$REPO/utils/lib/packs.sh; MCP_TEMPLATE_SRC=$REPO/skills/sync/references/mcp.example.json; '
                   'SKILLS_LIB=utils/lib/skills.sh; FREEBBUFF_BUILD_SRC=$REPO/freebuff/build-herdr.sh; '
-                  'source "$REPO/lib/shell/common.sh"; source "$REPO/linux/wsl/shell.sh"; ') + action  # link-ok: base package owns the shared shell library
+                  'source "$REPO/lib/shell/common.sh"; source "$REPO/wsl/shell.sh"; ') + action  # link-ok: base package owns the shared shell library
         return subprocess.run(["bash", "-c", script, "test", str(self.repo), str(dry)], env=self.env, text=True, capture_output=True)
 
     def test_shared_git_setup_does_not_replace_local_identity(self):
@@ -328,7 +328,7 @@ class BaseTests(unittest.TestCase):
 
     def test_wsl_links_match_the_recorded_list(self):
         # red-first: exempt characterization; the WSL list from before it was built from utils/lib/links.sh.
-        script = 'REPO=$1; . "$REPO/lib/shell/common.sh"; . "$REPO/linux/wsl/shell.sh"; wsl_base_links; printf "%s\\0" "${WSL_BASE_LINKS[@]}"'
+        script = 'REPO=$1; . "$REPO/lib/shell/common.sh"; . "$REPO/wsl/shell.sh"; wsl_base_links; printf "%s\\0" "${WSL_BASE_LINKS[@]}"'
         out = subprocess.run(["bash", "-c", script, "test", str(self.repo)], env=self.env,
                              capture_output=True, text=True, check=True).stdout.split("\0")[:-1]
         short = [s.replace(f"{self.repo}/", "").replace(f"{self.home}/", "~/") for s in out]

@@ -26,7 +26,8 @@ max_disabled_cases = 0
 # folders the balanced-tree baseline is 118, and 194/118 = 1.64. The nx
 # retirement alone measures CCD 202 / NCCD 1.71, so this ceiling is set by
 # the combined arithmetic and may only fall from here.
-max_nccd = 1.64
+# 1.63: the linux-wsl cycle cut (CCD 185 -> 184) lands with this ceiling.
+max_nccd = 1.63
 # Work-based budgets beside the seconds, from the S-1 spike baselines (2026-12-10): 0 stale at
 # bb254209, 21 stale at main after a hub change; covered 618/618 and 616/616; smeared 0 at both.
 # Checked from the `test-impact work` report passed with `--work-cmd`, never from record storage.

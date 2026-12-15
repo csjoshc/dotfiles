@@ -31,8 +31,8 @@ FREEBBUFF_BUILD_SRC=$REPO/freebuff/build-herdr.sh  # link-ok: the caller names t
 . "$REPO/linux/wsl/packages.sh"
 wsl_platform
 ((NO_PACKAGES)) || wsl_install_packages
-[[ -f $REPO/linux/wsl/config.sh ]] || { echo 'WSL configuration module missing; checkout the complete bootstrap repository' >&2; exit 1; }
-. "$REPO/linux/wsl/config.sh"
+[[ -f $REPO/wsl/config.sh ]] || { echo 'WSL configuration module missing; checkout the complete bootstrap repository' >&2; exit 1; }
+. "$REPO/wsl/config.sh"
 wsl_configure
 # dt ensures its own installed name on dt up/setup, but this run needs it before dt_record below.
 link_to "$REPO/utils/tools/dt.py" "$HOME/.local/bin/dt" backup

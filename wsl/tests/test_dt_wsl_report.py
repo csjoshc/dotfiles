@@ -57,7 +57,7 @@ class WslReport(unittest.TestCase):
                                 encoding="utf-8")
             install = ('set -euo pipefail; REPO=$1; DRY=0; STAMP=test; INCOMPLETE=0; '
                        'GITCONFIG_SRC=$REPO/git/gitconfig; PACKS_LIB=$REPO/utils/lib/packs.sh; '
-                       'source "$REPO/lib/shell/common.sh"; source "$REPO/linux/wsl/shell.sh"; wsl_configure_base; '  # link-ok: base package owns the shared shell library
+                       'source "$REPO/lib/shell/common.sh"; source "$REPO/wsl/shell.sh"; wsl_configure_base; '  # link-ok: base package owns the shared shell library
                        'link_to "$REPO/utils/tools/dt.py" "$HOME/.local/bin/dt" backup')
             subprocess.run(["bash", "-c", install, "dt", str(ROOT)], env=env, check=True, capture_output=True)
             dt_link = home / ".local/bin/dt"
@@ -95,7 +95,7 @@ class WslReport(unittest.TestCase):
                                 encoding="utf-8")
             install = ('set -euo pipefail; REPO=$1; DRY=0; STAMP=test; INCOMPLETE=0; '
                        'GITCONFIG_SRC=$REPO/git/gitconfig; PACKS_LIB=$REPO/utils/lib/packs.sh; '
-                       'source "$REPO/lib/shell/common.sh"; source "$REPO/linux/wsl/shell.sh"; wsl_configure_base; '
+                       'source "$REPO/lib/shell/common.sh"; source "$REPO/wsl/shell.sh"; wsl_configure_base; '
                        'link_to "$REPO/utils/tools/dt.py" "$HOME/.local/bin/dt" backup')
             subprocess.run(["bash", "-c", install, "dt", str(repo)], env=env, check=True, capture_output=True)
             dt_link = home / ".local/bin/dt"
