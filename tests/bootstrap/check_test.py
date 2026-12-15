@@ -197,6 +197,7 @@ def gh_guard_linked(w: World, broken: bool) -> dict[str, str]:
     return {"PATH": f"{SYSTEM_PATH}:{guard_dir}" if broken else f"{guard_dir}:{SYSTEM_PATH}"}
 
 
+NO_HOMEBREW = not any(Path(f"{p}/bin/brew").is_file() for p in ("/opt/homebrew", "/usr/local"))
 NO_HOMEBREW_GH = not any(Path(p).is_dir() for p in ("/opt/homebrew/opt/gh/bin", "/usr/local/opt/gh/bin"))
 NO_HOMEBREW_OPENCODE = not any(Path(p).is_dir() for p in ("/opt/homebrew/opt/opencode-v2/bin",
                                                           "/usr/local/opt/opencode-v2/bin"))
@@ -322,6 +323,19 @@ def test_brew_is_silent_when_nothing_in_the_brewfile_is_outdated(tmp_path: Path)
 def test_brew_fails_when_a_brewfile_package_is_missing(tmp_path: Path) -> None:
     result = brew_world(tmp_path, missing=True, outdated="")
     assert result.returncode == 1 and "codex needs to be installed" in result.stdout, result.stdout + result.stderr
+
+
+@pytest.mark.skipif(NO_HOMEBREW, reason="brew-shadow needs a Homebrew prefix")
+def test_brew_shadow_fails_when_brew_bundle_list_fails(tmp_path: Path) -> None:
+    # An unparseable Brewfile makes bundle list fail with no stdout; that must not read as
+    # "nothing is shadowed", so the check fails and names the bundle-list failure.
+    stub(tmp_path / "bin/brew", 'case "$1 $2" in\n'
+                                '  "bundle list") echo "Error: Invalid Brewfile" >&2; exit 1 ;;\n'
+                                '  *) exit 1 ;;\n'
+                                'esac')
+    result = run_check(BREW_CHECK, tmp_path, "brew-shadow", path=f"{tmp_path / 'bin'}:{SYSTEM_PATH}")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "brew bundle list" in result.stdout, result.stdout
 
 
 
