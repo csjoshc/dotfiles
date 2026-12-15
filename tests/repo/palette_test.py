@@ -20,6 +20,17 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 PALETTE = json.loads((ROOT / "theme/palette.json").read_text(encoding="utf-8"))
+
+def _load_palette_tokens():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("palette_tokens_gen", ROOT / "utils/tools/palette_tokens.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_palette_tokens = _load_palette_tokens()  # the generator is the one home of the block markers
 STATUS = PALETTE["agent_status"]
 # hex -> every role name it fills: Catppuccin names, then tab.<kind> and tint.<kind>.
 HEX_ROLES: dict[str, set[str]] = {}
@@ -91,8 +102,8 @@ ROLES = {
 # stripped in colours() for the same reason (its authored remainder still scans).
 EXEMPT = ("theme/palette.json", "theme/claude-orange.json", "obsidian/", "skills/diagram/palettes/",
           "wezterm/herdr/palette_tokens.json")
-GEN_BEGIN = "# --- generated palette tokens: begin ---"
-GEN_END = "# --- generated palette tokens: end ---"
+GEN_BEGIN = _palette_tokens.AV_START
+GEN_END = _palette_tokens.AV_END
 # Code and config that a terminal, tmux or prompt reads; prose and SVG docs show colours on purpose.
 CODE = (".py", ".lua", ".sh", ".zsh", ".conf", ".toml", ".json", ".yaml", ".yml", ".ps1", ".js", ".mjs", ".ts")
 HEX = re.compile(r"(?<![0-9A-Za-z])#([0-9A-Fa-f]{6})(?![0-9A-Za-z])")
@@ -105,12 +116,21 @@ def is_test(path: str) -> bool:
     return "tests/" in path or name.startswith("test_") or "_test." in name
 
 
+def strip_generated(text: str) -> str:
+    """`text` without its generated palette block. A begin marker whose end is missing (a diverged
+    copy, a truncated file) raises: silently dropping the authored tail would blind the audit."""
+    if GEN_BEGIN not in text:
+        return text
+    head, _, rest = text.partition(GEN_BEGIN)
+    if GEN_END not in rest:
+        raise ValueError("generated palette block begin marker without its end marker")
+    _, _, tail = rest.partition(GEN_END)
+    return head + tail
+
+
 def colours(path: str) -> set[str]:
-    text = (ROOT / path).read_text(encoding="utf-8")
-    if GEN_BEGIN in text:  # generated palette block: the regeneration test is its lockstep
-        head, _, rest = text.partition(GEN_BEGIN)
-        _, _, tail = rest.partition(GEN_END)
-        text = head + tail
+    # The generated palette block is stripped: the regeneration test is its lockstep.
+    text = strip_generated((ROOT / path).read_text(encoding="utf-8"))
     return {"#" + h.lower() for h in HEX.findall(text) + ITERM.findall(text)}
 
 
@@ -218,12 +238,7 @@ class PaletteTests(unittest.TestCase):
     def test_generated_tokens_match_the_palette(self):
         # Regeneration equality: committed tokens are the palette generator's output, byte for byte.
         # Hand-editing a token file (or a stale one after a palette change) fails here.
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("palette_tokens_gen", ROOT / "utils/tools/palette_tokens.py")
-        self.assertIsNotNone(spec)
-        assert spec and spec.loader
-        gen = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(gen)
+        gen = _palette_tokens
         rendered = gen.render(PALETTE)
         self.assertTrue(rendered, "palette token generator rendered no files")
         for rel, text in rendered.items():
@@ -233,6 +248,28 @@ class PaletteTests(unittest.TestCase):
                     committed = gen.extract_block(committed)
                 self.assertEqual(committed, text,
                                  f"{rel} is not the palette generator's output; run python3 utils/tools/palette_tokens.py")
+
+    def test_strip_generated_fails_loudly_without_the_end_marker(self):
+        with self.assertRaises(ValueError):
+            strip_generated(f"authored\n{GEN_BEGIN}\n#123456\n")
+        self.assertEqual(strip_generated("no markers\n#123456\n"), "no markers\n#123456\n")
+
+    def test_extract_and_splice_require_unique_line_anchored_markers(self):
+        gen = _palette_tokens
+        block = gen.av_block(PALETTE)
+        # A marker mentioned inside an authored string above the block is not the block's marker.
+        text = f'head = "{gen.AV_START}"\n' + block + "authored tail\n"
+        self.assertEqual(gen.splice(text, block), text)
+        self.assertEqual(gen.splice(gen.splice(text, block), block), gen.splice(text, block))
+        # Duplicate whole-line markers, a missing end, and end-before-begin all fail loudly.
+        for broken in (block + block, f"{gen.AV_START}\nx = 1\n", f"{gen.AV_END}\nx = 1\n{gen.AV_START}\n"):
+            with self.subTest(broken=broken[:30]):
+                with self.assertRaises(ValueError):
+                    gen.extract_block(broken)
+                with self.assertRaises(ValueError):
+                    gen.splice(broken, block)
+        with self.assertRaises(ValueError):  # a replacement without marker lines is not a block
+            gen.splice(text, "TOKYO_NIGHT = {}\n")
 
     @pytest.mark.slow
     def test_av_reads_tokyo_night_through_variables_alone(self):

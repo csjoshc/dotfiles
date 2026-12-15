@@ -32,18 +32,35 @@ def av_block(palette: dict[str, Any]) -> str:
     return f"{AV_START}\nTOKYO_NIGHT: dict[str, str] = {night}\nTOKYO_NIGHT_DAY: dict[str, str] = {day}\n{AV_END}\n"
 
 
+def _marker_lines(text: str) -> tuple[list[str], int, int]:
+    """The text's lines and its block's begin/end indices, requiring exactly one whole-line marker
+    of each kind, begin before end. A marker mentioned inside authored content (a docstring, a
+    palette readme) is not a whole-line marker unless it stands alone on its line, and a second
+    whole-line marker is an error to fix by hand, never a silent splice from the first match."""
+    lines = text.splitlines(keepends=True)
+    begins = [i for i, line in enumerate(lines) if line.rstrip("\r\n") == AV_START]
+    ends = [i for i, line in enumerate(lines) if line.rstrip("\r\n") == AV_END]
+    if len(begins) != 1 or len(ends) != 1 or ends[0] < begins[0]:
+        raise ValueError(f"generated palette block needs exactly one begin and one end marker line, "
+                         f"begin before end (found {len(begins)} begin, {len(ends)} end)")
+    return lines, begins[0], ends[0]
+
+
 def extract_block(text: str) -> str:
     """The generated block (marker lines included) sitting in a file's text."""
-    start = text.index(AV_START)
-    end = text.index(AV_END, start) + len(AV_END)
-    return text[start:end] + "\n"
+    lines, begin, end = _marker_lines(text)
+    block = "".join(lines[begin:end + 1])
+    return block if block.endswith("\n") else block + "\n"
 
 
 def splice(text: str, block: str) -> str:
-    """`text` with its generated block replaced by `block`."""
-    start = text.index(AV_START)
-    end = text.index(AV_END, start) + len(AV_END)
-    return text[:start] + block.rstrip("\n") + text[end:]
+    """`text` with its generated block replaced by `block` (which must carry both marker lines)."""
+    lines, begin, end = _marker_lines(text)
+    block_lines = block.splitlines(keepends=True)
+    if (not block_lines or block_lines[0].rstrip("\r\n") != AV_START
+            or block_lines[-1].rstrip("\r\n") != AV_END):
+        raise ValueError("replacement palette block must start and end with the marker lines")
+    return "".join([*lines[:begin], *block_lines, *lines[end + 1:]])
 
 
 def render(palette: dict[str, Any]) -> dict[str, str]:
@@ -62,8 +79,9 @@ def main(argv: list[str] | None = None) -> int:
     stale = []
     try:
         current_block = extract_block(doc_css)
-    except ValueError:
-        current_block = ""
+    except ValueError as exc:
+        print(f"palette token block broken: {exc}; fix the markers in {AV_FILE} by hand", file=sys.stderr)
+        return 1
     if current_block != rendered[AV_FILE]:
         stale.append(AV_FILE)
     wezterm_path = ROOT / WEZTERM_FILE

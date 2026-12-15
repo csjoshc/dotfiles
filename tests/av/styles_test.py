@@ -19,6 +19,7 @@ Each rule is a function of the files' text, so the tests run it on scratch files
 """
 
 import ast
+import importlib.util
 import os
 import re
 import subprocess
@@ -30,6 +31,17 @@ from avlib import doc_css, pages
 # Only the scan's own samples are pure: the tests that read av's files start git to list them.
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def _load_palette_tokens():
+    spec = importlib.util.spec_from_file_location("palette_tokens_gen", ROOT / "utils/tools/palette_tokens.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_palette_tokens = _load_palette_tokens()  # the generator is the one home of the block markers
 # Where the styles of av's pages are written: every module of the server (the ones that emit a page hold its
 # stylesheet as a string), every file of the client, and every file of the web features: a stylesheet, or a
 # component with a style of its own.
@@ -124,14 +136,16 @@ class Strings(ast.NodeVisitor):
                 self.visit(part)  # a value may hold strings of its own
 
 
-GEN_BEGIN = "# --- generated palette tokens: begin ---"
-GEN_END = "# --- generated palette tokens: end ---"
+GEN_BEGIN = _palette_tokens.AV_START
+GEN_END = _palette_tokens.AV_END
 
 
 def strings(module: str) -> list[str]:
     """Each string a Python module holds but its docstrings: they, like its comments, say and do not style."""
     if GEN_BEGIN in module:  # doc_css's generated palette block: data the palette test proves, not a style
         head, _, rest = module.partition(GEN_BEGIN)
+        if GEN_END not in rest:  # a diverged copy must fail here, never silently drop the authored tail
+            raise ValueError("generated palette block begin marker without its end marker")
         _, _, tail = rest.partition(GEN_END)
         module = head + tail
     tree = ast.parse(module)
@@ -263,6 +277,11 @@ def offences(texts: dict[str, str]) -> list[str]:
 
 
 @pytest.mark.pure
+def test_a_generated_block_without_its_end_marker_fails_loudly():
+    with pytest.raises(ValueError):
+        strings(f"x = 1\n{GEN_BEGIN}\ny = '#ffffff'\n")
+
+
 def test_the_scan_finds_a_colour_however_it_is_written():
     # red-first: exempt it checks this file's own scan, on samples; no code of av changes what it finds.
     written = {
