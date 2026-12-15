@@ -245,7 +245,7 @@ def test_a_loopback_url_that_does_not_answer_in_time_opens_without_comments(cli,
 
     threading.Thread(target=accept_and_say_nothing, daemon=True).start()
     try:
-        not_answering = ((nothing_listens, "not answering"), (silent.getsockname()[1], "within 0.2 seconds"))
+        not_answering = ((nothing_listens, "not answering"), (silent.getsockname()[1], f"within {transport.PROBE:g} seconds"))
         for port, why in not_answering:
             began = time.monotonic()
             without_comments(cli, f"http://127.0.0.1:{port}/", why)
