@@ -108,6 +108,7 @@ Skills are procedures, never hooks.
 | `lib/tools/hub_budget.py` | derived hub counts, no stored classified counts | hub-budget TOML | measure |
 | `lib/tools/managed_merge.py` | rechecks a merge candidate and submits the checked head | any | hook (merge) |
 | `lib/tools/merge_queue.py` | validates a PR batch on one tree; never merges | git + gh | procedure |
+| `lib/tools/mutation.py` | mutant verdicts (killed/survived/invalid/timeout/inconclusive) always with denominators; readers from test-impact records, baseline-gated so a failing-unmutated command proves nothing | any language (records) | measure |
 | `lib/tools/merge_base.py` | main-side parent for merge-of-main ratchets | git | inside ratchets |
 | `lib/tools/ancestor_audit.py` | merged PRs whose commit is off the default branch | any | measure |
 | `lib/tools/gate_lock.py` | host-wide run slots | any | measure |

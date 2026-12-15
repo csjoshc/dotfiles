@@ -1,0 +1,53 @@
+# Areas and settings for lib/tools/mutation.py: which source a mutation run covers,
+# how many mutants per file, and which recorded tests each mutant runs.
+# Usage: python3 -B lib/tools/mutation.py run --config tests/mutation.toml --area harness
+# Records come from test-impact's passing runs (.git/test-impact/), so run
+# `test-impact run` once on a fresh checkout. Runs happen on committed content.
+
+[general]
+jobs = 4                   # slots (git clones) running mutants at once; each slot is one worker
+keep = [".venv"]           # entries a slot links from the checkout (uv's env: no per-slot install)
+results = ".agent-local/mutation"   # specs and results JSONL, per area
+timeout_multiplier = 3.0    # a mutant's timeout is its baseline time times this, plus the constant
+timeout_constant = 5.0
+max_timeout = 300
+baseline_timeout = 300     # a command that takes longer than this unmutated is not usable
+readers_per_file = 3       # recorded tests a file's mutants run, best-ranked first
+max_reader_seconds = 60    # a recorded test slower than this is not selected
+seed = 7                   # which mutants a cap keeps (stable across runs)
+
+[[area]]
+name = "harness"
+language = "python"
+paths = ["harness/*.py"]
+cap = 16
+
+[[area]]
+name = "lib"
+language = "python"
+paths = ["lib/*.py", "lib/shell/*.py", "lib/tools/*.py"]
+exclude = ["lib/tools/mutation.py"]   # self-mutation: run it explicitly, with its own test selection
+cap = 12
+
+[[area]]
+name = "shell"
+language = "shell"
+paths = ["bin/**/*.sh", "bootstrap*.sh", "utils/lib/*.sh"]
+cap = 12
+
+[[area]]
+name = "lua"
+language = "lua"
+paths = ["wezterm/lib/*.lua"]
+cap = 8
+# lua mutants validate with `luac -p` when luac is on PATH (see validate() in mutation.py);
+# without an interpreter a syntax-broken mutant is classified by its test run, like jsx below.
+
+[[area]]
+name = "av-web"
+language = "js"
+paths = ["av/web/src/**/*.js", "av/web/src/**/*.jsx"]
+cap = 6
+# .js/.mjs validate with `node --check` when node is on PATH (see validate() in mutation.py), so a
+# mutant that does not parse is invalid, never killed. Only .jsx falls through to the test run, where
+# an unparsable mutant counts as killed; set `validate = [...]` for jsx areas with a parser on PATH.

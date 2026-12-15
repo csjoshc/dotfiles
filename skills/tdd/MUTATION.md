@@ -63,6 +63,9 @@ Record whether the intended assertion detected the incorrect behavior, not merel
 
 ## Workflow
 
+In this repo, area sweeps use the committed harness below; the manual workflow in this section remains for other projects and for single-obligation TOQ checks against changed code, where one targeted mutant per function is the point.
+The catalogue above is the manual catalogue: the harness operators differ (an integer becomes +1, a return becomes None), so do not read one as the other's list.
+
 ### Phase 1: Target selection
 
 From the diff, extract functions that have tests claiming to cover them:
@@ -94,6 +97,47 @@ npx stryker run
 
 Fallback when no runner exists: apply a targeted rewrite in the temporary copy,
 then re-run the relevant tests there.
+
+### This repo's harness
+
+`lib/tools/mutation.py` with `tests/mutation.toml` is the committed runner for this repo's own suites:
+
+```bash
+python3 -B lib/tools/mutation.py plan   --config tests/mutation.toml --area harness
+python3 -B lib/tools/mutation.py run    --config tests/mutation.toml --area harness --limit 50
+python3 -B lib/tools/mutation.py report .agent-local/mutation/harness.results.jsonl
+```
+
+What the numbers mean: a mutant runs the recorded tests that read its file (up to `readers_per_file`, ranked
+by the most specific record first, then the fastest; test-impact records no longer carry executed lines, so there is no coverage tier).
+One mutant killed by any reader is killed.
+Survived means every reader ran clean and passed; a reader that errored or failed its baseline makes the mutant inconclusive, not survived.
+A mutant's identity hashes its file's blob id and its reader command, so a resumed run never reuses a verdict from other content or another command.
+Verdicts are `killed`, `survived`, `timeout`, `invalid` (the mutant no longer parses) and `inconclusive` (its command
+fails unmutated, so it proves nothing). A kill rate is always quoted with its denominators - never a bare percentage.
+
+Reading the output:
+
+- A file listed `no reader` was never read by a recorded passing unit: run `test-impact run` first, or its mutants
+  would run nothing. Do not read that as "untested".
+- `plan` and `run` headers count distinct mutants and runs (mutant x reader) separately. Quote both numbers, never runs as mutants.
+- A file listed `unparseable` produced no mutants at all. It is in no denominator; find out why before quoting the area's rate.
+- A low kill rate on one reader is a hypothesis, not a finding. The same mutant often dies under a slower,
+  more focused test: retest it against the most specific reader before writing an assertion.
+- Survivors come in four kinds: an equivalent mutant (dead or defensive code), a branch the host cannot run
+  (macOS/Windows code on Linux), a mutator artifact (a constant nothing pins), or a real assertion gap. Only the
+  last one gets a new assertion, grounded in the documented contract.
+
+Traps learned the hard way:
+
+- Most Python here executes in subprocesses, so in-process attribution (mutmut, coverage-based selection) sees
+  only a minority of mutants: one sweep put 70% of harness mutants in "no tests" while the attributed share was
+  killed 77% of the time. Never compare two kill rates whose reader selection differs.
+- `mutmut` (3.10) needs `dependency_tracking_depth` of 1 or 2; `0` silently disables trampoline hit recording.
+  Bare-import packages (`import apply`, not `harness.apply`) also break its key matching: the mutant key and the
+  recorded hit must be normalized to the same module name.
+- JS regex mutators hit `=>`, JSX tags and the middle of `===`; validate or prefer an AST mutator (Stryker). Stryker
+  needs the source layout the imports expect (`av/web` plus `av/client`), not a flattened copy.
 
 ### Phase 3: Interpretation
 
