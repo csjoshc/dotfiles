@@ -282,6 +282,7 @@ def test_a_generated_block_without_its_end_marker_fails_loudly():
         strings(f"x = 1\n{GEN_BEGIN}\ny = '#ffffff'\n")
 
 
+@pytest.mark.pure
 def test_the_scan_finds_a_colour_however_it_is_written():
     # red-first: exempt it checks this file's own scan, on samples; no code of av changes what it finds.
     written = {
