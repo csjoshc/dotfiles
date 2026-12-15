@@ -37,4 +37,3 @@ min_covered_fraction = 0.9
 # av at today's measure: the status teller moved from hooks to press, cutting lifecycle -> hooks.
 # Before that, av was 1.50 after the palette module cut it from 1.53; this cut takes it to 1.47.
 av = 1.47
-harness = 1.62

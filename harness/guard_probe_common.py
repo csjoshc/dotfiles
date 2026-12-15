@@ -109,7 +109,7 @@ def isolated_env(root: Path, name: str) -> dict[str, str]:
     config = {"claude": Path(env["CLAUDE_CONFIG_DIR"]), "codex": Path(env["CODEX_HOME"]),
               "omp": home / ".omp/agent", "opencode": home / ".config/opencode"}[name]
     config.mkdir(parents=True)
-    result = subprocess.run([sys.executable, "-B", str(ROOT / "harness/apply.py"), "--profile", "wsl",
+    result = subprocess.run([sys.executable, "-B", str(ROOT / "harness/probe_setup.py"), "--profile", "wsl",
                              f"{name}.gate", f"{name}.safety"], env=env, cwd=root, capture_output=True,
                             text=True, check=True, timeout=20)
     if "skip " in result.stdout:
@@ -125,7 +125,7 @@ def safe_git_env() -> dict[str, str]:
 
 def make_repo(repo: Path) -> list[str]:
     env = safe_git_env()
-    # 20 s, as for apply.py above: at a test load of 17 these two calls took up to 2.5 s in a run whose skills
+    # 20 s, as for the probe_setup subprocess above: at a test load of 17 these two calls took up to 2.5 s in a run whose skills
     # suite took 250 s, and the fast runs where 5 s ran out took up to 560 s.
     subprocess.run(["git", "init", "--template=", "-q", "-b", "main", str(repo)], check=True, timeout=20, env=env)
     subprocess.run(["git", "-C", str(repo), "-c", "core.hooksPath=/dev/null", "-c", "user.name=Probe",
