@@ -24,7 +24,6 @@ from pathlib import Path
 from typing import Any
 
 from avlib import core, kinds, subjects
-from avlib.riddle import setup
 
 PHASES = ("start", "progress", "reply", "done", "needs-reply", "error")
 DONE = ("done", "error", "interrupted")
@@ -254,6 +253,7 @@ def _is_riddle_note(subject: str) -> bool:
         raw.decode()
     except (OSError, UnicodeDecodeError):
         return False
+    from avlib.riddle import setup  # deferred: only a riddle note's doc label needs it
     return setup.is_riddle(raw)
 
 

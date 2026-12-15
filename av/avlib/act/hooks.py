@@ -110,11 +110,10 @@ def _listeners(name: str) -> Sequence[Callable[..., Any]]:
     return globals()[name]
 
 
-# press.py owns these; lifecycle already calls press.status_changed. The aliases stay for
-# review.py, its one remaining caller: migrating it also drops its only use of its hooks
-# import, which settles the deferred hooks/review cycle and is not this change's to make.
+# press.py owns this; the alias stays for review.py, its one remaining caller: migrating it
+# also drops its only use of its hooks import, which settles the deferred hooks/review cycle
+# and is not this change's to make.
 status_changed = press.status_changed
-teller = press.teller
 
 
 def task_ended(project: Path, issue: dict, how: str, kept: str) -> list[str]:

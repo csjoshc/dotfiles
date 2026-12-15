@@ -99,7 +99,12 @@ def test_a_status_list_replaced_while_the_teller_waits_hears_the_next_change(tmp
     press.status_changed(tmp_path, "one", None)
     press.status_changed(tmp_path, "two", None)
     assert told_old.wait(5), "the first listener was not told"
-    time.sleep(0.2)  # the teller has told the last queued change and is waiting again
+    # The teller reads the listener list for each change: wait until it has told the old list
+    # of "two", so "three" (told after the replacement) is the first change read fresh.
+    deadline = time.monotonic() + 5
+    while "two" not in old and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert "two" in old, "the first listener was not told of the second change"
     monkeypatch.setattr(hooks, "STATUS", [listener(new, told_new)])
 
     press.status_changed(tmp_path, "three", None)
