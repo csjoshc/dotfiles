@@ -171,6 +171,42 @@ def report_folder(repo: Checkout, name: str) -> int:
     return 0
 
 
+def report_packages(repo: Checkout) -> int:
+    """The package-mode report: prod and dev graphs, shipped-file internal graphs per package,
+    and the declaration findings (undeclared, stale, unmanifested, unresolved-load)."""
+    found = package_report(repo)
+    for label in ("prod", "dev"):
+        graph_found = found[label]
+        nodes = graph_found["nodes"]
+        print(f"{label} packages {len(nodes)}, {label} links {len(graph_found['edges'])} (a tree has {max(len(nodes) - 1, 0)})") if label == "prod" else             print(f"dev packages {len(nodes)}, dev links {len(graph_found['edges'])}")
+        print(f"{label} CCD {graph_found['ccd']}, balanced binary tree {graph_found['tree']:.0f}, NCCD {graph_found['nccd']:.2f}")
+        if graph_found["cycles"]:
+            print("".join(f"{label} cycle of {len(ring)}: {' '.join(ring)}\n" for ring in graph_found["cycles"]), end="")
+        else:
+            print(f"{label} cycles: none")
+        for edge in graph_found["edges"]:
+            readers = ", ".join(graph_found["sole"].get(f"{edge[0]} -> {edge[1]}", []))
+            print(f"{label} edge {edge[0]} -> {edge[1]}: {readers}")
+    for package in sorted(found["internal"]):
+        info = found["internal"][package]
+        rings = "; ".join(" ".join(ring) for ring in info["cycles"]) or "none"
+        print(f"internal {package}: files {info['files']}, CCD {info['ccd']}, NCCD {info['nccd']:.2f}, cycles {rings}")
+    if found["undeclared"]:
+        print("".join(f"undeclared: {a} -> {b}\n" for a, b in found["undeclared"]), end="")
+    else:
+        print("undeclared prod edges: none")
+    if found["stale"]:
+        print("".join(f"stale: {a} -> {b} ({kind})\n" for a, b, kind in found["stale"]), end="")
+    else:
+        print("stale declarations: none")
+    print(f"unmanifested: {', '.join(found['unmanifested']) if found['unmanifested'] else 'none'}")
+    if found["unresolved"]:
+        print("".join(f"unresolved-load: {path}:{line}: {fragment}\n" for path, line, fragment in found["unresolved"]), end="")
+    else:
+        print("unresolved-load: none")
+    return 0
+
+
 def main(argv: list[str]) -> int:
     global GIT_TIMEOUT
     top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=30,
@@ -191,6 +227,8 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["--against"] and len(argv) == 2:
         GIT_TIMEOUT = GATE_TIMEOUT
         return run_against(root, argv[1], budget, budget_path)
+    if argv == ["--packages"]:
+        return report_packages(checkout(root))
     if argv == ["--staged"]:
         loops = [finding for finding in staged(root) if finding[2] == "loop"]
         print("".join(f"{path}:{line}: {code} {message}\n" for path, line, code, message in loops), end="")

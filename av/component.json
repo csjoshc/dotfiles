@@ -83,5 +83,9 @@
    },
    "risk": "safe"
   }
+ ],
+ "deps": [
+  "lib",
+  "theme"
  ]
 }

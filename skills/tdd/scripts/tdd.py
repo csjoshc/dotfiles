@@ -49,8 +49,9 @@ MODEL = Path("/sys/firmware/devicetree/base/model")
 CPUINFO = Path("/proc/cpuinfo")
 REQUIRED = {"max_disabled_cases", "max_fast_seconds", "max_fast_seconds_board",
             "max_strict_seconds", "max_strict_seconds_board", "max_nccd"}
-# Optional tables: per-folder NCCD ceilings for the folders over the 1.0 standard.
-OPTIONAL = {"nccd_folders"}
+# Optional tables: per-folder NCCD ceilings for the folders over the 1.0 standard, and the
+# package-mode ceilings (prod graph plus shipped internal graphs) coupling.py --packages reads.
+OPTIONAL = {"nccd_folders", "nccd_packages"}
 # Optional work keys, judged from the report `--work-cmd` prints, never from record storage.
 WORK_KEYS = ("max_stale_units", "max_smeared_units", "min_covered_fraction")
 
@@ -68,6 +69,7 @@ class Budget:
     max_strict_seconds_board: float
     max_nccd: float = 3.90
     nccd_folders: dict[str, float] = field(default_factory=dict)
+    nccd_packages: dict[str, float] = field(default_factory=dict)
     max_stale_units: int | None = None
     max_smeared_units: int | None = None
     min_covered_fraction: float | None = None
@@ -99,6 +101,11 @@ def load_budget(path: Path) -> Budget:
             not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0
             for value in folders.values()):
         raise BudgetError(f"{path}: nccd_folders must map folder names to numbers at least 0")
+    packages = data.get("nccd_packages", {})
+    if not isinstance(packages, dict) or any(
+            not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0
+            for value in packages.values()):
+        raise BudgetError(f"{path}: nccd_packages must map package names to numbers at least 0")
     fast = _number(f"{path}: max_fast_seconds", data["max_fast_seconds"], whole=False)
     fast_board = _number(f"{path}: max_fast_seconds_board", data["max_fast_seconds_board"], whole=False)
     strict = _number(f"{path}: max_strict_seconds", data["max_strict_seconds"], whole=False)
@@ -126,6 +133,7 @@ def load_budget(path: Path) -> Budget:
         max_strict_seconds_board=strict_board,
         max_nccd=_number(f"{path}: max_nccd", data["max_nccd"], whole=False, minimum=0),
         nccd_folders={name: float(value) for name, value in folders.items()},
+        nccd_packages={name: float(value) for name, value in packages.items()},
     )
 
 

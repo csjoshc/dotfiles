@@ -130,3 +130,31 @@ def budget_problems(
     for name, cap in sorted(caps.items()):
         found += _ceiling_problems(name, was_folders.get(name), now_folders.get(name), cap, where)
     return found
+
+
+def budget_packages_from_text(text: str) -> tuple[float | None, dict[str, float]]:
+    """The `[nccd_packages]` ceilings in a budget file's text: `prod` is the package-mode
+    production NCCD ceiling, any other key a package's shipped-file internal ceiling. Parsed
+    by line like `budget_from_text`, which keeps owning the folder-mode ceilings."""
+    prod: float | None = None
+    caps: dict[str, float] = {}
+    in_packages = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("["):
+            in_packages = stripped == "[nccd_packages]"
+            continue
+        if not in_packages:
+            continue
+        name, sep, value = stripped.partition("=")
+        if not sep:
+            continue
+        try:
+            number = float(value.strip())
+        except ValueError:
+            continue
+        if name.strip() == "prod":
+            prod = number
+        else:
+            caps[name.strip()] = number
+    return prod, caps

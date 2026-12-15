@@ -28,5 +28,6 @@
     "hint": "run dt setup; it builds the newest Freebuff release that has been out a week"
    }
   }
- ]
+ ],
+ "deps": []
 }

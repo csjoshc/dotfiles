@@ -1,5 +1,7 @@
 {
  "unowned": [
   "theme/**"
- ]
+ ],
+ "components": [],
+ "deps": []
 }

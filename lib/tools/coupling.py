@@ -23,6 +23,23 @@ over the CCD of a balanced binary tree with as many folders, (N+1)*log2(N+1) - N
 under it is flatter, over it is more tangled, and a cycle costs most: every folder on it brings all the
 others. Nothing is stored: compare a run on a branch with a run on main.
 
+Package mode (`--packages`) keeps the folder mode above as the default and adds the production
+reading. A package is the longest ancestor directory holding a manifest `component.json` with a
+`components` list, so a depth-2 manifest (`platform/linux`) is a package and its physical parent is
+not. Root files and `.cursor/` are the orchestrator and no node; the retained top-level `tests/`
+folder is the `contracts` dev package, a node of the dev graph only. A folder with shipped files
+and no such manifest is counted by its top-level folder and listed as unmanifested. A manifest may
+declare top-level `deps` (production package names) and `dev_deps` (dev package names); names are
+package node names as printed (`lib`, `platform/linux`). Test files, under any `tests/` or matching
+the test names above, feed the dev graph only. In package mode a manifest file is a declaration,
+not a runtime read, and a path anchored at a fixture, sandbox or pack directory (`tmp_path`, a
+seeded repo root, `$dir/`) is not a read of the checkout path it spells, while a checkout-anchored
+path (an ALL-CAPS or `Path(__file__)` root in Python, `$REPO/` in shell data) counts even when
+copied into a sandbox. A load built with a variable path segment that no literal resolves is
+listed as unresolved-load, not dropped. The budget file's `[nccd_packages]` section carries the
+package-mode ceilings: `prod` for the production graph, a package name for its shipped internal
+graph, each equal to its measure when set.
+
 A change is judged against the commit it starts from, so there is no list to keep:
 loop       a new link between two folders that puts them on a loop they were not on: the folder read
            already reaches the reader. `--staged` exits 1 on one; a reason on the line that spells the
@@ -39,6 +56,8 @@ python3 -B coupling.py           the measure, each cycle with the cheapest way o
                                  whose removal lowers CCD most
 python3 -B coupling.py A B       the reads behind the link from folder A to folder B
 python3 -B coupling.py A         the same measure inside folder A, with its files as the components
+python3 -B coupling.py --packages  the package-mode measures: prod and dev graphs, per-package
+                                 shipped internal graphs, and declaration findings
 python3 -B coupling.py --staged  the loops the index adds to HEAD (pre-commit)
 python3 -B coupling.py --against REF [--budget PATH]
                                  CCD and NCCD at the merge-base with REF and now, and what the change
@@ -317,6 +336,368 @@ def line_of(text: str, path: str, src: str, repo: Checkout) -> int:
     return 1
 
 
+def _pkg_file_path_call(node: ast.Call) -> bool:
+    func = node.func
+    named = isinstance(func, ast.Name) and func.id == "Path" or isinstance(func, ast.Attribute) and func.attr == "Path"
+    return bool(named and any(isinstance(arg, ast.Name) and arg.id == "__file__" for arg in node.args))
+
+
+def _pkg_rooted(expr: ast.expr, names: set[str]) -> bool:
+    """Whether a Python expression is built on the checkout: an ALL-CAPS name, a `Path(__file__)` chain,
+    or a name this file assigns from either. A lowercase name is a home, a tmp_path or a fixture repo,
+    the convention the folder reader and edit_check already use."""
+    if isinstance(expr, ast.Name):
+        return expr.id == "__file__" or expr.id in names or expr.id.isupper()
+    if isinstance(expr, ast.Attribute):
+        return expr.attr.isupper() or _pkg_rooted(expr.value, names)
+    if isinstance(expr, ast.BinOp) and isinstance(expr.op, (ast.Div, ast.Add)):
+        return _pkg_rooted(expr.left, names) or _pkg_rooted(expr.right, names)
+    if isinstance(expr, ast.Subscript):
+        return _pkg_rooted(expr.value, names)
+    if isinstance(expr, ast.Call):
+        if _pkg_file_path_call(expr):
+            return True
+        if isinstance(expr.func, ast.Attribute) and _pkg_rooted(expr.func.value, names):
+            return True
+        return any(_pkg_rooted(arg, names) for arg in expr.args)
+    return False
+
+
+def _pkg_rooted_names(tree: ast.Module) -> set[str]:
+    bound: list[tuple[str, ast.expr]] = []
+    for node in ast.walk(tree):
+        targets: list[ast.expr] = []
+        value: ast.expr | None = None
+        if isinstance(node, ast.Assign):
+            targets, value = list(node.targets), node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets, value = [node.target], node.value
+        if value is not None:
+            bound += [(target.id, value) for target in targets if isinstance(target, ast.Name)]
+    names: set[str] = set()
+    grew = True
+    while grew:
+        grew = False
+        for name, value in bound:
+            if name not in names and _pkg_rooted(value, names):
+                names.add(name)
+                grew = True
+    return names
+
+
+def _pkg_docstrings(tree: ast.Module) -> set[int]:
+    docstrings = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            if node.body and isinstance(first := node.body[0], ast.Expr):
+                docstrings.add(id(first.value))
+    return docstrings
+
+
+def _pkg_fixture_call_arg(node: ast.Constant, parents: dict[int, ast.AST], rooted: set[str]) -> bool:
+    parent = parents.get(id(node))
+    if isinstance(parent, ast.JoinedStr):
+        return True
+    if not isinstance(parent, ast.Call):
+        return False
+    for arg in parent.args:
+        if arg is node:
+            return False
+        if not isinstance(arg, ast.Constant) and not _pkg_rooted(arg, rooted):
+            return True
+    return False
+
+
+def _pkg_binop_fixture(node: ast.Constant, parents: dict[int, ast.AST], rooted: set[str]) -> bool:
+    top: ast.AST = node
+    while isinstance(parents.get(id(top)), ast.BinOp):
+        top = parents[id(top)]  # type: ignore[assignment]
+    if not isinstance(top, ast.BinOp):
+        return False
+    left: ast.expr = top
+    while isinstance(left, ast.BinOp) and isinstance(left.op, (ast.Div, ast.Add)):
+        left = left.left
+    return isinstance(left, (ast.Name, ast.Attribute, ast.Subscript)) and not _pkg_rooted(left, rooted)
+
+
+def _pkg_div_chain(node: ast.BinOp) -> tuple[ast.expr, list[ast.expr]]:
+    parts: list[ast.expr] = []
+    left: ast.expr = node
+    while isinstance(left, ast.BinOp) and isinstance(left.op, ast.Div):
+        parts.insert(0, left.right)
+        left = left.left
+    return left, parts
+
+
+def _pkg_leading_names(parts: list[ast.expr], consumed: set[int]) -> list[str]:
+    names: list[str] = []
+    for part in parts:
+        consumed.add(id(part))
+        if isinstance(part, ast.Constant) and isinstance(part.value, str):
+            names.append(part.value)
+        else:
+            break
+    return names
+
+
+def _pkg_div_reads(tree: ast.Module, src: str, repo: Checkout, rooted: set[str],
+                   parents: dict[int, ast.AST]) -> tuple[set[str], set[int]]:
+    found: set[str] = set()
+    consumed: set[int] = set()
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div)):
+            continue
+        parent = parents.get(id(node))
+        if isinstance(parent, ast.BinOp) and isinstance(parent.op, ast.Div) and parent.left is node:
+            continue
+        left, parts = _pkg_div_chain(node)
+        consumed.add(id(left))
+        names = _pkg_leading_names(parts, consumed)
+        if names and _pkg_rooted(left, rooted):
+            found.update(spelled("/".join(names), src, repo, at_root=True))
+        elif names and isinstance(left, ast.Constant) and isinstance(left.value, str):
+            found.update(spelled("/".join(names), src, repo))
+    return found, consumed
+
+
+def _pkg_joined_reads(tree: ast.Module, src: str, repo: Checkout, rooted: set[str]) -> tuple[set[str], set[int]]:
+    found: set[str] = set()
+    consumed: set[int] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.JoinedStr):
+            continue
+        for before, part in itertools.pairwise(node.values):
+            if isinstance(before, ast.FormattedValue) and _pkg_rooted(before.value, rooted) \
+                    and isinstance(part, ast.Constant):
+                found.update(spelled(str(part.value), src, repo, at_root=True))
+                consumed.add(id(part))
+    return found, consumed
+
+
+def _py_package_reads(tree: ast.Module, src: str, repo: Checkout) -> set[str]:
+    rooted = _pkg_rooted_names(tree)
+    parents = {id(child): node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    docstrings = _pkg_docstrings(tree)
+    found, consumed = _pkg_div_reads(tree, src, repo, rooted, parents)
+    joined, joined_consumed = _pkg_joined_reads(tree, src, repo, rooted)
+    found |= joined
+    consumed |= joined_consumed
+    found.update(path for path, _ in imported(tree, src, repo))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) \
+                and id(node) not in consumed and id(node) not in docstrings:
+            if _pkg_fixture_call_arg(node, parents, rooted) or _pkg_binop_fixture(node, parents, rooted):
+                continue
+            found.update(spelled(node.value, src, repo))
+    return found
+
+
+_PKG_FIXTURE_NAMES = {"dir", "tmp", "sandbox", "fixture", "pack_dir", "packs_dir"}
+
+
+def _pkg_anchor_kind(token: str) -> str | None:
+    upper = token.upper()
+    if token in _PKG_FIXTURE_NAMES or token.lower().startswith("tmp") or "sandbox" in token.lower() \
+            or "HOME" in upper or upper.startswith("XDG"):
+        return "fixture"
+    if "REPO" in upper or upper in {"ROOT", "CHECKOUT", "DOTFILES", "HERE"} or token in {"here", "repo", "checkout"}:
+        return "checkout"
+    return None
+
+
+def _pkg_fixture_before(line: str, at: int) -> bool:
+    """Whether the anchor nearest before `at` on a non-Python line is a fixture or external root."""
+    prefix = line[:at]
+    last_kind: str | None = None
+    last_at = -1
+    for match in re.finditer(r"\$(?:\{)?([A-Za-z_][A-Za-z0-9_:]*)|\{([A-Za-z_][A-Za-z0-9_]*)\}", prefix):
+        kind = _pkg_anchor_kind(match.group(1) or match.group(2))
+        if kind and match.start() > last_at:
+            last_kind, last_at = kind, match.start()
+    for match in re.finditer(r"\b(tmp_path|tmpdir|sandbox|repo|checkout|here|REPO|ROOT)\b", prefix):
+        kind = _pkg_anchor_kind(match.group(1))
+        if kind and match.start() > last_at:
+            last_kind, last_at = kind, match.start()
+    return last_kind == "fixture"
+
+
+def _text_package_reads(text: str, src: str, repo: Checkout) -> set[str]:
+    found = reads(text, src, repo)
+    kept: set[str] = set()
+    syntax = marks(src, text)
+    search = re.sub(syntax[1], "", text, flags=re.DOTALL) if syntax and syntax[1] else text
+    rows = [re.split(rf"(?:^|\s){syntax[0]}", row, maxsplit=1)[0] if syntax and syntax[0] else row
+            for row in search.splitlines()]
+    for path in found:
+        spellings = {path, path.replace("/", "\\"), "./" + path}
+        seen = False
+        for row in rows:
+            for spelling in spellings:
+                at = row.find(spelling)
+                while at >= 0:
+                    seen = True
+                    if not _pkg_fixture_before(row, at):
+                        kept.add(path)
+                    at = row.find(spelling, at + 1)
+                if path in kept:
+                    break
+            if path in kept:
+                break
+        if not seen:
+            kept.add(path)
+    return kept
+
+
+def package_reads(text: str, src: str, repo: Checkout) -> set[str]:
+    """The tracked paths `src` reads under the package anchor rule: a path anchored at a fixture,
+    sandbox or pack directory is not a checkout read, however it spells a tracked path; a
+    checkout-anchored path counts even when the code copies it into that sandbox. Python uses the
+    rooted-name rule above; other languages keep a read unless its nearest preceding anchor on the
+    line is a fixture or external root (`$dir/`, `$HOME/`, `tmp_path`)."""
+    if src.endswith(".py"):
+        try:
+            return _py_package_reads(ast.parse(text), src, repo)
+        except SyntaxError:
+            return set()
+    return _text_package_reads(text, src, repo) if marks(src, text) else set()
+
+
+_PKG_LOAD_NAMES = {"run", "Popen", "call", "check_call", "check_output", "system", "popen",
+                   "execv", "execve", "execvp", "execl", "execle", "spawnl", "spawnv", "spawnve",
+                   "spec_from_file_location", "import_module"}
+
+
+def _pkg_joined_fragment(expr: ast.JoinedStr, tops: set[str]) -> str | None:
+    pieces: list[str] = []
+    variable = False
+    token = ""
+    for value in expr.values:
+        if isinstance(value, ast.Constant) and isinstance(value.value, str):
+            pieces.append(value.value)
+            token = re.split(r"[\s'\";|&]+", value.value)[-1] if re.search(r"[\s'\";|&]", value.value) else token + value.value
+        elif isinstance(value, ast.FormattedValue):
+            if "/" in token:
+                variable = True
+            pieces.append("<var>")
+            token = "<var>"
+    fragment = "".join(pieces).strip("/")
+    literal = [part for part in re.split(r"[/\\]", fragment) if part and part != "<var>"]
+    return fragment if variable and literal and literal[0] in tops else None
+
+
+def _pkg_binop_fragment(expr: ast.BinOp, rooted: set[str], tops: set[str]) -> str | None:
+    operands: list[ast.expr] = []
+    left: ast.expr = expr
+    while isinstance(left, ast.BinOp) and isinstance(left.op, (ast.Div, ast.Add)):
+        operands.insert(0, left.right)
+        left = left.left
+    if isinstance(left, (ast.Name, ast.Attribute, ast.Subscript)) and not _pkg_rooted(left, rooted):
+        return None
+    pieces = []
+    variable = False
+    for operand in operands:
+        if isinstance(operand, ast.Constant) and isinstance(operand.value, str):
+            pieces.append(operand.value)
+        else:
+            variable = True
+            pieces.append("<var>")
+    literal = [part for part in pieces if part != "<var>"]
+    return "/".join(pieces) if variable and any(part in tops for part in literal) else None
+
+
+def _pkg_built_fragment(expr: ast.expr, rooted: set[str], assigned: dict[str, ast.expr],
+                        tops: set[str], depth: int = 0) -> str | None:
+    if depth > 4:
+        return None
+    if isinstance(expr, ast.Name) and expr.id in assigned:
+        return _pkg_built_fragment(assigned[expr.id], rooted, assigned, tops, depth + 1)
+    if isinstance(expr, ast.JoinedStr):
+        return _pkg_joined_fragment(expr, tops)
+    if isinstance(expr, ast.BinOp) and isinstance(expr.op, (ast.Div, ast.Add)):
+        return _pkg_binop_fragment(expr, rooted, tops)
+    return None
+
+
+def _pkg_assigned(tree: ast.Module) -> dict[str, ast.expr]:
+    assigned: dict[str, ast.expr] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    assigned[target.id] = node.value
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
+            assigned[node.target.id] = node.value
+    return assigned
+
+
+def _pkg_call_targets(node: ast.Call) -> list[ast.expr]:
+    targets: list[ast.expr] = []
+    for arg in [*node.args, *(kw.value for kw in node.keywords)]:
+        targets.extend(arg.elts if isinstance(arg, (ast.List, ast.Tuple)) else [arg])
+    return targets
+
+
+def _py_unresolved(tree: ast.Module, tops: set[str]) -> list[tuple[int, str]]:
+    rooted = _pkg_rooted_names(tree)
+    assigned = _pkg_assigned(tree)
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+        if name not in _PKG_LOAD_NAMES:
+            continue
+        for target in _pkg_call_targets(node):
+            fragment = _pkg_built_fragment(target, rooted, assigned, tops)
+            if fragment and (node.lineno, fragment) not in found:
+                found.append((node.lineno, fragment))
+    return found
+
+
+_PKG_LOAD_LINE = re.compile(r"\b(source|bash|sh|python3?|pwsh|exec|require|dofile|loadfile)\b|^\s*\.\s|&\s+['\"]?\$|\bimport\s*\(")
+_PKG_BUILT_TOKEN = re.compile(r'"([^"]*)"|\'([^\']*)\'|`([^`]*)`')
+
+
+def _text_unresolved(text: str, src: str, tops: set[str]) -> list[tuple[int, str]]:
+    if not marks(src, text):
+        return []
+    found: list[tuple[int, str]] = []
+    for number, row in enumerate(text.splitlines(), 1):
+        if not _PKG_LOAD_LINE.search(row):
+            continue
+        for match in _PKG_BUILT_TOKEN.finditer(row):
+            token = match.group(1) or match.group(2) or match.group(3) or ""
+            varying = re.search(r"/\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?((?:\.[A-Za-z0-9]+)?)(?=/|$)", token)
+            templated = re.search(r"/\$\{([A-Za-z_][A-Za-z0-9_]*)\}", token)
+            if not varying and not templated:
+                continue
+            segments = [part for part in re.split(r"[/\\]", token) if part]
+            start = 1 if segments and segments[0].startswith("$") else 0
+            varying_at = next((i for i in range(start, len(segments)) if "$" in segments[i]), None)
+            literal = segments[start:]
+            if varying_at is None or not literal or literal[0] not in tops:
+                continue
+            fragment = re.sub(r"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?", "<var>", token)
+            if (number, fragment) not in found:
+                found.append((number, fragment))
+    return found
+
+
+def unresolved_loads(text: str, src: str, repo: Checkout) -> list[tuple[int, str]]:
+    """Loads built with a variable path segment that no literal resolves to a tracked file: Python
+    subprocess/importlib calls over a built path, and shell-like load lines whose quoted path varies
+    after a literal segment. A fully spelled built path is a read, not a finding; a fixture-anchored
+    Python path is neither. Reported, never silently dropped."""
+    tops = {folder(path) for path in repo.dirs} | {folder(path) for path in repo.files}
+    if src.endswith(".py"):
+        try:
+            return _py_unresolved(ast.parse(text), tops)
+        except SyntaxError:
+            return []
+    return _text_unresolved(text, src, tops)
+
+
 def graph(crossings: Iterable[tuple[str, str]]) -> tuple[dict[str, set[str]], dict[tuple[str, str], int]]:
     """Each folder's direct links, and how many reads stand behind each link."""
     links: dict[str, set[str]] = collections.defaultdict(set)
@@ -397,6 +778,206 @@ def route(start: str, goal: str, links: Graph) -> list[str] | None:
                 seen.add(nxt)
                 chains.append([*chain, nxt])
     return None
+
+
+CONTRACTS = "contracts"
+
+
+def manifest_dirs(repo: Checkout, texts: Mapping[str, str | None] | None = None) -> dict[str, dict[str, Any]]:
+    """Package manifests by their directory: a `component.json` holding a `components` list. The
+    directory is the package name at any depth, so `platform/linux` is a package and `platform`
+    is not. Top-level `deps` and `dev_deps` lists of package names are the declarations the
+    package graph is checked against; anything else in the file is the dispatcher's business."""
+    texts = texts or {}
+    found: dict[str, dict[str, Any]] = {}
+    for path in sorted(repo.files):
+        if Path(path).name != "component.json":
+            continue
+        directory = posixpath.dirname(path)
+        if not directory:
+            continue
+        text = texts[path] if path in texts else on_disk(path, repo)
+        if text is None:
+            continue
+        try:
+            data = json.loads(text)
+        except ValueError:
+            continue
+        if not isinstance(data, dict) or not isinstance(data.get("components"), list):
+            continue
+        declared: dict[str, set[str]] = {}
+        for key in ("deps", "dev_deps"):
+            values = data.get(key)
+            declared[key] = {value for value in values if isinstance(value, str)} if isinstance(values, list) else set()
+        found[directory] = {"manifest": path, "deps": declared["deps"], "dev_deps": declared["dev_deps"]}
+    return found
+
+
+def _pkg_resolve(path: str, manifests: Mapping[str, Any], repo: Checkout) -> tuple[str | None, bool]:
+    """(package, manifested) for a tracked file or directory path: the longest manifest-bearing
+    ancestor, the contracts dev package for the retained top-level `tests/`, or None for the
+    orchestrator (root files and `.cursor/`). Unmanifested paths fall back to their top-level
+    folder, so shipped code with no manifest is counted and named, never hidden."""
+    clean = path.rstrip("/")
+    if not clean or clean == ".cursor" or clean.startswith(".cursor/"):
+        return None, True
+    if clean == "tests" or clean.startswith("tests/"):
+        return CONTRACTS, "tests" in manifests
+    if clean in repo.files and "/" not in clean:
+        return None, True
+    parts = clean.split("/")
+    for depth in range(len(parts), 0, -1):
+        candidate = "/".join(parts[:depth])
+        if candidate in manifests:
+            return candidate, True
+    if len(parts) == 1:
+        return (clean, False) if clean in repo.dirs else (None, True)
+    return parts[0], False
+
+
+def _pkg_measure(nodes: list[str], edges: Iterable[tuple[str, str]]) -> dict[str, Any]:
+    links: dict[str, set[str]] = {node: set() for node in nodes}
+    for a, b in edges:
+        links.setdefault(a, set()).add(b)
+        links.setdefault(b, set())
+    total = ccd(links, nodes) if nodes else 0
+    tree = tree_ccd(len(nodes)) if nodes else 1.0
+    return {"nodes": list(nodes), "edges": sorted([list(edge) for edge in edges]),
+            "links": {node: sorted(links.get(node, ())) for node in nodes},
+            "ccd": total, "tree": tree, "nccd": total / tree if nodes else 0.0,
+            "cycles": cycles(links, nodes) if nodes else []}
+
+
+def _pkg_node_index(repo: Checkout, manifests: Mapping[str, Any]) -> dict[str, Any]:
+    packages: dict[str, dict[str, Any]] = {}
+    prod_nodes: set[str] = set()
+    unmanifested: set[str] = set()
+    has_contracts = False
+    for path in sorted(repo.files):
+        package, manifested = _pkg_resolve(path, manifests, repo)
+        if package is None:
+            continue
+        if package == CONTRACTS:
+            has_contracts = True
+            info = manifests.get("tests", {})
+            packages[CONTRACTS] = {"manifest": info.get("manifest"), "deps": [],
+                                   "dev_deps": sorted(info.get("dev_deps", set()))}
+            if not manifested:
+                unmanifested.add(CONTRACTS)
+            continue
+        prod_nodes.add(package)
+        if not manifested:
+            unmanifested.add(package)
+        packages[package] = ({"manifest": manifests[package]["manifest"],
+                               "deps": sorted(manifests[package]["deps"]),
+                               "dev_deps": sorted(manifests[package]["dev_deps"])}
+                              if package in manifests else
+                              packages.get(package, {"manifest": None, "deps": [], "dev_deps": []}))
+    return {"packages": packages, "prod_nodes": prod_nodes, "unmanifested": unmanifested,
+            "has_contracts": has_contracts}
+
+
+def _pkg_add_edge(source: str, dest: str, src: str, dev_src: bool,
+                  buckets: tuple[set[tuple[str, str]], set[tuple[str, str]],
+                                 dict[tuple[str, str], set[str]], dict[tuple[str, str], set[str]]]) -> None:
+    prod_edges, dev_edges, sole_prod, sole_dev = buckets
+    if dev_src:
+        dev_edges.add((source, dest))
+        sole_dev[(source, dest)].add(src)
+    elif dest != CONTRACTS:
+        prod_edges.add((source, dest))
+        sole_prod[(source, dest)].add(src)
+
+
+def _pkg_collect(repo: Checkout, texts: Mapping[str, str | None], manifests: Mapping[str, Any]) -> dict[str, Any]:
+    prod_edges: set[tuple[str, str]] = set()
+    dev_edges: set[tuple[str, str]] = set()
+    sole_prod: dict[tuple[str, str], set[str]] = collections.defaultdict(set)
+    sole_dev: dict[tuple[str, str], set[str]] = collections.defaultdict(set)
+    unresolved: list[list[Any]] = []
+    all_reads: dict[str, set[str]] = {}
+    for src in sorted(repo.files):
+        if not readable(src) or Path(src).name == "component.json":
+            continue
+        text = texts[src] if src in texts else on_disk(src, repo)
+        if text is None:
+            continue
+        source, _ = _pkg_resolve(src, manifests, repo)
+        if source is None:
+            continue
+        unresolved.extend([src, line, fragment] for line, fragment in unresolved_loads(text, src, repo))
+        found = package_reads(text, src, repo)
+        all_reads[src] = found
+        for target in sorted(found):
+            dest, _ = _pkg_resolve(target, manifests, repo)
+            if dest is not None and dest != source:
+                _pkg_add_edge(source, dest, src, is_test(src), (prod_edges, dev_edges, sole_prod, sole_dev))
+    return {"prod_edges": prod_edges, "dev_edges": dev_edges, "sole_prod": sole_prod,
+            "sole_dev": sole_dev, "unresolved": unresolved, "all_reads": all_reads}
+
+
+def _pkg_internal_files(repo: Checkout, manifests: Mapping[str, Any],
+                        all_reads: Mapping[str, set[str]], package: str) -> dict[str, set[str]]:
+    files: dict[str, set[str]] = {}
+    for src in sorted(all_reads):
+        if is_test(src) or _pkg_resolve(src, manifests, repo)[0] != package:
+            continue
+        files[src] = {target for target in all_reads[src] if target != src and target in repo.files
+                      and readable(target) and not is_test(target)
+                      and Path(target).name != "component.json"
+                      and _pkg_resolve(target, manifests, repo)[0] == package}
+    for target in {name for names in files.values() for name in names}:
+        files.setdefault(target, set())
+    return files
+
+
+def _pkg_internal_graphs(repo: Checkout, manifests: Mapping[str, Any], all_reads: Mapping[str, set[str]],
+                         prod_nodes: Iterable[str]) -> dict[str, Any]:
+    internal: dict[str, Any] = {}
+    for package in sorted(prod_nodes):
+        files = _pkg_internal_files(repo, manifests, all_reads, package)
+        if not files:
+            continue
+        total = ccd(files, sorted(files))
+        tree = tree_ccd(len(files))
+        internal[package] = {"files": len(files), "ccd": total, "nccd": total / tree,
+                             "cycles": cycles(files, sorted(files))}
+    return internal
+
+
+def _pkg_findings(packages: Mapping[str, Any], prod_edges: set[tuple[str, str]],
+                  dev_edges: set[tuple[str, str]]) -> tuple[list[list[str]], list[list[str]]]:
+    undeclared = [[a, b] for a, b in sorted(prod_edges) if b not in packages.get(a, {}).get("deps", [])]
+    stale: list[list[str]] = []
+    for package in sorted(packages):
+        for dest in packages[package]["deps"]:
+            if (package, dest) not in prod_edges:
+                stale.append([package, dest, "prod"])
+        for dest in packages[package]["dev_deps"]:
+            if (package, dest) not in dev_edges:
+                stale.append([package, dest, "dev"])
+    return undeclared, sorted(stale)
+
+
+def package_report(repo: Checkout, texts: Mapping[str, str | None] | None = None) -> dict[str, Any]:
+    """The package-mode measures of a checkout: production and dev package graphs, per-package
+    shipped-file internal graphs, and the declaration findings. `texts` stands in for the files
+    on disk, as in `crossings`; a manifest file is a declaration here, never a runtime read."""
+    texts = texts or {}
+    manifests = manifest_dirs(repo, texts)
+    nodes = _pkg_node_index(repo, manifests)
+    collected = _pkg_collect(repo, texts, manifests)
+    prod_nodes = sorted(nodes["prod_nodes"])
+    dev_nodes = sorted(nodes["prod_nodes"] | ({CONTRACTS} if nodes["has_contracts"] else set()))
+    prod = _pkg_measure(prod_nodes, collected["prod_edges"])
+    dev = _pkg_measure(dev_nodes, collected["dev_edges"])
+    prod["sole"] = {f"{a} -> {b}": sorted(collected["sole_prod"][(a, b)]) for a, b in sorted(collected["prod_edges"])}
+    dev["sole"] = {f"{a} -> {b}": sorted(collected["sole_dev"][(a, b)]) for a, b in sorted(collected["dev_edges"])}
+    undeclared, stale = _pkg_findings(nodes["packages"], collected["prod_edges"], collected["dev_edges"])
+    return {"prod": prod, "dev": dev,
+            "internal": _pkg_internal_graphs(repo, manifests, collected["all_reads"], prod_nodes),
+            "undeclared": undeclared, "stale": stale, "unmanifested": sorted(nodes["unmanifested"]),
+            "unresolved": sorted(collected["unresolved"]), "packages": nodes["packages"]}
 
 
 def looped(before: Checkout, after: Checkout, old: Mapping[str, str | None], new: Mapping[str, str | None],
@@ -531,6 +1112,34 @@ def budget_problems(
     for name, cap in sorted(caps.items()):
         found += _ceiling_problems(name, was_folders.get(name), now_folders.get(name), cap, where)
     return found
+
+
+def budget_packages_from_text(text: str) -> tuple[float | None, dict[str, float]]:
+    """The `[nccd_packages]` ceilings in a budget file's text: `prod` is the package-mode
+    production NCCD ceiling, any other key a package's shipped-file internal ceiling. Parsed
+    by line like `budget_from_text`, which keeps owning the folder-mode ceilings."""
+    prod: float | None = None
+    caps: dict[str, float] = {}
+    in_packages = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("["):
+            in_packages = stripped == "[nccd_packages]"
+            continue
+        if not in_packages:
+            continue
+        name, sep, value = stripped.partition("=")
+        if not sep:
+            continue
+        try:
+            number = float(value.strip())
+        except ValueError:
+            continue
+        if name.strip() == "prod":
+            prod = number
+        else:
+            caps[name.strip()] = number
+    return prod, caps
 
 
 # Git-dir steering a hook exports for the caller's repo: leaked in, it overrides -C discovery.
@@ -1041,6 +1650,42 @@ def report_folder(repo: Checkout, name: str) -> int:
     return 0
 
 
+def report_packages(repo: Checkout) -> int:
+    """The package-mode report: prod and dev graphs, shipped-file internal graphs per package,
+    and the declaration findings (undeclared, stale, unmanifested, unresolved-load)."""
+    found = package_report(repo)
+    for label in ("prod", "dev"):
+        graph_found = found[label]
+        nodes = graph_found["nodes"]
+        print(f"{label} packages {len(nodes)}, {label} links {len(graph_found['edges'])} (a tree has {max(len(nodes) - 1, 0)})") if label == "prod" else             print(f"dev packages {len(nodes)}, dev links {len(graph_found['edges'])}")
+        print(f"{label} CCD {graph_found['ccd']}, balanced binary tree {graph_found['tree']:.0f}, NCCD {graph_found['nccd']:.2f}")
+        if graph_found["cycles"]:
+            print("".join(f"{label} cycle of {len(ring)}: {' '.join(ring)}\n" for ring in graph_found["cycles"]), end="")
+        else:
+            print(f"{label} cycles: none")
+        for edge in graph_found["edges"]:
+            readers = ", ".join(graph_found["sole"].get(f"{edge[0]} -> {edge[1]}", []))
+            print(f"{label} edge {edge[0]} -> {edge[1]}: {readers}")
+    for package in sorted(found["internal"]):
+        info = found["internal"][package]
+        rings = "; ".join(" ".join(ring) for ring in info["cycles"]) or "none"
+        print(f"internal {package}: files {info['files']}, CCD {info['ccd']}, NCCD {info['nccd']:.2f}, cycles {rings}")
+    if found["undeclared"]:
+        print("".join(f"undeclared: {a} -> {b}\n" for a, b in found["undeclared"]), end="")
+    else:
+        print("undeclared prod edges: none")
+    if found["stale"]:
+        print("".join(f"stale: {a} -> {b} ({kind})\n" for a, b, kind in found["stale"]), end="")
+    else:
+        print("stale declarations: none")
+    print(f"unmanifested: {', '.join(found['unmanifested']) if found['unmanifested'] else 'none'}")
+    if found["unresolved"]:
+        print("".join(f"unresolved-load: {path}:{line}: {fragment}\n" for path, line, fragment in found["unresolved"]), end="")
+    else:
+        print("unresolved-load: none")
+    return 0
+
+
 def main(argv: list[str]) -> int:
     global GIT_TIMEOUT
     top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=30,
@@ -1061,6 +1706,8 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["--against"] and len(argv) == 2:
         GIT_TIMEOUT = GATE_TIMEOUT
         return run_against(root, argv[1], budget, budget_path)
+    if argv == ["--packages"]:
+        return report_packages(checkout(root))
     if argv == ["--staged"]:
         loops = [finding for finding in staged(root) if finding[2] == "loop"]
         print("".join(f"{path}:{line}: {code} {message}\n" for path, line, code, message in loops), end="")

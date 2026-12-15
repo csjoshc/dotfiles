@@ -158,5 +158,13 @@
  ],
  "unowned": [
   "linux/tests/**"
+ ],
+ "deps": [
+  "bin",
+  "git",
+  "harness",
+  "lib",
+  "utils",
+  "zsh"
  ]
 }
