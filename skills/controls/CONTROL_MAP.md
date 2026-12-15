@@ -111,6 +111,7 @@ Skills are procedures, never hooks.
 | `lib/tools/mutation.py` | mutant verdicts (killed/survived/invalid/timeout/inconclusive) always with denominators; readers from test-impact records, baseline-gated so a failing-unmutated command proves nothing | any language (records) | measure |
 | `lib/tools/merge_base.py` | main-side parent for merge-of-main ratchets | git | inside ratchets |
 | `lib/tools/ancestor_audit.py` | merged PRs whose commit is off the default branch | any | measure |
+| `lib/tools/tidy.py` | removes worktrees and branches whose work already reached origin's default branch; todo cleanup loads its guards so both refuse the same removals | git state | procedure |
 | `lib/tools/gate_lock.py` | host-wide run slots | any | measure |
 | `lib/tools/longrun_retention.py` | reports log bundles past retention | any | measure |
 | `lib/tools/apply_prepush_guard.py` | keeps a hand-written pre-push hook ahead | git hooks | hook (install) |

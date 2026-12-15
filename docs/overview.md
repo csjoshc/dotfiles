@@ -10,7 +10,7 @@ Each page covers one topic and links to the sections it depends on.
 
 - [Bootstrap setup](./setup.md#bootstrap): install and failure handling.
 - [dt](./dt.md): [run](./dt.md#run), [apply](./dt.md#apply), [settings migration](./dt.md#settings-migration), [probes](./dt-probes.md).
-- [CLI reference](./cli/index.md): flags for each command, generated from `--help`.
+- [CLI reference](../utils/tools/generated/cli/index.md): flags for each command, generated from `--help`.
 - [Layers](./layers.md#bootstrap-phases) and [packs](./packs.md#pack-rules).
 - [Secrets](./secrets-summary.md) and [reference](./secrets-reference.md#known-stores).
 - [VS Code](./vscode-setup.md#settings-locations) and [line endings](./line-endings.md).
@@ -20,11 +20,11 @@ Each page covers one topic and links to the sections it depends on.
 - [Agent status](./agent-status.md#pane-notifications): notifications, [click and select](./agent-status.md#agent-click-and-select-behavior).
 - [Hooks](./hooks.md) and [guards](./guards.md#cc-safety-net).
 - [Global agent memory](./agent-memory.md).
-- [.agent-local](./agent-local.md): what each folder holds and the [prune command](./cli/agent-local-prune.md).
+- [.agent-local](./agent-local.md): what each folder holds and the [prune command](../utils/tools/generated/cli/agent-local-prune.md).
 
 ## Terminals
 
-- [Terminals index](./terminals.md): [WezTerm](./terminals/wezterm.md), [iTerm2](./terminals/iterm2.md), [keybindings](./terminal-bindings/index.md), [fresh editor](./fresh.md).
+- [Terminals index](./terminals.md): [WezTerm](./terminals/wezterm.md), [iTerm2](./terminals/iterm2.md), [keybindings](../utils/tools/generated/terminal-bindings/index.md), [fresh editor](./fresh.md).
 
 ## Platforms
 

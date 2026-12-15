@@ -3,5 +3,7 @@
  "unowned": [
   "git/**"
  ],
- "deps": []
+ "deps": [
+  "lib"
+ ]
 }

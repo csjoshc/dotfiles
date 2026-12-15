@@ -49,7 +49,7 @@ This starts a named daemon, then attaches to it.
 
 fresh uses Ctrl chords for copy, paste and the rest on Mac.
 The Cmd chords never reach it, because the terminals bind them; the gap and its cause are a row in [PARITY.md](../PARITY.md).
-Terminal shortcuts are in the [keybindings index](./terminal-bindings/index.md), and the editing ones in [editing](./terminal-bindings/editing.md).
+Terminal shortcuts are in the [keybindings index](../utils/tools/generated/terminal-bindings/index.md), and the editing ones in [editing](../utils/tools/generated/terminal-bindings/editing.md).
 Cmd+Shift+click on a file path opens it in fresh beside the pane; see the Herdr section of [PARITY.md](../PARITY.md).
 
 ## Known issue

@@ -6,8 +6,9 @@ Every tracked file is scanned except EXEMPT, so a new file with colours cannot s
 until ROLES says which palette roles it uses. A colour shared by two roles (red is also tab.error)
 passes when either is declared.
 The Rex themes are pinned slot by slot: the app imports the files, so nothing else reads them.
-av's pages are in Tokyo Night, which doc_css.colour_variables alone reads from the palette: no av file
-holds a colour.
+av's pages are in Tokyo Night, which doc_css.colour_variables reads from a generated token block
+embedded in doc_css.py itself (emitted from this palette by utils/tools/palette_tokens.py): no av
+module holds an authored colour, and the block is proved byte-equal to the generator's output below.
 """
 import json
 import re
@@ -85,7 +86,13 @@ ROLES = {
 }
 # Not terminal colours: the palette itself, tools that keep their own theme on purpose (AGENTS.md),
 # diagram render themes, and test fixtures, which may use any colour.
-EXEMPT = ("theme/palette.json", "theme/claude-orange.json", "obsidian/", "skills/diagram/palettes/")
+# The generated wezterm token file holds palette hexes by construction; the regeneration test below
+# is its lockstep, so the literal scan skips it by exact path. The generated block in doc_css.py is
+# stripped in colours() for the same reason (its authored remainder still scans).
+EXEMPT = ("theme/palette.json", "theme/claude-orange.json", "obsidian/", "skills/diagram/palettes/",
+          "wezterm/herdr/palette_tokens.json")
+GEN_BEGIN = "# --- generated palette tokens: begin ---"
+GEN_END = "# --- generated palette tokens: end ---"
 # Code and config that a terminal, tmux or prompt reads; prose and SVG docs show colours on purpose.
 CODE = (".py", ".lua", ".sh", ".zsh", ".conf", ".toml", ".json", ".yaml", ".yml", ".ps1", ".js", ".mjs", ".ts")
 HEX = re.compile(r"(?<![0-9A-Za-z])#([0-9A-Fa-f]{6})(?![0-9A-Za-z])")
@@ -100,6 +107,10 @@ def is_test(path: str) -> bool:
 
 def colours(path: str) -> set[str]:
     text = (ROOT / path).read_text(encoding="utf-8")
+    if GEN_BEGIN in text:  # generated palette block: the regeneration test is its lockstep
+        head, _, rest = text.partition(GEN_BEGIN)
+        _, _, tail = rest.partition(GEN_END)
+        text = head + tail
     return {"#" + h.lower() for h in HEX.findall(text) + ITERM.findall(text)}
 
 
@@ -204,10 +215,30 @@ class PaletteTests(unittest.TestCase):
         [(cursor, cursor_text)] = re.findall(r'cursor_fg = "(#[0-9a-f]{6})", "#[0-9a-f]{6}", "(#[0-9a-f]{6})"', look)
         self.assertEqual(latte[18:20], [f"cursor-color = {cursor}", f"cursor-text = {cursor_text}"])
 
+    def test_generated_tokens_match_the_palette(self):
+        # Regeneration equality: committed tokens are the palette generator's output, byte for byte.
+        # Hand-editing a token file (or a stale one after a palette change) fails here.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("palette_tokens_gen", ROOT / "utils/tools/palette_tokens.py")
+        self.assertIsNotNone(spec)
+        assert spec and spec.loader
+        gen = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gen)
+        rendered = gen.render(PALETTE)
+        self.assertTrue(rendered, "palette token generator rendered no files")
+        for rel, text in rendered.items():
+            with self.subTest(path=rel):
+                committed = (ROOT / rel).read_text(encoding="utf-8")
+                if rel == gen.AV_FILE:  # the av tokens are a block inside doc_css.py, not a whole file
+                    committed = gen.extract_block(committed)
+                self.assertEqual(committed, text,
+                                 f"{rel} is not the palette generator's output; run python3 utils/tools/palette_tokens.py")
+
     @pytest.mark.slow
     def test_av_reads_tokyo_night_through_variables_alone(self):
         self.assertEqual(set(PALETTE["tokyo_night"]), set(PALETTE["tokyo_night_day"]), "a role has a colour in both themes")
-        # Every av file is scanned, so one holding a colour fails until ROLES declares it, and none may
+        # Every av file is scanned (the generated token block in doc_css.py stripped, as regeneration
+        # proves it), so one holding an authored colour fails until ROLES declares it, and none may
         # be: a literal in a page or in the board client is a second palette where a variable is meant.
         self.assertEqual([path for path in ROLES if path.startswith("av/")], [])
 

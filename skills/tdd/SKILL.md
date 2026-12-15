@@ -32,7 +32,7 @@ Four properties, each checkable in any language:
   A hand-rolled `grep -q` harness turns a typo, unset variable or missing tool into a silent pass or one opaque failure.
 - **Selectable.** Each test runs alone by path and name; setup lives in fixtures, never an earlier test, so the loop runs only what a change touches.
   A changed-files mode reruns the tests whose inputs changed; take the inputs from what each test read when it last passed (`test-impact`), not from a hand-kept map of paths to tests, which drifts and goes wide.
-  Time the loop on a source edit, not a test-only edit: under such a map a broad `git/*` cover sent a one-file `git/tidy.py` edit to every shell suite and the 166 s skills run (https://github.com/csjoshc/dotfiles/pull/118).
+  Time the loop on a source edit, not a test-only edit: under such a map a broad `git/*` cover sent a one-file `lib/tools/tidy.py` edit to every shell suite and the 166 s skills run (https://github.com/csjoshc/dotfiles/pull/118).
 - **Fast, budgeted in the processes a test starts.** Wall time is process starts, not CPU, so reviews count them.
   Figures: [TEST_CRAFT.md](TEST_CRAFT.md#fast-suites); levers by test type: [FAST.md](FAST.md).
 
