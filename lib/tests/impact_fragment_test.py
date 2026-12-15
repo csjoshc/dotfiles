@@ -43,7 +43,7 @@ def _refusal(root: Path, tree: str | None = None) -> str:
 @pytest.mark.pure
 def test_fragment_loader_refuses_duplicate_units(tmp_path: Path):
     # Two fragments naming one unit, under different commands.
-    _write(tmp_path, "test-impact.toml", 'jobs = 1\n[[unit]]\nname = "root-a"\nrun = "true"\n')
+    _write(tmp_path, "test-impact.toml", 'jobs = 1\n[[unit]]\nname = "root-a"\nrun = "true"\n')  # link-ok: tmp-repo fixture config name, not a checkout read
     _write(tmp_path, "test-impact.d/a.toml", '[[unit]]\nname = "dup"\nrun = "true"\n')
     _write(tmp_path, "test-impact.d/b.toml", '[[unit]]\nname = "dup"\nrun = "false"\n')
     message = _refusal(tmp_path)

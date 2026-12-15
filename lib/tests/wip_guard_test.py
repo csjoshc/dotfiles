@@ -98,7 +98,7 @@ def test_the_push_gate_exempts_a_wip_ref_and_gates_the_rest(tmp_path, monkeypatc
     root.mkdir()
     subprocess.run(["git", "init", "-q", "--template=", str(root)], check=True)
     (root / "tests").mkdir()
-    (root / "tests/test-impact.toml").write_text(
+    (root / "tests/test-impact.toml").write_text(  # link-ok: tmp-repo fixture mirroring the subject config location
         '[extra_gates]\nsource = "av/web/src/"\nsmoke = ["true"]\n'
         '[[unit]]\nname = "content"\nrun = "grep -q content file.txt"\n')
     (root / "file.txt").write_text("content\n")

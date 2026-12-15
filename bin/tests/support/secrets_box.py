@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[3]
 CLI = REPO / "bin/secrets.py"
 FAKE = "FAKEVALUE_not_a_real_secret_123"
 

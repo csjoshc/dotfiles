@@ -59,7 +59,7 @@ Each pattern already has a working instance in this repo, so copy the instance r
 |---|---|---|---|
 | runs a CLI, a handler or a route | drive it in process | the entry function called with `argv`, env, cwd, stdin and stdio patched (`mock.patch.dict`, `monkeypatch`, `io.StringIO`, `redirect_stdout`); `click.testing.CliRunner` when the CLI is click | `DtCase.dt` (`tests/dt/dtcase.py`), `surfaces` (`tests/av/conftest.py`) |
 | runs one operation over many inputs | a row table | `pytest.mark.parametrize`, or `unittest.subTest` inside one test; a failure names the row | `tests/bootstrap/commit_msg_guard_test.py`, `_FINDINGS` in `tests/av/sweep_test.py` |
-| rebuilds an expensive tree per test | build once per run, clone per test | `build_once` and `clone_renamed` (`tests/shared_tree.py`), APFS `clonefile`, `--reflink=auto` elsewhere, with absolute paths renamed in the copy | `tests/bootstrap/conftest.py`, `tests/dt/real_repo_test.py` |
+| rebuilds an expensive tree per test | build once per run, clone per test | `build_once` and `clone_renamed` (`lib/testsupport/shared_tree.py`), APFS `clonefile`, `--reflink=auto` elsewhere, with absolute paths renamed in the copy | `tests/bootstrap/conftest.py`, `tests/dt/real_repo_test.py` |
 | starts a server, listener or browser per test | one per module or worker, fresh state per test | a module- or session-scoped fixture, the xdist worker's own copy, and a per-test state directory or namespace | `module_listeners` (`tests/av/conftest.py`), the stub `bd`/`gh` on `PATH` |
 | makes many calls to one boundary | batch them | one child invocation, `git cat-file --batch`, one `eval` returning an object, a `git grep` prefilter | `tests/repo/coupling_test.py`, `read` in `board_ui_support.py`, `repo_scan.candidates` |
 | records a whole stack per unit | split the doubles from the fixture, de-batch by fixture class, lazy-import at the call site - then re-measure with `test-impact readers` | a support module per fixture class; `recorded reads` attributed per file, not per batch job | `tests/av/conftest.py` (lazy fixtures by design) |
@@ -84,7 +84,7 @@ In process is the default tier, not an alternative harness, so most of what a he
 The repo's CLIs are argparse, not click, so `main(argv)` is the in-process seam and `CliRunner` would buy a dependency to call the same function.
 Not installed, and each one needs the suite it unblocks named in the PR before it arrives: `pytest-subtests` (`subTest` already names the failing row, and a subtest cannot be selected or run alone), `pytest-timeout` (each call carries its own bound today, and a global one would override the test that needs a different one), `pytest-randomly`, `pytest-socket`, `responses`, `freezegun` (isolation is already the root conftest's empty HOME plus the `pure` guard, and each is a new global with its own failure mode), and `hypothesis` (generated cases fight the case ratchet and the `--fast` seconds budget).
 
-What does save starts here is the repo's own harness, and it is where a new pattern instance belongs: `tests/shared_tree.py` for build-once clones, `tests/dt/dtcase.py` for an in-process `dt`, `tests/av/browser_support.py` for one batched page read and one in-page wait, and vitest's single run for every component test.
+What does save starts here is the repo's own harness, and it is where a new pattern instance belongs: `lib/testsupport/shared_tree.py` for build-once clones, `tests/dt/dtcase.py` for an in-process `dt`, `tests/av/browser_support.py` for one batched page read and one in-page wait, and vitest's single run for every component test.
 
 ## Every type
 
@@ -144,7 +144,7 @@ Measured on this repo (2026-12-02, 1,759 files, WSL over `/mnt/c`, where the fil
 
 ## Integration: a database, the filesystem, git, a child process
 
-- Build the repo or database template once per run and copy it per test (`build_once`, `tests/shared_tree.py`), renaming the absolute paths in the copy.
+- Build the repo or database template once per run and copy it per test (`build_once`, `lib/testsupport/shared_tree.py`), renaming the absolute paths in the copy.
 - Batch requests or reads at the tool boundary and keep each result independently identifiable in assertion failures.
 - Share a container, service or browser process per suite or worker when its state can be isolated.
   Give each case its own writable directory, database namespace or browser context.

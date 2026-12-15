@@ -6,7 +6,7 @@ def folder(path: str) -> str:
 def is_test(path: str) -> bool:
     """A test or a skill's eval fixture. Still a source: testing a folder brings along whatever its tests read."""
     name = Path(path).name
-    return (bool({"tests", "evals"} & set(Path(path).parts[:-1])) or name.endswith("_test.py")
+    return (bool({"tests", "testsupport", "evals"} & set(Path(path).parts[:-1])) or name.endswith("_test.py")
             or name.startswith(("test_", "test.", "test-")) or ".test." in name)
 
 
