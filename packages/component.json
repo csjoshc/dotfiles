@@ -45,5 +45,6 @@
     "hint": "remove the earlier copy from PATH"
    }
   }
- ]
+ ],
+ "deps": []
 }

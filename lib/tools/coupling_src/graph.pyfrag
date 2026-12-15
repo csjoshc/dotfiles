@@ -78,3 +78,214 @@ def route(start: str, goal: str, links: Graph) -> list[str] | None:
                 seen.add(nxt)
                 chains.append([*chain, nxt])
     return None
+
+
+CONTRACTS = "contracts"
+
+# Test doubles that live in shipped directories, named as the todo contract test enumerates
+# them: imported only by the tests beside them, so in package mode they are dev sources
+# wherever they sit. `is_test` itself is unchanged, so the folder mode does not move.
+_PKG_TEST_DOUBLES = {"fake_beads", "hand_built"}
+
+
+def _pkg_is_dev_source(path: str) -> bool:
+    return is_test(path) or Path(path).stem in _PKG_TEST_DOUBLES
+
+
+def manifest_dirs(repo: Checkout, texts: Mapping[str, str | None] | None = None) -> dict[str, dict[str, Any]]:
+    """Package manifests by their directory: a `component.json` holding a `components` list. The
+    directory is the package name at any depth, so `platform/linux` is a package and `platform`
+    is not. Top-level `deps` and `dev_deps` lists of package names are the declarations the
+    package graph is checked against; anything else in the file is the dispatcher's business."""
+    texts = texts or {}
+    found: dict[str, dict[str, Any]] = {}
+    for path in sorted(repo.files):
+        if Path(path).name != "component.json":
+            continue
+        directory = posixpath.dirname(path)
+        if not directory:
+            continue
+        text = texts[path] if path in texts else on_disk(path, repo)
+        if text is None:
+            continue
+        try:
+            data = json.loads(text)
+        except ValueError:
+            continue
+        if not isinstance(data, dict) or not isinstance(data.get("components"), list):
+            continue
+        declared: dict[str, set[str]] = {}
+        for key in ("deps", "dev_deps"):
+            values = data.get(key)
+            declared[key] = {value for value in values if isinstance(value, str)} if isinstance(values, list) else set()
+        found[directory] = {"manifest": path, "deps": declared["deps"], "dev_deps": declared["dev_deps"]}
+    return found
+
+
+def _pkg_resolve(path: str, manifests: Mapping[str, Any], repo: Checkout) -> tuple[str | None, bool]:
+    """(package, manifested) for a tracked file or directory path: the longest manifest-bearing
+    ancestor, the contracts dev package for the retained top-level `tests/`, or None for the
+    orchestrator (root files and `.cursor/`). Unmanifested paths fall back to their top-level
+    folder, so shipped code with no manifest is counted and named, never hidden."""
+    clean = path.rstrip("/")
+    if not clean or clean == ".cursor" or clean.startswith(".cursor/"):
+        return None, True
+    if clean == "tests" or clean.startswith("tests/"):
+        return CONTRACTS, "tests" in manifests
+    if clean in repo.files and "/" not in clean:
+        return None, True
+    parts = clean.split("/")
+    for depth in range(len(parts), 0, -1):
+        candidate = "/".join(parts[:depth])
+        if candidate in manifests:
+            return candidate, True
+    if len(parts) == 1:
+        return (clean, False) if clean in repo.dirs else (None, True)
+    return parts[0], False
+
+
+def _pkg_measure(nodes: list[str], edges: Iterable[tuple[str, str]]) -> dict[str, Any]:
+    links: dict[str, set[str]] = {node: set() for node in nodes}
+    for a, b in edges:
+        links.setdefault(a, set()).add(b)
+        links.setdefault(b, set())
+    total = ccd(links, nodes) if nodes else 0
+    tree = tree_ccd(len(nodes)) if nodes else 1.0
+    return {"nodes": list(nodes), "edges": sorted([list(edge) for edge in edges]),
+            "links": {node: sorted(links.get(node, ())) for node in nodes},
+            "ccd": total, "tree": tree, "nccd": total / tree if nodes else 0.0,
+            "cycles": cycles(links, nodes) if nodes else []}
+
+
+def _pkg_node_index(repo: Checkout, manifests: Mapping[str, Any]) -> dict[str, Any]:
+    packages: dict[str, dict[str, Any]] = {}
+    prod_nodes: set[str] = set()
+    unmanifested: set[str] = set()
+    has_contracts = False
+    for path in sorted(repo.files):
+        package, manifested = _pkg_resolve(path, manifests, repo)
+        if package is None:
+            continue
+        if package == CONTRACTS:
+            has_contracts = True
+            info = manifests.get("tests", {})
+            packages[CONTRACTS] = {"manifest": info.get("manifest"), "deps": [],
+                                   "dev_deps": sorted(info.get("dev_deps", set()))}
+            if not manifested:
+                unmanifested.add(CONTRACTS)
+            continue
+        prod_nodes.add(package)
+        if not manifested:
+            unmanifested.add(package)
+        packages[package] = ({"manifest": manifests[package]["manifest"],
+                               "deps": sorted(manifests[package]["deps"]),
+                               "dev_deps": sorted(manifests[package]["dev_deps"])}
+                              if package in manifests else
+                              packages.get(package, {"manifest": None, "deps": [], "dev_deps": []}))
+    return {"packages": packages, "prod_nodes": prod_nodes, "unmanifested": unmanifested,
+            "has_contracts": has_contracts}
+
+
+def _pkg_add_edge(source: str, dest: str, src: str, dev_src: bool,
+                  buckets: tuple[set[tuple[str, str]], set[tuple[str, str]],
+                                 dict[tuple[str, str], set[str]], dict[tuple[str, str], set[str]]]) -> None:
+    prod_edges, dev_edges, sole_prod, sole_dev = buckets
+    if dev_src:
+        dev_edges.add((source, dest))
+        sole_dev[(source, dest)].add(src)
+    elif dest != CONTRACTS:
+        prod_edges.add((source, dest))
+        sole_prod[(source, dest)].add(src)
+
+
+def _pkg_collect(repo: Checkout, texts: Mapping[str, str | None], manifests: Mapping[str, Any]) -> dict[str, Any]:
+    prod_edges: set[tuple[str, str]] = set()
+    dev_edges: set[tuple[str, str]] = set()
+    sole_prod: dict[tuple[str, str], set[str]] = collections.defaultdict(set)
+    sole_dev: dict[tuple[str, str], set[str]] = collections.defaultdict(set)
+    unresolved: list[list[Any]] = []
+    all_reads: dict[str, set[str]] = {}
+    for src in sorted(repo.files):
+        if not readable(src) or Path(src).name == "component.json":
+            continue
+        text = texts[src] if src in texts else on_disk(src, repo)
+        if text is None:
+            continue
+        source, _ = _pkg_resolve(src, manifests, repo)
+        if source is None:
+            continue
+        unresolved.extend([src, line, fragment] for line, fragment in unresolved_loads(text, src, repo))
+        found = package_reads(text, src, repo)
+        all_reads[src] = found
+        for target in sorted(found):
+            dest, _ = _pkg_resolve(target, manifests, repo)
+            if dest is not None and dest != source:
+                _pkg_add_edge(source, dest, src, _pkg_is_dev_source(src), (prod_edges, dev_edges, sole_prod, sole_dev))
+    return {"prod_edges": prod_edges, "dev_edges": dev_edges, "sole_prod": sole_prod,
+            "sole_dev": sole_dev, "unresolved": unresolved, "all_reads": all_reads}
+
+
+def _pkg_internal_files(repo: Checkout, manifests: Mapping[str, Any],
+                        all_reads: Mapping[str, set[str]], package: str) -> dict[str, set[str]]:
+    files: dict[str, set[str]] = {}
+    for src in sorted(all_reads):
+        if _pkg_is_dev_source(src) or _pkg_resolve(src, manifests, repo)[0] != package:
+            continue
+        files[src] = {target for target in all_reads[src] if target != src and target in repo.files
+                      and readable(target) and not _pkg_is_dev_source(target)
+                      and Path(target).name != "component.json"
+                      and _pkg_resolve(target, manifests, repo)[0] == package}
+    for target in {name for names in files.values() for name in names}:
+        files.setdefault(target, set())
+    return files
+
+
+def _pkg_internal_graphs(repo: Checkout, manifests: Mapping[str, Any], all_reads: Mapping[str, set[str]],
+                         prod_nodes: Iterable[str]) -> dict[str, Any]:
+    internal: dict[str, Any] = {}
+    for package in sorted(prod_nodes):
+        files = _pkg_internal_files(repo, manifests, all_reads, package)
+        if not files:
+            continue
+        total = ccd(files, sorted(files))
+        tree = tree_ccd(len(files))
+        internal[package] = {"files": len(files), "ccd": total, "nccd": total / tree,
+                             "cycles": cycles(files, sorted(files))}
+    return internal
+
+
+def _pkg_findings(packages: Mapping[str, Any], prod_edges: set[tuple[str, str]],
+                  dev_edges: set[tuple[str, str]]) -> tuple[list[list[str]], list[list[str]], list[list[str]]]:
+    undeclared = [[a, b] for a, b in sorted(prod_edges) if b not in packages.get(a, {}).get("deps", [])]
+    undeclared_dev = [[a, b] for a, b in sorted(dev_edges) if b not in packages.get(a, {}).get("dev_deps", [])]
+    stale: list[list[str]] = []
+    for package in sorted(packages):
+        for dest in packages[package]["deps"]:
+            if (package, dest) not in prod_edges:
+                stale.append([package, dest, "prod"])
+        for dest in packages[package]["dev_deps"]:
+            if (package, dest) not in dev_edges:
+                stale.append([package, dest, "dev"])
+    return undeclared, undeclared_dev, sorted(stale)
+
+
+def package_report(repo: Checkout, texts: Mapping[str, str | None] | None = None) -> dict[str, Any]:
+    """The package-mode measures of a checkout: production and dev package graphs, per-package
+    shipped-file internal graphs, and the declaration findings. `texts` stands in for the files
+    on disk, as in `crossings`; a manifest file is a declaration here, never a runtime read."""
+    texts = texts or {}
+    manifests = manifest_dirs(repo, texts)
+    nodes = _pkg_node_index(repo, manifests)
+    collected = _pkg_collect(repo, texts, manifests)
+    prod_nodes = sorted(nodes["prod_nodes"])
+    dev_nodes = sorted(nodes["prod_nodes"] | ({CONTRACTS} if nodes["has_contracts"] else set()))
+    prod = _pkg_measure(prod_nodes, collected["prod_edges"])
+    dev = _pkg_measure(dev_nodes, collected["dev_edges"])
+    prod["sole"] = {f"{a} -> {b}": sorted(collected["sole_prod"][(a, b)]) for a, b in sorted(collected["prod_edges"])}
+    dev["sole"] = {f"{a} -> {b}": sorted(collected["sole_dev"][(a, b)]) for a, b in sorted(collected["dev_edges"])}
+    undeclared, undeclared_dev, stale = _pkg_findings(nodes["packages"], collected["prod_edges"], collected["dev_edges"])
+    return {"prod": prod, "dev": dev,
+            "internal": _pkg_internal_graphs(repo, manifests, collected["all_reads"], prod_nodes),
+            "undeclared": undeclared, "undeclared_dev": undeclared_dev, "stale": stale,
+            "unmanifested": sorted(nodes["unmanifested"]),
+            "unresolved": sorted(collected["unresolved"]), "packages": nodes["packages"]}

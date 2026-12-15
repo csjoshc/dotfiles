@@ -44,5 +44,6 @@
   "lib/run_record.py",
   "lib/shell/**",
   "lib/tools/**"
- ]
+ ],
+ "deps": []
 }

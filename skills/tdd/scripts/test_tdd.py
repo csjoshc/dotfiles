@@ -29,12 +29,25 @@ def test_the_budget_file_loads_every_ceiling(tmp_path: Path):
     path = tmp_path / "budget.toml"
     path.write_text("max_disabled_cases = 7\nmax_fast_seconds = 11\nmax_fast_seconds_board = 22\n"
                     "max_strict_seconds = 33\nmax_strict_seconds_board = 44\nmax_nccd = 2.5\n"
-                    "[nccd_folders]\nalpha = 1.25\nbeta = 0.5\n")
+                    "[nccd_folders]\nalpha = 1.25\nbeta = 0.5\n"
+                    "[nccd_packages]\nprod = 1.30\nalpha = 1.52\n")
     loaded = tdd.load_budget(path)
     assert loaded.max_disabled_cases == 7
     assert loaded.max_nccd == 2.5 and loaded.nccd_folders == {"alpha": 1.25, "beta": 0.5}
+    assert loaded.nccd_packages == {"prod": 1.30, "alpha": 1.52}
     assert 0 < loaded.max_fast_seconds < loaded.max_strict_seconds < loaded.max_strict_seconds_board
     assert loaded.max_fast_seconds < loaded.max_fast_seconds_board
+
+
+def test_a_non_finite_nccd_ceiling_fails(tmp_path: Path):
+    path = tmp_path / "budget.toml"
+    base = ("max_disabled_cases = 7\nmax_fast_seconds = 11\nmax_fast_seconds_board = 22\n"
+            "max_strict_seconds = 33\nmax_strict_seconds_board = 44\nmax_nccd = 2.5\n")
+    for extra in ("[nccd_folders]\nalpha = inf\n", "[nccd_packages]\nprod = inf\n",
+                  "[nccd_packages]\nprod = nan\n"):
+        path.write_text(base + extra)
+        with pytest.raises(tdd.BudgetError, match="finite"):
+            tdd.load_budget(path)
 
 
 def test_a_missing_ceiling_fails(tmp_path: Path):

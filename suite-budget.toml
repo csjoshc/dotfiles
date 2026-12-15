@@ -40,3 +40,15 @@ min_covered_fraction = 0.9
 # Landing registering review's listeners cuts the hooks/review cycle: 1.47 -> 1.46 (CCD 3064 -> 3048).
 av = 1.46
 harness = 1.61
+
+# Package-mode ceilings (lib/tools/coupling.py --packages): prod is the production package
+# graph ceiling, the other keys are shipped-file internal ceilings. Each equals its measure
+# on the base where this section landed (prod CCD 126 over 25 packages, NCCD 1.30, with the
+# linux-wsl cycle already cut). av and harness are rebaselined here from the all-files folder
+# measures in [nccd_folders] above to shipped-only internal measures (a definition change,
+# the file graph unchanged): av 1.52 shipped against 1.47 all-files, harness 1.49 shipped
+# against 1.61 all-files. The folder-mode ceilings above stay as they are for the old gate.
+[nccd_packages]
+prod = 1.30
+av = 1.52
+harness = 1.49

@@ -27,5 +27,8 @@
    },
    "risk": "safe"
   }
+ ],
+ "deps": [
+  "herdr"
  ]
 }

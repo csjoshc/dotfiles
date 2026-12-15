@@ -23,6 +23,41 @@ over the CCD of a balanced binary tree with as many folders, (N+1)*log2(N+1) - N
 under it is flatter, over it is more tangled, and a cycle costs most: every folder on it brings all the
 others. Nothing is stored: compare a run on a branch with a run on main.
 
+Package mode (`--packages`) keeps the folder mode above as the default and adds the production
+reading. A package is the longest ancestor directory holding a manifest `component.json` with a
+`components` list, so a depth-2 manifest (`platform/linux`) is a package and its physical parent is
+not. Root files and `.cursor/` are the orchestrator and no node; the retained top-level `tests/`
+folder is the `contracts` dev package, a node of the dev graph only. A folder with shipped files
+and no such manifest is counted by its top-level folder and listed as unmanifested. A manifest may
+declare top-level `deps` (production package names) and `dev_deps` (dev package names); names are
+package node names as printed (`lib`, `platform/linux`). Test files, under any `tests/` or matching
+the test names above, feed the dev graph only. In package mode a manifest file is a declaration,
+not a runtime read, and a path anchored at a fixture, sandbox or pack directory (`tmp_path`, a
+seeded repo root, `$dir/`) is not a read of the checkout path it spells, while a checkout-anchored
+path (an ALL-CAPS or `Path(__file__)` root in Python, `$REPO/` in shell data) counts even when
+copied into a sandbox. Rootedness propagates whole-file: a name assigned from a rooted
+expression, a parameter defaulted from one, a parameter a call site in the same file passes
+one to, and a `cast(...)` around a `__file__` all root their paths, so `root.parent / "lib" /
+"plan_reasons.py"` over such a parameter is the read it spells. A load the reader cannot
+resolve to a tracked file is listed as unresolved-load in exactly the forms it can prove,
+and dropped below them: a subprocess or importlib target built over a rooted name with a
+variable segment; in shipped (non-test) sources, such a target whose first segment is a
+variable over an unknown root followed by a top-level folder (`f'{root}/lib/tool.py'`,
+`root/'lib'/v/'tool.py'`); and in shipped sources a Div path over a bare-name or attribute
+anchor the file neither roots nor fixture-binds, with at least two leading literal segments
+starting at a top-level folder. Below the thresholds a spelling is dropped on purpose: a
+call anchor (`venv()/'bin'/'python'` is a computed interpreter path), one literal segment
+(`state.parent/'config'` is a state file), a fixture-anchored path, and any unknown-root
+path in a test file (the authored sandbox layout). The thresholds are measured, not
+guessed: loosening them flagged 117 paths on this tree against the 1 genuine built load
+they keep. The budget file's
+`[nccd_packages]` section carries the package-mode ceilings: `prod` for the production graph,
+a package name for its shipped internal graph, each equal to its measure when set. With
+`--budget PATH`, `--packages` exits 1 when measured prod NCCD is over the prod ceiling or
+the prod graph has a cycle, and 2 when a budget passed to it carries no prod ceiling;
+undeclared dev edges are reported (contracts declares its dev
+edges, other packages' test edges are listed, enforcement waits for a later slice).
+
 A change is judged against the commit it starts from, so there is no list to keep:
 loop       a new link between two folders that puts them on a loop they were not on: the folder read
            already reaches the reader. `--staged` exits 1 on one; a reason on the line that spells the
@@ -39,6 +74,12 @@ python3 -B coupling.py           the measure, each cycle with the cheapest way o
                                  whose removal lowers CCD most
 python3 -B coupling.py A B       the reads behind the link from folder A to folder B
 python3 -B coupling.py A         the same measure inside folder A, with its files as the components
+python3 -B coupling.py --packages [--budget PATH]
+                                 the package-mode measures: prod and dev graphs, per-package
+                                 shipped internal graphs, and declaration findings; with a
+                                 budget, exit 1 on a prod cycle or prod NCCD over its ceiling
+                                 (a depth-2 cycle between packages under one folder is
+                                 invisible to the folder mode, which is why this mode fails it)
 python3 -B coupling.py --staged  the loops the index adds to HEAD (pre-commit)
 python3 -B coupling.py --against REF [--budget PATH]
                                  CCD and NCCD at the merge-base with REF and now, and what the change

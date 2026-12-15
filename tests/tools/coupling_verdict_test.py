@@ -60,7 +60,7 @@ def verdict_delta(first: Path, second: Path, repo: Path, argv: Sequence[Sequence
 
 @pytest.mark.pure
 def test_gap_split_budget_forms_and_errors_match_goldens(capsys):
-    only = "coupling: --budget is only for --against\n"
+    only = "coupling: --budget is only for --against or --packages\n"
     cases = [
         ([], (None, []), ""),
         (["--against", "main"], (None, ["--against", "main"]), ""),
@@ -79,6 +79,8 @@ def test_gap_split_budget_forms_and_errors_match_goldens(capsys):
         (["--budget", "--against", "main"], None, only),
         (["--against", "main", "--budget", "a.toml", "--budget", "b.toml"], (Path("b.toml"), ["--against", "main"]), ""),
         (["--against", "main", "--budget=a.toml", "--budget", "b.toml"], (Path("b.toml"), ["--against", "main"]), ""),
+        (["--packages", "--budget", "b.toml"], (Path("b.toml"), ["--packages"]), ""),
+        (["--budget=b.toml", "--packages"], (Path("b.toml"), ["--packages"]), ""),
         (["--against"], (None, ["--against"]), ""),
         (["--unknown"], (None, ["--unknown"]), ""),
         (["--budget", ""], None, only),

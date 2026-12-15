@@ -1,0 +1,7 @@
+{
+ "components": [],
+ "unowned": [
+  "git/**"
+ ],
+ "deps": []
+}

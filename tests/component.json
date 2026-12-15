@@ -1,5 +1,33 @@
 {
  "unowned": [
   "tests/**"
+ ],
+ "components": [],
+ "deps": [],
+ "dev_deps": [
+  "av",
+  "bin",
+  "config",
+  "docs",
+  "freebuff",
+  "fresh",
+  "git",
+  "harness",
+  "herdr",
+  "iterm2",
+  "lib",
+  "linux",
+  "llm",
+  "obsidian",
+  "packages",
+  "rex",
+  "skills",
+  "theme",
+  "utils",
+  "vscode",
+  "wezterm",
+  "windows",
+  "wsl",
+  "zsh"
  ]
 }

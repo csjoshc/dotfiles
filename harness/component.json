@@ -173,5 +173,13 @@
     "hint": "start a fresh agent session; trust new Codex hooks in /hooks"
    }
   }
+ ],
+ "deps": [
+  "av",
+  "herdr",
+  "lib",
+  "llm",
+  "skills",
+  "wezterm"
  ]
 }

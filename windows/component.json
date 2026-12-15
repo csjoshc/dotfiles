@@ -26,5 +26,18 @@
  ],
  "unowned": [
   "windows/**"
+ ],
+ "deps": [
+  "bin",
+  "git",
+  "harness",
+  "herdr",
+  "lib",
+  "linux",
+  "obsidian",
+  "rex",
+  "utils",
+  "vscode",
+  "wezterm"
  ]
 }
