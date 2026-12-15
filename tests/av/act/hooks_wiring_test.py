@@ -14,8 +14,10 @@ exactly the non-review listeners, and landing/server hold the full lists in base
 STATUS is the exception to restored delivery: lifecycle tells a change through press, which
 has listeners only once hooks is imported and registers its getter. A lifecycle-only
 interpreter keeps the change queued; it is delivered when the getter arrives, and the test
-below proves that after a manual `set_status_listeners`. Reading a list, or telling
-ENDED/REOPENED/LOOKED through hooks, still wires the lists hooks owns on first use.
+below proves that after a manual `set_status_listeners`. The real getter path is pinned too:
+importing hooks (not landing) delivers a queued change to the list as it stands without
+review, and landing registering review afterwards does not redeliver it. Reading a list, or
+telling ENDED/REOPENED/LOOKED through hooks, still wires the lists hooks owns on first use.
 """
 
 import subprocess
@@ -155,6 +157,60 @@ def test_a_status_change_told_before_hooks_loads_is_delivered_when_it_does():
     done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "['idle', 'working'] no-hooks", done.stdout
+
+
+def test_queued_status_told_without_review_is_not_redelivered_when_landing_loads_late():
+    """The real getter path, no manual one: a change queued under lifecycle is told when
+    hooks (not landing) loads, to the STATUS list as it stands - sent and autocontinue,
+    no review - and landing registering review afterwards does not redeliver it: review
+    hears only the next change. Recorders stand in for the three STATUS listeners (patched
+    onto their modules before hooks wires / landing registers them) so who was told is
+    observable without their side effects; the one press teller tells in queue order, so
+    the second change reaching review last proves the first was already consumed."""
+    code = (
+        f"import sys; sys.path.insert(0, r{str(AV)!r})\n"
+        "import avlib.act.lifecycle\n"
+        "from pathlib import Path\n"
+        "from avlib.act import press\n"
+        "assert 'avlib.act.hooks' not in sys.modules and 'avlib.act.landing' not in sys.modules\n"
+        "press.status_changed(Path('.'), 'bead-1', {'status': 'idle'})\n"
+        "told = []\n"
+        "def hear(name):\n"
+        "    def listener(project, key, status):\n"
+        "        told.append((name, key, status['status'] if status else None))\n"
+        "    return listener\n"
+        "from avlib.act import autocontinue, sent\n"
+        "sent.status = hear('sent')\n"
+        "autocontinue.status = hear('autocontinue')\n"
+        "assert 'avlib.act.hooks' not in sys.modules\n"
+        "from avlib.act import hooks\n"
+        "assert 'avlib.act.landing' not in sys.modules\n"
+        "import time\n"
+        "for _ in range(500):\n"
+        "    if len(told) == 2:\n"
+        "        break\n"
+        "    time.sleep(0.01)\n"
+        "print('before-landing', told)\n"
+        "from avlib.act import review\n"
+        "review.status = hear('review')\n"
+        "import avlib.act.landing\n"
+        "print('status-after-landing-is-full', hooks.STATUS == [sent.status, review.status, autocontinue.status])\n"
+        "press.status_changed(Path('.'), 'bead-1', {'status': 'working'})\n"
+        "for _ in range(500):\n"
+        "    if len(told) == 5:\n"
+        "        break\n"
+        "    time.sleep(0.01)\n"
+        "print('final', told)\n"
+    )
+    # boundary reason: only a fresh interpreter proves which modules its import loaded
+    done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert "before-landing [('sent', 'bead-1', 'idle'), ('autocontinue', 'bead-1', 'idle')]" in done.stdout, done.stdout
+    assert "status-after-landing-is-full True" in done.stdout, done.stdout
+    assert done.stdout.strip().endswith(
+        "final [('sent', 'bead-1', 'idle'), ('autocontinue', 'bead-1', 'idle'), "
+        "('sent', 'bead-1', 'working'), ('review', 'bead-1', 'working'), "
+        "('autocontinue', 'bead-1', 'working')]"), done.stdout
 
 
 def _ended_after_first_tell(entry: str) -> list[str]:
