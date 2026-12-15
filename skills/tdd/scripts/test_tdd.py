@@ -86,10 +86,21 @@ def test_a_folder_nccd_ceiling_that_is_no_number_is_refused(tmp_path: Path):
 def test_a_suite_file_directly_in_a_folder_is_counted(tmp_path: Path):
     # An invented probe in a throwaway repo, not a real suite file of this checkout.
     subprocess.run(["git", "init", "-q", "--template=", str(tmp_path)], check=True, timeout=30)
-    probe = tmp_path / "tests" / "probe_direct_test.py"
+    probe = tmp_path / "tests" / "probe_direct_test.py"  # link-ok: tmp-repo probes prove tests/, lib/tests/ and bin/tests/ suite files count
     probe.parent.mkdir()
     probe.write_text("def test_probe():\n    pass\n")
-    assert "tests/probe_direct_test.py" in tdd._tracked(tmp_path, *tdd.TEST_PATTERNS)
+    # The moved lib suites count too: a disabled case there is still the cheat the ceiling caps.
+    lib_probe = tmp_path / "lib" / "tests" / "probe_direct_test.py"
+    lib_probe.parent.mkdir(parents=True)
+    lib_probe.write_text("# def test_disabled_probe():\n    pass\n")
+    bin_probe = tmp_path / "bin" / "tests" / "support" / "probe_support.py"  # link-ok: tmp-repo probe proving the bin support dir counts too
+    bin_probe.parent.mkdir(parents=True)
+    bin_probe.write_text("x = 1\n")
+    tracked = tdd._tracked(tmp_path, *tdd.TEST_PATTERNS)
+    assert "tests/probe_direct_test.py" in tracked
+    assert "lib/tests/probe_direct_test.py" in tracked
+    assert "bin/tests/support/probe_support.py" in tracked
+    assert tdd.disabled_tests(tmp_path) == 1
 
 
 def test_the_base_count_uses_the_same_patterns_as_the_working_tree():

@@ -287,6 +287,15 @@ def test_staged_asyncio_exec_varargs_bare_git_refused(repo: Path) -> None:
     assert code == 1
     assert "scan_exec.py:2: SCAN" in output
 
+def test_repo_rooted_enumeration_in_lib_tests_refused(repo: Path) -> None:
+    # The moved lib suites are enumerating test files too, so the repo-rooted idiom scan applies there.
+    path = staged_change(repo, "lib/tests/scan_rooted_test.py", "x = 1\n",
+                         "from pathlib import Path\nROOT = Path(__file__).resolve().parents[2]\n"
+                         "for entry in ROOT.iterdir():\n    pass\n")
+    code, output = cli("--staged", path)
+    assert code == 1
+    assert "lib/tests/scan_rooted_test.py:3: SCAN" in output
+
 def test_staged_variable_receiver_glob_refused(repo: Path) -> None:
     path = staged_change(repo, "scan_var_glob.py", "x = 1\n",
                          "from pathlib import Path\np = Path('.')\np.glob('**/*.py')\n")
