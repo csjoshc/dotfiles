@@ -693,3 +693,62 @@ Container launcher units were excluded, so the wsl and windows suites are unmeas
 The Vitest workload measured its 6 component units, not the full 30-unit affected set.
 One revision and two workloads: no end-to-end push was timed, and no missed-regression analysis was done.
 An earlier plain sample used a pytest basetemp inside the checkout, which made `tests/tools/longrun_test.py::test_state_outside_a_repo_never_matches_another` fail because its temporary directory was a git directory; that sample is excluded and the three reruns with a basetemp outside the checkout passed.
+
+### Close-out addendum (2026-12-14): keep the shipped gate, adopt no replacement
+
+**Decision:** the shipped gate stays as it is, and no replacement by affected package suites is adopted.
+This addendum is the close-out for issue #1196 under the owner decision of 2026-12-14.
+That decision descoped the work to one benchmark session on one identical revision with representative packages, recording sample sizes, load, median and p95 and cache-disabled controls for the shipped gate against affected packages plus transitive dependents, to be expanded only if that session was inconclusive, with no replacement adopted on the paired replay alone.
+The descoped session was run and reported in the section above (PR #1224, revision `706c4f15`, 2026-12-14).
+The session recorded medians and ranges only (n=2 to 3), not p95, and it ran the whole owning directory packages rather than affected packages plus their transitive dependents, so those two required parts of the descoped session were not done and no waiver of them is recorded on issue #1196.
+Closing on this record therefore needs an owner waiver or acceptance of the missing p95 and transitive-dependents parts, and it is not a claim that the full comparison matrix in the issue was measured.
+This addendum changes no gate, tool, test or budget behaviour.
+A future keep-versus-simplify decision is the repo owner's, and it is not revisited until a new identical-revision comparison including transitive dependents, p95 and missed-regression data is recorded as a superseding dated entry.
+
+**Why no replacement is adopted.**
+The numbers in the bullets below are from the PR #1224 session at revision `706c4f15` on 2026-12-14.
+- A cold gate run was slower than a plain run of the same files, by 2.6x on the pytest workload and 5.2x on the Vitest workload in the #1224 session at `706c4f15`.
+- A warm gate run was cheap (1.0 to 3.5 s across the two workloads on the loaded shared host, container units excluded), so the gate only pays off across pushes that skip work.
+- In both workloads on the loaded shared host the affected set was wide (22 runnable units against 25 files for pytest), because shared wide readers dominated the selections.
+- The cache identity controls passed: a changed file missed, a failing unit reran, and a revert restored the hit.
+On that evidence a replacement by affected package suites has no demonstrated win to adopt, and the shipped gate has demonstrated cache identity.
+
+**Blockers from #1224, rechecked at `4b1af736` on 2026-12-14.**
+- `uv run pytest -q -p no:xdist tests/av/styles_test.py` reported 8 passed in 2.13 s.
+  The failure named in #1224 (an undeclared `--rd-c` read in `av/web/src/riddle/page.jsx`) does not reproduce in that file on this run.
+- `python3 -B lib/tools/coupling.py av` reported 289 files, 885 links, CCD 3117 and NCCD 1.50 for `av`.
+  `suite-budget.toml` sets the `av` ceiling at 1.50, so the folder is at its ceiling and not over it.
+  `python3 -B lib/tools/coupling.py --against origin/main --budget suite-budget.toml` exited 0 with CCD 185 -> 185 and NCCD 1.64 -> 1.64, unchanged at this revision.
+  The over-ceiling state reported in #1224 (NCCD 1.54 against a 1.53 ceiling in that session) is not what these commands report now.
+
+**Light confirmation at `4b1af736` on 2026-12-14 (no cold rerun).**
+The host reported 8 cores and 16 GB, and `uptime` showed 6 users with 1-minute load between 9.54 and 10.45 across the confirmation samples.
+`python3 -B lib/tools/impact.py stale` ran 3 times in 1.51 s, 1.66 s and 2.04 s (median 1.66 s, n=3).
+`python3 -B lib/tools/impact.py stale --tree 4b1af736ef5fa83a0cd7e9b2cb474a9fe395f227` ran 3 times in 2.29 s, 1.69 s and 1.66 s (median 1.69 s, n=3).
+Both scans reported the same verdict of 11 stale units at sample time in the shared record store, and `--full` named them as `tests/repo` checks.
+`python3 -B lib/tools/impact.py work` reported 630 units, 630 covered, 0 cold, 11 stale and 0 smeared in one run.
+A fresh worktree at this revision is therefore not a warm no-op, so no end-to-end push-gate run was made in this close-out because a gate run here would first have to clear those 11 stale units and would measure them rather than a no-op.
+No cold benchmark was rerun in this close-out because the #1224 cold measurements at `706c4f15` already answer the cold question to the descoped extent.
+Non-claim: these seconds are loaded-host samples from one session on 2026-12-14 and are not reproducible absolutes, and they are not evidence that scan time is unchanged since the scan reported for #1224 at `706c4f15` (line 670).
+
+**Replay discrepancy, recorded unresolved.**
+The paired replay recorded above in this file avoided 5 of 5753 whole-file selections, and the local replay recorded in issue #1196 avoided 213 of 6424 on the same 20-PR list.
+Both replays map later records onto earlier changes by unit name, the record sets differ, line numbers can drift, unmatched units are excluded and several units can share a process, as recorded in issue #1196.
+No original replay record set for either run was available to this close-out on 2026-12-14, so the discrepancy cannot be reconciled from the records present here.
+Non-claim: historical equivalence of line-aware and whole-file selection is not claimed, in either direction.
+Non-claim: neither replay measures elapsed time saved or regressions missed, so neither supports adopting or retiring a selector on savings grounds alone.
+This close-out does not reopen the 2026-12-11 line-level retirement recorded above, and no replacement is adopted on the paired replay alone.
+
+**Next-experiment items, dispositioned.**
+
+| Item from issue #1196 | Disposition |
+| --- | --- |
+| Compare the current selector, whole-file plus listing selection and affected package suites on identical revisions, including narrow edits, shared dependencies, new and deleted files, and broad merges. | Done by the descoped session in part (PR #1224 at `706c4f15` compared the gate with a plain run of the same files and with the whole owning package on two single-file workloads, and the shipped selector is already whole-file plus listing since the 2026-12-11 retirement recorded above); affected packages plus transitive dependents were not run as that comparison, and the new/deleted-file, broad-merge and concurrent-worktree cases were not measured and are non-claims. |
+| Record the exact input records, commit list, tool versions and machine conditions so the comparison can be repeated. | Done by the descoped session in part (PR #1224 at `706c4f15` records the revision, workloads, units, loads, sample sizes and method); tool versions and the original replay record sets are non-claims because they were not recorded there and were not available here on 2026-12-14. |
+| Measure cold and warm runs, unchanged pushes and concurrent worktrees, reporting median and p95 time to first failure and completion including selection, slot preparation, queueing and gate checks. | Cold and warm done by the descoped session (PR #1224 at `706c4f15`, medians over n=2 to 3 with ranges) with scan timings re-taken in this close-out at `4b1af736`; p95 was required by the owner decision of 2026-12-14 but was not recorded, so it is required-but-not-done rather than descoped, and time to first failure, end-to-end push timing including gate checks and concurrent worktrees were not measured and are non-claims. |
+| Check historical failures and controlled regressions against a broader reference suite, listing the failures each approach misses and separating flaky or environment-specific failures. | Descoped by the owner decision of 2026-12-14 and not done; the PR #1224 cache-identity controls at `706c4f15` (changed file misses, failing unit reruns, revert hits) are not a missed-regression analysis, and no claim is made about which regressions any approach would miss. |
+| Measure peak disk use and space remaining after worktree cleanup, including slots and environments. | Residual disk done by the descoped session (per-checkout cohort at `jobs = 4`, PR #1224 at `706c4f15`, line 681); peak disk use, peak RSS and space reclaimed after cleanup were not measured and are non-claims. |
+| Resolve the replay discrepancy and establish a reliable AV baseline before deciding what to retire, keeping the current gate in place during the comparison. | Keeping the gate done (no gate change in PR #1224 or in this close-out); the replay discrepancy is unresolved and recorded above as a non-claim; the two PR #1224 push blockers are verified fixed at `4b1af736` by the commands above, while a full reliable AV baseline run was not made in this close-out and remains a non-claim. |
+
+Every item above is therefore done in part by the descoped session, recorded as a non-claim, or required-but-not-done, and none is silently dropped.
+**Outcome:** the shipped gate stays and no replacement is adopted, but the Next-experiment list in issue #1196 is not exhausted until the repo owner waives or accepts the missing p95 and transitive-dependents parts recorded above.
