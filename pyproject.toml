@@ -28,7 +28,7 @@ python-preference = "only-system"
 exclude-newer = "1 week"
 
 [tool.pytest.ini_options]
-# tests/ names files *_test.py; tests/terminal/unit and harness/tests use test_*.py.
+# tests/ names files *_test.py; tests/terminal/unit and harness/tests use test_*.py.  # link-ok: root config testpaths below name the lib suites
 # The template's own test runs by explicit path from the impact batch, not testpaths: naming it here made
 # every folder that reaches the root reach work_template/ too.
 # run.sh passes skills/ by path.
