@@ -94,7 +94,7 @@ This repo sets `archive_generations = 3` and `max_bytes = 2147483648` (2GiB whol
 
 ## What this replaces
 
-Before `retain --auto`, bounding the store was a manual step: an operator noticed growth and ran `retain --apply` by hand (the 2026-12-14 cleanup reclaimed 7.29 GB that way, after the store had grown to hundreds of GB of dead clones). The catch-up moments now queue `retain --auto` themselves, so the manual run is the exception: for a store the owner wants cleaned beyond the limit's rules, or a dry run whose deletion set they approve.
+Before `retain --auto`, bounding the store was a manual step: an operator noticed growth and ran `retain --apply` by hand (the 2026-12-14 cleanup reclaimed 7.29 GB that way, after the store had grown to hundreds of GB of slot clones). The catch-up moments now queue `retain --auto` themselves, so the manual run is the exception: for a store the owner wants cleaned beyond the limit's rules, or a dry run whose deletion set they approve.
 
 ## Commands
 
