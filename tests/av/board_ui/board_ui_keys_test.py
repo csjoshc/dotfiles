@@ -396,6 +396,10 @@ def test_a_whole_flow_from_the_keyboard(board_at, seeded):
     page("click", "#new-task-title")
     page("keyboard", "type", title)
     page("press", "Enter")
+    # Create lands in place now (the landed message stays until Done), so Enter again takes the
+    # focused Done and closes; the old close-on-create expectation predates the landed line.
+    wait_for(lambda: _in_page(page, "new-task-landed"), "the landed line")
+    page("press", "Enter")
     wait_for(lambda: not _in_page(page, "new-task-dialog"), "the dialog to close")
 
     page("press", "/")

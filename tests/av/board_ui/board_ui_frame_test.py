@@ -188,7 +188,7 @@ def test_the_stub_actions_route_to_dialogs_and_drawer_parts(board_at):
 
     page("click", f"#{drawer}-action-cancel")
     wait_for(lambda: _state(page, "state.dialog"), "Cancel to open its dialog")
-    assert _state(page, "state.dialog") == {"name": "cancel", "uid": working["uid"]}
+    assert _state(page, "state.dialog") == {"name": "cancel", "uid": working["uid"], "seed": None}
     _dispatch(page, {"type": "closeDialog"})
     wait_for(lambda: not _in_page(page, "confirm-cancel"), "the dialog to go")
 
