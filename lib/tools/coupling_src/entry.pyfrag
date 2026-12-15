@@ -114,7 +114,7 @@ def print_advisory(report: Mapping[str, Any], as_json: bool) -> None:
 
 def split_budget(argv: list[str]) -> tuple[Path | None, list[str]] | None:
     """`--budget PATH` (or `--budget=PATH`) out of `argv`, with what is left; None, with the reason
-    printed, when the flag has no path or stands without --against, the only mode that reads one."""
+    printed, when the flag has no path or stands without --against or --packages, the modes that read one."""
     budget: Path | None = None
     rest: list[str] = []
     index = 0
@@ -130,8 +130,8 @@ def split_budget(argv: list[str]) -> tuple[Path | None, list[str]] | None:
         else:
             rest.append(arg)
             index += 1
-    if budget is not None and rest[:1] != ["--against"]:
-        print("coupling: --budget is only for --against", file=sys.stderr)
+    if budget is not None and rest[:1] not in (["--against"], ["--packages"]):
+        print("coupling: --budget is only for --against or --packages", file=sys.stderr)
         return None
     return budget, rest
 
@@ -171,14 +171,46 @@ def report_folder(repo: Checkout, name: str) -> int:
     return 0
 
 
-def report_packages(repo: Checkout) -> int:
+def _print_pkg_findings(found: Mapping[str, Any]) -> None:
+    if found["undeclared"]:
+        print("".join(f"undeclared: {a} -> {b}\n" for a, b in found["undeclared"]), end="")
+    else:
+        print("undeclared prod edges: none")
+    if found["undeclared_dev"]:
+        print("".join(f"undeclared-dev: {a} -> {b}\n" for a, b in found["undeclared_dev"]), end="")
+    else:
+        print("undeclared dev edges: none")
+    if found["stale"]:
+        print("".join(f"stale: {a} -> {b} ({kind})\n" for a, b, kind in found["stale"]), end="")
+    else:
+        print("stale declarations: none")
+    print(f"unmanifested: {', '.join(found['unmanifested']) if found['unmanifested'] else 'none'}")
+    if found["unresolved"]:
+        print("".join(f"unresolved-load: {path}:{line}: {fragment}\n" for path, line, fragment in found["unresolved"]), end="")
+    else:
+        print("unresolved-load: none")
+
+
+def report_packages(repo: Checkout, budget: Path | None = None) -> int:
     """The package-mode report: prod and dev graphs, shipped-file internal graphs per package,
-    and the declaration findings (undeclared, stale, unmanifested, unresolved-load)."""
+    and the declaration findings (undeclared, undeclared dev, stale, unmanifested,
+    unresolved-load). Exit 1 when the prod graph has a cycle or, when a budget file is passed,
+    when measured prod NCCD is over its [nccd_packages] prod ceiling (compared at the 2dp the
+    ceilings are written in, as `budget_problems` compares); 2 when that budget file cannot be
+    read or parsed. Every other finding is reported, not enforced here."""
+    prod_ceiling: float | None = None
+    if budget is not None:
+        try:
+            prod_ceiling, _ = budget_packages_from_text(budget.read_text())
+        except (OSError, ValueError) as exc:
+            print(f"coupling: {budget}: {exc}", file=sys.stderr)
+            return 2
     found = package_report(repo)
     for label in ("prod", "dev"):
         graph_found = found[label]
         nodes = graph_found["nodes"]
-        print(f"{label} packages {len(nodes)}, {label} links {len(graph_found['edges'])} (a tree has {max(len(nodes) - 1, 0)})") if label == "prod" else             print(f"dev packages {len(nodes)}, dev links {len(graph_found['edges'])}")
+        print(f"{label} packages {len(nodes)}, {label} links {len(graph_found['edges'])} (a tree has {max(len(nodes) - 1, 0)})") if label == "prod" else \
+            print(f"dev packages {len(nodes)}, dev links {len(graph_found['edges'])}")
         print(f"{label} CCD {graph_found['ccd']}, balanced binary tree {graph_found['tree']:.0f}, NCCD {graph_found['nccd']:.2f}")
         if graph_found["cycles"]:
             print("".join(f"{label} cycle of {len(ring)}: {' '.join(ring)}\n" for ring in graph_found["cycles"]), end="")
@@ -191,20 +223,12 @@ def report_packages(repo: Checkout) -> int:
         info = found["internal"][package]
         rings = "; ".join(" ".join(ring) for ring in info["cycles"]) or "none"
         print(f"internal {package}: files {info['files']}, CCD {info['ccd']}, NCCD {info['nccd']:.2f}, cycles {rings}")
-    if found["undeclared"]:
-        print("".join(f"undeclared: {a} -> {b}\n" for a, b in found["undeclared"]), end="")
-    else:
-        print("undeclared prod edges: none")
-    if found["stale"]:
-        print("".join(f"stale: {a} -> {b} ({kind})\n" for a, b, kind in found["stale"]), end="")
-    else:
-        print("stale declarations: none")
-    print(f"unmanifested: {', '.join(found['unmanifested']) if found['unmanifested'] else 'none'}")
-    if found["unresolved"]:
-        print("".join(f"unresolved-load: {path}:{line}: {fragment}\n" for path, line, fragment in found["unresolved"]), end="")
-    else:
-        print("unresolved-load: none")
-    return 0
+    _print_pkg_findings(found)
+    failed = bool(found["prod"]["cycles"])
+    if prod_ceiling is not None and round(found["prod"]["nccd"], 2) > prod_ceiling:
+        print(f"budget: prod NCCD {found['prod']['nccd']:.2f} > ceiling {prod_ceiling:g} in {budget}")
+        failed = True
+    return 1 if failed else 0
 
 
 def main(argv: list[str]) -> int:
@@ -228,7 +252,7 @@ def main(argv: list[str]) -> int:
         GIT_TIMEOUT = GATE_TIMEOUT
         return run_against(root, argv[1], budget, budget_path)
     if argv == ["--packages"]:
-        return report_packages(checkout(root))
+        return report_packages(checkout(root), budget_path)
     if argv == ["--staged"]:
         loops = [finding for finding in staged(root) if finding[2] == "loop"]
         print("".join(f"{path}:{line}: {code} {message}\n" for path, line, code, message in loops), end="")

@@ -132,29 +132,56 @@ def budget_problems(
     return found
 
 
+def _pkg_budget_key(name: str, where: str) -> str:
+    if len(name) >= 2 and name[0] == '"' and name[-1] == '"':
+        try:
+            unquoted = json.loads(name)
+        except ValueError:
+            raise ValueError(f"{where}: not a valid quoted key: {name!r}") from None
+        if not isinstance(unquoted, str):
+            raise ValueError(f"{where}: not a valid quoted key: {name!r}")
+        return unquoted
+    if len(name) >= 2 and name[0] == "'" and name[-1] == "'":
+        return name[1:-1]
+    if '"' in name or "'" in name:
+        raise ValueError(f"{where}: not a valid key: {name!r}")
+    return name
+
+
+def _pkg_budget_number(raw: str, where: str) -> float:
+    try:
+        number = float(raw)
+    except ValueError:
+        raise ValueError(f"{where}: {raw!r} is not a number") from None
+    if not math.isfinite(number) or number < 0:
+        raise ValueError(f"{where}: a ceiling is a finite number at least 0, not {raw!r}")
+    return number
+
+
 def budget_packages_from_text(text: str) -> tuple[float | None, dict[str, float]]:
     """The `[nccd_packages]` ceilings in a budget file's text: `prod` is the package-mode
-    production NCCD ceiling, any other key a package's shipped-file internal ceiling. Parsed
-    by line like `budget_from_text`, which keeps owning the folder-mode ceilings."""
+    production NCCD ceiling, any other key a package's shipped-file internal ceiling. A
+    trailing comment is stripped and a quoted key unquoted, as tomllib reads them; a value
+    that is not a finite number at least 0 is an error naming its line, never a dropped
+    ceiling. `budget_from_text` keeps owning the folder-mode ceilings."""
     prod: float | None = None
     caps: dict[str, float] = {}
     in_packages = False
-    for line in text.splitlines():
+    for number, line in enumerate(text.splitlines(), 1):
         stripped = line.strip()
         if stripped.startswith("["):
-            in_packages = stripped == "[nccd_packages]"
+            in_packages = stripped[1:].split("]", 1)[0].strip() == "nccd_packages"
             continue
-        if not in_packages:
+        if not in_packages or not stripped or stripped.startswith("#"):
             continue
         name, sep, value = stripped.partition("=")
-        if not sep:
-            continue
-        try:
-            number = float(value.strip())
-        except ValueError:
-            continue
-        if name.strip() == "prod":
-            prod = number
+        where = f"budget line {number}"
+        if not sep or not name.strip():
+            raise ValueError(f"{where}: expected `name = value` inside [nccd_packages]: {stripped!r}")
+        key = _pkg_budget_key(name.strip(), where)
+        ceiling = _pkg_budget_number(value.split("#", 1)[0].strip(), where)
+        if key == "prod":
+            prod = ceiling
         else:
-            caps[name.strip()] = number
+            caps[key] = ceiling
     return prod, caps

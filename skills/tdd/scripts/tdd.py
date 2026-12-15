@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import subprocess
 import sys
@@ -98,14 +99,14 @@ def load_budget(path: Path) -> Budget:
         raise BudgetError(f"{path}: unknown keys {', '.join(sorted(unknown))}")
     folders = data.get("nccd_folders", {})
     if not isinstance(folders, dict) or any(
-            not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0
+            not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0 or not math.isfinite(value)
             for value in folders.values()):
-        raise BudgetError(f"{path}: nccd_folders must map folder names to numbers at least 0")
+        raise BudgetError(f"{path}: nccd_folders must map folder names to finite numbers at least 0")
     packages = data.get("nccd_packages", {})
     if not isinstance(packages, dict) or any(
-            not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0
+            not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0 or not math.isfinite(value)
             for value in packages.values()):
-        raise BudgetError(f"{path}: nccd_packages must map package names to numbers at least 0")
+        raise BudgetError(f"{path}: nccd_packages must map package names to finite numbers at least 0")
     fast = _number(f"{path}: max_fast_seconds", data["max_fast_seconds"], whole=False)
     fast_board = _number(f"{path}: max_fast_seconds_board", data["max_fast_seconds_board"], whole=False)
     strict = _number(f"{path}: max_strict_seconds", data["max_strict_seconds"], whole=False)

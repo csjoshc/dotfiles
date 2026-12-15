@@ -82,6 +82,15 @@ def route(start: str, goal: str, links: Graph) -> list[str] | None:
 
 CONTRACTS = "contracts"
 
+# Test doubles that live in shipped directories, named as the todo contract test enumerates
+# them: imported only by the tests beside them, so in package mode they are dev sources
+# wherever they sit. `is_test` itself is unchanged, so the folder mode does not move.
+_PKG_TEST_DOUBLES = {"fake_beads", "hand_built"}
+
+
+def _pkg_is_dev_source(path: str) -> bool:
+    return is_test(path) or Path(path).stem in _PKG_TEST_DOUBLES
+
 
 def manifest_dirs(repo: Checkout, texts: Mapping[str, str | None] | None = None) -> dict[str, dict[str, Any]]:
     """Package manifests by their directory: a `component.json` holding a `components` list. The
@@ -211,7 +220,7 @@ def _pkg_collect(repo: Checkout, texts: Mapping[str, str | None], manifests: Map
         for target in sorted(found):
             dest, _ = _pkg_resolve(target, manifests, repo)
             if dest is not None and dest != source:
-                _pkg_add_edge(source, dest, src, is_test(src), (prod_edges, dev_edges, sole_prod, sole_dev))
+                _pkg_add_edge(source, dest, src, _pkg_is_dev_source(src), (prod_edges, dev_edges, sole_prod, sole_dev))
     return {"prod_edges": prod_edges, "dev_edges": dev_edges, "sole_prod": sole_prod,
             "sole_dev": sole_dev, "unresolved": unresolved, "all_reads": all_reads}
 
@@ -220,10 +229,10 @@ def _pkg_internal_files(repo: Checkout, manifests: Mapping[str, Any],
                         all_reads: Mapping[str, set[str]], package: str) -> dict[str, set[str]]:
     files: dict[str, set[str]] = {}
     for src in sorted(all_reads):
-        if is_test(src) or _pkg_resolve(src, manifests, repo)[0] != package:
+        if _pkg_is_dev_source(src) or _pkg_resolve(src, manifests, repo)[0] != package:
             continue
         files[src] = {target for target in all_reads[src] if target != src and target in repo.files
-                      and readable(target) and not is_test(target)
+                      and readable(target) and not _pkg_is_dev_source(target)
                       and Path(target).name != "component.json"
                       and _pkg_resolve(target, manifests, repo)[0] == package}
     for target in {name for names in files.values() for name in names}:
@@ -246,8 +255,9 @@ def _pkg_internal_graphs(repo: Checkout, manifests: Mapping[str, Any], all_reads
 
 
 def _pkg_findings(packages: Mapping[str, Any], prod_edges: set[tuple[str, str]],
-                  dev_edges: set[tuple[str, str]]) -> tuple[list[list[str]], list[list[str]]]:
+                  dev_edges: set[tuple[str, str]]) -> tuple[list[list[str]], list[list[str]], list[list[str]]]:
     undeclared = [[a, b] for a, b in sorted(prod_edges) if b not in packages.get(a, {}).get("deps", [])]
+    undeclared_dev = [[a, b] for a, b in sorted(dev_edges) if b not in packages.get(a, {}).get("dev_deps", [])]
     stale: list[list[str]] = []
     for package in sorted(packages):
         for dest in packages[package]["deps"]:
@@ -256,7 +266,7 @@ def _pkg_findings(packages: Mapping[str, Any], prod_edges: set[tuple[str, str]],
         for dest in packages[package]["dev_deps"]:
             if (package, dest) not in dev_edges:
                 stale.append([package, dest, "dev"])
-    return undeclared, sorted(stale)
+    return undeclared, undeclared_dev, sorted(stale)
 
 
 def package_report(repo: Checkout, texts: Mapping[str, str | None] | None = None) -> dict[str, Any]:
@@ -273,8 +283,9 @@ def package_report(repo: Checkout, texts: Mapping[str, str | None] | None = None
     dev = _pkg_measure(dev_nodes, collected["dev_edges"])
     prod["sole"] = {f"{a} -> {b}": sorted(collected["sole_prod"][(a, b)]) for a, b in sorted(collected["prod_edges"])}
     dev["sole"] = {f"{a} -> {b}": sorted(collected["sole_dev"][(a, b)]) for a, b in sorted(collected["dev_edges"])}
-    undeclared, stale = _pkg_findings(nodes["packages"], collected["prod_edges"], collected["dev_edges"])
+    undeclared, undeclared_dev, stale = _pkg_findings(nodes["packages"], collected["prod_edges"], collected["dev_edges"])
     return {"prod": prod, "dev": dev,
             "internal": _pkg_internal_graphs(repo, manifests, collected["all_reads"], prod_nodes),
-            "undeclared": undeclared, "stale": stale, "unmanifested": sorted(nodes["unmanifested"]),
+            "undeclared": undeclared, "undeclared_dev": undeclared_dev, "stale": stale,
+            "unmanifested": sorted(nodes["unmanifested"]),
             "unresolved": sorted(collected["unresolved"]), "packages": nodes["packages"]}

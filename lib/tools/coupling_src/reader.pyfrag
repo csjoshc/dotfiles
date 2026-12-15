@@ -197,10 +197,25 @@ def line_of(text: str, path: str, src: str, repo: Checkout) -> int:
     return 1
 
 
+def _pkg_is_file_expr(expr: ast.expr) -> bool:
+    """Whether an expression denotes some module's `__file__`, bare or wrapped: a `cast(...)`, `str(...)`
+    or `Path(...)` around a bare or attribute `__file__` still denotes that file."""
+    if isinstance(expr, ast.Name):
+        return expr.id == "__file__"
+    if isinstance(expr, ast.Attribute):
+        return expr.attr == "__file__"
+    if isinstance(expr, ast.Call):
+        func = expr.func
+        named = isinstance(func, ast.Name) and func.id in {"cast", "str", "Path"} \
+            or isinstance(func, ast.Attribute) and func.attr in {"cast", "Path"}
+        return bool(named and any(_pkg_is_file_expr(arg) for arg in expr.args))
+    return False
+
+
 def _pkg_file_path_call(node: ast.Call) -> bool:
     func = node.func
     named = isinstance(func, ast.Name) and func.id == "Path" or isinstance(func, ast.Attribute) and func.attr == "Path"
-    return bool(named and any(isinstance(arg, ast.Name) and arg.id == "__file__" for arg in node.args))
+    return bool(named and any(_pkg_is_file_expr(arg) for arg in node.args))
 
 
 def _pkg_rooted(expr: ast.expr, names: set[str]) -> bool:
@@ -210,21 +225,24 @@ def _pkg_rooted(expr: ast.expr, names: set[str]) -> bool:
     if isinstance(expr, ast.Name):
         return expr.id == "__file__" or expr.id in names or expr.id.isupper()
     if isinstance(expr, ast.Attribute):
-        return expr.attr.isupper() or _pkg_rooted(expr.value, names)
+        return expr.attr == "__file__" or expr.attr.isupper() or _pkg_rooted(expr.value, names)
     if isinstance(expr, ast.BinOp) and isinstance(expr.op, (ast.Div, ast.Add)):
         return _pkg_rooted(expr.left, names) or _pkg_rooted(expr.right, names)
     if isinstance(expr, ast.Subscript):
         return _pkg_rooted(expr.value, names)
     if isinstance(expr, ast.Call):
-        if _pkg_file_path_call(expr):
+        if _pkg_file_path_call(expr) or _pkg_is_file_expr(expr):
             return True
+        func = expr.func
+        if (isinstance(func, ast.Name) and func.id == "cast") or (isinstance(func, ast.Attribute) and func.attr == "cast"):
+            return any(_pkg_rooted(arg, names) for arg in expr.args)
         if isinstance(expr.func, ast.Attribute) and _pkg_rooted(expr.func.value, names):
             return True
         return any(_pkg_rooted(arg, names) for arg in expr.args)
     return False
 
 
-def _pkg_rooted_names(tree: ast.Module) -> set[str]:
+def _pkg_assignment_bindings(tree: ast.Module) -> list[tuple[str, ast.expr]]:
     bound: list[tuple[str, ast.expr]] = []
     for node in ast.walk(tree):
         targets: list[ast.expr] = []
@@ -235,12 +253,88 @@ def _pkg_rooted_names(tree: ast.Module) -> set[str]:
             targets, value = [node.target], node.value
         if value is not None:
             bound += [(target.id, value) for target in targets if isinstance(target, ast.Name)]
+    return bound
+
+
+def _pkg_functions(tree: ast.Module) -> tuple[dict[str, tuple[list[str], list[str]]], list[tuple[str, ast.expr]]]:
+    """Function name to (all parameter names, positional parameter names), and the bindings a
+    parameter default makes: a parameter defaulted from a rooted value is rooted in its body."""
+    functions: dict[str, tuple[list[str], list[str]]] = {}
+    bound: list[tuple[str, ast.expr]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        positional = [arg.arg for arg in (*node.args.posonlyargs, *node.args.args)]
+        kwonly = [arg.arg for arg in node.args.kwonlyargs]
+        functions[node.name] = ([*positional, *kwonly], positional)
+        bound += list(zip(reversed(positional), reversed(node.args.defaults), strict=False))
+        bound += [(name, default) for name, default in zip(kwonly, node.args.kw_defaults, strict=False)
+                  if default is not None]
+    return functions, bound
+
+
+def _pkg_callsite_bindings(tree: ast.Module,
+                           functions: Mapping[str, tuple[list[str], list[str]]]) -> list[tuple[str, ast.expr]]:
+    """The bindings a call in this file makes: a parameter ever passed a rooted (or fixture) value
+    at a call site in the same file carries that character in its body, scope-blind like assignments."""
+    bound: list[tuple[str, ast.expr]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
+        if name is None or name not in functions:
+            continue
+        all_names, positional = functions[name]
+        bound += [(positional[i], arg) for i, arg in enumerate(node.args) if i < len(positional)]
+        bound += [(kw.arg, kw.value) for kw in node.keywords if kw.arg in all_names]
+    return bound
+
+
+def _pkg_bindings(tree: ast.Module) -> list[tuple[str, ast.expr]]:
+    functions, defaults = _pkg_functions(tree)
+    return _pkg_assignment_bindings(tree) + defaults + _pkg_callsite_bindings(tree, functions)
+
+
+def _pkg_rooted_names(tree: ast.Module) -> set[str]:
     names: set[str] = set()
     grew = True
     while grew:
         grew = False
-        for name, value in bound:
+        for name, value in _pkg_bindings(tree):
             if name not in names and _pkg_rooted(value, names):
+                names.add(name)
+                grew = True
+    return names
+
+
+_PKG_FIXTURE_SEEDS = {"tmp_path", "tmpdir", "tmp_path_factory", "sandbox", "tmp", "fixture"}
+
+
+def _pkg_refers_fixture(expr: ast.expr, names: set[str]) -> bool:
+    return any(isinstance(node, ast.Name) and node.id in names for node in ast.walk(expr))
+
+
+def _pkg_function_returns(tree: ast.Module) -> list[tuple[str, ast.expr]]:
+    found: list[tuple[str, ast.expr]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            found += [(node.name, sub.value) for sub in ast.walk(node)
+                      if isinstance(sub, ast.Return) and sub.value is not None]
+    return found
+
+
+def _pkg_fixture_names(tree: ast.Module) -> set[str]:
+    """Names this file binds from a fixture root (`tmp_path` and kin, by assignment, parameter
+    default or call site), to a fixpoint: a Div path over one of these is authored fixture data,
+    where a Div path over a name bound from nothing rooted or fixture is an unknown root."""
+    names = set(_PKG_FIXTURE_SEEDS)
+    bound = _pkg_bindings(tree) + _pkg_function_returns(tree)
+    grew = True
+    while grew:
+        grew = False
+        for name, value in bound:
+            if name not in names and _pkg_refers_fixture(value, names):
                 names.add(name)
                 grew = True
     return names
@@ -498,10 +592,60 @@ def _pkg_call_targets(node: ast.Call) -> list[ast.expr]:
     return targets
 
 
-def _py_unresolved(tree: ast.Module, tops: set[str]) -> list[tuple[int, str]]:
+def _pkg_root_name(expr: ast.expr) -> str | None:
+    """The name at the bottom of a built-path anchor: through attributes, subscripts, joins and
+    calls (`root.parent`, `Path(somewhere)`, `get_root()`), or None for a literal anchor."""
+    if isinstance(expr, ast.Name):
+        return expr.id
+    if isinstance(expr, (ast.Attribute, ast.Subscript)):
+        return _pkg_root_name(expr.value)
+    if isinstance(expr, ast.BinOp):
+        return _pkg_root_name(expr.left)
+    if isinstance(expr, ast.Call):
+        if isinstance(expr.func, ast.Attribute):
+            return _pkg_root_name(expr.func.value)
+        if isinstance(expr.func, ast.Name) and expr.func.id == "Path" and expr.args:
+            return _pkg_root_name(expr.args[0])
+        return expr.func.id if isinstance(expr.func, ast.Name) else None
+    return None
+
+
+def _pkg_div_fallbacks(tree: ast.Module, rooted: set[str],
+                       fixture: set[str], tops: set[str]) -> list[tuple[int, str]]:
+    """Div paths the reader dropped silently, surfaced: a path built over a name this file never
+    roots and never binds from a fixture root, whose leading literal segment is a top-level
+    folder, is an unknown-root load, not authored fixture data. Rooted paths resolve as reads;
+    fixture-rooted paths are the sandbox literals the anchor rule excludes."""
+    parents = {id(child): node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div)):
+            continue
+        parent = parents.get(id(node))
+        if isinstance(parent, ast.BinOp) and isinstance(parent.op, ast.Div) and parent.left is node:
+            continue
+        left, parts = _pkg_div_chain(node)
+        if _pkg_rooted(left, rooted) or isinstance(left, (ast.Constant, ast.Call)):
+            continue
+        if _pkg_root_name(left) in fixture:
+            continue
+        names = _pkg_leading_names(parts, set())
+        if len(names) < 2 or names[0] not in tops:
+            continue
+        fragment = "/".join([*names, *(["<var>"] if len(parts) > len(names) else [])])
+        if (node.lineno, fragment) not in found:
+            found.append((node.lineno, fragment))
+    return found
+
+
+def _py_unresolved(tree: ast.Module, tops: set[str], surface_divs: bool = True) -> list[tuple[int, str]]:
     rooted = _pkg_rooted_names(tree)
     assigned = _pkg_assigned(tree)
-    found: list[tuple[int, str]] = []
+    # Unknown-root Div paths surface only in shipped sources: in a test file such a path is the
+    # authored layout of the sandbox the test is building, which the anchor rule excludes, and
+    # its root arrives through a fixture the file may not define.
+    found: list[tuple[int, str]] = (_pkg_div_fallbacks(tree, rooted, _pkg_fixture_names(tree), tops)
+                                    if surface_divs else [])
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
@@ -546,14 +690,15 @@ def _text_unresolved(text: str, src: str, tops: set[str]) -> list[tuple[int, str
 
 
 def unresolved_loads(text: str, src: str, repo: Checkout) -> list[tuple[int, str]]:
-    """Loads built with a variable path segment that no literal resolves to a tracked file: Python
-    subprocess/importlib calls over a built path, and shell-like load lines whose quoted path varies
-    after a literal segment. A fully spelled built path is a read, not a finding; a fixture-anchored
-    Python path is neither. Reported, never silently dropped."""
+    """Loads built with a variable path segment that no literal resolves to a tracked file, and
+    Python paths built over a root this file neither roots nor fixture-binds: subprocess/importlib
+    calls over a built path, Div paths over an unknown lowercase root, and shell-like load lines
+    whose quoted path varies after a literal segment. A fully spelled built path is a read, not a
+    finding; a fixture-anchored Python path is neither. Reported, never silently dropped."""
     tops = {folder(path) for path in repo.dirs} | {folder(path) for path in repo.files}
     if src.endswith(".py"):
         try:
-            return _py_unresolved(ast.parse(text), tops)
+            return _py_unresolved(ast.parse(text), tops, surface_divs=not is_test(src))
         except SyntaxError:
             return []
     return _text_unresolved(text, src, tops)

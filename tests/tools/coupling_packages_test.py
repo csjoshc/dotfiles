@@ -74,6 +74,7 @@ def test_tmp_and_fixture_anchored_literals_are_not_reads():
     found = coupling.package_report(repo, files)
     assert found["prod"]["edges"] == []
     assert found["dev"]["edges"] == []
+    assert found["unresolved"] == []
 
 
 @pytest.mark.pure
@@ -156,6 +157,7 @@ def test_package_local_test_edges_are_dev_only_and_shipped_edges_prod_only():
     assert found["prod"]["edges"] == [["app", "lib"]]
     assert found["dev"]["edges"] == [["app", "other"]]
     assert found["prod"]["sole"] == {"app -> lib": ["app/run.py"]}
+    assert found["undeclared_dev"] == [["app", "other"]]
 
 
 @pytest.mark.pure
@@ -218,3 +220,128 @@ def test_the_package_budget_section_parses_prod_and_internal_ceilings():
     text = "max_nccd = 1.63\n[nccd_folders]\nav = 1.47\n[nccd_packages]\nprod = 1.30\nav = 1.52\nharness = 1.49\n"
     assert coupling.budget_packages_from_text(text) == (1.30, {"av": 1.52, "harness": 1.49})
     assert coupling.budget_from_text(text) == (1.63, {"av": 1.47})
+
+
+@pytest.mark.pure
+def test_a_lowercase_param_rooted_by_its_default_and_callsite_resolves():
+    text = (
+        "from pathlib import Path\n"
+        "AV = Path(__file__).resolve().parent\n"
+        "def _files(root):\n"
+        "    beside = root.parent / 'lib' / 'plan_reasons.py'\n"
+        "    return beside\n"
+        "def version(root=AV):\n"
+        "    return _files(root)\n"
+    )
+    files = {
+        "app/component.json": manifest(deps=["lib"]),
+        "app/run.py": text,
+        "lib/component.json": manifest(),
+        "lib/plan_reasons.py": "ROWS = []\n",
+    }
+    repo = coupling.listed(Path("."), files.keys())
+    assert "lib/plan_reasons.py" in coupling.package_reads(text, "app/run.py", repo)
+    found = coupling.package_report(repo, files)
+    assert found["prod"]["edges"] == [["app", "lib"]]
+    assert found["prod"]["sole"] == {"app -> lib": ["app/run.py"]}
+    assert found["unresolved"] == []
+
+
+@pytest.mark.pure
+def test_a_cast_wrapped_file_argument_is_a_checkout_root():
+    text = (
+        "from pathlib import Path\n"
+        "from typing import cast\n"
+        "import todo\n"
+        "SCRIPT = Path(cast(str, todo.__file__)).resolve().parents[1] / 'lib' / 'x.sh'\n"
+    )
+    files = {
+        "app/component.json": manifest(deps=["lib"]),
+        "app/run.py": text,
+        "app/todo.py": "X = 1\n",
+        "lib/component.json": manifest(),
+        "lib/x.sh": "echo lib\n",
+    }
+    repo = coupling.listed(Path("."), files.keys())
+    assert "lib/x.sh" in coupling.package_reads(text, "app/run.py", repo)
+    assert coupling.package_report(repo, files)["prod"]["edges"] == [["app", "lib"]]
+
+
+@pytest.mark.pure
+def test_an_unknown_lowercase_root_subprocess_load_is_never_silent():
+    text = (
+        "import subprocess\n"
+        "def load(root):\n"
+        "    subprocess.run(['python3', root / 'lib' / 'tool.py'])\n"
+    )
+    files = {
+        "app/component.json": manifest(deps=[]),
+        "app/run.py": text,
+        "lib/component.json": manifest(),
+        "lib/tool.py": "X = 1\n",
+    }
+    repo = coupling.listed(Path("."), files.keys())
+    assert coupling.package_reads(text, "app/run.py", repo) == set()
+    found = coupling.package_report(repo, files)
+    assert found["prod"]["edges"] == []
+    assert [row[0] for row in found["unresolved"]] == ["app/run.py"]
+    assert "lib/tool.py" in found["unresolved"][0][2]
+
+
+@pytest.mark.pure
+def test_named_test_doubles_in_shipped_dirs_are_dev_sources():
+    found = report({
+        "app/component.json": manifest(deps=[]),
+        "app/run.py": "X = 1\n",
+        "app/scripts/fake_beads.py": 'SCRIPT = REPO / "lib" / "x.sh"\n',
+        "app/scripts/hand_built.py": 'SCRIPT = REPO / "lib" / "x.sh"\n',
+        "lib/component.json": manifest(),
+        "lib/x.sh": "echo lib\n",
+    })
+    assert found["prod"]["edges"] == []
+    assert found["dev"]["edges"] == [["app", "lib"]]
+    assert "app/scripts/fake_beads.py" not in found["internal"]["app"]["cycles"]
+
+
+@pytest.mark.pure
+def test_the_package_budget_parser_handles_comments_quotes_and_rejects_bad_values():
+    text = (
+        "max_nccd = 1.63\n[nccd_packages]\n"
+        "prod = 1.30 # the measured baseline\n"
+        '"platform/linux" = 1.2 # a depth-2 package\n'
+        "av = 1.52\n"
+    )
+    assert coupling.budget_packages_from_text(text) == (1.30, {"platform/linux": 1.2, "av": 1.52})
+    for bad in ("prod = banana\n", "prod = inf\n", "prod = nan\n", "prod = -1.5\n"):
+        with pytest.raises(ValueError):
+            coupling.budget_packages_from_text(f"[nccd_packages]\n{bad}")
+
+
+def test_the_packages_report_fails_on_a_prod_cycle(tmp_path, monkeypatch, capsys):
+    root = committed(tmp_path / "repo", {
+        "platform/linux/component.json": manifest(deps=["platform/windows"]),
+        "platform/linux/run.sh": '. "$REPO/platform/windows/tool.sh"\n',
+        "platform/windows/component.json": manifest(deps=["platform/linux"]),
+        "platform/windows/tool.sh": '. "$REPO/platform/linux/run.sh"\n',
+    })
+    monkeypatch.chdir(root)
+    assert coupling.main(["--packages"]) == 1
+    assert "prod cycle of 2: platform/linux platform/windows" in capsys.readouterr().out
+
+
+def test_the_packages_report_checks_the_prod_ceiling_when_a_budget_is_passed(tmp_path, monkeypatch, capsys):
+    root = committed(tmp_path / "repo", {
+        "app/component.json": manifest(deps=["lib"]),
+        "app/run.py": 'SCRIPT = REPO / "lib" / "x.sh"\n',
+        "lib/component.json": manifest(),
+        "lib/x.sh": "echo lib\n",
+    })
+    monkeypatch.chdir(root)
+    (root / "budget.toml").write_text("[nccd_packages]\nprod = 0.50\n")
+    assert coupling.main(["--packages", "--budget", "budget.toml"]) == 1
+    assert "budget: prod NCCD" in capsys.readouterr().out
+    (root / "budget.toml").write_text("[nccd_packages]\nprod = 1.09\n")
+    assert coupling.main(["--packages", "--budget", "budget.toml"]) == 0
+    (root / "budget.toml").write_text("[nccd_packages]\nprod = banana\n")
+    assert coupling.main(["--packages", "--budget", "budget.toml"]) == 2
+    assert "banana" in capsys.readouterr().err

@@ -35,10 +35,18 @@ the test names above, feed the dev graph only. In package mode a manifest file i
 not a runtime read, and a path anchored at a fixture, sandbox or pack directory (`tmp_path`, a
 seeded repo root, `$dir/`) is not a read of the checkout path it spells, while a checkout-anchored
 path (an ALL-CAPS or `Path(__file__)` root in Python, `$REPO/` in shell data) counts even when
-copied into a sandbox. A load built with a variable path segment that no literal resolves is
-listed as unresolved-load, not dropped. The budget file's `[nccd_packages]` section carries the
-package-mode ceilings: `prod` for the production graph, a package name for its shipped internal
-graph, each equal to its measure when set.
+copied into a sandbox. Rootedness propagates whole-file: a name assigned from a rooted
+expression, a parameter defaulted from one, a parameter a call site in the same file passes
+one to, and a `cast(...)` around a `__file__` all root their paths, so `root.parent / "lib" /
+"plan_reasons.py"` over such a parameter is the read it spells. A load built with a variable
+path segment that no literal resolves, and (in shipped sources) a Div path over a root the
+file neither roots nor fixture-binds, is listed as unresolved-load, not dropped; in test
+files such a path is the authored sandbox layout and stays silent. The budget file's
+`[nccd_packages]` section carries the package-mode ceilings: `prod` for the production graph,
+a package name for its shipped internal graph, each equal to its measure when set. With
+`--budget PATH`, `--packages` exits 1 when measured prod NCCD is over the prod ceiling or
+the prod graph has a cycle; undeclared dev edges are reported (contracts declares its dev
+edges, other packages' test edges are listed, enforcement waits for a later slice).
 
 A change is judged against the commit it starts from, so there is no list to keep:
 loop       a new link between two folders that puts them on a loop they were not on: the folder read
@@ -56,8 +64,12 @@ python3 -B coupling.py           the measure, each cycle with the cheapest way o
                                  whose removal lowers CCD most
 python3 -B coupling.py A B       the reads behind the link from folder A to folder B
 python3 -B coupling.py A         the same measure inside folder A, with its files as the components
-python3 -B coupling.py --packages  the package-mode measures: prod and dev graphs, per-package
-                                 shipped internal graphs, and declaration findings
+python3 -B coupling.py --packages [--budget PATH]
+                                 the package-mode measures: prod and dev graphs, per-package
+                                 shipped internal graphs, and declaration findings; with a
+                                 budget, exit 1 on a prod cycle or prod NCCD over its ceiling
+                                 (a depth-2 cycle between packages under one folder is
+                                 invisible to the folder mode, which is why this mode fails it)
 python3 -B coupling.py --staged  the loops the index adds to HEAD (pre-commit)
 python3 -B coupling.py --against REF [--budget PATH]
                                  CCD and NCCD at the merge-base with REF and now, and what the change
