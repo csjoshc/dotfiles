@@ -8,10 +8,9 @@ this, because another test's imports have already loaded landing.
 
 STATUS is the exception to restored delivery: lifecycle tells a change through press, which
 has listeners only once hooks is imported and registers its getter. A lifecycle-only
-interpreter keeps no such delivery; the guarantee press keeps there is loud instead of
-silent - the first change told with no listeners wired is logged once, as `press.show` logs
-an unwired refresh. Reading a list, or telling ENDED/REOPENED/LOOKED through hooks, still
-wires every list on first use.
+interpreter keeps the change queued; it is delivered when the getter arrives, and the test
+below proves that after a manual `set_status_listeners`. Reading a list, or telling
+ENDED/REOPENED/LOOKED through hooks, still wires every list on first use.
 """
 
 import subprocess

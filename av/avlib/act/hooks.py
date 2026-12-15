@@ -27,7 +27,7 @@ press answers as without it.
 told, so the callback acp called returns at once and no agent's messages wait on a listener (press.py says
 why one thread). lifecycle tells a change there, without reading this module, and this module registers the
 getter press reads for the listeners it tells (`press.set_status_listeners`). A change told through press
-before this module was imported reaches no listener and is logged once by press instead.
+before this module was imported is kept and delivered once the getter is registered.
 
 Each function reads its list by name when it tells, so a test adds a listener by replacing the list on this
 module. Reading a list that is not wired yet wires it first (the module `__getattr__` below), so importing
