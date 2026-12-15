@@ -345,3 +345,70 @@ def test_the_packages_report_checks_the_prod_ceiling_when_a_budget_is_passed(tmp
     (root / "budget.toml").write_text("[nccd_packages]\nprod = banana\n")
     assert coupling.main(["--packages", "--budget", "budget.toml"]) == 2
     assert "banana" in capsys.readouterr().err
+    (root / "budget.toml").write_text("[nccd_packages]\nav = 1.52\n")
+    assert coupling.main(["--packages", "--budget", "budget.toml"]) == 2
+    assert "prod" in capsys.readouterr().err
+    (root / "budget.toml").write_text("")
+    assert coupling.main(["--packages", "--budget", "budget.toml"]) == 2
+
+
+@pytest.mark.pure
+def test_a_variable_first_fstring_subprocess_load_surfaces():
+    text = (
+        "import subprocess\n"
+        "def load(root):\n"
+        "    subprocess.run([f'{root}/lib/tool.py'])\n"
+    )
+    files = {
+        "app/component.json": manifest(deps=[]),
+        "app/run.py": text,
+        "lib/component.json": manifest(),
+        "lib/tool.py": "X = 1\n",
+    }
+    repo = coupling.listed(Path("."), files.keys())
+    assert coupling.package_reads(text, "app/run.py", repo) == set()
+    found = coupling.package_report(repo, files)
+    assert [row[0] for row in found["unresolved"]] == ["app/run.py"]
+    assert "lib/tool.py" in found["unresolved"][0][2]
+
+
+@pytest.mark.pure
+def test_a_variable_second_div_subprocess_load_surfaces():
+    text = (
+        "import subprocess\n"
+        "def load(root, v):\n"
+        "    subprocess.run([root / 'lib' / v / 'tool.py'])\n"
+    )
+    files = {
+        "app/component.json": manifest(deps=[]),
+        "app/run.py": text,
+        "lib/component.json": manifest(),
+        "lib/tool.py": "X = 1\n",
+    }
+    repo = coupling.listed(Path("."), files.keys())
+    assert coupling.package_reads(text, "app/run.py", repo) == set()
+    found = coupling.package_report(repo, files)
+    assert [row[0] for row in found["unresolved"]] == ["app/run.py"]
+    assert "lib" in found["unresolved"][0][2] and "tool.py" in found["unresolved"][0][2]
+
+
+@pytest.mark.pure
+def test_below_threshold_spellings_stay_silent_by_design():
+    # A call anchor is a computed path (an interpreter in a venv), and one literal segment is a
+    # state file: both spellings are below the unresolved-load thresholds on purpose.
+    text = (
+        "def python():\n"
+        "    return venv() / 'bin' / 'python'\n"
+        "def config(state):\n"
+        "    return state.parent / 'config'\n"
+    )
+    files = {
+        "app/component.json": manifest(deps=[]),
+        "app/run.py": text,
+        "bin/component.json": manifest(),
+        "bin/python": "x\n",
+        "config/component.json": manifest(),
+        "config/x.toml": "x = 1\n",
+    }
+    repo = coupling.listed(Path("."), files.keys())
+    assert coupling.unresolved_loads(text, "app/run.py", repo) == []

@@ -38,14 +38,24 @@ path (an ALL-CAPS or `Path(__file__)` root in Python, `$REPO/` in shell data) co
 copied into a sandbox. Rootedness propagates whole-file: a name assigned from a rooted
 expression, a parameter defaulted from one, a parameter a call site in the same file passes
 one to, and a `cast(...)` around a `__file__` all root their paths, so `root.parent / "lib" /
-"plan_reasons.py"` over such a parameter is the read it spells. A load built with a variable
-path segment that no literal resolves, and (in shipped sources) a Div path over a root the
-file neither roots nor fixture-binds, is listed as unresolved-load, not dropped; in test
-files such a path is the authored sandbox layout and stays silent. The budget file's
+"plan_reasons.py"` over such a parameter is the read it spells. A load the reader cannot
+resolve to a tracked file is listed as unresolved-load in exactly the forms it can prove,
+and dropped below them: a subprocess or importlib target built over a rooted name with a
+variable segment; in shipped (non-test) sources, such a target whose first segment is a
+variable over an unknown root followed by a top-level folder (`f'{root}/lib/tool.py'`,
+`root/'lib'/v/'tool.py'`); and in shipped sources a Div path over a bare-name or attribute
+anchor the file neither roots nor fixture-binds, with at least two leading literal segments
+starting at a top-level folder. Below the thresholds a spelling is dropped on purpose: a
+call anchor (`venv()/'bin'/'python'` is a computed interpreter path), one literal segment
+(`state.parent/'config'` is a state file), a fixture-anchored path, and any unknown-root
+path in a test file (the authored sandbox layout). The thresholds are measured, not
+guessed: loosening them flagged 117 paths on this tree against the 1 genuine built load
+they keep. The budget file's
 `[nccd_packages]` section carries the package-mode ceilings: `prod` for the production graph,
 a package name for its shipped internal graph, each equal to its measure when set. With
 `--budget PATH`, `--packages` exits 1 when measured prod NCCD is over the prod ceiling or
-the prod graph has a cycle; undeclared dev edges are reported (contracts declares its dev
+the prod graph has a cycle, and 2 when a budget passed to it carries no prod ceiling;
+undeclared dev edges are reported (contracts declares its dev
 edges, other packages' test edges are listed, enforcement waits for a later slice).
 
 A change is judged against the commit it starts from, so there is no list to keep:
@@ -789,13 +799,67 @@ def _pkg_div_fallbacks(tree: ast.Module, rooted: set[str],
     return found
 
 
+def _pkg_joined_first_fragment(expr: ast.JoinedStr, rooted: set[str], fixture: set[str],
+                               tops: set[str]) -> str | None:
+    """A variable-first f-string load (`f'{root}/lib/tool.py'`) over an unknown root: the first
+    segment is a variable, the next literal is a top-level folder with a file under it."""
+    if len(expr.values) < 2 or not isinstance(expr.values[0], ast.FormattedValue):
+        return None
+    first = expr.values[0].value
+    if _pkg_rooted(first, rooted) or _pkg_root_name(first) in fixture:
+        return None
+    following = expr.values[1]
+    if not (isinstance(following, ast.Constant) and isinstance(following.value, str)):
+        return None
+    literal = following.value.lstrip("/")
+    if "/" not in following.value[1:] or literal.split("/", 1)[0] not in tops:
+        return None
+    pieces = [value.value if isinstance(value, ast.Constant) and isinstance(value.value, str) else "<var>"
+              for value in expr.values]
+    return "".join(pieces).strip("/") or None
+
+
+def _pkg_binop_first_fragment(expr: ast.BinOp, rooted: set[str], fixture: set[str],
+                              tops: set[str]) -> str | None:
+    """A Div load whose variable segment follows a top-level literal (`root/'lib'/v/'tool.py'`)
+    over an unknown bare-name anchor. A call anchor is a computed path, never this finding."""
+    operands: list[ast.expr] = []
+    left: ast.expr = expr
+    while isinstance(left, ast.BinOp) and isinstance(left.op, (ast.Div, ast.Add)):
+        operands.insert(0, left.right)
+        left = left.left
+    if not isinstance(left, (ast.Name, ast.Attribute, ast.Subscript)):
+        return None
+    if _pkg_rooted(left, rooted) or _pkg_root_name(left) in fixture:
+        return None
+    if not operands or not (isinstance(operands[0], ast.Constant) and isinstance(operands[0].value, str)):
+        return None
+    if operands[0].value.split("/", 1)[0] not in tops:
+        return None
+    if all(isinstance(operand, ast.Constant) for operand in operands):
+        return None
+    pieces = [operand.value if isinstance(operand, ast.Constant) and isinstance(operand.value, str) else "<var>"
+              for operand in operands]
+    return "/".join(pieces)
+
+
+def _pkg_first_segment_fragment(expr: ast.expr, rooted: set[str], fixture: set[str],
+                                tops: set[str]) -> str | None:
+    if isinstance(expr, ast.JoinedStr):
+        return _pkg_joined_first_fragment(expr, rooted, fixture, tops)
+    if isinstance(expr, ast.BinOp) and isinstance(expr.op, (ast.Div, ast.Add)):
+        return _pkg_binop_first_fragment(expr, rooted, fixture, tops)
+    return None
+
+
 def _py_unresolved(tree: ast.Module, tops: set[str], surface_divs: bool = True) -> list[tuple[int, str]]:
     rooted = _pkg_rooted_names(tree)
     assigned = _pkg_assigned(tree)
     # Unknown-root Div paths surface only in shipped sources: in a test file such a path is the
     # authored layout of the sandbox the test is building, which the anchor rule excludes, and
     # its root arrives through a fixture the file may not define.
-    found: list[tuple[int, str]] = (_pkg_div_fallbacks(tree, rooted, _pkg_fixture_names(tree), tops)
+    fixture = _pkg_fixture_names(tree)
+    found: list[tuple[int, str]] = (_pkg_div_fallbacks(tree, rooted, fixture, tops)
                                     if surface_divs else [])
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
@@ -806,6 +870,9 @@ def _py_unresolved(tree: ast.Module, tops: set[str], surface_divs: bool = True) 
             continue
         for target in _pkg_call_targets(node):
             fragment = _pkg_built_fragment(target, rooted, assigned, tops)
+            if not fragment and surface_divs:
+                candidate = assigned.get(target.id, target) if isinstance(target, ast.Name) else target
+                fragment = _pkg_first_segment_fragment(candidate, rooted, fixture, tops)
             if fragment and (node.lineno, fragment) not in found:
                 found.append((node.lineno, fragment))
     return found
@@ -841,11 +908,15 @@ def _text_unresolved(text: str, src: str, tops: set[str]) -> list[tuple[int, str
 
 
 def unresolved_loads(text: str, src: str, repo: Checkout) -> list[tuple[int, str]]:
-    """Loads built with a variable path segment that no literal resolves to a tracked file, and
-    Python paths built over a root this file neither roots nor fixture-binds: subprocess/importlib
-    calls over a built path, Div paths over an unknown lowercase root, and shell-like load lines
-    whose quoted path varies after a literal segment. A fully spelled built path is a read, not a
-    finding; a fixture-anchored Python path is neither. Reported, never silently dropped."""
+    """Loads the reader could not resolve to a tracked file, in the forms it can prove:
+    subprocess/importlib targets built over a rooted name with a variable segment (any source);
+    in shipped (non-test) sources, such targets whose first segment is a variable over an
+    unknown root followed by a top-level folder, and Div paths over a bare-name or attribute
+    anchor this file neither roots nor fixture-binds with at least two leading literal segments
+    starting at a top-level folder; and shell-like load lines whose quoted path varies after a
+    literal segment. Below those thresholds a spelling is dropped on purpose: a call anchor,
+    one literal segment, a fixture-anchored path, and unknown roots in test files. A fully
+    spelled built path is a read, not a finding; a fixture-anchored Python path is neither."""
     tops = {folder(path) for path in repo.dirs} | {folder(path) for path in repo.files}
     if src.endswith(".py"):
         try:
@@ -1871,13 +1942,19 @@ def report_packages(repo: Checkout, budget: Path | None = None) -> int:
     unresolved-load). Exit 1 when the prod graph has a cycle or, when a budget file is passed,
     when measured prod NCCD is over its [nccd_packages] prod ceiling (compared at the 2dp the
     ceilings are written in, as `budget_problems` compares); 2 when that budget file cannot be
-    read or parsed. Every other finding is reported, not enforced here."""
+    read or parsed, or carries no prod ceiling at all: a budget passed to this mode is asked
+    to enforce that ceiling, so its absence is an error, not a silent pass. Every other
+    finding is reported, not enforced here."""
     prod_ceiling: float | None = None
     if budget is not None:
         try:
             prod_ceiling, _ = budget_packages_from_text(budget.read_text())
         except (OSError, ValueError) as exc:
             print(f"coupling: {budget}: {exc}", file=sys.stderr)
+            return 2
+        if prod_ceiling is None:
+            print(f"coupling: {budget}: no prod ceiling in [nccd_packages]; "
+                  "--packages --budget requires a prod ceiling to enforce", file=sys.stderr)
             return 2
     found = package_report(repo)
     for label in ("prod", "dev"):

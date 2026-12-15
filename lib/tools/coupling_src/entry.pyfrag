@@ -197,13 +197,19 @@ def report_packages(repo: Checkout, budget: Path | None = None) -> int:
     unresolved-load). Exit 1 when the prod graph has a cycle or, when a budget file is passed,
     when measured prod NCCD is over its [nccd_packages] prod ceiling (compared at the 2dp the
     ceilings are written in, as `budget_problems` compares); 2 when that budget file cannot be
-    read or parsed. Every other finding is reported, not enforced here."""
+    read or parsed, or carries no prod ceiling at all: a budget passed to this mode is asked
+    to enforce that ceiling, so its absence is an error, not a silent pass. Every other
+    finding is reported, not enforced here."""
     prod_ceiling: float | None = None
     if budget is not None:
         try:
             prod_ceiling, _ = budget_packages_from_text(budget.read_text())
         except (OSError, ValueError) as exc:
             print(f"coupling: {budget}: {exc}", file=sys.stderr)
+            return 2
+        if prod_ceiling is None:
+            print(f"coupling: {budget}: no prod ceiling in [nccd_packages]; "
+                  "--packages --budget requires a prod ceiling to enforce", file=sys.stderr)
             return 2
     found = package_report(repo)
     for label in ("prod", "dev"):

@@ -38,14 +38,24 @@ path (an ALL-CAPS or `Path(__file__)` root in Python, `$REPO/` in shell data) co
 copied into a sandbox. Rootedness propagates whole-file: a name assigned from a rooted
 expression, a parameter defaulted from one, a parameter a call site in the same file passes
 one to, and a `cast(...)` around a `__file__` all root their paths, so `root.parent / "lib" /
-"plan_reasons.py"` over such a parameter is the read it spells. A load built with a variable
-path segment that no literal resolves, and (in shipped sources) a Div path over a root the
-file neither roots nor fixture-binds, is listed as unresolved-load, not dropped; in test
-files such a path is the authored sandbox layout and stays silent. The budget file's
+"plan_reasons.py"` over such a parameter is the read it spells. A load the reader cannot
+resolve to a tracked file is listed as unresolved-load in exactly the forms it can prove,
+and dropped below them: a subprocess or importlib target built over a rooted name with a
+variable segment; in shipped (non-test) sources, such a target whose first segment is a
+variable over an unknown root followed by a top-level folder (`f'{root}/lib/tool.py'`,
+`root/'lib'/v/'tool.py'`); and in shipped sources a Div path over a bare-name or attribute
+anchor the file neither roots nor fixture-binds, with at least two leading literal segments
+starting at a top-level folder. Below the thresholds a spelling is dropped on purpose: a
+call anchor (`venv()/'bin'/'python'` is a computed interpreter path), one literal segment
+(`state.parent/'config'` is a state file), a fixture-anchored path, and any unknown-root
+path in a test file (the authored sandbox layout). The thresholds are measured, not
+guessed: loosening them flagged 117 paths on this tree against the 1 genuine built load
+they keep. The budget file's
 `[nccd_packages]` section carries the package-mode ceilings: `prod` for the production graph,
 a package name for its shipped internal graph, each equal to its measure when set. With
 `--budget PATH`, `--packages` exits 1 when measured prod NCCD is over the prod ceiling or
-the prod graph has a cycle; undeclared dev edges are reported (contracts declares its dev
+the prod graph has a cycle, and 2 when a budget passed to it carries no prod ceiling;
+undeclared dev edges are reported (contracts declares its dev
 edges, other packages' test edges are listed, enforcement waits for a later slice).
 
 A change is judged against the commit it starts from, so there is no list to keep:
