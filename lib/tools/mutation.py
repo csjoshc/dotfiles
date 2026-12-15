@@ -745,14 +745,17 @@ def _reader_lines(group: list[dict], valid: tuple[str, ...]) -> list[str]:
                                         key=lambda kv: (str(kv[0][0]), kv[0][1], str(kv[0][2] or ""))):
             counts = Counter(mutant_verdicts(g))
             denom = sum(counts[v] for v in valid)
+            asserted = counts["killed"] + counts["survived"]
             pct_text = f"{100 * counts['killed'] / denom:.1f}%" if denom else "n/a"
-            # Zero kills over at least 3 valid mutants is a hypothesis to retest with a focused
-            # reader, never a verdict: an inconclusive-only pair has no denominator to judge.
-            flag = (f" [zero-kill hypothesis: 0 killed of {denom} valid - hypothesis, not a verdict]"
-                    if denom >= 3 and counts["killed"] == 0 else "")
+            # Zero kills over at least 3 asserted mutants is a hypothesis to retest with a focused
+            # reader, never a verdict: a timeout is not evidence of weak assertions, and an
+            # inconclusive-only pair has no denominator to judge.
+            flag = (f" [zero-kill hypothesis: 0 killed of {asserted} asserted - hypothesis, not a verdict]"
+                    if asserted >= 3 and counts["killed"] == 0 else "")
             blob_part = f"@{blob}" if blob else ""
             lines.append(f"    reader {via} {f}{blob_part}: killed {counts['killed']}, "
-                         f"survived {counts['survived']}, timeout {counts['timeout']} -> kill {pct_text} of {denom} valid{flag}")
+                         f"survived {counts['survived']}, timeout {counts['timeout']} -> "
+                         f"kill {pct_text} of {denom} valid{flag}")
     return lines
 
 
