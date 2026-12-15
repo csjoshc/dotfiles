@@ -22,8 +22,8 @@ Add a row only when no existing trigger covers the request; a skill whose only j
 | Move work to a new harness, directory or colleague | `handoff` | Writes `.agent-local/handoff/<slug>.md`; replies with the path. |
 | Claim "done" | `verify` | Inside a red-green loop the failing test is the evidence; use it at the end. |
 | Open a PR | `pr-create` | |
-| Self-check your branch | the harness's built-in code review | Cheaper than pr-review. |
-| Review someone else's PR | `pr-review` | Posts evidence-backed inline comments. |
+| Self-check your branch | one substantive reviewer: built-in review or `pr-review --local`, not both | `pr-create` Phase 0 owns the choice; that phase stays read-only and reuses `verify` evidence. |
+| Review someone else's PR | `pr-review` | Read-only by default; posts only when asked to post. |
 | Address review comments | `pr-fix` | One comment at a time. |
 | Audit a repo, package or directory | `cleanup` | Use `cleanup coherence` for cognitive load and intellectual debt. Branch diffs go to code review. |
 | Explain why code or a decision is shaped a certain way | `docs` (`why`) | Reads commits, PR discussion and `docs/decisions/`; cites authors and marks inference. |
@@ -66,5 +66,5 @@ Read `shared/HOOK_PRINCIPLES.md` before adding a hook.
 ## Use skills sparingly
 
 - Invoke a skill when its trigger actually fits; a precise trigger keeps people trusting them.
-- Run `pr-review` when a branch is ready for review; use the built-in code review for WIP checks.
+- Run one substantive review per self-check; `pr-create` Phase 0 owns that choice.
 - Run `tdd/MUTATION.md` at the end of a cycle.

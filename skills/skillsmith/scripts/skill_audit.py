@@ -83,6 +83,44 @@ CONTEXT_BUDGETS: dict[str, tuple[int, tuple[str, ...]]] = {
         "reviews/SCHEMAS.md",
     )),
 }
+# Actual reading paths, counted once per path: required files, then conditional files (read only
+# when a branch reaches them) reported separately, never folded into the required total.
+# Informational loads, not a second cap: CONTEXT_BUDGETS above stays the regression gate, so a
+# path may show over its role's cap (fresh-build carries SCOPING.md, which no role list charges).
+_TDD_COMPANIONS = (
+    "tdd/CI_CD.md", "tdd/COMMIT_DISCIPLINE.md", "tdd/DRY_RUN.md", "tdd/FAST.md",
+    "tdd/INTERFACE_DESIGN.md", "tdd/MOCK_CONTRACT.md", "tdd/MOCKING.md", "tdd/MUTATION.md",
+    "tdd/REFACTORING.md", "tdd/TEST_CRAFT.md", "tdd/TESTS.md",
+)
+_BUILDER = CONTEXT_BUDGETS["builder"][1]
+_PR_REVIEWER = CONTEXT_BUDGETS["pr-reviewer"][1]
+_REVIEW_CONDITIONAL = (
+    "pr-review/references/diff-pane.md", "reviews/arch-violations/README.md",
+    "shared/QUALITY_RUBRIC.md", "shared/TEST_ANTI_PATTERNS.md",
+)
+# Local and remote review read the identical set, so both names share one tuple; the audit
+# loop still prints a line per name, and drift between them is impossible by construction.
+_REVIEW_PATH = (_PR_REVIEWER, _REVIEW_CONDITIONAL)
+READING_PATHS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "fresh-build": (
+        tuple(sorted({*_BUILDER, "tdd/SCOPING.md"})),
+        _TDD_COMPANIONS,
+    ),
+    "resumed-build": (
+        _BUILDER,
+        tuple(sorted({*_TDD_COMPANIONS, "tdd/SCOPING.md"})),
+    ),
+    "standalone-bug": (
+        ("shared/CHANGE_QUALITY_PASS.md", "tdd/SKILL.md", "tdd/WORKFLOW.md"),
+        _TDD_COMPANIONS,
+    ),
+    "local-review": _REVIEW_PATH,
+    "remote-pr-review": _REVIEW_PATH,
+    "status": (
+        ("todo/SKILL.md", "todo/references/state-detection.md"),
+        ("todo/references/auto-driver.md",),
+    ),
+}
 # Which role reads each brief template in todo/references/execution-templates.md.
 BRIEF_ROLES = {
     "build-ticket": "builder",
@@ -589,6 +627,31 @@ def audit_budgets(root: Path) -> tuple[list[Issue], list[str]]:
     return issues, loads
 
 
+def audit_reading_paths(root: Path) -> tuple[list[Issue], list[str]]:
+    """Each path's required words, counted once, with conditional reads apart. Like audit_budgets,
+    a path with none of its files under root is not this tree's; one with some missing is stale."""
+    issues: list[Issue] = []
+    loads: list[str] = []
+    for name, (required, conditional) in READING_PATHS.items():
+        required = tuple(dict.fromkeys(required))
+        conditional = tuple(dict.fromkeys(f for f in conditional if f not in required))
+        paths = [root / rel for rel in (*required, *conditional)]
+        present = [path for path in paths if path.is_file()]
+        if not present:
+            continue
+        missing = [rel for rel, path in zip((*required, *conditional), paths, strict=True) if not path.is_file()]
+        if missing:
+            issues.append(Issue("FAIL", present[0], "reading-path",
+                                f"{name}: listed file missing: {', '.join(missing)}"))
+            continue
+        words = {path: len(path.read_text(encoding="utf-8", errors="ignore").split()) for path in paths}
+        total = sum(words[root / rel] for rel in required)
+        cond_total = sum(words[root / rel] for rel in conditional)
+        loads.append(f"reading-path {name} (informational; budgets above are the gate): {total} words required "
+                     f"(conditional {cond_total} words in {len(conditional)} files)")
+    return issues, loads
+
+
 def git_ignored(root: Path) -> frozenset[str]:
     """Root-relative POSIX paths git ignores under root; empty outside a git repo or without git.
 
@@ -715,6 +778,9 @@ def main() -> int:
         all_issues.extend(audit_pool(pool, root, ignores, [f for f in files if pool in f.parents]))
     budget_issues, loads = audit_budgets(root)
     all_issues.extend(budget_issues)
+    path_issues, path_loads = audit_reading_paths(root)
+    all_issues.extend(path_issues)
+    loads.extend(path_loads)
     all_issues.extend(audit_doc_commands(files, root, _help_texts(root)))
 
     fails = [i for i in all_issues if i.severity == "FAIL"]

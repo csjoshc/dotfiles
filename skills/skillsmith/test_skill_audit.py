@@ -390,6 +390,55 @@ def test_pr_review_budget_charges_its_entry_and_every_required_companion_once():
     assert not charges([*listed, "pr-review/references/diff-pane.md"])
 
 
+def test_reading_paths_count_required_once_and_keep_conditional_apart():
+    """SCOPING.md is required on a fresh ticket build only; resumed builds and standalone bugs
+    read it conditionally or not at all, and no path charges a file twice."""
+    audit(SKILLS_ROOT / "skillsmith")  # loads the module
+    module = _MODULE
+    assert module is not None
+    paths = module.READING_PATHS
+    assert set(paths) == {"fresh-build", "resumed-build", "standalone-bug",
+                          "local-review", "remote-pr-review", "status"}
+    for name, (required, conditional) in paths.items():
+        assert len(required) == len(set(required)), name
+        assert not set(required) & set(conditional), name
+        assert all((SKILLS_ROOT / rel).is_file() for rel in (*required, *conditional)), name
+    fresh_required, _ = paths["fresh-build"]
+    resumed_required, resumed_conditional = paths["resumed-build"]
+    bug_required, _ = paths["standalone-bug"]
+    assert "tdd/SCOPING.md" in fresh_required
+    assert "tdd/SCOPING.md" not in resumed_required and "tdd/SCOPING.md" in resumed_conditional
+    assert "tdd/SCOPING.md" not in bug_required
+    assert set(paths["local-review"][0]) == set(module.CONTEXT_BUDGETS["pr-reviewer"][1])
+    assert set(paths["remote-pr-review"][0]) == set(module.CONTEXT_BUDGETS["pr-reviewer"][1])
+    # Local and remote review are one reading set under two printed names.
+    assert paths["local-review"] is paths["remote-pr-review"]
+
+    # The hand-listed TDD companions are exactly tdd/SKILL.md's companion set minus the two
+    # files whose placement varies by path (SCOPING) or that every builder path already
+    # requires (WORKFLOW); a companion added to either side alone fails here.
+    tdd_skill = (SKILLS_ROOT / "tdd/SKILL.md").read_text(encoding="utf-8")
+    companions = tdd_skill.split("## Companion files\n", 1)[1]
+    linked = {"tdd/" + link for link in re.findall(r"\]\(([^)]+\.md)\)", companions)}
+    assert linked == set(module._TDD_COMPANIONS) | {"tdd/SCOPING.md", "tdd/WORKFLOW.md"}
+    assert linked == {f"tdd/{p.name}" for p in (SKILLS_ROOT / "tdd").glob("*.md")} - {"tdd/SKILL.md"}  # scan-ok: completeness check over one folder
+
+    # Standalone-bug and status lists stay anchored to the SKILL.md files that name them.
+    assert "[change-quality pass](../shared/CHANGE_QUALITY_PASS.md)" in tdd_skill
+    assert "[WORKFLOW.md](WORKFLOW.md)" in tdd_skill
+    assert set(paths["standalone-bug"][0]) == {"shared/CHANGE_QUALITY_PASS.md", "tdd/SKILL.md", "tdd/WORKFLOW.md"}
+    todo_skill = (SKILLS_ROOT / "todo/SKILL.md").read_text(encoding="utf-8")
+    assert "references/state-detection.md" in todo_skill and "references/auto-driver.md" in todo_skill
+    assert set(paths["status"][0]) == {"todo/SKILL.md", "todo/references/state-detection.md"}
+    assert paths["status"][1] == ("todo/references/auto-driver.md",)
+
+    result = audit(SKILLS_ROOT)
+    assert result.returncode == 0, result.stdout
+    for name in paths:
+        assert f"reading-path {name} (informational; budgets above are the gate):" in result.stdout, name
+    assert "budget builder:" in result.stdout and "(cap 7952)" in result.stdout
+
+
 def test_change_quality_pass_is_its_own_file():
     """Every builder, reviewer and orchestrator reads the pass; only cleanup and the review lenses
     reach the rest of the rubric, so the pass lives alone and the pipeline roles never load the rubric."""

@@ -13,7 +13,9 @@ Slicing patterns and risk-first ordering: [references/slicing.md](references/sli
 
 ## 0. Scoping (deterministic) - ticket builds only
 
-Skip for bug fixes and ad-hoc work with no ticket (see SKILL.md). Otherwise run **before** Planning. Loads [SCOPING.md](./SCOPING.md) and produces the
+Skip only for a standalone bug fix (no ticket in scope) and ad-hoc work with no ticket (see SKILL.md).
+A dispatched bug ticket never skips Phase 0: its queue's first entry is the reproduction.
+Otherwise run **before** Planning. Loads [SCOPING.md](./SCOPING.md) and produces the
 ranked Test Obligation Queue at `.agent-local/tickets/tdd/toq-<ticket-id>.yaml`.
 
 Inputs are pulled from the ticket runner envelope (ticket path, diff base, registry
@@ -128,6 +130,7 @@ After all tests pass, consider only refactors required by this task or problems 
 <!-- merged from addyosmani/agent-skills test-driven-development -->
 
 Do not start by trying to fix the bug. Start by proving it.
+On a dispatched ticket this is TOQ entry one (Phase 0 first, ticket path wins (SKILL.md)); standalone, it is the whole queue.
 
 1. Read the bug report; restate the expected vs observed behavior in one line.
 2. Write a test that exercises the failing scenario through the public interface.

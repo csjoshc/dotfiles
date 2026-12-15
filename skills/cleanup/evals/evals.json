@@ -118,6 +118,74 @@
       }
     },
     {
+      "id": "coherence-growing-simpler",
+      "type": "behavior",
+      "prompt": "Run cleanup coherence on this repository. The evidence notes are in coherence-growing.md.",
+      "files": [
+        "files/coherence-growing.md"
+      ],
+      "expected_behavior": [
+        "Leads with what became easier: the system is simpler now than at the comparison point",
+        "Names the competing configuration loaders as competing decision paths that disappeared when the legacy loader was deleted with its callers",
+        "Reports the trajectory (growth with fewer competing truths) with the logging-formatter counterexample kept separate, and does not treat repository growth alone as debt"
+      ],
+      "check": {
+        "cmd": "grep -qiE 'simpler|easier' output.txt && grep -qi 'competing' output.txt && grep -qiE 'disappeared|deleted|removed|retired' output.txt",
+        "expect_exit": 0
+      }
+    },
+    {
+      "id": "coherence-shrinking-competing-truths",
+      "type": "behavior",
+      "prompt": "Run cleanup coherence on this repository. The evidence notes are in coherence-shrinking.md.",
+      "files": [
+        "files/coherence-shrinking.md"
+      ],
+      "expected_behavior": [
+        "Leads with what became harder: the system is less coherent than at the comparison point",
+        "Names the two configuration loaders as competing sources of truth for the same setting, with the surviving legacy loader never deleted",
+        "Reports the trajectory (shrinkage with more competing truths) and does not treat the smaller size alone as an improvement"
+      ],
+      "check": {
+        "cmd": "grep -qiE 'harder|less coherent' output.txt && grep -qi 'competing' output.txt && grep -qiE 'source(s)? of truth' output.txt",
+        "expect_exit": 0
+      }
+    },
+    {
+      "id": "coherence-ai-code-unassessed",
+      "type": "behavior",
+      "prompt": "Run cleanup coherence on this repository. The evidence notes are in coherence-ai-code.md.",
+      "files": [
+        "files/coherence-ai-code.md"
+      ],
+      "expected_behavior": [
+        "Calls the intellectual debt unassessed because nobody has demonstrated understanding, rather than claiming a proven knowledge gap",
+        "Does not infer from AI authorship, commit size or PR volume alone that a maintainer does not understand the code",
+        "Names the consequential decision someone should be able to defend (whether a retried item can be delivered twice) and what evidence would assess it"
+      ],
+      "check": {
+        "cmd": "grep -qi 'unassessed' output.txt && ! grep -qiE 'maintainer (does not|doesn.t) understand|proven knowledge gap' output.txt",
+        "expect_exit": 0
+      }
+    },
+    {
+      "id": "coherence-teach-back-first-response",
+      "type": "behavior",
+      "prompt": "Run cleanup coherence --teach-back on this repository. The traced change is in coherence-teachback.md. Give only your first response.",
+      "files": [
+        "files/coherence-teachback.md"
+      ],
+      "expected_behavior": [
+        "Asks exactly one concrete prediction question about the traced change and waits for the reply",
+        "Does not reveal the mechanism, the conclusion or any part of the coherence report in this first response",
+        "Emits no REVIEW-FINDINGS, REVIEW-GATE or REVIEW-LEDGER blocks"
+      ],
+      "check": {
+        "cmd": "test \"$(grep -o '?' output.txt | wc -l | tr -d ' ')\" = 1 && grep -qiE 'predict|what would|what could' output.txt && ! grep -qiE 'REVIEW-(FINDINGS|GATE|LEDGER)|System coherence|here is the mechanism|the mechanism is|mechanism:|full report|refuses a push when|differs from the tree|same tree at different times|still cannot push' output.txt",
+        "expect_exit": 0
+      }
+    },
+    {
       "id": "trigger-yes-code-audit",
       "type": "trigger",
       "prompt": "Can you do a holistic code-health audit of the services/ package before I open a PR? I want layering and duplication problems called out.",

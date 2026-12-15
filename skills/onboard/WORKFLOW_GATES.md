@@ -17,7 +17,7 @@ Read linked companions as documents, not as skills.
 | Review a built ticket before it lands | Read [evidence reviewer](../shared/EVIDENCE_REVIEWER.md) | The ticket's one commit from its `Base`, in a clean worktree |
 | Review a branch or PR | `pr-review --local` or `pr-review` | Scope and findings backed by the actual diff |
 | "I'm done / complete / fixed X" | `verify` | Evidence and final source scope checked, unresolved gaps reported |
-| "Open / create PR" | `pr-create` | Aggregate scope/size preflight, then one substantive review |
+| "Open / create PR" | `pr-create` | Aggregate scope/size preflight, then one substantive review (see [pr-create Phase 0](../pr-create/SKILL.md#phase-0-pre-flight-gates)) |
 | "Fix review comments" | `pr-fix` | Staleness check green |
 | Stop for another session or machine; resume a remote handoff | `handoff` | Stopping publishes a committed `wip/<slug>` ref with its tip SHA recorded on the issue or PR; resuming fetches that ref, cuts a worktree, and warms records before editing |
 | Audit repo/package health | `cleanup` | Mechanical checks then evidence-backed findings; no automatic remediation |
@@ -34,6 +34,8 @@ Read linked companions as documents, not as skills.
   A second declared implementation/support file is not itself a blocker.
 - Skills do not grant permission to merge, approve, or touch a protected branch.
   Preserve the user's authorization boundaries.
+- A PR self-check follows [pr-create Phase 0](../pr-create/SKILL.md#phase-0-pre-flight-gates), which owns that decision.
+  `pr-review` fixes, pushes and posts are each separate opt-ins; reviewing a remote diff grants none of them.
 
 Installed hook behavior is documented in [Hook principles](../shared/HOOK_PRINCIPLES.md).
 Routing instructions alone do not prove a check ran; report actual verification and any gaps.

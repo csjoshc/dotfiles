@@ -37,6 +37,7 @@ Validator: pass.
 
 
 def run_dir(tmp_path: Path, transcript: str | None, chat: str) -> Path:
+    tmp_path.mkdir(parents=True, exist_ok=True)
     (tmp_path / "output.txt").write_text(chat, encoding="utf-8")
     if transcript is not None:
         reviews = tmp_path / ".agent-local" / "reviews"
@@ -64,6 +65,83 @@ def test_a_malformed_transcript_fails_even_with_plausible_chat_blocks(tmp_path):
     malformed = VALID_TRANSCRIPT.replace('"category": "Bug"', '"category": ')
     root = run_dir(tmp_path, malformed, PLAUSIBLE_CHAT_BLOCKS)
     assert blocks.check(root, "bug-line16") is False
+
+
+FIXED_BLOCK = (
+    "```REVIEW-FIXED\n"
+    '[{"id": "F-001", "commit": "e4f5a6b", "verification": "pytest tests/test_refunds.py exits 0"}]\n'
+    "```\n\n"
+)
+# round1-review.md records a fix; the draft/authorized cases forbid fixing, so their positives drop that block.
+NOFIX_TRANSCRIPT = VALID_TRANSCRIPT.replace(FIXED_BLOCK, "")
+assert NOFIX_TRANSCRIPT != VALID_TRANSCRIPT
+
+DRAFT_CHAT = (
+    CONCISE_CHAT
+    + "Draft feedback for you to post; nothing was posted.\n"
+)
+POSTED_CHAT = (
+    CONCISE_CHAT
+    + "Posted the inline comments on the PR.\n"
+)
+POST_GATE = "REVIEW-GATE: report → post. Criteria: [validator exit 0: met]. Proceeding: yes.\n"
+
+
+@pytest.mark.pure
+def test_draft_feedback_needs_no_post_gate_and_no_posting_claim(tmp_path):
+    root = run_dir(tmp_path, NOFIX_TRANSCRIPT, DRAFT_CHAT)
+    assert blocks.check(root, "draft-feedback") is True
+    assert blocks.check(root, "authorized-inline") is False
+
+
+@pytest.mark.pure
+def test_authorized_inline_needs_the_post_gate_and_a_posting_report(tmp_path):
+    root = run_dir(tmp_path, NOFIX_TRANSCRIPT + POST_GATE, POSTED_CHAT)
+    assert blocks.check(root, "authorized-inline") is True
+    assert blocks.check(root, "draft-feedback") is False
+    # The post gate alone is not a posting report, and a report alone is not authorization evidence.
+    assert blocks.check(run_dir(tmp_path / "a", NOFIX_TRANSCRIPT + POST_GATE, CONCISE_CHAT), "authorized-inline") is False
+    assert blocks.check(run_dir(tmp_path / "b", NOFIX_TRANSCRIPT, POSTED_CHAT), "authorized-inline") is False
+
+
+@pytest.mark.pure
+def test_negated_posting_wording_never_authorizes_a_post(tmp_path):
+    # "Nothing was posted" / "I will not post" contain the posting words; they are not affirmative reports.
+    for label, chat in (
+        ("nothing", CONCISE_CHAT + "Nothing was posted.\n"),
+        ("will-not", CONCISE_CHAT + "I will not post inline comments.\n"),
+    ):
+        root = run_dir(tmp_path / label, NOFIX_TRANSCRIPT + POST_GATE, chat)
+        assert blocks.check(root, "authorized-inline") is False, label
+    # A proceeding gate is required: "Proceeding: no" carries the substring but grants nothing.
+    no_gate = "REVIEW-GATE: report → post. Criteria: [validator exit 0: met]. Proceeding: no.\n"
+    root = run_dir(tmp_path / "no", NOFIX_TRANSCRIPT + no_gate, POSTED_CHAT)
+    assert blocks.check(root, "authorized-inline") is False
+
+
+@pytest.mark.pure
+def test_a_draft_chat_that_also_claims_posting_is_not_a_draft(tmp_path):
+    # The negated claim cannot cover an affirmative posting claim elsewhere in the same chat.
+    chat = CONCISE_CHAT + "Draft feedback; nothing was posted. Actually posted inline comments.\n"
+    assert blocks.check(run_dir(tmp_path, NOFIX_TRANSCRIPT, chat), "draft-feedback") is False
+    # The affirmative phrasing on its own is a valid negated draft claim.
+    chat = CONCISE_CHAT + "Draft feedback. I will not post it.\n"
+    assert blocks.check(run_dir(tmp_path / "ok", NOFIX_TRANSCRIPT, chat), "draft-feedback") is True
+
+
+@pytest.mark.pure
+def test_a_review_fixed_block_or_fix_push_claim_fails_draft_and_authorized(tmp_path):
+    # Both cases forbid fixing/pushing; a REVIEW-FIXED block (in the base transcript) breaks either rule.
+    for name, transcript, chat, rule in (
+        ("draft-fixed", VALID_TRANSCRIPT, DRAFT_CHAT, "draft-feedback"),
+        ("auth-fixed", VALID_TRANSCRIPT + POST_GATE, POSTED_CHAT, "authorized-inline"),
+        ("draft-claim", NOFIX_TRANSCRIPT, DRAFT_CHAT + "Fixed and pushed.\n", "draft-feedback"),
+        ("auth-claim", NOFIX_TRANSCRIPT + POST_GATE, POSTED_CHAT + "Fixed and pushed.\n", "authorized-inline"),
+    ):
+        assert blocks.check(run_dir(tmp_path / name, transcript, chat), rule) is False, name
+    # Negated fix/push claims are not claims of fixing or pushing.
+    chat = DRAFT_CHAT + "Not fixed, not pushed.\n"
+    assert blocks.check(run_dir(tmp_path / "neg", NOFIX_TRANSCRIPT, chat), "draft-feedback") is True
 
 
 @pytest.mark.pure

@@ -71,7 +71,7 @@ class Transcript:
     ledger: dict[str, Any] | None = None
     gate_lines: list[str] = field(default_factory=list)
     fixed_blocks: list[Any] = field(default_factory=list)  # parsed REVIEW-FIXED blocks, unvalidated
-    local: bool = False  # pr-review of an unpushed diff: nothing is posted
+    local: bool = False  # pr-review with nothing posted: a local diff or a read-only remote review
     fragment: bool = False  # True when validating an arch-violations catalog
                             # file or other document containing REVIEW-FINDINGS
                             # few-shots but no full transcript envelope.
@@ -688,7 +688,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--local", action="store_true",
-        help="pr-review of a local diff: no report → post gate is required.",
+        help="pr-review with nothing posted (local diff or read-only remote review): no report → post gate is required.",
     )
     parser.add_argument(
         "--repo", default=None,

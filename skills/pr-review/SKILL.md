@@ -1,16 +1,14 @@
 ---
 name: pr-review
-description: "Reviews PRs or local changes with adversarial, independently re-checked findings, fixes in-scope issues and reports the rest. Use when reviewing a PR, asking for an adversarial review, or checking changes before pushing."
+description: "Reviews PRs or local changes with adversarial, independently re-checked findings; read-only unless fixes, a push or posting are asked for. Use when reviewing a PR, asking for an adversarial review, or checking changes before pushing."
 ---
 
 # pr-review
 
-Apply the specialist checklists to every finding.
-An independent subagent rechecks each verdict and can overturn it.
-Use another model when available.
+Apply the specialist checklists to every finding; an independent subagent (another model when available) rechecks each verdict and can overturn it.
 Skipping that check caps confidence at MEDIUM.
 
-PR mode posts GitHub review comments.
+Remote PR review is read-only by default: report in chat and post nothing.
 Local mode reviews the branch and uncommitted changes in chat.
 Use `cleanup` for codebase audits and `ticket-review` for tickets or specs.
 
@@ -25,6 +23,9 @@ Use `cleanup` for codebase audits and `ticket-review` for tickets or specs.
 
 On the PR branch, detect repo and PR with `gh pr view`.
 Local mode never posts and defaults to the merge base with the remote default branch.
+Fixing, pushing and posting are separate opt-ins the user grants in the request (`fix it`, `push it`, `post it`); none implies the others.
+Without them, nothing is edited, pushed or posted; draft the feedback for the user to post.
+`pr-create` self-review grants none of them.
 Review in the current session; open a diff pane only when the user asks for one
 ([references/diff-pane.md](references/diff-pane.md)).
 
@@ -39,7 +40,7 @@ are in [references/review-operations.md](references/review-operations.md).
    run the deterministic checks.
 2. Launch the specialist lenses; validate and deduplicate.
 3. Re-check each verdict independently, preserve proof, and apply dispositions.
-4. Validate the transcript; PR mode posts, local mode reports in chat.
+4. Validate the transcript; post only when posting was asked for, otherwise report in chat.
 
 
 ---
@@ -48,16 +49,16 @@ are in [references/review-operations.md](references/review-operations.md).
 
 Every session emits, in order: one or more `REVIEW-FINDINGS` blocks, then
 `REVIEW-GATE: phase-1 → report`, then `REVIEW-LEDGER` (schemas in
-[SCHEMAS.md](../reviews/SCHEMAS.md)), then `REVIEW-GATE: report → post`, which local
-mode omits.
+[SCHEMAS.md](../reviews/SCHEMAS.md)).
+`REVIEW-GATE: report → post` follows only when posting was asked for.
 
 The blocks belong in the validated transcript (`.agent-local/reviews/<slug>-r<round>.md`,
-one per round), not in chat. Local chat stays lean: findings with evidence,
-disposition, and the validator boolean.
+one per round), not in chat. Local chat stays lean: findings, evidence,
+disposition, validator boolean.
 
 Validate with the single recipe in
 [references/review-operations.md](references/review-operations.md#pre-post-validation):
-`--skill pr-review --repo <root>`, plus `--local` for local work and
+`--skill pr-review --repo <root>`, plus `--local` whenever nothing will be posted (a local diff or a read-only remote review) and
 `--prior <previous round's transcript>` from round two. Exit 0 is required before
 posting or reporting.
 
@@ -82,9 +83,9 @@ posting or reporting.
 
 ---
 
-## Fix-first disposition
+## Disposition
 
-Fix findings within the authorized task; report unresolved findings with evidence.
+Fix only when fixing was asked for; otherwise report findings with evidence.
 
 Give each validated finding a disposition before assembling the final ledger:
 
@@ -92,24 +93,23 @@ Give each validated finding a disposition before assembling the final ledger:
   behavior correction, tests and consumer updates its contract requires. Use `pr-fix`
   safety rules; record it in `REVIEW-FIXED`. Make ordinary implementation choices without asking.
 - **ESCALATE:** report an unresolved consequential intent or boundary decision, unsafe
-  or unavailable verification, or a failure unresolvable with available evidence. An
+  or unavailable verification, or a failure unresolvable with available evidence.
+  Escalate when intent or a boundary remains unclear. An
   unfixed change defect stays open and blocking when its impact warrants it; COMMENT
-  delivers an open finding, it is not a reason to stop fixing.
+  delivers an open finding, it is not a reason to stop fixing when asked.
 - **DEFER:** report pre-existing debt the change neither worsens nor needs to address,
   as `status: DEFERRED`, with a local follow-up when warranted. Never defer a defect the
   change introduced, and never post debt as a PR comment.
 
 Mode rules:
 
-- **Writable branch:** apply FIX findings in an isolated worktree; commit only when the
-  task authorizes it, and push to the PR branch. Report fixes and unresolved findings.
+- **Writable branch, fixes asked for:** apply FIX findings in an isolated worktree; commit and push only when asked for. Report fixes and unresolved findings.
 - **PR branch not writable:** report unresolved in-scope findings and which would
   otherwise be fixed; keep deferred debt separate.
 
 ### Converge in at most three rounds
 
-A round is one review pass plus the fixes it triggers; review stops at readiness or
-after round 3.
+A round is a review pass plus its fixes; review stops at readiness or round 3.
 
 - **Round 1** reviews the whole change; rounds 2 and 3 review only the delta since
   the previous round's `reviewed_sha`, plus direct consumers of symbols it changed.
@@ -123,7 +123,7 @@ after round 3.
 - **Flag the class.** A finding names its defect class and lists every instance in
   the change in `instances`, so one fix covers them all.
 - **Only blocking findings start a round.** Every validated finding sets `blocking`;
-  fix cheap non-blocking findings in the same pass and never review again for them.
+  when asked, fix cheap non-blocking findings in the same pass and never review again for them.
 - **Cap.** The ledger records `round` and `reviewed_sha`; the validator rejects round
   4 and, with `--prior`, a round that does not follow the previous one. Blocking
   findings remaining after round 3 are ESCALATEd with a request to rethink the approach.
@@ -135,20 +135,15 @@ a new series at round 1 only when the user says the approach was reworked, and
 earlier findings still count as raised. Rerunning checks after a fix is not a round.
 
 Resolve merge conflicts in the feature worktree using both sides' intent; the next
-round reviews the resolution as part of its delta. Escalate only when intent or a
-consequential boundary remains unclear.
+round reviews the resolution.
 Stop early at an unresolved decision or external prerequisite, unsafe verification,
-stalled progress, or budget exhaustion; a harness budget is a ceiling, not a target.
-Report evidence, remaining work and the next action. Reuse valid checks; do not run
-`cleanup` after a fix.
+stalled progress or budget exhaustion; a harness budget is a ceiling, not a target.
+Report evidence, remaining work and the next action, reusing valid checks; do not run `cleanup` after a fix.
 
-Local readiness requires no unresolved blocking findings or conflicts, required
-local checks on the final revision, and an inspected final diff including required
-migrations. PR merge readiness also requires the current remote revision, applicable
-CI and human-review gates, and any required review-budget exception. Report unrelated
-pre-existing failures separately; with local fixes not yet on the remote, report local
-readiness only. Never merge, approve, or enable auto-merge without the user's explicit
-`merge #N` instruction in that turn.
+Local readiness: no unresolved blocking findings or conflicts, required checks green on the final revision, final diff (incl. migrations) inspected.
+PR merge readiness also needs the current remote revision, applicable CI/human gates and any review-budget exception.
+Report unrelated pre-existing failures separately; unpushed fixes mean local readiness only.
+Never merge, approve or auto-merge without the user's `merge #N` in that turn.
 
 ## Verdict
 
@@ -169,8 +164,5 @@ Review red or pending CI and report its state; required CI gates still apply to 
 
 ## Close the loop
 
-After the ledger, if any finding was mechanical (a fixed pattern, banned API, import
-shape, or file location a check could catch) or repeats a standard review keeps
-enforcing by hand, add one line: `Suggest /retro to turn these into a check or
-standard so they are not reviewed by hand again.` The goal is never writing the same
-comment twice. Never run `/retro` yourself.
+After the ledger, if a finding was mechanical or repeats a hand-enforced standard, add: `Suggest /retro to turn these into a check or standard so they are not reviewed by hand again.`
+Never run `/retro` yourself.
