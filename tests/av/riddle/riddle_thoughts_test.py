@@ -539,3 +539,61 @@ def test_a_duplicate_challenge_surfaces_the_existing_thought():
     asked = thoughts.filed(done, [call("challenge", "r2", "Riddle this", quote=P50.words, lines="9")])
     assert len(asked["thoughts"]) == 2
 
+
+# A second comment on a passage whose thought is already open joins that thought, not a second card:
+# filing is the backstop when the page's list is stale. Each case names its kind pair.
+@pytest.mark.parametrize(("first", "second"),
+                         [("ask", "ask"), ("ask", "challenge"), ("challenge", "ask")],
+                         ids=["ask after ask", "challenge after ask", "ask after owner challenge"])
+def test_a_second_comment_joins_the_open_thought_on_its_passage(first, second):
+    opened = thoughts.filed(None, [call(first, "r1", "First.", quote=P50.words, lines="9")])
+    joined = thoughts.filed(opened, [call(second, "r2", "Second.", quote=P50.words, lines="9")])
+    assert len(joined["thoughts"]) == 1
+    assert [message["request"] for message in joined["thoughts"][0]["messages"]] == ["r1", "r2"]
+
+
+def test_an_ask_after_riddle_spoke_joins_that_open_thought_on_its_passage():
+    # Riddle's own open thought on the passage takes the owner's comment the same way.
+    said, _ = thoughts.say(None, {"text": "What did p99 do?", "quote": P50.words}, P50)
+    joined = thoughts.filed(said, [call("ask", "r2", "And p99?", quote=P50.words, lines="9")])
+    assert len(joined["thoughts"]) == 1
+    assert [message["text"] for message in joined["thoughts"][0]["messages"]] == ["What did p99 do?", "And p99?"]
+
+
+def test_a_draw_after_an_ask_opens_its_own_thought_on_the_passage():
+    asked = thoughts.filed(None, [call("ask", "r1", "Why?", quote=P50.words, lines="9")])
+    drawn = thoughts.filed(asked, [call("draw", "r2", "Draw it", quote=P50.words, lines="9")])
+    assert len(drawn["thoughts"]) == 2
+
+
+def test_an_ask_on_a_resolved_passage_opens_a_new_thought():
+    done = file(thought(1, P50.words, "9", "resolved", riddles("Earlier.")))
+    fresh = thoughts.filed(done, [call("ask", "r2", "And p99?", quote=P50.words, lines="9")])
+    assert len(fresh["thoughts"]) == 2
+
+
+@pytest.mark.parametrize(("first", "second", "held"),
+                         [("ask", "ask", 2), ("ask", "challenge", 2), ("challenge", "ask", 2), ("challenge", "challenge", 1)],
+                         ids=["one turn: ask then ask", "one turn: ask then challenge",
+                              "one turn: challenge then ask", "one turn: a duplicate challenge joins"])
+def test_calls_of_one_turn_on_one_passage(first, second, held):
+    # Calls of the turn itself file separately, as queued drafts do - except a duplicate challenge.
+    both = thoughts.filed(None, [
+        call(first, "r1", "First.", quote=P50.words, lines="9"),
+        call(second, "r2", "Second.", quote=P50.words, lines="9"),
+    ])
+    assert len(both["thoughts"]) == held
+
+
+@pytest.mark.parametrize(("first_prefix", "second_prefix", "held"),
+                         [("In the beta, ", "In the beta, ", 1), ("In the beta, ", "In the beta,", 2),
+                          ("In the beta, ", None, 2)],
+                         ids=["the same prefix joins", "a prefix missing its comma splits",
+                              "a prefix against none splits"])
+def test_a_second_ask_matches_the_prefix_of_its_passage_exactly(first_prefix, second_prefix, held):
+    # Current behavior pin: the passage is the exact quote and prefix together. Whether matching
+    # should normalize the prefix or join present with absent is the owner's to decide; this pins it until then.
+    first = thoughts.filed(None, [call("ask", "r1", "Why?", quote=P50.words, lines="9", prefix=first_prefix)])
+    again = thoughts.filed(first, [call("ask", "r2", "And p99?", quote=P50.words, lines="9", prefix=second_prefix)])
+    assert len(again["thoughts"]) == held
+

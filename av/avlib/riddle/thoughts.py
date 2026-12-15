@@ -490,13 +490,20 @@ def _places(calls: Any, found: list[anchor.Found | None] | None) -> list[anchor.
     return found
 
 
-def _surfaced(data: dict[str, Any], kind: str, words: str | None, prefix: str) -> dict[str, Any] | None:
-    """The open thought a challenge on the same passage would only duplicate, if one is there."""
-    if kind != "challenge":
+def _surfaced(
+    data: dict[str, Any], kind: str, words: str | None, prefix: str, before: set[int]
+) -> dict[str, Any] | None:
+    """The open thought a challenge or an ask on the same passage would only duplicate, if one is there.
+    The passage is its exact quote and prefix together: a different prefix, or none where one stood, differs.
+    A thought open at filing time whose id stood before this turn takes the second comment, as the page's own
+    join does, whoever opened it (the page's `openThoughtFor` matches the quote alone; its prefix is deferred).
+    A reply earlier in this turn may have reopened it. A duplicate challenge also joins a same-turn opening."""
+    if kind not in ("challenge", "ask"):
         return None
     for held in data["thoughts"]:
         same = held["state"] == "open" and held["quote"] == words and held.get("prefix", "") == prefix
-        if same and any(m["by"] == "you" and m.get("call") == "challenge" for m in held["messages"]):
+        duplicate = kind == "challenge" and any(m["by"] == "you" and m.get("call") == "challenge" for m in held["messages"])
+        if same and (held["id"] in before or duplicate):
             return held
     return None
 
@@ -505,11 +512,14 @@ def filed(data: Any, calls: Any, found: list[anchor.Found | None] | None = None,
     """A turn of the owner's: each call is their message, which waits, in the thought it replies to or in a new one.
 
     A reply joins its thought, which is open again. A chat opens a thought on the whole note, and a
-    challenge, an ask and a draw one under their quote; a duplicate challenge joins its open thought.
-    A call whose request a message already carries is left out once it is checked, so a turn filed
-    twice is filed once. Two calls of one turn that carry one request are refused, as av's own check
-    of a turn refuses them: a retry sends a turn again, never one call of it twice. One call refused
-    is the turn refused.
+    challenge, an ask and a draw one under their quote; a challenge or an ask joins the thought open
+    on its passage at filing time if its id stood before this turn, a resolved one a reply earlier
+    in the turn reopened included. A duplicate challenge joins the same-turn thought it duplicated;
+    no other same-turn opening is joined. This join is for the owner's filings: a `say` with no
+    request opens its own thought. A call whose request a message already carries is left out once
+    checked, so a turn filed twice files once. Two calls of one turn carrying one request are
+    refused, as av's check refuses them: a retry resends the turn, never one call twice. One call
+    refused is the turn refused.
 
     `found` holds for each call what `anchor.find` answered for its quote, or None. A thought under
     a quote is filed with the words and lines found, and with the call's own when none were. The
@@ -521,6 +531,7 @@ def filed(data: Any, calls: Any, found: list[anchor.Found | None] | None = None,
     places = _places(calls, found)
     stamp = _new_stamp(Stamp(at=at))
     carried = {message.get("request") for thought in data["thoughts"] for message in thought["messages"]}
+    before = {thought["id"] for thought in data["thoughts"]}
     sent: set[str] = set()
     for call, place in zip(calls, places, strict=True):
         message, quote, lines, thought_id, prefix = _asked(call, stamp)
@@ -541,7 +552,7 @@ def filed(data: Any, calls: Any, found: list[anchor.Found | None] | None = None,
             _opened(data, None, "", message)
         else:
             words, on = (place.words, place.lines) if place else (quote, lines)
-            same = _surfaced(data, kind, words, prefix)
+            same = _surfaced(data, kind, words, prefix, before)
             if same is not None:
                 _joined(same, message)
             else:
