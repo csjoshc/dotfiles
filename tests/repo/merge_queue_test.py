@@ -347,6 +347,44 @@ def test_a_batch_above_a_ceiling_fails_and_names_the_folder_and_pulls(tmp_path, 
     assert "src" in detail and "#1" in detail
 
 
+def test_a_batch_below_a_package_ceiling_gets_one_reconciliation_commit(tmp_path, monkeypatch):
+    root = budget_repo(tmp_path, "[nccd_packages]\nprod = 9.99\n")
+    pull_branch(root, 1, "feature-a", "main", {"src/a.py": "VALUE = 2\n"})
+    fake_gh(tmp_path, monkeypatch, [pull(1, "feature-a")])
+    quiet(monkeypatch)
+    result = plan(root, budget=root / "budget.toml")
+
+    assert result["exit"] == 0
+    lowered = result["reconcile"]["lowered"]
+    assert lowered["prod"]["pulls"] == [1]
+    assert result["reconcile"]["commit"]
+    worktree = Path(result["worktree"])
+    assert "9.99" not in (worktree / "budget.toml").read_text()
+
+
+def test_a_batch_above_a_package_ceiling_fails_and_names_prod_and_pulls(tmp_path, monkeypatch):
+    root = budget_repo(tmp_path, "[nccd_packages]\nprod = 0.01\n")
+    pull_branch(root, 1, "feature-a", "main", {"src/a.py": "VALUE = 2\n"})
+    fake_gh(tmp_path, monkeypatch, [pull(1, "feature-a")])
+    quiet(monkeypatch)
+    result = plan(root, budget=root / "budget.toml")
+
+    assert result["exit"] == 1
+    assert result["reconcile"]["commit"] is None
+    assert result["reconcile"]["raised"]["prod"]["pulls"] == [1]
+    detail = next(check["detail"] for check in result["validation"] if check["name"] == "coupling ceilings")
+    assert "prod" in detail and "#1" in detail
+
+
+def test_validate_coupling_uses_package_mode_for_a_package_budget(tmp_path):
+    root = budget_repo(tmp_path, "[nccd_packages]\nprod = 9.99\n")
+    assert merge_queue.validate_coupling(root, "main", root / "budget.toml")["ok"] is True
+    (root / "budget.toml").write_text("[nccd_packages]\nprod = 0.01\n")
+    result = merge_queue.validate_coupling(root, "main", root / "budget.toml")
+    assert result["ok"] is False and result["code"] == 1
+    assert "budget: prod NCCD" in result["detail"]
+
+
 def test_strict_runs_the_batch_worktrees_own_runner(tmp_path, monkeypatch):
     root = make_repo(tmp_path)
     (root / "tests").mkdir()

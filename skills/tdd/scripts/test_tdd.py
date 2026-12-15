@@ -39,6 +39,15 @@ def test_the_budget_file_loads_every_ceiling(tmp_path: Path):
     assert loaded.max_fast_seconds < loaded.max_fast_seconds_board
 
 
+def test_a_budget_without_the_retired_max_nccd_loads(tmp_path: Path):
+    path = tmp_path / "budget.toml"
+    path.write_text("max_disabled_cases = 7\nmax_fast_seconds = 11\nmax_fast_seconds_board = 22\n"
+                    "max_strict_seconds = 33\nmax_strict_seconds_board = 44\n"
+                    "[nccd_packages]\nprod = 1.30\n")
+    loaded = tdd.load_budget(path)
+    assert loaded.max_nccd == 3.90 and loaded.nccd_packages == {"prod": 1.30}
+
+
 def test_a_non_finite_nccd_ceiling_fails(tmp_path: Path):
     path = tmp_path / "budget.toml"
     base = ("max_disabled_cases = 7\nmax_fast_seconds = 11\nmax_fast_seconds_board = 22\n"

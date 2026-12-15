@@ -54,9 +54,14 @@ they keep. The budget file's
 `[nccd_packages]` section carries the package-mode ceilings: `prod` for the production graph,
 a package name for its shipped internal graph, each equal to its measure when set. With
 `--budget PATH`, `--packages` exits 1 when measured prod NCCD is over the prod ceiling or
-the prod graph has a cycle, and 2 when a budget passed to it carries no prod ceiling;
-undeclared dev edges are reported (contracts declares its dev
-edges, other packages' test edges are listed, enforcement waits for a later slice).
+the prod graph has a cycle, and 2 when a budget passed to it carries no prod ceiling.
+The same budget mode also exits 1 on a dev-graph cycle, a shipped internal cycle in any
+package, an undeclared prod edge, a stale prod declaration, or a shipped internal NCCD over
+its package ceiling; undeclared dev edges and stale dev declarations stay reported, not
+enforced. Without a budget only a prod cycle fails.
+The folder ceilings (`max_nccd`, `[nccd_folders]`) are retired: `--against --budget PATH`
+on a file carrying none of them exits 2 naming the retirement, while `--against` without
+a budget still reports both measures and the new-loop findings.
 
 A change is judged against the commit it starts from, so there is no list to keep:
 loop       a new link between two folders that puts them on a loop they were not on: the folder read
@@ -77,16 +82,19 @@ python3 -B coupling.py A         the same measure inside folder A, with its file
 python3 -B coupling.py --packages [--budget PATH]
                                  the package-mode measures: prod and dev graphs, per-package
                                  shipped internal graphs, and declaration findings; with a
-                                 budget, exit 1 on a prod cycle or prod NCCD over its ceiling
-                                 (a depth-2 cycle between packages under one folder is
-                                 invisible to the folder mode, which is why this mode fails it)
+                                 budget, exit 1 on a prod cycle or prod NCCD over its ceiling,
+                                 a dev or internal cycle, an undeclared or stale prod
+                                 declaration, or an internal NCCD over its ceiling (a depth-2
+                                 cycle between packages under one folder is invisible to the
+                                 folder mode, which is why this mode fails it)
 python3 -B coupling.py --staged  the loops the index adds to HEAD (pre-commit)
 python3 -B coupling.py --against REF [--budget PATH]
                                  CCD and NCCD at the merge-base with REF and now, and what the change
                                  adds; exit 1 on a new loop, between folders or inside one, or when NCCD rose
-                                 and a new link (a tangle or a fan-out) has no `link-ok:` reason (pre-push).
-                                 PATH is the caller's NCCD ceiling file, read only when passed (this repo's
-                                 pre-push hook passes its own); without it there are no ceilings
+                                 and a new link (a tangle or a fan-out) has no `link-ok:` reason.
+                                 PATH is the caller's retired folder-ceiling file, read only when passed;
+                                 a file with no folder ceilings exits 2, a missing file names none;
+                                 without PATH there are no ceilings
 """
 from __future__ import annotations
 
@@ -1883,7 +1891,15 @@ def split_budget(argv: list[str]) -> tuple[Path | None, list[str]] | None:
 
 def run_against(root: Path, ref: str, budget: Path | None, budget_path: Path | None) -> int:
     """The --against gate: measures on both sides of the merge-base with `ref`, the findings, and the
-    caller's ceilings when a budget path was passed (shown as passed, read from the root)."""
+    caller's ceilings when a budget path was passed (shown as passed, read from the root). A budget
+    file that exists but carries no folder ceilings has retired them: exit 2 naming --packages, so
+    a measurement-policy change cannot read as a silent pass. A missing file names no ceilings."""
+    if budget_path is not None and budget_path.is_file():
+        ceiling, caps = nccd_budget(budget_path)
+        if ceiling is None and not caps:
+            print(f"coupling: {budget}: folder ceilings retired (no max_nccd or [nccd_folders]); "
+                  "use --packages --budget to enforce [nccd_packages]", file=sys.stderr)
+            return 2
     base = git(root, "merge-base", ref, "HEAD")
     if base is None:
         print(f"coupling: no merge-base with {ref}", file=sys.stderr)
@@ -1941,14 +1957,17 @@ def report_packages(repo: Checkout, budget: Path | None = None) -> int:
     and the declaration findings (undeclared, undeclared dev, stale, unmanifested,
     unresolved-load). Exit 1 when the prod graph has a cycle or, when a budget file is passed,
     when measured prod NCCD is over its [nccd_packages] prod ceiling (compared at the 2dp the
-    ceilings are written in, as `budget_problems` compares); 2 when that budget file cannot be
-    read or parsed, or carries no prod ceiling at all: a budget passed to this mode is asked
-    to enforce that ceiling, so its absence is an error, not a silent pass. Every other
-    finding is reported, not enforced here."""
+    ceilings are written in, as `budget_problems` compares), a dev or internal cycle exists, a
+    prod edge is undeclared or a prod declaration stale, or a shipped internal NCCD is over its
+    package ceiling; 2 when that budget file cannot be read or parsed, or carries no prod
+    ceiling at all: a budget passed to this mode is asked to enforce that ceiling, so its
+    absence is an error, not a silent pass. Undeclared dev edges and stale dev declarations
+    are reported, not enforced, in either mode."""
     prod_ceiling: float | None = None
+    pkg_caps: dict[str, float] = {}
     if budget is not None:
         try:
-            prod_ceiling, _ = budget_packages_from_text(budget.read_text())
+            prod_ceiling, pkg_caps = budget_packages_from_text(budget.read_text())
         except (OSError, ValueError) as exc:
             print(f"coupling: {budget}: {exc}", file=sys.stderr)
             return 2
@@ -1976,10 +1995,36 @@ def report_packages(repo: Checkout, budget: Path | None = None) -> int:
         print(f"internal {package}: files {info['files']}, CCD {info['ccd']}, NCCD {info['nccd']:.2f}, cycles {rings}")
     _print_pkg_findings(found)
     failed = bool(found["prod"]["cycles"])
-    if prod_ceiling is not None and round(found["prod"]["nccd"], 2) > prod_ceiling:
-        print(f"budget: prod NCCD {found['prod']['nccd']:.2f} > ceiling {prod_ceiling:g} in {budget}")
-        failed = True
+    if budget is not None and prod_ceiling is not None:
+        problems = _pkg_budget_problems(found, prod_ceiling, pkg_caps, budget)
+        print("".join(f"{problem}\n" for problem in problems), end="")
+        failed = failed or bool(problems)
     return 1 if failed else 0
+
+
+def _pkg_budget_problems(found: Mapping[str, Any], prod_ceiling: float, pkg_caps: Mapping[str, float],
+                         budget: Path) -> list[str]:
+    """Why a --packages --budget run fails beyond a prod cycle, one printed line each: prod NCCD
+    over its ceiling, a dev or shipped internal cycle, an undeclared or stale prod declaration,
+    a shipped internal NCCD over its cap (or a cap with no internal graph to check)."""
+    problems: list[str] = []
+    if round(found["prod"]["nccd"], 2) > prod_ceiling:
+        problems.append(f"budget: prod NCCD {found['prod']['nccd']:.2f} > ceiling {prod_ceiling:g} in {budget}")
+    for ring in found["dev"]["cycles"]:
+        problems.append(f"budget: dev cycle of {len(ring)}: {' '.join(ring)}")
+    for package in sorted(found["internal"]):
+        for ring in found["internal"][package]["cycles"]:
+            problems.append(f"budget: internal {package} cycle of {len(ring)}: {' '.join(ring)}")
+    problems += [f"budget: undeclared prod edge {a} -> {b}" for a, b in found["undeclared"]]
+    problems += [f"budget: stale prod declaration {a} -> {b}"
+                 for a, b, kind in found["stale"] if kind == "prod"]
+    for name, cap in sorted(pkg_caps.items()):
+        info = found["internal"].get(name)
+        if info is None:
+            problems.append(f"budget: internal {name} ceiling {cap:g} in {budget} has no internal graph to check")
+        elif round(info["nccd"], 2) > cap:
+            problems.append(f"budget: internal {name} NCCD {info['nccd']:.2f} > ceiling {cap:g} in {budget}")
+    return problems
 
 
 def main(argv: list[str]) -> int:

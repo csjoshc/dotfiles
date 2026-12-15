@@ -18,37 +18,26 @@ max_strict_seconds_board = 1200
 # The gate fails when this rises, and it may not rise above origin/main's count either, so one
 # change cannot raise the count and the ceiling together. A cleanup lowers it in the same change.
 max_disabled_cases = 0
-# Folder coupling (lib/tools/coupling.py --against, pre-push): the standard is 1.0, a tree;
-# these ceilings are today's measures and may only fall toward it, never rise above the base
-# they are judged against. Per-folder ceilings list only the folders over the standard.
-# 1.64: the nx retirement plus the two drop-5 link cuts landing with it
-# (herdr -> bin, utils -> orca) put CCD at 194 combined (204 -> 194); at 29
-# folders the balanced-tree baseline is 118, and 194/118 = 1.64. The nx
-# retirement alone measures CCD 202 / NCCD 1.71, so this ceiling is set by
-# the combined arithmetic and may only fall from here.
-# 1.63: the linux-wsl cycle cut (CCD 185 -> 184) lands with this ceiling.
-max_nccd = 1.63
+# Folder coupling ceilings retired with the enforcement switch: the old folder meter counted
+# textual path resemblance (sandbox fixture literals, the test graph, orchestrator config) as
+# edges, so S1's support co-location manufactured a 15-folder SCC (old CCD 185 -> 429,
+# NCCD 3.80) with no new runtime load. The package meter below is the enforced ruler now;
+# `coupling.py --against` without `--budget` still reports the old measures for history.
 # Work-based budgets beside the seconds, from the S-1 spike baselines (2026-12-10): 0 stale at
 # bb254209, 21 stale at main after a hub change; covered 618/618 and 616/616; smeared 0 at both.
 # Checked from the `test-impact work` report passed with `--work-cmd`, never from record storage.
 max_stale_units = 50
 max_smeared_units = 0
 min_covered_fraction = 0.9
-[nccd_folders]
-# av at today's measure: the status teller moved from hooks to press, cutting lifecycle -> hooks.
-# Before that, av was 1.50 after the palette module cut it from 1.53; this cut takes it to 1.47.
-# Landing registering review's listeners cuts the hooks/review cycle: 1.47 -> 1.46 (CCD 3064 -> 3048).
-av = 1.46
-harness = 1.61
-
-# Package-mode ceilings (lib/tools/coupling.py --packages): prod is the production package
-# graph ceiling, the other keys are shipped-file internal ceilings. Each equals its measure
-# on the base where this section landed (prod CCD 126 over 25 packages, NCCD 1.30, with the
-# linux-wsl cycle already cut). av and harness are rebaselined here from the all-files folder
-# measures in [nccd_folders] above to shipped-only internal measures (a definition change,
-# the file graph unchanged): av 1.52 shipped against 1.47 all-files, harness 1.49 shipped
-# against 1.61 all-files. The folder-mode ceilings above stay as they are for the old gate.
+# Package-mode ceilings (lib/tools/coupling.py --packages --budget, the pre-push gate): prod is
+# the production package graph ceiling, the other keys are shipped-file internal ceilings. Each
+# equals its measure when set and may only fall toward the 1.0 standard. Measured on this tree
+# at the switch: prod CCD 126 over 25 packages, NCCD 1.30; av shipped internal 1.51 (221 files,
+# CCD 2281), rebaselined here from the 1.52 first set when the stacked hooks redesign broke the
+# av internal cycle; harness shipped internal 1.49 (15 files, CCD 73). av and harness were
+# rebaselined from the retired all-files folder measures (av 1.47, harness 1.61) to shipped-only
+# internal measures when this section landed: a definition change, the file graph unchanged.
 [nccd_packages]
 prod = 1.30
-av = 1.52
+av = 1.51
 harness = 1.49

@@ -81,6 +81,14 @@ This repo sets `archive_generations = 3` and `max_bytes = 2147483648` (2GiB whol
 - Records written by older runs may carry executed-line maps; they are ignored, never trusted.
 - Adopters should drop `COVERAGE_FILE`, `COVERAGE_PROCESS_START` and `VITEST_COVERAGE_FILE` and any coverage wrapper from their `test-impact.toml`; keeping them is harmless but wastes the instrumentation.
 
+## Coupling gate
+
+- The `coupling-against` pre-push hook runs `coupling.py --packages --budget suite-budget.toml` through `wip_guard.py`, so a `wip/` ref skips it at push and the managed merge still judges the content in full.
+- Package mode is the enforced ruler: it fails a prod, dev or shipped-internal cycle, prod or shipped-internal NCCD over its `[nccd_packages]` ceiling, and an undeclared or stale prod declaration.
+- Undeclared dev edges and stale dev declarations are reported, not enforced.
+- The retired folder ceilings (`max_nccd`, `[nccd_folders]`) measured textual path resemblance, not runtime loads.
+- `coupling.py --against <base>` without `--budget` still reports the old CCD/NCCD measures, and `--against --budget` on a file with no folder ceilings exits 2.
+
 ## Publishing work in progress across machines
 
 - Records live in the machine-local store and do not travel: `archive`/`restore` refuse a different host or interpreter by fingerprint, so a receiving machine recomputes them with a scoped run; a cold store on arrival is expected, not a failure.

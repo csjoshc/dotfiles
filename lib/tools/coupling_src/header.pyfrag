@@ -54,9 +54,14 @@ they keep. The budget file's
 `[nccd_packages]` section carries the package-mode ceilings: `prod` for the production graph,
 a package name for its shipped internal graph, each equal to its measure when set. With
 `--budget PATH`, `--packages` exits 1 when measured prod NCCD is over the prod ceiling or
-the prod graph has a cycle, and 2 when a budget passed to it carries no prod ceiling;
-undeclared dev edges are reported (contracts declares its dev
-edges, other packages' test edges are listed, enforcement waits for a later slice).
+the prod graph has a cycle, and 2 when a budget passed to it carries no prod ceiling.
+The same budget mode also exits 1 on a dev-graph cycle, a shipped internal cycle in any
+package, an undeclared prod edge, a stale prod declaration, or a shipped internal NCCD over
+its package ceiling; undeclared dev edges and stale dev declarations stay reported, not
+enforced. Without a budget only a prod cycle fails.
+The folder ceilings (`max_nccd`, `[nccd_folders]`) are retired: `--against --budget PATH`
+on a file carrying none of them exits 2 naming the retirement, while `--against` without
+a budget still reports both measures and the new-loop findings.
 
 A change is judged against the commit it starts from, so there is no list to keep:
 loop       a new link between two folders that puts them on a loop they were not on: the folder read
@@ -77,16 +82,19 @@ python3 -B coupling.py A         the same measure inside folder A, with its file
 python3 -B coupling.py --packages [--budget PATH]
                                  the package-mode measures: prod and dev graphs, per-package
                                  shipped internal graphs, and declaration findings; with a
-                                 budget, exit 1 on a prod cycle or prod NCCD over its ceiling
-                                 (a depth-2 cycle between packages under one folder is
-                                 invisible to the folder mode, which is why this mode fails it)
+                                 budget, exit 1 on a prod cycle or prod NCCD over its ceiling,
+                                 a dev or internal cycle, an undeclared or stale prod
+                                 declaration, or an internal NCCD over its ceiling (a depth-2
+                                 cycle between packages under one folder is invisible to the
+                                 folder mode, which is why this mode fails it)
 python3 -B coupling.py --staged  the loops the index adds to HEAD (pre-commit)
 python3 -B coupling.py --against REF [--budget PATH]
                                  CCD and NCCD at the merge-base with REF and now, and what the change
                                  adds; exit 1 on a new loop, between folders or inside one, or when NCCD rose
-                                 and a new link (a tangle or a fan-out) has no `link-ok:` reason (pre-push).
-                                 PATH is the caller's NCCD ceiling file, read only when passed (this repo's
-                                 pre-push hook passes its own); without it there are no ceilings
+                                 and a new link (a tangle or a fan-out) has no `link-ok:` reason.
+                                 PATH is the caller's retired folder-ceiling file, read only when passed;
+                                 a file with no folder ceilings exits 2, a missing file names none;
+                                 without PATH there are no ceilings
 """
 from __future__ import annotations
 

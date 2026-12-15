@@ -412,3 +412,111 @@ def test_below_threshold_spellings_stay_silent_by_design():
     }
     repo = coupling.listed(Path("."), files.keys())
     assert coupling.unresolved_loads(text, "app/run.py", repo) == []
+
+
+def test_the_packages_budget_fails_on_an_undeclared_prod_edge(tmp_path, monkeypatch, capsys):
+    root = committed(tmp_path / "repo", {
+        "app/component.json": manifest(deps=[]),
+        "app/run.py": 'SCRIPT = REPO / "lib" / "x.sh"\n',
+        "lib/component.json": manifest(),
+        "lib/x.sh": "echo lib\n",
+    })
+    monkeypatch.chdir(root)
+    assert coupling.main(["--packages"]) == 0
+    (root / "budget.toml").write_text("[nccd_packages]\nprod = 9.99\n")
+    assert coupling.main(["--packages", "--budget", "budget.toml"]) == 1
+    assert "budget: undeclared prod edge app -> lib" in capsys.readouterr().out
+
+
+def test_the_packages_budget_fails_on_a_stale_prod_declaration(tmp_path, monkeypatch, capsys):
+    root = committed(tmp_path / "repo", {
+        "app/component.json": manifest(deps=["lib", "other"]),
+        "app/run.py": 'SCRIPT = REPO / "lib" / "x.sh"\n',
+        "lib/component.json": manifest(),
+        "lib/x.sh": "echo lib\n",
+        "other/component.json": manifest(),
+        "other/y.sh": "echo other\n",
+    })
+    monkeypatch.chdir(root)
+    (root / "budget.toml").write_text("[nccd_packages]\nprod = 9.99\n")
+    assert coupling.main(["--packages", "--budget", "budget.toml"]) == 1
+    assert "budget: stale prod declaration app -> other" in capsys.readouterr().out
+
+
+def test_the_packages_budget_reports_but_does_not_fail_dev_findings(tmp_path, monkeypatch, capsys):
+    root = committed(tmp_path / "repo", {
+        "app/component.json": manifest(deps=["lib"], dev_deps=["other"]),
+        "app/run.py": 'SCRIPT = REPO / "lib" / "x.sh"\n',
+        "app/tests/test_app.py": 'SCRIPT = REPO / "lib" / "x.sh"\n',
+        "lib/component.json": manifest(),
+        "lib/x.sh": "echo lib\n",
+        "other/component.json": manifest(),
+        "other/y.sh": "echo other\n",
+    })
+    monkeypatch.chdir(root)
+    (root / "budget.toml").write_text("[nccd_packages]\nprod = 9.99\n")
+    assert coupling.main(["--packages", "--budget", "budget.toml"]) == 0
+    out = capsys.readouterr().out
+    assert "undeclared-dev: app -> lib" in out
+    assert "stale: app -> other (dev)" in out
+
+
+def test_the_packages_budget_fails_on_a_dev_cycle(tmp_path, monkeypatch, capsys):
+    root = committed(tmp_path / "repo", {
+        "app/component.json": manifest(deps=[]),
+        "app/run.py": "X = 1\n",
+        "app/tests/test_app.py": 'SCRIPT = REPO / "lib" / "x.sh"\n',
+        "lib/component.json": manifest(deps=[]),
+        "lib/x.sh": "echo lib\n",
+        "lib/tests/test_lib.py": 'SCRIPT = REPO / "app" / "run.py"\n',
+    })
+    monkeypatch.chdir(root)
+    assert coupling.main(["--packages"]) == 0
+    (root / "budget.toml").write_text("[nccd_packages]\nprod = 9.99\n")
+    assert coupling.main(["--packages", "--budget", "budget.toml"]) == 1
+    assert "budget: dev cycle of 2: app lib" in capsys.readouterr().out
+
+
+def test_the_packages_budget_fails_on_an_internal_cycle(tmp_path, monkeypatch, capsys):
+    root = committed(tmp_path / "repo", {
+        "app/component.json": manifest(deps=[]),
+        "app/a.sh": '. "$REPO/app/b.sh"\n',
+        "app/b.sh": '. "$REPO/app/a.sh"\n',
+        "lib/component.json": manifest(),
+        "lib/x.sh": "echo lib\n",
+    })
+    monkeypatch.chdir(root)
+    assert coupling.main(["--packages"]) == 0
+    (root / "budget.toml").write_text("[nccd_packages]\nprod = 9.99\n")
+    assert coupling.main(["--packages", "--budget", "budget.toml"]) == 1
+    assert "budget: internal app cycle of 2: app/a.sh app/b.sh" in capsys.readouterr().out
+
+
+def test_the_packages_budget_checks_shipped_internal_ceilings(tmp_path, monkeypatch, capsys):
+    root = committed(tmp_path / "repo", {
+        "app/component.json": manifest(deps=[]),
+        "app/a.sh": '. "$REPO/app/b.sh"\n',
+        "app/b.sh": '. "$REPO/app/c.sh"\n',
+        "app/c.sh": "echo c\n",
+        "lib/component.json": manifest(),
+        "lib/x.sh": "echo lib\n",
+    })
+    monkeypatch.chdir(root)
+    (root / "budget.toml").write_text("[nccd_packages]\nprod = 9.99\napp = 1.00\n")
+    assert coupling.main(["--packages", "--budget", "budget.toml"]) == 1
+    assert "budget: internal app NCCD 1.20 > ceiling 1" in capsys.readouterr().out
+    (root / "budget.toml").write_text("[nccd_packages]\nprod = 9.99\napp = 1.20\n")
+    assert coupling.main(["--packages", "--budget", "budget.toml"]) == 0
+    (root / "budget.toml").write_text("[nccd_packages]\nprod = 9.99\nnope = 1.00\n")
+    assert coupling.main(["--packages", "--budget", "budget.toml"]) == 1
+    assert "budget: internal nope ceiling" in capsys.readouterr().out
+
+
+def test_the_against_budget_refuses_a_retired_folder_ceiling_file(tmp_path, monkeypatch, capsys):
+    root = committed(tmp_path / "repo", {"app/run.py": "X = 1\n"})
+    monkeypatch.chdir(root)
+    (root / "budget.toml").write_text("[nccd_packages]\nprod = 1.30\n")
+    assert coupling.main(["--against", "main", "--budget", "budget.toml"]) == 2
+    assert "folder ceilings retired" in capsys.readouterr().err
+    # A missing budget file names no ceilings, as before: the report still runs.
+    assert coupling.main(["--against", "main", "--budget", "missing.toml"]) == 0

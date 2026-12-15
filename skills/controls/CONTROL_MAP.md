@@ -29,7 +29,7 @@ Read it through `SKILL.md`, which decides which rows apply to a change.
 | State has a named owner and a reconcile path | `standards/STATE.md` | none | judgment |
 | Trust boundaries keep their checks | `standards/SECURITY.md` | `skills/hooks/safety-check.sh` (SessionStart guard-liveness warning, always exits 0) | judgment |
 | Shipped code reads no test tree | `standards/MODULARITY.md` | `lib/tools/coupling.py` counts the read | measure |
-| NCCD under the ceiling, target shape 1.0 | `suite-budget.toml`, `standards/MODULARITY.md` | `lib/tools/coupling.py --against` | hook |
+| NCCD under the ceiling, target shape 1.0 | `suite-budget.toml`, `standards/MODULARITY.md` | `lib/tools/coupling.py --packages --budget suite-budget.toml` | hook |
 | No new loop between folders, or between files of one folder | `lib/tools/coupling.py` docstring | `lib/tools/coupling.py --staged` | hook |
 | No link that leaves a folder reading more than three others | `lib/tools/coupling.py` docstring | `lib/tools/edit_check.py` | hook (report) |
 
@@ -57,7 +57,7 @@ standards; this table owns each rule's class.
 
 | Control | Home | Script or gate | Enforced |
 |---|---|---|---|
-| State CCD and NCCD before and after with the folder count, measured, never estimated | `tdd/TEST_CRAFT.md`; `cleanup/TREE.md` | `coupling.py --against origin/main --budget suite-budget.toml` | measure |
+| State CCD and NCCD before and after with the folder count, measured, never estimated | `tdd/TEST_CRAFT.md`; `cleanup/TREE.md` | `coupling.py --against <base>` (folder measure) and `--packages` (package measure) | measure |
 | Classify every file over fifty readers and narrow it or record the disposition; a lazy import counts only when re-measured readers fall | `tdd/TEST_CRAFT.md`; `cleanup/TREE.md` step 4; `cleanup/SKILL.md` | `test-impact readers` before and after | measure |
 | Narrowing splits a support module, de-batches shared-process units, or narrows a runner to the named file | `tdd/TEST_CRAFT.md`; `cleanup/TREE.md` | none | judgment |
 | No metric-only moves: the knowledge must move, not the path string | `cleanup/TREE.md` step 4; `review-standards.md` HY-003 | none | judgment |
@@ -66,7 +66,7 @@ standards; this table owns each rule's class.
 | Honest non-claims: a claimed fall carries its before and after numbers | `review-standards.md` HY-004; `tdd/TEST_CRAFT.md` | none | judgment |
 | A unit reads the module and artifacts it asserts, not a listing or shared conftest | `tdd/TEST_CRAFT.md`; `tests/test-impact.toml` | `test-impact inputs` | hook |
 | Count what the runner collects; take a registry's coverage from its listing, with a floor | `tdd/TEST_CRAFT.md` Suite gates | the runner's collection and `--list`; `suite-budget` hook | hook |
-| Separate a measurement correction from a policy rise | `tdd/TEST_CRAFT.md`; `review-standards.md` | base comparison in `coupling.py --against` and the tdd budget | judgment |
+| Separate a measurement correction from a policy rise | `tdd/TEST_CRAFT.md`; `review-standards.md` | base comparison in `coupling.py --against`, package ceilings in `--packages --budget`, and the tdd budget | judgment |
 | Keep a gate's own tests in the cheap tier | `tdd/TEST_CRAFT.md`; `tdd/SKILL.md` | none | judgment |
 | Changed-line ratchets: signatures at five arguments, and no repo-rooted enumeration without `scan-ok: <reason>` | `pyproject.toml`; `lib/tools/edit_check.py` | `edit_check.py --staged` | hook |
 | `dir/` and `:names` sensitivity: a listing reruns its unit only when the record depended on it | `tdd/TEST_CRAFT.md` Suite gates | `push_gate.py` over `impact.py` `changed()` | hook |

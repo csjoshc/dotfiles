@@ -49,10 +49,11 @@ BOARD = re.compile(r"Raspberry Pi|Cortex-A72|BCM2711|BCM2835")
 MODEL = Path("/sys/firmware/devicetree/base/model")
 CPUINFO = Path("/proc/cpuinfo")
 REQUIRED = {"max_disabled_cases", "max_fast_seconds", "max_fast_seconds_board",
-            "max_strict_seconds", "max_strict_seconds_board", "max_nccd"}
-# Optional tables: per-folder NCCD ceilings for the folders over the 1.0 standard, and the
-# package-mode ceilings (prod graph plus shipped internal graphs) coupling.py --packages reads.
-OPTIONAL = {"nccd_folders", "nccd_packages"}
+            "max_strict_seconds", "max_strict_seconds_board"}
+# Optional tables: the retired folder-mode ceilings (max_nccd, per-folder caps) stay readable for
+# a budget still carrying them, and the package-mode ceilings (prod graph plus shipped internal
+# graphs) coupling.py --packages reads are the enforced ones.
+OPTIONAL = {"nccd_folders", "nccd_packages", "max_nccd"}
 # Optional work keys, judged from the report `--work-cmd` prints, never from record storage.
 WORK_KEYS = ("max_stale_units", "max_smeared_units", "min_covered_fraction")
 
@@ -132,7 +133,8 @@ def load_budget(path: Path) -> Budget:
         max_fast_seconds_board=fast_board,
         max_strict_seconds=strict,
         max_strict_seconds_board=strict_board,
-        max_nccd=_number(f"{path}: max_nccd", data["max_nccd"], whole=False, minimum=0),
+        max_nccd=(_number(f"{path}: max_nccd", data["max_nccd"], whole=False, minimum=0)
+                  if "max_nccd" in data else 3.90),
         nccd_folders={name: float(value) for name, value in folders.items()},
         nccd_packages={name: float(value) for name, value in packages.items()},
     )
