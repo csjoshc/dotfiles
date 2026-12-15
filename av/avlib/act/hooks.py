@@ -31,9 +31,13 @@ before this module was imported is kept and delivered once the getter is registe
 
 Each function reads its list by name when it tells, so a test adds a listener by replacing the list on this
 module. Reading a list that is not wired yet wires it first (the module `__getattr__` below), so importing
-this module alone, or through refresher alone, still registers every listener.
-There is no wire-up step for a composition root to forget, and no entrypoint may be made to
-call one: the entrypoints that tell hooks directly reach a composition root only sometimes.
+this module alone, or through refresher alone, still registers every listener this module wires.
+The split rule: hooks wires every listener whose module does not import hooks; landing registers review's
+listeners (`STATUS`, `ENDED`) through `register` below, because review's import of hooks was the
+hooks/review back-edge cycle. The landing-first invariant: a new entry that can tell a hooks list must
+import landing - via server/board_posts in production - before any tell, or review's listeners are
+absent from its lists. There is no wire-up step for the listeners hooks owns; landing's registration
+of review's is the one exception, made at landing's import.
 """
 
 from __future__ import annotations
@@ -56,6 +60,10 @@ _NAMES = ("STATUS", "ENDED", "REOPENED", "LOOKED")
 _WIRE_LOCK = threading.RLock()
 _WIRED = False
 _WIRING = False
+# The list objects `_wire` itself filled, by name: `register` merges only into these, so a
+# list a caller replaced is never touched.
+_FILLED: dict[str, list[Any]] = {}
+_PENDING: list[tuple[str, int, Any]] = []
 
 # press.py tells the STATUS list through the getter it reads each time, so a test that replaces
 # hooks.STATUS is the list told. Press calls this getter at runtime: an edge back to hooks,
@@ -80,20 +88,49 @@ def _wire() -> None:
             for name in _NAMES:
                 globals().setdefault(name, [])
             # link-ok: reading a list must register its listeners; first use only, to avoid the press/lifecycle cycle.
-            from avlib.act import autocontinue, behind, owed, plans, review, sent, takeback
+            from avlib.act import autocontinue, behind, owed, plans, sent, takeback
 
             filled: dict[str, list[Any]] = {
-                "STATUS": [sent.status, review.status, autocontinue.status],
-                "ENDED": [review.ended, behind.ended, plans.ended, owed.ended, sent.ended],
+                "STATUS": [sent.status, autocontinue.status],
+                "ENDED": [behind.ended, plans.ended, owed.ended, sent.ended],
                 "REOPENED": [plans.reopened, owed.reopened],
                 "LOOKED": [takeback.looked, owed.looked],
             }
             for name in _NAMES:
                 if not globals()[name]:
                     globals()[name][:] = filled[name]
+                    _FILLED[name] = globals()[name]
             _WIRED = True
+            _apply_pending()
         finally:
             _WIRING = False
+
+
+def _apply_pending() -> None:
+    """Merge pending registrations into the lists `_wire` filled, once wired. A list a caller
+    set is not in `_FILLED` (or no longer is that object), so its registration is dropped."""
+    if not _WIRED:
+        return
+    pending, _PENDING[:] = _PENDING[:], []
+    for name, index, listener in pending:
+        listeners = _FILLED.get(name)
+        if listeners is None or globals().get(name) is not listeners:
+            continue
+        assert listeners is not None
+        if listener not in listeners:
+            listeners.insert(index, listener)
+
+
+def register(name: str, index: int, listener: Callable[..., Any]) -> None:
+    """Put in the `name` list a listener this module does not wire (landing's review listeners),
+    at `index`. Wires first, so the merge lands in an already-filled list, never a bare one;
+    a caller-set list is left untouched."""
+    if name not in _NAMES:
+        raise ValueError(f"no hooks list {name!r}")
+    with _WIRE_LOCK:
+        _PENDING.append((name, index, listener))
+        _wire()
+        _apply_pending()
 
 
 def __getattr__(name: str) -> Any:
@@ -108,12 +145,6 @@ def _listeners(name: str) -> Sequence[Callable[..., Any]]:
     """The list `name` as it stands now, wired first: each telling reads it by name, so a replacement is the list told."""
     _wire()
     return globals()[name]
-
-
-# press.py owns this; the alias stays for review.py, its one remaining caller: migrating it
-# also drops its only use of its hooks import, which settles the deferred hooks/review cycle
-# and is not this change's to make.
-status_changed = press.status_changed
 
 
 def task_ended(project: Path, issue: dict, how: str, kept: str) -> list[str]:
