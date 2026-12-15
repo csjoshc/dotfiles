@@ -44,3 +44,4 @@ min_covered_fraction = 0.9
 prod = 1.29
 av = 1.51
 harness = 1.49
+packages = 1.09
