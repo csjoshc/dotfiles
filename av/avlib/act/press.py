@@ -235,10 +235,12 @@ def run_of(issue: dict) -> runs.Run | Answer:
 # listener acts on the status it is given, and reads again before it writes.
 
 # The STATUS listeners as hooks reads them now, through the getter hooks registers with
-# `set_status_listeners` at its import; None until hooks loads, when a told change is logged once
-# instead of vanishing (the `show` idiom above).
+# `set_status_listeners` at its import; None until hooks loads, and a change told meanwhile waits
+# in _CHANGES for the getter instead of vanishing.
 _status_listeners: Callable[[], Sequence[Callable[[Path, str, dict | None], None]]] | None = None
-_warned_no_status_listeners = False
+# Set when hooks registers the getter: the teller waits for it rather than dropping a change told
+# before, which is what a process that loaded lifecycle alone would otherwise lose.
+_STATUS_WIRED = threading.Event()
 
 
 def set_status_listeners(listeners: Callable[[], Sequence[Callable[[Path, str, dict | None], None]]]) -> None:
@@ -246,6 +248,7 @@ def set_status_listeners(listeners: Callable[[], Sequence[Callable[[Path, str, d
     there, re-read by name at each tell so a replaced hooks.STATUS is the list told)."""
     global _status_listeners
     _status_listeners = listeners
+    _STATUS_WIRED.set()
 
 # The status changes not told yet, oldest first, and the one thread that tells them, started at the first.
 _CHANGES: queue.SimpleQueue[tuple[Path, str, dict | None]] = queue.SimpleQueue()
@@ -281,13 +284,10 @@ def status_changed(project: Path, key: str, status: dict | None) -> None:
 
 
 def _tell_changes() -> None:
-    global _warned_no_status_listeners
     while True:
         change = _CHANGES.get()
-        if _status_listeners is None:
-            if not _warned_no_status_listeners:
-                _warned_no_status_listeners = True
-                print("av: a status change was told with no STATUS listeners wired (hooks not imported); "
-                      "no listener was told", flush=True)
-            continue
+        # No change is dropped: a process that has not loaded hooks yet keeps it queued until its
+        # getter arrives, as a process that always imported hooks did before the cut.
+        _STATUS_WIRED.wait()
+        assert _status_listeners is not None  # set together with _STATUS_WIRED
         tell("STATUS", _status_listeners(), *change)

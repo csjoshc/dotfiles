@@ -113,10 +113,9 @@ def test_show_refreshes_once_landing_has_wired_it():
     assert done.stdout.strip().endswith("[True]"), done.stdout
 
 
-def test_a_status_change_with_no_listeners_wired_warns_once_instead_of_vanishing():
-    """lifecycle alone never imports hooks, so press has no STATUS getter wired: the first
-    change told is logged once and no listener is told, instead of vanishing silently. The
-    subprocess waits on press's private warned flag only to sync with the teller thread."""
+def test_a_status_change_told_before_hooks_loads_is_delivered_when_it_does():
+    """lifecycle alone never imports hooks, so press has no STATUS getter yet: a change told then
+    is kept and told once the getter arrives, in order - never dropped."""
     code = (
         f"import sys; sys.path.insert(0, r{str(AV)!r})\n"
         "import avlib.act.lifecycle\n"
@@ -125,19 +124,19 @@ def test_a_status_change_with_no_listeners_wired_warns_once_instead_of_vanishing
         "assert 'avlib.act.hooks' not in sys.modules\n"
         "press.status_changed(Path('.'), 'bead-1', {'status': 'idle'})\n"
         "press.status_changed(Path('.'), 'bead-1', {'status': 'working'})\n"
+        "told = []\n"
+        "press.set_status_listeners(lambda: [lambda project, key, status: told.append(status['status'])])\n"
         "import time\n"
         "for _ in range(500):\n"
-        "    if press._warned_no_status_listeners:\n"
+        "    if len(told) == 2:\n"
         "        break\n"
         "    time.sleep(0.01)\n"
-        "print('hooks' if 'avlib.act.hooks' in sys.modules else 'no-hooks')\n"
+        "print(told, 'hooks' if 'avlib.act.hooks' in sys.modules else 'no-hooks')\n"
     )
     # boundary reason: only a fresh interpreter proves which modules its import loaded
     done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
-    assert "no STATUS listeners wired (hooks not imported)" in done.stdout
-    assert done.stdout.count("no STATUS listeners wired") == 1, "the warning is told once, not per change"
-    assert done.stdout.strip().endswith("no-hooks")
+    assert done.stdout.strip() == "['idle', 'working'] no-hooks", done.stdout
 
 
 def _ended_after_first_tell(entry: str) -> list[str]:
