@@ -26,7 +26,7 @@ brew_shadow_status() {
       echo "SHADOW   $name resolves to $found, not $prefix/bin/$name (brew \"$formula\")"
       bad=$((bad + 1))
     done
-  done < <(sed -n 's/^brew "\([^"]*\)".*/\1/p' "$REPO/packages/Brewfile")
+  done < <(brew bundle list --formula --file="$REPO/packages/Brewfile" 2>/dev/null)
   (( bad == 0 ))
 }
 
