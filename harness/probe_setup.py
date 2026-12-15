@@ -1,6 +1,6 @@
 """Apply or check the keys this repo owns in each agent harness's native config.
 
-Usage: apply.py [--check | --dry-run] [--profile mac|wsl|linux] [--stamp S] [PART ...]
+Usage: probe_setup.py [--check | --dry-run] [--profile mac|wsl|linux] [--stamp S] [PART ...]
 A PART is a harness (claude, codex, devin, opencode, omp) or one of its parts (claude.notify,
 claude.gate, claude.safety, claude.deny, claude.background, claude.lint, claude.reply, claude.av, claude.inbound, codex.gate,
 codex.lint, codex.reply, codex.safety, codex.notify, codex.provider, devin.attribution, devin.imports, devin.gate, devin.safety, devin.lint, devin.unattended, devin.deny, devin.av, opencode.permissions, opencode.provider, opencode.gate,
