@@ -188,7 +188,7 @@ fi
                   "skill-sync"]
         self.assertEqual(linux.stdout.splitlines(), shared)
 
-        wsl = run("linux/wsl/config.sh")
+        wsl = run("wsl/config.sh")
         self.assertEqual(wsl.returncode, 0, wsl.stdout + wsl.stderr)
         # The Freebuff step runs for real: the script sets no NO_PACKAGES, so this covers its default.
         self.assertEqual(wsl.stdout.splitlines(), [

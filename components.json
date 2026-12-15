@@ -102,12 +102,13 @@
     "wezterm/herdr/**",
     "wezterm/tmux/**",
     "wsl/*.py",
+    "wsl/*.sh",
     "wsl/omp/**",
     "wsl/opencode/**",
     "zsh/starship.toml"
    ],
    "check": [
-    "linux/check.sh",
+    "wsl/check.sh",
     "wsl-base"
    ],
    "apply": [

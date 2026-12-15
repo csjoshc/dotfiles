@@ -19,7 +19,8 @@ class EntryPoint(unittest.TestCase):
         (self.repo / "linux/wsl").mkdir(parents=True)
         (self.repo / "bootstrap-wsl.sh").write_bytes((REPO / "bootstrap-wsl.sh").read_bytes())
         (self.repo / "linux/wsl/packages.sh").write_text('wsl_platform() { :; }\nwsl_install_packages() { echo packages; return "${PACKAGE_EXIT:-0}"; }\nwsl_status_packages() { echo package-status; return "${PACKAGE_EXIT:-0}"; }\n')
-        (self.repo / "linux/wsl/config.sh").write_text('echo config-loaded\nwsl_configure() { echo configure; }\ndt_record() { echo record; }\n'
+        (self.repo / "wsl").mkdir(parents=True)
+        (self.repo / "wsl/config.sh").write_text('echo config-loaded\nwsl_configure() { echo configure; }\ndt_record() { echo record; }\n'
             # bootstrap-wsl.sh links qwen-38 then runs harness-apply and `qwen-38 auto-up`; stub them all quiet.
             'link_to() { mkdir -p "$(dirname "$2")"; printf "#!/bin/sh\\nexit 0\\n" > "$2"; chmod +x "$2"; }\n')
         self.home = self.repo / "home"
@@ -67,7 +68,7 @@ class EntryPoint(unittest.TestCase):
         self.assertIn('dt', result.stderr)
 
     def test_missing_config_cannot_succeed(self):
-        (self.repo / "linux/wsl/config.sh").unlink()
+        (self.repo / "wsl/config.sh").unlink()
         result = self.invoke("--no-packages")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("configuration module missing", result.stderr)

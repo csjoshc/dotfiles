@@ -7,7 +7,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck disable=SC2034  # read by lib/shell/common.sh
 STAMP=none DRY=0
 # shellcheck disable=SC2034  # read by lib/platform/shell.sh
-# wsl-base checks the git include; the caller names the tracked file (lib/platform/shell.sh).
+# The caller names the tracked gitconfig (lib/platform/shell.sh).
 GITCONFIG_SRC=$REPO/git/gitconfig
 # shellcheck disable=SC2034  # read by lib/platform/packs.sh
 # lib/platform/config.sh loads the platform packs, which read this shared library.
@@ -15,7 +15,7 @@ PACKS_LIB=$REPO/utils/lib/packs.sh  # link-ok: the caller names the files the ba
 . "$REPO/lib/shell/common.sh"  # link-ok: base package owns the shared shell library
 . "$REPO/utils/lib/links.sh"
 . "$REPO/utils/lib/status.sh"
-names="linux-base linux-host linux-paseo linux-paseo-installed linux-rex linux-rex-installed linux-tailscale linux-tailscale-installed linux-watchdog linux-watchdog-installed linux-deadman linux-deadman-installed wsl-base wsl-packages"
+names="linux-base linux-host linux-paseo linux-paseo-installed linux-rex linux-rex-installed linux-tailscale linux-tailscale-installed linux-watchdog linux-watchdog-installed linux-deadman linux-deadman-installed wsl-packages"
 usage() { echo "usage: linux/check.sh <$names>" >&2; exit 2; }
 [[ $# -ge 1 ]] || usage
 
@@ -38,13 +38,6 @@ case $1 in
       # A name in the outer list but not here would otherwise report OK for a check never run.
       *) echo "linux/check.sh: unknown linux check $1" >&2; exit 2 ;;
     esac
-    ;;
-  wsl-base)
-    . "$REPO/linux/wsl/shell.sh"
-    failed=0
-    wsl_shell_status || failed=1
-    wsl_default_shell_status || failed=1
-    exit "$failed"
     ;;
   wsl-packages)
     . "$REPO/linux/wsl/packages.sh"

@@ -17,7 +17,7 @@
 # blocks only its CRITICAL class (tag payloads), classes bidi and zero-width HIGH, and the no-arg
 # rehydrate runs none. The rule is skill_audit.py's for owned skills.
 # The config is the ~/.config/skillshare/config.yaml link to config/skillshare.yaml (utils/lib/links.sh,
-# linux/wsl/shell.sh). -g follows every subcommand (before it, skillshare prints its help and exits 1)
+# wsl/shell.sh). -g follows every subcommand (before it, skillshare prints its help and exits 1)
 # so a project config in the caller's cwd never redirects a call. Drift is read from `diff --json`,
 # never from an exit code: `sync --dry-run` exits 0 either way.
 # Pack profiles (skills_profiles below) get a second diff or sync, the only calls that set
