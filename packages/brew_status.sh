@@ -15,7 +15,7 @@ brew_shadow_status() {
   # Capture first: a process substitution loses bundle list's exit code, so an unparseable
   # Brewfile would read as an empty list. The `if !` guard keeps a sourcing `set -e` shell alive.
   if ! listed=$(brew bundle list --formula --file="$REPO/packages/Brewfile" 2>/dev/null); then
-    echo "ERROR    brew bundle list failed for $REPO/packages/Brewfile; shadow check skipped"
+    echo "ERROR    brew bundle list failed for $REPO/packages/Brewfile, so the shadow check could not run (brew, network or the file); run it yourself to see why"
     return 1
   fi
   while read -r formula; do
