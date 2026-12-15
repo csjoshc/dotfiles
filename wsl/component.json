@@ -1,28 +1,6 @@
 {
  "components": [
   {
-   "id": "wsl-shell",
-   "title": "WSL shell layer: base links, Git and default shell",
-   "platforms": [
-    "wsl"
-   ],
-   "owns": [
-    "wsl/check.sh",
-    "wsl/config.sh",
-    "wsl/links_tables.sh",
-    "wsl/shell.sh"
-   ],
-   "check": [
-    "wsl/check.sh",
-    "wsl-base"
-   ],
-   "activate": {
-    "kind": "none",
-    "safe": true,
-    "hint": "run dt setup from the primary checkout to apply WSL shell changes"
-   }
-  },
-  {
    "id": "wsl-packages",
    "title": "WSL package prerequisites and tools",
    "platforms": [
