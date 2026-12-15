@@ -26,6 +26,7 @@ What a drop requires, beyond the plan:
 - Records past the per-file kept count are trimmed under their lock; nothing expires by age, ever.
 
 Run the dry run first and read it; `--apply` is safe to run concurrently with other branches publishing, because every deletion revalidates under its lock, but the archive it takes is whole-store and its cost is the operator's to choose.
+The archive copy is part of the bound, not a way around it: the current fingerprint's archive is exempt from pruning (it is the one `restore` picks) and is counted in the store total. The owner accepted on 2026-12-15 that the pre-drop copy and a reported, not enforced, `apply peak:` are enough; free space is the operator's to check from that line, and an over-limit store is reported, never refused.
 `retain --auto` applies only when the store is over `max_bytes`, and prints one line otherwise. The post-merge and push catch-up moments queue it automatically (`impact catch-up`), in the same serial class as the run, so the store bounds itself with no manual step; it archives first exactly as `--apply` does, and a held lock still skips its item.
 The dry run ends with a `would reclaim:` line (bytes per category), an `after drops:` line projecting the total against the limit, and an `apply peak:` line: apply archives the kept records and name lists before dropping anything, so peak is the current total plus that copy.
 Planned slots count the bytes their locks recorded; clones with no record are named rather than counted as zero, so the projected total is a lower bound like the current one.
@@ -90,6 +91,10 @@ This repo sets `archive_generations = 3` and `max_bytes = 2147483648` (2GiB whol
 - Push one branch at a time, as the gate already requires: under pre-commit only the first pushed ref is handed to the hooks, so a mixed push is judged on its first ref.
 - On the receiving machine: fetch the wip ref, cut a worktree from it, warm the records with the scoped run for that tree, then continue; rename or push the real branch only once its evidence passes.
 - The handoff itself must travel too: `.agent-local/` never leaves the checkout, so the stopping session records the wip branch, tip SHA, last check results and next command on the GitHub issue or PR (and in the notes store when linked), never only in a local file.
+
+## What this replaces
+
+Before `retain --auto`, bounding the store was a manual step: an operator noticed growth and ran `retain --apply` by hand (the 2026-12-14 cleanup reclaimed 7.29 GB that way, after the store had grown to hundreds of GB of dead clones). The catch-up moments now queue `retain --auto` themselves, so the manual run is the exception: for a store the owner wants cleaned beyond the limit's rules, or a dry run whose deletion set they approve.
 
 ## Commands
 
