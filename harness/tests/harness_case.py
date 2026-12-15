@@ -1,4 +1,4 @@
-"""The throwaway home, the in-process apply() and the scripted CLI every harness test builds on."""
+"""The throwaway home, the in-process runner and the scripted CLI every harness test builds on."""
 import contextlib
 import functools
 import io
@@ -12,10 +12,11 @@ from pathlib import Path
 from unittest import mock
 
 HARNESS = Path(__file__).resolve().parents[1]
-APPLY = HARNESS / "apply.py"
+RUNNER = HARNESS / "probe_setup.py"
 AGENTS = ("claude", "codex", "devin", "opencode", "omp")
 sys.path.insert(0, str(HARNESS))
-import apply  # noqa: E402
+# The runner probe tests drive in-process; the alias keeps the old seam name for importers.
+import probe_setup as apply  # noqa: E402
 import python_runtime  # noqa: E402  (harnesslib put lib/ on sys.path)
 
 
@@ -51,7 +52,7 @@ class HarnessCase(unittest.TestCase):
         exe.chmod(0o755)
 
     def apply(self, *args: str, profile: str = "mac") -> subprocess.CompletedProcess[str]:
-        """apply.main in this process; cwd is the home, so a relative-path write lands where a test looks."""
+        """probe_setup.main in this process; cwd is the home, so a relative-path write lands where a test looks."""
         argv = ["--profile", profile, "--stamp", "test", *args]
         out, err = io.StringIO(), io.StringIO()
         with (mock.patch.dict(os.environ, self.env, clear=True), contextlib.chdir(self.home),
@@ -60,7 +61,7 @@ class HarnessCase(unittest.TestCase):
         return subprocess.CompletedProcess(argv, code, out.getvalue(), err.getvalue())
 
     def script(self, *args: str, profile: str = "mac") -> subprocess.CompletedProcess[str]:
-        return subprocess.run([sys.executable, "-B", str(APPLY), "--profile", profile, "--stamp", "test", *args],
+        return subprocess.run([sys.executable, "-B", str(RUNNER), "--profile", profile, "--stamp", "test", *args],
                               capture_output=True, text=True, env=self.env, check=False, cwd=self.home)
 
     def settings(self, data: object = None) -> Path:

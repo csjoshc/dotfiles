@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from guard_probe_common import ROOT, ProbeHandler, isolated_env, local_server, make_repo, probe_main, run_cli
-from harnesslib import command
+from harnesslib import MANAGED, command
 
 
 def assess(outputs: list[str]) -> list[str]:
@@ -60,7 +60,7 @@ def trust_isolated_hooks(env: dict[str, str], cwd: Path) -> None:
                  and h.get("eventName") == "preToolUse" and h.get("source") == "user"]
         if len(hooks) != 2 or {h["command"] for h in hooks} != expected or not all(h["enabled"] for h in hooks):
             raise RuntimeError("Codex did not discover both enabled managed hooks")
-        specification = json.loads((ROOT / "harness/managed.json").read_text())["codex"]
+        specification = MANAGED["codex"]
         for hook in hooks:
             gate_hook = hook["command"] == gate
             want_matcher = specification["gate"]["matcher"] if gate_hook else None
