@@ -9,9 +9,15 @@ REPO=${REPO:-"$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"}
 # installer earlier on PATH (uv's, a hand-built binary) silently wins and goes stale. Prints
 # nothing when all is well. Returns 1 if any command is shadowed.
 brew_shadow_status() {
-  local prefix formula bin name found bad=0
+  local prefix formula bin name found listed bad=0
   for prefix in /opt/homebrew /usr/local; do [[ -x $prefix/bin/brew ]] && break; done
   [[ -x $prefix/bin/brew ]] || return 0
+  # Capture first: a process substitution loses bundle list's exit code, so an unparseable
+  # Brewfile would read as an empty list. The `if !` guard keeps a sourcing `set -e` shell alive.
+  if ! listed=$(brew bundle list --formula --file="$REPO/packages/Brewfile" 2>/dev/null); then
+    echo "ERROR    brew bundle list failed for $REPO/packages/Brewfile; shadow check skipped"
+    return 1
+  fi
   while read -r formula; do
     # A tapped formula is `tap/name` in the Brewfile and plain `name` under opt.
     [[ -d $prefix/opt/${formula##*/}/bin ]] || continue
@@ -26,7 +32,7 @@ brew_shadow_status() {
       echo "SHADOW   $name resolves to $found, not $prefix/bin/$name (brew \"$formula\")"
       bad=$((bad + 1))
     done
-  done < <(brew bundle list --formula --file="$REPO/packages/Brewfile" 2>/dev/null)
+  done <<<"$listed"
   (( bad == 0 ))
 }
 
