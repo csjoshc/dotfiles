@@ -4,8 +4,8 @@ through the task service into a real temp `bd` repo, drawn Ready on the board, l
 the same state directory. Unlike the owner-gate journey, nothing here stands in for bd or git: the
 tracker is the installed `bd` in a scratch git repo with a bare origin, and the writes are
 `avlib.tasks` and the real `av tb` command run as a subprocess against the test's server. The board and page fixtures come from this directory's
-and `tests/av`'s conftest (temp AV_STATE, held ports, the reused browser); agent-browser, `bd` and
-the runtime's packages or the file skips.
+and `tests/av`'s conftest (temp AV_STATE, held ports, the reused browser); missing agent-browser,
+`bd` or the runtime's packages skip the file.
 """
 
 import json
@@ -176,11 +176,21 @@ def test_cumulative_journey_write_take_sweep_restart(page, listeners, web_dist, 
         assert (shown["state"], shown["column"]) == ("stopped", "working")  # handed: still Working, in a terminal
 
     with subtests.test("swept by a board refresh and still intact"):
+        # The sweep itself changes nothing here, so make a page-visible change for it to publish:
+        # a title edited outside the page reaches the card only through refresh_and_tell's publish,
+        # where the label the take leg established would pass on the stale store without it.
+        edited = TITLE + " (edited)"
+        assert tasks.edit(project, bead, title=edited)["ok"]
+        refresh_and_tell()
         got = inputs.collect(project)
         assert got is not None
         assert [f for f in got[1]["findings"] if f.get("bead") == bead] == []
+        card_text = f"document.getElementById({json.dumps('card-' + short)})?.textContent ?? ''"
+        wait_for(lambda: edited in _js(page, card_text), "the board to show the sweep's publish")
+        assert tasks.edit(project, bead, title=TITLE)["ok"]
         refresh_and_tell()
-        assert _label_is(page, uid, "Handed to a terminal")
+        wait_for(lambda: _label_is(page, uid, "Handed to a terminal"), "the board to show the task after the sweep")
+        assert TITLE in _js(page, card_text)
         assert _exported(project)[bead]["status"] == "in_progress"
 
     with subtests.test("the server restarts and the task and its state are intact"):
