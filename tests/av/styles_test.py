@@ -124,8 +124,16 @@ class Strings(ast.NodeVisitor):
                 self.visit(part)  # a value may hold strings of its own
 
 
+GEN_BEGIN = "# --- generated palette tokens: begin ---"
+GEN_END = "# --- generated palette tokens: end ---"
+
+
 def strings(module: str) -> list[str]:
     """Each string a Python module holds but its docstrings: they, like its comments, say and do not style."""
+    if GEN_BEGIN in module:  # doc_css's generated palette block: data the palette test proves, not a style
+        head, _, rest = module.partition(GEN_BEGIN)
+        _, _, tail = rest.partition(GEN_END)
+        module = head + tail
     tree = ast.parse(module)
     for node in ast.walk(tree):
         if isinstance(node, DOCUMENTED) and ast.get_docstring(node, clean=False) is not None:

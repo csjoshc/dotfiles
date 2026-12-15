@@ -30,7 +30,6 @@
    "owns": [
     "herdr/**",
     "lib/python_runtime.py",
-    "theme/palette.json",
     "wezterm/herdr/**",
     "wsl/*.py"
    ],
@@ -122,7 +121,6 @@
  ],
  "deps": [
   "herdr",
-  "lib",
-  "theme"
+  "lib"
  ]
 }

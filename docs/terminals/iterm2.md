@@ -23,6 +23,6 @@ It covers profiles and prefs, the daemon and its tests.
 ## Gaps
 
 Behavior one terminal cannot match is named in [PARITY.md](../../PARITY.md).
-Shortcuts are in [keybindings](../terminal-bindings/index.md).
+Shortcuts are in [keybindings](../../utils/tools/generated/terminal-bindings/index.md).
 
 *See also: [terminals](../terminals.md) · [WezTerm](./wezterm.md)*

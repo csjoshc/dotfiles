@@ -89,6 +89,7 @@
     "lib/tmux/base.conf",
     "lib/tmux/theme-dark.conf",
     "lib/tmux/theme-light.conf",
+    "lib/tools/tidy.py",
     "linux/check.sh",
     "linux/wsl/**",
     "theme/palette.json",

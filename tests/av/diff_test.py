@@ -167,9 +167,10 @@ def block_after(css: str, head: str) -> str:
 
 
 @pytest.mark.pure
-def test_a_palette_that_cannot_be_read_is_an_error_not_a_second_set_of_colours(tmp_path, monkeypatch):
-    monkeypatch.setattr(doc_css, "_REPO", tmp_path)
-    with pytest.raises(OSError):
+def test_a_palette_missing_its_roles_is_an_error_not_a_second_set_of_colours(monkeypatch):
+    # The tokens are embedded in doc_css now, so the unreadable palette is a table lacking its roles.
+    monkeypatch.setattr(doc_css, "TOKYO_NIGHT", {})
+    with pytest.raises(KeyError):
         doc_css.colour_variables()
 
 

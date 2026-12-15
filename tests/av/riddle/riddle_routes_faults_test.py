@@ -35,9 +35,9 @@ SAYS = {"text": ASKS, "quote": SHOWN}
 @pytest.mark.parametrize("route", ["press"])
 def test_a_missing_drawing_palette_is_not_a_refused_file_write(note, tmp_path, monkeypatch, route):
     acts.say(note, DRAWN)
-    monkeypatch.setattr(doc_css, "_REPO", tmp_path)
+    monkeypatch.setattr(doc_css, "TOKYO_NIGHT", {})
 
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(KeyError):
         if route == "press":
             riddle.press(str(note), {"id": 1, "act": "dismiss"})
         else:

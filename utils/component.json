@@ -204,8 +204,7 @@
     "linux",
     "wsl"
    ],
-   "owns": [
-   ],
+   "owns": [],
    "check": "vaults",
    "activate": {
     "kind": "none",
@@ -238,7 +237,6 @@
   "av",
   "bin",
   "config",
-  "docs",
   "freebuff",
   "fresh",
   "git",

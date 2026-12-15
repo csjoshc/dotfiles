@@ -1,4 +1,4 @@
-"""The CLI reference pages under docs/cli match what each tool's argparse parser prints."""
+"""The CLI reference pages under utils/tools/generated/cli match what each tool's argparse parser prints."""
 import importlib.util
 from pathlib import Path
 

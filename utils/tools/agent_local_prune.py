@@ -4,7 +4,7 @@
 Durable paths are never touched, and anything the rules do not name is only reported.
 plan() decides without touching anything; act() removes, re-checking each path first.
 tests/repo/agent_local_prune_test.py drives both against temp directories.
-Keeps to Python 3.9, like git/tidy.py.
+Keeps to Python 3.9, like lib/tools/tidy.py.
 """
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ SCRATCH_ENTRIES = (
 
 def _durable() -> frozenset[str]:
     # One list of durable paths: git tidy's, so the two cannot drift apart.
-    spec = importlib.util.spec_from_file_location("git_tidy_durable", ROOT / "git/tidy.py")
+    spec = importlib.util.spec_from_file_location("git_tidy_durable", ROOT / "lib/tools/tidy.py")
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module

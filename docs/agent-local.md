@@ -46,4 +46,4 @@ It prints each entry it would remove with its age, then the unclassified entries
 Read the list, then add `--apply` to remove exactly those entries.
 `--apply` refuses a path outside the target or reached through a symlink, and exits 1 if it refused any.
 It skips an entry touched since the listing.
-Flags are in the [CLI reference](./cli/agent-local-prune.md).
+Flags are in the [CLI reference](../utils/tools/generated/cli/agent-local-prune.md).
