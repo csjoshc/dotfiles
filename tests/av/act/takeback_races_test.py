@@ -69,8 +69,8 @@ def look(tracker: Tracker, data: dict | None = None) -> None:
 
 def _left(before: set[threading.Thread]) -> set[threading.Thread]:
     """The threads started since `before` that still run. The one thread that tells the status listeners
-    (act/hooks.py) starts at the first change and lives on: it is none of a test's."""
-    return set(threading.enumerate()) - before - {hooks._TELLER}
+    (act/press.py) starts at the first change and lives on: it is none of a test's."""
+    return set(threading.enumerate()) - before - {press.teller()}
 
 
 @contextmanager

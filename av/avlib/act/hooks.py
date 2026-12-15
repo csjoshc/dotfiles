@@ -1,9 +1,9 @@
 """Four moments of a task's life, each an ordered list of listeners and the function that tells it. A feature
 adds what it does at a moment as a listener in a module of its own, and this module puts the listeners in
 their lists, in order, the first time a list is read or a moment is told, so the presses that reach a moment
-are not edited for each feature. Wiring waits for first use because listener modules import this one (some
-through press and lifecycle): importing them at load time would close a cycle through a half-loaded module,
-and an import that reached only refresher or lifecycle would leave the lists empty.
+are not edited for each feature. Wiring waits for first use because listener modules import this one:
+importing them at load time would close a cycle through a half-loaded module, and an import
+that reached only refresher would leave the lists empty.
 
 - `STATUS`, told by `status_changed(project, key, status)`: an agent's status changed, and the board's refresh
   was asked. `key` is the name acp holds the agent under: the bead, or `<bead>:review` for a reviewer. `status`
@@ -23,27 +23,27 @@ added to the press's answer, after its own.
 A listener that raises is named in the log and adds nothing: the listeners after it are still told, and the
 press answers as without it.
 
-`STATUS` listeners run on one thread kept here, one change after another in the order they were told, so the
-callback acp called returns at once and no agent's messages wait on a listener. A thread for each change could
-hand two changes of one task over out of order. That one thread serves every task: a listener that waits, on
-gh or on a session, starts a thread of its own. acp does not pass the status, so two changes told at nearly
-the same moment can both carry the later one: a listener acts on the status it is given, and reads again
-before it writes.
+`STATUS` listeners run on one thread kept by press.py, one change after another in the order they were
+told, so the callback acp called returns at once and no agent's messages wait on a listener (press.py says
+why one thread). lifecycle tells a change there, without reading this module, and this module registers the
+getter press reads for the listeners it tells (`press.set_status_listeners`). A change told through press
+before this module was imported reaches no listener and is logged once by press instead.
 
 Each function reads its list by name when it tells, so a test adds a listener by replacing the list on this
 module. Reading a list that is not wired yet wires it first (the module `__getattr__` below), so importing
-this module alone, or through refresher or lifecycle alone, still registers every listener.
+this module alone, or through refresher alone, still registers every listener.
 There is no wire-up step for a composition root to forget, and no entrypoint may be made to
 call one: the entrypoints that tell hooks directly reach a composition root only sometimes.
 """
 
 from __future__ import annotations
 
-import queue
 import threading
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
+
+from avlib.act import press
 
 # Bare annotations, no values yet: `_wire` fills these lists at first use and `__getattr__`
 # below answers a read of one that is not wired. A value here would defeat that read.
@@ -57,10 +57,10 @@ _WIRE_LOCK = threading.RLock()
 _WIRED = False
 _WIRING = False
 
-# The status changes not told yet, oldest first, and the one thread that tells them, started at the first.
-_CHANGES: queue.SimpleQueue[tuple[Path, str, dict | None]] = queue.SimpleQueue()
-_TELLER: threading.Thread | None = None
-_START = threading.Lock()
+# press.py tells the STATUS list through the getter it reads each time, so a test that replaces
+# hooks.STATUS is the list told. Press calls this getter at runtime: an edge back to hooks,
+# inverted through press.set_status_listeners, not a static press import of this module.
+press.set_status_listeners(lambda: _listeners("STATUS"))
 
 
 def _wire() -> None:
@@ -110,44 +110,23 @@ def _listeners(name: str) -> Sequence[Callable[..., Any]]:
     return globals()[name]
 
 
-def _tell(name: str, listeners: Sequence[Callable[..., Any]], *args: Any) -> list[str]:
-    """Tell each of `listeners`, the list `name`, in order, and answer the sentences they answered."""
-    said: list[str] = []
-    for listener in listeners:
-        try:
-            said += listener(*args) or []
-        except Exception as e:  # a listener's failure is not the press's, nor the next listener's
-            where = f"{getattr(listener, '__module__', '?')}.{getattr(listener, '__qualname__', listener)}"
-            print(f"av: a listener of {name} failed ({where}): {e!r}", flush=True)
-    return said
-
-
-def status_changed(project: Path, key: str, status: dict | None) -> None:
-    """Have the `STATUS` listeners told, on the one thread and after every change told before this one."""
-    global _TELLER
-    _CHANGES.put((project, key, status))
-    with _START:
-        if _TELLER is None:
-            _TELLER = threading.Thread(target=_tell_changes, daemon=True)
-            _TELLER.start()
-
-
-def _tell_changes() -> None:
-    while True:
-        change = _CHANGES.get()
-        _tell("STATUS", _listeners("STATUS"), *change)
+# press.py owns these; lifecycle already calls press.status_changed. The aliases stay for
+# review.py, its one remaining caller: migrating it also drops its only use of its hooks
+# import, which settles the deferred hooks/review cycle and is not this change's to make.
+status_changed = press.status_changed
+teller = press.teller
 
 
 def task_ended(project: Path, issue: dict, how: str, kept: str) -> list[str]:
     """Tell the `ENDED` listeners, and answer their sentences for the press's answer."""
-    return _tell("ENDED", _listeners("ENDED"), project, issue, how, kept)
+    return press.tell("ENDED", _listeners("ENDED"), project, issue, how, kept)
 
 
 def task_reopened(project: Path, issue: dict) -> list[str]:
     """Tell the `REOPENED` listeners, and answer their sentences for the press's answer."""
-    return _tell("REOPENED", _listeners("REOPENED"), project, issue)
+    return press.tell("REOPENED", _listeners("REOPENED"), project, issue)
 
 
 def settle(project: Path, data: dict, changed: Callable[[Path], None]) -> None:
     """Tell the `LOOKED` listeners of a look at the board of `project`."""
-    _tell("LOOKED", _listeners("LOOKED"), project, data, changed)
+    press.tell("LOOKED", _listeners("LOOKED"), project, data, changed)

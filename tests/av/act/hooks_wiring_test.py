@@ -5,6 +5,13 @@ act/refresher.py or act/lifecycle.py (both tell hooks) ran with empty lists and 
 dropped owed/takeback/autocontinue listeners. Each case below is a fresh interpreter that
 imports one entry module alone, then reads the four lists: in-process imports cannot show
 this, because another test's imports have already loaded landing.
+
+STATUS is the exception to restored delivery: lifecycle tells a change through press, which
+has listeners only once hooks is imported and registers its getter. A lifecycle-only
+interpreter keeps no such delivery; the guarantee press keeps there is loud instead of
+silent - the first change told with no listeners wired is logged once, as `press.show` logs
+an unwired refresh. Reading a list, or telling ENDED/REOPENED/LOOKED through hooks, still
+wires every list on first use.
 """
 
 import subprocess
@@ -104,6 +111,33 @@ def test_show_refreshes_once_landing_has_wired_it():
     done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip().endswith("[True]"), done.stdout
+
+
+def test_a_status_change_with_no_listeners_wired_warns_once_instead_of_vanishing():
+    """lifecycle alone never imports hooks, so press has no STATUS getter wired: the first
+    change told is logged once and no listener is told, instead of vanishing silently. The
+    subprocess waits on press's private warned flag only to sync with the teller thread."""
+    code = (
+        f"import sys; sys.path.insert(0, r{str(AV)!r})\n"
+        "import avlib.act.lifecycle\n"
+        "from pathlib import Path\n"
+        "from avlib.act import press\n"
+        "assert 'avlib.act.hooks' not in sys.modules\n"
+        "press.status_changed(Path('.'), 'bead-1', {'status': 'idle'})\n"
+        "press.status_changed(Path('.'), 'bead-1', {'status': 'working'})\n"
+        "import time\n"
+        "for _ in range(500):\n"
+        "    if press._warned_no_status_listeners:\n"
+        "        break\n"
+        "    time.sleep(0.01)\n"
+        "print('hooks' if 'avlib.act.hooks' in sys.modules else 'no-hooks')\n"
+    )
+    # boundary reason: only a fresh interpreter proves which modules its import loaded
+    done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert "no STATUS listeners wired (hooks not imported)" in done.stdout
+    assert done.stdout.count("no STATUS listeners wired") == 1, "the warning is told once, not per change"
+    assert done.stdout.strip().endswith("no-hooks")
 
 
 def _ended_after_first_tell(entry: str) -> list[str]:
