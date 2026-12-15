@@ -100,6 +100,13 @@ def test_js_mutants_do_not_overlap_triple_equals_arrows_or_increment():
     assert by_op["plus_minus"] == ["if (a === b) { f = () => a - b; c++; }\n"]
 
 
+def test_lua_not_remove_mutant_drops_the_not_without_a_group():
+    mod = mutation_module()
+    text = "if not ready then end\n"
+    mutants = [m for m in mod.token_mutants(text, "lua") if m["op"] == "not_remove"]
+    assert [mod.token_apply(text, m["payload"]) for m in mutants] == ["if ready then end\n"]
+
+
 def test_token_mutants_skip_operators_inside_shell_and_lua_strings():
     mod = mutation_module()
     assert mod.token_mutants('echo "exit 0"\n', "shell") == []
@@ -326,6 +333,47 @@ def test_execute_kills_a_mutant_the_test_catches_and_keeps_a_survivor(tmp_path):
     assert killed["verdict"] == "killed"
     assert survived["verdict"] == "survived"
     assert (root / "mod.py").read_text() == source  # the slot is restored after every mutant
+
+
+@pytest.mark.slow  # a real git clone and a subprocess baseline plus mutant run
+def test_execute_runs_an_env_prefixed_command_through_a_shell(tmp_path):
+    mod = mutation_module()
+    root = tmp_path / "repo"
+    root.mkdir()
+    git(root, "init", "-q", "--template=", "-b", "main")
+    source = "def f():\n    return 1 + 2\n"
+    (root / "mod.py").write_text(source)
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "base")
+    mod.slot_init(str(root), str(tmp_path / "scratch"), [], {"timeout_multiplier": 2, "timeout_constant": 5})
+    mutant = next(m for m in mod.py_mutants(source) if m["desc"] == "2->3")
+    base = {"sid": "e", "area": "t", "language": "python", "file": "mod.py", "line": 2, "via": "test_mod.py",
+            "command": "MUTATION_PROBE=1 python3 -c \"import os; from mod import f; "
+                       "assert os.environ['MUTATION_PROBE'] == '1' and f() == 3\""}
+    assert mod.baseline(base)["ok"] is True  # as argv without a shell, MUTATION_PROBE=1 is not a program
+    killed = mod.execute({**base, "op": mutant["op"], "payload": mutant["payload"], "desc": mutant["desc"]}, 1.0)
+    assert killed["verdict"] == "killed"
+    assert (root / "mod.py").read_text() == source
+
+
+@pytest.mark.slow  # a real git clone and a subprocess baseline plus mutant run
+def test_execute_runs_a_shell_suffix_command_through_a_shell(tmp_path):
+    mod = mutation_module()
+    root = tmp_path / "repo"
+    root.mkdir()
+    git(root, "init", "-q", "--template=", "-b", "main")
+    source = "def f():\n    return 5\n"
+    (root / "mod.py").write_text(source)
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "base")
+    mod.slot_init(str(root), str(tmp_path / "scratch"), [], {"timeout_multiplier": 2, "timeout_constant": 5})
+    mutant = next(m for m in mod.py_mutants(source) if m["op"] == "int_const" and m["desc"] == "5->6")
+    base = {"sid": "s", "area": "t", "language": "python", "file": "mod.py", "line": 2, "via": "test_mod.py",
+            "command": "python3 -c \"from mod import f; raise SystemExit(f())\" || [ $? -eq 5 ]"}
+    assert mod.baseline(base)["ok"] is True  # exit 5 unmutated, and the suffix turns it into a pass
+    killed = mod.execute({**base, "op": mutant["op"], "payload": mutant["payload"], "desc": mutant["desc"]}, 1.0)
+    assert killed["verdict"] == "killed"  # exit 6 unmutated-by-mutant, so the suffix no longer passes
+    assert (root / "mod.py").read_text() == source
 
 
 @pytest.mark.slow  # a real git clone, like the killed/survivor execution test

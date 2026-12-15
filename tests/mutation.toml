@@ -30,6 +30,14 @@ exclude = ["lib/tools/mutation.py"]   # self-mutation: run it explicitly, with i
 cap = 12
 
 [[area]]
+name = "skills-scripts"
+language = "python"
+paths = ["skills/**/scripts/*.py"]
+exclude = ["skills/**/scripts/test_*.py"]   # the tests live beside the code they test; mutating them proves nothing
+cap = 12
+# skills/**/scripts is the skills' runtime code; no earlier area covered it.
+
+[[area]]
 name = "shell"
 language = "shell"
 paths = ["bin/**/*.sh", "bootstrap*.sh", "utils/lib/*.sh"]
@@ -42,6 +50,35 @@ paths = ["wezterm/lib/*.lua"]
 cap = 8
 # lua mutants validate with `luac -p` when luac is on PATH (see validate() in mutation.py);
 # without an interpreter a syntax-broken mutant is classified by its test run, like jsx below.
+
+[[area]]
+name = "rex-lua"
+language = "lua"
+paths = ["rex/*.lua"]
+exclude = ["rex/client-keys.lua"]
+cap = 8
+# Only rex/init.lua and rex/watch.lua run under system lua (tests/terminal/rex_test.py fixtures);
+# client-keys.lua has no lua reader and no token mutants, so it is excluded rather than silently
+# counted as a covered file. The recorded top readers for init/watch are generic terminal tests
+# (herdr/notify suites), not rex_test.py - selection is by recorded reads, not by name.
+
+[[area]]
+name = "av-client"
+language = "js"
+paths = ["av/client/riddle/**/*.js", "av/client/capture.js", "av/client/zoom_steps.js",
+         "av/client/edit/views/box.js", "av/client/edit/views/dom.js",
+         "av/client/edit/effects/api.js", "av/client/edit/effects/seam.js",
+         "av/client/edit/lib/pick.js", "av/client/edit/lib/place.js",
+         "av/client/edit/state/block.js", "av/client/edit/state/derive.js",
+         "av/client/edit/state/file.js", "av/client/edit/state/mode.js",
+         "av/client/edit/state/notice.js", "av/client/edit/state/store.js"]
+cap = 6
+# The subset av/web/test-components.sh executes under happy-dom (no server, no browser): riddle
+# modules are in its coverage include, capture/zoom_steps are imported by those tests, and the
+# twelve edit/ files reachable from edit-box.test.jsx's import graph. Plan: 22 files, 128 mutants,
+# 0 with no recorded reader. Residual without an area: the five edit/ files that graph never reaches
+# (effects/persist.js, main.js, views/read.js, views/riddle_this.js, views/toggle.js), av/client/shell/**,
+# and bridge.js - their recorded readers are python or real-Chrome tests, not this runner.
 
 [[area]]
 name = "av-web"

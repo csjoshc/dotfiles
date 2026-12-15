@@ -139,6 +139,47 @@ Traps learned the hard way:
 - JS regex mutators hit `=>`, JSX tags and the middle of `===`; validate or prefer an AST mutator (Stryker). Stryker
   needs the source layout the imports expect (`av/web` plus `av/client`), not a flattened copy.
 
+Unfinished tracks, dispositioned so they are not rediscovered:
+
+- `mutmut` exhaustive over `lib/` and `skills/**/scripts` is not wired in.
+  The scratch-venv patches from the original sweep (basename mutant-key normalization and suffix-tolerant trampoline activation) live on the sweep host, not in this repo.
+  The committed harness supersedes mutmut for area sweeps, so use `lib` and `skills-scripts` instead.
+  If mutmut is ever rerun, keep `dependency_tracking_depth` at 1 or 2 and exclude the heavy av board tests from stats selection, because they cannot run inside a mutants copy.
+  Generation for `lib/` alone took about 19 minutes in the original sweep, so a full run is a budgeted job, not a smoke check.
+
+  ```bash
+  python3 -B lib/tools/mutation.py plan --config tests/mutation.toml --area lib
+  python3 -B lib/tools/mutation.py plan --config tests/mutation.toml --area skills-scripts
+  python3 -B lib/tools/mutation.py run  --config tests/mutation.toml --area skills-scripts --limit 50
+  ```
+
+- Shell and PowerShell completion now runs every command through a shell, exactly as test-impact does, so env-prefixed commands (`VAR=val runner ...`) and shell suffixes (`cmd || [ $? -eq 5 ]`) are interpreted by the shell and not guessed as argv.
+  `tests/tools/mutation_test.py` proves both shapes by execution (baseline passes, mutant killed) in a real slot.
+  Windows-inside units still need their container environment, so a `pwsh` or WSL reader command cannot baseline on a Mac slot and its mutants are inconclusive there, never killed.
+  The shell guards in `bin/guard/*.sh` are already covered by the `shell` area (`bin/**/*.sh`), so they have no separate area.
+
+- Stryker over all of `av/web/src` has no committed config in `av/` and is not wired in.
+  It needs the `av/` layout (sources import `../../client/...`), so run it from a tree that preserves `av/web` beside `av/client`, with the vitest suite in `av/web` as the test command.
+  Until that config exists, the committed substitute is the `av-web` area.
+
+  ```bash
+  python3 -B lib/tools/mutation.py run --config tests/mutation.toml --area av-web --limit 50
+  ```
+
+- Rex lua has an area now (`rex-lua`, `rex/*.lua` minus `client-keys.lua`).
+  `tests/terminal/rex_test.py` runs only `rex/init.lua` and `rex/watch.lua` under system lua against fake-`rex` fixtures, and mutants validate with `luac -p` (or `lua`) when an interpreter is on PATH.
+  `client-keys.lua` is excluded: no lua test runs it and it yields no token mutants, so counting it covered would be false.
+  The recorded top readers selected for `init.lua`/`watch.lua` are generic terminal tests (herdr/notify suites), not `rex_test.py`, because selection follows recorded reads ranked by specificity and speed, never by name; `rex_test.py` still runs both files unmutated as part of its suite, just not as a chosen mutant reader today.
+  The remaining Rex-server check needs the macOS Rex server binary, so it stays an e2e test, not a mutation reader.
+
+- Native-Windows PowerShell contracts are blocked on a Windows host.
+  Nothing on the Mac tests the `wsl.exe` boundary, and no `ps1` area is configured for that reason.
+  On Windows the contract run is `pwsh -File wezterm/tests/run.ps1`.
+
+- JS `av/client/**` splits in two.
+  The subset `av/web/test-components.sh` executes under happy-dom (no server, no browser) has an area now: `av-client` covers `riddle/**` (in that runner's coverage include), `capture.js`, `zoom_steps.js`, and the twelve `edit/` files reachable from `edit-box.test.jsx`'s import graph, planning 22 files and 128 mutants with no file lacking a recorded reader.
+  The residual is the other five `edit/` files (`effects/persist.js`, `main.js`, `views/read.js`, `views/riddle_this.js`, `views/toggle.js`) plus `shell/**` and `bridge.js`: their recorded readers are python or real-Chrome tests that read, serve or browser-run the files rather than executing them under happy-dom, so they stay without an area until a non-browser runner executes them.
+
 ### Phase 3: Interpretation
 
 For each mutant:
