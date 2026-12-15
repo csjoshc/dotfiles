@@ -30,7 +30,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import runtime  # noqa: E402
-from avlib import core, diff, harness, pages, passkey, proxy, render, server, tasks, threads, transport, views  # noqa: E402
+from avlib import core, diff, harness, pages, passkey, proxy, render, tasks, threads, transport, views  # noqa: E402
 from avlib import rex_api as rex  # noqa: E402
 from avlib.board import inputs, live, paths, repos  # noqa: E402
 
@@ -127,6 +127,10 @@ def ensure() -> None:
             raise RuntimeError(f"av server did not start: {why}; see {log}")
         await_health(log)
     else:
+        # Only the spawn path needs the server module: importing it here keeps every CLI
+        # command that ensures nothing from loading the listeners and their routes.
+        from avlib import server
+
         with server.starting() as waited:
             if waited and healthy():
                 return
@@ -886,6 +890,9 @@ def server_status() -> dict:
 
 def cmd_server(args: argparse.Namespace) -> None:
     if args.action == "run":
+        # Only server run needs the server stack; other commands skip listeners/routes.
+        from avlib import server
+
         # --listening and --ready are what a server that restarts itself gives the next one
         # (avlib/restart.py): its listening sockets, and the pipe it hears on whether this one serves.
         server.serve_command(args.listening, args.ready, supervised=runtime.supervised())

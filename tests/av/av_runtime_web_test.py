@@ -229,7 +229,7 @@ def test_check_reports_a_stale_board_client(machine, capsys):
 def test_dist_source_mismatch_named(machine, monkeypatch, capsys):
     """A dist built from other source names both hashes: in the check's line, and in the log the server's own
     output goes to, which is where a bundle of another checkout is found."""
-    import av
+    from avlib import server
 
     assert runtime.main(["--install"]) == 0
     capsys.readouterr()
@@ -246,9 +246,9 @@ def test_dist_source_mismatch_named(machine, monkeypatch, capsys):
     def serve(listening=(), serving=lambda: None, supervised=False):
         serving()
 
-    monkeypatch.setattr(av.server, "serve", serve)
-    monkeypatch.setattr(av.server.core, "claim_server", lambda: True)
-    av.server.serve_command()
+    monkeypatch.setattr(server, "serve", serve)
+    monkeypatch.setattr(server.core, "claim_server", lambda: True)
+    server.serve_command()
     assert capsys.readouterr().err == f"av: {line}\n"
 
 
