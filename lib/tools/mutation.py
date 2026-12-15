@@ -189,14 +189,6 @@ def py_apply(text: str, payload: dict) -> str:
 
 # ---------- token mutants ----------
 
-def in_string(line: str, pos: int) -> bool:
-    """Rough check that `pos` falls inside a quote; regex mutators are not parsers."""
-    for quote in ("'", '"', "`"):
-        if len(re.findall(rf"(?<!\\){quote}", line[:pos])) % 2:
-            return True
-    return False
-
-
 def _blank(chars: list[str], start: int, end: int) -> None:
     for j in range(start, min(end, len(chars))):
         chars[j] = " "
@@ -236,40 +228,48 @@ def _note_heredoc(masked: str, state: dict) -> None:
         state["heredoc"] = found.group(1)
 
 
-def _closes_quote(line: str, i: int, quote: str) -> bool:
-    return line[i] == quote and (quote == "'" or i == 0 or line[i - 1] != "\\")
-
-
-def _code_step(line: str, i: int, language: str, state: dict, chars: list[str]) -> tuple[int, str]:
-    """One ordinary-code character: enter a block comment, end the line at a comment, or open a quote."""
+def _code_step(line: str, i: int, language: str, state: dict, chars: list[str]) -> int:
+    """One ordinary-code character: enter a block comment, end the line at a comment, or skip a literal."""
     end = _block_start_at(line, i, language)
     if end:
         state["block"] = end
         _blank(chars, i, i + len(BLOCK_START[language]))
-        return i + len(BLOCK_START[language]), ""
+        return i + len(BLOCK_START[language])
     if _at_line_comment(line, i, language):
         _blank(chars, i, len(line))
-        return len(line), ""
+        return len(line)
     if line[i] in QUOTES.get(language, "'\""):
         if line[i] == "`" and language == "js":
             state["template"] = True
             _blank(chars, i, i + 1)
-            return i + 1, ""
-        return i + 1, line[i]
-    return i + 1, ""
+            return i + 1
+        # Blank the whole literal in one slice (string spans mutate like comments: never);
+        # an unclosed quote blanks to end of line, as string state does not carry across lines.
+        quote = line[i]
+        close = i + 1
+        while True:
+            close = line.find(quote, close)
+            if close < 0 or quote == "'" or line[close - 1] != "\\":
+                break
+            close += 1
+        if close < 0:
+            _blank(chars, i, len(line))
+            return len(line)
+        _blank(chars, i, close + 1)
+        return close + 1
+    return i + 1
 
 
 def _masked(line: str, language: str, state: dict) -> str:
-    """`line` with comment, block-comment and template spans blanked to spaces; offsets are kept.
+    """`line` with comment, block-comment, string and template spans blanked to spaces; offsets are kept.
 
-    Rough like in_string: quotes are tracked per line only, and a heredoc marker inside a
-    string can still open heredoc state. State carries across lines."""
+    Rough: quotes are tracked per line only, and a heredoc marker inside a string can still open
+    heredoc state. State carries across lines."""
     if state["heredoc"] is not None:
         if line.strip().strip("'\"") == state["heredoc"]:
             state["heredoc"] = None
         return " " * len(line)
     chars = list(line)
-    quote = ""
     i = 0
     while i < len(line):
         if state["block"] or state["template"]:
@@ -277,12 +277,7 @@ def _masked(line: str, language: str, state: dict) -> str:
             _blank(chars, i, after)
             i = after
             continue
-        if quote:
-            if _closes_quote(line, i, quote):
-                quote = ""
-            i += 1
-            continue
-        i, quote = _code_step(line, i, language, state, chars)
+        i = _code_step(line, i, language, state, chars)
     masked = "".join(chars)
     if language == "shell":
         _note_heredoc(masked, state)
@@ -292,7 +287,7 @@ def _masked(line: str, language: str, state: dict) -> str:
 def token_mutants(text: str, language: str) -> list[dict]:
     """Each single-span mutant of `text`: {op, line, desc, payload: {start, end, new}}.
 
-    Comment, block-comment, template-literal and heredoc spans are blanked before scanning."""
+    Comment, block-comment, string, template-literal and heredoc spans are blanked before scanning."""
     ops = LANGUAGES[language]
     out: list[dict] = []
     offset = 0
@@ -301,8 +296,6 @@ def token_mutants(text: str, language: str) -> list[dict]:
         masked = _masked(line, language, state)
         for opname, rx, repl in ops:
             for m in rx.finditer(masked):
-                if in_string(masked, m.start()):  # an operator inside a literal is not an operator
-                    continue
                 if opname == "not_remove":
                     new = m.group(1) if m.lastindex else ""  # shell keeps its prefix group; lua drops the whole match
                 elif opname == "not_add":
@@ -353,19 +346,22 @@ def readers_by_file(root: Path) -> dict[str, list[dict]]:
         raise SystemExit("mutation: no test-impact.toml in this checkout; selection needs its records")
     config = tomllib.loads(text)
     files = sorted(impact.blobs(root, "HEAD"))
+    picked = set(files)  # only real files can host mutants; directory/listing reads are noise here
     store = impact.Store(root, config)
     found: dict[str, list[dict]] = defaultdict(list)
-    for inside in [None, *impact.subscopes(config)]:
-        for name, command in impact.units(config, files, inside).items():
-            records = store.records(name, command)
-            if not records:
-                continue
-            record = records[0]
-            seconds = record.get("seconds")
-            for read in record.get("inputs") or ():
+    # Host units only: inside (wsl/windows) commands run in a container, not a host slot,
+    # so selecting one would only waste its mutants as inconclusive at baseline.
+    for name, command in impact.units(config, files, None).items():
+        records = store.records(name, command)
+        if not records:
+            continue
+        record = records[0]
+        seconds = record.get("seconds")
+        for read in record.get("inputs") or ():
+            if read in picked:
                 found[read].append({"unit": name, "command": command, "seconds": seconds,
                                     "n_inputs": len(record.get("inputs") or {})})
-    # The same unit can arrive from several subscopes; one (unit, command) per file is one reader.
+    # One (unit, command) per file is one reader.
     unique: dict[str, list[dict]] = {}
     for path, readers in found.items():
         by_pair: dict[tuple[str, str], dict] = {}
@@ -611,15 +607,18 @@ def execute(spec: dict, base_seconds: float) -> dict:
 
 
 def _done(out_path: Path) -> set[str]:
-    """The sids an earlier run recorded; a line killed mid-write is skipped."""
+    """The sids an earlier run settled; an inconclusive or errored row is retried, a line killed mid-write is skipped."""
     done: set[str] = set()
     if not out_path.exists():
         return done
     for line in out_path.read_text().splitlines():
         try:
-            done.add(json.loads(line)["sid"])
+            row = json.loads(line)
+            sid = row["sid"]
         except (ValueError, KeyError, TypeError):
-            continue
+            continue  # a run killed mid-write leaves a partial line
+        if not str(row.get("verdict", "")).startswith(("inconclusive", "error")):
+            done.add(sid)
     return done
 
 
@@ -646,16 +645,17 @@ def run(config: dict, config_path: Path, area_name: str, limit: int | None) -> i
     specs_path.write_text("".join(json.dumps(s) + "\n" for s in specs))
     done = _done(out_path)
     specs = [s for s in specs if s["sid"] not in done]
-    jobs = int(general.get("jobs", 4))
+    unique: dict[str, dict] = {}
+    for s in specs:
+        unique.setdefault(baseline_key(s), s)
+    # Each worker clones a slot (~1s); never spawn workers with no baseline or mutant to run.
+    jobs = max(1, min(int(general.get("jobs", 4)), len(unique) or 1, len(specs) or 1))
     keep = list(general.get("keep", []))
     scratch = tempfile.mkdtemp(prefix="mutation-")
     print(f"scratch {scratch}, {len(specs)} mutants to run")
     with ProcessPoolExecutor(max_workers=jobs, initializer=slot_init,
                              initargs=(str(root), scratch, keep, general)) as pool:
         base: dict[str, dict] = {}
-        unique: dict[str, dict] = {}
-        for s in specs:
-            unique.setdefault(baseline_key(s), s)
         for row in pool.map(baseline, unique.values(), chunksize=1):
             base[row["key"]] = row
         bad = sum(1 for row in base.values() if not row["ok"])

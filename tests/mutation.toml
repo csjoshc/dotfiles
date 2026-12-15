@@ -84,6 +84,8 @@ cap = 6
 name = "av-web"
 language = "js"
 paths = ["av/web/src/**/*.js", "av/web/src/**/*.jsx"]
+# The tests live beside the code they test; mutating them proves nothing about the source.
+exclude = ["av/web/src/**/*.test.js", "av/web/src/**/*.test.jsx"]
 cap = 6
 # .js/.mjs validate with `node --check` when node is on PATH (see validate() in mutation.py), so a
 # mutant that does not parse is invalid, never killed. Only .jsx falls through to the test run, where
