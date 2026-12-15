@@ -19,7 +19,6 @@ Exit 1 on a conflict, or with --check on anything MISSING or DRIFT.
 from __future__ import annotations
 
 import argparse
-import importlib
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -33,18 +32,25 @@ from harnesslib import GATE, PROBLEMS, Conflict, Context, Result, ensure_roots, 
 # that root on a machine with no Devin (config/skillshare.yaml).
 CLI_ONLY = frozenset({"devin"})
 
-# The harnesses in their default order. An adapter is loaded only when a part
-# names it, so a probe for one agent never imports the other four.
-HARNESSES = ("claude", "codex", "devin", "opencode", "omp")
-
-
 def adapters(names: list[str]) -> dict[str, ModuleType]:
-    """Keep the default order without loading unrelated adapters."""
+    """Keep the default order and explicit imports without loading unrelated adapters."""
     requested = {name.partition(".")[0] for name in names}
     modules: dict[str, ModuleType] = {}
-    for name in HARNESSES:
-        if not requested or name in requested:
-            modules[name] = importlib.import_module(name)
+    if not requested or "claude" in requested:
+        import claude
+        modules["claude"] = claude
+    if not requested or "codex" in requested:
+        import codex
+        modules["codex"] = codex
+    if not requested or "devin" in requested:
+        import devin
+        modules["devin"] = devin
+    if not requested or "opencode" in requested:
+        import opencode
+        modules["opencode"] = opencode
+    if not requested or "omp" in requested:
+        import omp
+        modules["omp"] = omp
     return modules
 
 
