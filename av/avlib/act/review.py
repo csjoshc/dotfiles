@@ -8,7 +8,7 @@ task's worktree. When its turn ends idle the reviewer is ended, its worktree rem
 agent told, once, to fix the findings with pr-fix (`_finish`). A reviewer whose turn fails is ended
 too, its worktree removed or kept and named as a finished review's, so the next press starts a
 reviewer again. A Cancel or a merge ends the reviewer the client holds, the record's or one no
-record names, and removes its worktree. Of the act modules it imports hooks, lifecycle (the heartbeat
+record names, and removes its worktree. Of the act modules it imports lifecycle (the heartbeat
 and the bounded start), messages (the path a message to the agent takes) and press.
 """
 
@@ -20,7 +20,7 @@ from pathlib import Path
 
 from avlib import pulls, runs, sweep
 from avlib.acp import client, supervisor
-from avlib.act import hooks, lifecycle, messages, press, teardown
+from avlib.act import lifecycle, messages, press, teardown
 from avlib.act.press import ANSWER_WAIT, FETCH_TIMEOUT, Answer, Press, ask
 from avlib.board import state as board_state
 from avlib.board.reviews import REVIEW
@@ -126,7 +126,7 @@ def _callbacks(project: Path, changed: Callable[[Path], None]) -> client.Callbac
 
     def on_change(key: str) -> None:
         changed(project)
-        hooks.status_changed(project, key, supervisor.statuses(project).get(key))
+        press.status_changed(project, key, supervisor.statuses(project).get(key))
 
     return client.Callbacks(on_change, lambda key: lifecycle.alive(project, key.partition(":")[0]))
 

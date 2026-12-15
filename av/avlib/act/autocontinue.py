@@ -1,5 +1,5 @@
 """Continuing an agent whose turn ended with the task not done: the listener of an agent's status
-(`status`), put in its list (hooks.py) by act/landing.py.
+(`status`), put in its list by act/hooks.py.
 
 A task's agent that ended its own turn (an idle status with no `reason`), asked nothing with it (no
 `asks`), has nothing queued to prompt and tracks no open or draft pull request is prompted

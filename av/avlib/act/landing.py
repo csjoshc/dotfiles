@@ -25,8 +25,12 @@ why the worktree stayed; their sentences follow the fast-forward's.
 It also holds the one dispatch every board press goes through (`step` runs a verb on a bead, `create_plan`
 says what the panel's New task section shows): landing already sits on lifecycle and plans, and none of
 the submodules a press runs (`cancelling`, `handoff`, `messages`, `review`) imports landing, so the
-dispatch lives here rather than in a new module. The hooks lists are wired by hooks.py itself, on first
-use, so an import that never reaches this module still tells every listener.
+dispatch lives here rather than in a new module. The split rule: hooks wires on first use every listener
+whose module does not import hooks, so an import that never reaches this module still tells every
+listener hooks wires; landing registers review's listeners here, because review was the back-edge.
+The landing-first invariant: every production entry loads this module (via server/board_posts)
+before any tell, and a new entry that can tell a hooks list must do the same, or review's
+listeners are absent from its lists.
 
 `_outlives` is read here by that name, so a test replaces it on this module. Of the act modules it
 imports press, hooks, plans, lifecycle, teardown and refresher, and for the dispatch autocontinue, cancelling,
@@ -64,6 +68,11 @@ import managed_merge  # link-ok: the shared managed merge is the only merge path
 # A press asks for its board refresh through press.show; landing, the dispatch that runs presses,
 # wires refresher's refresh in here, so press itself reads no act module.
 press.set_refresh(refresher.refresh)
+
+# landing registers review's listeners at their indices: review was the hooks back-edge, so
+# hooks does not import it; every production entry loads landing before any tell (see above).
+hooks.register("STATUS", 1, review.status)
+hooks.register("ENDED", 0, review.ended)
 
 
 def _tracked(project: Path, bead: Any) -> tuple[int, dict]:

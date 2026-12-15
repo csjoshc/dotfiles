@@ -1,4 +1,4 @@
-"""act/hooks.py: importing any one act submodule registers the hook listeners.
+"""act/hooks.py: first use wires the hook listeners hooks owns; landing registers review's.
 
 The lists were filled only at the end of act/landing.py, so a process that imported just
 act/refresher.py or act/lifecycle.py (both tell hooks) ran with empty lists and silently
@@ -6,11 +6,16 @@ dropped owed/takeback/autocontinue listeners. Each case below is a fresh interpr
 imports one entry module alone, then reads the four lists: in-process imports cannot show
 this, because another test's imports have already loaded landing.
 
+The split: hooks wires every listener whose module does not import hooks, on first use;
+landing (the composition root every production entry loads first) registers review's two
+listeners, because review was the back-edge. So an entry that never loads landing holds
+exactly the non-review listeners, and landing/server hold the full lists in base order.
+
 STATUS is the exception to restored delivery: lifecycle tells a change through press, which
 has listeners only once hooks is imported and registers its getter. A lifecycle-only
 interpreter keeps the change queued; it is delivered when the getter arrives, and the test
 below proves that after a manual `set_status_listeners`. Reading a list, or telling
-ENDED/REOPENED/LOOKED through hooks, still wires every list on first use.
+ENDED/REOPENED/LOOKED through hooks, still wires the lists hooks owns on first use.
 """
 
 import subprocess
@@ -22,7 +27,9 @@ import pytest
 HERE = Path(__file__).resolve().parent
 AV = HERE.parents[2] / "av"
 
-# The listeners in the order landing.py wired them, as (module, qualname) names.
+# The listeners in order, as (module, qualname) names. EXPECTED is the full set, held only
+# where landing loaded (and so registered review's listeners); the other entries hold exactly
+# the non-review listeners hooks wires itself.
 EXPECTED = {
     "STATUS": ["avlib.act.sent.status", "avlib.act.review.status", "avlib.act.autocontinue.status"],
     "ENDED": ["avlib.act.review.ended", "avlib.act.behind.ended", "avlib.act.plans.ended",
@@ -30,6 +37,18 @@ EXPECTED = {
     "REOPENED": ["avlib.act.plans.reopened", "avlib.act.owed.reopened"],
     "LOOKED": ["avlib.act.takeback.looked", "avlib.act.owed.looked"],
 }
+EXPECTED_WITHOUT_REVIEW = {
+    "STATUS": ["avlib.act.sent.status", "avlib.act.autocontinue.status"],
+    "ENDED": ["avlib.act.behind.ended", "avlib.act.plans.ended",
+              "avlib.act.owed.ended", "avlib.act.sent.ended"],
+    "REOPENED": EXPECTED["REOPENED"],
+    "LOOKED": EXPECTED["LOOKED"],
+}
+WITH_LANDING = {"avlib.act.landing", "avlib.server"}
+
+
+def _expected(entry: str) -> dict[str, list[str]]:
+    return EXPECTED if entry in WITH_LANDING else EXPECTED_WITHOUT_REVIEW
 
 
 def _wired(entry: str) -> dict[str, list[str]]:
@@ -54,7 +73,7 @@ def _wired(entry: str) -> dict[str, list[str]]:
                                    "avlib.act.review", "avlib.act.press",
                                    "avlib.server"])
 def test_importing_one_act_module_registers_every_listener(entry: str):
-    assert _wired(entry) == EXPECTED
+    assert _wired(entry) == _expected(entry)
 
 
 def _looked_after_settle() -> str:
@@ -164,10 +183,34 @@ def _ended_after_first_tell(entry: str) -> list[str]:
 def test_a_first_tell_from_any_entrypoint_wires_the_lists(entry: str):
     # No list is read before the tell: entrypoints that tell hooks directly (refresher's
     # settle, lifecycle's ends) must reach wired lists on that first tell alone.
-    assert _ended_after_first_tell(entry) == EXPECTED["ENDED"]
+    assert _ended_after_first_tell(entry) == _expected(entry)["ENDED"]
 
 
 def test_a_telling_before_any_read_wires_the_lists():
     # refresher tells LOOKED through hooks.settle: a look that comes before anything read a list
     # must still reach the listeners, not an empty list.
     assert _looked_after_settle() == ",".join(EXPECTED["LOOKED"])
+
+
+def test_register_merges_at_index_into_a_filled_list_and_leaves_a_caller_list():
+    """landing's registration merges at its index into a list hooks filled, and never
+    overwrites (or inserts into) a list a caller already set."""
+    code = (
+        f"import sys; sys.path.insert(0, r{str(AV)!r})\n"
+        "import avlib.act.refresher\n"
+        "from avlib.act import hooks\n"
+        "def mine(project, key, status):\n    pass\n"
+        "def extra(project, data, changed):\n    pass\n"
+        "hooks.STATUS = [mine]\n"
+        "import avlib.act.landing\n"
+        "from avlib.act import review\n"
+        "assert hooks.STATUS == [mine], hooks.STATUS\n"
+        "assert hooks.ENDED[0] is review.ended, hooks.ENDED\n"
+        "hooks.register('LOOKED', 1, extra)\n"
+        "assert hooks.LOOKED[1] is extra, hooks.LOOKED\n"
+        "print('ok')\n"
+    )
+    # boundary reason: only a fresh interpreter proves which modules its import loaded
+    done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip().endswith("ok")
