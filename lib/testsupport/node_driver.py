@@ -2,8 +2,9 @@
 
 A node start costs about 30 ms, which was most of `tests/av/client_test.py`'s 6.4 s when every call
 started its own: 198 starts to 17 and 6.4 s to 1.3 s, with the assertions unchanged (FAST.md, Contract).
-Put this here rather than in `tests/av/`: `tests/` is on pytest's path, so a conftest in a subdirectory
-can import it without adding `tests/av` to sys.path, where the repo's own `av` package shadows it.
+Put this here rather than in `tests/av/`: `lib/testsupport/` is on pytest's path (root pyproject
+`pythonpath`), so a conftest in a subdirectory can import it without adding `tests/av` to sys.path,
+where the repo's own `av` package shadows it.
 """
 
 import json

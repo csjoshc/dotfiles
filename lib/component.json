@@ -43,6 +43,8 @@
   "lib/project_label.py",
   "lib/run_record.py",
   "lib/shell/**",
+  "lib/tests/**",
+  "lib/testsupport/**",
   "lib/tools/**"
  ],
  "deps": []

@@ -30,7 +30,7 @@ not. Root files and `.cursor/` are the orchestrator and no node; the retained to
 folder is the `contracts` dev package, a node of the dev graph only. A folder with shipped files
 and no such manifest is counted by its top-level folder and listed as unmanifested. A manifest may
 declare top-level `deps` (production package names) and `dev_deps` (dev package names); names are
-package node names as printed (`lib`, `platform/linux`). Test files, under any `tests/` or matching
+package node names as printed (`lib`, `platform/linux`). Test files, under any `tests/` or `testsupport/` or matching
 the test names above, feed the dev graph only. In package mode a manifest file is a declaration,
 not a runtime read, and a path anchored at a fixture, sandbox or pack directory (`tmp_path`, a
 seeded repo root, `$dir/`) is not a read of the checkout path it spells, while a checkout-anchored
@@ -167,7 +167,7 @@ def folder(path: str) -> str:
 def is_test(path: str) -> bool:
     """A test or a skill's eval fixture. Still a source: testing a folder brings along whatever its tests read."""
     name = Path(path).name
-    return (bool({"tests", "evals"} & set(Path(path).parts[:-1])) or name.endswith("_test.py")
+    return (bool({"tests", "testsupport", "evals"} & set(Path(path).parts[:-1])) or name.endswith("_test.py")
             or name.startswith(("test_", "test.", "test-")) or ".test." in name)
 
 

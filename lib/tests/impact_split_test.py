@@ -81,7 +81,7 @@ def test_a_tampered_impact_packet_fails_the_bundle_check(tmp_path):
     tampered = check()
     assert tampered.returncode != 0 and "stale" in tampered.stderr and "impact.py" in tampered.stderr
 
-    config = (ROOT / ".pre-commit-config.yaml").read_text()
+    config = (ROOT / ".pre-commit-config.yaml").read_text()  # link-ok: packet differential reads the root hook config it checks against
     bundle_at = config.index("entry: python -B lib/tools/coupling_bundle.py --check")
     impact_at = config.index("entry: python -B lib/tools/coupling_bundle.py --src lib/tools/impact_src "
                              "--packet lib/tools/impact.py --check")
