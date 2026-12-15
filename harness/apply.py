@@ -10,8 +10,6 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-import host_platform  # link-ok: lib/ owns the profile default's runtime classifier  # noqa: F401
 from probe_setup import CLI_ONLY, adapters, build_parser, default_profile, main, selected  # noqa: F401
 
 if __name__ == "__main__":
