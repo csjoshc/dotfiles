@@ -33,11 +33,11 @@ before any tell, and a new entry that can tell a hooks list must do the same, or
 listeners are absent from its lists.
 
 `outlives` is cancelling's, read there by that name, so a test replaces it on that module. Of the act modules it
-imports press, hooks, lifecycle, teardown and refresher, and for the dispatch autocontinue, cancelling,
+imports press, hooks, lifecycle and refresher, and for the dispatch autocontinue, cancelling,
 handoff, messages and review: refresher's refresh is wired into press here
 (`press.set_refresh`) and called here after a merge (`_after_merge`), so press reads no act module;
 the tasks cancelled while starting (`lifecycle.LOCK`, `lifecycle.CANCELLED`) are lifecycle's, the removal of a
-worktree (`teardown.remove`) teardown's, and the branch a plan's clean-up may delete and the rule for a plain
+worktree (`teardown.remove`, called from cancelling's cleaned) cancelling's, and the branch a plan's clean-up may delete and the rule for a plain
 branch name (`_other_ref`) are plans'.
 """
 
